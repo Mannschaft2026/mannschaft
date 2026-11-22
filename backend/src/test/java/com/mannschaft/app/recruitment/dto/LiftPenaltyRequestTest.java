@@ -2,7 +2,6 @@ package com.mannschaft.app.recruitment.dto;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -23,10 +22,11 @@ class LiftPenaltyRequestTest {
         assertThat(request.getLiftNote()).isEqualTo("memo");
     }
 
-    @Test
-    void rejectsWaiverOnlyReason() {
+    @ParameterizedTest
+    @ValueSource(strings = {"\"NO_SHOW_WAIVER\"", "3"})
+    void rejectsValuesOutsideLegacyReasons(String jsonValue) {
         assertThatThrownBy(() -> mapper.readValue(
-                "{\"liftReason\":\"NO_SHOW_WAIVER\"}", LiftPenaltyRequest.class))
+                "{\"liftReason\":%s}".formatted(jsonValue), LiftPenaltyRequest.class))
                 .isInstanceOf(InvalidFormatException.class);
     }
 }
