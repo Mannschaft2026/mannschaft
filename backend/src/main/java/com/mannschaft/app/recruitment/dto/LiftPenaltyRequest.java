@@ -17,7 +17,7 @@ public class LiftPenaltyRequest {
     /** 解除メモ（任意）。 */
     private String liftNote;
 
-    /** Request values accepted by the legacy endpoint, independent of the persisted enum. */
+    /** 旧解除APIが受け付ける値。永続化する列挙型から分離する。 */
     enum LegacyLiftReason {
         AUTO_EXPIRED,
         ADMIN_MANUAL,
