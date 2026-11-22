@@ -219,6 +219,38 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     }
 
     @Test
+    void 終了処理は所有管理者を回収し別の管理者を残す() throws Exception {
+        long operator = 940200103L;
+        long sentinel = 940200104L;
+        tx.executeWithoutResult(status -> {
+            Number existing = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id IN (:operator, :sentinel)")
+                    .setParameter("operator", operator).setParameter("sentinel", sentinel).getSingleResult();
+            assertThat(existing.longValue()).isZero();
+            MembershipTestHelper.insertActiveUser(em, sentinel);
+            MembershipTestHelper.insertUserRole(em, sentinel, "SYSTEM_ADMIN", null, null);
+        });
+        try {
+            活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする();
+            cleanup();
+            tx.executeWithoutResult(status -> {
+                Number own = (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
+                        .setParameter("id", operator).getSingleResult();
+                Number other = (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
+                        .setParameter("id", sentinel).getSingleResult();
+                assertThat(own.longValue()).isZero();
+                assertThat(other.longValue()).isEqualTo(1);
+            });
+        } finally {
+            tx.executeWithoutResult(status -> {
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:operator, :sentinel)")
+                        .setParameter("operator", operator).setParameter("sentinel", sentinel).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:operator, :sentinel)")
+                        .setParameter("operator", operator).setParameter("sentinel", sentinel).executeUpdate();
+            });
+        }
+    }
+
+    @Test
     void 活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする() throws Exception {
         JsonNode activity = create();
         long operator = 940200103L;
