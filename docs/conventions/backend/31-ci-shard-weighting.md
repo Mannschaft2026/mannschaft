@@ -51,9 +51,12 @@
      （グルーピングは `ShardAssignment` を経由しない独立した文字列操作で行い、正規化バグの
      自己採点を防ぐ）
   の3点を、重み表あり/なし × migration除外あり/なしの**4プロファイル**（通常 `:test` の集合）と、`archUnitTest` の集合による 2 プロファイルで assert する）。
-- CI では `backend-ci.yml` の `shard-coverage-guard` ジョブが 1 回だけ `verifyShardCoverage` を
-  実行し、`gate`（必須チェック「Compile & Test」）の needs に含まれる。shard それぞれで
-  重複実行はしない。同ジョブは `gradlew -p build-logic test`（`ShardAssignment` / `ShardBalanceGuard` / `CompiledTestClassScanner` の単体テスト）と
+- CI では `backend-ci.yml` の `detect` ジョブ（Detect changes）の step が 1 回だけ `verifyShardCoverage` を
+  実行する（CMP-261120-1301 PR-B: 旧 `shard-coverage-guard` 独立ジョブを、ランナー待ち行列を減らすため detect へ同居。
+  D-5 @Builder lint も同様）。結果は detect の outputs（`d5_lint` / `regen_test` / `build_logic_test` / `shard_coverage` の outcome）で
+  `gate`（必須チェック「Compile & Test」）へ渡り、backend 変更時はすべて `success` でないと gate は赤（skipped・空文字も不合格）。
+  step の失敗・timeout は detect ジョブ failure となり gate の「detect が success でない」判定でも赤になる。shard それぞれで
+  重複実行はしない。同 step 群は `gradlew -p build-logic test`（`ShardAssignment` / `ShardBalanceGuard` / `CompiledTestClassScanner` の単体テスト）と
   `python3 -m unittest scripts/test_regen_shard_weights.py` も実行する。
 
 ### 番人（重み表の鮮度と shard 偏り）
@@ -190,6 +193,9 @@ LRU で追い出されて同じ構成が再ロードされる。これを減ら�
   **`addFilters = false` を宣言した派生は従来どおり別キー**（意図した分離。認可フィルタを通さない試験）で、数を増やさない目的でも勝手に外さない・足さない。
   フィルタを通す側（true）は未認証の 401 など「フィルタでしか起きない拒否」が実効になる。実効値は `MockMvcAddFiltersEffectiveValueTest` が全派生で宣言どおりかを検査する。
   A の後の基準値は distinct key 338（A の前は 347）、認可型 override は 1124 件で不変。
+- **1 クラスだけの観測用 override を足さない**: Bean の呼び出しを観測したいだけのために、そのクラスへ `@MockitoSpyBean` 等を足すと構成キーが 1 つ増え、ラチェットが red にする。
+  観測は全 MCC に一様に載る等価な ContextCustomizer（equals / hashCode 定数。spring.factories 登録）へ寄せる。例: `ContextLoadObservingCustomizer`（`[ci-ctx]`）、
+  `support/test/PasswordMatchCounter`（`PasswordEncoder#matches` のスレッド単位計数。CMP-261123-1434 の AC-54 照合回数判定）。
 - **番人自体の CI 時間**: `ContextOverrideCensusGuardTest`（実測 約 280 秒。全テストクラスの MCC を構築する）と `MockMvcAddFiltersEffectiveValueTest`（約 30 秒）は
   全クラスを走査するため重い。shard-weights.properties に実測に近い重みを登録し、LPT に計算させている（登録が無いと中央値の重みで割り付き、特定 shard の Run tests が静かに伸びる）。
   走査結果の JVM 内共有は採らない: forkEvery=180・8 shard で 2 つのクラスが同じ JVM・同じ shard に入る保証が無く、効果が偶然になるため。

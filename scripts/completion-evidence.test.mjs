@@ -79,7 +79,9 @@ test('1957 AC4: mainも完了済でもPR自身の新完了は祖先から検出�
 // 実workflow scriptを実行する。GitHub APIだけをスタブし、trusted validatorは実物をimportする。
 async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = oldCompleted, files = [], changedFiles = files.length, compareError, invalidAncestor, missingAncestor = false } = {}) {
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
-  const script = workflow.replaceAll('\r\n', '\n').split('          script: |\n')[1].split('\n').map(line => line.replace(/^            /, '')).join('\n');
+  // 先頭に最新 PR 取得ステップがあるため、対象ステップ名で抽出する（CMP-261124-1222）。
+  const stepBlock = workflow.replaceAll('\r\n', '\n').split(/\n(?=      - name: )/).find(block => block.startsWith('      - name: Validate registration and completion evidence'));
+  const script = stepBlock.split('          script: |\n')[1].split('\n').map(line => line.replace(/^            /, '')).join('\n');
   const refs = { ['a'.repeat(40)]: completed, ['b'.repeat(40)]: head, ['c'.repeat(40)]: ancestor };
   const calls = [];
   const github = {
@@ -94,6 +96,8 @@ async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = o
         },
         getContent: async ({ path, ref }) => {
           if (missingAncestor && ref === 'c'.repeat(40)) throw Object.assign(new Error('missing'), { status: 404 });
+          // 台帳の新配置（docs/task-list/）の有無をディレクトリ単位で確かめる（CMP-261124-1222）。旧配置なので 404。
+          if (path === 'docs/task-list' && ref in refs) throw Object.assign(new Error('Not Found'), { status: 404 });
           if (path !== 'docs/task-list.md' || !(ref in refs)) throw new Error(`Unexpected data read: ${path}@${ref}`);
           return { data: { type: 'file', encoding: 'base64', content: Buffer.from(refs[ref]).toString('base64') } };
         },
@@ -225,7 +229,9 @@ test('pull_request_targetはbase trusted validatorだけを実行しPR headを�
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /pull_request_target:/);
   assert.match(workflow, /actions: read/);
-  assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ steps\.latest\.outputs\.base_sha \|\| github\.sha \}\}/);
+  assert.doesNotMatch(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha/);
+  assert.match(workflow, /latest\.base\.ref !== 'main'/);
   assert.match(workflow, /persist-credentials: false/);
   assert.match(workflow, /await import\(pathToFileURL\(validatorPath\)\.href\)/);
   assert.match(workflow, /selectEvidencePaths\(baseTaskList, headTaskList, changedEvidencePaths, \{ ancestorTaskList \}\)/);
@@ -321,6 +327,18 @@ test('AC-2: 同居spec・frontend/testsだけはtest-only、scriptsとテスト�
   assert.equal(infer(['scripts/check.mjs', '.github/workflows/x.yml']), 'tooling');
 });
 
+test('AC-2b: backend/scripts/ のCI用スクリプトはtooling、テストとの混在はtest-only、backend/src や似た名前のディレクトリはapp（CMP-261125-0323）', () => {
+  assert.equal(infer(['backend/scripts/run-ci-tests-with-observability.sh', 'backend/scripts/test_run_ci_observability_patterns.py']), 'tooling');
+  assert.equal(infer(['backend/scripts/gradle-turnstile.sh', 'backend/src/test/java/A.java']), 'test-only');
+  assert.equal(infer(['backend/scripts/x.sh', 'backend/src/main/java/A.java']), 'app');
+  assert.equal(infer(['backend/scripts-extra/x.sh']), 'app');
+  assert.equal(infer(['backend/scripts']), 'app');
+  assert.equal(infer([{ filename: 'backend/scripts/new.sh', previous_filename: 'backend/src/main/old.sh', status: 'renamed' }]), 'app');
+});
+
+// 現行のリポジトリ名と、移管前（2026-11-21 に kenta-0420/mannschaft から移管）に記録された旧名。
+const REPOSITORY_NAMES = ['Mannschaft2026/mannschaft', 'kenta-0420/mannschaft'];
+
 test('AC-3: test-onlyのPRはapp申告なら通り、tooling申告は拒否、既存docs/evidence全件は新validatorを通る', () => {
   const appPassed = { ...evidence, scope: 'app', stages: { review: passed, real: passed, exploratory: passed } };
   assert.doesNotThrow(() => validateEvidence(appPassed, 'CMP-260101-0101', withFiles(TEST_ONLY_3841)));
@@ -336,11 +354,34 @@ test('AC-3: test-onlyのPRはapp申告なら通り、tooling申告は拒否、�
   const headFiles = new Set(tree.stdout.split('\n').filter(Boolean));
   for (const name of jsonFiles) {
     const item = JSON.parse(readFileSync(new URL(name, evidenceDir), 'utf8'));
-    assert.doesNotThrow(() => validateEvidence(item, name.replace(/\.json$/, ''), {
-      repository: 'kenta-0420/mannschaft',
-      fileExists: ref => headFiles.has(ref),
-    }), name);
+    const cmpId = name.replace(/\.json$/, '');
+    // 移管前に記録された証拠は旧リポジトリ名の URL を持つため、どちらかの名前で通れば合格とする。
+    let lastError;
+    const passed = REPOSITORY_NAMES.some(repository => {
+      try {
+        validateEvidence(item, cmpId, { repository, fileExists: ref => headFiles.has(ref) });
+        return true;
+      } catch (error) {
+        lastError = error;
+        return false;
+      }
+    });
+    if (!passed) throw lastError;
   }
+});
+
+
+test('AC-3b: リポジトリ移管後も現在名基準で旧名URL・大文字小文字違いが通り、無関係リポジトリは拒否される', () => {
+  const withUrl = url => ({ ...evidence, acceptanceCriteria: [{ id: 'AC-1', description: '検査する', tests: [{ name: 'unit', evidence: url }] }] });
+  const options = { repository: 'Mannschaft2026/mannschaft' };
+  const check = url => validateEvidence(withUrl(url), 'CMP-260101-0101', options);
+  assert.doesNotThrow(() => check('https://github.com/Mannschaft2026/mannschaft/pull/1'));
+  assert.doesNotThrow(() => check('https://github.com/kenta-0420/mannschaft/pull/1'));
+  assert.doesNotThrow(() => check('https://github.com/KENTA-0420/Mannschaft/pull/1'));
+  assert.doesNotThrow(() => check('https://github.com/mannschaft2026/MANNSCHAFT/pull/1'));
+  assert.throws(() => check('https://github.com/someone-else/mannschaft/pull/1'), /同一GitHubリポジトリ/);
+  assert.throws(() => check('https://github.com/kenta-0420/other/pull/1'), /同一GitHubリポジトリ/);
+  assert.throws(() => validateEvidence(withUrl('https://github.com/kenta-0420/mannschaft/pull/1'), 'CMP-260101-0101', { repository: 'someone-else/mannschaft' }), /同一GitHubリポジトリ/);
 });
 
 test('AC-4: files空はthrow、null・数値・filename欠落はapp、check0件とmergedAt欠落は拒否', () => {
