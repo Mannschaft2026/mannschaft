@@ -29,6 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { formatDate } = useDatetime()
 const shiftApi = useShiftApi()
 const notification = useNotification()
 const confirm = useConfirm()
@@ -119,6 +120,11 @@ function goToBulkRequest() {
   navigateTo('/my/shift-request')
 }
 
+/** 枠編集画面（シフト枠の作成・編集の唯一の画面）へ。表示は canManage（ADMIN / DEPUTY_ADMIN）のみ。 */
+function goToEdit(scheduleId: number) {
+  navigateTo(`/shift/${scheduleId}/edit`)
+}
+
 function goToChangeRequests(scheduleId: number) {
   navigateTo(`/teams/${props.teamSlug}/shifts/${scheduleId}/change-requests`)
 }
@@ -167,7 +173,7 @@ onMounted(load)
           <div>
             <p class="font-medium">{{ s.content.title }}</p>
             <p class="text-xs text-surface-500">
-              {{ s.period.startDate }} 〜 {{ s.period.endDate }}
+              {{ formatDate(s.period.startDate) }} 〜 {{ formatDate(s.period.endDate) }}
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -220,6 +226,16 @@ onMounted(load)
           <span v-else class="text-xs text-surface-500">
             {{ t('shift.entry.closed') }}
           </span>
+          <Button
+            v-if="canManage"
+            :data-testid="`shift-edit-${s.id}`"
+            :label="t('shift.entry.edit')"
+            icon="pi pi-calendar-plus"
+            size="small"
+            severity="secondary"
+            outlined
+            @click="goToEdit(s.id)"
+          />
           <Button
             v-if="canManageBoard"
             :data-testid="`shift-board-${s.id}`"

@@ -156,7 +156,9 @@
         "apply_template_failed": "Error al aplicar la plantilla",
         "load_all_failed": "Error al cargar las listas",
         "update_deadline_failed": "Error al actualizar el plazo"
-      }
+      },
+      "templates_unavailable": "Las plantillas no están disponibles porque no se pudo determinar la organización del equipo. Introduce los miembros manualmente.",
+      "templates_load_failed": "No se pudieron cargar las plantillas. Aún puedes introducir los miembros manualmente."
     },
     "communication": {
       "title": "Espacio de contacto",
@@ -175,7 +177,15 @@
       "visibility_failed": "Error al actualizar la visibilidad",
       "load_failed": "Error al cargar los espacios de contacto",
       "divisions_load_failed": "Error al cargar las divisiones",
-      "permissions_load_failed": "Error al cargar los permisos. Algunas acciones pueden no estar disponibles."
+      "permissions_load_failed": "Error al cargar los permisos. Algunas acciones pueden no estar disponibles.",
+      "participant": {
+        "title": "Espacio de contacto del torneo",
+        "open_link": "Abrir espacio de contacto",
+        "view_only_notice": "Solo lectura. Solo los administradores y subadministradores del equipo y los organizadores pueden publicar.",
+        "unavailable": "El espacio de contacto de este torneo no está disponible",
+        "unavailable_hint": "Solo pueden usarlo los miembros de los equipos participantes. Comprueba el estado de participación de tu equipo.",
+        "load_retry": "Volver a cargar"
+      }
     },
     "submission": {
       "title": "Recepción de documentos",
@@ -278,8 +288,7 @@
       "pdfFailed": "No se pudo exportar el PDF",
       "empty": "Sin datos de clasificacion",
       "noDivisions": "No hay divisiones registradas",
-      "loadFailed": "No se pudo cargar la clasificacion",
-      "forbidden": "No tienes permiso para ver este torneo"
+      "loadFailed": "No se pudo cargar la clasificacion"
     },
     "rankings": {
       "title": "Rankings",
@@ -293,8 +302,7 @@
       "pdfFailed": "No se pudo exportar el PDF",
       "empty": "Sin datos de ranking",
       "noCategories": "Sin categorias de ranking",
-      "loadFailed": "No se pudieron cargar los rankings",
-      "forbidden": "No tienes permiso para ver este torneo"
+      "loadFailed": "No se pudieron cargar los rankings"
     },
     "matrix": {
       "title": "Matriz de enfrentamientos",
@@ -306,7 +314,6 @@
       "empty": "Sin datos de matriz",
       "noDivisions": "No hay divisiones registradas",
       "loadFailed": "No se pudo cargar la matriz",
-      "forbidden": "No tienes permiso para ver este torneo",
       "setsNote": "Este torneo usa sets, por lo que cada celda muestra los puntos totales de todos los sets. El ganador se decide por el número de sets ganados."
     },
     "visibility": {
@@ -406,6 +413,40 @@
         "invalidUserId": "El ID de usuario debe ser un entero positivo",
         "searchFailed": "No se pudo buscar miembros"
       }
+    },
+    "create": {
+      "createFailed": "No se pudo crear el torneo",
+      "createFailedHint": "Revise los datos introducidos",
+      "fields": {
+        "name": "Nombre del torneo",
+        "season": "Temporada",
+        "format": "Formato",
+        "sport": "Deporte",
+        "description": "Descripción",
+        "visibility": "Visibilidad",
+        "winPoints": "Puntos por victoria",
+        "drawPoints": "Puntos por empate",
+        "lossPoints": "Puntos por derrota"
+      },
+      "title": "Crear torneo",
+      "openButton": "Crear torneo",
+      "submit": "Crear",
+      "cancel": "Cancelar",
+      "success": "Torneo creado",
+      "namePlaceholder": "p. ej. Liga de primavera 2026",
+      "nameRequired": "Introduzca el nombre del torneo",
+      "seasonRequired": "Introduzca el año de la temporada"
+    },
+    "list": {
+      "title": "Torneos y ligas",
+      "empty": "No hay torneos",
+      "loadError": "No se pudo cargar la lista de torneos",
+      "scoreSummary": "V{win} E{draw} D{loss}"
+    },
+    "formats": {
+      "LEAGUE": "Liga",
+      "KNOCKOUT": "Eliminatoria",
+      "GROUP_KNOCKOUT": "Fase de grupos + eliminatoria"
     }
   },
   "dashboard_widgets": {

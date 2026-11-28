@@ -33,7 +33,7 @@ public class SignageSocketAccessReader {
         if (token == null || token.isBlank() || token.length() > 36 || !literalAddress(peerIp)) {
             return Optional.empty();
         }
-        return tokens.findSocketAccessByToken(token).filter(access -> usable(access, peerIp));
+        return tokens.findSocketAccessByTokenHash(token).filter(access -> usable(access, peerIp));
     }
 
     /** 保存済みIDの現在の資格を1projectionで照合し、呼出元の古いTXへ参加しない。 */

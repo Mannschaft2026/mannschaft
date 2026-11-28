@@ -2,7 +2,7 @@
 definePageMeta({ middleware: 'auth' })
 
 const route = useRoute()
-const teamSlug = computed(() => String(route.params.slug))
+const teamSlug = computed(() => String(route.params.slug ?? ''))
 </script>
 
 <template>

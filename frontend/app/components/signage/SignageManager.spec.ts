@@ -15,7 +15,7 @@ mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (value: string) => 
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 
 const screen = {
-  id: 1, scopeType: 'TEAM', scopeId: '42', name: '既存画面', description: null,
+  id: 1, scopeType: 'TEAM', scopeId: 42, name: '既存画面', description: null,
   layout: 'LANDSCAPE', defaultSlideDuration: 10, transitionEffect: 'FADE', isActive: true,
   createdAt: '2026-01-01T00:00:00',
 }
@@ -43,11 +43,11 @@ const Select = defineComponent({
 })
 function render() {
   return mount(SignageManager, {
-    props: { scopeType: 'TEAM', scopeId: '42' },
+    props: { scopeType: 'TEAM', scopeId: 42 },
     global: { stubs: {
       Button, Dialog, Select, InputText: Input, Textarea: Input, InputNumber: true,
       PageHeader: true, LoadingBounce: true, DashboardEmptyState: true, SectionCard: { template: '<div><slot /></div>' },
-      Tag: true, DataTable: true, Column: true, DashboardErrorState: true,
+      Tag: true, DataTable: true, Column: true, DashboardErrorState: true, SecretIssuedDialog: true,
     } },
   })
 }
@@ -59,23 +59,27 @@ beforeEach(() => {
   api.createScreen.mockResolvedValue({ data: screen })
   api.updateScreen.mockResolvedValue({ data: screen })
   api.addSlot.mockResolvedValue({ data: { id: 1 } })
-  api.issueToken.mockResolvedValue({ data: { id: 1 } })
+  api.issueToken.mockResolvedValue({ data: { id: 1, token: 'unit-test-issued-token' } })
 })
 
 describe('サイネージ管理のBE enum契約', () => {
-  it('発行クリックは選択した画面のIDと名前を送る', async () => {
+  it('発行クリックは選択した画面のIDと入力した端末名を送る', async () => {
     const wrapper = render()
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === '管理')!.trigger('click')
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'トークン発行')!.trigger('click')
+    await wrapper.get('input[aria-label="secret_token.signage.device_name"]').setValue('受付端末')
+    await wrapper.findAll('button').find((button) => button.text() === 'secret_token.signage.issue')!.trigger('click')
     await flushPromises()
 
-    expect(api.issueToken).toHaveBeenCalledExactlyOnceWith(1, '既存画面')
+    expect(api.issueToken).toHaveBeenCalledExactlyOnceWith(1, { name: '受付端末' })
   })
 
   it('BEが返すnameをトークン行の表示名として表示する', async () => {
-    api.getTokens.mockResolvedValue({ data: [{ id: 1, screenId: 1, token: 'unit-test-token', name: '実DTOの端末名', createdAt: '2026-01-01T00:00:00' }] })
+    api.getTokens.mockResolvedValue({ data: [{
+      id: 1, screenId: 1, name: '実DTOの端末名', isActive: true, allowedIps: [], expiredAt: null,
+      createdAt: '2026-01-01T00:00:00',
+    }] })
     const wrapper = render()
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === '管理')!.trigger('click')
@@ -123,14 +127,14 @@ describe('サイネージ管理のBE enum契約', () => {
     const error = wrapper.findComponent({ name: 'DashboardErrorState' })
     expect(error.exists()).toBe(true)
     expect(error.props('showRetry')).toBe(true)
-    if (method === 'getTokens') expect(wrapper.text()).not.toContain('トークンがありません')
+    if (method === 'getTokens') expect(wrapper.text()).not.toContain('secret_token.signage.empty')
     else expect(wrapper.findComponent({ name: 'DataTable' }).exists()).toBe(false)
     await error.vm.$emit('retry')
     await flushPromises()
     expect(api[method]).toHaveBeenCalledTimes(2)
     expect(api[method]).toHaveBeenLastCalledWith(1)
     expect(wrapper.findComponent({ name: 'DashboardErrorState' }).exists()).toBe(false)
-    if (method === 'getTokens') expect(wrapper.text()).toContain('トークンがありません')
+    if (method === 'getTokens') expect(wrapper.text()).toContain('secret_token.signage.empty')
     else expect(wrapper.findComponent({ name: 'DataTable' }).exists()).toBe(true)
   })
 
@@ -147,7 +151,7 @@ describe('サイネージ管理のBE enum契約', () => {
     // VeeValidateのスキーマ検証はタイマーでまとめられるため、送信結果まで待つ。
     await vi.waitFor(() => {
       expect(api.createScreen).toHaveBeenCalledTimes(1)
-      expect(api.createScreen).toHaveBeenCalledWith(expect.objectContaining({ layout, transitionEffect: 'FADE', scopeId: '42' }))
+      expect(api.createScreen).toHaveBeenCalledWith(expect.objectContaining({ layout, transitionEffect: 'FADE', scopeId: 42 }))
       expect(wrapper.find('form').exists()).toBe(false)
     })
   })

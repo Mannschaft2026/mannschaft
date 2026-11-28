@@ -15,23 +15,23 @@ import java.util.Optional;
 public interface SignageAccessTokenRepository extends JpaRepository<SignageAccessTokenEntity, Long> {
 
     /**
-     * トークン文字列でアクティブなトークンを取得する。
+     * トークンのハッシュでアクティブなトークンを取得する。
      */
-    Optional<SignageAccessTokenEntity> findByTokenAndIsActiveTrue(String token);
+    Optional<SignageAccessTokenEntity> findByTokenHashAndIsActiveTrue(String tokenHash);
 
     /**
      * 画面IDに紐づくトークン一覧を取得する。
      */
     List<SignageAccessTokenEntity> findByScreenId(Long screenId);
 
-    /** CONNECT用。raw tokenはこの1回の照合にだけ渡し、画面状態も同時に確認する。 */
+    /** CONNECT用。端末トークンのハッシュと画面状態を同時に照合する。 */
     @Query("""
             select new com.mannschaft.app.signage.websocket.SignageSocketAccess(
                 t.id, t.screenId, t.expiredAt, t.allowedIps)
             from SignageAccessTokenEntity t join SignageScreenEntity s on s.id = t.screenId
-            where t.token = :token and t.isActive = true and s.isActive = true and s.deletedAt is null
+            where t.tokenHash = :tokenHash and t.isActive = true and s.isActive = true and s.deletedAt is null
             """)
-    Optional<SignageSocketAccess> findSocketAccessByToken(@Param("token") String token);
+    Optional<SignageSocketAccess> findSocketAccessByTokenHash(@Param("tokenHash") String tokenHash);
 
     /** SUBSCRIBE/配送用。保存済みIDを使い、tokenと画面の有効状態を1queryで読み直す。 */
     @Query("""

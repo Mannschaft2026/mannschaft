@@ -2,7 +2,7 @@
 definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
 
 const route = useRoute()
-const orgSlug = computed(() => String(route.params.slug))
+const orgSlug = computed(() => String(route.params.slug ?? ''))
 </script>
 
 <template>

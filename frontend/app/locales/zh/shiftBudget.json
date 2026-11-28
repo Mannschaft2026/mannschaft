@@ -74,6 +74,10 @@
       "acknowledgeConfirm": "承认此警告（ID: {id}）。确定吗？",
       "acknowledgeSuccess": "警告已承认",
       "acknowledgeError": "承认警告失败",
+      "alreadyAcknowledgedHeader": "警告已确认",
+      "alreadyAcknowledgedConfirm": "{name}已于{time}确认过此警告。要覆盖吗？",
+      "unknownAcknowledger": "其他管理员",
+      "overwrite": "覆盖",
       "loadError": "获取警告列表失败",
       "empty": "没有警告"
     },
@@ -116,9 +120,11 @@
       "confirm": "将结算 {month} 的班次预算，确定要继续吗？",
       "success": "月度结算完成：{month}（已确定消耗记录 {count} 条）",
       "alreadyClosed": "该月份已结算",
+      "notEnded": "{month} 尚未结束，无法结账。只能对已结束的月份进行结账。",
       "title": "月度结算",
       "yearMonth": "目标月份",
       "yearMonthHint": "YYYY-MM格式（例: 2026-04）",
+      "invalidFormat": "请按 YYYY-MM 格式输入（例如：2026-10）",
       "execute": "执行",
       "error": "月度结算失败"
     },

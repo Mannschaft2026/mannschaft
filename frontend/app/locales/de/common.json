@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "Die Berechtigungen konnten nicht geladen werden. Bitte später neu laden",
-      "forbidden": "Nur Mitglieder dieses Teams können Fähigkeiten und Zertifikate nutzen",
       "mineTab": "Meine Fähigkeiten und Zertifikate",
       "categoriesReloadFailed": "Die Kategorien konnten nicht neu geladen werden"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "Ein Serverfehler ist aufgetreten",
     "server_retry": "Bitte versuchen Sie es später erneut.",
+    "server_multiple": "Es sind {count} Serverfehler aufgetreten",
     "rate_limited": "Zu viele Anfragen",
     "rate_limited_detail": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "rate_limited_retry_after": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte versuchen Sie es in etwa {seconds} Sekunden erneut.",
@@ -460,6 +460,10 @@
     "AUTH_010": "Das aktuelle Passwort ist nicht korrekt",
     "AUTH_011": "Es wurde noch kein Passwort festgelegt",
     "AUTH_044": "Zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut",
+    "SURVEY_014": "Sie haben keine Berechtigung, Erinnerungen zu senden",
+    "SURVEY_015": "Es wurde kürzlich eine Erinnerung gesendet, daher ist noch keine weitere möglich",
+    "SURVEY_016": "Das Erinnerungslimit wurde erreicht",
+    "INVALID_SURVEY_STATUS": "Im aktuellen Umfragestatus können keine Erinnerungen gesendet werden",
     "SURVEY_023": "Die Team-Aufschlüsselung kann bei anonymen Umfragen nicht aktiviert werden",
     "SCHEDULE_KEEP_001": "Die Vormerkung wurde nicht gefunden",
     "SCHEDULE_KEEP_002": "Bitte gib einen Titel ein",
@@ -1472,13 +1476,21 @@
     "load_more": "Mehr laden"
   },
   "teamShiftSettings": {
-    "title": "Schichtplanungseinstellungen",
-    "description": "Erinnerungsbenachrichtigungen vor der Einreichungsfrist konfigurieren",
+    "title": "Schichteinstellungen",
+    "description": "Erinnerungen vor der Einreichungsfrist und die Einsicht für stellvertretende Administratoren konfigurieren",
     "reminder48h": "48-Stunden-Erinnerung",
     "reminder24h": "24-Stunden-Erinnerung",
     "reminder12h": "12-Stunden-Erinnerung (demnächst)",
     "atLeastOneRequired": "Bitte aktiviere mindestens eine Erinnerung",
-    "saved": "Einstellungen gespeichert"
+    "saved": "Einstellungen gespeichert",
+    "deputyViewTitle": "Einsicht für stellvertretende Administratoren",
+    "deputyViewDescription": "Legt fest, ob stellvertretende Administratoren, denen keine Berechtigungsgruppe „Schichten verwalten“ erteilt, Schichtinformationen einsehen dürfen. Erstellen, Bearbeiten, Veröffentlichen, Zuweisen und Genehmigen bleiben weiterhin untersagt.",
+    "deputyShiftView": "Einsicht in Schichtinformationen erlauben",
+    "deputyShiftViewHint": "Sichtbar sind unveröffentlichte Schichtpläne, Zuweisungen, Tausch- und Änderungsanträge anderer, Wunschlisten, der PDF-Export für Administratoren und offene Aufgaben im Dashboard.",
+    "deputyHourlyRateView": "Einsicht in Stundenlöhne anderer Mitglieder erlauben",
+    "deputyHourlyRateViewHint": "Die Stundenlöhne anderer Mitglieder sind auf der Seite für Stundenlöhne sichtbar (Erfassen und Ändern bleibt untersagt).",
+    "deputyHourlyRateAdminOnly": "Diese Einstellung können nur Administratoren ändern.",
+    "readOnlyNotice": "Diese Einstellungen können Administratoren und stellvertretende Administratoren mit der Berechtigung „Schichten verwalten“ ändern. Die Einsicht in Stundenlöhne können nur Administratoren ändern."
   },
   "corkboard": {
     "pin": "Anheften",
@@ -1970,6 +1982,10 @@
       "downloadLabel": "{format} herunterladen ({type})"
     },
     "menu": "Menü",
+    "scopeNotFound": {
+      "title": "Nicht gefunden",
+      "body": "Die gesuchte Seite kann nicht angezeigt werden."
+    },
     "scopeShell": {
       "memberCount": "{count} Mitglied | {count} Mitglieder",
       "supporterCount": "{count} Unterstützer | {count} Unterstützer",
@@ -3351,6 +3367,27 @@
       "created_at": "Erstellt am",
       "expires_at": "Gültig bis",
       "used_count": "Anzahl der Nutzungen"
+    },
+    "signage": {
+      "section": "Anzeigegeräte-Token",
+      "issue": "Token ausstellen",
+      "device_name": "Gerätename",
+      "device_placeholder": "z. B. Eingangsmonitor",
+      "empty": "Keine Token vorhanden",
+      "issued_title": "Geräte-Token ausgestellt",
+      "no_expiry": "Unbefristet",
+      "inactive": "Widerrufen",
+      "reissue_confirm": "Es wird ein neuer Link ausgestellt und dieses Token widerrufen. Fortfahren?",
+      "revoke_confirm": "Dieses Token widerrufen?",
+      "issue_success": "Token ausgestellt",
+      "issue_failed": "Token konnte nicht ausgestellt werden",
+      "reissue_success": "Token neu ausgestellt",
+      "reissue_failed": "Token konnte nicht neu ausgestellt werden",
+      "revoke_success": "Token widerrufen",
+      "revoke_failed": "Token konnte nicht widerrufen werden",
+      "name_required": "Gerätenamen eingeben",
+      "token_label": "Token zur Einrichtung am Gerät",
+      "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell"
     }
   },
   "signage": {
@@ -3396,5 +3433,28 @@
       "ORGANIZATION": "Organisationen",
       "ACTIVITY": "Aktivitätsberichte"
     }
+  },
+  "inviteReissue": {
+    "title": "Anfragen für eine neue Einladung",
+    "description": "Anfragen von Personen, deren Einladung abgelaufen ist. Bei einer erneuten Einladung wird eine neue Einladung (7 Tage gültig) ausgestellt und die Person benachrichtigt.",
+    "empty": "Keine Anfragen für eine neue Einladung",
+    "requested_at": "Angefragt am",
+    "role": "Rolle",
+    "reissue": "Erneut einladen",
+    "decline": "Ablehnen",
+    "decline_confirm_title": "Diese Anfrage ablehnen?",
+    "decline_confirm_message": "Sie lehnen die Anfrage von {name} ab. Die Person wird benachrichtigt.",
+    "reissued": "{name} wurde erneut eingeladen",
+    "already_member": "Die Person ist bereits beigetreten, die Anfrage wurde abgeschlossen",
+    "declined": "Anfrage abgelehnt",
+    "already_handled": "Diese Anfrage wurde bereits bearbeitet. Die Liste wurde aktualisiert",
+    "requester_unavailable": "Die Person kann derzeit nicht beitreten und kann nicht erneut eingeladen werden. Bitte lehnen Sie ab",
+    "activation_failed": "Die neue Einladung konnte nicht aktiviert werden. Bitte versuchen Sie es später erneut",
+    "forbidden": "Sie haben keine Berechtigung, Anfragen für eine neue Einladung zu bearbeiten",
+    "load_error": "Anfragen für eine neue Einladung konnten nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "load_more": "Mehr anzeigen",
+    "reissue_context": "erneut einladen",
+    "decline_context": "Anfrage für eine neue Einladung ablehnen"
   }
 }

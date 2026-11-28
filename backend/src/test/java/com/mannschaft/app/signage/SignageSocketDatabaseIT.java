@@ -140,7 +140,7 @@ class SignageSocketDatabaseIT extends SignageSocketIntegrationFixture {
             statement.execute("LOCK TABLES signage_access_tokens WRITE");
             try {
                 var headers = new StompHeaders();
-                headers.set("X-Signage-Token", token.getToken());
+                headers.set("X-Signage-Token", token.plaintext());
                 headers.set("X-Test-Connection-Marker", marker);
                 var handshake = new WebSocketHttpHeaders();
                 handshake.setOrigin("http://localhost:3000");
@@ -194,19 +194,19 @@ class SignageSocketDatabaseIT extends SignageSocketIntegrationFixture {
     }
     @Test
     void AC6_publisherの旧RRsnapshotでも失効commit後の独立資格判定は拒否する() throws Exception {
-        Inbox revoked = subscribe(connect("/ws", token.getToken(), null, null), emergency());
-        Inbox control = subscribe(connect("/ws/signage", otherToken.getToken(), null, null), emergency());
+        Inbox revoked = subscribe(connect("/ws", token.plaintext(), null, null), emergency());
+        Inbox control = subscribe(connect("/ws/signage", otherToken.plaintext(), null, null), emergency());
         TransactionTemplate outer = new TransactionTemplate(transactions);
         outer.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         outer.executeWithoutResult(status -> {
-            assertThat(accessReader.authenticate(token.getToken(), "127.0.0.1")).isPresent();
+            assertThat(accessReader.authenticate(token.plaintext(), "127.0.0.1")).isPresent();
             assertThat(((Number) em.createNativeQuery("SELECT CASE WHEN is_active THEN 1 ELSE 0 END FROM signage_access_tokens WHERE id=:id")
-                    .setParameter("id", token.getId()).getSingleResult()).intValue()).isEqualTo(1);
+                    .setParameter("id", token.id()).getSingleResult()).intValue()).isEqualTo(1);
             CompletableFuture.runAsync(() -> mutateToken("isActive", false)).join();
             assertThat(((Number) em.createNativeQuery("SELECT CASE WHEN is_active THEN 1 ELSE 0 END FROM signage_access_tokens WHERE id=:id")
-                    .setParameter("id", token.getId()).getSingleResult()).intValue())
+                    .setParameter("id", token.id()).getSingleResult()).intValue())
                     .as("publisher側のRRは失効前のsnapshotを保持").isEqualTo(1);
-            assertThat(accessReader.permits(token.getId(), screen.getId(), "127.0.0.1"))
+            assertThat(accessReader.permits(token.id(), screen.getId(), "127.0.0.1"))
                     .as("同じthread内の資格照合も旧RRへ参加しない").isFalse();
             try {
                 assertDelivery(control, revoked);
@@ -222,7 +222,7 @@ class SignageSocketDatabaseIT extends SignageSocketIntegrationFixture {
         boolean previous = statistics.isStatisticsEnabled();
         statistics.setStatisticsEnabled(true);
         try {
-            var session = connect("/ws", token.getToken(), null, null);
+            var session = connect("/ws", token.plaintext(), null, null);
             Inbox device = subscribe(session, emergency());
             long before = projectionQueries(statistics);
             String marker = UUID.randomUUID().toString();

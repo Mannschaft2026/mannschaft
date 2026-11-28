@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "获取权限信息失败，请稍后重新加载",
-      "forbidden": "只有本团队成员才能使用技能与资格",
       "mineTab": "我的技能与资格",
       "categoriesReloadFailed": "重新加载分类失败"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "服务器发生错误",
     "server_retry": "请稍后再试。",
+    "server_multiple": "发生了 {count} 个服务器错误",
     "rate_limited": "操作过于频繁",
     "rate_limited_detail": "短时间内操作过于频繁。请稍等片刻后再试。",
     "rate_limited_retry_after": "短时间内操作过于频繁。请约 {seconds} 秒后再试。",
@@ -460,6 +460,10 @@
     "AUTH_010": "当前密码不正确",
     "AUTH_011": "尚未设置密码",
     "AUTH_044": "请求过于频繁，请稍后再试",
+    "SURVEY_014": "您没有发送提醒的权限",
+    "SURVEY_015": "距上次提醒时间过短，暂时无法再次提醒",
+    "SURVEY_016": "已达到提醒次数上限",
+    "INVALID_SURVEY_STATUS": "当前问卷状态下无法发送提醒",
     "SURVEY_023": "匿名问卷无法启用团队明细",
     "SCHEDULE_KEEP_001": "未找到暂存",
     "SCHEDULE_KEEP_002": "请输入标题",
@@ -1472,13 +1476,21 @@
     "load_more": "加载更多"
   },
   "teamShiftSettings": {
-    "title": "排班提醒设置",
-    "description": "设置在希望提交截止日期前的提醒通知时间",
+    "title": "排班设置",
+    "description": "设置在希望提交截止日期前的提醒通知时间，以及副管理员的查看权限",
     "reminder48h": "提前48小时提醒",
     "reminder24h": "提前24小时提醒",
     "reminder12h": "提前12小时提醒（将来对应）",
     "atLeastOneRequired": "请至少启用一个提醒",
-    "saved": "设置已保存"
+    "saved": "设置已保存",
+    "deputyViewTitle": "副管理员的查看权限",
+    "deputyViewDescription": "设置未通过权限组获得“管理排班”权限的副管理员是否可以查看排班信息。他们仍然不能创建、编辑、发布、分配或审批。",
+    "deputyShiftView": "允许查看排班信息",
+    "deputyShiftViewHint": "可以查看未发布的排班表、分配、他人的换班/变更申请、希望列表、管理员版 PDF 导出以及仪表盘上的待处理事项。",
+    "deputyHourlyRateView": "允许查看其他成员的时薪",
+    "deputyHourlyRateViewHint": "可以在时薪设置页面查看其他成员的时薪（不能登记或更改）。",
+    "deputyHourlyRateAdminOnly": "此开关只有管理员可以更改。",
+    "readOnlyNotice": "管理员和拥有“管理排班”权限的副管理员可以更改这些设置。时薪的查看权限只有管理员可以更改。"
   },
   "corkboard": {
     "pin": "固定",
@@ -1970,6 +1982,10 @@
       "downloadLabel": "下载 {format}（{type}）"
     },
     "menu": "菜单",
+    "scopeNotFound": {
+      "title": "未找到",
+      "body": "无法显示您要查看的页面。"
+    },
     "scopeShell": {
       "memberCount": "成员 {count} 人",
       "supporterCount": "支持者 {count} 人",
@@ -3351,6 +3367,27 @@
       "created_at": "生成时间",
       "expires_at": "有效期限",
       "used_count": "使用次数"
+    },
+    "signage": {
+      "section": "显示终端令牌",
+      "issue": "发行令牌",
+      "device_name": "终端名称",
+      "device_placeholder": "例如：入口显示屏",
+      "empty": "暂无令牌",
+      "issued_title": "已发行显示终端令牌",
+      "no_expiry": "无期限",
+      "inactive": "已失效",
+      "reissue_confirm": "将发行新链接并使此令牌失效。是否继续？",
+      "revoke_confirm": "要使此令牌失效吗？",
+      "issue_success": "已发行令牌",
+      "issue_failed": "发行令牌失败",
+      "reissue_success": "已重新发行令牌",
+      "reissue_failed": "重新发行令牌失败",
+      "revoke_success": "已使令牌失效",
+      "revoke_failed": "使令牌失效失败",
+      "name_required": "请输入终端名称",
+      "token_label": "需在终端上设置的令牌",
+      "reissue_revoke_failed": "新令牌已发行，但旧令牌失效失败。请手动使旧令牌失效"
     }
   },
   "signage": {
@@ -3396,5 +3433,28 @@
       "ORGANIZATION": "组织",
       "ACTIVITY": "活动记录"
     }
+  },
+  "inviteReissue": {
+    "title": "重新邀请请求",
+    "description": "邀请已过期的用户提出的请求。重新邀请后将发出新的邀请（有效期 7 天）并通知对方。",
+    "empty": "没有重新邀请请求",
+    "requested_at": "请求时间",
+    "role": "加入角色",
+    "reissue": "重新邀请",
+    "decline": "暂不处理",
+    "decline_confirm_title": "要拒绝这个请求吗？",
+    "decline_confirm_message": "将拒绝 {name} 的重新邀请请求，并通知对方。",
+    "reissued": "已重新邀请 {name}",
+    "already_member": "对方已加入，请求已完成",
+    "declined": "已拒绝重新邀请请求",
+    "already_handled": "该请求已被处理，列表已更新",
+    "requester_unavailable": "该用户目前无法加入，无法重新邀请。请选择拒绝",
+    "activation_failed": "无法启用新的邀请，请稍后再试",
+    "forbidden": "您没有处理重新邀请请求的权限",
+    "load_error": "无法获取重新邀请请求",
+    "retry": "重试",
+    "load_more": "查看更多",
+    "reissue_context": "重新邀请",
+    "decline_context": "拒绝重新邀请请求"
   }
 }

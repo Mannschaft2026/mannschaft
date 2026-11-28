@@ -1,6 +1,7 @@
 package com.mannschaft.app.signage;
 
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.entity.SignageScreenEntity;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
@@ -55,6 +56,7 @@ import static org.awaitility.Awaitility.await;
 abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationTest {
     @Autowired SignageScreenRepository screens;
     @Autowired SignageAccessTokenRepository tokens;
+    @Autowired SecretTokenVault vault;
     @Autowired SignageWebSocketPublisher publisher;
     @Autowired SimpleBrokerMessageHandler broker;
     @Autowired SimpMessagingTemplate messaging;
@@ -72,8 +74,8 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
     Long teamId;
     Long organizationId;
     SignageScreenEntity screen;
-    SignageAccessTokenEntity token;
-    SignageAccessTokenEntity otherToken;
+    SocketToken token;
+    SocketToken otherToken;
 
     @BeforeEach
     void fixture() {
@@ -100,11 +102,19 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
         });
     }
 
-    SignageAccessTokenEntity issueToken(Long screenId) {
+    SocketToken issueToken(Long screenId) {
+        var issued = vault.issueBase64Url();
         var saved = tokens.saveAndFlush(SignageAccessTokenEntity.builder().screenId(screenId)
-                .name("専用capability").token(UUID.randomUUID().toString()).createdBy(910001L).build());
+                .name("専用capability").tokenHash(issued.hash()).createdBy(910001L).build());
         tokenIds.add(saved.getId());
-        return saved;
+        return new SocketToken(saved.getId(), issued.plaintext());
+    }
+
+    record SocketToken(Long id, String plaintext) {
+        @Override
+        public String toString() {
+            return "SocketToken[redacted]";
+        }
     }
 
     @AfterEach
@@ -160,7 +170,7 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
         if (!List.of("isActive", "expiredAt", "allowedIps").contains(property)) throw new IllegalArgumentException();
         new TransactionTemplate(transactions).executeWithoutResult(status -> em.createQuery(
                 "update SignageAccessTokenEntity set " + property + "=:value where id=:id")
-                .setParameter("value", value).setParameter("id", token.getId()).executeUpdate());
+                .setParameter("value", value).setParameter("id", token.id()).executeUpdate());
     }
 
     String emergency() {

@@ -1,7 +1,10 @@
 package com.mannschaft.app.signage.service;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.token.IssuedToken;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.signage.SignageErrorCode;
 import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.entity.SignageScreenEntity;
@@ -17,8 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.UUID;
-import com.mannschaft.app.common.token.PlaintextTokenDebt;
 
 /**
  * デジタルサイネージ アクセストークン管理サービス。
@@ -33,6 +34,7 @@ public class SignageAccessTokenService {
     private final SignageAccessTokenRepository tokenRepository;
     private final SignageScreenRepository screenRepository;
     private final AccessControlService accessControlService;
+    private final SecretTokenVault vault;
 
     // ========================================
     // DTO 定義
@@ -53,17 +55,25 @@ public class SignageAccessTokenService {
     ) {}
 
     /**
-     * トークンレスポンス DTO。
+     * トークン一覧・参照用レスポンス DTO。平文トークンは含まない（保存しているのはハッシュだけ）。
      */
     public record SignageAccessTokenResponse(
             Long id,
             Long screenId,
-            String token,
             String name,
             Boolean isActive,
             List<String> allowedIps,
             LocalDateTime expiredAt,
             LocalDateTime createdAt
+    ) {}
+
+    /**
+     * トークン発行レスポンス DTO。平文トークンはこの応答でだけ一度返す（再表示はできない）。
+     * 一覧と同じ項目を {@link JsonUnwrapped} で平らに合成する（日時などの宣言を重複させない）。
+     */
+    public record SignageAccessTokenIssuedResponse(
+            String token,
+            @JsonUnwrapped SignageAccessTokenResponse info
     ) {}
 
     // ========================================
@@ -72,16 +82,15 @@ public class SignageAccessTokenService {
 
     /**
      * アクセストークンを発行する。
-     * UUID.randomUUID() でトークン文字列を生成し、DBに永続化する。
+     * 金庫で乱数トークンを生成し、SHA-256 ハッシュだけを DBに永続化する。平文はこの応答でだけ返す。
      *
      * @param screenId  画面ID
      * @param createdBy 発行者ユーザーID
      * @param req       発行リクエスト
-     * @return 発行したトークンレスポンス
+     * @return 発行したトークンレスポンス（平文入り。この応答でだけ返る）
      */
-    @PlaintextTokenDebt(cmp = "CMP-260826-1457")
     @Transactional
-    public SignageAccessTokenResponse issueToken(Long screenId, Long createdBy, IssueSignageTokenRequest req) {
+    public SignageAccessTokenIssuedResponse issueToken(Long screenId, Long createdBy, IssueSignageTokenRequest req) {
         // 画面の存在確認
         SignageScreenEntity screen = screenRepository.findByIdAndDeletedAtIsNull(screenId)
                 .orElseThrow(() -> new BusinessException(SignageErrorCode.SIGNAGE_001));
@@ -89,15 +98,15 @@ public class SignageAccessTokenService {
         // 認可: 当該画面スコープの ADMIN/DEPUTY_ADMIN のみトークン発行可能
         accessControlService.checkAdminOrAbove(createdBy, screen.getScopeId(), screen.getScopeType());
 
-        // UUID v4 トークン生成
-        String token = UUID.randomUUID().toString();
+        // 乱数トークン生成（平文は応答にだけ載せ、保存するのはハッシュのみ）
+        IssuedToken issuedToken = vault.issueBase64Url();
 
         // 許可IPリストをJSON文字列に変換（簡易実装: JSON配列形式）
         String allowedIpsJson = buildAllowedIpsJson(req.allowedIps());
 
         SignageAccessTokenEntity entity = SignageAccessTokenEntity.builder()
                 .screenId(screenId)
-                .token(token)
+                .tokenHash(issuedToken.hash())
                 .name(req.name())
                 .createdBy(createdBy)
                 .allowedIps(allowedIpsJson)
@@ -106,7 +115,7 @@ public class SignageAccessTokenService {
 
         SignageAccessTokenEntity saved = tokenRepository.save(entity);
         log.info("サイネージトークン発行: id={}, screenId={}, name={}", saved.getId(), screenId, req.name());
-        return toResponse(saved);
+        return new SignageAccessTokenIssuedResponse(issuedToken.plaintext(), toResponse(saved));
     }
 
     /**
@@ -145,7 +154,7 @@ public class SignageAccessTokenService {
     }
 
     /**
-     * トークン文字列を検証し、有効なトークンエンティティを返す。
+     * トークン文字列（平文）を検証し、有効なトークンエンティティを返す。ハッシュで照合する。
      *
      * <p>受け付けるのは「存在し」「無効化されておらず（{@code isActive=true}）」
      * 「有効期限を過ぎていない」トークンのみである。いずれの条件を満たさない場合も
@@ -156,7 +165,7 @@ public class SignageAccessTokenService {
      */
     public SignageAccessTokenEntity validateToken(String token) {
         // isActive=true のトークンを取得
-        SignageAccessTokenEntity entity = tokenRepository.findByTokenAndIsActiveTrue(token)
+        SignageAccessTokenEntity entity = tokenRepository.findByTokenHashAndIsActiveTrue(vault.hash(token))
                 .orElseThrow(() -> new BusinessException(SignageErrorCode.SIGNAGE_002));
 
         // 有効期限が満了したトークンは受け付けない（発行時に指定された期限を entity から判定する）
@@ -221,7 +230,6 @@ public class SignageAccessTokenService {
         return new SignageAccessTokenResponse(
                 e.getId(),
                 e.getScreenId(),
-                e.getToken(),
                 e.getName(),
                 e.getIsActive(),
                 ips,

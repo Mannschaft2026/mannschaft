@@ -1,6 +1,7 @@
 package com.mannschaft.app.signage.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
 import org.junit.jupiter.api.Test;
 
@@ -83,9 +84,10 @@ class SignageSocketAccessReaderTest {
         assertThat(reader.authenticate(null, "127.0.0.1")).isEmpty();
         assertThat(reader.authenticate(" ", "127.0.0.1")).isEmpty();
         verifyNoInteractions(tokens);
-        String raw = "1c147f22-624b-40d9-975c-6ef215bc22e4";
-        when(tokens.findSocketAccessByToken(raw)).thenReturn(Optional.of(new SignageSocketAccess(1L, 2L, (LocalDateTime) null, null)));
-        assertThat(reader.authenticate(raw, "127.0.0.1")).contains(new SignageSocketAccess(1L, 2L, (LocalDateTime) null, null));
-        verify(tokens).findSocketAccessByToken(raw);
+        var issued = new SecretTokenVault().issueBase64Url();
+        var projection = new SignageSocketAccess(1L, 2L, (LocalDateTime) null, null);
+        when(tokens.findSocketAccessByTokenHash(issued.hash())).thenReturn(Optional.of(projection));
+        assertThat(reader.authenticate(issued.plaintext(), "127.0.0.1")).contains(projection);
+        verify(tokens).findSocketAccessByTokenHash(issued.hash());
     }
 }
