@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "権限情報の取得に失敗しました。時間をおいて再読み込みしてください",
-      "forbidden": "このチームのメンバーのみ、スキル・資格を利用できます",
       "mineTab": "自分のスキル・資格",
       "categoriesReloadFailed": "カテゴリの再取得に失敗しました"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "サーバーエラーが発生しました",
     "server_retry": "しばらく時間をおいて再度お試しください。",
+    "server_multiple": "{count}件のサーバーエラーが発生しました",
     "rate_limited": "操作が集中しています",
     "rate_limited_detail": "短時間に操作が集中しました。しばらく待ってから再度お試しください。",
     "rate_limited_retry_after": "短時間に操作が集中しました。約 {seconds} 秒後に再度お試しください。",
@@ -460,6 +460,10 @@
     "AUTH_010": "現在のパスワードが正しくありません",
     "AUTH_011": "パスワードがまだ設定されていません",
     "AUTH_044": "リクエストが集中しています。しばらく時間をおいて再試行してください",
+    "SURVEY_014": "督促する権限がありません",
+    "SURVEY_015": "前回の督促から時間が経っていないため、まだ督促できません",
+    "SURVEY_016": "督促の上限回数に達しています",
+    "INVALID_SURVEY_STATUS": "このアンケートの状態では督促できません",
     "SURVEY_023": "匿名アンケートではチーム別内訳を有効化できません",
     "SCHEDULE_KEEP_001": "キープが見つかりません",
     "SCHEDULE_KEEP_002": "タイトルを入力してください",
@@ -1197,7 +1201,8 @@
           "step3": "既読にするとベルのバッジも0になります"
         }
       }
-    }
+    },
+    "settingsTitle": "通知設定"
   },
   "project": {
     "back_label": "プロジェクト一覧",
@@ -1471,13 +1476,21 @@
     "load_more": "もっと読み込む"
   },
   "teamShiftSettings": {
-    "title": "シフトリマインド設定",
-    "description": "希望提出期限前のリマインド通知タイミングを設定します",
+    "title": "シフト設定",
+    "description": "希望提出期限前のリマインド通知タイミングと、副管理者への閲覧許可を設定します",
     "reminder48h": "48時間前リマインド",
     "reminder24h": "24時間前リマインド",
     "reminder12h": "12時間前リマインド（将来対応）",
     "atLeastOneRequired": "少なくとも1つのリマインドを有効にしてください",
-    "saved": "設定を保存しました"
+    "saved": "設定を保存しました",
+    "deputyViewTitle": "副管理者への閲覧許可",
+    "deputyViewDescription": "権限グループで「シフトの管理」を付与されていない副管理者に、閲覧だけを許すかどうかを設定します。作成・編集・公開・割当・承認などの操作は許可されません。",
+    "deputyShiftView": "シフト情報の閲覧を許可",
+    "deputyShiftViewHint": "未公開のシフト表・割当・他人の交代／変更依頼・希望一覧・PDF の管理者出力・ダッシュボードの要対応を表示できます。",
+    "deputyHourlyRateView": "他メンバーの時給の閲覧を許可",
+    "deputyHourlyRateViewHint": "チーム設定の時給設定画面で、他メンバーの時給を表示できます（登録・変更はできません）。",
+    "deputyHourlyRateAdminOnly": "この切替は管理者だけが変更できます。",
+    "readOnlyNotice": "この設定は管理者と「シフトの管理」権限を持つ副管理者が変更できます。時給の閲覧許可は管理者だけが変更できます。"
   },
   "corkboard": {
     "pin": "ピン止めする",
@@ -1971,6 +1984,10 @@
     "menu": "メニュー",
     "moreActions": "その他の操作",
     "openNavigation": "ナビゲーションを開く",
+    "scopeNotFound": {
+      "title": "見つかりません",
+      "body": "お探しのページは表示できません。"
+    },
     "scopeShell": {
       "memberCount": "メンバー {count}人",
       "supporterCount": "サポーター {count}人",
@@ -3350,6 +3367,27 @@
       "created_at": "発行日時",
       "expires_at": "有効期限",
       "used_count": "利用回数"
+    },
+    "signage": {
+      "section": "表示端末トークン",
+      "issue": "トークン発行",
+      "device_name": "端末名",
+      "device_placeholder": "例: エントランスモニター",
+      "empty": "トークンがありません",
+      "issued_title": "表示端末用トークンを発行しました",
+      "no_expiry": "無期限",
+      "inactive": "無効",
+      "reissue_confirm": "新しいリンクを発行し、このトークンを無効にします。よろしいですか？",
+      "revoke_confirm": "このトークンを無効化しますか？",
+      "issue_success": "トークンを発行しました",
+      "issue_failed": "トークンの発行に失敗しました",
+      "reissue_success": "トークンを再発行しました",
+      "reissue_failed": "トークンの再発行に失敗しました",
+      "revoke_success": "トークンを無効化しました",
+      "revoke_failed": "トークンの無効化に失敗しました",
+      "name_required": "端末名を入力してください",
+      "token_label": "端末に設定するトークン",
+      "reissue_revoke_failed": "新しいトークンは発行済みですが、旧トークンの無効化に失敗しました。旧トークンを手動で無効化してください"
     }
   },
   "globalSearch": {
@@ -3381,5 +3419,28 @@
       "ORGANIZATION": "組織",
       "ACTIVITY": "活動記録"
     }
+  },
+  "inviteReissue": {
+    "title": "再招待の依頼",
+    "description": "招待の期限が切れた方からの再招待の依頼です。再招待すると新しい招待（7日間有効）が発行され、本人に通知されます。",
+    "empty": "再招待の依頼はありません",
+    "requested_at": "依頼日時",
+    "role": "参加ロール",
+    "reissue": "再招待する",
+    "decline": "見送る",
+    "decline_confirm_title": "再招待を見送りますか？",
+    "decline_confirm_message": "{name} さんの再招待の依頼を見送ります。本人にはその旨が通知されます。",
+    "reissued": "{name} さんを再招待しました",
+    "already_member": "すでに参加済みのため、依頼を完了しました",
+    "declined": "再招待を見送りました",
+    "already_handled": "この依頼はすでに対応済みです。一覧を更新しました",
+    "requester_unavailable": "この方は現在参加できない状態のため、再招待できません。見送ってください",
+    "activation_failed": "再招待を有効にできませんでした。しばらくしてからもう一度お試しください",
+    "forbidden": "再招待の依頼を扱う権限がありません",
+    "load_error": "再招待の依頼を取得できませんでした",
+    "retry": "再試行",
+    "load_more": "もっと見る",
+    "reissue_context": "再招待",
+    "decline_context": "再招待を見送る操作"
   }
 }

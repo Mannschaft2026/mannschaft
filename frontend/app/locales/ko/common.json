@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "권한 정보를 불러오지 못했습니다. 잠시 후 다시 불러오세요",
-      "forbidden": "이 팀의 멤버만 스킬·자격을 이용할 수 있습니다",
       "mineTab": "내 스킬·자격",
       "categoriesReloadFailed": "카테고리를 다시 불러오지 못했습니다"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "서버 오류가 발생했습니다",
     "server_retry": "잠시 후 다시 시도해 주세요.",
+    "server_multiple": "서버 오류가 {count}건 발생했습니다",
     "rate_limited": "요청이 너무 많습니다",
     "rate_limited_detail": "짧은 시간에 요청이 너무 많았습니다. 잠시 기다린 후 다시 시도해 주세요.",
     "rate_limited_retry_after": "짧은 시간에 요청이 너무 많았습니다. 약 {seconds}초 후에 다시 시도해 주세요.",
@@ -460,6 +460,10 @@
     "AUTH_010": "현재 비밀번호가 올바르지 않습니다",
     "AUTH_011": "아직 비밀번호가 설정되지 않았습니다",
     "AUTH_044": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요",
+    "SURVEY_014": "독촉을 보낼 권한이 없습니다",
+    "SURVEY_015": "최근 독촉을 보냈으므로 아직 다시 보낼 수 없습니다",
+    "SURVEY_016": "독촉 횟수 한도에 도달했습니다",
+    "INVALID_SURVEY_STATUS": "현재 설문 상태에서는 독촉을 보낼 수 없습니다",
     "SURVEY_023": "익명 설문에서는 팀별 내역을 활성화할 수 없습니다",
     "SCHEDULE_KEEP_001": "킵을 찾을 수 없습니다",
     "SCHEDULE_KEEP_002": "제목을 입력해 주세요",
@@ -1197,7 +1201,8 @@
           "step3": "읽음 처리하면 벨 배지도 0이 됩니다"
         }
       }
-    }
+    },
+    "settingsTitle": "알림 설정"
   },
   "project": {
     "back_label": "프로젝트 목록",
@@ -1471,13 +1476,21 @@
     "load_more": "더 불러오기"
   },
   "teamShiftSettings": {
-    "title": "시프트 리마인드 설정",
-    "description": "희망 제출 기한 전 리마인드 알림 타이밍을 설정합니다",
+    "title": "시프트 설정",
+    "description": "희망 제출 기한 전 리마인드 알림 타이밍과 부관리자 열람 허용을 설정합니다",
     "reminder48h": "48시간 전 리마인드",
     "reminder24h": "24시간 전 리마인드",
     "reminder12h": "12시간 전 리마인드（추후 대응）",
     "atLeastOneRequired": "적어도 하나의 리마인드를 활성화해 주세요",
-    "saved": "설정이 저장되었습니다"
+    "saved": "설정이 저장되었습니다",
+    "deputyViewTitle": "부관리자 열람 허용",
+    "deputyViewDescription": "권한 그룹으로 \"근무 시프트 관리\"를 부여받지 않은 부관리자에게 시프트 정보 열람을 허용할지 설정합니다. 작성·편집·공개·배정·승인 등의 조작은 허용되지 않습니다.",
+    "deputyShiftView": "시프트 정보 열람 허용",
+    "deputyShiftViewHint": "비공개 시프트표, 배정, 다른 사람의 교대/변경 요청, 희망 목록, 관리자용 PDF 출력, 대시보드의 처리 필요 항목을 볼 수 있습니다.",
+    "deputyHourlyRateView": "다른 멤버의 시급 열람 허용",
+    "deputyHourlyRateViewHint": "시급 설정 화면에서 다른 멤버의 시급을 볼 수 있습니다(등록·변경은 불가).",
+    "deputyHourlyRateAdminOnly": "이 설정은 관리자만 변경할 수 있습니다.",
+    "readOnlyNotice": "이 설정은 관리자와 \"근무 시프트 관리\" 권한을 가진 부관리자가 변경할 수 있습니다. 시급 열람 허용은 관리자만 변경할 수 있습니다."
   },
   "corkboard": {
     "pin": "고정하기",
@@ -1969,6 +1982,10 @@
       "downloadLabel": "{format} 다운로드（{type}）"
     },
     "menu": "메뉴",
+    "scopeNotFound": {
+      "title": "찾을 수 없습니다",
+      "body": "요청하신 페이지를 표시할 수 없습니다."
+    },
     "scopeShell": {
       "memberCount": "멤버 {count}명",
       "supporterCount": "서포터 {count}명",
@@ -3350,6 +3367,27 @@
       "created_at": "발급 일시",
       "expires_at": "유효 기간",
       "used_count": "사용 횟수"
+    },
+    "signage": {
+      "section": "표시 단말 토큰",
+      "issue": "토큰 발급",
+      "device_name": "단말 이름",
+      "device_placeholder": "예: 현관 모니터",
+      "empty": "토큰이 없습니다",
+      "issued_title": "표시 단말용 토큰을 발급했습니다",
+      "no_expiry": "무기한",
+      "inactive": "무효",
+      "reissue_confirm": "새 링크를 발급하고 이 토큰을 무효로 합니다. 계속하시겠습니까?",
+      "revoke_confirm": "이 토큰을 무효화하시겠습니까?",
+      "issue_success": "토큰을 발급했습니다",
+      "issue_failed": "토큰 발급에 실패했습니다",
+      "reissue_success": "토큰을 재발급했습니다",
+      "reissue_failed": "토큰 재발급에 실패했습니다",
+      "revoke_success": "토큰을 무효화했습니다",
+      "revoke_failed": "토큰 무효화에 실패했습니다",
+      "name_required": "단말 이름을 입력하세요",
+      "token_label": "단말에 설정할 토큰",
+      "reissue_revoke_failed": "새 토큰은 발급되었지만 이전 토큰의 무효화에 실패했습니다. 이전 토큰을 직접 무효화해 주세요"
     }
   },
   "globalSearch": {
@@ -3381,5 +3419,28 @@
       "ORGANIZATION": "조직",
       "ACTIVITY": "활동 기록"
     }
+  },
+  "inviteReissue": {
+    "title": "재초대 요청",
+    "description": "초대 기간이 만료된 분들의 요청입니다. 재초대하면 새 초대(7일간 유효)가 발급되고 본인에게 알림이 갑니다.",
+    "empty": "재초대 요청이 없습니다",
+    "requested_at": "요청 일시",
+    "role": "참여 역할",
+    "reissue": "재초대",
+    "decline": "거절",
+    "decline_confirm_title": "이 요청을 거절하시겠습니까?",
+    "decline_confirm_message": "{name} 님의 재초대 요청을 거절합니다. 본인에게 알림이 갑니다.",
+    "reissued": "{name} 님을 재초대했습니다",
+    "already_member": "이미 참여한 분이라 요청을 완료했습니다",
+    "declined": "재초대 요청을 거절했습니다",
+    "already_handled": "이미 처리된 요청입니다. 목록을 갱신했습니다",
+    "requester_unavailable": "현재 참여할 수 없는 상태라 재초대할 수 없습니다. 거절해 주세요",
+    "activation_failed": "새 초대를 활성화하지 못했습니다. 잠시 후 다시 시도해 주세요",
+    "forbidden": "재초대 요청을 처리할 권한이 없습니다",
+    "load_error": "재초대 요청을 불러오지 못했습니다",
+    "retry": "다시 시도",
+    "load_more": "더 보기",
+    "reissue_context": "재초대",
+    "decline_context": "재초대 요청 거절"
   }
 }

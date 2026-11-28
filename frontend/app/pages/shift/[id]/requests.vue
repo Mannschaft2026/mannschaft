@@ -6,6 +6,8 @@ import type {
   ShiftPreference,
 } from '~/types/shift'
 import { preferenceToI18nKey } from '~/utils/shiftPreference'
+import dayjs from 'dayjs'
+import { useTeamMembers } from '~/composables/team/useTeamMembers'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -14,7 +16,28 @@ const route = useRoute()
 const teamStore = useTeamStore()
 const { getSchedule } = useShiftApi()
 const { listRequests, getRequestSummary } = useShiftRequestApi()
+const { handleApiError } = useErrorHandler()
 const { warn } = useNotification()
+const { getAllMembers } = useTeamMembers()
+
+/** userId → 表示名（GET /teams/{slug}/members/all）。引けなかったときは「不明なメンバー」を出す */
+const memberNames = ref<Map<number, string>>(new Map())
+function memberName(userId: number): string {
+  return memberNames.value.get(userId) ?? t('shift.requests.unknownMember')
+}
+
+async function loadMemberNames() {
+  const slug = teamStore.myTeams.find(tm => tm.id === schedule.value?.teamId)?.slug
+  if (!slug) return
+  try {
+    const res = await getAllMembers(slug)
+    memberNames.value = new Map(res.data.map(m => [m.userId, m.displayName]))
+  } catch (error) {
+    // 表示名が引けなくても希望一覧は使える。名前は「不明なメンバー」で代替し、失敗は通知する
+    memberNames.value = new Map()
+    handleApiError(error)
+  }
+}
 
 const scheduleId = computed(() => Number(route.params.id))
 
@@ -26,28 +49,13 @@ const requests = ref<ShiftRequestResponse[]>([])
 const summary = ref<ShiftRequestSummaryResponse | null>(null)
 const loading = ref(false)
 
-// このページの参照系 API（希望一覧・サマリー）は BE 側で ADMIN/DEPUTY_ADMIN 限定。
-// 一般メンバーの直リンク・ブックマーク到達を塞ぐため、権限確定時点で詳細ページへ戻す。
-const canManage = computed(() => {
-  if (!schedule.value) return false
-  return teamStore.myTeams.some(
-    (t) =>
-      t.id === schedule.value!.teamId &&
-      (t.role === 'ADMIN' || t.role === 'SYSTEM_ADMIN' || t.role === 'DEPUTY_ADMIN'),
-  )
-})
-
-// 直リンク防御: 権限が確定した時点で管理者でなければ詳細ページへ戻す。
-watch(
-  [schedule, canManage],
-  () => {
-    if (schedule.value && !canManage.value) {
-      warn(t('shift.detail.accessDeniedRedirect'))
-      navigateTo(`/shift/${scheduleId.value}`)
-    }
-  },
-  { immediate: true },
+// このページの参照系 API（希望一覧・サマリー）は BE 側で閲覧権限が必須（CMP-261125-2114）。
+// 閲覧できるのは、チーム ADMIN・MANAGE_SHIFTS を持つ DEPUTY_ADMIN、およびシフト閲覧切替が ON のときの DEPUTY_ADMIN。
+// 判定は useShiftPermission に集約。SYSTEM_ADMIN は特別扱いしない。
+const permissionTeamSlug = computed(
+  () => teamStore.myTeams.find(tm => tm.id === schedule.value?.teamId)?.slug ?? null,
 )
+const { canViewShift, loadPermissions } = useShiftPermission(permissionTeamSlug, { autoLoad: false })
 
 /** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
 const loadError = ref<unknown>(null)
@@ -57,10 +65,18 @@ async function load() {
   loadError.value = null
   try {
     schedule.value = await getSchedule(scheduleId.value)
-    if (!canManage.value) return
+    const perm = await loadPermissions()
+    if (!perm.ok) throw perm.error
+    // 一般メンバーの直リンク・ブックマーク到達を塞ぐため、権限確定時点で詳細ページへ戻す。
+    if (!canViewShift.value) {
+      warn(t('shift.detail.accessDeniedRedirect'))
+      await navigateTo(`/shift/${scheduleId.value}`)
+      return
+    }
     const [reqs, sum] = await Promise.all([
       listRequests(scheduleId.value),
       getRequestSummary(scheduleId.value),
+      loadMemberNames(),
     ])
     requests.value = reqs
     summary.value = sum
@@ -135,7 +151,8 @@ function summaryCount(pref: ShiftPreference): number {
 }
 
 function formatDate(dateStr: string): string {
-  const d = new Date(dateStr)
+  // 'YYYY-MM-DD' の new Date() は UTC 解釈で前日表示になり得るため、ローカル日付として解釈する
+  const d = dayjs(dateStr).toDate()
   const days = ['日', '月', '火', '水', '木', '金', '土']
   return `${d.getMonth() + 1}/${d.getDate()}(${days[d.getDay()] ?? ''})`
 }
@@ -154,11 +171,11 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
   <div class="mx-auto max-w-7xl px-4 py-6">
     <!-- ナビゲーション -->
     <div class="mb-4 flex items-center gap-2">
-      <BackButton :to="`/shift/${scheduleId}`" />
+      <BackButton :to="`/shift/${scheduleId}`" class="shrink-0 whitespace-nowrap" />
       <h1 class="text-xl font-bold text-surface-800 dark:text-surface-100">
         {{ schedule?.content.title ?? '...' }}
       </h1>
-      <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" />
+      <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" class="shrink-0 whitespace-nowrap" />
     </div>
 
     <DashboardErrorState
@@ -172,7 +189,7 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
 
     <template v-else>
       <!-- タブ -->
-      <ShiftDetailTabs :schedule-id="scheduleId" :team-id="schedule?.teamId ?? null" current="requests" />
+      <ShiftDetailTabs :schedule-id="scheduleId" :team-id="schedule?.teamId ?? null" current="requests" :status="schedule?.status ?? null" />
 
       <!-- サマリーカード -->
       <div v-if="summary" class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -239,9 +256,9 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
                 :key="userId"
                 class="border-t border-surface-100 dark:border-surface-700"
               >
-                <!-- ユーザー ID（実装注: 表示名は userStore 統合時に置換） -->
+                <!-- メンバー表示名 -->
                 <td class="sticky left-0 whitespace-nowrap bg-surface-0 px-3 py-2 font-medium dark:bg-surface-900">
-                  <span class="text-xs text-surface-500">UID:{{ userId }}</span>
+                  <span class="text-xs text-surface-500">{{ memberName(userId) }}</span>
                 </td>
                 <!-- 各日付のプリファレンス -->
                 <td

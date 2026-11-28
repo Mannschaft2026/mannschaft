@@ -15,7 +15,7 @@ import java.util.List;
  */
 @Getter
 @RequiredArgsConstructor(onConstructor_ = @JsonCreator)
-public class UpdateShiftSlotRequest {
+public class UpdateShiftSlotRequest implements StrictShiftRequest {
 
     private final LocalDate slotDate;
 
@@ -27,6 +27,7 @@ public class UpdateShiftSlotRequest {
 
     private final Integer requiredCount;
 
+    @Size(max = 200)
     private final List<Long> assignedUserIds;
 
     @Size(max = 200)

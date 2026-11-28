@@ -164,7 +164,7 @@ WARN/ERROR と例外スタックを保持する。個別ロガーの INFO/DEBUG 
 レベル変更を引き継いでも実行順に依存する。ログが無いことを検証する場合も、検査対象の
 レベルを明示し、意図せず低レベルの漏出を見逃す空虚な緑を避ける。
 
-MFA単発性能ITの補助観測は既存の計測区間外で採り、`[mfa-latency]` と同じpathKind・wall窓・PIDの `[mfa-resources]` にcurrent-thread CPU差分(ns)とJVM全体のGC回数・時間差分(ms)を記録する。採取窓はwall窓を外側から含み、未対応・無効・未取得は `-1`（0とは区別）とする。JMX設定・性能上限は変えない。CIでは別ファイル `mfa-resources.log` に回収し、shard0は既存case開始/終了行を利用してMFA中のみ1秒周期・最大240回、窓外は300秒周期の引数なし数値psを採る（監視は1秒待機の判定最大6000回・caseログ総読取1MiB。これは診断monitorの有限上限でありテスト上限時間は変更せず、採取上限到達は専用行へ明記する）。shard3の既存300秒観測は維持する。 shard5は初回即時・以後300秒待機で最大23回、最後の後は待機せず、psは5秒timeoutで未取得/非0を明記する（待機とtimeoutの合計上限6715秒、test/job上限は不変更）。psのtimeはプロセス累積・pcpuはlifetime平均・RSSは採取時点であり、既存class窓と時刻対応させても個別classへの厳密なCPU帰属やGC/DB原因を主張しない。
+MFA単発性能IT（AC-54）の合否は `PasswordEncoder#matches` の照合回数（8回ちょうど）で判定し、壁時計の閾値は持たない（CMP-261123-1434）。照合回数は `support/test/PasswordMatchCounter`（spring.factories の ContextCustomizerFactory で全テストコンテキストに一様・等価に載る計数ラッパー。呼び出しスレッド単位）で数え、`@MockitoSpyBean(PasswordEncoder)` は構成キーを1つ増やす（規約31のラチェット）ため使わない。所要時間は診断用に `[mfa-latency] pathKind=(all-mismatch|last-match) startEpochMillis=… endEpochMillis=… elapsedMillis=… pid=…`（上限値 `limitMillis` は出さない）として出力し、CIは `backend/scripts/run-ci-tests-with-observability.sh` の完全一致正規表現で `mfa-intervals.log` に回収する。出力形式を変えるときは収集側の正規表現を同時に直し、`backend/scripts/test_run_ci_observability_patterns.py`（出力側書式と収集側正規表現を実ファイルから突き合わせる）を緑にすること。補助観測は既存の計測区間外で採り、`[mfa-latency]` と同じpathKind・wall窓・PIDの `[mfa-resources]` にcurrent-thread CPU差分(ns)とJVM全体のGC回数・時間差分(ms)を記録する。採取窓はwall窓を外側から含み、未対応・無効・未取得は `-1`（0とは区別）とする。JMX設定・性能上限は変えない。CIでは別ファイル `mfa-resources.log` に回収し、shard0は既存case開始/終了行を利用してMFA中のみ1秒周期・最大240回、窓外は300秒周期の引数なし数値psを採る（監視は1秒待機の判定最大6000回・caseログ総読取1MiB。これは診断monitorの有限上限でありテスト上限時間は変更せず、採取上限到達は専用行へ明記する）。shard3の既存300秒観測は維持する。 shard5は初回即時・以後300秒待機で最大23回、最後の後は待機せず、psは5秒timeoutで未取得/非0を明記する（待機とtimeoutの合計上限6715秒、test/job上限は不変更）。psのtimeはプロセス累積・pcpuはlifetime平均・RSSは採取時点であり、既存class窓と時刻対応させても個別classへの厳密なCPU帰属やGC/DB原因を主張しない。
 
 ---
 
@@ -916,6 +916,20 @@ public void dispatch() { ... }
 適法な例外は同クラスの `ALLOWED` に理由付きで列挙し、
 検体テスト側で「その例外が実際に判定へ引っかかること（＝効いていない例外を残さないこと）」まで検証する。
 通知を `AFTER_COMMIT` へ移設する手順は `backend/.claudecode.md` §6.1 を参照。
+
+---
+
+## 9.7a テストが `roles` へ書くときは `RoleSeedSupport` 経由のみ — 番人あり
+
+test プロファイルは Flyway seed（`V2.014__seed_roles.sql`）が入らず、各 IT が `roles` 行を自作する。`roles` は**コミットされるとクラスをまたいで残る**ため、あるテストが本物と異なる priority（例: `ADMIN=100`・`MEMBER=5`・全ロール `99`）を commit したままにすると、同じ JVM で後から走る IT の実効ロール解決（`AccessControlService.hasRoleOrAbove`）が崩れ、**順序依存で落ちる**（CMP-261125-0612 / CMP-261126-0906）。
+
+- `roles` 行は `RoleSeedSupport.ensureCanonical(em | jdbc, name)` で用意する。seed と同じ priority（`RolePriority`）で upsert し、**既存の誤った行も正準値へ直す**（`INSERT IGNORE` や「あれば何もしない」は誤った行を温存するので不可）。
+- JPA で作る場合も priority は `RolePriority.priority(...)` か `RoleSeedSupport.priorityOf(...)` で渡す。数値直書き・変数は不可。
+- `roleRepository.deleteAll()` のように他クラスの `roles` 行を消さない。自分が作った行だけ後始末する。
+
+番人 `RolesPriorityLiteralGuardTest` が `src/test` を走査し、`RoleSeedSupport` 以外の `INSERT [IGNORE] INTO roles` / `REPLACE INTO roles` / `UPDATE roles`（文字列連結・テキストブロック含む）と、DB を使うテストでの非正準 priority の `RoleEntity` 生成を拒否する（Mockito だけの単体テストは対象外）。
+
+**`KNOWN_VIOLATIONS`**: 未移行の既存違反を理由付きで登録する負債の一覧。新規テストは登録で逃げず `ensureCanonical` を使うこと。登録できるのは「クラスに `@Transactional` が付き、ロールバックされて `roles` が残らない」もの（`R_ROLLBACK`。クラスレベル `@Transactional` の有無を番人が検証する）と、汚染の再現を意図したもの（`R_POLLUTE`）に限る。移行したら必ず登録を外す（存在しない・違反していない登録は番人が拒否する）。commit される書き込みは登録せず移行すること。
 
 ---
 

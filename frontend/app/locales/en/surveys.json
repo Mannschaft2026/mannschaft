@@ -59,6 +59,7 @@
       "draftHint": "You can add questions later. Save with just a title for now.",
       "successToast": "Survey created",
       "draftSuccessToast": "Saved as draft. Add questions and publish when ready.",
+      "publishFailedAfterCreate": "The draft was created, but publishing failed.",
       "failureToast": "Failed to create survey",
       "validation": {
         "titleRequired": "Please enter a title",
@@ -91,7 +92,10 @@
       },
       "teamBreakdownEnabled": "Aggregate by team",
       "teamBreakdownHint": "Aggregate responses per member team (organization distribution only).",
-      "teamBreakdownAnonymousConflict": "Team breakdown is not available for anonymous surveys."
+      "teamBreakdownAnonymousConflict": "Team breakdown is not available for anonymous surveys.",
+      "lockedNote": "The draft has already been created. Press \"Retry publish\", or close with \"Close as draft\" (the draft is kept and can be published from the detail page). The inputs can no longer be edited.",
+      "closeAsDraft": "Close as draft",
+      "retryPublish": "Retry publish"
     },
     "detail": {
       "scopeMissing": "Survey scope information is missing",
@@ -114,7 +118,8 @@
       "responseCount": "Responses",
       "anonymous": "Anonymous",
       "draftHint": "This survey is a draft. It will not accept responses until published.",
-      "draftAddQuestionsHint": "Add questions before publishing. You can publish without questions, but respondents won't be able to answer.",
+      "draftAddQuestionsHint": "Add at least one question before publishing. A survey without questions cannot be published.",
+      "publishNoQuestions": "This survey cannot be published because it has no questions. Add at least one question.",
       "draftQuestionsSection": "Add questions",
       "publishButton": "Publish",
       "publishSuccess": "Survey published",
@@ -158,16 +163,22 @@
         "title": "Respondents",
         "toggleShow": "Show",
         "toggleHide": "Hide"
-      }
+      },
+      "addQuestionFailed": "Failed to save the questions. The survey was not published."
     },
     "respondents": {
       "summary": "{responded} / {total} members",
       "reload": "Reload",
       "tabResponded": "Responded ({count})",
       "tabUnresponded": "Unresponded ({count})",
-      "remindHint": "Send a reminder to {count} unresponded members (up to 3 times)",
+      "remindHint": "Send a reminder to {count} unresponded members (up to {max} times)",
+      "remindHintNoMax": "Send a reminder to {count} unresponded members",
       "remindButton": "Send reminder",
       "remindAutoNotice": "An auto reminder will be sent 24 hours before the deadline",
+      "remindQuota": "{remaining}/{max} reminders left",
+      "remindBlockedQuota": "The reminder limit has been reached, so no more can be sent",
+      "remindBlockedCooldown": "You can send the next reminder after {at}",
+      "remindBlockedNotPublished": "Reminders can only be sent while the survey is published",
       "remindSuccess": "Reminder accepted for sending to {count} unanswered member(s)",
       "remindRemaining": "Remaining sends: {count}",
       "remindFailed": "Failed to send reminder",
