@@ -2,6 +2,7 @@ package com.mannschaft.app.websocket.relay;
 
 import com.mannschaft.app.MannschaftApplication;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.entity.SignageScreenEntity;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
@@ -146,6 +147,7 @@ class WebSocketRelayMultiNodeIntegrationTest {
 
     @Autowired SignageScreenRepository signageScreens;
     @Autowired SignageAccessTokenRepository signageTokens;
+    @Autowired SecretTokenVault tokenVault;
     @Autowired PlatformTransactionManager transactions;
     @Autowired SimpleBrokerMessageHandler broker;
     @PersistenceContext EntityManager em;
@@ -257,22 +259,22 @@ class WebSocketRelayMultiNodeIntegrationTest {
     @Test
     @DisplayName("AC-7: ノード B 発の /topic/signage/.../update がノード A 接続クライアントに到達する（red）")
     void signageBroadcast_crossNode_reaches() throws Exception {
-        SignageAccessTokenEntity capability = new TransactionTemplate(transactions).execute(status -> {
+        var capability = tokenVault.issueBase64Url();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
             MembershipTestHelper.insertActiveUser(em, SIGNAGE_ACTOR);
             signageTeamId = TeamOrgFixtureHelper.insertTeam(em, "relay掲示専用", "relay-" + UUID.randomUUID().toString().substring(0, 24));
             var screen = signageScreens.saveAndFlush(SignageScreenEntity.builder().scopeType("TEAM")
                     .scopeId(signageTeamId).name("relay掲示専用").createdBy(SIGNAGE_ACTOR).build());
             signageScreenId = screen.getId();
             var token = signageTokens.saveAndFlush(SignageAccessTokenEntity.builder().screenId(signageScreenId)
-                    .name("relay専用資格").token(UUID.randomUUID().toString()).createdBy(SIGNAGE_ACTOR).build());
+                    .name("relay専用資格").tokenHash(capability.hash()).createdBy(SIGNAGE_ACTOR).build());
             signageTokenId = token.getId();
-            return token;
         });
         // 両ノードのRepositoryが同じ永続資格を参照することを、実際の独立DB照合で確かめる。
         assertThat(nodeBContext.getBean(SignageAccessTokenRepository.class)
                 .findSocketAccessById(signageTokenId, signageScreenId)).isPresent();
         BlockingQueue<Object> inbox = new LinkedBlockingQueue<>();
-        StompSession sessionA = connect(nodeAPort, null, capability.getToken());
+        StompSession sessionA = connect(nodeAPort, null, capability.plaintext());
         String destination = "/topic/signage/" + signageScreenId + "/update";
         String subscriptionId = UUID.randomUUID().toString();
         StompHeaders subscriptionHeaders = new StompHeaders();

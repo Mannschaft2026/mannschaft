@@ -107,10 +107,10 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
         var saved = tokens.saveAndFlush(SignageAccessTokenEntity.builder().screenId(screenId)
                 .name("専用capability").tokenHash(issued.hash()).createdBy(910001L).build());
         tokenIds.add(saved.getId());
-        return new SocketToken(saved.getId(), issued.plaintext());
+        return new SocketToken(saved.getId(), saved.getScreenId(), issued.plaintext());
     }
 
-    record SocketToken(Long id, String plaintext) {
+    record SocketToken(Long id, Long screenId, String plaintext) {
         @Override
         public String toString() {
             return "SocketToken[redacted]";

@@ -136,11 +136,11 @@ class SignageWebSocketAuthorizationIT extends SignageSocketIntegrationFixture {
             screenIds.add(entity.getId());
             return issueToken(entity.getId());
         });
-        String destination = "/topic/signage/" + other.getScreenId() + "/emergency";
+        String destination = "/topic/signage/" + other.screenId() + "/emergency";
         Inbox control = subscribe(connect("/ws", other.plaintext(), null, null), destination);
         Inbox denied = subscribe(connect("/ws/signage", token.plaintext(), null, null), destination);
         String marker = UUID.randomUUID().toString();
-        publisher.publishEmergency(other.getScreenId(), marker);
+        publisher.publishEmergency(other.screenId(), marker);
         assertThat(control.messages.poll(10, TimeUnit.SECONDS)).containsEntry("message", marker);
         assertThat(denied.messages.poll(400, TimeUnit.MILLISECONDS)).isNull();
     }
@@ -180,7 +180,7 @@ class SignageWebSocketAuthorizationIT extends SignageSocketIntegrationFixture {
             screenIds.add(entity.getId());
             return issueToken(entity.getId());
         });
-        String otherDestination = "/topic/signage/" + otherScreenToken.getScreenId() + "/emergency";
+        String otherDestination = "/topic/signage/" + otherScreenToken.screenId() + "/emergency";
         Inbox otherScreen = subscribe(connect("/ws", otherScreenToken.plaintext(), null, null), otherDestination);
         Inbox established = subscribe(connect("/ws", token.plaintext(), null, null), emergency());
         Inbox control = subscribe(connect("/ws/signage", otherToken.plaintext(), null, null), emergency());
@@ -202,7 +202,7 @@ class SignageWebSocketAuthorizationIT extends SignageSocketIntegrationFixture {
             publisher.publishEmergency(screen.getId(), "stopped-screen-probe");
             assertThat(reconnect.messages.poll(400, TimeUnit.MILLISECONDS)).isNull();
             String otherMarker = UUID.randomUUID().toString();
-            publisher.publishEmergency(otherScreenToken.getScreenId(), otherMarker);
+            publisher.publishEmergency(otherScreenToken.screenId(), otherMarker);
             assertThat(otherScreen.messages.poll(10, TimeUnit.SECONDS)).containsEntry("message", otherMarker);
             // 無関係topicへの対照配送で、サーバ/接続そのものの停止と区別する。
             assertNonSignageDelivery();
