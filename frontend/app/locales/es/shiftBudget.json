@@ -125,7 +125,9 @@
       "period": "Período objetivo",
       "periodHint": "Solo se pueden seleccionar períodos ya finalizados",
       "periodLoadError": "No se pudieron obtener los períodos de cierre",
-      "organizationMismatch": "Se cambió la organización, por lo que no se ejecutó el cierre. Revise de nuevo el período de la organización actual"
+      "organizationMismatch": "Se cambió la organización, por lo que no se ejecutó el cierre. Revise de nuevo el período de la organización actual",
+      "notEnded": "El período de cierre {period} aún no ha terminado, por lo que no se puede cerrar. Se puede cerrar a partir de su fecha de finalización.",
+      "invalidFormat": "Indica el período en formato YYYY-MM (p. ej., 2026-10)"
     },
     "nav": {
       "menuLabel": "Presupuesto de turnos",

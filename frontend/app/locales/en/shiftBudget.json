@@ -125,7 +125,9 @@
       "period": "Target period",
       "periodHint": "Only periods that have ended can be selected",
       "periodLoadError": "Failed to load closing periods",
-      "organizationMismatch": "The organization was switched, so the close was not executed. Please review the period for the current organization"
+      "organizationMismatch": "The organization was switched, so the close was not executed. Please review the period for the current organization",
+      "notEnded": "The closing period {period} has not ended yet, so it cannot be closed. It can be closed on or after its end date.",
+      "invalidFormat": "Specify the period in YYYY-MM format (e.g. 2026-10)"
     },
     "nav": {
       "menuLabel": "Shift Budget",

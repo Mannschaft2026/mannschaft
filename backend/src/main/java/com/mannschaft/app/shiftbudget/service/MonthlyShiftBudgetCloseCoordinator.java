@@ -72,7 +72,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
     /**
      * 手動締めの本体（認可済み前提）。指定の期間キー M を締め、各割当の M 以前の未締め終了済み期間を古い順に先に締める（追いつき）。
      *
-     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_036）
+     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）
      */
     public CloseResult close(Long organizationId, YearMonth periodKey) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
@@ -251,7 +251,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
                              Function<YearMonth, Integer> closingDay) {
     }
 
-    /** 締め日履歴を読み直して対象を選ぶ。指定期間 M が未終了なら 409 SHIFT_BUDGET_036。 */
+    /** 締め日履歴を読み直して対象を選ぶ。指定期間 M が未終了なら 409 SHIFT_BUDGET_032。 */
     private Selection select(Long organizationId, YearMonth periodKey, boolean catchUp, LocalDate today) {
         ShiftBudgetClosePeriodResolver.ResolvedPeriod target = periodResolver.resolve(organizationId, periodKey);
         if (target.end().isAfter(today)) {
@@ -508,7 +508,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
     private ShiftBudgetClosePeriodResolver.ResolvedPeriod ensureFixed(Long organizationId, YearMonth key,
                                                                       LocalDate latestEnd) {
         hooks.beforeEnsureFixed(organizationId, key);
-        // 終了判定の後に締め日変更が割り込みうるので、確定 TX の先頭行ロックの下で終了日を再検証する（未終了なら 036）
+        // 終了判定の後に締め日変更が割り込みうるので、確定 TX の先頭行ロックの下で終了日を再検証する（未終了なら 032）
         return ShiftBudgetDeadlockRetry.run("ensureFixed",
                 () -> periodResolver.ensureFixed(organizationId, key, latestEnd));
     }

@@ -192,7 +192,7 @@ class ClosePeriodCloseIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("試練114a AC37 終了日前日までの手動締めは 409 SHIFT_BUDGET_036（変更0）、終了日当日と翌日以降は締められる")
+    @DisplayName("試練114a AC37 終了日前日までの手動締めは 409 SHIFT_BUDGET_032（変更0）、終了日当日と翌日以降は締められる")
     void 試練114a_未終了期間の締め拒否() throws Exception {
         fifteenthClosing();
         Long allocationId = allocation(d("2026-04-16"), d("2026-05-31"));
@@ -200,7 +200,7 @@ class ClosePeriodCloseIT extends ClosePeriodTestBase {
 
         today(d("2026-05-14"));
         close("2026-05").andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_036"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_032"));
         assertThat(liveStatus(s[1], workerId)).isEqualTo("PLANNED");
         assertThat(journals(allocationId)).isEmpty();
 
@@ -211,7 +211,7 @@ class ClosePeriodCloseIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("試練114b AC37 終了判定の通過後に締め日変更（15日→28日）が割り込み、確定した期間が未終了になった場合は 409 SHIFT_BUDGET_036（締め0）")
+    @DisplayName("試練114b AC37 終了判定の通過後に締め日変更（15日→28日）が割り込み、確定した期間が未終了になった場合は 409 SHIFT_BUDGET_032（締め0）")
     void 試練114b_終了判定後の締め日変更割り込み() throws Exception {
         fifteenthClosing();
         Long allocationId = allocation(d("2026-04-16"), d("2026-05-31"));
@@ -226,7 +226,7 @@ class ClosePeriodCloseIT extends ClosePeriodTestBase {
         }).when(hooks).beforeEnsureFixed(org.mockito.ArgumentMatchers.anyLong(), any());
 
         close("2026-05").andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_036"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_032"));
 
         assertThat(interrupted.get()).as("割り込みフックが呼ばれた").isPositive();
         assertThat(liveStatus(s[1], workerId)).isEqualTo("PLANNED");
@@ -277,11 +277,11 @@ class ClosePeriodCloseIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("試練114a AC37 未来の期間キー（2026-12）も 409 SHIFT_BUDGET_036")
+    @DisplayName("試練114a AC37 未来の期間キー（2026-12）も 409 SHIFT_BUDGET_032")
     void 試練114a_未来キー() throws Exception {
         allocation(d("2026-12-01"), d("2026-12-31"));
         close("2026-12").andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_036"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_032"));
     }
 
     @Test

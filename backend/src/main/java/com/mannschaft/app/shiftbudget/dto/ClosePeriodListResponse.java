@@ -26,7 +26,7 @@ public record ClosePeriodListResponse(@JsonProperty("items") List<ClosePeriodIte
     }
 
     /**
-     * @param businessDate サーバーの業務日。期間終了日がこの日以前なら終了済み（締め API の 036 判定と同じ基準）
+     * @param businessDate サーバーの業務日。期間終了日がこの日以前なら終了済み（締め API の 032 判定と同じ基準）
      */
     public static ClosePeriodListResponse from(List<ShiftBudgetClosePeriodResolver.ResolvedPeriod> periods,
                                                LocalDate businessDate) {

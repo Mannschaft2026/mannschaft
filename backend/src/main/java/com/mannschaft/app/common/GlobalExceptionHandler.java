@@ -707,8 +707,9 @@ public class GlobalExceptionHandler {
             // F08.7 シフト予算 (Phase 10-β: 通知失敗リトライ + 失敗イベント管理)
             Map.entry("SHIFT_BUDGET_030", HttpStatus.NOT_FOUND),            // FAILED_EVENT_NOT_FOUND (IDOR 対策で 404)
             Map.entry("SHIFT_BUDGET_031", HttpStatus.CONFLICT),             // FAILED_EVENT_NOT_RETRIABLE
+            // CMP-261021-0657 → CMP-260909-2152: 締め期間が未終了（036 は欠番）
+            Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // CLOSE_PERIOD_NOT_ENDED
             // CMP-260909-2152: 組織の締め日と締め期間
-            Map.entry("SHIFT_BUDGET_036", HttpStatus.CONFLICT),             // CLOSE_PERIOD_NOT_ENDED
             Map.entry("SHIFT_BUDGET_037", HttpStatus.BAD_REQUEST),          // CLOSING_DAY_INVALID
             Map.entry("SHIFT_BUDGET_038", HttpStatus.CONFLICT),             // CLOSING_DAY_CHANGE_CONFLICT
             // F03.15 個人時間割（IDOR 対策で 404 統一、上限・遷移エラーは 409）

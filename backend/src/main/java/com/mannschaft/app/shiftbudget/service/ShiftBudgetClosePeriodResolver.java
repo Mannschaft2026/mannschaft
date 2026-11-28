@@ -113,10 +113,10 @@ public class ShiftBudgetClosePeriodResolver {
      *
      * <p>先頭行ロックの下で、実際に確定した（または既に確定済みの）期間の終了日が {@code latestEnd} 以前であることを再検証する。
      * 呼び出し側の終了判定の後に締め日変更が割り込んで期間が未終了になっていた場合は、この TX をロールバックして
-     * 409 SHIFT_BUDGET_036 で中断する（期間行も作らない）。</p>
+     * 409 SHIFT_BUDGET_032 で中断する（期間行も作らない）。</p>
      *
      * @param latestEnd 期間の終了日として許す最新日（手動締めは今日、日次バッチは昨日）
-     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_036）
+     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ResolvedPeriod ensureFixed(Long organizationId, YearMonth periodKey, LocalDate latestEnd) {

@@ -142,7 +142,9 @@
       "period": "対象期間",
       "periodHint": "終了日を迎えた期間のみ選べます",
       "periodLoadError": "締め期間の取得に失敗しました",
-      "organizationMismatch": "組織が切り替わったため締めを実行しませんでした。現在の組織で期間を確認し直してください"
+      "organizationMismatch": "組織が切り替わったため締めを実行しませんでした。現在の組織で期間を確認し直してください",
+      "notEnded": "{period} の締め期間はまだ終了していないため締められません。期間の終了日当日以降に締められます",
+      "invalidFormat": "締める期間は YYYY-MM 形式（例: 2026-10）で指定してください"
     },
     "failedEvent": {
       "title": "失敗イベント管理",

@@ -29,7 +29,7 @@ import java.util.List;
  * </ul>
  *
  * <p>{@code year_month} の形式は不変で、意味は「期間キー（締め日が属する月）」。応答に {@code period_start}・{@code period_end}・
- * {@code closing_day} を追加した。未終了の期間は 409 SHIFT_BUDGET_036（終了日当日以降は可）。</p>
+ * {@code closing_day} を追加した。未終了の期間は 409 SHIFT_BUDGET_032（終了日当日以降は可）。</p>
  *
  * <p>cron 自動起動は {@link com.mannschaft.app.shiftbudget.batch.MonthlyShiftBudgetCloseBatchJob}
  * （application.yml の {@code feature.shift-budget.monthly-close-cron-enabled=true} で有効化。既定は無効）。</p>

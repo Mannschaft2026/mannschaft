@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import dayjs from 'dayjs'
+import { parseApiError } from '~/utils/apiError'
 import type {
   AllocationResponse,
   ClosePeriodResponse,
@@ -82,13 +83,41 @@ const closePeriodOptions = computed(() =>
   })),
 )
 
-const selectedClosePeriod = computed(() =>
-  closePeriods.value.find(p => p.period_key === monthlyCloseForm.value.periodKey) ?? null,
+/** 期間キーの形式（YYYY-MM・月 01〜12）。CMP-261021-0657 AC-3 を α の期間選択で引き継ぐ。 */
+const PERIOD_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
+
+/** 選択中の期間キー（前後空白を除く）。未選択は null。 */
+const selectedPeriodKey = computed(() => {
+  const key = monthlyCloseForm.value.periodKey
+  return key === null ? null : key.trim()
+})
+
+/** 期間キーの形式が不正（未選択は形式不正としない）。不正な間は実行ボタンを無効にし、形式エラーを出す。 */
+const periodKeyInvalid = computed(() =>
+  selectedPeriodKey.value !== null && !PERIOD_KEY_PATTERN.test(selectedPeriodKey.value),
 )
+
+const selectedClosePeriod = computed(() => {
+  if (selectedPeriodKey.value === null || periodKeyInvalid.value) return null
+  return closePeriods.value.find(p => p.period_key === selectedPeriodKey.value) ?? null
+})
+
+/** BE が 409 SHIFT_BUDGET_032（期間が未終了）で拒否した期間キー。ダイアログ内に理由を出し、同じ期間を再送しない。 */
+const notEndedRejectedKey = ref<string | null>(null)
+
+/**
+ * 選択中の期間が未終了か（BE の ended=false、または BE が 409 SHIFT_BUDGET_032 で拒否した期間）。
+ * 未終了の間は実行ボタンを無効にして理由を出し、確認文は出さない（CMP-261021-0657 AC-3）。
+ */
+const selectedPeriodNotEnded = computed(() => {
+  const period = selectedClosePeriod.value
+  if (!period) return false
+  return !isEnded(period) || notEndedRejectedKey.value === period.period_key
+})
 
 /** 選択中の期間が終了済みのときだけ実行できる（未終了は 409 を待たずに止める） */
 const canExecuteMonthlyClose = computed(() =>
-  selectedClosePeriod.value !== null && isEnded(selectedClosePeriod.value),
+  selectedClosePeriod.value !== null && !selectedPeriodNotEnded.value,
 )
 
 async function load() {
@@ -154,6 +183,7 @@ function resetMonthlyClose() {
   closePeriodsGeneration++
   monthlyCloseVisible.value = false
   monthlyCloseForm.value = { periodKey: null }
+  notEndedRejectedKey.value = null
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
   monthlyCloseExecuting.value = false
@@ -165,6 +195,7 @@ async function openMonthlyClose() {
   const generation = ++closePeriodsGeneration
   const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
   monthlyCloseForm.value = { periodKey: null }
+  notEndedRejectedKey.value = null
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
   monthlyCloseVisible.value = true
@@ -192,7 +223,8 @@ async function executeMonthlyClose() {
   const orgId = organizationId.value
   if (!orgId) return
   const period = selectedClosePeriod.value
-  if (!period || !isEnded(period)) return
+  // 形式不正・未終了・BE が 409 で拒否済みの期間は送らない（ボタン無効化をすり抜けた場合の防御）
+  if (!period || !canExecuteMonthlyClose.value) return
   // ダイアログが表示している期間の取得元組織と現在の組織が違えば締めない（旧組織の期間で新組織を締める事故を防ぐ）
   if (closePeriodsOrganizationId.value !== orgId) {
     notification.error(t('shiftBudget.monthlyClose.organizationMismatch'))
@@ -243,8 +275,15 @@ async function executeMonthlyClose() {
     monthlyCloseVisible.value = false
     await load()
   }
-  catch {
-    notification.error(t('shiftBudget.monthlyClose.error'))
+  catch (error) {
+    if (parseApiError(error).code === 'SHIFT_BUDGET_032') {
+      // 期間が未終了（BE の業務日で判定）。ダイアログを閉じずに理由を出し、同じ期間を再送させない
+      if (isCurrentScope()) notEndedRejectedKey.value = yearMonth
+      notification.error(t('shiftBudget.monthlyClose.notEnded', { period: periodLabel(period) }))
+    }
+    else {
+      notification.error(t('shiftBudget.monthlyClose.error'))
+    }
   }
   finally {
     // 組織を切り替えた後は切替時に解除済み。新組織の実行中フラグを旧組織の応答で外さない
@@ -443,7 +482,23 @@ onMounted(() => {
           />
           <p class="mt-1 text-xs text-surface-500">{{ t('shiftBudget.monthlyClose.periodHint') }}</p>
         </div>
-        <Message v-if="selectedClosePeriod" severity="info" :closable="false" data-testid="monthly-close-confirm">
+        <Message
+          v-if="periodKeyInvalid"
+          severity="error"
+          :closable="false"
+          data-testid="monthly-close-invalid-format"
+        >
+          {{ t('shiftBudget.monthlyClose.invalidFormat') }}
+        </Message>
+        <Message
+          v-else-if="selectedClosePeriod && selectedPeriodNotEnded"
+          severity="warn"
+          :closable="false"
+          data-testid="monthly-close-not-ended"
+        >
+          {{ t('shiftBudget.monthlyClose.notEnded', { period: periodLabel(selectedClosePeriod) }) }}
+        </Message>
+        <Message v-else-if="selectedClosePeriod" severity="info" :closable="false" data-testid="monthly-close-confirm">
           {{ t('shiftBudget.monthlyClose.confirm', { period: periodLabel(selectedClosePeriod) }) }}
         </Message>
         <Message v-else severity="warn" :closable="false">

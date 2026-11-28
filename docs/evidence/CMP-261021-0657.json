@@ -9,43 +9,43 @@
   "acceptanceCriteria": [
     {
       "id": "AC-1",
-      "description": "当月・未来月（JST）の月次締めを 409 SHIFT_BUDGET_032 で拒否し、副作用・監査ログを残さない",
+      "description": "期間が終わっていない（当月・未来月を含む。CMP-260909-2152 α の締め期間で、期間の終了日が JST の業務日より後）締めを 409 SHIFT_BUDGET_032 で拒否し、副作用・監査ログを残さない",
       "tests": [
         {
-          "name": "締め可否ゲートの単体テスト",
+          "name": "締め可否ゲートの単体テスト（Facade・段取り役）",
           "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/MonthlyShiftBudgetCloseGateTest.java"
         },
         {
-          "name": "close_月末未到来_409（コントローラ）",
+          "name": "close_期間未終了_409（コントローラ）",
           "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/controller/MonthlyShiftBudgetCloseControllerTest.java"
         },
         {
-          "name": "月次締めのトランザクション境界（実DBの統合テスト）",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/MonthlyShiftBudgetCloseTransactionIT.java"
+          "name": "未終了期間の手動締めは 409 で変更0（実DBの統合テスト・試練114a/114b）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosePeriodCloseIT.java"
         }
       ]
     },
     {
       "id": "AC-2",
-      "description": "判定順は機能フラグ→権限（027）→月（032）で、バッチも同じ入口を通る",
+      "description": "判定順は機能フラグ→権限（027）→期間（032）で、バッチも段取り役の同じ締め経路（期間行の確定で終了を再検証）を通る",
       "tests": [
         {
-          "name": "締め可否ゲートの単体テスト",
+          "name": "締め可否ゲートの単体テスト（判定順・バッチの機能フラグ）",
           "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/MonthlyShiftBudgetCloseGateTest.java"
         },
         {
-          "name": "月次締めバッチのテスト",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/batch/MonthlyShiftBudgetCloseBatchJobTest.java"
+          "name": "日次締めバッチの統合テスト（前日までに終了した期間だけを締める）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosePeriodBatchIT.java"
         },
         {
-          "name": "ゲート経由を強制する ArchUnit 番人",
+          "name": "締めの入口と判定順を強制する ArchUnit 番人",
           "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/architecture/MonthlyShiftBudgetCloseGateGuardArchTest.java"
         }
       ]
     },
     {
       "id": "AC-3",
-      "description": "FE ダッシュボードで未終了月は実行無効＋理由表示、409 をダイアログで表示、形式不正は無効＋形式エラー、未終了・形式不正時は確認文を出さない",
+      "description": "FE ダッシュボードで未終了の期間は実行無効＋理由表示、409 をダイアログで表示、形式不正は無効＋形式エラー、未終了・形式不正時は確認文を出さない",
       "tests": [
         {
           "name": "ダッシュボード月次締めの単体テスト",

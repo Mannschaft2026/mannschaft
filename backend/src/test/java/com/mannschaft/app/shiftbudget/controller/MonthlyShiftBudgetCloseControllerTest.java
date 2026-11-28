@@ -161,7 +161,7 @@ class MonthlyShiftBudgetCloseControllerTest {
     }
 
     @Test
-    @DisplayName("CMP-261021-0657 未終了の期間 → 409 (CLOSE_PERIOD_NOT_ENDED, SHIFT_BUDGET_036)")
+    @DisplayName("CMP-261021-0657 未終了の期間 → 409 (CLOSE_PERIOD_NOT_ENDED, SHIFT_BUDGET_032)")
     void close_期間未終了_409() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_NOT_ENDED))
                 .given(closeFacade).close(any(), any());
@@ -174,7 +174,7 @@ class MonthlyShiftBudgetCloseControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_036"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_032"));
     }
 
     @Test
