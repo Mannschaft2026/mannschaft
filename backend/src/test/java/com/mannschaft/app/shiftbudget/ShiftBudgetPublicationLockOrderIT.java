@@ -11,7 +11,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,7 +22,6 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -55,18 +54,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * CMP-261021-0718 AC13/15: 実サービスの親ロック寿命と取消claim順を実MySQLで観測する。
  *
  * <p>テスト全体をTXで包まず、B0の実Service proxy・実commitを使う。recordだけは
- * 明示外側TXをrollbackし、REQUIRES_NEWの消化がcommit済みで残ることも確認する。専用StatementInspectorはSQLを
+ * 明示外側TXをrollbackし、REQUIRES_NEWの消化がcommit済みで残ることも確認する。共通SQL観測はSQLを
  * 変更せず、観測対象workerだけをThreadLocalで選ぶ。取消観測の追加SELECTは同TXの
  * nonlocking read-your-writesであり、業務ロックの取得順や戻り値を変更しない。
- * 専用observerを登録するcontextだけをAFTER_CLASSで閉じる。</p>
+ * 観測窓は各workerのfinallyで閉じる。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = {
-        "feature.shift-budget.enabled=true",
-        "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-                + "com.mannschaft.app.shiftbudget.ShiftBudgetPublicationLockOrderIT$LockSqlObserver"
-})
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("0718 親ロックと割当・消化の共通取得順（実DB）")
 public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationTest {
     private static final long GENERATION = 1L;
@@ -305,12 +299,8 @@ public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationT
     }
 
     private static <T> T observe(Observation observation, Callable<T> action) throws Exception {
-        assertThat(LockSqlObserver.CURRENT.get()).isNull();
-        LockSqlObserver.CURRENT.set(observation);
-        try {
+        try (var capture = SqlIntentCounter.captureCurrentThread(observation::inspect)) {
             return action.call();
-        } finally {
-            LockSqlObserver.CURRENT.remove();
         }
     }
 
@@ -324,18 +314,6 @@ public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationT
 
     private record RaceFixture(Long firstShift, Long secondShift, Long allocationA, Long allocationB,
                                List<Long> firstOrder, List<Long> secondOrder) { }
-
-    /** Hibernate標準の拡張点。SQLをそのまま返し、観測窓以外の実行には何もしない。 */
-    public static final class LockSqlObserver implements StatementInspector {
-        private static final ThreadLocal<Observation> CURRENT = new ThreadLocal<>();
-
-        @Override
-        public String inspect(String sql) {
-            Observation observation = CURRENT.get();
-            if (observation != null) observation.inspect(sql);
-            return sql;
-        }
-    }
 
     private static final class Observation {
         private final DataSource dataSource;

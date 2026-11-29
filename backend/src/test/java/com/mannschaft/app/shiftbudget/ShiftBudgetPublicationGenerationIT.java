@@ -31,6 +31,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.springframework.aop.Advisor;
+import org.springframework.aop.framework.Advised;
+import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationContext;
@@ -39,10 +43,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -51,6 +52,7 @@ import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -65,24 +67,19 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mockingDetails;
 
 /**
  * CMP-261021-0718: 実公開イベントの逆順配送と、同じ割当の取消履歴保全を検査する。
  *
  * <p>テスト全体をTransactionalで包まず、fixtureと公開状態遷移を実際にcommitする。
- * 実listenerのspyは配送の開始・完了を観測し、最初のcloseだけDB操作より前で待たせる。
- * 戻り値・SQL結果・業務処理は置換せず、callRealMethodで実Beanと実MySQLを通す。</p>
+ * 実listenerの一時advisorは配送の開始・完了を観測し、最初のcloseだけDB操作より前で待たせる。
+ * 戻り値・SQL結果・業務処理は置換せず、proceedで実Beanと実MySQLを通す。</p>
  * <p>AからBへ割当を変更するため、旧CANCELLEDの一意制約衝突が新消化を偶然保護する
  * 偽の緑を避ける。Bの記録を確認してからcloseを解放し、実配送完了後に状態と実額を検査する。
  * コンパイル・起動・fixture・同期点の失敗は業務assertionのredとは区別する。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @TestPropertySource(properties = "feature.shift-budget.enabled=true")
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @DisplayName("0718 公開世代・取消履歴の受け入れ試練（実DB）")
 class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     private static final BigDecimal FIRST_RATE = new BigDecimal("1250.00");
@@ -107,10 +104,11 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventExecutor;
     @PersistenceContext private EntityManager em;
 
-    @MockitoSpyBean private ShiftBudgetConsumptionRecordListener recordListener;
-    @MockitoSpyBean private ShiftBudgetConsumptionCancelListener cancelListener;
-    @MockitoSpyBean private ShiftBudgetConsumptionService consumptionService;
+    @Autowired private ShiftBudgetConsumptionRecordListener recordListener;
+    @Autowired private ShiftBudgetConsumptionCancelListener cancelListener;
+    @Autowired private ShiftBudgetConsumptionService consumptionService;
     private final AtomicInteger recordInvocations = new AtomicInteger();
+    private final List<Runnable> removeObservers = new ArrayList<>();
 
     private final BlockingQueue<ShiftPublishedEvent> completedPublications = new LinkedBlockingQueue<>();
     private final BlockingQueue<ShiftScheduleClosedEvent> enteredCloses = new LinkedBlockingQueue<>();
@@ -165,77 +163,79 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                 firstUserId.toString(), null, List.of()));
     }
 
-    /** 実listenerの入口だけで順序を制御し、DBロックを保持したまま再公開を待たない。 */
+    /** 実proxyの内側に一時advisorを追加し、実処理と非同期配送を維持する。 */
     private void observeRealDeliveries() {
-        ShiftBudgetConsumptionRecordListener recordTarget = AopTestUtils.getUltimateTargetObject(recordListener);
-        ShiftBudgetConsumptionCancelListener cancelTarget = AopTestUtils.getUltimateTargetObject(cancelListener);
-        assertThat(mockingDetails(recordTarget).isSpy()).as("公開listenerのAOP内側の実spy").isTrue();
-        assertThat(mockingDetails(cancelTarget).isSpy()).as("取消listenerのAOP内側の実spy").isTrue();
-        var consumptionTarget = AopTestUtils.getUltimateTargetObject(consumptionService);
-        assertThat(mockingDetails(consumptionTarget).isSpy()).as("記録serviceの実spy").isTrue();
-        doAnswer(invocation -> {
-            if (scheduleId.equals(invocation.getArgument(1))) {
+        addObserver(consumptionService, invocation -> {
+            String method = invocation.getMethod().getName();
+            Object[] args = invocation.getArguments();
+            if (method.equals("recordSingleConsumption") && scheduleId.equals(args[1])) {
                 recordInvocations.incrementAndGet();
-            }
-            return invocation.callRealMethod();
-        }).when((ShiftBudgetConsumptionService) consumptionTarget)
-                .recordSingleConsumption(any(), any(), any(), any(), any(), any(),
-                        anyLong());
-        doAnswer(invocation -> {
-            Long id = invocation.getArgument(0);
-            if (scheduleId.equals(id) && holdNextBatchCancellation.compareAndSet(true, false)) {
-                batchGeneration.set(invocation.getArgument(1));
+            } else if (method.equals("cancelAllForShift") && args.length == 2 && scheduleId.equals(args[0])
+                    && holdNextBatchCancellation.compareAndSet(true, false)) {
+                batchGeneration.set((Long) args[1]);
                 batchCandidateSelected.countDown();
                 assertThat(releaseBatchCancellation.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
                         .as("候補選択済み・DB取消前のbatch解放待ち").isTrue();
             }
-            return invocation.callRealMethod();
-        }).when((ShiftBudgetConsumptionService) consumptionTarget)
-                .cancelAllForShift(any(), anyLong());
-        doAnswer(invocation -> {
-            ShiftPublishedEvent event = invocation.getArgument(0);
-            if (!scheduleId.equals(event.getScheduleId())) return invocation.callRealMethod();
+            return invocation.proceed();
+        });
+        addObserver(recordListener, invocation -> {
+            if (!invocation.getMethod().getName().equals("onShiftPublished")) return invocation.proceed();
+            ShiftPublishedEvent event = (ShiftPublishedEvent) invocation.getArguments()[0];
+            if (!scheduleId.equals(event.getScheduleId())) return invocation.proceed();
             try {
                 enteredPublications.add(event);
                 if (holdNextPublication.compareAndSet(true, false)) {
                     assertThat(releasePublication.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
                             .as("DB操作前で保留した旧publishの有限解放待ち").isTrue();
                 }
-                return invocation.callRealMethod();
+                return invocation.proceed();
             } catch (Throwable failure) {
                 deliveryFailure.compareAndSet(null, failure);
                 throw failure;
             } finally {
                 completedPublications.add(event);
             }
-        }).when(recordTarget).onShiftPublished(any(ShiftPublishedEvent.class));
-        doAnswer(invocation -> {
-            ShiftScheduleClosedEvent event = invocation.getArgument(0);
-            if (!scheduleId.equals(event.getScheduleId())) return invocation.callRealMethod();
-            try {
-                closeThread.set(Thread.currentThread().getName());
-                enteredCloses.add(event);
-                if (holdNextClose.compareAndSet(true, false)) {
-                    assertThat(releaseClose.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
-                            .as("DB操作前で保留した旧closeの有限解放待ち").isTrue();
+        });
+        addObserver(cancelListener, invocation -> {
+            String method = invocation.getMethod().getName();
+            if (method.equals("onShiftScheduleClosed")) {
+                ShiftScheduleClosedEvent event = (ShiftScheduleClosedEvent) invocation.getArguments()[0];
+                if (!scheduleId.equals(event.getScheduleId())) return invocation.proceed();
+                try {
+                    closeThread.set(Thread.currentThread().getName());
+                    enteredCloses.add(event);
+                    if (holdNextClose.compareAndSet(true, false)) {
+                        assertThat(releaseClose.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
+                                .as("DB操作前で保留した旧closeの有限解放待ち").isTrue();
+                    }
+                    return invocation.proceed();
+                } catch (Throwable failure) {
+                    deliveryFailure.compareAndSet(null, failure);
+                    throw failure;
+                } finally {
+                    completedCloses.add(event);
                 }
-                return invocation.callRealMethod();
-            } catch (Throwable failure) {
-                deliveryFailure.compareAndSet(null, failure);
-                throw failure;
-            } finally {
-                completedCloses.add(event);
             }
-        }).when(cancelTarget).onShiftScheduleClosed(any(ShiftScheduleClosedEvent.class));
-        doAnswer(invocation -> {
-            ShiftArchivedEvent event = invocation.getArgument(0);
-            if (!scheduleId.equals(event.getScheduleId())) return invocation.callRealMethod();
-            try {
-                return invocation.callRealMethod();
-            } finally {
-                completedArchives.add(event);
+            if (method.equals("onShiftArchived")) {
+                ShiftArchivedEvent event = (ShiftArchivedEvent) invocation.getArguments()[0];
+                if (!scheduleId.equals(event.getScheduleId())) return invocation.proceed();
+                try {
+                    return invocation.proceed();
+                } finally {
+                    completedArchives.add(event);
+                }
             }
-        }).when(cancelTarget).onShiftArchived(any(ShiftArchivedEvent.class));
+            return invocation.proceed();
+        });
+    }
+
+    private void addObserver(Object bean, MethodInterceptor interceptor) {
+        assertThat(bean).as("実Spring AOP proxy").isInstanceOf(Advised.class);
+        Advised proxy = (Advised) bean;
+        Advisor advisor = new DefaultPointcutAdvisor(interceptor);
+        proxy.addAdvisor(advisor);
+        removeObservers.add(() -> assertThat(proxy.removeAdvisor(advisor)).isTrue());
     }
 
     @AfterEach
@@ -243,7 +243,12 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         releaseClose.countDown();
         releasePublication.countDown();
         releaseBatchCancellation.countDown();
-        awaitEventsFinished();
+        try {
+            awaitEventsFinished();
+        } finally {
+            removeObservers.forEach(Runnable::run);
+            removeObservers.clear();
+        }
         SecurityContextHolder.clearContext();
         // 自分で採番したスケジュール・組織・チーム・利用者に属する行だけを撤去する。
         if (scheduleId == null) return;
