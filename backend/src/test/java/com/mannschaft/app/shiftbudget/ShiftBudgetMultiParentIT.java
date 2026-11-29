@@ -317,9 +317,9 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
                 .startAdjusting());
         Long allocY = seedAllocation(orgY, teamT);
         jdbcTemplate.update("UPDATE shift_budget_allocations SET period_end = ? WHERE id = ?", JUL_1, allocY);
-        setAuth(sysAdminId);
+        setAuth(teamAdminId);
         assertThat(featureService.isEnabled(orgY)).isTrue();
-        scheduleFacade.transitionStatus(f.scheduleId(), "PUBLISHED", sysAdminId);
+        scheduleFacade.transitionStatus(f.scheduleId(), "PUBLISHED", teamAdminId);
         await().atMost(20, TimeUnit.SECONDS).untilAsserted(() -> assertThat(consumptionCount(allocY)).isEqualTo(1));
         await().atMost(20, TimeUnit.SECONDS).until(() -> eventExecutor.getActiveCount() == 0
                 && eventExecutor.getThreadPoolExecutor().getQueue().isEmpty());
@@ -360,7 +360,7 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
         });
         await().atMost(20, TimeUnit.SECONDS).until(() -> eventExecutor.getActiveCount() == 0
                 && eventExecutor.getThreadPoolExecutor().getQueue().isEmpty());
-        scheduleFacade.transitionStatus(f.scheduleId(), "PUBLISHED", sysAdminId);
+        scheduleFacade.transitionStatus(f.scheduleId(), "PUBLISHED", teamAdminId);
         await().atMost(20, TimeUnit.SECONDS).untilAsserted(() -> assertThat(consumptionCount(allocX)).isEqualTo(1));
         await().atMost(20, TimeUnit.SECONDS).until(() -> eventExecutor.getActiveCount() == 0
                 && eventExecutor.getThreadPoolExecutor().getQueue().isEmpty());
