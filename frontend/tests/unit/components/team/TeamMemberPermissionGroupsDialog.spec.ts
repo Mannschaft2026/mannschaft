@@ -28,6 +28,10 @@ import { primeStubs } from '../organization/member-teams/stubs'
  *   PD-15 対象メンバーのロールと targetRole が一致するグループだけ選べる（BE は不一致を 404 にし保存全体が失敗する）。不一致は理由つきで無効
  */
 
+const orgGet = vi.fn()
+const orgAssign = vi.fn()
+vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ getPermissionGroups: orgGet, assignPermissionGroups: orgAssign }) }))
+
 const getPermissionGroups = vi.fn()
 const assignPermissionGroups = vi.fn()
 
@@ -248,5 +252,29 @@ describe('TeamMemberPermissionGroupsDialog', () => {
     await flushPromises()
     expect(checked(w, 1)).toBe(true)
     expect(checked(w, 2)).toBe(false)
+  })
+})
+
+
+describe('組織の権限割当', () => {
+  beforeEach(() => { orgGet.mockReset().mockResolvedValue({ data: groups }); orgAssign.mockReset().mockResolvedValue(undefined) })
+  it('既存IDを保持して追加分とともに保存する', async () => {
+    const w = await mountDialog({ scopeType: 'organization', teamSlug: 'org-1' })
+    await w.find('[data-testid="pg-check-1"]').setValue(true)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await flushPromises()
+    expect(orgAssign).toHaveBeenCalledWith('org-1', 42, [1, 2])
+  })
+  it.each([undefined, null, [{ id: 999, name: '不明' }]])('現在の割当が不明なら保存しない: %s', async (permissionGroups) => {
+    const w = await mountDialog({ scopeType: 'organization', member: { ...member, permissionGroups } })
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+    expect(orgAssign).not.toHaveBeenCalled()
+  })
+  it('一覧取得失敗時は保存しない', async () => {
+    orgGet.mockRejectedValue(new Error('failed'))
+    const w = await mountDialog({ scopeType: 'organization' })
+    expect(w.find('[data-testid="pg-load-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+    expect(orgAssign).not.toHaveBeenCalled()
   })
 })

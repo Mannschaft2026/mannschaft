@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { permissionLabel } from '~/utils/permissionLabel'
 
 /**
- * F01.2.1 8-D — チームの権限グループ 作成・編集ダイアログ（設計書 §3.2・AC-P03/P04/P10）。
+ * F01.2.1 8-D — チーム・組織の権限グループ 作成・編集ダイアログ（設計書 §3.2・AC-P03/P04/P10）。
  *
  * チーム ADMIN 割当・管理レンズ ON のときだけ親（permission-groups）が開く。権限は権限カタログ
  * （GET /api/v1/permissions）から選ぶ。加盟操作権限（MANAGE_ORG_AFFILIATION）などチーム ADMIN だけが
@@ -16,7 +17,8 @@ import { permissionLabel } from '~/utils/permissionLabel'
  */
 const props = defineProps<{
   teamSlug: string
-  /** チームの数値 ID（権限カタログの問い合わせ用）。 */
+  scopeType?: 'team' | 'organization'
+  /** 対象スコープの数値 ID（権限カタログの問い合わせ用）。 */
   teamId: number | null
   /** 編集対象。null なら新規作成。 */
   group: { id: number, name: string, targetRole?: string, permissions: string[] } | null
@@ -32,7 +34,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { listPermissionCatalog } = usePermissionCatalogApi()
-const { createPermissionGroup, updatePermissionGroup } = useTeamMembers()
+const teamApi = useTeamMembers()
+const orgApi = useOrganizationApi()
 
 const catalog = ref<PermissionCatalogItem[]>([])
 const loading = ref(false)
@@ -56,6 +59,8 @@ async function init() {
   saveFailed.value = false
   savedOk.value = false
   loadFailed.value = false
+  loading.value = false
+  catalog.value = []
   name.value = props.group?.name ?? ''
   targetRole.value = props.group?.targetRole ?? 'MEMBER'
   selected.value = new Set()
@@ -65,7 +70,7 @@ async function init() {
   }
   loading.value = true
   try {
-    const items = await listPermissionCatalog('TEAM', props.teamId)
+    const items = await listPermissionCatalog(props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM', props.teamId)
     if (seq !== requestSeq) return
     catalog.value = items
     // 既存グループの権限は名前で返るので、カタログの ID に写像する。
@@ -82,12 +87,12 @@ async function init() {
 }
 
 watch(
-  [visible, () => props.group?.id, () => props.teamSlug],
+  [visible, () => props.group?.id, () => props.teamSlug, () => props.scopeType, () => props.teamId],
   () => {
     if (visible.value) void init()
     else requestSeq++
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 
 onBeforeUnmount(() => {
@@ -141,7 +146,7 @@ const shiftRoleNotice = computed(() =>
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 
 async function save() {
-  if (saving.value || !valid.value || lockedByAdminOnly.value) return
+  if (loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
   saving.value = true
   saveFailed.value = false
   const body = {
@@ -150,8 +155,9 @@ async function save() {
     permissionIds: [...selected.value].sort((a, b) => a - b),
   }
   try {
-    if (props.group) await updatePermissionGroup(props.teamSlug, props.group.id, body)
-    else await createPermissionGroup(props.teamSlug, body)
+    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
+    if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body)
+    else await scopeApi.createPermissionGroup(props.teamSlug, body)
     savedOk.value = true
     emit('saved')
   }
@@ -178,7 +184,7 @@ async function save() {
       </Message>
       <p>{{ t('teamAffiliations.group_form.saved_hint') }}</p>
       <NuxtLink
-        :to="`/teams/${teamSlug}/members`"
+        :to="`/${scopeType === 'organization' ? 'organizations' : 'teams'}/${teamSlug}/members`"
         class="text-primary-600 hover:underline"
         data-testid="pf-go-members"
       >

@@ -1,5 +1,9 @@
 package com.mannschaft.app.common.architecture;
 
+import com.mannschaft.app.recruitment.service.TeamWaiverScopeLock;
+import com.mannschaft.app.recruitment.transitivetx.WaiverScopeReadLockOtherEntryFixture;
+import com.mannschaft.app.team.repository.TeamRepository;
+import com.mannschaft.app.team.service.TeamWaiverScopeLockAdapter;
 import com.mannschaft.app.resident.transitivetx.ClassTransactionalFixture;
 import org.junit.jupiter.api.Tag;
 import com.mannschaft.app.resident.transitivetx.InheritedClassTransactionalFixture;
@@ -25,6 +29,47 @@ class CrossDomainTransactionalTransitiveGuardConditionTest {
         "com.mannschaft.app.role.transitivetx",
         "com.mannschaft.app.proxy.repository",
         "com.mannschaft.app.common.transitivetx");
+
+    @Test
+    void C09共有ロックの実アダプタでも別のTransactional入口からは越境違反になる() {
+        JavaClasses imported = new ClassFileImporter().importClasses(
+                WaiverScopeReadLockOtherEntryFixture.class, TeamWaiverScopeLock.class,
+                TeamWaiverScopeLockAdapter.class, TeamRepository.class);
+        JavaClass fixture = imported.get(WaiverScopeReadLockOtherEntryFixture.class);
+        assertThat(CrossDomainTransactionalTransitiveArchTest.findViolations(fixture, imported))
+                .singleElement()
+                .satisfies(violation -> {
+                    assertThat(violation.entryFullName()).contains("lockFromOtherEntry");
+                    assertThat(violation.repositoryType()).isEqualTo(TeamRepository.class.getName());
+                    assertThat(violation.diagnosticPath())
+                            .contains("TeamWaiverScopeLock.lockForWaiver(")
+                            .contains("TeamRepository.findByIdForShare(");
+                });
+    }
+
+    @Test
+    void C09募集確定のみが対応する所有者の共有読取ロックを取れる() {
+        String confirm =
+                "com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverService.confirm("
+                    + "com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverCommand)";
+        String team = "com.mannschaft.app.team.service.TeamWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)";
+        String organization = "com.mannschaft.app.organization.service.OrganizationWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)";
+        String teamRead = "com.mannschaft.app.team.repository.TeamRepository.findByIdForShare(java.lang.Long)";
+        String organizationRead = "com.mannschaft.app.organization.repository.OrganizationRepository.findByIdForShare(java.lang.Long)";
+
+        assertThat(CrossDomainTransactionalTransitiveArchTest.isAuditedWaiverScopeReadLock(
+                confirm, team, teamRead)).isTrue();
+        assertThat(CrossDomainTransactionalTransitiveArchTest.isAuditedWaiverScopeReadLock(
+                confirm, organization, organizationRead)).isTrue();
+        assertThat(CrossDomainTransactionalTransitiveArchTest.isAuditedWaiverScopeReadLock(
+                confirm.replace(".confirm(", ".preview("), team, teamRead)).isFalse();
+        assertThat(CrossDomainTransactionalTransitiveArchTest.isAuditedWaiverScopeReadLock(
+                confirm, team, organizationRead)).isFalse();
+        assertThat(CrossDomainTransactionalTransitiveArchTest.isAuditedWaiverScopeReadLock(
+                confirm, team.replace("Long", "Integer"), teamRead)).isFalse();
+        assertThat(CrossDomainTransactionalTransitiveArchTest.isAuditedWaiverScopeReadLock(
+                confirm, organization, organizationRead.replace("findByIdForShare", "deleteById"))).isFalse();
+    }
 
     @Test
     void メソッド委譲を三段辿って別ドメインRepositoryを検出する() {

@@ -301,6 +301,9 @@ R-recruitment-4	HTTP	GET /api/v1/teams/{teamId}/recruitment-templates	com.mannsc
 R-recruitment-5	HTTP	GET /api/v1/teams/{teamId}/cancellation-policies	com.mannschaft.app.recruitment.controller.TeamCancellationPolicyController#list	門	PR-W9		未移行
 R-recruitment-6	HTTP	GET /api/v1/teams/{teamId}/recruitment-listings	com.mannschaft.app.recruitment.controller.TeamRecruitmentListingController#list	門	PR-W9		未移行
 R-recruitment-7	HTTP	GET /api/v1/teams/{teamId}/recruitment-subcategories	com.mannschaft.app.recruitment.controller.TeamRecruitmentSubcategoryController#list	門	PR-W9		未移行
+R-recruitment-8	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/no-show-waiver-anchors	com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverController#findAnchors	門	PR-W9		未移行
+R-recruitment-9	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/candidates	com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverController#findCandidates	門	PR-W9		未移行
+R-recruitment-10	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/audit-logs/recruitment-waivers/{operationId}	com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverDetailController#getScopeDetail	門	PR-W9		未移行
 R-repairplan-1	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/handover-packs/{packId}/download	com.mannschaft.app.repairplan.controller.BoardHandoverPackController#getDownloadUrl	門	PR-W1		未移行
 R-repairplan-2	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/handover-packs	com.mannschaft.app.repairplan.controller.BoardHandoverPackController#listPacks	門	PR-W1		未移行
 R-repairplan-3	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/dashboard	com.mannschaft.app.repairplan.controller.RepairPlanDashboardController#getDashboard	門	PR-W1		未移行

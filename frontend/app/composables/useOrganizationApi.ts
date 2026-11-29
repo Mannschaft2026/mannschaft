@@ -314,7 +314,7 @@ export function useOrganizationApi() {
 
   async function createPermissionGroup(
     orgSlug: string,
-    body: { name: string; description?: string; permissions: string[] },
+    body: { name: string; targetRole: string; permissionIds: number[] },
   ) {
     return api<{ data: PermissionGroupResponse }>(
       `/api/v1/organizations/${orgSlug}/permission-groups`,
@@ -325,7 +325,7 @@ export function useOrganizationApi() {
   async function updatePermissionGroup(
     orgSlug: string,
     groupId: number,
-    body: { name?: string; description?: string; permissions?: string[] },
+    body: { name: string; targetRole: string; permissionIds: number[] },
   ) {
     return api<{ data: PermissionGroupResponse }>(
       `/api/v1/organizations/${orgSlug}/permission-groups/${groupId}`,
