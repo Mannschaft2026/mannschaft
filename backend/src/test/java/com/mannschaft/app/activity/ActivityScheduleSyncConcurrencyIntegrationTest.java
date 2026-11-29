@@ -56,12 +56,14 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     private TransactionTemplate tx;
     private Long teamId;
     private Long scheduleId;
+    private boolean authorOwned;
+    private boolean operatorOwned;
 
     @BeforeEach
     void setup() {
         tx = new TransactionTemplate(transactionManager);
         tx.executeWithoutResult(status -> {
-            MembershipTestHelper.insertActiveUser(em, AUTHOR);
+            insertOwnedUser(AUTHOR);
             em.createNativeQuery("INSERT INTO teams(name,visibility,supporter_enabled,version,member_count,slug,created_at,updated_at) VALUES('同期競合試練','PUBLIC',1,0,0,CONCAT('sync-c-',LEFT(REPLACE(UUID(),'-',''),8)),NOW(),NOW())").executeUpdate();
             teamId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
             MembershipTestHelper.insertMembership(em, AUTHOR, ScopeType.TEAM, teamId, RoleKind.MEMBER);
@@ -71,25 +73,41 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                     .eventType(EventType.PRACTICE).visibility(ScheduleVisibility.MEMBERS_ONLY)
                     .minViewRole(MinViewRole.MEMBER_PLUS).status(ScheduleStatus.SCHEDULED).createdBy(AUTHOR).build()).getId();
         });
+        authorOwned = true;
     }
 
     @AfterEach
     void cleanup() {
-        if (teamId == null) return;
+        if (!authorOwned && !operatorOwned) return;
         tx.executeWithoutResult(status -> {
-            em.createNativeQuery("DELETE FROM activity_participants WHERE activity_result_id IN (SELECT id FROM activity_results WHERE schedule_id=:id)").setParameter("id", scheduleId).executeUpdate();
-            em.createNativeQuery("DELETE FROM activity_results WHERE schedule_id=:id").setParameter("id", scheduleId).executeUpdate();
-            em.createNativeQuery("DELETE FROM schedules WHERE id=:id").setParameter("id", scheduleId).executeUpdate();
-            em.createNativeQuery("DELETE FROM memberships WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM user_roles WHERE team_id=:id").setParameter("id", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM teams WHERE id=:id").setParameter("id", teamId).executeUpdate();
-            // 独立TXでcommit済みの固定IDユーザー（team_id=NULLのSYSTEM_ADMIN含む）も消す。
-            // 残すと同一JVMの後続試験（SYSTEM_ADMIN人数を数える試験等）の前提が崩れる。
-            List<Long> owned = List.of(AUTHOR, OPERATOR);
-            em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)").setParameter("ids", owned).executeUpdate();
-            em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)").setParameter("ids", owned).executeUpdate();
-            em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", owned).executeUpdate();
+            if (authorOwned) {
+                em.createNativeQuery("DELETE FROM activity_participants WHERE activity_result_id IN (SELECT id FROM activity_results WHERE schedule_id=:id)").setParameter("id", scheduleId).executeUpdate();
+                em.createNativeQuery("DELETE FROM activity_results WHERE schedule_id=:id").setParameter("id", scheduleId).executeUpdate();
+                em.createNativeQuery("DELETE FROM schedules WHERE id=:id").setParameter("id", scheduleId).executeUpdate();
+                em.createNativeQuery("DELETE FROM memberships WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE team_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id=:id").setParameter("id", teamId).executeUpdate();
+            }
+            if (operatorOwned) {
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id=:id AND team_id IS NULL AND organization_id IS NULL AND role_id=(SELECT id FROM roles WHERE name='SYSTEM_ADMIN')")
+                        .setParameter("id", OPERATOR).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", OPERATOR).executeUpdate();
+            }
+            if (authorOwned) {
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", AUTHOR).executeUpdate();
+            }
         });
+        authorOwned = false;
+        operatorOwned = false;
+    }
+
+    private void insertOwnedUser(long userId) {
+        Number existing = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id=:id")
+                .setParameter("id", userId).getSingleResult();
+        assertThat(existing.longValue()).as("試験用ユーザーの事前不在: %s", userId).isZero();
+        MembershipTestHelper.insertActiveUser(em, userId);
+        Number inserted = (Number) em.createNativeQuery("SELECT ROW_COUNT()").getSingleResult();
+        assertThat(inserted.longValue()).as("試験用ユーザーの新規作成: %s", userId).isEqualTo(1);
     }
 
     @Test
@@ -227,9 +245,10 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
 
     private long createSystemAdminOperator() {
         tx.executeWithoutResult(status -> {
-            MembershipTestHelper.insertActiveUser(em, OPERATOR);
+            insertOwnedUser(OPERATOR);
             MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null);
         });
+        operatorOwned = true;
         return OPERATOR;
     }
 
@@ -260,10 +279,8 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
             });
         } finally {
             tx.executeWithoutResult(status -> {
-                em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:operator, :sentinel)")
-                        .setParameter("operator", operator).setParameter("sentinel", sentinel).executeUpdate();
-                em.createNativeQuery("DELETE FROM users WHERE id IN (:operator, :sentinel)")
-                        .setParameter("operator", operator).setParameter("sentinel", sentinel).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id=:id").setParameter("id", sentinel).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", sentinel).executeUpdate();
             });
         }
     }

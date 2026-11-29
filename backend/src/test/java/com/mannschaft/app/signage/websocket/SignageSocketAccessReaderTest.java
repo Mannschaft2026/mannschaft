@@ -16,17 +16,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * AC3の時刻/IPパーサ境界だけを固定する純試練。
+ * AC1のCONNECT照合とAC3の時刻/IP境界を固定する純試練。
  * Repositoryはprojection入力の供給境界として代替し、実DB/独立TXの資格は実TCP ITへ委ねる。
  */
 class SignageSocketAccessReaderTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2030, 1, 1, 12, 0);
     private static final ZoneId ZONE = ZoneId.of("Asia/Tokyo");
     private final SignageAccessTokenRepository tokens = mock(SignageAccessTokenRepository.class);
-    private final SignageSocketAccessReader reader = new SignageSocketAccessReader(tokens,
+    private final SecretTokenVault vault = new SecretTokenVault();
+    private final SignageSocketAccessReader reader = new SignageSocketAccessReader(tokens, vault,
             Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE), new ObjectMapper());
 
     @Test
@@ -45,7 +47,7 @@ class SignageSocketAccessReaderTest {
     void AC3_同じ瞬間ならClockのゾーンが異なっても期限判定は変わらない() {
         Clock sameInstant = Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE);
         for (ZoneId zone : List.of(ZONE, ZoneOffset.UTC, ZoneOffset.ofHours(-8))) {
-            SignageSocketAccessReader zonedReader = new SignageSocketAccessReader(tokens,
+            SignageSocketAccessReader zonedReader = new SignageSocketAccessReader(tokens, vault,
                     sameInstant.withZone(zone), new ObjectMapper());
             when(tokens.findSocketAccessById(1L, 2L))
                     .thenReturn(Optional.of(new SignageSocketAccess(1L, 2L, NOW.plusNanos(1), null)));
@@ -82,12 +84,19 @@ class SignageSocketAccessReaderTest {
     @Test
     void AC1_CONNECTは1projectionで検証し空tokenはDBを引かない() {
         assertThat(reader.authenticate(null, "127.0.0.1")).isEmpty();
-        assertThat(reader.authenticate(" ", "127.0.0.1")).isEmpty();
+        String canonical = "A".repeat(43);
+        for (String malformed : List.of("", " ", "A".repeat(42), canonical + "=", "/" + "A".repeat(42),
+                "A".repeat(42) + "B")) {
+            assertThat(reader.authenticate(malformed, "127.0.0.1")).isEmpty();
+        }
+        assertThat(reader.authenticate(canonical, "localhost")).isEmpty();
         verifyNoInteractions(tokens);
-        var issued = new SecretTokenVault().issueBase64Url();
+
+        String expectedHash = vault.hash(canonical);
         var projection = new SignageSocketAccess(1L, 2L, (LocalDateTime) null, null);
-        when(tokens.findSocketAccessByTokenHash(issued.hash())).thenReturn(Optional.of(projection));
-        assertThat(reader.authenticate(issued.plaintext(), "127.0.0.1")).contains(projection);
-        verify(tokens).findSocketAccessByTokenHash(issued.hash());
+        when(tokens.findSocketAccessByTokenHash(expectedHash)).thenReturn(Optional.of(projection));
+        assertThat(reader.authenticate(canonical, "127.0.0.1")).contains(projection);
+        verify(tokens).findSocketAccessByTokenHash(expectedHash);
+        verifyNoMoreInteractions(tokens);
     }
 }

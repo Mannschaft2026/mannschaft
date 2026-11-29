@@ -1,6 +1,7 @@
 package com.mannschaft.app.signage.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -12,28 +13,34 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** 掲示WSの資格を、publisherの古いsnapshotに参加しない独立readで照合する。 */
 @Service
 @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
 public class SignageSocketAccessReader {
+    // 32バイトのパディングなしBase64URL。末尾文字の未使用2ビットは0になる。
+    private static final Pattern TOKEN_FORMAT = Pattern.compile("[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]");
+
     private final SignageAccessTokenRepository tokens;
+    private final SecretTokenVault vault;
     private final Clock clock;
     private final ObjectMapper objectMapper;
 
-    public SignageSocketAccessReader(SignageAccessTokenRepository tokens, @Qualifier("wallClock") Clock clock,
-                                    ObjectMapper objectMapper) {
+    public SignageSocketAccessReader(SignageAccessTokenRepository tokens, SecretTokenVault vault,
+                                    @Qualifier("wallClock") Clock clock, ObjectMapper objectMapper) {
         this.tokens = tokens;
+        this.vault = vault;
         this.clock = clock;
         this.objectMapper = objectMapper;
     }
 
     /** CONNECT専用headerのtokenを1projectionで照合する。値を状態や例外へ保管しない。 */
     public Optional<SignageSocketAccess> authenticate(String token, String peerIp) {
-        if (token == null || token.isBlank() || token.length() > 36 || !literalAddress(peerIp)) {
+        if (token == null || !TOKEN_FORMAT.matcher(token).matches() || !literalAddress(peerIp)) {
             return Optional.empty();
         }
-        return tokens.findSocketAccessByTokenHash(token).filter(access -> usable(access, peerIp));
+        return tokens.findSocketAccessByTokenHash(vault.hash(token)).filter(access -> usable(access, peerIp));
     }
 
     /** 保存済みIDの現在の資格を1projectionで照合し、呼出元の古いTXへ参加しない。 */
