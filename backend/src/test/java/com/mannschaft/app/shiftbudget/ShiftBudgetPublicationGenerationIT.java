@@ -532,7 +532,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     void 古いbatch候補の取消上限は選択時点で固定する() throws Exception {
         ShiftPublishedEvent oldPublication = publishAndAwait();
         // 配送失敗で孤児が残った既存状態を、JPA fixtureでcommitする。
-        transactionTemplate.executeWithoutResult(tx -> schedules.findById(scheduleId).orElseThrow().archive());
+        transactionTemplate.executeWithoutResult(tx -> schedules.findByIdForUpdate(scheduleId).orElseThrow().archive());
         holdNextBatchCancellation.set(true);
         var worker = Executors.newSingleThreadExecutor();
         try {
@@ -540,8 +540,13 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
             assertThat(batchCandidateSelected.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
                     .as("実候補SELECT後・実取消SQL前の同期点").isTrue();
             assertThat(batchGeneration.get()).isEqualTo(oldPublication.getPublicationGeneration());
-            transactionTemplate.executeWithoutResult(tx -> slots.findById(slotId).orElseThrow()
-                    .updateAssignedUserIds("[" + secondUserId + "]"));
+            transactionTemplate.executeWithoutResult(tx -> {
+                // 旧状態を再現し、現行APIで合法な ADJUSTING → PUBLISHED から再開する。
+                var schedule = schedules.findByIdForUpdate(scheduleId).orElseThrow();
+                assertThat(schedule.getStatus()).isEqualTo(com.mannschaft.app.shift.ShiftScheduleStatus.ARCHIVED);
+                schedule.startAdjusting();
+                slots.findById(slotId).orElseThrow().updateAssignedUserIds("[" + secondUserId + "]");
+            });
             ShiftPublishedEvent current = publishAndAwait();
             assertThat(current.getPublicationGeneration()).isEqualTo(batchGeneration.get() + 1);
             assertThat(consumedAmount()).as("batchを止めたまま新世代Bだけが記録済み")
