@@ -19,6 +19,7 @@ const boundary = vi.hoisted(() => ({
 }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'guidance-scope' } }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: ref(boundary.admin), loadPermissions: vi.fn() }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useOrganizationApi', () => () => ({ getOrganization: vi.fn(async () => ({ data: { numericId: 12 } })) }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn(async () => ({ data: { numericId: 12 } })) }))
 mockNuxtImport('useMemberProfileApi', () => () => boundary)
