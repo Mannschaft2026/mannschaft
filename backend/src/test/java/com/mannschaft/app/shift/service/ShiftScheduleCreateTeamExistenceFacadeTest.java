@@ -3,15 +3,12 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -26,7 +23,6 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -50,15 +46,14 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
 
     @Mock private ShiftScheduleService scheduleService;
     @Mock private ShiftPreferenceReminderBatchService reminderService;
-    @Mock private ScopeConcealingAccessGate accessGate;
+    @Mock private ShiftManageAccessGate manageGate;
     @Mock private AccessControlService accessControlService;
     @Mock private TeamService teamService;
     @InjectMocks private ShiftScheduleFacade facade;
 
-    @ParameterizedTest(name = "AC-08/09 不在、SYSTEM_ADMIN={0}")
-    @ValueSource(booleans = {true, false})
-    void 親不在なら認可通過後も403で書込まない(boolean systemAdmin) {
-        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(systemAdmin);
+    @Test
+    @DisplayName("AC-08/09 現行認可を通過しても親不在なら403")
+    void 親不在なら認可通過後も403で書込まない() {
         // MockitoのOptional既定値emptyを利用し、未使用stubによる偽の失敗を作らない。
         Throwable failure = catchThrowable(() -> facade.createSchedule(TEAM_ID, REQUEST, USER_ID));
 
@@ -75,7 +70,6 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
     @DisplayName("AC-08 親照会の例外は伝播し書込まない")
     void 親照会失敗を握りつぶさず書込まない() {
         RuntimeException lookupFailure = new IllegalStateException("親照会失敗の試験");
-        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
         lenient().when(teamService.findTeamSummary(TEAM_ID)).thenThrow(lookupFailure);
 
         Throwable failure = catchThrowable(() -> facade.createSchedule(TEAM_ID, REQUEST, USER_ID));
@@ -86,24 +80,18 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
                 () -> verifyNoInteractions(scheduleService));
     }
 
-    @ParameterizedTest(name = "AC-09 実在、SYSTEM_ADMIN={0}")
-    @ValueSource(booleans = {true, false})
-    void 認可と一回の親照会の後だけ書込む(boolean systemAdmin) {
+    @Test
+    @DisplayName("AC-09 現行認可と一回の親照会の後だけ書込む")
+    void 認可と一回の親照会の後だけ書込む() {
         ShiftScheduleResponse response = ShiftScheduleResponse.builder().id(100L).teamId(TEAM_ID).build();
-        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(systemAdmin);
         lenient().when(teamService.findTeamSummary(TEAM_ID))
                 .thenReturn(Optional.of(new TeamService.TeamSummary("存在するチーム", false)));
         given(scheduleService.createSchedule(TEAM_ID, REQUEST, USER_ID)).willReturn(response);
 
         assertThat(facade.createSchedule(TEAM_ID, REQUEST, USER_ID)).isSameAs(response);
 
-        var order = inOrder(accessControlService, teamService, scheduleService);
-        order.verify(accessControlService).isSystemAdmin(USER_ID);
-        if (!systemAdmin) {
-            order.verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
-        } else {
-            verify(accessControlService, never()).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
-        }
+        var order = inOrder(manageGate, teamService, scheduleService);
+        order.verify(manageGate).requireManage(USER_ID, TEAM_ID);
         order.verify(teamService).findTeamSummary(TEAM_ID);
         order.verify(scheduleService).createSchedule(TEAM_ID, REQUEST, USER_ID);
         verifyNoMoreInteractions(teamService, scheduleService);
@@ -113,7 +101,7 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
     @DisplayName("AC-09 非認可主体には親照会も書込も行わない（既存green回帰）")
     void 認可拒否なら親の存在を照会しない() {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .when(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+                .when(manageGate).requireManage(USER_ID, TEAM_ID);
 
         Throwable failure = catchThrowable(() -> facade.createSchedule(TEAM_ID, REQUEST, USER_ID));
 

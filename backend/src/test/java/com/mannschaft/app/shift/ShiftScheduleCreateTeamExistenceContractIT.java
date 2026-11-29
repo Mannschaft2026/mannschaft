@@ -46,8 +46,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * CMP-261004-1819: 親チーム不存在のシフト作成拒否を実JWT・実フィルタ・実MySQLで固定する。
  *
- * <p>AC-01/02は是正前に201となるred先行試験。他の認可・形式・日付・feature gateは
- * 初回greenを許す既存契約の回帰固定である。製品Beanはモックせず、共通基底の外部Redisだけを継承する。
+ * <p>AC-01/02は不在・削除済みの親を拒否する契約。現行のシフト管理ゲートを含む認可と
+ * パラメータ、日付、feature gate の契約を実際のリクエストで検証する。製品Beanはモックせず、共通基底の外部Redisだけを継承する。
  * 通知配送を検証しない単一作成試験のためテストTX内でflush/clearし、作成行を実DBで観測してrollbackする。</p>
  */
 @AutoConfigureMockMvc
@@ -81,7 +81,7 @@ class ShiftScheduleCreateTeamExistenceContractIT extends AbstractMySqlIntegratio
         FeatureFlagTestSupport.enable(flags, cacheManager, FLAG);
         teamId = team("対象チーム").getId();
         otherTeamId = team("別チーム").getId();
-        for (String actor : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "ROLES_ONLY_ADMIN",
+        for (String actor : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "DEPUTY_ADMIN_WITH_PERMISSION", "ROLES_ONLY_ADMIN",
                 "MEMBER", "SUPPORTER", "OTHER_TEAM_ADMIN", "OUTSIDER")) {
             Long userId = users.save(UserEntity.builder()
                     .email("shift-parent-" + UUID.randomUUID() + "@example.com")
@@ -98,6 +98,10 @@ class ShiftScheduleCreateTeamExistenceContractIT extends AbstractMySqlIntegratio
                 case "SYSTEM_ADMIN" -> MembershipTestHelper.insertUserRole(em, userId, actor, null, null);
                 case "ADMIN", "DEPUTY_ADMIN" ->
                         MembershipTestHelper.insertUserRole(em, userId, actor, teamId, null);
+                case "DEPUTY_ADMIN_WITH_PERMISSION" -> {
+                    MembershipTestHelper.insertUserRole(em, userId, "DEPUTY_ADMIN", teamId, null);
+                    MembershipTestHelper.grantTeamDeputyPermission(em, userId, teamId, "MANAGE_SHIFTS");
+                }
                 case "ROLES_ONLY_ADMIN" -> MembershipTestHelper.insertUserRole(em, userId, "ADMIN", teamId, null);
                 case "OTHER_TEAM_ADMIN" -> MembershipTestHelper.insertUserRole(em, userId, "ADMIN", otherTeamId, null);
                 default -> { }
@@ -135,24 +139,25 @@ class ShiftScheduleCreateTeamExistenceContractIT extends AbstractMySqlIntegratio
 
     @ParameterizedTest(name = "AC-03 SYSTEM_ADMINの所属={0}")
     @ValueSource(booleans = {true, false})
-    void SYSTEM_ADMINは実在する所属非所属チームへ作成できる(boolean member) throws Exception {
+    void チームロールを持たないSYSTEM_ADMINは作成できない(boolean member) throws Exception {
         if (member) {
             MembershipTestHelper.insertMembership(em, actors.get("SYSTEM_ADMIN"), ScopeType.TEAM,
                     teamId, RoleKind.MEMBER);
             em.flush();
             em.clear();
         }
-        assertCreated("SYSTEM_ADMIN");
+        assertRejected(request("SYSTEM_ADMIN", teamId.toString()), 403, "COMMON_002");
     }
 
-    @ParameterizedTest(name = "AC-04 既存管理者={0}")
-    @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN", "ROLES_ONLY_ADMIN"})
-    void 既存管理者の作成権限を保持する(String actor) throws Exception {
+    @ParameterizedTest(name = "AC-04 在籍中の管理権限者={0}")
+    @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN_WITH_PERMISSION"})
+    void 在籍中の管理権限者は作成権限を保持する(String actor) throws Exception {
         assertCreated(actor);
     }
 
     @ParameterizedTest(name = "AC-05 権限不足={0}")
-    @ValueSource(strings = {"MEMBER", "SUPPORTER", "OTHER_TEAM_ADMIN", "OUTSIDER"})
+    @ValueSource(strings = {"MEMBER", "SUPPORTER", "OTHER_TEAM_ADMIN", "OUTSIDER",
+            "DEPUTY_ADMIN", "ROLES_ONLY_ADMIN"})
     void 権限不足は実在不在とも拒否する(String actor) throws Exception {
         assertRejected(request(actor, teamId.toString()), 403, "COMMON_002");
         assertRejected(request(actor, Long.toString(UNISSUED_TEAM_ID)), 403, "COMMON_002");
