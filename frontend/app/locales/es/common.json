@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "No se pudo obtener la información de permisos. Vuelva a cargar más tarde",
-      "forbidden": "Solo los miembros de este equipo pueden usar habilidades y certificaciones",
       "mineTab": "Mis habilidades y certificaciones",
       "categoriesReloadFailed": "No se pudieron recargar las categorías"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "Se produjo un error del servidor",
     "server_retry": "Por favor, inténtelo de nuevo más tarde.",
+    "server_multiple": "Se produjeron {count} errores del servidor",
     "rate_limited": "Demasiadas solicitudes",
     "rate_limited_detail": "Ha realizado demasiadas solicitudes en poco tiempo. Espere un momento e inténtelo de nuevo.",
     "rate_limited_retry_after": "Ha realizado demasiadas solicitudes en poco tiempo. Inténtelo de nuevo en unos {seconds} segundos.",
@@ -460,6 +460,10 @@
     "AUTH_010": "La contraseña actual no es correcta",
     "AUTH_011": "Aún no se ha establecido ninguna contraseña",
     "AUTH_044": "Demasiadas solicitudes. Por favor, espere un momento y vuelva a intentarlo",
+    "SURVEY_014": "No tiene permiso para enviar recordatorios",
+    "SURVEY_015": "Se envió un recordatorio recientemente, por lo que aún no puede enviar otro",
+    "SURVEY_016": "Se alcanzó el límite de recordatorios",
+    "INVALID_SURVEY_STATUS": "No se pueden enviar recordatorios en el estado actual de la encuesta",
     "SURVEY_023": "No se puede activar el desglose por equipo en encuestas anónimas",
     "SCHEDULE_KEEP_001": "No se encontró el plan en espera",
     "SCHEDULE_KEEP_002": "Introduce un título",
@@ -1197,7 +1201,8 @@
           "step3": "Cuando todo está leído, la insignia de la campana también vuelve a 0"
         }
       }
-    }
+    },
+    "settingsTitle": "Configuración de notificaciones"
   },
   "project": {
     "back_label": "Lista de proyectos",
@@ -1471,13 +1476,21 @@
     "load_more": "Cargar más"
   },
   "teamShiftSettings": {
-    "title": "Configuración de recordatorios de turno",
-    "description": "Configura los tiempos de notificación de recordatorio antes de la fecha límite de presentación",
+    "title": "Configuración de turnos",
+    "description": "Configura los tiempos de recordatorio antes de la fecha límite de presentación y el acceso de lectura de los administradores adjuntos",
     "reminder48h": "Recordatorio 48 horas antes",
     "reminder24h": "Recordatorio 24 horas antes",
     "reminder12h": "Recordatorio 12 horas antes (próximamente)",
     "atLeastOneRequired": "Por favor activa al menos un recordatorio",
-    "saved": "Configuración guardada"
+    "saved": "Configuración guardada",
+    "deputyViewTitle": "Acceso de lectura para administradores adjuntos",
+    "deputyViewDescription": "Define si los administradores adjuntos a los que ningún grupo de permisos concede \"Gestionar turnos\" pueden ver la información de turnos. Siguen sin poder crear, editar, publicar, asignar ni aprobar.",
+    "deputyShiftView": "Permitir ver la información de turnos",
+    "deputyShiftViewHint": "Podrán ver los cuadrantes sin publicar, las asignaciones, las solicitudes de cambio e intercambio de otros miembros, las listas de preferencias, la exportación PDF de administrador y los pendientes del panel.",
+    "deputyHourlyRateView": "Permitir ver el salario por hora de otros miembros",
+    "deputyHourlyRateViewHint": "Podrán ver el salario por hora de otros miembros en la página de configuración (sin poder registrarlo ni modificarlo).",
+    "deputyHourlyRateAdminOnly": "Solo los administradores pueden cambiar este ajuste.",
+    "readOnlyNotice": "Los administradores y los adjuntos con el permiso \"Gestionar turnos\" pueden cambiar esta configuración. El permiso para ver el salario por hora solo lo pueden cambiar los administradores."
   },
   "corkboard": {
     "pin": "Fijar",
@@ -1969,6 +1982,10 @@
       "downloadLabel": "Descargar {format} ({type})"
     },
     "menu": "Menú",
+    "scopeNotFound": {
+      "title": "No encontrado",
+      "body": "No se puede mostrar la página que busca."
+    },
     "scopeShell": {
       "memberCount": "{count} miembro | {count} miembros",
       "supporterCount": "{count} seguidor | {count} seguidores",
@@ -3354,9 +3371,36 @@
       "created_at": "Emitido el",
       "expires_at": "Caduca el",
       "used_count": "Veces usado"
+    },
+    "signage": {
+      "section": "Tokens de pantallas",
+      "issue": "Emitir token",
+      "device_name": "Nombre del dispositivo",
+      "device_placeholder": "p. ej. Monitor de entrada",
+      "empty": "No hay tokens",
+      "issued_title": "Token del dispositivo emitido",
+      "no_expiry": "Sin caducidad",
+      "inactive": "Revocado",
+      "reissue_confirm": "Se emitirá un enlace nuevo y se revocará este token. ¿Continuar?",
+      "revoke_confirm": "¿Revocar este token?",
+      "issue_success": "Token emitido",
+      "issue_failed": "No se pudo emitir el token",
+      "reissue_success": "Token reemitido",
+      "reissue_failed": "No se pudo reemitir el token",
+      "revoke_success": "Token revocado",
+      "revoke_failed": "No se pudo revocar el token",
+      "name_required": "Introduzca el nombre del dispositivo",
+      "token_label": "Token que se configura en el dispositivo",
+      "reissue_revoke_failed": "El nuevo token se emitió, pero no se pudo revocar el anterior. Revóquelo manualmente"
     }
   },
   "globalSearch": {
+    "header": {
+      "placeholder": "Buscar en todo",
+      "open": "Abrir búsqueda",
+      "suggestions": "Sugerencias de búsqueda",
+      "keyword": "Palabra clave"
+    },
     "title": "Buscar",
     "placeholder": "Buscar por palabra clave (2 caracteres o más)",
     "submit": "Buscar",
@@ -3379,5 +3423,28 @@
       "ORGANIZATION": "Organizaciones",
       "ACTIVITY": "Registros de actividad"
     }
+  },
+  "inviteReissue": {
+    "title": "Solicitudes de nueva invitación",
+    "description": "Solicitudes de personas cuya invitación ha caducado. Al reinvitar se emite una nueva invitación (válida 7 días) y se les avisa.",
+    "empty": "No hay solicitudes de nueva invitación",
+    "requested_at": "Solicitada el",
+    "role": "Rol",
+    "reissue": "Reinvitar",
+    "decline": "Rechazar",
+    "decline_confirm_title": "¿Rechazar esta solicitud?",
+    "decline_confirm_message": "Vas a rechazar la solicitud de nueva invitación de {name}. Se le avisará.",
+    "reissued": "Se reinvitó a {name}",
+    "already_member": "Esta persona ya se ha unido, así que la solicitud quedó completada",
+    "declined": "Solicitud rechazada",
+    "already_handled": "Esta solicitud ya fue atendida. Se actualizó la lista",
+    "requester_unavailable": "Esta persona no puede unirse ahora, por lo que no se la puede reinvitar. Recházala",
+    "activation_failed": "No se pudo activar la nueva invitación. Inténtalo de nuevo más tarde",
+    "forbidden": "No tienes permiso para gestionar solicitudes de nueva invitación",
+    "load_error": "No se pudieron cargar las solicitudes de nueva invitación",
+    "retry": "Reintentar",
+    "load_more": "Ver más",
+    "reissue_context": "reinvitar",
+    "decline_context": "rechazar la solicitud de nueva invitación"
   }
 }

@@ -672,7 +672,7 @@ NO_ARG_NOW|com.mannschaft.app.scopefolder.entity.MyScopeFolderEntity|7
 NO_ARG_NOW|com.mannschaft.app.scopefolder.entity.MyScopeFolderItemEntity|1
 NO_ARG_NOW|com.mannschaft.app.seal.entity.ElectronicSealEntity|1
 NO_ARG_NOW|com.mannschaft.app.seal.entity.SealStampLogEntity|3
-NO_ARG_NOW|com.mannschaft.app.search.entity.SearchHistoryEntity|2
+NO_ARG_NOW|com.mannschaft.app.search.entity.SearchHistoryEntity|1
 NO_ARG_NOW|com.mannschaft.app.search.entity.SearchSavedQueryEntity|1
 NO_ARG_NOW|com.mannschaft.app.securityincident.dto.SecurityIncidentResponse|1
 NO_ARG_NOW|com.mannschaft.app.securityincident.entity.SecurityIncidentEntity|2
@@ -738,7 +738,6 @@ NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyQuestionEntity|1
 NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyResponseEntity|2
 NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyResultViewerEntity|1
 NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyTargetEntity|1
-NO_ARG_NOW|com.mannschaft.app.survey.service.SurveyRemindService|1
 NO_ARG_NOW|com.mannschaft.app.survey.service.SurveyResponseService|1
 NO_ARG_NOW|com.mannschaft.app.survey.visibility.SurveyVisibilityResolver|1
 NO_ARG_NOW|com.mannschaft.app.sync.entity.OfflineSyncConflictEntity|1
