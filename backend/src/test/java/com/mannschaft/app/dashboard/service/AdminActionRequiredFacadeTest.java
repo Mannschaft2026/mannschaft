@@ -1,5 +1,6 @@
 package com.mannschaft.app.dashboard.service;
 
+import com.mannschaft.app.auth.service.PendingInviteAdminQueryService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -8,6 +9,7 @@ import com.mannschaft.app.dashboard.dto.AdminActionRequiredResponse;
 import com.mannschaft.app.matching.service.MatchingAdminQueryService;
 import com.mannschaft.app.payment.service.PaymentAdminQueryService;
 import com.mannschaft.app.reservation.service.ReservationAdminQueryService;
+import com.mannschaft.app.role.service.InviteIssuerPolicy;
 import com.mannschaft.app.shift.service.ShiftRequestAdminQueryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -53,9 +55,22 @@ class AdminActionRequiredFacadeTest {
     private MatchingAdminQueryService matchingAdminQueryService;
     @Mock
     private PaymentAdminQueryService paymentAdminQueryService;
+    /** CMP-261107-1833 PR3: 招待権限の判定（既定 false＝INVITE_REISSUE を含めない。扱いは AdminActionRequiredFacadeInviteReissueTest）。 */
+    @Mock
+    private InviteIssuerPolicy inviteIssuerPolicy;
+    @Mock
+    private PendingInviteAdminQueryService pendingInviteAdminQueryService;
+    /** CMP-261125-2114: シフト希望の欄を出すかの判定（既定は「閲覧可」。不可の扱いは専用ケースで検証）。 */
+    @Mock
+    private com.mannschaft.app.shift.service.ShiftManageAccessGate shiftManageAccessGate;
 
     @InjectMocks
     private AdminActionRequiredFacade facade;
+
+    @org.junit.jupiter.api.BeforeEach
+    void shiftViewAllowed() {
+        lenient().when(shiftManageAccessGate.canView(any(), any())).thenReturn(true);
+    }
 
     private static final Long USER_ID = 1L;
     private static final Long TEAM_ID = 10L;
@@ -103,6 +118,23 @@ class AdminActionRequiredFacadeTest {
                 assertThat(item.detailRoute()).isNotEqualTo(d.listRoute());
                 assertThat(item.detailRoute()).startsWith("/detail/");
             }));
+        }
+
+        @Test
+        @DisplayName("CMP-261125-2114: シフトの閲覧を許されない DEPUTY には SHIFT_REQUEST の欄も件数も出さず、集計もしない（他は出る）")
+        void team_shiftRequestHiddenWithoutShiftView() {
+            given(shiftManageAccessGate.canView(USER_ID, TEAM_ID)).willReturn(false);
+            given(reservationAdminQueryService.pendingForTeam(eq(TEAM_ID), eq(TEAM_SLUG), anyInt())).willReturn(agg(2, 2));
+            given(matchingAdminQueryService.pendingReceivedForTeam(eq(TEAM_ID), eq(TEAM_SLUG), anyInt())).willReturn(agg(1, 1));
+
+            AdminActionRequiredResponse res =
+                    facade.getAdminActionRequired(USER_ID, "TEAM", TEAM_ID, TEAM_SLUG, 3);
+
+            assertThat(res.domains()).extracting(AdminActionRequiredResponse.DomainSection::domain)
+                    .containsExactlyInAnyOrder("RESERVATION", "MATCHING")
+                    .doesNotContain("SHIFT_REQUEST");
+            assertThat(res.totalPending()).isEqualTo(3);
+            verifyNoInteractions(shiftRequestAdminQueryService);
         }
 
         @Test

@@ -9,7 +9,7 @@
 ```text
 CMP-261021-0017 の複数大名として自領を運用してください。
 最初に本陣のHEADを最新と仮定せず、git fetch origin main → git show origin/main:docs/development/boundary-coordination.md で最新正本を読む。本陣のpull/resetやdirty資産への更新は禁止。CLAUDE.md / AGENTS.mdも最新正本を読み、mannschaft-daimyo / role-assignment に従う。CLI/manifestが本陣に無ければ、--no-checkoutで新しい管理用worktreeを作り、scripts/manifest/guide/計画/規約だけsparse配置してCLIを実行する。全ファイルのcheckoutを標準にしない。管理用worktreeと足軽の実装用worktreeを分ける。
-1. statusのclosed=trueなら親戦役終結済みとして着手せず終了する。最新origin/main、親Issue #4022の全コメント、docs/task-list.md、移設先、調整CLIのstatusを確認する。本陣の既存資産は触らない。
+1. statusのclosed=trueなら親戦役終結済みとして着手せず終了する。最新origin/main、親Issue #4022の全コメント、台帳（docs/task-list.md の索引と docs/task-list/YYYY-MM.md の月別ファイル）、移設先、調整CLIのstatusを確認する。本陣の既存資産は触らない。
 2. statusで7領地の依頼・待ち・既存担当・入口を確認し、未所有で今進められる作業がある領地を選ぶ。working可能なレーンを優先し、無ければ読取準備で前提を整えられる領地を選ぶ。保持済みの領地しか無ければ担当を奪わず状況を報告する。
 3. セッション固有UUIDv4を生成し、ownerを会話と引継書へ記録する。同じ本陣cwdでも他セッションとUUIDを共有しない。再開時のみ既存の自分のUUIDを使う。
 4. CLI claim --territory <選んだ領地> --owner <UUID> がremoteに確定した後だけ、その領地の大名として足軽を運用する。競合・通信失敗・未確定なら足軽を起動しない。取得済み競合ではstatusを再読し、自分の取得が無いと確認した後に別の未所有領地で再試行する。通信失敗・結果不明では同じownerでstatusを読み、取得の成立有無を確定する。確認できない間は待機する。別領地を取るには現在の自領を明示解放する。
@@ -133,7 +133,7 @@ node scripts/boundary-coordination.mjs handoff --lane L1-A --owner <自UUID> --f
 
 ## 検証と受け入れ条件
 
-`node --test scripts/boundary-coordination.test.mjs` がAC1〜9の根拠である。ローカルbareを使う実Git競合、異なる領地の再試行、応答喪失/送信失敗、担当保持、UUID/移管、入口/gate、共有resource、L2並行、L5終結排他、依頼追記、dirty作業木/index/調整用追跡ref以外のref不変を検証する。Harness CIでも同じ試験を実行する。
+`node --test scripts/boundary-coordination.test.mjs` がAC1〜9の根拠である。ローカルbareを使う実Git競合、異なる領地の再試行、応答喪失/送信失敗、担当保持、UUID/移管、入口/gate、共有resource、L2並行、L5終結排他、依頼追記、dirty作業木/index/調整用追跡ref以外のref不変を検証する。PR軽量検査（`.github/workflows/pr-light-checks.yml` の `[Harness]` step。旧Harness CI）でも同じ試験を実行する。
 
 L0-M依存免除の追加試験は `計測免除AC1/2`（L1-B着手・完了、L0-Mと他lane不変、schema/keys/digest不変）、`計測免除AC3` の2本（build/weights・owner・L5排他、L1-G/L2入口・measurement停止条件）、`計測免除AC4`（status APIと実CLI全体/gradleの裁可表示）の4本。既存のL1-M未解消依存試験も維持し、CAS・通信失敗・dirty資産保全試験を削除しない。
 
