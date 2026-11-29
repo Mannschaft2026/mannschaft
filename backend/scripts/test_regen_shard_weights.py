@@ -657,6 +657,32 @@ class ContextProgressLogCompatibilityTest(unittest.TestCase):
         self.program["atomic_write"](target, self.program["render"](run, weights))
         return weights
 
+    def test_archunit_execution_manifest_is_optional_and_does_not_change_weights(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = fixture()
+            target = Path(d) / "weights"
+            expected = self.generate(data, target)
+            expected_output = target.read_bytes()
+            for _, files in data[2].values():
+                files["archunit-execution.json"] = b'{"engineTests":37,"failed":0}\n'
+                meta, payload = runtime_zip(files)
+                parsed = self.program["safe_zip"](meta, payload)
+                files.clear()
+                files.update(parsed)
+            self.assertEqual(self.generate(data, target), expected)
+            self.assertEqual(target.read_bytes(), expected_output)
+
+    def test_archunit_execution_manifest_keeps_zip_safety_limits(self):
+        for members in [
+            [("../archunit-execution.json", b"{}")],
+            [("runtime/archunit-execution.json", b"{}"), ("other/archunit-execution.json", b"{}")],
+            [("runtime/archunit-execution.json", b"x" * (2 * 1024 * 1024 + 1))],
+        ]:
+            with self.subTest(names=[name for name, _ in members]):
+                meta, payload = runtime_zip(fixture()[2][0][1], members)
+                with self.assertRaises(ValueError):
+                    self.program["safe_zip"](meta, payload)
+
     def test_k7_context_progress_log_is_allowed_but_not_required(self):
         self.assertIn("context-progress.log", self.program["ALLOWED"], "ZIP 許可リストに context-progress.log を足すこと")
         self.assertNotIn("context-progress.log", self.program["REQUIRED"], "REQUIRED にはしない（無い ZIP も通す）")
