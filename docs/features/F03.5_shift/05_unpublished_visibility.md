@@ -4,6 +4,8 @@
 > **初版**: 2026-09-03（軍議やり直し版） / **v1.1**: Codex 検分 12 件を反映 / **v1.2**: U-1 決着（案B・マスター裁可）で設計確定
 > **正本課題**: CMP-260826-2127「シフト表の未公開ステータスが API では絞られていない」
 > **関連**: 本ディレクトリ `04_security_operations.md` §6（PDF・IDOR・情報隠蔽の既存方針）、`02_api_design.md` §4（API 一覧）
+> **管理者の形の再定義（CMP-261125-2114）**: 本書で「管理者」（ADMIN/DEPUTY_ADMIN・SYSTEM_ADMIN）と書いた未公開シフトの可視性・割当の非マスクは、ADMIN と `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN、およびチームの閲覧切替（`deputy_shift_view_enabled`）が ON のときの DEPUTY_ADMIN に限る。切替 OFF の `MANAGE_SHIFTS` 無し DEPUTY_ADMIN は一般メンバーと同じ（未公開は 404）。チームロールを持たない SYSTEM_ADMIN は管理者の形で見られず、他の部外者と同じ応答（[ロール・権限モデル §3.6](../../security/03_role_authority_model.md#36-system_admin-とテナント業務情報の分離2026-11-15-マスター判断)）。B-7 の「親不在・越境」の応答作り分け自体は変更しない。
+>
 > **認可方針更新（CMP-260903-0657）**: §3・§4.2・AC-12・B-7は現行の入力リソース別方針へ同期した。§1・§5の調査記録と過去のテスト影響見積りは調査当時の記録である。
 
 ---
@@ -155,9 +157,11 @@ DRAFT は「管理者が作りかけて、まだメンバーに知らせるつ�
 **既存データに `ARCHIVED + publishedAt IS NULL` は存在しうる。**
 自動アーカイブバッチ（`ShiftAutoArchiveBatchService`:55-63）は
 `findPublishedExpiredBefore` で **PUBLISHED のみ**を拾うためこの組み合わせを作らないが、
-管理者が画面から DRAFT のシフト表に対して `transitionStatus(ARCHIVED)` を叩けば作れる
-（`transitionStatus`:227 に遷移元ガードが無い）。よって「理論上のみ」ではなく実運用で起こりうる。
-fail-closed により、そうした行は非管理者から見えなくなる。**この挙動変化は意図したものである**
+過去には管理者が画面から DRAFT のシフト表に対して `transitionStatus(ARCHIVED)` を叩けば作れた
+（当時は `transitionStatus` に遷移元ガードが無かった）。現行は許可5遷移（DRAFT→COLLECTING、COLLECTING→ADJUSTING、
+ADJUSTING→COLLECTING/PUBLISHED、PUBLISHED→ARCHIVED）以外を 409 `SHIFT_012` で拒否するため、DRAFT からの直接アーカイブは新規には作れない。
+ただし過去に作られた既存行は残りうるので、fail-closed の扱いは変えない。
+fail-closed により、そうした既存行は非管理者から見えなくなる。**この挙動変化は意図したものである**
 （作りかけを畳んだシフト表がメンバーに見えていたほうが異常）。
 
 なお DB 制約（`CHECK (status <> 'PUBLISHED' OR published_at IS NOT NULL)` 等）の追加は
