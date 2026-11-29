@@ -12,11 +12,23 @@
     "board": {
       "title": "시프트 보드",
       "memberPool": "미배정 멤버",
+      "remainingHours": "남은 {hours}시간",
       "noUnassignedMembers": "미배정 멤버가 없습니다",
       "noMatchingMembers": "검색 조건에 일치하는 멤버가 없습니다",
       "dragHint": "멤버를 드래그하여 배정",
       "unassignedSlots": "{count}건 미배정",
-      "backToList": "근무 목록으로 돌아가기"
+      "backToList": "근무 목록으로 돌아가기",
+      "colDateTime": "날짜 / 시간대",
+      "assignedOfRequired": "{assigned} / {required}명",
+      "full": "정원 마감",
+      "addMember": "추가",
+      "addMemberTitle": "멤버 추가",
+      "addMemberSlotLabel": "{slot}",
+      "noAddableMembers": "추가할 수 있는 멤버가 없습니다",
+      "removeAssignment": "{name} 배정 해제",
+      "fullReason": "정원이 가득 차 추가할 수 없습니다",
+      "overlapReason": "{slot}와(과) 시간이 겹쳐 선택할 수 없습니다",
+      "overlapSlotLabel": "{date} {time} \"{position}\""
     },
     "autoAssign": {
       "button": "자동 배정",
@@ -53,6 +65,8 @@
     },
     "changeRequest": {
       "title": "변경 요청",
+      "typeColumn": "요청 유형",
+      "empty": "변경 요청이 아직 없습니다",
       "type": {
         "PRE_CONFIRM_EDIT": "확정 전 변경",
         "INDIVIDUAL_SWAP": "개별 교대",
@@ -73,7 +87,16 @@
       "reject": "거절",
       "reviewComment": "심사 코멘트",
       "openCallLimit": "오픈 콜은 월 3건까지",
-      "fetchError": "변경 요청 조회에 실패했습니다"
+      "fetchError": "변경 요청 조회에 실패했습니다",
+      "requester": "요청자",
+      "unknownRequester": "알 수 없는 사용자",
+      "createSuccess": "변경 요청을 제출했습니다",
+      "approveSuccess": "변경 요청을 승인했습니다",
+      "rejectSuccess": "변경 요청을 거부했습니다",
+      "withdrawSuccess": "변경 요청을 철회했습니다",
+      "closedForNew": "이 근무표는 이미 공개되어 새로운 변경 요청을 받지 않습니다",
+      "reviewedAt": "심사 일시",
+      "reviewConflict": "다른 사람이 먼저 업데이트했습니다. 목록을 다시 불러왔으니 최신 상태를 확인해 주세요"
     },
     "pdf": {
       "teamLayout": "팀 전체 표 PDF",
@@ -114,6 +137,7 @@
       "createDialog": "근무 새로 만들기",
       "createSuccess": "근무를 생성했습니다",
       "selectTeam": "팀 선택",
+      "statusFilterLabel": "상태",
       "fromDate": "시작일",
       "toDate": "종료일",
       "noSchedule": "근무가 없습니다",
@@ -124,6 +148,7 @@
       "formStart": "시작일",
       "formEnd": "종료일",
       "formDeadline": "신청 마감",
+      "formDeadlineInvalid": "신청 마감은 실제로 존재하는 날짜와 시간을 \"2026/12/31 23:59\" 형식으로 입력하세요",
       "formNote": "메모",
       "formNotePlaceholder": "선택 사항"
     },
@@ -145,6 +170,7 @@
       "tabEdit": "편집",
       "tabRequests": "신청 목록",
       "tabConstraints": "근무 제약",
+      "changeRequestLink": "변경 요청",
       "startCollecting": "신청 수집 시작",
       "startAdjusting": "조정 시작",
       "publish": "확정 공개",
@@ -159,7 +185,9 @@
       "colDate": "날짜",
       "colSlots": "슬롯",
       "editDialogTitle": "근무 편집",
-      "accessDeniedRedirect": "이 페이지를 볼 권한이 없습니다"
+      "accessDeniedRedirect": "이 페이지를 볼 권한이 없습니다",
+      "tabBoard": "근무 보드",
+      "tabChangeRequests": "변경 요청"
     },
     "slot": {
       "createTitle": "슬롯 생성",
@@ -168,7 +196,7 @@
       "bulkCreateSuccess": "{count}개의 슬롯을 생성했습니다",
       "noSlot": "슬롯이 없습니다",
       "noPosition": "포지션 없음",
-      "assigned": "배정됨",
+      "assigned": "배정 인원",
       "date": "날짜",
       "startTime": "시작 시간",
       "endTime": "종료 시간",
@@ -183,17 +211,13 @@
       "moveDateAccept": "근무 시간대와 희망 이동",
       "saveSuccess": "슬롯을 저장했습니다",
       "deleteSuccess": "슬롯을 삭제했습니다",
-      "assignmentMasked": "조정 중",
+      "assignmentHidden": "배정 비공개",
       "assignmentMaskedHint": "공개 전이므로 배정은 표시되지 않습니다",
       "deleteTitle": "근무 시간대 삭제",
       "deleteConfirmPlain": "이 시간대를 삭제하시겠습니까?",
-
       "deleteConfirmBoth": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망 {requests}건과 배정 {assignments}건도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
-
       "deleteConfirmRequestsOnly": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망 {requests}건도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
-
       "deleteConfirmAssignmentsOnly": "이 시간대를 삭제하시겠습니까? 이 시간대의 배정 {assignments}건도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
-
       "deleteConfirmUnknown": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망과 배정이 있다면 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다."
     },
     "requests": {
@@ -202,6 +226,7 @@
       "matrixTitle": "희망 매트릭스",
       "noRequests": "신청이 없습니다",
       "colUser": "멤버",
+      "unknownMember": "알 수 없는 멤버",
       "legend": "범례"
     },
     "preference": {
@@ -270,7 +295,14 @@
       "userId": "사용자 ID",
       "userIdPlaceholder": "사용자 ID 입력",
       "saveSuccess": "근무 제약을 저장했습니다",
-      "deleteSuccess": "근무 제약을 삭제했습니다"
+      "deleteSuccess": "근무 제약을 삭제했습니다",
+      "unknownMember": "알 수 없는 사용자",
+      "selectMember": "멤버 선택",
+      "searchMember": "이름으로 검색",
+      "noSelectableMembers": "추가할 수 있는 멤버가 없습니다",
+      "membersLoadError": "멤버 목록을 불러오지 못했습니다",
+      "deleteTitle": "근무 제약 삭제",
+      "deleteConfirm": "이 근무 제약을 삭제하시겠습니까?"
     },
     "validation": {
       "atLeastOneConstraint": "최소 하나의 항목을 지정해 주세요"
@@ -422,8 +454,10 @@
       "sectionTitle": "희망 제출 / 시프트 보드",
       "bulkRequest": "한꺼번에 희망 제출",
       "board": "시프트 보드",
+      "edit": "근무 칸 편집",
       "weeklyDefault": "요일별 기본값 설정",
-      "closed": "희망 접수가 종료되었습니다"
+      "closed": "희망 접수가 종료되었습니다",
+      "changeRequest": "변경 요청"
     },
     "submitConfirm": {
       "title": "이 내용으로 제출할까요?",
@@ -447,7 +481,6 @@
       "loadFailed": "시급을 불러오지 못했습니다",
       "historyLoadFailed": "시급 이력을 불러오지 못했습니다",
       "permissionLoadFailed": "권한을 불러오지 못했습니다",
-      "forbidden": "이 화면을 볼 권한이 없습니다",
       "noMembers": "멤버가 없습니다",
       "dialogTitle": "{name}의 시급 설정",
       "effectiveFromHint": "지정한 날짜부터 적용됩니다. 이전 설정은 이력으로 남습니다. 같은 날짜로 다시 등록하면 해당 날짜의 설정이 정정됩니다.",
@@ -461,7 +494,13 @@
       "validation": {
         "rateRequired": "시급을 입력해 주세요",
         "ratePositive": "시급은 1엔 이상으로 입력해 주세요"
-      }
+      },
+      "readOnlyNotice": "시급은 열람만 허용됩니다. 등록·변경에는 \"근무 시프트 관리\" 권한이 필요합니다."
+    },
+    "permission": {
+      "noManagePermission": "\"근무 시프트 관리\" 권한이 없어 열람만 가능합니다. 작성·편집을 하려면 관리자에게 권한 그룹으로 \"근무 시프트 관리\"를 부여해 달라고 요청해 주세요.",
+      "adminNotice": "부관리자는 권한 그룹으로 \"근무 시프트 관리\"를 부여받지 않으면 시프트를 관리할 수 없습니다(열람만 가능). 필요한 부관리자에게 \"근무 시프트 관리\"가 포함된 권한 그룹을 할당해 주세요.",
+      "adminNoticeLink": "권한 그룹 열기"
     }
   },
   "my_shift_guide": {
@@ -550,9 +589,9 @@
     },
     "requests": {
       "title": "멤버의 근무 희망 수집·확인하기",
-      "body": "\"수집 중\" 상태가 되면 멤버가 희망을 제출할 수 있습니다. 상세 페이지의 \"희망 목록\" 탭에서 모든 멤버의 현황을 매트릭스로 확인할 수 있습니다.",
+      "body": "\"수집 중\" 상태가 되면 멤버가 희망을 제출할 수 있습니다. 관리자는 상세 페이지의 \"희망 목록\" 탭(관리자 전용)에서 모든 멤버의 현황을 매트릭스로 확인할 수 있습니다.",
       "steps": {
-        "step1": "상세 페이지의 \"희망 목록\" 탭을 클릭합니다",
+        "step1": "(관리자 전용) 상세 페이지의 \"희망 목록\" 탭을 클릭합니다",
         "step2": "요약 카드에서 제출률과 미제출 인원을 확인합니다",
         "step3": "매트릭스 표에서 멤버별·날짜별 희망 강도를 확인합니다",
         "step4": "\"근무 희망·지정 없음·근무 가능하지만 희망하지 않음·가능하면 휴무·절대 휴무\"의 5단계로 표시됩니다"

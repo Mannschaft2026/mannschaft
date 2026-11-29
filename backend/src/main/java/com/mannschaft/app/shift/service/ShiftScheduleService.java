@@ -121,7 +121,7 @@ public class ShiftScheduleService {
      * チームのシフトスケジュール一覧を取得する。
      *
      * @param teamId     チームID
-     * @param privileged 未公開も全量見てよい側（SYSTEM_ADMIN または当該チームの ADMIN 以上）なら true
+     * @param privileged 未公開も全量見てよい側（当該チームの管理者の形。SYSTEM_ADMIN は特別扱いしない）なら true
      * @return シフトスケジュール一覧
      */
     public List<ShiftScheduleResponse> listSchedules(Long teamId, boolean privileged) {
@@ -308,13 +308,26 @@ public class ShiftScheduleService {
     @Transactional
     public ShiftScheduleResponse transitionStatus(Long id, String status, Long userId,
                                                   ShiftPublicationBudgetContext budgetContext) {
-        ShiftScheduleStatus targetStatus = ShiftScheduleStatus.valueOf(status);
+        ShiftScheduleStatus targetStatus = EnumInputParser.parse(ShiftScheduleStatus.class, status, "status");
         if (targetStatus == ShiftScheduleStatus.PUBLISHED && budgetContext == null) {
             throw new IllegalStateException("公開には予算連動判定の context が必要です: scheduleId=" + id);
         }
         // 公開以外の遷移も、同じ親ロックで消化記録や公開と直列化する。
         ShiftScheduleEntity entity = findScheduleForUpdateOrThrow(id);
         ShiftScheduleStatus previousStatus = entity.getStatus();
+
+        // 許可された運用フロー以外は、公開確認・状態更新・関連依頼・イベントの前に拒否する。
+        boolean allowed = switch (previousStatus) {
+            case DRAFT -> targetStatus == ShiftScheduleStatus.COLLECTING;
+            case COLLECTING -> targetStatus == ShiftScheduleStatus.ADJUSTING;
+            case ADJUSTING -> targetStatus == ShiftScheduleStatus.COLLECTING
+                    || targetStatus == ShiftScheduleStatus.PUBLISHED;
+            case PUBLISHED -> targetStatus == ShiftScheduleStatus.ARCHIVED;
+            case ARCHIVED -> false;
+        };
+        if (!allowed) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
 
         switch (targetStatus) {
             case COLLECTING -> entity.startCollecting();
@@ -360,16 +373,6 @@ public class ShiftScheduleService {
                     entity.getId(), entity.getTeamId(), userId, entity.getPublicationGeneration()));
         }
 
-        // CMP-260909-1445: PUBLISHED からの後戻り遷移（公開取消）も同型の穴だった。
-        // ShiftScheduleEntity の遷移メソッドはガードを持たず status を無条件に上書きするため
-        // この後戻りは実際に成立する。公開時に積んだ PLANNED 消化を置き去りにしない。
-        if (previousStatus == ShiftScheduleStatus.PUBLISHED
-                && (targetStatus == ShiftScheduleStatus.COLLECTING
-                        || targetStatus == ShiftScheduleStatus.ADJUSTING)) {
-            eventPublisher.publish(new ShiftScheduleClosedEvent(
-                    entity.getId(), entity.getTeamId(), userId, ShiftScheduleCloseReason.UNPUBLISHED,
-                    entity.getPublicationGeneration()));
-        }
 
         log.info("シフトスケジュールステータス遷移: id={}, status={}", id, targetStatus);
         return shiftMapper.toScheduleResponse(entity);

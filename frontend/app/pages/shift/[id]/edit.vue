@@ -32,32 +32,45 @@ const slots = ref<ShiftSlotResponse[]>([])
 const positions = ref<ShiftPositionResponse[]>([])
 const loading = ref(false)
 
-const canManage = computed(() => {
-  if (!schedule.value) return false
-  return teamStore.myTeams.some(
-    (t) =>
-      t.id === schedule.value!.teamId &&
-      (t.role === 'ADMIN' || t.role === 'SYSTEM_ADMIN' || t.role === 'DEPUTY_ADMIN'),
-  )
-})
+// CMP-261125-2114: 管理操作はチーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（BE: ShiftManageAccessGate）。
+// 判定は useShiftPermission に集約。権限はシフト表のチーム（myTeams から slug を引く）で取得する。SYSTEM_ADMIN は特別扱いしない。
+const permissionTeamSlug = computed(
+  () => teamStore.myTeams.find(tm => tm.id === schedule.value?.teamId)?.slug ?? null,
+)
+const { canManageShift: canManage, isDeputyWithoutManage, loadPermissions } = useShiftPermission(permissionTeamSlug, { autoLoad: false })
 
-onMounted(async () => {
+/** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
+const loadError = ref<unknown>(null)
+
+async function load() {
   loading.value = true
-  await teamStore.fetchMyTeams()
+  loadError.value = null
   // schedule を先に取得してチームIDを得る
   try {
-    schedule.value = await getSchedule(scheduleId.value)
+    const s = await getSchedule(scheduleId.value)
+    schedule.value = s
+    // 権限は取得失敗を「権限なし」に倒さず、エラー状態で見せる（再試行できる）
+    const perm = await loadPermissions()
+    if (!perm.ok) throw perm.error
     const [sl, pos] = await Promise.all([
       listSlots(scheduleId.value),
-      listPositions(String(schedule.value.teamId)),
+      listPositions(String(s.teamId)),
     ])
+    schedule.value = s
     slots.value = sl
     positions.value = pos
   } catch (error) {
-    handleApiError(error)
+    schedule.value = null
+    slots.value = []
+    loadError.value = error
   } finally {
     loading.value = false
   }
+}
+
+onMounted(async () => {
+  await teamStore.fetchMyTeams()
+  await load()
 })
 
 // =====================================================
@@ -197,7 +210,7 @@ const positionOptions = computed(() => [
 ])
 
 async function handleBulkCreate() {
-  if (!bulkForm.value.fromDate || !bulkForm.value.toDate) return
+  if (!bulkForm.value.fromDate || !bulkForm.value.toDate || bulkCreating.value) return
   bulkCreating.value = true
   try {
     // 日付範囲を展開してスロット配列を生成
@@ -252,43 +265,29 @@ function formatDate(dateStr: string): string {
   <div class="mx-auto max-w-5xl px-4 py-6">
     <!-- ナビゲーション -->
     <div class="mb-4 flex items-center gap-2">
-      <BackButton :to="`/shift/${scheduleId}`" />
+      <BackButton :to="`/shift/${scheduleId}`" class="shrink-0 whitespace-nowrap" />
       <h1 class="text-xl font-bold text-surface-800 dark:text-surface-100">
         {{ schedule?.content.title ?? '...' }}
       </h1>
-      <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" />
+      <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" class="shrink-0 whitespace-nowrap" />
     </div>
 
-    <!-- タブ -->
-    <nav class="mb-6 flex gap-1 overflow-x-auto border-b border-surface-200 dark:border-surface-700">
-      <NuxtLink
-        :to="`/shift/${scheduleId}`"
-        class="flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-800 dark:hover:text-surface-200"
-      >
-        <i class="pi pi-calendar" />{{ t('shift.detail.tabOverview') }}
-      </NuxtLink>
-      <span class="flex shrink-0 items-center gap-1.5 border-b-2 border-primary px-4 py-2 text-sm font-medium text-primary">
-        <i class="pi pi-pencil" />{{ t('shift.detail.tabEdit') }}
-      </span>
-      <NuxtLink
-        v-if="canManage"
-        :to="`/shift/${scheduleId}/requests`"
-        class="flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-800 dark:hover:text-surface-200"
-      >
-        <i class="pi pi-list" />{{ t('shift.detail.tabRequests') }}
-      </NuxtLink>
-      <NuxtLink
-        v-if="canManage"
-        :to="`/shift/${scheduleId}/work-constraints`"
-        class="flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-800 dark:hover:text-surface-200"
-      >
-        <i class="pi pi-shield" />{{ t('shift.detail.tabConstraints') }}
-      </NuxtLink>
-    </nav>
+    <DashboardErrorState
+      v-if="loadError"
+      :error="loadError"
+      testid="shift-load-error"
+      @retry="load"
+    />
 
-    <PageLoading v-if="loading" />
+    <PageLoading v-else-if="loading" />
 
     <template v-else>
+      <!-- タブ -->
+      <ShiftDetailTabs :schedule-id="scheduleId" :team-id="schedule?.teamId ?? null" current="edit" :status="schedule?.status ?? null" />
+
+      <!-- MANAGE_SHIFTS を持たない副管理者には、操作できない理由を示す -->
+      <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy" />
+
       <!-- アクションバー -->
       <div v-if="canManage" class="mb-4 flex flex-wrap gap-2">
         <Button
@@ -315,7 +314,7 @@ function formatDate(dateStr: string): string {
         <div
           v-for="slot in sortedSlots"
           :key="slot.id"
-          class="flex items-center gap-3 rounded-lg border border-surface-200 bg-surface-0 px-4 py-3 dark:border-surface-700 dark:bg-surface-900"
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-surface-200 bg-surface-0 px-4 py-3 dark:border-surface-700 dark:bg-surface-900"
         >
           <!-- 日付 -->
           <div class="w-24 shrink-0">
@@ -325,11 +324,11 @@ function formatDate(dateStr: string): string {
           </div>
 
           <!-- 時間・ポジション -->
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium">
+          <div class="min-w-[9rem] flex-1">
+            <p class="whitespace-nowrap text-sm font-medium">
               {{ slot.time.startTime.slice(0, 5) }} 〜 {{ slot.time.endTime.slice(0, 5) }}
             </p>
-            <p v-if="slot.position.positionName" class="text-xs text-surface-500">
+            <p v-if="slot.position.positionName" class="break-words text-xs text-surface-500">
               {{ slot.position.positionName }}
             </p>
           </div>
@@ -338,10 +337,10 @@ function formatDate(dateStr: string): string {
           <div class="shrink-0 text-center">
             <span
               v-if="slot.assignmentMasked"
-              class="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-700 dark:text-surface-300"
+              class="shrink-0 whitespace-nowrap rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-700 dark:text-surface-300"
               :title="t('shift.slot.assignmentMaskedHint')"
             >
-              {{ t('shift.slot.assignmentMasked') }}
+              {{ t('shift.slot.assignmentHidden') }}
             </span>
             <span
               v-else

@@ -6,6 +6,7 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.event.ShiftScheduleClosedEvent;
+import com.mannschaft.app.shift.event.ShiftScheduleCloseReason;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
@@ -274,7 +275,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         assertThat(plannedCount(firstUserId)).isEqualTo(1);
 
         holdNextClose.set(true);
-        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        historicalClose();
         ShiftScheduleClosedEvent held = required(enteredCloses, "旧closeが実listenerへ到達");
         assertThat(closeThread.get()).startsWith("event-");
         assertThat(completedCloses).isEmpty();
@@ -350,6 +351,8 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         assertThat(held.getPublicationGeneration()).isEqualTo(1L);
         if ("DELETE".equals(status)) {
             scheduleService.deleteSchedule(scheduleId, firstUserId);
+        } else if ("ADJUSTING".equals(status)) {
+            historicalClose();
         } else {
             scheduleService.transitionStatus(scheduleId, status, firstUserId);
         }
@@ -417,7 +420,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     void 削除済み旧枠の消化を再公開で回収する() throws Exception {
         publishAndAwait();
         holdNextClose.set(true);
-        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        historicalClose();
         ShiftScheduleClosedEvent held = required(enteredCloses, "旧closeを保留");
         Long oldSlotId = slotId;
         slotService.deleteSlot(oldSlotId);
@@ -443,7 +446,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         publishAndAwait();
         assertThat(recordInvocations.get()).as("初回の実recordを観測済み").isEqualTo(1);
         holdNextClose.set(true);
-        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        historicalClose();
         ShiftScheduleClosedEvent held = required(enteredCloses, "旧closeを保留");
         transactionTemplate.executeWithoutResult(tx -> slots.findById(slotId).orElseThrow()
                 .updateAssignedUserIds("[" + secondUserId + "]"));
@@ -609,7 +612,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         var worker = Executors.newFixedThreadPool(2);
         try (Connection observer = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())) {
             var parent = worker.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
-                scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+                historicalCloseInTransaction();
                 em.flush();
                 parentChanged.countDown();
                 try {
@@ -692,7 +695,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     void 世代0の旧取消は二回の再公開後も最新消化を取り消さない() throws Exception {
         assertThat(legacyPublicationAndAwait().getPublicationGeneration()).isZero();
         holdNextClose.set(true);
-        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        historicalClose();
         ShiftScheduleClosedEvent held = required(enteredCloses, "世代0のcloseをDB操作前で保持");
         assertThat(held.getPublicationGeneration()).isZero();
         transactionTemplate.executeWithoutResult(tx -> slots.findById(slotId).orElseThrow()
@@ -701,7 +704,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         assertThat(cancelledCount(firstUserId)).isEqualTo(1);
         assertThat(plannedCount(secondUserId)).isEqualTo(1);
         assertThat(consumedAmount()).isEqualByComparingTo(SECOND_AMOUNT);
-        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        historicalClose();
         assertThat(required(completedCloses, "世代0を保持したまま世代1のcloseを実配送").getPublicationGeneration())
                 .isEqualTo(1L);
         assertThat(publishAndAwait().getPublicationGeneration()).isEqualTo(2L);
@@ -871,8 +874,21 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         return event;
     }
 
+    // 現行APIでは公開後の巻き戻しを禁止する。過去の取消と配送遅延を実DB上で再現する。
+    private void historicalClose() {
+        transactionTemplate.executeWithoutResult(tx -> historicalCloseInTransaction());
+    }
+
+    private void historicalCloseInTransaction() {
+        var schedule = schedules.findByIdForUpdate(scheduleId).orElseThrow();
+        assertThat(schedule.getStatus()).isEqualTo(com.mannschaft.app.shift.ShiftScheduleStatus.PUBLISHED);
+        schedule.startAdjusting();
+        eventPublisher.publish(new ShiftScheduleClosedEvent(scheduleId, teamId, firstUserId,
+                ShiftScheduleCloseReason.UNPUBLISHED, schedule.getPublicationGeneration()));
+    }
+
     private ShiftScheduleClosedEvent closeAndAwait() throws InterruptedException {
-        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        historicalClose();
         ShiftScheduleClosedEvent event = required(completedCloses, "公開取消イベントの実listener完了");
         assertThat(event.getScheduleId()).isEqualTo(scheduleId);
         assertThat(deliveryFailure.get()).isNull();

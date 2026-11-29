@@ -349,7 +349,15 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
         int oldYAudits = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE organization_id = ? "
                 + "AND event_type LIKE 'SHIFT_BUDGET_CONSUMPTION_%'", Integer.class, orgY);
         assertThat(oldYAudits).as("初回Y計上の実成功監査").isEqualTo(1);
-        scheduleService.transitionStatus(f.scheduleId(), "ADJUSTING", sysAdminId);
+        // 現行APIで禁止された過去の公開取消を、親ロックと旧イベントで再現する。
+        transactionTemplate.executeWithoutResult(tx -> {
+            var schedule = scheduleRepository.findByIdForUpdate(f.scheduleId()).orElseThrow();
+            schedule.startAdjusting();
+            eventPublisher.publishEvent(new com.mannschaft.app.shift.event.ShiftScheduleClosedEvent(
+                    f.scheduleId(), teamT, sysAdminId,
+                    com.mannschaft.app.shift.event.ShiftScheduleCloseReason.UNPUBLISHED,
+                    schedule.getPublicationGeneration()));
+        });
         await().atMost(20, TimeUnit.SECONDS).until(() -> eventExecutor.getActiveCount() == 0
                 && eventExecutor.getThreadPoolExecutor().getQueue().isEmpty());
         scheduleFacade.transitionStatus(f.scheduleId(), "PUBLISHED", sysAdminId);
