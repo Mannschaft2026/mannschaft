@@ -1,204 +1,208 @@
-# =============================================================================
-# E2E Real Smoke — seed データ投入 + Backend API smoke チェック
-# =============================================================================
-# 概要:
-#   1. MySQL サービスコンテナを起動
-#   2. Spring Boot を ci プロファイルで起動（Flyway マイグレーションを自動適用）
-#   3. seed-e2e-data.js で E2E テスト用データを投入
-#   4. smoke-check.sh で API を叩き、HTTP 200 を確認する
-#
-# なぜこれが必要か:
-#   seed-e2e-data.js は MySQL に直接 INSERT するため、Hibernate の
-#   @Enumerated(EnumType.STRING) 変換をバイパスする。
-#   その結果、不正な enum 値（例: channel_type='TEAM'）があっても
-#   INSERT 時には検出されず、API 呼び出し時に HTTP 500 として顕在化する。
-#   このワークフローはその「API 経由での検出」を自動化する。
-#
-# トリガー:
-#   - seed スクリプト変更時（PR）
-#   - schedule 関連 Java ファイル変更時（PR）
-#   - 毎週日曜 JST 05:00（定期チェック）
-#   - 手動実行
-#
-# 実行時間の見積もり: 約 12〜20 分
-#   - JAR ビルド（キャッシュなし）: 約 8〜12 分
-#   - JAR ビルド（キャッシュあり）: 約 3〜5 分
-#   - バックエンド起動 + Flyway: 約 5〜8 分（migration 増加時）
-#   - seed 実行: 約 30 秒
-#   - smoke チェック: 約 30 秒
-#
-# 制限事項:
-#   - Valkey (Redis) は CI 環境に存在しない。
-#     既存の fail-open 機構（ValkeyFailSilentAspect 等）が接続失敗をスキップするため、
-#     Valkey を使用する機能（セッション管理・レートリミット等）は smoke 対象外とする。
-#   - bcrypt ハッシュ（seed スクリプトが投入した $2a$ 形式）は DelegatingPasswordEncoder の
-#     setDefaultPasswordEncoderForMatches(BCrypt) により正常に検証できる。
-#     Argon2id 移行（PR #1094）の影響でログインが失敗することはない。
-# =============================================================================
-
-name: E2E Real Smoke (Seed + API)
+# 専用ブランチの手動ビルド。既定ブランチの実機 smoke の登録を再利用する。
+name: R24 Prebuilt BE and FE (Build Only)
+run-name: R24 prebuilt BE and FE ${{ inputs.intent }}
 
 on:
-  pull_request:
-    paths:
-      - 'backend/scripts/seed-e2e-data.js'
-      - 'backend/scripts/check-cmp1921-http-contract.js'
-      - 'backend/src/main/java/**/schedule/**/*.java'
-      - '.github/workflows/e2e-real-smoke.yml'
-  schedule:
-    # 毎週日曜 20:00 UTC = 月曜 JST 05:00
-    - cron: '0 20 * * 0'
   workflow_dispatch:
+    inputs:
+      tooling_sha:
+        description: 専用ブランチの確定済みコミット SHA
+        type: string
+        required: true
+      intent:
+        description: 承認と実行を結び付ける公開の小文字 64 桁 hex
+        type: string
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  seed-and-api-smoke:
-    name: Seed + API Smoke Check
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_DATABASE: mannschaft
-          MYSQL_USER: mannschaft
-          MYSQL_PASSWORD: mannschaft
-          MYSQL_ROOT_PASSWORD: root_password
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h localhost -u mannschaft -pmannschaft"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
+  prebuilt:
+    name: R24 Prebuilt BE and FE
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      # 最終sourceと公開toolingの承認・固定後に置換する。placeholder中は dispatch を拒否。
+      SOURCE_SHA: '05a18bb4dd53a8e230533bd22e765be4e75bad7b'
+      SOURCE_TREE: 'ec576e8ba0b50493277fb26b4f1bb36c42c600ce'
+      RESOURCES_TREE: 'e5b58510ed7d85d45d6aae88d0998dfe8b0d9ab1'
+      MIGRATION_TREE: 'acc83db1ed60ce8f327a0a7d3c5e9584b9daa759'
+      REPAIR_BLOB: '467dd842a531013ad1a13ace8cd76a98b95b7c19'
+      WRAPPER_SHA256: '7d3a4ac4de1c32b59bc6a4eb8ec8e612ccd0cf1ae1e99f66902da64df296172'
+      HELPER_SHA256: 'c5174ca4e5e6f8563c50842e7c12de1720a1a218bf2b9387919b2e2d96b0e079'
+      EXPECTED_MIGRATION_COUNT: '1260'
+      FLYWAY_VERSION: '11.7.2'
+      FLYWAY_SHA256: 'ff01fab3bcfd79e9345df191ecf82cbe1f9f65a757266158bd691564b1c1282c'
+      PLAYWRIGHT_VERSION: '1.60.0'
+      EXPECTED_GRADLE: '8.14.4'
+      TOOLING_INPUT: ${{ inputs.tooling_sha }}
+      INTENT: ${{ inputs.intent }}
+      WORKFLOW_SHA: ${{ github.workflow_sha }}
+      WORKFLOW_REF: ${{ github.workflow_ref }}
+      RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      NUXT_PUBLIC_API_BASE: 'http://127.0.0.1:18096'
+      NUXT_INTERNAL_API_BASE: 'http://127.0.0.1:18096'
+      NUXT_PUBLIC_CSP_REPORT_URI: 'http://127.0.0.1:18096/api/v1/security/csp-reports'
+      NUXT_API_PROXY: 'false'
 
     steps:
-      - name: Checkout source
+      - name: Verify dispatch
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          expected_ref=refs/heads/codex/r24-prebuilt-fresh-261129
+          expected_repository=Mannschaft2026/mannschaft
+          if [[ "$RUNNER_ENVIRONMENT" != github-hosted || "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ||
+                "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_RUN_ATTEMPT" != 1 ||
+                "$GITHUB_REPOSITORY" != "$expected_repository" || "$GITHUB_REPOSITORY_ID" != 1201857623 ||
+                "$GITHUB_REF" != "$expected_ref" || "$GITHUB_JOB" != prebuilt ||
+                "$WORKFLOW_REF" != "$expected_repository/.github/workflows/e2e-real-smoke.yml@$expected_ref" ||
+                ! "$TOOLING_INPUT" =~ ^[0-9a-f]{40}$ || "$GITHUB_SHA" != "$TOOLING_INPUT" ||
+                ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ || ! "$SOURCE_TREE" =~ ^[0-9a-f]{40}$ ||
+                ! "$RESOURCES_TREE" =~ ^[0-9a-f]{40}$ || ! "$MIGRATION_TREE" =~ ^[0-9a-f]{40}$ ||
+                ! "$REPAIR_BLOB" =~ ^[0-9a-f]{40}$ || ! "$WRAPPER_SHA256" =~ ^[0-9a-f]{64}$ ||
+                ! "$HELPER_SHA256" =~ ^[0-9a-f]{64}$ ||
+                ! "$EXPECTED_MIGRATION_COUNT" =~ ^[1-9][0-9]*$ ||
+                ! "$FLYWAY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ||
+                ! "$FLYWAY_SHA256" =~ ^[0-9a-f]{64}$ ||
+                ! "$PLAYWRIGHT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ||
+                "$WORKFLOW_SHA" != "$TOOLING_INPUT" || ! "$INTENT" =~ ^[0-9a-f]{64}$ ||
+                ! "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ || ! "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]*$ ||
+                "$GITHUB_ACTOR" != kenta-0420 || "$TRIGGERING_ACTOR" != kenta-0420 || "$GITHUB_ACTOR_ID" != 203259412 ]]; then
+            echo '手動起動の固定条件が一致しません' >&2
+            exit 1
+          fi
+          source /etc/os-release
+          test "$ID" = ubuntu
+          test "$VERSION_ID" = 24.04
+          test "$(uname -m)" = x86_64
+          [[ "$(getconf GNU_LIBC_VERSION)" == glibc\ * ]]
+
+      - name: Checkout fixed source
         uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          repository: Mannschaft2026/mannschaft
+          ref: ${{ env.SOURCE_SHA }}
+          path: source
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify fixed source and tooling
+        working-directory: source
+        run: |
+          # 製品の checkout は一度だけ。公開 tooling の単一ファイルを別に照合する。
+          mkdir "$RUNNER_TEMP/r24-tooling"
+          helper="$RUNNER_TEMP/r24-tooling/r24-prebuilt-artifact.py"
+          curl --disable --proto '=https' --fail --silent --show-error --max-time 30 --max-filesize 32768 \
+            --output "$helper" \
+            "https://raw.githubusercontent.com/Mannschaft2026/mannschaft/$WORKFLOW_SHA/.github/scripts/r24-prebuilt-artifact.py"
+          printf '%s  %s\n' "$HELPER_SHA256" "$helper" | sha256sum --strict --check
+
+          cat > "$RUNNER_TEMP/r24-tooling/verify-source.sh" <<'BASH'
+          set -euo pipefail
+          match() {
+            if [[ "$1" != "$2" ]]; then
+              echo "$3 が固定ソースと一致しません" >&2
+              exit 1
+            fi
+          }
+          match "$(git rev-parse HEAD)" "$SOURCE_SHA" commit
+          match "$(git rev-parse 'HEAD^{tree}')" "$SOURCE_TREE" tree
+          match "$(git rev-parse HEAD:backend/src/main/resources)" "$RESOURCES_TREE" resources
+          match "$(git rev-parse HEAD:backend/src/main/resources/db/migration)" "$MIGRATION_TREE" migrations
+          migration_count=$(git ls-tree -r --name-only HEAD -- backend/src/main/resources/db/migration | awk '/\.sql$/ { count++ } END { print count+0 }')
+          match "$migration_count" "$EXPECTED_MIGRATION_COUNT" migration-count
+          match "$(git rev-parse HEAD:backend/src/main/java/com/mannschaft/app/config/FlywayRepairConfig.java)" "$REPAIR_BLOB" repair
+          match "$(git rev-parse HEAD:backend/gradlew)" b5955f089916209e68b2d6dc5e1ed23d4607d642 gradlew
+          match "$(git rev-parse HEAD:backend/gradle/wrapper/gradle-wrapper.properties)" aaaabb3cb9fe5724e930d5a7f25f84afb29cfb37 wrapper-properties
+          match "$(git rev-parse HEAD:frontend/package.json)" f4251c7abbbea3a759e627f9b120330c2e5e8124 package-json
+          match "$(git rev-parse HEAD:frontend/package-lock.json)" 50f029a0309817f01df3d0a6bfa10d4e26635576 package-lock
+          match "$(git rev-parse HEAD:frontend/nuxt.config.ts)" c85df1fb652b729e6e86caeeca0b4bcc6c6a725b nuxt-config
+          read -r wrapper_sha256 _ < <(sha256sum backend/gradle/wrapper/gradle-wrapper.jar)
+          match "$wrapper_sha256" "$WRAPPER_SHA256" wrapper-jar
+          git diff --quiet --no-ext-diff HEAD --
+          BASH
+          bash "$RUNNER_TEMP/r24-tooling/verify-source.sh"
+          test -z "$(git status --porcelain=v1 --untracked-files=normal --ignored=matching)"
 
       - name: Set up Java 21
         uses: actions/setup-java@v6
         with:
           java-version: '21'
-          distribution: 'temurin'
-          # setup-java 組み込みの Gradle キャッシュ（~/.gradle/caches と ~/.gradle/wrapper）
-          cache: gradle
+          distribution: temurin
 
-      # プロジェクト内の .gradle ディレクトリ（ビルドキャッシュ本体）を別途キャッシュする。
-      # backend-ci.yml と同じ key を使うことでキャッシュを共有できる。
-      - name: Gradle ビルドキャッシュ（プロジェクト内）
-        uses: actions/cache@v5
-        with:
-          path: backend/.gradle/buildOutputCleanup
-          key: gradle-build-cache-${{ runner.os }}-${{ hashFiles('backend/**/*.gradle*', 'backend/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-build-cache-${{ runner.os }}-
-
-      - name: Grant Gradle wrapper execute permission
-        working-directory: backend
-        run: chmod +x gradlew
-
-      # テストをスキップして JAR のみビルド（bootJar は Spring Boot Gradle プラグインが自動で追加する）
-      - name: Build backend JAR (テストスキップ)
-        working-directory: backend
-        run: ./gradlew bootJar -x test --no-daemon --build-cache
-
-      - name: Set up Node.js 22.23.2
+      - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
           node-version: '22.23.2'
 
-      # seed スクリプトの依存関係（mysql2 + bcryptjs）をインストール
-      - name: Install seed script dependencies
-        working-directory: backend/scripts
-        run: npm ci
-
-      # GitHub Actions の MySQL 8.0 サービスコンテナはバイナリロギングが有効なため、
-      # CREATE TRIGGER / CREATE FUNCTION を SUPER 権限なしで実行するには
-      # log_bin_trust_function_creators を有効にする必要がある。
-      - name: Configure MySQL for triggers/functions
-        run: |
-          mysql -h 127.0.0.1 -P 3306 -u root -proot_password -e \
-            "SET GLOBAL log_bin_trust_function_creators = 1;"
-
-      # Backend を ci プロファイルで起動する。
-      # Flyway が自動でマイグレーションを適用してからバックエンドが起動する。
-      # JAR ファイルは *-SNAPSHOT.jar（plain は除外）。
-      - name: Start backend (with Flyway migration)
-        run: |
-          JAR=$(ls backend/build/libs/*.jar | grep -v plain | head -1)
-          echo "起動する JAR: $JAR"
-          java -jar "$JAR" \
-            --spring.profiles.active=ci \
-            > /tmp/backend.log 2>&1 &
-          echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
-          echo "バックエンドを起動しました（PID: $!）"
-
-      # Flyway の初回 migration が 4 分以上かかるため、最大 10 分待機する
-      - name: Wait for backend health
-        run: |
-          echo "バックエンドの起動を待機しています..."
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:8080/actuator/health > /dev/null 2>&1; then
-              echo "✅ Backend is UP (試行 ${i}/60)"
-              break
-            fi
-            if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-              echo "❌ FAIL: バックエンドが起動途中で終了しました"
-              tail -100 /tmp/backend.log || true
-              exit 1
-            fi
-            if [ "$i" -eq 60 ]; then
-              echo "❌ FAIL: バックエンドが 10 分以内に起動しませんでした"
-              echo "=== backend.log の末尾 ==="
-              tail -100 /tmp/backend.log || true
-              exit 1
-            fi
-            echo "待機中... ($i/60)"
-            sleep 10
-          done
-
-      # Flyway マイグレーション完了後に seed データを投入する
-      - name: Run seed script
-        working-directory: backend/scripts
-        run: node seed-e2e-data.js
-
-      # CMP1921 の補助試験。実ブラウザ・住民・pure ADMIN の合格には使わない。
-      - name: CMP1921 read-only HTTP contract (33 GET)
-        id: cmp1921-http
-        working-directory: backend/scripts
+      - name: Build backend JAR once
+        working-directory: source/backend
         env:
-          CMP1921_BASE_URL: http://localhost:8080
-          CMP1921_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node check-cmp1921-http-contract.js
-
-      # 未検証の失敗本文・login/token/cookie は含めない。
-      - name: CMP1921 HTTP evidence
-        if: always() && (steps.cmp1921-http.outcome == 'success' || steps.cmp1921-http.outcome == 'failure')
-        uses: actions/upload-artifact@v7
-        with:
-          name: cmp1921-http-contract-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cmp1921-http-contract
-          if-no-files-found: error
-          retention-days: 3
-
-      # seed データが Hibernate 経由で正常に読み取れるかを API で確認する
-      - name: Run API smoke check
+          GRADLE_USER_HOME: ${{ runner.temp }}/r24-gradle
         run: |
-          chmod +x backend/scripts/smoke-check.sh
-          bash backend/scripts/smoke-check.sh http://localhost:8080
+          java_details=$(java -version 2>&1)
+          java_version=${java_details%%$'\n'*}
+          if [[ ! "$java_version" =~ ^openjdk\ version\ \"21[.\"] ]]; then
+            echo 'Java 21 が選択されていません' >&2
+            exit 1
+          fi
+          gradle_details=$(bash ./gradlew --no-daemon --console=plain --version)
+          gradle_version=$(sed -n 's/^Gradle \([0-9.]*\)$/\1/p' <<< "$gradle_details")
+          test "$gradle_version" = "$EXPECTED_GRADLE"
+          printf '%s\n' "$java_version" > "$RUNNER_TEMP/r24-java-version"
+          printf '%s\n' "$gradle_version" > "$RUNNER_TEMP/r24-gradle-version"
+          bash ./gradlew bootJar --no-daemon --no-build-cache --console=plain -x test
 
-      # 失敗時のデバッグ用にバックエンドログをアップロードする
-      - name: バックエンドログをアップロード（失敗時）
-        if: failure()
+      - name: Build production frontend once
+        working-directory: source/frontend
+        env:
+          npm_config_cache: ${{ runner.temp }}/r24-npm
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          node -e '
+            const glibc = process.report.getReport().header.glibcVersionRuntime
+            if (process.version !== "v22.23.2" || process.platform !== "linux" || process.arch !== "x64" || !glibc) process.exit(1)
+            console.log(JSON.stringify({version: process.version, abi: process.versions.modules, napi: process.versions.napi, glibc}))
+          ' > "$RUNNER_TEMP/r24-node.json"
+          npm_version=$(npm --version)
+          test "$npm_version" = 10.9.8
+          printf '%s\n' "$npm_version" > "$RUNNER_TEMP/r24-npm-version"
+          npm ci
+          NODE_OPTIONS=--max-old-space-size=8192 NODE_ENV=production npm run build
+          node scripts/verify-ranch-production-artifact.mjs
+
+      - name: Verify and package fixed output
+        working-directory: source
+        run: |
+          bash "$RUNNER_TEMP/r24-tooling/verify-source.sh"
+          helper="$RUNNER_TEMP/r24-tooling/r24-prebuilt-artifact.py"
+          printf '%s  %s\n' "$HELPER_SHA256" "$helper" | sha256sum --strict --check
+          python3 -I "$helper" package
+
+      - name: Upload prebuilt output
+        id: artifact
         uses: actions/upload-artifact@v7
         with:
-          name: backend-log-${{ github.run_id }}
-          path: /tmp/backend.log
-          retention-days: 3
+          name: r24-prebuilt-be-fe
+          path: |
+            ${{ runner.temp }}/r24-prebuilt-artifact/application.jar
+            ${{ runner.temp }}/r24-prebuilt-artifact/frontend-output.tar
+            ${{ runner.temp }}/r24-prebuilt-artifact/manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: false
 
-      - name: Stop backend
-        if: always()
-        run: kill "$BACKEND_PID" 2>/dev/null || true
+      - name: Publish bounded capacity record
+        env:
+          ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.artifact.outputs.artifact-digest }}
+        run: |
+          helper="$RUNNER_TEMP/r24-tooling/r24-prebuilt-artifact.py"
+          printf '%s  %s\n' "$HELPER_SHA256" "$helper" | sha256sum --strict --check
+          python3 -I "$helper" summary
