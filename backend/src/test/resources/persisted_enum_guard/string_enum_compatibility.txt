@@ -1450,6 +1450,7 @@ com.mannschaft.app.recruitment.PenaltyApplyScope#THIS_SCOPE_ONLY
 com.mannschaft.app.recruitment.PenaltyLiftReason#ADMIN_MANUAL
 com.mannschaft.app.recruitment.PenaltyLiftReason#AUTO_EXPIRED
 com.mannschaft.app.recruitment.PenaltyLiftReason#DISPUTE_REVOKED
+com.mannschaft.app.recruitment.PenaltyLiftReason#NO_SHOW_WAIVER
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#FOLLOWERS
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#MEMBERS
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#PUBLIC_FEED
