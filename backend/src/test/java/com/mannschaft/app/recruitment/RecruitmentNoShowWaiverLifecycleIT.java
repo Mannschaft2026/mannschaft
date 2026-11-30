@@ -154,6 +154,9 @@ class RecruitmentNoShowWaiverLifecycleIT extends AbstractMySqlIntegrationTest {
     private final List<ConfirmFixture> ownedConfirmations = new ArrayList<>();
     private FlagChange flagChange;
 
+    /**
+     * RecruitmentNoShowWaiverDetailController#getTargetDetail の本人・第三者・削除済みスコープ契約。
+     */
     @ParameterizedTest(name = "{0} の削除後は理由を隠し、消去成功後にだけ復元する")
     @EnumSource(value = RecruitmentScopeType.class, names = {"TEAM", "ORGANIZATION"})
     void deletionAndRestore(RecruitmentScopeType type) throws Exception {

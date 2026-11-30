@@ -139,7 +139,7 @@ public class RecruitmentNoShowWaiverService {
         for (var decision : result.decisions()) {
             boolean lifted = decision.shouldLift();
             if (lifted && penalties.liftForWaiver(decision.penalty().getId(), command.actorUserId(),
-                    cutoff.wall(), decision.setting().getThresholdCount(),
+                    cutoff.legacyPenaltyTime(), decision.setting().getThresholdCount(),
                     decision.setting().getThresholdPeriodDays()) != 1) {
                 throw stalePreview();
             }

@@ -39,8 +39,7 @@ class RecruitmentNoShowWaiverEligibility {
 
     Cutoff cutoff() {
         Instant instant = utcClock.instant().truncatedTo(ChronoUnit.MICROS);
-        return new Cutoff(instant, ChronoUnit.MICROS.between(Instant.EPOCH, instant),
-                LocalDateTime.ofInstant(instant, UserZoneLocalDateTimeParser.SERVER_ZONE));
+        return new Cutoff(instant, ChronoUnit.MICROS.between(Instant.EPOCH, instant));
     }
 
     WaiverRecord ownAnchor(RecruitmentScopeType scopeType, Long scopeId, Long anchorId) {
@@ -69,7 +68,7 @@ class RecruitmentNoShowWaiverEligibility {
         }
 
         List<RecruitmentUserPenaltyEntity> applicable =
-                penalties.findActiveWaiverPenalties(targetId, type, scopeId, cutoff.wall());
+                penalties.findActiveWaiverPenalties(targetId, type, scopeId, cutoff.legacyPenaltyTime());
         Map<Long, RecruitmentPenaltySettingEntity> settingById = settings.findAllById(applicable.stream()
                         .map(RecruitmentUserPenaltyEntity::getTriggeredBySettingId).distinct().toList())
                 .stream().collect(Collectors.toMap(RecruitmentPenaltySettingEntity::getId, Function.identity()));
@@ -111,7 +110,12 @@ class RecruitmentNoShowWaiverEligibility {
         return new BusinessException(RecruitmentErrorCode.WAIVER_PREVIEW_STALE, HttpStatus.CONFLICT);
     }
 
-    record Cutoff(Instant instant, long epochMicros, LocalDateTime wall) { }
+    record Cutoff(Instant instant, long epochMicros) {
+        // 既存のペナルティ永続化 API が受け取るサーバー時刻に、使用直前で変換する。
+        LocalDateTime legacyPenaltyTime() {
+            return LocalDateTime.ofInstant(instant, UserZoneLocalDateTimeParser.SERVER_ZONE);
+        }
+    }
 
     record Evaluation(List<Long> candidateIds, List<Decision> decisions, int applicableCount) {
         RecruitmentNoShowWaiverOutcome outcome() {
