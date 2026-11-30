@@ -51,7 +51,7 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
         'currentScope',
         JSON.stringify({
           type: 'organization',
-          id: 1,
+          id: '1',
           name: '領収書試験組織',
         }),
       )
@@ -282,8 +282,8 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
     await page.goto('/admin/receipts')
     await waitForHydration(page)
     await expect(page.getByText('山田 太郎')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByRole('button', { name: '再発行' })).toHaveCount(1)
-    await page.getByRole('button', { name: '再発行' }).click()
+    await expect(page.getByRole('button', { name: '再発行プレビュー', exact: true })).toHaveCount(1)
+    await page.getByRole('button', { name: '再発行プレビュー', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '再発行プレビュー' })
     await expect(dialog).toContainText('REC-2026-0001')
     await expect(dialog).toContainText('REC-2026-0003')

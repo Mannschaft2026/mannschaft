@@ -25,7 +25,7 @@
       "action": {
         "approve": "Genehmigen",
         "void": "Stornieren",
-        "reissue": "Neu ausstellen",
+        "reissue": "Vorschau der Neuausstellung",
         "pdf": "PDF",
         "sendEmail": "E-Mail senden"
       },

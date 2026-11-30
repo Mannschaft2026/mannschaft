@@ -25,7 +25,7 @@
       "action": {
         "approve": "承認",
         "void": "無効化",
-        "reissue": "再発行",
+        "reissue": "再発行プレビュー",
         "pdf": "PDF",
         "sendEmail": "メール送信"
       },

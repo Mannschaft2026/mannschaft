@@ -25,7 +25,7 @@
       "action": {
         "approve": "批准",
         "void": "作废",
-        "reissue": "重新开具",
+        "reissue": "重新开具预览",
         "pdf": "PDF",
         "sendEmail": "发送邮件"
       },

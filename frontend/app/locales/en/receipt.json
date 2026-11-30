@@ -25,7 +25,7 @@
       "action": {
         "approve": "Approve",
         "void": "Void",
-        "reissue": "Reissue",
+        "reissue": "Preview Reissue",
         "pdf": "PDF",
         "sendEmail": "Send Email"
       },
