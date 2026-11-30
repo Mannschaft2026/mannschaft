@@ -16,8 +16,13 @@ const { getTeamRequests, getRequest, getProposals, acceptProposal, rejectProposa
 const { success, error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
-const requestId = computed(() => Number(route.query.requestId))
-const proposalId = computed(() => Number(route.query.proposalId))
+/** 任意クエリは未指定・不正値を同じ null に正規化する。NaN の比較は常に false となり、後着防止ガードを永久に閉じてしまう。 */
+function optionalPositiveInteger(value: unknown): number | null {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+const requestId = computed(() => optionalPositiveInteger(route.query.requestId))
+const proposalId = computed(() => optionalPositiveInteger(route.query.proposalId))
 const requests = ref<MatchRequestResponse[]>([])
 const requestsMeta = ref<PageMeta>(emptyMeta())
 const selectedRequest = ref<MatchRequestResponse | null>(null)
@@ -29,13 +34,16 @@ const notFound = ref(false)
 const busyProposalId = ref<number | null>(null)
 const acceptTarget = ref<MatchProposalResponse | null>(null)
 const acceptDialogVisible = ref(false)
+const mutationInFlight = ref(false)
 let generation = 0
+let proposalPageGeneration = 0
+let mutationGeneration = 0
 
 interface LoadContext {
   token: number
   slug: string
-  requestId: number
-  proposalId: number
+  requestId: number | null
+  proposalId: number | null
 }
 
 function isCurrent(context: LoadContext): boolean {
@@ -55,6 +63,8 @@ async function loadRequestPage(page = 0): Promise<void> {
   const context: LoadContext = {
     token: ++generation, slug: teamSlug.value, requestId: requestId.value, proposalId: proposalId.value,
   }
+  // 募集を切り替えた後に、以前の募集のページ操作が描画を上書きしないよう無効化する。
+  proposalPageGeneration += 1
   loading.value = true
   loadFailed.value = false
   notFound.value = false
@@ -69,7 +79,7 @@ async function loadRequestPage(page = 0): Promise<void> {
     requests.value = result.data
     requestsMeta.value = result.meta
 
-    if (!Number.isInteger(context.requestId) || context.requestId <= 0) return
+    if (context.requestId == null) return
     const request = await getRequest(context.requestId)
     if (!isCurrent(context)) return
     // URL の requestId は、この管理チームの募集に限る。別スコープの応募一覧へ進ませない。
@@ -92,18 +102,20 @@ async function loadProposalPage(page: number, context: LoadContext = {
   token: generation, slug: teamSlug.value, requestId: requestId.value, proposalId: proposalId.value,
 }, parentId = selectedRequest.value?.id): Promise<void> {
   if (parentId == null) return
+  const pageToken = ++proposalPageGeneration
+  const isCurrentProposal = () => isCurrent(context) && pageToken === proposalPageGeneration
   try {
     const result = await getProposals(parentId, { page, size: PAGE_SIZE })
-    if (!isCurrent(context)) return
+    if (!isCurrentProposal()) return
     proposals.value = result.data
     proposalsMeta.value = result.meta
     // コンテキストリンクは応募が初期ページ外でも開ける。全ページを既存ページング API で探索し、
     // 見つかったページだけ表示する（応募を単独取得する新 API は増やさない）。
-    if (page === 0 && Number.isInteger(context.proposalId) && context.proposalId > 0
+    if (page === 0 && context.proposalId != null
       && !result.data.some((proposal) => proposal.id === context.proposalId && proposal.requestId === parentId)) {
       for (let candidate = 1; candidate < result.meta.totalPages; candidate += 1) {
         const next = await getProposals(parentId, { page: candidate, size: PAGE_SIZE })
-        if (!isCurrent(context)) return
+        if (!isCurrentProposal()) return
         if (next.data.some((proposal) => proposal.id === context.proposalId && proposal.requestId === parentId)) {
           proposals.value = next.data
           proposalsMeta.value = next.meta
@@ -113,14 +125,16 @@ async function loadProposalPage(page: number, context: LoadContext = {
       notFound.value = true
     }
   } catch (cause) {
-    if (!isCurrent(context)) return
+    if (!isCurrentProposal()) return
     loadFailed.value = true
     error(t('matching.received.loadFailed'), String(cause))
   }
 }
 
 async function updateProposal(id: number, action: 'accept' | 'reject'): Promise<void> {
-  if (!selectedRequest.value) return
+  if (!selectedRequest.value || mutationInFlight.value) return
+  const token = ++mutationGeneration
+  mutationInFlight.value = true
   busyProposalId.value = id
   try {
     if (action === 'accept') await acceptProposal(id)
@@ -134,7 +148,11 @@ async function updateProposal(id: number, action: 'accept' | 'reject'): Promise<
     // 競合（409）を含む失敗でも、相手の確定結果を古い表示のままにしない。
     await loadRequestPage(requestsMeta.value.page)
   } finally {
-    busyProposalId.value = null
+    // 旧リクエストの finally が次の操作の busy 状態を消さない。
+    if (token === mutationGeneration) {
+      busyProposalId.value = null
+      mutationInFlight.value = false
+    }
   }
 }
 
@@ -151,7 +169,20 @@ async function confirmAccept(): Promise<void> {
   await updateProposal(target.id, 'accept')
 }
 
-watch(() => [teamSlug.value, requestId.value, proposalId.value], () => { void loadRequestPage() }, { immediate: true })
+function loadRequestPageFromPaginator(page: number): void {
+  if (!loading.value && !mutationInFlight.value) void loadRequestPage(page)
+}
+
+function loadProposalPageFromPaginator(page: number): void {
+  if (!loading.value && !mutationInFlight.value) void loadProposalPage(page)
+}
+
+watch(() => [teamSlug.value, requestId.value, proposalId.value], () => {
+  // 戻る／URL直接変更で、前の募集に対する承諾確認を残さない。
+  acceptDialogVisible.value = false
+  acceptTarget.value = null
+  void loadRequestPage()
+}, { immediate: true })
 </script>
 
 <template>
@@ -172,7 +203,7 @@ watch(() => [teamSlug.value, requestId.value, proposalId.value], () => { void lo
             <div class="text-sm text-surface-500">{{ t('matching.received.proposalCount', { count: request.status.proposalCount }) }}</div>
           </NuxtLink>
         </div>
-        <Paginator v-if="requestsMeta.totalPages > 1" :rows="requestsMeta.size" :first="requestsMeta.page * requestsMeta.size" :total-records="requestsMeta.total" @page="(event: { page: number }) => loadRequestPage(event.page)" />
+        <Paginator v-if="requestsMeta.totalPages > 1" :disabled="loading || mutationInFlight" :rows="requestsMeta.size" :first="requestsMeta.page * requestsMeta.size" :total-records="requestsMeta.total" @page="(event: { page: number }) => loadRequestPageFromPaginator(event.page)" />
       </section>
       <section v-if="selectedRequest" class="space-y-3">
         <h2 class="text-lg font-semibold">{{ selectedRequest.content.title }}</h2>
@@ -188,18 +219,18 @@ watch(() => [teamSlug.value, requestId.value, proposalId.value], () => { void lo
             </li>
           </ul>
           <div v-if="proposal.status.status === 'PENDING'" class="mt-3 flex gap-2">
-            <Button data-testid="matching-received-accept" :label="t('matching.received.accept')" :loading="busyProposalId === proposal.id" @click="openAccept(proposal)" />
-            <Button :label="t('matching.received.reject')" severity="secondary" :loading="busyProposalId === proposal.id" @click="updateProposal(proposal.id, 'reject')" />
+            <Button data-testid="matching-received-accept" :label="t('matching.received.accept')" :disabled="mutationInFlight" :loading="busyProposalId === proposal.id" @click="openAccept(proposal)" />
+            <Button :label="t('matching.received.reject')" severity="secondary" :disabled="mutationInFlight" :loading="busyProposalId === proposal.id" @click="updateProposal(proposal.id, 'reject')" />
           </div>
         </article>
-        <Paginator v-if="proposalsMeta.totalPages > 1" :rows="proposalsMeta.size" :first="proposalsMeta.page * proposalsMeta.size" :total-records="proposalsMeta.total" @page="(event: { page: number }) => loadProposalPage(event.page)" />
+        <Paginator v-if="proposalsMeta.totalPages > 1" :disabled="loading || mutationInFlight" :rows="proposalsMeta.size" :first="proposalsMeta.page * proposalsMeta.size" :total-records="proposalsMeta.total" @page="(event: { page: number }) => loadProposalPageFromPaginator(event.page)" />
       </section>
     </template>
     <Dialog v-model:visible="acceptDialogVisible" modal :header="t('matching.received.acceptConfirmTitle')" :style="{ width: '30rem' }">
       <p>{{ t('matching.received.acceptConfirmBody') }}</p>
       <template #footer>
         <Button :label="t('matching.received.cancel')" text @click="acceptDialogVisible = false; acceptTarget = null" />
-        <Button data-testid="matching-received-accept-confirm" :label="t('matching.received.accept')" :loading="busyProposalId === acceptTarget?.id" @click="confirmAccept" />
+        <Button data-testid="matching-received-accept-confirm" :label="t('matching.received.accept')" :disabled="mutationInFlight" :loading="busyProposalId === acceptTarget?.id" @click="confirmAccept" />
       </template>
     </Dialog>
   </div>

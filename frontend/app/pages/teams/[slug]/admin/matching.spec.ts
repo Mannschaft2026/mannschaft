@@ -37,6 +37,20 @@ describe('チーム管理の受信応募', () => {
     expect(api.getProposals).toHaveBeenCalledWith(7, { page: 0, size: 20 })
   })
 
+  it.each([
+    ['受信応募一覧', { tab: 'received' }, false],
+    ['募集のみの個別表示', { tab: 'received', requestId: '7' }, true],
+  ])('%sは任意ID未指定をNaNにせずロードを完了する', async (_name, query, loadsProposals) => {
+    route.query = query
+    const wrapper = await mountSuspended(MatchingAdminPage)
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
+    expect(api.getTeamRequests).toHaveBeenCalledWith(10, { page: 0, size: 20 })
+    if (loadsProposals) expect(api.getProposals).toHaveBeenCalledWith(7, { page: 0, size: 20 })
+    else expect(api.getRequest).not.toHaveBeenCalled()
+  })
+
   it('別チームの募集IDなら応募APIを呼ばず対象なしとして扱う', async () => {
     api.getRequest.mockResolvedValue({ data: { ...request, team: { id: 99 } } })
     const wrapper = await mountSuspended(MatchingAdminPage)
