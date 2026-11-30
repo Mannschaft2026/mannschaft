@@ -1,0 +1,294 @@
+[
+  {
+    "actor": "adminA",
+    "scope": "TEAM",
+    "previewSize": 0,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 0,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "TEAM",
+    "previewSize": 1,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "TEAM",
+    "previewSize": 3,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "TEAM",
+    "previewSize": 5,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "TEAM",
+    "previewSize": -1,
+    "status": 400
+  },
+  {
+    "actor": "adminA",
+    "scope": "TEAM",
+    "previewSize": 6,
+    "status": 400
+  },
+  {
+    "actor": "adminA",
+    "scope": "ORGANIZATION",
+    "previewSize": 0,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 0,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "ORGANIZATION",
+    "previewSize": 1,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "ORGANIZATION",
+    "previewSize": 3,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "ORGANIZATION",
+    "previewSize": 5,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "adminA",
+    "scope": "ORGANIZATION",
+    "previewSize": -1,
+    "status": 400
+  },
+  {
+    "actor": "adminA",
+    "scope": "ORGANIZATION",
+    "previewSize": 6,
+    "status": 400
+  },
+  {
+    "actor": "deputyA",
+    "scope": "TEAM",
+    "previewSize": 0,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 0,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "TEAM",
+    "previewSize": 1,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "TEAM",
+    "previewSize": 3,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "TEAM",
+    "previewSize": 5,
+    "status": 200,
+    "matched": {
+      "domain": "MATCHING",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/teams/cmp1626-feda370c-a-team/admin/matching?tab=received"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "TEAM",
+    "previewSize": -1,
+    "status": 400
+  },
+  {
+    "actor": "deputyA",
+    "scope": "TEAM",
+    "previewSize": 6,
+    "status": 400
+  },
+  {
+    "actor": "deputyA",
+    "scope": "ORGANIZATION",
+    "previewSize": 0,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 0,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "ORGANIZATION",
+    "previewSize": 1,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "ORGANIZATION",
+    "previewSize": 3,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "ORGANIZATION",
+    "previewSize": 5,
+    "status": 200,
+    "matched": {
+      "domain": "PAYMENT",
+      "count": 1,
+      "shown": 1,
+      "degraded": false,
+      "moreUrl": "/organizations/cmp1626-feda370c-a-org/payment-requests?status=UNSETTLED"
+    }
+  },
+  {
+    "actor": "deputyA",
+    "scope": "ORGANIZATION",
+    "previewSize": -1,
+    "status": 400
+  },
+  {
+    "actor": "deputyA",
+    "scope": "ORGANIZATION",
+    "previewSize": 6,
+    "status": 400
+  },
+  {
+    "actor": "memberA",
+    "scope": "TEAM",
+    "previewSize": 0,
+    "status": 403
+  },
+  {
+    "actor": "memberA",
+    "scope": "ORGANIZATION",
+    "previewSize": 0,
+    "status": 403
+  },
+  {
+    "actor": "adminB",
+    "scope": "TEAM",
+    "previewSize": 0,
+    "status": 403
+  },
+  {
+    "actor": "adminB",
+    "scope": "ORGANIZATION",
+    "previewSize": 0,
+    "status": 403
+  },
+  {
+    "actor": "guest",
+    "scope": "TEAM",
+    "previewSize": 0,
+    "status": 401
+  },
+  {
+    "actor": "guest",
+    "scope": "ORGANIZATION",
+    "previewSize": 0,
+    "status": 401
+  }
+]
