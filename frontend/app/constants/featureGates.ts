@@ -116,6 +116,8 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
   FEATURE_SKILL_RESUME_ENABLED: ['/my/resume', '/teams/*/skills'],
   FEATURE_RECRUITMENT_ENABLED: [
     '/recruitment-listings',
+    '/scopes/*/*/no-show-waivers',
+    '/system-admin/recruitment-waivers',
     '/me/recruitment-listings',
     '/me/recruitment-feed',
     '/me/recruitment-cancellation-fees',

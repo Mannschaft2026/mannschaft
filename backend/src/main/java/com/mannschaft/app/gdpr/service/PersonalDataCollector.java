@@ -140,6 +140,7 @@ public class PersonalDataCollector {
             Map.entry("chat_messages", "chat_messages.json"),
             Map.entry("timeline", "timeline_posts.json"),
             Map.entry("audit_logs", "audit_logs.json"),
+            Map.entry(PersonalDataPrefetcher.RECRUITMENT_NO_SHOW_WAIVERS, "recruitment_no_show_waivers.json"),
             Map.entry("notifications", "notifications.json"),
             // F02.5 行動メモ（Phase 1.5 で追加）
             Map.entry("action_memos", "action_memos.json"),
@@ -208,7 +209,8 @@ public class PersonalDataCollector {
             String fileName = CATEGORY_FILES.get(category);
             if (fileName == null) continue;
             if (Set.of(PersonalDataPrefetcher.MEMBERSHIPS, PersonalDataPrefetcher.CHAT_MESSAGES,
-                    PersonalDataPrefetcher.AUDIT_LOGS).contains(category)) {
+                    PersonalDataPrefetcher.AUDIT_LOGS,
+                    PersonalDataPrefetcher.RECRUITMENT_NO_SHOW_WAIVERS).contains(category)) {
                 // 事前取得の欠落は「0 件」ではなく収集の失敗。"[]" に畳むと実データ 0 件と区別できず、欠けた ZIP が
                 // COMPLETED になる。握らずに伝播させ、エクスポートを FAILED にする（DataExportService#processExportAsync）
                 data.put(fileName, collectPrefetched(category, prefetched));
@@ -528,6 +530,7 @@ public class PersonalDataCollector {
             case PersonalDataPrefetcher.MEMBERSHIPS -> prefetched.teamOrgMemberships();
             case PersonalDataPrefetcher.CHAT_MESSAGES -> prefetched.chatMessages();
             case PersonalDataPrefetcher.AUDIT_LOGS -> prefetched.auditLogs();
+            case PersonalDataPrefetcher.RECRUITMENT_NO_SHOW_WAIVERS -> prefetched.recruitmentNoShowWaivers();
             default -> throw new IllegalArgumentException("事前取得対象外のカテゴリ: " + category);
         };
         if (values == null) {

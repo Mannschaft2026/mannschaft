@@ -98,6 +98,13 @@ class CrossDomainMandatoryPropagationArchTest {
             "公開世代の判定と消化記録のcommitを直列化する親行ロックがshiftbudgetのTX内で必要"
                     + "（CMP-261021-0718 AC13、2026-11-06追加裁可）。SELECT FOR UPDATEのみ、親表へは書き込まない");
 
+    /** C09 の操作スコープを共有ロックで読み、閉鎖世代を確定する境界。 */
+    static final Set<String> AUDITED_WAIVER_SCOPE_LOCK_PORTS = Set.of(
+            "com.mannschaft.app.team.service.TeamWaiverScopeLockAdapter#com.mannschaft.app.team.service.TeamWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)"
+                    + " -> com.mannschaft.app.recruitment.service.TeamWaiverScopeLock.lockForWaiver(java.lang.Long)",
+            "com.mannschaft.app.organization.service.OrganizationWaiverScopeLockAdapter#com.mannschaft.app.organization.service.OrganizationWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)"
+                    + " -> com.mannschaft.app.recruitment.service.OrganizationWaiverScopeLock.lockForWaiver(java.lang.Long)");
+
     // =====================================================================
     // 本番コードへの規則
     // =====================================================================
@@ -116,7 +123,7 @@ class CrossDomainMandatoryPropagationArchTest {
             classes().that().resideInAPackage("com.mannschaft.app..")
                     .should(conditionOf("not implement other-domain interfaces with MANDATORY methods (D-3P-2)",
                             clazz -> findReversePortViolations(clazz).stream()
-                                    .filter(v -> !AUDITED_REVERSE_PORTS.containsKey(v.auditKey()))
+                                    .filter(v -> !isAuditedReversePort(v))
                                     .toList()))
                     .because("別ドメインが宣言したポートを MANDATORY で実装すると、そのドメインの tx に自ドメインの書き込みが"
                             + "参加する（逆向きの越境 tx）")
@@ -131,18 +138,22 @@ class CrossDomainMandatoryPropagationArchTest {
                             + "（docs/architecture/notification_outbox.md）")
                     .as("D-3P-3 notification tx-participating entry dependency");
 
-    /** OG03: D-3P-1/3は0件、D-3P-2は現在の監査済み集合と完全一致し、旧経路は残さない。 */
+    /** OG03: D-3P-1/3 は0件。D-3P-2 は加盟・公開世代・C09 の監査済みロックだけ。 */
     @ArchTest
-    static void og03_D3P1とD3P3は0件でD3P2は現在の監査済み集合だけ(JavaClasses classes) {
+    static void og03_D3P1とD3P3は0件でD3P2は監査済みの辺だけ(JavaClasses classes) {
         List<Violation> d3p1 = collect(classes, CrossDomainMandatoryPropagationArchTest::findMandatoryCallViolations);
         List<Violation> d3p2 = collect(classes, CrossDomainMandatoryPropagationArchTest::findReversePortViolations);
         List<Violation> d3p3 = collect(classes, CrossDomainMandatoryPropagationArchTest::findNotificationEntryViolations);
 
         assertThat(d3p1).as("D-3P-1 は0件（FanoutTeamAffiliationNotifier の越境 enqueue は outbox へ移す）").isEmpty();
         assertThat(d3p3).as("D-3P-3 は0件").isEmpty();
-        assertThat(d3p2).extracting(Violation::auditKey)
-                .as("D-3P-2 は現在の監査済み行ロックポートだけ（実在集合との完全一致で例外の腐りも検知する）")
+        assertThat(d3p2).allMatch(CrossDomainMandatoryPropagationArchTest::isAuditedReversePort);
+        assertThat(d3p2).filteredOn(v -> AUDITED_REVERSE_PORTS.containsKey(v.auditKey()))
+                .extracting(Violation::auditKey)
                 .containsExactlyInAnyOrderElementsOf(AUDITED_REVERSE_PORTS.keySet());
+        assertThat(d3p2).filteredOn(v -> !AUDITED_REVERSE_PORTS.containsKey(v.auditKey()))
+                .extracting(Violation::reversePortEdge)
+                .containsExactlyInAnyOrderElementsOf(AUDITED_WAIVER_SCOPE_LOCK_PORTS);
     }
 
     /** OG03: 旧経路（コミット前の越境 enqueue・コミット後の通知ドメイン tx での登録）が削除されている。 */
@@ -234,14 +245,20 @@ class CrossDomainMandatoryPropagationArchTest {
                     continue;
                 }
                 String auditKey = clazz.getName() + "." + method.getName();
+                String edge = clazz.getName() + "#" + method.getFullName() + " -> " + portMethod.get().getFullName();
                 Violation violation = new Violation("D-3P-2", auditKey,
                         String.format("%s.%s (domain '%s') implements %s (domain '%s') with MANDATORY [D-3P-2]",
                                 clazz.getName(), method.getName(), implDomain, port.getName(),
-                                DomainPackages.domainOf(port.getPackageName())));
-                unique.putIfAbsent(violation.message(), violation);
+                                DomainPackages.domainOf(port.getPackageName())), edge);
+                unique.putIfAbsent(edge, violation);
             }
         }
         return sorted(unique);
+    }
+
+    static boolean isAuditedReversePort(Violation violation) {
+        return AUDITED_REVERSE_PORTS.containsKey(violation.auditKey())
+                || AUDITED_WAIVER_SCOPE_LOCK_PORTS.contains(violation.reversePortEdge());
     }
 
     /** D-3P-3: notification 以外のクラスが、通知ドメインの tx 参加型の入口に依存している。 */
@@ -418,7 +435,11 @@ class CrossDomainMandatoryPropagationArchTest {
      * @param rule     D-3P-1 / D-3P-2 / D-3P-3
      * @param auditKey 監査済み例外の照合キー（D-3P-2 は「実装クラス.メソッド名」、ほかは呼び出し元）
      * @param message  違反文
+     * @param reversePortEdge D-3P-2 の実装クラスおよび実装・宣言の完全メソッド署名
      */
-    record Violation(String rule, String auditKey, String message) {
+    record Violation(String rule, String auditKey, String message, String reversePortEdge) {
+        Violation(String rule, String auditKey, String message) {
+            this(rule, auditKey, message, "");
+        }
     }
 }

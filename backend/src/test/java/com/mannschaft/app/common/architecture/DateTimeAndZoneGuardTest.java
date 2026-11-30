@@ -378,8 +378,9 @@ class DateTimeAndZoneGuardTest {
     // CMP-261116-0722: 検索履歴の記録を UTC_TIMESTAMP() の UPSERT へ移し、SearchHistoryEntity#refreshSearchedAt の
     // 無引数nowを返済（2→1、1644→1643）。
     // CMP-261125-2221: アンケート督促の現在時刻を Clock 注入の Instant へ移し、SurveyRemindService の無引数nowを返済（1→0、1643→1642）。
-    // CMP-261021-0718: recordedAtを注入Clockへ移し、無引数nowを1件返済（3→2、1642→1641）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1641;
+    // CMP-260928-1233: 欠席確定・処分再計算バッチの無引数nowを返済（各1→0、1642→1640）。
+    // CMP-261021-0718: recordedAtを注入Clockへ移し、無引数nowを1件返済（3→2、1640→1639）。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1639;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を
