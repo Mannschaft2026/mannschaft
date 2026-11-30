@@ -117,6 +117,8 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
   FEATURE_SKILL_RESUME_ENABLED: ['/my/resume', '/teams/*/skills'],
   FEATURE_RECRUITMENT_ENABLED: [
     '/recruitment-listings',
+    '/scopes/*/*/no-show-waivers',
+    '/system-admin/recruitment-waivers',
     '/me/recruitment-listings',
     '/me/recruitment-feed',
     '/me/recruitment-cancellation-fees',
@@ -230,11 +232,11 @@ export function matchGateKey(path: string): string | null {
  * <b>`*`（動的セグメント）を含むプレフィクスは routeRules に出さないため、SSR 抑止が掛からない。</b>
  * 実測の内訳は次のとおりで、<b>およそ半分が抑止の対象外</b>である。
  * <ul>
- *   <li>静的プレフィクス（`ssr: false` を出す） … 47 件</li>
- *   <li>動的プレフィクス（<b>出さない = SSR 抑止なし</b>） … 48 件（`/teams/{slug}/…`・
+ *   <li>静的プレフィクス（`ssr: false` を出す） … 48 件</li>
+ *   <li>動的プレフィクス（<b>出さない = SSR 抑止なし</b>） … 49 件（`/teams/{slug}/…`・
  *       `/organizations/{slug}/…` 系がまるごと該当）</li>
  * </ul>
- * この 48 経路は <b>routeRules による SSR 抑止も middleware 判定も掛からない</b>
+ * この 49 経路は <b>routeRules による SSR 抑止も middleware 判定も掛からない</b>
  * （middleware は SSR では `ssr-defer` で一切判定しないため）。
  * 隔離は<b>ハイドレーション後のクライアント側判定だけに依存する</b>。
  *

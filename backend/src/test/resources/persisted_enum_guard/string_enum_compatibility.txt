@@ -1465,6 +1465,9 @@ com.mannschaft.app.recruitment.RecruitmentListingStatus#COMPLETED
 com.mannschaft.app.recruitment.RecruitmentListingStatus#DRAFT
 com.mannschaft.app.recruitment.RecruitmentListingStatus#FULL
 com.mannschaft.app.recruitment.RecruitmentListingStatus#OPEN
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#CONTINUES
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#LIFTED
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#LIFTED_WITH_REMAINING_RESTRICTION
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#APPLIED
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#ATTENDED
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#CANCELLED

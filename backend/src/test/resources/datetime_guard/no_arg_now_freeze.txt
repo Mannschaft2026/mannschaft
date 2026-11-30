@@ -539,12 +539,10 @@ NO_ARG_NOW|com.mannschaft.app.recruitment.entity.RecruitmentUserPenaltyEntity|2
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentAutoCancelBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentCancellationPolicyService|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentListingService|1
-NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentNoShowConfirmBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentNoShowDetectBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentNoShowService|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentParticipantService|3
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentPenaltyLiftBatch|1
-NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentPenaltyRecomputeBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentReminderBatch|1
 NO_ARG_NOW|com.mannschaft.app.reflection.controller.ReflectionLinkableSlotController|1
 NO_ARG_NOW|com.mannschaft.app.reflection.entity.RecallAttemptEntity|1

@@ -98,10 +98,10 @@ describe('featureGates 定数と純関数', () => {
     const dynamic = all.filter((p) => p.includes('*'))
     const staticOnly = all.filter((p) => !p.includes('*'))
 
-    // 受信応募のチーム管理 URL は動的プレフィクス。
-    expect(all).toHaveLength(95)
-    expect(staticOnly).toHaveLength(47)
-    expect(dynamic).toHaveLength(48)
+    // 欠席免除は静的と動的の入口、受信応募管理は動的の入口を追加する。
+    expect(all).toHaveLength(97)
+    expect(staticOnly).toHaveLength(48)
+    expect(dynamic).toHaveLength(49)
 
     const rules = buildGateRouteRules()
     // 静的プレフィクスは 1 件につき `/x` と `/x/**` の 2 エントリを生む。
@@ -226,5 +226,21 @@ describe('featureGates 定数と純関数', () => {
     expect(buildGateRouteRules()['/admin/proxy-desk']).toEqual({ ssr: false })
     expect(matchGateKey('/admin/proxy-other')).toBeNull()
     expect(matchGateKey('/admin/proxies')).toBeNull()
+  })
+})
+
+
+describe('欠席免除のroute境界', () => {
+  it('管理入口は募集OFFで拒否し、本人通知詳細は募集Gate外である', () => {
+    expect(matchGateKey('/scopes/TEAM/101/no-show-waivers')).toBe('FEATURE_RECRUITMENT_ENABLED')
+    expect(matchGateKey('/system-admin/recruitment-waivers')).toBe('FEATURE_RECRUITMENT_ENABLED')
+    expect(matchGateKey('/notifications/recruitment-waivers/12345678-1234-1234-1234-123456789abc')).toBeNull()
+    expect(matchGateKey('/scopes/TEAM/101/waiver-audit/12345678-1234-1234-1234-123456789abc')).toBeNull()
+    expect(matchGateKey('/system-admin/waiver-audit/12345678-1234-1234-1234-123456789abc')).toBeNull()
+    const common = { isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => false }
+    expect(decideGate({ ...common, path: '/scopes/TEAM/101/no-show-waivers' }).action).toBe('deny')
+    expect(decideGate({ ...common, path: '/notifications/recruitment-waivers/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
+    expect(decideGate({ ...common, path: '/scopes/TEAM/101/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
+    expect(decideGate({ ...common, path: '/system-admin/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
   })
 })

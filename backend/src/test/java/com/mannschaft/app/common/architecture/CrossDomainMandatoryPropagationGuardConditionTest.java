@@ -23,6 +23,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("D-3P 番人の判定（検体による陽性・陰性）")
 class CrossDomainMandatoryPropagationGuardConditionTest {
 
+    @Test
+    void C09共有ロックの例外は対応する完全署名のポートだけ() {
+        for (String edge : CrossDomainMandatoryPropagationArchTest.AUDITED_WAIVER_SCOPE_LOCK_PORTS) {
+            assertThat(waiverEdgeIsAudited(edge)).isTrue();
+            assertThat(waiverEdgeIsAudited(edge.replace("java.lang.Long", "java.lang.Integer"))).isFalse();
+            assertThat(waiverEdgeIsAudited(edge.replace("Adapter#", "OtherAdapter#"))).isFalse();
+            assertThat(waiverEdgeIsAudited(edge.replace("ScopeLock.lockForWaiver", "ScopeLock.write"))).isFalse();
+        }
+    }
+
+    private boolean waiverEdgeIsAudited(String edge) {
+        return CrossDomainMandatoryPropagationArchTest.isAuditedReversePort(
+                new CrossDomainMandatoryPropagationArchTest.Violation("D-3P-2", "scopeAdapter", "", edge));
+    }
+
     private final JavaClasses fixtureClasses = new ClassFileImporter().importPackages(
             "com.mannschaft.app.resident.mandatoryport",
             "com.mannschaft.app.membership.mandatoryport",
