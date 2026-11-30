@@ -4,6 +4,20 @@ import { waitForHydration } from '../helpers/wait'
 
 const PDF_BYTES = '%PDF-1.4 test'
 
+const REISSUE_PREVIEW = {
+  reissueSourceId: 1,
+  reissueSourceReceiptNumber: 'REC-2026-0001',
+  receiptNumber: 'REC-2026-0003',
+  recipientName: '山田 太郎',
+  issuerName: '領収書試験組織',
+  paymentDate: '2026-04-01',
+  description: '月会費',
+  amount: 10000,
+  taxRate: 10,
+  taxAmount: 909,
+  amountExclTax: 9091,
+}
+
 const MOCK_RECEIPTS = [
   {
     id: 1,
@@ -254,16 +268,7 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
           contentType: 'application/json',
           body: JSON.stringify({
             data: {
-              reissueSourceReceiptNumber: 'REC-2026-0001',
-              receiptNumber: 'REC-2026-0003',
-              recipientName: '山田 太郎',
-              issuerName: '領収書試験組織',
-              paymentDate: '2026-04-01',
-              description: '月会費',
-              amount: 10000,
-              taxRate: 10,
-              taxAmount: 909,
-              amountExclTax: 9091,
+              ...REISSUE_PREVIEW,
             },
           }),
         })
@@ -289,5 +294,181 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
     await expect(dialog).toContainText('REC-2026-0003')
     expect(reissueCalled).toBe(true)
     expect(otherPostCalled).toBe(false)
+  })
+
+  for (const [name, status, contentType, body] of [
+    ['空PDF', 200, 'application/pdf', ''],
+    ['非PDF', 200, 'application/json', JSON.stringify({ error: 'not a pdf' })],
+    ['API失敗', 500, 'application/json', JSON.stringify({ error: 'failed' })],
+  ] as const) {
+    test(`RECEIPT-007: ${name}では保存も成功表示もしない`, async ({ page }) => {
+      let downloadCount = 0
+      page.on('download', () => {
+        downloadCount += 1
+      })
+      await page.route('**/api/v1/admin/receipts**', async (route) => {
+        if (route.request().url().includes('/pdf')) {
+          await route.fulfill({ status, contentType, body })
+          return
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: MOCK_RECEIPTS, meta: { total: 2 } }),
+        })
+      })
+
+      await page.goto('/admin/receipts')
+      await waitForHydration(page)
+      await expect(page.getByText('山田 太郎')).toBeVisible()
+      await page.locator('.pi-file-pdf').first().click()
+      await page.waitForTimeout(250)
+
+      expect(downloadCount).toBe(0)
+      await expect(page.getByText('PDFの保存を開始しました')).toHaveCount(0)
+    })
+  }
+
+  test('RECEIPT-008: 空のプレビュー応答後は再試行でだけダイアログを開く', async ({ page }) => {
+    let attempts = 0
+    await page.route('**/api/v1/admin/receipts**', async (route) => {
+      if (route.request().url().includes('/reissue')) {
+        attempts += 1
+        await route.fulfill(
+          attempts === 1
+            ? {
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ data: {} }),
+              }
+            : {
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ data: REISSUE_PREVIEW }),
+              },
+        )
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: MOCK_RECEIPTS, meta: { total: 2 } }),
+      })
+    })
+
+    await page.goto('/admin/receipts')
+    await waitForHydration(page)
+    const preview = page.getByRole('button', { name: '再発行プレビュー', exact: true })
+    await preview.click()
+    await expect(page.getByRole('dialog', { name: '再発行プレビュー' })).toHaveCount(0)
+    await preview.click()
+    await expect(page.getByRole('dialog', { name: '再発行プレビュー' })).toContainText(
+      'REC-2026-0003',
+    )
+    expect(attempts).toBe(2)
+  })
+
+  test('RECEIPT-008a: DRAFT由来で元番号がnullでも有効なプレビューを表示する', async ({ page }) => {
+    await page.route('**/api/v1/admin/receipts**', async (route) => {
+      if (route.request().url().includes('/reissue')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: { ...REISSUE_PREVIEW, reissueSourceReceiptNumber: null },
+          }),
+        })
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: MOCK_RECEIPTS, meta: { total: 2 } }),
+      })
+    })
+
+    await page.goto('/admin/receipts')
+    await waitForHydration(page)
+    await page.getByRole('button', { name: '再発行プレビュー', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '再発行プレビュー' })).toContainText(
+      'REC-2026-0003',
+    )
+  })
+
+  test('RECEIPT-009: 連打は1リクエストだけ送り、スコープ切替後の遅延応答は表示しない', async ({
+    page,
+  }) => {
+    let reissueCalls = 0
+    let releasePreview: (() => void) | undefined
+    const previewStarted = new Promise<void>((resolve) => {
+      releasePreview = resolve
+    })
+    await page.route('**/api/v1/admin/receipts**', async (route) => {
+      if (route.request().url().includes('/reissue')) {
+        reissueCalls += 1
+        await previewStarted
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: REISSUE_PREVIEW }),
+        })
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: MOCK_RECEIPTS, meta: { total: 2 } }),
+      })
+    })
+
+    await page.goto('/admin/receipts')
+    await waitForHydration(page)
+    const preview = page.getByRole('button', { name: '再発行プレビュー', exact: true })
+    await preview.click()
+    await expect(preview).toBeDisabled()
+    await page.evaluate(() => {
+      const app = document.querySelector('#__nuxt')?.__vue_app__
+      const pinia = app?.config.globalProperties.$pinia
+      pinia._s.get('scope').setOrganizationScope('2', '切替先組織')
+    })
+    releasePreview?.()
+    await page.waitForTimeout(250)
+
+    expect(reissueCalls).toBe(1)
+    await expect(page.getByRole('dialog', { name: '再発行プレビュー' })).toHaveCount(0)
+  })
+
+  test('RECEIPT-010: ブラウザとプロフィールTZが異なっても支払LocalDateを前日にしない', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const currentUser = JSON.parse(localStorage.getItem('currentUser') ?? '{}')
+      localStorage.setItem(
+        'currentUser',
+        JSON.stringify({ ...currentUser, timezone: 'America/Los_Angeles' }),
+      )
+    })
+    await page.route('**/api/v1/admin/receipts**', async (route) => {
+      if (route.request().url().includes('/reissue')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: REISSUE_PREVIEW }),
+        })
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: MOCK_RECEIPTS, meta: { total: 2 } }),
+      })
+    })
+
+    await page.goto('/admin/receipts')
+    await waitForHydration(page)
+    await page.getByRole('button', { name: '再発行プレビュー', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '再発行プレビュー' })
+    await expect(dialog).toContainText('2026/4/1')
+    await expect(dialog).not.toContainText('2026/3/31')
   })
 })

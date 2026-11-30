@@ -9,6 +9,7 @@
 import type { ReceiptResponse } from '~/types/receipt'
 import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
 import { downloadBlob } from '~/utils/downloadBlob'
+import { formatLocalDateOnly } from '~/utils/localDate'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -159,7 +160,9 @@ async function handleReissue(id: number) {
   try {
     const response = await reissueReceipt(scopeType.value, scopeId.value, id)
     if (requestSerial !== reissueRequestSerial || requestScopeKey !== currentScopeKey()) return
-    if (!response?.data) throw new Error('再発行プレビューの応答が不正です')
+    if (!isValidReissuePreview(response?.data, id)) {
+      throw new Error('再発行プレビューの応答が不正です')
+    }
     reissuePreview.value = response.data
     showReissuePreview.value = true
   } catch (err) {
@@ -190,7 +193,21 @@ function formatAmount(value: number | null | undefined) {
 }
 
 function formatPreviewDate(value: string | null | undefined) {
-  return value ? formatDate(value) : '-'
+  // paymentDate は BE の LocalDate。瞬間に変換するとプロフィールTZによって前日になり得る。
+  return value ? formatLocalDateOnly(value, locale.value) : '-'
+}
+
+function isValidReissuePreview(
+  preview: ReceiptPreviewResponse | null | undefined,
+  sourceReceiptId: number,
+): preview is ReceiptPreviewResponse {
+  // DRAFT を無効化した領収書では元番号が null になり得るため、元番号は検証対象にしない。
+  return (
+    typeof preview?.receiptNumber === 'string' &&
+    preview.receiptNumber.trim().length > 0 &&
+    typeof preview.reissueSourceId === 'number' &&
+    preview.reissueSourceId === sourceReceiptId
+  )
 }
 
 async function handleSendEmail(id: number) {

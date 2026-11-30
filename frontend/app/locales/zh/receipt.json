@@ -51,7 +51,7 @@
       "preview": {
         "sourceReceiptNumber": "原收据编号",
         "receiptNumber": "临时收据编号",
-        "recipient": "收款人",
+        "recipient": "抬头",
         "issuer": "开具方",
         "paymentDate": "付款日期",
         "description": "用途说明",

@@ -37,6 +37,19 @@ describe('/admin/receipts の金額契約とモバイル表示', () => {
     expect(code).not.toContain('toast.reissued')
   })
 
+  it('再発行プレビューは仮番号と対象IDが有効な応答だけを開き、DRAFT由来の元番号nullは許容する', () => {
+    expect(code).toContain("typeof preview?.receiptNumber === 'string'")
+    expect(code).toContain('preview.receiptNumber.trim().length > 0')
+    expect(code).toContain("typeof preview.reissueSourceId === 'number'")
+    expect(code).toContain('preview.reissueSourceId === sourceReceiptId')
+    expect(code).not.toContain('preview.reissueSourceReceiptNumber')
+  })
+
+  it('支払日のLocalDateはプロフィールTZへ変換せず暦日として整形する', () => {
+    expect(code).toContain('formatLocalDateOnly(value, locale.value)')
+    expect(code).not.toContain('return value ? formatDate(value)')
+  })
+
   it('一覧の金額列は BE のフィールド名 amount を読む', () => {
     expect(code).toContain('data.amount.toLocaleString')
     expect(code).not.toContain('data.totalAmount')
