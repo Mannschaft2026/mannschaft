@@ -260,10 +260,13 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
 
     await expect(page.getByText('山田 太郎')).toBeVisible({ timeout: 10_000 })
 
-    // 無効化ボタンをクリック（最初の行）
+    // 通常UIどおり、理由を入力して確認ダイアログから無効化する。
     await page.getByRole('button', { name: '無効化' }).first().click()
+    const dialog = page.getByRole('dialog', { name: '領収書を無効化' })
+    await dialog.getByPlaceholder('例: 金額誤りのため').fill('試験用の無効化理由')
+    await dialog.getByRole('button', { name: '無効化する' }).click()
 
-    expect(voidCalled).toBe(true)
+    await expect.poll(() => voidCalled).toBe(true)
   })
 
   test('RECEIPT-006: 無効化済み領収書だけ再発行プレビューを表示し、発行しない', async ({
@@ -488,7 +491,7 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
     await waitForHydration(page)
     await page.getByRole('button', { name: '再発行プレビュー', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '再発行プレビュー' })
-    await expect(dialog).toContainText('2026/4/1')
-    await expect(dialog).not.toContainText('2026/3/31')
+    await expect(dialog).toContainText('2026/04/01')
+    await expect(dialog).not.toContainText('2026/03/31')
   })
 })
