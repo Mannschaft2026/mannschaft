@@ -1,6 +1,7 @@
 package com.mannschaft.app.team.controller;
 
 import com.mannschaft.app.team.service.TeamOrgSummaryService;
+import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
@@ -76,6 +77,7 @@ public class TeamController {
     private static final String SCOPE_TYPE = "TEAM";
 
     private final TeamService teamService;
+    private final TeamRestoreService teamRestoreService;
     private final RoleService roleService;
     private final AccessControlService accessControlService;
     private final TeamOrgSummaryService teamOrgSummaryService;
@@ -654,7 +656,7 @@ public class TeamController {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkSystemAdmin(userId);
         Long id = teamService.resolveTeamIdForRestore(slug);
-        teamService.restoreTeam(id, userId);
+        teamRestoreService.restoreTeam(id, userId);
         return ResponseEntity.noContent().build();
     }
 
