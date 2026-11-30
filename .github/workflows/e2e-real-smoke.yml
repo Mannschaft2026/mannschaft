@@ -43,7 +43,6 @@ jobs:
       INTENT: ${{ inputs.intent }}
       WORKFLOW_SHA: ${{ github.workflow_sha }}
       WORKFLOW_REF: ${{ github.workflow_ref }}
-      RUNNER_ENVIRONMENT: ${{ runner.environment }}
       NUXT_PUBLIC_API_BASE: 'http://127.0.0.1:18096'
       NUXT_INTERNAL_API_BASE: 'http://127.0.0.1:18096'
       NUXT_PUBLIC_CSP_REPORT_URI: 'http://127.0.0.1:18096/api/v1/security/csp-reports'
