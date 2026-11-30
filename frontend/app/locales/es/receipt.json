@@ -44,7 +44,22 @@
         "voidTitle": "Anular recibo",
         "voidReason": "Motivo de la anulación",
         "voidReasonPlaceholder": "p. ej., Importe incorrecto",
-        "voidSubmit": "Anular"
+        "voidSubmit": "Anular",
+        "reissuePreviewTitle": "Vista previa de reemisión",
+        "close": "Cerrar"
+      },
+      "preview": {
+        "sourceReceiptNumber": "Número de recibo original",
+        "receiptNumber": "Número de recibo provisional",
+        "recipient": "Destinatario",
+        "issuer": "Emisor",
+        "paymentDate": "Fecha de pago",
+        "description": "Concepto",
+        "amount": "Importe (impuestos incluidos)",
+        "taxRate": "Tipo impositivo",
+        "taxAmount": "Importe del impuesto",
+        "amountExclTax": "Importe antes de impuestos",
+        "notice": "Esta es una vista previa para confirmar antes de reemitir. No emite, envía ni asigna un número."
       },
       "toast": {
         "loadFailed": "No se pudieron obtener los recibos",
@@ -54,7 +69,7 @@
         "voidFailed": "No se pudo anular",
         "reissued": "Reemitido",
         "reissueFailed": "No se pudo reemitir",
-        "pdfDownloaded": "PDF descargado",
+        "pdfDownloaded": "Se ha iniciado el guardado del PDF",
         "pdfDownloadFailed": "No se pudo descargar el PDF",
         "emailSent": "Correo electrónico enviado",
         "emailSendFailed": "No se pudo enviar el correo electrónico",

@@ -44,7 +44,22 @@
         "voidTitle": "Quittung stornieren",
         "voidReason": "Stornierungsgrund",
         "voidReasonPlaceholder": "z. B. Falscher Betrag",
-        "voidSubmit": "Stornieren"
+        "voidSubmit": "Stornieren",
+        "reissuePreviewTitle": "Vorschau der Neuausstellung",
+        "close": "Schließen"
+      },
+      "preview": {
+        "sourceReceiptNumber": "Ursprüngliche Quittungsnummer",
+        "receiptNumber": "Vorläufige Quittungsnummer",
+        "recipient": "Quittungsempfänger",
+        "issuer": "Aussteller",
+        "paymentDate": "Zahlungsdatum",
+        "description": "Verwendungszweck",
+        "amount": "Betrag (inkl. Steuer)",
+        "taxRate": "Steuersatz",
+        "taxAmount": "Steuerbetrag",
+        "amountExclTax": "Betrag vor Steuern",
+        "notice": "Dies ist eine Vorschau zur Bestätigung vor der Neuausstellung. Es wird nichts ausgestellt, versendet oder nummeriert."
       },
       "toast": {
         "loadFailed": "Quittungen konnten nicht geladen werden",
@@ -54,7 +69,7 @@
         "voidFailed": "Stornierung fehlgeschlagen",
         "reissued": "Neu ausgestellt",
         "reissueFailed": "Neuausstellung fehlgeschlagen",
-        "pdfDownloaded": "PDF heruntergeladen",
+        "pdfDownloaded": "Das Speichern der PDF wurde gestartet",
         "pdfDownloadFailed": "PDF-Download fehlgeschlagen",
         "emailSent": "E-Mail gesendet",
         "emailSendFailed": "E-Mail-Versand fehlgeschlagen",

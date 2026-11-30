@@ -44,7 +44,22 @@
         "voidTitle": "作废收据",
         "voidReason": "作废原因",
         "voidReasonPlaceholder": "例如：金额有误",
-        "voidSubmit": "作废"
+        "voidSubmit": "作废",
+        "reissuePreviewTitle": "重新开具预览",
+        "close": "关闭"
+      },
+      "preview": {
+        "sourceReceiptNumber": "原收据编号",
+        "receiptNumber": "临时收据编号",
+        "recipient": "收款人",
+        "issuer": "开具方",
+        "paymentDate": "付款日期",
+        "description": "用途说明",
+        "amount": "金额（含税）",
+        "taxRate": "税率",
+        "taxAmount": "税额",
+        "amountExclTax": "未税金额",
+        "notice": "这是重新开具前的确认预览；不会开具、发送或分配编号。"
       },
       "toast": {
         "loadFailed": "获取收据列表失败",
@@ -54,7 +69,7 @@
         "voidFailed": "作废失败",
         "reissued": "已重新开具",
         "reissueFailed": "重新开具失败",
-        "pdfDownloaded": "已下载PDF",
+        "pdfDownloaded": "已开始保存 PDF",
         "pdfDownloadFailed": "下载PDF失败",
         "emailSent": "邮件已发送",
         "emailSendFailed": "邮件发送失败",

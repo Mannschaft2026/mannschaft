@@ -44,7 +44,22 @@
         "voidTitle": "Void Receipt",
         "voidReason": "Reason for Voiding",
         "voidReasonPlaceholder": "e.g. Incorrect amount",
-        "voidSubmit": "Void"
+        "voidSubmit": "Void",
+        "reissuePreviewTitle": "Reissue Preview",
+        "close": "Close"
+      },
+      "preview": {
+        "sourceReceiptNumber": "Original receipt number",
+        "receiptNumber": "Provisional receipt number",
+        "recipient": "Addressee",
+        "issuer": "Issuer",
+        "paymentDate": "Payment date",
+        "description": "Description",
+        "amount": "Amount (tax included)",
+        "taxRate": "Tax rate",
+        "taxAmount": "Tax amount",
+        "amountExclTax": "Amount before tax",
+        "notice": "This is a preview for confirmation before reissue. It does not issue, send, or assign a number."
       },
       "toast": {
         "loadFailed": "Failed to load receipts",
@@ -54,7 +69,7 @@
         "voidFailed": "Failed to void",
         "reissued": "Reissued",
         "reissueFailed": "Failed to reissue",
-        "pdfDownloaded": "PDF downloaded",
+        "pdfDownloaded": "PDF saving has started",
         "pdfDownloadFailed": "Failed to download PDF",
         "emailSent": "Email sent",
         "emailSendFailed": "Failed to send email",

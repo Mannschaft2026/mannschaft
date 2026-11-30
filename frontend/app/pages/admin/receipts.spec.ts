@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(resolve(process.cwd(), 'app/pages/admin/receipts.vue'), 'utf8').replace(/\r\n/g, '\n')
+const source = readFileSync(resolve(process.cwd(), 'app/pages/admin/receipts.vue'), 'utf8').replace(
+  /\r\n/g,
+  '\n',
+)
 
 /** コメント（説明文に旧名 totalAmount が出てくる）を除いた、実際に動くコード部分。 */
 const code = source
@@ -21,6 +24,19 @@ const code = source
  *    高さ 145px の短冊になり、操作列のボタンが viewport 右端を 4px（360px 幅では 34px）超過していた。
  */
 describe('/admin/receipts の金額契約とモバイル表示', () => {
+  it('PDF は Blob を保存し、空または PDF でない応答を成功扱いにしない', () => {
+    expect(code).toContain('downloadBlob(')
+    expect(code).toContain("type.toLowerCase() !== 'application/pdf'")
+    expect(code).toContain('size === 0')
+  })
+
+  it('再発行は無効化済みの行だけで、発行せず読み取り専用プレビューを開く', () => {
+    expect(code).toContain('v-if="data.isVoided"')
+    expect(code).toContain('showReissuePreview')
+    expect(code).toContain('reissuePreview')
+    expect(code).not.toContain('toast.reissued')
+  })
+
   it('一覧の金額列は BE のフィールド名 amount を読む', () => {
     expect(code).toContain('data.amount.toLocaleString')
     expect(code).not.toContain('data.totalAmount')

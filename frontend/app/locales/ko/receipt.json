@@ -44,7 +44,22 @@
         "voidTitle": "영수증 무효화",
         "voidReason": "무효화 사유",
         "voidReasonPlaceholder": "예: 금액 오류",
-        "voidSubmit": "무효화하기"
+        "voidSubmit": "무효화하기",
+        "reissuePreviewTitle": "재발행 미리보기",
+        "close": "닫기"
+      },
+      "preview": {
+        "sourceReceiptNumber": "원본 영수증 번호",
+        "receiptNumber": "임시 영수증 번호",
+        "recipient": "수취인",
+        "issuer": "발행자",
+        "paymentDate": "결제일",
+        "description": "용도 문구",
+        "amount": "금액(세금 포함)",
+        "taxRate": "세율",
+        "taxAmount": "세액",
+        "amountExclTax": "세전 금액",
+        "notice": "재발행 전 확인용 미리보기입니다. 발행, 전송, 번호 부여는 하지 않습니다."
       },
       "toast": {
         "loadFailed": "영수증 목록을 가져오지 못했습니다",
@@ -54,7 +69,7 @@
         "voidFailed": "무효화에 실패했습니다",
         "reissued": "재발행했습니다",
         "reissueFailed": "재발행에 실패했습니다",
-        "pdfDownloaded": "PDF를 다운로드했습니다",
+        "pdfDownloaded": "PDF 저장을 시작했습니다",
         "pdfDownloadFailed": "PDF 다운로드에 실패했습니다",
         "emailSent": "이메일을 전송했습니다",
         "emailSendFailed": "이메일 전송에 실패했습니다",
