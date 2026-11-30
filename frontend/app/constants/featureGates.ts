@@ -54,6 +54,7 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
     '/me/match-analytics',
     '/teams/*/jobs',
     '/teams/*/matching',
+    '/teams/*/admin/matching',
     '/teams/*/match-analytics',
     '/teams/*/members/*/match-analytics',
   ],
@@ -230,10 +231,10 @@ export function matchGateKey(path: string): string | null {
  * 実測の内訳は次のとおりで、<b>およそ半分が抑止の対象外</b>である。
  * <ul>
  *   <li>静的プレフィクス（`ssr: false` を出す） … 47 件</li>
- *   <li>動的プレフィクス（<b>出さない = SSR 抑止なし</b>） … 47 件（`/teams/{slug}/…`・
+ *   <li>動的プレフィクス（<b>出さない = SSR 抑止なし</b>） … 48 件（`/teams/{slug}/…`・
  *       `/organizations/{slug}/…` 系がまるごと該当）</li>
  * </ul>
- * この 47 経路は <b>routeRules による SSR 抑止も middleware 判定も掛からない</b>
+ * この 48 経路は <b>routeRules による SSR 抑止も middleware 判定も掛からない</b>
  * （middleware は SSR では `ssr-defer` で一切判定しないため）。
  * 隔離は<b>ハイドレーション後のクライアント側判定だけに依存する</b>。
  *
