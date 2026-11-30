@@ -146,7 +146,7 @@ public class AdminActionRequiredFacade {
         if ("ORGANIZATION".equals(scopeType)) {
             return List.of(
                     new DomainTask("PAYMENT",
-                            "/organizations/" + scopeSlug + "/admin/payments?status=UNSETTLED",
+                            "/organizations/" + scopeSlug + "/payment-requests?status=UNSETTLED",
                             () -> paymentAdminQueryService.unsettledForOrg(scopeId, scopeSlug, previewSize))
             );
         }

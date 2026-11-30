@@ -2978,6 +2978,7 @@
       "empty": "아직 페이지가 없습니다",
       "titleLabel": "제목",
       "slugLabel": "URL 슬러그",
+      "slugHint": "이 페이지를 저장하려면 URL 슬러그가 필요합니다.",
       "yearLabel": "대상 연도",
       "visibilityLabel": "공개 범위",
       "visibilityPublic": "전체 공개",
@@ -3345,6 +3346,10 @@
     "supporter_label": "서포터에게 {feature} 표시",
     "save_success": "표시 설정을 저장했습니다",
     "nav": "길 안내"
+  },
+  "integrationSettings": {
+    "lineSubtitle": "LINE Messaging API 연동 설정",
+    "snsSubtitle": "Instagram 및 X 피드 연동 관리"
   },
   "secret_token": {
     "issued_dialog": {

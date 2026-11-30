@@ -2978,6 +2978,7 @@
       "empty": "No pages yet",
       "titleLabel": "Title",
       "slugLabel": "URL slug",
+      "slugHint": "A URL slug is required to save this page.",
       "yearLabel": "Year",
       "visibilityLabel": "Visibility",
       "visibilityPublic": "Public",
@@ -3345,6 +3346,10 @@
     "supporter_label": "Show {feature} to supporters",
     "save_success": "Visibility settings saved",
     "nav": "Navigation"
+  },
+  "integrationSettings": {
+    "lineSubtitle": "Configure the LINE Messaging API integration",
+    "snsSubtitle": "Manage Instagram and X feed integrations"
   },
   "secret_token": {
     "issued_dialog": {

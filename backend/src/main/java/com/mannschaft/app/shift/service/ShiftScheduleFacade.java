@@ -10,6 +10,7 @@ import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
 import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
+import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -56,6 +57,7 @@ public class ShiftScheduleFacade {
     private final ShiftPreferenceReminderBatchService reminderService;
     private final ShiftManageAccessGate manageGate;
     private final AccessControlService accessControlService;
+    private final TeamService teamService;
     /** CMP-261115-1821: 公開の予算連動判定の値を公開 TX の外で取得する口（実装は shiftbudget）。 */
     private final ShiftPublicationBudgetContextPort publicationBudgetContextPort;
 
@@ -126,6 +128,9 @@ public class ShiftScheduleFacade {
      */
     public ShiftScheduleResponse createSchedule(Long teamId, CreateShiftScheduleRequest req, Long userId) {
         manageGate.requireManage(userId, teamId);
+        if (teamService.findTeamSummary(teamId).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         return scheduleService.createSchedule(teamId, req, userId);
     }
 
