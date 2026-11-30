@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import type { LocationQuery } from 'vue-router'
 import MatchingAdminPage from './matching.vue'
 
-const route = { params: { slug: 'own-team' }, query: { tab: 'received', requestId: '7', proposalId: '22' } }
+const route: { params: { slug: string }; query: LocationQuery } = {
+  params: { slug: 'own-team' },
+  query: { tab: 'received', requestId: '7', proposalId: '22' },
+}
 const api = vi.hoisted(() => ({
   getTeam: vi.fn(), getTeamRequests: vi.fn(), getRequest: vi.fn(), getProposals: vi.fn(),
   acceptProposal: vi.fn(), rejectProposal: vi.fn(),
