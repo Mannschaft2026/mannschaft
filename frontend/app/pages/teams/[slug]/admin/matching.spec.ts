@@ -63,6 +63,16 @@ describe('チーム管理の受信応募', () => {
     expect(wrapper.findComponent({ name: 'DashboardEmptyState' }).exists()).toBe(true)
   })
 
+  it('チーム詳細で403なら共通の拒否表示にし、募集・応募を取得しない', async () => {
+    api.getTeam.mockRejectedValueOnce({ statusCode: 403 })
+    const wrapper = await mountSuspended(MatchingAdminPage)
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'ScopeNotFound' }).exists()).toBe(true)
+    expect(api.getTeamRequests).not.toHaveBeenCalled()
+    expect(api.getProposals).not.toHaveBeenCalled()
+  })
+
   it('応募が先頭ページ外でも既存のページングAPIをたどって所属を確認する', async () => {
     api.getProposals.mockResolvedValueOnce({ data: [], meta: { ...meta, total: 21, totalPages: 2 } })
       .mockResolvedValueOnce({ data: [{ id: 22, requestId: 7, proposingTeamId: 20, content: {}, status: { status: 'PENDING' }, proposedDates: [] }], meta: { ...meta, page: 1, total: 21, totalPages: 2 } })

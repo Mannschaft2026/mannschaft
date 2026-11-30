@@ -11,11 +11,11 @@ const PAGE_SIZE = 20
 const emptyMeta = (): PageMeta => ({ page: 0, size: PAGE_SIZE, total: 0, totalPages: 0 })
 const route = useRoute()
 const { t } = useI18n()
-const { getTeam } = useTeamApi()
 const { getTeamRequests, getRequest, getProposals, acceptProposal, rejectProposal } = useMatchingApi()
 const { success, error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
+const { team, state: teamAccess, error: teamAccessError, load: loadTeam } = useTeamAccessGate(teamSlug)
 /** 任意クエリは未指定・不正値を同じ null に正規化する。NaN の比較は常に false となり、後着防止ガードを永久に閉じてしまう。 */
 function optionalPositiveInteger(value: unknown): number | null {
   const parsed = Number(value)
@@ -49,6 +49,7 @@ interface LoadContext {
 function isCurrent(context: LoadContext): boolean {
   return context.token === generation
     && context.slug === teamSlug.value
+    && teamAccess.value === 'ok'
     && context.requestId === requestId.value
     && context.proposalId === proposalId.value
 }
@@ -60,6 +61,7 @@ function detailPath(id: number, proposal?: number): string {
 }
 
 async function loadRequestPage(page = 0): Promise<void> {
+  if (teamAccess.value !== 'ok') return
   const context: LoadContext = {
     token: ++generation, slug: teamSlug.value, requestId: requestId.value, proposalId: proposalId.value,
   }
@@ -71,8 +73,7 @@ async function loadRequestPage(page = 0): Promise<void> {
   selectedRequest.value = null
   proposals.value = []
   try {
-    const team = await getTeam(teamSlug.value)
-    const teamId = team.data.numericId
+    const teamId = team.value?.numericId
     if (teamId == null) throw new Error('team numeric id is unavailable')
     const result = await getTeamRequests(teamId, { page, size: PAGE_SIZE })
     if (!isCurrent(context)) return
@@ -177,18 +178,20 @@ function loadProposalPageFromPaginator(page: number): void {
   if (!loading.value && !mutationInFlight.value) void loadProposalPage(page)
 }
 
-watch(() => [teamSlug.value, requestId.value, proposalId.value], () => {
+watch(() => [teamSlug.value, teamAccess.value, requestId.value, proposalId.value], () => {
   // 戻る／URL直接変更で、前の募集に対する承諾確認を残さない。
   acceptDialogVisible.value = false
   acceptTarget.value = null
-  void loadRequestPage()
+  if (teamAccess.value === 'ok') void loadRequestPage()
 }, { immediate: true })
 </script>
 
 <template>
   <div class="space-y-6 p-4 md:p-6" data-testid="team-admin-matching-received">
     <PageHeader :title="t('matching.received.title')" :back-to="`/teams/${teamSlug}/admin`" :back-label="t('adminConsole.team.title')" />
-    <PageLoading v-if="loading" />
+    <ScopeNotFound v-if="teamAccess === 'notFound'" />
+    <DashboardErrorState v-else-if="teamAccess === 'error'" :error="teamAccessError" @retry="loadTeam" />
+    <PageLoading v-else-if="teamAccess === 'loading' || loading" />
     <DashboardErrorState v-else-if="loadFailed" @retry="loadRequestPage(requestsMeta.page)" />
     <template v-else-if="notFound">
       <DashboardEmptyState :message="t('matching.received.notFound')" />
