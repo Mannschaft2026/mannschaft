@@ -1,21 +1,21 @@
 # 範囲外機能の棚卸し（戦役 CMP-261201-2347）
 
-本表は範囲外パッケージの閉鎖作業（陣 A1〜A4）の出発点である。数値は機械抽出の結果で、手作業の列挙を含まない。全体の位置づけは [README](README.md) を参照。
+本表は範囲外パッケージの閉鎖作業（陣 A1〜A4）の出発点である。数値は `scripts/extract_inventory.py` の機械抽出結果で、手作業で書き換えない。範囲の定義を変えたらスクリプトを直して再生成する。全体の位置づけは [README](README.md) を参照。
 
 ## 抽出規則
 
-- 対象: `backend/src/main/java/com/mannschaft/app/` 直下のうち、範囲内一覧（README の表）に無いパッケージすべて（74 パッケージ）。
-- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') はクラス宣言より前の注釈に `@RequireFeature` があるもの（クラス単位の付与）。(a'') はメソッドにだけ付いているもの。
-- (b) 行頭の `@Scheduled` の数。(b') はそのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。
+- 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、README の範囲内表のパッケージ（補正後の 51 実在）。`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。
+- 対象: 範囲外パッケージ 71 件。
+- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。
+- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。
 - (c) 行頭の `@EventListener` / `@TransactionalEventListener` の数。
-- (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの各 `*Mapping` の連結）と**セグメント単位で完全照合**した結果。`*` と `{x}` は互いに一致、`/**` は前方一致。照合先が範囲外パッケージのものを数えた。
-- 既存 gate_key: 範囲外パッケージのコントローラで使われる `@RequireFeature("…")` のキーと、その `feature-inventory.yaml` 上の `feature_key`。
-- (e) `frontend/app/pages/` 直下のディレクトリを、名前から対応パッケージへ写像した結果。写像に確信が持てないものは「要確認」に分けて、範囲外件数には含めない。`e2e/` はテスト用のため除外。
+- (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの `*Mapping` の連結）とセグメント単位で照合した結果。照合先が範囲外のものだけを範囲外とした（1 本でも範囲内の Controller に照合すれば範囲内）。`/**`（全体共通の OPTIONS）は対象外。
+- 既存 gate_key: 範囲外パッケージの Controller が使う `@RequireFeature("…")` のキーと、`feature-inventory.yaml` 上の `feature_key`。
+- (e) `frontend/app/pages/` 直下のディレクトリを名前から対応パッケージへ写像した結果。確信が持てないものは「要確認」に分け、件数に含めない。`e2e/` はテスト用のため除外。
 
 ## (a)〜(c)（範囲外パッケージ別）
 
-
-| パッケージ | (a) @RestController | (a') クラス単位 @RequireFeature 済 | (a'') メソッド単位のみ | (b) @Scheduled | (b') @BackgroundFeaturePolicy 済 | (c) @(Transactional)EventListener | (d) permitAll 範囲外パス | 既存 gate_key（台帳 feature_key） |
+| パッケージ | (a) @RestController | (a') クラス単位 @RequireFeature 済 | (a'') メソッド単位のみ | (b) @Scheduled | (b') @BackgroundFeaturePolicy 済 | (c) EventListener | (d) permitAll 範囲外パス | 既存 gate_key（台帳 feature_key） |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | `advertising` | 31 | 0 | 1 | 10 | 10 | 2 | 3 | `FEATURE_PROMOTION_ENABLED` → `promotion` |
 | `analytics` | 6 | 0 | 0 | 5 | 5 | 1 | 1 | — |
@@ -42,25 +42,22 @@
 | `incidentbanner` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | — |
 | `jobmatching` | 5 | 0 | 0 | 0 | 0 | 1 | 0 | — |
 | `knowledgebase` | 5 | 0 | 0 | 1 | 1 | 1 | 0 | — |
-| `landing` | 1 | 0 | 0 | 0 | 0 | 0 | 1 | — |
 | `line` | 4 | 0 | 0 | 0 | 0 | 0 | 1 | — |
 | `loyalty` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | — |
 | `mail` | 0 | 0 | 0 | 3 | 3 | 0 | 0 | — |
 | `market` | 1 | 0 | 1 | 0 | 0 | 0 | 5 | `FEATURE_MARKET_ENABLED` → `market` |
 | `match` | 9 | 0 | 0 | 0 | 0 | 2 | 0 | — |
-| `matching` | 7 | 0 | 1 | 0 | 0 | 0 | 2 | `FEATURE_MATCHING_ENABLED` → `matching` |
+| `matching` | 6 | 0 | 1 | 0 | 0 | 0 | 0 | `FEATURE_MATCHING_ENABLED` → `matching` |
 | `moderation` | 9 | 0 | 1 | 0 | 0 | 0 | 0 | `FEATURE_MODERATION_INCIDENT_ENABLED` → `moderation-incident` |
 | `onboarding` | 9 | 0 | 0 | 1 | 1 | 5 | 0 | — |
 | `parking` | 14 | 0 | 0 | 0 | 0 | 1 | 0 | — |
 | `payment` | 33 | 0 | 0 | 6 | 6 | 12 | 1 | — |
 | `performance` | 5 | 0 | 0 | 1 | 1 | 0 | 0 | — |
 | `pointcard` | 9 | 0 | 0 | 1 | 1 | 4 | 0 | — |
-| `postal` | 1 | 0 | 0 | 0 | 0 | 0 | 1 | — |
 | `promotion` | 8 | 0 | 0 | 0 | 0 | 0 | 0 | — |
 | `property` | 2 | 0 | 0 | 0 | 0 | 2 | 0 | — |
 | `provisioning` | 2 | 0 | 0 | 0 | 0 | 1 | 0 | — |
 | `proxy` | 2 | 0 | 0 | 4 | 4 | 2 | 0 | — |
-| `publicview` | 12 | 0 | 0 | 0 | 0 | 1 | 18 | — |
 | `queue` | 6 | 0 | 0 | 0 | 0 | 0 | 0 | — |
 | `ranch` | 7 | 0 | 0 | 1 | 1 | 2 | 0 | — |
 | `receipt` | 6 | 0 | 0 | 0 | 0 | 2 | 0 | — |
@@ -91,33 +88,18 @@
 | `village` | 29 | 0 | 0 | 9 | 9 | 4 | 0 | — |
 | `webhook` | 4 | 0 | 1 | 0 | 0 | 0 | 1 | `FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 0 | 1 | 0 | 0 | 0 | 0 | `FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（74 パッケージ）** | **520** | **9** | **15** | **99** | **99** | **142** | **54** | |
-
+| **合計（71 パッケージ）** | **505** | **9** | **15** | **99** | **99** | **141** | **32** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
-| 公開パス | 所属パッケージ（エンドポイント照合） |
+| 公開パス | 所属パッケージ（照合先） |
 |---|---|
-| `/api/v1/postal-code/policies` | `postal` |
 | `/api/v1/page-views` | `analytics` |
-| `/api/v1/master/prefectures` | `matching` |
-| `/api/v1/master/prefectures/*/cities` | `matching` |
-| `/sitemap.xml` | `publicview` |
-| `/robots.txt` | `publicview` |
 | `/api/v1/tournaments/*/folders` | `tournament` |
 | `/api/v1/tournaments/*/divisions/*/folders` | `tournament` |
 | `/api/v1/public/file-links/*/access` | `filesharing` |
 | `/api/v1/public/file-links/*/download-url` | `filesharing` |
 | `/api/v1/public/billing/plans` | `billing` |
-| `/api/v1/public/teams/*/posts` | `publicview` |
-| `/api/v1/public/teams/*/posts/*` | `publicview` |
-| `/api/v1/public/teams/*/events` | `publicview` |
-| `/api/v1/public/teams/*/timeline-posts` | `publicview` |
-| `/api/v1/public/organizations/*` | `publicview` |
-| `/api/v1/public/organizations/*/posts` | `publicview` |
-| `/api/v1/public/organizations/*/posts/*` | `publicview` |
-| `/api/v1/public/organizations/*/events` | `publicview` |
-| `/api/v1/public/organizations/*/timeline-posts` | `publicview` |
 | `/api/v1/public/organizations/*/tournaments` | `tournament` |
 | `/api/v1/public/organizations/*/tournaments/*` | `tournament` |
 | `/api/v1/public/organizations/*/tournaments/*/divisions/*/standings` | `tournament` |
@@ -129,19 +111,11 @@
 | `/api/v1/embed/organizations/*/tournaments/*/rankings/*` | `tournament` |
 | `/api/v1/public/teams/*/faqs` | `faq` |
 | `/api/v1/public/organizations/*/faqs` | `faq` |
-| `/api/v1/public/teams/search` | `publicview` |
-| `/api/v1/public/organizations/search` | `publicview` |
-| `/api/v1/public/teams/slug-resolve` | `publicview` |
-| `/api/v1/public/organizations/slug-resolve` | `publicview` |
 | `/api/v1/public/market/listings` | `market` |
 | `/api/v1/public/market/listings/*` | `market` |
 | `/api/v1/public/market/regions` | `market` |
 | `/api/v1/public/market/summary` | `market` |
 | `/api/v1/public/market/categories` | `market` |
-| `/api/v1/public/stats` | `landing` |
-| `/api/v1/public/users/*` | `publicview` |
-| `/api/v1/public/users/*/posts` | `publicview` |
-| `/api/v1/public/blog-posts/*/comments` | `publicview` |
 | `/api/v1/ads/*/click` | `advertising` |
 | `/api/v1/ads/unsubscribe` | `advertising` |
 | `/api/v1/ads/pixels/open` | `advertising` |
@@ -153,7 +127,9 @@
 | `/billing/portal/return` | `billing` |
 | `/billing/payment-action/return` | `billing` |
 
-照合できなかった permitAll パス（手動確認が必要）: `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**`, `/sitemap-*.xml`, `/api/v1/webhooks/stripe/*`, `/ws/**`
+照合できなかった permitAll パス（手動確認）: `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**`, `/sitemap-*.xml`, `/api/v1/webhooks/stripe/*`, `/ws/**`
+
+閉じずに残す範囲外パス（補正 2: 決済・LINE・受信口）: `/api/v1/webhooks/stripe`, `/api/v1/line/webhook/*`, `/incoming/*`
 
 ## (e) frontend/app/pages 配下の範囲外ページディレクトリ
 
@@ -173,7 +149,6 @@
 | `pages/property-disclosure/` | `property` | property |
 | `pages/property-history/` | `property` | property |
 | `pages/provisioning/` | `provisioning` | provisioning |
-| `pages/public/` | `publicview` | publicview |
 | `pages/recruitment-listings/` | `recruitment` | recruitment |
 | `pages/reflections/` | `reflection` | reflection |
 | `pages/scopes/` | `scopefolder` | scopefolder(推定) |
@@ -181,24 +156,22 @@
 | `pages/sync/` | `sync` | sync |
 | `pages/villages/` | `village` | village |
 
-判定保留（対応パッケージを名前から特定できない。範囲外件数には含めない）: `pages/blog/`（要確認（パッケージ不明））, `pages/care-links/`（要確認（パッケージ不明））, `pages/discover/`（要確認（パッケージ不明））, `pages/features/`（要確認（パッケージ不明））, `pages/help/`（要確認（静的ページ））, `pages/invite/`（要確認（招待系 推定））, `pages/me/`（要確認（profile 推定））, `pages/my/`（要確認（profile 推定））, `pages/shared/`（要確認（パッケージ不明））, `pages/use-cases/`（要確認（静的ページ））, `pages/wallet/`（要確認（パッケージ不明））
+判定保留（件数に含めない）: `pages/blog/`（要確認（パッケージ不明））, `pages/care-links/`（要確認（パッケージ不明））, `pages/discover/`（要確認（パッケージ不明））, `pages/features/`（要確認（パッケージ不明））, `pages/help/`（要確認（静的ページ））, `pages/invite/`（要確認（招待系 推定））, `pages/me/`（要確認（profile 推定））, `pages/my/`（要確認（profile 推定））, `pages/shared/`（要確認（パッケージ不明））, `pages/use-cases/`（要確認（静的ページ））, `pages/wallet/`（要確認（パッケージ不明））
 
 ## 全体合計
 
 | 項目 | 件数 | 内訳・備考 |
 |---|---:|---|
-| 範囲外パッケージ数 | 74 | 範囲内 48 パッケージ（実在分）を除く全 top-level パッケージ |
-| (a) 範囲外 `@RestController` ファイル数 | 520 | クラス単位 `@RequireFeature` 済 9、メソッド単位のみ 15、未付与 496 |
+| 範囲外パッケージ数 | 71 | 補正後の範囲内（実在 51）を除く全 top-level パッケージ |
+| (a) 範囲外 `@RestController` ファイル数 | 505 | クラス単位 `@RequireFeature` 済 9、メソッド単位のみ 15、未付与 481 |
 | (b) 範囲外 `@Scheduled` メソッド数 | 99 | `@BackgroundFeaturePolicy` 済 99（未付与 0） |
-| (c) 範囲外 `@(Transactional)EventListener` 数 | 142 | |
-| (d) SecurityConfig の permitAll に載る範囲外パス | 54 | 重複を除いた数。`/**`（全体共通の OPTIONS）は範囲外とはしない。照合不能 6（下記） |
-| (e) 範囲外ページディレクトリ | 21 | 名前から判定できたもの。判定保留 11 は下記 |
+| (c) 範囲外 EventListener 数 | 141 | |
+| (d) permitAll の範囲外パス | 32 | 重複を除いた数。範囲内と判定したパス 51 は除く。照合不能 6 |
+| (e) 範囲外ページディレクトリ | 20 | 判定保留 11 は件数に含めない。範囲内ページ 25 |
 
 ### 注意事項
 
-- (b') が全件 policy 済みなのは、注釈ブロックの検出結果である。閉鎖（A2 の BG/STOMP 停止）の前に、実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。
-- (a') の 9 件はクラス単位の付与が既にある。残る 496 件はクラス単位の付与が無く、A1 の対象になる。
-- (d) の照合不能 6 件は手動確認が必要: `/swagger-ui/**`、`/swagger-ui.html`、`/v3/api-docs/**`、`/sitemap-*.xml`、`/api/v1/webhooks/stripe/*`、`/ws/**`。
-- `/api/v1/webhooks/stripe/*` のように、範囲外の公開パスが範囲内のコードに照合されるものは、README の「懸念」節を参照。
-- (e) の判定保留 11 件（`blog`、`care-links`、`discover`、`features`、`help`、`invite`、`me`、`my`、`shared`、`use-cases`、`wallet`）は、対応パッケージ名を特定してから件数に含めること。
-
+- (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。
+- (a') の 9 件はクラス単位の付与が既にある。未付与 481 件が A1 の対象。
+- `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。
+- 照合不能の permitAll パスは手動確認が必要（`/swagger-ui/**` などは範囲の外か内かを A3 で確定する）。
