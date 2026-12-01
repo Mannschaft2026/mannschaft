@@ -52,7 +52,6 @@ import java.util.Optional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ShiftBudgetAllocationService {
 
     private static final String DEFAULT_CURRENCY = "JPY";
@@ -74,6 +73,7 @@ public class ShiftBudgetAllocationService {
      *
      * <p>権限: {@code BUDGET_VIEW}</p>
      */
+    @Transactional(readOnly = true)
     public AllocationListResponse listAllocations(Long organizationId, int page, int size) {
         featureService.requireEnabled(organizationId);
         requireBudgetView(organizationId);
@@ -109,6 +109,7 @@ public class ShiftBudgetAllocationService {
      *
      * <p>権限: {@code BUDGET_VIEW}</p>
      */
+    @Transactional(readOnly = true)
     public AllocationResponse getAllocation(Long organizationId, Long allocationId) {
         featureService.requireEnabled(organizationId);
         requireBudgetView(organizationId);
@@ -333,16 +334,6 @@ public class ShiftBudgetAllocationService {
     /** 作成と作成候補に共通の機能・権限判定。既存の判定順とエラーを維持する。 */
     public void requireAllocationCreationAccess(Long organizationId) {
         featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
-    }
-
-    /**
-     * BUDGET_ADMIN 権限チェック（Phase 9-δ クリーンカット）。
-     * <p>設計書 §8.1: v1.2 で OR 後方互換ロジックは廃止。{@code BUDGET_ADMIN} 単独で判定する。
-     * V11.034 マイグレーションで既存 ADMIN/DEPUTY_ADMIN ロールに自動付与済のため、
-     * 移行後の組織は本判定を通過できる。</p>
-     */
-    private void requireBudgetAdmin(Long organizationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (!accessControlService.isSystemAdmin(currentUserId)
                 && !hasOrgPermission(currentUserId, organizationId, "BUDGET_ADMIN")) {

@@ -6,4 +6,5 @@ import java.util.List;
 /** 割当作成候補のページ。 */
 public record ShiftBudgetAllocationOptionsResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ShiftBudgetAllocationOptionItem> items,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long total) { }
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long total) {
+}

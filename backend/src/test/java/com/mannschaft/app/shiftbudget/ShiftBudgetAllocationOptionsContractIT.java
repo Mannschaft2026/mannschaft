@@ -16,6 +16,7 @@ import com.mannschaft.app.budget.repository.BudgetConfigRepository;
 import com.mannschaft.app.budget.repository.BudgetFiscalYearRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -182,6 +183,18 @@ class ShiftBudgetAllocationOptionsContractIT extends AbstractMySqlIntegrationTes
         JsonNode teamOptions = data(request("projects").param("projectScope", "team").param("teamId", team.toString()), systemAdmin);
         assertThat(ids(teamOptions)).isEmpty();
         assertThat(teamOptions.path("total").asLong()).isZero();
+    }
+
+    @Test
+    void 削除済み親組織の候補は公開しない() throws Exception {
+        em.find(OrganizationEntity.class, org).softDelete();
+        em.flush();
+        em.clear();
+
+        for (String kind : List.of("fiscalYears", "categories", "teams", "projects")) {
+            http(request(kind), delegated).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("ORG_001"));
+        }
     }
 
     @Test

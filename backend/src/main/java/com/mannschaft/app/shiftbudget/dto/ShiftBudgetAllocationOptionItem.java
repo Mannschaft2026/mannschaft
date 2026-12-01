@@ -7,4 +7,9 @@ import java.time.LocalDate;
 public record ShiftBudgetAllocationOptionItem(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Long id,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String name,
-        LocalDate startDate, LocalDate endDate, String status, Long parentId, String categoryType) { }
+        LocalDate startDate,
+        LocalDate endDate,
+        String status,
+        Long parentId,
+        String categoryType) {
+}
