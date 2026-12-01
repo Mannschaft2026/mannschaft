@@ -155,9 +155,9 @@ const SINGLE_MARKER = '旧単一ファイル配置のブランチの直し方';
  * 一時 git リポジトリで、文書の一節のコマンド（git / test で始まるコードスパン）を順に bash で流し、保存した差分の行を add / update で申告にして commit する。
  * setup(ctx) で分岐点・main・PR の状態を作る。返り値は { head, gate, root }。
  */
-async function runRecoverDoc(marker, setup) {
+async function runRecoverDoc(marker, setup, { expectMergeConflict = false } = {}) {
   const text = sharedSection(marker);
-  assert.doesNotMatch(text, /git checkout origin\/main --/, 'main の台帳ファイルを checkout しない');
+  assert.doesNotMatch(text, /git checkout origin\/main -- docs\/task-list/, 'main の台帳ファイルを checkout しない（.gitattributes だけは main の版に揃える）');
   const commands = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((c) => /^(git|test) /.test(c));
   assert.ok(commands.length >= 4, commands.join('\n'));
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } = await import('node:fs');
@@ -191,8 +191,16 @@ async function runRecoverDoc(marker, setup) {
       for (const [k, v] of Object.entries(subs ?? {})) concrete = concrete.replaceAll(k, v);
       assert.doesNotMatch(concrete, /<[^>]+>/, '置き換えられない placeholder: ' + concrete);
       const r = spawnSync('bash', ['-c', concrete], { cwd: root, encoding: 'utf8', env });
+      if (expectMergeConflict && /^git merge /.test(concrete)) {
+        // 索引の同じ規約行を両側で変えたとき、union が効かず三者マージの衝突として止まる（両方の版を黙って残さない）
+        assert.notEqual(r.status, 0, '索引の衝突で止まるはず: ' + r.stdout + r.stderr);
+        const index = readFileSync(join(root, 'docs/task-list.md'), 'utf8');
+        assert.match(index, /^<<<<<<< /m, '衝突として印が付く（union で両方の行が黙って残っていない）: ' + index);
+        return { mergeConflict: true, index };
+      }
       assert.equal(r.status, 0, '文書のコマンドが失敗: ' + concrete + '\n' + r.stdout + r.stderr);
     }
+    assert.ok(!expectMergeConflict, '文書のコマンドに git merge が無い');
     const saved = commands.map((c) => c.match(/> (\S+)$/)?.[1]).find(Boolean);
     assert.ok(saved, '差分の保存先が無い');
     // 文書の最後の手順: 保存した差分の行ごとに三者（分岐点＝差分の - 行・main＝取り込み後の実効行・PR＝差分の + 行）を比べてから申告にする
@@ -245,19 +253,22 @@ const M11_6 = '# 2026-11\n\n' + H6 + '\n' + row6('CMP-261101-0000', '完了') + 
 const IDX6 = '# 台帳（索引）\n\n前置き。\n';
 const SPLIT6 = { 'docs/task-list.md': IDX6, 'docs/task-list/2026-11.md': M11_6, 'docs/task-list/legacy.md': '# legacy\n\n' + H6 + '\n' + row6('CMP-003', 'P5 未着手') + '\n' };
 const FOLDED6 = row6('CMP-261128-0900', 'P3 未着手');
+// 施行前に分かれたブランチの .gitattributes（台帳に merge=union）と、施行後の main の .gitattributes
+const OLD_ATTRS6 = 'docs/task-list.md merge=union\ndocs/task-list/*.md text eol=lf merge=union\n';
+const NEW_ATTRS6 = 'docs/task-list/*.md text eol=lf\n';
 
-async function splitScenario({ git, put }, { commitEdit, mainState = null, prState = 'P2 実装中（直接編集）' }) {
+async function splitScenario({ git, put }, { commitEdit, mainState = null, prState = 'P2 実装中（直接編集）', mainIndex = null, prIndex = IDX6 + '\n規約の追記（この PR の正当な前文編集）。\n' }) {
   const { newFileSkeleton } = await import('./task-list-ledger.mjs');
-  put(SPLIT6);
+  put({ ...SPLIT6, '.gitattributes': OLD_ATTRS6 });
   git('init', '-q', '-b', 'work');
   git('add', '-A');
   git('commit', '-q', '-m', 'branch point');
   git('checkout', '-q', '-b', 'mainline');
-  put({ 'docs/task-list/2026-11.md': (mainState ? M11_6.replace(A6, row6(T6, mainState)) : M11_6) + FOLDED6 + '\n' });
-  git('commit', '-q', '-am', 'main: fold');
+  put({ 'docs/task-list/2026-11.md': (mainState ? M11_6.replace(A6, row6(T6, mainState)) : M11_6) + FOLDED6 + '\n', '.gitattributes': NEW_ATTRS6, ...(mainIndex ? { 'docs/task-list.md': mainIndex } : {}) });
+  git('commit', '-q', '-am', 'main: fold + 施行（union を外す）');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   git('checkout', '-q', 'work');
-  put({ 'docs/task-list.md': IDX6 + '\n規約の追記（この PR の正当な前文編集）。\n' });
+  put({ 'docs/task-list.md': prIndex });
   git('commit', '-q', '-am', 'index preamble');
   put({ 'docs/task-list/2026-11.md': M11_6.replace(A6, row6(T6, prState)) });
   if (commitEdit) git('commit', '-q', '-am', 'direct edit');
@@ -282,13 +293,13 @@ for (const [label, commitEdit] of [['月別の直接編集を commit 済み', tr
 test('6回目の検分 P2（旧単一ファイル配置のブランチ）: 旧配置用の直し方の文書のコマンドを実際に流すと、docs/task-list.md の差分を保存してから戻し、main を取り込んで申告ができ、ゲートが緑', async () => {
   const OLD = (...rows) => '# 横断課題正本\n\n前置き\n\n## 戦役一覧\n\n' + H6 + '\n' + rows.join('\n') + '\n';
   const { head, gate, ledgerRowMap } = await runRecoverDoc(SINGLE_MARKER, async ({ git, put }) => {
-    put({ 'docs/task-list.md': OLD(row6('CMP-261101-0000', '完了'), A6) });
+    put({ 'docs/task-list.md': OLD(row6('CMP-261101-0000', '完了'), A6), '.gitattributes': OLD_ATTRS6 });
     git('init', '-q', '-b', 'work');
     git('add', '-A');
     git('commit', '-q', '-m', 'branch point (old layout)');
     // main は新配置へ移行済み（月別ファイル）で、分岐後に同じ月へ別の行も畳み込んでいる
     git('checkout', '-q', '-b', 'mainline');
-    put({ ...SPLIT6, 'docs/task-list/2026-11.md': M11_6 + FOLDED6 + '\n' });
+    put({ ...SPLIT6, 'docs/task-list/2026-11.md': M11_6 + FOLDED6 + '\n', '.gitattributes': NEW_ATTRS6 });
     git('add', '-A');
     git('commit', '-q', '-m', 'main: migrate + fold');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -344,4 +355,32 @@ test('7回目の検分 P2: main が PR と同じ結果なら申告を作らな�
   assert.equal(decisions[T6], 'main と同じ結果（申告不要）');
   assert.equal(head.changes.entries.length, 1, '新しい ID の add だけ');
   assert.deepEqual(gate.violations, []);
+});
+
+
+test('9回目の検分 P2-1: 施行前に分かれたブランチ（.gitattributes に台帳の merge=union）で、main と PR が索引の同じ規約行を別内容にしていると、文書の手順どおりなら union が効かず衝突として止まる（矛盾した規約を黙って残さない）', async () => {
+  const text = sharedSection(SPLIT_MARKER);
+  assert.match(text, /git checkout origin\/main -- \.gitattributes/);
+  assert.match(text, /git check-attr merge -- docs\/task-list\.md/);
+  assert.ok(text.indexOf('git checkout origin/main -- .gitattributes') < text.indexOf('git merge --no-edit origin/main'), '.gitattributes を揃えてから main を取り込む');
+  const single = sharedSection(SINGLE_MARKER);
+  assert.ok(single.indexOf('git checkout origin/main -- .gitattributes') >= 0 && single.indexOf('git checkout origin/main -- .gitattributes') < single.indexOf('git merge --no-edit origin/main'));
+  const rule = (s) => '# 台帳（索引）\n\n規約: ' + s + '\n';
+  const r = await runRecoverDoc(SPLIT_MARKER, async (ctx) => {
+    const subs = await splitScenario(ctx, { commitEdit: true, mainIndex: rule('main 側の規約'), prIndex: rule('PR 側の規約') });
+    // 分岐点の索引を規約の形にそろえる（splitScenario は IDX6 で作るので、ここで分岐点・main・PR が同じ規約行を持つ形に直す）
+    return subs;
+  }, { expectMergeConflict: true });
+  assert.equal(r.mergeConflict, true);
+});
+
+test('9回目の検分 P2-1: rebase・手動解消を案内する文書と bot・CLI の案内は、main を取り込む前に .gitattributes を main の版に揃えるよう書く', async () => {
+  for (const path of ['CLAUDE.md', 'docs/task-list.md', 'docs/development/claude-md-details.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md']) {
+    for (const line of read(path).split('\n').filter((l) => /task-list-ledger\.mjs rebase/.test(l))) {
+      assert.match(line, /git checkout origin\/main -- \.gitattributes[^。]*git merge origin\/main[^。]*task-list-ledger\.mjs rebase/, path + ': ' + line.slice(0, 120));
+    }
+  }
+  const autofix = read('scripts/task-list-conflict-autofix.mjs');
+  assert.match(autofix, /GITATTRIBUTES_GUIDANCE = '[^']*git checkout origin\/main -- \.gitattributes/);
+  assert.match(read('scripts/task-list-ledger-cli.mjs'), /git checkout origin\/main -- \.gitattributes/);
 });

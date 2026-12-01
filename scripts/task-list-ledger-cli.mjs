@@ -539,7 +539,7 @@ export async function staleAgainstMain(root, path, content, mainRef = 'origin/ma
   if (trial.applied.includes(path)) return null;
   const problems = trial.problems.filter((p) => (p.paths ?? [p.path]).includes(path)).map((p) => p.kind).join('・') || '未適用';
   return '最新 main（' + mainRef + '）では ' + path + ' が連鎖しない（' + problems + '。main が同じ行を先に進めている）。この作業木の上では問題なく見えても PR ゲートは赤になる。'
-    + '`git fetch origin` → `git merge origin/main` で最新 main を取り込んでから `node scripts/task-list-ledger.mjs rebase ' + path + '` をやり直すこと';
+    + '`git fetch origin` →（施行前に分かれたブランチは、先に `git checkout origin/main -- .gitattributes` で台帳の `merge=union` を消して commit し、`git check-attr merge -- docs/task-list.md` で union でないことを確かめてから）`git merge origin/main` で最新 main を取り込んでから `node scripts/task-list-ledger.mjs rebase ' + path + '` をやり直すこと';
 }
 
 async function readRootLedger(root) {

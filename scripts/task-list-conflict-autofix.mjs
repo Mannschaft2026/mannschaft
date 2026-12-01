@@ -47,6 +47,8 @@ export const LEDGER_BOT_LOGINS = new Set(['mannschaft-ledger-bot', 'mannschaft-l
 /** 自動修復の起動理由。conflict: 台帳だけの衝突で queue から外れた（予約し直す）/ ledger-edit: 旧手順で台帳を直接編集した（予約はしない）。 */
 export const TRIGGER_CONFLICT = 'conflict';
 export const TRIGGER_LEDGER_EDIT = 'ledger-edit';
+/** 施行前に分かれたブランチで main を取り込む前の注意（古い .gitattributes の merge=union が索引に矛盾した規約を残すため）。 */
+const GITATTRIBUTES_GUIDANCE = '（施行前に分かれたブランチは、先に `git checkout origin/main -- .gitattributes` で台帳の `merge=union` を消して commit し、`git check-attr merge -- docs/task-list.md` で union でないことを確かめてから main を取り込むこと。古い union が効くと索引の同じ規約行の両方の版が黙って残る）';
 /** 申告の作り方の案内（コメント用）。 */
 const CHANGE_CLI_GUIDANCE = '行の追加は `node scripts/task-list-ledger.mjs add "<7列行>"`、更新は `node scripts/task-list-ledger.mjs update <CMP-ID> --set <列名>=<値>` で申告（' + CHANGES_DIR + '/）を作り、月別ファイル・索引の直接編集は main の内容に戻すこと';
 export const MAX_FIXES_PER_DAY = 3;
@@ -375,7 +377,7 @@ export async function processPullRequest(pr, deps) {
     if (recentComments(allComments(), now, LIMIT_MARKER).length === 0) {
       commentError = post(LIMIT_MARKER + '\n'
         + '台帳（' + LEDGER_PATH + '）衝突の自動修復は、この PR に対して直近24時間で既に ' + fixes + ' 回行ったため、上限（' + MAX_FIXES_PER_DAY + '回）に達しました。'
-        + 'これ以上は自動で直しません。main を取り込んで手で解消し、`gh pr merge ' + pr.number + ' --squash` で予約し直してください。');
+        + 'これ以上は自動で直しません。main を取り込んで手で解消し' + GITATTRIBUTES_GUIDANCE + '、`gh pr merge ' + pr.number + ' --squash` で予約し直してください。');
     }
     log(tag + ': スキップ（直近24時間の自動修復が ' + fixes + ' 回で上限）');
     return { outcome: 'skip-limit', reason: '直近24時間で ' + fixes + ' 回修復済み', commentError };
@@ -434,7 +436,7 @@ export async function processPullRequest(pr, deps) {
       if (!allComments().some((c) => (c.body ?? '').includes(marker))) {
         commentError = post(marker + '\n'
           + '索引 `' + LEDGER_PATH + '`（台帳の規約の前文）が main と三者マージで衝突しています（同じ行を PR と main の両方で変えている）。'
-          + 'どちらの規約を採るかは自動では決めないため、何も push していません。手で `git merge origin/main` して `' + LEDGER_PATH + '` の衝突を解消してください'
+          + 'どちらの規約を採るかは自動では決めないため、何も push していません。手で `git merge origin/main` して `' + LEDGER_PATH + '` の衝突を解消してください' + GITATTRIBUTES_GUIDANCE
           + (port.kind === 'ported' ? '（月別ファイルの直接編集もあるので、あわせて ' + CHANGE_CLI_GUIDANCE + '）' : '') + '。');
       }
       log(tag + ': スキップ（索引 ' + LEDGER_PATH + ' が三者マージで衝突。人手）');
@@ -474,7 +476,7 @@ export async function processPullRequest(pr, deps) {
     if (!allComments().some((c) => (c.body ?? '').includes(marker))) {
       commentError = post(marker + '\n'
         + '台帳（' + LEDGER_PATH + '）の衝突を自動で解消しようとしましたが、解消後の台帳が構造検査に合格しないため push しませんでした。'
-        + '人手で main を取り込んで解消してください。\n\n'
+        + '人手で main を取り込んで解消してください' + GITATTRIBUTES_GUIDANCE + '。\n\n'
         + formatErrors(check.errors));
     }
     log(tag + ': 構造検査 NG のため push しない（' + check.errors.length + ' 件）');
