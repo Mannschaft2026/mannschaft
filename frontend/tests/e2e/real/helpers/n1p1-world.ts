@@ -17,17 +17,38 @@ export const API = process.env.API_BASE_URL || 'http://localhost:8081'
 export const FE = process.env.BASE_URL || 'http://localhost:3017'
 export const PASSWORD = 'Passw0rd!2026'
 export const RUN = Date.now().toString(36)
+const MYSQL_CONTAINER = process.env.N1P1_MYSQL_CONTAINER || 'mannschaft-mysql'
+const MYSQL_DATABASE = process.env.N1P1_MYSQL_DATABASE || 'mannschaft'
+const VALKEY_CONTAINER = process.env.N1P1_VALKEY_CONTAINER || 'mannschaft-valkey'
 
-/** 共有開発 DB に SQL を流す（WSL2 の docker 経由）。結果はタブ区切り・ヘッダなし。 */
+/**
+ * 対象 MySQL コンテナの root password を安全に解決する。
+ * 専用環境ではコンテナ環境からのみ読む。取得できない既存開発環境は従来値へフォールバックする。
+ */
+function mysqlRootPassword(): string {
+  if (process.env.N1P1_MYSQL_ROOT_PASSWORD) return process.env.N1P1_MYSQL_ROOT_PASSWORD
+  const args = ['inspect', '--format', '{{range .Config.Env}}{{println .}}{{end}}', MYSQL_CONTAINER]
+  const file = process.platform === 'win32' ? 'wsl.exe' : 'docker'
+  const fullArgs = process.platform === 'win32' ? ['-e', 'docker', ...args] : args
+  try {
+    const output = execFileSync(file, fullArgs, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 })
+    return output.split(/\r?\n/).find((line) => line.startsWith('MYSQL_ROOT_PASSWORD='))?.slice('MYSQL_ROOT_PASSWORD='.length) || 'root'
+  }
+  catch {
+    return 'root'
+  }
+}
+
+/** 指定された（既定は共有開発）DB に SQL を流す。結果はタブ区切り・ヘッダなし。 */
 export function sql(statement: string): string {
-  const args = ['exec', '-i', 'mannschaft-mysql', 'mysql', '-uroot', '-proot', '--default-character-set=utf8mb4', '-N', '-B', 'mannschaft']
+  const args = ['exec', '-i', MYSQL_CONTAINER, 'mysql', '-uroot', `-p${mysqlRootPassword()}`, '--default-character-set=utf8mb4', '-N', '-B', MYSQL_DATABASE]
   const file = process.platform === 'win32' ? 'wsl.exe' : 'docker'
   const fullArgs = process.platform === 'win32' ? ['-e', 'docker', ...args] : args
   return execFileSync(file, fullArgs, { input: statement, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 }).trim()
 }
 
 function valkeyDel(key: string): void {
-  const args = ['exec', 'mannschaft-valkey', 'valkey-cli', 'DEL', key]
+  const args = ['exec', VALKEY_CONTAINER, 'valkey-cli', 'DEL', key]
   if (process.platform === 'win32') execFileSync('wsl.exe', ['-e', 'docker', ...args], { stdio: 'pipe', timeout: 60_000 })
   else execFileSync('docker', args, { stdio: 'pipe', timeout: 60_000 })
 }
