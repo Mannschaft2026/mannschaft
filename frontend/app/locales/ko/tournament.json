@@ -155,10 +155,17 @@
         "submit_failed": "명단 제출에 실패했습니다",
         "apply_template_failed": "템플릿 적용에 실패했습니다",
         "load_all_failed": "명단 목록 로드에 실패했습니다",
-        "update_deadline_failed": "마감일 업데이트에 실패했습니다"
+        "update_deadline_failed": "마감일 업데이트에 실패했습니다",
+        "TOUR_063": "같은 선수가 중복 등록되어 있습니다",
+        "TOUR_064": "이 경기에 이미 등록된 선수가 포함되어 있습니다"
       },
       "templates_unavailable": "팀의 소속 조직을 확인할 수 없어 템플릿을 사용할 수 없습니다. 멤버를 직접 입력해 주세요.",
-      "templates_load_failed": "템플릿을 불러오지 못했습니다. 멤버는 직접 입력할 수 있습니다."
+      "templates_load_failed": "템플릿을 불러오지 못했습니다. 멤버는 직접 입력할 수 있습니다.",
+      "unknown_user": "알 수 없는 사용자",
+      "no_candidates": "추가할 수 있는 멤버가 없습니다",
+      "candidates_load_failed": "선수 후보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요",
+      "skipped_players": "{count}명의 선수는 팀의 정식 멤버가 아니거나 상대 팀이 이미 등록해 추가하지 않았습니다",
+      "unknown_rows_notice": "\"알 수 없는 사용자\" 행을 삭제해 주세요. 삭제하기 전에는 제출할 수 없습니다"
     },
     "communication": {
       "title": "연락 공간",

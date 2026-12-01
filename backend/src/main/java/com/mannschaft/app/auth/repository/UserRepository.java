@@ -190,6 +190,12 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "AND u.deletedAt IS NULL")
     boolean existsActiveById(@Param("userId") Long userId);
 
+    /** 指定 ID のうち有効（ACTIVE かつ論理削除なし）なユーザーの ID を一括で返す。空の ids で呼ばないこと。 */
+    @Query("SELECT u.id FROM UserEntity u WHERE u.id IN :ids "
+            + "AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "AND u.deletedAt IS NULL")
+    List<Long> findActiveIdsByIdIn(@Param("ids") Collection<Long> ids);
+
     long countByLastLoginAtAfterAndStatusAndDeletedAtIsNull(LocalDateTime since, UserEntity.UserStatus status);
 
     // === Analytics 集計用クエリ ===

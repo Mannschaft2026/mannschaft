@@ -742,7 +742,7 @@ HTTP|com.mannschaft.app.tournament.fee.TournamentFeeCheckoutController|2|2
 HTTP|com.mannschaft.app.tournament.fee.TournamentFeeController|4|4
 HTTP|com.mannschaft.app.tournament.leaguetransfer.LeagueTransferController|7|7
 HTTP|com.mannschaft.app.tournament.leaguetransfer.TeamLeagueTransferController|1|1
-HTTP|com.mannschaft.app.tournament.roster.FixtureRosterController|5|5
+HTTP|com.mannschaft.app.tournament.roster.FixtureRosterController|6|6
 HTTP|com.mannschaft.app.tournament.scorekeeper.TournamentScorekeeperController|3|3
 HTTP|com.mannschaft.app.tournament.submission.TournamentSubmissionRequirementController|6|6
 HTTP|com.mannschaft.app.translation.controller.ContentTranslationController|22|22
