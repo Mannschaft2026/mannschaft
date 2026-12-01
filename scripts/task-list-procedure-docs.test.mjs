@@ -132,20 +132,116 @@ test('再検分 P3-3: 索引は前文（規約）の編集は可・CMP 行は置
 });
 
 
-test('3回目・4回目の検分 C: 直し方の順番は「差分を保存 → 分岐点の版で直接編集を取り消し（新設は git rm）commit → git merge origin/main → 保存した差分を add / update で申告化」', () => {
-  for (const path of ['CLAUDE.md', 'docs/task-list.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md']) {
-    const line = read(path).split('\n').find((l) => /直接編集してしまったときの直し方/.test(l));
-    assert.ok(line, path);
-    // 直し方の文（「直接編集してしまったときの直し方」以降）の中で、各手順が出てくる順番を確かめる
-    const from = line.indexOf('直接編集してしまったときの直し方');
-    assert.ok(from >= 0, path);
-    const recover = line.slice(from);
-    // 4回目の検分 P2-C: 分岐点の版で直接編集を取り消して commit してから main を取り込む（main の月別を checkout すると main 側の畳み込みまで PR の差分になる）
-    assert.doesNotMatch(recover, /git checkout origin\/main --/, path + ': main の月別ファイルを checkout しない');
-    assert.match(recover, /':!docs\/task-list\/changes\/'/, path + ': 保存する差分から申告（changes/）を除く');
-    assert.match(recover, /git add -N docs\/task-list\//, path + ': 未追跡の新しい月別ファイルも差分に含める');
-    const pos = ['git diff $(git merge-base HEAD origin/main)', 'git checkout $(git merge-base HEAD origin/main) --', 'git rm', 'commit', 'git merge origin/main', 'task-list-ledger.mjs add'].map((s) => recover.indexOf(s));
-    assert.ok(pos.every((p) => p >= 0), path + ': ' + pos.join(','));
-    assert.deepEqual([...pos].sort((a, b) => a - b), pos, path + ' の順番: ' + pos.join(','));
+/** 直し方の文（「直接編集してしまったときの直し方」から「で申告にする」まで）。 */
+function recoverText(path) {
+  const line = read(path).split('\n').find((l) => l.includes('直接編集してしまったときの直し方'));
+  assert.ok(line, path + ' に直し方が無い');
+  const from = line.indexOf('直接編集してしまったときの直し方');
+  const to = line.indexOf('で申告にする', from);
+  assert.ok(to > from, path);
+  return line.slice(from, to + 'で申告にする'.length);
+}
+
+test('5回目の検分 P2: 直し方は4文書で同じ文で、文書のコマンドを一時 git リポジトリで実際に流すと（未コミットの新しい月別ファイル・索引の前文編集あり、分岐後に main が同じ月へ畳み込み）申告ができ、ゲートが緑で、索引の前文編集は残る', async () => {
+  const docs = ['CLAUDE.md', 'docs/task-list.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md'];
+  const text = recoverText(docs[0]);
+  for (const path of docs.slice(1)) assert.equal(recoverText(path), text, path + ' の直し方が CLAUDE.md と違う');
+  assert.doesNotMatch(text, /git checkout origin\/main --/, 'main の月別ファイルを checkout しない');
+  // 文書のコマンド（git / test で始まるコードスパン）を順に取り出す。<新設した YYYY-MM>・<既存の YYYY-MM> は試験の月に置き換える
+  const commands = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((c) => /^(git|test) /.test(c));
+  assert.ok(commands.length >= 5, commands.join('\n'));
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, dirname } = await import('node:path');
+  const { readLedger, gitLedgerReader, fsLedgerReader, ledgerRowMap, newFileSkeleton, splitTableRow } = await import('./task-list-ledger.mjs');
+  const { main: cli, LEDGER_COLUMNS } = await import('./task-list-ledger-cli.mjs');
+  const { evaluateLedgerChanges } = await import('./task-list-pr-gate.mjs');
+  const H = '| ID | 戦役 | 状態 | 依存 | 完了条件 | 証拠(PR/テスト) | 台帳 |\n|---|---|---|---|---|---|---|';
+  const row = (id, state) => '| ' + id + ' | 戦役 | ' + state + ' | — | 条件 | 証拠 | ledger |';
+  const T = 'CMP-261124-1222';
+  const A = row(T, 'P2 実装中');
+  const M11 = '# 2026-11\n\n' + H + '\n' + row('CMP-261101-0000', '完了') + '\n' + A + '\n';
+  const IDX = '# 台帳（索引）\n\n前置き。\n';
+  const outer = mkdtempSync(join(tmpdir(), 'ledger-recover-doc-'));
+  const root = join(outer, 'repo');
+  const files = { 'docs/task-list.md': IDX, 'docs/task-list/2026-11.md': M11, 'docs/task-list/legacy.md': '# legacy\n\n' + H + '\n' + row('CMP-003', 'P5 未着手') + '\n' };
+  for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), c); }
+  // 文書のコマンド（bash で流す）も含め、利用者の git 設定（core.autocrlf 等）に依らないよう環境変数で固定する
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false' };
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8', env });
+    assert.equal(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr);
+    return r.stdout;
+  };
+  const at = (ref) => readLedger(gitLedgerReader(ref, { cwd: root }), { requireRows: false });
+  try {
+    git('init', '-q', '-b', 'work');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'branch point');
+    // main が分岐後に同じ月へ別の行を畳み込む
+    const folded = row('CMP-261128-0900', 'P3 未着手');
+    git('checkout', '-q', '-b', 'mainline');
+    writeFileSync(join(root, 'docs/task-list/2026-11.md'), M11 + folded + '\n');
+    git('commit', '-q', '-am', 'main: fold');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git('checkout', '-q', 'work');
+    // PR: 索引の前文編集（正当）と、既存行の直接編集を commit。新しい月のファイルは未コミット（未追跡）
+    const preamble = IDX + '\n規約の追記（この PR の正当な前文編集）。\n';
+    const updated = row(T, 'P2 実装中（直接編集）');
+    const added = row('CMP-261201-0100', 'P3 未着手');
+    writeFileSync(join(root, 'docs/task-list.md'), preamble);
+    writeFileSync(join(root, 'docs/task-list/2026-11.md'), M11.replace(A, updated));
+    git('commit', '-q', '-am', 'direct edit');
+    writeFileSync(join(root, 'docs/task-list/2026-12.md'), newFileSkeleton('docs/task-list/2026-12.md') + added + '\n');
+    // 文書のコマンドを順に流す
+    for (const command of commands) {
+      const concrete = command.replaceAll('<新設した YYYY-MM>', '2026-12').replaceAll('<既存の YYYY-MM>', '2026-11');
+      assert.doesNotMatch(concrete, /<[^>]+>/, '置き換えられない placeholder: ' + concrete);
+      const r = spawnSync('bash', ['-c', concrete], { cwd: root, encoding: 'utf8', env });
+      assert.equal(r.status, 0, '文書のコマンドが失敗: ' + concrete + '\n' + r.stdout + r.stderr);
+    }
+    // 保存した差分の行を申告にする（文書の最後の手順。既存 ID は変わった列だけ update --set、新しい ID は add）
+    const saved = commands.map((c) => c.match(/> (\S+)$/)?.[1]).find(Boolean);
+    assert.ok(saved, '差分の保存先が無い');
+    const { readFileSync } = await import('node:fs');
+    const rows = readFileSync(join(root, saved), 'utf8').split('\n').filter((l) => /^\+\|\s*CMP-/.test(l)).map((l) => l.slice(1));
+    assert.equal(rows.length, 2);
+    const io = { root, out: () => {}, err: () => {}, now: () => new Date('2026-12-01T00:00:00Z'), rand: (() => { let n = 100000; return () => String(n++); })() };
+    for (const line of rows) {
+      const cells = splitTableRow(line);
+      const id = cells[1].trim();
+      const current = ledgerRowMap(await readLedger(fsLedgerReader(root))).get(id);
+      const argv = current == null ? ['add', line]
+        : ['update', id, ...LEDGER_COLUMNS.flatMap((name, i) => (i > 0 && splitTableRow(current)[i + 1].trim() !== cells[i + 1].trim() ? ['--set', name + '=' + cells[i + 1].trim()] : []))];
+      assert.equal(await cli(argv, io), 0, argv.join(' '));
+    }
+    git('add', '-A');
+    git('commit', '-q', '-m', 'recover');
+    const head = await at('HEAD');
+    assert.equal(ledgerRowMap(head).get(T), updated);
+    assert.equal(ledgerRowMap(head).get('CMP-261201-0100'), added);
+    assert.equal(ledgerRowMap(head).get('CMP-261128-0900'), folded, 'main 側の畳み込みも残る');
+    assert.equal(head.rawFiles[0].content, preamble, '索引の前文編集は残る');
+    const mb = git('merge-base', 'HEAD', 'origin/main').trim();
+    const gate = evaluateLedgerChanges({ mergeBase: await at(mb), base: await at('origin/main'), head, pull: { user: { login: 'someone', type: 'User' } } });
+    assert.deepEqual(gate.violations, []);
+    assert.deepEqual(gate.monthFilesChanged, []);
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
   }
+});
+
+
+test('5回目の検分 P3: 施行の切替後の確認は、段3 自身の月別・legacy の前文変更を想定内とし、行の内容・申告・連鎖の違反が無いことを見る手順。merge_group の通る編集は索引の前文に限る', () => {
+  const mq = read('docs/development/merge_queue_operations.md');
+  const at = mq.indexOf('**施行の切替時**');
+  assert.ok(at >= 0);
+  const text = mq.slice(at, mq.indexOf('\n', at));
+  assert.match(text, /想定内/);
+  assert.match(text, /task-list-structure-check\.mjs docs\/task-list\.md --base/);
+  assert.match(text, /実効台帳が変わる ID/);
+  assert.match(text, /fork・孤児/);
+  const yml = read('.github/workflows/task-list-pr-gate-merge-group.yml');
+  assert.match(yml, /索引 docs\/task-list\.md の前文の編集だけ/);
+  assert.doesNotMatch(yml, /行の並べ替え・前文の編集だけ/);
 });

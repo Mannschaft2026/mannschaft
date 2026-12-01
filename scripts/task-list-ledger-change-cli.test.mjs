@@ -334,11 +334,10 @@ test('4回目の検分 P2-C: 分岐後に main が同じ月へ別の行を畳み
     assert.equal(mb0, branchPoint);
     // ① 分岐点からの差分を保存（未コミット・未追跡の編集も含める。申告 changes/ は除く）
     git('add', '-N', 'docs/task-list/');
-    writeFileSync(saved, git('diff', mb0, '--', 'docs/task-list.md', 'docs/task-list/', ':!docs/task-list/changes/'));
-    git('add', '-A');
-    // ② 分岐点の版で月別ファイル・索引の直接編集を取り消し、PR で新設した月別ファイルは git rm して commit
-    git('checkout', mb0, '--', 'docs/task-list.md', 'docs/task-list/2026-11.md', 'docs/task-list/legacy.md');
-    git('rm', '-q', '-f', 'docs/task-list/2026-12.md');
+    writeFileSync(saved, git('diff', mb0, '--', 'docs/task-list/', ':!docs/task-list/changes/'));
+    // ② PR で新設した月別ファイルだけ git rm -f、③ 既存の月別・legacy を分岐点の版へ戻す（索引は戻さない）、④ commit
+    git('rm', '-q', '-f', '--', 'docs/task-list/2026-12.md');
+    git('checkout', mb0, '--', 'docs/task-list/2026-11.md', 'docs/task-list/legacy.md');
     git('commit', '-q', '-m', 'revert direct edit');
     // ③ 最新 main を取り込む
     git('merge', '-q', '--no-edit', 'origin/main');

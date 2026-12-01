@@ -31,7 +31,7 @@ const row = (id, state = 'P3 未着手') => '| ' + id + ' | 戦役 | ' + state +
 const ledger = (...rows) => '# 台帳\n\n' + header + '\n' + rows.join('\n') + '\n';
 
 /** push 直前に取り直す PR の状態（既定は一覧と同じ: head 不変・queue 外・予約は一覧のまま）。 */
-const liveState = (p) => ({ headRefOid: p.headRefOid, isInMergeQueue: false, autoMergeEnabled: p.autoMergeRequest != null });
+const liveState = (p) => ({ headRefOid: p.headRefOid, isInMergeQueue: false, autoMergeEnabled: p.autoMergeRequest != null, baseRefName: p.baseRefName, headRefName: p.headRefName, isCrossRepository: p.isCrossRepository, labels: (p.labels?.nodes ?? []).map((l) => l.name) });
 
 function pr(overrides = {}) {
   return {
@@ -1286,20 +1286,24 @@ function lateEnv(repos, state) {
 test('4回目の検分 P2-B: 一覧の取得後に auto-merge が予約されたら、push の直前に気づいて解除→再確認してから push する', async () => {
   const repos = reservedSetup();
   try {
-    const env = lateEnv(repos, (p) => ({ headRefOid: p.headRefOid, isInMergeQueue: false, autoMergeEnabled: true }));
+    const env = lateEnv(repos, (p) => ({ ...liveState(p), autoMergeEnabled: !env.order.includes('disable') }));
     const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates; // 一覧では予約なし
     assert.equal(candidate.autoMergeRequest, null);
     const result = await processPullRequest(candidate, env.deps);
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
-    assert.deepEqual(env.order, ['state-refresh', 'disable', 'state', 'push']);
+    assert.deepEqual(env.order, ['state-refresh', 'disable', 'state', 'state-refresh', 'push'], '解除後にも対象条件を取り直す');
     assert.deepEqual(env.autoMergeCalls, []);
   } finally { repos.cleanup(); }
 });
 
 for (const [label, state, outcome] of [
-  ['一覧の取得後に merge queue へ投入された', (p) => ({ headRefOid: p.headRefOid, isInMergeQueue: true, autoMergeEnabled: true }), 'skip-in-merge-queue'],
+  ['一覧の取得後に merge queue へ投入された', (p) => ({ ...liveState(p), isInMergeQueue: true, autoMergeEnabled: true }), 'skip-in-merge-queue'],
   ['PR の状態を取り直せない', () => null, 'skip-state-unavailable'],
-  ['一覧の取得後に head が動いた', () => ({ headRefOid: 'f'.repeat(40), isInMergeQueue: false, autoMergeEnabled: false }), 'skip-head-moved'],
+  ['一覧の取得後に head が動いた', (p) => ({ ...liveState(p), headRefOid: 'f'.repeat(40) }), 'skip-head-moved'],
+  ['一覧の取得後に向き先（base）を main 以外へ変えた', (p) => ({ ...liveState(p), baseRefName: 'develop' }), 'skip-target-changed'],
+  ['一覧の取得後に no-ledger-autofix ラベルが付いた', (p) => ({ ...liveState(p), labels: ['no-ledger-autofix'] }), 'skip-target-changed'],
+  ['head のブランチ名が変わった', (p) => ({ ...liveState(p), headRefName: 'feature/other' }), 'skip-target-changed'],
+  ['head が別リポジトリ（fork）になった', (p) => ({ ...liveState(p), isCrossRepository: true }), 'skip-target-changed'],
 ]) {
   test('4回目の検分 P2-B: ' + label + 'ときは push の直前で中止する', async () => {
     const repos = reservedSetup();
@@ -1314,3 +1318,17 @@ for (const [label, state, outcome] of [
     } finally { repos.cleanup(); }
   });
 }
+
+
+test('5回目の検分 P2: 予約を解除したあと、push の前に対象条件（base=main・同一 repo・ラベル無し・ブランチ名・head・queue）をもう一度確かめ、外れたら push しない', async () => {
+  const repos = reservedSetup();
+  try {
+    let calls = 0;
+    const env = lateEnv(repos, (p) => (++calls === 1 ? { ...liveState(p), autoMergeEnabled: true } : { ...liveState(p), autoMergeEnabled: false, baseRefName: 'develop' }));
+    const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+    const result = await processPullRequest(candidate, env.deps);
+    assert.equal(result.outcome, 'skip-target-changed', JSON.stringify(result));
+    assert.deepEqual(env.order, ['state-refresh', 'disable', 'state', 'state-refresh']);
+    assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
+  } finally { repos.cleanup(); }
+});

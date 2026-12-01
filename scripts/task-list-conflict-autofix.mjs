@@ -450,23 +450,32 @@ export async function processPullRequest(pr, deps) {
   const mergeCommit = gitOps.commitMerge(merged.tree, headOid, mainOid, message);
   // 申告へ変換する PR が auto-merge を予約済みなら、push の前に予約を解除し、解除を確かめてから push する（変換結果を作者が確かめる前に
   // 予約のまま queue へ入らないように）。解除できない・確かめられないときは push しない。
-  // push の直前に PR の状態（head・ブランチ・queue・予約）を取り直す。一覧のスナップショットの後に予約・queue 投入・head の移動が
-  // 起きていることがあるため。取り直せない・queue 中・head が動いた場合は push しない。
-  const live = ghOps.pullRequestState ? ghOps.pullRequestState(pr) : null;
-  if (!live || typeof live.headRefOid !== 'string' || typeof live.isInMergeQueue !== 'boolean' || typeof live.autoMergeEnabled !== 'boolean') {
-    log(tag + ': push しない（push 直前に PR の状態を取り直せない）');
-    return { outcome: 'skip-state-unavailable', reason: 'push 直前に PR の状態（head・ブランチ・queue・予約）を取り直せない' };
-  }
-  if (live.isInMergeQueue) {
-    log(tag + ': push しない（一覧の取得後に merge queue へ入った）');
-    return { outcome: 'skip-in-merge-queue' };
-  }
-  if (live.headRefOid !== headOid) {
-    log(tag + ': push しない（一覧の取得後に head が動いた: ' + headOid + ' → ' + live.headRefOid + '。次回に回す）');
-    return { outcome: 'skip-head-moved' };
+  // push の直前に PR の状態（head・ブランチ・queue・予約・向き先・ラベル・同一 repo）を取り直し、対象条件を再判定する。
+  // 一覧のスナップショットの後に予約・queue 投入・head の移動・向き先の変更・ラベル付与が起きていることがあるため。
+  // 取り直せない・queue 中・head が動いた・対象条件から外れた場合は push しない。予約を解除した場合は、解除後にもう一度同じ判定をする。
+  const recheck = () => {
+    const live = ghOps.pullRequestState ? ghOps.pullRequestState(pr) : null;
+    if (!live || typeof live.headRefOid !== 'string' || typeof live.isInMergeQueue !== 'boolean' || typeof live.autoMergeEnabled !== 'boolean'
+      || typeof live.baseRefName !== 'string' || typeof live.headRefName !== 'string' || typeof live.isCrossRepository !== 'boolean' || !Array.isArray(live.labels)) {
+      return { stop: { outcome: 'skip-state-unavailable', reason: 'push 直前に PR の状態（head・ブランチ・queue・予約・向き先・ラベル）を取り直せない' } };
+    }
+    if (live.isInMergeQueue) return { stop: { outcome: 'skip-in-merge-queue', reason: '一覧の取得後に merge queue へ入った' } };
+    const changed = [];
+    if (live.baseRefName !== 'main') changed.push('base が ' + live.baseRefName);
+    if (live.isCrossRepository) changed.push('head が別リポジトリ');
+    if (live.labels.includes(OPT_OUT_LABEL)) changed.push(OPT_OUT_LABEL + ' ラベル付き');
+    if (live.headRefName !== pr.headRefName) changed.push('head のブランチ名が ' + live.headRefName);
+    if (changed.length) return { stop: { outcome: 'skip-target-changed', reason: '一覧の取得後に対象条件から外れた: ' + changed.join(' / ') } };
+    if (live.headRefOid !== headOid) return { stop: { outcome: 'skip-head-moved', reason: '一覧の取得後に head が動いた: ' + headOid + ' → ' + live.headRefOid } };
+    return { live };
+  };
+  const first = recheck();
+  if (first.stop) {
+    log(tag + ': push しない（' + first.stop.reason + '）');
+    return first.stop;
   }
   let disabledReservation = false;
-  if (merged.ported && live.autoMergeEnabled) {
+  if (merged.ported && first.live.autoMergeEnabled) {
     const disabled = ghOps.disableAutoMerge ? ghOps.disableAutoMerge(pr) : { ok: false, error: 'disableAutoMerge が無い' };
     const state = disabled.ok && ghOps.autoMergeEnabled ? ghOps.autoMergeEnabled(pr) : null;
     if (!disabled.ok || state !== false) {
@@ -475,6 +484,11 @@ export async function processPullRequest(pr, deps) {
       return { outcome: 'skip-automerge-disable-failed', reason };
     }
     disabledReservation = true;
+    const second = recheck();
+    if (second.stop) {
+      log(tag + ': push しない（予約の解除後: ' + second.stop.reason + '）');
+      return { ...second.stop, reservationDisabled: true };
+    }
   }
   // 取得時の head を lease にして push する（作者の巻き戻し・ブランチ削除・先行 push のどれでも拒否される）
   const pushed = gitOps.push(mergeCommit, pr.headRefName, headOid);
@@ -676,7 +690,7 @@ const PR_QUERY = 'query($owner:String!,$name:String!,$cursor:String){repository(
 const ENABLE_AUTO_MERGE = 'mutation($id:ID!,$oid:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH,expectedHeadOid:$oid}){pullRequest{number autoMergeRequest{enabledAt}}}}';
 const HEAD_OID = 'query($id:ID!){node(id:$id){... on PullRequest{headRefOid}}}';
 const DISABLE_AUTO_MERGE = 'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{number autoMergeRequest{enabledAt}}}}';
-const PR_STATE = 'query($id:ID!){node(id:$id){... on PullRequest{state headRefOid headRef{name} isInMergeQueue autoMergeRequest{enabledAt}}}}';
+const PR_STATE = 'query($id:ID!){node(id:$id){... on PullRequest{state baseRefName headRefName headRefOid headRef{name} isCrossRepository isInMergeQueue autoMergeRequest{enabledAt} labels(first:100){nodes{name}}}}}';
 const AUTO_MERGE_STATE = 'query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt}}}}';
 
 export function createGhOps({ repo }) {
@@ -710,15 +724,19 @@ export function createGhOps({ repo }) {
       return r.code === 0 ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim() || 'exit ' + r.code };
     },
     /**
-     * push 直前の PR の状態 { headRefOid, isInMergeQueue, autoMergeEnabled }。取得できない・PR が open でない・head のブランチが無いときは null。
+     * push 直前の PR の状態 { headRefOid, isInMergeQueue, autoMergeEnabled, baseRefName, headRefName, isCrossRepository, labels }。取得できない・PR が open でない・head のブランチが無いときは null。
      */
     pullRequestState(pr) {
       const r = gh(['api', 'graphql', '-f', 'query=' + PR_STATE, '-f', 'id=' + pr.id]);
       if (r.code !== 0) return null;
       try {
         const node = JSON.parse(r.stdout).data?.node;
-        if (!node || node.state !== 'OPEN' || !node.headRef || typeof node.headRefOid !== 'string' || typeof node.isInMergeQueue !== 'boolean' || !('autoMergeRequest' in node)) return null;
-        return { headRefOid: node.headRefOid, isInMergeQueue: node.isInMergeQueue, autoMergeEnabled: node.autoMergeRequest != null };
+        if (!node || node.state !== 'OPEN' || !node.headRef || typeof node.headRefOid !== 'string' || typeof node.isInMergeQueue !== 'boolean' || !('autoMergeRequest' in node)
+          || typeof node.baseRefName !== 'string' || typeof node.isCrossRepository !== 'boolean' || !Array.isArray(node.labels?.nodes)) return null;
+        return {
+          headRefOid: node.headRefOid, isInMergeQueue: node.isInMergeQueue, autoMergeEnabled: node.autoMergeRequest != null,
+          baseRefName: node.baseRefName, headRefName: node.headRef.name, isCrossRepository: node.isCrossRepository, labels: node.labels.nodes.map((l) => l.name),
+        };
       } catch {
         return null;
       }

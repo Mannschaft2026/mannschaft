@@ -18,7 +18,8 @@
 #
 # 作者の扱い（殿の判断）: merge_group では PR の作者を見ない（権限は contents: read のみ）。行の中身を変える月別ファイルの直接編集は
 # 等式検査で赤になり（施行後）、人による申告の削除（畳み込み形を含む）は PR 側（pull_request_target）の作者検査で既に赤になる。
-# merge_group で作者を見ないために通るのは行の並べ替え・前文の編集だけで、月別ファイル内の行順は意味を持たない（P1-2）ため無害。
+# merge_group で作者を見ないために通るのは月別ファイル内の行の並べ替えと索引 docs/task-list.md の前文の編集だけで、行順は意味を持たない（P1-2）ため無害
+# （月別ファイルの前文の編集は施行後は等式検査で赤）。
 # 試験 scripts/task-list-pr-gate-workflow.test.mjs の「AC-6 表（merge_group 側）」「3回目の検分 A」で固定する。
 #
 # 検査コードの取得元: 確定した main の先端（merge_group.base_ref）。データは base_sha・head_sha から .merge-group-base・.merge-group-head へ。
