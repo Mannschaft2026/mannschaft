@@ -1,6 +1,7 @@
 package com.mannschaft.app.pointcard.service;
 
 import com.mannschaft.app.auth.AuditEventType;
+import com.mannschaft.app.auth.ReauthPurpose;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.auth.service.AuthWebAuthnService;
 import com.mannschaft.app.common.BusinessException;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
@@ -466,7 +468,8 @@ class PointCardGroupServiceTest {
                 .willReturn(Optional.of(group));
         given(userSettingsService.getOrCreateSettings(USER_ID))
                 .willReturn(new PointCardUserSettingsResponse(true, null, "v1.0.0", true));
-        given(authWebAuthnService.isReauthenticatedRecently(USER_ID)).willReturn(false);
+        given(authWebAuthnService.consumeReauthentication(
+                eq(USER_ID), nullable(String.class), eq(ReauthPurpose.POINTCARD_PRESENT))).willReturn(false);
 
         assertThatThrownBy(() -> groupService.startPresentation(group.getId(), USER_ID))
                 .isInstanceOf(BusinessException.class)
@@ -476,8 +479,8 @@ class PointCardGroupServiceTest {
         // 監査ログは発火しない（提示モードに進めていないため）
         verify(auditLogService, never()).record(anyString(), any(), any(), any(), any(),
                 any(), any(), any(), any());
-        // consume は呼ばれない
-        verify(authWebAuthnService, never()).consumeReauthentication(any());
+        verify(authWebAuthnService).consumeReauthentication(
+                eq(USER_ID), nullable(String.class), eq(ReauthPurpose.POINTCARD_PRESENT));
     }
 
     @Test
@@ -488,7 +491,8 @@ class PointCardGroupServiceTest {
                 .willReturn(Optional.of(group));
         given(userSettingsService.getOrCreateSettings(USER_ID))
                 .willReturn(new PointCardUserSettingsResponse(true, null, "v1.0.0", true));
-        given(authWebAuthnService.isReauthenticatedRecently(USER_ID)).willReturn(true);
+        given(authWebAuthnService.consumeReauthentication(
+                eq(USER_ID), nullable(String.class), eq(ReauthPurpose.POINTCARD_PRESENT))).willReturn(true);
         given(itemRepository.findAllByGroupIdOrderByDisplayOrderAsc(group.getId()))
                 .willReturn(List.of());
 
@@ -497,7 +501,8 @@ class PointCardGroupServiceTest {
 
         // Then: 監査ログ発火 + フラグ消費 + 結果取得
         assertThat(res).isNotNull();
-        verify(authWebAuthnService).consumeReauthentication(USER_ID);
+        verify(authWebAuthnService).consumeReauthentication(
+                eq(USER_ID), nullable(String.class), eq(ReauthPurpose.POINTCARD_PRESENT));
         verify(auditLogService).record(
                 eq(AuditEventType.POINT_CARD_VIEWED.name()),
                 eq(USER_ID), any(), any(), any(),
@@ -517,8 +522,7 @@ class PointCardGroupServiceTest {
 
         groupService.startPresentation(group.getId(), USER_ID);
 
-        verify(authWebAuthnService, never()).isReauthenticatedRecently(any());
-        verify(authWebAuthnService, never()).consumeReauthentication(any());
+        verify(authWebAuthnService, never()).consumeReauthentication(any(), any(), any());
     }
 
     // ─────────────────────────────────────────────

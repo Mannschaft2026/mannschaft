@@ -14,7 +14,32 @@ definePageMeta({
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
 
-const { isAdmin, roleName, permissionGroups } = useOrgShellContext()
+const { isAdmin, roleName, org, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
+const { t } = useI18n()
+const api = useOrganizationApi()
+const groups = ref<Awaited<ReturnType<typeof api.getPermissionGroups>>['data']>([])
+const showForm = ref(false)
+const editingGroup = ref<(typeof groups.value)[number] | null>(null)
+const loading = ref(false)
+const loadFailed = ref(false)
+let sequence = 0
+async function load() {
+  const current = ++sequence
+  if (!isAdmin.value || !adminLens.value) { groups.value = []; return }
+  loading.value = true; loadFailed.value = false
+  try {
+    const response = await api.getPermissionGroups(orgSlug.value)
+    if (current === sequence) groups.value = response.data
+  } catch {
+    if (current === sequence) { groups.value = []; loadFailed.value = true }
+  } finally { if (current === sequence) loading.value = false }
+}
+function openEdit(group: { id: number }) {
+  editingGroup.value = groups.value.find(item => item.id === group.id) ?? null
+  if (editingGroup.value) showForm.value = true
+}
+watch([orgSlug, isAdmin, adminLens], () => { showForm.value = false; editingGroup.value = null; void load() }, { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => { sequence++ })
 
 watch(
   [roleName, isAdmin],
@@ -28,5 +53,11 @@ watch(
 </script>
 
 <template>
-  <OrgPermissionGroupList v-if="isAdmin" :groups="permissionGroups" />
+  <div v-if="isAdmin && adminLens" class="mt-4 space-y-4">
+    <Button :label="t('teamAffiliations.permission_groups.create')" data-testid="permission-group-create" @click="editingGroup = null; showForm = true" />
+    <Message v-if="loadFailed" severity="error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
+    <LoadingBounce v-else-if="loading" />
+    <OrgPermissionGroupList v-else :groups="groups" editable @edit="openEdit" />
+    <TeamPermissionGroupFormDialog v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="canGrantAdminOnlyPermissions" @saved="load" />
+  </div>
 </template>
