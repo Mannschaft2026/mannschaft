@@ -17,6 +17,7 @@
       "close": "Cerrar",
       "cancel": "Cancelar",
       "forbidden": "No tienes permiso para ver esta circulación (no eres destinatario).",
+      "not_found": "No se encontró esta circulación o no puedes verla (los borradores solo los ve su autor).",
       "load_failed": "No se pudo cargar la circulación",
       "unknown_user": "Usuario desconocido",
       "created_by": "{name}",
