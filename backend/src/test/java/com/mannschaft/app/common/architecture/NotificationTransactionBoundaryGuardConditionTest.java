@@ -285,6 +285,22 @@ class NotificationTransactionBoundaryGuardConditionTest {
                     """))
                     .extracting(Violation::key)
                     .contains(fqcn + "#asyncOnly -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    import com.mannschaft.app.common.event.*;
+                    @ModuleEventListener
+                    public void wildcardImport(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .as("wildcard import は同名 annotation の解決根拠にならない")
+                    .contains(fqcn + "#wildcardImport -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    package com.mannschaft.app.common.event;
+                    @ModuleEventListener
+                    public void packageNamesake(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .as("同一 package の単純名は字句走査で本物と証明できないため許可しない")
+                    .contains(fqcn + "#packageNamesake -> DIRECT_RUNNER_CALL");
         }
 
         @Test

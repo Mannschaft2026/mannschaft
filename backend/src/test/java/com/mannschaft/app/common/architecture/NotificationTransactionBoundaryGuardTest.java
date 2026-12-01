@@ -497,7 +497,7 @@ class NotificationTransactionBoundaryGuardTest {
         boolean classFiresNotification = methods.stream()
                 .anyMatch(m -> firesNotification(m.body()));
         Set<String> auditedMethods = auditedExceptionMethodNames(fqcn);
-        Set<String> delegatedFromAllowedEntry = delegationClosure(methods, auditedMethods);
+        Set<String> delegatedFromAllowedEntry = delegationClosure(methods, auditedMethods, src);
         Set<String> inheritedTxContext = transactionalClosure(methods, classAnnotations);
         Set<String> templateNames = transactionTemplateNames(src);
         java.util.Map<String, Set<String>> declaredTypes = declaredTypes(src);
@@ -509,7 +509,7 @@ class NotificationTransactionBoundaryGuardTest {
         for (MethodBlock m : methods) {
             String ann = m.annotations();
             // メソッド粒度の監査済み例外は許可入口と同じ扱いにする（クラス全体は免除しない）。
-            boolean allowedEntry = isAllowedEntryPoint(ann) || auditedMethods.contains(m.name());
+            boolean allowedEntry = isAllowedEntryPoint(ann, src) || auditedMethods.contains(m.name());
             // 許可された入口から同一クラス内の無修飾呼び出しで到達する private ヘルパは、
             // 入口と同じ境界の内側にあるとみなす（金型 EventAdvanceNoticeNotificationListener が
             // AFTER_COMMIT リスナー → private sendOne(request) → runner.sendOne という形を取る）。
@@ -700,8 +700,14 @@ class NotificationTransactionBoundaryGuardTest {
      * @return 境界の内側にあるメソッド名
      */
     static Set<String> delegationClosure(List<MethodBlock> methods, Set<String> extraSeedNames) {
+        return delegationClosure(methods, extraSeedNames, null);
+    }
+
+    private static Set<String> delegationClosure(List<MethodBlock> methods, Set<String> extraSeedNames,
+                                                  String source) {
         Set<String> reached = sameClassClosure(methods, methods.stream()
-                .filter(m -> isAllowedEntryPoint(m.annotations()) || extraSeedNames.contains(m.name()))
+                .filter(m -> (source == null ? isAllowedEntryPoint(m.annotations())
+                        : isAllowedEntryPoint(m.annotations(), source)) || extraSeedNames.contains(m.name()))
                 .collect(Collectors.toList()));
         // オーバーロード畳み込みの縮小（Issue #3039）:
         // 自分自身に @Transactional を宣言しているメソッドは「業務TXの入口」であって
@@ -711,7 +717,8 @@ class NotificationTransactionBoundaryGuardTest {
         // 引数リストまでは字句から解決できないが、「自分で TX を開いている」という宣言だけで
         // 両者を分離できる。正規形の private ヘルパは @Transactional を持たないので巻き込まない。
         methods.stream()
-                .filter(m -> hasTransactional(m.annotations()) && !isAllowedEntryPoint(m.annotations()))
+                .filter(m -> hasTransactional(m.annotations()) && !(source == null
+                        ? isAllowedEntryPoint(m.annotations()) : isAllowedEntryPoint(m.annotations(), source)))
                 .map(MethodBlock::name)
                 .forEach(reached::remove);
         return reached;
@@ -817,6 +824,23 @@ class NotificationTransactionBoundaryGuardTest {
             return true; // 既定 = AFTER_COMMIT
         }
         return AFTER_COMMIT_PHASE.matcher(annotations).find();
+    }
+
+    /**
+     * {@link com.mannschaft.app.common.event.ModuleEventListener} は AFTER_COMMIT を合成する正規入口。
+     * 単純名は単一型 import で本物へ解決できる場合だけ許可する。package 同名・wildcard import は
+     * この字句走査では証明できないため、許可側へ倒さない。
+     */
+    static boolean isAllowedEntryPoint(String annotations, String source) {
+        if (isAllowedEntryPoint(annotations)) {
+            return true;
+        }
+        if (annotations.matches("(?s).*@com\\.mannschaft\\.app\\.common\\.event\\.ModuleEventListener\\b.*")) {
+            return true;
+        }
+        return annotations.matches("(?s).*@ModuleEventListener\\b.*")
+                && "com.mannschaft.app.common.event.ModuleEventListener".equals(
+                        singleTypeImports(source).get("ModuleEventListener"));
     }
 
     /** 素の {@code @EventListener}（{@code @TransactionalEventListener} ではない）か。 */
