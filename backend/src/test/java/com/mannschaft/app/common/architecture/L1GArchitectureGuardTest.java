@@ -25,6 +25,7 @@ class KernelNoBusinessDependencyArchTest {
 
     private static final int BRIDGE_APPROVAL_CAP = 50;
     private static final Pattern ANONYMOUS_BINARY_NAME = Pattern.compile(".*\\$\\d+.*");
+    private static final String LOMBOK_GENERATED = "lombok.Generated";
 
     @Test
     void 付録Aと後発16型がcommon全宣言型を一意に分類しkernel依存を検査する() {
@@ -74,6 +75,7 @@ class KernelNoBusinessDependencyArchTest {
         return type.getName().startsWith("com.mannschaft.app.common.")
             && !type.isAnonymousClass()
             && !ANONYMOUS_BINARY_NAME.matcher(type.getName()).matches()
+            && !type.isAnnotatedWith(LOMBOK_GENERATED)
             && !type.getName().endsWith("package-info");
     }
 

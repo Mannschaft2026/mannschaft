@@ -1,6 +1,7 @@
 # 付録A固定基準後の16型。Javadocを確認し既存分類へ明示補足する。
 com.mannschaft.app.common.MembersOnlyTeamQuery	業務返却
 com.mannschaft.app.common.ScopeClosureState	業務返却
+com.mannschaft.app.common.ScopeClosureState$DeletedGenerationRow	業務返却
 com.mannschaft.app.common.ScopeContentAccessGate	業務返却
 com.mannschaft.app.common.annotation.TransitionalBridge	kernel
 com.mannschaft.app.common.event.ModuleEventListener	kernel
