@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useBiometricGate } from '~/composables/wallet-group-show/useBiometricGate'
+import { usePasskeyReauth } from '~/composables/usePasskeyReauth'
+import { useWebAuthnRegister } from '~/composables/useWebAuthnRegister'
 
 /**
  * 戦役A「パスキー再認証（CMP-261021-1339 → 1338）」FE 試練。
@@ -12,18 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * 送信の契約は useApi（HTTP 層）をモックして URL と本文で観測する（useAuthApi の関数シグネチャに依存しない）。
  */
 
-const mockApi = vi.fn()
+const mockApi = vi.hoisted(() => vi.fn())
 
 vi.mock('~/composables/useApi', () => ({
   useApi: () => mockApi,
 }))
-
-// eslint-disable-next-line import/first
-import { useBiometricGate } from '~/composables/wallet-group-show/useBiometricGate'
-// eslint-disable-next-line import/first
-import { usePasskeyReauth } from '~/composables/usePasskeyReauth'
-// eslint-disable-next-line import/first
-import { useWebAuthnRegister } from '~/composables/useWebAuthnRegister'
 
 const b64url = (bytes: number[]) =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
