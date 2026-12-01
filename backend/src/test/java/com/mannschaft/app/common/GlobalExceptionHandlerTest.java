@@ -123,6 +123,19 @@ class GlobalExceptionHandlerTest {
         }
 
         @Test
+        @DisplayName("正常系: CMS_028（記事保存のデッドロック再試行超過）で503 Service Unavailableが返り、CMS_027は409のまま")
+        void handleBusinessException_CMS028_503ServiceUnavailable() {
+            ResponseEntity<ErrorResponse> deadlock = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.cms.CmsErrorCode.POST_WRITE_DEADLOCK));
+            ResponseEntity<ErrorResponse> slug = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.cms.CmsErrorCode.SLUG_AUTO_ASSIGN_CONFLICT));
+
+            assertThat(deadlock.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(deadlock.getBody().getError().getCode()).isEqualTo("CMS_028");
+            assertThat(slug.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        }
+
+        @Test
         @DisplayName("正常系: COMMON_003エラーコードで409 Conflictが返る")
         void handleBusinessException_COMMON003_409Conflict() {
             // Given
@@ -1440,7 +1453,8 @@ class GlobalExceptionHandlerTest {
                 com.mannschaft.app.recruitment.RecruitmentErrorCode.TIER_LIMIT_EXCEEDED,
                 com.mannschaft.app.recruitment.RecruitmentErrorCode.TIER_RANGE_OVERLAP,
                 com.mannschaft.app.reservation.ReservationErrorCode.MAX_REMINDERS_EXCEEDED,
-                com.mannschaft.app.search.SearchErrorCode.MAX_SAVED_QUERIES_EXCEEDED,
+                // SearchErrorCode.MAX_SAVED_QUERIES_EXCEEDED（SEARCH_005）は CMP-261116-0722 で
+                // F04.6 改訂（上限10件・11件目は 409）に合わせ 409 へ移したため、ここには含めない。
                 com.mannschaft.app.safetycheck.SafetyCheckErrorCode.INVALID_RESPONSE_STATUS,
                 com.mannschaft.app.safetycheck.SafetyCheckErrorCode.INVALID_SCOPE_TYPE,
                 com.mannschaft.app.safetycheck.SafetyCheckErrorCode.BULK_RESPOND_LIMIT_EXCEEDED,

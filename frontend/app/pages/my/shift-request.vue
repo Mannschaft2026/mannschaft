@@ -2,15 +2,17 @@
 import dayjs from 'dayjs'
 import type {
   AvailabilityDefaultResponse,
-  CreateShiftRequestRequest,
   ShiftPreference,
   ShiftRequestResponse,
   ShiftScheduleResponse,
   ShiftSlotResponse,
 } from '~/types/shift'
 import { preferenceToI18nKey } from '~/utils/shiftPreference'
+import { planShiftRequestWrites } from '~/utils/shiftRequestPlan'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
+import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 import { runWithRequestTimeout } from '~/utils/requestTimeout'
+import { isScopeNotFound } from '~/utils/loadError'
 
 /**
  * F03.5 シフト希望提出フォームページ
@@ -26,7 +28,7 @@ import { runWithRequestTimeout } from '~/utils/requestTimeout'
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
-const { userTimezone } = useDatetime()
+const { userTimezone, formatDate: formatIsoDate } = useDatetime()
 const { error: showError, success: showSuccess } = useNotification()
 const { listSchedules } = useShiftApi()
 const { listSlots } = useShiftSlotApi()
@@ -34,6 +36,17 @@ const { listMyRequests, submitRequest, updateRequest } = useShiftRequestApi()
 const { getAvailabilityDefaults } = useShiftAvailabilityDefaultApi()
 const teamStore = useTeamStore()
 const route = useRoute()
+
+/**
+ * 希望を出せるチーム＝自分が所属し、かつシフトを参照できるチーム（SUPPORTER / GUEST を除く）。
+ * `GET /me/teams` は user_roles と memberships の和集合のため、そのまま出すと
+ * 「選択肢に出るのに、選ぶとシフト表取得が 403」になる。除外できるのは role だけで分かる範囲に限る
+ * （BE の判定より緩い方向にだけずれる残差がある。utils/shiftTeamRole 参照）。
+ */
+const submittableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
+
+/** URL の teamId が、希望を出せないチーム（非所属・サポーター等）だったとき true。共通の「見つかりません」を出す。 */
+const targetNotFound = ref(false)
 
 const TEAM_FETCH_TIMEOUT_MS = 15_000
 type TeamLoadStatus = 'idle' | 'loading' | 'success' | 'error' | 'timeout'
@@ -60,9 +73,9 @@ async function loadTeams() {
   }
 
   teamLoadStatus.value = 'success'
-  // チームが1つの場合は自動選択
-  if (teamStore.myTeams.length === 1) {
-    await selectTeam(teamStore.myTeams[0]!.id)
+  // チームが1つの場合は自動選択（URL で teamId を指定された場合は openReminderTarget が対象を決める）
+  if (submittableTeams.value.length === 1 && !hasReminderTarget()) {
+    await selectTeam(submittableTeams.value[0]!.id)
   }
 }
 
@@ -111,8 +124,14 @@ const bulkDialogVisible = ref(false)
 // 送信中
 const submitting = ref(false)
 
-async function selectTeam(id: number) {
-  if (loadedScheduleTeamId.value === id && selectedTeamId.value === id) return
+/**
+ * @param fromUrl URL 指定（リマインド等）で開く対象のとき true。取得が 403/404 なら、トーストを出さず
+ *                共通の「見つかりません」に畳む（所属や権限を示唆しない。#4918）。一覧から普通に選んだ場合は
+ *                従来どおりエラー表示（5xx・通信断はどちらでもエラー表示）。
+ */
+/** @returns シフト表一覧を取得できた（または取得済みだった）とき true */
+async function selectTeam(id: number, fromUrl = false): Promise<boolean> {
+  if (loadedScheduleTeamId.value === id && selectedTeamId.value === id) return true
 
   selectedTeamId.value = id
   step.value = 'schedule-select'
@@ -123,10 +142,16 @@ async function selectTeam(id: number) {
     // 判定はチームのシフト表一覧と共通の isAcceptingShiftRequests に寄せる（CMP-260908-2118）。
     schedules.value = all.filter(isAcceptingShiftRequests)
     loadedScheduleTeamId.value = id
-  } catch {
+    return true
+  } catch (e) {
     loadedScheduleTeamId.value = null
-    showError(t('shift.notification.errorLoad'))
     step.value = 'team-select'
+    if (fromUrl && isScopeNotFound(e)) {
+      targetNotFound.value = true
+    } else {
+      showError(t('shift.notification.errorLoad'))
+    }
+    return false
   } finally {
     schedulesLoading.value = false
   }
@@ -138,6 +163,11 @@ function getPositiveQueryId(value: unknown): number | null {
   return Number.isSafeInteger(id) ? id : null
 }
 
+/** URL に teamId と scheduleId の両方が指定されているか（リマインド等からの直接遷移） */
+function hasReminderTarget(): boolean {
+  return getPositiveQueryId(route.query.teamId) !== null && getPositiveQueryId(route.query.scheduleId) !== null
+}
+
 async function openReminderTarget() {
   if (teamLoadStatus.value !== 'success') return
 
@@ -147,22 +177,30 @@ async function openReminderTarget() {
 
   // URL の ID だけでは schedule 情報を表示しない。本人の認可済みチーム・一覧に
   // 対象がある場合だけ、通常の選択処理へ進める。
-  const team = teamStore.myTeams.find(candidate => candidate.id === teamId)
+  const team = submittableTeams.value.find(candidate => candidate.id === teamId)
   if (!team) {
-    showError(t('shift.reminder.targetUnavailable'))
+    // 非所属・サポーター等でも「存在しない」と同じ表示に畳む（所属や権限を示唆しない）
+    targetNotFound.value = true
     return
   }
 
-  await selectTeam(teamId)
+  // 取得に失敗したら（見つかりません／エラー表示のどちらでも）以降の「対象を開けません」を重ねて出さない
+  if (!(await selectTeam(teamId, true))) return
   const schedule = schedules.value.find(candidate => candidate.id === scheduleId)
   if (!schedule || !isAcceptingShiftRequests(schedule)) {
     showError(t('shift.reminder.targetUnavailable'))
     return
   }
-  await selectSchedule(schedule)
+  await selectSchedule(schedule, true)
 }
 
-async function selectSchedule(schedule: ShiftScheduleResponse) {
+/** チーム一覧の再取得に成功したら、URL で指定された対象も開き直す（初回読み込みと同じ流れ）。 */
+async function retryLoadTeams() {
+  await loadTeams()
+  await openReminderTarget()
+}
+
+async function selectSchedule(schedule: ShiftScheduleResponse, fromUrl = false) {
   selectedSchedule.value = schedule
   slotsLoading.value = true
   step.value = 'slot-fill'
@@ -210,9 +248,14 @@ async function selectSchedule(schedule: ShiftScheduleResponse) {
     notes.value = newNotes
     touchedSlotIds.value = newTouched
     defaultAppliedSlotIds.value = newDefaultApplied
-  } catch {
-    showError(t('shift.notification.errorLoad'))
-    step.value = 'schedule-select'
+  } catch (e) {
+    if (fromUrl && isScopeNotFound(e)) {
+      targetNotFound.value = true
+      step.value = 'team-select'
+    } else {
+      showError(t('shift.notification.errorLoad'))
+      step.value = 'schedule-select'
+    }
   } finally {
     slotsLoading.value = false
   }
@@ -329,24 +372,19 @@ async function submitAll() {
   if (!selectedSchedule.value) return
   submitting.value = true
   try {
-    const tasks: Promise<ShiftRequestResponse>[] = []
-    for (const slot of slots.value) {
-      const pref = preferences.value.get(slot.id) ?? UNTOUCHED_PREFERENCE
-      const note = notes.value.get(slot.id)
-      const existing = existingRequests.value.find((r) => r.slotId === slot.id)
-      if (existing) {
-        tasks.push(updateRequest(existing.id, { preference: pref, note }))
-      } else {
-        const payload: CreateShiftRequestRequest = {
-          scheduleId: selectedSchedule.value.id,
-          slotId: slot.id,
-          slotDate: slot.time.slotDate,
-          preference: pref,
-          note,
-        }
-        tasks.push(submitRequest(payload))
-      }
-    }
+    // 変更のない既存希望は送信しない（CMP-261120-1051）
+    const plan = planShiftRequestWrites({
+      scheduleId: selectedSchedule.value.id,
+      slots: slots.value,
+      existingRequests: existingRequests.value,
+      preferences: preferences.value,
+      notes: notes.value,
+      untouchedPreference: UNTOUCHED_PREFERENCE,
+    })
+    const tasks: Promise<ShiftRequestResponse>[] = [
+      ...plan.updates.map((u) => updateRequest(u.requestId, u.payload)),
+      ...plan.creates.map((c) => submitRequest(c)),
+    ]
     await Promise.all(tasks)
     showSuccess(t('shift.notification.submitSuccess'))
     // リセット
@@ -384,6 +422,16 @@ onMounted(async () => {
   await loadTeams()
   await openReminderTarget()
 })
+
+// 同じページ内でクエリだけが変わる遷移ではコンポーネントが作り直されない。
+// 「見つかりません」のまま固まらないよう、下ろしてから新しい対象を開き直す。
+watch(
+  () => `${String(route.query.teamId ?? '')}|${String(route.query.scheduleId ?? '')}`,
+  async () => {
+    targetNotFound.value = false
+    await openReminderTarget()
+  },
+)
 </script>
 
 <template>
@@ -391,7 +439,10 @@ onMounted(async () => {
     <PageHeader :title="t('shift.page.submitRequest')" />
 
     <!-- ステップ 1: チーム選択 -->
-    <template v-if="step === 'team-select'">
+    <!-- URL 直打ちの teamId が希望を出せないチーム（非所属・サポーター等）のときは、共通の「見つかりません」だけを出す -->
+    <ScopeNotFound v-if="targetNotFound" />
+
+    <template v-else-if="step === 'team-select'">
       <PageLoading v-if="teamLoadStatus === 'loading'" size="40px" />
       <div
         v-else-if="teamLoadStatus === 'error' || teamLoadStatus === 'timeout'"
@@ -407,17 +458,17 @@ onMounted(async () => {
           icon="pi pi-refresh"
           :label="t('shift.teamLoad.retry')"
           outlined
-          @click="loadTeams"
+          @click="retryLoadTeams"
         />
       </div>
       <div v-else class="flex flex-col gap-3">
         <DashboardEmptyState
-          v-if="teamStore.myTeams.length === 0"
+          v-if="submittableTeams.length === 0"
           icon="pi-users"
           :message="t('shift.empty.noSchedules')"
         />
         <SectionCard
-          v-for="team in teamStore.myTeams"
+          v-for="team in submittableTeams"
           :key="team.id"
           class="cursor-pointer transition-shadow hover:shadow-md"
           @click="selectTeam(team.id)"
@@ -476,10 +527,10 @@ onMounted(async () => {
                   {{ schedule.content.title }}
                 </h3>
                 <p class="mt-1 text-xs text-surface-500">
-                  {{ schedule.period.startDate }} 〜 {{ schedule.period.endDate }}
+                  {{ formatIsoDate(schedule.period.startDate) }} 〜 {{ formatIsoDate(schedule.period.endDate) }}
                 </p>
                 <p v-if="schedule.period.requestDeadline" class="mt-0.5 text-xs text-surface-400">
-                  {{ t('shift.field.deadline') }}: {{ schedule.period.requestDeadline }}
+                  {{ t('shift.field.deadline') }}: {{ formatIsoDate(schedule.period.requestDeadline) }}
                 </p>
               </div>
               <span
@@ -519,7 +570,7 @@ onMounted(async () => {
       >
         <h3 class="text-sm font-semibold text-surface-800">{{ selectedSchedule.content.title }}</h3>
         <p class="mt-0.5 text-xs text-surface-500">
-          {{ selectedSchedule.period.startDate }} 〜 {{ selectedSchedule.period.endDate }}
+          {{ formatIsoDate(selectedSchedule.period.startDate) }} 〜 {{ formatIsoDate(selectedSchedule.period.endDate) }}
         </p>
       </SectionCard>
 

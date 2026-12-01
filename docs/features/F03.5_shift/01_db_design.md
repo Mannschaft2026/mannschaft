@@ -129,6 +129,7 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 - `assigned_user_ids` は JSON 配列で管理。正規化テーブルも検討したが、シフト枠あたりの割り当て人数が少数（通常1〜5人）のため JSON で十分。配列内の各 user_id はチームメンバーであることを Service 層で検証する。`GET /shifts/my` での検索（`JSON_CONTAINS`）はインデックスが効かないため、パフォーマンスが課題になった場合は Valkey キャッシュ（`mannschaft:cache:user-shifts:{userId}`、TTL 30分、シフト公開・変更時に無効化）で対応する
 - `position_id`: FK → shift_positions。ポジションマスターから選択。`ON DELETE SET NULL` によりポジション削除時もスロットは保持（ポジション無指定扱いになる）。API レスポンスでは `position` オブジェクト（`{ "id": 1, "name": "ホール" }`）として返却
 - 単独のスロット削除も `deleted_at DATETIME NULL` による論理削除とし、枠に紐づく割当と枠指定希望へ同じ削除日時を連鎖する。日単位希望は巻き込まない。親シフト表の削除時は全子へ親と同じ削除日時を連鎖する。
+- 枠編集画面の削除操作では、確認ダイアログを開くたびに `GET /api/v1/shifts/requests?scheduleId=` を取り直し、`slotId` が対象枠に一致する希望件数（日単位希望は数えない）と `assignedUserIds` の割当件数を文言に添える（希望・割当とも0件なら「この枠を削除しますか？」のみ。件数がある場合は削除される旨と通常操作で復元できない旨を警告）。希望一覧の取得失敗時は件数なしの安全側文言で続行し、エラーを通知する。割当が伏せられている（`assignmentMasked`）場合は割当件数を出さない。取消時はDELETEを送信せず、承諾後だけ既存APIを呼ぶ。失敗時は枠を一覧に残す（CMP-260909-2153）。
 - `required_count` と `assigned_user_ids` の要素数が一致しない場合は「欠員」として UI で表示する
 - `version`: 楽観的ロック。複数の ADMIN/DEPUTY_ADMIN が同一スロットの `assigned_user_ids` を同時編集する競合を防止。PUT 更新時に競合検出、409 Conflict を返却
 - **既存スロットの移行（v2）**: v1 時点で存在する単一時間帯スロットはそのまま有効。v2 UI は同一日の複数スロットを時間軸に沿ってタイムラインで描画する
@@ -280,6 +281,12 @@ INDEX idx_shift_change_requests_type (schedule_id, request_type, status)        
   - `OPEN` 作成時: 管理者全員（ADMIN + DEPUTY_ADMIN の MANAGE_SHIFTS 保有者）にプッシュ + アプリ内通知
   - `ACCEPTED / REJECTED` 時: 依頼者にプッシュ + アプリ内通知。`admin_note` を本文に含める
   - `WITHDRAWN` 時: 管理者に通知（未処理一覧から消えることを知らせる）
+  - **実装の確定事項（本対応で実装。F04.3 通知種別は `SHIFT_CHANGE_REQUEST_CREATED` / `SHIFT_CHANGE_REQUEST_REVIEWED` / `SHIFT_CHANGE_REQUEST_WITHDRAWN`、通知の source は `SHIFT_CHANGE_REQUEST` ＋ 変更依頼 ID、スコープは TEAM）**:
+    - **宛先の「管理者全員」**: そのスケジュールの所属チームの `ADMIN` ＋ `MANAGE_SHIFTS` を持つ `DEPUTY_ADMIN`（ロール定義〔`role_permissions` の `is_default=1`〕・権限グループの両経路）。ADMIN・DEPUTY_ADMIN とも、チームに所属中（`memberships.left_at IS NULL`）の有効ユーザーのみ。ロールだけ残って退会済みの管理者には送らない。宛先はスケジュール実体由来のチームに限り、他チームの管理者・MANAGE_SHIFTS を持たない副管理者・一般メンバーには作らない
+    - **自己通知**: 管理者が自分で出した依頼（OPEN 作成）・自分で取り下げた依頼（WITHDRAWN）では、依頼者本人を「管理者へ」の宛先から除く（他の管理者にだけ通知）。`ACCEPTED / REJECTED` の宛先は依頼者のみで、審査者本人が依頼者になることは自己審査禁止（403 `SHIFT_045`）により起きない
+    - **アプリ内通知の遷移先**: `/teams/{slug}/shifts/{scheduleId}/change-requests`（変更依頼画面。slug を引けない場合のみ `/notifications`）
+    - **文言**: BE の `messages*.properties`（`notification.shift.changeRequest*`、6 言語）。受信者の locale で描画。`ACCEPTED / REJECTED` は `admin_note`（審査コメント）があれば本文に含める
+    - **発行方式**: `ShiftChangeRequestCreatedEvent` / `ShiftChangeRequestReviewedEvent` / `ShiftChangeRequestWithdrawnEvent` を業務 TX 内で publish し、`@TransactionalEventListener(AFTER_COMMIT)` ＋ `@Async` のリスナー（`ShiftChangeRequestNotificationListener`）が 1 受信者ずつ独立 TX で配送する。TX がロールバックされれば通知は作られず、配送の失敗は依頼・審査の確定結果を巻き戻さない
 - **監査ログ** (F10.3 連携):
   - `SHIFT_CHANGE_REQUEST_CREATED`（`requester_user_id`, `schedule_id`, `slot_id`, `request_type` を記録）
   - `SHIFT_CHANGE_REQUEST_REVIEWED`（`reviewed_by`, `status`（ACCEPTED/REJECTED）, `admin_note` を記録）
@@ -342,13 +349,13 @@ INDEX idx_hourly_rates_team (team_id, user_id)                                 -
 - 時給は履歴管理。改定時は新しい `effective_from` のレコードを追加し、過去の時給は保持（過去シフトの給与概算に使用）
 - 現在の時給 = `effective_from <= TODAY` の最新レコード
 - 時給の閲覧権限: **本人 + ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）のみ**。他メンバーの時給は非公開
-- 時給の登録・同日訂正: 当該チームの **ADMIN / DEPUTY_ADMIN** に限定し、対象メンバーの在籍を確認する。一般メンバーは本人の時給も変更できない。SYSTEM_ADMIN の既存例外は維持する（CMP-261021-0659。閲覧権限とは分離）
+- 時給の登録・同日訂正: 当該チームの **ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN** に限定し、対象メンバーの在籍を確認する。一般メンバーは本人の時給も変更できない。SYSTEM_ADMIN は特別扱いしない（CMP-261125-2114 で既存例外を廃止。CMP-261021-0659 で閲覧権限とは分離済み）
 - 時給未設定のメンバーには給与概算を表示しない（`null` として返却）
 - 給与概算の計算: スロットの勤務時間（hours）× 適用時給。深夜跨ぎスロットの勤務時間は実時間で計算
 
 #### `shift_assignments`【v2 新規】
 
-自動割当の実行結果を保存する監査・差し戻し用のテーブル。`shift_slots.assigned_user_ids` は「現在の割当状態」を示すキャッシュ的な JSON 配列であるのに対し、本テーブルは「誰がいつどの戦略で割り当てたか」を個別レコードとして履歴保持する。手動割当も自動割当も同じテーブルに記録する。
+自動割当の実行結果を保存する監査・差し戻し用のテーブル。`shift_slots.assigned_user_ids` は「現在の割当状態」の正本となる JSON 配列であるのに対し、本テーブルは「誰がいつどの戦略で割り当てたか」を個別レコードとして履歴保持する。手動割当も自動割当も同じテーブルに記録する。
 
 ##### 二表の役割分担（正本はどちらか）— CMP-260908-2117
 
@@ -410,6 +417,7 @@ UNIQUE KEY uq_shift_assignments_slot_user_active (slot_id, user_id, status)  -- 
 **制約・備考**
 - ステータス: `PROPOSED`（自動割当の提案）→ `CONFIRMED`（管理者が確定）/ `REVOKED`（取り消し）
 - `PROPOSED` 状態の割当は `shift_slots.assigned_user_ids` には反映されない。管理者が UI で確認・修正してから「確定」アクションで `CONFIRMED` に遷移し、同時に `shift_slots.assigned_user_ids` を一括更新する
+- 自動割当の部分確定では、現在の JSON の順序を先に保持し、今回選択された `CONFIRMED` の担当だけを一意に追加する。未選択の提案・選択された `REVOKED`・過去の `CONFIRMED` 履歴から現在状態を再構築しない。これにより、履歴のない手動担当も保持し、解除済みの過去担当を復活させない。内部の空選択は更新せず、同じ選択の反復確定も重複を作らない（CMP-260909-2148）
 - `REVOKED` 状態は履歴として残す（監査証跡）。物理削除は行わない
 - `assigned_by_strategy` の列挙値は Java 側の `AssignmentStrategyType` Enum（`MANUAL / GREEDY_V1 / CSP_V1`）と一致させる。CHECK 制約で値を限定
 - `run_id` が NULL の場合は手動割当（D&D 操作・PUT `/slots/{id}` 等）。非 NULL の場合は自動割当バッチ経由

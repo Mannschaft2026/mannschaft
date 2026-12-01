@@ -134,7 +134,9 @@ SIGKILL・ホスト障害ではfinallyは動かない。`--check` は自分専�
 
 完了時はGit worktreeに加え、自身のWSLコピー、専用cache、配布物、起動プロセス、検証コンテナ・専用volumeを一覧と所有根拠で確認し、不要分を撤去する。共有cache・既存利用者資産は含めない。中断時に保持が必要なら、正確なパス・所有者・用途・保持理由・再確認期限・再開条件を引継書へ記録し、次回確認で解消する。無期限の全量圧縮退避にしない。
 
-参照監査は同UIDのaccessibleな既存プロセスも対象とする。ただし起動前からEACCESで検査不能だったPIDは開始時刻を確定し、同一世代だけをbaseline例外とする。例外数はreceiptと `--check` に表示する。新規プロセス・途中で検査不能になったプロセス・PID世代不明は保持する。すべてのプロセスに対する保護を保証するものではないため、scratchを既存共有daemonへ引き渡す、別セッションへ共有する、常駐背景プロセスを起こす運用は禁止する。Gradle検証では `--no-daemon` を付ける。停止待機は2秒で打ち切って保持し、無関係なプロセスを強制終了しない。
+参照監査は同UIDのaccessibleな既存プロセスも対象とする。ただし起動前からEACCESで検査不能だったPIDは開始時刻を確定し、同一世代だけをbaseline例外とする。例外数はreceiptと `--check` に表示する。新規・途中のEACCESは同じ2秒の猶予内で全参照監査を再実行し、実際の終了または完全な検査で参照0を確認できた場合だけ撤去する。baseline例外への後付け昇格はしない。猶予後も生存EACCES・PID世代不明・参照ありなら保持して非0とする。すべてのプロセスに対する保護を保証するものではないため、scratchを既存共有daemonへ引き渡す、別セッションへ共有する、常駐背景プロセスを起こす運用は禁止する。Gradle検証では `--no-daemon` を付ける。停止待機は2秒で打ち切って保持し、無関係なプロセスを強制終了しない。
+
+Linux自己テストは `node --test scripts/verification-run.test.mjs` で実行する。Node.js 22以降に加え、新規・一過性EACCESと持続EACCESの実境界を検査するため `/usr/bin/python3` の標準 `ctypes` を使用する。`--check` は管理親全体の要処置があれば1を返すため、特定の稼働copyがあることだけを終了値0の根拠にしない。
 
 ### 既存コピーの孤立コード照合
 
@@ -263,6 +265,6 @@ Windows では、cwd だけが worktree 内にあるプロセス（`node server.
   - `node scripts/worktree-sparse-paths.mjs --check` — `.claude/settings.json` の `worktree.sparsePaths` が生成結果と集合として一致し（順序は無視）、全追跡ファイルが展開経路に属すること（未被覆ゼロ）を検査。未設定の間は成功扱い
   - `node scripts/worktree-sparse-paths.mjs --write` — settings.json へ書き込む
   - `node scripts/worktree-sparse-paths.mjs --check --require-configured` — 未設定を失敗にする（キー誤記の素通りを根治）。設定を有効化する後続PR（部隊1b）で CI の `--check` ステップに付ける。有効化前の現状は付けない
-- 番人: CI の `Harness CI`（`.github/workflows/harness-ci.yml`）が単体テスト `scripts/worktree-sparse-paths.test.mjs` と `--check` を実行する。main に新しいディレクトリが増えて一覧が古くなると `--check` が落ちるので、`--write` で更新してコミットする。
+- 番人: CI の `PR 軽量検査`（`.github/workflows/pr-light-checks.yml` の `[Harness]` step。旧 `harness-ci.yml`）が単体テスト `scripts/worktree-sparse-paths.test.mjs` と `--check` を実行する。main に新しいディレクトリが増えて一覧が古くなると `--check` が落ちるので、`--write` で更新してコミットする。
 - 除外を増減する手順: 正本 JSON を編集し、`--write` で settings.json を更新して同じ PR に含める。除外パスが追跡されなくなる（改名・削除）とエラーになるので、正本から外す。
 - 状態: 生成スクリプトと番人のみ導入済み。`.claude/settings.json` への有効化は後続 PR で行う。

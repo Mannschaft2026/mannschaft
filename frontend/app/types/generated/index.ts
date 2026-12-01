@@ -1796,6 +1796,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/effort-records/template-settings/{templateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** テンプレートの指標設定を取得 */
+        get: operations["getEffortTemplateSettings"];
+        /** テンプレートの指標設定を更新（全置換） */
+        put: operations["updateEffortTemplateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/dwelling-units/{id}": {
         parameters: {
             query?: never;
@@ -13284,6 +13302,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{slug}/invite-reissue-requests/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * チームの再招待依頼に再招待する（招待権限者）
+         * @description 依頼者宛ての 1 回限り・7 日の招待を発行する。在籍済みなら ALREADY_MEMBER
+         */
+        post: operations["reissueForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{slug}/invite-reissue-requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チームの再招待依頼を見送る（招待権限者） */
+        post: operations["declineForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{slug}/follow": {
         parameters: {
             query?: never;
@@ -15550,7 +15605,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift": {
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers": {
         parameters: {
             query?: never;
             header?: never;
@@ -15559,8 +15614,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ペナルティ手動解除 (管理者) */
-        post: operations["liftPenalty"];
+        /** 欠席を処分集計から免除して関連する処分を再計算する */
+        post: operations["confirmRecruitmentNoShowWaiver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 選択した欠席を除いた場合の処分結果を試算する */
+        post: operations["previewRecruitmentNoShowWaiver"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16406,7 +16478,7 @@ export interface paths {
         put?: never;
         /**
          * QR 自動特定用 一時トークン発行
-         * @description 本人のカードに対して 5 分 TTL の UUID トークンを Valkey に発行する。フロントは返却された token を QR コードに変換して店主側に提示し、店主側端末が POST /api/v1/organizations/{orgId}/point-cards/resolve-by-token で消費する。レート制限: 60/h/user。
+         * @description 本人のカードに対して 5 分 TTL の共有トークン（Base64URL 43 字）を発行し、Valkey にはハッシュのキーで置く。フロントは返却された token を QR コードに変換して店主側に提示し、店主側端末が POST /api/v1/organizations/{orgId}/point-cards/resolve-by-token で消費する。レート制限: 60/h/user。
          */
         post: operations["createShareToken"];
         delete?: never;
@@ -16901,6 +16973,43 @@ export interface paths {
         put?: never;
         /** 招待トークン作成 */
         post: operations["createInviteToken_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 組織の再招待依頼に再招待する（招待権限者）
+         * @description 依頼者宛ての 1 回限り・7 日の招待を発行する。在籍済みなら ALREADY_MEMBER
+         */
+        post: operations["reissueForOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 組織の再招待依頼を見送る（招待権限者） */
+        post: operations["declineForOrganization"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19266,7 +19375,7 @@ export interface paths {
         put?: never;
         /**
          * 一時トークン resolve
-         * @description 顧客側で発行された 5 分 TTL の UUID トークンから cardId を特定する。GETDEL で原子的に消費するため同じトークンは 1 回しか使えない。暗号化対象（barcodeValue / displayName / nickname / memo）は一切返さない。認可: ADMIN / DEPUTY_ADMIN。レート制限: 600/h/user。
+         * @description 顧客側で発行された 5 分 TTL の共有トークン（Base64URL 43 字）から cardId を特定する。GETDEL で原子的に消費するため同じトークンは 1 回しか使えない。暗号化対象（barcodeValue / displayName / nickname / memo）は一切返さない。認可: ADMIN / DEPUTY_ADMIN。レート制限: 600/h/user。
          */
         post: operations["resolveByToken"];
         delete?: never;
@@ -21408,6 +21517,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/pending-invite/reissue-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 失効した招待の再発行を要請
+         * @description 非公開の招待先の招待権限者へ通知する。7 日以内の再要請は通知せず alreadyRequested=true。公開の招待先は 409 AUTH_085
+         */
+        post: operations["requestReissue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 失効した招待の案内を閉じる */
+        post: operations["dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 参加待ちの招待を辞退 */
+        post: operations["decline_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 参加待ちの招待を承認して参加
+         * @description 承認後の状態（JOINED/EXPIRED/UNAVAILABLE）を返す。処理中は 409 AUTH_086、辞退済み等は 409 AUTH_085
+         */
+        post: operations["accept_3"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/payment-methods/setup-intent": {
         parameters: {
             query?: never;
@@ -22603,7 +22786,7 @@ export interface paths {
         /** 共有リンク一覧 */
         get: operations["listLinks"];
         put?: never;
-        /** 共有リンク作成 */
+        /** 共有リンク作成（平文トークンは発行応答の1回だけ） */
         post: operations["createLink_1"];
         delete?: never;
         options?: never;
@@ -23055,6 +23238,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/effort-records/me/definition-snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チーム定義 snapshot の登録（10 分有効 token） */
+        post: operations["registerDefinitionSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/corkboards/{boardId}/groups": {
         parameters: {
             query?: never;
@@ -23291,7 +23491,7 @@ export interface paths {
         /** 発行済みトークン一覧 */
         get: operations["listTokens_3"];
         put?: never;
-        /** 招待トークンを発行する */
+        /** 招待トークンを発行する（平文のトークン・招待URLはこの応答の1回だけ） */
         post: operations["createToken_2"];
         delete?: never;
         options?: never;
@@ -23343,7 +23543,7 @@ export interface paths {
         /** 委員会招集中一覧取得 */
         get: operations["listPendingInvitations"];
         put?: never;
-        /** 委員会招集状送付 */
+        /** 委員会招集状送付（平文トークンは発行応答の1回だけ） */
         post: operations["sendInvitations"];
         delete?: never;
         options?: never;
@@ -28335,7 +28535,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** チームシフト設定更新（ADMIN/DEPUTY のみ） */
+        /**
+         * チームシフト設定更新（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN。時給閲覧の切替は ADMIN のみ）
+         * @description いずれも当該チームに在籍中であることが必要（退会済みでロールだけ残った ADMIN は不可）。`deputyHourlyRateViewEnabled`（副管理者への時給閲覧許可）は金額の開示範囲を決める設定のため、チームの ADMIN だけが変更できる（null 以外を送ると、MANAGE_SHIFTS を持つ DEPUTY_ADMIN でも 403）。他の項目（リマインド・`deputyShiftViewEnabled`）は ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN が変更できる。
+         */
         patch: operations["updateSettings_19"];
         trace?: never;
     };
@@ -29458,7 +29661,7 @@ export interface paths {
          * 代理承認
          * @description F03.10 §4.1: 代理人が代理を承認する
          */
-        patch: operations["accept_3"];
+        patch: operations["accept_4"];
         trace?: never;
     };
     "/api/v1/safety-checks/templates/{templateId}": {
@@ -31476,7 +31679,7 @@ export interface paths {
          * 代理承認
          * @description F03.10 §4.2: 代理人が代理を承認する
          */
-        patch: operations["accept_4"];
+        patch: operations["accept_5"];
         trace?: never;
     };
     "/api/v1/event-categories/{categoryId}": {
@@ -34253,6 +34456,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamSlug}/tournaments/{tournamentId}/contact-spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 参加者向け連絡スペース一覧（チーム文脈） */
+        get: operations["list_82"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamSlug}/org-invites": {
         parameters: {
             query?: never;
@@ -34278,7 +34498,7 @@ export interface paths {
             cookie?: never;
         };
         /** チームが止めている招待の一覧（チームの加盟操作者） */
-        get: operations["list_82"];
+        get: operations["list_83"];
         put?: never;
         post?: never;
         delete?: never;
@@ -35256,7 +35476,7 @@ export interface paths {
             cookie?: never;
         };
         /** 受信した協会請求の一覧 */
-        get: operations["list_83"];
+        get: operations["list_84"];
         put?: never;
         post?: never;
         delete?: never;
@@ -35307,7 +35527,7 @@ export interface paths {
             cookie?: never;
         };
         /** 立替/精算記録の一覧 */
-        get: operations["list_84"];
+        get: operations["list_85"];
         put?: never;
         post?: never;
         delete?: never;
@@ -35443,7 +35663,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_85"];
+        get: operations["list_86"];
         put?: never;
         post?: never;
         delete?: never;
@@ -36800,7 +37020,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_86"];
+        get: operations["list_87"];
         put?: never;
         post?: never;
         delete?: never;
@@ -37475,6 +37695,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{slug}/invite-reissue-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * チームの再招待依頼一覧（招待権限者）
+         * @description 古い順。size は最大 50。閉鎖中のチームは 0 件
+         */
+        get: operations["listForTeam_3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{slug}/followers": {
         parameters: {
             query?: never;
@@ -37874,7 +38114,7 @@ export interface paths {
             cookie?: never;
         };
         /** プロビジョニング招待の一覧を取得する */
-        get: operations["list_87"];
+        get: operations["list_88"];
         put?: never;
         post?: never;
         delete?: never;
@@ -37891,7 +38131,7 @@ export interface paths {
             cookie?: never;
         };
         /** 課金状況一覧 */
-        get: operations["list_88"];
+        get: operations["list_89"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38157,7 +38397,7 @@ export interface paths {
             cookie?: never;
         };
         /** エラーレポート一覧取得 */
-        get: operations["list_89"];
+        get: operations["list_90"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38855,7 +39095,7 @@ export interface paths {
          * 通報一覧
          * @description status / reasonCode で任意に絞り込んだ通報を created_at DESC で取得する。campaignId（メッセージ型）/ operationalCampaignId（運用型）を併記する。
          */
-        get: operations["list_90"];
+        get: operations["list_91"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38903,7 +39143,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_91"];
+        get: operations["list_92"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38939,7 +39179,7 @@ export interface paths {
          * 審査キュー一覧
          * @description 運用型キャンペーンを status フィルタ（既定 PENDING_REVIEW）・created_at DESC で取得する。
          */
-        get: operations["list_92"];
+        get: operations["list_93"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39423,7 +39663,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * チーム時給一括取得（ADMIN/DEPUTY_ADMIN のみ）
+         * チーム時給一括取得（ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN。時給閲覧切替 ON なら DEPUTY_ADMIN も）
          * @description 基準日時点で有効な時給を、チーム全員ぶん 1 レスポンスで返す。時給が未設定のメンバーは含まれない。
          */
         get: operations["listTeamEffectiveHourlyRates"];
@@ -39478,7 +39718,7 @@ export interface paths {
             cookie?: never;
         };
         /** 失敗イベント一覧を取得 (status で絞り込み可、新しい順) */
-        get: operations["list_93"];
+        get: operations["list_94"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39496,6 +39736,23 @@ export interface paths {
         };
         /** シフト予算消化サマリを取得 (BUDGET_ADMIN なら by_user 込み) */
         get: operations["getConsumptionSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** シフト予算割当作成候補を取得 */
+        get: operations["options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39616,6 +39873,57 @@ export interface paths {
         };
         /** スコープのNO_SHOW一覧 (管理者, §9.5) */
         get: operations["listNoShows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 同じ本人の免除候補を自スコープから取得する */
+        get: operations["findCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-show-waiver-anchors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 免除対象を選ぶために自スコープの欠席記録を一覧する */
+        get: operations["findAnchors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/audit-logs/recruitment-waivers/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自スコープの欠席免除監査詳細 */
+        get: operations["getScopeDetail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -40005,7 +40313,7 @@ export interface paths {
          * キャンセル料記録の一覧
          * @description 受取先側の管理者・受取先本人・運営管理者が、自分が受け取るべきキャンセル料の記録を一覧する（免除対象を選ぶための一覧）。ページングはカーソル方式で、続きは meta.nextCursor を cursor に渡して取得する。
          */
-        get: operations["list_94"];
+        get: operations["list_95"];
         put?: never;
         post?: never;
         delete?: never;
@@ -40933,7 +41241,7 @@ export interface paths {
             cookie?: never;
         };
         /** 権限カタログ一覧（スコープの ADMIN+） */
-        get: operations["list_95"];
+        get: operations["list_96"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41197,7 +41505,7 @@ export interface paths {
             cookie?: never;
         };
         /** 組織が止めている申請の一覧（組織 ADMIN） */
-        get: operations["list_96"];
+        get: operations["list_97"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41334,6 +41642,26 @@ export interface paths {
         };
         /** 自分の有効権限取得 */
         get: operations["getMyPermissions_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/invite-reissue-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 組織の再招待依頼一覧（招待権限者）
+         * @description 古い順。size は最大 50。閉鎖中の組織は 0 件
+         */
+        get: operations["listForOrganization_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42727,7 +43055,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_97"];
+        get: operations["list_98"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43139,7 +43467,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_98"];
+        get: operations["list_99"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43310,7 +43638,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_99"];
+        get: operations["list_100"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43360,7 +43688,7 @@ export interface paths {
         };
         /**
          * 通知一覧
-         * @description folderId と scopeType を両方指定するとフォルダ内通知のみ取得。未指定時は全件
+         * @description folderId と scopeType を両方指定するとフォルダ内通知に絞り込む。is_read は総件数とページ内容の両方に適用する
          */
         get: operations["listNotifications"];
         put?: never;
@@ -43380,6 +43708,23 @@ export interface paths {
         };
         /** 未読通知件数 */
         get: operations["getUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/recruitment-waivers/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人の欠席免除詳細 */
+        get: operations["getTargetDetail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43690,7 +44035,7 @@ export interface paths {
             cookie?: never;
         };
         /** 村でなれる投稿主体一覧を取得する（村人のみ） */
-        get: operations["list_100"];
+        get: operations["list_101"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43758,7 +44103,7 @@ export interface paths {
             cookie?: never;
         };
         /** メモ添付一覧 */
-        get: operations["list_101"];
+        get: operations["list_102"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44277,6 +44622,26 @@ export interface paths {
         };
         /** 今日のコマ（A/B 週適用済み） */
         get: operations["today_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分の参加待ち招待を取得
+         * @description 招待付きで新規登録した参加待ちの招待を返す。無ければ data は null
+         */
+        get: operations["get_40"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44982,7 +45347,7 @@ export interface paths {
          * 請求書一覧
          * @description 指定スコープの請求書を period_end 降順で返す。cursor は不透明値。
          */
-        get: operations["list_102"];
+        get: operations["list_103"];
         put?: never;
         post?: never;
         delete?: never;
@@ -45564,7 +45929,7 @@ export interface paths {
             cookie?: never;
         };
         /** 家族メンバーの個人時間割一覧（status=ACTIVE のみ、共有設定済みのみ） */
-        get: operations["list_103"];
+        get: operations["list_104"];
         put?: never;
         post?: never;
         delete?: never;
@@ -45878,7 +46243,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_40"];
+        get: operations["get_41"];
         put?: never;
         post?: never;
         delete?: never;
@@ -46634,23 +46999,6 @@ export interface paths {
         };
         /** 招待プレビュー取得（認証不要） */
         get: operations["getPreview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/contact-invite-tokens/{token}/qr": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** QRコード画像を取得する（PNG） */
-        get: operations["getQrCode_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -47897,6 +48245,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-logs/recruitment-waivers/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 運営向け欠席免除監査詳細 */
+        get: operations["getSystemDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/age-group-settings": {
         parameters: {
             query?: never;
@@ -48943,6 +49308,23 @@ export interface paths {
         post?: never;
         /** 交代リクエストキャンセル */
         delete: operations["cancelSwapRequest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search/saved/{savedQueryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 保存済み検索削除 */
+        delete: operations["deleteSavedQuery"];
         options?: never;
         head?: never;
         patch?: never;
@@ -51038,7 +51420,6 @@ export interface components {
             variant?: "LAST_NAME" | "FULL_NAME" | "FIRST_NAME";
         };
         UpdateProfileRequest: {
-            avatarUrl?: string;
             countryCode?: string;
             /** @enum {string} */
             dmReceiveFrom?: "ANYONE" | "TEAM_MEMBERS_ONLY" | "CONTACTS_ONLY";
@@ -51380,8 +51761,12 @@ export interface components {
             authorId?: number;
             /** Format: int64 */
             organizationId?: number;
+            /** @description 組織記事の組織 slug（組織記事以外・論理削除済み組織は null） */
+            organizationSlug: string | null;
             /** Format: int64 */
             teamId?: number;
+            /** @description チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null） */
+            teamSlug: string | null;
             /** Format: int64 */
             userId?: number;
         };
@@ -53285,6 +53670,67 @@ export interface components {
             teamId?: number;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        FieldSetting: {
+            /** @enum {string} */
+            aggregation: "SUM" | "LATEST" | "NONE";
+            fieldKey: string;
+            /** @enum {string} */
+            semantic: "DURATION" | "WEIGHT" | "INTENSITY" | "SUBJECT" | "MENU" | "NUMBER" | "TEXT" | "DATE" | "DATETIME" | "CHECKBOX";
+            unit: string;
+        };
+        UpdateEffortTemplateSettingsRequest: {
+            durationFieldKey?: string;
+            fields: components["schemas"]["FieldSetting"][];
+            subjectFieldKey?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        ApiResponseEffortTemplateSettingsResponse: {
+            data?: components["schemas"]["EffortTemplateSettingsResponse"];
+        };
+        EffortDefinitionSnapshot: {
+            /** Format: uuid */
+            definitionUuid?: string;
+            durationFieldKey?: string;
+            fields?: components["schemas"]["EffortFieldDefinition"][];
+            presetCode?: string;
+            /** Format: int32 */
+            revision?: number;
+            /** @enum {string} */
+            source?: "PRESET" | "TEAM";
+            subjectFieldKey?: string;
+            /** Format: int64 */
+            teamTemplateId?: number;
+            templateName?: string;
+        };
+        EffortFieldDefinition: {
+            /** @enum {string} */
+            aggregation?: "SUM" | "LATEST" | "NONE";
+            fieldKey?: string;
+            label?: string;
+            labelKey?: string;
+            max?: string;
+            min?: string;
+            options?: components["schemas"]["Option"][];
+            required?: boolean;
+            /** Format: int32 */
+            scale?: number;
+            /** @enum {string} */
+            semantic?: "DURATION" | "WEIGHT" | "INTENSITY" | "SUBJECT" | "MENU" | "NUMBER" | "TEXT" | "DATE" | "DATETIME" | "CHECKBOX";
+            /** @enum {string} */
+            type?: "NUMBER" | "TEXT" | "SELECT" | "DATE" | "DATETIME" | "CHECKBOX";
+            unit?: string;
+        };
+        EffortTemplateSettingsResponse: {
+            definition?: components["schemas"]["EffortDefinitionSnapshot"];
+            /** Format: int64 */
+            version?: number;
+        };
+        Option: {
+            key?: string;
+            label?: string;
+            labelKey?: string;
         };
         CreateDwellingUnitRequest: {
             areaSqm?: number;
@@ -57315,39 +57761,6 @@ export interface components {
         ApiResponseEffortOwnerRecordResponse: {
             data?: components["schemas"]["EffortOwnerRecordResponse"];
         };
-        EffortDefinitionSnapshot: {
-            /** Format: uuid */
-            definitionUuid?: string;
-            durationFieldKey?: string;
-            fields?: components["schemas"]["EffortFieldDefinition"][];
-            presetCode?: string;
-            /** Format: int32 */
-            revision?: number;
-            /** @enum {string} */
-            source?: "PRESET" | "TEAM";
-            subjectFieldKey?: string;
-            /** Format: int64 */
-            teamTemplateId?: number;
-            templateName?: string;
-        };
-        EffortFieldDefinition: {
-            /** @enum {string} */
-            aggregation?: "SUM" | "LATEST" | "NONE";
-            fieldKey?: string;
-            label?: string;
-            labelKey?: string;
-            max?: string;
-            min?: string;
-            options?: components["schemas"]["Option"][];
-            required?: boolean;
-            /** Format: int32 */
-            scale?: number;
-            /** @enum {string} */
-            semantic?: "DURATION" | "WEIGHT" | "INTENSITY" | "SUBJECT" | "MENU" | "NUMBER" | "TEXT" | "DATE" | "DATETIME" | "CHECKBOX";
-            /** @enum {string} */
-            type?: "NUMBER" | "TEXT" | "SELECT" | "DATE" | "DATETIME" | "CHECKBOX";
-            unit?: string;
-        };
         EffortOwnerRecordResponse: {
             /** Format: int64 */
             contentRevision?: number;
@@ -57384,11 +57797,6 @@ export interface components {
             updatedAt?: string;
             /** Format: int64 */
             version?: number;
-        };
-        Option: {
-            key?: string;
-            label?: string;
-            labelKey?: string;
         };
         UpdateWidgetSettingsRequest: {
             scopeId?: string;
@@ -58152,9 +58560,15 @@ export interface components {
             /** @enum {string} */
             distributionMode?: "ALL" | "TARGETED";
             includeSupporters?: boolean;
+            /** Format: date-time */
+            lastRemindedAt?: string;
             /** Format: int32 */
             manualRemindCount?: number;
+            /** Format: date-time */
+            nextRemindableAt?: string;
             remindBeforeHours?: string;
+            /** Format: int32 */
+            remindMaxCount?: number;
             seriesId?: string;
         };
         SurveyPolicyDto: {
@@ -64548,6 +64962,14 @@ export interface components {
             /** Format: int32 */
             usedCount?: number;
         };
+        ApiResponseInviteReissueResultResponse: {
+            data?: components["schemas"]["InviteReissueResultResponse"];
+        };
+        InviteReissueResultResponse: {
+            /** Format: date-time */
+            expiresAt?: string;
+            status?: string;
+        };
         ApiResponseFollowStatusResponse: {
             data?: components["schemas"]["FollowStatusResponse"];
         };
@@ -65940,10 +66362,24 @@ export interface components {
             allowedIps?: string[];
             /** Format: date-time */
             expiredAt?: string;
-            name?: string;
+            name: string;
         };
-        ApiResponseSignageAccessTokenResponse: {
-            data?: components["schemas"]["SignageAccessTokenResponse"];
+        ApiResponseSignageAccessTokenIssuedResponse: {
+            data?: components["schemas"]["SignageAccessTokenIssuedResponse"];
+        };
+        SignageAccessTokenIssuedResponse: {
+            allowedIps?: string[];
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiredAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            name?: string;
+            /** Format: int64 */
+            screenId?: number;
+            token?: string;
         };
         SignageAccessTokenResponse: {
             allowedIps?: string[];
@@ -65957,7 +66393,6 @@ export interface components {
             name?: string;
             /** Format: int64 */
             screenId?: number;
-            token?: string;
         };
         BroadcastEmergencyRequest: {
             bgColor?: string;
@@ -66344,6 +66779,8 @@ export interface components {
             /** Format: int64 */
             slotId?: number;
             timing?: components["schemas"]["ChangeRequestTimingDto"];
+            /** Format: int64 */
+            version?: number;
         };
         ChangeRequestStatusDto: {
             reviewComment?: string;
@@ -66471,6 +66908,31 @@ export interface components {
         };
         AlertAcknowledgeRequest: {
             comment?: string;
+            overwrite?: boolean;
+        };
+        BudgetAlertAlreadyAcknowledgedErrorDetail: {
+            code?: string;
+            details?: components["schemas"]["BudgetAlertAlreadyAcknowledgedErrorDetails"];
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        BudgetAlertAlreadyAcknowledgedErrorDetails: {
+            /**
+             * Format: date-time
+             * @description 既に確認した時刻
+             */
+            acknowledgedAt?: string;
+            /**
+             * Format: int64
+             * @description 既に確認したユーザー ID
+             */
+            acknowledgedBy?: number;
+            /** @description 既に確認したユーザーの氏名（引けない場合は null） */
+            acknowledgedByName?: string;
+        };
+        /** @description 予算警告の確認済み 409 応答 */
+        BudgetAlertAlreadyAcknowledgedErrorResponse: {
+            error?: components["schemas"]["BudgetAlertAlreadyAcknowledgedErrorDetail"];
         };
         AlertResponse: {
             /** Format: date-time */
@@ -66495,28 +66957,15 @@ export interface components {
         AccessLinkRequest: {
             password?: string;
         };
-        ApiResponseFileResponse: {
-            data?: components["schemas"]["FileResponse"];
+        ApiResponsePublicFileLinkResponse: {
+            data?: components["schemas"]["PublicFileLinkResponse"];
         };
-        FileResponse: {
+        PublicFileLinkResponse: {
             contentType?: string;
-            /** Format: date-time */
-            createdAt?: string;
-            /** Format: int64 */
-            createdBy?: number;
-            /** Format: int32 */
-            currentVersion?: number;
             description?: string;
             downloadDisabled?: boolean;
-            fileKey?: string;
             /** Format: int64 */
             fileSize?: number;
-            /** Format: int64 */
-            folderId?: number;
-            /** Format: int64 */
-            id?: number;
-            /** @enum {string} */
-            minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
             name?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -66559,29 +67008,35 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        LiftPenaltyRequest: {
-            liftNote?: string;
+        RecruitmentNoShowWaiverConfirmRequest: {
+            previewFingerprint: string;
+            /** @description 前後の空白を除いて150文字以上4096文字以内の JSON 文字列。文字数は Unicode コードポイントで数える。 */
+            reason: string;
+            selectedNoShowIds: number[];
+        };
+        ApiResponseRecruitmentNoShowWaiverResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverResponse"];
+        };
+        RecruitmentNoShowWaiverResponse: {
+            /** Format: uuid */
+            operationId?: string;
             /** @enum {string} */
-            liftReason: "AUTO_EXPIRED" | "ADMIN_MANUAL" | "DISPUTE_REVOKED";
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            /** Format: int32 */
+            selectedCount?: number;
         };
-        ApiResponseRecruitmentUserPenaltyResponse: {
-            data?: components["schemas"]["RecruitmentUserPenaltyResponse"];
+        RecruitmentNoShowWaiverPreviewRequest: {
+            selectedNoShowIds: number[];
         };
-        RecruitmentUserPenaltyResponse: {
-            active?: boolean;
-            createdAt?: string;
-            expiresAt?: string;
-            /** Format: int64 */
-            id?: number;
-            liftReason?: string;
-            liftedAt?: string;
-            penaltyType?: string;
-            /** Format: int64 */
-            scopeId?: number;
-            scopeType?: string;
-            startedAt?: string;
-            /** Format: int64 */
-            userId?: number;
+        ApiResponseRecruitmentNoShowWaiverPreviewResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverPreviewResponse"];
+        };
+        RecruitmentNoShowWaiverPreviewResponse: {
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            previewFingerprint?: string;
+            /** Format: int32 */
+            selectedCount?: number;
         };
         ScheduleMediaUploadUrlRequest: {
             contentType?: string;
@@ -67187,7 +67642,6 @@ export interface components {
         };
         InviteParentRequest: {
             parentEmail?: string;
-            parent_email?: string;
         };
         ApproveConsentRequest: {
             token?: string;
@@ -69188,6 +69642,18 @@ export interface components {
             name?: string;
             term_label?: string;
         };
+        ApiResponsePendingInviteReissueResponse: {
+            data?: components["schemas"]["PendingInviteReissueResponse"];
+        };
+        PendingInviteReissueResponse: {
+            alreadyRequested?: boolean;
+        };
+        ApiResponsePendingInviteAcceptResponse: {
+            data?: components["schemas"]["PendingInviteAcceptResponse"];
+        };
+        PendingInviteAcceptResponse: {
+            status?: string;
+        };
         ApiResponseSetupIntentResponse: {
             data?: components["schemas"]["SetupIntentResponse"];
         };
@@ -69972,6 +70438,32 @@ export interface components {
             minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
             name?: string;
         };
+        ApiResponseFileResponse: {
+            data?: components["schemas"]["FileResponse"];
+        };
+        FileResponse: {
+            contentType?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            /** Format: int32 */
+            currentVersion?: number;
+            description?: string;
+            downloadDisabled?: boolean;
+            fileKey?: string;
+            /** Format: int64 */
+            fileSize?: number;
+            /** Format: int64 */
+            folderId?: number;
+            /** Format: int64 */
+            id?: number;
+            /** @enum {string} */
+            minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
+            name?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
         CreateVersionRequest: {
             comment?: string;
             contentType?: string;
@@ -70027,8 +70519,28 @@ export interface components {
             /** @description 任意の閲覧パスワード（設定するとアクセス時に照合） */
             password?: string;
         };
-        ApiResponseLinkResponse: {
-            data?: components["schemas"]["LinkResponse"];
+        ApiResponseLinkIssuedResponse: {
+            data?: components["schemas"]["LinkIssuedResponse"];
+        };
+        LinkIssuedResponse: {
+            /** Format: int32 */
+            accessCount?: number;
+            active?: boolean;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            downloadAllowed?: boolean;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            fileId?: number;
+            hasPassword?: boolean;
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            lastAccessedAt?: string;
+            token?: string;
         };
         LinkResponse: {
             /** Format: int32 */
@@ -70048,7 +70560,6 @@ export interface components {
             id?: number;
             /** Format: date-time */
             lastAccessedAt?: string;
-            token?: string;
         };
         SharedFilePresignRequest: {
             contentType: string;
@@ -70311,8 +70822,52 @@ export interface components {
             /** Format: int64 */
             ticketTypeId: number;
         };
-        ApiResponseInviteTokenResponse: {
-            data?: components["schemas"]["InviteTokenResponse"];
+        ApiResponseEventInviteTokenIssuedResponse: {
+            data?: components["schemas"]["EventInviteTokenIssuedResponse"];
+        };
+        EventInviteTokenIssuedResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            /** Format: int64 */
+            eventId?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            label?: string;
+            /** Format: int32 */
+            maxUses?: number;
+            token?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int32 */
+            usedCount?: number;
+        };
+        EventInviteTokenResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            /** Format: int64 */
+            eventId?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            label?: string;
+            /** Format: int32 */
+            maxUses?: number;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int32 */
+            usedCount?: number;
+        };
+        ApiResponseEventInviteTokenResponse: {
+            data?: components["schemas"]["EventInviteTokenResponse"];
         };
         CreateEventDelegationRequest: {
             /** Format: int64 */
@@ -70410,6 +70965,21 @@ export interface components {
             /** Format: date */
             recordedOn: string;
             values: components["schemas"]["EffortFieldValue"][];
+        };
+        CreateDefinitionSnapshotRequest: {
+            /** Format: int64 */
+            teamId: number;
+            /** Format: int64 */
+            teamTemplateId: number;
+        };
+        ApiResponseEffortDefinitionTokenResponse: {
+            data?: components["schemas"]["EffortDefinitionTokenResponse"];
+        };
+        EffortDefinitionTokenResponse: {
+            definition?: components["schemas"]["EffortDefinitionSnapshot"];
+            definitionToken?: string;
+            /** Format: date-time */
+            expiresAt?: string;
         };
         CreateCardRequest: {
             /** Format: date-time */
@@ -70541,10 +71111,10 @@ export interface components {
             /** Format: int32 */
             maxUses?: number;
         };
-        ApiResponseContactInviteTokenResponse: {
-            data?: components["schemas"]["ContactInviteTokenResponse"];
+        ApiResponseContactInviteIssuedResponse: {
+            data?: components["schemas"]["ContactInviteIssuedResponse"];
         };
-        ContactInviteTokenResponse: {
+        ContactInviteIssuedResponse: {
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
@@ -70555,7 +71125,6 @@ export interface components {
             label?: string;
             /** Format: int32 */
             maxUses?: number;
-            qrCodeUrl?: string;
             token?: string;
             /** Format: int32 */
             usedCount?: number;
@@ -70574,7 +71143,7 @@ export interface components {
         ApiResponseSendInvitationsResponse: {
             data?: components["schemas"]["SendInvitationsResponse"];
         };
-        CommitteeInvitationResponse: {
+        CommitteeInvitationIssuedResponse: {
             /** Format: int64 */
             committeeId?: number;
             /** Format: date-time */
@@ -70594,8 +71163,27 @@ export interface components {
             /** Format: date-time */
             resolvedAt?: string;
         };
+        CommitteeInvitationResponse: {
+            /** Format: int64 */
+            committeeId?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            invitationStatus?: string;
+            /** Format: int64 */
+            inviteeUserId?: number;
+            /** @enum {string} */
+            proposedRole?: "CHAIR" | "VICE_CHAIR" | "SECRETARY" | "MEMBER";
+            /** @enum {string} */
+            resolution?: "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED";
+            /** Format: date-time */
+            resolvedAt?: string;
+        };
         SendInvitationsResponse: {
-            invitations?: components["schemas"]["CommitteeInvitationResponse"][];
+            invitations?: components["schemas"]["CommitteeInvitationIssuedResponse"][];
             /** Format: int32 */
             skippedExistingInvitationCount?: number;
             /** Format: int32 */
@@ -71231,6 +71819,10 @@ export interface components {
         WebAuthnReauthenticateCompleteResponse: {
             /** Format: date-time */
             verifiedUntil?: string;
+        };
+        WebAuthnReauthenticateBeginRequest: {
+            /** @enum {string} */
+            purpose: "POINTCARD_PRESENT";
         };
         ApiResponseWebAuthnReauthenticateBeginResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
@@ -71924,6 +72516,8 @@ export interface components {
             /** Format: int64 */
             related_todo_id?: number;
             tags?: components["schemas"]["ActionMemoTagSummary"][];
+            /** Format: int64 */
+            team_timeline_post_id?: number;
             /** Format: int64 */
             timeline_post_id?: number;
             /** Format: date-time */
@@ -73146,6 +73740,7 @@ export interface components {
             recordedBy?: number;
             /** @enum {string} */
             status?: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
+            studentDisplayName?: string;
             /** Format: int64 */
             studentUserId?: number;
             /** Format: int64 */
@@ -73179,12 +73774,16 @@ export interface components {
             visibility?: string;
         };
         UpdateTeamShiftSettingsRequest: {
-            atLeastOneEnabled?: boolean;
+            /** @description 副管理者への時給閲覧許可の切替。省略（null）なら変更しない。チームの ADMIN だけが変更できる（null 以外を送ると、MANAGE_SHIFTS を持つ DEPUTY_ADMIN でも 403） */
+            deputyHourlyRateViewEnabled?: boolean;
+            deputyShiftViewEnabled?: boolean;
             reminder12hEnabled?: boolean;
             reminder24hEnabled?: boolean;
             reminder48hEnabled?: boolean;
         };
         TeamShiftSettingsResponse: {
+            deputyHourlyRateViewEnabled?: boolean;
+            deputyShiftViewEnabled?: boolean;
             reminder12hEnabled?: boolean;
             reminder24hEnabled?: boolean;
             reminder48hEnabled?: boolean;
@@ -73500,6 +74099,8 @@ export interface components {
             /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
+            /** @description 枠の日付変更に伴う希望の日付移動を確認したか。省略・null・false は未確認 */
+            moveRequestsConfirmed?: boolean;
             note?: string;
             /** Format: int64 */
             positionId?: number;
@@ -73525,7 +74126,6 @@ export interface components {
             requestDeadline?: string;
             /** Format: date */
             startDate?: string;
-            status?: string;
             title?: string;
         };
         UpdateShiftRequestRequest: {
@@ -75900,6 +76500,37 @@ export interface components {
         ApiResponseListModuleSummaryResponse: {
             data?: components["schemas"]["ModuleSummaryResponse"][];
         };
+        ApiResponseParticipantContactSpacesResponse: {
+            data?: components["schemas"]["ParticipantContactSpacesResponse"];
+        };
+        DivisionItem: {
+            /** Format: int64 */
+            divisionId?: number;
+            name?: string;
+        };
+        ParticipantContactSpacesResponse: {
+            divisions?: components["schemas"]["DivisionItem"][];
+            spaces?: components["schemas"]["SpaceItem"][];
+            /** Format: int64 */
+            tournamentId?: number;
+            tournamentName?: string;
+        };
+        SpaceItem: {
+            /** @enum {string} */
+            accessLevel?: "VIEW" | "POST";
+            divisionName?: string;
+            /** Format: uuid */
+            id?: string;
+            isPublic?: boolean;
+            /** Format: int64 */
+            refId?: number;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TOURNAMENT" | "TOURNAMENT_DIVISION";
+            /** @enum {string} */
+            spaceKind?: "BULLETIN" | "CHAT";
+        };
         PagedResponseTeamOrgAffiliationResponse: {
             data?: components["schemas"]["TeamOrgAffiliationResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -76035,6 +76666,7 @@ export interface components {
             meta?: components["schemas"]["TournamentHistoryEntryMeta"];
             /** Format: int64 */
             organizationId?: number;
+            organizationSlug?: string;
             record?: components["schemas"]["TournamentHistoryEntryRecord"];
         };
         TournamentHistoryEntryIdentifiers: {
@@ -78807,9 +79439,40 @@ export interface components {
             permissions?: string[];
             roleName?: string;
             scopeAdmin?: boolean;
+            scopeAdminOrDeputy?: boolean;
         };
         ApiResponseListInviteTokenResponse: {
             data?: components["schemas"]["InviteTokenResponse"][];
+        };
+        ApiResponsePageInviteReissueRequestResponse: {
+            data?: components["schemas"]["PageInviteReissueRequestResponse"];
+        };
+        InviteReissueRequestResponse: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            requestedAt?: string;
+            requesterAvatarUrl?: string;
+            requesterDisplayName?: string;
+            roleName?: string;
+        };
+        PageInviteReissueRequestResponse: {
+            content?: components["schemas"]["InviteReissueRequestResponse"][];
+            empty?: boolean;
+            first?: boolean;
+            last?: boolean;
+            /** Format: int32 */
+            number?: number;
+            /** Format: int32 */
+            numberOfElements?: number;
+            pageable?: components["schemas"]["PageableObject"];
+            /** Format: int32 */
+            size?: number;
+            sort?: components["schemas"]["SortObject"];
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
         ApiResponseListTeamCustomFieldResponse: {
             data?: components["schemas"]["TeamCustomFieldResponse"][];
@@ -80842,6 +81505,27 @@ export interface components {
             filters?: components["schemas"]["FilterProvider"];
             value?: Record<string, never>;
         };
+        ApiResponseShiftBudgetAllocationOptionsResponse: {
+            data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
+        };
+        ShiftBudgetAllocationOptionItem: {
+            categoryType?: string;
+            /** Format: date */
+            endDate?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            parentId?: number;
+            /** Format: date */
+            startDate?: string;
+            status?: string;
+        };
+        ShiftBudgetAllocationOptionsResponse: {
+            items: components["schemas"]["ShiftBudgetAllocationOptionItem"][];
+            /** Format: int64 */
+            total: number;
+        };
         ApiResponseListAlertResponse: {
             data?: components["schemas"]["AlertResponse"][];
         };
@@ -80862,28 +81546,82 @@ export interface components {
         NavSettingsResponse: {
             features?: components["schemas"]["NavFeatureResponse"][];
         };
-        ApiResponseSearchResultResponse: {
-            data?: components["schemas"]["SearchResultResponse"];
-        };
-        SearchResultResponse: {
-            counts?: {
+        GlobalSearchData: {
+            query?: string;
+            results?: components["schemas"]["SearchHit"][];
+            timedOutTypes?: ("POST" | "MESSAGE" | "THREAD" | "ARTICLE" | "FILE" | "USER" | "TEAM" | "ORGANIZATION" | "ACTIVITY")[];
+            typeCounts?: {
                 [key: string]: number;
             };
+            zeroResultsHelp?: components["schemas"]["GlobalSearchZeroResultsHelp"];
+        };
+        GlobalSearchMeta: {
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
             /** Format: int64 */
-            executionTimeMs?: number;
-            query?: string;
-            results?: {
-                [key: string]: {
-                    [key: string]: Record<string, never>;
-                }[];
+            total?: number;
+            /** Format: int32 */
+            totalPages?: number;
+            /** @enum {string} */
+            viewMode?: "OVERVIEW" | "DETAIL";
+        };
+        GlobalSearchResponse: {
+            data?: components["schemas"]["GlobalSearchData"];
+            meta?: components["schemas"]["GlobalSearchMeta"];
+        };
+        GlobalSearchZeroResultsHelp: {
+            broaderQuery?: string;
+            didYouMean?: string;
+        };
+        SearchHit: {
+            actions?: string[];
+            author?: components["schemas"]["SearchHitAuthor"];
+            /** Format: date-time */
+            createdAt?: string;
+            highlights?: {
+                [key: string]: number[];
             };
+            /** Format: int64 */
+            id?: number;
+            /** Format: double */
+            relevance?: number;
+            scope?: components["schemas"]["SearchHitScope"];
+            snippet?: string;
+            title?: string;
+            /** @enum {string} */
+            type?: "POST" | "MESSAGE" | "THREAD" | "ARTICLE" | "FILE" | "USER" | "TEAM" | "ORGANIZATION" | "ACTIVITY";
+            url?: string;
+        };
+        SearchHitAuthor: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
+        };
+        SearchHitScope: {
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            type?: string;
         };
         ApiResponseSearchSuggestionResponse: {
             data?: components["schemas"]["SearchSuggestionResponse"];
         };
+        SearchSuggestionItem: {
+            /** Format: int64 */
+            organizationId?: number;
+            /** Format: int64 */
+            teamId?: number;
+            text?: string;
+            type?: string;
+            url?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         SearchSuggestionResponse: {
-            recentQueries?: string[];
-            suggestions?: string[];
+            suggestions?: components["schemas"]["SearchSuggestionItem"][];
         };
         ApiResponseListSavedQueryResponse: {
             data?: components["schemas"]["SavedQueryResponse"][];
@@ -80902,9 +81640,75 @@ export interface components {
             data?: components["schemas"]["RecruitmentUserPenaltyResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        RecruitmentUserPenaltyResponse: {
+            active?: boolean;
+            createdAt?: string;
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            liftReason?: string;
+            liftedAt?: string;
+            penaltyType?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeType?: string;
+            startedAt?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         PagedResponseRecruitmentNoShowRecordResponse: {
             data?: components["schemas"]["RecruitmentNoShowRecordResponse"][];
             meta?: components["schemas"]["PageMeta"];
+        };
+        ApiResponseListRecruitmentNoShowWaiverCandidateResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverCandidateResponse"][];
+        };
+        RecruitmentNoShowWaiverCandidateResponse: {
+            /** Format: int64 */
+            noShowRecordId?: number;
+            /** Format: date-time */
+            recordedAt?: string;
+        };
+        PagedResponseRecruitmentNoShowWaiverAnchorResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverAnchorResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        RecruitmentNoShowWaiverAnchorResponse: {
+            /** Format: int64 */
+            anchorRecordId?: number;
+            /** Format: date-time */
+            recordedAt?: string;
+            targetDisplayName?: string | null;
+        };
+        ApiResponseRecruitmentNoShowWaiverScopeAuditDetailResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverScopeAuditDetailResponse"];
+        };
+        RecruitmentNoShowWaiverScopeAuditDetailResponse: {
+            /** Format: int64 */
+            actorUserId?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            reason?: string | null;
+            reasonErased?: boolean;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            selectedCount?: number;
+            selectedNoShows?: components["schemas"]["RecruitmentNoShowWaiverSelectedRecord"][];
+            /** Format: int64 */
+            targetUserId?: number;
+        };
+        RecruitmentNoShowWaiverSelectedRecord: {
+            /** Format: int64 */
+            noShowRecordId?: number;
+            /** Format: date-time */
+            recordedAt?: string | null;
         };
         ApiResponseAttendanceSummaryResponse: {
             data?: components["schemas"]["AttendanceSummaryResponse"];
@@ -82989,6 +83793,26 @@ export interface components {
             /** Format: int64 */
             unreadCount?: number;
         };
+        ApiResponseRecruitmentNoShowWaiverTargetDetailResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverTargetDetailResponse"];
+        };
+        RecruitmentNoShowWaiverTargetDetailResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            reason?: string | null;
+            reasonErased?: boolean;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            selectedCount?: number;
+            selectedNoShows?: components["schemas"]["RecruitmentNoShowWaiverSelectedRecord"][];
+        };
         ApiResponseListTypePreferenceResponse: {
             data?: components["schemas"]["TypePreferenceResponse"][];
         };
@@ -83689,6 +84513,23 @@ export interface components {
             subject_name?: string;
             teacher_name?: string;
             week_pattern?: string;
+        };
+        ApiResponsePendingInviteResponse: {
+            data?: components["schemas"]["PendingInviteResponse"];
+        };
+        PendingInviteResponse: {
+            /** Format: uuid */
+            id?: string;
+            joinable?: boolean;
+            publicPath?: string;
+            /** Format: date-time */
+            reissueRequestedAt?: string;
+            /** Format: date-time */
+            retryAvailableAt?: string;
+            roleName?: string;
+            scopeName?: string;
+            scopeType?: string;
+            status?: string;
         };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
@@ -84873,6 +85714,9 @@ export interface components {
             data?: components["schemas"]["RegistrationResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseListEventInviteTokenResponse: {
+            data?: components["schemas"]["EventInviteTokenResponse"][];
+        };
         ApiResponseEventDelegationListResponse: {
             data?: components["schemas"]["EventDelegationListResponse"];
         };
@@ -85532,6 +86376,19 @@ export interface components {
         };
         ApiResponseListContactInviteTokenResponse: {
             data?: components["schemas"]["ContactInviteTokenResponse"][];
+        };
+        ContactInviteTokenResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            label?: string;
+            /** Format: int32 */
+            maxUses?: number;
+            /** Format: int32 */
+            usedCount?: number;
         };
         ApiResponseListCommitteeMemberResponse: {
             data?: components["schemas"]["CommitteeMemberResponse"][];
@@ -86303,6 +87160,63 @@ export interface components {
         PagedResponseAuditLogResponse: {
             data?: components["schemas"]["AuditLogResponse"][];
             meta?: components["schemas"]["PageMeta"];
+        };
+        ApiResponseRecruitmentNoShowWaiverSystemAuditDetailResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverSystemAuditDetailResponse"];
+        };
+        RecruitmentNoShowWaiverPenaltyEvidence: {
+            /** Format: int64 */
+            appliedScopeId?: number | null;
+            /** @enum {string} */
+            appliedScopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int64 */
+            countAfter?: number;
+            /** Format: int64 */
+            countBefore?: number;
+            lifted?: boolean;
+            /** Format: int64 */
+            penaltyId?: number;
+            qualifying?: boolean;
+            /** Format: int64 */
+            settingId?: number;
+            /** Format: int32 */
+            threshold?: number;
+            /** Format: int64 */
+            triggerScopeId?: number;
+            /** @enum {string} */
+            triggerScopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            windowDays?: number;
+        };
+        RecruitmentNoShowWaiverSystemAuditDetailResponse: {
+            /** Format: int64 */
+            actorUserId?: number;
+            actualLift?: boolean;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            penalties?: components["schemas"]["RecruitmentNoShowWaiverPenaltyEvidence"][];
+            /**
+             * Format: int32
+             * @description 反復判定の条件を満たした、同じ操作者・対象者間の過去の免除回数。最大3回まで数え、今回の免除が条件を満たす場合に記録する。
+             */
+            priorQualifyingCount?: number;
+            qualifyingRelease?: boolean;
+            reason?: string | null;
+            reasonErased?: boolean;
+            repeatAlertRequested?: boolean;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            selectedCount?: number;
+            selectedNoShows?: components["schemas"]["RecruitmentNoShowWaiverSelectedRecord"][];
+            /** Format: int64 */
+            targetUserId?: number;
         };
         ApiResponseListAgeGroupSettingsResponse: {
             data?: components["schemas"]["AgeGroupSettingsResponse"][];
@@ -92077,6 +92991,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getEffortTemplateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                templateId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortTemplateSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateEffortTemplateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                templateId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEffortTemplateSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortTemplateSettingsResponse"];
+                };
             };
         };
     };
@@ -118323,6 +119287,52 @@ export interface operations {
             };
         };
     };
+    reissueForTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
+                };
+            };
+        };
+    };
+    declineForTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
+                };
+            };
+        };
+    };
     followTeam: {
         parameters: {
             query?: never;
@@ -121590,7 +122600,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSignageAccessTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseSignageAccessTokenIssuedResponse"];
                 };
             };
         };
@@ -122428,13 +123438,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description 確認成功（未確認の警告、または overwrite=true での上書き） */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseAlertResponse"];
+                };
+            };
+            /** @description 確認済みの警告を overwrite 指定なしで再確認した（SHIFT_BUDGET_033）。既存の確認者・時刻を details で返す */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BudgetAlertAlreadyAcknowledgedErrorResponse"];
                 };
             };
         };
@@ -122460,7 +123479,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFileResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicFileLinkResponse"];
                 };
             };
         };
@@ -122558,20 +123577,20 @@ export interface operations {
             };
         };
     };
-    liftPenalty: {
+    confirmRecruitmentNoShowWaiver: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 scopeType: string;
                 scopeId: number;
-                penaltyId: number;
+                anchorRecordId: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LiftPenaltyRequest"];
+                "application/json": components["schemas"]["RecruitmentNoShowWaiverConfirmRequest"];
             };
         };
         responses: {
@@ -122581,7 +123600,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseRecruitmentUserPenaltyResponse"];
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverResponse"];
+                };
+            };
+        };
+    };
+    previewRecruitmentNoShowWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                anchorRecordId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecruitmentNoShowWaiverPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverPreviewResponse"];
                 };
             };
         };
@@ -123542,7 +124589,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFileResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicFileLinkResponse"];
                 };
             };
         };
@@ -125122,6 +126169,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseInviteTokenIssuedResponse"];
+                };
+            };
+        };
+    };
+    reissueForOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
+                };
+            };
+        };
+    };
+    declineForOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
                 };
             };
         };
@@ -133847,6 +134940,86 @@ export interface operations {
             };
         };
     };
+    requestReissue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePendingInviteReissueResponse"];
+                };
+            };
+        };
+    };
+    dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    decline_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    accept_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePendingInviteAcceptResponse"];
+                };
+            };
+        };
+    };
     createSetupIntent: {
         parameters: {
             query?: never;
@@ -136061,7 +137234,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseLinkResponse"];
+                    "*/*": components["schemas"]["ApiResponseLinkIssuedResponse"];
                 };
             };
         };
@@ -136656,7 +137829,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseListEventInviteTokenResponse"];
                 };
             };
         };
@@ -136682,7 +137855,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseEventInviteTokenIssuedResponse"];
                 };
             };
         };
@@ -136705,7 +137878,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseEventInviteTokenResponse"];
                 };
             };
         };
@@ -136917,6 +138090,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    registerDefinitionSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDefinitionSnapshotRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortDefinitionTokenResponse"];
                 };
             };
         };
@@ -137321,7 +138518,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseContactInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseContactInviteIssuedResponse"];
                 };
             };
         };
@@ -139666,7 +140863,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WebAuthnReauthenticateBeginRequest"];
+            };
+        };
         responses: {
             /** @description チャレンジ生成成功 */
             200: {
@@ -146846,7 +148047,7 @@ export interface operations {
                     "*/*": components["schemas"]["TeamShiftSettingsResponse"];
                 };
             };
-            /** @description 当該チームの ADMIN/DEPUTY でない */
+            /** @description 当該チームに在籍中の ADMIN でも MANAGE_SHIFTS を持つ DEPUTY_ADMIN でもない、または時給閲覧の切替を ADMIN 以外が送った */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -148881,7 +150082,7 @@ export interface operations {
             };
         };
     };
-    accept_3: {
+    accept_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -153093,7 +154294,7 @@ export interface operations {
             };
         };
     };
-    accept_4: {
+    accept_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -157508,6 +158709,29 @@ export interface operations {
             };
         };
     };
+    list_82: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamSlug: string;
+                tournamentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseParticipantContactSpacesResponse"];
+                };
+            };
+        };
+    };
     listReceivedInvites: {
         parameters: {
             query?: {
@@ -157542,7 +158766,7 @@ export interface operations {
             };
         };
     };
-    list_82: {
+    list_83: {
         parameters: {
             query?: {
                 page?: number;
@@ -158979,7 +160203,7 @@ export interface operations {
             };
         };
     };
-    list_83: {
+    list_84: {
         parameters: {
             query?: never;
             header?: never;
@@ -159047,7 +160271,7 @@ export interface operations {
             };
         };
     };
-    list_84: {
+    list_85: {
         parameters: {
             query?: never;
             header?: never;
@@ -159259,7 +160483,7 @@ export interface operations {
             };
         };
     };
-    list_85: {
+    list_86: {
         parameters: {
             query: {
                 status?: "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
@@ -161376,7 +162600,7 @@ export interface operations {
             };
         };
     };
-    list_86: {
+    list_87: {
         parameters: {
             query: {
                 fiscalYearId: number;
@@ -162364,6 +163588,31 @@ export interface operations {
             };
         };
     };
+    listForTeam_3: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageInviteReissueRequestResponse"];
+                };
+            };
+        };
+    };
     getTeamFollowers: {
         parameters: {
             query?: {
@@ -162801,6 +164050,7 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -162883,7 +164133,7 @@ export interface operations {
             };
         };
     };
-    list_87: {
+    list_88: {
         parameters: {
             query?: never;
             header?: never;
@@ -162903,7 +164153,7 @@ export interface operations {
             };
         };
     };
-    list_88: {
+    list_89: {
         parameters: {
             query?: {
                 billingStatus?: string;
@@ -163232,7 +164482,7 @@ export interface operations {
             };
         };
     };
-    list_89: {
+    list_90: {
         parameters: {
             query?: {
                 status?: string;
@@ -164161,7 +165411,7 @@ export interface operations {
             };
         };
     };
-    list_90: {
+    list_91: {
         parameters: {
             query?: {
                 status?: "NEW" | "REVIEWING" | "RESOLVED" | "DISMISSED";
@@ -164234,7 +165484,7 @@ export interface operations {
             };
         };
     };
-    list_91: {
+    list_92: {
         parameters: {
             query?: {
                 status?: "DRAFT" | "ACTIVE" | "PAUSED" | "ENDED";
@@ -164279,7 +165529,7 @@ export interface operations {
             };
         };
     };
-    list_92: {
+    list_93: {
         parameters: {
             query?: {
                 status?: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "PAUSED" | "ENDED";
@@ -164945,7 +166195,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseListHourlyRateResponse"];
                 };
             };
-            /** @description 当該チームの ADMIN/DEPUTY_ADMIN でない */
+            /** @description 当該チームの ADMIN でも MANAGE_SHIFTS 付き DEPUTY_ADMIN でもなく、時給閲覧切替 ON の DEPUTY_ADMIN でもない（チームロールの無い SYSTEM_ADMIN を含む） */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -165020,7 +166270,7 @@ export interface operations {
             };
         };
     };
-    list_93: {
+    list_94: {
         parameters: {
             query?: {
                 status?: "PENDING" | "RETRYING" | "SUCCEEDED" | "EXHAUSTED" | "MANUAL_RESOLVED";
@@ -165066,6 +166316,36 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["MappingJacksonValue"];
+                };
+            };
+        };
+    };
+    options: {
+        parameters: {
+            query: {
+                kind: "fiscalYears" | "categories" | "teams" | "projects";
+                fiscalYearId?: number;
+                projectScope?: "organization" | "team";
+                teamId?: number;
+                status?: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+                page?: number;
+                size?: number;
+            };
+            header: {
+                "X-Organization-Id": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetAllocationOptionsResponse"];
                 };
             };
         };
@@ -165121,8 +166401,16 @@ export interface operations {
     };
     search_3: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                q?: string;
+                type?: string;
+                scopeType?: string;
+                scopeId?: string;
+                dateFrom?: string;
+                dateTo?: string;
+                authorId?: string;
+                page?: string;
+                size?: string;
             };
             header?: never;
             path?: never;
@@ -165136,7 +166424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSearchResultResponse"];
+                    "*/*": components["schemas"]["GlobalSearchResponse"];
                 };
             };
         };
@@ -165145,6 +166433,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -165249,6 +166538,79 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseRecruitmentNoShowRecordResponse"];
+                };
+            };
+        };
+    };
+    findCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                anchorRecordId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRecruitmentNoShowWaiverCandidateResponse"];
+                };
+            };
+        };
+    };
+    findAnchors: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseRecruitmentNoShowWaiverAnchorResponse"];
+                };
+            };
+        };
+    };
+    getScopeDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+                scopeId: number;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverScopeAuditDetailResponse"];
                 };
             };
         };
@@ -165750,7 +167112,7 @@ export interface operations {
             };
         };
     };
-    list_94: {
+    list_95: {
         parameters: {
             query?: {
                 status?: ("NOT_REQUIRED" | "PENDING" | "PAID" | "WAIVED" | "FAILED" | "UNCOLLECTIBLE")[];
@@ -166967,7 +168329,7 @@ export interface operations {
             };
         };
     };
-    list_95: {
+    list_96: {
         parameters: {
             query: {
                 scopeType: string;
@@ -167393,7 +168755,7 @@ export interface operations {
             };
         };
     };
-    list_96: {
+    list_97: {
         parameters: {
             query?: {
                 page?: number;
@@ -167636,6 +168998,31 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseEffectivePermissionsResponse"];
+                };
+            };
+        };
+    };
+    listForOrganization_1: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageInviteReissueRequestResponse"];
                 };
             };
         };
@@ -169614,7 +171001,7 @@ export interface operations {
             };
         };
     };
-    list_97: {
+    list_98: {
         parameters: {
             query: {
                 status?: "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
@@ -170188,7 +171575,7 @@ export interface operations {
             };
         };
     };
-    list_98: {
+    list_99: {
         parameters: {
             query: {
                 fiscalYearId: number;
@@ -170427,7 +171814,7 @@ export interface operations {
             };
         };
     };
-    list_99: {
+    list_100: {
         parameters: {
             query?: {
                 status?: "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
@@ -170498,6 +171885,8 @@ export interface operations {
             query: {
                 folderId?: number;
                 scopeType?: "TEAM" | "ORGANIZATION";
+                /** @description false は未読のみ、true は既読のみ。省略時は両方 */
+                is_read?: boolean;
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -170513,6 +171902,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseNotificationResponse"];
+                };
+            };
+            /** @description クエリパラメータの型が不正 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -170533,6 +171931,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseUnreadCountResponse"];
+                };
+            };
+        };
+    };
+    getTargetDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverTargetDetailResponse"];
                 };
             };
         };
@@ -170933,7 +172353,7 @@ export interface operations {
             };
         };
     };
-    list_100: {
+    list_101: {
         parameters: {
             query?: never;
             header?: never;
@@ -171017,7 +172437,7 @@ export interface operations {
             };
         };
     };
-    list_101: {
+    list_102: {
         parameters: {
             query?: never;
             header?: never;
@@ -171728,6 +173148,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListPersonalTimetableSlotResponse"];
+                };
+            };
+        };
+    };
+    get_40: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePendingInviteResponse"];
                 };
             };
         };
@@ -172693,7 +174133,7 @@ export interface operations {
             };
         };
     };
-    list_102: {
+    list_103: {
         parameters: {
             query: {
                 scopeKind: "USER" | "TEAM" | "ORG";
@@ -173572,7 +175012,7 @@ export interface operations {
             };
         };
     };
-    list_103: {
+    list_104: {
         parameters: {
             query?: never;
             header?: never;
@@ -174021,7 +175461,7 @@ export interface operations {
             };
         };
     };
-    get_40: {
+    get_41: {
         parameters: {
             query: {
                 organizationId: number;
@@ -174968,30 +176408,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseContactInvitePreviewResponse"];
-                };
-            };
-        };
-    };
-    getQrCode_1: {
-        parameters: {
-            query?: {
-                size?: number;
-            };
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": string;
                 };
             };
         };
@@ -176755,6 +178171,28 @@ export interface operations {
             };
         };
     };
+    getSystemDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverSystemAuditDetailResponse"];
+                };
+            };
+        };
+    };
     getAll: {
         parameters: {
             query?: never;
@@ -178121,6 +179559,26 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description キャンセル成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteSavedQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                savedQueryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
             204: {
                 headers: {
                     [name: string]: unknown;

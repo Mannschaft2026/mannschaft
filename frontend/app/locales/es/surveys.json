@@ -59,6 +59,7 @@
       "draftHint": "Puedes añadir preguntas después. Guarda solo con el título por ahora.",
       "successToast": "Encuesta creada",
       "draftSuccessToast": "Guardado como borrador. Añade preguntas y publícala cuando estés listo.",
+      "publishFailedAfterCreate": "El borrador se creó, pero falló la publicación.",
       "failureToast": "No se pudo crear la encuesta",
       "validation": {
         "titleRequired": "Introduce un título",
@@ -91,7 +92,10 @@
       },
       "teamBreakdownEnabled": "Agrupar por equipo",
       "teamBreakdownHint": "Agrupa las respuestas por equipo subordinado (solo distribución de la organización).",
-      "teamBreakdownAnonymousConflict": "El desglose por equipo no esta disponible en encuestas anonimas."
+      "teamBreakdownAnonymousConflict": "El desglose por equipo no esta disponible en encuestas anonimas.",
+      "lockedNote": "El borrador ya está creado. Pulsa \"Reintentar publicación\" o cierra con \"Cerrar como borrador\" (el borrador se conserva y se puede publicar desde el detalle). Ya no se pueden editar los campos.",
+      "closeAsDraft": "Cerrar como borrador",
+      "retryPublish": "Reintentar publicación"
     },
     "detail": {
       "scopeMissing": "Falta la información de alcance de la encuesta",
@@ -114,7 +118,8 @@
       "responseCount": "Respuestas",
       "anonymous": "Anónima",
       "draftHint": "Esta encuesta es un borrador. No aceptará respuestas hasta que se publique.",
-      "draftAddQuestionsHint": "Añade preguntas antes de publicar. Se puede publicar sin preguntas, pero los encuestados no podrán responder.",
+      "draftAddQuestionsHint": "Añade al menos una pregunta antes de publicar. Una encuesta sin preguntas no se puede publicar.",
+      "publishNoQuestions": "No se puede publicar porque no tiene preguntas. Añade al menos una pregunta.",
       "draftQuestionsSection": "Añadir preguntas",
       "publishButton": "Publicar",
       "publishSuccess": "Encuesta publicada",
@@ -158,16 +163,22 @@
         "title": "Encuestados",
         "toggleShow": "Mostrar",
         "toggleHide": "Ocultar"
-      }
+      },
+      "addQuestionFailed": "No se pudieron guardar las preguntas. La encuesta no se publicó."
     },
     "respondents": {
       "summary": "{responded} / {total} miembros",
       "reload": "Recargar",
       "tabResponded": "Respondidos ({count})",
       "tabUnresponded": "Sin responder ({count})",
-      "remindHint": "Puedes enviar un recordatorio a {count} miembros sin responder (hasta 3 veces)",
+      "remindHint": "Puedes enviar un recordatorio a {count} miembros sin responder (hasta {max} veces)",
+      "remindHintNoMax": "Puedes enviar un recordatorio a {count} miembros sin responder",
       "remindButton": "Enviar recordatorio",
       "remindAutoNotice": "Se enviará un recordatorio automático 24 horas antes del cierre",
+      "remindQuota": "Quedan {remaining}/{max} recordatorios",
+      "remindBlockedQuota": "Se alcanzó el límite de recordatorios; no se pueden enviar más",
+      "remindBlockedCooldown": "Podrá enviar el siguiente recordatorio después de {at}",
+      "remindBlockedNotPublished": "Solo se pueden enviar recordatorios mientras la encuesta está publicada",
       "remindSuccess": "Se aceptó el envío del recordatorio a {count} miembro(s) sin responder",
       "remindRemaining": "Envíos restantes: {count}",
       "remindFailed": "No se pudo enviar el recordatorio",

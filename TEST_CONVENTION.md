@@ -164,7 +164,7 @@ WARN/ERROR と例外スタックを保持する。個別ロガーの INFO/DEBUG 
 レベル変更を引き継いでも実行順に依存する。ログが無いことを検証する場合も、検査対象の
 レベルを明示し、意図せず低レベルの漏出を見逃す空虚な緑を避ける。
 
-MFA単発性能ITの補助観測は既存の計測区間外で採り、`[mfa-latency]` と同じpathKind・wall窓・PIDの `[mfa-resources]` にcurrent-thread CPU差分(ns)とJVM全体のGC回数・時間差分(ms)を記録する。採取窓はwall窓を外側から含み、未対応・無効・未取得は `-1`（0とは区別）とする。JMX設定・性能上限は変えない。CIでは別ファイル `mfa-resources.log` に回収し、shard0は既存case開始/終了行を利用してMFA中のみ1秒周期・最大240回、窓外は300秒周期の引数なし数値psを採る（監視は1秒待機の判定最大6000回・caseログ総読取1MiB。これは診断monitorの有限上限でありテスト上限時間は変更せず、採取上限到達は専用行へ明記する）。shard3の既存300秒観測は維持する。 shard5は初回即時・以後300秒待機で最大23回、最後の後は待機せず、psは5秒timeoutで未取得/非0を明記する（待機とtimeoutの合計上限6715秒、test/job上限は不変更）。psのtimeはプロセス累積・pcpuはlifetime平均・RSSは採取時点であり、既存class窓と時刻対応させても個別classへの厳密なCPU帰属やGC/DB原因を主張しない。
+MFA単発性能IT（AC-54）の合否は `PasswordEncoder#matches` の照合回数（8回ちょうど）で判定し、壁時計の閾値は持たない（CMP-261123-1434）。照合回数は `support/test/PasswordMatchCounter`（spring.factories の ContextCustomizerFactory で全テストコンテキストに一様・等価に載る計数ラッパー。呼び出しスレッド単位）で数え、`@MockitoSpyBean(PasswordEncoder)` は構成キーを1つ増やす（規約31のラチェット）ため使わない。所要時間は診断用に `[mfa-latency] pathKind=(all-mismatch|last-match) startEpochMillis=… endEpochMillis=… elapsedMillis=… pid=…`（上限値 `limitMillis` は出さない）として出力し、CIは `backend/scripts/run-ci-tests-with-observability.sh` の完全一致正規表現で `mfa-intervals.log` に回収する。出力形式を変えるときは収集側の正規表現を同時に直し、`backend/scripts/test_run_ci_observability_patterns.py`（出力側書式と収集側正規表現を実ファイルから突き合わせる）を緑にすること。補助観測は既存の計測区間外で採り、`[mfa-latency]` と同じpathKind・wall窓・PIDの `[mfa-resources]` にcurrent-thread CPU差分(ns)とJVM全体のGC回数・時間差分(ms)を記録する。採取窓はwall窓を外側から含み、未対応・無効・未取得は `-1`（0とは区別）とする。JMX設定・性能上限は変えない。CIでは別ファイル `mfa-resources.log` に回収し、shard0は既存case開始/終了行を利用してMFA中のみ1秒周期・最大240回、窓外は300秒周期の引数なし数値psを採る（監視は1秒待機の判定最大6000回・caseログ総読取1MiB。これは診断monitorの有限上限でありテスト上限時間は変更せず、採取上限到達は専用行へ明記する）。shard3の既存300秒観測は維持する。 shard5は初回即時・以後300秒待機で最大23回、最後の後は待機せず、psは5秒timeoutで未取得/非0を明記する（待機とtimeoutの合計上限6715秒、test/job上限は不変更）。psのtimeはプロセス累積・pcpuはlifetime平均・RSSは採取時点であり、既存class窓と時刻対応させても個別classへの厳密なCPU帰属やGC/DB原因を主張しない。
 
 ---
 
@@ -247,10 +247,10 @@ MockMvc は本プロジェクトで既に **196 ファイル・3531 箇所** で
 | 検査する契約 | 起動設定・経路 | 観測する実物 |
 |---|---|---|
 | 内部 Service・トランザクション・通知境界 | `AbstractMySqlIntegrationTest` の `MOCK` を継承。Service proxy / `TransactionTemplate` 経由 | 実 Bean・実 MySQL・実 commit / rollback。HTTPサーバーは不要 |
-| API契約・Securityフィルタの認可境界 | 同基底の `MOCK` + `@AutoConfigureMockMvc` | 実 Controller・DTO変換・実 Security フィルタ・実 MySQL。認可を検査するときは `addFilters=false` を使わない |
+| API契約・Securityフィルタの認可境界 | 同基底の `MOCK`（基底が `@AutoConfigureMockMvc` を持つので `MockMvc` を `@Autowired` するだけ。再宣言しない） | 実 Controller・DTO変換・実 Security フィルタ・実 MySQL。認可を検査するときは `addFilters=false` を使わない |
 | 実HTTPクライアントの往復・WebSocket/STOMP | `RANDOM_PORT`。共通MySQL構成を使う場合は同基底の WebEnvironment だけ上書き | 自動採番した実TCPへ接続し、実HTTP/接続/購読の契約を検査 |
 
-`MOCK` は WebEnvironment の名称であり、業務 Bean・DB・認可をモックへ置き換える指定ではない。TCPリスナーを起動せずに実 Bean と実DBを検査できる。内部試験や MockMvc 試験では `@SpringBootTest` を派生クラスで再宣言せず、基底設定を継承する。実TCP試験は必要な接続契約を Javadoc に記し、`@DirtiesContext(AFTER_CLASS)` で専用 context を閉じる。共通MySQL構成を使う実TCP試験では、WebEnvironment 以外の共通設定・MySQL singleton・外部依存設定を基底から継承する。既存の専用接続・複数ノード試験は必要な独立context・broker等の資源構成を保持する。試験種別の違いだけを理由に別フレームワークや新しい基底を増やさない。
+`MOCK` は WebEnvironment の名称であり、業務 Bean・DB・認可をモックへ置き換える指定ではない。TCPリスナーを起動せずに実 Bean と実DBを検査できる。内部試験や MockMvc 試験では `@SpringBootTest` を派生クラスで再宣言せず、基底設定を継承する。実TCP試験は必要な接続契約を Javadoc に記し、`@DirtiesContext(AFTER_CLASS)` で専用 context を閉じる。共通MySQL構成を使う実TCP試験では、WebEnvironment 以外の共通設定・MySQL singleton・外部依存設定を基底から継承する。既存の専用接続・複数ノード試験は必要な独立context・broker等の資源構成を保持する。試験種別の違いだけを理由に別フレームワークや新しい基底を増やさない。基底は `@AutoConfigureMockMvc`（addFilters=true）を持ち、MockMvc の有無で構成キー（context 数）を割らない。`addFilters=false` を宣言した派生だけが別キーになるので、認可を検査しない明確な理由があるときに限る（規約 31「基底の MockMvc 自動構成」・番人 `ContextOverrideCensusGuardTest`）。
 
 通知配送・AFTER_COMMIT の観測は §9.7 に従い、テスト全体を自動rollbackする `@Transactional` で包まず、fixtureを明示commitして所有行をcleanupする。TCPを起動したことやMockMvcを使ったことだけではcommit観測の代わりにならない。red確認では、起動・依存・fixtureの失敗と、受け入れ条件の実アサーション失敗を結果XML・原因連鎖で区別する。
 
@@ -519,8 +519,12 @@ Spring のテストコンテキストを使わない。通常の `test` はタ�
   1 回だけ全クラス分を実行する。
 - `archUnitTest`（archunit エンジン・`@AnalyzeClasses`）は専用ジョブではなく、通常の `test` タスクの
   依存タスク（`tasks.named<Test>("test") { dependsOn(archUnitTest, ...) }`）として、各 shard の
-  `test` 実行の一部として shard の絞り込み（タグ/クラスフィルタ）を継承したまま、Spring とは別の
-  `Test` タスク＝別 JVM で実行される。
+  `test` 実行の一部として shard 分割せず全ルールを、Spring とは別の `Test` タスク＝別 JVM で実解析する。
+  各 runner の XML を `scripts/verify_archunit_execution.py` で現 Java source の行頭 `@ArchTest` から
+  導出したクラス別件数に照合する。件数欠落、重複 case、failure/error/skip は失敗となる。
+  store のバイト同値だけを実行の証明とせず、実行後の Integrity 2 case と合わせて確認する。
+  `archUnitTest` は heap 4g・forkEvery=0・maxParallelForks=1 とし、全 compiled class の選別を
+  1 JVM にまとめる。通常 `test` の180 class毎のfork・parallelは維持し、mainと同じ8 shardに割り当てる。
 
 - `@Tag(ArchUnitTestTag.ARCHUNIT)` を付けた **junit-jupiter** のテストクラスは `archTest`（heap 3g・
   1 JVM）が走らせる。
@@ -919,6 +923,20 @@ public void dispatch() { ... }
 
 ---
 
+## 9.7a テストが `roles` へ書くときは `RoleSeedSupport` 経由のみ — 番人あり
+
+test プロファイルは Flyway seed（`V2.014__seed_roles.sql`）が入らず、各 IT が `roles` 行を自作する。`roles` は**コミットされるとクラスをまたいで残る**ため、あるテストが本物と異なる priority（例: `ADMIN=100`・`MEMBER=5`・全ロール `99`）を commit したままにすると、同じ JVM で後から走る IT の実効ロール解決（`AccessControlService.hasRoleOrAbove`）が崩れ、**順序依存で落ちる**（CMP-261125-0612 / CMP-261126-0906）。
+
+- `roles` 行は `RoleSeedSupport.ensureCanonical(em | jdbc, name)` で用意する。seed と同じ priority（`RolePriority`）で upsert し、**既存の誤った行も正準値へ直す**（`INSERT IGNORE` や「あれば何もしない」は誤った行を温存するので不可）。
+- JPA で作る場合も priority は `RolePriority.priority(...)` か `RoleSeedSupport.priorityOf(...)` で渡す。数値直書き・変数は不可。
+- `roleRepository.deleteAll()` のように他クラスの `roles` 行を消さない。自分が作った行だけ後始末する。
+
+番人 `RolesPriorityLiteralGuardTest` が `src/test` を走査し、`RoleSeedSupport` 以外の `INSERT [IGNORE] INTO roles` / `REPLACE INTO roles` / `UPDATE roles`（文字列連結・テキストブロック含む）と、DB を使うテストでの非正準 priority の `RoleEntity` 生成を拒否する（Mockito だけの単体テストは対象外）。
+
+**`KNOWN_VIOLATIONS`**: 未移行の既存違反を理由付きで登録する負債の一覧。新規テストは登録で逃げず `ensureCanonical` を使うこと。登録できるのは「クラスに `@Transactional` が付き、ロールバックされて `roles` が残らない」もの（`R_ROLLBACK`。クラスレベル `@Transactional` の有無を番人が検証する）と、汚染の再現を意図したもの（`R_POLLUTE`）に限る。移行したら必ず登録を外す（存在しない・違反していない登録は番人が拒否する）。commit される書き込みは登録せず移行すること。
+
+---
+
 ## 9.8 足軽 worktree の sparse 除外素材に依存するテスト
 
 足軽 worktree は cone モードの sparse checkout で牧場 PNG 素材（`backend/src/main/resources/ranch/approved` など。正本は `scripts/worktree-sparse-exclusions.json`）を展開しない。この素材（承認済み manifest・mapping JSON・PNG）を実体として読むテストは、**テスト単位（メソッドまたはクラス）に `@RequiresRanchApprovedAssets` を付ける**。
@@ -928,6 +946,10 @@ public void dispatch() { ... }
 - skip の理由には対象ディレクトリと「`node scripts/worktree-assets.mjs expand` で展開すれば実行される」旨が出る。
 - クラスごとの `@Disabled`、例外の握りつぶしは禁止。実素材に依存しない単位は分けて通常実行する（`src/test/resources` の合成素材で足りるなら合成素材を使う）。
 - 判定実装は `com.mannschaft.app.support.test.sparse.SparseExcludedAssets`、その単体テストは `SparseExcludedAssetsTest`。
+
+## 9.9 SecurityContext は共通拡張で自動クリアされる
+
+`SecurityContextClearExtension`（`com.mannschaft.app.common.testing`）が JUnit 5 の自動検出（`junit-platform.properties` と `META-INF/services/org.junit.jupiter.api.extension.Extension`）で全テストに効き、各テストの後（afterEach）とクラスの後（afterAll）に `SecurityContextHolder` と `TestSecurityContextHolder` を空にする。単体テストが `setAuthentication` したまま終わっても、同じ JVM の後続 Spring IT に認証が漏れない。そのため各テストで `clearContext()` を手書きする必要はない。beforeEach では消さないので、`@BeforeAll` で作った認証や `@WithMockUser` は従来どおり使える。
 
 ## 10. テストに関する禁止事項
 

@@ -106,10 +106,10 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
             for (String role : List.of("MEMBER", "ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN", "SUPPORTER")) {
                 Long actor = user(role);
                 actors.put(role, actor);
-                if (!role.equals("SYSTEM_ADMIN")) {
-                    MembershipTestHelper.insertMembership(em, actor, ScopeType.TEAM, teamId,
-                            role.equals("SUPPORTER") ? RoleKind.SUPPORTER : RoleKind.MEMBER);
-                }
+                // CMP-261125-2114: SYSTEM_ADMIN を特別扱いしないので、作成資格（業務条件）の検査は
+                // 「チームの在籍メンバーでもある SYSTEM_ADMIN」で行う（在籍が無ければ部外者として 404 で資格検査に届かない）。
+                MembershipTestHelper.insertMembership(em, actor, ScopeType.TEAM, teamId,
+                        role.equals("SUPPORTER") ? RoleKind.SUPPORTER : RoleKind.MEMBER);
                 if (List.of("ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN").contains(role)) {
                     MembershipTestHelper.insertUserRole(em, actor, role,
                             role.equals("SYSTEM_ADMIN") ? null : teamId, null);
@@ -244,8 +244,33 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
         assertConcurrentChangeRejected(ConcurrentChange.DELETE_SLOT, 404, "SHIFT_002");
     }
 
+    @Test
+    void 親スケジュールだけ削除済みでも枠不在と同じ404で全列件数不変() throws Exception {
+        Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[" + actors.get("MEMBER") + "]");
+        inTx(() -> {
+            schedules.findById(slots.findById(slotId).orElseThrow().getScheduleId()).orElseThrow()
+                    .softDelete(LocalDateTime.now());
+            return null;
+        });
+        for (String role : List.of("MEMBER", "ADMIN", "SYSTEM_ADMIN", "OTHER_TEAM_ADMIN")) {
+            Map<String, String> before = snapshot();
+            var absent = create(actors.get(role), Long.MAX_VALUE).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_002")).andReturn().getResponse();
+            var deleted = create(actors.get(role), slotId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_002")).andReturn().getResponse();
+            assertThat(mapper.readTree(deleted.getContentAsString()).get("error"))
+                    .isEqualTo(mapper.readTree(absent.getContentAsString()).get("error"));
+            assertThat(snapshot()).isEqualTo(before);
+        }
+    }
+
+    @Test
+    void 親削除がロックを先取したらcommit後は枠不在404で申請を保存しない() throws Exception {
+        assertConcurrentChangeRejected(ConcurrentChange.DELETE_SCHEDULE, 404, "SHIFT_002");
+    }
+
     /** 親行を先に確保する既存更新経路との競合の種類。 */
-    private enum ConcurrentChange { ASSIGNMENT, UNPUBLISH, DELETE_SLOT }
+    private enum ConcurrentChange { ASSIGNMENT, UNPUBLISH, DELETE_SLOT, DELETE_SCHEDULE }
 
     private void assertConcurrentChangeRejected(ConcurrentChange change, int expectedStatus, String code) throws Exception {
         Long actor = actors.get("MEMBER");
@@ -256,7 +281,9 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
         try (var executor = Executors.newFixedThreadPool(2)) {
             var writer = executor.submit(() -> inTx(() -> {
                 ShiftScheduleEntity schedule = schedules.findByIdForUpdate(scheduleId).orElseThrow();
-                if (change == ConcurrentChange.UNPUBLISH) {
+                if (change == ConcurrentChange.DELETE_SCHEDULE) {
+                    schedule.softDelete(LocalDateTime.now());
+                } else if (change == ConcurrentChange.UNPUBLISH) {
                     schedule.startAdjusting();
                 } else if (change == ConcurrentChange.DELETE_SLOT) {
                     slots.softDeleteById(slotId);
@@ -390,8 +417,10 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
     }
 
     private Long team(String label) {
+        // CMP-261124-0159: サポーターが在籍するチームは公開側にする（F00 §20.1 不変条件「非公開チームにサポーターは在籍しない」）。
+        // 非公開チームの在籍サポーターへの応答（不在と同一の 404。AC-0159-94）は ScopeConcealingAccessGateMembersOnlyCapTest が固定する。
         Long id = teams.save(TeamEntity.builder().slug("swap-" + UUID.randomUUID().toString().substring(0, 20))
-                .name(label).visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE).supporterEnabled(true).build()).getId();
+                .name(label).visibility(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE).supporterEnabled(true).build()).getId();
         teamIds.add(id);
         return id;
     }

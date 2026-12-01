@@ -5,6 +5,8 @@ import type {
   ShiftRequestSummaryResponse,
   CreateShiftScheduleRequest,
 } from '~/types/shift'
+import { toLocalDateTimeString } from '~/utils/localDate'
+import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -22,9 +24,6 @@ const showGuide = ref(false)
 // =====================================================
 const selectedTeamId = ref<number | null>(null)
 
-/** シフトを参照できない所属ロール（BE が 403 にする側）。 */
-const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
-
 /**
  * チーム選択セレクトの選択肢＝「自分が所属し、かつシフトを参照できるチーム」。
  *
@@ -38,38 +37,32 @@ const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
  * BE の ShiftScheduleService#checkTeamReadAccess が持ち、
  *   - membership が無い（純 GUEST は user_roles 由来で membership を持たない）→ isMember false で 403
  *   - membership の role_kind が SUPPORTER → isSupporter true で 403
- * となる。よって SUPPORTER / GUEST を除いた集合が BE の許可境界と一致する
- * （memberships.role_kind は MEMBER / SUPPORTER の2値。GUEST は user_roles 側の権限ロール）。
+ * となる。そこで SUPPORTER / GUEST を除く（memberships.role_kind は MEMBER / SUPPORTER の2値。
+ * GUEST は user_roles 側の権限ロール）。ただし /me/teams の role は強い方の一つだけを返すため、
+ * BE の判定と完全には一致せず、緩い方向にずれる残差がある（詳細は utils/shiftTeamRole.ts）。
  *
  * 絞らないと「選択肢には出るのに、選ぶと一覧取得が 403 で失敗する」組み合わせが生じる。
  * 同じ集合のズレは CalendarLayerService の Javadoc にも
  * 「GET /me/teams の一覧には出るのに色を設定すると 403」という前例として記録されている。
  */
-const selectableTeams = computed(() =>
-  teamStore.myTeams.filter((t) => !SHIFT_UNREADABLE_ROLES.includes(t.role)),
-)
+const selectableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
 
-/** ADMIN / SYSTEM_ADMIN / DEPUTY_ADMIN のチーム（シフト表の作成・編集権限あり。canManage 専用） */
-const manageableTeams = computed(() =>
-  teamStore.myTeams.filter(
-    (t) => t.role === 'ADMIN' || t.role === 'SYSTEM_ADMIN' || t.role === 'DEPUTY_ADMIN',
-  ),
+// CMP-261125-2114: 作成・編集の権限は、選択中のチームでの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ
+// （BE: ShiftManageAccessGate）。希望サマリー（提出状況）の閲覧は、これに加えて閲覧切替が ON の副管理者にも許される。
+// 判定は useShiftPermission に集約する。一覧の ADMIN 系ロール（myTeams の role）では判定しない。
+const selectedTeamSlug = computed(
+  () => teamStore.myTeams.find(tm => tm.id === selectedTeamId.value)?.slug ?? null,
 )
-
-const canManage = computed(() => {
-  if (!selectedTeamId.value) return false
-  return manageableTeams.value.some((t) => t.id === selectedTeamId.value)
-})
+const { canManageShift: canManage, canViewShift, isDeputyWithoutManage, isScopeAdmin, loadPermissions } = useShiftPermission(selectedTeamSlug, { autoLoad: false })
 
 // =====================================================
 // フィルタ
 // =====================================================
-const statusFilter = ref<ShiftScheduleStatus | ''>('')
+const statusFilter = ref<ShiftScheduleStatus | null>(null)
 const fromDate = ref('')
 const toDate = ref('')
 
 const statusOptions = computed(() => [
-  { label: t('shift.status.all'), value: '' },
   { label: t('shift.status.draft'), value: 'DRAFT' as ShiftScheduleStatus },
   { label: t('shift.status.collecting'), value: 'COLLECTING' as ShiftScheduleStatus },
   { label: t('shift.status.adjusting'), value: 'ADJUSTING' as ShiftScheduleStatus },
@@ -98,16 +91,24 @@ async function load() {
       fromDate.value || undefined,
       toDate.value || undefined,
     )
-    // サマリーを並列取得
-    const summaryEntries = await Promise.allSettled(
-      schedules.value.map(async (s) => {
-        const summary = await getRequestSummary(s.id)
-        return { id: s.id, summary }
-      }),
-    )
+    // サマリー（提出状況）は BE が管理者の閲覧専用のため、閲覧できる人のときだけ取得する（会員で 403 を出さない）。
+    // 権限の取得失敗は「権限なし」に倒して握りつぶさず、通知する。
+    const perm = await loadPermissions()
+    if (!perm.ok) handleApiError(perm.error)
+    const summaryEntries = perm.ok && canViewShift.value
+      ? await Promise.allSettled(
+        schedules.value.map(async (s) => {
+          const summary = await getRequestSummary(s.id)
+          return { id: s.id, summary }
+        }),
+      )
+      : []
     summaryMap.value = new Map(
       summaryEntries
-        .filter((r): r is PromiseFulfilledResult<{ id: number; summary: ShiftRequestSummaryResponse }> => r.status === 'fulfilled')
+        .filter(
+          (r): r is PromiseFulfilledResult<{ id: number; summary: ShiftRequestSummaryResponse }> =>
+            r.status === 'fulfilled',
+        )
         .map((r) => [r.value.id, r.value.summary]),
     )
   } catch (error) {
@@ -136,7 +137,7 @@ interface CreateForm {
   title: string
   startDate: string
   endDate: string
-  requestDeadline: string
+  requestDeadline: Date | null
   note: string
 }
 
@@ -144,27 +145,87 @@ const createForm = ref<CreateForm>({
   title: '',
   startDate: '',
   endDate: '',
-  requestDeadline: '',
+  requestDeadline: null,
   note: '',
 })
 
+// 締切 DatePicker の手入力検証（不正入力は黙って空にせず、エラー表示して送信を止める）
+const deadlineInvalid = ref(false)
+// カレンダー選択直前の値（日付だけ選んだ初回かを判定する）
+let deadlineBeforeSelect: Date | null = null
+const DEADLINE_TEXT = /^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?$/
+
+/** 手入力文字列が実在する日時なら true（空は「締切なし」で有効）。 */
+function isValidDeadlineText(text: string): boolean {
+  const trimmed = text.trim()
+  if (trimmed === '') return true
+  const m = DEADLINE_TEXT.exec(trimmed)
+  if (!m) return false
+  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4] ?? '0', m[5] ?? '0'].map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ]
+  if (h > 23 || mi > 59) return false
+  const date = new Date(y, mo - 1, d, h, mi)
+  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d
+}
+
+function onDeadlineTextInput(text: string) {
+  deadlineInvalid.value = !isValidDeadlineText(text)
+}
+
+function onDeadlineInput(event: Event) {
+  onDeadlineTextInput((event.target as HTMLInputElement | null)?.value ?? '')
+}
+
+function onDeadlineBlur(event: { value?: string }) {
+  onDeadlineTextInput(event.value ?? '')
+}
+
+function onDeadlineUpdate(value: Date | Date[] | (Date | null)[] | null | undefined) {
+  deadlineBeforeSelect = createForm.value.requestDeadline
+  createForm.value.requestDeadline = value instanceof Date ? value : null
+  deadlineInvalid.value = false
+}
+
+/** 日付だけ選んだ初回は、現在時刻ではなくその日の終わり（23:59）を既定にする。 */
+function onDeadlineDateSelect(value: Date) {
+  if (deadlineBeforeSelect === null && value instanceof Date) {
+    const d = new Date(value.getFullYear(), value.getMonth(), value.getDate(), 23, 59)
+    createForm.value.requestDeadline = d
+  }
+}
+
 async function handleCreate() {
-  if (!selectedTeamId.value || !createForm.value.title || !createForm.value.startDate || !createForm.value.endDate) {
+  if (deadlineInvalid.value) return
+  if (
+    !selectedTeamId.value ||
+    !createForm.value.title ||
+    !createForm.value.startDate ||
+    !createForm.value.endDate
+  ) {
     return
   }
+  if (creating.value) return
   creating.value = true
   try {
     const payload: CreateShiftScheduleRequest = {
       title: createForm.value.title.trim(),
       startDate: createForm.value.startDate,
       endDate: createForm.value.endDate,
-      requestDeadline: createForm.value.requestDeadline || undefined,
+      requestDeadline: createForm.value.requestDeadline
+        ? toLocalDateTimeString(createForm.value.requestDeadline)
+        : undefined,
       note: createForm.value.note.trim() || undefined,
     }
     await createSchedule(String(selectedTeamId.value), payload)
     success(t('shift.index.createSuccess'))
     showCreateDialog.value = false
-    createForm.value = { title: '', startDate: '', endDate: '', requestDeadline: '', note: '' }
+    createForm.value = { title: '', startDate: '', endDate: '', requestDeadline: null, note: '' }
+    deadlineInvalid.value = false
     await load()
   } catch (error) {
     handleApiError(error)
@@ -187,10 +248,16 @@ function openDetail(scheduleId: number) {
           v-if="canManage"
           icon="pi pi-plus"
           :label="t('shift.index.createNew')"
+          class="min-h-11 min-w-11"
           @click="showCreateDialog = true"
         />
       </template>
     </PageHeader>
+
+    <!-- MANAGE_SHIFTS を持たない副管理者には、操作できない理由を示す -->
+    <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy" />
+    <!-- 管理者が最初に開く画面。副管理者への権限付与の手順を告知する（閉じられる） -->
+    <ShiftManageNotice v-else-if="isScopeAdmin" variant="admin" :team-slug="selectedTeamSlug" />
 
     <!-- フィルタバー -->
     <div class="mb-6 flex flex-wrap items-center gap-3">
@@ -210,6 +277,9 @@ function openDetail(scheduleId: number) {
         :options="statusOptions"
         option-label="label"
         option-value="value"
+        show-clear
+        :placeholder="t('shift.status.all')"
+        :aria-label="t('shift.index.statusFilterLabel')"
         class="min-w-[140px] field-bordered"
       />
 
@@ -218,14 +288,16 @@ function openDetail(scheduleId: number) {
         v-model="fromDate"
         type="date"
         :placeholder="t('shift.index.fromDate')"
-        class="w-36 field-bordered"
+        :aria-label="t('shift.index.fromDate')"
+        class="w-40 min-w-[9.5rem] field-bordered"
       />
       <span class="text-surface-400">〜</span>
       <InputText
         v-model="toDate"
         type="date"
         :placeholder="t('shift.index.toDate')"
-        class="w-36 field-bordered"
+        :aria-label="t('shift.index.toDate')"
+        class="w-40 min-w-[9.5rem] field-bordered"
       />
       <Button
         icon="pi pi-search"
@@ -267,32 +339,65 @@ function openDetail(scheduleId: number) {
       <div class="flex flex-col gap-4">
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formTitle') }}</label>
-          <InputText v-model="createForm.title" class="w-full" :placeholder="t('shift.index.formTitlePlaceholder')" />
+          <InputText
+            v-model="createForm.title"
+            class="min-h-11 w-full text-base"
+            :placeholder="t('shift.index.formTitlePlaceholder')"
+          />
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formStart') }}</label>
-            <InputText v-model="createForm.startDate" type="date" class="w-full" />
+            <InputText
+              v-model="createForm.startDate"
+              type="date"
+              class="min-h-11 w-full text-base"
+            />
           </div>
           <div>
             <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formEnd') }}</label>
-            <InputText v-model="createForm.endDate" type="date" class="w-full" />
+            <InputText v-model="createForm.endDate" type="date" class="min-h-11 w-full text-base" />
           </div>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formDeadline') }}</label>
-          <InputText v-model="createForm.requestDeadline" type="date" class="w-full" />
+          <DatePicker
+            :model-value="createForm.requestDeadline"
+            date-format="yy/mm/dd"
+            show-time
+            hour-format="24"
+            class="w-full"
+            input-class="min-h-11 text-base"
+            :invalid="deadlineInvalid"
+            @update:model-value="onDeadlineUpdate"
+            @date-select="onDeadlineDateSelect"
+            @input="onDeadlineInput"
+            @blur="onDeadlineBlur"
+          />
+          <small v-if="deadlineInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
+            t('shift.index.formDeadlineInvalid')
+          }}</small>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formNote') }}</label>
-          <InputText v-model="createForm.note" class="w-full" :placeholder="t('shift.index.formNotePlaceholder')" />
+          <InputText
+            v-model="createForm.note"
+            class="min-h-11 w-full text-base"
+            :placeholder="t('shift.index.formNotePlaceholder')"
+          />
         </div>
       </div>
       <template #footer>
-        <Button :label="t('common.cancel')" text @click="showCreateDialog = false" />
         <Button
-          :label="t('common.create')"
+          :label="t('common.cancel')"
+          class="min-h-11 min-w-11"
+          text
+          @click="showCreateDialog = false"
+        />
+        <Button
+          :label="t('button.create')"
           icon="pi pi-check"
+          class="min-h-11 min-w-11"
           :loading="creating"
           :disabled="!createForm.title || !createForm.startDate || !createForm.endDate"
           @click="handleCreate"

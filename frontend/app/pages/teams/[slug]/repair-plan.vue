@@ -12,6 +12,7 @@ const teamSlug = computed(() => String(route.params.slug))
 const { getTimeline } = useRepairPlanTimelineApi()
 const { listKanbans, createKanban, moveCard } = useRepairPlanKanbanApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const { formatDate, userTimezone } = useDatetime()
 const { isAdminOrDeputy, isAdmin, loadPermissions } = useRoleAccess('team', teamSlug)
 
@@ -73,7 +74,9 @@ async function loadTimeline() {
       yearFrom: yearFrom.value,
       yearTo: yearTo.value,
     })
-  } catch {
+  } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     notification.error(t('repair_plan.timeline.no_data'))
   } finally {
     timelineLoading.value = false
@@ -86,7 +89,7 @@ async function loadKanbans() {
   try {
     kanbans.value = await listKanbans('teams', teamSlug.value, organizationId.value)
   } catch {
-    notification.error(t('common.fetch_failed'))
+    notification.error(t('tournament.submission.error_load'))
   } finally {
     kanbanLoading.value = false
   }
@@ -133,7 +136,7 @@ async function handleCreateKanban() {
     await loadKanbans()
     notification.success(t('repair_plan.kanban.created'))
   } catch {
-    notification.error(t('common.save_failed'))
+    notification.error(t('memberProfile.saveFailed'))
   }
 }
 
@@ -148,7 +151,7 @@ async function handleCardMoved(cardId: string, newStage: KanbanStage) {
     const refreshed = updated.find((k) => k.id === selectedKanban.value!.id)
     if (refreshed) selectedKanban.value = refreshed
   } catch {
-    notification.error(t('common.save_failed'))
+    notification.error(t('memberProfile.saveFailed'))
   }
 }
 

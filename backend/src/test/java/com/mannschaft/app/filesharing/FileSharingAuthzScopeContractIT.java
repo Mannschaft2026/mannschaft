@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing;
 
 import com.mannschaft.app.common.storage.PresignedUploadResult;
+import static com.mannschaft.app.support.JsonLongIdMatchers.hasLongId;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
@@ -108,6 +109,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("F05.5 ファイル共有 認可契約テスト")
 class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired
+    private com.mannschaft.app.common.token.SecretTokenVault vault;
 
     @Autowired
     private MockMvc mockMvc;
@@ -277,11 +281,12 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     class ListLinks {
 
         @Test
-        @DisplayName("FileLinkController#listLinks: 未認証はチームファイルの公開リンク一覧に到達しない（403）")
-        void 未認証は到達しない() throws Exception {
+        @DisplayName("FileLinkController#listLinks: 未認証はチームファイルの公開リンク一覧に到達しない（401）")
+        void 未認証は401() throws Exception {
+            // Controller 前段ガードが SecurityUtils#getCurrentUserId を呼ぶため、未認証は COMMON_000 → 401（createLink と同じ）
             SecurityContextHolder.clearContext();
             mockMvc.perform(get("/api/v1/files/{fileId}/links", teamOpenFileId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isUnauthorized());
         }
 
         @Test
@@ -479,7 +484,10 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/shared-links/{token}/access", personalLinkToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.id").value(personalFileId.intValue()));
+                    .andExpect(jsonPath("$.data.name").exists())
+                    .andExpect(jsonPath("$.data.fileKey").doesNotExist())
+                    .andExpect(jsonPath("$.data.createdBy").doesNotExist())
+                    .andExpect(jsonPath("$.data.id").doesNotExist());
         }
     }
 
@@ -552,7 +560,7 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(get("/api/v1/files/{fileId}/stars/me", teamOpenFileId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data[*].fileId", hasItem(teamOpenFileId.intValue())))
-                    .andExpect(jsonPath("$.data[*].userId", not(hasItem(personalOwnerId.intValue()))));
+                    .andExpect(jsonPath("$.data[*].userId", not(hasLongId(personalOwnerId))));
         }
     }
 
@@ -892,7 +900,7 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                           String passwordHash, boolean active, Long createdBy) {
         SharedFileLinkEntity.SharedFileLinkEntityBuilder<?, ?> builder = SharedFileLinkEntity.builder()
                 .fileId(fileId)
-                .token(token)
+                .tokenHash(vault.hash(token))
                 .expiresAt(expiresAt)
                 .active(active)
                 .createdBy(createdBy);

@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
+import { reissueSignageToken } from '~/utils/signageTokenReissue'
 import type {
   SignageScreen,
   SignageSlot,
@@ -13,7 +14,7 @@ import type {
 
 const props = defineProps<{
   scopeType: 'TEAM' | 'ORGANIZATION'
-  scopeId: string
+  scopeId: number
 }>()
 
 const {
@@ -29,6 +30,7 @@ const {
   deleteToken,
   sendEmergency,
 } = useSignageApi()
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
 
@@ -40,11 +42,19 @@ const screenNamePlaceholder = computed(() =>
 // --- State ---
 const screens = ref<SignageScreen[]>([])
 const loadingScreens = ref(false)
+const screensError = shallowRef<unknown>(null)
 const selectedScreen = ref<SignageScreen | null>(null)
 const slots = ref<SignageSlot[]>([])
 const loadingSlots = ref(false)
+const slotsError = shallowRef<unknown>(null)
 const tokens = ref<SignageToken[]>([])
 const loadingTokens = ref(false)
+const tokensError = shallowRef<unknown>(null)
+const newTokenName = ref('')
+const issuingToken = ref(false)
+// 発行直後にだけ保持する平文トークン。画面のメモリ上だけで扱い、ダイアログを閉じたら破棄する（保存領域には書かない）。
+const issuedPlaintext = ref<string | null>(null)
+const showIssuedDialog = ref(false)
 const showDetailPanel = ref(false)
 
 // Dialog state
@@ -60,40 +70,40 @@ const emergencyMessage = ref('')
 const sendingEmergency = ref(false)
 
 // --- Constants ---
-const LAYOUT_OPTIONS: { label: string; value: SignageLayout }[] = [
-  { label: 'フルスクリーン', value: 'FULLSCREEN' },
-  { label: '水平分割', value: 'SPLIT_HORIZONTAL' },
-  { label: '垂直分割', value: 'SPLIT_VERTICAL' },
-  { label: '4分割', value: 'QUAD' },
-]
+const LAYOUT_OPTIONS = computed<{ label: string; value: SignageLayout }[]>(() => [
+  { label: t('signage.layout.landscape'), value: 'LANDSCAPE' },
+  { label: t('signage.layout.portrait'), value: 'PORTRAIT' },
+  { label: t('signage.layout.standard'), value: 'STANDARD' },
+])
 
 const TRANSITION_OPTIONS: { label: string; value: SignageTransition }[] = [
   { label: 'なし', value: 'NONE' },
   { label: 'フェード', value: 'FADE' },
   { label: 'スライド', value: 'SLIDE' },
-  { label: 'ズーム', value: 'ZOOM' },
 ]
 
-const SLOT_TYPE_OPTIONS: { label: string; value: SignageSlotType }[] = [
-  { label: '画像', value: 'IMAGE' },
-  { label: '動画', value: 'VIDEO' },
-  { label: 'URL', value: 'URL' },
+const SLOT_TYPE_OPTIONS = computed<{ label: string; value: SignageSlotType }[]>(() => [
   { label: 'お知らせ', value: 'ANNOUNCEMENT' },
   { label: 'スケジュール', value: 'SCHEDULE' },
+  { label: t('signage.slotType.activityHighlight'), value: 'ACTIVITY_HIGHLIGHT' },
+  { label: t('signage.slotType.ranking'), value: 'RANKING' },
+  { label: t('signage.slotType.freeText'), value: 'FREE_TEXT' },
+  { label: t('signage.slotType.freeImage'), value: 'FREE_IMAGE' },
   { label: '天気', value: 'WEATHER' },
-]
+  { label: t('signage.slotType.clock'), value: 'CLOCK' },
+])
 
 // --- Zod schemas ---
 const screenSchema = z.object({
   name: z.string().min(1, '画面名は必須です').max(100, '100文字以内で入力してください'),
   description: z.string().max(500, '500文字以内').optional(),
-  layout: z.enum(['FULLSCREEN', 'SPLIT_HORIZONTAL', 'SPLIT_VERTICAL', 'QUAD']),
+  layout: z.enum(['LANDSCAPE', 'PORTRAIT', 'STANDARD']),
   defaultSlideDuration: z
     .number({ error: (issue) => issue.input === undefined ? undefined : '数値を入力してください' })
     .int()
     .min(1, '1秒以上を指定してください')
     .max(3600, '3600秒以内で指定してください'),
-  transitionEffect: z.enum(['NONE', 'FADE', 'SLIDE', 'ZOOM']),
+  transitionEffect: z.enum(['NONE', 'FADE', 'SLIDE']),
 })
 
 type ScreenForm = z.infer<typeof screenSchema>
@@ -109,7 +119,7 @@ const {
   initialValues: {
     name: '',
     description: '',
-    layout: 'FULLSCREEN',
+    layout: 'LANDSCAPE',
     defaultSlideDuration: 10,
     transitionEffect: 'FADE',
   },
@@ -122,7 +132,10 @@ const [screenDuration, screenDurationAttrs] = defineScreenField('defaultSlideDur
 const [screenTransition, screenTransitionAttrs] = defineScreenField('transitionEffect')
 
 const slotSchema = z.object({
-  slotType: z.enum(['IMAGE', 'VIDEO', 'URL', 'ANNOUNCEMENT', 'SCHEDULE', 'WEATHER']),
+  slotType: z.enum([
+    'ANNOUNCEMENT', 'SCHEDULE', 'ACTIVITY_HIGHLIGHT', 'RANKING',
+    'FREE_TEXT', 'FREE_IMAGE', 'WEATHER', 'CLOCK',
+  ]),
   contentSourceId: z.string().optional(),
   durationSeconds: z
     .number({ error: (issue) => issue.input === undefined ? undefined : '数値を入力してください' })
@@ -157,10 +170,12 @@ const [slotDisplayCondition, slotDisplayConditionAttrs] = defineSlotField('displ
 // --- Data loading ---
 async function loadScreens() {
   loadingScreens.value = true
+  screensError.value = null
   try {
     const res = await getScreens(props.scopeType, props.scopeId)
     screens.value = res.data
-  } catch {
+  } catch (error) {
+    screensError.value = error
     showError('サイネージ画面一覧の取得に失敗しました')
   } finally {
     loadingScreens.value = false
@@ -169,10 +184,12 @@ async function loadScreens() {
 
 async function loadSlots(screenId: number) {
   loadingSlots.value = true
+  slotsError.value = null
   try {
     const res = await getSlots(screenId)
     slots.value = res.data
-  } catch {
+  } catch (error) {
+    slotsError.value = error
     showError('スロット一覧の取得に失敗しました')
   } finally {
     loadingSlots.value = false
@@ -181,10 +198,12 @@ async function loadSlots(screenId: number) {
 
 async function loadTokens(screenId: number) {
   loadingTokens.value = true
+  tokensError.value = null
   try {
     const res = await getTokens(screenId)
     tokens.value = res.data
-  } catch {
+  } catch (error) {
+    tokensError.value = error
     showError('トークン一覧の取得に失敗しました')
   } finally {
     loadingTokens.value = false
@@ -310,34 +329,63 @@ async function handleDeleteSlot(slot: SignageSlot) {
 }
 
 // --- Token actions ---
+/** 発行応答の平文から表示用 URL を組み立ててダイアログへ渡す（以後サーバーからは取得できない）。 */
+function showIssued(plaintext: string) {
+  issuedPlaintext.value = plaintext
+  showIssuedDialog.value = true
+}
+
+/** ダイアログを閉じたら平文を破棄する（二度と表示できない）。 */
+function onIssuedVisibleChange(open: boolean) {
+  showIssuedDialog.value = open
+  if (!open) issuedPlaintext.value = null
+}
+
 async function handleIssueToken() {
   if (!selectedScreen.value) return
+  const name = newTokenName.value.trim()
+  if (!name) {
+    showError(t('secret_token.signage.name_required'))
+    return
+  }
+  issuingToken.value = true
   try {
-    await issueToken(selectedScreen.value.id)
-    success('トークンを発行しました')
+    const res = await issueToken(selectedScreen.value.id, { name })
+    newTokenName.value = ''
+    success(t('secret_token.signage.issue_success'))
+    showIssued(res.data.token)
     await loadTokens(selectedScreen.value.id)
   } catch {
-    showError('トークンの発行に失敗しました')
+    showError(t('secret_token.signage.issue_failed'))
+  } finally {
+    issuingToken.value = false
+  }
+}
+
+/** 再発行: 同じ端末名で新規発行し、旧トークンを無効化する。無効化に失敗したら新規は発行済みと明示する。 */
+async function handleReissueToken(token: SignageToken) {
+  if (!selectedScreen.value) return
+  if (!confirm(t('secret_token.signage.reissue_confirm'))) return
+  const screenId = selectedScreen.value.id
+  try {
+    const result = await reissueSignageToken(token, body => issueToken(screenId, body), deleteToken)
+    showIssued(result.plaintext)
+    if (result.revokeFailed) showError(t('secret_token.signage.reissue_revoke_failed'))
+    else success(t('secret_token.signage.reissue_success'))
+    await loadTokens(screenId)
+  } catch {
+    showError(t('secret_token.signage.reissue_failed'))
   }
 }
 
 async function handleDeleteToken(token: SignageToken) {
-  if (!confirm('このトークンを削除しますか？')) return
+  if (!confirm(t('secret_token.signage.revoke_confirm'))) return
   try {
     await deleteToken(token.id)
-    success('トークンを削除しました')
+    success(t('secret_token.signage.revoke_success'))
     if (selectedScreen.value) await loadTokens(selectedScreen.value.id)
   } catch {
-    showError('トークンの削除に失敗しました')
-  }
-}
-
-async function copyToken(tokenStr: string) {
-  try {
-    await navigator.clipboard.writeText(tokenStr)
-    success('トークンをコピーしました')
-  } catch {
-    showError('コピーに失敗しました')
+    showError(t('secret_token.signage.revoke_failed'))
   }
 }
 
@@ -365,11 +413,11 @@ async function handleSendEmergency() {
 
 // --- Helpers ---
 function getLayoutLabel(layout: string): string {
-  return LAYOUT_OPTIONS.find((o) => o.value === layout)?.label ?? layout
+  return LAYOUT_OPTIONS.value.find((o) => o.value === layout)?.label ?? layout
 }
 
 function getSlotTypeLabel(type: string): string {
-  return SLOT_TYPE_OPTIONS.find((o) => o.value === type)?.label ?? type
+  return SLOT_TYPE_OPTIONS.value.find((o) => o.value === type)?.label ?? type
 }
 
 onMounted(loadScreens)
@@ -383,6 +431,13 @@ onMounted(loadScreens)
     <div v-if="loadingScreens" class="flex justify-center py-10">
       <LoadingBounce />
     </div>
+
+    <DashboardErrorState
+      v-else-if="screensError"
+      :error="screensError"
+      :show-retry="true"
+      @retry="loadScreens"
+    />
 
     <div v-else>
       <div class="mb-4 flex justify-end">
@@ -499,6 +554,13 @@ onMounted(loadScreens)
             <LoadingBounce />
           </div>
 
+          <DashboardErrorState
+            v-else-if="slotsError"
+            :error="slotsError"
+            :show-retry="true"
+            @retry="loadSlots(selectedScreen.id)"
+          />
+
           <DataTable
             v-else
             :value="slots"
@@ -543,23 +605,41 @@ onMounted(loadScreens)
 
         <!-- Token section -->
         <section>
-          <div class="mb-2 flex items-center justify-between">
-            <h3 class="font-semibold">表示端末トークン</h3>
-            <Button
-              label="トークン発行"
-              icon="pi pi-key"
-              size="small"
-              severity="secondary"
-              @click="handleIssueToken"
-            />
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-semibold">{{ t('secret_token.signage.section') }}</h3>
+            <div class="flex items-center gap-2">
+              <InputText
+                v-model="newTokenName"
+                :placeholder="t('secret_token.signage.device_placeholder')"
+                :aria-label="t('secret_token.signage.device_name')"
+                size="small"
+                maxlength="100"
+              />
+              <Button
+                :label="t('secret_token.signage.issue')"
+                icon="pi pi-key"
+                size="small"
+                severity="secondary"
+                :loading="issuingToken"
+                @click="handleIssueToken"
+              />
+            </div>
           </div>
+          <p class="mb-2 text-xs text-surface-500">{{ t('secret_token.list.not_shown_hint') }}</p>
 
           <div v-if="loadingTokens" class="flex justify-center py-4">
             <LoadingBounce />
           </div>
 
+          <DashboardErrorState
+            v-else-if="tokensError"
+            :error="tokensError"
+            :show-retry="true"
+            @retry="loadTokens(selectedScreen.id)"
+          />
+
           <div v-else-if="tokens.length === 0" class="py-4 text-center text-sm text-surface-400">
-            トークンがありません
+            {{ t('secret_token.signage.empty') }}
           </div>
 
           <div v-else class="flex flex-col gap-2">
@@ -569,19 +649,25 @@ onMounted(loadScreens)
               class="flex items-center gap-2 rounded-lg border border-surface-200 p-3 dark:border-surface-700"
             >
               <div class="min-w-0 flex-1">
-                <p v-if="token.label" class="text-sm font-medium">{{ token.label }}</p>
-                <p class="truncate font-mono text-xs text-surface-500">{{ token.token }}</p>
-                <p v-if="token.lastSeenAt" class="mt-0.5 text-xs text-surface-400">
-                  最終接続: {{ formatDateTime(token.lastSeenAt) }}
+                <p class="text-sm font-medium">
+                  {{ token.name }}
+                  <span v-if="!token.isActive" class="ml-1 text-xs text-surface-400">
+                    ({{ t('secret_token.signage.inactive') }})
+                  </span>
+                </p>
+                <p class="mt-0.5 text-xs text-surface-400">
+                  {{ t('secret_token.list.created_at') }}: {{ formatDateTime(token.createdAt) }}
+                  / {{ t('secret_token.list.expires_at') }}:
+                  {{ token.expiredAt ? formatDateTime(token.expiredAt) : t('secret_token.signage.no_expiry') }}
                 </p>
               </div>
               <Button
-                icon="pi pi-copy"
+                :label="t('secret_token.list.reissue')"
+                icon="pi pi-refresh"
                 text
-                rounded
                 size="small"
                 severity="secondary"
-                @click="copyToken(token.token)"
+                @click="handleReissueToken(token)"
               />
               <Button
                 icon="pi pi-trash"
@@ -589,6 +675,7 @@ onMounted(loadScreens)
                 rounded
                 size="small"
                 severity="danger"
+                :aria-label="t('secret_token.signage.revoke_confirm')"
                 @click="handleDeleteToken(token)"
               />
             </div>
@@ -596,6 +683,16 @@ onMounted(loadScreens)
         </section>
       </div>
     </Dialog>
+
+    <!-- 発行直後にだけ平文の表示用リンクを見せる -->
+    <SecretIssuedDialog
+      v-if="issuedPlaintext"
+      :visible="showIssuedDialog"
+      :url="issuedPlaintext"
+      :value-label="t('secret_token.signage.token_label')"
+      :title="t('secret_token.signage.issued_title')"
+      @update:visible="onIssuedVisibleChange"
+    />
 
     <!-- Create / Edit screen dialog -->
     <Dialog

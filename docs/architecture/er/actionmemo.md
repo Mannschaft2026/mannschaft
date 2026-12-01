@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 4
+- テーブル数: 5
 - ビュー数: 0
 
 ## ER 図
@@ -11,6 +11,11 @@
 
 ```mermaid
 erDiagram
+    action_memo_daily_posts {
+        binary id PK
+        bigint user_id "ID参照"
+        bigint timeline_post_id "ID参照"
+    }
     action_memo_tag_links {
         bigint id PK
         bigint memo_id FK
@@ -26,6 +31,7 @@ erDiagram
         bigint related_todo_id "ID参照"
         bigint timeline_post_id "ID参照"
         bigint posted_team_id "ID参照"
+        bigint team_timeline_post_id "ID参照"
         bigint organization_id "ID参照"
     }
     user_action_memo_settings {
@@ -37,11 +43,14 @@ erDiagram
     timeline_posts
     todos
     users
+    timeline_posts ||..o{ action_memo_daily_posts : "ID参照(FKなし) timeline_post_id"
+    users ||..o{ action_memo_daily_posts : "ID参照(FKなし) user_id"
     action_memo_tags ||--o{ action_memo_tag_links : "tag_id"
     action_memos ||--o{ action_memo_tag_links : "memo_id"
     users ||..o{ action_memo_tags : "ID参照(FKなし) user_id"
     organizations |o..o{ action_memos : "ID参照(FKなし) organization_id"
     teams |o..o{ action_memos : "ID参照(FKなし) posted_team_id"
+    timeline_posts |o..o{ action_memos : "ID参照(FKなし) team_timeline_post_id"
     timeline_posts |o..o{ action_memos : "ID参照(FKなし) timeline_post_id"
     todos |o..o{ action_memos : "ID参照(FKなし) related_todo_id"
     users ||..o{ action_memos : "ID参照(FKなし) user_id"
@@ -56,6 +65,17 @@ erDiagram
 なし
 
 ## テーブル定義
+
+### `action_memo_daily_posts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） | UUIDv7 |
+| `user_id` | `bigint unsigned` | NO | （なし） | 所有ユーザー（users.id への ID 参照・FKなし） |
+| `memo_date` | `date` | NO | （なし） | 公開した行動日 |
+| `timeline_post_id` | `bigint unsigned` | NO | （なし） | その日の個人（PERSONAL）投稿の timeline_posts.id（ID 参照・FKなし） |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） | 作成した瞬間（UTC） |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） | 最後に投稿IDを更新した瞬間（UTC） |
 
 ### `action_memo_tag_links`
 
@@ -95,6 +115,7 @@ erDiagram
 | `completes_todo` | `tinyint(1)` | NO | `0` | related_todo_id の TODO を完了扱いにするフラグ |
 | `timeline_post_id` | `bigint unsigned` | YES | NULL | FK → timeline_posts。publish-daily 成功時のみ埋まる |
 | `posted_team_id` | `bigint unsigned` | YES | NULL | チームタイムラインに投稿済みの場合のチームID |
+| `team_timeline_post_id` | `bigint unsigned` | YES | NULL | チームタイムラインに投稿したチーム投稿のID（timeline_posts.id への ID 参照・FKなし）。NULL = 未投稿 |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `deleted_at` | `datetime` | YES | NULL | 論理削除日時 |

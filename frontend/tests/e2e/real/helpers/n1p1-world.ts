@@ -17,17 +17,24 @@ export const API = process.env.API_BASE_URL || 'http://localhost:8081'
 export const FE = process.env.BASE_URL || 'http://localhost:3017'
 export const PASSWORD = 'Passw0rd!2026'
 export const RUN = Date.now().toString(36)
+const MYSQL_CONTAINER = process.env.N1P1_MYSQL_CONTAINER || 'mannschaft-mysql'
+const MYSQL_DATABASE = process.env.N1P1_MYSQL_DATABASE || 'mannschaft'
+const VALKEY_CONTAINER = process.env.N1P1_VALKEY_CONTAINER || 'mannschaft-valkey'
 
-/** 共有開発 DB に SQL を流す（WSL2 の docker 経由）。結果はタブ区切り・ヘッダなし。 */
+/** 指定された（既定は共有開発）DB に SQL を流す。結果はタブ区切り・ヘッダなし。 */
 export function sql(statement: string): string {
-  const args = ['exec', '-i', 'mannschaft-mysql', 'mysql', '-uroot', '-proot', '--default-character-set=utf8mb4', '-N', '-B', 'mannschaft']
+  const args = [
+    'exec', '-i', MYSQL_CONTAINER, 'sh', '-c',
+    'MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-root}" exec mysql -uroot --default-character-set=utf8mb4 -N -B --database="$1"',
+    'mysql', MYSQL_DATABASE,
+  ]
   const file = process.platform === 'win32' ? 'wsl.exe' : 'docker'
   const fullArgs = process.platform === 'win32' ? ['-e', 'docker', ...args] : args
   return execFileSync(file, fullArgs, { input: statement, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 }).trim()
 }
 
 function valkeyDel(key: string): void {
-  const args = ['exec', 'mannschaft-valkey', 'valkey-cli', 'DEL', key]
+  const args = ['exec', VALKEY_CONTAINER, 'valkey-cli', 'DEL', key]
   if (process.platform === 'win32') execFileSync('wsl.exe', ['-e', 'docker', ...args], { stdio: 'pipe', timeout: 60_000 })
   else execFileSync('docker', args, { stdio: 'pipe', timeout: 60_000 })
 }
@@ -150,15 +157,16 @@ export interface AssetRecord {
   path: string
   owner: { email: string; password: string }
 }
-export function readAssets(): AssetRecord[] {
-  return existsSync(ASSET_FILE) ? (JSON.parse(readFileSync(ASSET_FILE, 'utf8')) as AssetRecord[]) : []
+// ledger を省略すると従来どおり n1p1 の台帳（ASSET_FILE）。別 spec は自前の台帳ファイルを渡して記録先を分ける。
+export function readAssets(ledger: string = ASSET_FILE): AssetRecord[] {
+  return existsSync(ledger) ? (JSON.parse(readFileSync(ledger, 'utf8')) as AssetRecord[]) : []
 }
-export function writeAssets(records: AssetRecord[]): void {
-  mkdirSync(path.dirname(ASSET_FILE), { recursive: true })
-  writeFileSync(ASSET_FILE, JSON.stringify(records, null, 2))
+export function writeAssets(records: AssetRecord[], ledger: string = ASSET_FILE): void {
+  mkdirSync(path.dirname(ledger), { recursive: true })
+  writeFileSync(ledger, JSON.stringify(records, null, 2))
 }
-export function recordAsset(label: string, deletePath: string, owner: Actor): void {
-  writeAssets([...readAssets(), { label, path: deletePath, owner: { email: owner.email, password: owner.password } }])
+export function recordAsset(label: string, deletePath: string, owner: Actor, ledger: string = ASSET_FILE): void {
+  writeAssets([...readAssets(ledger), { label, path: deletePath, owner: { email: owner.email, password: owner.password } }], ledger)
 }
 
 export interface Scope {
@@ -179,16 +187,16 @@ function uniqueSlug(prefix: string): string {
   return `${prefix}-${RUN}-${Math.random().toString(36).slice(2, 7)}`
 }
 
-export async function createOrg(owner: Actor, name: string, visibility = 'PUBLIC'): Promise<Scope> {
+export async function createOrg(owner: Actor, name: string, visibility = 'PUBLIC', ledger: string = ASSET_FILE): Promise<Scope> {
   const body = await must(owner, 'POST', '/api/v1/organizations', { slug: uniqueSlug('n1o'), name, visibility, orgType: 'ASSOCIATION' })
-  recordAsset(`org ${body.data.slug}`, `/api/v1/organizations/${body.data.slug}`, owner)
+  recordAsset(`org ${body.data.slug}`, `/api/v1/organizations/${body.data.slug}`, owner, ledger)
   await settleMemberPermissions(owner, 'ORGANIZATION', body.data.numericId)
   return { slug: body.data.slug, numericId: body.data.numericId, name }
 }
 
-export async function createTeam(owner: Actor, name: string, visibility = 'PUBLIC'): Promise<Scope> {
+export async function createTeam(owner: Actor, name: string, visibility = 'PUBLIC', ledger: string = ASSET_FILE): Promise<Scope> {
   const body = await must(owner, 'POST', '/api/v1/teams', { slug: uniqueSlug('n1t'), name, visibility })
-  recordAsset(`team ${body.data.slug}`, `/api/v1/teams/${body.data.slug}`, owner)
+  recordAsset(`team ${body.data.slug}`, `/api/v1/teams/${body.data.slug}`, owner, ledger)
   await settleMemberPermissions(owner, 'TEAM', body.data.numericId)
   return { slug: body.data.slug, numericId: body.data.numericId, name }
 }

@@ -38,6 +38,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,9 +62,9 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of())
-        );
+        var authentication = new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
+        authentication.setDetails(Map.of("jti", "controller-test-jti"));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
     }
 
     @AfterEach
@@ -370,7 +371,8 @@ class AuthControllerTest {
         void beginReauthenticate_targetsOnlyAuthenticatedUser() {
             var beginResponse = new com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse(
                     "reauth-challenge", "mannschaft.app", List.of("cred-id-1"), USER_ID, 300000L);
-            given(authWebAuthnService.beginReauthenticate(USER_ID)).willReturn(ApiResponse.of(beginResponse));
+            given(authWebAuthnService.beginReauthenticate(eq(USER_ID), anyString(), any()))
+                    .willReturn(ApiResponse.of(beginResponse));
 
             ResponseEntity<ApiResponse<com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse>> response =
                     authWebAuthnController.beginReauthenticate();
@@ -387,14 +389,14 @@ class AuthControllerTest {
                     "cred-id", "auth-data", "client-data", "signature", 7L);
             var completeResponse = new com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse(
                     java.time.OffsetDateTime.now().plusMinutes(5));
-            given(authWebAuthnService.completeReauthenticate(eq(USER_ID), eq(req)))
+            given(authWebAuthnService.completeReauthenticate(eq(USER_ID), anyString(), eq(req)))
                     .willReturn(ApiResponse.of(completeResponse));
 
             ResponseEntity<ApiResponse<com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse>> response =
                     authWebAuthnController.completeReauthenticate(req);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            verify(authWebAuthnService).completeReauthenticate(USER_ID, req);
+            verify(authWebAuthnService).completeReauthenticate(eq(USER_ID), anyString(), eq(req));
         }
     }
 
@@ -409,6 +411,12 @@ class AuthControllerTest {
         @Mock
         private AuthOAuthService authOAuthService;
 
+        @Mock
+        private com.mannschaft.app.auth.service.AuthOAuthLinkageConfirmService authOAuthLinkageConfirmService;
+
+        @Mock
+        private com.mannschaft.app.auth.service.AuthTokenService authTokenService;
+
         @InjectMocks
         private AuthOAuthController authOAuthController;
 
@@ -422,6 +430,8 @@ class AuthControllerTest {
             given(httpRequest.getHeader("X-Real-IP")).willReturn(null);
             given(httpRequest.getRemoteAddr()).willReturn("127.0.0.1");
             given(httpRequest.getHeader("User-Agent")).willReturn("Mozilla/5.0");
+            given(authTokenService.getAccessTokenExpirationSeconds()).willReturn(900L);
+            given(authTokenService.getRefreshTokenExpirationSeconds()).willReturn(604800L);
             org.mockito.Mockito.doReturn(ApiResponse.of(token))
                     .when(authOAuthService).loginWithOAuth(anyString(), anyString(), anyString(), anyString());
 
@@ -431,6 +441,10 @@ class AuthControllerTest {
 
             // Then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(response.getHeaders().get(org.springframework.http.HttpHeaders.SET_COOKIE))
+                    .hasSize(2)
+                    .anyMatch(c -> c.startsWith("access_token=oauth-access") && c.contains("Max-Age=900"))
+                    .anyMatch(c -> c.startsWith("refresh_token=refresh-token") && c.contains("Max-Age=604800"));
             verify(authOAuthService).loginWithOAuth(eq("GOOGLE"), eq("auth-code"), anyString(), anyString());
         }
 
@@ -439,16 +453,22 @@ class AuthControllerTest {
         void confirmOAuthLinkage_正常_200() {
             // Given
             TokenResponse token = new TokenResponse("link-access", "refresh-token", 3600);
+            HttpServletRequest httpRequest = mock(HttpServletRequest.class, withSettings().strictness(org.mockito.quality.Strictness.LENIENT));
+            given(httpRequest.getRemoteAddr()).willReturn("127.0.0.1");
+            given(httpRequest.getHeader("User-Agent")).willReturn("Mozilla/5.0");
+            given(authTokenService.getAccessTokenExpirationSeconds()).willReturn(900L);
+            given(authTokenService.getRefreshTokenExpirationSeconds()).willReturn(604800L);
             org.mockito.Mockito.doReturn(ApiResponse.of(token))
-                    .when(authOAuthService).confirmOAuthLinkage("link-token");
+                    .when(authOAuthLinkageConfirmService).confirmOAuthLinkage(eq("link-token"), anyString(), anyString());
 
             // When
             ResponseEntity<ApiResponse<?>> response =
-                    authOAuthController.confirmOAuthLinkage("link-token");
+                    authOAuthController.confirmOAuthLinkage("link-token", httpRequest);
 
             // Then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            verify(authOAuthService).confirmOAuthLinkage("link-token");
+            assertThat(response.getHeaders().get(org.springframework.http.HttpHeaders.SET_COOKIE)).hasSize(2);
+            verify(authOAuthLinkageConfirmService).confirmOAuthLinkage(eq("link-token"), anyString(), anyString());
         }
     }
 }
