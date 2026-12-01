@@ -24,12 +24,6 @@ final class ModuleRegistrationList {
         return parse(Files.readString(list, StandardCharsets.UTF_8), knownModules);
     }
 
-    static Set<String> readAt(Path repository, Path relativeList, String sha, Set<String> knownModules)
-            throws IOException {
-        validateSha(sha);
-        return parse(blob(repository, sha, relativeList.toString().replace('\\', '/')), knownModules);
-    }
-
     private static Set<String> parse(String content, Set<String> knownModules) {
         Set<String> result = new LinkedHashSet<>();
         for (String line : content.lines().toList()) {
@@ -64,7 +58,7 @@ final class ModuleRegistrationList {
         }
     }
 
-    static void requireAppendOnly(Path repository, Path relativeList, String eventName,
+    static Set<String> requireAppendOnly(Path repository, Path relativeList, String eventName,
             Path eventPayload, String headSha, Set<String> knownModules) throws IOException {
         validateSha(headSha);
         String list = relativeList.toString().replace('\\', '/');
@@ -74,7 +68,7 @@ final class ModuleRegistrationList {
                 throw new IllegalArgumentException("未対応イベント: " + eventName);
             }
             System.out.println("登録一覧の比較を省略（" + eventName + "）。HEAD構造とmodule gateは実施する。");
-            return;
+            return head;
         }
         JsonNode event = new ObjectMapper().readTree(Files.readString(eventPayload));
         String baseSha = switch (eventName) {
@@ -91,7 +85,7 @@ final class ModuleRegistrationList {
             if (!head.isEmpty()) {
                 throw new IllegalStateException("初回導入の登録一覧は空でなければならない");
             }
-            return;
+            return head;
         }
         Set<String> base = parse(blob(repository, baseSha, list), knownModules);
         Set<String> removed = new LinkedHashSet<>(base);
@@ -99,6 +93,7 @@ final class ModuleRegistrationList {
         if (!removed.isEmpty()) {
             throw new IllegalStateException("登録moduleの削除は禁止: " + removed);
         }
+        return head;
     }
 
     private static void validateSha(String sha) {

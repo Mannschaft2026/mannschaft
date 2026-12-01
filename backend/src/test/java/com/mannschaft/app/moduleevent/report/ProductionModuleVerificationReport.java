@@ -28,13 +28,12 @@ public final class ProductionModuleVerificationReport {
         var bridgePredicate = DescribedPredicate.<JavaClass>describe("transitional bridge",
                 javaClass -> javaClass.isAnnotatedWith(TransitionalBridge.class));
         var modules = ApplicationModules.of("com.mannschaft.app", bridgePredicate);
-        Set<String> known = modules.stream().map(module -> module.getName()).collect(Collectors.toSet());
+        Set<String> known = modules.stream().map(module -> module.getIdentifier().toString()).collect(Collectors.toSet());
         Path report = backend.resolve("build/test-results/archTest/modulith/production.txt");
         ModuleVerificationReport.write(modules, report);
         String payload = System.getenv("GITHUB_EVENT_PATH");
-        ModuleRegistrationList.requireAppendOnly(repository, relativeList, event,
+        Set<String> required = ModuleRegistrationList.requireAppendOnly(repository, relativeList, event,
                 payload == null ? null : Path.of(payload), head, known);
-        Set<String> required = ModuleRegistrationList.readAt(repository, relativeList, head, known);
         ModuleVerificationReport.writeAndRequire(modules, report, required);
     }
 

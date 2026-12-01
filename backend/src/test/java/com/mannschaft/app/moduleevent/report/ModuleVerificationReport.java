@@ -8,7 +8,6 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.modulith.core.ApplicationModules;
@@ -24,9 +23,9 @@ final class ModuleVerificationReport {
         Map<String, Violations> origins = new LinkedHashMap<>();
         Map<String, Set<String>> graph = new HashMap<>();
         modules.stream().forEach(module -> {
-            origins.put(module.getName(), module.detectDependencies(modules));
-            graph.put(module.getName(), module.getDirectDependencies(modules).uniqueModules()
-                    .map(target -> target.getName()).collect(java.util.stream.Collectors.toSet()));
+            origins.put(module.getIdentifier().toString(), module.detectDependencies(modules));
+            graph.put(module.getIdentifier().toString(), module.getDirectDependencies(modules).uniqueModules()
+                    .map(target -> target.getIdentifier().toString()).collect(java.util.stream.Collectors.toSet()));
         });
         if (!graph.keySet().containsAll(required)) {
             throw new IllegalArgumentException("未知の登録module: " + required);
