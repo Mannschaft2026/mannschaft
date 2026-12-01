@@ -172,6 +172,27 @@ class MonthlyShiftBudgetCloseCoordinatorR13Test {
                 isNull(), isNull(), anyString());
     }
 
+    @Test
+    @DisplayName("r14 P2 手動の追いつき締めで、指定期間より前の期間を並行実行が先に確定していても already に数えない（指定期間だけを割当単位で数える）")
+    void 前の期間の既締めはalreadyに数えない() {
+        YearMonth sep = YearMonth.of(2026, 9);
+        ShiftBudgetClosePeriodResolver.ResolvedPeriod sepPeriod = new ShiftBudgetClosePeriodResolver.ResolvedPeriod(
+                sep, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), 0, true);
+        ShiftBudgetAllocationEntity spanning = allocation(3L, ORG_A);
+        when(spanning.getPeriodStart()).thenReturn(LocalDate.of(2026, 9, 1));
+        when(allocationRepository.findLiveByOrgStartingOnOrBefore(ORG_A, OCT_PERIOD.end())).thenReturn(List.of(spanning));
+        when(periodResolver.ensureFixed(eq(ORG_A), eq(sep), any())).thenReturn(sepPeriod);
+        when(stage.prepare(3L, sep)).thenReturn(prepared());
+        when(stage.prepare(3L, OCT)).thenReturn(prepared());
+        // 9月は並行実行が先に確定（既締め）、10月はこの実行が確定
+        when(stage.commit(any(), any())).thenReturn(false, true);
+
+        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_A, OCT);
+
+        assertThat(result.closedAllocations()).isEqualTo(1);
+        assertThat(result.alreadyClosedAllocations()).as("指定期間（10月）は既締めでない").isZero();
+    }
+
     // ───────────────────────── 補助 ─────────────────────────
 
     /** Commit は状態を遷移させた。 */

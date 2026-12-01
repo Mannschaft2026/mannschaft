@@ -18,12 +18,17 @@ import java.util.UUID;
 @Repository
 public interface ShiftBudgetRecordDeferralRepository extends JpaRepository<ShiftBudgetRecordDeferralEntity, UUID> {
 
-    /** 確保。1行なら所有者になれた。リース有効な他者の確保・PENDING でないものは0行。 */
+    /**
+     * 確保。1行なら所有者になれた。リース有効な他者の確保・PENDING でないもの・再試行時刻（next_attempt_at）前のものは0行。
+     * 再試行時刻は候補の SELECT だけでなくこの UPDATE でも原子的に検査する（先に候補を取得した別の回収者が、他者の失敗直後に
+     * バックオフを待たず確保して試行回数を増やさないため。CMP-260909-2152 r14 P2）。
+     */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "UPDATE shift_budget_record_deferrals SET claimed_by = :me, lease_until = NOW(6) + INTERVAL 30 MINUTE, "
             + "attempt_count = attempt_count + 1 WHERE id = :id AND state = 'PENDING' "
-            + "AND (claimed_by IS NULL OR lease_until < NOW(6))", nativeQuery = true)
+            + "AND (claimed_by IS NULL OR lease_until < NOW(6)) "
+            + "AND (next_attempt_at IS NULL OR next_attempt_at <= NOW(6))", nativeQuery = true)
     int claim(@Param("id") byte[] id, @Param("me") String me);
 
     /** 延長。所有者かつリース有効のときだけ1行。 */

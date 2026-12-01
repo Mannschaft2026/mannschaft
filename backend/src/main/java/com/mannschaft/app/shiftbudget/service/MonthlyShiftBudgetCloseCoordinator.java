@@ -182,7 +182,9 @@ public class MonthlyShiftBudgetCloseCoordinator {
         int closed = 0;
         int failed = 0;
         int consumptions = 0;
-        int alreadyByResult = 0;
+        // 締め中に既締めと判明した割当（指定期間 M のものだけ。並行実行が先に確定した・MONTHLY_ALREADY_CLOSED）。
+        // 追いつき対象の M より前の期間は数えず、選定時の既締めとも割当 ID で重複を除く（CMP-260909-2152 r14 P2）
+        Set<Long> alreadyForTarget = new HashSet<>();
         Set<Long> interrupted = new HashSet<>();
         // この実行で指定期間 M を締めた割当（選び直し後の選定で「締め済み」に数え直さない）
         Set<Long> closedForTarget = new HashSet<>();
@@ -220,7 +222,11 @@ public class MonthlyShiftBudgetCloseCoordinator {
                                 closedForTarget.add(allocation.getId());
                             }
                         }
-                        case ALREADY_CLOSED -> alreadyByResult++;
+                        case ALREADY_CLOSED -> {
+                            if (entry.getKey().equals(periodKey)) {
+                                alreadyForTarget.add(allocation.getId());
+                            }
+                        }
                         case FAILED -> failed++;
                         case SKIPPED -> {
                         }
@@ -231,12 +237,10 @@ public class MonthlyShiftBudgetCloseCoordinator {
                 break;
             }
         }
-        int already = alreadyByResult;
-        for (Long id : alreadyAtSelection) {
-            if (!closedForTarget.contains(id)) {
-                already++;
-            }
-        }
+        Set<Long> alreadyIds = new HashSet<>(alreadyAtSelection);
+        alreadyIds.addAll(alreadyForTarget);
+        alreadyIds.removeAll(closedForTarget);
+        int already = alreadyIds.size();
         log.info("F08.7 期間締め完了: orgId={}, key={}, closed={}, alreadyClosed={}, failed={}, consumptions={}",
                 organizationId, periodKey, closed, already, failed, consumptions);
         return new CloseResult(closed, already, failed, consumptions);

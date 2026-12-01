@@ -16,8 +16,8 @@ import java.util.Map;
  * 公開取消が締めの PREPARED 中に遅延し、回収で初めて取り消された場合も、回収側がこの処理を通す（最初の取消リスナーは取消0件で
  * 監査を残さないため）。</p>
  *
- * <p>TX を持たない（取消は呼出側の REQUIRES_NEW でコミット済み）。監査の投入失敗は呼出側へ伝える。閾値の再判定の失敗は
- * 続行し、その割当の組織で失敗イベント {@code THRESHOLD_ALERT} を残す。</p>
+ * <p>TX を持たない（取消は呼出側の REQUIRES_NEW でコミット済み）。監査の投入失敗は組織ごとに隔離して ERROR ログを残し、
+ * 他の組織の監査と閾値の再判定を続ける（r14）。閾値の再判定の失敗も続行し、その割当の組織で失敗イベント {@code THRESHOLD_ALERT} を残す。</p>
  */
 @Slf4j
 @Service
@@ -50,8 +50,15 @@ public class ShiftBudgetCancellationAuditService {
                     ? String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d}", scheduleId, entry.getValue())
                     : String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d,\"source\":\"%s\"}",
                             scheduleId, entry.getValue(), source);
-            auditLogService.record("SHIFT_BUDGET_CONSUMPTION_CANCELLED", actorUserId, null, teamId, entry.getKey(),
-                    null, null, null, detail);
+            // 投入の失敗は組織ごとに隔離し、他の組織の監査と閾値の再判定は必ず続ける（取消は確定済みで、飛ばした処理は
+            // 再実行されないため。再公開の掃除と同じ扱い。CMP-260909-2152 r14 P2）
+            try {
+                auditLogService.record("SHIFT_BUDGET_CONSUMPTION_CANCELLED", actorUserId, null, teamId, entry.getKey(),
+                        null, null, null, detail);
+            } catch (Exception auditEx) {
+                log.error("F08.7 取消: 監査投入失敗（他組織の監査・閾値再判定は継続）: scheduleId={}, organizationId={}, count={}",
+                        scheduleId, entry.getKey(), entry.getValue(), auditEx);
+            }
         }
         // Phase 9-δ: CANCEL 後に影響 allocation の閾値判定を再評価する。失敗は続行し失敗イベントとして残す
         for (Map.Entry<Long, Long> entry : outcome.cancelledAllocationOrganizations().entrySet()) {

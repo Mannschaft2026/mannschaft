@@ -65,6 +65,24 @@ class ShiftBudgetCancellationAuditServiceTest {
     }
 
     @Test
+    @DisplayName("r14 P2 ある組織の監査の投入が失敗しても、他の組織の監査と全割当の閾値再判定は続ける")
+    void 監査の投入失敗を組織ごとに隔離する() {
+        Map<Long, Long> byOrg = new LinkedHashMap<>();
+        byOrg.put(10L, 1L);
+        byOrg.put(20L, 1L);
+        doThrow(new IllegalStateException("監査 enqueue 拒否を模す")).when(auditLogService).record(anyString(), any(), any(),
+                any(), eq(10L), any(), any(), any(), any());
+
+        service.recordCancelled(500L, 77L, null, new ShiftBudgetConsumptionService.CancelOutcome(2, 0, 0, byOrg,
+                Map.of(1L, 10L, 2L, 20L)), ShiftBudgetCancellationAuditService.SOURCE_DEFERRAL_REPLAY);
+
+        verify(auditLogService).record(eq("SHIFT_BUDGET_CONSUMPTION_CANCELLED"), isNull(), isNull(), eq(77L), eq(20L),
+                isNull(), isNull(), isNull(), anyString());
+        verify(thresholdAlertEvaluationService).evaluateAndTrigger(1L);
+        verify(thresholdAlertEvaluationService).evaluateAndTrigger(2L);
+    }
+
+    @Test
     @DisplayName("取消0件は監査も閾値再判定もしない")
     void 取消0件は何もしない() {
         service.recordCancelled(500L, 77L, null, ShiftBudgetConsumptionService.CancelOutcome.none(), null);

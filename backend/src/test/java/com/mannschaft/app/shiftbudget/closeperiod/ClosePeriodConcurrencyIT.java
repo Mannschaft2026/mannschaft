@@ -487,6 +487,10 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
         org.mockito.Mockito.reset(hooks);
         assertThat(coordinator.recoverDeferrals()).as("再試行時刻前は回収しない").isZero();
         assertThat(deferrals(s1[0])).extracting(r -> r.get("state")).containsExactly("PENDING");
+        // r14 P2: 候補を先に取得していた別の回収者も、確保（claim）の UPDATE で再試行時刻を原子的に検査されて確保できない
+        assertThat(deferralService.replay(pendingDeferralId(s1[0]), "early-collector"))
+                .as("再試行時刻前の確保は0行").isEqualTo(ReplayOutcome.NOT_CLAIMED);
+        assertThat(((Number) deferrals(s1[0]).get(0).get("attempt_count")).intValue()).as("試行回数は増えない").isEqualTo(1);
 
         jdbc.update("UPDATE shift_budget_record_deferrals SET next_attempt_at = NOW(6) - INTERVAL 1 MINUTE WHERE shift_id = ?",
                 s1[0]);
@@ -869,6 +873,9 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
         p.finish();
         setFiscalYearStatus(fiscalYearId, "OPEN");
         org.mockito.Mockito.reset(hooks);
+        // 初回再実行の失敗で置かれた再試行時刻を過去にし、各試練が直ちに確保できる状態にする（r14: 確保も再試行時刻を検査する）
+        jdbc.update("UPDATE shift_budget_record_deferrals SET next_attempt_at = NOW(6) - INTERVAL 1 MINUTE WHERE shift_id = ?",
+                s1[0]);
         return pendingDeferralId(s1[0]);
     }
 

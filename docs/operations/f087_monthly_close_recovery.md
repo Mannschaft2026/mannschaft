@@ -375,12 +375,12 @@ SELECT shift_id, state, attempt_count, last_error, next_attempt_at, claimed_by, 
 ```
 
 `last_error` が残る PENDING は再実行が失敗している（失敗イベント `DEFERRAL_REPLAY_FAILED`）。失敗した行は `next_attempt_at`
-（失敗時刻 ＋ 2^min(attempt_count,10) 分。2分〜1024分）まで回収バッチの対象から外れ、失敗し続ける行だけで1回の回収枠（200件）が埋まらない（CMP-260909-2152 r13）。
+（失敗時刻 ＋ 2^min(attempt_count,10) 分。2分〜1024分）まで回収バッチの対象から外れ（確保の UPDATE も同じ条件で検査する）、失敗し続ける行だけで1回の回収枠（200件）が埋まらない（CMP-260909-2152 r13）。
 原因を除去すれば `next_attempt_at` の後の回収で REPLAYED になる。待たずに回収させたいときは、原因を除去したうえで対象行の `next_attempt_at` を NULL に戻す
 （`UPDATE shift_budget_record_deferrals SET next_attempt_at = NULL WHERE id = UUID_TO_BIN('<id>') AND state = 'PENDING'`）。
 
 - 公開中のシフトの回収は、整合取消を**機能有効組織の行に限る**（機能 OFF 組織の旧世代 PLANNED と消化額は残る）。
-- 回収で実際に取り消した消化は、通常の取消と同じ監査 `SHIFT_BUDGET_CONSUMPTION_CANCELLED`（`source`=`DEFERRAL_REPLAY`）を組織ごとに残す。監査の投入失敗は ERROR ログのみで、回収結果（取消は確定済み）は変えない。
+- 回収で実際に取り消した消化は、通常の取消と同じ監査 `SHIFT_BUDGET_CONSUMPTION_CANCELLED`（`source`=`DEFERRAL_REPLAY`）を組織ごとに残す。監査の投入失敗は組織ごとに隔離して ERROR ログのみとし、他の組織の監査と閾値の再判定は続ける。回収結果（取消は確定済み）は変えない。
 
 ### 9.3 migration の事前検査と開発DBの作り直し
 
