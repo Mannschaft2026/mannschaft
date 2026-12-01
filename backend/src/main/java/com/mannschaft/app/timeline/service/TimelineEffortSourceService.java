@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -105,9 +104,8 @@ public class TimelineEffortSourceService {
         if (wasRevoked) {
             // 取消で論理削除した同じ投稿を戻す（再共有でも投稿を増やさない）。@SQLRestriction を通らない native 更新。
             entityManager.createNativeQuery("UPDATE timeline_posts SET deleted_at = NULL, status = 'PUBLISHED', "
-                            + "updated_at = ?1 WHERE id = ?2")
-                    .setParameter(1, LocalDateTime.now())
-                    .setParameter(2, row.getTimelinePostId())
+                            + "updated_at = UTC_TIMESTAMP(6) WHERE id = ?1")
+                    .setParameter(1, row.getTimelinePostId())
                     .executeUpdate();
         }
         return UpsertResult.APPLIED;

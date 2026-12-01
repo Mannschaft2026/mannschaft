@@ -75,6 +75,9 @@ R-directmail-3	HTTP	GET /api/v1/teams/{teamId}/direct-mails	com.mannschaft.app.d
 R-directmail-4	HTTP	GET /api/v1/teams/{teamId}/direct-mails/{id}/recipients	com.mannschaft.app.directmail.controller.TeamDirectMailController#listRecipients	門	PR-W7		未移行
 R-directmail-5	HTTP	GET /api/v1/teams/{teamId}/direct-mail-templates	com.mannschaft.app.directmail.controller.TeamDirectMailTemplateController#listTemplates	門	PR-W7		未移行
 R-effortrecord-1	HTTP	GET /api/v1/teams/{teamId}/effort-records/template-settings/{templateId}	com.mannschaft.app.effortrecord.controller.EffortTeamTemplateSettingsController#getEffortTemplateSettings	門	PR-D4		未移行
+R-effortrecord-2	HTTP	GET /api/v1/teams/{teamId}/effort-records/definitions	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#definitions	門	PR-D4		未移行
+R-effortrecord-3	HTTP	GET /api/v1/teams/{teamId}/effort-records/{shareId}	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#detail	門	PR-D4		未移行
+R-effortrecord-4	HTTP	GET /api/v1/teams/{teamId}/effort-records	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#list	門	PR-D4		未移行
 R-equipment-1	HTTP	GET /api/v1/teams/{teamId}/equipment/categories	com.mannschaft.app.equipment.controller.TeamEquipmentController#getCategories	門	PR-W2		未移行
 R-equipment-2	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}	com.mannschaft.app.equipment.controller.TeamEquipmentController#getEquipment	門	PR-W2		未移行
 R-equipment-3	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}/history	com.mannschaft.app.equipment.controller.TeamEquipmentController#getHistory	門	PR-W2		未移行

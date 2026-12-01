@@ -42,7 +42,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3763);   // CMP-260910-1601: シフト予算割当の作成候補GETを追加（3762→3763）。
+                .isEqualTo(3771);   // F06.4.1 PR-3a/3b: 努力記録のチーム共有 EffortShareController 4本・EffortTeamRecordController 4本を追加（3763→3771。8本とも @AlwaysReachable(CORE) 宣言済みで未宣言増加0）。
+                                    // 3763 = CMP-260910-1601: シフト予算割当の作成候補GETを追加（3762→3763）。
                                     // 3756 = 3757 - CMP-260826-1457 W2 連絡先招待QR（GET /contact-invite-tokens/{token}/qr）廃止 1本。3757 = 3751 + CMP-261107-1833 PR3 再招待依頼の受け手側 InviteReissueRequestController 6本
                                     //   （TEAM/ORG 別メソッド × GET 一覧・POST reissue・POST decline。main 側の増減は実測で上書き）
                                     // 3751 = 3746 + CMP-261107-1833 招待付き新規登録の保留承認 MePendingInviteController 5本

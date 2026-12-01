@@ -199,10 +199,11 @@ public class EffortTeamShareQueryRepository {
 
     /** チーム削除の後処理: そのチームの共有行を論理削除する（物理削除しない）。冪等。 */
     public int softDeleteByTeam(Long teamId, Instant now) {
-        return entityManager.createNativeQuery("UPDATE effort_team_shares SET deleted_at = ?1, updated_at = ?1 "
-                        + "WHERE team_id = ?2 AND deleted_at IS NULL")
-                .setParameter(1, now)
-                .setParameter(2, teamId)
+        // JPQL の一括更新にする（生 SQL で時刻列へ Java 側の値を束縛しない。@SQLRestriction が deleted_at IS NULL を足す）。
+        return entityManager.createQuery("UPDATE EffortTeamShareEntity s SET s.deletedAt = :now, s.updatedAt = :now "
+                        + "WHERE s.teamId = :team")
+                .setParameter("now", now)
+                .setParameter("team", teamId)
                 .executeUpdate();
     }
 

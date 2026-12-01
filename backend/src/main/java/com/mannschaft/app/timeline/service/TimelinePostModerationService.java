@@ -31,7 +31,7 @@ public class TimelinePostModerationService {
      *
      * @param postId 非表示にした投稿 ID
      */
-    public void notifyHiddenByModeration(Long postId) {
+    public void publishHiddenByModeration(Long postId) {
         events.publishEvent(new com.mannschaft.app.timeline.event.TimelinePostHiddenByModerationEvent(postId));
     }
 
