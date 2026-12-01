@@ -257,6 +257,13 @@ public class NotificationDispatchService {
      * @return アクセス可能または判定対象外なら true
      */
     private boolean isAccessibleForRecipient(NotificationEntity notification) {
+        if (RecruitmentWaiverNotificationSourceGuard.applies(
+                notification.getNotificationType(), notification.getSourceType())) {
+            return RecruitmentWaiverNotificationSourceGuard.canView(visibilityChecker,
+                    notification.getNotificationType(), notification.getSourceType(), notification.getSourceId(),
+                    notification.getUserId(), notification.getScopeType(), notification.getScopeId(),
+                    notification.getActionUrl());
+        }
         // M通知は未解決sourceを許可する既存互換分岐より先に、公開窓口で現在判定する。
         if ("MODULE_EVENT_NOTICE".equals(notification.getSourceType())) {
             if (notification.getSourceId() == null || notification.getSourceId() <= 0
