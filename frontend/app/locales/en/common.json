@@ -766,7 +766,6 @@
     "detail": {
       "back": "Back",
       "loadFailed": "Failed to load the post",
-      "notFound": "This post was not found or cannot be displayed",
       "repliesLoadFailed": "Failed to load replies",
       "replySuccess": "Reply sent",
       "replyFailed": "Failed to send the reply",
@@ -887,6 +886,7 @@
       "selfReviewHelp": "The configured time period is treated as a review window before publishing",
       "saveSettings": "Save Settings",
       "loadFailed": "Failed to load the post",
+      "notFound": "This post was not found or cannot be displayed",
       "scheduledPublishUnavailable": "Scheduled publishing is currently unavailable. Publishing makes the post live immediately.",
       "listHeading": "Posts",
       "createButton": "New post",
