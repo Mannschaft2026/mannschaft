@@ -438,21 +438,23 @@ class AuthControllerTest {
             org.mockito.Mockito.doReturn(ApiResponse.of(token))
                     .when(authOAuthService).loginWithOAuth(anyString(), anyString(), anyString(), anyString());
 
+            jakarta.servlet.http.HttpServletResponse httpResponse = mock(jakarta.servlet.http.HttpServletResponse.class);
+
             // When
             ResponseEntity<ApiResponse<?>> response =
-                    authOAuthController.loginWithOAuth("GOOGLE", "auth-code", "st", "st", httpRequest);
+                    authOAuthController.loginWithOAuth("GOOGLE", "auth-code", "st", "st", httpRequest, httpResponse);
 
             // Then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getHeaders().get(org.springframework.http.HttpHeaders.SET_COOKIE))
-                    .hasSize(3) // access / refresh / 使用済み state Cookie の削除
+                    .hasSize(2)
                     .anyMatch(c -> c.startsWith("access_token=oauth-access") && c.contains("Max-Age=900"))
                     .anyMatch(c -> c.startsWith("refresh_token=refresh-token") && c.contains("Max-Age=604800"));
             verify(authOAuthService).loginWithOAuth(eq("GOOGLE"), eq("auth-code"), anyString(), anyString());
             // AC-1c: state 検証を通り、使用済みの state Cookie が削除される
             verify(oAuthLoginStateService).verifyAndConsume("st", "st");
-            assertThat(response.getHeaders().get(org.springframework.http.HttpHeaders.SET_COOKIE))
-                    .anyMatch(c -> c.startsWith("oauth_login_state=;") && c.contains("Max-Age=0"));
+            verify(httpResponse).addHeader(eq(org.springframework.http.HttpHeaders.SET_COOKIE),
+                    org.mockito.ArgumentMatchers.argThat(c -> c.startsWith("oauth_login_state=;") && c.contains("Max-Age=0")));
         }
 
         @Test
@@ -464,7 +466,7 @@ class AuthControllerTest {
                     .when(oAuthLoginStateService).verifyAndConsume(null, null);
 
             org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                            authOAuthController.loginWithOAuth("GOOGLE", "auth-code", null, null, httpRequest))
+                            authOAuthController.loginWithOAuth("GOOGLE", "auth-code", null, null, httpRequest, mock(jakarta.servlet.http.HttpServletResponse.class)))
                     .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
 
             org.mockito.Mockito.verifyNoInteractions(authOAuthService);

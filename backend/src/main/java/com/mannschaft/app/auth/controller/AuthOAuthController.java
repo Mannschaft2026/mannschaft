@@ -12,6 +12,7 @@ import com.mannschaft.app.common.security.IntentionallyPublic;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -95,19 +96,18 @@ public class AuthOAuthController {
             @RequestParam String code,
             @RequestParam(required = false) String state,
             @CookieValue(name = OAuthLoginStateService.COOKIE_NAME, required = false) String cookieState,
-            HttpServletRequest request) {
+            HttpServletRequest request,
+            HttpServletResponse response) {
 
         // state が欠落・不一致・期限切れ・使用済みなら認可コードを交換する前に拒否する（トークンを発行しない）
         oAuthLoginStateService.verifyAndConsume(state, cookieState);
+        // state は検証と同時に使用済みになるため、以降の成否にかかわらず Cookie を消す。
+        // 例外は握りつぶさず従来どおり伝播させる（ヘッダーは例外応答にも残る）
+        response.addHeader(HttpHeaders.SET_COOKIE, stateCookie("", 0).toString());
         String ipAddress = com.mannschaft.app.common.IpAddressUtils.getClientIp(request);
         String userAgent = request.getHeader("User-Agent");
-        ResponseEntity<ApiResponse<?>> response = withTokenCookies(authOAuthService.loginWithOAuth(
+        return withTokenCookies(authOAuthService.loginWithOAuth(
                 provider, code, ipAddress, userAgent));
-        // 使用済みの state Cookie は消す
-        HttpHeaders headers = new HttpHeaders();
-        response.getHeaders().forEach(headers::addAll);
-        headers.add(HttpHeaders.SET_COOKIE, stateCookie("", 0).toString());
-        return ResponseEntity.ok().headers(headers).body(response.getBody());
     }
 
     private ResponseCookie stateCookie(String value, long maxAgeSeconds) {
