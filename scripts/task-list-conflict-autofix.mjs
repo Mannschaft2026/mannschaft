@@ -39,6 +39,8 @@ export const FIX_MARKER = '<!-- ledger-autofix:fixed -->';
 export const LIMIT_MARKER = '<!-- ledger-autofix:limit -->';
 export const PORT_MANUAL_MARKER_PREFIX = '<!-- ledger-autofix:port-manual head=';
 export const STRUCTURE_NG_MARKER_PREFIX = '<!-- ledger-autofix:structure-ng head=';
+/** 予約を解除したあとに自動修復を中止した通知の印。 */
+export const ABORT_AFTER_DISABLE_MARKER = '<!-- ledger-autofix:aborted-after-disable -->';
 /** 台帳の畳み込み bot（GitHub App）。GraphQL の author.login は "[bot]" なし、REST の user.login は "[bot]" 付き。 */
 export const LEDGER_BOT_LOGINS = new Set(['mannschaft-ledger-bot', 'mannschaft-ledger-bot[bot]']);
 /** 自動修復の起動理由。conflict: 台帳だけの衝突で queue から外れた（予約し直す）/ ledger-edit: 旧手順で台帳を直接編集した（予約はしない）。 */
@@ -338,6 +340,10 @@ export async function processPullRequest(pr, deps) {
     if (!r.ok) log(tag + ': コメント投稿に失敗: ' + r.error);
     return r.ok ? null : r.error;
   };
+  /** 予約を解除したあとに修復を中止したことを PR に通知する（予約が消えたままになるため、作者が自分で予約し直せるように）。 */
+  const notifyAbortAfterDisable = (reason) => post(ABORT_AFTER_DISABLE_MARKER + '\n'
+    + '台帳の直接編集を変更申告へ変換するため、この PR の **auto-merge 予約を解除しました** が、push の直前に次の理由で自動修復を中止しました（何も push していません）: ' + reason + '。\n\n'
+    + '予約は解除されたままです。マージを待つなら、台帳を申告に直してから（または次回の自動修復を待ってから）`gh pr merge ' + pr.number + ' --squash` で予約し直してください。');
 
   // merge queue に入っている PR は触らない（選定でも除くが、念のため git・gh を呼ぶ前に止める）
   if (pr.isInMergeQueue) {
@@ -484,13 +490,16 @@ export async function processPullRequest(pr, deps) {
       return { outcome: 'skip-automerge-disable-failed', reason };
     }
     disabledReservation = true;
+    // 解除後に最後にもう一度取り直す。対象条件・head・queue に加え「予約が無効」も push の必須条件（作者が予約し直していれば push しない）
     const second = recheck();
-    if (second.stop) {
-      log(tag + ': push しない（予約の解除後: ' + second.stop.reason + '）');
-      return { ...second.stop, reservationDisabled: true };
+    const stop = second.stop ?? (second.live.autoMergeEnabled ? { outcome: 'skip-reserved-again', reason: '予約の解除後に auto-merge が予約し直された（作者が予約し直した可能性）' } : null);
+    if (stop) {
+      log(tag + ': push しない（予約の解除後: ' + stop.reason + '）');
+      const commentError = notifyAbortAfterDisable(stop.reason);
+      return { ...stop, reservationDisabled: true, commentError };
     }
   }
-  // 取得時の head を lease にして push する（作者の巻き戻し・ブランチ削除・先行 push のどれでも拒否される）
+  // 取得時の head を lease にして push する（予約の解除後に拒否されたら、解除したことを PR に通知する）（作者の巻き戻し・ブランチ削除・先行 push のどれでも拒否される）
   const pushed = gitOps.push(mergeCommit, pr.headRefName, headOid);
   if (!pushed.ok) {
     if (isWorkflowPermissionRejection(pushed.reason)) {
@@ -498,7 +507,11 @@ export async function processPullRequest(pr, deps) {
       return { outcome: 'skip-workflow-permission', reason: pushed.reason };
     }
     log(tag + ': push 拒否（' + pushed.reason + '）。次回に回す' + (disabledReservation ? '（変換前の auto-merge 予約は解除済み）' : ''));
-    return { outcome: 'skip-push-rejected', reason: pushed.reason, ...(disabledReservation ? { reservationDisabled: true } : {}) };
+    if (disabledReservation) {
+      const commentError = notifyAbortAfterDisable('push が拒否された（' + pushed.reason + '。取得後に head が動いた・ブランチが消えた等）');
+      return { outcome: 'skip-push-rejected', reason: pushed.reason, reservationDisabled: true, commentError };
+    }
+    return { outcome: 'skip-push-rejected', reason: pushed.reason };
   }
   log(tag + ': push 済み ' + mergeCommit);
 

@@ -1221,6 +1221,8 @@ function reservedEnv(repos, { disable = { ok: true }, stillEnabled = false } = {
   env.order = [];
   env.deps.ghOps.disableAutoMerge = (p) => { env.order.push('disable'); return disable; };
   env.deps.ghOps.autoMergeEnabled = (p) => { env.order.push('state'); return stillEnabled; };
+  // push 直前の取り直しも、解除の後は解除の結果（stillEnabled）を返す
+  env.deps.ghOps.pullRequestState = (p) => ({ ...liveState(p), autoMergeEnabled: env.order.includes('disable') ? stillEnabled === true : p.autoMergeRequest != null });
   const realPush = env.ops.push;
   env.deps.gitOps = { ...env.ops, push: (...args) => { env.order.push('push'); return realPush(...args); } };
   return env;
@@ -1332,3 +1334,27 @@ test('5回目の検分 P2: 予約を解除したあと、push の前に対象条
     assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
   } finally { repos.cleanup(); }
 });
+
+
+// 6回目の検分 P2: 予約を解除したあとの最後の取り直しで「予約が無効」を push の必須条件にし、解除後に中止したら PR に通知する
+for (const [label, second, outcome, reasonPattern] of [
+  ['解除後に作者が予約し直した', (p) => ({ ...liveState(p), autoMergeEnabled: true }), 'skip-reserved-again', /予約し直/],
+  ['解除後に head が動いた', (p) => ({ ...liveState(p), autoMergeEnabled: false, headRefOid: 'f'.repeat(40) }), 'skip-head-moved', /head が動いた/],
+]) {
+  test('6回目の検分 P2: ' + label + 'ときは push せず、予約を解除したこと・中止の理由・予約し直す方法を PR に通知する', async () => {
+    const repos = reservedSetup();
+    try {
+      let calls = 0;
+      const env = lateEnv(repos, (p) => (++calls === 1 ? { ...liveState(p), autoMergeEnabled: true } : second(p)));
+      const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+      const result = await processPullRequest(candidate, env.deps);
+      assert.equal(result.outcome, outcome, JSON.stringify(result));
+      assert.ok(!env.order.includes('push'));
+      assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
+      const notice = env.comments.find((b) => /予約を解除/.test(b));
+      assert.ok(notice, env.comments.join('\n'));
+      assert.match(notice, reasonPattern);
+      assert.match(notice, /gh pr merge 101 --squash/);
+    } finally { repos.cleanup(); }
+  });
+}
