@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-0502",
+  "scope": "app",
+  "implementation": {
+    "pr": 5086,
+    "sha": "7383df4b4970aee9adcb8579f8a937390be10c88"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ws を 8.23.0 以上（8.23.1）へ更新し、例外追加なしで npm audit（audit-with-exemption）が通り、Frontend CI の Install ジョブが緑になる",
+      "tests": [
+        {
+          "name": "Frontend CI Install（audit-with-exemption）緑 / npm ls ws 全経路 8.23.1 / registry integrity 一致",
+          "evidence": "docs/evidence/CMP-261202-0502-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46733361695 },
+    { "runId": 46733361875 },
+    { "runId": 46733361924 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5086"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-0502-real.md",
+      "summary": "lockfile のみの依存更新。画面・API 挙動の変更は無く、npm ls ws の全経路 8.23.1 と registry integrity 一致を確認。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-0502-real.md",
+      "summary": "導線・画面の変更が無いため住民探索は行っていない。Frontend E2E（PR Check）緑を代替確認とする（限界に明記）。"
+    }
+  },
+  "regressions": []
+}
