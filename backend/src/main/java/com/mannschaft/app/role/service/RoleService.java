@@ -185,12 +185,17 @@ public class RoleService {
         // P2: ロール付与も変更・削除と同じく、当該scopeの管理者だけに限定する。
         requireActorAdmin(scopeId, scopeType, grantedBy);
         // 入口の関所: 非公開チームへの GUEST / SUPPORTER の付与は 403 TEAM_073（CMP-261124-0159）。
+        // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の上書き（降格）権限を先に確認してから関所を通す。
+        // 既存ロールの読み取りはロックを取らず、チーム行のロックはロール行（管理者行）のロックより前に取る。
+        Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
+        if (existingRole.isPresent() && isAdminRole(existingRole.get())) {
+            requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
+        }
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, assignedRole.getName());
 
         // 既存ロール存在チェック → 上書き
         // 上書き時は changeRole と同様に flush して DELETE を先に確定させる
         // （uq_user_roles_user_scope ユニーク制約の衝突回避。詳細は changeRole 参照）。
-        Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
         if (existingRole.isPresent()) {
             UserRoleEntity existing = existingRole.get();
             boolean existingAdmin = isAdminRole(existing);
@@ -297,10 +302,14 @@ public class RoleService {
         }
         // 入口の関所: 非公開チームでの GUEST / SUPPORTER への変更（降格・非所属者への付与）は 403 TEAM_073
         // （CMP-261124-0159）。対象のロール行の有無（ROLE_001）より前に判定する。
+        // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の降格権限（ADMIN のみ）を先に確認してから関所を通す。
+        Optional<UserRoleEntity> currentOpt = findUserRole(targetUserId, scopeId, scopeType);
+        if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
+            requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
+        }
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, requestedRole.getName());
 
-        UserRoleEntity current = findUserRole(targetUserId, scopeId, scopeType)
-                .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
+        UserRoleEntity current = currentOpt.orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
 
         boolean currentAdmin = isAdminRole(current);
         if (currentAdmin || requestedAdmin) {

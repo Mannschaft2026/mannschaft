@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.architecture;
 
+import com.mannschaft.app.common.architecture.fixtures.entrygate.EntryGateRogueClassifierOnly;
 import com.mannschaft.app.common.architecture.fixtures.entrygate.EntryGateRogueGuestWriter;
 import com.mannschaft.app.common.architecture.fixtures.entrygate.EntryGateRogueSupporterWriter;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -51,6 +52,8 @@ class MembersOnlyTeamEntryChokePointTest {
     static final String MEMBERSHIP_ENTITY = "com.mannschaft.app.membership.entity.MembershipEntity";
     static final String USER_ROLE_ENTITY = "com.mannschaft.app.role.entity.UserRoleEntity";
     static final String GUARD = "com.mannschaft.app.common.MembersOnlyTeamEntryGuard";
+    /** ロック付きの公開範囲判定。静的なロール分類（isSupporterOrGuestRole）や rejection() は判定に数えない。 */
+    static final Set<String> GUARD_DECISION_METHODS = Set.of("assertSupporterEntryAllowed", "lockAndCheckMembersOnly");
     static final String TEAM_SERVICE = "com.mannschaft.app.team.service.TeamService";
 
     /** {@code memberships} の在籍行を作れる関所（{@code FQCN#method} → 理由）。 */
@@ -130,7 +133,7 @@ class MembersOnlyTeamEntryChokePointTest {
     @Test
     @DisplayName("AC-0159-48: 関所と各入口が非公開チームの判定（MembersOnlyTeamEntryGuard）を呼ぶ")
     void 関所と入口は判定を呼ぶ() {
-        Set<String> callers = callersOf(ProductionClasses.get(), GUARD);
+        Set<String> callers = callersOf(ProductionClasses.get(), GUARD, GUARD_DECISION_METHODS);
         assertThat(callers).as("MembersOnlyTeamEntryGuard を呼ぶメソッド（入口表の全経路）")
                 .containsAll(GUARDED_ENTRIES);
     }
@@ -157,7 +160,8 @@ class MembersOnlyTeamEntryChokePointTest {
     class SelfCheck {
 
         private final JavaClasses fixtures = new ClassFileImporter()
-                .importClasses(EntryGateRogueSupporterWriter.class, EntryGateRogueGuestWriter.class);
+                .importClasses(EntryGateRogueSupporterWriter.class, EntryGateRogueGuestWriter.class,
+                        EntryGateRogueClassifierOnly.class);
 
         @Test
         @DisplayName("関所を迂回して SUPPORTER 在籍の行を組み立てると検出される")
@@ -176,7 +180,17 @@ class MembersOnlyTeamEntryChokePointTest {
         @Test
         @DisplayName("迂回するメソッドは判定（MembersOnlyTeamEntryGuard）を呼ぶ側に数えられない")
         void 迂回は判定を呼ばない() {
-            assertThat(callersOf(fixtures, GUARD)).isEmpty();
+            assertThat(callersOf(fixtures, GUARD, GUARD_DECISION_METHODS)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("ロール分類（isSupporterOrGuestRole）だけを呼び、ロック付きの判定を呼ばないメソッドは判定を呼ぶ側に数えられない")
+        void 分類だけでは判定を呼んだことにならない() {
+            assertThat(callersOf(fixtures, GUARD))
+                    .as("分類メソッドを含む全メソッドで数えれば呼び元に見える")
+                    .containsExactly(EntryGateRogueClassifierOnly.class.getName() + "#classifyOnly");
+            assertThat(callersOf(fixtures, GUARD, GUARD_DECISION_METHODS))
+                    .as("判定メソッドだけで数えれば見えない（入口から判定を削除した状態を赤にできる）").isEmpty();
         }
     }
 
@@ -209,10 +223,16 @@ class MembersOnlyTeamEntryChokePointTest {
      * 呼び出し元のメソッドとして数える（同一クラス内の推移閉包）。
      */
     static Set<String> callersOf(JavaClasses classes, String owner) {
+        return callersOf(classes, owner, null);
+    }
+
+    /** {@code methodNames} が null でなければ、その名前のメソッド呼び出しだけを起点に数える（推移閉包は同じ）。 */
+    static Set<String> callersOf(JavaClasses classes, String owner, Set<String> methodNames) {
         Set<String> keys = new TreeSet<>();
         for (JavaClass javaClass : classes) {
             for (JavaMethodCall call : javaClass.getMethodCallsFromSelf()) {
-                if (call.getTargetOwner().getName().equals(owner)) {
+                if (call.getTargetOwner().getName().equals(owner)
+                        && (methodNames == null || methodNames.contains(call.getName()))) {
                     keys.add(keyOf(call.getOrigin()));
                 }
             }
