@@ -25,6 +25,7 @@ import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -148,8 +149,8 @@ class ChatAuditPersonalDataContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void G6_本人chat監査の事前取得欠落を空配列に握りつぶさない() {
-        for (String category : Set.of("chat_messages", "audit_logs")) {
+    void G6_本人データの事前取得欠落を空配列に握りつぶさない() {
+        for (String category : Set.of("chat_messages", "audit_logs", "recruitment_no_show_waivers")) {
             assertThatThrownBy(() -> collector.collect(OWNER, Set.of(category), PrefetchedPersonalData.none()))
                     .isInstanceOf(IllegalStateException.class);
         }
@@ -175,10 +176,20 @@ class ChatAuditPersonalDataContractIT extends AbstractMySqlIntegrationTest {
         assertThat(audit.chatMessages()).isNull();
         assertThat(audit.teamOrgMemberships()).isNull();
 
+        String waiverCategory = "recruitment_no_show_waivers";
+        PrefetchedPersonalData waiver = prefetcher.prefetch(OWNER, Set.of(waiverCategory));
+        assertThat(waiver.recruitmentNoShowWaivers()).isNotNull().isEmpty();
+        assertThat(waiver.chatMessages()).isNull();
+        assertThat(waiver.auditLogs()).isNull();
+        assertThat(waiver.teamOrgMemberships()).isNull();
+        assertThat(collector.collect(OWNER, Set.of(waiverCategory), waiver))
+                .containsExactlyEntriesOf(Map.of("recruitment_no_show_waivers.json", "[]"));
+
         PrefetchedPersonalData unrelated = prefetcher.prefetch(OWNER, Set.of("account"));
         assertThat(unrelated.chatMessages()).isNull();
         assertThat(unrelated.auditLogs()).isNull();
         assertThat(unrelated.teamOrgMemberships()).isNull();
+        assertThat(unrelated.recruitmentNoShowWaivers()).isNull();
     }
 
     @Test
@@ -188,6 +199,7 @@ class ChatAuditPersonalDataContractIT extends AbstractMySqlIntegrationTest {
             assertThat(all.teamOrgMemberships()).isNotNull().isEmpty();
             assertThat(all.chatMessages()).isNotNull().isEmpty();
             assertThat(all.auditLogs()).isNotNull().isEmpty();
+            assertThat(all.recruitmentNoShowWaivers()).isNotNull().isEmpty();
         }
     }
 
