@@ -104,14 +104,49 @@ function classifyPath(filePath) {
   if (typeof filePath !== 'string' || filePath === '') return 'app';
   if (filePath.startsWith('/') || filePath.startsWith('\\') || filePath.includes('\\')) return 'app';
   if (filePath.split('/').includes('..') || path.posix.normalize(filePath) !== filePath) return 'app';
+  // .gitattributes は階層を問わず、docs/ 等の一般規則より先に app とする（台帳限定のルートの変更だけを classifyFile が例外 tooling にする）。
+  if (path.posix.basename(filePath) === '.gitattributes') return 'app';
   if (TOOLING_PATH.test(filePath)) return 'tooling';
   if (TEST_PATH.test(filePath)) return 'test';
   return 'app';
 }
 
+/** .gitattributes の属性行のパターンが台帳パス（docs/task-list.md・docs/task-list/ 配下）だけを指すか。 */
+function isLedgerAttributePattern(pattern) {
+  const normalized = pattern.startsWith('/') ? pattern.slice(1) : pattern;
+  if (normalized.includes('..') || normalized.startsWith('!')) return false;
+  return normalized === 'docs/task-list.md' || normalized.startsWith('docs/task-list/');
+}
+
+/**
+ * ルートの .gitattributes の変更が、台帳パスに作用する属性行の追加・削除・変更だけか。
+ * 差分（patch）が無い・属性行の変更が無い・台帳パス以外の行を含む場合は false（安全側で app）。
+ * アプリ素材に作用する属性（例: PNG の eol や binary）の変更を tooling にしないため。
+ */
+function isLedgerOnlyGitattributesChange(file) {
+  if (file.filename !== '.gitattributes' || typeof file.patch !== 'string') return false;
+  if (file.previous_filename !== undefined && file.previous_filename !== null) return false;
+  let changed = 0;
+  let additions = 0;
+  let deletions = 0;
+  for (const line of file.patch.split(/\r?\n/)) {
+    if (!/^[+-]/.test(line)) continue;
+    if (line[0] === '+') additions += 1; else deletions += 1;
+    const body = line.slice(1).trim();
+    if (body === '' || body.startsWith('#')) continue;
+    changed += 1;
+    if (!isLedgerAttributePattern(body.split(/\s+/)[0])) return false;
+  }
+  // patch は大きい差分で切り詰められる。ハンクから数えた追加・削除行数が additions・deletions と一致する場合だけ全行を確認できたとみなす。
+  if (!Number.isSafeInteger(file.additions) || !Number.isSafeInteger(file.deletions)) return false;
+  if (additions !== file.additions || deletions !== file.deletions) return false;
+  return changed > 0;
+}
+
 function classifyFile(file) {
   if (typeof file === 'string') return [classifyPath(file)];
   if (!file || typeof file !== 'object' || Array.isArray(file)) return ['app'];
+  if (isLedgerOnlyGitattributesChange(file)) return ['tooling'];
   const kinds = [classifyPath(file.filename)];
   if (file.previous_filename !== undefined && file.previous_filename !== null) kinds.push(classifyPath(file.previous_filename));
   return kinds;
