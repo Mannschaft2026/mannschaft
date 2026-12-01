@@ -4,7 +4,7 @@
  * 対象画面: /admin/shift-budget/allocations（ダイアログ: AllocationFormModal）
  *
  * 受け入れ条件（台帳の完了条件 + PR #4736 の修正内容）
- *   AC-a 必須項目（期間など）が未入力なら送信されず、項目にエラーが出る
+ *   AC-a 選択式の必須項目・期間が未入力なら送信されず、項目にエラーが出る
  *   AC-b BE が保存を拒否したとき、BE が返した理由（message）が画面に表示される
  *        - 通貨欄を空にして送信 → BE 400 COMMON_001「入力内容に不備があります」（fieldErrors: currency）
  *        - 同一スコープ・同一期間を重複作成 → BE 409 SHIFT_BUDGET_011「同一スコープのシフト予算割当が既に存在します」
@@ -12,7 +12,7 @@
  *   AC-d 正常な入力では保存でき、一覧に出る（作成 → 備考を保持したまま金額を更新）
  *   ロール横断: 権限あり（組織 ADMIN）/ 権限なし（組織の一般 MEMBER）/ 他テナント（どの組織にも非所属）
  *
- * 方針: 対象操作（ダイアログの入力・保存・一覧確認）は全て画面で行う。API はログイン・前提データ
+ * 方針: 対象操作（候補の選択・ダイアログの入力・保存・一覧確認）は全て画面で行う。API はログイン・前提データ
  *       （会計年度・費目・MEMBER 加入）の作成・結果の裏取り・後始末にだけ使う。
  *       page.route などによる API 横取りは使わない。
  *
@@ -56,7 +56,8 @@ const RUN_TAG = `R${Date.now().toString(36)}`
 const NOTE = `${RUN_TAG} 備考(更新後も保持されること)`
 const PERIOD_START = '2045-04-01'
 const PERIOD_END = '2045-04-30'
-const AMOUNT = 120000
+// 0 は有効な配分額。任意の team/project と併せ、選択しない値が null のまま保存されることを実機で固定する。
+const AMOUNT = 0
 const AMOUNT_UPDATED = 150000
 
 test.describe.configure({ mode: 'serial' })
@@ -133,25 +134,46 @@ function field(dialog: Locator, label: string): Locator {
     .first()
 }
 
-/** InputNumber に入力する。null は欄を空にする（min=1 の欄は 0 を打つと 1 に丸められるため、未入力は空で表す）。 */
+/** InputNumber に入力する。null は欄を空にする。 */
 async function setNumber(input: Locator, value: number | null) {
   await input.click()
   await input.fill(value === null ? '' : String(value))
   await input.press('Tab')
 }
 
-/** 作成ダイアログに入力する。undefined の項目は触らない。 */
+/** 作成ダイアログの数値以外の項目に入力する。候補 ID は UI の select 経由で選ぶ。 */
 async function fillCreate(
   dialog: Locator,
-  v: { fiscal?: number; category?: number; start?: string; end?: string; amount?: number; currency?: string; note?: string },
+  v: { start?: string; end?: string; amount?: number; currency?: string; note?: string },
 ) {
-  if (v.fiscal !== undefined) await setNumber(field(dialog, '会計年度'), v.fiscal)
-  if (v.category !== undefined) await setNumber(field(dialog, '費目'), v.category)
   if (v.start !== undefined) await field(dialog, '開始日').fill(v.start)
   if (v.end !== undefined) await field(dialog, '終了日').fill(v.end)
   if (v.amount !== undefined) await setNumber(field(dialog, '配分額'), v.amount)
   if (v.currency !== undefined) await field(dialog, '通貨').fill(v.currency)
   if (v.note !== undefined) await field(dialog, '備考').fill(v.note)
+}
+
+/**
+ * 正規 UI の候補を名前ではなく fixture が作った ID で選ぶ。
+ * 年度を選ぶと費目候補が再読込されるため、その応答を待ってから費目を選択する。
+ */
+async function selectRequiredOptions(dialog: Locator) {
+  const fiscal = dialog.getByTestId('allocation-fiscal-year')
+  const category = dialog.getByTestId('allocation-category')
+  await expect(fiscal, '会計年度は生 ID 欄ではなく選択欄').toBeVisible()
+  await expect(category, '費目は生 ID 欄ではなく選択欄').toBeVisible()
+  await fiscal.selectOption(String(fiscalYearId))
+  await expect.poll(async () => category.locator(`option[value="${categoryId}"]`).count()).toBe(1)
+  await category.selectOption(String(categoryId))
+}
+
+/** 作成候補の初期ロード完了を待ち、任意のチーム・プロジェクトが未選択であることを確認する。 */
+async function expectOptionsReady(dialog: Locator) {
+  await expect(dialog.getByTestId('allocation-options-loading')).toHaveCount(0)
+  await expect(dialog.getByTestId('allocation-options-error')).toHaveCount(0)
+  await expect(dialog.getByTestId('allocation-fiscal-year')).toBeEnabled()
+  await expect(dialog.getByTestId('allocation-team')).toHaveValue('')
+  await expect(dialog.getByTestId('allocation-project')).toHaveValue('')
 }
 
 /** 保存ボタンを押し、その間に飛んだ割当作成 POST（無ければ null）を返す。 */
@@ -247,7 +269,7 @@ test.afterAll(async () => {
   await api?.dispose()
 })
 
-test('ALLOC-01 (AC-a・権限あり): 期間が未入力のまま保存しても送信されず、開始日・終了日の項目にエラーが出る', async () => {
+test('ALLOC-01 (AC-a・権限あり): 正規の候補を選んでも期間が未入力なら送信されず、必須候補も未選択なら送信されない', async () => {
   const page = adminPage
   await gotoAllocations(page)
 
@@ -257,8 +279,10 @@ test('ALLOC-01 (AC-a・権限あり): 期間が未入力のまま保存しても
 
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
-  // 年度・費目だけ入れ、期間は空のまま保存する
-  await fillCreate(dialog, { fiscal: fiscalYearId, category: categoryId, amount: AMOUNT })
+  await expectOptionsReady(dialog)
+  // 年度・費目は select で選択し、期間は空のまま保存する。team/project は null のまま。
+  await selectRequiredOptions(dialog)
+  await fillCreate(dialog, { amount: AMOUNT })
   const posted = await clickSaveAndCapturePost(page, dialog)
 
   expect(posted, '必須項目が欠けているので割当作成 POST は送信されない').toBeNull()
@@ -267,20 +291,21 @@ test('ALLOC-01 (AC-a・権限あり): 期間が未入力のまま保存しても
   await expect(page.getByTestId('allocation-error-period_end')).toHaveText('終了日を入力してください')
   await page.screenshot({ path: SHOT + '/alloc-01-required.png', fullPage: false })
 
-  // 年度・費目を空にしても止まる
-  await setNumber(field(dialog, '会計年度'), null)
-  await setNumber(field(dialog, '費目'), null)
+  // 年度・費目を未選択へ戻しても止まる（numeric input を再導入しない）。
+  await dialog.getByTestId('allocation-fiscal-year').selectOption('0')
+  await dialog.getByTestId('allocation-category').selectOption('0')
   const posted2 = await clickSaveAndCapturePost(page, dialog)
   expect(posted2).toBeNull()
-  await expect(page.getByTestId('allocation-error-fiscal_year_id')).toHaveText('年度IDを入力してください')
-  await expect(page.getByTestId('allocation-error-budget_category_id')).toHaveText('費目IDを入力してください')
+  await expect(page.getByTestId('allocation-error-fiscal_year_id')).toBeVisible()
+  await expect(page.getByTestId('allocation-error-budget_category_id')).toBeVisible()
 })
 
 test('ALLOC-02 (AC-c): 終了日が開始日より前なら送信前に止まり、終了日の項目にエラーが出る', async () => {
   const page = adminPage
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
-  await fillCreate(dialog, { fiscal: fiscalYearId, category: categoryId, start: '2045-04-30', end: '2045-04-01' })
+  await selectRequiredOptions(dialog)
+  await fillCreate(dialog, { start: '2045-04-30', end: '2045-04-01' })
   const posted = await clickSaveAndCapturePost(page, dialog)
 
   expect(posted, '期間が逆転しているので POST は送信されない').toBeNull()
@@ -293,9 +318,10 @@ test('ALLOC-03 (AC-b): BE が項目エラー(400)で拒否したら、BE の理�
   const page = adminPage
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
+  await selectRequiredOptions(dialog)
   // 画面の検証を通る正当な入力で、BE の検証(@Size(min=3) の通貨)だけが拒否する
   await fillCreate(dialog, {
-    fiscal: fiscalYearId, category: categoryId, start: PERIOD_START, end: PERIOD_END,
+    start: PERIOD_START, end: PERIOD_END,
     amount: AMOUNT, currency: '', note: NOTE,
   })
   const posted = await clickSaveAndCapturePost(page, dialog)
@@ -318,6 +344,7 @@ test('ALLOC-04 (AC-d): 正常な入力で保存でき、ダイアログが閉じ
   const page = adminPage
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
+  await selectRequiredOptions(dialog)
   await fillCreate(dialog, { currency: 'JPY' })
   const posted = await clickSaveAndCapturePost(page, dialog)
 
@@ -334,11 +361,16 @@ test('ALLOC-04 (AC-d): 正常な入力で保存でき、ダイアログが閉じ
 
   // 裏取り（結果確認のみ）: BE に保存されている
   const get = await api.get(`${BE_API}/shift-budget/allocations/${id}`, { headers: bearer(adminToken, true) })
-  const saved = ((await get.json()) as { data: { allocated_amount: number; note: string; fiscal_year_id: number; budget_category_id: number } }).data
+  const saved = ((await get.json()) as { data: {
+    allocated_amount: number; note: string; fiscal_year_id: number; budget_category_id: number
+    team_id: number | null; project_id: number | null
+  } }).data
   expect(saved.allocated_amount).toBe(AMOUNT)
   expect(saved.note).toBe(NOTE)
   expect(saved.fiscal_year_id).toBe(fiscalYearId)
   expect(saved.budget_category_id).toBe(categoryId)
+  expect(saved.team_id, '任意のチームを選ばないと組織全体(null)で保存される').toBeNull()
+  expect(saved.project_id, '任意のプロジェクトを選ばないと null で保存される').toBeNull()
 })
 
 test('ALLOC-05 (AC-b): 同一スコープ・同一期間の重複作成を BE が 409 で拒否し、その理由がダイアログに表示される', async () => {
@@ -346,8 +378,10 @@ test('ALLOC-05 (AC-b): 同一スコープ・同一期間の重複作成を BE �
   await page.getByRole('button', { name: '新規割当' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
+  await expectOptionsReady(dialog)
+  await selectRequiredOptions(dialog)
   await fillCreate(dialog, {
-    fiscal: fiscalYearId, category: categoryId, start: PERIOD_START, end: PERIOD_END, amount: AMOUNT, currency: 'JPY',
+    start: PERIOD_START, end: PERIOD_END, amount: AMOUNT, currency: 'JPY',
   })
   const posted = await clickSaveAndCapturePost(page, dialog)
 
