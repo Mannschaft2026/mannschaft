@@ -33,7 +33,8 @@
         "categoryRequired": "Introduzca el ID de la categoría",
         "periodStartRequired": "Introduzca la fecha de inicio",
         "periodEndRequired": "Introduzca la fecha de fin",
-        "periodEndBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio"
+        "periodEndBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio",
+        "optionsLoading": "Cargando opciones", "optionsError": "No se pudieron cargar las opciones", "retryOptions": "Reintentar", "organizationScope": "Toda la organización", "projectScope": "Ámbito del proyecto", "organizationProjects": "Proyectos de la organización", "teamProjects": "Proyectos del equipo seleccionado", "selectPlaceholder": "Seleccionar", "noProject": "Sin proyecto", "previousPage": "Anterior", "nextPage": "Siguiente", "optionsRequired": "Seleccione las opciones obligatorias"
       },
       "empty": "No hay asignaciones registradas",
       "loadError": "Error al cargar las asignaciones",

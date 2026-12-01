@@ -8,6 +8,16 @@ import AllocationFormModal from './AllocationFormModal.vue'
  * 空のまま保存しても無反応だった（BE が 400 を返すのに画面に何も出ない）。
  */
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('~/composables/useShiftBudgetApi', () => ({
+  useShiftBudgetApi: () => ({
+    getAllocationOptions: vi.fn(async (_organizationId: string, kind: string) => ({
+      items: kind === 'fiscalYears' ? [{ id: 1, name: 'FY 2026' }]
+        : kind === 'categories' ? [{ id: 1, name: 'Supplies' }]
+          : [],
+      total: 1,
+    })),
+  }),
+}))
 
 const stubs = {
   Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /><slot name="footer" /></div>' },
@@ -30,7 +40,7 @@ const stubs = {
 }
 
 function mountModal(props: Record<string, unknown> = {}) {
-  return mount(AllocationFormModal, { props: { visible: true, ...props }, global: { stubs } })
+  return mount(AllocationFormModal, { props: { visible: true, organizationId: '1', ...props }, global: { stubs } })
 }
 
 async function clickSave(wrapper: ReturnType<typeof mountModal>) {
@@ -40,13 +50,16 @@ async function clickSave(wrapper: ReturnType<typeof mountModal>) {
   await flushPromises()
 }
 
-/** 作成モードの入力欄を埋める。順序: team / project / 年度 / 費目 / 開始日 / 終了日 / 金額 / 通貨 */
+/** 作成モードの必須項目を埋める。 */
 async function fill(wrapper: ReturnType<typeof mountModal>, values: { start?: string; end?: string }) {
+  await wrapper.setProps({ visible: false })
+  await wrapper.setProps({ visible: true })
+  await flushPromises()
   const inputs = wrapper.findAll('input')
-  await inputs[2]!.setValue('1')
-  await inputs[3]!.setValue('1')
-  if (values.start !== undefined) await inputs[4]!.setValue(values.start)
-  if (values.end !== undefined) await inputs[5]!.setValue(values.end)
+  await wrapper.get('[data-testid="allocation-fiscal-year"]').setValue('1')
+  await wrapper.get('[data-testid="allocation-category"]').setValue('1')
+  if (values.start !== undefined) await inputs[0]!.setValue(values.start)
+  if (values.end !== undefined) await inputs[1]!.setValue(values.end)
 }
 
 describe('AllocationFormModal 保存失敗理由の表示', () => {

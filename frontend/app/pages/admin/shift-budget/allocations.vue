@@ -50,6 +50,8 @@ const loadFailed = ref(false)
 
 const formVisible = ref(false)
 const editingAllocation = ref<AllocationResponse | null>(null)
+const saving = ref(false)
+let saveRequest = 0
 
 /** 保存 API が返した理由。ダイアログ内に出す（握りつぶさない）。 */
 const formFieldErrors = ref<Record<string, string>>({})
@@ -111,30 +113,42 @@ function openEdit(allocation: AllocationResponse) {
 
 async function handleCreate(payload: AllocationCreateRequest) {
   if (!organizationId.value) return
+  const request = ++saveRequest
+  const saveOrganizationId = organizationId.value
+  saving.value = true
   clearFormErrors()
   try {
-    await api.createAllocation(organizationId.value, payload)
+    await api.createAllocation(saveOrganizationId, payload)
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     notification.success(t('shiftBudget.allocation.createSuccess'))
     formVisible.value = false
     await load()
   }
   catch (error) {
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     reportSaveError(error, 'shiftBudget.allocation.createError')
   }
+  finally { if (request === saveRequest) saving.value = false }
 }
 
 async function handleUpdate(args: { id: number; request: AllocationUpdateRequest }) {
   if (!organizationId.value) return
+  const request = ++saveRequest
+  const saveOrganizationId = organizationId.value
+  saving.value = true
   clearFormErrors()
   try {
-    await api.updateAllocation(organizationId.value, args.id, args.request)
+    await api.updateAllocation(saveOrganizationId, args.id, args.request)
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     notification.success(t('shiftBudget.allocation.updateSuccess'))
     formVisible.value = false
     await load()
   }
   catch (error) {
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     reportSaveError(error, 'shiftBudget.allocation.updateError')
   }
+  finally { if (request === saveRequest) saving.value = false }
 }
 
 function openDelete(allocation: AllocationResponse) {
@@ -170,6 +184,8 @@ function onPage(event: { page: number; rows: number }) {
 }
 
 watch(organizationId, () => {
+  ++saveRequest
+  saving.value = false
   load()
   ensureBudgetAdminAccess()
 })
@@ -280,6 +296,8 @@ onMounted(() => {
     <AllocationFormModal
       v-model:visible="formVisible"
       :allocation="editingAllocation"
+      :organization-id="organizationId"
+      :saving="saving"
       :field-errors="formFieldErrors"
       :form-error="formError"
       @submit-create="handleCreate"

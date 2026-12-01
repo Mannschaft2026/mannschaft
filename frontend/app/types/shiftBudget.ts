@@ -120,6 +120,26 @@ export interface AllocationListResponse {
   total: number
 }
 
+/** 作成モーダル用の候補取得 API。 */
+export type AllocationOptionKind = 'fiscalYears' | 'categories' | 'teams' | 'projects'
+export type AllocationProjectScope = 'organization' | 'team'
+export type AllocationOptionStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED'
+
+export interface AllocationOption {
+  id: number
+  name: string
+  startDate?: string | null
+  endDate?: string | null
+  status?: string | null
+  parentId?: number | null
+  categoryType?: string | null
+}
+
+export interface AllocationOptionsResponse {
+  items: AllocationOption[]
+  total: number
+}
+
 // ===== 消化サマリ（§6.2.3） =====
 
 /**

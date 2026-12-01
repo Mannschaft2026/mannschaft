@@ -33,7 +33,8 @@
         "categoryRequired": "Geben Sie die Kategorie-ID ein",
         "periodStartRequired": "Geben Sie ein Startdatum ein",
         "periodEndRequired": "Geben Sie ein Enddatum ein",
-        "periodEndBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen"
+        "periodEndBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen",
+        "optionsLoading": "Optionen werden geladen", "optionsError": "Optionen konnten nicht geladen werden", "retryOptions": "Erneut versuchen", "organizationScope": "Gesamte Organisation", "projectScope": "Projektbereich", "organizationProjects": "Organisationsprojekte", "teamProjects": "Projekte des ausgewählten Teams", "selectPlaceholder": "Auswählen", "noProject": "Kein Projekt", "previousPage": "Zurück", "nextPage": "Weiter", "optionsRequired": "Wählen Sie die erforderlichen Optionen"
       },
       "empty": "Keine Zuweisungen registriert",
       "loadError": "Zuweisungen konnten nicht geladen werden",

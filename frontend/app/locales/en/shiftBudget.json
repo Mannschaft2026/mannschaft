@@ -33,7 +33,8 @@
         "categoryRequired": "Enter a category ID",
         "periodStartRequired": "Enter a start date",
         "periodEndRequired": "Enter an end date",
-        "periodEndBeforeStart": "The end date must be on or after the start date"
+        "periodEndBeforeStart": "The end date must be on or after the start date",
+        "optionsLoading": "Loading options", "optionsError": "Failed to load options", "retryOptions": "Retry", "organizationScope": "Organization-wide", "projectScope": "Project scope", "organizationProjects": "Organization projects", "teamProjects": "Selected team projects", "selectPlaceholder": "Select", "noProject": "No project", "previousPage": "Previous", "nextPage": "Next", "optionsRequired": "Select the required options"
       },
       "empty": "No allocations registered",
       "loadError": "Failed to load allocations",
