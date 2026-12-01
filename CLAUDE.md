@@ -85,7 +85,7 @@ worktree 隔離の原則（ここが唯一の正本）: `main` への直接コ�
 - **行の追加・更新は CLI で申告を作る**: 追加は `node scripts/task-list-ledger.mjs add "<7列行>"`、更新は `node scripts/task-list-ledger.mjs update <CMP-ID> --set <列名>=<値>`。できた `docs/task-list/changes/*.md` をコミットする。**月別ファイル・索引の直接編集は禁止**（PR ゲートが赤にする。月別ファイルへの反映は台帳 bot の畳み込みだけが行う。旧手順の PR は自動修復が申告へ変換する）。申告は追加のみ（作った申告を改変・削除しない）
 - **表の列は必ず7つ**（ID / 戦役 / 状態 / 依存 / 完了条件 / 証拠(PR/テスト) / 台帳）。補足は列を増やさず既存列へ畳む。セル内の本物の `|` は（コードスパン内でも）`\|`
 - **未完の行は状態セルの先頭に優先度 `P1`〜`P5` を必須**とする（例: `P1 未着手`。完了・取り下げは不要）。**P1 から順に片付ける**。基準は `docs/task-list.md` 冒頭「優先度」節
-- 番人 `TaskListCmpIdDuplicateGuardTest`（新旧両形式・全ファイル横断・申告適用後）と構造検査が重複・列数・優先度漏れ・申告の fork（同じ base の update が2件）・孤児（base 不一致）を CI で検出する。後から merge される側が直す: fork・孤児は `node scripts/task-list-ledger.mjs rebase <申告ファイル>` で base を取り直し（git の rebase ではない）、ID の重複は新しい ID で add し直す。細目・経緯は詳細文書
+- 番人 `TaskListCmpIdDuplicateGuardTest`（新旧両形式・全ファイル横断・申告適用後）と構造検査が重複・列数・優先度漏れ・申告の fork（同じ base の update が2件）・孤児（base 不一致）を CI で検出する。後から merge される側が直す: fork・孤児は **`git merge origin/main` で最新 main を取り込んでから** `node scripts/task-list-ledger.mjs rebase <自分の申告>` で base を取り直し（git の rebase ではない。古い作業木のままだと「取り直し不要」に見えてもゲートは赤）、ID の重複は新しい ID で add し直す。細目・経緯は詳細文書
 
 ### 文脈を短く保つ（トークン費用の本丸）
 

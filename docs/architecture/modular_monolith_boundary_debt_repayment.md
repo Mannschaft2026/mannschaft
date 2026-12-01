@@ -562,7 +562,7 @@ config → 業務の import 41 件は、Spring 設定が業務の Bean を直接
 
 1. **親 Issue**: Phase 1 の最初のレーンに着手するセッションが、親 Issue「CMP-261021-0017 境界負債の返済（レーン管理）」を1本立て、本書へのリンク、レーン一覧の表、Phase 2 のロットのチェックリスト（ドメイン名・波・担当・状態）、L1-R の対象のチェックリスト、計測窓の予約欄、マージ後の確認欄をコメントに貼る。以後、全レーン・ロットの宣言・解放はこの Issue で行う。
 2. **着手前**: 親 Issue と台帳（`docs/task-list.md` の索引と `docs/task-list/YYYY-MM.md`）を読み、対象のレーン・ロットが宣言済みでないか確認する。残件は**移設先も確認して**判定する（ストアの行が減っているか、相手の `api` に窓口ができているか。集計は L0-C のスクリプトで行う）。
-3. **着手時**: レーンの子 CMP が未起票なら採番して台帳の ID の月のファイル `docs/task-list/YYYY-MM.md` の末尾に起票する（無ければ作る。§8.3）。親 Issue に「着手: <レーン/ロット> / 子 CMP / 対象ドメイン / ブランチ名」をコメントし、チェックリストの担当欄を埋める。宣言は PR を立てる前に行う。
+3. **着手時**: レーンの子 CMP が未起票なら採番して `node scripts/task-list-ledger.mjs add "<7列行>"` で台帳に申告（`docs/task-list/changes/`）として起票する（月別ファイル `docs/task-list/YYYY-MM.md` は直接編集しない。§8.3）。親 Issue に「着手: <レーン/ロット> / 子 CMP / 対象ドメイン / ブランチ名」をコメントし、チェックリストの担当欄を埋める。宣言は PR を立てる前に行う。
 4. **中断時**: `/引継` で引き継ぎ書を作り、親 Issue に「中断: <レーン/ロット> / 引き継ぎ書の所在 / 担当を保持するか解放するか」をコメントする。
 5. **断念・完了時**: 親 Issue に「解放」または「完了: PR #」をコメントし、チェックリストを更新する。黙って離脱しない。
 6. **放置の扱い**: 宣言から 3 日間、親 Issue にも PR にも更新が無いロットは、他セッションが親 Issue で問い合わせ、さらに 24 時間応答が無ければ引き取ってよい（引き取った旨をコメントする）。
@@ -601,7 +601,7 @@ config → 業務の import 41 件は、Spring 設定が業務の Bean を直接
 
 ### 7.7 共有ファイルの衝突規約
 
-- **台帳（`docs/task-list/YYYY-MM.md`＋申告 `docs/task-list/changes/`）**: 子 CMP の起票は `node scripts/task-list-ledger.mjs add "<7列行>"` で申告を作る（CLAUDE.md の台帳運用。月別ファイルは直接編集しない）。申告は PR ごとに別ファイルなので他セッションの起票と衝突しない。ID の重複・base の食い違い（fork・孤児）は構造検査が赤にするので、後から入る側が新しい ID で add し直すか `node scripts/task-list-ledger.mjs rebase <申告ファイル>` で直す。列数は CLI が7列を検査する。
+- **台帳（`docs/task-list/YYYY-MM.md`＋申告 `docs/task-list/changes/`）**: 子 CMP の起票は `node scripts/task-list-ledger.mjs add "<7列行>"` で申告を作る（CLAUDE.md の台帳運用。月別ファイルは直接編集しない）。申告は PR ごとに別ファイルなので他セッションの起票と衝突しない。ID の重複・base の食い違い（fork・孤児）は構造検査が赤にするので、後から入る側が新しい ID で add し直すか、`git merge origin/main` で最新 main を取り込んでから `node scripts/task-list-ledger.mjs rebase <自分の申告>` で直す。列数は CLI が7列を検査する。
 - **`docs/openapi.json`**: 各ロットは、**自ロットの変更の前と後で** `npm run generate:types` の入力になる openapi.json を同じ手順で再生成し、両者を比較して差分ゼロを確かめる（main のドリフトや手編集との混同を避けるため、main の既存ファイルとではなく、自分で生成した前後を比べる）。L1-M は §10 の管理2 API と専用 schema の追加だけを限定例外とし、新入口を `@Hidden` で隠さず、既存 paths / schemas・応答・エラー・認可の不変を自生成前後で照合する。比較結果を PR 本文に書く。差分が出たら原因を直し、直せなければロットを止めて上奏する。
 - **`shard-weights.properties` と `verifyShardCoverage`**: 実在パスは `backend/src/test/resources/shard-weights.properties`（`git ls-files | grep shard-weights` で確認）。新規テストを足したロットは重み表を更新しない（重み表に無いクラスはハッシュで必ず1 shard に割り当たる。`build.gradle.kts:597-610`）。重み表の再生成（`backend/scripts/regen-shard-weights.sh`）は L-SHIME が締めのついでに行い、テストタスクの構成を変える L1-B / L3-* はその PR で再生成する。
 - **凍結ストア**: 実在パスは `backend/src/test/resources/archunit_store/`（`git ls-files | grep archunit_store` で確認）。扱いは §7.4。

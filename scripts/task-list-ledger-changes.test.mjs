@@ -214,16 +214,20 @@ test('effective --json は実効台帳（files・rows・changes）を JSON で�
   }
 });
 
-test('port-diff は生の月別ファイルへ適用し、未畳み込みの申告を月別ファイルへ書き込まない', async () => {
+test('port-diff（段3）は月別ファイルを書かず申告を足すだけで、未畳み込みの申告を月別ファイルへ畳み込まない', async () => {
   const change = cname('CMP-261124-1222', '20261127T010000Z');
   const dir = writeTree({ ...base, [change]: upd(A, B, 'CMP-261124-1222') });
   try {
     const old = '# 台帳\n\n' + H + '\n' + A + '\n';
     await portDiff({ baseText: old, headText: old + row('CMP-261127-0900', 'P3 未着手') + '\n', root: dir });
     const m11 = readFileSync(join(dir, 'docs/task-list/2026-11.md'), 'utf8');
-    assert.ok(m11.includes(A) && !m11.includes(B), '申告の内容が月別ファイルへ畳み込まれた');
-    assert.ok(m11.includes('CMP-261127-0900'));
-    assert.deepEqual(readdirSync(join(dir, 'docs/task-list/changes')), [change.slice(CHANGES_DIR.length + 1)]);
+    assert.equal(m11, M11, '月別ファイルは変えない');
+    const names = readdirSync(join(dir, 'docs/task-list/changes')).sort();
+    assert.equal(names.length, 2);
+    assert.ok(names.includes(change.slice(CHANGES_DIR.length + 1)));
+    const map = await mapOf(Object.fromEntries([...Object.entries({ ...base, [change]: upd(A, B, 'CMP-261124-1222') }), ...names.map((n) => [CHANGES_DIR + '/' + n, readFileSync(join(dir, CHANGES_DIR, n), 'utf8')])]));
+    assert.equal(map['CMP-261124-1222'], B);
+    assert.equal(map['CMP-261127-0900'], row('CMP-261127-0900', 'P3 未着手'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

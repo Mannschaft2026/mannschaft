@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHANGE_FILE_NAME, CHANGES_DIR, MAX_CHANGE_BYTES, fsLedgerReader, ledgerRowMap, readLedger, splitTableRow, javaTrim } from './task-list-ledger.mjs';
-import { checkTaskListStructure } from './task-list-structure-check.mjs';
+import { checkTaskListStructure, checkVirtualHead } from './task-list-structure-check.mjs';
+import { evaluateLedgerChanges } from './task-list-pr-gate.mjs';
+import { gitLedgerReader } from './task-list-ledger.mjs';
 import { changeFileName, main, planAddChange, planUpdateChange } from './task-list-ledger-cli.mjs';
 
 // CMP-261124-1222 ④ 段1d: 変更申告を作る CLI（add / update --set / rebase）。
@@ -238,5 +240,62 @@ test('検分 P2: rebase の結果が適用されない（3件 fork になる）�
     const r = await run(root, ['rebase', join(root, name)]);
     assert.equal(r.code, 1);
     assert.equal(readFileSync(join(root, name), 'utf8'), orphan, '元の内容を保つ');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test('検分 P2: 分岐点 A・main B・自分の申告 A→C は、古い作業木の rebase では直らない（最新 main との食い違いを警告）。文書の手順（git merge origin/main → rebase）でゲートの仮想 head 判定が緑になる', async () => {
+  const B = row(T, 'P2 実装中（main 側）');
+  const C = row(T, 'P2 実装中（自分の更新）');
+  const mainChange = CHANGES_DIR + '/' + T + '--20261127T000000Z--000001.md';
+  const mine = CHANGES_DIR + '/' + T + '--20261127T010000Z--000002.md';
+  const upd = (from, to) => '<!-- ledger-change v1 op=update id=' + T + ' base=' + sha(from) + ' -->\n' + to + '\n';
+  const root = makeRoot();
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr);
+    return r.stdout.trim();
+  };
+  const at = (ref) => readLedger(gitLedgerReader(ref, { cwd: root }), { requireRows: false });
+  try {
+    git('init', '-q', '-b', 'work');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'branch point A');
+    const branchPoint = git('rev-parse', 'HEAD');
+    // main だけが A→B と進む
+    mkdirSync(join(root, CHANGES_DIR), { recursive: true });
+    writeFileSync(join(root, mainChange), upd(A, B));
+    git('add', '-A');
+    git('commit', '-q', '-m', 'main: A→B');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git('reset', '-q', '--hard', branchPoint);
+    // 古い作業木で自分の申告 A→C を作る（分岐点には changes/ が無い）
+    mkdirSync(join(root, CHANGES_DIR), { recursive: true });
+    writeFileSync(join(root, mine), upd(A, C));
+    git('add', '-A');
+    git('commit', '-q', '-m', 'mine: A→C');
+    // PR ゲート（仮想 head）は赤
+    const red = evaluateLedgerChanges({ mergeBase: await at(branchPoint), base: await at('origin/main'), head: await at('HEAD'), pull: { user: { login: 'someone', type: 'User' } } });
+    assert.ok(red.violations.length > 0, '最新 main と食い違う申告は仮想マージで赤');
+    // 古い作業木での rebase は「取り直し不要」だが、最新 main（origin/main）と比べて古い base だと警告する
+    const stale = await run(root, ['rebase', join(root, mine)]);
+    assert.equal(stale.code, 0, stale.err);
+    assert.match(stale.out, /取り直し不要/);
+    assert.match(stale.err, /origin\/main/);
+    assert.match(stale.err, /git merge origin\/main/);
+    // 文書の手順: git merge origin/main で最新 main を取り込んでから rebase
+    git('merge', '-q', '--no-edit', 'origin/main');
+    const fixed = await run(root, ['rebase', join(root, mine)]);
+    assert.equal(fixed.code, 0, fixed.err);
+    assert.match(fixed.out, /取り直した/);
+    assert.doesNotMatch(fixed.err, /git merge origin\/main/);
+    git('add', '-A');
+    git('commit', '-q', '-m', 'rebase mine');
+    const head = await at('HEAD');
+    assert.equal(ledgerRowMap(head).get(T), C);
+    const mb = git('merge-base', 'HEAD', 'origin/main');
+    const green = evaluateLedgerChanges({ mergeBase: await at(mb), base: await at('origin/main'), head, pull: { user: { login: 'someone', type: 'User' } } });
+    assert.deepEqual(green.violations, []);
+    assert.deepEqual(checkVirtualHead({ mergeBase: await at(mb), base: await at('origin/main'), head }).violations, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

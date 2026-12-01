@@ -2,7 +2,7 @@
 // 台帳の月別移行・表示・差分移植の CLI 本体（CMP-261124-1222 段B）。
 //   migrate            旧配置（docs/task-list.md 1枚）を 索引＋docs/task-list/YYYY-MM.md・legacy.md へ分ける。冪等・失敗時は元に戻る。
 //   render [--open] [--priority P1] [--month 2026-11]   全ファイル合わせた表を標準出力へ出す。0件は空表。
-//   port-diff <base> <head>   旧配置の docs/task-list.md への差分（行追加・行更新）を新配置へ適用する（生の月別ファイルへ）。
+//   port-diff <base> <head>   旧配置の docs/task-list.md への差分（行追加・行更新）を変更申告（docs/task-list/changes/）にする（段3 から月別ファイルは書かない）。
 //   effective [--json] [--raw] [--root <dir>]   申告（docs/task-list/changes/）適用後の実効台帳を出す（--json は files・rows・changes。CMP-261124-1222 ④）。
 //   add <7列行>                          行の追加を申告する（docs/task-list/changes/<CMP-ID>--<UTC>--<乱数>.md を作る。既存 ID は拒否）。
 //   update <CMP-ID> --set <列名>=<値> …   現在の実効行の列を置き換える申告を作る（base = 現在の実効行の sha256）。
@@ -32,6 +32,7 @@ import {
   extractRows,
   fsLedgerReader,
   fsLedgerReaderForIndex,
+  gitLedgerReader,
   readLedger,
   splitTableRow,
   javaTrim,
@@ -265,18 +266,78 @@ export function planPortDiff({ baseText, headText, ledger }) {
 }
 
 /**
- * 旧配置の docs/task-list.md の差分（base→head の行追加・行更新）を、新配置の作業木へ適用する。
- * @returns {{ added: string[], updated: string[], skippedDeleted: string[], files: string[] }}
+ * 旧配置の docs/task-list.md の差分（base→head の行追加・行更新）を、変更申告（docs/task-list/changes/）にする計画（純粋関数）。
+ * 段3 から月別ファイルの直接編集は PR ゲートが赤にするため、port-diff は月別ファイルを書かず申告を作る。
+ * 三者比較: 実効台帳の現在行が分岐点と同じなら update 申告 / 既に PR と同じなら申告不要 / 三者相違は競合（problems）。
+ * @returns {{ added: string[], updated: string[], unchanged: string[], deleted: string[], problems: string[], changes: {path: string, content: string, id: string}[] }}
  */
-export async function portDiff({ baseText, headText, root, dryRun = false }) {
-  // 生の月別ファイルへ適用する（実効台帳で書くと未畳み込みの申告を月別ファイルへ畳み込んでしまう）
-  const ledger = await readLedger(fsLedgerReader(root), { requireRows: false, raw: true });
-  const plan = planPortDiff({ baseText, headText, ledger });
+export function planPortChanges({ baseText, headText, ledger, now = new Date(), rand = () => pad(randomInt(0, 1000000), 6) }) {
+  const baseRows = extractRows(baseText ?? '', LEDGER_INDEX_PATH);
+  const head = extractRows(headText ?? '', LEDGER_INDEX_PATH);
+  const base = new Map(baseRows.map((r) => [r.id, r.line]));
+  const headIds = new Set(head.map((r) => r.id));
+  const result = { added: [], updated: [], unchanged: [], deleted: [...base.keys()].filter((id) => !headIds.has(id)), problems: [], changes: [] };
+  if (ledger.layout !== 'split') {
+    result.problems.push('作業木が新配置でない。port-diff は新配置への適用用');
+    return result;
+  }
+  for (const [what, rows] of [['分岐点', baseRows], ['PR の head', head]]) {
+    const seen = new Set();
+    for (const r of rows) {
+      if (seen.has(r.id)) result.problems.push(what + ' の旧配置に重複 ID がある: ' + r.id);
+      seen.add(r.id);
+    }
+  }
+  if (result.problems.length) return result;
+  const current = ledgerRowMap(ledger);
+  const taken = new Set((ledger.changes?.entries ?? []).map((e) => e.path));
+  const plan = (op, id, baseHash, line) => {
+    let path;
+    for (let i = 0; i < 20 && (path == null || taken.has(path)); i++) path = CHANGES_DIR + '/' + changeFileName(id, now, rand());
+    if (taken.has(path)) throw new Error('申告のファイル名を決められない（乱数の衝突）: ' + id);
+    taken.add(path);
+    result.changes.push({ path, content: changeContent(op, id, baseHash, line), id });
+  };
+  for (const row of head) {
+    if (base.get(row.id) === row.line) continue;
+    const line = rewriteLinks(row.line);
+    const now_ = current.get(row.id);
+    if (now_ === line) { result.unchanged.push(row.id); continue; } // main に同じ内容が既にある（申告不要）
+    if (base.has(row.id)) {
+      if (now_ == null) { result.problems.push('更新対象の行が実効台帳に見つからない: ' + row.id); continue; }
+      if (now_ !== rewriteLinks(base.get(row.id))) {
+        result.problems.push('競合: ' + row.id + ' は main 側でも更新されている（分岐点・main・PR の3者が異なる）。手で統合すること');
+        continue;
+      }
+      plan('update', row.id, changeRowHash(now_), line);
+      result.updated.push(row.id);
+    } else {
+      if (now_ != null) { result.problems.push('追加する行が実効台帳に別の内容で既にある: ' + row.id); continue; }
+      if (!expectedLedgerFile(row.id)) { result.problems.push('配置先を決められない ID: ' + row.id); continue; }
+      plan('add', row.id, 'none', line);
+      result.added.push(row.id);
+    }
+  }
+  return result;
+}
+
+/**
+ * 旧配置の docs/task-list.md の差分（base→head の行追加・行更新）を、変更申告として作業木へ書く（月別ファイルは書かない。段3）。
+ * @returns {{ added: string[], updated: string[], skippedDeleted: string[], files: string[] }} files は作った申告のパス
+ */
+export async function portDiff({ baseText, headText, root, dryRun = false, now = new Date(), rand }) {
+  const ledger = await readLedger(fsLedgerReader(root), { requireRows: false });
+  const plan = planPortChanges({ baseText, headText, ledger, now, ...(rand ? { rand } : {}) });
   if (plan.problems.length) throw new LedgerReadError(plan.problems[0]);
-  const result = { added: plan.added, updated: plan.updated, skippedDeleted: plan.deleted, files: [...plan.files.keys()].sort() };
-  if (dryRun) return result;
-  mkdirSync(join(root, LEDGER_DIR), { recursive: true });
-  for (const [file, text] of plan.files) writeFileSync(join(root, ...file.split('/')), text);
+  const result = { added: plan.added, updated: plan.updated, skippedDeleted: plan.deleted, files: plan.changes.map((c) => c.path).sort() };
+  if (dryRun || plan.changes.length === 0) return result;
+  // 書く前に、作る申告が既存の申告と合わせて実効台帳に適用されることを確かめる
+  const entries = plan.changes.map((c) => parseChangeFile(c.path, c.content));
+  const trial = applyChanges(ledger.rawFiles ?? ledger.files, ledger.layout, [...(ledger.changes?.entries ?? []), ...entries]);
+  const notApplied = entries.filter((e) => !trial.applied.includes(e.path)).map((e) => e.path);
+  if (notApplied.length) throw new LedgerReadError('作る申告が実効台帳に適用されない（作らない）: ' + notApplied.join(', '));
+  mkdirSync(join(root, ...CHANGES_DIR.split('/')), { recursive: true });
+  for (const c of plan.changes) writeFileSync(join(root, ...c.path.split('/')), c.content, { flag: 'wx' });
   return result;
 }
 
@@ -452,6 +513,29 @@ export function planRebaseChange(ledger, path, content) {
   };
 }
 
+/**
+ * 申告が最新 main（既定 origin/main）の実効台帳に連鎖するかを見る。連鎖しない（孤児・fork になる）なら警告文を返す。
+ * 古い作業木では申告が自分の木の上では連鎖していても、main が同じ行を進めていれば PR ゲート（仮想マージ）で赤になるため。
+ * main を読めない（git でない・ref が無い）ときは null（判定しない）。
+ */
+export async function staleAgainstMain(root, path, content, mainRef = 'origin/main') {
+  let main;
+  try {
+    main = await readLedger(gitLedgerReader(mainRef, { cwd: root }), { requireRows: false });
+  } catch {
+    return null;
+  }
+  const entry = parseChangeFile(path, content);
+  if (!entry.valid) return null;
+  if ((main.changes?.entries ?? []).some((e) => e.path === path && e.content === content)) return null; // 既に main に入っている
+  const others = (main.changes?.entries ?? []).filter((e) => e.path !== path);
+  const trial = applyChanges(main.rawFiles ?? main.files, main.layout, [...others, entry]);
+  if (trial.applied.includes(path)) return null;
+  const problems = trial.problems.filter((p) => (p.paths ?? [p.path]).includes(path)).map((p) => p.kind).join('・') || '未適用';
+  return '最新 main（' + mainRef + '）では ' + path + ' が連鎖しない（' + problems + '。main が同じ行を先に進めている）。この作業木の上では問題なく見えても PR ゲートは赤になる。'
+    + '`git fetch origin` → `git merge origin/main` で最新 main を取り込んでから `node scripts/task-list-ledger.mjs rebase ' + path + '` をやり直すこと';
+}
+
 async function readRootLedger(root) {
   return readLedger(fsLedgerReader(root), { requireRows: false });
 }
@@ -503,8 +587,8 @@ export async function main(argv, { out = console.log, err = console.error, root 
       const dry = rest.includes('--dry-run');
       const [base, head] = rest.filter((a) => a !== '--dry-run');
       if (!base || !head) throw new Error('使い方: port-diff <base> <head> [--dry-run]');
-      const r = await portDiff({ baseText: gitShow(base, LEDGER_INDEX_PATH, root), headText: gitShow(head, LEDGER_INDEX_PATH, root), root, dryRun: dry });
-      out('port-diff' + (dry ? '（dry-run）' : '') + ': 追加 ' + r.added.length + ' 件 [' + r.added.join(', ') + '] / 更新 ' + r.updated.length + ' 件 [' + r.updated.join(', ') + '] / 対象ファイル ' + r.files.join(', '));
+      const r = await portDiff({ baseText: gitShow(base, LEDGER_INDEX_PATH, root), headText: gitShow(head, LEDGER_INDEX_PATH, root), root, dryRun: dry, now: now(), ...(rand ? { rand } : {}) });
+      out('port-diff' + (dry ? '（dry-run）' : '') + ': 追加 ' + r.added.length + ' 件 [' + r.added.join(', ') + '] / 更新 ' + r.updated.length + ' 件 [' + r.updated.join(', ') + '] / 作った申告 ' + (r.files.join(', ') || 'なし') + '（月別ファイルは書かない）');
       if (r.skippedDeleted.length) err('注意: base にあって head に無い行は適用しない（行の削除は手で）: ' + r.skippedDeleted.join(', '));
       return 0;
     }
@@ -569,6 +653,8 @@ export async function main(argv, { out = console.log, err = console.error, root 
         }
       }
       for (const m of plan.message) out(m);
+      const stale = await staleAgainstMain(root, path, readFileSync(full, 'utf8'));
+      if (stale) err('警告: ' + stale);
       return 0;
     }
     err('使い方: node scripts/task-list-ledger.mjs <add "<7列行>" | update <CMP-ID> --set <列名>=<値> … | rebase <申告ファイル> | migrate | render [--open] [--priority P1] [--month YYYY-MM] | port-diff <base> <head> [--dry-run] | effective [--json] [--raw] [--root <dir>]>');

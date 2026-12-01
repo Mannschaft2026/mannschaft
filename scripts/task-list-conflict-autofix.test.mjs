@@ -18,7 +18,7 @@ import {
   LEDGER_PATH,
   isLedgerPath,
 } from './task-list-conflict-autofix.mjs';
-import { readLedger } from './task-list-ledger.mjs';
+import { newFileSkeleton, readLedger } from './task-list-ledger.mjs';
 import { checkTaskListStructure, checkVirtualHead } from './task-list-structure-check.mjs';
 import { createHash } from 'node:crypto';
 
@@ -629,7 +629,9 @@ function setupReposFiles({ base, feature, main }) {
 
 const splitIndex = '# 台帳（索引）\n\n前置き\n';
 const month = (...rows) => '# 2026-11\n\n' + header + '\n' + rows.join('\n') + '\n';
-const monthDec = (...rows) => '# 2026-12\n\n' + header + '\n' + rows.join('\n') + '\n';
+// 新しい月のファイルは雛形（newFileSkeleton）で作る（段3 の自動修復は雛形以外の前置きを持つ新規月別ファイルを変換しない）
+const monthDec = (...rows) => newFileSkeleton('docs/task-list/2026-12.md') + rows.join('\n') + '\n';
+const DEC_HEADING = newFileSkeleton('docs/task-list/2026-12.md').split('\n')[0];
 
 async function readTreeLedger(ops, tree) {
   return readLedger({ listDir: (dir) => ops.listDir(tree, dir), readFile: (p) => ops.readFile(tree, p) }, { requireRows: false });
@@ -683,7 +685,7 @@ test('統合 AC-7: 同じ月ファイルを2つの PR が同時に新規作成�
     assert.ok(text.includes('CMP-261201-1001') && text.includes('CMP-261201-2002'), '両方の行が残る: ' + text);
     // 両側で同じ見出し・表ヘッダは1度だけ残る（union は共通の先頭部分を重ねない）
     assert.equal(text.split('\n').filter((l) => l.startsWith('| ID |')).length, 1, text);
-    assert.equal(text.split('\n').filter((l) => l === '# 2026-12').length, 1, text);
+    assert.equal(text.split('\n').filter((l) => l === DEC_HEADING).length, 1, text);
     const ledgerAfter = await readTreeLedger(ops, merged.tree);
     assert.deepEqual(checkTaskListStructure(ledgerAfter).errors, []);
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
@@ -1092,4 +1094,35 @@ test('統合 段3: 衝突で脱落した旧手順 PR（予約の意思あり）�
     assert.deepEqual(env.autoMergeCalls, [result.mergeCommit]);
     assert.equal(changeFilesAt(env.ops, result.mergeCommit).length, 1);
   } finally { repos.cleanup(); }
+});
+
+
+test('検分 P2: 新しい月のファイルを独自の前置き（雛形でない見出し・メモ）＋正しい行で作った PR は変換せず人手（前置きを黙って消す push をしない）', async () => {
+  const custom = '# 独自の見出し\n\n大事なメモ（消えてはいけない）\n\n' + header + '\n' + row('CMP-261201-1001', 'P3 未着手') + '\n';
+  const repos = setupReposFiles({ base: splitBase, feature: { 'docs/task-list/2026-12.md': custom }, main: { 'README.md': 'main\n' } });
+  try {
+    const env = portEnv2(repos);
+    const [candidate] = selectCandidates([ledgerEditPr(repos, { files: { totalCount: 1, nodes: [{ path: 'docs/task-list/2026-12.md' }] } })]).candidates;
+    const result = await processPullRequest(candidate, env.deps);
+    assert.equal(result.outcome, 'skip-port-unportable', JSON.stringify(result));
+    assert.match(result.reason, /2026-12\.md.*雛形/);
+    assert.equal(env.comments.length, 1);
+    assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid, 'push しない');
+  } finally { repos.cleanup(); }
+});
+
+test('検分 P2: 新しい月のファイルが雛形（現行・段3 以前の旧雛形）どおりなら変換する', async () => {
+  const oldSkeleton = newFileSkeleton('docs/task-list/2026-12.md').replace(/\n\n[^\n]*規約は \[索引\]\(\.\.\/task-list\.md\) を参照。\n/, '\n\n新しい行は本ファイルの末尾に追加する。規約は [索引](../task-list.md) を参照。\n');
+  assert.notEqual(oldSkeleton, newFileSkeleton('docs/task-list/2026-12.md'));
+  for (const skeleton of [newFileSkeleton('docs/task-list/2026-12.md'), oldSkeleton]) {
+    const repos = setupReposFiles({ base: splitBase, feature: { 'docs/task-list/2026-12.md': skeleton + row('CMP-261201-1001', 'P3 未着手') + '\n' }, main: { 'README.md': 'main\n' } });
+    try {
+      const env = portEnv2(repos);
+      const [candidate] = selectCandidates([ledgerEditPr(repos, { files: { totalCount: 1, nodes: [{ path: 'docs/task-list/2026-12.md' }] } })]).candidates;
+      const result = await processPullRequest(candidate, env.deps);
+      assert.equal(result.outcome, 'fixed', JSON.stringify(result));
+      assert.equal(changeFilesAt(env.ops, result.mergeCommit).length, 1);
+      assert.equal(env.ops.readFile(result.mergeCommit, 'docs/task-list/2026-12.md'), null, 'main に無い月別ファイルは消して申告にする');
+    } finally { repos.cleanup(); }
+  }
 });

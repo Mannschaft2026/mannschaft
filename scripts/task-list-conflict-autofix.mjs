@@ -29,7 +29,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkTaskListStructure } from './task-list-structure-check.mjs';
 import { randomInt } from 'node:crypto';
-import { CHANGES_DIR, CHANGES_DIR_NAME, LEDGER_DIR, LEDGER_INDEX_PATH, changeRowHash, extractRows, ledgerRowMap, readLedger } from './task-list-ledger.mjs';
+import { CHANGES_DIR, CHANGES_DIR_NAME, LEDGER_DIR, LEDGER_INDEX_PATH, LEGACY_FILE_NAME, changeRowHash, extractRows, ledgerRowMap, newFileSkeleton, readLedger } from './task-list-ledger.mjs';
 import { changeContent, changeFileName, rewriteLinks } from './task-list-ledger-cli.mjs';
 import { checkVirtualHead } from './task-list-structure-check.mjs';
 
@@ -177,6 +177,20 @@ function nonRowLinesOf(content, path) {
   return lines;
 }
 
+/** 段3 より前の雛形の案内文（月別ファイルを直接編集していた頃の雛形）。新しい月のファイルの前置きとして認める。 */
+const SKELETON_NOTE = '行の追加・更新は node scripts/task-list-ledger.mjs add / update で申告（docs/task-list/changes/）を作り、本ファイルは直接編集しない（反映は台帳 bot の畳み込み）。';
+const PREVIOUS_SKELETON_NOTE = { month: '新しい行は本ファイルの末尾に追加する。', legacy: '新しい行は ID の月のファイル docs/task-list/YYYY-MM.md の末尾に追加する。' };
+
+/**
+ * 新しい月のファイルとして認める前置き（表の行以外）。現行の雛形と段3 より前の雛形だけ。
+ * これ以外の前置きを持つ新規月別ファイルは、変換（月別ファイルを main に戻す＝そのファイルを消す）で前置きが黙って失われるので人手に回す。
+ */
+function knownSkeletonPreambles(path) {
+  const current = newFileSkeleton(path);
+  const previous = current.replace(SKELETON_NOTE, path.endsWith('/' + LEGACY_FILE_NAME) ? PREVIOUS_SKELETON_NOTE.legacy : PREVIOUS_SKELETON_NOTE.month);
+  return [...new Set([current, previous])].map((text) => nonRowLinesOf(text, path).join('\n'));
+}
+
 /** ファイル群（パス → 本文）の行を ID → 行 にする。重複 ID は problems に入れる。 */
 function rowsOfFiles(files, what, problems, transform = (l) => l) {
   const map = new Map();
@@ -232,8 +246,9 @@ export async function planChangePort({ gitOps, headOid, mainOid, mergedTree, now
       if (!headMonths.has(path)) { reasons.push(path + ' の削除は変換できない'); continue; }
       const after = nonRowLinesOf(headMonths.get(path), path).join('\n');
       const before = mbMonths.has(path) ? nonRowLinesOf(mbMonths.get(path), path).join('\n') : null;
-      // 新しい月のファイルは見出し・表ヘッダの形を問わない（申告の add が雛形で作り直す）
       if (before != null && after !== before) reasons.push(path + ' の行以外（見出し・表ヘッダ・前置き）の変更は変換できない');
+      // 新しい月のファイルは雛形どおりの前置きだけ認める（変換でファイルごと main に戻すため、独自の前置きは黙って消えてしまう）
+      if (before == null && !knownSkeletonPreambles(path).includes(after)) reasons.push(path + ' は新しい月のファイルだが、前置き（見出し・表ヘッダ・メモ）が雛形（newFileSkeleton）と違うので変換できない（前置きが失われるため）');
     }
     mbRows = rowsOfFiles(mbMonths, '分岐点の月別ファイル', reasons);
     headRows = rowsOfFiles(headMonths, 'PR の head の月別ファイル', reasons);

@@ -38,7 +38,14 @@ const OLD_PROCEDURE = [
   /末尾に追記し/,
   /\*\*表の末尾\*\*に起票/,
   /port-diff\s+<base>/,
+  /docs\/task-list\/YYYY-MM\.md`?\s*(?:（[^）]*）)?\s*の末尾/,
+  /の末尾に起票/,
 ];
+
+test('旧手順の検出器は、パスを挟む言い回し（検分 P3 で見つかった実際の文）も拾う', () => {
+  const real = '3. **着手時**: レーンの子 CMP が未起票なら採番して台帳の ID の月のファイル `docs/task-list/YYYY-MM.md` の末尾に起票する（無ければ作る。§8.3）。';
+  assert.ok(OLD_PROCEDURE.some((p) => p.test(real)), real);
+});
 
 test('規約文書（段3 の改訂対象）に台帳の旧手順（末尾に追加・port-diff）が残っていない', () => {
   const hits = [];
@@ -52,7 +59,7 @@ test('規約文書（段3 の改訂対象）に台帳の旧手順（末尾に追
 });
 
 test('リポジトリの Markdown 全体（台帳の本体を除く）に台帳の旧手順の言い回しが残っていない（git grep）', () => {
-  const args = ['grep', '-n', '-E', '末尾に追加し|表の末尾に(追加|追記|起票)|月の?ファイル(の)?末尾|月別ファイルの末尾|port-diff +<base>', '--', '*.md', ':!docs/task-list/*.md', ':!docs/task-list/changes/*'];
+  const args = ['grep', '-n', '-E', '末尾に追加し|表の末尾に(追加|追記|起票)|月の?ファイル(の)?末尾|月別ファイルの末尾|port-diff +<base>|docs/task-list/YYYY-MM\\.md`? *の末尾|の末尾に起票', '--', '*.md', ':!docs/task-list/*.md', ':!docs/task-list/changes/*'];
   const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
   assert.ok(r.status === 0 || r.status === 1, 'git grep が失敗した: ' + r.stderr);
   // 台帳と無関係な「末尾に追加し」（機能仕様の文言）は対象外にする
@@ -73,6 +80,12 @@ test('主要な規約文書は新手順（task-list-ledger.mjs add / update で�
     assert.match(text, /fork/, path);
     assert.match(text, /孤児/, path);
     assert.match(text, /task-list-ledger\.mjs rebase/, path);
+  }
+  // 検分 P2: rebase は最新 main を取り込んでから（古い作業木の rebase では仮想マージの赤が直らない）
+  for (const path of ['CLAUDE.md', 'docs/task-list.md', 'docs/development/claude-md-details.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md']) {
+    for (const line of read(path).split('\n').filter((l) => /task-list-ledger\.mjs rebase/.test(l))) {
+      assert.match(line, /git merge origin\/main[^。]*task-list-ledger\.mjs rebase/, path + ': ' + line.slice(0, 120));
+    }
   }
 });
 
