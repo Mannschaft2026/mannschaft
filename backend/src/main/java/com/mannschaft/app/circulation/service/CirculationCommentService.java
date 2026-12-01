@@ -59,8 +59,16 @@ public class CirculationCommentService {
      */
     public Page<CommentResponse> listComments(Long documentId, Pageable pageable) {
         if (contentVisibilityChecker != null) {
+            Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+            // CMP-261126-2258: 他人の下書きは、この EP の不在応答（VISIBILITY_004 / 404）と同一にする。
+            documentRepository.findById(documentId)
+                    .filter(d -> d.isDraftHiddenFrom(viewerId))
+                    .ifPresent(d -> {
+                        throw new BusinessException(
+                                com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
+                    });
             contentVisibilityChecker.assertCanView(
-                    ReferenceType.CIRCULATION_DOCUMENT, documentId, SecurityUtils.getCurrentUserIdOrNull());
+                    ReferenceType.CIRCULATION_DOCUMENT, documentId, viewerId);
         }
         Page<CirculationCommentEntity> page =
                 commentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId, pageable);
@@ -79,6 +87,10 @@ public class CirculationCommentService {
     public CommentResponse createComment(Long documentId, Long userId, CreateCommentRequest request) {
         CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        // CMP-261126-2258: 他人の下書きは不在と同一応答
+        if (document.isDraftHiddenFrom(userId)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
 
         // コメント投稿は文書の読取 ACL と同じ（作成者 or 受信者 or SystemAdmin）。
         // 受信者は読める文書にコメントできる、という設計方針（listComments と同一 ACL）。

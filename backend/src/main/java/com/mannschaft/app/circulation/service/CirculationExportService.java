@@ -94,6 +94,11 @@ public class CirculationExportService {
     public Object requestExport(Long documentId, Long actorId) {
         CirculationDocumentEntity entity = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        // CMP-261126-2258: 他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の使い分けで
+        // 下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
+        if (entity.isDraftHiddenFrom(actorId)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
 
         if (entity.getStatus() != CirculationStatus.COMPLETED) {
             throw new BusinessException(CirculationErrorCode.EXPORT_NOT_AVAILABLE_NON_COMPLETED);
@@ -154,6 +159,11 @@ public class CirculationExportService {
     public ExportStatusResponse getExportStatus(Long documentId, Long actorId) {
         CirculationDocumentEntity entity = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        // CMP-261126-2258: 他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の使い分けで
+        // 下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
+        if (entity.isDraftHiddenFrom(actorId)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
 
         assertCanAccessExport(entity, actorId);
 

@@ -131,6 +131,13 @@ class CirculationServicePhase11Test {
                 .title("テスト回覧").body("本文").build();
     }
 
+    /** 作成者を指定した下書き（CMP-261126-2258: 下書きは作成者のみ見えるため、操作者本人の下書きで状態検証する）。 */
+    private CirculationDocumentEntity buildDraftBy(Long createdBy) {
+        return CirculationDocumentEntity.builder()
+                .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).createdBy(createdBy)
+                .title("テスト回覧").body("本文").build();
+    }
+
     private CirculationDocumentEntity buildActive() {
         CirculationDocumentEntity e = buildDraft();
         e.activate();
@@ -175,7 +182,7 @@ class CirculationServicePhase11Test {
         @Test
         @DisplayName("DRAFT文書_強制完了不可_INVALID_DOCUMENT_STATUS")
         void DRAFT文書_強制完了不可() {
-            CirculationDocumentEntity entity = buildDraft();
+            CirculationDocumentEntity entity = buildDraftBy(ACTOR_ID);
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(entity));
 
             assertThatThrownBy(() -> circulationService.forceCompleteDocument(DOCUMENT_ID, ACTOR_ID))
@@ -216,7 +223,7 @@ class CirculationServicePhase11Test {
         @DisplayName("DRAFTを含む_部分成功_failed1件")
         void 一括強制完了_部分失敗() {
             CirculationDocumentEntity active = buildActive();
-            CirculationDocumentEntity draft = buildDraft();
+            CirculationDocumentEntity draft = buildDraftBy(ACTOR_ID);
             given(documentRepository.findById(201L)).willReturn(Optional.of(active));
             given(documentRepository.findById(202L)).willReturn(Optional.of(draft));
             given(documentRepository.save(any())).willReturn(active);
@@ -278,7 +285,7 @@ class CirculationServicePhase11Test {
         @Test
         @DisplayName("DRAFT文書_リマインド不可_INVALID_DOCUMENT_STATUS")
         void 手動リマインド_DRAFT不可() {
-            CirculationDocumentEntity entity = buildDraft();
+            CirculationDocumentEntity entity = buildDraftBy(ACTOR_ID);
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(entity));
 
             assertThatThrownBy(() -> circulationService.remindDocument(DOCUMENT_ID, ACTOR_ID))
@@ -485,7 +492,7 @@ class CirculationServicePhase11Test {
 
                 // ゲートで弾かれるため文書取得には到達しない
                 verify(documentRepository, org.mockito.Mockito.never())
-                        .findByScopeTypeAndScopeIdOrderByCreatedAtDesc(anyString(), anyLong(), any());
+                        .findVisibleByScope(anyString(), anyLong(), any(), any());
             }
         }
 
@@ -500,8 +507,8 @@ class CirculationServicePhase11Test {
 
                 CirculationDocumentEntity entity = buildActive();
                 Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-                given(documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                        eq("TEAM"), eq(SCOPE_ID), any())).willReturn(page);
+                given(documentRepository.findVisibleByScope(
+                        eq("TEAM"), eq(SCOPE_ID), any(), any())).willReturn(page);
                 given(circulationMapper.toDocumentResponse(entity)).willReturn(mockResponse());
                 // userRepository は createdByName 充填で呼ばれる（解決不要なら empty）
                 given(userRepository.findMemberSummaryById(anyLong())).willReturn(Optional.empty());

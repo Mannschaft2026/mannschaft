@@ -166,7 +166,7 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("他チームADMINの更新は403（entity由来scopeで認可判定）")
+        @DisplayName("他チームADMINの更新は404（entity由来scopeで認可判定）（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 他チームADMINの更新は403() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "DRAFT");
 
@@ -174,14 +174,14 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(patch("/api/v1/teams/{teamId}/circulations/{id}", teamAId, docId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(updateDocumentBody("乗っ取り"))))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
 
         @Test
-        @DisplayName("正当ADMINの更新は200")
+        @DisplayName("正当ADMINの更新は200（管理者自身が作成した下書き・CMP-261126-2258）")
         void 正当ADMINの更新は200() throws Exception {
-            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
+            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
 
             setAuthentication(adminAId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/circulations/{id}", teamAId, docId)
@@ -209,9 +209,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINの公開は200")
+        @DisplayName("正当ADMINの公開は200（管理者自身が作成した下書き・CMP-261126-2258）")
         void 正当ADMINの公開は200() throws Exception {
-            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
+            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
             insertRecipient(docId, recipientOnlyId);
 
             setAuthentication(adminAId);
@@ -237,9 +237,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINのキャンセルは200")
+        @DisplayName("正当ADMINのキャンセルは200（管理者自身が作成した下書き・CMP-261126-2258）")
         void 正当ADMINのキャンセルは200() throws Exception {
-            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
+            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
 
             setAuthentication(adminAId);
             mockMvc.perform(post("/api/v1/teams/{teamId}/circulations/{id}/cancel", teamAId, docId))
@@ -264,9 +264,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINの削除は204")
+        @DisplayName("正当ADMINの削除は204（管理者自身が作成した下書き・CMP-261126-2258）")
         void 正当ADMINの削除は204() throws Exception {
-            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
+            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
 
             setAuthentication(adminAId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/circulations/{id}", teamAId, docId))
@@ -433,7 +433,7 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
     class AddAttachment {
 
         @Test
-        @DisplayName("非作成者かつ非管理者の追加は403")
+        @DisplayName("非作成者かつ非管理者の追加は404（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 非作成者かつ非管理者の追加は403() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "DRAFT");
 
@@ -441,8 +441,8 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(post("/api/v1/circulations/{documentId}/attachments", docId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createAttachmentBody())))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
 
         @Test
@@ -459,9 +459,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("当該スコープADMINの追加は201（作成者本人でなくても管理者は可）")
+        @DisplayName("当該スコープADMINの追加は201（作成者本人でなくても管理者は可）（管理者自身が作成した下書き・CMP-261126-2258）")
         void スコープADMINの追加は201() throws Exception {
-            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
+            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
 
             setAuthentication(adminAId);
             String fileKey = presignAttachmentFileKey(docId);
@@ -477,7 +477,7 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
     class PresignAttachmentUpload {
 
         @Test
-        @DisplayName("非作成者かつ非管理者のpresign発行は403")
+        @DisplayName("非作成者かつ非管理者のpresign発行は404（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 非作成者かつ非管理者のpresign発行は403() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "DRAFT");
 
@@ -485,8 +485,8 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(post("/api/v1/circulations/{documentId}/attachments/upload-url", docId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(presignBody())))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
 
         @Test
@@ -508,7 +508,7 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
     class RemoveAttachment {
 
         @Test
-        @DisplayName("非作成者かつ非管理者の削除は403")
+        @DisplayName("非作成者かつ非管理者の削除は404（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 非作成者かつ非管理者の削除は403() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "DRAFT");
             Long attachmentId = insertAttachment(docId, memberAId);
@@ -516,8 +516,8 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(outsiderId);
             mockMvc.perform(delete("/api/v1/circulations/{documentId}/attachments/{attachmentId}",
                             docId, attachmentId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
 
         @Test

@@ -294,6 +294,21 @@ public class CirculationDocumentEntity extends BaseEntity {
     }
 
     /**
+     * この閲覧者から見て「存在しない」扱いにすべき下書きか（CMP-261126-2258 / MC-261201-1917）。
+     *
+     * <p>下書き（DRAFT）を見られるのは<b>作成者本人のみ</b>。管理権限者にも他人の下書きは見せない。
+     * {@code true} の場合、呼び出し側は存在しない ID と同一の応答（DOCUMENT_NOT_FOUND）を返すこと。
+     * 閲覧者不明（{@code null}）は fail-closed で {@code true}。</p>
+     *
+     * @param viewerUserId 閲覧者ユーザー ID（{@code null} 可）
+     * @return 他人の下書きなら true
+     */
+    public boolean isDraftHiddenFrom(Long viewerUserId) {
+        return this.status == CirculationStatus.DRAFT
+                && (viewerUserId == null || !viewerUserId.equals(this.createdBy));
+    }
+
+    /**
      * 編集可能かどうかを判定する（DRAFT のみ）。
      *
      * @return DRAFT ステータスの場合 true
