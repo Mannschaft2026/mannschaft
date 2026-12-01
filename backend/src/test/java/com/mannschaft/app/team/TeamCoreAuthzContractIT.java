@@ -1,6 +1,7 @@
 package com.mannschaft.app.team;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.repository.UserRoleRepository;
@@ -11,25 +12,34 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -81,28 +91,35 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private TeamRepository teamRepository;
     @Autowired private ScheduleRepository scheduleRepository;
     @Autowired private UserRoleRepository userRoleRepository;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
 
     private String teamASlug;
     private Long teamAId;
+    private Long teamBId;
     /** 可視性ラダー検証用の MEMBERS_AND_ABOVE チーム。 */
     private String privateTeamSlug;
+    private Long privateTeamId;
 
     private Long adminAId;
     private Long memberAId;
     private Long adminBId;
     private Long outsiderId;
     private Long systemAdminId;
+    private Long committedScheduleId;
+    private boolean fixturesCommitted;
 
     @BeforeEach
     void setUp() {
-        insertRoleIfAbsent("ADMIN", "管理者", 2);
-        insertRoleIfAbsent("MEMBER", "メンバー", 5);
-        insertRoleIfAbsent("SYSTEM_ADMIN", "システム管理者", 1);
+        insertRoleIfAbsent("ADMIN");
+        insertRoleIfAbsent("MEMBER");
+        insertRoleIfAbsent("SYSTEM_ADMIN");
 
         teamAId = insertTeam("TEAMCORE認可契約チームA", "PUBLIC");
         teamASlug = selectSlug(teamAId);
-        Long teamBId = insertTeam("TEAMCORE認可契約チームB", "PUBLIC");
-        Long privateTeamId = insertTeam("TEAMCORE認可契約チームP", "MEMBERS_AND_ABOVE");
+        teamBId = insertTeam("TEAMCORE認可契約チームB", "PUBLIC");
+        privateTeamId = insertTeam("TEAMCORE認可契約チームP", "MEMBERS_AND_ABOVE");
         privateTeamSlug = selectSlug(privateTeamId);
 
         adminAId = insertUser("teamcore-authz-admin-a@example.com");
@@ -132,6 +149,39 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
 
         em.flush();
         em.clear();
+    }
+
+    private void commitRestoreFixtures() {
+        // 復元では理由の消去とチームの再開が別々にコミットされる。
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        fixturesCommitted = true;
+    }
+
+    @AfterEach
+    void removeCommittedFixtures() {
+        if (!fixturesCommitted) {
+            return;
+        }
+        try {
+            // 削除・復元イベントの監査と予定フィードの書き込みが完了してから、このテストの行を消す。
+            await().atMost(Duration.ofSeconds(20)).until(() -> eventPool.getThreadPoolExecutor().getQueue().isEmpty()
+                    && eventPool.getActiveCount() == 0);
+        } finally {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                Object[] userIds = {adminAId, memberAId, adminBId, outsiderId, systemAdminId};
+                jdbc.update("DELETE FROM audit_logs WHERE user_id IN (?, ?, ?, ?, ?)", userIds);
+                if (committedScheduleId != null) {
+                    jdbc.update("DELETE FROM activity_feed WHERE target_type = 'SCHEDULE' AND target_id = ?",
+                            committedScheduleId);
+                    jdbc.update("DELETE FROM schedules WHERE id = ?", committedScheduleId);
+                }
+                jdbc.update("DELETE FROM memberships WHERE user_id IN (?, ?, ?, ?, ?)", userIds);
+                jdbc.update("DELETE FROM user_roles WHERE user_id IN (?, ?, ?, ?, ?)", userIds);
+                jdbc.update("DELETE FROM teams WHERE id IN (?, ?, ?)", teamAId, teamBId, privateTeamId);
+                jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?, ?)", userIds);
+            });
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -227,17 +277,15 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
             Long scheduleId = scheduleRepository.saveAndFlush(
                     TeamRestoreTestFixture.schedule(teamAId, adminAId, from.plusHours(9))).getId();
             long roleCount = userRoleRepository.countByTeamId(teamAId);
-            em.clear();
+            committedScheduleId = scheduleId;
+            commitRestoreFixtures();
             setAuthentication(adminAId);
             mockMvc.perform(get("/api/v1/my/calendar").param("from", from.toString()).param("to", to.toString()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data[?(@.scheduleId == " + scheduleId + ")]").isNotEmpty());
             mockMvc.perform(delete("/api/v1/teams/{slug}", teamASlug)).andExpect(status().isNoContent());
-            em.flush();
-            em.clear();
             setAuthentication(systemAdminId);
             mockMvc.perform(patch("/api/v1/teams/{slug}/restore", teamASlug)).andExpect(status().isNoContent());
-            em.clear();
             assertThat(teamRepository.findById(teamAId).orElseThrow().getVisibility())
                     .isEqualTo(TeamEntity.Visibility.PUBLIC);
             assertThat(userRoleRepository.countByTeamId(teamAId)).isEqualTo(roleCount);
@@ -248,8 +296,6 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
                             .param("updateScope", "THIS_ONLY"))
                     .andExpect(status().isNoContent());
-            em.flush();
-            em.clear();
             assertThat(scheduleRepository.findById(scheduleId)).isEmpty();
             // SYS単独にチーム再削除権限を拡張しない。最後の再削除は元スコープADMINが行う。
             mockMvc.perform(delete("/api/v1/teams/{slug}", teamASlug)).andExpect(status().isForbidden());
@@ -273,6 +319,7 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("CMP-260902-0059: SYSの復元は不存在404・未削除409の既存契約を保つ")
         void 復元の不存在と未削除を区別する() throws Exception {
+            commitRestoreFixtures();
             setAuthentication(systemAdminId);
             mockMvc.perform(patch("/api/v1/teams/{slug}/restore", "restore-absent-team"))
                     .andExpect(status().isNotFound());
@@ -289,10 +336,9 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
                     .lifecycleStatus(TeamEntity.LifecycleStatus.PROVISIONED)
                     .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE)
                     .deletedAt(LocalDateTime.now()).build());
-            em.clear();
+            commitRestoreFixtures();
             setAuthentication(systemAdminId);
             mockMvc.perform(patch("/api/v1/teams/{slug}/restore", teamASlug)).andExpect(status().isNoContent());
-            em.clear();
             TeamEntity restored = teamRepository.findById(teamAId).orElseThrow();
             assertThat(restored.getLifecycleStatus()).isEqualTo(TeamEntity.LifecycleStatus.PROVISIONED);
             assertThat(restored.getVisibility()).isEqualTo(TeamEntity.Visibility.MEMBERS_AND_ABOVE);
@@ -544,20 +590,9 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
     }
 
     /** roles を name で引く idempotent seed（グローバル参照テーブルのため deleteAll しない）。 */
-    private void insertRoleIfAbsent(String name, String displayName, int priority) {
-        Number count = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult();
-        if (count.longValue() > 0) {
-            return;
-        }
-        em.createNativeQuery(
-                        "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                + "VALUES (:name, :dn, :priority, 0, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("dn", displayName)
-                .setParameter("priority", priority)
-                .executeUpdate();
+    private void insertRoleIfAbsent(String name) {
+        // 既存行の誤った priority も正す（seed と同じ値で upsert）
+        RoleSeedSupport.ensureCanonical(em, name);
     }
 
     private Long insertUser(String email) {
