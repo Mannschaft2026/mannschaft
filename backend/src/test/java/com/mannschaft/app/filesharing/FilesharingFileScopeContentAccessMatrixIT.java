@@ -3,11 +3,14 @@ package com.mannschaft.app.filesharing;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentMatrixTable.Route;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 import java.util.List;
 import java.util.Map;
 
@@ -39,7 +42,13 @@ class FilesharingFileScopeContentAccessMatrixIT extends AbstractFilesharingScope
             Response actual = perform(route, actor);
             assertThat(sameAsOutsider(actual, outsider)).as("%s は部外者と同一応答: actual=%s outsider=%s",
                     actor, actual, outsider).isTrue();
-            assertThat(String.valueOf(actual)).as("%s の応答に URL が含まれない", actor).doesNotContain("downloadUrl");
-        }
+            assertThat(actual.body()).as("%s の応答本文に URL が含まれない", actor)
+                    .doesNotContain("downloadUrl").doesNotContain("http://").doesNotContain("https://");        }
+    }
+
+    @TestFactory
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一（AC-0159-11）")
+    Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
+        return publicTeamSupporterKeepsAccess();
     }
 }

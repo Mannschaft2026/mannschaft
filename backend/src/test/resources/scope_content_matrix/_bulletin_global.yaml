@@ -57,3 +57,11 @@ routes:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
       MEMBER: ALLOW
+  - id: R-bulletin-g8
+    method: GET
+    path: /api/v1/bulletin/threads/{threadId}/readers
+    params: { threadId: "@thread" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

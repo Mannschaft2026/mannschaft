@@ -1,6 +1,8 @@
 package com.mannschaft.app.filesharing;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.condition.EnabledIf;
 
 import com.mannschaft.app.support.test.scopecontent.ScopeContentMatrixTable;
@@ -11,6 +13,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 /**
  * CMP-261124-0159 PR-D1: V-0159-11-1: ファイル共有（チームフォルダの一覧・子一覧・詳細）の閲覧上限 Matrix（AC-0159-11）
@@ -31,5 +34,11 @@ class FilesharingScopeContentAccessMatrixIT extends AbstractFilesharingScopeCont
     void 表に全読み取り経路が載っている() {
         assertThat(ScopeContentMatrixTable.load(matrixFile()).ids())
                 .containsExactlyInAnyOrderElementsOf(Set.of("R-filesharing-1", "R-filesharing-2", "R-filesharing-3"));
+    }
+
+    @TestFactory
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一（AC-0159-11）")
+    Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
+        return publicTeamSupporterKeepsAccess();
     }
 }
