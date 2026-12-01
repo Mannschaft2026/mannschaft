@@ -25,6 +25,7 @@ public final class PayloadFixtureEvents {
     }
     /** 同名 field を持つ system 例外も型検査を通過しなければならない検体。 */
     public record ExceptionKindAsStringEvent(String kind) { }
+    public record ApiTenantScopeMissingEvent(Long contractId, LocalDateTime occurredAt) { }
     public record MisnamedIdentifierEvent(Long organizationId, Long amount, UUID correlation,
                                          LocalDateTime occurredAt) implements ReliableEvent { }
     public record Money(long yen) { }

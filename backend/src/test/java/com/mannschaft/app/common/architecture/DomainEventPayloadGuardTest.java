@@ -23,8 +23,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Domain event payload 番人の実装先。
  *
- * <p>Registry へ残るイベントは再実行・運用者の目に触れるため、識別子と scope だけを運ぶ
- * record に限定する。通常の DomainEvent 全体には適用しない。</p>
+ * <p>Registry へ残る ReliableEvent は再実行・運用者の目に触れるため、識別子と scope だけを運ぶ
+ * record に限定する。API event は scope を必須とし、SYSTEM 運用異常だけは理由付き仮想 scope を持てる。</p>
  */
 @SuppressWarnings("unused")
 @Tag(ArchUnitTestTag.ARCHUNIT)
@@ -76,18 +76,18 @@ class DomainEventPayloadGuardTest {
             return List.of();
         }
         List<Violation> violations = new ArrayList<>();
-        if (!type.isRecord()) {
+        boolean reliable = ReliableEvent.class.isAssignableFrom(type);
+        if (reliable && !type.isRecord()) {
             violations.add(new Violation(type.getName() + " -> RELIABLE_EVENT_MUST_BE_RECORD"));
         }
 
         RecordComponent[] components = type.isRecord() ? type.getRecordComponents() : new RecordComponent[0];
-        boolean reliable = ReliableEvent.class.isAssignableFrom(type);
         boolean hasScope = false;
         boolean hasOccurredAt = false;
         for (RecordComponent component : components) {
             String name = component.getName();
             Class<?> componentType = component.getType();
-            if (reliable && isScope(name)) {
+            if (isScope(name)) {
                 hasScope = componentType == Long.class || componentType == long.class;
                 if (!hasScope) {
                     violations.add(new Violation(type.getName() + "#" + name + " -> INVALID_TENANT_SCOPE_TYPE"));
@@ -104,13 +104,13 @@ class DomainEventPayloadGuardTest {
                 violations.add(new Violation(type.getName() + "#" + name + " -> EXCEPTION_FIELD_NOT_ALLOWED"));
             }
         }
-        if (reliable && !hasScope) {
+        if (exception == null && !hasScope) {
             violations.add(new Violation(type.getName() + " -> MISSING_TENANT_SCOPE"));
         }
         if (reliable && !hasOccurredAt) {
             violations.add(new Violation(type.getName() + " -> MISSING_OCCURRED_AT_COMPONENT"));
         }
-        if (!type.isRecord()) {
+        if (reliable && !type.isRecord()) {
             for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
                 for (java.lang.reflect.Field field : current.getDeclaredFields()) {
                     payloadViolation(type, field.getName(), field.getType(), field.getGenericType() != field.getType(), violations);
@@ -144,11 +144,16 @@ class DomainEventPayloadGuardTest {
             }
             if (exception.virtualScope() == null || exception.virtualScope().isBlank()) {
                 violations.add(fqcn + " -> EXCEPTION_VIRTUAL_SCOPE_REQUIRED");
+            } else if (!exception.virtualScope().equals("SYSTEM")) {
+                violations.add(fqcn + " -> EXCEPTION_VIRTUAL_SCOPE_INVALID");
             }
             Class<?> candidate = discoveredCandidates.stream().filter(c -> c.getName().equals(fqcn)).findFirst().orElse(null);
             if (candidate == null) {
                 violations.add(fqcn + " -> STALE_EXCEPTION");
                 continue;
+            }
+            if (ReliableEvent.class.isAssignableFrom(candidate)) {
+                violations.add(fqcn + " -> EXCEPTION_RELIABLE_EVENT_NOT_ALLOWED");
             }
             Set<String> fields = candidate.isRecord()
                     ? java.util.Arrays.stream(candidate.getRecordComponents()).map(RecordComponent::getName).collect(Collectors.toSet())
@@ -172,6 +177,9 @@ class DomainEventPayloadGuardTest {
     }
 
     private static AllowedException exceptionFor(Class<?> type) {
+        if (ReliableEvent.class.isAssignableFrom(type)) {
+            return null;
+        }
         return ALLOWED_EXCEPTIONS.stream()
                 .filter(exception -> exception.fqcn().equals(type.getName()))
                 .findFirst()

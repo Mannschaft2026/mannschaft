@@ -95,6 +95,15 @@ class DomainEventPayloadGuardConditionTest {
                     .contains(key(PayloadFixtureEvents.MissingScopeAndOccurredAtEvent.class, " -> MISSING_TENANT_SCOPE"))
                     .contains(key(PayloadFixtureEvents.MissingScopeAndOccurredAtEvent.class, " -> MISSING_OCCURRED_AT_COMPONENT"));
         }
+
+        @Test
+        @DisplayName("API tenant event も scope を省略できない")
+        void APItenantEventのscopeを必須にする() {
+            assertThat(keysOf(PayloadFixtureEvents.ApiTenantScopeMissingEvent.class))
+                    .contains(key(PayloadFixtureEvents.ApiTenantScopeMissingEvent.class,
+                            " -> MISSING_TENANT_SCOPE"))
+                    .noneMatch(key -> key.contains("MISSING_OCCURRED_AT_COMPONENT"));
+        }
     }
 
     @Nested
@@ -128,16 +137,20 @@ class DomainEventPayloadGuardConditionTest {
         void 不正な例外台帳を拒否する() {
             String alert = ModuleEventOperationalAlertEvent.class.getName();
             String stale = "com.example.api.event.RemovedEvent";
+            String reliable = PayloadFixtureEvents.ValidReliableEvent.class.getName();
             List<String> violations = DomainEventPayloadGuardTest.validateAllowedExceptions(List.of(
                     new AllowedException(alert, Set.of("kind", "rawToken"), "", ""),
                     new AllowedException(alert, Set.of("kind"), "SYSTEM", "same FQCN twice"),
+                    new AllowedException(reliable, Set.of("contractId", "operationId", "organizationId",
+                            "scopeKind", "occurredAt", "replay"), "SYSTEM", "Reliable は仮想 scope 不可"),
                     new AllowedException(stale, Set.of(), "SYSTEM", "obsolete")),
-                    Set.<Class<?>>of(ModuleEventOperationalAlertEvent.class));
+                    Set.<Class<?>>of(ModuleEventOperationalAlertEvent.class, PayloadFixtureEvents.ValidReliableEvent.class));
             assertThat(violations)
                     .contains(alert + " -> EXCEPTION_REASON_REQUIRED")
                     .contains(alert + " -> DUPLICATE_EXCEPTION")
                     .contains(alert + "#rawToken -> EXCEPTION_FIELD_NOT_PRESENT")
                     .contains(alert + " -> EXCEPTION_VIRTUAL_SCOPE_REQUIRED")
+                    .contains(reliable + " -> EXCEPTION_RELIABLE_EVENT_NOT_ALLOWED")
                     .contains(stale + " -> STALE_EXCEPTION");
         }
     }
