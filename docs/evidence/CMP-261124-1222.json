@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "cmpId": "CMP-261124-1222",
-  "scope": "tooling",
+  "scope": "test-only",
   "implementation": {
     "pr": 5003,
     "sha": "6afa4d8b29cf9343f44c4290ba365db19eb65924"
@@ -201,12 +201,12 @@
     },
     "real": {
       "status": "not-applicable",
-      "scope": "tooling",
+      "scope": "test-only",
       "reason": "UI を持たない開発ツール（台帳の申告・畳み込み・自動修復）のため、画面の実機E2Eは実施していない（対象外）。代わりの検証として、Codex 検分と施行後の実運用の観測を docs/evidence/CMP-261124-1222-real.md に記録した"
     },
     "exploratory": {
       "status": "not-applicable",
-      "scope": "tooling",
+      "scope": "test-only",
       "reason": "UI を持たない開発ツールのため、ペルソナ探索（アリシゼーション）は実施していない（対象外・導線が存在しない）。代わりの検証として、Codex の敵対的検分と施行後の運用観測を docs/evidence/CMP-261124-1222-exploratory.md に記録した"
     }
   },

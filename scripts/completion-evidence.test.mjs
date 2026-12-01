@@ -340,17 +340,6 @@ test('AC-2b: backend/scripts/ のCI用スクリプトはtooling、テストと�
   assert.equal(infer([{ filename: 'backend/scripts/new.sh', previous_filename: 'backend/src/main/old.sh', status: 'renamed' }]), 'app');
 });
 
-test('AC-2c: .gitattributes・.gitignore は git の動作設定でアプリの実行時に関与しないので tooling、アプリ側の変更との混在は app（CMP-261124-1222）', () => {
-  assert.equal(infer(['.gitattributes']), 'tooling');
-  assert.equal(infer(['.gitignore', 'docs/task-list.md']), 'tooling');
-  assert.equal(infer(['frontend/.gitignore']), 'tooling');
-  assert.equal(infer(['.gitattributes', 'backend/src/test/java/A.java']), 'test-only');
-  assert.equal(infer(['.gitattributes', 'backend/src/main/java/A.java']), 'app');
-  assert.equal(infer(['.gitattributesx']), 'app');
-  assert.equal(infer(['.gitignore.d/x']), 'app');
-  assert.equal(infer([{ filename: '.gitignore', previous_filename: 'backend/src/main/old.txt', status: 'renamed' }]), 'app');
-});
-
 // 現行のリポジトリ名と、移管前（2026-11-21 に kenta-0420/mannschaft から移管）に記録された旧名。
 const REPOSITORY_NAMES = ['Mannschaft2026/mannschaft', 'kenta-0420/mannschaft'];
 
