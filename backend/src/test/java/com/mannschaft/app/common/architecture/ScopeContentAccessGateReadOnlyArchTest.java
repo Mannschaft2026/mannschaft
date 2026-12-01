@@ -88,26 +88,57 @@ class ScopeContentAccessGateReadOnlyArchTest {
         "org.springframework.jdbc.core.simple.JdbcClient", Set.of("update"));
 
     @ArchTest
-    static final ArchRule gate_should_be_read_only_authorization_port =
-        classes().that().haveFullyQualifiedName(GATE_CLASS_NAME)
-            .should(beReadOnlyAuthorizationPort())
+    static final ArchRule gate_should_be_read_only_authorization_port = readOnlyGateRule(GATE_CLASS_NAME);
+
+    /**
+     * 門 {@code gateClassName} が読み取り専用であることを求める規則。自己検査も同じ規則を DSL 経由で評価する。
+     *
+     * <p><b>that() で門に絞り込まない理由</b>: {@link ArchCondition#init(Collection)} に渡るのは that() で
+     * 絞り込んだ後の集合である。門の1クラスに絞ると interface の実装の索引に実装クラス
+     * （例: {@code DefaultAccessControlService}）が入らず、interface の先の書き込みを見逃す。そこで規則は
+     * 取り込み全体を対象にし、門かどうかの判定は condition の中で行う（索引は取り込み全体から作る）。
+     * 門が取り込みに無いとき（改名・移動）は {@link ArchCondition#finish(ConditionEvents)} で違反にする。</p>
+     */
+    static ArchRule readOnlyGateRule(String gateClassName) {
+        return classes()
+            .should(beReadOnlyAuthorizationPort(gateClassName))
             .because("F00 §20 の共通の門は D-3T の越境読み取り専用の認可境界であり（CMP-261124-0159 PR-D0）、"
                 + "境界を名乗る前提として書き込み・悲観ロック・書き込みトランザクションを持ってはならない")
-            .as("ScopeContentAccessGate should be a read-only authorization port (D-3T boundary precondition)");
+            .as(simpleName(gateClassName) + " should be a read-only authorization port (D-3T boundary precondition)");
+    }
 
-    static ArchCondition<JavaClass> beReadOnlyAuthorizationPort() {
-        return new ArchCondition<>("be a read-only authorization port") {
+    private static String simpleName(String className) {
+        return className.substring(className.lastIndexOf('.') + 1);
+    }
+
+    static ArchCondition<JavaClass> beReadOnlyAuthorizationPort(String gateClassName) {
+        return new ArchCondition<>("contain " + gateClassName + " as a read-only authorization port") {
             private List<JavaClass> imported = List.of();
+            private boolean gateFound;
 
             @Override
             public void init(Collection<JavaClass> classes) {
+                // 絞り込む前の取り込み全体。interface の実装の索引はここから作る。
                 imported = List.copyOf(classes);
+                gateFound = false;
             }
 
             @Override
-            public void check(JavaClass gate, ConditionEvents events) {
-                for (String violation : findViolations(gate, imported)) {
-                    events.add(SimpleConditionEvent.violated(gate, violation));
+            public void check(JavaClass clazz, ConditionEvents events) {
+                if (!clazz.getName().equals(gateClassName)) {
+                    return;
+                }
+                gateFound = true;
+                for (String violation : findViolations(clazz, imported)) {
+                    events.add(SimpleConditionEvent.violated(clazz, violation));
+                }
+            }
+
+            @Override
+            public void finish(ConditionEvents events) {
+                if (!gateFound) {
+                    events.add(SimpleConditionEvent.violated(gateClassName,
+                        "門 " + gateClassName + " が取り込みに無い（改名・移動したなら番人の対象も直すこと）"));
                 }
             }
         };

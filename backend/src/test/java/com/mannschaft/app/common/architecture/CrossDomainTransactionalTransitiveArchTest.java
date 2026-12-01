@@ -102,13 +102,23 @@ class CrossDomainTransactionalTransitiveArchTest {
 
     @ArchTest
     static final ArchRule transactional_entries_should_not_reach_other_domain_repositories =
-        FreezingArchRule.freeze(
-            classes().that().resideInAPackage("com.mannschaft.app..")
-                .should(notReachOtherDomainRepositories())
-                .because("CLAUDE.md DB 設計の原則 #5 — @Transactional 宣言入口から"
-                    + "推移的に到達する Repository も単一ドメイン内に閉じること。"
-                    + "既存 D-3 は直接依存の契約として維持し、D-3T は委譲による迂回を検出する")
-                .as("transactional entry should not transitively reach other-domain repositories (D-3T)"));
+        FreezingArchRule.freeze(transitiveRule());
+
+    /**
+     * 凍結前の D-3T 規則。メタテストが本番と同じ DSL の経路で評価するために切り出す。
+     *
+     * <p>that() の絞り込みは {@code @AnalyzeClasses} の取り込み範囲（{@code com.mannschaft.app}）と同じなので、
+     * {@link ArchCondition#init(Collection)} に渡る集合＝取り込み全体となり、単一実装の索引が欠けない。
+     * 絞り込みを狭めると索引も狭まるため、変えるときは索引を取り込み全体から作り直すこと。</p>
+     */
+    static ArchRule transitiveRule() {
+        return classes().that().resideInAPackage("com.mannschaft.app..")
+            .should(notReachOtherDomainRepositories())
+            .because("CLAUDE.md DB 設計の原則 #5 — @Transactional 宣言入口から"
+                + "推移的に到達する Repository も単一ドメイン内に閉じること。"
+                + "既存 D-3 は直接依存の契約として維持し、D-3T は委譲による迂回を検出する")
+            .as("transactional entry should not transitively reach other-domain repositories (D-3T)");
+    }
 
     static List<TransitiveViolation> findViolations(JavaClass clazz, Iterable<JavaClass> candidates) {
         return findViolations(clazz, candidates, AUTHORIZATION_BOUNDARIES);

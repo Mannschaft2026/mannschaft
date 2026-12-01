@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -146,6 +147,25 @@ class CrossDomainTransactionalTransitiveGuardConditionTest {
             .satisfies(v -> assertThat(v.diagnosticPath())
                 .contains("CommonConstructorBridge.<init>()")
                 .contains("TransitiveProxyRepository.<init>()"));
+    }
+
+    @Test
+    void DSL経由の評価は直接判定と同じ違反を出す() {
+        // ArchCondition.init() に渡るのは that() で絞った後の集合なので、索引が欠けると DSL でだけ見逃す。
+        // 本番と同じ規則（凍結前）を DSL の経路で評価し、取り込み全体を渡した直接判定と一致することを確かめる。
+        for (JavaClasses classes : List.of(fixtureClasses, gateBoundaryClasses())) {
+            Set<String> direct = classes.stream()
+                .flatMap(clazz -> CrossDomainTransactionalTransitiveArchTest.findViolations(clazz, classes).stream())
+                .map(CrossDomainTransactionalTransitiveArchTest.TransitiveViolation::freezeKey)
+                .collect(Collectors.toSet());
+            assertThat(direct).isNotEmpty();
+            List<String> details = CrossDomainTransactionalTransitiveArchTest.transitiveRule()
+                .evaluate(classes).getFailureReport().getDetails();
+            assertThat(details).hasSameSizeAs(direct);
+            for (String key : direct) {
+                assertThat(details).anyMatch(detail -> detail.contains(key));
+            }
+        }
     }
 
     private JavaClasses gateBoundaryClasses() {
