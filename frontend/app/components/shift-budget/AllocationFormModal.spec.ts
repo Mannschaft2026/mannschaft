@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import AllocationFormModal from './AllocationFormModal.vue'
+import type { AllocationResponse } from '~/types/shiftBudget'
 
 /**
  * CMP-260910-1602: 予算割当ダイアログの保存失敗理由の表示と、必須項目のクライアント側検証。
@@ -82,6 +83,25 @@ describe('AllocationFormModal 保存失敗理由の表示', () => {
     const wrapper = mountModal({ fieldErrors: { periodStart: '開始日は必須です', periodEnd: '終了日は必須です' } })
     expect(wrapper.find('[data-testid="allocation-error-period_start"]').text()).toBe('開始日は必須です')
     expect(wrapper.find('[data-testid="allocation-error-period_end"]').text()).toBe('終了日は必須です')
+  })
+})
+
+describe('AllocationFormModal 編集モード', () => {
+  it('候補が未取得でも保存可能で、更新イベントを送る', async () => {
+    const allocation: AllocationResponse = {
+      id: 9, organization_id: 1, team_id: null, project_id: null, fiscal_year_id: 1, budget_category_id: 1,
+      period_start: '2026-04-01', period_end: '2026-04-30', allocated_amount: 1000, consumed_amount: 0,
+      confirmed_amount: 0, currency: 'JPY', note: 'before', created_by: 1, version: 3,
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    }
+    const wrapper = mountModal({ allocation })
+    const save = wrapper.find('button[data-label="shiftBudget.allocation.form.save"]')
+    expect(save.attributes('disabled')).toBeUndefined()
+    await save.trigger('click')
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await flushPromises()
+    expect(wrapper.emitted('submit-update')).toEqual([[{ id: 9, request: { allocated_amount: 1000, note: 'before', version: 3 } }]])
   })
 })
 

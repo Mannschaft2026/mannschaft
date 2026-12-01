@@ -410,7 +410,7 @@ const onSubmit = handleSubmit((values) => {
           <label for="allocation-fiscal-year" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.fiscalYear') }} *</label>
           <select id="allocation-fiscal-year" v-model="createForm.fiscal_year_id" class="w-full rounded border p-2" :disabled="fiscalLoading || fiscalError" :aria-invalid="!!errorOf('fiscal_year_id')" data-testid="allocation-fiscal-year" @change="selectFiscalYear">
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
-            <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ year.startDate }} - {{ year.endDate }}){{ year.status ? ` ${t(`shiftBudget.allocation.optionStatus.${year.status}`)}` : '' }}</option>
+            <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ year.startDate }} - {{ year.endDate }}){{ year.status ? ` ${t(`shiftBudget.allocation.fiscalYearStatus.${year.status}`)}` : '' }}</option>
           </select>
           <p v-if="fiscalError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadFiscalYears">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
           <p v-else-if="!fiscalLoading && fiscalYears.length === 0" class="mt-1 text-sm text-surface-500">{{ t('shiftBudget.allocation.form.noFiscalYears') }}</p>
@@ -480,7 +480,7 @@ const onSubmit = handleSubmit((values) => {
     <template #footer>
       <div class="flex justify-end gap-2">
         <Button :label="t('shiftBudget.allocation.form.cancel')" severity="secondary" :disabled="saving" @click="close" />
-        <Button :label="t('shiftBudget.allocation.form.save')" :disabled="saving || fiscalLoading || fiscalError || categoryLoading || categoryError || fiscalYears.length === 0 || categories.length === 0" @click="onSubmit" />
+        <Button :label="t('shiftBudget.allocation.form.save')" :disabled="saving || (!isEdit && (fiscalLoading || fiscalError || categoryLoading || categoryError || fiscalYears.length === 0 || categories.length === 0))" @click="onSubmit" />
       </div>
     </template>
   </Dialog>
