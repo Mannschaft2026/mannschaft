@@ -301,7 +301,7 @@ test('検分 P2: 分岐点 A・main B・自分の申告 A→C は、古い作業
 });
 
 
-test('3回目の検分 C: 直接編集の直し方（差分を保存→main にある月別ファイルを戻し新設した月別ファイルは git rm→保存した差分の行を add / update）を実際に流すと申告ができ、ゲート（仮想 head）が緑', async () => {
+test('4回目の検分 P2-C: 分岐後に main が同じ月へ別の行を畳み込んでいても、直し方（差分を保存→分岐点の版で取り消して commit→git merge origin/main→add / update）を実際に流すと申告ができ、ゲート（仮想 head）が緑', async () => {
   const { newFileSkeleton, splitTableRow: cellsOf } = await import('./task-list-ledger.mjs');
   const { LEDGER_COLUMNS } = await import('./task-list-ledger-cli.mjs');
   const root = makeRoot();
@@ -315,25 +315,36 @@ test('3回目の検分 C: 直接編集の直し方（差分を保存→main に�
   try {
     git('init', '-q', '-b', 'work');
     git('add', '-A');
-    git('commit', '-q', '-m', 'main');
+    git('commit', '-q', '-m', 'branch point');
+    const branchPoint = git('rev-parse', 'HEAD').trim();
+    // main が分岐後に同じ月（2026-11）へ別の行を畳み込む（台帳 bot の畳み込みと同じ形）
+    const folded = row('CMP-261128-0900', 'P3 未着手');
+    git('checkout', '-q', '-b', 'mainline');
+    writeFileSync(join(root, 'docs/task-list/2026-11.md'), M11 + folded + '\n');
+    git('commit', '-q', '-am', 'main: fold');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    // 旧手順: 既存行の更新と、新しい月のファイルへの行追加を月別ファイルへ直接書いた
+    git('checkout', '-q', 'work');
+    // 旧手順: 既存行の更新（commit 済み）と、新しい月のファイルへの行追加（未コミット）を月別ファイルへ直接書いた
     const updated = row(T, 'P2 実装中（直接編集）');
     const added = row('CMP-261201-0100', 'P3 未着手');
     writeFileSync(join(root, 'docs/task-list/2026-11.md'), M11.replace(A, updated));
+    git('commit', '-q', '-am', 'direct edit');
     writeFileSync(join(root, 'docs/task-list/2026-12.md'), newFileSkeleton('docs/task-list/2026-12.md') + added + '\n');
+    const mb0 = git('merge-base', 'HEAD', 'origin/main').trim();
+    assert.equal(mb0, branchPoint);
+    // ① 分岐点からの差分を保存（未コミット・未追跡の編集も含める。申告 changes/ は除く）
+    git('add', '-N', 'docs/task-list/');
+    writeFileSync(saved, git('diff', mb0, '--', 'docs/task-list.md', 'docs/task-list/', ':!docs/task-list/changes/'));
     git('add', '-A');
-    git('commit', '-q', '-m', 'direct edit');
-    const red = evaluateLedgerChanges({ mergeBase: await at('origin/main'), base: await at('origin/main'), head: await at('HEAD'), pull: { user: { login: 'someone', type: 'User' } } });
-    assert.ok(red.violations.length > 0, '直接編集のままでは赤');
-    // ① 差分を保存
-    writeFileSync(saved, git('diff', 'origin/main...HEAD', '--', 'docs/task-list.md', 'docs/task-list/'));
-    // ② main にある月別ファイルだけ戻し、PR で新設した月別ファイルは git rm
-    git('checkout', 'origin/main', '--', 'docs/task-list/2026-11.md');
-    git('rm', '-q', 'docs/task-list/2026-12.md');
-    // ③ 保存した差分の行を申告にする（既存 ID は変わった列だけ update --set、新しい ID は add）
+    // ② 分岐点の版で月別ファイル・索引の直接編集を取り消し、PR で新設した月別ファイルは git rm して commit
+    git('checkout', mb0, '--', 'docs/task-list.md', 'docs/task-list/2026-11.md', 'docs/task-list/legacy.md');
+    git('rm', '-q', '-f', 'docs/task-list/2026-12.md');
+    git('commit', '-q', '-m', 'revert direct edit');
+    // ③ 最新 main を取り込む
+    git('merge', '-q', '--no-edit', 'origin/main');
+    // ④ 保存した差分の行を申告にする（既存 ID は変わった列だけ update --set、新しい ID は add）
     const rows = readFileSync(saved, 'utf8').split('\n').filter((l) => /^\+\|\s*CMP-/.test(l)).map((l) => l.slice(1));
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 2, readFileSync(saved, 'utf8'));
     for (const line of rows) {
       const cells = cellsOf(line);
       const id = cells[1].trim();
@@ -353,6 +364,7 @@ test('3回目の検分 C: 直接編集の直し方（差分を保存→main に�
     const head = await at('HEAD');
     assert.equal(ledgerRowMap(head).get(T), updated);
     assert.equal(ledgerRowMap(head).get('CMP-261201-0100'), added);
+    assert.equal(ledgerRowMap(head).get('CMP-261128-0900'), folded, 'main 側の畳み込みも残る');
     assert.equal(head.changes.entries.length, 2);
     const mb = git('merge-base', 'HEAD', 'origin/main').trim();
     const green = evaluateLedgerChanges({ mergeBase: await at(mb), base: await at('origin/main'), head, pull: { user: { login: 'someone', type: 'User' } } });

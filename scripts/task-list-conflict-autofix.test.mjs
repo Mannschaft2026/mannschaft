@@ -30,6 +30,9 @@ const header = '| ID | 戦役 | 状態 | 依存 | 完了条件 | 証拠(PR/テ�
 const row = (id, state = 'P3 未着手') => '| ' + id + ' | 戦役 | ' + state + ' | — | 条件 | 証拠 | ledger |';
 const ledger = (...rows) => '# 台帳\n\n' + header + '\n' + rows.join('\n') + '\n';
 
+/** push 直前に取り直す PR の状態（既定は一覧と同じ: head 不変・queue 外・予約は一覧のまま）。 */
+const liveState = (p) => ({ headRefOid: p.headRefOid, isInMergeQueue: false, autoMergeEnabled: p.autoMergeRequest != null });
+
 function pr(overrides = {}) {
   return {
     id: 'PR_kw1',
@@ -132,6 +135,7 @@ function mockEnv({ merge, ledgerText = ledger(row('CMP-261124-0001'), row('CMP-2
   const comments = [];
   const autoMergeCalls = [];
   const ghOps = {
+    pullRequestState: liveState,
     listComments: (p) => { calls.push('listComments'); return p.comments?.nodes ?? []; },
     comment: (number, body) => { comments.push({ number, body }); return commentResult; },
     enableAutoMerge: (p, expectedHeadOid) => { calls.push('enableAutoMerge'); autoMergeCalls.push(expectedHeadOid); return autoMerge; },
@@ -462,7 +466,7 @@ test('統合: union で末尾追記衝突を自動解消し、両行が残り、
     const comments = [];
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => ({ ok: true }) },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => ({ ok: true }) },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
@@ -488,7 +492,7 @@ test('統合: 台帳以外のファイルも衝突 → union でも衝突が残�
     const ops = createGitOps({ git });
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { listComments: () => [], comment: () => assert.fail('コメントしない'), enableAutoMerge: () => assert.fail('予約しない') },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: () => assert.fail('コメントしない'), enableAutoMerge: () => assert.fail('予約しない') },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     assert.equal(result.outcome, 'skip-conflict-outside-ledger');
@@ -521,7 +525,7 @@ test('統合: 同じ行の両側編集 → union で旧行と新行が両方残�
     const comments = [];
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => assert.fail('予約しない') },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => assert.fail('予約しない') },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     assert.equal(result.outcome, 'structure-ng');
@@ -659,7 +663,7 @@ test('統合 AC-7: 新配置で同じ月ファイルへの末尾追記どうし�
     const comments = [];
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => ({ ok: true }) },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => ({ ok: true }) },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
@@ -691,7 +695,7 @@ test('統合 AC-7: 同じ月ファイルを2つの PR が同時に新規作成�
     assert.deepEqual(checkTaskListStructure(ledgerAfter).errors, []);
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { listComments: () => [], comment: () => ({ ok: true }), enableAutoMerge: () => ({ ok: true }) },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: () => ({ ok: true }), enableAutoMerge: () => ({ ok: true }) },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
@@ -713,7 +717,7 @@ test('統合 AC-7: add/add で同じ ID を両側が別内容で作った → un
     const comments = [];
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => assert.fail('予約しない') },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => assert.fail('予約しない') },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     // 段3: 月別ファイルの直接編集は申告へ変換する。main に同じ ID が別内容で既にある（三者相違）ので人手（AC-12c）
@@ -737,7 +741,7 @@ test('統合 AC-7: 新配置で月ファイルの外（他の台帳でないフ�
     const ops = createGitOps({ git });
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { listComments: () => [], comment: () => assert.fail('コメントしない'), enableAutoMerge: () => assert.fail('予約しない') },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: () => assert.fail('コメントしない'), enableAutoMerge: () => assert.fail('予約しない') },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     assert.equal(result.outcome, 'skip-conflict-outside-ledger');
@@ -772,7 +776,7 @@ function portEnv(repos, comments = []) {
     comments,
     deps: {
       gitOps: ops,
-      ghOps: { listComments: () => comments.map((body) => ({ body })), comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => ({ ok: true }) },
+      ghOps: { pullRequestState: liveState, listComments: () => comments.map((body) => ({ body })), comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => ({ ok: true }) },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     },
   };
@@ -1267,3 +1271,46 @@ test('3回目の検分 B: merge queue に入っている PR は選ばず、渡�
   assert.equal(result.outcome, 'skip-in-merge-queue');
   assert.deepEqual(env.calls, []);
 });
+
+
+// ---------------------------------------------------------------------------
+// 4回目の検分 P2-B: 一覧の取得後に予約・queue 投入・head の移動が起きても、push の直前に PR の状態を取り直して判断する
+// ---------------------------------------------------------------------------
+
+function lateEnv(repos, state) {
+  const env = reservedEnv(repos);
+  env.deps.ghOps.pullRequestState = (p) => { env.order.push('state-refresh'); return typeof state === 'function' ? state(p) : state; };
+  return env;
+}
+
+test('4回目の検分 P2-B: 一覧の取得後に auto-merge が予約されたら、push の直前に気づいて解除→再確認してから push する', async () => {
+  const repos = reservedSetup();
+  try {
+    const env = lateEnv(repos, (p) => ({ headRefOid: p.headRefOid, isInMergeQueue: false, autoMergeEnabled: true }));
+    const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates; // 一覧では予約なし
+    assert.equal(candidate.autoMergeRequest, null);
+    const result = await processPullRequest(candidate, env.deps);
+    assert.equal(result.outcome, 'fixed', JSON.stringify(result));
+    assert.deepEqual(env.order, ['state-refresh', 'disable', 'state', 'push']);
+    assert.deepEqual(env.autoMergeCalls, []);
+  } finally { repos.cleanup(); }
+});
+
+for (const [label, state, outcome] of [
+  ['一覧の取得後に merge queue へ投入された', (p) => ({ headRefOid: p.headRefOid, isInMergeQueue: true, autoMergeEnabled: true }), 'skip-in-merge-queue'],
+  ['PR の状態を取り直せない', () => null, 'skip-state-unavailable'],
+  ['一覧の取得後に head が動いた', () => ({ headRefOid: 'f'.repeat(40), isInMergeQueue: false, autoMergeEnabled: false }), 'skip-head-moved'],
+]) {
+  test('4回目の検分 P2-B: ' + label + 'ときは push の直前で中止する', async () => {
+    const repos = reservedSetup();
+    try {
+      const env = lateEnv(repos, state);
+      const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+      const result = await processPullRequest(candidate, env.deps);
+      assert.equal(result.outcome, outcome, JSON.stringify(result));
+      assert.ok(!env.order.includes('push'));
+      assert.ok(!env.order.includes('disable'));
+      assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
+    } finally { repos.cleanup(); }
+  });
+}

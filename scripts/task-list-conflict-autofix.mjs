@@ -450,8 +450,23 @@ export async function processPullRequest(pr, deps) {
   const mergeCommit = gitOps.commitMerge(merged.tree, headOid, mainOid, message);
   // 申告へ変換する PR が auto-merge を予約済みなら、push の前に予約を解除し、解除を確かめてから push する（変換結果を作者が確かめる前に
   // 予約のまま queue へ入らないように）。解除できない・確かめられないときは push しない。
+  // push の直前に PR の状態（head・ブランチ・queue・予約）を取り直す。一覧のスナップショットの後に予約・queue 投入・head の移動が
+  // 起きていることがあるため。取り直せない・queue 中・head が動いた場合は push しない。
+  const live = ghOps.pullRequestState ? ghOps.pullRequestState(pr) : null;
+  if (!live || typeof live.headRefOid !== 'string' || typeof live.isInMergeQueue !== 'boolean' || typeof live.autoMergeEnabled !== 'boolean') {
+    log(tag + ': push しない（push 直前に PR の状態を取り直せない）');
+    return { outcome: 'skip-state-unavailable', reason: 'push 直前に PR の状態（head・ブランチ・queue・予約）を取り直せない' };
+  }
+  if (live.isInMergeQueue) {
+    log(tag + ': push しない（一覧の取得後に merge queue へ入った）');
+    return { outcome: 'skip-in-merge-queue' };
+  }
+  if (live.headRefOid !== headOid) {
+    log(tag + ': push しない（一覧の取得後に head が動いた: ' + headOid + ' → ' + live.headRefOid + '。次回に回す）');
+    return { outcome: 'skip-head-moved' };
+  }
   let disabledReservation = false;
-  if (merged.ported && pr.autoMergeRequest != null) {
+  if (merged.ported && live.autoMergeEnabled) {
     const disabled = ghOps.disableAutoMerge ? ghOps.disableAutoMerge(pr) : { ok: false, error: 'disableAutoMerge が無い' };
     const state = disabled.ok && ghOps.autoMergeEnabled ? ghOps.autoMergeEnabled(pr) : null;
     if (!disabled.ok || state !== false) {
@@ -661,6 +676,7 @@ const PR_QUERY = 'query($owner:String!,$name:String!,$cursor:String){repository(
 const ENABLE_AUTO_MERGE = 'mutation($id:ID!,$oid:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH,expectedHeadOid:$oid}){pullRequest{number autoMergeRequest{enabledAt}}}}';
 const HEAD_OID = 'query($id:ID!){node(id:$id){... on PullRequest{headRefOid}}}';
 const DISABLE_AUTO_MERGE = 'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{number autoMergeRequest{enabledAt}}}}';
+const PR_STATE = 'query($id:ID!){node(id:$id){... on PullRequest{state headRefOid headRef{name} isInMergeQueue autoMergeRequest{enabledAt}}}}';
 const AUTO_MERGE_STATE = 'query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt}}}}';
 
 export function createGhOps({ repo }) {
@@ -692,6 +708,20 @@ export function createGhOps({ repo }) {
     comment(number, body) {
       const r = gh(['api', '-X', 'POST', 'repos/' + repo + '/issues/' + number + '/comments', '--input', '-'], JSON.stringify({ body }));
       return r.code === 0 ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim() || 'exit ' + r.code };
+    },
+    /**
+     * push 直前の PR の状態 { headRefOid, isInMergeQueue, autoMergeEnabled }。取得できない・PR が open でない・head のブランチが無いときは null。
+     */
+    pullRequestState(pr) {
+      const r = gh(['api', 'graphql', '-f', 'query=' + PR_STATE, '-f', 'id=' + pr.id]);
+      if (r.code !== 0) return null;
+      try {
+        const node = JSON.parse(r.stdout).data?.node;
+        if (!node || node.state !== 'OPEN' || !node.headRef || typeof node.headRefOid !== 'string' || typeof node.isInMergeQueue !== 'boolean' || !('autoMergeRequest' in node)) return null;
+        return { headRefOid: node.headRefOid, isInMergeQueue: node.isInMergeQueue, autoMergeEnabled: node.autoMergeRequest != null };
+      } catch {
+        return null;
+      }
     },
     /** auto-merge 予約を解除する。失敗は { ok: false, error }。 */
     disableAutoMerge(pr) {

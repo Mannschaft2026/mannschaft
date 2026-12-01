@@ -117,9 +117,9 @@ test('再検分 P3-3: 手動復旧手順は「差分を保存→申告 CLI で�
   for (const path of ['CLAUDE.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md']) {
     const text = read(path);
     assert.doesNotMatch(text, /git checkout origin\/main -- [^`]*docs\/task-list\/(?:\s|`)/, path + ': docs/task-list/ 全体を戻すと手元の申告も消える');
-    assert.match(text, /git diff origin\/main/, path + ': 先に差分を保存する');
+    assert.match(text, /git diff \$\(git merge-base HEAD origin\/main\)/, path + ': 先に分岐点からの差分を保存する');
     assert.match(text, /git rm/, path + ': PR で新設した月別ファイルは削除する');
-    assert.match(text, /main にある月別ファイルだけ/, path);
+    assert.match(text, /分岐点にある月別ファイルだけ/, path);
   }
 });
 
@@ -132,15 +132,19 @@ test('再検分 P3-3: 索引は前文（規約）の編集は可・CMP 行は置
 });
 
 
-test('3回目の検分 C: 直し方の順番は「差分を保存 → 月別ファイルを main に戻す（新設は git rm）→ 保存した差分を add / update で申告化」', () => {
+test('3回目・4回目の検分 C: 直し方の順番は「差分を保存 → 分岐点の版で直接編集を取り消し（新設は git rm）commit → git merge origin/main → 保存した差分を add / update で申告化」', () => {
   for (const path of ['CLAUDE.md', 'docs/task-list.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md']) {
-    const line = read(path).split('\n').find((l) => /git diff origin\/main/.test(l));
+    const line = read(path).split('\n').find((l) => /直接編集してしまったときの直し方/.test(l));
     assert.ok(line, path);
     // 直し方の文（「直接編集してしまったときの直し方」以降）の中で、各手順が出てくる順番を確かめる
     const from = line.indexOf('直接編集してしまったときの直し方');
     assert.ok(from >= 0, path);
     const recover = line.slice(from);
-    const pos = ['git diff origin/main', 'git checkout origin/main --', 'git rm', 'task-list-ledger.mjs add'].map((s) => recover.indexOf(s));
+    // 4回目の検分 P2-C: 分岐点の版で直接編集を取り消して commit してから main を取り込む（main の月別を checkout すると main 側の畳み込みまで PR の差分になる）
+    assert.doesNotMatch(recover, /git checkout origin\/main --/, path + ': main の月別ファイルを checkout しない');
+    assert.match(recover, /':!docs\/task-list\/changes\/'/, path + ': 保存する差分から申告（changes/）を除く');
+    assert.match(recover, /git add -N docs\/task-list\//, path + ': 未追跡の新しい月別ファイルも差分に含める');
+    const pos = ['git diff $(git merge-base HEAD origin/main)', 'git checkout $(git merge-base HEAD origin/main) --', 'git rm', 'commit', 'git merge origin/main', 'task-list-ledger.mjs add'].map((s) => recover.indexOf(s));
     assert.ok(pos.every((p) => p >= 0), path + ': ' + pos.join(','));
     assert.deepEqual([...pos].sort((a, b) => a - b), pos, path + ' の順番: ' + pos.join(','));
   }
