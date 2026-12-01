@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 /** 実Gitの固定SHAで、登録一覧の構造とappend-only契約を固定する。 */
 class ModuleRegistrationListTest {
     private static final Path LIST = Path.of("backend/src/test/resources/modulith/required-modules.txt");
+    private static final Path GATE = Path.of(
+            "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleRegistrationList.java");
     private static final Set<String> KNOWN = Set.of("alpha", "beta", "clean");
     @TempDir Path temporary;
 
@@ -97,14 +99,38 @@ class ModuleRegistrationListTest {
     }
 
     @Test
-    void 比較元で一覧が未導入でも初回追加は成功する() throws Exception {
+    void 一覧とゲートが未導入の比較元から初期空一覧の導入は成功する() throws Exception {
         Path repository = repository("first-registration");
         Files.writeString(repository.resolve("seed.txt"), "初回\n");
         String base = commit(repository);
-        String head = commitList(repository, "alpha\n");
+        introduceGate(repository);
+        String head = commitList(repository, "");
 
         assertThatCode(() -> require(repository, "pull_request", payload("pull_request", base, head), head))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void 一覧とゲートが未導入でも初回の非空一覧を拒否する() throws Exception {
+        Path repository = repository("nonempty-bootstrap");
+        Files.writeString(repository.resolve("seed.txt"), "初回\n");
+        String base = commit(repository);
+        introduceGate(repository);
+        String head = commitList(repository, "alpha\n");
+
+        assertThat(catchThrowable(() -> require(repository, "pull_request", payload("pull_request", base, head), head)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void ゲート導入済み比較元の一覧欠落は初回扱いにせず拒否する() throws Exception {
+        Path repository = repository("missing-list-after-gate");
+        introduceGate(repository);
+        String base = commit(repository);
+        String head = commitList(repository, "");
+
+        assertThat(catchThrowable(() -> require(repository, "pull_request", payload("pull_request", base, head), head)))
+                .isInstanceOf(IOException.class);
     }
 
     @Test
@@ -187,6 +213,14 @@ class ModuleRegistrationListTest {
         git(repository, "config", "user.name", "登録一覧試練");
         git(repository, "config", "user.email", "modulith-test@example.invalid");
         return repository;
+    }
+
+    private void introduceGate(Path repository) throws IOException {
+        Files.createDirectories(repository.resolve(GATE).getParent());
+        Files.writeString(repository.resolve(GATE), """
+                package com.mannschaft.app.moduleevent.report;
+                final class ModuleRegistrationList { }
+                """);
     }
 
     private String commitList(Path repository, String content) throws Exception {
