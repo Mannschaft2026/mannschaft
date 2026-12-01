@@ -168,6 +168,17 @@ describe('AllocationFormModal 候補取得の状態管理', () => {
     expect(wrapper.get('[data-testid="allocation-fiscal-year"]').findAll('option')).toHaveLength(2)
   })
 
+  it('候補取得が403なら再試行ではなく権限メッセージを表示する', async () => {
+    getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string) => {
+      if (kind === 'fiscalYears') throw Object.assign(new Error('Forbidden'), { statusCode: 403 })
+      return { items: [], total: 0 }
+    })
+    const wrapper = mountModal()
+    await flushPromises()
+    expect(wrapper.text()).toContain('loadErrorState.states.forbidden.message')
+    expect(wrapper.findAll('button').some(button => button.text() === 'shiftBudget.allocation.form.retryOptions')).toBe(false)
+  })
+
   it('組織変更後に遅れて届く旧年度応答を採用しない', async () => {
     let resolveOld: ((value: { items: Array<{ id: number; name: string }>; total: number }) => void) | undefined
     let fiscalCalls = 0

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
+import { parseApiError } from '~/utils/apiError'
 import type {
   AllocationCreateRequest,
   AllocationOption,
@@ -91,6 +92,10 @@ const categoryLoading = ref(false)
 const categoryError = ref(false)
 const projectLoading = ref(false)
 const projectError = ref(false)
+const fiscalForbidden = ref(false)
+const teamForbidden = ref(false)
+const categoryForbidden = ref(false)
+const projectForbidden = ref(false)
 /** 送信前に検出した項目別エラー（キーは作成リクエストの項目名）。 */
 const clientErrors = ref<Record<string, string>>({})
 let fiscalRequest = 0
@@ -124,6 +129,10 @@ function resetCreateState() {
   teamError.value = false
   categoryError.value = false
   projectError.value = false
+  fiscalForbidden.value = false
+  teamForbidden.value = false
+  categoryForbidden.value = false
+  projectForbidden.value = false
   clientErrors.value = {}
   resetForm({ values: { allocated_amount: 0 } })
 }
@@ -156,13 +165,15 @@ async function loadFiscalYears() {
   if (!organizationId || isEdit.value) return
   fiscalLoading.value = true
   fiscalError.value = false
+  fiscalForbidden.value = false
   try {
     const years = await api.getAllocationOptions(organizationId, 'fiscalYears')
     if (request !== fiscalRequest) return
     fiscalYears.value = years.items
   }
-  catch {
-    if (request === fiscalRequest) fiscalError.value = true
+  catch (error) {
+    if (request === fiscalRequest) fiscalForbidden.value = parseApiError(error).status === 403
+    if (request === fiscalRequest) fiscalError.value = !fiscalForbidden.value
   }
   finally {
     if (request === fiscalRequest) fiscalLoading.value = false
@@ -175,11 +186,15 @@ async function loadTeams() {
   if (!organizationId || isEdit.value) return
   teamLoading.value = true
   teamError.value = false
+  teamForbidden.value = false
   try {
     const response = await api.getAllocationOptions(organizationId, 'teams')
     if (request === teamRequest) teams.value = response.items
   }
-  catch { if (request === teamRequest) teamError.value = true }
+  catch (error) {
+    if (request === teamRequest) teamForbidden.value = parseApiError(error).status === 403
+    if (request === teamRequest) teamError.value = !teamForbidden.value
+  }
   finally { if (request === teamRequest) teamLoading.value = false }
 }
 
@@ -189,12 +204,14 @@ async function loadCategories(fiscalYearId: number) {
   if (!organizationId || !fiscalYearId) return
   categoryLoading.value = true
   categoryError.value = false
+  categoryForbidden.value = false
   try {
     const response = await api.getAllocationOptions(organizationId, 'categories', { fiscalYearId })
     if (request === categoryRequest) categories.value = response.items
   }
-  catch {
-    if (request === categoryRequest) categoryError.value = true
+  catch (error) {
+    if (request === categoryRequest) categoryForbidden.value = parseApiError(error).status === 403
+    if (request === categoryRequest) categoryError.value = !categoryForbidden.value
   }
   finally { if (request === categoryRequest) categoryLoading.value = false }
 }
@@ -207,6 +224,7 @@ async function loadProjects() {
   const scope: AllocationProjectScope = projectScope.value === 'team' && teamId ? 'team' : 'organization'
   projectLoading.value = true
   projectError.value = false
+  projectForbidden.value = false
   try {
     const response = await api.getAllocationOptions(organizationId, 'projects', {
       projectScope: scope,
@@ -224,8 +242,9 @@ async function loadProjects() {
       projectTotal.value = response.total
     }
   }
-  catch {
-    if (request === projectRequest) projectError.value = true
+  catch (error) {
+    if (request === projectRequest) projectForbidden.value = parseApiError(error).status === 403
+    if (request === projectRequest) projectError.value = !projectForbidden.value
   }
   finally { if (request === projectRequest) projectLoading.value = false }
 }
@@ -393,7 +412,8 @@ const onSubmit = handleSubmit((values) => {
             <option :value="null">{{ t('shiftBudget.allocation.form.organizationScope') }}</option>
             <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
           </select>
-          <p v-if="teamError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadTeams">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
+          <p v-if="teamForbidden" class="mt-1 text-sm text-red-600">{{ t('loadErrorState.states.forbidden.message') }}</p>
+          <p v-else-if="teamError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadTeams">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
           <p class="mt-1 text-xs text-surface-500">{{ t('shiftBudget.allocation.form.teamIdHint') }}</p>
         </div>
         <div>
@@ -412,7 +432,8 @@ const onSubmit = handleSubmit((values) => {
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
             <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ year.startDate }} - {{ year.endDate }}){{ year.status ? ` ${t(`shiftBudget.allocation.fiscalYearStatus.${year.status}`)}` : '' }}</option>
           </select>
-          <p v-if="fiscalError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadFiscalYears">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
+          <p v-if="fiscalForbidden" class="mt-1 text-sm text-red-600">{{ t('loadErrorState.states.forbidden.message') }}</p>
+          <p v-else-if="fiscalError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadFiscalYears">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
           <p v-else-if="!fiscalLoading && fiscalYears.length === 0" class="mt-1 text-sm text-surface-500">{{ t('shiftBudget.allocation.form.noFiscalYears') }}</p>
           <p v-if="errorOf('fiscal_year_id')" role="alert" class="mt-1 text-sm text-red-600" data-testid="allocation-error-fiscal_year_id">{{ errorOf('fiscal_year_id') }}</p>
         </div>
@@ -422,7 +443,8 @@ const onSubmit = handleSubmit((values) => {
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
             <option v-for="category in categories" :key="category.id" :value="category.id">{{ categoryLabel(category) }}</option>
           </select>
-          <p v-if="categoryError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadCategories(createForm.fiscal_year_id)">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
+          <p v-if="categoryForbidden" class="mt-1 text-sm text-red-600">{{ t('loadErrorState.states.forbidden.message') }}</p>
+          <p v-else-if="categoryError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadCategories(createForm.fiscal_year_id)">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
           <p v-else-if="createForm.fiscal_year_id && !categoryLoading && categories.length === 0" class="mt-1 text-sm text-surface-500">{{ t('shiftBudget.allocation.form.noCategories') }}</p>
           <p v-if="errorOf('budget_category_id')" role="alert" class="mt-1 text-sm text-red-600" data-testid="allocation-error-budget_category_id">{{ errorOf('budget_category_id') }}</p>
         </div>
@@ -440,7 +462,8 @@ const onSubmit = handleSubmit((values) => {
           <option :value="null">{{ t('shiftBudget.allocation.form.noProject') }}</option>
           <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}{{ project.status ? ` (${t(`shiftBudget.allocation.optionStatus.${project.status}`)})` : '' }}</option>
         </select>
-        <p v-if="projectError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadProjects">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
+        <p v-if="projectForbidden" class="mt-1 text-sm text-red-600">{{ t('loadErrorState.states.forbidden.message') }}</p>
+        <p v-else-if="projectError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadProjects">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
         <p v-else-if="!projectLoading && projects.length === 0" class="mt-1 text-sm text-surface-500">{{ t('shiftBudget.allocation.form.noProjects') }}</p>
       </div>
 
