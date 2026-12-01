@@ -886,6 +886,7 @@
       "selfReviewHelp": "Der konfigurierte Zeitraum wird als Überprüfungsfenster vor der Veröffentlichung behandelt",
       "saveSettings": "Einstellungen speichern",
       "loadFailed": "Artikel konnte nicht geladen werden",
+      "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
       "listHeading": "Beiträge",
       "createButton": "Neu erstellen",

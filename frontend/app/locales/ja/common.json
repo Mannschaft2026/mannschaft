@@ -886,6 +886,7 @@
       "selfReviewHelp": "設定した時間帯は投稿前の見直し期間として扱われます",
       "saveSettings": "設定を保存",
       "loadFailed": "記事を読み込めませんでした",
+      "notFound": "投稿が見つからないか、表示できません",
       "scheduledPublishUnavailable": "予約公開は現在ご利用いただけません。公開すると記事はすぐに公開されます。",
       "listHeading": "記事",
       "createButton": "新規作成",
