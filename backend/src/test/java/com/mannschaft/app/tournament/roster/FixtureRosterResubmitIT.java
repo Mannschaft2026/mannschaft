@@ -6,6 +6,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.tournament.entry.TournamentEntryTemplateEntity;
 import com.mannschaft.app.tournament.entry.TournamentEntryTemplateMemberEntity;
 import com.mannschaft.app.tournament.entry.TournamentEntryTemplateMemberRepository;
@@ -89,8 +90,8 @@ class FixtureRosterResubmitIT extends AbstractMySqlIntegrationTest {
     @BeforeEach
     void setUp() {
         suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        insertRoleIfAbsent("ADMIN", "管理者", 2);
-        insertRoleIfAbsent("MEMBER", "メンバー", 4);
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
+        RoleSeedSupport.ensureCanonical(em, "MEMBER");
 
         Long orgId = insertOrganization("名簿再提出ORG" + suffix);
         teamId = insertTeam("名簿再提出TEAM" + suffix);
@@ -318,23 +319,6 @@ class FixtureRosterResubmitIT extends AbstractMySqlIntegrationTest {
     private void setAuth(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
-    }
-
-    /** roles はグローバル参照テーブルのため deleteAll せず name で引く idempotent seed。 */
-    private void insertRoleIfAbsent(String name, String displayName, int priority) {
-        Number count = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult();
-        if (count.longValue() > 0) {
-            return;
-        }
-        em.createNativeQuery(
-                        "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                + "VALUES (:name, :dn, :priority, 0, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("dn", displayName)
-                .setParameter("priority", priority)
-                .executeUpdate();
     }
 
     private Long insertUser(String email) {
