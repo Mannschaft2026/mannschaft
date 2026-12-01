@@ -42,6 +42,7 @@ const {
   loadPermissions,
   isAdmin,
   isScopeAdmin,
+  canGrantAdminOnlyPermissionsConfirmed: canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
 } = useRoleAccess('organization', orgSlug)
 
@@ -496,6 +497,7 @@ provideOrgShellContext({
   roleName,
   isAdmin,
   isScopeAdmin,
+  canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
   effectiveViewerRole,
   adminLens,

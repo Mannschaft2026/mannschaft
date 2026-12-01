@@ -20,17 +20,19 @@ const state = vi.hoisted(() => ({
   role: 'ADMIN' as string | null,
   permissionResult: { ok: true } as { ok: true } | { ok: false; error: unknown },
   gate: null as Promise<void> | null,
+  route: { params: { slug: 'scope-a' }, query: {} as Record<string, string>, fullPath: '/organizations/scope-a/payment-requests' },
 }))
 const handleApiError = vi.fn()
 const notifyError = vi.fn()
 const getFeeStatement = vi.fn()
 const listOrganizationPaymentRequests = vi.fn()
+const listMyOrganizations = vi.fn()
 
 const isAdmin = () => state.role === 'ADMIN'
 const isAdminOrDeputy = () => state.role === 'ADMIN' || state.role === 'DEPUTY_ADMIN'
 
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
-mockNuxtImport('useRoute', () => () => ({ params: { slug: 'scope-a' } }))
+mockNuxtImport('useRoute', () => () => state.route)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, locale: ref('ja') }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: computed(isAdmin),
@@ -48,6 +50,10 @@ mockNuxtImport('useNotification', () => () => ({
 mockNuxtImport('useFriendFoldersApi', () => () => ({ deleteFolder: vi.fn(), listFolders: vi.fn().mockResolvedValue([]) }))
 mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction: vi.fn() }))
 mockNuxtImport('useActivityScopeId', () => () => ({ resolveScopeId: vi.fn().mockResolvedValue(1) }))
+mockNuxtImport('useApi', () => () => (url: string) => {
+  if (url === '/api/v1/me/organizations') return listMyOrganizations()
+  return Promise.reject(new Error(`unexpected API request: ${url}`))
+})
 mockNuxtImport('usePaymentApi', () => () => ({ getFeeStatement, exportFeeStatementPdf: vi.fn() }))
 mockNuxtImport('usePaymentRequestApi', () => () => ({ listOrganizationPaymentRequests }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
@@ -89,7 +95,11 @@ describe.each(pages)('$name のロール判定', ({ component, allowed, denied, 
     state.role = 'ADMIN'
     state.permissionResult = { ok: true }
     state.gate = null
+    state.route.params.slug = 'scope-a'
+    state.route.query = {}
+    state.route.fullPath = '/organizations/scope-a/payment-requests'
     getFeeStatement.mockResolvedValue({ data: { period: '2026-11', totalFeeAmount: 1, currency: 'JPY', issuerName: 'x' } })
+    listMyOrganizations.mockResolvedValue({ data: [{ id: 1, slug: 'scope-a' }] })
     listOrganizationPaymentRequests.mockResolvedValue({ data: [] })
   })
 
@@ -138,6 +148,46 @@ describe.each(pages)('$name のロール判定', ({ component, allowed, denied, 
     await pending
     await flushPromises()
     expect(useScopeNotFound().notFound.value).toBe(true)
+  })
+})
+
+describe('組織 payment-requests のダッシュボード導線', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useScopeNotFound().reset()
+    state.role = 'ADMIN'
+    state.permissionResult = { ok: true }
+    state.gate = null
+    state.route.params.slug = 'scope-a'
+    state.route.query = { status: 'UNSETTLED' }
+    state.route.fullPath = '/organizations/scope-a/payment-requests?status=UNSETTLED'
+    listMyOrganizations.mockResolvedValue({ data: [{ id: 1, slug: 'scope-a' }] })
+  })
+
+  it('UNSETTLED は未収の全ステータスを既存一覧 API に渡す', async () => {
+    listOrganizationPaymentRequests.mockResolvedValue({ data: [], meta: { total: 0, totalPages: 0 } })
+
+    await mountPage(OrgPaymentRequestsPage)
+
+    expect(listOrganizationPaymentRequests).toHaveBeenCalledWith(1, {
+      status: ['SENT', 'VIEWED', 'PROCESSING', 'OVERDUE'],
+      page: 0,
+      size: 20,
+    })
+  })
+
+  it('requestId は状態を問わずページを探索し、見つけたページを表示する', async () => {
+    state.route.query = { requestId: 'changed-status-request' }
+    state.route.fullPath = '/organizations/scope-a/payment-requests?requestId=changed-status-request'
+    listOrganizationPaymentRequests
+      .mockResolvedValueOnce({ data: [{ id: 'other' }], meta: { total: 21, totalPages: 2 } })
+      .mockResolvedValueOnce({ data: [{ id: 'changed-status-request', title: '状態遷移後' }], meta: { total: 21, totalPages: 2 } })
+
+    const wrapper = await mountPage(OrgPaymentRequestsPage)
+
+    expect(listOrganizationPaymentRequests).toHaveBeenNthCalledWith(1, 1, { page: 0, size: 20 })
+    expect(listOrganizationPaymentRequests).toHaveBeenNthCalledWith(2, 1, { page: 1, size: 20 })
+    expect(wrapper.text()).toContain('状態遷移後')
   })
 })
 

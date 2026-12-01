@@ -12,6 +12,7 @@ interface QuickLink {
 }
 
 const quickLinks: QuickLink[] = [
+  { label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', to: '/system-admin/recruitment-waivers', color: 'text-green-500', bg: 'bg-green-50 dark:bg-green-900/20' },
   {
     label: t('deletedTeams.title'),
     icon: 'pi pi-history',
