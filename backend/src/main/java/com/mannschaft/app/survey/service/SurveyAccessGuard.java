@@ -82,6 +82,7 @@ public class SurveyAccessGuard {
     public void checkCanManage(Long userId, String scopeType, Long scopeId, Long surveyId) {
         SurveyEntity survey = surveyRepository.findByIdAndScopeTypeAndScopeId(surveyId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+        requireNotHiddenDraft(userId, survey);
         checkCreatorOrAdmin(userId, survey);
     }
 
@@ -99,7 +100,18 @@ public class SurveyAccessGuard {
     public void checkCanManage(Long userId, Long surveyId) {
         SurveyEntity survey = surveyRepository.findById(surveyId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+        requireNotHiddenDraft(userId, survey);
         checkCreatorOrAdmin(userId, survey);
+    }
+
+    /**
+     * 他人の下書きは管理操作の対象としても「存在しない」扱いにする（CMP-261126-2258 / MC-261201-1917）。
+     * 管理権限者（ADMIN / DEPUTY_ADMIN）にも他人の下書きは見せないため、操作も 404 で拒む。
+     */
+    private void requireNotHiddenDraft(Long userId, SurveyEntity survey) {
+        if (survey.isDraftHiddenFrom(userId)) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
     }
 
     /**

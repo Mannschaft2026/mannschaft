@@ -154,6 +154,13 @@ class SurveyViewerCanViewResultsConsistencyIT extends AbstractMySqlIntegrationTe
 
         for (Fixture fixture : fixtures) {
             for (Long userId : List.of(creatorId, memberId)) {
+                if ("DRAFT".equals(fixture.label()) && !creatorId.equals(userId)) {
+                    // CMP-261126-2258: 他人の下書きは詳細そのものが不在と同一の 404（フラグを返す前に遮断）
+                    setAuth(userId);
+                    mockMvc.perform(get("/api/v1/teams/{slug}/surveys/{id}", TEAM_SLUG, fixture.surveyId()))
+                            .andExpect(status().isNotFound());
+                    continue;
+                }
                 boolean flag = readDetailFlag(userId, fixture.surveyId());
                 boolean resultsAllowed = readResultsAllowed(userId, fixture.surveyId());
                 assertThat(flag)
@@ -261,14 +268,19 @@ class SurveyViewerCanViewResultsConsistencyIT extends AbstractMySqlIntegrationTe
                 .andExpect(status().isForbidden());
     }
 
-    /** AC-9 — DRAFT は作成者以外の誰に対しても false。 */
+    /** AC-9 — DRAFT は作成者以外には詳細そのものが不在と同一の 404（CMP-261126-2258）。作成者は true。 */
     @Test
-    @DisplayName("AC-9: DRAFT は作成者以外に対して false")
-    void ac9_draftIsFalse() throws Exception {
+    @DisplayName("AC-9: DRAFT は作成者以外に対して不在と同一の404、作成者には true")
+    void ac9_draftIsHiddenFromNonAuthor() throws Exception {
         Long surveyId = insertSurvey("SVCANVIEW 下書き", SurveyStatus.DRAFT,
                 ResultsVisibility.ALWAYS, null);
+        em.flush();
+        em.clear();
 
-        assertDetailFlag(memberId, surveyId, false);
+        setAuth(memberId);
+        mockMvc.perform(get("/api/v1/teams/{slug}/surveys/{id}", TEAM_SLUG, surveyId))
+                .andExpect(status().isNotFound());
+        assertDetailFlag(creatorId, surveyId, true);
     }
 
     // ═════════════════════════════════════════════════════════════════════

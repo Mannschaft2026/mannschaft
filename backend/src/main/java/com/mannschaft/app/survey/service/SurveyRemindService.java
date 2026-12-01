@@ -77,6 +77,10 @@ public class SurveyRemindService {
     public RemindResponse remind(Long surveyId, Long currentUserId) {
         SurveyEntity survey = surveyRepository.findById(surveyId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+        // CMP-261126-2258: 他人の下書きは不在と同一応答（認可判定より前）
+        if (survey.isDraftHiddenFrom(currentUserId)) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
 
         // 認可: 作成者 or ADMIN+ のみ督促を送信可能（getRespondents の認可パターンに準拠。
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）

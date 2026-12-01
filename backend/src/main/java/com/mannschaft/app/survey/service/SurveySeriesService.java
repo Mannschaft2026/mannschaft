@@ -54,7 +54,11 @@ public class SurveySeriesService {
      * @return シリーズ比較レスポンス
      */
     public SurveyComparisonResponse compareSeries(String seriesId, Long currentUserId) {
-        List<SurveyEntity> surveys = surveyRepository.findBySeriesIdOrderByCreatedAtDesc(seriesId);
+        // CMP-261126-2258: 他人の下書きは比較の対象から外す（全件が他人の下書きなら不在と同一の SERIES_NOT_FOUND）。
+        List<SurveyEntity> surveys = new ArrayList<>(
+                surveyRepository.findBySeriesIdOrderByCreatedAtDesc(seriesId).stream()
+                        .filter(s -> !s.isDraftHiddenFrom(currentUserId))
+                        .toList());
         if (surveys.isEmpty()) {
             throw new BusinessException(SurveyErrorCode.SERIES_NOT_FOUND);
         }
