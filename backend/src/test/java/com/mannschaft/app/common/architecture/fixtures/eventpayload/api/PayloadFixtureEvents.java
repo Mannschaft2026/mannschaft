@@ -1,0 +1,31 @@
+package com.mannschaft.app.common.architecture.fixtures.eventpayload.api;
+
+import com.mannschaft.app.common.event.ReliableEvent;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+/** DomainEventPayloadGuardConditionTest 専用の実コンパイル検体。 */
+public final class PayloadFixtureEvents {
+    private PayloadFixtureEvents() { }
+    public interface TransitiveReliable extends ReliableEvent { }
+    public record TransitiveReliableEvent(Long contractId, Long organizationId, LocalDateTime occurredAt) implements TransitiveReliable { }
+    public record ValidReliableEvent(Long contractId, UUID operationId, Long organizationId, ScopeKind scopeKind, LocalDateTime occurredAt, boolean replay) implements ReliableEvent { }
+    public enum ScopeKind { TEAM }
+    public record StringAndTokenEvent(Long contractId, Long organizationId, String displayName, UUID resumeToken, LocalDateTime occurredAt) implements ReliableEvent { }
+    public static class ReliableBase implements ReliableEvent {
+        protected Long organizationId;
+        protected String displayName;
+        @Override public LocalDateTime occurredAt() { return LocalDateTime.of(2026, 1, 1, 0, 0); }
+    }
+    public static final class InheritedFieldEvent extends ReliableBase { }
+    public record CollectionAndUnknownEvent(Long organizationId, List<Long> ids, UUID[] recipientIds, Money amount, LocalDateTime occurredAt) implements ReliableEvent { }
+    public record MissingScopeAndOccurredAtEvent(Long contractId) implements ReliableEvent {
+        @Override public LocalDateTime occurredAt() { return LocalDateTime.of(2026, 1, 1, 0, 0); }
+    }
+    public record Money(long yen) { }
+    public static final class ApiEvents {
+        private ApiEvents() { }
+        public record NestedApiEvent(Long contractId, Long organizationId, LocalDateTime occurredAt) { }
+    }
+}
