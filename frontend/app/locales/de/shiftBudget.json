@@ -34,7 +34,7 @@
         "periodStartRequired": "Geben Sie ein Startdatum ein",
         "periodEndRequired": "Geben Sie ein Enddatum ein",
         "periodEndBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen",
-        "optionsLoading": "Optionen werden geladen", "optionsError": "Optionen konnten nicht geladen werden", "retryOptions": "Erneut versuchen", "organizationScope": "Gesamte Organisation", "projectScope": "Projektbereich", "organizationProjects": "Organisationsprojekte", "teamProjects": "Projekte des ausgewählten Teams", "selectPlaceholder": "Auswählen", "noProject": "Kein Projekt", "previousPage": "Zurück", "nextPage": "Weiter", "optionsRequired": "Wählen Sie die erforderlichen Optionen"
+        "optionsLoading": "Optionen werden geladen", "optionsError": "Optionen konnten nicht geladen werden", "retryOptions": "Erneut versuchen", "organizationScope": "Gesamte Organisation", "projectScope": "Projektbereich", "organizationProjects": "Organisationsprojekte", "teamProjects": "Projekte des ausgewählten Teams", "selectPlaceholder": "Auswählen", "noProject": "Kein Projekt", "previousPage": "Zurück", "nextPage": "Weiter", "optionsRequired": "Wählen Sie die erforderlichen Optionen", "noFiscalYears": "Keine Geschäftsjahre verfügbar", "noCategories": "Keine Kategorien für dieses Geschäftsjahr verfügbar", "noProjects": "Keine passenden Projekte"
       },
       "categoryType": { "INCOME": "Einnahmen", "EXPENSE": "Ausgaben" }, "optionStatus": { "ACTIVE": "Aktiv", "COMPLETED": "Abgeschlossen", "ARCHIVED": "Archiviert" },
       "empty": "Keine Zuweisungen registriert",

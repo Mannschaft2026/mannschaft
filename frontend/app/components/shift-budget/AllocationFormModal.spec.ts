@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import AllocationFormModal from './AllocationFormModal.vue'
 
@@ -8,16 +8,26 @@ import AllocationFormModal from './AllocationFormModal.vue'
  * 空のまま保存しても無反応だった（BE が 400 を返すのに画面に何も出ない）。
  */
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+const { getAllocationOptions } = vi.hoisted(() => ({ getAllocationOptions: vi.fn() }))
 vi.mock('~/composables/useShiftBudgetApi', () => ({
   useShiftBudgetApi: () => ({
-    getAllocationOptions: vi.fn(async (_organizationId: string, kind: string) => ({
+    getAllocationOptions,
+  }),
+}))
+
+function setDefaultOptions() {
+  getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string) => ({
       items: kind === 'fiscalYears' ? [{ id: 1, name: 'FY 2026' }]
         : kind === 'categories' ? [{ id: 1, name: 'Supplies' }]
           : [],
       total: 1,
-    })),
-  }),
-}))
+    }))
+}
+
+beforeEach(() => {
+  getAllocationOptions.mockReset()
+  setDefaultOptions()
+})
 
 const stubs = {
   Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /><slot name="footer" /></div>' },
@@ -107,5 +117,60 @@ describe('AllocationFormModal 必須項目の検証', () => {
     const emitted = wrapper.emitted('submit-create')
     expect(emitted).toHaveLength(1)
     expect(emitted![0]![0]).toMatchObject({ period_start: '2026-04-01', period_end: '2026-09-30', fiscal_year_id: 1 })
+  })
+})
+
+describe('AllocationFormModal 候補取得の状態管理', () => {
+  it('年度をクリアして同じ年度を選び直すと費目を再取得する', async () => {
+    const wrapper = mountModal()
+    await flushPromises()
+    const year = wrapper.get('[data-testid="allocation-fiscal-year"]')
+    await year.setValue('1')
+    await flushPromises()
+    await year.setValue('0')
+    await year.setValue('1')
+    await flushPromises()
+    expect(getAllocationOptions.mock.calls.filter(([, kind]) => kind === 'categories')).toHaveLength(2)
+  })
+
+  it('候補取得失敗時に欄の再試行で復旧する', async () => {
+    let fiscalAttempts = 0
+    getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string) => {
+      if (kind === 'fiscalYears' && fiscalAttempts++ === 0) throw new Error('offline')
+      return { items: kind === 'fiscalYears' ? [{ id: 1, name: 'FY 2026' }] : [], total: 1 }
+    })
+    const wrapper = mountModal()
+    await flushPromises()
+    const retry = wrapper.findAll('button').find(button => button.text() === 'shiftBudget.allocation.form.retryOptions')
+    expect(retry).toBeDefined()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="allocation-fiscal-year"]').findAll('option')).toHaveLength(2)
+  })
+
+  it('組織変更後に遅れて届く旧年度応答を採用しない', async () => {
+    let resolveOld: ((value: { items: Array<{ id: number; name: string }>; total: number }) => void) | undefined
+    let fiscalCalls = 0
+    getAllocationOptions.mockImplementation((_organizationId: string, kind: string) => {
+      if (kind !== 'fiscalYears') return Promise.resolve({ items: [], total: 0 })
+      fiscalCalls++
+      if (fiscalCalls === 1) return new Promise(resolve => { resolveOld = resolve })
+      return Promise.resolve({ items: [{ id: 2, name: 'FY new' }], total: 1 })
+    })
+    const wrapper = mountModal({ organizationId: 'old' })
+    await wrapper.setProps({ organizationId: 'new' })
+    await flushPromises()
+    resolveOld!({ items: [{ id: 1, name: 'FY old' }], total: 1 })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="allocation-fiscal-year"]').text()).toContain('FY new')
+    expect(wrapper.get('[data-testid="allocation-fiscal-year"]').text()).not.toContain('FY old')
+  })
+
+  it('閉じて開き直すとプロジェクトの状態フィルタをACTIVEへ戻す', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('#allocation-project-status').setValue('COMPLETED')
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ visible: true })
+    expect((wrapper.get('#allocation-project-status').element as HTMLSelectElement).value).toBe('ACTIVE')
   })
 })

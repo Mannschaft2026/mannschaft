@@ -34,7 +34,7 @@
         "periodStartRequired": "Enter a start date",
         "periodEndRequired": "Enter an end date",
         "periodEndBeforeStart": "The end date must be on or after the start date",
-        "optionsLoading": "Loading options", "optionsError": "Failed to load options", "retryOptions": "Retry", "organizationScope": "Organization-wide", "projectScope": "Project scope", "organizationProjects": "Organization projects", "teamProjects": "Selected team projects", "selectPlaceholder": "Select", "noProject": "No project", "previousPage": "Previous", "nextPage": "Next", "optionsRequired": "Select the required options"
+        "optionsLoading": "Loading options", "optionsError": "Failed to load options", "retryOptions": "Retry", "organizationScope": "Organization-wide", "projectScope": "Project scope", "organizationProjects": "Organization projects", "teamProjects": "Selected team projects", "selectPlaceholder": "Select", "noProject": "No project", "previousPage": "Previous", "nextPage": "Next", "optionsRequired": "Select the required options", "noFiscalYears": "No fiscal years are available", "noCategories": "No categories are available for this fiscal year", "noProjects": "No projects match these filters"
       },
       "categoryType": { "INCOME": "Income", "EXPENSE": "Expense" }, "optionStatus": { "ACTIVE": "Active", "COMPLETED": "Completed", "ARCHIVED": "Archived" },
       "empty": "No allocations registered",
