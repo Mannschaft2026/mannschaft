@@ -146,7 +146,8 @@ class ModuleVerificationReportTest {
 
     private ApplicationModules gateModules() {
         return new FixtureModules("com.mannschaft.modulithgatefixture",
-                JavaClass.Predicates.annotatedWith(TransitionalBridge.class));
+                DescribedPredicate.describe("transitional bridge",
+                        javaClass -> javaClass.isAnnotatedWith(TransitionalBridge.class)));
     }
 
     /** 公開of(package,predicate)は既定でtestを除くため、公式protected入口で小検体を読む。 */
