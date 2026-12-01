@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.architecture;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>試練は {@link L1GArchitecturePolicy} の動作を呼ぶ。各異常検体で具体的な違反コードを
  * 要求するため、コメントへの単語追加、空実装、凍結への退避では緑にならない。</p>
  */
+@Tag(ArchUnitTestTag.ARCHUNIT)
 class L1GArchitectureTrialTest {
 
     private static final Set<String> CORE = Set.of(
