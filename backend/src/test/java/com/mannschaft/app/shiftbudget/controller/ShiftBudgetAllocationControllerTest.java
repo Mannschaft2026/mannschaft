@@ -12,6 +12,7 @@ import com.mannschaft.app.shiftbudget.dto.AllocationListResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationUpdateRequest;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationOptionsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,9 @@ class ShiftBudgetAllocationControllerTest {
 
     @MockitoBean
     private ShiftBudgetAllocationService allocationService;
+
+    @MockitoBean
+    private ShiftBudgetAllocationOptionsService optionsService;
 
     @MockitoBean
     private AuthTokenService authTokenService;

@@ -14,7 +14,13 @@ const route = useRoute()
 const router = useRouter()
 const orgSlug = computed(() => String(route.params.slug))
 
-const { isAdmin, isAdminOrDeputy, displayName, refresh } = useOrgShellContext()
+const { isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
+type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }
+const permissionGroupTarget = ref<PermissionGroupTarget | null>(null)
+const memberTable = ref<{ refresh: () => Promise<void> } | null>(null)
+const showPermissionGroups = ref(false)
+function openPermissionGroups(member: PermissionGroupTarget) { permissionGroupTarget.value = member; showPermissionGroups.value = true }
+watch(orgSlug, () => { showPermissionGroups.value = false; permissionGroupTarget.value = null }, { flush: 'sync' })
 
 /**
  * オーナー委譲オファーの承諾/辞退カードを表示するための offerId（`?offerId=` クエリ由来）。
@@ -48,11 +54,15 @@ async function onOfferResolved() {
       @resolved="onOfferResolved"
     />
     <MemberTable
+      ref="memberTable"
       scope-type="organization"
       :scope-id="orgSlug"
       :can-change-role="isAdminOrDeputy"
       :can-remove="isAdminOrDeputy"
+      :can-assign-permission-groups="isAdmin && adminLens"
+      @assign-permission-groups="openPermissionGroups"
     />
+    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :member="permissionGroupTarget" :can-grant-admin-only="canGrantAdminOnlyPermissions" @assigned="memberTable?.refresh()" />
     <!-- オーナー委譲の打診は ADMIN 本人のみ。権限変更は相手の承諾時に行う。 -->
     <TransferOwnershipPanel
       v-if="isAdmin"
