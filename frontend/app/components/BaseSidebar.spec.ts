@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { markRaw } from 'vue'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 
-const { apiMock, policyMock } = vi.hoisted(() => ({ apiMock: vi.fn(), policyMock: vi.fn() }))
+const { apiMock, policyMock, handleApiErrorMock } = vi.hoisted(() => ({ apiMock: vi.fn(), policyMock: vi.fn(), handleApiErrorMock: vi.fn() }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: handleApiErrorMock }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => (url: string, ...args: unknown[]) => url.endsWith('/feature-display-policies') ? policyMock(url, ...args) : apiMock(url, ...args) }))
 const BaseSidebar = (await import('./BaseSidebar.vue')).default
 const TeamSidebar = (await import('./TeamSidebar.vue')).default
@@ -30,6 +31,7 @@ describe('BaseSidebar の取得状態', () => {
     clearNuxtState('scope-feature-display-policies')
     policyMock.mockReset().mockResolvedValue({ data: { features: [] } })
     apiMock.mockReset()
+    handleApiErrorMock.mockReset()
     apiMock.mockImplementation((url: string) => Promise.resolve(
       url.endsWith('/me/permissions') ? permissions() : { data: [] },
     ))
@@ -90,6 +92,72 @@ describe('BaseSidebar の取得状態', () => {
     })
     await flushPromises()
     expect(wrapper.find('a[href="/teams/team-hourly/settings/hourly-rate"]').exists()).toBe(visible)
+  })
+
+  const hourlyCategories = [{ key: 'settings', labelKey: 'common.menu', icon: '', items: [
+    { labelKey: 'common.menu', icon: '', path: 'settings/hourly-rate', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' as const, access: 'shift-hourly-rate' as const },
+  ] }]
+  const hourlyLink = 'a[href="/teams/team-hourly/settings/hourly-rate"]'
+  const mockHourly = (response: Record<string, unknown>, shiftSettings: () => Promise<unknown>) => apiMock.mockImplementation((url: string) => {
+    if (url.endsWith('/me/permissions')) return Promise.resolve({ data: response })
+    if (url.endsWith('/shift-settings')) return shiftSettings()
+    return Promise.resolve({ data: [] })
+  })
+  const deputyNoManage = { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: [] }
+  const shiftSettingsCalls = () => apiMock.mock.calls.filter(([url]) => String(url).endsWith('/shift-settings'))
+
+  // CMP-261125-2114: 時給閲覧切替は MANAGE_SHIFTS 無しの副管理者のときだけ取得する（他ロールには無駄な要求を撃たない）。
+  it.each([
+    { label: 'ADMIN', response: { roleName: 'ADMIN', scopeAdmin: true, permissions: [] } },
+    { label: 'MANAGE_SHIFTS 付き DEPUTY_ADMIN', response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_SHIFTS'] } },
+    { label: 'MEMBER', response: { roleName: 'MEMBER', scopeAdmin: false, permissions: [] } },
+  ])('時給閲覧切替: $label では /shift-settings を呼ばない', async ({ response }) => {
+    mockHourly(response, () => Promise.resolve({ deputyHourlyRateViewEnabled: true }))
+    await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-hourly', categories: hourlyCategories } })
+    await flushPromises()
+    expect(shiftSettingsCalls()).toHaveLength(0)
+  })
+
+  it('時給閲覧切替: チームロール無しの SYSTEM_ADMIN には導線が出ず、取得もしない', async () => {
+    mockHourly({ roleName: 'SYSTEM_ADMIN', scopeAdmin: false, permissions: [] }, () => Promise.resolve({ deputyHourlyRateViewEnabled: true }))
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-hourly', categories: hourlyCategories } })
+    await flushPromises()
+    expect(wrapper.find(hourlyLink).exists()).toBe(false)
+    expect(shiftSettingsCalls()).toHaveLength(0)
+  })
+
+  it('時給閲覧切替: メンバーレンズ中は切替 ON の副管理者にも導線が出ない', async () => {
+    mockHourly(deputyNoManage, () => Promise.resolve({ deputyHourlyRateViewEnabled: true }))
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-hourly', categories: hourlyCategories, memberLensActive: true } })
+    await flushPromises()
+    expect(wrapper.find(hourlyLink).exists()).toBe(false)
+  })
+
+  it.each([403, 404])('時給閲覧切替の取得が %i のときは通知せず導線も出さない（閲覧不可は正常な結果）', async status => {
+    mockHourly(deputyNoManage, () => Promise.reject(Object.assign(new Error('forbidden'), { statusCode: status })))
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-hourly', categories: hourlyCategories } })
+    await flushPromises()
+    expect(handleApiErrorMock).not.toHaveBeenCalled()
+    expect(wrapper.find(hourlyLink).exists()).toBe(false)
+  })
+
+  it('時給閲覧切替の取得が 500 のときは通知を 1 回だけ出し、導線は出さない', async () => {
+    mockHourly(deputyNoManage, () => Promise.reject(Object.assign(new Error('boom'), { statusCode: 500 })))
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-hourly', categories: hourlyCategories } })
+    await flushPromises()
+    expect(handleApiErrorMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find(hourlyLink).exists()).toBe(false)
+  })
+
+  it('時給閲覧切替の取得がアンマウント後に失敗しても通知しない', async () => {
+    let rejectSettings: (e: unknown) => void = () => {}
+    mockHourly(deputyNoManage, () => new Promise((_, reject) => { rejectSettings = reject }))
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-hourly', categories: hourlyCategories } })
+    await flushPromises()
+    wrapper.unmount()
+    rejectSettings(Object.assign(new Error('boom'), { statusCode: 500 }))
+    await flushPromises()
+    expect(handleApiErrorMock).not.toHaveBeenCalled()
   })
 
   it('実際の権限composableでADMIN応答を受けるとメニューリンクを描画する', async () => {

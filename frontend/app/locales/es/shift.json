@@ -500,7 +500,7 @@
     "permission": {
       "noManagePermission": "Solo puedes ver los turnos porque no tienes el permiso \"Gestionar turnos\". Para crearlos o editarlos, pide a un administrador que te lo conceda mediante un grupo de permisos.",
       "noManageRequestsPermission": "No tienes el permiso \"Gestionar turnos\", así que no puedes gestionar las solicitudes de cambio (aprobar, rechazar, etc.). Sí puedes enviar una solicitud de cambio. Para gestionarlas, pide a un administrador que te conceda \"Gestionar turnos\" mediante un grupo de permisos.",
-      "adminNotice": "Los administradores adjuntos no pueden gestionar los turnos (solo verlos) si ningún grupo de permisos les concede \"Gestionar turnos\". Crea un grupo de permisos con el rol de destino «Administrador adjunto», añádele \"Gestionar turnos\" y asígnalo a los adjuntos que lo necesiten.",
+      "adminNotice": "Los administradores adjuntos no pueden gestionar los turnos si ningún grupo de permisos les concede \"Gestionar turnos\", y solo pueden verlos cuando la configuración de turnos lo permite. Crea un grupo de permisos con \"Rol de destino\" establecido en \"Administrador adjunto\", añádele \"Gestionar turnos\" y asígnalo a los adjuntos que lo necesiten.",
       "adminNoticeLink": "Abrir grupos de permisos"
     }
   },

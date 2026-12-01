@@ -37,7 +37,7 @@ const emit = defineEmits<{
 
 const { t, te } = useI18n()
 
-/** ロールの表示名（既存の role.* キー）。未登録のロールは素の値を出す。 */
+/** メンバー自身のロールの表示名（既存の role.* キー）。グループの対象ロールは権限グループ画面と同じ targetRoleLabel（group_form.target_role_*）で出す。 */
 function roleLabel(role: string | null | undefined): string {
   if (!role) return ''
   return te(`role.${role}`) ? t(`role.${role}`) : role
@@ -195,7 +195,7 @@ async function save() {
             />
             <span class="min-w-0">
               <span class="font-medium">{{ group.name }}</span>
-              <span class="ml-2 text-xs text-surface-500">{{ roleLabel(group.targetRole) }}</span>
+              <span class="ml-2 text-xs text-surface-500">{{ targetRoleLabel(t, group.targetRole) }}</span>
               <span
                 v-if="isRoleMismatch(group)"
                 class="ml-2 text-xs text-amber-600"

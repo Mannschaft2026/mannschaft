@@ -500,7 +500,7 @@
     "permission": {
       "noManagePermission": "Sie können Schichten nur einsehen, da Ihnen die Berechtigung „Schichten verwalten“ fehlt. Zum Erstellen oder Bearbeiten bitten Sie eine Administratorin oder einen Administrator, sie Ihnen über eine Berechtigungsgruppe zu erteilen.",
       "noManageRequestsPermission": "Ihnen fehlt die Berechtigung „Schichten verwalten“, daher können Sie Änderungsanträge nicht verwalten (genehmigen, ablehnen usw.). Einen Änderungsantrag stellen können Sie weiterhin. Zum Verwalten bitten Sie eine Administratorin oder einen Administrator, sie Ihnen über eine Berechtigungsgruppe zu erteilen.",
-      "adminNotice": "Stellvertretende Administratoren können Schichten nicht verwalten (nur einsehen), wenn ihnen keine Berechtigungsgruppe „Schichten verwalten“ erteilt. Erstellen Sie eine Berechtigungsgruppe mit der Zielrolle „Stellvertretende Administratoren“, fügen Sie „Schichten verwalten“ hinzu und weisen Sie sie den benötigten Stellvertretern zu.",
+      "adminNotice": "Stellvertretende Administratoren können Schichten nicht verwalten, wenn ihnen keine Berechtigungsgruppe „Schichten verwalten“ erteilt, und können sie nur einsehen, wenn die Schichteinstellungen es erlauben. Erstellen Sie eine Berechtigungsgruppe mit der „Zielrolle“ „Stellvertretende Leitung“, fügen Sie „Schichten verwalten“ hinzu und weisen Sie sie den benötigten Stellvertretern zu.",
       "adminNoticeLink": "Berechtigungsgruppen öffnen"
     }
   },

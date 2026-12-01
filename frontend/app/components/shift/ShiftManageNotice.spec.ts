@@ -67,7 +67,7 @@ describe('ShiftManageNotice', () => {
   it('管理者向け: 対象ロールを副管理者にした権限グループを作る手順を案内する（CMP-261125-2114）', async () => {
     const w = await mountNotice({ variant: 'admin', teamSlug: 'team-a' })
     const text = w.get('[data-testid="shift-manage-notice-admin"]').text()
-    expect(text).toContain('target role set to Deputy administrator')
+    expect(text).toContain('"Target role" set to "Deputy admin"')
     expect(text).toContain('assign it to the deputies')
   })
 

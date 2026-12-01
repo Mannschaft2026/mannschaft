@@ -103,15 +103,29 @@ const basePath = computed(() =>
     : `/teams/${props.scopeId}`,
 )
 
-/** MANAGE_SHIFTS 無しの副管理者のときだけ、時給閲覧切替を取得する。失敗は OFF（導線を出さない）に倒し、利用者へ通知する。 */
+// 時給閲覧切替の取得世代。アンマウントや再取得で古くなった応答の通知・反映を捨てるために使う。
+let hourlyRateViewGeneration = 0
+onUnmounted(() => { hourlyRateViewGeneration++ })
+
+/** MANAGE_SHIFTS 無しの副管理者のときだけ、時給閲覧切替を取得する。 */
 async function loadHourlyRateViewSwitch() {
+  const generation = ++hourlyRateViewGeneration
   deputyHourlyRateViewEnabled.value = false
   if (props.scopeType !== 'team') return
   if (!shiftPermission(false).isDeputyWithoutManage) return
   try {
-    deputyHourlyRateViewEnabled.value = (await getShiftSettings(props.scopeId)).deputyHourlyRateViewEnabled === true
+    const settings = await getShiftSettings(props.scopeId)
+    if (generation !== hourlyRateViewGeneration) return
+    deputyHourlyRateViewEnabled.value = settings.deputyHourlyRateViewEnabled === true
   }
   catch (error) {
+    if (generation !== hourlyRateViewGeneration) return
+    // サイドバーは導線の出し分けにしか使わない。403/404（退会済みで membership が無い等）は
+    // 「閲覧不可」という正常な結果なので、通知せず OFF（導線を出さない）に倒す。
+    // 5xx・ネットワークエラーだけを利用者へ通知する（導線は同じく OFF）。
+    const status = (error as { statusCode?: number, status?: number, response?: { status?: number } } | null)
+    const code = status?.statusCode ?? status?.status ?? status?.response?.status
+    if (code === 403 || code === 404) return
     handleApiError(error)
   }
 }
