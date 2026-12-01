@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -77,6 +79,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrationTest {
 
     private static final String MANAGE_ORG_AFFILIATION = "MANAGE_ORG_AFFILIATION";
+    private static final String MANAGE_RECRUITMENT_PENALTIES = "MANAGE_RECRUITMENT_PENALTIES";
     private static final String SEND_PAID_TIMELINE = "SEND_PAID_TIMELINE";
     private static final String VIEW_TIMELINE_COST = "VIEW_TIMELINE_COST";
     /** ADMIN 専用ではない通常の権限（回帰確認用）。 */
@@ -182,29 +185,33 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
     @DisplayName("AC-P10 自己昇格の封止")
     class SelfEscalation {
 
-        @Test
-        @DisplayName("AC-P10/P12(作成): TD が MANAGE_ORG_AFFILIATION を含むグループを作ると 403 で作られない")
-        void deputyCreateWithAffiliation_forbidden() throws Exception {
+        @ParameterizedTest(name = "{0} のグループ作成を拒否する")
+        @ValueSource(strings = {MANAGE_ORG_AFFILIATION, MANAGE_RECRUITMENT_PENALTIES})
+        @DisplayName("AC-P10/P12・C09: TD は ADMIN 専用権限のグループを作れない")
+        void deputyCreateWithAdminOnlyPermission_forbidden(String permissionName) throws Exception {
+            Long permissionId = adminOnlyPermissionId(permissionName);
             long before = countGroupsInTeam();
 
             forbidden(mockMvc.perform(post("/api/v1/teams/{slug}/permission-groups", teamSlug)
                     .with(user(TD.toString()))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(groupBody("自己昇格", "DEPUTY_ADMIN", List.of(affiliationPermId)))));
+                    .content(groupBody("自己昇格", "DEPUTY_ADMIN", List.of(permissionId)))));
 
             assertThat(countGroupsInTeam()).isEqualTo(before);
         }
 
-        @Test
-        @DisplayName("AC-P10(自分への割当): TD が TA の作った同権限を含むグループを自分に割り当てると 403 で、me/permissions に現れない")
-        void deputyAssignAffiliationGroupToSelf_forbidden() throws Exception {
+        @ParameterizedTest(name = "{0} の自己割当を拒否する")
+        @ValueSource(strings = {MANAGE_ORG_AFFILIATION, MANAGE_RECRUITMENT_PENALTIES})
+        @DisplayName("AC-P10・C09: TD は ADMIN 専用権限を自分に割り当てられない")
+        void deputyAssignAdminOnlyGroupToSelf_forbidden(String permissionName) throws Exception {
+            Long groupId = adminOnlyDeputyGroupId(permissionName);
             forbidden(mockMvc.perform(put("/api/v1/teams/{slug}/members/{userId}/permission-groups", teamSlug, TD)
                     .with(user(TD.toString()))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(assignBody(List.of(affDeputyGroupId)))));
+                    .content(assignBody(List.of(groupId)))));
 
-            assertThat(assignedGroupIds(TD)).doesNotContain(affDeputyGroupId);
-            myPermissions(TD).andExpect(jsonPath("$.data.permissions", not(hasItem(MANAGE_ORG_AFFILIATION))));
+            assertThat(assignedGroupIds(TD)).doesNotContain(groupId);
+            myPermissions(TD).andExpect(jsonPath("$.data.permissions", not(hasItem(permissionName))));
         }
     }
 
@@ -440,19 +447,23 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
     @DisplayName("AC-P03/P04 付与の経路")
     class GrantPath {
 
-        @Test
-        @DisplayName("AC-P03: TA が DEPUTY_ADMIN 向けの同権限グループを TD に割り当てると、TD が権限を持つと判定される")
-        void adminGrantsDeputy_deputyHasPermission() throws Exception {
-            assertThat(accessControlService.hasPermission(TD, teamId, "TEAM", MANAGE_ORG_AFFILIATION)).isFalse();
+        @ParameterizedTest(name = "{0} を ADMIN が明示付与できる")
+        @ValueSource(strings = {MANAGE_ORG_AFFILIATION, MANAGE_RECRUITMENT_PENALTIES})
+        @DisplayName("AC-P03・C09: TD は TA の明示付与後に権限を持つ")
+        void adminGrantsDeputy_deputyHasPermission(String permissionName) throws Exception {
+            Long groupId = adminOnlyDeputyGroupId(permissionName);
+            assertThat(accessControlService.hasPermission(TD, teamId, "TEAM", permissionName)).isFalse();
+            assertThat(accessControlService.hasAdminOrPermissionInScope(TD, teamId, "TEAM", permissionName)).isFalse();
 
             mockMvc.perform(put("/api/v1/teams/{slug}/members/{userId}/permission-groups", teamSlug, TD)
                             .with(user(TA.toString()))
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(assignBody(List.of(affDeputyGroupId))))
+                            .content(assignBody(List.of(groupId))))
                     .andExpect(status().isOk());
 
-            myPermissions(TD).andExpect(jsonPath("$.data.permissions", hasItem(MANAGE_ORG_AFFILIATION)));
-            assertThat(accessControlService.hasPermission(TD, teamId, "TEAM", MANAGE_ORG_AFFILIATION)).isTrue();
+            myPermissions(TD).andExpect(jsonPath("$.data.permissions", hasItem(permissionName)));
+            assertThat(accessControlService.hasPermission(TD, teamId, "TEAM", permissionName)).isTrue();
+            assertThat(accessControlService.hasAdminOrPermissionInScope(TD, teamId, "TEAM", permissionName)).isTrue();
         }
 
         @Test
@@ -573,6 +584,22 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
 
     private String assignBody(List<Long> groupIds) throws Exception {
         return objectMapper.writeValueAsString(Map.of("groupIds", groupIds));
+    }
+
+    private Long adminOnlyPermissionId(String permissionName) {
+        if (MANAGE_ORG_AFFILIATION.equals(permissionName)) {
+            return affiliationPermId;
+        }
+        // 既存行は変更しない。新規行は各試験のトランザクションでロールバックする。
+        return ensurePermission(permissionName, "募集の欠席処分の免除");
+    }
+
+    private Long adminOnlyDeputyGroupId(String permissionName) {
+        if (MANAGE_ORG_AFFILIATION.equals(permissionName)) {
+            return affDeputyGroupId;
+        }
+        return saveGroup("欠席処分免除(副管理者)", PermissionGroupEntity.TargetRole.DEPUTY_ADMIN,
+                List.of(adminOnlyPermissionId(permissionName)));
     }
 
     /** Flyway の INSERT ... WHERE NOT EXISTS と同じ作法で permissions 行を冪等に用意する。 */
