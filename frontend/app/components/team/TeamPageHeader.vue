@@ -34,6 +34,10 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const waiverSlug = computed(() => props.team.slug)
+const waiver = useNoShowWaiverHeader('team', waiverSlug, computed(() => props.isAdminOrDeputy))
+const waiverPath = computed(() => `/scopes/TEAM/` + props.team.numericId + '/no-show-waivers')
+
 const route = useRoute()
 // slug 切替中に残る旧ヘッダーの操作を無効化する。
 const archiveSlug = computed(() => route.params.slug === props.team.slug ? props.team.slug : '')
@@ -75,6 +79,9 @@ function toggleOverflowMenu(event: Event) {
 }
 const overflowMenuItems = computed(() => {
   const items: { label: string, icon: string, command: () => void, disabled?: boolean }[] = []
+  if (waiver.allowed.value && props.team.numericId != null) {
+    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value) })
+  }
   if (props.roleName) {
     items.push({
       label: t('market.management.title'),
@@ -158,6 +165,13 @@ const overflowMenuItems = computed(() => {
           :entity-id="String(team.numericId)"
           :entity-name="displayName"
         />
+        <NuxtLink v-if="waiver.allowed.value && team.numericId != null" :to="waiverPath" class="hidden sm:inline-flex rounded border px-3 py-2 text-sm" >
+          {{ $t('recruitment.waiver.title') }}
+        </NuxtLink>
+        <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
+          {{ $t('recruitment.waiver.loadError') }}
+          <button type="button" class="min-h-11 min-w-11" data-testid="waiver-module-retry" @click="waiver.retry">{{ $t('recruitment.waiver.retry') }}</button>
+        </div>
         <Button
           v-if="roleName"
           :label="$t('market.management.title')"
