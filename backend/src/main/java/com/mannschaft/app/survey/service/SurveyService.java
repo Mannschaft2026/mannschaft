@@ -97,8 +97,9 @@ public class SurveyService {
         Long viewerId = SecurityUtils.getCurrentUserId();
         accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
 
-        // CMP-261126-2258: 下書きは作成者本人にだけ見せる（管理権限者にも見せない）。
-        // 除外は WHERE 句側で行い、ページング総数も見えるものだけで数える。
+        // CMP-261126-2258: 下書きは作成者本人と管理権限者にだけ見せる。管理権限は閲覧者×スコープで 1 回だけ判定し、
+        // 除外は WHERE 句側で行う（ページング総数も見えるものだけで数え、追加クエリは増えない）。
+        boolean canManage = SurveyDraftVisibility.canManageDrafts(accessControlService, viewerId, scopeType, scopeId);
         Page<SurveyEntity> page;
         if (status != null) {
             // follow-up④: SurveyStatus.valueOf(status) は不正値で IllegalArgumentException → 500 に
@@ -106,9 +107,9 @@ public class SurveyService {
             // null は「フィルタなし（全件）」として従来どおり通す（null で 400 にしない）。
             SurveyStatus surveyStatus = parseEnumOrThrow(SurveyStatus.class, status, "status");
             page = surveyRepository.findVisibleByScopeAndStatus(
-                    scopeType, scopeId, surveyStatus, viewerId, pageable);
+                    scopeType, scopeId, surveyStatus, viewerId, canManage, pageable);
         } else {
-            page = surveyRepository.findVisibleByScope(scopeType, scopeId, viewerId, pageable);
+            page = surveyRepository.findVisibleByScope(scopeType, scopeId, viewerId, canManage, pageable);
         }
         return page.map(surveyMapper::toSurveyResponse);
     }
@@ -175,7 +176,7 @@ public class SurveyService {
     public SurveyDetailResponse getSurveyDetail(String scopeType, Long scopeId, Long surveyId) {
         // 軍議③ F00 漏洩根治: 本体詳細もスコープ所属者のみ。非所属は存在露見前に COMMON_002(403) で弾く
         // （findSurveyOrThrow の前に置くことで、他スコープの surveyId 有無を漏らさない）。
-        // CMP-261126-2258: DRAFT は作成者本人のみ。非著者は不在と同一の SURVEY_NOT_FOUND（404）。
+        // CMP-261126-2258: DRAFT は作成者本人と管理権限者のみ。それ以外は不在と同一の SURVEY_NOT_FOUND（404）。
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkMembershipOrDescendant(
                 currentUserId, scopeId, scopeType, true);
@@ -752,9 +753,12 @@ public class SurveyService {
         // 手本: CirculationService.listDocuments の per-scope 所属ゲートと同型。
         Long viewerId = SecurityUtils.getCurrentUserId();
         accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
-        // CMP-261126-2258: 下書き件数は本人の分だけ数える（件数から他人の下書きの存在を推測させない）。
-        long draft = surveyRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
-                scopeType, scopeId, SurveyStatus.DRAFT, viewerId);
+        // CMP-261126-2258: 下書き件数は、管理権限者には全件、それ以外には本人の分だけ数える
+        // （件数から他人の下書きの存在を推測させない）。
+        long draft = SurveyDraftVisibility.canManageDrafts(accessControlService, viewerId, scopeType, scopeId)
+                ? surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.DRAFT)
+                : surveyRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
+                        scopeType, scopeId, SurveyStatus.DRAFT, viewerId);
         long published = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.PUBLISHED);
         long closed = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.CLOSED);
         long archived = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.ARCHIVED);
@@ -765,7 +769,7 @@ public class SurveyService {
     /**
      * アンケートを取得するヘルパー。内部メソッドとして公開する。
      *
-     * <p>他人の下書きの判定（{@link SurveyEntity#isDraftHiddenFrom}）は含まない。閲覧者が居る呼び出し元は、
+     * <p>他人の下書きの判定（{@link SurveyDraftVisibility#isHidden}）は含まない。閲覧者が居る呼び出し元は、
      * 取得後に必ず判定して {@code SURVEY_NOT_FOUND} にすること（CMP-261126-2258）。</p>
      *
      * @param surveyId アンケートID
@@ -777,13 +781,13 @@ public class SurveyService {
     }
 
     /**
-     * 他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917）。
+     * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
      *
      * <p>不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を投げる。status・code・message が
      * 不在と一致するため、応答から下書きの存在は読み取れない。</p>
      */
-    private static void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
-        if (survey.isDraftHiddenFrom(viewerUserId)) {
+    private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, accessControlService)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
     }

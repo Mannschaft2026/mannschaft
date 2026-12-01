@@ -459,8 +459,9 @@ public class CirculationStampService {
     private CirculationDocumentEntity findDocumentOrThrow(Long documentId, Long actorUserId) {
         CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
-        // CMP-261126-2258: 他人の下書きは不在と同一応答（押印・管理操作とも下書きは作成者本人にしか見えない）
-        if (document.isDraftHiddenFrom(actorUserId)) {
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
+        // （管理操作は従来どおりこの後の checkAdminOrAbove 等で認可する）
+        if (CirculationDraftVisibility.isHidden(document, actorUserId, accessControlService)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
         return document;

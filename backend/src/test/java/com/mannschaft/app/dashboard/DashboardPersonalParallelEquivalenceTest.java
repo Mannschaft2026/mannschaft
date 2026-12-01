@@ -130,7 +130,7 @@ class DashboardPersonalParallelEquivalenceTest {
                 .willReturn(List.of(post(1L, "投稿1"), post(2L, "投稿2")));
 
         // 掲示板スレッド 5 件中 2 件既読 → 未読 3。
-        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any()))
+        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .willReturn(List.of(100L, 101L, 102L, 103L, 104L));
         given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                 .willReturn(List.of(100L, 101L));
@@ -199,9 +199,9 @@ class DashboardPersonalParallelEquivalenceTest {
         given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
                 .willReturn(List.of());
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
-        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), any()))
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new PageImpl<>(List.of()));
-        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any()))
+        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .willReturn(List.of());
         given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), anyLong()))
                 .willReturn(List.of());

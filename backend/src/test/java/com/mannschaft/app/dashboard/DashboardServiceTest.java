@@ -508,7 +508,7 @@ class DashboardServiceTest {
             given(timelinePostRepository.findFeedByScopeType(eq(com.mannschaft.app.timeline.PostScopeType.TEAM), eq(TEAM_ID), any(PageRequest.class)))
                     .willReturn(List.of());
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(5L);
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
             given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
@@ -537,7 +537,7 @@ class DashboardServiceTest {
             given(timelinePostRepository.findFeedByScopeType(eq(com.mannschaft.app.timeline.PostScopeType.TEAM), eq(TEAM_ID), any(PageRequest.class)))
                     .willReturn(List.of());
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(5L);
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
             given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
@@ -577,7 +577,7 @@ class DashboardServiceTest {
             given(timelinePostRepository.findFeedByScopeType(eq(com.mannschaft.app.timeline.PostScopeType.TEAM), eq(TEAM_ID), any(PageRequest.class)))
                     .willReturn(List.of());
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
             given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
@@ -604,7 +604,7 @@ class DashboardServiceTest {
             given(timelinePostRepository.findFeedByScopeType(eq(com.mannschaft.app.timeline.PostScopeType.TEAM), eq(TEAM_ID), any(PageRequest.class)))
                     .willReturn(List.of());
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
             given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
@@ -630,7 +630,7 @@ class DashboardServiceTest {
             given(timelinePostRepository.findFeedByScopeType(eq(com.mannschaft.app.timeline.PostScopeType.TEAM), eq(TEAM_ID), any(PageRequest.class)))
                     .willReturn(List.of());
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
             given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
@@ -664,7 +664,7 @@ class DashboardServiceTest {
             given(timelinePostRepository.findFeedByScopeType(eq(com.mannschaft.app.timeline.PostScopeType.TEAM), eq(TEAM_ID), any(PageRequest.class)))
                     .willReturn(List.of());
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
             given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
@@ -717,7 +717,7 @@ class DashboardServiceTest {
             // Given
             stubTeamDashboardCommon();
             var t1 = thread(101L, "スレA", false, LocalDateTime.of(2026, 7, 1, 12, 0));
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(t1)));
             given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(101L), eq(USER_ID))).willReturn(false);
 
@@ -747,7 +747,7 @@ class DashboardServiceTest {
             var newest = thread(2L, "最新", false, LocalDateTime.of(2026, 7, 2, 0, 0));
             var mid = thread(3L, "中間", false, LocalDateTime.of(2026, 7, 1, 0, 0));
             var old = thread(4L, "古い", false, LocalDateTime.of(2026, 6, 30, 0, 0));
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(pinned, newest, mid, old)));
             given(bulletinReadStatusRepository.existsByThreadIdAndUserId(anyLong(), eq(USER_ID))).willReturn(false);
 
@@ -770,7 +770,7 @@ class DashboardServiceTest {
             stubTeamDashboardCommon();
             var read = thread(10L, "既読スレ", false, LocalDateTime.of(2026, 7, 2, 0, 0));
             var unread = thread(11L, "未読スレ", false, LocalDateTime.of(2026, 7, 1, 0, 0));
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(read, unread)));
             given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(10L), eq(USER_ID))).willReturn(true);
             given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(11L), eq(USER_ID))).willReturn(false);
@@ -793,7 +793,7 @@ class DashboardServiceTest {
         void getTeamDashboard_bulletinThreads_非表示でnull() {
             // Given: SUPPORTER 視点 + TEAM_UNREAD_THREADS の min_role=MEMBER で不可視
             stubTeamDashboardCommon();
-            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any()))
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(
                             thread(20L, "スレ", false, LocalDateTime.of(2026, 7, 1, 0, 0)))));
             org.mockito.Mockito.lenient().when(bulletinReadStatusRepository.existsByThreadIdAndUserId(anyLong(), eq(USER_ID)))

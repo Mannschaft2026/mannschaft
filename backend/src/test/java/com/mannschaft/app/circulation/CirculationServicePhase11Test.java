@@ -492,7 +492,7 @@ class CirculationServicePhase11Test {
 
                 // ゲートで弾かれるため文書取得には到達しない
                 verify(documentRepository, org.mockito.Mockito.never())
-                        .findVisibleByScope(anyString(), anyLong(), any(), any());
+                        .findVisibleByScope(anyString(), anyLong(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
             }
         }
 
@@ -508,7 +508,7 @@ class CirculationServicePhase11Test {
                 CirculationDocumentEntity entity = buildActive();
                 Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
                 given(documentRepository.findVisibleByScope(
-                        eq("TEAM"), eq(SCOPE_ID), any(), any())).willReturn(page);
+                        eq("TEAM"), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
                 given(circulationMapper.toDocumentResponse(entity)).willReturn(mockResponse());
                 // userRepository は createdByName 充填で呼ばれる（解決不要なら empty）
                 given(userRepository.findMemberSummaryById(anyLong())).willReturn(Optional.empty());

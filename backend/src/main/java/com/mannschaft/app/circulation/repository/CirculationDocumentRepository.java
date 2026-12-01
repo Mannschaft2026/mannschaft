@@ -29,34 +29,38 @@ public interface CirculationDocumentRepository extends JpaRepository<Circulation
     /**
      * スコープ指定で、閲覧者から見える文書をページング取得する（CMP-261126-2258）。
      *
-     * <p>下書き（DRAFT）は作成者本人のみに見せる（管理権限者にも見せない）。除外は WHERE 句で行うため、
-     * ページング総数も見えるものだけで数えられ、追加クエリ（N+1）も増えない。</p>
+     * <p>下書き（DRAFT）は作成者本人と管理権限者にだけ見せる（{@code :canManage} は呼び出し側が閲覧者×スコープで
+     * 1 回だけ判定して渡す）。除外は WHERE 句で行うため、ページング総数も見えるものだけで数えられ、
+     * 追加クエリ（N+1）も増えない。</p>
      */
     @Query("""
             SELECT d FROM CirculationDocumentEntity d
             WHERE d.scopeType = :scopeType AND d.scopeId = :scopeId
-              AND (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT OR d.createdBy = :viewerId)
+              AND (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT
+                   OR d.createdBy = :viewerId OR :canManage = TRUE)
             ORDER BY d.createdAt DESC
             """)
     Page<CirculationDocumentEntity> findVisibleByScope(
             @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
-            @Param("viewerId") Long viewerId, Pageable pageable);
+            @Param("viewerId") Long viewerId, @Param("canManage") boolean canManage, Pageable pageable);
 
     /**
      * スコープとステータス指定で、閲覧者から見える文書をページング取得する（CMP-261126-2258）。
-     * {@code status = DRAFT} を指定しても他人の下書きは返さない。
+     * {@code status = DRAFT} を指定しても、作成者本人・管理権限者以外には他人の下書きを返さない。
      */
     @Query("""
             SELECT d FROM CirculationDocumentEntity d
             WHERE d.scopeType = :scopeType AND d.scopeId = :scopeId AND d.status = :status
-              AND (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT OR d.createdBy = :viewerId)
+              AND (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT
+                   OR d.createdBy = :viewerId OR :canManage = TRUE)
             ORDER BY d.createdAt DESC
             """)
     Page<CirculationDocumentEntity> findVisibleByScopeAndStatus(
             @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
-            @Param("status") CirculationStatus status, @Param("viewerId") Long viewerId, Pageable pageable);
+            @Param("status") CirculationStatus status, @Param("viewerId") Long viewerId,
+            @Param("canManage") boolean canManage, Pageable pageable);
 
-    /** 指定作成者の、スコープ内ステータス別件数（統計の下書き件数を本人分に限るため）。 */
+    /** 指定作成者の、スコープ内ステータス別件数（統計の下書き件数を、管理権限のない閲覧者には本人分に限るため）。 */
     long countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
             String scopeType, Long scopeId, CirculationStatus status, Long createdBy);
 

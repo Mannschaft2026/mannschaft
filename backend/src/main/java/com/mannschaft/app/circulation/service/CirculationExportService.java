@@ -94,9 +94,9 @@ public class CirculationExportService {
     public Object requestExport(Long documentId, Long actorId) {
         CirculationDocumentEntity entity = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
-        // CMP-261126-2258: 他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の使い分けで
-        // 下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
-        if (entity.isDraftHiddenFrom(actorId)) {
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の
+        // 使い分けで下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
+        if (CirculationDraftVisibility.isHidden(entity, actorId, accessControlService)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
 
@@ -159,9 +159,9 @@ public class CirculationExportService {
     public ExportStatusResponse getExportStatus(Long documentId, Long actorId) {
         CirculationDocumentEntity entity = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
-        // CMP-261126-2258: 他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の使い分けで
-        // 下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
-        if (entity.isDraftHiddenFrom(actorId)) {
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の
+        // 使い分けで下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
+        if (CirculationDraftVisibility.isHidden(entity, actorId, accessControlService)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
 

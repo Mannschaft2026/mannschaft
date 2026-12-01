@@ -265,7 +265,10 @@ public class DashboardService {
         if (!teamIds.isEmpty()) {
             // CMP-261126-2258: 親アンケートが下書きの間、非著者の未読集計から専用スレッドを除く
             List<Long> threadIds = bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(
-                    com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds, com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId));
+                    com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds,
+                    com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
+                    com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
+                            accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds));
             if (!threadIds.isEmpty()) {
                 Set<Long> readThreadIds = new java.util.HashSet<>(
                         bulletinReadStatusRepository.findReadThreadIds(threadIds, userId));
@@ -470,7 +473,10 @@ public class DashboardService {
         // チーム未読スレッド
         Page<com.mannschaft.app.bulletin.entity.BulletinThreadEntity> teamThreads =
                 bulletinThreadRepository.findVisibleByScope(
-                        com.mannschaft.app.bulletin.ScopeType.TEAM, teamId, com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
+                        com.mannschaft.app.bulletin.ScopeType.TEAM, teamId,
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
+                                accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.TEAM, List.of(teamId)),
                         PageRequest.of(0, 100));
         long unreadBulletinCount = 0;
         // dashboard-scope-panel-content 第二陣: 直近スレッド一覧（クエリ順の先頭3件）を件数集計と

@@ -61,6 +61,9 @@ public class ScopeWidgetSummaryService {
     private final NameResolverService nameResolverService;
     private final ContentVisibilityChecker contentVisibilityChecker;
 
+    /** 親アンケートが下書きのスレッドを管理権限者には見せるための権限判定（CMP-261126-2258。{@code null} は管理権限なし）。 */
+    private final com.mannschaft.app.common.AccessControlService accessControlService;
+
     /** 直近アイテムの件数（02 §3.3: ブログ/タイムライン等 直近 3 件）。 */
     private static final int RECENT_LIMIT = 3;
     /** チャットチャンネルのサマリ件数（02 §3.3: 直近 3 チャンネル）。 */
@@ -302,6 +305,9 @@ public class ScopeWidgetSummaryService {
                 .findVisibleByScope(
                         com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgId,
                         com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
+                                accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.ORGANIZATION,
+                                List.of(orgId)),
                         PageRequest.of(0, BULLETIN_SCAN_LIMIT));
         // CMP-261103-1225: スレッドごとの既読判定（N+1）を、bulletin ドメインの照会 Service 経由で
         // 既読スレッド ID を 1 クエリで一括取得する形へまとめる。未読数 = 走査スレッド数 − 既読数
@@ -360,7 +366,10 @@ public class ScopeWidgetSummaryService {
         // CMP-261126-2258: 親アンケートが下書きの間、非著者の一覧から専用スレッドを除く（DB 側で除外）
         Page<BulletinThreadEntity> threads = bulletinThreadRepository
                 .findVisibleByScope(
-                        type, scopeId, com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId), PageRequest.of(0, RECENT_LIMIT));
+                        type, scopeId, com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
+                                accessControlService, userId, type, List.of(scopeId)),
+                        PageRequest.of(0, RECENT_LIMIT));
         return mapRecentThreads(threads.getContent(), userId);
     }
 

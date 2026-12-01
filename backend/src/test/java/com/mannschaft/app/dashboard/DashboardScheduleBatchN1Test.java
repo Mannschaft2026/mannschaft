@@ -370,7 +370,7 @@ class DashboardScheduleBatchN1Test {
         given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
                 .willReturn(List.of());
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
-        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), any()))
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
         given(activityFeedService.getActivityFeed(eq(USER_ID), any(), any(Integer.class), any(), any()))
                 .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));

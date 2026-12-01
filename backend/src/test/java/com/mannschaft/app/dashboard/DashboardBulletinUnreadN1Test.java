@@ -128,7 +128,7 @@ class DashboardBulletinUnreadN1Test {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A, TEAM_B));
             // チーム横断のスレッド ID を 1 クエリで取得（TEAM スコープ × teamIds IN）。
-            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(100L, 101L, 102L, 103L));
             // 既読スレッド ID を 1 クエリで取得。
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
@@ -140,10 +140,10 @@ class DashboardBulletinUnreadN1Test {
             verify(bulletinReadStatusRepository, never()).existsByThreadIdAndUserId(anyLong(), anyLong());
             // 旧 N+1 のチームごとスレッド取得も呼ばれない。
             verify(bulletinThreadRepository, never())
-                    .findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), any());
+                    .findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any());
             // スレッド ID 一括取得は 1 クエリ、既読 ID 一括取得は高々 1 クエリ。
             verify(bulletinThreadRepository)
-                    .findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any());
+                    .findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
             verify(bulletinReadStatusRepository, atMost(1)).findReadThreadIds(anyCollection(), eq(USER_ID));
         }
     }
@@ -161,7 +161,7 @@ class DashboardBulletinUnreadN1Test {
         void 未読カウント_一部既読() {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A, TEAM_B));
-            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(100L, 101L, 102L, 103L));
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                     .willReturn(List.of(100L, 102L));
@@ -176,7 +176,7 @@ class DashboardBulletinUnreadN1Test {
         void 未読カウント_全件未読() {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A));
-            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(200L, 201L, 202L));
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                     .willReturn(List.of());
@@ -191,7 +191,7 @@ class DashboardBulletinUnreadN1Test {
         void 未読カウント_全件既読() {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A));
-            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(300L, 301L));
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                     .willReturn(List.of(300L, 301L));
@@ -244,10 +244,10 @@ class DashboardBulletinUnreadN1Test {
                 .willReturn(List.of());
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
         // 旧 N+1 経路（チームごとのスレッド取得）— 移行後は呼ばれないが、念のため空ページを返す。
-        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), any()))
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new PageImpl<>(List.of()));
         // 新バッチ経路のデフォルト（個別テストで上書き）。
-        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any()))
+        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .willReturn(List.of());
         given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), anyLong()))
                 .willReturn(List.of());

@@ -3,6 +3,7 @@ package com.mannschaft.app.bulletin.service;
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
+import com.mannschaft.app.common.AccessControlService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,9 @@ public class BulletinUnreadQueryService {
 
     private final BulletinThreadRepository threadRepository;
     private final BulletinReadStatusRepository readStatusRepository;
+
+    /** 親アンケートが下書きのスレッドを管理権限者には見せるための権限判定（CMP-261126-2258）。 */
+    private final AccessControlService accessControlService;
 
     /**
      * 指定スレッド群のうち、指定ユーザーが既読のスレッド ID を返す。
@@ -59,6 +63,7 @@ public class BulletinUnreadQueryService {
         if (scopeIds == null || scopeIds.isEmpty()) {
             return 0L;
         }
-        return threadRepository.countUnreadInTopThreadsPerScope(scopeType.name(), scopeIds, perScopeLimit, userId);
+        return threadRepository.countUnreadInTopThreadsPerScope(scopeType.name(), scopeIds, perScopeLimit, userId,
+                BulletinSurveyDraftGate.manageScopeIds(accessControlService, userId, scopeType, scopeIds));
     }
 }

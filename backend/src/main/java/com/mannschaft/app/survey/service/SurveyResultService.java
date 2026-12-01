@@ -209,8 +209,8 @@ public class SurveyResultService {
     public byte[] exportResultsCsv(String scopeType, Long scopeId, Long surveyId, Long currentUserId) {
         SurveyEntity survey = surveyRepository.findByIdAndScopeTypeAndScopeId(surveyId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
-        // CMP-261126-2258: 他人の下書きは不在と同一応答（認可判定より前）
-        if (survey.isDraftHiddenFrom(currentUserId)) {
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
+        if (SurveyDraftVisibility.isHidden(survey, currentUserId, accessControlService)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
 
@@ -598,11 +598,11 @@ public class SurveyResultService {
     }
 
     /**
-     * 他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917）。
+     * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
      * 不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を、認可判定より前に投げる。
      */
-    private static void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
-        if (survey.isDraftHiddenFrom(viewerUserId)) {
+    private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, accessControlService)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
     }

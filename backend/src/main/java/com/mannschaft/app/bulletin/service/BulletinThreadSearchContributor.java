@@ -1,9 +1,11 @@
 package com.mannschaft.app.bulletin.service;
 
+import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.repository.BulletinThreadKeywordSearchRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadKeywordSearchRepository.Condition;
 import com.mannschaft.app.bulletin.repository.BulletinThreadKeywordSearchRepository.DateBound;
 import com.mannschaft.app.bulletin.repository.BulletinThreadKeywordSearchRepository.ScoredThread;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.search.SearchContributor;
 import com.mannschaft.app.search.SearchCriteria;
@@ -51,6 +53,9 @@ public class BulletinThreadSearchContributor implements SearchContributor {
 
     private final BulletinThreadKeywordSearchRepository keywordSearchRepository;
     private final NameResolverService nameResolverService;
+
+    /** 親アンケートが下書きのスレッドを管理権限者には見せるための権限判定（CMP-261126-2258）。 */
+    private final AccessControlService accessControlService;
 
     @Override
     public SearchType type() {
@@ -141,7 +146,10 @@ public class BulletinThreadSearchContributor implements SearchContributor {
         return new Condition(booleanQuery, safe(teamIds), safe(orgIds), criteria.authorId(),
                 startOf(criteria.dateFrom(), zone),
                 criteria.dateTo() == null ? null : startOf(criteria.dateTo().plusDays(1), zone),
-                BulletinSurveyDraftGate.viewerParam(viewer.userId()));
+                BulletinSurveyDraftGate.viewerParam(viewer.userId()),
+                BulletinSurveyDraftGate.manageScopeIds(accessControlService, viewer.userId(), ScopeType.TEAM, teamIds),
+                BulletinSurveyDraftGate.manageScopeIds(accessControlService, viewer.userId(),
+                        ScopeType.ORGANIZATION, orgIds));
     }
 
     private static List<Long> safe(List<Long> ids) {

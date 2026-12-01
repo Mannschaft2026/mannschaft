@@ -370,11 +370,11 @@ public class SurveyResponseService {
     }
 
     /**
-     * 他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917）。
+     * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
      * 不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を、状態・認可判定より前に投げる。
      */
-    private static void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
-        if (survey.isDraftHiddenFrom(viewerUserId)) {
+    private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, accessControlService)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
     }

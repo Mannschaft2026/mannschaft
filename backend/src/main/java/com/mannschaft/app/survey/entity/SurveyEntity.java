@@ -276,16 +276,16 @@ public class SurveyEntity extends BaseEntity {
     }
 
     /**
-     * この閲覧者から見て「存在しない」扱いにすべき下書きか（CMP-261126-2258 / MC-261201-1917）。
+     * 作成者本人以外から見た下書きか（CMP-261126-2258 / MC-261201-1917）。
      *
-     * <p>下書き（DRAFT）を見られるのは<b>作成者本人のみ</b>。管理権限者（ADMIN / DEPUTY_ADMIN）にも
-     * 他人の下書きは見せない。{@code true} の場合、呼び出し側は存在しない ID と同一の応答
-     * （SURVEY_NOT_FOUND）を返すこと。閲覧者不明（{@code null}）は fail-closed で {@code true}。</p>
+     * <p>下書き（DRAFT）かつ、閲覧者が作成者本人でない場合に true。閲覧者不明（{@code null}）は
+     * fail-closed で true。<b>管理権限者に見せるかどうかはここでは判定しない</b>
+     * （権限判定は {@code SurveyDraftVisibility}。管理権限者は他人の下書きも見られる）。</p>
      *
      * @param viewerUserId 閲覧者ユーザー ID（{@code null} 可）
      * @return 他人の下書きなら true
      */
-    public boolean isDraftHiddenFrom(Long viewerUserId) {
+    public boolean isDraftOfOthers(Long viewerUserId) {
         return this.status == SurveyStatus.DRAFT
                 && (viewerUserId == null || !viewerUserId.equals(this.createdBy));
     }

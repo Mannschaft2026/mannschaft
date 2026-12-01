@@ -26,36 +26,55 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
     /**
      * 親のアンケートが「閲覧者から見て隠れる下書き」であるスレッドを除外する述語（JPQL・別名 {@code t}）。
      *
-     * <p>CMP-261126-2258（MC-261201-1917 論点3）: アンケートが下書きの間に生成された専用スレッドは削除せず残すが、
-     * 親が下書きの間は<b>作成者本人以外</b>（管理権限者を含む）の一覧・検索・詳細・返信から隠す。親が公開されれば
+     * <p>CMP-261126-2258（MC-261201-1917 論点1 (a)・論点3）: アンケートが下書きの間に生成された専用スレッドは削除せず残すが、
+     * 親が下書きの間は<b>作成者本人と管理権限者以外</b>の一覧・検索・詳細・返信から隠す。親が公開されれば
      * 述語が偽になり自動的に見える。除外は DB クエリ側で行うためページング総数も正しく、追加クエリは増えない。</p>
      *
      * <p>掲示板 Repository が survey の表を読むが、DB 側で除外しないと総数がずれる（AC-7）ため、読み取り専用の
      * サブクエリに限って許容する。{@code :viewerId} は未認証なら {@code -1} を渡す
-     * （{@code BulletinSurveyDraftGate#viewerParam}）。</p>
+     * （{@code BulletinSurveyDraftGate#viewerParam}）。{@code :manageScopeIds} は<b>閲覧者が管理権限を持つ</b>
+     * （ADMIN / MANAGE_SURVEYS 保有 DEPUTY_ADMIN）スレッドのスコープ ID の集合で、呼び出し側が
+     * {@code BulletinSurveyDraftGate#manageScopeIds} でクエリごとに一度だけ解決する（空なら番兵 {@code -1}。
+     * 本クエリは {@code t.scopeType} を別途固定している前提で、スレッドのスコープ ID だけを照合する）。</p>
      */
-    String NOT_HIDDEN_SURVEY_DRAFT_JPQL = " AND NOT (t.sourceType = 'SURVEY' AND EXISTS ("
+    String NOT_HIDDEN_SURVEY_DRAFT_JPQL = " AND NOT (t.sourceType = 'SURVEY' AND t.scopeId NOT IN :manageScopeIds AND EXISTS ("
             + "SELECT 1 FROM SurveyEntity sv WHERE sv.id = t.sourceId"
             + " AND sv.status = com.mannschaft.app.survey.SurveyStatus.DRAFT"
             + " AND (sv.createdBy IS NULL OR sv.createdBy <> :viewerId)))";
 
     /** {@link #NOT_HIDDEN_SURVEY_DRAFT_JPQL} のネイティブ SQL 版（別名 {@code t}・{@code :viewerId}）。 */
-    String NOT_HIDDEN_SURVEY_DRAFT_SQL = " AND NOT (t.source_type = 'SURVEY' AND EXISTS ("
+    String NOT_HIDDEN_SURVEY_DRAFT_SQL = " AND NOT (t.source_type = 'SURVEY' AND t.scope_id NOT IN (:manageScopeIds)"
+            + " AND EXISTS ("
             + "SELECT 1 FROM surveys sv WHERE sv.id = t.source_id AND sv.deleted_at IS NULL"
             + " AND sv.status = 'DRAFT' AND (sv.created_by IS NULL OR sv.created_by <> :viewerId)))";
 
-    /** 指定アンケートが、閲覧者から見て隠れる下書きか（詳細・返信・リアクション等の単件ガード用）。 */
-    @Query("SELECT COUNT(sv) FROM SurveyEntity sv WHERE sv.id = :surveyId"
+    /**
+     * {@link #NOT_HIDDEN_SURVEY_DRAFT_SQL} の、チーム・組織の複数スコープを横断する検索用（別名 {@code t}）。
+     * スコープ種別ごとに管理スコープ（{@code :manageTeamIds} / {@code :manageOrgIds}）を照合する。
+     */
+    String NOT_HIDDEN_SURVEY_DRAFT_MULTI_SCOPE_SQL = " AND NOT (t.source_type = 'SURVEY'"
+            + " AND NOT ((t.scope_type = 'TEAM' AND t.scope_id IN (:manageTeamIds))"
+            + " OR (t.scope_type = 'ORGANIZATION' AND t.scope_id IN (:manageOrgIds)))"
+            + " AND EXISTS ("
+            + "SELECT 1 FROM surveys sv WHERE sv.id = t.source_id AND sv.deleted_at IS NULL"
+            + " AND sv.status = 'DRAFT' AND (sv.created_by IS NULL OR sv.created_by <> :viewerId)))";
+
+    /**
+     * 指定アンケートが「閲覧者以外が作成した下書き」なら、そのスコープ（種別・ID）を返す（空 = 下書きでない・本人の下書き）。
+     * 詳細・返信・リアクション等の単件ガード用。管理権限者か否かは呼び出し側がスコープに対して判定する。
+     */
+    @Query("SELECT sv.scopeType, sv.scopeId FROM SurveyEntity sv WHERE sv.id = :surveyId"
             + " AND sv.status = com.mannschaft.app.survey.SurveyStatus.DRAFT"
             + " AND (sv.createdBy IS NULL OR sv.createdBy <> :viewerId)")
-    long countHiddenSurveyDraft(@Param("surveyId") Long surveyId, @Param("viewerId") Long viewerId);
+    List<Object[]> findOthersDraftSurveyScope(@Param("surveyId") Long surveyId, @Param("viewerId") Long viewerId);
 
     /** スコープごとのスレッドをページング取得する。親が隠れる下書きのスレッドは除く（ピン留め優先→更新日時降順）。 */
     @Query("SELECT t FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId"
             + NOT_HIDDEN_SURVEY_DRAFT_JPQL + " ORDER BY t.isPinned DESC, t.updatedAt DESC")
     Page<BulletinThreadEntity> findVisibleByScope(
             @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
-            @Param("viewerId") Long viewerId, Pageable pageable);
+            @Param("viewerId") Long viewerId, @Param("manageScopeIds") Collection<Long> manageScopeIds,
+            Pageable pageable);
 
     /** スコープ + カテゴリ指定のスレッドをページング取得する。親が隠れる下書きのスレッドは除く。 */
     @Query("SELECT t FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId"
@@ -63,35 +82,39 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             + " ORDER BY t.isPinned DESC, t.updatedAt DESC")
     Page<BulletinThreadEntity> findVisibleByScopeAndCategory(
             @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
-            @Param("categoryId") Long categoryId, @Param("viewerId") Long viewerId, Pageable pageable);
+            @Param("categoryId") Long categoryId, @Param("viewerId") Long viewerId,
+            @Param("manageScopeIds") Collection<Long> manageScopeIds, Pageable pageable);
 
     /** 全保管庫スレッド一覧。親が隠れる下書きのスレッドは除く。 */
     @Query("SELECT t FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId"
             + " AND t.isArchived = TRUE" + NOT_HIDDEN_SURVEY_DRAFT_JPQL)
     Page<BulletinThreadEntity> findVisibleArchived(
             @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
-            @Param("viewerId") Long viewerId, Pageable pageable);
+            @Param("viewerId") Long viewerId, @Param("manageScopeIds") Collection<Long> manageScopeIds,
+            Pageable pageable);
 
     /** 指定フォルダ直下のアーカイブ済みスレッド一覧。親が隠れる下書きのスレッドは除く。 */
     @Query("SELECT t FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId"
             + " AND t.isArchived = TRUE AND t.archiveFolderId = :folderId" + NOT_HIDDEN_SURVEY_DRAFT_JPQL)
     Page<BulletinThreadEntity> findVisibleArchivedInFolder(
             @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
-            @Param("folderId") UUID folderId, @Param("viewerId") Long viewerId, Pageable pageable);
+            @Param("folderId") UUID folderId, @Param("viewerId") Long viewerId,
+            @Param("manageScopeIds") Collection<Long> manageScopeIds, Pageable pageable);
 
     /** 保管庫直下（未分類）のアーカイブ済みスレッド一覧。親が隠れる下書きのスレッドは除く。 */
     @Query("SELECT t FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId"
             + " AND t.isArchived = TRUE AND t.archiveFolderId IS NULL" + NOT_HIDDEN_SURVEY_DRAFT_JPQL)
     Page<BulletinThreadEntity> findVisibleArchivedUnfiled(
             @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
-            @Param("viewerId") Long viewerId, Pageable pageable);
+            @Param("viewerId") Long viewerId, @Param("manageScopeIds") Collection<Long> manageScopeIds,
+            Pageable pageable);
 
     /** 複数スコープのスレッド ID（未読集計用）。親が隠れる下書きのスレッドは除く。 */
     @Query("SELECT t.id FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId IN :scopeIds"
             + NOT_HIDDEN_SURVEY_DRAFT_JPQL)
     List<Long> findVisibleIdsByScopeTypeAndScopeIdIn(
             @Param("scopeType") ScopeType scopeType, @Param("scopeIds") Collection<Long> scopeIds,
-            @Param("viewerId") Long viewerId);
+            @Param("viewerId") Long viewerId, @Param("manageScopeIds") Collection<Long> manageScopeIds);
 
     /** 全文検索でスレッドを取得する。親が隠れる下書きのスレッドは除く。 */
     @Query(value = SEARCH_QUERY + NOT_HIDDEN_SURVEY_DRAFT_SQL,
@@ -101,6 +124,7 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             @Param("scopeId") Long scopeId,
             @Param("keyword") String keyword,
             @Param("viewerId") Long viewerId,
+            @Param("manageScopeIds") Collection<Long> manageScopeIds,
             Pageable pageable);
 
     /**
@@ -184,7 +208,8 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             + "    PARTITION BY t.scope_id ORDER BY t.is_pinned DESC, t.updated_at DESC, t.id DESC) AS rn "
             + "  FROM bulletin_threads t "
             + "  WHERE t.deleted_at IS NULL AND t.scope_type = :scopeType AND t.scope_id IN (:scopeIds) "
-            + "  AND NOT (t.source_type = 'SURVEY' AND EXISTS (SELECT 1 FROM surveys sv WHERE sv.id = t.source_id "
+            + "  AND NOT (t.source_type = 'SURVEY' AND t.scope_id NOT IN (:manageScopeIds) "
+            + "    AND EXISTS (SELECT 1 FROM surveys sv WHERE sv.id = t.source_id "
             + "    AND sv.deleted_at IS NULL AND sv.status = 'DRAFT' "
             + "    AND (sv.created_by IS NULL OR sv.created_by <> :userId))) "
             + ") ranked "
@@ -196,7 +221,8 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             @Param("scopeType") String scopeType,
             @Param("scopeIds") Collection<Long> scopeIds,
             @Param("perScopeLimit") int perScopeLimit,
-            @Param("userId") Long userId);
+            @Param("userId") Long userId,
+            @Param("manageScopeIds") Collection<Long> manageScopeIds);
 
     /**
      * 村スコープ内の全スレッド ID を取得する（一括既読の対象抽出用）。

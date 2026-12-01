@@ -105,11 +105,12 @@ public class SurveyAccessGuard {
     }
 
     /**
-     * 他人の下書きは管理操作の対象としても「存在しない」扱いにする（CMP-261126-2258 / MC-261201-1917）。
-     * 管理権限者（ADMIN / DEPUTY_ADMIN）にも他人の下書きは見せないため、操作も 404 で拒む。
+     * 他人の下書きは、作成者でも管理権限者でもない者には管理操作の対象としても「存在しない」扱いにする
+     * （CMP-261126-2258 / MC-261201-1917 (a)）。管理権限者（ADMIN / MANAGE_SURVEYS 保有 DEPUTY_ADMIN）は
+     * 他人の下書きも管理操作できる。
      */
     private void requireNotHiddenDraft(Long userId, SurveyEntity survey) {
-        if (survey.isDraftHiddenFrom(userId)) {
+        if (SurveyDraftVisibility.isHidden(survey, userId, accessControlService)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
     }

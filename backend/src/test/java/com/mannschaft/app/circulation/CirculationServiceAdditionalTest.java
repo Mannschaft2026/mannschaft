@@ -162,7 +162,7 @@ class CirculationServiceAdditionalTest {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
             given(documentRepository.findVisibleByScope(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), any())).willReturn(page);
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
 
             Page<DocumentResponse> result = service.listDocuments(
@@ -177,7 +177,7 @@ class CirculationServiceAdditionalTest {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
             given(documentRepository.findVisibleByScopeAndStatus(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(CirculationStatus.DRAFT), any(), any())).willReturn(page);
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(CirculationStatus.DRAFT), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
 
             Page<DocumentResponse> result = service.listDocuments(
@@ -192,7 +192,7 @@ class CirculationServiceAdditionalTest {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
             given(documentRepository.findVisibleByScope(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), any())).willReturn(page);
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
             MemberSummary summary = memberSummary(USER_ID, "山田太郎");
             given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.of(summary));
@@ -210,7 +210,7 @@ class CirculationServiceAdditionalTest {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
             given(documentRepository.findVisibleByScope(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), any())).willReturn(page);
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
             given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
 

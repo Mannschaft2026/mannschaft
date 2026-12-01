@@ -682,6 +682,7 @@ class SurveyServiceTest {
                             org.mockito.ArgumentMatchers.any(),
                             org.mockito.ArgumentMatchers.any(),
                             org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.anyBoolean(),
                             org.mockito.ArgumentMatchers.any());
         }
 
@@ -691,7 +692,7 @@ class SurveyServiceTest {
             org.springframework.data.domain.Page<SurveyEntity> emptyPage =
                     org.springframework.data.domain.Page.empty();
             given(surveyRepository.findVisibleByScope(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(),
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(),
                     eq(org.springframework.data.domain.Pageable.unpaged())))
                     .willReturn(emptyPage);
 
@@ -702,7 +703,7 @@ class SurveyServiceTest {
 
             assertThat(result).isNotNull();
             verify(surveyRepository).findVisibleByScope(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(),
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(),
                     eq(org.springframework.data.domain.Pageable.unpaged()));
         }
 
@@ -712,7 +713,7 @@ class SurveyServiceTest {
             org.springframework.data.domain.Page<SurveyEntity> emptyPage =
                     org.springframework.data.domain.Page.empty();
             given(surveyRepository.findVisibleByScopeAndStatus(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(SurveyStatus.DRAFT), any(),
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(SurveyStatus.DRAFT), any(), org.mockito.ArgumentMatchers.anyBoolean(),
                     eq(org.springframework.data.domain.Pageable.unpaged())))
                     .willReturn(emptyPage);
 
@@ -722,7 +723,7 @@ class SurveyServiceTest {
 
             assertThat(result).isNotNull();
             verify(surveyRepository).findVisibleByScopeAndStatus(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(SurveyStatus.DRAFT), any(),
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(SurveyStatus.DRAFT), any(), org.mockito.ArgumentMatchers.anyBoolean(),
                     eq(org.springframework.data.domain.Pageable.unpaged()));
         }
     }
@@ -884,7 +885,7 @@ class SurveyServiceTest {
 
                 // ゲートで弾かれるため一覧クエリには到達しない
                 verify(surveyRepository, never())
-                        .findVisibleByScope(any(), any(), any(), any());
+                        .findVisibleByScope(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
             }
         }
 
@@ -936,7 +937,7 @@ class SurveyServiceTest {
                 doNothing().when(accessControlService)
                         .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
                 given(surveyRepository.findVisibleByScope(
-                        eq(SCOPE_TYPE), eq(SCOPE_ID), any(), any()))
+                        eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
                         .willReturn(org.springframework.data.domain.Page.empty());
 
                 org.springframework.data.domain.Page<SurveyResponse> result = surveyService.listSurveys(
@@ -995,7 +996,7 @@ class SurveyServiceTest {
                 doNothing().when(accessControlService)
                         .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(orgScopeType), eq(true));
                 given(surveyRepository.findVisibleByScope(
-                        eq(orgScopeType), eq(SCOPE_ID), any(), any()))
+                        eq(orgScopeType), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
                         .willReturn(org.springframework.data.domain.Page.empty());
 
                 surveyService.listSurveys(orgScopeType, SCOPE_ID, null,

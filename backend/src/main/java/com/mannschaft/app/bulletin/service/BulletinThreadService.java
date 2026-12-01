@@ -103,7 +103,8 @@ public class BulletinThreadService {
             accessGuard.checkMembership(userId, scopeType, scopeId);
         }
         Page<BulletinThreadEntity> page = threadRepository.findVisibleByScope(
-                scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
+                scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId),
+                surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId)), pageable);
         return enrichPage(page, userId);
     }
 
@@ -147,7 +148,8 @@ public class BulletinThreadService {
         categoryService.findCategoryOrThrow(scopeType, scopeId, categoryId);
         Page<BulletinThreadEntity> page =
                 threadRepository.findVisibleByScopeAndCategory(
-                        scopeType, scopeId, categoryId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
+                        scopeType, scopeId, categoryId, BulletinSurveyDraftGate.viewerParam(userId),
+                        surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId)), pageable);
         return enrichPage(page, userId);
     }
 
@@ -276,7 +278,8 @@ public class BulletinThreadService {
     public Page<ThreadResponse> searchThreads(ScopeType scopeType, Long scopeId, Long userId, String keyword, Pageable pageable) {
         accessGuard.checkMembership(userId, scopeType, scopeId);
         Page<BulletinThreadEntity> page = threadRepository.searchVisibleByKeyword(
-                scopeType.name(), scopeId, keyword, BulletinSurveyDraftGate.viewerParam(userId), pageable);
+                scopeType.name(), scopeId, keyword, BulletinSurveyDraftGate.viewerParam(userId),
+                surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId)), pageable);
         return enrichPage(page, userId);
     }
 
@@ -824,17 +827,18 @@ public class BulletinThreadService {
                                                    UUID folderId, boolean allFolders, Pageable pageable) {
         accessGuard.checkMembership(userId, scopeType, scopeId);
         Page<BulletinThreadEntity> page;
+        List<Long> manageScopeIds = surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId));
         if (allFolders) {
             page = threadRepository.findVisibleArchived(
-                    scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
+                    scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), manageScopeIds, pageable);
         } else if (folderId != null) {
             // フォルダ存在 + scope 一致を検証（404 / 409）
             archiveFolderService.validateFolderInScope(scopeType, scopeId, folderId);
             page = threadRepository.findVisibleArchivedInFolder(
-                    scopeType, scopeId, folderId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
+                    scopeType, scopeId, folderId, BulletinSurveyDraftGate.viewerParam(userId), manageScopeIds, pageable);
         } else {
             page = threadRepository.findVisibleArchivedUnfiled(
-                    scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
+                    scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), manageScopeIds, pageable);
         }
         return enrichPage(page, userId);
     }

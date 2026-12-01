@@ -77,8 +77,8 @@ public class SurveyRemindService {
     public RemindResponse remind(Long surveyId, Long currentUserId) {
         SurveyEntity survey = surveyRepository.findById(surveyId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
-        // CMP-261126-2258: 他人の下書きは不在と同一応答（認可判定より前）
-        if (survey.isDraftHiddenFrom(currentUserId)) {
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
+        if (SurveyDraftVisibility.isHidden(survey, currentUserId, accessControlService)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
 
