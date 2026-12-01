@@ -1,4 +1,4 @@
-# 付録A固定基準後の16型。Javadocを確認し既存分類へ明示補足する。
+# 付録A固定基準後の18型（ネスト型 ScopeClosureState$DeletedGenerationRow を除く）。Javadocを確認し既存分類へ明示補足する。
 com.mannschaft.app.common.MembersOnlyTeamQuery	業務返却
 com.mannschaft.app.common.ScopeClosureState	業務返却
 com.mannschaft.app.common.ScopeClosureState$DeletedGenerationRow	業務返却
@@ -9,6 +9,8 @@ com.mannschaft.app.common.event.ReliableEvent	kernel
 com.mannschaft.app.common.i18n.EarlyErrorResponseWriter	kernel
 com.mannschaft.app.common.i18n.ErrorMessageResolver	kernel
 com.mannschaft.app.common.i18n.RequestLocaleResolution	kernel
+com.mannschaft.app.common.security.IpAllowList	kernel
+com.mannschaft.app.common.security.TrustedProxyClientIpResolver	kernel
 com.mannschaft.app.common.token.BearerSecretValkeyKey	kernel
 com.mannschaft.app.common.token.PlaintextSecretRequired	kernel
 com.mannschaft.app.common.token.PlaintextTokenDebt	kernel
