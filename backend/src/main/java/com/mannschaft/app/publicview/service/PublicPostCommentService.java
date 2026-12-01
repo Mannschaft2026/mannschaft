@@ -2,12 +2,8 @@ package com.mannschaft.app.publicview.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.cms.PostStatus;
-import com.mannschaft.app.cms.Visibility;
-import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
 import com.mannschaft.app.publicview.dto.PublicPostCommentResponse;
 import com.mannschaft.app.publicview.entity.PublicPostCommentEntity;
@@ -20,7 +16,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -50,8 +45,6 @@ public class PublicPostCommentService {
     private final BlogPostRepository blogPostRepository;
     // TODO: publicview → auth のクロスドメイン参照。将来はイベント駆動化候補。
     private final UserRepository userRepository;
-    /** CMP-261124-0159: 記事の所属チームが非公開チーム（メンバー限定）かの判定（F00 §20.5.3）。 */
-    private final MembersOnlyTeamQuery membersOnlyTeamQuery;
 
     /**
      * 指定した投稿のコメント一覧を取得する（未ログインでも取得可能）。
@@ -163,17 +156,8 @@ public class PublicPostCommentService {
      */
     private void validatePublicPost(Long postId) {
         // TODO: publicview → cms クロスドメイン参照
-        BlogPostEntity post = blogPostRepository.findById(postId)
-                .orElseThrow(() -> new BusinessException(PublicViewErrorCode.PUBLIC_008));
-
-        if (post.getVisibility() != Visibility.PUBLIC
-                || post.getStatus() != PostStatus.PUBLISHED
-                || !post.isPublicVisible()) {
-            throw new BusinessException(PublicViewErrorCode.PUBLIC_008);
-        }
-        // CMP-261124-0159: 非公開チームの記事は PUBLIC でも公開コメントの対象にしない（不在の記事と同一応答）。
-        if (post.getTeamId() != null
-                && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(post.getTeamId())).contains(post.getTeamId())) {
+        // CMP-261124-0159: 公開条件と「非公開チームの記事ではないこと」（不在の記事と同一応答）を cms 側の 1 本の判定に委ねる。
+        if (!blogPostRepository.isPubliclyCommentable(postId)) {
             throw new BusinessException(PublicViewErrorCode.PUBLIC_008);
         }
     }

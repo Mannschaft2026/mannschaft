@@ -1051,3 +1051,12 @@ CMP-261124-0159 の第1波では、各ドメインの読み取り経路を F00 �
 - 本 PR の凍結ストアの変更: 本 PR では D-3T のストア（`296295dd-…`）と `EXPECTED_LINES_CROSS_DOMAIN_TX_D3T` を変更していない。現時点で門を呼ぶのは PR-01 の分だけで、境界によって消えうるのはその入口の行だけ（減る向きのみ。上限超過は起きない）。ローカルの絞り込み無し `archUnitTest` による実測は、計測時にマシンの `gradle-turnstile` ロックが他作業に約 5 時間占有されていたため未実施で、CI の診断原本で確かめる。
 
 **返済として数えない**: 以後、各ドメインを門へ移す PR で、旧 `checkMembership` / `isMember` 経由で D-3T に載っていた行（入口 → `role.repository.*` / `membership.repository.*`）が chip-away で消える。これは越境の解消（負債の返済）ではなく、境界の定義による付け替えである。締めレーンは、これらの減少を返済件数に数えず、「門への移行による付け替え」として本節を参照して分類すること。門を経由しない越境（同じ入口から別の経路で他ドメインの Repository へ届くもの）は従来どおり残り、その解消だけが返済である。
+
+## 2026-12-02 CMP-261124-0159 検分是正（非公開チーム）に伴う凍結ストアの付け替え（要マスター承認）
+
+CMP-261124-0159 の検分是正（f44770d12d）で、確認通知の公開トークン確認 `ConfirmableNotificationConfirmService` に共通の門 `ScopeContentAccessGate` を注入し、公開コメントの対象判定 `PublicPostCommentService.validatePublicPost` に非公開チームの除外を足した。D-1・D-3・D-5 の既存行はコンストラクタ署名・呼び出し先メソッド名をキーに含むため、次の付け替えが要る（2026-11-04・2026-11-10 節と同じ型。追加 0・件数は増えない）。
+
+- 確認通知: コンストラクタ末尾に `com.mannschaft.app.common.ScopeContentAccessGate` を加えた。D-5（427c445d）1 行・D-3（f14374b1）1 行（依存先は `auth.repository.UserRepository` のまま）の署名を置き換えた。宛先の users.id は新しい Entity 呼び出しを足さず、同ドメインの `getRecipientUserId()` で取り、D-1 の新規行は 0。
+- 公開コメント: 記事の公開条件と「非公開チームの記事ではないこと」を cms 側の `BlogPostRepository.isPubliclyCommentable` 1 本に寄せた（論理削除済みの非公開チームを再公開しないよう、既存の `findPublicPostsByAuthorId` と同じ teams 直接参照の SQL 断片で判定）。`findById` と `BlogPostEntity` の getter 3 つ（getStatus・getVisibility・isPublicVisible）の呼び出しは消えた。D-5 1 行・D-3 1 行は `findById` から `isPubliclyCommentable` への置き換え（依存先 `cms.repository.BlogPostRepository` は同じ）、D-1（584c3a46）の `BlogPostEntity` 3 行は削除（-3）。コンストラクタは変えない。
+- 合計: 置き換え 4 行（D-5 2・D-3 2）、削除 3 行（D-1）、追加 0。上限定数は変更しない（実測が下回るだけ）。D-3T・D-2b・`stored.rules`・UUID は変更していない。
+- ローカルの絞り込み無し `archUnitTest` は、既存の古い D-3T 行 54 行を自動で消してストアを書き戻す。本変更の範囲外なので元に戻し、diff を上記だけにした。

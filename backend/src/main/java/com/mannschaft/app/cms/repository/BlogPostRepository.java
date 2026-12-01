@@ -337,6 +337,23 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             """)
     List<Object[]> findMaxCreatedAtByTeamIdIn(@Param("teamIds") Collection<Long> teamIds);
 
+    /**
+     * 公開コメントの対象にできる記事か（CMP-261124-0159・F00 §20.5.3）。
+     *
+     * <p>{@code visibility = PUBLIC} かつ {@code status = PUBLISHED} かつ {@code public_visible = true} で未削除、
+     * かつ非公開チーム（メンバー限定）のスコープの記事ではないこと。非公開チームの判定は
+     * {@link #findPublicPostsByAuthorId} と同じ理由で、論理削除状態を問わず公開範囲だけで決まる SQL 断片で書く
+     * （{@code TeamEntity} の {@code @SQLRestriction} で述語が反転して再公開されるのを防ぐ）。</p>
+     * TODO: publicview → cms のクロスドメイン参照。将来はイベント駆動化候補。
+     */
+    @Query("SELECT COUNT(bp) > 0 FROM BlogPostEntity bp "
+            + "WHERE bp.id = :postId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "AND (bp.teamId IS NULL OR sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', bp.teamId) = 0)")
+    boolean isPubliclyCommentable(@Param("postId") Long postId);
+
     // ========================================================================
     // F19.1 Phase 6: 公開ユーザープロフィール — 著者単位の公開投稿一覧
     // 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.6

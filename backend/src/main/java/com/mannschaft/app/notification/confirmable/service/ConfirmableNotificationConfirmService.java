@@ -126,8 +126,8 @@ public class ConfirmableNotificationConfirmService {
         // 不在トークンと同一応答にする（MEMBER 以上の宛先は従来どおり。F00 §20.5.3）。ロック取得前に判定する。
         ConfirmableNotificationEntity unlockedNotification = unlockedRecipient.getConfirmableNotification();
         if (unlockedNotification.getScopeType() == com.mannschaft.app.membership.ScopeType.TEAM
-                && unlockedRecipient.getUser() != null
-                && scopeContentAccessGate.isBeyondTeamContentCap(unlockedRecipient.getUser().getId(),
+                && unlockedRecipient.getRecipientUserId() != null
+                && scopeContentAccessGate.isBeyondTeamContentCap(unlockedRecipient.getRecipientUserId(),
                         unlockedNotification.getScopeId(), unlockedNotification.getScopeType().name())) {
             throw new BusinessException(ConfirmableNotificationErrorCode.INVALID_TOKEN);
         }
