@@ -1,12 +1,15 @@
 package com.mannschaft.app.moduleevent.report;
 
+import com.mannschaft.app.common.architecture.ArchUnitTestTag;
 import java.util.Set;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** 解析漏れ・想定外収録・OPEN・空modelを集合照合が拒否することを固定する。 */
+@Tag(ArchUnitTestTag.ARCHUNIT)
 class ModuleModelCoverageTest {
     @Test
     void 明示bridgeだけを控除した完全一致は成功する() {
