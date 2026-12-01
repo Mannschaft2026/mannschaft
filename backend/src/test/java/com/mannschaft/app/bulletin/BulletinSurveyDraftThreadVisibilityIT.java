@@ -40,7 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * CMP-261126-2258 試練（論点3）: 下書き中にできたアンケート専用の掲示板スレッドは削除せず、
- * 親アンケートが下書きの間は作成者本人以外に一覧・詳細・返信から隠す（MC-261201-1917）。
+ * 親アンケートが下書きの間は、作成者本人と管理権限者（ADMIN / MANAGE_SURVEYS を持つ DEPUTY_ADMIN）以外に
+ * 一覧・詳細・返信から隠す（MC-261201-1917 回答 (a)）。
  *
  * <ul>
  *   <li>AC-8: 一覧から隠れる / 詳細・返信は不在と同一応答 / 親が公開されたら見える / 作成者は見える（回帰）</li>
@@ -54,7 +55,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("CMP-261126-2258: アンケート専用スレッドは親が下書きの間は作成者のみ（権限別 IT）")
+@DisplayName("CMP-261126-2258: アンケート専用スレッドは親が下書きの間は作成者と管理権限者のみ（権限別 IT）")
 class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest {
 
     private static final long MISSING_ID = 999_999_999L;
@@ -70,6 +71,8 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
     private Long authorId;
     private Long memberId;
     private Long adminId;
+    private Long deputyWithPermId;
+    private Long deputyNoPermId;
     private Long outsiderAdminId;
 
     private Long draftSurveyId;
@@ -85,11 +88,18 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
         authorId = insertUser("buldraft-author@example.com");
         memberId = insertUser("buldraft-member@example.com");
         adminId = insertUser("buldraft-admin@example.com");
+        deputyWithPermId = insertUser("buldraft-deputy-perm@example.com");
+        deputyNoPermId = insertUser("buldraft-deputy-noperm@example.com");
         outsiderAdminId = insertUser("buldraft-outsider@example.com");
         for (Long u : List.of(authorId, memberId, adminId)) {
             MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         }
         MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamAId, null);
+        for (Long u : List.of(deputyWithPermId, deputyNoPermId)) {
+            MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, u, "DEPUTY_ADMIN", teamAId, null);
+        }
+        MembershipTestHelper.grantTeamDeputyPermission(em, deputyWithPermId, teamAId, "MANAGE_SURVEYS");
         MembershipTestHelper.insertMembership(em, outsiderAdminId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, outsiderAdminId, "ADMIN", teamBId, null);
 
@@ -103,9 +113,9 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-8: 一覧から、親が下書きのアンケート専用スレッドは非著者（一般メンバー・管理者）に隠れる")
+    @DisplayName("AC-8: 一覧から、親が下書きのアンケート専用スレッドは非著者かつ管理権限なし（一般メンバー・権限なし DEPUTY_ADMIN）に隠れる")
     void ac8_listHidesDraftSurveyThread() throws Exception {
-        for (Long u : List.of(memberId, adminId)) {
+        for (Long u : List.of(memberId, deputyNoPermId)) {
             assertThat(listIds(u, "/api/v1/teams/" + teamAId + "/bulletin/threads"))
                     .contains(plainThreadId, publishedSurveyThreadId)
                     .doesNotContain(draftSurveyThreadId);
@@ -113,13 +123,17 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-8: 作成者本人には下書きのアンケート専用スレッドも見える（回帰防止）")
-    void ac8_authorSeesOwnDraftSurveyThread() throws Exception {
-        assertThat(listIds(authorId, "/api/v1/teams/" + teamAId + "/bulletin/threads"))
-                .contains(plainThreadId, publishedSurveyThreadId, draftSurveyThreadId);
-        setAuth(authorId);
-        mockMvc.perform(get("/api/v1/teams/{t}/bulletin/threads/{id}", teamAId, draftSurveyThreadId))
-                .andExpect(status().isOk());
+    @DisplayName("AC-4/AC-8: 作成者本人と管理権限者（ADMIN・MANAGE_SURVEYS 保有 DEPUTY_ADMIN）には下書きのアンケート専用スレッドが一覧・詳細・返信に見える")
+    void ac8_authorAndManagersSeeDraftSurveyThread() throws Exception {
+        for (Long u : List.of(authorId, adminId, deputyWithPermId)) {
+            assertThat(listIds(u, "/api/v1/teams/" + teamAId + "/bulletin/threads"))
+                    .contains(plainThreadId, publishedSurveyThreadId, draftSurveyThreadId);
+            setAuth(u);
+            mockMvc.perform(get("/api/v1/teams/{t}/bulletin/threads/{id}", teamAId, draftSurveyThreadId))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/teams/{t}/bulletin/threads/{id}/replies", teamAId, draftSurveyThreadId))
+                    .andExpect(status().isOk());
+        }
     }
 
     @Test
@@ -129,15 +143,17 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
         mockMvc.perform(get("/api/v1/teams/{t}/bulletin/threads?size=1", teamAId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.meta.total").value(2));
-        setAuth(authorId);
-        mockMvc.perform(get("/api/v1/teams/{t}/bulletin/threads?size=1", teamAId))
-                .andExpect(jsonPath("$.meta.total").value(3));
+        for (Long u : List.of(authorId, adminId, deputyWithPermId)) {
+            setAuth(u);
+            mockMvc.perform(get("/api/v1/teams/{t}/bulletin/threads?size=1", teamAId))
+                    .andExpect(jsonPath("$.meta.total").value(3));
+        }
     }
 
     @Test
-    @DisplayName("AC-8: 詳細（スコープ付き・グローバル）は非著者に不在と同一応答")
+    @DisplayName("AC-8: 詳細（スコープ付き・グローバル）は非著者かつ管理権限なしに不在と同一応答")
     void ac8_detailIsAbsentForNonAuthor() throws Exception {
-        for (Long u : List.of(memberId, adminId)) {
+        for (Long u : List.of(memberId, deputyNoPermId)) {
             assertSameAsAbsent(u, id -> get("/api/v1/teams/{t}/bulletin/threads/{id}", teamAId, id),
                     draftSurveyThreadId);
             assertSameAsAbsent(u, id -> get("/api/v1/bulletin/threads/{id}", id), draftSurveyThreadId);
@@ -145,9 +161,9 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-8: 返信の一覧・投稿は非著者に不在と同一応答")
+    @DisplayName("AC-8: 返信の一覧・投稿は非著者かつ管理権限なしに不在と同一応答")
     void ac8_repliesAreAbsentForNonAuthor() throws Exception {
-        for (Long u : List.of(memberId, adminId)) {
+        for (Long u : List.of(memberId, deputyNoPermId)) {
             assertSameAsAbsent(u, id -> get("/api/v1/teams/{t}/bulletin/threads/{id}/replies", teamAId, id),
                     draftSurveyThreadId);
             assertSameAsAbsent(u, id -> post("/api/v1/teams/{t}/bulletin/threads/{id}/replies", teamAId, id)
@@ -157,13 +173,15 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-8: アンケート専用スレッド取得 EP（/surveys/{id}/thread）も非著者には不在と同一応答")
+    @DisplayName("AC-8: アンケート専用スレッド取得 EP（/surveys/{id}/thread）も非著者かつ管理権限なしには不在と同一応答、作成者・管理権限者は取得できる")
     void ac8_surveyThreadEndpoint() throws Exception {
-        for (Long u : List.of(memberId, adminId)) {
+        for (Long u : List.of(memberId, deputyNoPermId)) {
             assertSameAsAbsent(u, id -> get("/api/v1/surveys/{id}/thread", id), draftSurveyId);
         }
-        setAuth(authorId);
-        mockMvc.perform(get("/api/v1/surveys/{id}/thread", draftSurveyId)).andExpect(status().isOk());
+        for (Long u : List.of(authorId, adminId, deputyWithPermId)) {
+            setAuth(u);
+            mockMvc.perform(get("/api/v1/surveys/{id}/thread", draftSurveyId)).andExpect(status().isOk());
+        }
     }
 
     @Test

@@ -40,16 +40,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * CMP-261126-2258 試練: アンケートの下書き（DRAFT）は作成者本人だけが見られる（MC-261201-1917 回答）。
+ * CMP-261126-2258 試練: アンケートの下書き（DRAFT）は作成者本人と管理権限者だけが見られる（MC-261201-1917 回答 (a)）。
  *
- * <p>権限別（作成者 / 同チーム一般メンバー / 同チーム管理者 / 他テナント）に HTTP レベルで固定する。
+ * <p>権限別（作成者 / 同チーム一般メンバー / ADMIN / MANAGE_SURVEYS 保有 DEPUTY_ADMIN / 権限なし DEPUTY_ADMIN / 他テナント）に
+ * HTTP レベルで固定する。管理権限者は MANAGE_SURVEYS を持つ DEPUTY_ADMIN（ADMIN を含む）。
  * 「不在と同一応答」は、存在しない ID を同じ URL 形で叩いた応答と status・error.code・error.message が
  * 一致することで確認する。</p>
  *
  * <ul>
- *   <li>AC-1: 非著者（一般・管理者）の一覧に他人の DRAFT が含まれない</li>
- *   <li>AC-2: 非著者の DRAFT 詳細は不在と同一応答</li>
- *   <li>AC-4: 作成者本人は自分の DRAFT を一覧・詳細で見られる</li>
+ *   <li>AC-1: 非著者かつ管理権限なし（一般・権限なし DEPUTY_ADMIN）の一覧に他人の DRAFT が含まれない</li>
+ *   <li>AC-2: 非著者かつ管理権限なしの DRAFT 詳細は不在と同一応答</li>
+ *   <li>AC-4: 作成者本人と管理権限者（ADMIN / MANAGE_SURVEYS 保有 DEPUTY_ADMIN）は他人の DRAFT を一覧・詳細で見られる</li>
  *   <li>AC-5: 他テナントは DRAFT も公開済みも取得できない（不在と同一応答）</li>
  *   <li>AC-6: 下書きしか無い状態で非著者が一覧 → 200・空・total=0</li>
  *   <li>AC-7: 除外は DB クエリ側（ページング総数が正しい）</li>
@@ -60,7 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("CMP-261126-2258: アンケート下書きは作成者のみ（権限別 IT）")
+@DisplayName("CMP-261126-2258: アンケート下書きは作成者と管理権限者のみ（権限別 IT）")
 class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
 
     private static final String TEAM_A_SLUG = "svdraft-team-a";
@@ -83,6 +84,10 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     private Long authorId;
     private Long memberId;
     private Long adminId;
+    /** MANAGE_SURVEYS を権限グループ経由で持つ DEPUTY_ADMIN（管理権限者）。 */
+    private Long deputyWithPermId;
+    /** MANAGE_SURVEYS を持たない DEPUTY_ADMIN（管理権限なし）。 */
+    private Long deputyNoPermId;
     private Long outsiderAdminId;
     private Long orgAuthorId;
     private Long orgMemberId;
@@ -107,6 +112,8 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         authorId = insertUser("svdraft-author@example.com");
         memberId = insertUser("svdraft-member@example.com");
         adminId = insertUser("svdraft-admin@example.com");
+        deputyWithPermId = insertUser("svdraft-deputy-perm@example.com");
+        deputyNoPermId = insertUser("svdraft-deputy-noperm@example.com");
         outsiderAdminId = insertUser("svdraft-outsider-admin@example.com");
         orgAuthorId = insertUser("svdraft-org-author@example.com");
         orgMemberId = insertUser("svdraft-org-member@example.com");
@@ -116,6 +123,11 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
             MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         }
         MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamAId, null);
+        for (Long u : List.of(deputyWithPermId, deputyNoPermId)) {
+            MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, u, "DEPUTY_ADMIN", teamAId, null);
+        }
+        MembershipTestHelper.grantTeamDeputyPermission(em, deputyWithPermId, teamAId, "MANAGE_SURVEYS");
         MembershipTestHelper.insertMembership(em, outsiderAdminId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, outsiderAdminId, "ADMIN", teamBId, null);
         MembershipTestHelper.insertMembership(em, memberId, ScopeType.TEAM, teamEmptyId, RoleKind.MEMBER);
@@ -154,10 +166,24 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-1: 同チームの管理者の一覧にも他人の DRAFT は含まれない（作成者のみ）")
-        void ac1_adminDoesNotSeeOthersDraft() throws Exception {
-            assertThat(listIds(adminId, "/api/v1/teams/{s}/surveys", TEAM_A_SLUG))
+        @DisplayName("AC-1: MANAGE_SURVEYS を持たない DEPUTY_ADMIN の一覧には他人の DRAFT は含まれない")
+        void ac1_deputyWithoutPermissionDoesNotSeeDraft() throws Exception {
+            assertThat(listIds(deputyNoPermId, "/api/v1/teams/{s}/surveys", TEAM_A_SLUG))
                     .contains(publishedA).doesNotContain(draftA);
+        }
+
+        @Test
+        @DisplayName("AC-4: ADMIN は他人の DRAFT を一覧で見られる")
+        void ac4_adminSeesOthersDraft() throws Exception {
+            assertThat(listIds(adminId, "/api/v1/teams/{s}/surveys", TEAM_A_SLUG))
+                    .contains(publishedA, draftA);
+        }
+
+        @Test
+        @DisplayName("AC-4: MANAGE_SURVEYS を持つ DEPUTY_ADMIN は他人の DRAFT を一覧で見られる")
+        void ac4_deputyWithPermissionSeesOthersDraft() throws Exception {
+            assertThat(listIds(deputyWithPermId, "/api/v1/teams/{s}/surveys", TEAM_A_SLUG))
+                    .contains(publishedA, draftA);
         }
 
         @Test
@@ -168,9 +194,14 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-1: status=DRAFT で絞っても非著者には他人の DRAFT が出ない")
+        @DisplayName("AC-1/AC-4: status=DRAFT で絞っても管理権限なしには他人の DRAFT が出ず、管理権限者・作成者には出る")
         void ac1_statusFilterDraftIsEmptyForNonAuthor() throws Exception {
-            assertThat(listIds(adminId, "/api/v1/teams/{s}/surveys?status=DRAFT", TEAM_A_SLUG)).isEmpty();
+            assertThat(listIds(deputyNoPermId, "/api/v1/teams/{s}/surveys?status=DRAFT", TEAM_A_SLUG)).isEmpty();
+            assertThat(listIds(memberId, "/api/v1/teams/{s}/surveys?status=DRAFT", TEAM_A_SLUG)).isEmpty();
+            assertThat(listIds(adminId, "/api/v1/teams/{s}/surveys?status=DRAFT", TEAM_A_SLUG))
+                    .containsExactly(draftA);
+            assertThat(listIds(deputyWithPermId, "/api/v1/teams/{s}/surveys?status=DRAFT", TEAM_A_SLUG))
+                    .containsExactly(draftA);
             assertThat(listIds(authorId, "/api/v1/teams/{s}/surveys?status=DRAFT", TEAM_A_SLUG))
                     .containsExactly(draftA);
         }
@@ -213,12 +244,12 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10: 組織スコープの一覧も同様（組織の一般メンバー・管理者に他人の DRAFT は出ない）")
+        @DisplayName("AC-10: 組織スコープの一覧も同様（一般メンバーには出ず、組織 ADMIN・作成者には出る）")
         void ac10_orgScopeList() throws Exception {
             assertThat(listIds(orgMemberId, "/api/v1/organizations/{s}/surveys", ORG_O_SLUG))
                     .contains(publishedOrg).doesNotContain(draftOrg);
             assertThat(listIds(orgAdminId, "/api/v1/organizations/{s}/surveys", ORG_O_SLUG))
-                    .contains(publishedOrg).doesNotContain(draftOrg);
+                    .contains(publishedOrg, draftOrg);
             assertThat(listIds(orgAuthorId, "/api/v1/organizations/{s}/surveys", ORG_O_SLUG))
                     .contains(publishedOrg, draftOrg);
         }
@@ -231,13 +262,17 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("統計の下書き件数は本人の下書きのみ数える（件数から他人の下書きの存在を推測させない）")
+        @DisplayName("統計の下書き件数は見える下書きだけ数える（管理権限なしに件数から他人の下書きの存在を推測させない）")
         void stats_countsOnlyOwnDrafts() throws Exception {
             setAuth(memberId);
             mockMvc.perform(get("/api/v1/teams/{s}/surveys/stats", TEAM_A_SLUG))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.draft").value(0))
                     .andExpect(jsonPath("$.data.total").value(1));
+            setAuth(adminId);
+            mockMvc.perform(get("/api/v1/teams/{s}/surveys/stats", TEAM_A_SLUG))
+                    .andExpect(jsonPath("$.data.draft").value(1))
+                    .andExpect(jsonPath("$.data.total").value(2));
             setAuth(authorId);
             mockMvc.perform(get("/api/v1/teams/{s}/surveys/stats", TEAM_A_SLUG))
                     .andExpect(jsonPath("$.data.draft").value(1))
@@ -260,9 +295,20 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2: 同チームの管理者が他人の DRAFT 詳細を取ると不在と同一応答")
-        void ac2_adminGetsAbsentResponse() throws Exception {
-            assertSameAsAbsent(adminId, id -> get("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, id), draftA);
+        @DisplayName("AC-2: MANAGE_SURVEYS を持たない DEPUTY_ADMIN が他人の DRAFT 詳細を取ると不在と同一応答")
+        void ac2_deputyWithoutPermissionGetsAbsentResponse() throws Exception {
+            assertSameAsAbsent(deputyNoPermId, id -> get("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, id), draftA);
+        }
+
+        @Test
+        @DisplayName("AC-4: ADMIN と MANAGE_SURVEYS 保有 DEPUTY_ADMIN は他人の DRAFT 詳細を取得できる")
+        void ac4_managersSeeOthersDraftDetail() throws Exception {
+            for (Long u : List.of(adminId, deputyWithPermId)) {
+                setAuth(u);
+                mockMvc.perform(get("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, draftA))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.id").value(draftA));
+            }
         }
 
         @Test
@@ -277,7 +323,7 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-4: 公開済みは一般メンバーも管理者も取得できる（回帰）")
         void published_stillVisible() throws Exception {
-            for (Long u : List.of(memberId, adminId)) {
+            for (Long u : List.of(memberId, adminId, deputyNoPermId, deputyWithPermId)) {
                 setAuth(u);
                 mockMvc.perform(get("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, publishedA))
                         .andExpect(status().isOk());
@@ -296,10 +342,13 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10: 組織スコープの DRAFT 詳細も非著者（組織管理者・子チーム所属者）は不在と同一応答")
+        @DisplayName("AC-10: 組織スコープの DRAFT 詳細は、管理権限なし（子チーム所属者・組織一般メンバー）は不在と同一応答、組織 ADMIN・作成者は取得できる")
         void ac10_orgDraftDetail() throws Exception {
-            assertSameAsAbsent(orgAdminId, id -> get("/api/v1/organizations/{s}/surveys/{id}", ORG_O_SLUG, id), draftOrg);
             assertSameAsAbsent(memberId, id -> get("/api/v1/organizations/{s}/surveys/{id}", ORG_O_SLUG, id), draftOrg);
+            assertSameAsAbsent(orgMemberId, id -> get("/api/v1/organizations/{s}/surveys/{id}", ORG_O_SLUG, id), draftOrg);
+            setAuth(orgAdminId);
+            mockMvc.perform(get("/api/v1/organizations/{s}/surveys/{id}", ORG_O_SLUG, draftOrg))
+                    .andExpect(status().isOk());
             setAuth(orgAuthorId);
             mockMvc.perform(get("/api/v1/organizations/{s}/surveys/{id}", ORG_O_SLUG, draftOrg))
                     .andExpect(status().isOk());
@@ -315,10 +364,13 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     class Outputs {
 
         @Test
-        @DisplayName("AC-9: 結果取得は非著者（管理者含む）に不在と同一応答")
+        @DisplayName("AC-9: 結果取得は管理権限なしの非著者に不在と同一応答、管理権限者には不在応答でない")
         void results() throws Exception {
-            for (Long u : List.of(memberId, adminId)) {
+            for (Long u : List.of(memberId, deputyNoPermId)) {
                 assertSameAsAbsent(u, id -> get("/api/v1/surveys/{id}/results", id), draftA);
+            }
+            for (Long u : List.of(adminId, deputyWithPermId)) {
+                assertNotAbsent(u, id -> get("/api/v1/surveys/{id}/results", id), draftA);
             }
         }
 
@@ -330,23 +382,31 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-9: 結果 CSV は非著者（管理者含む）に不在と同一応答")
+        @DisplayName("AC-9: 結果 CSV は管理権限なしに不在と同一応答、管理権限者には不在応答でない")
         void csv() throws Exception {
-            assertSameAsAbsent(adminId,
+            assertSameAsAbsent(deputyNoPermId,
                     id -> get("/api/v1/teams/{s}/surveys/{id}/results/export", TEAM_A_SLUG, id), draftA);
             assertSameAsAbsent(memberId,
+                    id -> get("/api/v1/teams/{s}/surveys/{id}/results/export", TEAM_A_SLUG, id), draftA);
+            assertNotAbsent(adminId,
+                    id -> get("/api/v1/teams/{s}/surveys/{id}/results/export", TEAM_A_SLUG, id), draftA);
+            assertNotAbsent(deputyWithPermId,
                     id -> get("/api/v1/teams/{s}/surveys/{id}/results/export", TEAM_A_SLUG, id), draftA);
         }
 
         @Test
         @DisplayName("AC-9: 回答者一覧・個別回答・チーム別内訳も不在と同一応答")
         void respondentsAndResponses() throws Exception {
-            for (Long u : List.of(memberId, adminId)) {
+            for (Long u : List.of(memberId, deputyNoPermId)) {
                 assertSameAsAbsent(u,
                         id -> get("/api/v1/teams/{s}/surveys/{id}/respondents", TEAM_A_SLUG, id), draftA);
                 assertSameAsAbsent(u, id -> get("/api/v1/surveys/{id}/responses/{u}", id, authorId), draftA);
                 assertSameAsAbsent(u, id -> get("/api/v1/surveys/{id}/results/team-breakdown", id), draftA);
             }
+            assertNotAbsent(adminId,
+                    id -> get("/api/v1/teams/{s}/surveys/{id}/respondents", TEAM_A_SLUG, id), draftA);
+            assertNotAbsent(deputyWithPermId,
+                    id -> get("/api/v1/teams/{s}/surveys/{id}/respondents", TEAM_A_SLUG, id), draftA);
         }
 
         @Test
@@ -357,7 +417,7 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-9: シリーズ比較は他人の DRAFT だけのシリーズを不在と同一応答にし、公開済みの比較からは DRAFT を除く")
+        @DisplayName("AC-9: シリーズ比較は管理権限なしには他人の DRAFT だけのシリーズを不在と同一応答にし、管理権限者には載る")
         void seriesComparison() throws Exception {
             insertSurvey("TEAM", teamAId, "SVDRAFT シリーズ下書き", SurveyStatus.DRAFT, authorId, "svdraft-series-only");
             insertSurvey("TEAM", teamAId, "SVDRAFT シリーズ公開", SurveyStatus.PUBLISHED, authorId, "svdraft-series-mix");
@@ -366,8 +426,8 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
             em.flush();
             em.clear();
 
-            // 下書きだけのシリーズ: 管理者でも不在（存在しないシリーズ）と同一応答
-            setAuth(adminId);
+            // 下書きだけのシリーズ: 管理権限なしには不在（存在しないシリーズ）と同一応答
+            setAuth(deputyNoPermId);
             MvcResult absent = mockMvc.perform(get("/api/v1/surveys/series/{s}/comparison", "no-such-series"))
                     .andReturn();
             MvcResult onlyDraft = mockMvc.perform(get("/api/v1/surveys/series/{s}/comparison", "svdraft-series-only"))
@@ -375,29 +435,37 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
             assertThat(summary(onlyDraft)).isEqualTo(summary(absent));
             assertThat(onlyDraft.getResponse().getStatus()).isEqualTo(404);
 
-            // 混在シリーズ: 管理者の比較に他人の DRAFT は載らない
+            // 管理権限者（ADMIN）の比較には他人の DRAFT も載る
+            setAuth(adminId);
             MvcResult mixed = mockMvc.perform(get("/api/v1/surveys/series/{s}/comparison", "svdraft-series-mix"))
                     .andExpect(status().isOk()).andReturn();
             assertThat(mixed.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                    .doesNotContain("SVDRAFT シリーズ混在下書き")
-                    .contains("SVDRAFT シリーズ公開");
+                    .contains("SVDRAFT シリーズ公開")
+                    .contains("SVDRAFT シリーズ混在下書き");
             assertThat(mixDraft).isNotNull();
+            // 管理権限者には下書きだけのシリーズも不在応答でない
+            MvcResult onlyDraftAdmin = mockMvc.perform(get("/api/v1/surveys/series/{s}/comparison",
+                    "svdraft-series-only")).andReturn();
+            assertThat(summary(onlyDraftAdmin)).isNotEqualTo(summary(absent));
         }
 
         @Test
-        @DisplayName("AC-9: 管理操作（更新・公開・削除・複製）も他人の DRAFT は管理者に不在と同一応答")
+        @DisplayName("AC-9: 管理操作（更新・公開・削除・複製）も他人の DRAFT は管理権限なしに不在と同一応答、管理権限者は不在応答でない")
         void manageOperations() throws Exception {
-            assertSameAsAbsent(adminId, id -> patch("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, id)
+            assertNotAbsent(adminId, id -> patch("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, id)
                     .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"x\"}"), draftA);
-            assertSameAsAbsent(adminId,
+            assertNotAbsent(deputyWithPermId, id -> post("/api/v1/surveys/{id}/remind", id), draftA);
+            assertSameAsAbsent(deputyNoPermId, id -> patch("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, id)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"x\"}"), draftA);
+            assertSameAsAbsent(deputyNoPermId,
                     id -> post("/api/v1/teams/{s}/surveys/{id}/publish", TEAM_A_SLUG, id), draftA);
-            assertSameAsAbsent(adminId,
+            assertSameAsAbsent(deputyNoPermId,
                     id -> post("/api/v1/teams/{s}/surveys/{id}/duplicate", TEAM_A_SLUG, id), draftA);
-            assertSameAsAbsent(adminId,
+            assertSameAsAbsent(deputyNoPermId,
                     id -> org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                             .delete("/api/v1/teams/{s}/surveys/{id}", TEAM_A_SLUG, id), draftA);
-            assertSameAsAbsent(adminId, id -> post("/api/v1/surveys/{id}/remind", id), draftA);
-            assertSameAsAbsent(adminId, id -> post("/api/v1/surveys/{id}/targets", id)
+            assertSameAsAbsent(deputyNoPermId, id -> post("/api/v1/surveys/{id}/remind", id), draftA);
+            assertSameAsAbsent(deputyNoPermId, id -> post("/api/v1/surveys/{id}/targets", id)
                     .contentType(MediaType.APPLICATION_JSON).content("{\"userIds\":[1]}"), draftA);
             // 作成者本人は従来どおり操作できる（回帰）
             setAuth(authorId);
@@ -420,6 +488,16 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         assertThat(absent.getResponse().getStatus())
                 .as("前提: 不在 ID は 4xx であること（テスト自体の健全性）").isGreaterThanOrEqualTo(400);
         assertThat(summary(actual)).as("非著者への応答は不在と一致すること").isEqualTo(summary(absent));
+    }
+
+    /** 管理権限者への応答は、存在しない ID への応答（不在応答）と一致しない（下書きが見えている）。 */
+    private void assertNotAbsent(Long userId, Function<Long, MockHttpServletRequestBuilder> request, Long targetId)
+            throws Exception {
+        setAuth(userId);
+        MvcResult absent = mockMvc.perform(request.apply(MISSING_ID)).andReturn();
+        MvcResult actual = mockMvc.perform(request.apply(targetId)).andReturn();
+        assertThat(summary(actual)).as("管理権限者には他人の下書きが不在扱いにならないこと")
+                .isNotEqualTo(summary(absent));
     }
 
     private String summary(MvcResult r) throws Exception {

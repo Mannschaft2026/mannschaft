@@ -39,15 +39,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * CMP-261126-2258 試練: 回覧板の下書き（DRAFT）は作成者本人だけが見られる（MC-261201-1917 回答）。
+ * CMP-261126-2258 試練: 回覧板の下書き（DRAFT）は作成者本人と管理権限者（DEPUTY_ADMIN 以上）だけが見られる
+ * （MC-261201-1917 回答 (a)）。
  *
- * <p>権限別（作成者 / 同チーム一般メンバー / 同チーム管理者 / 他テナント）に HTTP レベルで固定する。
+ * <p>権限別（作成者 / 同チーム一般メンバー / 同チーム ADMIN / 同チーム DEPUTY_ADMIN / 他テナント）に HTTP レベルで固定する。
  * 「不在と同一応答」は、存在しない ID を同じ URL 形で叩いた応答と status・error.code・error.message が
  * 一致することで確認する。</p>
  *
  * <ul>
- *   <li>AC-3: 一覧・詳細とも非著者に他人の DRAFT を見せない（個別 GET の 403 VISIBILITY_001 も不在と同一へ）</li>
- *   <li>AC-4: 作成者本人は自分の DRAFT を一覧・詳細で見られる</li>
+ *   <li>AC-3: 一覧・詳細とも、非著者かつ管理権限なしに他人の DRAFT を見せない（個別 GET の 403 VISIBILITY_001 も不在と同一へ）</li>
+ *   <li>AC-4: 作成者本人と管理権限者（DEPUTY_ADMIN 以上）は他人の DRAFT を一覧・詳細で見られる</li>
  *   <li>AC-5: 他テナントは DRAFT も公開済みも取得できない（不在と同一応答）</li>
  *   <li>AC-6 / AC-7: 下書きのみ → 空・total=0、ページング総数</li>
  *   <li>AC-9: 受信者・添付・コメント・PDF 出力・管理操作も不在と同一応答</li>
@@ -57,7 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("CMP-261126-2258: 回覧板の下書きは作成者のみ（権限別 IT）")
+@DisplayName("CMP-261126-2258: 回覧板の下書きは作成者と管理権限者のみ（権限別 IT）")
 class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
 
     private static final long MISSING_ID = 999_999_999L;
@@ -76,6 +77,7 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     private Long authorId;
     private Long memberId;
     private Long adminId;
+    private Long deputyId;
     private Long outsiderAdminId;
     private Long orgAuthorId;
     private Long orgMemberId;
@@ -100,6 +102,7 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         authorId = insertUser("circdraft-author@example.com");
         memberId = insertUser("circdraft-member@example.com");
         adminId = insertUser("circdraft-admin@example.com");
+        deputyId = insertUser("circdraft-deputy@example.com");
         outsiderAdminId = insertUser("circdraft-outsider-admin@example.com");
         orgAuthorId = insertUser("circdraft-org-author@example.com");
         orgMemberId = insertUser("circdraft-org-member@example.com");
@@ -109,6 +112,8 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
             MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         }
         MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamAId, null);
+        MembershipTestHelper.insertMembership(em, deputyId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, deputyId, "DEPUTY_ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, outsiderAdminId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, outsiderAdminId, "ADMIN", teamBId, null);
         for (Long u : List.of(memberId, authorId)) {
@@ -140,12 +145,30 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     class ListDocuments {
 
         @Test
-        @DisplayName("AC-3: 一般メンバー・管理者の一覧に他人の DRAFT は含まれない")
+        @DisplayName("AC-3: 一般メンバーの一覧に他人の DRAFT は含まれない")
         void ac3_nonAuthorDoesNotSeeDraft() throws Exception {
-            for (Long u : List.of(memberId, adminId)) {
+            assertThat(listIds(memberId, "/api/v1/teams/" + teamAId + "/circulations"))
+                    .contains(activeA).doesNotContain(draftA);
+        }
+
+        @Test
+        @DisplayName("AC-4: ADMIN・DEPUTY_ADMIN は他人の DRAFT を一覧で見られる")
+        void ac4_managersSeeOthersDraft() throws Exception {
+            for (Long u : List.of(adminId, deputyId)) {
                 assertThat(listIds(u, "/api/v1/teams/" + teamAId + "/circulations"))
-                        .contains(activeA).doesNotContain(draftA);
+                        .contains(activeA, draftA);
             }
+        }
+
+        @Test
+        @DisplayName("AC-3: 他テナントの ADMIN には自スコープの一覧に他人の DRAFT は出ない（管理権限は当該スコープに限る）")
+        void ac3_otherTenantAdminDoesNotSeeDraft() throws Exception {
+            // outsiderAdmin は teamB の ADMIN。teamA の一覧は所属ガードで拒否されるため、teamB 側に下書きを足して確認する
+            Long draftB = insertDoc("TEAM", teamBId, "CIRCDRAFT B下書き", CirculationStatus.DRAFT, authorId);
+            em.flush();
+            em.clear();
+            assertThat(listIds(outsiderAdminId, "/api/v1/teams/" + teamBId + "/circulations")).contains(draftB);
+            assertThat(listIds(memberId, "/api/v1/teams/" + teamAId + "/circulations")).doesNotContain(draftB);
         }
 
         @Test
@@ -156,9 +179,13 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3: status=DRAFT で絞っても非著者には他人の DRAFT が出ない")
+        @DisplayName("AC-3/AC-4: status=DRAFT で絞っても一般メンバーには他人の DRAFT が出ず、管理権限者・作成者には出る")
         void ac3_statusFilterDraft() throws Exception {
-            assertThat(listIds(adminId, "/api/v1/teams/" + teamAId + "/circulations?status=DRAFT")).isEmpty();
+            assertThat(listIds(memberId, "/api/v1/teams/" + teamAId + "/circulations?status=DRAFT")).isEmpty();
+            assertThat(listIds(adminId, "/api/v1/teams/" + teamAId + "/circulations?status=DRAFT"))
+                    .containsExactly(draftA);
+            assertThat(listIds(deputyId, "/api/v1/teams/" + teamAId + "/circulations?status=DRAFT"))
+                    .containsExactly(draftA);
             assertThat(listIds(authorId, "/api/v1/teams/" + teamAId + "/circulations?status=DRAFT"))
                     .containsExactly(draftA);
         }
@@ -198,30 +225,31 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10: 組織スコープの一覧も同様（組織管理者・一般メンバー・子チーム所属者に他人の DRAFT は出ない）")
+        @DisplayName("AC-10: 組織スコープの一覧も同様（一般メンバー・子チーム所属者には出ず、組織 ADMIN・作成者には出る）")
         void ac10_orgScopeList() throws Exception {
-            for (Long u : List.of(orgMemberId, orgAdminId, memberId)) {
+            for (Long u : List.of(orgMemberId, memberId)) {
                 assertThat(listIds(u, "/api/v1/organizations/" + orgOId + "/circulations"))
                         .contains(activeOrg).doesNotContain(draftOrg);
             }
-            assertThat(listIds(orgAuthorId, "/api/v1/organizations/" + orgOId + "/circulations"))
-                    .contains(activeOrg, draftOrg);
+            for (Long u : List.of(orgAdminId, orgAuthorId)) {
+                assertThat(listIds(u, "/api/v1/organizations/" + orgOId + "/circulations"))
+                        .contains(activeOrg, draftOrg);
+            }
         }
 
         @Test
-        @DisplayName("統計の下書き件数は本人の下書きのみ数える（管理者にも他人の下書きは見せない）")
-        void stats_countsOnlyOwnDrafts() throws Exception {
+        @DisplayName("統計の下書き件数は管理権限者の閲覧では他人の下書きも数える（統計 EP 自体が管理者向け）")
+        void stats_countsDraftsForManager() throws Exception {
             setAuth(adminId);
             mockMvc.perform(get("/api/v1/teams/{id}/circulations/stats", teamAId))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.draft").value(0));
-            // 作成者が管理者でもある場合は自分の下書きを数える
+                    .andExpect(jsonPath("$.data.draft").value(1));
             insertDoc("TEAM", teamAId, "CIRCDRAFT 管理者の下書き", CirculationStatus.DRAFT, adminId);
             em.flush();
             em.clear();
-            setAuth(adminId);
+            setAuth(deputyId);
             mockMvc.perform(get("/api/v1/teams/{id}/circulations/stats", teamAId))
-                    .andExpect(jsonPath("$.data.draft").value(1));
+                    .andExpect(jsonPath("$.data.draft").value(2));
         }
     }
 
@@ -234,10 +262,19 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     class Detail {
 
         @Test
-        @DisplayName("AC-3: 一般メンバー・管理者の DRAFT 詳細は不在と同一応答（403 VISIBILITY_001 を返さない）")
+        @DisplayName("AC-3: 一般メンバーの DRAFT 詳細は不在と同一応答（403 VISIBILITY_001 を返さない）")
         void ac3_nonAuthorGetsAbsentResponse() throws Exception {
-            for (Long u : List.of(memberId, adminId)) {
-                assertSameAsAbsent(u, id -> get("/api/v1/teams/{t}/circulations/{id}", teamAId, id), draftA);
+            assertSameAsAbsent(memberId, id -> get("/api/v1/teams/{t}/circulations/{id}", teamAId, id), draftA);
+        }
+
+        @Test
+        @DisplayName("AC-4: ADMIN・DEPUTY_ADMIN は他人の DRAFT 詳細を取得できる（受信者でなくても）")
+        void ac4_managersSeeOthersDraftDetail() throws Exception {
+            for (Long u : List.of(adminId, deputyId)) {
+                setAuth(u);
+                mockMvc.perform(get("/api/v1/teams/{t}/circulations/{id}", teamAId, draftA))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.id").value(draftA));
             }
         }
 
@@ -270,11 +307,14 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10: 組織スコープの DRAFT 詳細も非著者は不在と同一応答")
+        @DisplayName("AC-10: 組織スコープの DRAFT 詳細は、管理権限なし（組織一般メンバー・子チーム所属者）は不在と同一応答、組織 ADMIN・作成者は取得できる")
         void ac10_orgDraftDetail() throws Exception {
-            for (Long u : List.of(orgAdminId, orgMemberId, memberId)) {
+            for (Long u : List.of(orgMemberId, memberId)) {
                 assertSameAsAbsent(u, id -> get("/api/v1/organizations/{o}/circulations/{id}", orgOId, id), draftOrg);
             }
+            setAuth(orgAdminId);
+            mockMvc.perform(get("/api/v1/organizations/{o}/circulations/{id}", orgOId, draftOrg))
+                    .andExpect(status().isOk());
             setAuth(orgAuthorId);
             mockMvc.perform(get("/api/v1/organizations/{o}/circulations/{id}", orgOId, draftOrg))
                     .andExpect(status().isOk());
@@ -290,43 +330,47 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     class Related {
 
         @Test
-        @DisplayName("AC-9: 受信者一覧・コメント一覧は非著者（管理者含む）に不在と同一応答")
+        @DisplayName("AC-9: 受信者一覧・コメント一覧・添付一覧は一般メンバーに不在と同一応答、管理権限者には不在応答でない")
         void recipientsAndComments() throws Exception {
-            for (Long u : List.of(memberId, adminId)) {
-                assertSameAsAbsent(u, id -> get("/api/v1/circulations/{id}/recipients", id), draftA);
-                assertSameAsAbsent(u, id -> get("/api/v1/circulations/{id}/comments", id), draftA);
-                assertSameAsAbsent(u, id -> get("/api/v1/circulations/{id}/attachments", id), draftA);
-                assertSameAsAbsent(u, id -> post("/api/v1/circulations/{id}/comments", id)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"x\"}"), draftA);
+            assertSameAsAbsent(memberId, id -> get("/api/v1/circulations/{id}/recipients", id), draftA);
+            assertSameAsAbsent(memberId, id -> get("/api/v1/circulations/{id}/comments", id), draftA);
+            assertSameAsAbsent(memberId, id -> get("/api/v1/circulations/{id}/attachments", id), draftA);
+            assertSameAsAbsent(memberId, id -> post("/api/v1/circulations/{id}/comments", id)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"x\"}"), draftA);
+            for (Long u : List.of(adminId, deputyId)) {
+                setAuth(u);
+                mockMvc.perform(get("/api/v1/circulations/{id}/recipients", draftA)).andExpect(status().isOk());
+                mockMvc.perform(get("/api/v1/circulations/{id}/comments", draftA)).andExpect(status().isOk());
+                mockMvc.perform(get("/api/v1/circulations/{id}/attachments", draftA)).andExpect(status().isOk());
             }
         }
 
         @Test
-        @DisplayName("AC-9: PDF 出力（要求・状況）は非著者に不在と同一応答（CIRCULATION_021 を返さない）")
+        @DisplayName("AC-9: PDF 出力（要求・状況）は一般メンバー・他テナントに不在と同一応答（CIRCULATION_021 を返さない）")
         void pdfExport() throws Exception {
-            for (Long u : List.of(memberId, adminId, outsiderAdminId)) {
+            for (Long u : List.of(memberId, outsiderAdminId)) {
                 assertSameAsAbsent(u, id -> get("/api/v1/circulations/{id}/export", id), draftA);
                 assertSameAsAbsent(u, id -> get("/api/v1/circulations/{id}/export/status", id), draftA);
             }
         }
 
         @Test
-        @DisplayName("AC-9: 管理者向け EP（状況・督促・複製・強制完了）も他人の DRAFT は不在と同一応答")
+        @DisplayName("AC-9: 管理者向け EP（状況・督促・複製・強制完了）は他テナントの管理者に他人の DRAFT を不在と同一応答にする")
         void adminEndpoints() throws Exception {
-            assertSameAsAbsent(adminId, id -> get("/api/v1/circulation-documents/{id}/status", id), draftA);
-            assertSameAsAbsent(adminId, id -> post("/api/v1/circulation-documents/{id}/remind", id), draftA);
-            assertSameAsAbsent(adminId, id -> post("/api/v1/circulation-documents/{id}/duplicate", id), draftA);
-            assertSameAsAbsent(adminId, id -> post("/api/v1/circulation-documents/{id}/force-complete", id), draftA);
+            assertSameAsAbsent(outsiderAdminId, id -> get("/api/v1/circulation-documents/{id}/status", id), draftA);
+            assertSameAsAbsent(outsiderAdminId, id -> post("/api/v1/circulation-documents/{id}/remind", id), draftA);
+            assertSameAsAbsent(outsiderAdminId, id -> post("/api/v1/circulation-documents/{id}/duplicate", id), draftA);
+            assertSameAsAbsent(outsiderAdminId, id -> post("/api/v1/circulation-documents/{id}/force-complete", id), draftA);
         }
 
         @Test
-        @DisplayName("AC-9: 管理操作（更新・公開・削除）も他人の DRAFT は管理者に不在と同一応答。作成者は従来どおり")
+        @DisplayName("AC-9: 管理操作（更新・公開・削除）も他人の DRAFT は一般メンバーに不在と同一応答。作成者は従来どおり")
         void lifecycleOperations() throws Exception {
-            assertSameAsAbsent(adminId, id -> patch("/api/v1/teams/{t}/circulations/{id}", teamAId, id)
+            assertSameAsAbsent(memberId, id -> patch("/api/v1/teams/{t}/circulations/{id}", teamAId, id)
                     .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"x\"}"), draftA);
-            assertSameAsAbsent(adminId, id -> post("/api/v1/teams/{t}/circulations/{id}/activate", teamAId, id), draftA);
-            assertSameAsAbsent(adminId, id -> delete("/api/v1/teams/{t}/circulations/{id}", teamAId, id), draftA);
-            assertSameAsAbsent(adminId, id -> post("/api/v1/circulations/{id}/recipients", id)
+            assertSameAsAbsent(memberId, id -> post("/api/v1/teams/{t}/circulations/{id}/activate", teamAId, id), draftA);
+            assertSameAsAbsent(memberId, id -> delete("/api/v1/teams/{t}/circulations/{id}", teamAId, id), draftA);
+            assertSameAsAbsent(memberId, id -> post("/api/v1/circulations/{id}/recipients", id)
                     .contentType(MediaType.APPLICATION_JSON).content("{\"recipients\":[]}"), draftA);
         }
 
