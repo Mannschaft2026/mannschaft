@@ -11,6 +11,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 
 import java.util.List;
 import java.util.Set;
@@ -20,6 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** D-3T の本番判定ロジックを fixture で固定するメタテスト。 */
 @Tag(ArchUnitTestTag.ARCHUNIT)
+// 取り込み結果をテストクラス内で共有する（backend/.claudecode.md §30。メソッドごとの再取り込みを避ける）。
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CrossDomainTransactionalTransitiveGuardConditionTest {
 
     private final JavaClasses fixtureClasses = new ClassFileImporter().importPackages(
@@ -29,6 +32,9 @@ class CrossDomainTransactionalTransitiveGuardConditionTest {
         "com.mannschaft.app.role.transitivetx",
         "com.mannschaft.app.proxy.repository",
         "com.mannschaft.app.common.transitivetx");
+
+    /** 門の境界検証用の取り込み。最初に使うテストで1回だけ解析し、以降は共有する。 */
+    private JavaClasses gateClasses;
 
     @Test
     void メソッド委譲を三段辿って別ドメインRepositoryを検出する() {
@@ -170,6 +176,13 @@ class CrossDomainTransactionalTransitiveGuardConditionTest {
 
     private JavaClasses gateBoundaryClasses() {
         // fixture と、本物の門から role / membership の Repository へ届くまでの本番の一部（common 配下は fixture も含む）。
+        if (gateClasses == null) {
+            gateClasses = importGateBoundaryClasses();
+        }
+        return gateClasses;
+    }
+
+    private JavaClasses importGateBoundaryClasses() {
         return new ClassFileImporter().importPackages(
             "com.mannschaft.app.resident.transitivetx",
             "com.mannschaft.app.proxy.repository",

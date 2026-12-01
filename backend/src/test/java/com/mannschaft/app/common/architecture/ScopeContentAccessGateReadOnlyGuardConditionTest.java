@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.TestInstance;
 
 import java.util.List;
 import java.util.stream.Stream;
@@ -20,6 +21,8 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /** 門の読み取り専用番人（{@link ScopeContentAccessGateReadOnlyArchTest}）の自己検査。違反するダミーの門で赤になる。 */
 @Tag(ArchUnitTestTag.ARCHUNIT)
+// 取り込み結果をテストクラス内で共有する（backend/.claudecode.md §30。メソッドごとの再取り込みを避ける）。
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ScopeContentAccessGateReadOnlyGuardConditionTest {
 
     private final JavaClasses fixtureClasses = new ClassFileImporter()
