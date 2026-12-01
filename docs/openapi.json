@@ -90092,6 +90092,15 @@
         ],
         "summary": "WebAuthn 再認証開始（提示モード追加保護用）",
         "operationId": "beginReauthenticate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebAuthnReauthenticateBeginRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "チャレンジ生成成功",
@@ -216785,6 +216794,20 @@
           }
         }
       },
+      "WebAuthnReauthenticateBeginRequest": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "POINTCARD_PRESENT"
+            ]
+          }
+        },
+        "required": [
+          "purpose"
+        ]
+      },
       "ApiResponseWebAuthnReauthenticateBeginResponse": {
         "type": "object",
         "properties": {
@@ -237516,6 +237539,9 @@
             "type": "string"
           },
           "scopeAdmin": {
+            "type": "boolean"
+          },
+          "scopeAdminOrDeputy": {
             "type": "boolean"
           }
         }
