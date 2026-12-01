@@ -1,3 +1,43 @@
 package com.mannschaft.app.todo.service;
-import com.mannschaft.app.common.AccessControlService; import com.mannschaft.app.shiftbudget.dto.*; import com.mannschaft.app.team.entity.TeamOrgMembershipEntity; import com.mannschaft.app.team.repository.TeamOrgMembershipRepository; import com.mannschaft.app.todo.*; import com.mannschaft.app.todo.repository.ProjectRepository; import lombok.RequiredArgsConstructor; import org.springframework.data.domain.*; import org.springframework.stereotype.Service; import org.springframework.http.HttpStatus; import org.springframework.web.server.ResponseStatusException; import java.util.*;
-@Service @RequiredArgsConstructor public class ShiftBudgetOptionProjectReadService {private final ProjectRepository projects;private final TeamOrgMembershipRepository affiliations;private final AccessControlService access; public ShiftBudgetAllocationOptionsResponse projects(Long org,Long user,String scope,Long team,ProjectStatus status,int page,int size){String s=scope==null?"organization":scope;Long id=org;if("team".equals(s)){if(team==null)throw bad();if(affiliations.findByTeamIdAndOrganizationId(team,org).filter(x->x.getStatus()==TeamOrgMembershipEntity.Status.ACTIVE).isEmpty()||!access.isMember(user,team,"TEAM"))return empty();id=team;}else if(!"organization".equals(s))throw bad();if("organization".equals(s)&&!access.isMember(user,org,"ORGANIZATION"))return empty();var p=projects.findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull("team".equals(s)?TodoScopeType.TEAM:TodoScopeType.ORGANIZATION,id,status==null?ProjectStatus.ACTIVE:status,PageRequest.of(Math.max(0,page),Math.min(100,Math.max(1,size)),Sort.by("dueDate").ascending().and(Sort.by("id"))));return new ShiftBudgetAllocationOptionsResponse(p.getContent().stream().map(x->new ShiftBudgetAllocationOptionItem(x.getId(),x.getTitle(),null,null,x.getStatus().name(),null,null)).toList(),p.getTotalElements());} private ShiftBudgetAllocationOptionsResponse empty(){return new ShiftBudgetAllocationOptionsResponse(List.of(),0);}private ResponseStatusException bad(){return new ResponseStatusException(HttpStatus.BAD_REQUEST);}}
+
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.todo.ProjectStatus;
+import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.entity.ProjectEntity;
+import com.mannschaft.app.todo.repository.ProjectRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+
+/** 通常のスコープ閲覧権限で見える生存プロジェクトの候補だけを公開する。 */
+@Service
+@RequiredArgsConstructor
+public class ShiftBudgetOptionProjectReadService {
+
+    private final ProjectRepository projectRepository;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
+    public ProjectOptions projects(Long userId, TodoScopeType scopeType, Long scopeId,
+                                   ProjectStatus status, int page, int size) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType.name())) {
+            return new ProjectOptions(List.of(), 0);
+        }
+        PageRequest pageable = PageRequest.of(page, size, Sort.by("dueDate").ascending().and(Sort.by("id")));
+        Page<ProjectEntity> projects = projectRepository.findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
+                scopeType, scopeId, status, pageable);
+        List<ProjectOption> items = projects.getContent().stream()
+                .map(project -> new ProjectOption(project.getId(), project.getTitle(), project.getStatus().name()))
+                .toList();
+        return new ProjectOptions(items, projects.getTotalElements());
+    }
+
+    public record ProjectOption(Long id, String name, String status) {
+    }
+
+    public record ProjectOptions(List<ProjectOption> items, long total) {
+    }
+}

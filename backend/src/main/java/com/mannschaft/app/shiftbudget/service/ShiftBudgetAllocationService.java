@@ -140,8 +140,7 @@ public class ShiftBudgetAllocationService {
      */
     @Transactional
     public AllocationResponse createAllocation(Long organizationId, AllocationCreateRequest request) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
+        requireAllocationCreationAccess(organizationId);
 
         // バリデーション
         validatePeriod(request.periodStart(), request.periodEnd());
@@ -228,8 +227,7 @@ public class ShiftBudgetAllocationService {
     @Transactional
     public AllocationResponse updateAllocation(Long organizationId, Long allocationId,
                                                AllocationUpdateRequest request) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
+        requireAllocationCreationAccess(organizationId);
 
         validateAllocatedAmount(request.allocatedAmount());
 
@@ -275,8 +273,7 @@ public class ShiftBudgetAllocationService {
      */
     @Transactional
     public void deleteAllocation(Long organizationId, Long allocationId) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
+        requireAllocationCreationAccess(organizationId);
 
         ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
 
@@ -331,6 +328,12 @@ public class ShiftBudgetAllocationService {
                 && !hasOrgPermission(currentUserId, organizationId, "BUDGET_VIEW")) {
             throw new BusinessException(ShiftBudgetErrorCode.BUDGET_VIEW_REQUIRED);
         }
+    }
+
+    /** 作成と作成候補に共通の機能・権限判定。既存の判定順とエラーを維持する。 */
+    public void requireAllocationCreationAccess(Long organizationId) {
+        featureService.requireEnabled(organizationId);
+        requireBudgetAdmin(organizationId);
     }
 
     /**

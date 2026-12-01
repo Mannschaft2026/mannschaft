@@ -67,13 +67,16 @@ public class ShiftBudgetAllocationController {
     @Operation(summary = "シフト予算割当作成候補を取得")
     public ApiResponse<ShiftBudgetAllocationOptionsResponse> options(
             @RequestHeader("X-Organization-Id") Long organizationId,
-            @Parameter(schema = @Schema(allowableValues = {"fiscalYears", "categories", "teams", "projects"})) @RequestParam String kind,
+            @Parameter(schema = @Schema(allowableValues = {"fiscalYears", "categories", "teams", "projects"}))
+            @RequestParam String kind,
             @RequestParam(required = false) Long fiscalYearId,
             @Parameter(schema = @Schema(allowableValues = {"organization", "team"}, defaultValue = "organization")) @RequestParam(required = false) String projectScope,
             @RequestParam(required = false) Long teamId,
             @RequestParam(required = false) ProjectStatus status,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.of(optionsService.options(organizationId, kind, fiscalYearId, projectScope, teamId, status, page, size));
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.of(optionsService.options(organizationId, kind, fiscalYearId,
+                projectScope, teamId, status, page, size));
     }
 
     @GetMapping
