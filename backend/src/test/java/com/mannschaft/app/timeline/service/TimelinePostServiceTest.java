@@ -339,6 +339,60 @@ class TimelinePostServiceTest {
         verify(postRepository).findMyVillageFeed(eq(List.of(villageId)), isNull(), eq(PageRequest.of(0, 3)));
     }
 
+    @Test
+    @DisplayName("配下配信: 閲覧上限で TEAM から外れたチームでも、組織配信の到達計算と空判定には絞り込み前の在籍チームを使う")
+    void myFeed_deliveryReachUsesUnfilteredMemberTeams() {
+        given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of());
+        given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+        given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
+        given(villageAccessGate.findActiveVisibleVillages(List.of(), USER_ID)).willReturn(List.of());
+        given(deliveryScopeResolver.resolve(List.of(1L), List.of()))
+                .willReturn(new TimelineDeliveryScopeResolver.Reach(List.of(9L), List.of()));
+        given(postRepository.findMyFeed(anyList(), anyList(), anyList(), anyList(), anyList(), anyList(), isNull(), any(PageRequest.class)))
+                .willReturn(List.of());
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+        timelinePostService.getMyFeed(USER_ID, null, 2);
+
+        verify(deliveryScopeResolver).resolve(List.of(1L), List.of());
+        // TEAM 述語には絞り込み後（空 → ダミー）を渡し、距離1の到達組織は残る
+        verify(postRepository).findMyFeed(
+                eq(List.of(-1L)), eq(List.of(-1L)), eq(List.of(9L)), anyList(), anyList(), anyList(),
+                isNull(), eq(PageRequest.of(0, 3)));
+    }
+
+    @Test
+    @DisplayName("配下配信: 検索でも絞り込み前の在籍チームで到達計算する")
+    void search_deliveryReachUsesUnfilteredMemberTeams() {
+        given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of());
+        given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+        given(postRepository.searchByKeyword(any(), anyList(), anyList(), anyList(), anyList(), any(), anyInt()))
+                .willReturn(List.of());
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+        timelinePostService.searchPosts("k", 5, USER_ID);
+
+        verify(deliveryScopeResolver).resolve(List.of(1L), List.of());
+    }
+
+    @Test
+    @DisplayName("配下配信: ユーザー投稿一覧でも絞り込み前の在籍チームで到達計算する")
+    void userPosts_deliveryReachUsesUnfilteredMemberTeams() {
+        given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of());
+        given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+        given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
+        given(postRepository.findByUserIdVisibleToCaller(any(), any(), anyList(), anyList(), anyList(), anyList(), anyList(), any(PageRequest.class)))
+                .willReturn(List.of());
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+        timelinePostService.getUserPosts(OTHER_USER_ID, 5, USER_ID);
+
+        verify(deliveryScopeResolver).resolve(List.of(1L), List.of());
+    }
+
     // ========================================
     // createPost
     // ========================================

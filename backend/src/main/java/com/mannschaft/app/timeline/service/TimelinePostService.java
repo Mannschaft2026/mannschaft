@@ -977,9 +977,12 @@ public class TimelinePostService {
      * <p>在籍チームのうち、非公開チーム（{@code MEMBERS_AND_ABOVE}）では正式メンバー以上だけを残す
      * （CMP-261124-0159・F00 §20.3。在籍していても上限を越える利用者の投稿は母集団に入れない）。
      * 判定はチーム数に比例せず一括で行う（{@link ScopeContentAccessGate#filterAccessibleTeamIds}）。</p>
+     *
+     * <p>この絞り込みは TEAM 投稿の母集団にだけ適用する。組織の配下配信の到達計算
+     * （{@link TimelineDeliveryScopeResolver#resolve(List, List)}）には絞り込み前の在籍チームを渡す
+     * （詳細取得の {@code resolve(userId)} と同じ入力にして、表示経路間の不整合を作らない。F04.1 配下配信の到達規則）。</p>
      */
-    private List<Long> readableTeamIds(Long userId) {
-        List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(userId);
+    private List<Long> readableTeamIds(Long userId, List<Long> memberTeamIds) {
         if (memberTeamIds.isEmpty()) {
             return memberTeamIds;
         }
@@ -1051,7 +1054,8 @@ public class TimelinePostService {
      */
     public List<PostResponse> getMyFeed(Long userId, Long cursor, int limit) {
         int feedSize = limit > 0 ? limit : DEFAULT_FEED_SIZE;
-        List<Long> teamIds = readableTeamIds(userId);
+        List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(userId);
+        List<Long> teamIds = readableTeamIds(userId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(userId);
         List<UUID> activeVillageIds = postingIdentityService.getActiveVillageIdsByUser(userId);
         List<VillageAccessGate.VisibleVillage> activeVisibleVillages =
@@ -1059,19 +1063,19 @@ public class TimelinePostService {
         List<UUID> villageIds = activeVisibleVillages.stream().map(VillageAccessGate.VisibleVillage::id).toList();
 
         // 空ガード: 所属がゼロなら DB を叩かず空（JPQL IN () エラー回避）。
-        if (teamIds.isEmpty() && orgIds.isEmpty() && villageIds.isEmpty()) {
+        if (memberTeamIds.isEmpty() && orgIds.isEmpty() && villageIds.isEmpty()) {
             return List.of();
         }
 
         // 片方だけ空でも JPQL IN :emptyList が DB で問題になりうるため、
         // 実 scopeId（常に正の値）と衝突しないダミー -1L を入れて当該 OR 条件を無効化する。
         List<TimelinePostEntity> posts = new ArrayList<>();
-        if (!teamIds.isEmpty() || !orgIds.isEmpty()) {
+        if (!memberTeamIds.isEmpty() || !orgIds.isEmpty()) {
             List<Long> safeTeamIds = teamIds.isEmpty() ? List.of(-1L) : teamIds;
             List<Long> safeOrgIds = orgIds.isEmpty() ? List.of(-1L) : orgIds;
 
         // 配下配信: 上位組織が CHILDREN/DESCENDANTS で出した投稿の到達範囲（距離別）。
-        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(teamIds, orgIds);
+        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(memberTeamIds, orgIds);
 
         // ミュート除外は SQL 側で行う（アプリ側で捨てると limit 件が目減りしページが歯抜けになる）。
         // NOT IN のダミーは IN と意味が反転する: NOT IN (-1) は「全件通過（ミュートなし）」を意味する。
@@ -1412,7 +1416,8 @@ public class TimelinePostService {
      */
     public List<PostResponse> getUserPosts(Long targetUserId, int size, Long callerUserId) {
         int feedSize = size > 0 ? size : DEFAULT_FEED_SIZE;
-        List<Long> teamIds = readableTeamIds(callerUserId);
+        List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(callerUserId);
+        List<Long> teamIds = readableTeamIds(callerUserId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(callerUserId);
         List<UUID> villageIds = postingIdentityService.getActiveVillageIdsByUser(callerUserId);
         // 空リストは JPQL の IN () で構文エラーになるためダミー値で埋める（findMyFeed と同一規約）。
@@ -1420,7 +1425,7 @@ public class TimelinePostService {
         List<Long> safeOrgIds = orgIds.isEmpty() ? List.of(-1L) : orgIds;
         List<UUID> safeVillageIds = villageIds.isEmpty() ? List.of(NIL_VILLAGE_ID_SENTINEL) : villageIds;
         // 配下配信の対称性: フィードに出る投稿はユーザー投稿一覧でも到達できなければならない。
-        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(teamIds, orgIds);
+        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(memberTeamIds, orgIds);
         List<TimelinePostEntity> posts = postRepository.findByUserIdVisibleToCaller(
                 targetUserId, callerUserId, safeTeamIds, safeOrgIds,
                 reach.safeNearOrgIds(), reach.safeFarOrgIds(), safeVillageIds,
@@ -1521,7 +1526,8 @@ public class TimelinePostService {
      */
     public List<PostResponse> searchPosts(String keyword, int limit, Long userId) {
         int searchLimit = limit > 0 ? limit : DEFAULT_FEED_SIZE;
-        List<Long> teamIds = readableTeamIds(userId);
+        List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(userId);
+        List<Long> teamIds = readableTeamIds(userId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(userId);
         // 空リストは native SQL の IN () で構文エラーになるためダミー値で埋める（findMyFeed と同一規約）。
         List<Long> safeTeamIds = teamIds.isEmpty() ? List.of(-1L) : teamIds;
@@ -1529,7 +1535,7 @@ public class TimelinePostService {
         // 配下配信の対称性: 配信で届いた投稿は検索でもヒットする。
         // 一方でミュートは検索に適用しない（マスター御裁可。検索は自分から探しに行く行為であり、
         // ミュートは「流れてこないようにする」表示設定であるため）。
-        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(teamIds, orgIds);
+        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(memberTeamIds, orgIds);
         List<TimelinePostEntity> posts = postRepository.searchByKeyword(
                 keyword, safeTeamIds, safeOrgIds,
                 reach.safeNearOrgIds(), reach.safeFarOrgIds(), userId, searchLimit);
