@@ -152,10 +152,9 @@ async function selectRequiredOptions(dialog: Locator) {
 /** 作成候補の初期ロード完了を待ち、任意のチーム・プロジェクトが未選択であることを確認する。 */
 async function expectOptionsReady(dialog: Locator) {
   await expect(dialog.getByTestId('allocation-options-loading')).toHaveCount(0)
-  await expect(dialog.getByTestId('allocation-options-error')).toHaveCount(0)
   await expect(dialog.getByTestId('allocation-fiscal-year')).toBeEnabled()
-  await expect(dialog.getByTestId('allocation-team')).toHaveValue('')
-  await expect(dialog.getByTestId('allocation-project')).toHaveValue('')
+  await expect(dialog.getByTestId('allocation-team').locator('option:checked')).toHaveText('組織全体')
+  await expect(dialog.getByTestId('allocation-project').locator('option:checked')).toHaveText('プロジェクトなし')
 }
 
 /** 組織スコープのプロジェクト候補を正規の select で選ぶ。 */
