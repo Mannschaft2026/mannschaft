@@ -567,9 +567,6 @@ class AuthWebAuthnServiceTest {
         void completeReauthenticate_チャレンジ不在_AUTH027() {
             WebAuthnReauthenticateCompleteRequest req = new WebAuthnReauthenticateCompleteRequest(
                     TEST_WEBAUTHN_CREDENTIAL_ID, "auth-data", "client-data", "signature", 6L);
-            given(redisTemplate.opsForValue()).willReturn(valueOperations);
-            given(valueOperations.get(anyString())).willReturn(null);
-
             given(webAuthnCredentialRepository.findByCredentialId(TEST_WEBAUTHN_CREDENTIAL_ID))
                     .willReturn(Optional.of(createWebAuthnCredential()));
             given(redisTemplate.opsForValue()).willReturn(valueOperations);
