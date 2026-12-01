@@ -434,6 +434,65 @@ class ActivityStatsContractIT extends AbstractMySqlIntegrationTest {
         assertThat(member.path("topParticipants").isNull()).isTrue();
     }
 
+    // ───────── 検分指摘への対処（スコープ境界・入力契約） ─────────
+
+    @Test
+    @DisplayName("F06.4 §15.1: 別スコープのテンプレートを参照する公開済み記録は byTemplate で「テンプレート無し」（ID・名前とも null）に数え、別スコープのテンプレートの ID・名前を返さない")
+    void 別スコープのテンプレートの名前を返さない() throws Exception {
+        Long own = template(fixture.teamId, "自チームの型");
+        Long foreign = template(fixture.otherTeamId, "他チームの秘密の型");
+        record(FROM.plusDays(1), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, own, false);
+        record(FROM.plusDays(2), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, foreign, false);
+        record(FROM.plusDays(3), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, foreign, false);
+
+        MvcResult result = stats(Actor.MEMBER, FROM, TO, null, null);
+        assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain("他チームの秘密の型");
+        JsonNode stats = data(result);
+        assertThat(stats.path("totalActivities").asLong()).isEqualTo(3);
+        JsonNode byTemplate = stats.path("byTemplate");
+        assertThat(byTemplate.size()).isEqualTo(2);
+        assertThat(byTemplate.get(0).path("templateId").isNull()).isTrue();
+        assertThat(byTemplate.get(0).path("templateName").isNull()).isTrue();
+        assertThat(byTemplate.get(0).path("count").asLong()).isEqualTo(2);
+        assertThat(byTemplate.get(1).path("templateId").asLong()).isEqualTo(own);
+        assertThat(byTemplate.get(1).path("templateName").asText()).isEqualTo("自チームの型");
+        for (JsonNode row : byTemplate) {
+            assertThat(row.path("templateId").isNull() || row.path("templateId").asLong() != foreign)
+                    .as("別スコープのテンプレート ID を返さない").isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("F06.4 §15.2: granularity の空文字・空白だけは省略扱いにせず 400 COMMON_001（省略時だけ MONTH）")
+    void 空白の集計単位は400() throws Exception {
+        assertError(stats(Actor.ADMIN, FROM, TO, null, ""), 400, "COMMON_001");
+        assertError(stats(Actor.ADMIN, FROM, TO, null, "   "), 400, "COMMON_001");
+        assertError(stats(Actor.ADMIN, FROM, TO, null, "month"), 400, "COMMON_001");
+    }
+
+    @Test
+    @DisplayName("列挙外の scope_type は設定 GET/PUT・統計・フィールド集計・エクスポートとも 500 ではなく 400 COMMON_001")
+    void 不正なスコープ種別は400() throws Exception {
+        Long admin = fixture.user(Actor.ADMIN);
+        String scopeId = fixture.teamId.toString();
+        assertError(perform(get("/api/v1/activities/stats/settings").param("scope_type", "CLUB")
+                .param("scope_id", scopeId), admin), 400, "COMMON_001");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("topParticipantsVisibleToMembers", true);
+        body.put("version", null);
+        assertError(perform(put("/api/v1/activities/stats/settings").param("scope_type", "team")
+                .param("scope_id", scopeId).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(body)), admin), 400, "COMMON_001");
+        assertError(perform(get("/api/v1/activities/stats").param("scope_type", "CLUB")
+                .param("scope_id", scopeId), admin), 400, "COMMON_001");
+        assertError(perform(get("/api/v1/activities/stats/fields").param("scope_type", "CLUB")
+                .param("scope_id", scopeId).param("template_id", "1").param("field_key", "score"), admin),
+                400, "COMMON_001");
+        assertError(perform(get("/api/v1/activities/export").param("scope_type", "CLUB")
+                .param("scope_id", scopeId), admin), 400, "COMMON_001");
+        assertThat(data(perform(settingsGet(), admin)).path("version").isNull()).as("設定は作られていない").isTrue();
+    }
+
     // ───────── helpers ─────────
 
     private long countStatements(Long teamId) {

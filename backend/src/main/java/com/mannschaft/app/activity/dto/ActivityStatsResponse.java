@@ -1,5 +1,6 @@
 package com.mannschaft.app.activity.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -27,17 +28,21 @@ public class ActivityStatsResponse {
     private final long totalActivities;
     private final long totalParticipations;
     private final long uniqueParticipants;
+    @Schema(types = {"number", "null"}, description = "平均参加人数（小数 1 桁）。対象 0 件なら null")
     private final BigDecimal averageParticipants;
     private final List<TemplateCount> byTemplate;
     private final List<PeriodCount> byPeriod;
     private final boolean topParticipantsVisible;
+    @Schema(types = {"array", "null"}, description = "上位参加者。この閲覧者に見せない場合は null（空配列と区別する）")
     private final List<TopParticipant> topParticipants;
 
     /** テンプレート別件数。テンプレート無しの記録は {@code templateId} / {@code templateName} とも null。 */
     @Getter
     @RequiredArgsConstructor
     public static class TemplateCount {
+        @Schema(types = {"integer", "null"}, format = "int64", description = "テンプレート ID。テンプレート無し（別スコープのテンプレートを含む）は null")
         private final Long templateId;
+        @Schema(types = {"string", "null"}, description = "テンプレート名。テンプレート無しは null")
         private final String templateName;
         private final long count;
     }
@@ -56,7 +61,9 @@ public class ActivityStatsResponse {
     @Getter
     @RequiredArgsConstructor
     public static class TopParticipant {
+        @Schema(types = {"integer", "null"}, format = "int64", description = "利用者 ID。退会受付済みは null")
         private final Long userId;
+        @Schema(types = {"string", "null"}, description = "表示名。退会受付済みは null")
         private final String displayName;
         private final long participationCount;
     }

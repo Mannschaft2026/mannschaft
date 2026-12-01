@@ -58358,16 +58358,22 @@ export interface components {
         };
         UpdateActivityStatsSettingsRequest: {
             topParticipantsVisibleToMembers: boolean;
-            /** Format: int64 */
-            version?: number;
+            /**
+             * Format: int64
+             * @description 読み取った版。設定行が未作成（新規作成）なら null
+             */
+            version?: number | null;
         };
         ActivityStatsSettingsResponse: {
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
             topParticipantsVisibleToMembers?: boolean;
-            /** Format: int64 */
-            version?: number;
+            /**
+             * Format: int64
+             * @description 楽観ロックの版。設定行が未作成なら null
+             */
+            version?: number | null;
         };
         ApiResponseActivityStatsSettingsResponse: {
             data?: components["schemas"]["ActivityStatsSettingsResponse"];
@@ -87265,7 +87271,8 @@ export interface components {
             data?: components["schemas"]["ActivityCommentResponse"][];
         };
         ActivityStatsResponse: {
-            averageParticipants?: number;
+            /** @description 平均参加人数（小数 1 桁）。対象 0 件なら null */
+            averageParticipants?: number | null;
             byPeriod?: components["schemas"]["PeriodCount"][];
             byTemplate?: components["schemas"]["TemplateCount"][];
             /** Format: date */
@@ -87276,7 +87283,8 @@ export interface components {
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
-            topParticipants?: components["schemas"]["TopParticipant"][];
+            /** @description 上位参加者。この閲覧者に見せない場合は null（空配列と区別する） */
+            topParticipants?: components["schemas"]["TopParticipant"][] | null;
             topParticipantsVisible?: boolean;
             /** Format: int64 */
             totalActivities?: number;
@@ -87300,16 +87308,24 @@ export interface components {
         TemplateCount: {
             /** Format: int64 */
             count?: number;
-            /** Format: int64 */
-            templateId?: number;
-            templateName?: string;
+            /**
+             * Format: int64
+             * @description テンプレート ID。テンプレート無し（別スコープのテンプレートを含む）は null
+             */
+            templateId?: number | null;
+            /** @description テンプレート名。テンプレート無しは null */
+            templateName?: string | null;
         };
         TopParticipant: {
-            displayName?: string;
+            /** @description 表示名。退会受付済みは null */
+            displayName?: string | null;
             /** Format: int64 */
             participationCount?: number;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 利用者 ID。退会受付済みは null
+             */
+            userId?: number | null;
         };
         ActivityFieldStatsResponse: {
             aggregation?: components["schemas"]["Aggregation"];

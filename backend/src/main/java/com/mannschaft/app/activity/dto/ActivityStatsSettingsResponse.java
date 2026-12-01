@@ -1,5 +1,6 @@
 package com.mannschaft.app.activity.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
@@ -13,5 +14,6 @@ public class ActivityStatsSettingsResponse {
     private final String scopeType;
     private final Long scopeId;
     private final boolean topParticipantsVisibleToMembers;
+    @Schema(types = {"integer", "null"}, format = "int64", description = "楽観ロックの版。設定行が未作成なら null")
     private final Long version;
 }

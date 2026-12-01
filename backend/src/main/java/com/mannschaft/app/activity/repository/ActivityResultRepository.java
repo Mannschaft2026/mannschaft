@@ -355,15 +355,22 @@ public interface ActivityResultRepository extends JpaRepository<ActivityResultEn
 
     // ───────── 活動統計（F06.4 §15.2・CMP-261124-0159）。共通の述語: PUBLISHED・未削除（@SQLRestriction）・期間・任意のテンプレート ─────────
 
-    /** (1) 総数＋テンプレート別（テンプレート名も同じ 1 本で引く）。行: [templateId, templateName, count]。 */
+    /**
+     * (1) 総数＋テンプレート別（テンプレート名も同じ 1 本で引く）。行: [templateId, templateName, count]。
+     *
+     * <p>テンプレートは記録と同じスコープ（{@code scopeType}・{@code scopeId} が一致）のものだけを結合する。別スコープの
+     * テンプレートを参照する記録は「テンプレート無し」と同じ行（ID・名前とも null）に数え、別スコープのテンプレートの
+     * ID・名前を返さない（F06.4 §15.1 のスコープ境界）。</p>
+     */
     @Query("""
-            SELECT r.templateId, t.name, COUNT(r.id) FROM ActivityResultEntity r
+            SELECT t.id, t.name, COUNT(r.id) FROM ActivityResultEntity r
             LEFT JOIN ActivityTemplateEntity t ON t.id = r.templateId
+                AND t.scopeType = r.scopeType AND t.scopeId = r.scopeId
             WHERE r.scopeType = :scopeType AND r.scopeId = :scopeId
             AND r.status = com.mannschaft.app.activity.ActivityStatus.PUBLISHED
             AND r.activityDate BETWEEN :dateFrom AND :dateTo
             AND (:templateId IS NULL OR r.templateId = :templateId)
-            GROUP BY r.templateId, t.name
+            GROUP BY t.id, t.name
             """)
     List<Object[]> countStatsByTemplate(@Param("scopeType") ActivityScopeType scopeType, @Param("scopeId") Long scopeId,
             @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo, @Param("templateId") Long templateId);

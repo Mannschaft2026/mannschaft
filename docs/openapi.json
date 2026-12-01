@@ -179605,8 +179605,12 @@
             "type": "boolean"
           },
           "version": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "読み取った版。設定行が未作成（新規作成）なら null"
           }
         },
         "required": [
@@ -179627,8 +179631,12 @@
             "type": "boolean"
           },
           "version": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "楽観ロックの版。設定行が未作成なら null"
           }
         }
       },
@@ -257805,7 +257813,11 @@
         "type": "object",
         "properties": {
           "averageParticipants": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "平均参加人数（小数 1 桁）。対象 0 件なら null"
           },
           "byPeriod": {
             "type": "array",
@@ -257838,7 +257850,11 @@
             "type": "string"
           },
           "topParticipants": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "上位参加者。この閲覧者に見せない場合は null（空配列と区別する）",
             "items": {
               "$ref": "#/components/schemas/TopParticipant"
             }
@@ -257896,11 +257912,19 @@
             "format": "int64"
           },
           "templateId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "テンプレート ID。テンプレート無し（別スコープのテンプレートを含む）は null"
           },
           "templateName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "テンプレート名。テンプレート無しは null"
           }
         }
       },
@@ -257908,15 +257932,23 @@
         "type": "object",
         "properties": {
           "displayName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "表示名。退会受付済みは null"
           },
           "participationCount": {
             "type": "integer",
             "format": "int64"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "利用者 ID。退会受付済みは null"
           }
         }
       },

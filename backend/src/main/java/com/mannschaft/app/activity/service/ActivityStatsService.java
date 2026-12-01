@@ -10,7 +10,6 @@ import com.mannschaft.app.activity.entity.ActivityTemplateFieldEntity;
 import com.mannschaft.app.activity.repository.ActivityParticipantRepository;
 import com.mannschaft.app.activity.repository.ActivityResultRepository;
 import com.mannschaft.app.activity.repository.ActivityTemplateFieldRepository;
-import com.mannschaft.app.activity.repository.ActivityTemplateRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
@@ -35,7 +34,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * 活動記録統計サービス。統計・集計・CSVエクスポートを担当する。
@@ -47,8 +45,8 @@ public class ActivityStatsService {
 
     private final ActivityResultRepository resultRepository;
     private final ActivityTemplateFieldRepository fieldRepository;
-    private final ActivityTemplateRepository templateRepository;
     private final ActivityParticipantRepository participantRepository;
+    private final ActivityStatsAggregator aggregator;
     private final NameResolverService nameResolverService;
     private final TeamTimezoneResolver teamTimezoneResolver;
     private final Clock clock;
@@ -65,10 +63,11 @@ public class ActivityStatsService {
      * 問い合わせは (1) 総数＋テンプレート別 (2) 活動日別 (3) 延べ・実人数 (4) 上位参加者 (5) 名前の一括解決 の最大 5 本で、
      * 記録件数・参加者数に比例しない。どの問い合わせの失敗も握りつぶさず伝播させる（部分集計を返さない）。</p>
      *
-     * <p><b>トランザクションを張らない理由</b>: 既定期間の「今日」（チームのタイムゾーン）と上位参加者の名前は、共通基盤の
-     * {@code TeamTimezoneResolver}・{@code NameResolverService} を通じて team / auth ドメインの表を読む。活動ドメインの
-     * {@code @Transactional} をここに張るとドメインをまたぐトランザクション入口になる（CLAUDE.md 原則 5・番人 D-3T）。
-     * 各問い合わせは読み取りだけで、それぞれのリポジトリ呼び出しの読み取りトランザクションで実行する。</p>
+     * <p><b>トランザクションの分け方</b>: (1)〜(4) は活動ドメインの表だけを読むので、{@link ActivityStatsAggregator#read} の
+     * 1 つの読み取りトランザクション（同じスナップショット）にまとめ、総数・推移・平均が同じ時点の数字になるようにする。
+     * 既定期間の「今日」（チームのタイムゾーン）と (5) 上位参加者の名前は、共通基盤の {@code TeamTimezoneResolver}・
+     * {@code NameResolverService} を通じて team / auth ドメインの表を読むため、このメソッドではトランザクションを張らず
+     * その外で解決する（ドメインをまたぐトランザクション入口を作らない。CLAUDE.md 原則 5・番人 D-3T）。</p>
      *
      * @param topParticipantsVisible この閲覧者に上位参加者を見せるか（false なら (4)(5) を実行せず {@code topParticipants=null}）
      */
@@ -79,15 +78,14 @@ public class ActivityStatsService {
         LocalDate to = dateTo != null ? dateTo : today(scopeType, scopeId);
         LocalDate from = dateFrom != null ? dateFrom : to.minusMonths(11).withDayOfMonth(1);
         validateRange(from, to);
-        if (templateId != null) {
-            requireTemplateInScope(scopeType, scopeId, templateId);
-        }
+
+        ActivityStatsAggregator.Snapshot snapshot = aggregator.read(scopeType, scopeId, from, to, templateId,
+                topParticipantsVisible ? TOP_PARTICIPANTS_LIMIT : 0);
 
         // (1) 総数＋テンプレート別
-        List<Object[]> templateRows = resultRepository.countStatsByTemplate(scopeType, scopeId, from, to, templateId);
         long totalActivities = 0;
         List<ActivityStatsResponse.TemplateCount> byTemplate = new ArrayList<>();
-        for (Object[] row : templateRows) {
+        for (Object[] row : snapshot.templateRows()) {
             long count = ((Number) row[2]).longValue();
             totalActivities += count;
             byTemplate.add(new ActivityStatsResponse.TemplateCount((Long) row[0], (String) row[1], count));
@@ -101,7 +99,7 @@ public class ActivityStatsService {
         for (LocalDate start = unit.bucketStart(from); !start.isAfter(to); start = unit.next(start)) {
             buckets.put(start, new long[2]);
         }
-        for (Object[] row : resultRepository.countStatsByActivityDate(scopeType, scopeId, from, to, templateId)) {
+        for (Object[] row : snapshot.dateRows()) {
             long[] bucket = buckets.get(unit.bucketStart((LocalDate) row[0]));
             bucket[0] += ((Number) row[1]).longValue();
             bucket[1] += ((Number) row[2]).longValue();
@@ -112,17 +110,16 @@ public class ActivityStatsService {
                 .toList();
 
         // (3) 延べ・実人数
-        List<Object[]> participantRows = participantRepository.countStatsParticipants(
-                scopeType, scopeId, from, to, templateId);
+        List<Object[]> participantRows = snapshot.participantRows();
         Object[] participantRow = participantRows.isEmpty() ? new Object[]{0L, 0L} : participantRows.get(0);
         long totalParticipations = participantRow[0] == null ? 0 : ((Number) participantRow[0]).longValue();
         long uniqueParticipants = participantRow[1] == null ? 0 : ((Number) participantRow[1]).longValue();
         BigDecimal average = totalActivities == 0 ? null
                 : BigDecimal.valueOf(totalParticipations).divide(BigDecimal.valueOf(totalActivities), 1, RoundingMode.HALF_UP);
 
-        // (4)(5) 上位参加者と名前の一括解決（見せない閲覧者には実行しない）
+        // (4)(5) 上位参加者と名前の一括解決（見せない閲覧者には実行しない）。名前の解決はトランザクションの外
         List<ActivityStatsResponse.TopParticipant> topParticipants = topParticipantsVisible
-                ? topParticipants(scopeType, scopeId, from, to, templateId) : null;
+                ? topParticipants(snapshot.topRows()) : null;
 
         return ActivityStatsResponse.builder()
                 .scopeType(scopeType.name())
@@ -141,10 +138,7 @@ public class ActivityStatsService {
                 .build();
     }
 
-    private List<ActivityStatsResponse.TopParticipant> topParticipants(ActivityScopeType scopeType, Long scopeId,
-            LocalDate from, LocalDate to, Long templateId) {
-        List<Object[]> rows = participantRepository.findStatsTopParticipants(scopeType, scopeId, from, to, templateId,
-                PageRequest.of(0, TOP_PARTICIPANTS_LIMIT));
+    private List<ActivityStatsResponse.TopParticipant> topParticipants(List<Object[]> rows) {
         List<Long> userIds = rows.stream().map(r -> (Long) r[0]).toList();
         // 退会受付済み（匿名化済み）の利用者は名前解決の結果に現れない（users の論理削除）。userId も伏せる
         Map<Long, String> names = userIds.isEmpty() ? Map.of() : nameResolverService.resolveUserFullNames(userIds);
@@ -176,13 +170,6 @@ public class ActivityStatsService {
         return LocalDate.now(clock.withZone(zone));
     }
 
-    /** テンプレートがこのスコープのものであること（他スコープは存在しない ID と同一の 404 ACTIVITY_002）。 */
-    private void requireTemplateInScope(ActivityScopeType scopeType, Long scopeId, Long templateId) {
-        templateRepository.findById(templateId)
-                .filter(t -> t.getScopeType() == scopeType && Objects.equals(t.getScopeId(), scopeId))
-                .orElseThrow(() -> new BusinessException(ActivityErrorCode.TEMPLATE_NOT_FOUND));
-    }
-
     /**
      * カスタムフィールドの集計データを取得する。
      */
@@ -196,7 +183,7 @@ public class ActivityStatsService {
 
         // CMP-261124-0159 F06.4 §15.4: template がこのスコープのものであることを、フィールド定義を読む前に確かめる。
         // 他スコープのテンプレートは存在しない ID と同一の 404（ACTIVITY_002）にする（存在とフィールド名を漏らさない）
-        requireTemplateInScope(scopeType, scopeId, templateId);
+        aggregator.requireTemplateInScope(scopeType, scopeId, templateId);
 
         // フィールド定義の取得
         ActivityTemplateFieldEntity field = fieldRepository.findByTemplateIdAndFieldKey(templateId, fieldKey)

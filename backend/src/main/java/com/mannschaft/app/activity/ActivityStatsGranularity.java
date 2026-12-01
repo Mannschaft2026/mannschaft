@@ -19,10 +19,11 @@ public enum ActivityStatsGranularity {
     private static final DateTimeFormatter YEAR_MONTH = DateTimeFormatter.ofPattern("yyyy-MM", Locale.ROOT);
 
     /**
-     * クエリパラメータから解釈する。省略時は {@link #MONTH}。不正値は 400 {@code COMMON_001}。
+     * クエリパラメータから解釈する。省略（{@code null}）時だけ {@link #MONTH}。空文字・空白だけを含め、明示された列挙外の
+     * 値は 400 {@code COMMON_001}（入力ミスを既定値で黙って通さない）。
      */
     public static ActivityStatsGranularity parse(String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null) {
             return MONTH;
         }
         for (ActivityStatsGranularity value : values()) {

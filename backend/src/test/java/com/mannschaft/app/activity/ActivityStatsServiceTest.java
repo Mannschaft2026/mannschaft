@@ -5,6 +5,7 @@ import com.mannschaft.app.activity.repository.ActivityParticipantRepository;
 import com.mannschaft.app.activity.repository.ActivityResultRepository;
 import com.mannschaft.app.activity.repository.ActivityTemplateFieldRepository;
 import com.mannschaft.app.activity.repository.ActivityTemplateRepository;
+import com.mannschaft.app.activity.service.ActivityStatsAggregator;
 import com.mannschaft.app.activity.service.ActivityStatsService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -15,7 +16,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -41,12 +41,20 @@ class ActivityStatsServiceTest {
     @Mock private ActivityTemplateRepository templateRepository;
     @Mock private ActivityParticipantRepository participantRepository;
 
-    @InjectMocks
     private ActivityStatsService service;
 
     @Mock private NameResolverService nameResolverService;
     @Mock private TeamTimezoneResolver teamTimezoneResolver;
     @Spy private Clock clock = Clock.fixed(Instant.parse("2026-11-24T15:30:00Z"), ZoneOffset.UTC);
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        // 集計（活動ドメインの表）は同じスナップショットで読む別 Bean に寄せた。実物にリポジトリのモックを渡して組む
+        ActivityStatsAggregator aggregator = new ActivityStatsAggregator(resultRepository, templateRepository,
+                participantRepository);
+        service = new ActivityStatsService(resultRepository, fieldRepository, participantRepository, aggregator,
+                nameResolverService, teamTimezoneResolver, clock);
+    }
 
     private static final LocalDate FROM = LocalDate.of(2026, 3, 1);
     private static final LocalDate TO = LocalDate.of(2026, 3, 31);
@@ -173,6 +181,91 @@ class ActivityStatsServiceTest {
             assertThatThrownBy(() -> service.getStats(ActivityScopeType.TEAM, 1L, null, FROM, TO, "DAY", false))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo("COMMON_001"));
+        }
+    }
+
+    @Nested
+    @DisplayName("集計単位の入力契約（F06.4 §15.2）")
+    class GranularityContract {
+
+        @Test
+        @DisplayName("省略（null）だけ MONTH。空文字・空白だけ・小文字は COMMON_001")
+        void 省略だけが既定() {
+            assertThat(ActivityStatsGranularity.parse(null)).isEqualTo(ActivityStatsGranularity.MONTH);
+            for (String raw : List.of("", " ", "\t", "month", "DAY")) {
+                assertThatThrownBy(() -> ActivityStatsGranularity.parse(raw))
+                        .as("granularity=[%s]", raw)
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                                .isEqualTo("COMMON_001"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("同じスナップショットで集計する（検分指摘）")
+    class SameSnapshot {
+
+        @Test
+        @DisplayName("集計 (1)〜(4) は ActivityStatsAggregator#read の 1 回の呼び出しで読み、名前解決とタイムゾーンはその外")
+        void 集計は1回のトランザクション() {
+            ActivityStatsAggregator aggregator = org.mockito.Mockito.mock(ActivityStatsAggregator.class);
+            ActivityStatsService target = new ActivityStatsService(resultRepository, fieldRepository,
+                    participantRepository, aggregator, nameResolverService, teamTimezoneResolver, clock);
+            java.util.List<Object[]> templates = new java.util.ArrayList<>();
+            templates.add(new Object[]{null, null, 2L});
+            java.util.List<Object[]> dates = new java.util.ArrayList<>();
+            dates.add(new Object[]{FROM.plusDays(1), 2L, 3L});
+            java.util.List<Object[]> participants = new java.util.ArrayList<>();
+            participants.add(new Object[]{3L, 2L});
+            java.util.List<Object[]> top = new java.util.ArrayList<>();
+            top.add(new Object[]{10L, 2L});
+            given(aggregator.read(ActivityScopeType.TEAM, 1L, FROM, TO, null, 10))
+                    .willReturn(new ActivityStatsAggregator.Snapshot(templates, dates, participants, top));
+            given(nameResolverService.resolveUserFullNames(List.of(10L))).willReturn(java.util.Map.of(10L, "田中"));
+
+            ActivityStatsResponse result = target.getStats(ActivityScopeType.TEAM, 1L, null, FROM, TO, null, true);
+
+            org.mockito.Mockito.verify(aggregator, org.mockito.Mockito.times(1))
+                    .read(ActivityScopeType.TEAM, 1L, FROM, TO, null, 10);
+            org.mockito.Mockito.verifyNoInteractions(resultRepository, participantRepository);
+            assertThat(result.getTotalActivities()).isEqualTo(2);
+            assertThat(result.getByPeriod().stream().mapToLong(ActivityStatsResponse.PeriodCount::getCount).sum())
+                    .isEqualTo(result.getTotalActivities());
+            assertThat(result.getAverageParticipants()).isEqualByComparingTo("1.5");
+            assertThat(result.getTopParticipants()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("上位参加者を見せない閲覧者には (4) を読ませない（topLimit=0）")
+        void 見せない閲覧者は上位を読まない() {
+            ActivityStatsAggregator aggregator = org.mockito.Mockito.mock(ActivityStatsAggregator.class);
+            ActivityStatsService target = new ActivityStatsService(resultRepository, fieldRepository,
+                    participantRepository, aggregator, nameResolverService, teamTimezoneResolver, clock);
+            given(aggregator.read(ActivityScopeType.TEAM, 1L, FROM, TO, null, 0))
+                    .willReturn(new ActivityStatsAggregator.Snapshot(List.of(), List.of(), List.of(), null));
+
+            ActivityStatsResponse result = target.getStats(ActivityScopeType.TEAM, 1L, null, FROM, TO, null, false);
+
+            assertThat(result.getTopParticipants()).isNull();
+            org.mockito.Mockito.verifyNoInteractions(nameResolverService);
+        }
+
+        @Test
+        @DisplayName("ActivityStatsAggregator#read は読み取り専用・REPEATABLE READ のトランザクション、getStats 自体はトランザクションを張らない")
+        void トランザクション境界() throws Exception {
+            java.lang.reflect.Method read = ActivityStatsAggregator.class.getMethod("read", ActivityScopeType.class,
+                    Long.class, LocalDate.class, LocalDate.class, Long.class, int.class);
+            org.springframework.transaction.annotation.Transactional tx =
+                    read.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+            assertThat(tx).isNotNull();
+            assertThat(tx.readOnly()).isTrue();
+            assertThat(tx.isolation()).isEqualTo(org.springframework.transaction.annotation.Isolation.REPEATABLE_READ);
+            java.lang.reflect.Method getStats = ActivityStatsService.class.getMethod("getStats", ActivityScopeType.class,
+                    Long.class, Long.class, LocalDate.class, LocalDate.class, String.class, boolean.class);
+            assertThat(getStats.getAnnotation(org.springframework.transaction.annotation.Transactional.class)).isNull();
+            assertThat(ActivityStatsService.class
+                    .getAnnotation(org.springframework.transaction.annotation.Transactional.class)).isNull();
         }
     }
 
