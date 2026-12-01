@@ -140880,6 +140880,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMessageResponse"];
                 };
             };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     beginRegister: {
@@ -140899,6 +140906,13 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseWebAuthnRegisterBeginResponse"];
                 };
+            };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -155353,6 +155367,13 @@ export interface operations {
         responses: {
             /** @description 削除成功 */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

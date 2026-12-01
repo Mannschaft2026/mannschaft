@@ -83,6 +83,9 @@ public class AuthWebAuthnController {
     @PostMapping("/register/begin")
     @Operation(summary = "WebAuthn登録開始")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "チャレンジ生成成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "403", description = "再認証が必要または期限切れ（AUTH_087）",
+            content = @io.swagger.v3.oas.annotations.media.Content)
     public ResponseEntity<ApiResponse<WebAuthnRegisterBeginResponse>> beginRegister() {
 
         Long userId = SecurityUtils.getCurrentUserId();
@@ -104,6 +107,9 @@ public class AuthWebAuthnController {
     @PostMapping("/register/complete")
     @Operation(summary = "WebAuthn登録完了")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "資格情報登録成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "403", description = "再認証が必要または期限切れ（AUTH_087）",
+            content = @io.swagger.v3.oas.annotations.media.Content)
     public ResponseEntity<ApiResponse<MessageResponse>> completeRegister(
             @Valid @RequestBody WebAuthnRegisterCompleteRequest req) {
 
@@ -363,6 +369,9 @@ public class AuthWebAuthnController {
     @DeleteMapping("/credentials/{id}")
     @Operation(summary = "WebAuthn資格情報削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "403", description = "再認証が必要または期限切れ（AUTH_087）",
+            content = @io.swagger.v3.oas.annotations.media.Content)
     public ResponseEntity<Void> deleteCredential(@PathVariable Long id) {
 
         Long userId = SecurityUtils.getCurrentUserId();

@@ -8,8 +8,7 @@ import { describe, expect, it } from 'vitest'
  * 戦役A「パスキー再認証（CMP-261021-1339 → 1338）」FE 文言の試練（6 言語）。
  *
  * 検証観点:
- *   A6: UV（生体・PIN）に対応しない端末では提示モードを開けない旨を、汎用の「認証に失敗しました」とは別の文言で出す
- *       → wallet.presentation.uv_unavailable
+ *   B8: パスキー未対応ブラウザで登録できない旨を設定画面で案内する
  *   B9: パスキー登録・削除の前に挟む再認証ダイアログの文言（手段は BE の reauthenticate-method で自動選択）
  *       → settings.security.webauthn.reauth.{title,description,password_label,otp_label,submit,failed}
  *
@@ -32,7 +31,6 @@ function lookup(dict: Record<string, unknown>, path: string): unknown {
 }
 
 const KEYS: Array<{ ac: string, file: string, path: string }> = [
-  { ac: 'A6', file: 'wallet.json', path: 'wallet.presentation.uv_unavailable' },
   ...['title', 'description', 'password_label', 'otp_label', 'submit', 'failed', 'retry_button', 'leftover_passkey'].map(leaf => ({
     ac: 'B9', file: 'settings.json', path: `settings.security.webauthn.reauth.${leaf}`,
   })),
@@ -57,12 +55,4 @@ describe('パスキー再認証の文言（6 言語）', () => {
     })
   }
 
-  it('A6: UV 非対応の文言は汎用の認証失敗文言と別物である', () => {
-    for (const locale of LOCALES) {
-      const dict = load(locale, 'wallet.json')
-      expect(typeof lookup(dict, 'wallet.presentation.uv_unavailable'), locale).toBe('string')
-      expect(lookup(dict, 'wallet.presentation.uv_unavailable'))
-        .not.toBe(lookup(dict, 'wallet.presentation.biometric_failed'))
-    }
-  })
 })

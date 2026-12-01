@@ -80,12 +80,34 @@ export function usePasskeyManageReauth() {
     }
   }
 
+  /**
+   * フォームを開いた後に別セッションで手段が変わった場合だけ、次の明示操作へ最新値を渡す。
+   * 取得不能・同じ手段は、誤パスワード等の通常の再入力を邪魔しない。
+   */
+  async function refreshMethodIfChanged(method: PasskeyManageReauthMethod): Promise<boolean> {
+    try {
+      const fresh = (await authApi.getPasskeyManageReauthMethod()).data.method
+      if (!fresh) return false
+      cachedMethod = fresh
+      return fresh !== method
+    }
+    catch {
+      return false
+    }
+  }
+
   /** パスキーで再認証する。成功でなければ理由を利用者へ見せる（キャンセルは黙って中断）。 */
   async function reauthenticateByPasskey(): Promise<boolean> {
     const result = await reauthenticateWithPasskey('PASSKEY_MANAGE')
     if (result === 'ok') return true
     if (result === 'uv_unavailable') notification.error(t('settings.security.webauthn.reauth.uv_unavailable'))
-    else if (result === 'failed') notification.error(t('settings.security.webauthn.reauth.passkey_failed'))
+    else if (result === 'failed') {
+      notification.error(t('settings.security.webauthn.reauth.passkey_failed'))
+      // 他セッションで最後のパスキーが削除されると、画面表示時の PASSKEY 先読みは古くなる。
+      // ここでは get を再実行せず、次の通常の利用者操作だけを最新手段へ導く。
+      cachedMethod = undefined
+      await prefetchMethod()
+    }
     return false
   }
 
@@ -140,6 +162,14 @@ export function usePasskeyManageReauth() {
       settle(true)
     }
     catch (e) {
+      if (parseApiError(e).code === ERROR_REAUTH_FAILED
+          && await refreshMethodIfChanged(dialogMethod.value)) {
+        // 現在のフォームはサーバー側の要求と不整合。WebAuthn をここで自動起動せず、次の押下を待つ。
+        dialogVisible.value = false
+        errorMessage.value = ''
+        settle(false)
+        return
+      }
       // 握りつぶさず、ダイアログ内に理由を出して再入力させる（ダイアログは開いたまま）
       errorMessage.value = describeFailure(e)
     }

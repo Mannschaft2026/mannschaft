@@ -74,6 +74,29 @@ describe('usePasskeyManageReauth', () => {
     expect(notificationMock.error).not.toHaveBeenCalled()
   })
 
+  it('別セッションで最後のパスキーが削除された古い PASSKEY 手段は、失敗後に一度だけ更新し次の押下で PASSWORD を使う', async () => {
+    let methodCalls = 0
+    apiMock.mockImplementation(async (url: string) => {
+      if (url === METHOD_URL) return { data: { method: ++methodCalls === 1 ? 'PASSKEY' : 'PASSWORD' } }
+      return { data: { verifiedUntil: '2026-11-25T03:05:00Z' } }
+    })
+    passkeyReauthMock.mockResolvedValue('failed')
+    const reauth = usePasskeyManageReauth()
+
+    // 先読みした古い手段は今回の操作では自動再試行しない。
+    expect(await reauth.ensureReauthenticated()).toBe(false)
+    expect(passkeyReauthMock).toHaveBeenCalledTimes(1)
+    expect(methodCalls).toBe(2)
+
+    // 次の明示操作は、更新済みのパスワード手段を表示する。
+    const next = reauth.ensureReauthenticated()
+    await flushPromises()
+    expect(reauth.dialogMethod.value).toBe('PASSWORD')
+    expect(passkeyReauthMock).toHaveBeenCalledTimes(1)
+    reauth.onDialogVisibleChange(false)
+    expect(await next).toBe(false)
+  })
+
   it('PASSWORD: ダイアログを開き、送信の成功で再認証が完了する（ダイアログは閉じる）', async () => {
     respondWithMethod('PASSWORD')
     const reauth = usePasskeyManageReauth()
@@ -109,6 +132,29 @@ describe('usePasskeyManageReauth', () => {
     await reauth.submit({ currentPassword: 'right' })
     expect(await done).toBe(true)
     expect(reauth.errorMessage.value).toBe('')
+  })
+
+  it('別セッションでパスキーが追加された古い PASSWORD フォームは、手段変更を取得して閉じ、次の押下までWebAuthnを起動しない', async () => {
+    let methodCalls = 0
+    apiMock.mockImplementation(async (url: string) => {
+      if (url === METHOD_URL) return { data: { method: ++methodCalls === 1 ? 'PASSWORD' : 'PASSKEY' } }
+      if (url === FACTOR_URL) throw apiError(400, 'AUTH_080')
+      return { data: {} }
+    })
+    passkeyReauthMock.mockResolvedValue('cancelled')
+    const reauth = usePasskeyManageReauth()
+    const done = reauth.ensureReauthenticated()
+    await flushPromises()
+
+    await reauth.submit({ currentPassword: 'pw' })
+    expect(await done).toBe(false)
+    expect(reauth.dialogVisible.value).toBe(false)
+    expect(passkeyReauthMock).not.toHaveBeenCalled()
+    expect(methodCalls).toBe(2)
+
+    // 新しい手段は次の利用者操作でだけ開始する。
+    expect(await reauth.ensureReauthenticated()).toBe(false)
+    expect(passkeyReauthMock).toHaveBeenCalledWith('PASSKEY_MANAGE')
   })
 
   it('AUTH_044（429）: レート制限は 2FA 設定と同じ文言で見せる', async () => {

@@ -120,7 +120,7 @@ describe('usePasskeyReauth のエラー分類（A6: キャンセルを UV 不可
     expect(await usePasskeyReauth().reauthenticateWithPasskey('PASSKEY_MANAGE')).toBe('uv_unavailable')
   })
 
-  it('BE の AUTH_024（UV 不足の assertion）は uv_unavailable', async () => {
+  it('complete API の一般的な AUTH_024 は uv_unavailable と推測せず failed', async () => {
     credentialsGet.mockResolvedValue(new FakePublicKeyCredential({
       authenticatorData: new Uint8Array(37).buffer,
       clientDataJSON: new Uint8Array([123, 125]).buffer,
@@ -133,7 +133,7 @@ describe('usePasskeyReauth のエラー分類（A6: キャンセルを UV 不可
       throw { response: { status: 400, headers: { get: () => null } }, data: { error: { code: 'AUTH_024' } } }
     })
 
-    expect(await usePasskeyReauth().reauthenticateWithPasskey('PASSKEY_MANAGE')).toBe('uv_unavailable')
+    expect(await usePasskeyReauth().reauthenticateWithPasskey('PASSKEY_MANAGE')).toBe('failed')
   })
 
   it('WebAuthn API 自体が無い環境は uv_unavailable', async () => {
@@ -165,7 +165,7 @@ describe('useWebAuthnRegister（パスキー登録）', () => {
   })
 
   it('開始 API の AUTH_024 は UV 不可と誤分類せず、WebAuthn を呼び出さない', async () => {
-    api.mockRejectedValueOnce({ data: { error: { code: 'AUTH_024' } } })
+    mockApi.mockRejectedValueOnce({ data: { error: { code: 'AUTH_024' } } })
     const gate = useBiometricGate()
 
     expect(await gate.verifyBiometric()).toBe(false)
