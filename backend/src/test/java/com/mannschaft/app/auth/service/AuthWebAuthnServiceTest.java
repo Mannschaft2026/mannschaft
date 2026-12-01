@@ -594,7 +594,8 @@ class AuthWebAuthnServiceTest {
             verify(valueOperations).set(keyCaptor.capture(), anyString(), anyLong(), any());
             assertThat(keyCaptor.getValue())
                     .startsWith("mannschaft:auth:webauthn_reauth_challenge:")
-                    .contains(String.valueOf(TEST_USER_ID));
+                    .contains(String.valueOf(TEST_USER_ID))
+                    .contains(TEST_SESSION);
         }
 
         @Test
