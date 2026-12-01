@@ -40,6 +40,9 @@ const api = useApi()
 const { completeLogin } = useLoginSession()
 const { getGoogleAuthUrl } = useAuthApi()
 const notification = useNotification()
+// 未確認（AUTH_002）でログインできなかったとき、画面から確認メールを再送できるようにする（CMP-261105-0347）
+const { resend: resendVerification, resending: resendingVerification, cooldownSeconds: resendCooldown } = useResendVerificationEmail()
+const emailUnverified = ref(false)
 const route = useRoute()
 const { t } = useI18n()
 
@@ -121,6 +124,7 @@ async function handleLogin() {
   if (passwordPending || passkeyLoading.value || googleLoading.value) return
   passwordPending = true
   loading.value = true
+  emailUnverified.value = false
   // 遷移先。ログイン処理が成功した経路でのみ設定し、実際の遷移は try/catch の外で行う。
   // try の中で navigateTo すると、遷移側の失敗を catch が拾って
   // 「メールアドレスまたはパスワードが不一致」という誤った文言を出してしまうため。
@@ -153,7 +157,8 @@ async function handleLogin() {
       // アカウントロック（5回失敗で30分ロック）
       notification.error(t('auth.login.account_locked'), t('auth.login.account_locked_detail'))
     } else if (code === 'AUTH_002') {
-      // メール未確認
+      // メール未確認。画面内に再送の導線を出す
+      emailUnverified.value = true
       notification.error(
         t('auth.login.email_not_verified'),
         t('auth.login.email_not_verified_detail'),
@@ -226,6 +231,28 @@ async function handleLogin() {
       >
         <i class="pi pi-exclamation-triangle mt-0.5 shrink-0 text-amber-500 dark:text-amber-400" />
         <span>{{ oauthConflictMessage }}</span>
+      </div>
+
+      <!-- 未確認（AUTH_002）: 確認メールの再送導線。再送は連打ガード付きで、存在有無は応答に出ない -->
+      <div
+        v-if="emailUnverified"
+        class="flex flex-col items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+        role="alert"
+        data-resend-verification
+      >
+        <span>{{ t('auth.login.resend_verification_hint') }}</span>
+        <Button
+          type="button"
+          :label="resendCooldown > 0 ? t('auth.verify_email.resend_cooldown', { seconds: resendCooldown }) : t('auth.login.resend_verification')"
+          icon="pi pi-envelope"
+          severity="secondary"
+          outlined
+          class="min-h-11"
+          :loading="resendingVerification"
+          :disabled="resendCooldown > 0 || !email.trim()"
+          data-resend-verification-button
+          @click="resendVerification(email)"
+        />
       </div>
 
       <div class="flex flex-col gap-2">
