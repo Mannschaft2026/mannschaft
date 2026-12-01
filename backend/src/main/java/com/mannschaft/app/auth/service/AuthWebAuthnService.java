@@ -1,6 +1,7 @@
 package com.mannschaft.app.auth.service;
 
 import com.mannschaft.app.auth.AuthErrorCode;
+import com.mannschaft.app.auth.ReauthPurpose;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.entity.WebAuthnCredentialEntity;
@@ -45,6 +46,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -470,6 +473,14 @@ public class AuthWebAuthnService {
      */
     @Transactional
     public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(Long userId) {
+        return beginReauthenticate(userId, ReauthPurpose.POINTCARD_PRESENT);
+    }
+
+    @Transactional
+    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(Long userId, ReauthPurpose purpose) {
+        if (purpose != ReauthPurpose.POINTCARD_PRESENT) {
+            throw new BusinessException(AuthErrorCode.AUTH_024);
+        }
         UserEntity user = findUserOrThrow(userId);
 
         // 登録済み credential が無いとそもそも再認証できない。明確に AUTH_024 で失敗させる。
@@ -484,7 +495,8 @@ public class AuthWebAuthnService {
 
         String challenge = generateChallenge();
         String challengeKey = REAUTH_CHALLENGE_KEY_PREFIX + userId;
-        redisTemplate.opsForValue().set(challengeKey, challenge, CHALLENGE_TTL_MINUTES, TimeUnit.MINUTES);
+        redisTemplate.opsForValue().set(challengeKey, purpose.name() + ":" + challenge,
+                CHALLENGE_TTL_MINUTES, TimeUnit.MINUTES);
 
         WebAuthnReauthenticateBeginResponse response = new WebAuthnReauthenticateBeginResponse(
                 challenge, rpId, allowCredentials, userId, 60_000L);
@@ -512,17 +524,12 @@ public class AuthWebAuthnService {
     @SuppressWarnings("deprecation")
     @Transactional
     public ApiResponse<WebAuthnReauthenticateCompleteResponse> completeReauthenticate(
-            Long userId, WebAuthnReauthenticateCompleteRequest req) {
-
-        // 1. チャレンジ取得・即時削除（再生攻撃防止）
-        String challengeKey = REAUTH_CHALLENGE_KEY_PREFIX + userId;
-        String storedChallenge = redisTemplate.opsForValue().get(challengeKey);
-        if (storedChallenge == null) {
-            throw new BusinessException(AuthErrorCode.AUTH_027);
+            Long userId, String sessionHash, WebAuthnReauthenticateCompleteRequest req) {
+        if (sessionHash == null || sessionHash.isBlank()) {
+            throw new BusinessException(AuthErrorCode.AUTH_024);
         }
-        redisTemplate.delete(challengeKey);
 
-        // 2. credential_id 検索 + 所有者確認
+        // 1. credential_id 検索 + 所有者確認。無関係な credential では challenge を消費させない。
         WebAuthnCredentialEntity credential = webAuthnCredentialRepository
                 .findByCredentialId(req.getCredentialId())
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_024));
@@ -531,7 +538,23 @@ public class AuthWebAuthnService {
             throw new BusinessException(AuthErrorCode.AUTH_024);
         }
 
+        // 2. challenge を原子的に 1 回だけ消費し、用途を復元する。
+        String stored = redisTemplate.opsForValue().getAndDelete(REAUTH_CHALLENGE_KEY_PREFIX + userId);
+        if (stored == null) {
+            throw new BusinessException(AuthErrorCode.AUTH_027);
+        }
+        int separator = stored.indexOf(':');
+        ReauthPurpose purpose;
+        String storedChallenge;
+        try {
+            purpose = ReauthPurpose.valueOf(stored.substring(0, separator));
+            storedChallenge = stored.substring(separator + 1);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
+            throw new BusinessException(AuthErrorCode.AUTH_027, e);
+        }
+
         // 3. WebAuthn4J 署名検証
+        long verifiedSignCount;
         try {
             byte[] credentialIdBytes = Base64.getUrlDecoder().decode(req.getCredentialId());
             byte[] authenticatorData = Base64.getUrlDecoder().decode(req.getAuthenticatorData());
@@ -564,32 +587,32 @@ public class AuthWebAuthnService {
                             null, credential.getSignCount());
 
             AuthenticationParameters authenticationParameters = new AuthenticationParameters(
-                    serverProperty, authenticator, null, false, false);
+                    serverProperty, authenticator, null, true, true);
 
             AuthenticationData authenticationData = webAuthnManager.parse(authenticationRequest);
             webAuthnManager.validate(authenticationData, authenticationParameters);
-        } catch (DataConversionException | VerificationException e) {
+            verifiedSignCount = authenticationData.getAuthenticatorData().getSignCount();
+        } catch (DataConversionException | VerificationException | IllegalArgumentException e) {
             log.warn("WebAuthn 再認証署名検証失敗: userId={}, credentialId={}",
                     userId, req.getCredentialId(), e);
             throw new BusinessException(AuthErrorCode.AUTH_024, e);
         }
 
         // 4. sign_count 増分検証
-        if (req.getSignCount() <= credential.getSignCount()) {
+        if ((verifiedSignCount != 0 || credential.getSignCount() != 0)
+                && verifiedSignCount <= credential.getSignCount()) {
             throw new BusinessException(AuthErrorCode.AUTH_026);
         }
 
         // sign_count 更新 + lastUsedAt 更新（ログイン時と同じパターン）
         WebAuthnCredentialEntity updated = credential.toBuilder()
-                .signCount(req.getSignCount())
+                .signCount(verifiedSignCount)
                 .build();
         updated.updateLastUsedAt();
         webAuthnCredentialRepository.save(updated);
 
         // 5. 再認証済みフラグを 5 分 TTL で記録
-        String verifiedKey = REAUTH_VERIFIED_KEY_PREFIX + userId;
-        redisTemplate.opsForValue().set(verifiedKey, "1",
-                REAUTH_VERIFIED_TTL_MINUTES, TimeUnit.MINUTES);
+        markReauthenticated(userId, sessionHash, purpose);
 
         OffsetDateTime verifiedUntil =
                 OffsetDateTime.now().plusMinutes(REAUTH_VERIFIED_TTL_MINUTES);
@@ -604,23 +627,30 @@ public class AuthWebAuthnService {
      * @param userId 現在のユーザー ID
      * @return フラグが Valkey に存在すれば true、なければ false
      */
-    public boolean isReauthenticatedRecently(Long userId) {
-        if (userId == null) return false;
-        String key = REAUTH_VERIFIED_KEY_PREFIX + userId;
-        Boolean exists = redisTemplate.hasKey(key);
-        return Boolean.TRUE.equals(exists);
+    public boolean consumeReauthentication(Long userId, String sessionHash, ReauthPurpose purpose) {
+        if (userId == null || sessionHash == null || sessionHash.isBlank() || purpose == null) return false;
+        return redisTemplate.opsForValue().getAndDelete(reauthenticationKey(userId, sessionHash, purpose)) != null;
     }
 
-    /**
-     * F18 提示モード追加保護のフラグを 1 回限りで消費する。
-     * 提示モード開始 API は本メソッドで即時無効化することで、同一フラグの再利用を防ぐ。
-     *
-     * @param userId 現在のユーザー ID
-     */
-    public void consumeReauthentication(Long userId) {
-        if (userId == null) return;
-        String key = REAUTH_VERIFIED_KEY_PREFIX + userId;
-        redisTemplate.delete(key);
+    /** DB 検証のトランザクションが確定した後だけ、短命の再認証結果を発行する。 */
+    private void markReauthenticated(Long userId, String sessionHash, ReauthPurpose purpose) {
+        String key = reauthenticationKey(userId, sessionHash, purpose);
+        Runnable write = () -> redisTemplate.opsForValue().set(
+                key, "1", REAUTH_VERIFIED_TTL_MINUTES, TimeUnit.MINUTES);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    write.run();
+                }
+            });
+        } else {
+            write.run();
+        }
+    }
+
+    private String reauthenticationKey(Long userId, String sessionHash, ReauthPurpose purpose) {
+        return REAUTH_VERIFIED_KEY_PREFIX + purpose.name() + ":" + userId + ":" + sessionHash;
     }
 
     // === ヘルパーメソッド ===

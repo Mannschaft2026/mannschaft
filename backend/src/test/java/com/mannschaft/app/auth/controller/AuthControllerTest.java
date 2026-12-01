@@ -387,14 +387,14 @@ class AuthControllerTest {
                     "cred-id", "auth-data", "client-data", "signature", 7L);
             var completeResponse = new com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse(
                     java.time.OffsetDateTime.now().plusMinutes(5));
-            given(authWebAuthnService.completeReauthenticate(eq(USER_ID), eq(req)))
+            given(authWebAuthnService.completeReauthenticate(eq(USER_ID), eq(null), eq(req)))
                     .willReturn(ApiResponse.of(completeResponse));
 
             ResponseEntity<ApiResponse<com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse>> response =
                     authWebAuthnController.completeReauthenticate(req);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            verify(authWebAuthnService).completeReauthenticate(USER_ID, req);
+            verify(authWebAuthnService).completeReauthenticate(USER_ID, null, req);
         }
     }
 
