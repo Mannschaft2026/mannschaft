@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1343",
+  "scope": "app",
+  "implementation": {
+    "pr": 4232,
+    "sha": "0c64408ef8817933152c3841de1e3efa446e0a14"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "未参照のMFAメールOTP要求イベントを削除し、ビルドと既存のメールOTP配送・ログ契約を維持する",
+      "tests": [
+        {
+          "name": "MfaEmailOutboxDeliveryIT の保持6件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/mfa/MfaEmailOutboxDeliveryIT.java"
+        },
+        {
+          "name": "採用コミットでのJava 21ビルドと実メール配送",
+          "evidence": "docs/evidence/CMP-261021-1343-cloud-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "PCとスマートフォンで本人のメールMFA動作を確認し、別アカウント・未認証の境界を確認する",
+      "tests": [
+        {
+          "name": "設定・ログイン・再認証と認可境界の実機",
+          "evidence": "docs/evidence/CMP-261021-1343-cloud-real.md"
+        },
+        {
+          "name": "3住民による独立した実UI探索",
+          "evidence": "docs/evidence/CMP-261021-1343-cloud-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 42245190723
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1343-independent-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1343-cloud-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1343-cloud-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -31,6 +31,25 @@
     "create": {
       "button": "Create listing"
     },
+    "received": {
+      "title": "Received applications",
+      "requests": "Your team's listings",
+      "empty": "No listings found",
+      "emptyProposals": "No applications found",
+      "proposalCount": "{count} applications",
+      "venue": "Proposed venue",
+      "status": { "PENDING": "Pending", "ACCEPTED": "Accepted", "REJECTED": "Rejected", "CANCELLED": "Cancelled", "WITHDRAWN": "Withdrawn" },
+      "accept": "Accept",
+      "reject": "Reject",
+      "cancel": "Cancel",
+      "acceptConfirmTitle": "Accept this application?",
+      "acceptConfirmBody": "Accepting this application will reject the other applications for this listing.",
+      "accepted": "Application accepted",
+      "rejected": "Application rejected",
+      "loadFailed": "Failed to load received applications",
+      "updateFailed": "Failed to update the application",
+      "notFound": "The requested listing or application was not found"
+    },
     "guide": {
       "title": "Find Matches — How to Use",
       "browse": {
