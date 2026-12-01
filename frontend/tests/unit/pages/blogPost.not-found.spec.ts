@@ -13,12 +13,12 @@ mockNuxtImport('useErrorHandler', () => () => ({ handleError: external.error }))
 mockNuxtImport('useErrorReport', () => () => ({ capture: external.report, captureQuiet: external.report }))
 
 const slug = 'private-post'
-const post: BlogPostResponse = {
+const post = {
   id: 11,
   content: { title: '本文を含む記事', slug, body: 'secret', excerpt: null, coverImageUrl: null },
   author: { id: 43, displayName: 'author', avatarUrl: null },
   tags: [], seriesId: null, seriesName: null, seriesOrder: null, scheduledAt: null,
-}
+} satisfies BlogPostResponse
 const wrappers: VueWrapper[] = []
 const stubs = {
   BackButton: true, PageLoading: true, TimelineMitayoButton: true, BlogSeriesNav: true, BlogRelatedPosts: true,
