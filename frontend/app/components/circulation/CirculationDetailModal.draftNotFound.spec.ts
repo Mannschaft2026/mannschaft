@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 /**
- * CMP-261126-2258（MC-261201-1917）: 回覧の下書きは作成者本人だけが見られる。
+ * CMP-261126-2258（MC-261201-1917 (a)）: 回覧の下書きは作成者本人と管理権限者（DEPUTY_ADMIN 以上）だけが見られる。
  *
- * 管理者を含む非著者が他人の下書き（または他テナントの回覧）を詳細で開くと、BE は不在と同一の 404 を返す。
+ * 管理権限のない非著者が他人の下書き（または他テナントの回覧）を詳細で開くと、BE は不在と同一の 404 を返す。
  * これまで非あて先は 403 で友好的な案内を出していたが、404 は「読み込みに失敗しました」のトーストだけで
  * モーダルが空のまま残っていた。404 でも「見つからないか閲覧できません」を本文に出すことを固定する。
  *
- * - AC-11: 管理者が他人の下書きを見られなくなることで壊れる画面（回覧詳細モーダル）の回帰防止
+ * - AC-11: 他人の下書きが 404 になる画面（回覧詳細モーダル）の回帰防止
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, ref } from 'vue'
@@ -77,7 +77,7 @@ describe('回覧詳細モーダル: 他人の下書き・他テナントの回�
 
     const notFound = wrapper.find('[data-testid="circulation-detail-not-found"]')
     expect(notFound.exists()).toBe(true)
-    expect(notFound.text()).toContain('下書きは作成者本人のみ')
+    expect(notFound.text()).toContain('下書きは作成者と管理者のみ')
     expect(mocks.showError).not.toHaveBeenCalled()
   })
 
