@@ -494,7 +494,7 @@ public class AuthWebAuthnService {
     /**
      * 用途付きの WebAuthn 再認証を開始する。
      *
-     * <p>認証済みユーザー本人を対象にする。チャレンジは {@code webauthn_reauth_challenge:{userId}} に
+     * <p>認証済みユーザー本人を対象にする。チャレンジはユーザーと現セッションに束縛したキーへ
      * 「用途:チャレンジ」の形で 5 分 TTL 保存し、用途をチャレンジに束ねる（A7）。AT/RT は発行しない。</p>
      *
      * @param userId  現在のユーザー ID
@@ -502,8 +502,9 @@ public class AuthWebAuthnService {
      * @return 再認証開始レスポンス
      */
     @Transactional
-    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(Long userId, ReauthPurpose purpose) {
-        if (purpose == null) {
+    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(
+            Long userId, String sessionHash, ReauthPurpose purpose) {
+        if (sessionHash == null || sessionHash.isBlank() || purpose == null) {
             throw new BusinessException(AuthErrorCode.AUTH_087);
         }
         UserEntity user = findUserOrThrow(userId);
@@ -519,7 +520,7 @@ public class AuthWebAuthnService {
                 .collect(Collectors.toList());
 
         String challenge = generateChallenge();
-        String challengeKey = REAUTH_CHALLENGE_KEY_PREFIX + userId;
+        String challengeKey = reauthChallengeKey(userId, sessionHash);
         redisTemplate.opsForValue().set(challengeKey, purpose.name() + REAUTH_CHALLENGE_SEPARATOR + challenge,
                 CHALLENGE_TTL_MINUTES, TimeUnit.MINUTES);
 
@@ -567,7 +568,7 @@ public class AuthWebAuthnService {
         }
 
         // 2. チャレンジを原子的に取得・削除（同一チャレンジの並行・再送は 1 回に限る）
-        String stored = redisTemplate.opsForValue().getAndDelete(REAUTH_CHALLENGE_KEY_PREFIX + userId);
+        String stored = redisTemplate.opsForValue().getAndDelete(reauthChallengeKey(userId, sessionHash));
         if (stored == null) {
             publishReauthFailed(userId, null);
             throw new BusinessException(AuthErrorCode.AUTH_027);
@@ -707,6 +708,13 @@ public class AuthWebAuthnService {
             throw new BusinessException(AuthErrorCode.AUTH_087);
         }
         return REAUTH_VERIFIED_KEY_PREFIX + purpose.name() + ":" + userId + ":" + sessionHash;
+    }
+
+    private static String reauthChallengeKey(Long userId, String sessionHash) {
+        if (userId == null || sessionHash == null || sessionHash.isBlank()) {
+            throw new BusinessException(AuthErrorCode.AUTH_087);
+        }
+        return REAUTH_CHALLENGE_KEY_PREFIX + userId + ":" + sessionHash;
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.mannschaft.app.auth.controller;
 
+import com.mannschaft.app.auth.ReauthPurpose;
 import com.mannschaft.app.auth.service.Auth2faService;
 import com.mannschaft.app.auth.service.AuthWebAuthnService;
 import com.mannschaft.app.auth.service.AuthTokenService;
@@ -211,9 +212,16 @@ public class AuthWebAuthnController {
     @Operation(summary = "WebAuthn 再認証開始（用途: POINTCARD_PRESENT / PASSKEY_MANAGE）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "チャレンジ生成成功")
     public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginReauthenticate(
-            @Valid @RequestBody WebAuthnReauthenticateBeginRequest req) {
+            @Valid @RequestBody(required = false) WebAuthnReauthenticateBeginRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(authWebAuthnService.beginReauthenticate(userId, req.getPurpose()));
+        return ResponseEntity.ok(authWebAuthnService.beginReauthenticate(
+                userId, SecurityUtils.getCurrentSessionHash(),
+                req == null ? ReauthPurpose.POINTCARD_PRESENT : req.getPurpose()));
+    }
+
+    /** 既存 F18 クライアントの本文なし開始は POINTCARD_PRESENT として互換受理する。 */
+    public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginReauthenticate() {
+        return beginReauthenticate(null);
     }
 
     /**

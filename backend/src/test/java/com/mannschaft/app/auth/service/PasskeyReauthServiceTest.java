@@ -70,7 +70,7 @@ import static org.mockito.Mockito.verify;
  *
  * <p>前提にした API 形状（出陣への申し送り）:</p>
  * <ul>
- *   <li>{@code beginReauthenticate(userId, ReauthPurpose)} / {@code completeReauthenticate(userId, sessionHash, req)}</li>
+ *   <li>{@code beginReauthenticate(userId, sessionHash, ReauthPurpose)} / {@code completeReauthenticate(userId, sessionHash, req)}</li>
  *   <li>{@code markReauthenticated(userId, sessionHash, purpose)} / {@code consumeReauthentication(userId, sessionHash, purpose)}</li>
  *   <li>{@code beginRegister(userId, sessionHash)} / {@code completeRegister(userId, sessionHash, req)} /
  *       {@code deleteCredential(userId, sessionHash, credentialId)}</li>
@@ -510,7 +510,7 @@ class PasskeyReauthServiceTest {
     }
 
     private String begin(ReauthPurpose purpose) {
-        return service.beginReauthenticate(USER_ID, purpose).getData().getChallenge();
+        return service.beginReauthenticate(USER_ID, SESSION_A, purpose).getData().getChallenge();
     }
 
     private WebAuthnReauthenticateCompleteResponse complete(String sessionHash, WebAuthnReauthenticateCompleteRequest req) {

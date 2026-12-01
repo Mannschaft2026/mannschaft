@@ -379,7 +379,7 @@ class AuthControllerTest {
         void beginReauthenticate_targetsOnlyAuthenticatedUser() {
             var beginResponse = new com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse(
                     "reauth-challenge", "mannschaft.app", List.of("cred-id-1"), USER_ID, 300000L);
-            given(authWebAuthnService.beginReauthenticate(USER_ID, ReauthPurpose.PASSKEY_MANAGE))
+            given(authWebAuthnService.beginReauthenticate(USER_ID, SESSION_HASH, ReauthPurpose.PASSKEY_MANAGE))
                     .willReturn(ApiResponse.of(beginResponse));
 
             ResponseEntity<ApiResponse<com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse>> response =
@@ -388,6 +388,7 @@ class AuthControllerTest {
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getBody().getData().getUserId()).isEqualTo(USER_ID);
+            verify(authWebAuthnService).beginReauthenticate(USER_ID, SESSION_HASH, ReauthPurpose.PASSKEY_MANAGE);
         }
 
         @Test
