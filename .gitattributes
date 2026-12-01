@@ -14,11 +14,10 @@ backend/src/main/resources/diagnosis/approved/** -text
 # CI の変更判定スクリプトは Windows checkout でも LF 固定（CRLF だと bash が $'\r' で落ち、node --test の試験も落ちる）
 .github/scripts/detect-changed-files.sh text eol=lf
 
-# 台帳は末尾追記どうしが衝突する。手元の git merge では両側の行を残して自動解消する（GitHub のサーバ側マージには効かない。重複は構造検査が検出する）。CMP-261124-1222
-docs/task-list.md merge=union
-# 新配置（索引＋docs/task-list/YYYY-MM.md・legacy.md。CMP-261124-1222）の月別ファイルも同じ扱い（同じ月ファイルの add/add も両行が残る）。
-# 月別ファイルは新規作成なので最初から LF に固定する（Windows の checkout でも CRLF にしない）。
-docs/task-list/*.md text eol=lf merge=union
+# 台帳（CMP-261124-1222 ④）: 行の追加・更新は変更申告（docs/task-list/changes/）で行い、月別ファイルを書くのは台帳 bot の畳み込みだけ。
+# 索引 docs/task-list.md には CMP 行が無く規約の前文だけなので、merge=union は付けない（同じ規約行を両側で変えたとき両方を残して
+# 壊さず、通常の三者マージで衝突として人に見せる）。月別ファイルも union は付けず、最初から LF に固定する（Windows の checkout でも CRLF にしない）。
+docs/task-list/*.md text eol=lf
 # 変更申告（docs/task-list/changes/*.md。CMP-261124-1222 ④）は1ファイル1変更で衝突しない。LF に固定し、union は付けない
 # （申告は追加のみで、同名の申告どうしを union で混ぜると2行固定の形式が壊れるため）。
 docs/task-list/changes/*.md text eol=lf
