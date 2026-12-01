@@ -4,6 +4,7 @@
  * 設計書 docs/features/F08.7_shift_budget_integration.md (v1.3) §6.2 に準拠。
  * バックエンド DTO の JSON 形状と完全一致させる（snake_case を維持）。
  */
+import type { components, operations } from '~/types/generated'
 
 // ===== 共通 =====
 
@@ -121,24 +122,12 @@ export interface AllocationListResponse {
 }
 
 /** 作成モーダル用の候補取得 API。 */
-export type AllocationOptionKind = 'fiscalYears' | 'categories' | 'teams' | 'projects'
-export type AllocationProjectScope = 'organization' | 'team'
-export type AllocationOptionStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED'
-
-export interface AllocationOption {
-  id: number
-  name: string
-  startDate?: string | null
-  endDate?: string | null
-  status?: string | null
-  parentId?: number | null
-  categoryType?: string | null
-}
-
-export interface AllocationOptionsResponse {
-  items: AllocationOption[]
-  total: number
-}
+type AllocationOptionsQuery = operations['options']['parameters']['query']
+export type AllocationOptionKind = AllocationOptionsQuery['kind']
+export type AllocationProjectScope = NonNullable<AllocationOptionsQuery['projectScope']>
+export type AllocationOptionStatus = NonNullable<AllocationOptionsQuery['status']>
+export type AllocationOption = components['schemas']['ShiftBudgetAllocationOptionItem']
+export type AllocationOptionsResponse = components['schemas']['ShiftBudgetAllocationOptionsResponse']
 
 // ===== 消化サマリ（§6.2.3） =====
 
