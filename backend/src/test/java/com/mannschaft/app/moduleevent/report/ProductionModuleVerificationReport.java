@@ -30,10 +30,19 @@ public final class ProductionModuleVerificationReport {
         var modules = ApplicationModules.of("com.mannschaft.app", bridgePredicate);
         Set<String> known = modules.stream().map(module -> module.getIdentifier().toString()).collect(Collectors.toSet());
         Path report = backend.resolve("build/test-results/archTest/modulith/production.txt");
-        ModuleVerificationReport.write(modules, report);
         String payload = System.getenv("GITHUB_EVENT_PATH");
-        Set<String> required = ModuleRegistrationList.requireAppendOnly(repository, relativeList, event,
-                payload == null ? null : Path.of(payload), head, known);
+        Set<String> required;
+        try {
+            required = ModuleRegistrationList.requireAppendOnly(repository, relativeList, event,
+                    payload == null ? null : Path.of(payload), head, known);
+        } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
+            try {
+                ModuleVerificationReport.write(modules, report);
+            } catch (IOException | RuntimeException diagnosticFailure) {
+                failure.addSuppressed(diagnosticFailure);
+            }
+            throw failure;
+        }
         ModuleVerificationReport.writeAndRequire(modules, report, required);
     }
 
