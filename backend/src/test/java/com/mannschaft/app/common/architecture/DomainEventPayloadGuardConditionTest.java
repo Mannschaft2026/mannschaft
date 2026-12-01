@@ -79,6 +79,16 @@ class DomainEventPayloadGuardConditionTest {
         }
 
         @Test
+        @DisplayName("ID/scope を表さない Long/UUID と secret 系の名前を拒否する")
+        void identifier名を限定する() {
+            assertThat(keysOf(PayloadFixtureEvents.MisnamedIdentifierEvent.class))
+                    .contains(key(PayloadFixtureEvents.MisnamedIdentifierEvent.class,
+                            "#amount -> FORBIDDEN_IDENTIFIER_NAME"))
+                    .contains(key(PayloadFixtureEvents.MisnamedIdentifierEvent.class,
+                            "#correlation -> FORBIDDEN_IDENTIFIER_NAME"));
+        }
+
+        @Test
         @DisplayName("tenant event は scope と record component の occurredAt を省略できない")
         void scopeとoccurredAtを必須にする() {
             assertThat(keysOf(PayloadFixtureEvents.MissingScopeAndOccurredAtEvent.class))
@@ -94,10 +104,23 @@ class DomainEventPayloadGuardConditionTest {
         @Test
         @DisplayName("実在 system ModuleEventOperationalAlertEvent は field と仮想 scope を限定して認める")
         void system既存イベントの限定例外を認める() {
+            assertThat(keysOf(ModuleEventOperationalAlertEvent.class))
+                    .as("ReliableEvent でない API 運用イベントに occurredAt/scope を強制しない")
+                    .isEmpty();
             assertThat(DomainEventPayloadGuardTest.validateAllowedExceptions(List.of(new AllowedException(
                     ModuleEventOperationalAlertEvent.class.getName(), Set.of("kind"), "SYSTEM",
                     "system 運用異常。業務 ID/scope を持たず Registry 再投入対象でもない")),
                     Set.<Class<?>>of(ModuleEventOperationalAlertEvent.class))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("例外台帳の同名 field も通常の payload 型検査を免除しない")
+        void 例外fieldも型検査する() {
+            Class<?> type = PayloadFixtureEvents.ExceptionKindAsStringEvent.class;
+            assertThat(DomainEventPayloadGuardTest.scanType(type, new AllowedException(
+                    type.getName(), Set.of("kind"), "SYSTEM", "型検査を確認する専用検体")))
+                    .extracting(Violation::key)
+                    .contains(key(type, "#kind -> FORBIDDEN_STRING_PAYLOAD"));
         }
 
         @Test

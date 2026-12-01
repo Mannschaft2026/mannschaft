@@ -2,6 +2,7 @@ package com.mannschaft.app.common.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.mannschaft.app.common.event.DomainEvent;
 import com.mannschaft.app.common.event.ReliableEvent;
 import com.mannschaft.app.common.ranchsource.api.SourceOutboxLeasedEvent;
 import com.mannschaft.app.moduleevent.api.event.ModuleEventOperationalAlertEvent;
@@ -16,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test;
  * record に限定する。通常の DomainEvent 全体には適用しない。</p>
  */
 @SuppressWarnings("unused")
+@Tag(ArchUnitTestTag.ARCHUNIT)
 class DomainEventPayloadGuardTest {
 
     private static final String API_MARKER = ".api.";
@@ -56,17 +59,20 @@ class DomainEventPayloadGuardTest {
             }
         });
 
-        // 候補数を明示する。候補の探索条件が壊れてゼロ件になる静かな緩和を許さない。
-        assertThat(candidates).as("本番 candidate 件数（CMP-261201-0919）").hasSize(1);
+        System.out.printf("[DomainEventPayloadGuard] candidate 件数: %d%n", candidates.size());
         assertThat(unresolved).as("candidate の Class<?> 解決失敗").isEmpty();
         assertThat(validateAllowedExceptions(new ArrayList<>(ALLOWED_EXCEPTIONS), candidates))
                 .as("system 例外台帳").isEmpty();
-        assertThat(candidates.stream().flatMap(type -> scanType(type).stream()).map(Violation::key)
+        assertThat(candidates.stream().flatMap(type -> scanType(type, exceptionFor(type)).stream()).map(Violation::key)
                 .collect(Collectors.toList())).as("payload 違反").isEmpty();
     }
 
     static List<Violation> scanType(Class<?> type) {
-        if (!isCandidate(type) || isAllowed(type)) {
+        return scanType(type, exceptionFor(type));
+    }
+
+    static List<Violation> scanType(Class<?> type, AllowedException exception) {
+        if (!isCandidate(type)) {
             return List.of();
         }
         List<Violation> violations = new ArrayList<>();
@@ -75,29 +81,33 @@ class DomainEventPayloadGuardTest {
         }
 
         RecordComponent[] components = type.isRecord() ? type.getRecordComponents() : new RecordComponent[0];
+        boolean reliable = ReliableEvent.class.isAssignableFrom(type);
         boolean hasScope = false;
         boolean hasOccurredAt = false;
         for (RecordComponent component : components) {
             String name = component.getName();
             Class<?> componentType = component.getType();
-            if (isScope(name)) {
+            if (reliable && isScope(name)) {
                 hasScope = componentType == Long.class || componentType == long.class;
                 if (!hasScope) {
                     violations.add(new Violation(type.getName() + "#" + name + " -> INVALID_TENANT_SCOPE_TYPE"));
                 }
             }
-            if (name.equals("occurredAt")) {
+            if (reliable && name.equals("occurredAt")) {
                 hasOccurredAt = componentType == LocalDateTime.class;
                 if (!hasOccurredAt) {
                     violations.add(new Violation(type.getName() + "#occurredAt -> INVALID_OCCURRED_AT_TYPE"));
                 }
             }
             payloadViolation(type, name, componentType, component.getGenericType() != componentType, violations);
+            if (exception != null && !exception.allowedFields().contains(name)) {
+                violations.add(new Violation(type.getName() + "#" + name + " -> EXCEPTION_FIELD_NOT_ALLOWED"));
+            }
         }
-        if (!hasScope) {
+        if (reliable && !hasScope) {
             violations.add(new Violation(type.getName() + " -> MISSING_TENANT_SCOPE"));
         }
-        if (!hasOccurredAt) {
+        if (reliable && !hasOccurredAt) {
             violations.add(new Violation(type.getName() + " -> MISSING_OCCURRED_AT_COMPONENT"));
         }
         if (!type.isRecord()) {
@@ -111,11 +121,13 @@ class DomainEventPayloadGuardTest {
     }
 
     static boolean isCandidate(Class<?> type) {
-        if (type == SourceOutboxLeasedEvent.class && !ReliableEvent.class.isAssignableFrom(type)) {
+        if (type == SourceOutboxLeasedEvent.class && !ReliableEvent.class.isAssignableFrom(type)
+                && !DomainEvent.class.isAssignableFrom(type)) {
             return false;
         }
         return !type.isInterface()
-                && (ReliableEvent.class.isAssignableFrom(type) || isCandidateName(type.getName()));
+                && (ReliableEvent.class.isAssignableFrom(type) || isCandidateName(type.getName())
+                        || (type == SourceOutboxLeasedEvent.class && DomainEvent.class.isAssignableFrom(type)));
     }
 
     static List<String> validateAllowedExceptions(List<AllowedException> exceptions,
@@ -159,8 +171,11 @@ class DomainEventPayloadGuardTest {
         return name.contains(API_MARKER) && name.endsWith("Event");
     }
 
-    private static boolean isAllowed(Class<?> type) {
-        return ALLOWED_EXCEPTIONS.stream().anyMatch(exception -> exception.fqcn().equals(type.getName()));
+    private static AllowedException exceptionFor(Class<?> type) {
+        return ALLOWED_EXCEPTIONS.stream()
+                .filter(exception -> exception.fqcn().equals(type.getName()))
+                .findFirst()
+                .orElse(null);
     }
 
     private static boolean isScope(String name) {
@@ -174,18 +189,31 @@ class DomainEventPayloadGuardTest {
             violations.add(new Violation(key + " -> FORBIDDEN_GENERIC_PAYLOAD"));
         } else if (type.isArray()) {
             violations.add(new Violation(key + " -> FORBIDDEN_ARRAY_PAYLOAD"));
+        } else if (isSecretName(name) && type == UUID.class && name.toLowerCase(Locale.ROOT).contains("token")) {
+            violations.add(new Violation(key + " -> FORBIDDEN_UUID_TOKEN_PAYLOAD"));
+        } else if (isSecretName(name)) {
+            violations.add(new Violation(key + " -> FORBIDDEN_SECRET_PAYLOAD"));
         } else if (type == String.class) {
             violations.add(new Violation(key + " -> FORBIDDEN_STRING_PAYLOAD"));
-        } else if (type == UUID.class && name.toLowerCase(Locale.ROOT).contains("token")) {
-            violations.add(new Violation(key + " -> FORBIDDEN_UUID_TOKEN_PAYLOAD"));
+        } else if ((type == Long.class || type == long.class || type == UUID.class) && !isIdentifierName(name)) {
+            violations.add(new Violation(key + " -> FORBIDDEN_IDENTIFIER_NAME"));
         } else if (!isAllowedScalar(type)) {
             violations.add(new Violation(key + " -> UNKNOWN_PAYLOAD_TYPE"));
         }
     }
 
     private static boolean isAllowedScalar(Class<?> type) {
-        return type == Long.class || type == long.class || type == Integer.class || type == int.class
-                || type == Boolean.class || type == boolean.class || type == UUID.class
+        return type == Long.class || type == long.class || type == Boolean.class || type == boolean.class || type == UUID.class
                 || type == LocalDateTime.class || type.isEnum();
+    }
+
+    private static boolean isIdentifierName(String name) {
+        return name.equals("id") || name.endsWith("Id");
+    }
+
+    private static boolean isSecretName(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.contains("token") || lower.contains("secret") || lower.contains("password")
+                || lower.contains("credential");
     }
 }

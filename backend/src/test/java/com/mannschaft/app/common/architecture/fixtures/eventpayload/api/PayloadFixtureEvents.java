@@ -23,6 +23,10 @@ public final class PayloadFixtureEvents {
     public record MissingScopeAndOccurredAtEvent(Long contractId) implements ReliableEvent {
         @Override public LocalDateTime occurredAt() { return LocalDateTime.of(2026, 1, 1, 0, 0); }
     }
+    /** 同名 field を持つ system 例外も型検査を通過しなければならない検体。 */
+    public record ExceptionKindAsStringEvent(String kind) { }
+    public record MisnamedIdentifierEvent(Long organizationId, Long amount, UUID correlation,
+                                         LocalDateTime occurredAt) implements ReliableEvent { }
     public record Money(long yen) { }
     public static final class ApiEvents {
         private ApiEvents() { }
