@@ -233,6 +233,7 @@
       "next_card": "Siguiente tarjeta",
       "biometric_required": "Se requiere autenticación para iniciar el modo de presentación",
       "biometric_failed": "Autenticación fallida",
+      "uv_unavailable": "Este dispositivo no puede completar la verificación de identidad",
       "no_cards": "Este grupo no tiene tarjetas",
       "load_failed": "Error al cargar el grupo"
     },
