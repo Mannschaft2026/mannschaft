@@ -168,12 +168,12 @@ class AuthzTxFacadeRegistryArchTest {
         // W4: 金銭・制裁
         add(list, "W4", REC + "controller.RecruitmentCancellationRecordController", REC + "service.RecruitmentMoneyFacade",
                 "waive");
-        add(list, "W4", REC + "controller.RecruitmentPenaltyController", REC + "service.RecruitmentMoneyFacade",
-                "liftPenalty");
         add(list, "W4", REC + "controller.RecruitmentListingController", REC + "service.RecruitmentMoneyFacade",
                 "confirmApplication");
         add(list, "W4", REC + "controller.CancellationPolicyController", REC + "service.RecruitmentMoneyFacade",
                 "get", "update", "archive");
+        add(list, "C09", REC + "controller.RecruitmentNoShowWaiverController",
+                REC + "service.RecruitmentNoShowWaiverFacade", "findAnchors", "findCandidates", "preview", "confirm");
         // W5: 募集の書込系・参加者管理・テンプレート
         add(list, "W5", REC + "controller.RecruitmentListingController", REC + "service.RecruitmentListingFacade",
                 "update", "publish", "cancel", "archive", "getDistributionTargets", "setDistributionTargets");
@@ -244,6 +244,8 @@ class AuthzTxFacadeRegistryArchTest {
                 method(REC + "service.RecruitmentPenaltyService"),
                 method(REC + "service.RecruitmentListingService"),
                 method(REC + "service.RecruitmentCancellationPolicyService")));
+        map.put(REC + "service.RecruitmentNoShowWaiverFacade", List.of(
+                cls(REC + "service.RecruitmentNoShowWaiverService")));
         map.put(REC + "service.RecruitmentListingFacade", List.of(
                 method(REC + "service.RecruitmentListingService"),
                 method(REC + "service.RecruitmentParticipantService"),
@@ -330,18 +332,19 @@ class AuthzTxFacadeRegistryArchTest {
         assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
                 Map.entry("2114", 5L),
                 Map.entry("CMP2152", 6L),
+                Map.entry("C09", 4L),
                 Map.entry("W1", 9L),
                 Map.entry("W2", 16L),
                 Map.entry("W3a", 1L),
                 Map.entry("W3b", 2L),
-                Map.entry("W4", 6L),
+                Map.entry("W4", 5L),
                 Map.entry("W5", 11L),
                 Map.entry("W5周辺", 1L),
                 Map.entry("W6a", 17L),
                 Map.entry("W7", 4L),
                 Map.entry("W8", 22L))); // 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(100); // 2114 で +5 / CMP2152 α で +6 / CMP-261010-1432 で +1 / CMP-261105-1507 で +22
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(100);
+        assertThat(ENTRIES).hasSize(103); // main の 97 に CMP2152 α の +6
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(103);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }
@@ -601,11 +604,7 @@ class AuthzTxFacadeRegistryArchTest {
             if (!classes.contain(e.controller()) || !classes.contain(e.facade())) {
                 continue;
             }
-            List<TxBody> bodies = rules.txBodiesByFacade().getOrDefault(e.facade(), List.of());
-            Map<String, TxMode> modeByClass = new LinkedHashMap<>();
-            bodies.forEach(b -> modeByClass.put(b.fqn(), b.mode()));
             JavaClass facade = classes.get(e.facade());
-            String facadeDomain = domainRoot(facade.getPackageName());
             Set<JavaMethod> reached = new LinkedHashSet<>();
             for (JavaMethodCall call : callsOfLogical(classes.get(e.controller()), e.method())) {
                 if (!call.getTargetOwner().getName().equals(e.facade())) {
@@ -613,28 +612,46 @@ class AuthzTxFacadeRegistryArchTest {
                 }
                 call.getTarget().resolveMember().ifPresent(fm -> collectCallsFromFacade(facade, fm, reached));
             }
-            boolean anyTxBody = false;
-            for (JavaMethod target : reached) {
-                JavaClass owner = target.getOwner();
-                TxMode mode = modeByClass.get(owner.getName());
-                if (mode == null) {
-                    if (isSameDomainService(owner, facadeDomain)) {
-                        violations.add(e.key() + ": " + e.facade() + " が tx 本体の表に無い同ドメインの "
-                                + target.getFullName() + " を呼んでいる（tx 本体として登録する）");
-                    }
-                    continue;
-                }
-                anyTxBody = true;
-                if (mode == TxMode.METHOD
-                        && reachesAuthorization(owner, target, 3, rules.authzClasses())) {
-                    violations.add(e.key() + ": tx 本体 " + target.getFullName() + " が認可クラスへ届く");
-                }
-            }
-            if (!anyTxBody) {
-                violations.add(e.key() + ": " + e.facade() + " が tx 本体を呼んでいない（検査が空振りする）");
-            }
+            checkR4FacadeTargets(facade, reached, e.key(), rules, violations);
         }
         return violations;
+    }
+
+    static List<String> r4InternalFacadeTxBodiesDoNotReachAuthz(JavaMethod entry, Rules rules) {
+        JavaClass facade = entry.getOwner();
+        Set<JavaMethod> reached = new LinkedHashSet<>();
+        collectCallsFromFacade(facade, entry, reached);
+        List<String> violations = new ArrayList<>();
+        checkR4FacadeTargets(facade, reached, entry.getFullName(), rules, violations);
+        return violations;
+    }
+
+    private static void checkR4FacadeTargets(JavaClass facade, Set<JavaMethod> reached, String entry,
+            Rules rules, List<String> violations) {
+        List<TxBody> bodies = rules.txBodiesByFacade().getOrDefault(facade.getName(), List.of());
+        Map<String, TxMode> modeByClass = new LinkedHashMap<>();
+        bodies.forEach(b -> modeByClass.put(b.fqn(), b.mode()));
+        String facadeDomain = domainRoot(facade.getPackageName());
+        boolean anyTxBody = false;
+        for (JavaMethod target : reached) {
+            JavaClass owner = target.getOwner();
+            TxMode mode = modeByClass.get(owner.getName());
+            if (mode == null) {
+                if (isSameDomainService(owner, facadeDomain)) {
+                    violations.add(entry + ": " + facade.getName() + " が tx 本体の表に無い同ドメインの "
+                            + target.getFullName() + " を呼んでいる（tx 本体として登録する）");
+                }
+                continue;
+            }
+            anyTxBody = true;
+            if (mode == TxMode.METHOD
+                    && reachesAuthorization(owner, target, 3, rules.authzClasses())) {
+                violations.add(entry + ": tx 本体 " + target.getFullName() + " が認可クラスへ届く");
+            }
+        }
+        if (!anyTxBody) {
+            violations.add(entry + ": " + facade.getName() + " が tx 本体を呼んでいない（検査が空振りする）");
+        }
     }
 
     static List<String> r5NoAuthzMarkers(JavaClasses classes, Rules rules) {

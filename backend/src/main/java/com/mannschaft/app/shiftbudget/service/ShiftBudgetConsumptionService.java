@@ -11,22 +11,26 @@ import com.mannschaft.app.shiftbudget.UuidBytes;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetMonthlyCloseEventEntity;
+import com.mannschaft.app.shiftbudget.port.ShiftBudgetPublicationPort;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetMonthlyCloseEventRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRateQueryRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRecordDeferralRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,20 +43,28 @@ import java.util.UUID;
  *
  * <p>設計書 F08.7 (v1.2) §11.1 擬似コード＋ CMP-260909-2152 確定設計 r12 §4。</p>
  *
+ * <h2>ロック順（CMP-260909-2152 × CMP-261021-0718 統合。F08.7 §11 「全体のロック順」）</h2>
+ * <p>記録・取消・再公開の掃除はすべて、別 TX（REQUIRES_NEW 相当）の<b>最初の SQL</b> で親のスケジュール行を
+ * {@link ShiftBudgetPublicationPort#lockPublication} により FOR UPDATE で取り、コミットまで保持する。以後は
+ * 割当（ID 昇順 FOR UPDATE）→ 消化（FOR UPDATE）→ 締めイベントの順に取る。締め（Prepare／Commit／Abort）は
+ * スケジュール行を取らず 割当 → 消化 → 締めイベント の順なので、全体順序 スケジュール → 割当 → 消化 → 締めイベント を崩さない。</p>
+ *
  * <h2>記録（{@link #recordSingleConsumption}）</h2>
  * <ol>
+ *   <li>スケジュール行を FOR UPDATE（公開中かつイベントの公開世代が現在世代と一致しなければ記録しない）</li>
+ *   <li>時給の検証（正数のみ）</li>
  *   <li>発見（通常 SELECT。ロック集合の決定にのみ使う）</li>
  *   <li>L ＝ {計上先 T} ∪ {発見割当} を ID 昇順で FOR UPDATE</li>
  *   <li>枠×人の生存行を FOR UPDATE で再読し、割当が L 外なら {@link ShiftBudgetLockSetChangedException}（TX 全体ロールバック）</li>
- *   <li>スケジュールを FOR SHARE で current read（非公開なら記録しない）</li>
  *   <li>判定表: 印付き行が PREPARED／計上先期間が PREPARED → 遅延（DEFERRED）、計上先期間が CLOSED → SKIPPED_CLOSED、
- *       CONFIRMED 済み → SKIPPED_COUNTED、それ以外は通常記録</li>
+ *       CONFIRMED 済み → SKIPPED_COUNTED、同世代・同内容の PLANNED → UNCHANGED、それ以外は通常記録</li>
  * </ol>
  *
- * <h2>取消（{@link #cancelForShift}）</h2>
- * <p>ロック順は 割当 → 消化 → スケジュール行（FOR SHARE）→ 締めイベント。非公開なら PLANNED を取消、公開中（PUBLISHED）なら
- * 現在の担当に無い PLANNED だけを整合取消する。印付き PLANNED（PREPARED 中）は遅延、Commit 後の CONFIRMED は取消さず失敗イベント
- * CANCEL_AFTER_CLOSE。</p>
+ * <h2>取消（{@link #cancelForShift}）と再公開の掃除（{@link #cancelOldPlannedForPublication}）</h2>
+ * <p>対象は公開世代の上限以下の生存 PLANNED。割当 ID → 消化 ID の順に取消し、同じ TX で割当の消化額を減算する。
+ * 非公開なら取消、公開中なら「現在世代かつ現在の担当にある」行だけを残して整合取消する。印付き PLANNED（PREPARED 中）は遅延、
+ * Commit 後の CONFIRMED は取消さない（公開失効・整合取消では失敗イベント CANCEL_AFTER_CLOSE）。再公開の掃除は
+ * {@code publication_generation < 公開世代} かつ機能有効組織の行に限る。</p>
  */
 @Slf4j
 @Service
@@ -71,6 +83,14 @@ public class ShiftBudgetConsumptionService {
     private final ShiftBudgetFailedEventService failedEventService;
     private final ShiftBudgetLockStepHooks hooks;
     private final ObjectMapper objectMapper;
+    private final ShiftBudgetPublicationPort publicationPort;
+    /** 既存 LocalDateTime 列と同じ業務壁時計。 */
+    private final Clock wallClock;
+    /** 記録 TX（名前は試練がトランザクション名で記録 TX を識別するため）。 */
+    private final TransactionTemplate recordTx;
+    /** 取消・掃除 TX。 */
+    private final TransactionTemplate cancelTx;
+    /** 互換入口用の汎用 REQUIRES_NEW。 */
     private final TransactionTemplate requiresNewTx;
 
     public ShiftBudgetConsumptionService(ShiftBudgetConsumptionRepository consumptionRepository,
@@ -81,6 +101,8 @@ public class ShiftBudgetConsumptionService {
                                          ShiftBudgetFailedEventService failedEventService,
                                          ShiftBudgetLockStepHooks hooks,
                                          ObjectMapper objectMapper,
+                                         ShiftBudgetPublicationPort publicationPort,
+                                         @Qualifier("wallClock") Clock wallClock,
                                          PlatformTransactionManager transactionManager) {
         this.consumptionRepository = consumptionRepository;
         this.allocationRepository = allocationRepository;
@@ -90,21 +112,33 @@ public class ShiftBudgetConsumptionService {
         this.failedEventService = failedEventService;
         this.hooks = hooks;
         this.objectMapper = objectMapper;
-        this.requiresNewTx = new TransactionTemplate(transactionManager);
-        this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.publicationPort = publicationPort;
+        this.wallClock = wallClock;
+        this.recordTx = requiresNew(transactionManager, "recordSingleConsumption");
+        this.cancelTx = requiresNew(transactionManager, "cancelForShift");
+        this.requiresNewTx = requiresNew(transactionManager, "cancelSingleConsumption");
+    }
+
+    private static TransactionTemplate requiresNew(PlatformTransactionManager transactionManager, String method) {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        template.setName(ShiftBudgetConsumptionService.class.getName() + "." + method);
+        return template;
     }
 
     /** 記録の結果（例外は真の失敗のみ）。 */
     public enum RecordResult {
-        /** 記録した（既に同内容の PLANNED があるときも含む）。 */
+        /** 新しく記録した（同世代・内容違いの PLANNED を取消して作り直した場合を含む）。 */
         RECORDED,
+        /** 同じ公開世代・同内容の PLANNED が既にある（再配送。何も変えない。成功件数・監査に数えない）。 */
+        UNCHANGED,
         /** 締めの PREPARED を理由に遅延行へ回した。 */
         DEFERRED,
         /** 計上先期間が締め済みのため記録しない（未計上候補として見える）。 */
         SKIPPED_CLOSED,
         /** 枠×人が既に計上済み（CONFIRMED）。 */
         SKIPPED_COUNTED,
-        /** スケジュールが公開中でない（PUBLISHED かつ未論理削除でない）。 */
+        /** スケジュールが公開中でない（PUBLISHED かつ未論理削除でない）か、イベントの公開世代が現在世代でない。 */
         SKIPPED_NOT_PUBLISHED
     }
 
@@ -124,8 +158,23 @@ public class ShiftBudgetConsumptionService {
             cancelledAllocationOrganizations = Map.copyOf(cancelledAllocationOrganizations);
         }
 
-        static CancelOutcome none() {
+        /** 変更なし。 */
+        public static CancelOutcome none() {
             return new CancelOutcome(0, 0, 0, Map.of(), Map.of());
+        }
+    }
+
+    /**
+     * 再公開の掃除の結果。{@code accepted=false} は古い公開イベント（現在の公開でない）を拒否したことを表し、
+     * 正当な掃除で対象が0件だった場合（{@code accepted=true}）と区別する。
+     */
+    public record PublicationCleanup(boolean accepted, CancelOutcome cancellation) {
+    }
+
+    /** 取消の範囲（公開世代の上限と、再公開の掃除なら掃除対象の世代・組織）。 */
+    private record CancelScope(long generationUpperBound, Long publicationGeneration, Set<Long> enabledOrganizationIds) {
+        boolean publicationCleanup() {
+            return publicationGeneration != null;
         }
     }
 
@@ -134,29 +183,40 @@ public class ShiftBudgetConsumptionService {
     /**
      * 単一 (slot, user) 分の消化を記録する。
      *
-     * @param allocationId    計上先の割当 ID（呼出側が勤務日から解決済み）
-     * @param shiftScheduleId シフトスケジュール ID
-     * @param slotId          スロット ID
-     * @param userId          ユーザー ID
-     * @param hourlyRate      適用時給（正数のみ。null・0・負数は副作用の前に {@link IllegalArgumentException} で拒否する）
-     * @param hours           勤務時間
-     * @param workDate        勤務日（勤務枠の slot_date。深夜跨ぎは開始日）
+     * <p>別 TX の最初の SQL で親のスケジュール行を FOR UPDATE で取り（{@link ShiftBudgetPublicationPort}）、記録のコミットまで
+     * 公開状態の変更を待たせる。親が未削除・公開中で、イベントの公開世代が現在世代と一致するときだけ記録する。</p>
+     *
+     * @param allocationId          計上先の割当 ID（呼出側が勤務日から解決済み）
+     * @param shiftScheduleId       シフトスケジュール ID
+     * @param slotId                スロット ID
+     * @param userId                ユーザー ID
+     * @param hourlyRate            適用時給（正数のみ。null・0・負数は消化の読み書きの前に {@link IllegalArgumentException} で拒否する）
+     * @param hours                 勤務時間
+     * @param workDate              勤務日（勤務枠の slot_date。深夜跨ぎは開始日）
+     * @param publicationGeneration 記録対象の公開世代（{@code ShiftPublishedEvent#getPublicationGeneration()}）
      * @return 記録の結果
      * @throws ShiftBudgetLockSetChangedException 発見後にロック対象の割当の集合が変わった（呼び出し側が計上先の解決からやり直す）
      */
     public RecordResult recordSingleConsumption(Long allocationId, Long shiftScheduleId, Long slotId, Long userId,
-                                                BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate) {
-        // 0円・負数への置換は予算管理を黙って無効化する。既存PLANNEDの取消より前に拒否する。
-        if (hourlyRate == null || hourlyRate.signum() <= 0) {
-            throw new IllegalArgumentException("hourlyRate must be positive: slot=" + slotId + ", user=" + userId);
-        }
-        BigDecimal amount = hourlyRate.multiply(hours).setScale(2, java.math.RoundingMode.HALF_UP);
+                                                BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate,
+                                                long publicationGeneration) {
+        return recordTx.execute(status -> {
+            // (0) 最初の SQL で親を FOR UPDATE。現在の公開でないイベントは副作用なしで終える
+            var publication = publicationPort.lockPublication(shiftScheduleId);
+            if (publication.isEmpty() || !publication.get().accepts(publicationGeneration)) {
+                return RecordResult.SKIPPED_NOT_PUBLISHED;
+            }
+            // 0円・負数への置換は予算管理を黙って無効化する。消化の読み書き（既存 PLANNED の取消を含む）より前に拒否する。
+            // IllegalStateException にしないのは、Listener の個別失敗として failed_event に残すため（CMP-261115-1821）。
+            if (hourlyRate == null || hourlyRate.signum() <= 0) {
+                throw new IllegalArgumentException("hourlyRate must be positive: slot=" + slotId + ", user=" + userId);
+            }
+            BigDecimal amount = hourlyRate.multiply(hours).setScale(2, java.math.RoundingMode.HALF_UP);
 
-        // (1) 発見（通常 SELECT。ロック集合の決定にのみ使う）
-        List<Long> discovered = consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId);
-        hooks.afterRecordDiscovered(shiftScheduleId, slotId, userId);
+            // (1) 発見（通常 SELECT。ロック集合の決定にのみ使う）
+            List<Long> discovered = consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId);
+            hooks.afterRecordDiscovered(shiftScheduleId, slotId, userId);
 
-        return requiresNewTx.execute(status -> {
             // (2) L ＝ {T} ∪ {発見割当} を ID 昇順で FOR UPDATE
             Set<Long> lockSet = new TreeSet<>(discovered);
             lockSet.add(allocationId);
@@ -194,11 +254,6 @@ public class ShiftBudgetConsumptionService {
                 }
             }
 
-            // (5) スケジュール（公開状態の正本）を FOR SHARE で current read
-            if (!isPublished(shiftScheduleId)) {
-                return RecordResult.SKIPPED_NOT_PUBLISHED;
-            }
-
             ShiftBudgetConsumptionEntity existingPlanned = null;
             for (ShiftBudgetConsumptionEntity row : rows) {
                 if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
@@ -230,26 +285,32 @@ public class ShiftBudgetConsumptionService {
                 return RecordResult.SKIPPED_CLOSED;
             }
 
-            // 同内容の PLANNED が既にあれば何もしない（取消→再作成しても結果は同じで、取消履歴を無意味に増やすだけ）。
+            if (existingPlanned != null && existingPlanned.getPublicationGeneration() != publicationGeneration) {
+                // 機能有効組織の旧世代は記録の前に掃除済み（cancelOldPlannedForPublication）。残っているのは機能 OFF 組織などの
+                // 旧行で、それは消さずにこの枠×人を個別失敗にする（CMP-261021-0718）
+                throw new IllegalStateException("Old planned consumption remains: shift=" + shiftScheduleId
+                        + ", slot=" + slotId + ", user=" + userId);
+            }
+
+            // 同世代・同内容の PLANNED が既にあれば何もしない（再配送。取消→再作成しても結果は同じで、取消履歴を無意味に増やすだけ）。
             // 同内容は 割当・勤務日・金額に加え、時給スナップショットと勤務時間も一致すること（CMP-260909-2152 α 検分 P2-1）。
             // 金額だけで判定すると 1,000円×4h → 2,000円×2h のような同額の再公開で古い時給・勤務時間が残り、
             // 勤務時間の集計（ShiftBudgetSummaryService）と記録時給の表示（#4527）が誤る。
             if (existingPlanned != null && isSameContent(existingPlanned, allocationId, workDate, hourlyRate, hours, amount)) {
-                return RecordResult.RECORDED;
+                return RecordResult.UNCHANGED;
             }
 
-            // (1') 既存 PLANNED → CANCELLED 遷移 + consumed_amount 減算
+            // (1') 同世代で内容の変わった既存 PLANNED → CANCELLED 遷移 + consumed_amount 減算（同じ TX）
             if (existingPlanned != null) {
-                consumptionRepository.retireLiveCancelledBeforeCancel(slotId, userId);
-                existingPlanned.cancel(ShiftBudgetCancelReason.RE_PUBLISHED);
-                consumptionRepository.saveAndFlush(existingPlanned);
-                allocationRepository.decrementConsumedAmount(existingPlanned.getAllocationId(), existingPlanned.getAmount());
+                claimCancel(existingPlanned.getId(), existingPlanned.getAllocationId(), existingPlanned.getAmount(),
+                        ShiftBudgetCancelReason.RE_PUBLISHED);
             }
 
             // (3') 新規 PLANNED INSERT ＋ (4') consumed_amount 加算
             consumptionRepository.save(ShiftBudgetConsumptionEntity.builder()
                     .allocationId(allocationId)
                     .shiftId(shiftScheduleId)
+                    .publicationGeneration(publicationGeneration)
                     .slotId(slotId)
                     .workDate(workDate)
                     .userId(userId)
@@ -258,11 +319,11 @@ public class ShiftBudgetConsumptionService {
                     .amount(amount)
                     .currency(DEFAULT_CURRENCY)
                     .status(ShiftBudgetConsumptionStatus.PLANNED)
-                    .recordedAt(LocalDateTime.now())
+                    .recordedAt(LocalDateTime.now(wallClock))
                     .build());
-            allocationRepository.incrementConsumedAmount(allocationId, amount);
-            log.debug("消化を新規記録: allocation={}, slot={}, user={}, hours={}, amount={}",
-                    allocationId, slotId, userId, hours, amount);
+            requireAllocationUpdate(allocationRepository.incrementConsumedAmount(allocationId, amount), allocationId);
+            log.debug("消化を新規記録: allocation={}, slot={}, user={}, hours={}, amount={}, generation={}",
+                    allocationId, slotId, userId, hours, amount, publicationGeneration);
             return RecordResult.RECORDED;
         });
     }
@@ -281,49 +342,84 @@ public class ShiftBudgetConsumptionService {
         return a != null && b != null && a.compareTo(b) == 0;
     }
 
-    /** 公開中（PUBLISHED かつ未論理削除）か。スケジュール行を FOR SHARE で読む（TX コミットまで保持）。 */
-    private boolean isPublished(Long scheduleId) {
-        List<Object[]> rows = rateQueryRepository.lockScheduleStatusForShare(scheduleId);
-        if (rows.isEmpty()) {
-            return false;
-        }
-        return "PUBLISHED".equals(String.valueOf(rows.get(0)[0])) && !truthy(rows.get(0)[1]);
-    }
-
-    private static boolean truthy(Object value) {
-        if (value instanceof Boolean b) {
-            return b;
-        }
-        return value instanceof Number n && n.longValue() != 0;
-    }
-
     /** シフト×締めイベントの遅延行を作る（既にあれば何もしない）。 */
     private void defer(Long shiftId, UUID closeEventId) {
         deferralRepository.insertPendingIgnore(UuidBytes.toBytes(UuidV7.generate()), shiftId, UuidBytes.toBytes(closeEventId));
         log.info("F08.7 遅延記録: 締めの PREPARED を理由に記録・取消を遅延: shiftId={}, eventId={}", shiftId, closeEventId);
     }
 
+    /**
+     * 生存 PLANNED を CANCELLED へ claim し、claim できたときだけ同じ TX で割当の消化額を減算する。
+     * 減算の更新が1件でなければ例外で claim ごと巻き戻す（CMP-261021-0718）。CANCELLED は一意制約の対象外（active_status）なので
+     * 同じ枠×人の取消履歴は退避せずに全件残る。
+     *
+     * @return claim できたか
+     */
+    private boolean claimCancel(Long consumptionId, Long allocationId, BigDecimal amount, ShiftBudgetCancelReason reason) {
+        if (consumptionRepository.cancelPlannedById(consumptionId, reason, LocalDateTime.now(wallClock)) != 1) {
+            return false;
+        }
+        requireAllocationUpdate(allocationRepository.decrementConsumedAmount(allocationId, amount), allocationId);
+        return true;
+    }
+
+    private static void requireAllocationUpdate(int updated, Long allocationId) {
+        if (updated != 1) {
+            throw new IllegalStateException("Allocation update failed: allocation=" + allocationId);
+        }
+    }
+
     // ───────────────────────── 取消 ─────────────────────────
 
     /**
-     * 指定シフトに紐付く PLANNED 消化を取消し、{@code consumed_amount} を減算する（件数のみ返す互換入口）。
+     * 世代を持たない既存呼出元の互換入口。移行前の公開世代 0 の PLANNED だけを取り消す（CMP-261021-0718）。
      *
      * @return キャンセルした件数
      */
     public int cancelAllForShift(Long shiftScheduleId) {
-        return cancelForShift(shiftScheduleId).cancelled();
+        return cancelAllForShift(shiftScheduleId, 0L).cancelled();
     }
 
     /**
-     * 取消（非公開なら PLANNED を取消、公開中なら現在の担当に無い PLANNED を整合取消）。通常の公開取消リスナー経路・遅延回収経路・
-     * 整合バッチの共通の入口。ロック集合の不一致は最大 {@value #MAX_LOCK_ATTEMPTS} 回やり直し、尽きたら例外。
+     * イベント・候補選択時の公開世代を上限に取り消す（公開取消・アーカイブ・論理削除のリスナー、整合バッチの入口）。
+     * 上限を超える（待機中に再公開された）新世代の消化には触れない。親が不在・論理削除済みでも取消できる。
      */
-    public CancelOutcome cancelForShift(Long shiftScheduleId) {
+    public CancelOutcome cancelAllForShift(Long shiftScheduleId, long generationUpperBound) {
+        return cancelForShift(shiftScheduleId, generationUpperBound);
+    }
+
+    /**
+     * 取消（非公開なら PLANNED を取消、公開中なら現在世代かつ現在の担当にある行を残して整合取消）。公開取消リスナー経路・遅延回収経路・
+     * 整合バッチの共通の入口。ロック集合の不一致は最大 {@value #MAX_LOCK_ATTEMPTS} 回やり直し、尽きたら例外。
+     *
+     * @param generationUpperBound 取消対象の公開世代の上限（これを超える世代の行には触れない）
+     */
+    public CancelOutcome cancelForShift(Long shiftScheduleId, long generationUpperBound) {
+        return runCancel(shiftScheduleId, new CancelScope(generationUpperBound, null, Set.of()));
+    }
+
+    /**
+     * 新しい公開の記録の前に、機能有効組織の旧世代（{@code publication_generation < 公開世代}）の PLANNED を、
+     * 取り外された枠・利用者の分も含めて取り消す（CMP-261021-0718 の再公開の掃除を α の取消経路で行う）。
+     *
+     * <p>親を最初に FOR UPDATE し、イベントの公開世代が現在の公開でなければ {@code accepted=false} で何もしない。
+     * 締め中に印の付いた行（PREPARED）は遅延行へ回し、CONFIRMED は取り消さない。機能 OFF 組織の旧行と実額は残す。</p>
+     */
+    public PublicationCleanup cancelOldPlannedForPublication(Long shiftScheduleId, long publicationGeneration,
+                                                            Set<Long> enabledOrganizationIds) {
+        CancelScope scope = new CancelScope(publicationGeneration - 1, publicationGeneration,
+                Set.copyOf(enabledOrganizationIds));
+        CancelOutcome outcome = runCancel(shiftScheduleId, scope);
+        return outcome == null ? new PublicationCleanup(false, CancelOutcome.none()) : new PublicationCleanup(true, outcome);
+    }
+
+    /** 取消の本体。掃除の不受理は null を返す。 */
+    private CancelOutcome runCancel(Long shiftScheduleId, CancelScope scope) {
         ShiftBudgetLockSetChangedException last = null;
         for (int attempt = 1; attempt <= MAX_LOCK_ATTEMPTS; attempt++) {
             List<FailureNote> notes = new ArrayList<>();
             try {
-                CancelOutcome outcome = cancelOnce(shiftScheduleId, notes);
+                CancelOutcome outcome = cancelTx.execute(status -> cancelOnce(shiftScheduleId, scope, notes));
                 recordNotes(notes);
                 return outcome;
             } catch (ShiftBudgetLockSetChangedException e) {
@@ -333,72 +429,91 @@ public class ShiftBudgetConsumptionService {
         throw last;
     }
 
-    private CancelOutcome cancelOnce(Long shiftId, List<FailureNote> notes) {
+    private CancelOutcome cancelOnce(Long shiftId, CancelScope scope, List<FailureNote> notes) {
+        // 最初の SQL で親を FOR UPDATE（記録・公開遷移と直列化。親が無くても取消は続ける）
+        var publication = publicationPort.lockPublication(shiftId);
+        boolean published = publication.isPresent() && publication.get().published();
+        hooks.afterCancelScheduleRead(shiftId, publication.isEmpty() ? "DELETED" : (published ? "PUBLISHED" : "NOT_PUBLISHED"));
+        if (scope.publicationCleanup()
+                && (publication.isEmpty() || !publication.get().accepts(scope.publicationGeneration()))) {
+            return null;
+        }
+        long currentGeneration = publication.map(ShiftBudgetPublicationPort.PublicationState::publicationGeneration)
+                .orElse(-1L);
+
         List<Long> discovered = consumptionRepository.findLiveAllocationIdsByShift(shiftId);
         if (discovered.isEmpty()) {
             return CancelOutcome.none();
         }
-        return requiresNewTx.execute(status -> {
-            Set<Long> lockSet = new TreeSet<>(discovered);
-            Map<Long, ShiftBudgetAllocationEntity> locked = new java.util.HashMap<>();
-            for (Long id : lockSet) {
-                allocationRepository.findByIdForUpdate(id).ifPresent(a -> locked.put(a.getId(), a));
+        Set<Long> lockSet = new TreeSet<>(discovered);
+        Map<Long, ShiftBudgetAllocationEntity> locked = new java.util.HashMap<>();
+        for (Long id : lockSet) {
+            allocationRepository.findByIdForUpdate(id).ifPresent(a -> locked.put(a.getId(), a));
+        }
+        List<ShiftBudgetConsumptionEntity> rows = new ArrayList<>(consumptionRepository.lockLiveByShift(shiftId));
+        for (ShiftBudgetConsumptionEntity row : rows) {
+            if (!lockSet.contains(row.getAllocationId())) {
+                throw new ShiftBudgetLockSetChangedException("発見後に割当の集合が変わりました: shift=" + shiftId
+                        + ", allocId=" + row.getAllocationId());
             }
-            List<ShiftBudgetConsumptionEntity> rows = consumptionRepository.lockLiveByShift(shiftId);
-            for (ShiftBudgetConsumptionEntity row : rows) {
-                if (!lockSet.contains(row.getAllocationId())) {
-                    throw new ShiftBudgetLockSetChangedException("発見後に割当の集合が変わりました: shift=" + shiftId
-                            + ", allocId=" + row.getAllocationId());
-                }
+        }
+        // 取消（claim）は全経路共通の 割当 ID → 消化 ID の順（CMP-261021-0718 AC-2）
+        rows.sort(Comparator.comparing(ShiftBudgetConsumptionEntity::getAllocationId)
+                .thenComparing(ShiftBudgetConsumptionEntity::getId));
+        Set<String> currentPairs = published ? currentPairs(shiftId) : Set.of();
+
+        int cancelled = 0;
+        int deferred = 0;
+        int afterClose = 0;
+        Map<Long, Long> cancelledByOrganization = new java.util.LinkedHashMap<>();
+        Map<Long, Long> cancelledAllocationOrganizations = new java.util.LinkedHashMap<>();
+        for (ShiftBudgetConsumptionEntity row : rows) {
+            if (row.getPublicationGeneration() > scope.generationUpperBound()) {
+                continue;
             }
-
-            List<Object[]> schedule = rateQueryRepository.lockScheduleStatusForShare(shiftId);
-            String statusText = schedule.isEmpty() ? "DELETED"
-                    : (truthy(schedule.get(0)[1]) ? "DELETED" : String.valueOf(schedule.get(0)[0]));
-            hooks.afterCancelScheduleRead(shiftId, statusText);
-            boolean published = "PUBLISHED".equals(statusText);
-            Set<String> currentPairs = published ? currentPairs(shiftId) : null;
-
-            int cancelled = 0;
-            int deferred = 0;
-            int afterClose = 0;
-            Map<Long, Long> cancelledByOrganization = new java.util.LinkedHashMap<>();
-            Map<Long, Long> cancelledAllocationOrganizations = new java.util.LinkedHashMap<>();
-            for (ShiftBudgetConsumptionEntity row : rows) {
-                boolean stillAssigned = published && currentPairs.contains(row.getSlotId() + ":" + row.getUserId());
-                if (stillAssigned) {
-                    continue;
-                }
-                if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
-                    ShiftBudgetAllocationEntity allocation = locked.get(row.getAllocationId());
-                    notes.add(new FailureNote(allocation.getOrganizationId(), allocation.getId(), "CANCEL_AFTER_CLOSE",
+            ShiftBudgetAllocationEntity allocation = locked.get(row.getAllocationId());
+            Long organizationId = allocation == null ? null : allocation.getOrganizationId();
+            if (scope.publicationCleanup() && !scope.enabledOrganizationIds().contains(organizationId)) {
+                continue;
+            }
+            boolean pairAssigned = published && currentPairs.contains(row.getSlotId() + ":" + row.getUserId());
+            if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
+                // 締め後の行は取り消さない。再公開の掃除・担当中の枠では黙って残し（記録側が SKIPPED_COUNTED にする）、
+                // 公開失効・担当外の整合取消では訂正の CANCEL を促す失敗イベントを残す
+                if (!scope.publicationCleanup() && !pairAssigned && allocation != null) {
+                    notes.add(new FailureNote(organizationId, allocation.getId(), "CANCEL_AFTER_CLOSE",
                             row.getSlotId(), row.getUserId(), shiftId));
                     afterClose++;
+                }
+                continue;
+            }
+            if (pairAssigned && row.getPublicationGeneration() == currentGeneration) {
+                continue;
+            }
+            if (row.getCloseEventId() != null) {
+                ShiftBudgetMonthlyCloseEventEntity marked = eventRepository.findByIdForUpdate(row.getCloseEventId()).orElse(null);
+                if (marked != null && marked.getState() == ShiftBudgetCloseEventState.PREPARED) {
+                    defer(shiftId, marked.getId());
+                    deferred++;
                     continue;
                 }
-                if (row.getCloseEventId() != null) {
-                    ShiftBudgetMonthlyCloseEventEntity marked = eventRepository.findByIdForUpdate(row.getCloseEventId()).orElse(null);
-                    if (marked != null && marked.getState() == ShiftBudgetCloseEventState.PREPARED) {
-                        defer(shiftId, marked.getId());
-                        deferred++;
-                        continue;
-                    }
-                }
-                consumptionRepository.retireLiveCancelledBeforeCancel(row.getSlotId(), row.getUserId());
-                row.cancel(published ? ShiftBudgetCancelReason.USER_UNASSIGNED : ShiftBudgetCancelReason.SHIFT_DELETED);
-                consumptionRepository.saveAndFlush(row);
-                allocationRepository.decrementConsumedAmount(row.getAllocationId(), row.getAmount());
-                cancelled++;
-                Long organizationId = locked.get(row.getAllocationId()).getOrganizationId();
-                cancelledByOrganization.merge(organizationId, 1L, Long::sum);
-                cancelledAllocationOrganizations.put(row.getAllocationId(), organizationId);
             }
-            if (cancelled > 0) {
-                log.info("シフトの公開失効・担当変更に伴い PLANNED 消化を {} 件キャンセル: shift={}", cancelled, shiftId);
+            ShiftBudgetCancelReason reason = scope.publicationCleanup()
+                    || (published && row.getPublicationGeneration() < currentGeneration)
+                    ? ShiftBudgetCancelReason.RE_PUBLISHED
+                    : (published ? ShiftBudgetCancelReason.USER_UNASSIGNED : ShiftBudgetCancelReason.SHIFT_DELETED);
+            if (!claimCancel(row.getId(), row.getAllocationId(), row.getAmount(), reason)) {
+                continue;
             }
-            return new CancelOutcome(cancelled, deferred, afterClose, cancelledByOrganization,
-                    cancelledAllocationOrganizations);
-        });
+            cancelled++;
+            cancelledByOrganization.merge(organizationId, 1L, Long::sum);
+            cancelledAllocationOrganizations.put(row.getAllocationId(), organizationId);
+        }
+        if (cancelled > 0) {
+            log.info("シフトの公開失効・担当変更・再公開に伴い PLANNED 消化を {} 件キャンセル: shift={}", cancelled, shiftId);
+        }
+        return new CancelOutcome(cancelled, deferred, afterClose, cancelledByOrganization,
+                cancelledAllocationOrganizations);
     }
 
     /** シフトの現在の有効な (slot, user) 集合（"slotId:userId"）。 */
@@ -421,6 +536,17 @@ public class ShiftBudgetConsumptionService {
             }
         }
         return pairs;
+    }
+
+    /**
+     * 旧消化の計上先の組織 ID（再公開の掃除の前に、機能フラグを判定する組織を集めるための参照。取消・親ロックは行わない）。
+     */
+    public List<Long> findOlderPlannedOrganizationIds(Long shiftScheduleId, long publicationGeneration) {
+        if (publicationGeneration == 0) {
+            return List.of();
+        }
+        return consumptionRepository.findPlannedCancellationRows(shiftScheduleId, publicationGeneration - 1).stream()
+                .map(ShiftBudgetConsumptionRepository.PlannedCancellationRow::getOrganizationId).distinct().toList();
     }
 
     private record FailureNote(Long organizationId, Long allocationId, String operation, Long slotId, Long userId, Long shiftId) {
@@ -474,11 +600,6 @@ public class ShiftBudgetConsumptionService {
     public void cancelSingleConsumption(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
         requiresNewTx.executeWithoutResult(status -> consumptionRepository
                 .findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(slotId, userId, ShiftBudgetConsumptionStatus.PLANNED)
-                .ifPresent(c -> {
-                    consumptionRepository.retireLiveCancelledBeforeCancel(slotId, userId);
-                    c.cancel(reason);
-                    consumptionRepository.save(c);
-                    allocationRepository.decrementConsumedAmount(c.getAllocationId(), c.getAmount());
-                }));
+                .ifPresent(c -> claimCancel(c.getId(), c.getAllocationId(), c.getAmount(), reason)));
     }
 }

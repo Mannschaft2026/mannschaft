@@ -543,12 +543,15 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
                 .effectiveFrom(d("2026-05-01")).build()));
 
         AtomicInteger calls = new AtomicInteger();
-        // 1回目の発見の後で、枠を 5/10 へ移し既存行を別の割当 c へ付け替える（ロック集合不一致を起こす）
+        // 1回目の発見の後で、枠を 5/10 へ移し既存行を別の割当 c へ付け替える（ロック集合不一致を起こす）。
+        // 発見は記録 TX の中（親スケジュール行の FOR UPDATE の後）なので、変更は別スレッド（別接続）で確定させる
         doAnswer(inv -> {
             if (calls.getAndIncrement() == 0) {
-                moveSlot(s1[1], d("2026-05-10"));
-                jdbc.update("UPDATE shift_budget_consumptions SET allocation_id = ? WHERE slot_id = ? AND status = 'PLANNED'",
-                        c, s1[1]);
+                CompletableFuture.runAsync(() -> {
+                    moveSlot(s1[1], d("2026-05-10"));
+                    jdbc.update("UPDATE shift_budget_consumptions SET allocation_id = ? WHERE slot_id = ? AND status = 'PLANNED'",
+                            c, s1[1]);
+                }).get(60, TimeUnit.SECONDS);
             }
             return null;
         }).when(hooks).afterRecordDiscovered(anyLong(), anyLong(), anyLong());

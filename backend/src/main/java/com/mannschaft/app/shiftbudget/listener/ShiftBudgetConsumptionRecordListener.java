@@ -120,11 +120,66 @@ public class ShiftBudgetConsumptionRecordListener {
             List<ShiftSlotEntity> slots =
                     slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(scheduleId);
 
+            // 割当解決を再利用し、旧世代だけに残る組織もフラグ判定へ含める（CMP-261021-0718）。
+            // CMP-261115-1821: 枠の日付は一度だけ読む（他ドメイン Entity への参照箇所を増やさない。D-1 凍結）
+            Map<ShiftSlotEntity, Optional<ShiftBudgetAllocationEntity>> allocationsBySlot = new java.util.IdentityHashMap<>();
+            Map<ShiftSlotEntity, java.time.LocalDate> slotDates = new java.util.IdentityHashMap<>();
             for (ShiftSlotEntity slot : slots) {
-                // CMP-261115-1821: 枠の日付は一度だけ読む（他ドメイン Entity への参照箇所を増やさない。D-1 凍結）
                 java.time.LocalDate slotDate = slot.getSlotDate();
+                slotDates.put(slot, slotDate);
+                Optional<ShiftBudgetAllocationEntity> allocation = resolveAllocationForSlot(teamId, slotDate);
+                allocationsBySlot.put(slot, allocation);
+                allocation.ifPresent(a -> featureEnabledByOrg.computeIfAbsent(
+                        a.getOrganizationId(), featureService::isEnabled));
+            }
+            for (Long organizationId : consumptionService.findOlderPlannedOrganizationIds(
+                    scheduleId, event.getPublicationGeneration())) {
+                featureEnabledByOrg.computeIfAbsent(organizationId, featureService::isEnabled);
+            }
+            if (!featureEnabledByOrg.isEmpty() && featureEnabledByOrg.values().stream().noneMatch(Boolean::booleanValue)) {
+                return new ShiftRecordOutcome(outRecorded, outSkipped, outDeferred, outFailures.size(), outFailures);
+            }
+            for (var entry : featureEnabledByOrg.entrySet()) {
+                if (entry.getValue()) {
+                    tallies.put(entry.getKey(), new OrgTally());
+                }
+            }
+            // 記録の前に、機能有効組織の旧世代の PLANNED を取り外された枠・利用者の分も含めて掃除する（α の取消経路。
+            // 締め中に印の付いた行は遅延、CONFIRMED は取り消さない）。古い公開イベントは不受理で何もしない。
+            // 掃除が失敗（例外）した公開では新規記録へ進まない（外側の catch で失敗イベントを残す）
+            var cleanup = consumptionService.cancelOldPlannedForPublication(
+                    scheduleId, event.getPublicationGeneration(), Set.copyOf(tallies.keySet()));
+            if (!cleanup.accepted()) {
+                return new ShiftRecordOutcome(outRecorded, outSkipped, outDeferred, outFailures.size(), outFailures);
+            }
+            outDeferred += cleanup.cancellation().deferred();
+            for (var entry : cleanup.cancellation().cancelledByOrganization().entrySet()) {
+                try {
+                    auditLogService.record("SHIFT_BUDGET_CONSUMPTION_CANCELLED",
+                            event.getTriggeredByUserId(), null, teamId, entry.getKey(), null, null, null,
+                            String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d,\"source\":\"RE_PUBLISHED\"}",
+                                    scheduleId, entry.getValue()));
+                } catch (Exception auditEx) {
+                    // 取消はcommit済み。監査のenqueue拒否で新しい計上まで止めない。
+                    log.error("F08.7 hook: 再公開取消の監査投入失敗（記録処理は継続）: "
+                                    + "scheduleId={}, organizationId={}", scheduleId, entry.getKey(), auditEx);
+                }
+            }
+            for (var entry : cleanup.cancellation().cancelledAllocationOrganizations().entrySet()) {
+                try {
+                    thresholdAlertEvaluationService.evaluateAndTrigger(entry.getKey());
+                } catch (Exception thresholdEx) {
+                    recordFailureSafe(entry.getValue(), ShiftBudgetFailedEventType.THRESHOLD_ALERT,
+                            entry.getKey(), Map.of("allocation_id", entry.getKey(),
+                                    "shift_schedule_id", scheduleId, "operation", "RE_PUBLISHED"),
+                            thresholdEx);
+                }
+            }
+
+            for (ShiftSlotEntity slot : slots) {
+                java.time.LocalDate slotDate = slotDates.get(slot);
                 // 当日の allocation を解決（割当を持つ組織 → その組織の allocation）
-                Optional<ShiftBudgetAllocationEntity> allocOpt = resolveAllocationForSlot(teamId, slotDate);
+                Optional<ShiftBudgetAllocationEntity> allocOpt = allocationsBySlot.get(slot);
                 if (allocOpt.isEmpty()) {
                     log.warn("F08.7 hook: 該当 allocation 不在または計上先の組織を一意に決められない"
                                     + "（事前作成漏れの可能性）: teamId={}, slotDate={}, slotId={}",
@@ -199,7 +254,7 @@ public class ShiftBudgetConsumptionRecordListener {
                                 recordFailureSafe(attemptOrgId, ShiftBudgetFailedEventType.CONSUMPTION_RECORD,
                                         scheduleId,
                                         consumptionFailurePayload(scheduleId, teamId, slotId, attemptDate, userId, rateProblem,
-                                                attemptAllocation.getId(), attemptOrgId, null, null),
+                                                attemptAllocation.getId(), attemptOrgId, event.getPublicationGeneration(), null, null),
                                         "hourly rate " + rateProblem + ": slot=" + slotId + ", user=" + userId);
                                 rateRejected = true;
                                 result = null;
@@ -215,7 +270,8 @@ public class ShiftBudgetConsumptionRecordListener {
                                         userId,
                                         hourlyRate,
                                         hours,
-                                        attemptDate);
+                                        attemptDate,
+                                        event.getPublicationGeneration());
                                 break;
                             } catch (ShiftBudgetLockSetChangedException lockChanged) {
                                 if (++attempt >= ShiftBudgetConsumptionService.MAX_LOCK_ATTEMPTS) {
@@ -251,6 +307,10 @@ public class ShiftBudgetConsumptionRecordListener {
                         OrgTally tally = tallies.computeIfAbsent(attemptAllocation.getOrganizationId(), k -> new OrgTally());
                         if (result == ShiftBudgetConsumptionService.RecordResult.DEFERRED) {
                             outDeferred++;
+                            continue;
+                        }
+                        if (result == ShiftBudgetConsumptionService.RecordResult.UNCHANGED) {
+                            // 同じ公開の再配送（同世代・同内容の PLANNED が既にある）。成功件数・監査に数えない（CMP-261021-0718）
                             continue;
                         }
                         if (result != ShiftBudgetConsumptionService.RecordResult.RECORDED) {
@@ -292,7 +352,7 @@ public class ShiftBudgetConsumptionRecordListener {
                         recordFailureSafe(failedOrgId, ShiftBudgetFailedEventType.CONSUMPTION_RECORD,
                                 scheduleId,
                                 consumptionFailurePayload(scheduleId, teamId, slotId, attemptDate, userId, REASON_RECORD_FAILED,
-                                        attemptAllocation.getId(), failedOrgId, adoptedRate, hours),
+                                        attemptAllocation.getId(), failedOrgId, event.getPublicationGeneration(), adoptedRate, hours),
                                 e);
                     }
                 }
@@ -320,6 +380,9 @@ public class ShiftBudgetConsumptionRecordListener {
             for (Map.Entry<Long, OrgTally> entry : tallies.entrySet()) {
                 Long organizationId = entry.getKey();
                 OrgTally tally = entry.getValue();
+                if (tally.recorded == 0 && tally.skipped == 0) {
+                    continue;
+                }
                 log.info("F08.7 hook: シフト公開→消化記録完了: scheduleId={}, organizationId={}, recorded={}, "
                                 + "skipped={}, missingHourlyRateUsers={}",
                         scheduleId, organizationId, tally.recorded, tally.skipped,
@@ -378,6 +441,7 @@ public class ShiftBudgetConsumptionRecordListener {
                             Map.of(
                                     "shift_schedule_id", scheduleId,
                                     "team_id", teamId,
+                                    "publication_generation", event.getPublicationGeneration(),
                                     "triggered_by_user_id",
                                     event.getTriggeredByUserId() == null ? -1L : event.getTriggeredByUserId()
                             ),
@@ -416,8 +480,8 @@ public class ShiftBudgetConsumptionRecordListener {
      */
     private static Map<String, Object> consumptionFailurePayload(Long scheduleId, Long teamId, Long slotId,
                                                                  java.time.LocalDate slotDate, Long userId, String reason, Long allocationId,
-                                                                 Long organizationId, BigDecimal hourlyRate,
-                                                                 BigDecimal hours) {
+                                                                 Long organizationId, long publicationGeneration,
+                                                                 BigDecimal hourlyRate, BigDecimal hours) {
         Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("schema_version", CONSUMPTION_FAILURE_PAYLOAD_SCHEMA_VERSION);
         payload.put("shift_schedule_id", scheduleId);
@@ -428,6 +492,7 @@ public class ShiftBudgetConsumptionRecordListener {
         payload.put("reason", reason);
         payload.put("allocation_id", allocationId);
         payload.put("organization_id", organizationId);
+        payload.put("publication_generation", publicationGeneration);
         if (hourlyRate != null) {
             payload.put("hourly_rate", hourlyRate.toPlainString());
         }

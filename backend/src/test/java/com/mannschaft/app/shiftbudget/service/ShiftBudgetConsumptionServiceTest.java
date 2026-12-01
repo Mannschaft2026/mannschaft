@@ -1,9 +1,11 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
+import com.mannschaft.app.shiftbudget.port.ShiftBudgetPublicationPort;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetMonthlyCloseEventRepository;
@@ -19,16 +21,21 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.never;
@@ -38,7 +45,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 /**
  * {@link ShiftBudgetConsumptionService} 単体テスト（Phase 9-β / 設計書 §11.1）。
  *
- * <p>CMP-260909-2152 で記録・取消はロック順（割当 → 消化 → スケジュール行 FOR SHARE → 締めイベント）・遅延記録・
+ * <p>CMP-260909-2152 で記録・取消はロック順（スケジュール行 FOR UPDATE → 割当 → 消化 → 締めイベント。CMP-261021-0718 と統合）・遅延記録・
  * 締めイベントの印を伴う実DBの挙動になったため、記録・取消の判定表と並行は実DBの試験
  * （{@code closeperiod} パッケージの {@code ClosePeriodConcurrencyIT}・{@code ClosePeriodCloseIT}・
  * {@code ClosePeriodStageIT}）で検証する。本単体テストは、副作用の前に拒否する入口検証と勤務時間の計算だけを固定する。</p>
@@ -52,6 +59,7 @@ class ShiftBudgetConsumptionServiceTest {
     private static final Long SLOT_ID = 7L;
     private static final Long USER_ID = 100L;
     private static final LocalDate WORK_DATE = LocalDate.of(2026, 11, 4);
+    private static final Clock FIXED_WALL_CLOCK = Clock.fixed(Instant.parse("2026-11-04T00:00:00Z"), java.time.ZoneOffset.UTC);
 
     @Mock
     private ShiftBudgetConsumptionRepository consumptionRepository;
@@ -68,6 +76,8 @@ class ShiftBudgetConsumptionServiceTest {
     @Mock
     private ShiftBudgetLockStepHooks hooks;
     @Mock
+    private ShiftBudgetPublicationPort publicationPort;
+    @Mock
     private PlatformTransactionManager transactionManager;
 
     private ShiftBudgetConsumptionService service;
@@ -75,7 +85,13 @@ class ShiftBudgetConsumptionServiceTest {
     @BeforeEach
     void setUp() {
         service = new ShiftBudgetConsumptionService(consumptionRepository, allocationRepository, eventRepository,
-                deferralRepository, rateQueryRepository, failedEventService, hooks, new ObjectMapper(), transactionManager);
+                deferralRepository, rateQueryRepository, failedEventService, hooks, new ObjectMapper(), publicationPort,
+                FIXED_WALL_CLOCK, transactionManager);
+    }
+
+    private void publishedAt(long generation) {
+        lenient().when(publicationPort.lockPublication(SHIFT_ID)).thenReturn(Optional.of(
+                new ShiftBudgetPublicationPort.PublicationState(generation, true)));
     }
 
     @Nested
@@ -96,15 +112,30 @@ class ShiftBudgetConsumptionServiceTest {
         }
 
         private void assertRejectedWithoutSideEffects(BigDecimal rate) {
+            publishedAt(0L);
             assertThatThrownBy(() -> service.recordSingleConsumption(
-                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, rate, new BigDecimal("4.0"), WORK_DATE))
+                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, rate, new BigDecimal("4.0"), WORK_DATE, 0L))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("hourlyRate");
 
-            // 発見の SELECT すら行わない = 既存 PLANNED の取消・減算が起きない
+            // 親ロックの直後に拒否し、発見の SELECT すら行わない = 既存 PLANNED の取消・減算が起きない
             verifyNoInteractions(consumptionRepository, deferralRepository, eventRepository);
             verify(allocationRepository, never()).incrementConsumedAmount(any(), any());
             verify(allocationRepository, never()).decrementConsumedAmount(any(), any());
+        }
+
+        @Test
+        @DisplayName("CMP-261021-0718: 現在の公開でない世代・不在の親は副作用なしで記録しない（時給の検証より前）")
+        void 古い世代は副作用なしで不受理() {
+            publishedAt(2L);
+            assertThat(service.recordSingleConsumption(ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID,
+                    null, new BigDecimal("4.0"), WORK_DATE, 1L))
+                    .isEqualTo(ShiftBudgetConsumptionService.RecordResult.SKIPPED_NOT_PUBLISHED);
+            when(publicationPort.lockPublication(99L)).thenReturn(Optional.empty());
+            assertThat(service.recordSingleConsumption(ALLOCATION_ID, 99L, SLOT_ID, USER_ID,
+                    new BigDecimal("1200"), new BigDecimal("4.0"), WORK_DATE, 0L))
+                    .isEqualTo(ShiftBudgetConsumptionService.RecordResult.SKIPPED_NOT_PUBLISHED);
+            verifyNoInteractions(consumptionRepository, allocationRepository, deferralRepository, eventRepository);
         }
     }
 
@@ -125,22 +156,24 @@ class ShiftBudgetConsumptionServiceTest {
                     .hourlyRateSnapshot(new BigDecimal("1000.00")).hours(new BigDecimal("4.00"))
                     .amount(new BigDecimal("4000.00")).currency("JPY").status(ShiftBudgetConsumptionStatus.PLANNED)
                     .build();
+            publishedAt(0L);
             when(consumptionRepository.findLiveAllocationIdsBySlotAndUser(SLOT_ID, USER_ID)).thenReturn(List.of(ALLOCATION_ID));
             when(allocationRepository.findByIdForUpdate(ALLOCATION_ID))
                     .thenReturn(Optional.of(mock(ShiftBudgetAllocationEntity.class)));
             when(consumptionRepository.lockLiveBySlotAndUser(SLOT_ID, USER_ID)).thenReturn(List.of(existing));
-            when(rateQueryRepository.lockScheduleStatusForShare(SHIFT_ID))
-                    .thenReturn(List.<Object[]>of(new Object[]{"PUBLISHED", false}));
+            lenient().when(consumptionRepository.cancelPlannedById(any(), any(), any())).thenReturn(1);
+            lenient().when(allocationRepository.decrementConsumedAmount(any(), any())).thenReturn(1);
+            lenient().when(allocationRepository.incrementConsumedAmount(any(), any())).thenReturn(1);
         }
 
         @Test
         @DisplayName("1,000円×4h → 2,000円×2h（合計同額）は旧行を取消し、新しい時給・勤務時間で作り直す")
         void 合計同額でも時給と勤務時間が変われば作り直す() {
             ShiftBudgetConsumptionService.RecordResult result = service.recordSingleConsumption(
-                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("2000"), new BigDecimal("2.0"), WORK_DATE);
+                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("2000"), new BigDecimal("2.0"), WORK_DATE, 0L);
 
             assertThat(result).isEqualTo(ShiftBudgetConsumptionService.RecordResult.RECORDED);
-            assertThat(existing.getStatus()).isEqualTo(ShiftBudgetConsumptionStatus.CANCELLED);
+            verify(consumptionRepository).cancelPlannedById(eq(existing.getId()), eq(ShiftBudgetCancelReason.RE_PUBLISHED), any());
             verify(consumptionRepository).save(argThat((ShiftBudgetConsumptionEntity e) ->
                     e.getStatus() == ShiftBudgetConsumptionStatus.PLANNED
                             && e.getHourlyRateSnapshot().compareTo(new BigDecimal("2000")) == 0
@@ -153,17 +186,27 @@ class ShiftBudgetConsumptionServiceTest {
         }
 
         @Test
-        @DisplayName("時給・勤務時間・金額・割当・勤務日がすべて同じなら何もしない（取消→再作成の UNIQUE 衝突を避ける）")
+        @DisplayName("同じ公開世代で時給・勤務時間・金額・割当・勤務日がすべて同じなら何もしない（再配送。取消履歴を無意味に増やさない）")
         void 完全に同内容なら何もしない() {
             ShiftBudgetConsumptionService.RecordResult result = service.recordSingleConsumption(
-                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("1000"), new BigDecimal("4.0"), WORK_DATE);
+                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("1000"), new BigDecimal("4.0"), WORK_DATE, 0L);
 
-            assertThat(result).isEqualTo(ShiftBudgetConsumptionService.RecordResult.RECORDED);
+            assertThat(result).isEqualTo(ShiftBudgetConsumptionService.RecordResult.UNCHANGED);
             assertThat(existing.getStatus()).isEqualTo(ShiftBudgetConsumptionStatus.PLANNED);
             verify(consumptionRepository, never()).save(any());
             verify(consumptionRepository, never()).saveAndFlush(any());
             verify(allocationRepository, never()).incrementConsumedAmount(any(), any());
             verify(allocationRepository, never()).decrementConsumedAmount(any(), any());
+            verify(consumptionRepository, never()).cancelPlannedById(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("CMP-261021-0718: 旧世代の PLANNED が掃除されずに残っていれば（機能 OFF 組織など）消さずに個別失敗にする")
+        void 旧世代の残存は個別失敗() {
+            publishedAt(1L);
+            assertThatThrownBy(() -> service.recordSingleConsumption(
+                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("1000"), new BigDecimal("4.0"), WORK_DATE, 1L))
+                    .isInstanceOf(IllegalStateException.class);
         }
     }
 
@@ -178,6 +221,7 @@ class ShiftBudgetConsumptionServiceTest {
         @Test
         @DisplayName("同じ勤務日で 9:00-17:00（8h）→ 9:00-13:00（4h）へ変わっていたら、8h のまま記録せずやり直しを求める")
         void 時刻だけ変わった枠は古い勤務時間で記録しない() {
+            publishedAt(0L);
             when(consumptionRepository.findLiveAllocationIdsBySlotAndUser(SLOT_ID, USER_ID)).thenReturn(List.of());
             when(allocationRepository.findByIdForUpdate(ALLOCATION_ID))
                     .thenReturn(Optional.of(mock(ShiftBudgetAllocationEntity.class)));
@@ -186,12 +230,121 @@ class ShiftBudgetConsumptionServiceTest {
                     new ShiftBudgetRateQueryRepository.SlotSchedule(WORK_DATE, LocalTime.of(9, 0), LocalTime.of(13, 0))));
 
             assertThatThrownBy(() -> service.recordSingleConsumption(
-                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("1200"), new BigDecimal("8.00"), WORK_DATE))
+                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("1200"), new BigDecimal("8.00"), WORK_DATE, 0L))
                     .isInstanceOf(ShiftBudgetLockSetChangedException.class);
 
             verify(consumptionRepository, never()).save(any());
             verify(consumptionRepository, never()).saveAndFlush(any());
             verify(allocationRepository, never()).incrementConsumedAmount(any(), any());
+        }
+    }
+
+    /**
+     * CMP-261021-0718 の再公開前の旧世代掃除を、α の取消経路（スケジュール行 → 割当 → 消化 → 締めイベント）で行う。
+     */
+    @Nested
+    @DisplayName("再公開前の旧世代清掃")
+    class PublicationCleanup {
+
+        private ShiftBudgetConsumptionEntity planned(long id, Long allocationId, long generation) {
+            return ShiftBudgetConsumptionEntity.builder().id(id).publicationGeneration(generation)
+                    .allocationId(allocationId).shiftId(SHIFT_ID).slotId(SLOT_ID).userId(USER_ID + id).workDate(WORK_DATE)
+                    .hourlyRateSnapshot(new BigDecimal("1200")).hours(new BigDecimal("4"))
+                    .amount(new BigDecimal("4800.00")).currency("JPY").status(ShiftBudgetConsumptionStatus.PLANNED)
+                    .build();
+        }
+
+        private ShiftBudgetAllocationEntity allocation(Long id, Long organizationId) {
+            ShiftBudgetAllocationEntity allocation = mock(ShiftBudgetAllocationEntity.class);
+            lenient().when(allocation.getId()).thenReturn(id);
+            lenient().when(allocation.getOrganizationId()).thenReturn(organizationId);
+            return allocation;
+        }
+
+        @Test
+        @DisplayName("AC05/10 有効orgの旧世代だけをclaimし、OFF組織・現在世代の行と金額へ触れない。親を最初にロックする")
+        void 有効な組織だけを掃除する() {
+            publishedAt(2L);
+            Long offAllocation = 43L;
+            when(consumptionRepository.findLiveAllocationIdsByShift(SHIFT_ID)).thenReturn(List.of(ALLOCATION_ID, offAllocation));
+            ShiftBudgetAllocationEntity enabledAllocation = allocation(ALLOCATION_ID, 1L);
+            ShiftBudgetAllocationEntity disabledAllocation = allocation(offAllocation, 2L);
+            when(allocationRepository.findByIdForUpdate(ALLOCATION_ID)).thenReturn(Optional.of(enabledAllocation));
+            when(allocationRepository.findByIdForUpdate(offAllocation)).thenReturn(Optional.of(disabledAllocation));
+            ShiftBudgetConsumptionEntity old = planned(1L, ALLOCATION_ID, 1L);
+            ShiftBudgetConsumptionEntity offOld = planned(9L, offAllocation, 1L);
+            ShiftBudgetConsumptionEntity current = planned(3L, ALLOCATION_ID, 2L);
+            when(consumptionRepository.lockLiveByShift(SHIFT_ID)).thenReturn(List.of(old, offOld, current));
+            when(consumptionRepository.cancelPlannedById(eq(1L), eq(ShiftBudgetCancelReason.RE_PUBLISHED), any()))
+                    .thenReturn(1);
+            when(allocationRepository.decrementConsumedAmount(ALLOCATION_ID, new BigDecimal("4800.00"))).thenReturn(1);
+
+            var result = service.cancelOldPlannedForPublication(SHIFT_ID, 2L, Set.of(1L));
+
+            assertThat(result.accepted()).isTrue();
+            assertThat(result.cancellation().cancelled()).isEqualTo(1);
+            assertThat(result.cancellation().cancelledByOrganization()).containsOnlyKeys(1L);
+            assertThat(result.cancellation().cancelledAllocationOrganizations()).containsEntry(ALLOCATION_ID, 1L);
+            verify(consumptionRepository, never()).cancelPlannedById(eq(9L), any(), any());
+            verify(consumptionRepository, never()).cancelPlannedById(eq(3L), any(), any());
+            var order = inOrder(publicationPort, allocationRepository, consumptionRepository);
+            order.verify(publicationPort).lockPublication(SHIFT_ID);
+            order.verify(allocationRepository).findByIdForUpdate(ALLOCATION_ID);
+            order.verify(consumptionRepository).lockLiveByShift(SHIFT_ID);
+            order.verify(consumptionRepository).cancelPlannedById(eq(1L), any(), any());
+        }
+
+        @Test
+        @DisplayName("締め中（印付き）の旧世代は遅延し、CONFIRMED は取り消さない")
+        void 印付きは遅延_CONFIRMEDは残す() {
+            publishedAt(2L);
+            when(consumptionRepository.findLiveAllocationIdsByShift(SHIFT_ID)).thenReturn(List.of(ALLOCATION_ID));
+            ShiftBudgetAllocationEntity enabledAllocation = allocation(ALLOCATION_ID, 1L);
+            when(allocationRepository.findByIdForUpdate(ALLOCATION_ID)).thenReturn(Optional.of(enabledAllocation));
+            java.util.UUID eventId = java.util.UUID.randomUUID();
+            ShiftBudgetConsumptionEntity marked = planned(1L, ALLOCATION_ID, 1L).toBuilder().closeEventId(eventId).build();
+            ShiftBudgetConsumptionEntity confirmed = planned(2L, ALLOCATION_ID, 1L).toBuilder()
+                    .status(ShiftBudgetConsumptionStatus.CONFIRMED).build();
+            when(consumptionRepository.lockLiveByShift(SHIFT_ID)).thenReturn(List.of(marked, confirmed));
+            var event = mock(com.mannschaft.app.shiftbudget.entity.ShiftBudgetMonthlyCloseEventEntity.class);
+            when(event.getId()).thenReturn(eventId);
+            when(event.getState()).thenReturn(com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState.PREPARED);
+            when(eventRepository.findByIdForUpdate(eventId)).thenReturn(Optional.of(event));
+
+            var result = service.cancelOldPlannedForPublication(SHIFT_ID, 2L, Set.of(1L));
+
+            assertThat(result.accepted()).isTrue();
+            assertThat(result.cancellation().cancelled()).isZero();
+            assertThat(result.cancellation().deferred()).isEqualTo(1);
+            verify(deferralRepository).insertPendingIgnore(any(), eq(SHIFT_ID), any());
+            verify(consumptionRepository, never()).cancelPlannedById(any(), any(), any());
+            verify(allocationRepository, never()).decrementConsumedAmount(any(), any());
+            verifyNoInteractions(failedEventService);
+        }
+
+        @Test
+        @DisplayName("AC05/14 有効な公開で対象0件ならacceptedを維持する")
+        void 対象0件は正常な掃除完了() {
+            publishedAt(2L);
+            when(consumptionRepository.findLiveAllocationIdsByShift(SHIFT_ID)).thenReturn(List.of());
+
+            var result = service.cancelOldPlannedForPublication(SHIFT_ID, 2L, Set.of(1L));
+
+            assertThat(result.accepted()).isTrue();
+            assertThat(result.cancellation().cancelled()).isZero();
+            verifyNoInteractions(allocationRepository);
+        }
+
+        @Test
+        @DisplayName("AC03/14 親不在・古い世代は不受理で掃除も新記録も始めない")
+        void 親不在は不受理() {
+            when(publicationPort.lockPublication(SHIFT_ID)).thenReturn(Optional.empty());
+
+            var result = service.cancelOldPlannedForPublication(SHIFT_ID, 2L, Set.of(1L));
+
+            assertThat(result.accepted()).isFalse();
+            assertThat(result.cancellation().cancelled()).isZero();
+            verifyNoInteractions(consumptionRepository, allocationRepository);
         }
     }
 

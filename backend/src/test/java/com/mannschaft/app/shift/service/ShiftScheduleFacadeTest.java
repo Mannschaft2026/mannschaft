@@ -12,6 +12,7 @@ import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
 import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
+import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -24,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,6 +65,9 @@ class ShiftScheduleFacadeTest {
     @Mock
     private com.mannschaft.app.team.service.TeamShiftSettingsService teamShiftSettingsService;
 
+    @Mock
+    private TeamService teamService;
+
     private ShiftScheduleFacade facade;
 
     @BeforeEach
@@ -70,7 +75,7 @@ class ShiftScheduleFacadeTest {
         facade = new ShiftScheduleFacade(scheduleService, reminderService,
                 new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())), accessControlService,
-                publicationBudgetContextPort);
+                teamService, publicationBudgetContextPort);
     }
 
     /**
@@ -340,6 +345,8 @@ class ShiftScheduleFacadeTest {
         void ADMINは作成できる() {
             ShiftScheduleResponse response = ShiftScheduleResponse.builder().id(SCHEDULE_ID).build();
             stubManager();
+            given(teamService.findTeamSummary(TEAM_ID))
+                    .willReturn(Optional.of(new TeamService.TeamSummary("実在チーム", false)));
             given(scheduleService.createSchedule(TEAM_ID, req, USER_ID)).willReturn(response);
 
             assertThat(facade.createSchedule(TEAM_ID, req, USER_ID)).isSameAs(response);
@@ -356,7 +363,7 @@ class ShiftScheduleFacadeTest {
     class AdminOperations {
 
         private final UpdateShiftScheduleRequest updateReq = new UpdateShiftScheduleRequest(
-                "タイトル", null, null, null, null, null, null);
+                "タイトル", null, null, null, null, null);
 
         @BeforeEach
         void scope() {

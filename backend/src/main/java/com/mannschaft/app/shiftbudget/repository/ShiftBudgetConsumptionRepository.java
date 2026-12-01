@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.Collection;
@@ -91,13 +92,13 @@ public interface ShiftBudgetConsumptionRepository
      * @param limit 1 回の実行で返すシフト件数の上限
      */
     @Query(value =
-            "SELECT s.id AS shiftId, s.team_id AS teamId "
+            "SELECT s.id AS shiftId, s.team_id AS teamId, s.publication_generation AS publicationGeneration "
                     + "FROM shift_budget_consumptions c "
                     + "INNER JOIN shift_schedules s ON s.id = c.shift_id "
                     + "WHERE c.status = 'PLANNED' AND c.deleted_at IS NULL "
                     + "  AND (s.status = 'ARCHIVED' OR s.deleted_at IS NOT NULL "
                     + "       OR EXISTS (SELECT 1 FROM shift_slots sl WHERE sl.id = c.slot_id AND sl.deleted_at IS NOT NULL)) "
-                    + "GROUP BY s.id, s.team_id "
+                    + "GROUP BY s.id, s.team_id, s.publication_generation "
                     + "ORDER BY s.id "
                     + "LIMIT :limit",
             nativeQuery = true)
@@ -190,33 +191,6 @@ public interface ShiftBudgetConsumptionRepository
             + "com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED)")
     List<SlotUserRow> findLiveSlotUsers(@Param("slotIds") Collection<Long> slotIds);
 
-    // ───────────────────────── 取消履歴の退避（CMP-260909-2152 α 再検分 P2） ─────────────────────────
-
-    /**
-     * PLANNED を CANCELLED に遷移する<b>直前</b>に必ず呼ぶ。同じ枠×人の生存 CANCELLED（UNIQUE により高々1行）に
-     * {@code deleted_at} を付けて退避し {@code deleted_at_uq} をずらして、新しい CANCELLED が
-     * {@code uq_sbc_slot_user_status (slot_id, user_id, status, deleted_at_uq)} に当たらないようにする
-     * （CMP-260909-2152 α 再検分 P2。内容の変わる再公開・取消を同じ枠×人で繰り返すと、2回目以降の取消が UNIQUE 違反で
-     * TX ごと失敗していた）。
-     *
-     * <p>履歴は失わない: 行は物理削除も上書きもせず、状態・取消理由・取消時刻・金額・時給・時間をそのまま残す。CANCELLED を読む
-     * reader・集計は無い（すべて PLANNED／CONFIRMED に限る）ため見え方は変わらない。</p>
-     *
-     * <p>退避時刻は DB の格納基準（UTC 壁時計）どおり {@code UTC_TIMESTAMP()} で SQL 側に作る（生 SQL へ Java の壁時計を
-     * 束縛しない。CMP-260909-1446）。DATETIME は秒精度なので、同キーの既存の退避時刻と重ならないよう既存の最大＋1秒との
-     * 遅い方にする（集計を含む派生表は実体化されるので、更新対象表の自己参照にならない）。呼出側は枠×人の PLANNED を
-     * FOR UPDATE で保持しており、同じ枠×人の取消は直列化される。</p>
-     */
-    @Modifying(flushAutomatically = true)
-    @Query(value = "UPDATE shift_budget_consumptions c "
-            + "JOIN (SELECT GREATEST(UTC_TIMESTAMP(), COALESCE(MAX(r.deleted_at) + INTERVAL 1 SECOND, UTC_TIMESTAMP())) AS retired "
-            + "      FROM shift_budget_consumptions r WHERE r.slot_id = :slotId AND r.user_id = :userId "
-            + "      AND r.status = 'CANCELLED' AND r.deleted_at IS NOT NULL) m "
-            + "SET c.deleted_at = m.retired "
-            + "WHERE c.slot_id = :slotId AND c.user_id = :userId AND c.status = 'CANCELLED' AND c.deleted_at IS NULL",
-            nativeQuery = true)
-    int retireLiveCancelledBeforeCancel(@Param("slotId") Long slotId, @Param("userId") Long userId);
-
     /** {@link #findLiveSlotUsers(Collection)} の射影。 */
     interface SlotUserRow {
         Long getSlotId();
@@ -240,6 +214,28 @@ public interface ShiftBudgetConsumptionRepository
             nativeQuery = true)
     List<PlannedAllocationRow> findLiveAllocationRowsByShiftId(@Param("shiftId") Long shiftId);
 
+    /** 世代上限以下の取消候補を、全経路共通の割当ID・消化ID順で一括取得する。 */
+    @Query(value = "SELECT c.id AS consumptionId, c.allocation_id AS allocationId, "
+            + "a.organization_id AS organizationId, c.amount AS amount "
+            + "FROM shift_budget_consumptions c "
+            + "INNER JOIN shift_budget_allocations a ON a.id = c.allocation_id "
+            + "WHERE c.shift_id = :shiftId AND c.status = 'PLANNED' AND c.deleted_at IS NULL "
+            + "AND c.publication_generation <= :generationUpperBound "
+            + "ORDER BY c.allocation_id, c.id", nativeQuery = true)
+    List<PlannedCancellationRow> findPlannedCancellationRows(
+            @Param("shiftId") Long shiftId, @Param("generationUpperBound") long generationUpperBound);
+
+    /** claim前の不変スナップショット。clearAutomaticallyで失効するEntityを持ち回らない。 */
+    interface PlannedCancellationRow {
+        Long getConsumptionId();
+
+        Long getAllocationId();
+
+        Long getOrganizationId();
+
+        BigDecimal getAmount();
+    }
+
     /** {@link #findPlannedAllocationRowsByShiftId(Long)} の射影。 */
     interface PlannedAllocationRow {
         Long getAllocationId();
@@ -254,5 +250,7 @@ public interface ShiftBudgetConsumptionRepository
         Long getShiftId();
 
         Long getTeamId();
+
+        Long getPublicationGeneration();
     }
 }

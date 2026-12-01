@@ -256,7 +256,8 @@ public class ShiftScheduleService {
         // 意味の無いイベントを流さないことを発行側でも担保する）。
         if (wasLive) {
             eventPublisher.publish(new ShiftScheduleClosedEvent(
-                    entity.getId(), entity.getTeamId(), userId, ShiftScheduleCloseReason.DELETED));
+                    entity.getId(), entity.getTeamId(), userId, ShiftScheduleCloseReason.DELETED,
+                    entity.getPublicationGeneration()));
         }
         log.info("シフトスケジュール削除: id={}", id);
     }
@@ -307,13 +308,12 @@ public class ShiftScheduleService {
     @Transactional
     public ShiftScheduleResponse transitionStatus(Long id, String status, Long userId,
                                                   ShiftPublicationBudgetContext budgetContext) {
-        ShiftScheduleStatus targetStatus = ShiftScheduleStatus.valueOf(status);
+        ShiftScheduleStatus targetStatus = EnumInputParser.parse(ShiftScheduleStatus.class, status, "status");
         if (targetStatus == ShiftScheduleStatus.PUBLISHED && budgetContext == null) {
             throw new IllegalStateException("公開には予算連動判定の context が必要です: scheduleId=" + id);
         }
-        ShiftScheduleEntity entity = targetStatus == ShiftScheduleStatus.PUBLISHED
-                ? findScheduleForUpdateOrThrow(id)
-                : findScheduleOrThrow(id);
+        // 公開以外の遷移も、同じ親ロックで消化記録や公開と直列化する。
+        ShiftScheduleEntity entity = findScheduleForUpdateOrThrow(id);
         ShiftScheduleStatus previousStatus = entity.getStatus();
 
         // 許可された運用フロー以外は、公開確認・状態更新・関連依頼・イベントの前に拒否する。
@@ -339,6 +339,7 @@ public class ShiftScheduleService {
                 hourlyRateVerifier.verify(entity.getTeamId(),
                         slotRepository.findByScheduleIdForShare(id), budgetContext);
                 entity.publish(userId);
+                entity.setPublicationGeneration(Math.incrementExact(entity.getPublicationGeneration()));
             }
             case ARCHIVED -> {
                 entity.archive();
@@ -358,7 +359,8 @@ public class ShiftScheduleService {
         // イベント発行は save() 後（AFTER_COMMIT リスナーがコミット済みデータを参照するため）
         if (targetStatus == ShiftScheduleStatus.PUBLISHED) {
             eventPublisher.publish(new ShiftPublishedEvent(
-                    entity.getId(), entity.getTeamId(), userId, entity.getPublishedAt()));
+                    entity.getId(), entity.getTeamId(), userId, entity.getPublishedAt(),
+                    entity.getPublicationGeneration()));
         }
 
         // CMP-260909-1445: 手動アーカイブでも ShiftArchivedEvent を発行する。
@@ -368,16 +370,9 @@ public class ShiftScheduleService {
         // archivedByUserId は手動経路では操作者を載せる（バッチは null）。
         if (targetStatus == ShiftScheduleStatus.ARCHIVED) {
             eventPublisher.publish(new ShiftArchivedEvent(
-                    entity.getId(), entity.getTeamId(), userId));
+                    entity.getId(), entity.getTeamId(), userId, entity.getPublicationGeneration()));
         }
 
-        // CMP-260909-1445: 公開取消が成立した場合も、公開時に積んだ PLANNED 消化を置き去りにしない。
-        if (previousStatus == ShiftScheduleStatus.PUBLISHED
-                && (targetStatus == ShiftScheduleStatus.COLLECTING
-                        || targetStatus == ShiftScheduleStatus.ADJUSTING)) {
-            eventPublisher.publish(new ShiftScheduleClosedEvent(
-                    entity.getId(), entity.getTeamId(), userId, ShiftScheduleCloseReason.UNPUBLISHED));
-        }
 
         log.info("シフトスケジュールステータス遷移: id={}, status={}", id, targetStatus);
         return shiftMapper.toScheduleResponse(entity);
@@ -400,6 +395,7 @@ public class ShiftScheduleService {
                 .createdBy(userId)
                 .publishedAt(null)
                 .publishedBy(null)
+                .publicationGeneration(0L)
                 .isReminderSent(false)
                 .isLowSubmissionAlerted(false)
                 .lastAutoTransitionAt(null)

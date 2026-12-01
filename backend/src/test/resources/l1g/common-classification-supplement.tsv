@@ -1,0 +1,19 @@
+# 付録A固定基準後の16型と CMP-260909-2152 の NonTransactionalEntryGuard（Spring の TX 状態だけを見る静的番人）。Javadocを確認し既存分類へ明示補足する。
+com.mannschaft.app.common.MembersOnlyTeamQuery	業務返却
+com.mannschaft.app.common.ScopeClosureState	業務返却
+com.mannschaft.app.common.ScopeClosureState$DeletedGenerationRow	業務返却
+com.mannschaft.app.common.ScopeContentAccessGate	業務返却
+com.mannschaft.app.common.annotation.TransitionalBridge	kernel
+com.mannschaft.app.common.event.ModuleEventListener	kernel
+com.mannschaft.app.common.event.ReliableEvent	kernel
+com.mannschaft.app.common.i18n.EarlyErrorResponseWriter	kernel
+com.mannschaft.app.common.i18n.ErrorMessageResolver	kernel
+com.mannschaft.app.common.i18n.RequestLocaleResolution	kernel
+com.mannschaft.app.common.token.BearerSecretValkeyKey	kernel
+com.mannschaft.app.common.token.PlaintextSecretRequired	kernel
+com.mannschaft.app.common.token.PlaintextTokenDebt	kernel
+com.mannschaft.app.common.transaction.NonTransactionalEntryGuard	kernel
+com.mannschaft.app.common.visibility.MembersOnlyTeamQueryService	業務返却
+com.mannschaft.app.common.websocket.StompErrorCode	kernel
+com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler	kernel
+com.mannschaft.app.common.websocket.StompRejectedException	kernel

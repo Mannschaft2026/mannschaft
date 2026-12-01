@@ -886,6 +886,7 @@
       "selfReviewHelp": "Der konfigurierte Zeitraum wird als Überprüfungsfenster vor der Veröffentlichung behandelt",
       "saveSettings": "Einstellungen speichern",
       "loadFailed": "Artikel konnte nicht geladen werden",
+      "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
       "listHeading": "Beiträge",
       "createButton": "Neu erstellen",
@@ -2372,7 +2373,8 @@
       "action": "Löschen",
       "confirm": "Dieser Aktivitätsbericht wird gelöscht. Der ursprüngliche Termin bleibt erhalten.",
       "success": "Aktivitätsbericht gelöscht"
-    }
+    },
+    "templateLink": "Aktivitätsvorlagen"
   },
   "dashboard": {
     "team_reservation_link": "Reservierungen"
@@ -2978,6 +2980,7 @@
       "empty": "Noch keine Seiten vorhanden",
       "titleLabel": "Titel",
       "slugLabel": "URL-Slug",
+      "slugHint": "Zum Speichern dieser Seite ist ein URL-Slug erforderlich.",
       "yearLabel": "Bezugsjahr",
       "visibilityLabel": "Sichtbarkeit",
       "visibilityPublic": "Öffentlich",
@@ -3346,6 +3349,10 @@
     "save_success": "Sichtbarkeit gespeichert",
     "nav": "Navigation"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Integration mit der LINE Messaging API konfigurieren",
+    "snsSubtitle": "Feed-Integrationen für Instagram und X verwalten"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Link erstellt",
@@ -3388,6 +3395,20 @@
       "name_required": "Gerätenamen eingeben",
       "token_label": "Token zur Einrichtung am Gerät",
       "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Querformat",
+      "portrait": "Hochformat",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Aktivitätshöhepunkte",
+      "ranking": "Rangliste",
+      "freeText": "Freitext",
+      "freeImage": "Freies Bild",
+      "clock": "Uhr"
     }
   },
   "globalSearch": {

@@ -3,6 +3,7 @@ package com.mannschaft.app.organization.controller;
 import com.mannschaft.app.common.dto.SlugAvailabilityResponse;
 import com.mannschaft.app.organization.service.OrgTeamListService;
 import com.mannschaft.app.organization.service.OrganizationDetailFacade;
+import com.mannschaft.app.organization.service.OrganizationRestoreService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
@@ -86,6 +87,7 @@ public class OrganizationController {
     private static final String SCOPE_TYPE = "ORGANIZATION";
 
     private final OrganizationService organizationService;
+    private final OrganizationRestoreService organizationRestoreService;
     /** 組織詳細（サポーター数の合成込み。CMP-261004-1942）。トランザクションの外で各ドメインを順に呼ぶ。 */
     private final OrganizationDetailFacade organizationDetailFacade;
     private final RoleService roleService;
@@ -241,15 +243,30 @@ public class OrganizationController {
     public ResponseEntity<PagedResponse<MemberResponse>> getMembers(
             @PathVariable String slug, Pageable pageable) {
         Long id = organizationService.resolveOrgId(slug);
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
         // F00 正準: メンバー一覧は組織本体と同じ visibility ラダーで保護する。
         // 非メンバーがメンバー情報を列挙する漏洩を塞ぐ。
         contentVisibilityChecker.assertCanView(
-                ReferenceType.ORGANIZATION, id, SecurityUtils.getCurrentUserIdOrNull());
+                ReferenceType.ORGANIZATION, id, viewerId);
         // CMP-260919-1140 Phase 1: メンバー統合画面「一覧」サブタブの外側の門（管理者が設定した min_role）。
         // 既定値（MEMBER）の場合は非メンバーが 403 になる現状挙動と等価。
         memberSubtabVisibilityService.assertViewable(
-                SecurityUtils.getCurrentUserIdOrNull(), ScopeType.ORGANIZATION, id, MemberSubtabKey.MEMBER_LIST);
-        return ResponseEntity.ok(organizationService.getMembers(id, pageable));
+                viewerId, ScopeType.ORGANIZATION, id, MemberSubtabKey.MEMBER_LIST);
+        var page = organizationService.getMembers(id, pageable);
+        if (viewerId == null || page.getData().isEmpty()
+                || !accessControlService.isAdminOrAbove(viewerId, id, SCOPE_TYPE)) {
+            return ResponseEntity.ok(page);
+        }
+
+        var groupsByUser = permissionGroupService.findAssignedGroupsByUser(
+                id, SCOPE_TYPE, page.getData().stream().map(MemberResponse::getUserId).toList());
+        var members = page.getData().stream()
+                .map(member -> member.withPermissionGroups(
+                        "DEPUTY_ADMIN".equals(member.getRoleName()) || "MEMBER".equals(member.getRoleName())
+                                ? groupsByUser.getOrDefault(member.getUserId(), List.of())
+                                : List.of()))
+                .toList();
+        return ResponseEntity.ok(PagedResponse.of(members, page.getMeta()));
     }
 
     @PatchMapping("/{slug}/members/{userId}/role")
@@ -742,11 +759,11 @@ public class OrganizationController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "SYSTEM_ADMIN でない（当該組織の ADMIN であっても不可）")
     public ResponseEntity<Void> restoreOrganization(@PathVariable String slug) {
-        Long id = organizationService.resolveOrgId(slug);
         // 本 EP は SYSTEM_ADMIN 専用（Service 側 Javadoc・@Operation の宣言どおり）。
         // 組織 ADMIN に開放すると自組織を任意に復活させられるため checkAdminOrAbove では緩すぎる。
         accessControlService.checkSystemAdmin(SecurityUtils.getCurrentUserId());
-        organizationService.restoreOrganization(id);
+        Long id = organizationService.resolveOrgIdForRestore(slug);
+        organizationRestoreService.restoreOrganization(id);
         return ResponseEntity.noContent().build();
     }
 }

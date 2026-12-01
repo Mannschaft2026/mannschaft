@@ -101,7 +101,8 @@ public class ShiftBudgetConsumptionReconcileBatchService {
                 // F01.2.1 AC-G125: 監査ログの組織は、チームの親組織を再解決せず、実際に取り消した消化行が紐づく
                 // 割当の組織（計上時の組織）を使い、組織ごとに実際の取消件数を出す。取消前の PLANNED 全件で数えると、
                 // 公開中シフトの整合取消（削除済み枠の行だけ取り消し、有効枠の行は残す）で件数・組織を過大に記録する。
-                ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelForShift(shiftId);
+                // 候補選択時の公開世代を上限に固定する。待機中に再公開された新世代は取り消さない（CMP-261021-0718）。
+                ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelAllForShift(shiftId, orphan.getPublicationGeneration());
                 int cancelled = outcome.cancelled();
                 Map<Long, Long> plannedByOrg = outcome.cancelledByOrganization();
                 if (cancelled == 0) {

@@ -480,7 +480,6 @@ com.mannschaft.app.shift.service.ShiftSwapFacade#resolveSwapRequest
 ## shiftbudget
 com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController#hasOrgPermission
 com.mannschaft.app.shiftbudget.service.BudgetThresholdAlertService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseService#hasOrgPermission
 com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationService#hasOrgPermission
 com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService#hasOrgPermission
 com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryService#hasOrgPermission

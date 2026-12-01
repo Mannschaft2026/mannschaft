@@ -61718,11 +61718,21 @@
         },
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "確認成功（未確認の警告、または overwrite\u003dtrue での上書き）",
             "content": {
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseAlertResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "確認済みの警告を overwrite 指定なしで再確認した（SHIFT_BUDGET_033）。既存の確認者・時刻を details で返す",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetAlertAlreadyAcknowledgedErrorResponse"
                 }
               }
             }
@@ -61762,7 +61772,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFileResponse"
+                  "$ref": "#/components/schemas/ApiResponsePublicFileLinkResponse"
                 }
               }
             }
@@ -61913,13 +61923,13 @@
         }
       }
     },
-    "/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift": {
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers": {
       "post": {
         "tags": [
-          "F03.11 募集型予約 / ペナルティ管理"
+          "F03.11 募集の欠席処分の免除"
         ],
-        "summary": "ペナルティ手動解除 (管理者)",
-        "operationId": "liftPenalty",
+        "summary": "欠席を処分集計から免除して関連する処分を再計算する",
+        "operationId": "confirmRecruitmentNoShowWaiver",
         "parameters": [
           {
             "name": "scopeType",
@@ -61939,7 +61949,7 @@
             }
           },
           {
-            "name": "penaltyId",
+            "name": "anchorRecordId",
             "in": "path",
             "required": true,
             "schema": {
@@ -61952,7 +61962,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LiftPenaltyRequest"
+                "$ref": "#/components/schemas/RecruitmentNoShowWaiverConfirmRequest"
               }
             }
           },
@@ -61964,7 +61974,66 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseRecruitmentUserPenaltyResponse"
+                  "$ref": "#/components/schemas/ApiResponseRecruitmentNoShowWaiverResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/preview": {
+      "post": {
+        "tags": [
+          "F03.11 募集の欠席処分の免除"
+        ],
+        "summary": "選択した欠席を除いた場合の処分結果を試算する",
+        "operationId": "previewRecruitmentNoShowWaiver",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "anchorRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecruitmentNoShowWaiverPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRecruitmentNoShowWaiverPreviewResponse"
                 }
               }
             }
@@ -63475,7 +63544,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFileResponse"
+                  "$ref": "#/components/schemas/ApiResponsePublicFileLinkResponse"
                 }
               }
             }
@@ -133430,6 +133499,115 @@
         }
       }
     },
+    "/api/v1/shift-budget/allocations/options": {
+      "get": {
+        "tags": [
+          "シフト予算割当 (F08.7)"
+        ],
+        "summary": "シフト予算割当作成候補を取得",
+        "operationId": "options",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fiscalYears",
+                "categories",
+                "teams",
+                "projects"
+              ]
+            }
+          },
+          {
+            "name": "fiscalYearId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "projectScope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "organization",
+                "team"
+              ]
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "COMPLETED",
+                "ARCHIVED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftBudgetAllocationOptionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shift-budget/alerts": {
       "get": {
         "tags": [
@@ -133814,6 +133992,160 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseRecruitmentNoShowRecordResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/candidates": {
+      "get": {
+        "tags": [
+          "F03.11 募集の欠席処分の免除"
+        ],
+        "summary": "同じ本人の免除候補を自スコープから取得する",
+        "operationId": "findCandidates",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "anchorRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListRecruitmentNoShowWaiverCandidateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-show-waiver-anchors": {
+      "get": {
+        "tags": [
+          "F03.11 募集の欠席処分の免除"
+        ],
+        "summary": "免除対象を選ぶために自スコープの欠席記録を一覧する",
+        "operationId": "findAnchors",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseRecruitmentNoShowWaiverAnchorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scopes/{scopeType}/{scopeId}/audit-logs/recruitment-waivers/{operationId}": {
+      "get": {
+        "tags": [
+          "募集欠席免除"
+        ],
+        "summary": "自スコープの欠席免除監査詳細",
+        "operationId": "getScopeDetail",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "TEAM",
+                "ORGANIZATION",
+                "GLOBAL",
+                "PERSONAL"
+              ]
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRecruitmentNoShowWaiverScopeAuditDetailResponse"
                 }
               }
             }
@@ -143626,7 +143958,7 @@
           "通知"
         ],
         "summary": "通知一覧",
-        "description": "folderId と scopeType を両方指定するとフォルダ内通知のみ取得。未指定時は全件",
+        "description": "folderId と scopeType を両方指定するとフォルダ内通知に絞り込む。is_read は総件数とページ内容の両方に適用する",
         "operationId": "listNotifications",
         "parameters": [
           {
@@ -143651,6 +143983,15 @@
             }
           },
           {
+            "name": "is_read",
+            "in": "query",
+            "description": "false は未読のみ、true は既読のみ。省略時は両方",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "pageable",
             "in": "query",
             "required": true,
@@ -143666,6 +144007,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseNotificationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "クエリパラメータの型が不正",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -143687,6 +144038,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseUnreadCountResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/recruitment-waivers/{operationId}": {
+      "get": {
+        "tags": [
+          "募集欠席免除"
+        ],
+        "summary": "本人の欠席免除詳細",
+        "operationId": "getTargetDetail",
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRecruitmentNoShowWaiverTargetDetailResponse"
                 }
               }
             }
@@ -153723,6 +154106,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseAuditLogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/audit-logs/recruitment-waivers/{operationId}": {
+      "get": {
+        "tags": [
+          "募集欠席免除"
+        ],
+        "summary": "運営向け欠席免除監査詳細",
+        "operationId": "getSystemDetail",
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRecruitmentNoShowWaiverSystemAuditDetailResponse"
                 }
               }
             }
@@ -201336,9 +201751,14 @@
             "format": "date-time"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
           }
-        }
+        },
+        "required": [
+          "name"
+        ]
       },
       "ApiResponseSignageAccessTokenIssuedResponse": {
         "type": "object",
@@ -202933,6 +203353,57 @@
             "type": "string",
             "maxLength": 500,
             "minLength": 0
+          },
+          "overwrite": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BudgetAlertAlreadyAcknowledgedErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "$ref": "#/components/schemas/BudgetAlertAlreadyAcknowledgedErrorDetails"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "BudgetAlertAlreadyAcknowledgedErrorDetails": {
+        "type": "object",
+        "properties": {
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "既に確認した時刻"
+          },
+          "acknowledgedBy": {
+            "type": "integer",
+            "format": "int64",
+            "description": "既に確認したユーザー ID"
+          },
+          "acknowledgedByName": {
+            "type": "string",
+            "description": "既に確認したユーザーの氏名（引けない場合は null）"
+          }
+        }
+      },
+      "BudgetAlertAlreadyAcknowledgedErrorResponse": {
+        "type": "object",
+        "description": "予算警告の確認済み 409 応答",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/BudgetAlertAlreadyAcknowledgedErrorDetail"
           }
         }
       },
@@ -202988,31 +203459,19 @@
           }
         }
       },
-      "ApiResponseFileResponse": {
+      "ApiResponsePublicFileLinkResponse": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/FileResponse"
+            "$ref": "#/components/schemas/PublicFileLinkResponse"
           }
         }
       },
-      "FileResponse": {
+      "PublicFileLinkResponse": {
         "type": "object",
         "properties": {
           "contentType": {
             "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "createdBy": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "currentVersion": {
-            "type": "integer",
-            "format": "int32"
           },
           "description": {
             "type": "string"
@@ -203020,28 +203479,9 @@
           "downloadDisabled": {
             "type": "boolean"
           },
-          "fileKey": {
-            "type": "string"
-          },
           "fileSize": {
             "type": "integer",
             "format": "int64"
-          },
-          "folderId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "minVisibleRole": {
-            "type": "string",
-            "enum": [
-              "SUPPORTERS_AND_ABOVE",
-              "MEMBERS_AND_ABOVE",
-              "ADMINS_AND_ABOVE"
-            ]
           },
           "name": {
             "type": "string"
@@ -203152,71 +203592,100 @@
           }
         }
       },
-      "LiftPenaltyRequest": {
+      "RecruitmentNoShowWaiverConfirmRequest": {
         "type": "object",
         "properties": {
-          "liftNote": {
-            "type": "string"
-          },
-          "liftReason": {
+          "previewFingerprint": {
             "type": "string",
-            "enum": [
-              "AUTO_EXPIRED",
-              "ADMIN_MANUAL",
-              "DISPUTE_REVOKED"
-            ]
+            "pattern": "[0-9a-f]{64}"
+          },
+          "reason": {
+            "type": "string",
+            "description": "前後の空白を除いて150文字以上4096文字以内の JSON 文字列。文字数は Unicode コードポイントで数える。"
+          },
+          "selectedNoShowIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         },
         "required": [
-          "liftReason"
+          "previewFingerprint",
+          "reason",
+          "selectedNoShowIds"
         ]
       },
-      "ApiResponseRecruitmentUserPenaltyResponse": {
+      "ApiResponseRecruitmentNoShowWaiverResponse": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/RecruitmentUserPenaltyResponse"
+            "$ref": "#/components/schemas/RecruitmentNoShowWaiverResponse"
           }
         }
       },
-      "RecruitmentUserPenaltyResponse": {
+      "RecruitmentNoShowWaiverResponse": {
         "type": "object",
         "properties": {
-          "active": {
-            "type": "boolean"
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
           },
-          "createdAt": {
-            "type": "string"
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "LIFTED",
+              "CONTINUES",
+              "LIFTED_WITH_REMAINING_RESTRICTION"
+            ]
           },
-          "expiresAt": {
-            "type": "string"
-          },
-          "id": {
+          "selectedCount": {
             "type": "integer",
-            "format": "int64"
+            "format": "int32"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "selectedNoShowIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "required": [
+          "selectedNoShowIds"
+        ]
+      },
+      "ApiResponseRecruitmentNoShowWaiverPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecruitmentNoShowWaiverPreviewResponse"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "LIFTED",
+              "CONTINUES",
+              "LIFTED_WITH_REMAINING_RESTRICTION"
+            ]
           },
-          "liftReason": {
+          "previewFingerprint": {
             "type": "string"
           },
-          "liftedAt": {
-            "type": "string"
-          },
-          "penaltyType": {
-            "type": "string"
-          },
-          "scopeId": {
+          "selectedCount": {
             "type": "integer",
-            "format": "int64"
-          },
-          "scopeType": {
-            "type": "string"
-          },
-          "startedAt": {
-            "type": "string"
-          },
-          "userId": {
-            "type": "integer",
-            "format": "int64"
+            "format": "int32"
           }
         }
       },
@@ -212899,6 +213368,70 @@
           "fileSize",
           "folderId"
         ]
+      },
+      "ApiResponseFileResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FileResponse"
+          }
+        }
+      },
+      "FileResponse": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currentVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": "string"
+          },
+          "downloadDisabled": {
+            "type": "boolean"
+          },
+          "fileKey": {
+            "type": "string"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "folderId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minVisibleRole": {
+            "type": "string",
+            "enum": [
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "CreateVersionRequest": {
         "type": "object",
@@ -223031,9 +223564,6 @@
           "startDate": {
             "type": "string",
             "format": "date"
-          },
-          "status": {
-            "type": "string"
           },
           "title": {
             "type": "string",
@@ -242963,6 +243493,67 @@
           }
         }
       },
+      "ApiResponseShiftBudgetAllocationOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftBudgetAllocationOptionsResponse"
+          }
+        }
+      },
+      "ShiftBudgetAllocationOptionItem": {
+        "type": "object",
+        "properties": {
+          "categoryType": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ShiftBudgetAllocationOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftBudgetAllocationOptionItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
       "ApiResponseListAlertResponse": {
         "type": "object",
         "properties": {
@@ -243303,6 +243894,47 @@
           }
         }
       },
+      "RecruitmentUserPenaltyResponse": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "liftReason": {
+            "type": "string"
+          },
+          "liftedAt": {
+            "type": "string"
+          },
+          "penaltyType": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PagedResponseRecruitmentNoShowRecordResponse": {
         "type": "object",
         "properties": {
@@ -243314,6 +243946,148 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ApiResponseListRecruitmentNoShowWaiverCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecruitmentNoShowWaiverCandidateResponse"
+            }
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "noShowRecordId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PagedResponseRecruitmentNoShowWaiverAnchorResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecruitmentNoShowWaiverAnchorResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverAnchorResponse": {
+        "type": "object",
+        "properties": {
+          "anchorRecordId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "targetDisplayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ApiResponseRecruitmentNoShowWaiverScopeAuditDetailResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecruitmentNoShowWaiverScopeAuditDetailResponse"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverScopeAuditDetailResponse": {
+        "type": "object",
+        "properties": {
+          "actorUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "LIFTED",
+              "CONTINUES",
+              "LIFTED_WITH_REMAINING_RESTRICTION"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasonErased": {
+            "type": "boolean"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "TEAM",
+              "ORGANIZATION",
+              "GLOBAL",
+              "PERSONAL"
+            ]
+          },
+          "selectedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "selectedNoShows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecruitmentNoShowWaiverSelectedRecord"
+            }
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverSelectedRecord": {
+        "type": "object",
+        "properties": {
+          "noShowRecordId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recordedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -248708,6 +249482,67 @@
           "unreadCount": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ApiResponseRecruitmentNoShowWaiverTargetDetailResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecruitmentNoShowWaiverTargetDetailResponse"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverTargetDetailResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "LIFTED",
+              "CONTINUES",
+              "LIFTED_WITH_REMAINING_RESTRICTION"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasonErased": {
+            "type": "boolean"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "TEAM",
+              "ORGANIZATION",
+              "GLOBAL",
+              "PERSONAL"
+            ]
+          },
+          "selectedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "selectedNoShows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecruitmentNoShowWaiverSelectedRecord"
+            }
           }
         }
       },
@@ -257035,6 +257870,159 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ApiResponseRecruitmentNoShowWaiverSystemAuditDetailResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecruitmentNoShowWaiverSystemAuditDetailResponse"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverPenaltyEvidence": {
+        "type": "object",
+        "properties": {
+          "appliedScopeId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "appliedScopeType": {
+            "type": "string",
+            "enum": [
+              "TEAM",
+              "ORGANIZATION",
+              "GLOBAL",
+              "PERSONAL"
+            ]
+          },
+          "countAfter": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "countBefore": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lifted": {
+            "type": "boolean"
+          },
+          "penaltyId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "qualifying": {
+            "type": "boolean"
+          },
+          "settingId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "threshold": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "triggerScopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "triggerScopeType": {
+            "type": "string",
+            "enum": [
+              "TEAM",
+              "ORGANIZATION",
+              "GLOBAL",
+              "PERSONAL"
+            ]
+          },
+          "windowDays": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "RecruitmentNoShowWaiverSystemAuditDetailResponse": {
+        "type": "object",
+        "properties": {
+          "actorUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "actualLift": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "LIFTED",
+              "CONTINUES",
+              "LIFTED_WITH_REMAINING_RESTRICTION"
+            ]
+          },
+          "penalties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecruitmentNoShowWaiverPenaltyEvidence"
+            }
+          },
+          "priorQualifyingCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "反復判定の条件を満たした、同じ操作者・対象者間の過去の免除回数。最大3回まで数え、今回の免除が条件を満たす場合に記録する。"
+          },
+          "qualifyingRelease": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasonErased": {
+            "type": "boolean"
+          },
+          "repeatAlertRequested": {
+            "type": "boolean"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "TEAM",
+              "ORGANIZATION",
+              "GLOBAL",
+              "PERSONAL"
+            ]
+          },
+          "selectedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "selectedNoShows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecruitmentNoShowWaiverSelectedRecord"
+            }
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

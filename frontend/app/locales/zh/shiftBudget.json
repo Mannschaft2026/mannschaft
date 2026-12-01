@@ -33,8 +33,10 @@
         "categoryRequired": "请输入费用类别ID",
         "periodStartRequired": "请输入开始日期",
         "periodEndRequired": "请输入结束日期",
-        "periodEndBeforeStart": "结束日期不得早于开始日期"
+        "periodEndBeforeStart": "结束日期不得早于开始日期",
+        "optionsLoading": "正在加载选项", "optionsError": "无法加载选项", "retryOptions": "重试", "organizationScope": "整个组织", "projectScope": "项目范围", "organizationProjects": "组织项目", "teamProjects": "所选团队的项目", "selectPlaceholder": "请选择", "noProject": "无项目", "previousPage": "上一页", "nextPage": "下一页", "optionsRequired": "请选择必填选项", "noFiscalYears": "没有可选的会计年度", "noCategories": "此会计年度没有可选费用类别", "noProjects": "没有符合条件的项目"
       },
+      "categoryType": { "INCOME": "收入", "EXPENSE": "支出" }, "optionStatus": { "ACTIVE": "进行中", "COMPLETED": "已完成", "ARCHIVED": "已归档" }, "fiscalYearStatus": { "OPEN": "开放", "CLOSED": "已关闭" },
       "empty": "没有注册的分配",
       "loadError": "获取分配列表失败",
       "createSuccess": "分配已创建",
@@ -74,6 +76,10 @@
       "acknowledgeConfirm": "承认此警告（ID: {id}）。确定吗？",
       "acknowledgeSuccess": "警告已承认",
       "acknowledgeError": "承认警告失败",
+      "alreadyAcknowledgedHeader": "警告已确认",
+      "alreadyAcknowledgedConfirm": "{name}已于{time}确认过此警告。要覆盖吗？",
+      "unknownAcknowledger": "其他管理员",
+      "overwrite": "覆盖",
       "loadError": "获取警告列表失败",
       "empty": "没有警告"
     },

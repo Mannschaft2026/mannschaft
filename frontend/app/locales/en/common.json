@@ -886,6 +886,7 @@
       "selfReviewHelp": "The configured time period is treated as a review window before publishing",
       "saveSettings": "Save Settings",
       "loadFailed": "Failed to load the post",
+      "notFound": "This post was not found or cannot be displayed",
       "scheduledPublishUnavailable": "Scheduled publishing is currently unavailable. Publishing makes the post live immediately.",
       "listHeading": "Posts",
       "createButton": "New post",
@@ -2372,7 +2373,8 @@
       "action": "Delete",
       "confirm": "Delete this activity record. The source schedule will remain.",
       "success": "Activity record deleted"
-    }
+    },
+    "templateLink": "Activity templates"
   },
   "dashboard": {
     "team_reservation_link": "Reservations"
@@ -2978,6 +2980,7 @@
       "empty": "No pages yet",
       "titleLabel": "Title",
       "slugLabel": "URL slug",
+      "slugHint": "A URL slug is required to save this page.",
       "yearLabel": "Year",
       "visibilityLabel": "Visibility",
       "visibilityPublic": "Public",
@@ -3346,6 +3349,10 @@
     "save_success": "Visibility settings saved",
     "nav": "Navigation"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Configure the LINE Messaging API integration",
+    "snsSubtitle": "Manage Instagram and X feed integrations"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Link issued",
@@ -3388,6 +3395,20 @@
       "name_required": "Enter a device name",
       "token_label": "Token to set on the device",
       "reissue_revoke_failed": "The new token was issued, but revoking the old token failed. Please revoke the old token manually"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Landscape",
+      "portrait": "Portrait",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Activity highlights",
+      "ranking": "Ranking",
+      "freeText": "Free text",
+      "freeImage": "Free image",
+      "clock": "Clock"
     }
   },
   "globalSearch": {

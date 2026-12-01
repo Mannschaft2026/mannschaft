@@ -158,15 +158,8 @@ public interface ShiftBudgetRateQueryRepository
 
     // ───────────────────────── CMP-260909-2152 公開状態の正本・勤務枠の現在値（read-only ネイティブ） ─────────────────────────
 
-    /**
-     * シフトスケジュールの状態を {@code FOR SHARE} で current read する（CMP-260909-2152 確定設計 r12 §4.5）。
-     * FOR SHARE は TX コミットまで保持され、再公開・アーカイブの UPDATE はこれを待つ。
-     *
-     * <p>列は {@code status, deleted}（deleted は論理削除なら 1）。スケジュールが無ければ空。前例: {@link #lockTeamForUpdate}。</p>
-     */
-    @Query(value = "SELECT s.status AS status, (s.deleted_at IS NOT NULL) AS deleted FROM shift_schedules s "
-            + "WHERE s.id = :scheduleId FOR SHARE", nativeQuery = true)
-    List<Object[]> lockScheduleStatusForShare(@Param("scheduleId") Long scheduleId);
+    // 公開状態の正本（スケジュール行）は、記録・取消の TX の最初に ShiftBudgetPublicationPort#lockPublication で
+    // FOR UPDATE して読む（CMP-261021-0718 とのロック順統一。旧 lockScheduleStatusForShare は廃止）。
 
     /**
      * 勤務枠の現在日付（Prepare の勤務枠日付追従。列は {@code id, slot_date}）。
@@ -233,8 +226,12 @@ public interface ShiftBudgetRateQueryRepository
             + "AND sl.deleted_at IS NULL", nativeQuery = true)
     List<Object[]> findSlotAssignments(@Param("scheduleId") Long scheduleId);
 
-    /** シフトの属するチームと公開状態（再実行がイベントを組み立てるため。列は {@code team_id, status, deleted}）。 */
-    @Query(value = "SELECT s.team_id, s.status, (s.deleted_at IS NOT NULL) FROM shift_schedules s WHERE s.id = :scheduleId",
+    /**
+     * シフトの属するチームと公開状態（再実行がイベントを組み立てるため。列は {@code team_id, status, deleted, publication_generation}）。
+     * 公開世代は再実行の記録・取消を現在の公開に対応付けるために読む（CMP-261021-0718）。
+     */
+    @Query(value = "SELECT s.team_id, s.status, (s.deleted_at IS NOT NULL), s.publication_generation FROM shift_schedules s "
+            + "WHERE s.id = :scheduleId",
             nativeQuery = true)
     List<Object[]> findScheduleBasics(@Param("scheduleId") Long scheduleId);
 

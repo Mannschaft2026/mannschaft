@@ -86,17 +86,20 @@ public class ShiftBudgetRecordDeferralService {
             List<Object[]> basics = rateQueryRepository.findScheduleBasics(shiftId);
             boolean published = !basics.isEmpty() && "PUBLISHED".equals(String.valueOf(basics.get(0)[1]))
                     && !truthy(basics.get(0)[2]);
+            // 現在の公開世代（CMP-261021-0718）。取消はこの世代を上限にし、記録はこの世代の公開イベントとして再実行する。
+            // 読んだ後に再公開されても、新世代の行には触れず（取消）、古い世代の記録は不受理になる（記録）ので安全側に倒れる
+            long generation = basics.isEmpty() || basics.get(0)[3] == null ? 0L : ((Number) basics.get(0)[3]).longValue();
             int deferred = 0;
             boolean failed = false;
             String failureText = null;
             if (published) {
-                deferred += consumptionService.cancelForShift(shiftId).deferred();
+                deferred += consumptionService.cancelForShift(shiftId, generation).deferred();
                 if (!extendLease(deferralId, owner)) {
                     return ReplayOutcome.DISCARDED;
                 }
                 Long teamId = ((Number) basics.get(0)[0]).longValue();
                 ShiftRecordOutcome outcome = recordListenerProvider.getObject()
-                        .onShiftPublished(new ShiftPublishedEvent(shiftId, teamId, null, LocalDateTime.now(wallClock)));
+                        .onShiftPublished(new ShiftPublishedEvent(shiftId, teamId, null, LocalDateTime.now(wallClock), generation));
                 deferred += outcome.deferred();
                 if (outcome.failed() > 0) {
                     failed = true;
@@ -104,7 +107,7 @@ public class ShiftBudgetRecordDeferralService {
                 }
             } else {
                 hooks.beforeReplayCancelTx(deferralId, shiftId);
-                deferred += consumptionService.cancelForShift(shiftId).deferred();
+                deferred += consumptionService.cancelForShift(shiftId, generation).deferred();
             }
 
             if (failed) {

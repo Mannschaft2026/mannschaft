@@ -2,6 +2,10 @@ import type {
   AlertAcknowledgeRequest,
   AlertResponse,
   AllocationCreateRequest,
+  AllocationOptionKind,
+  AllocationOptionsResponse,
+  AllocationOptionStatus,
+  AllocationProjectScope,
   AllocationListResponse,
   AllocationResponse,
   AllocationUpdateRequest,
@@ -84,6 +88,30 @@ export function useShiftBudgetApi() {
       `${BASE}/allocations?${query.toString()}`,
       { headers: orgHeaders(organizationId) },
     )
+    return res.data
+  }
+
+  /** 作成フォームに表示する、現在の組織で選択可能な候補を取得する。 */
+  async function getAllocationOptions(
+    organizationId: string,
+    kind: AllocationOptionKind,
+    options: {
+      fiscalYearId?: number
+      projectScope?: AllocationProjectScope
+      teamId?: number
+      status?: AllocationOptionStatus
+      page?: number
+      size?: number
+    } = {},
+  ): Promise<AllocationOptionsResponse> {
+    const query = new URLSearchParams({ kind, page: String(options.page ?? 0), size: String(options.size ?? 20) })
+    if (options.fiscalYearId !== undefined) query.set('fiscalYearId', String(options.fiscalYearId))
+    if (options.projectScope !== undefined) query.set('projectScope', options.projectScope)
+    if (options.teamId !== undefined) query.set('teamId', String(options.teamId))
+    if (options.status !== undefined) query.set('status', options.status)
+    const res = await api<{ data: AllocationOptionsResponse }>(`${BASE}/allocations/options?${query.toString()}`, {
+      headers: orgHeaders(organizationId),
+    })
     return res.data
   }
 
@@ -335,6 +363,7 @@ export function useShiftBudgetApi() {
     calculateRequiredSlots,
     // 割当 CRUD
     listAllocations,
+    getAllocationOptions,
     createAllocation,
     getAllocation,
     updateAllocation,

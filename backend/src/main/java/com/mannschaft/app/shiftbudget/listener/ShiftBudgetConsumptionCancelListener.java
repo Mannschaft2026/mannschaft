@@ -50,7 +50,7 @@ public class ShiftBudgetConsumptionCancelListener {
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onShiftArchived(ShiftArchivedEvent event) {
-        cancelConsumptions(event.getScheduleId(), event.getTeamId(), event.getArchivedByUserId());
+        cancelConsumptions(event.getScheduleId(), event.getTeamId(), event.getArchivedByUserId(), event.getPublicationGeneration());
     }
 
     /**
@@ -65,7 +65,7 @@ public class ShiftBudgetConsumptionCancelListener {
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onShiftScheduleClosed(ShiftScheduleClosedEvent event) {
-        cancelConsumptions(event.getScheduleId(), event.getTeamId(), event.getActorUserId());
+        cancelConsumptions(event.getScheduleId(), event.getTeamId(), event.getActorUserId(), event.getPublicationGeneration());
     }
 
     /**
@@ -76,7 +76,7 @@ public class ShiftBudgetConsumptionCancelListener {
      *
      * @param actorUserId 操作者ID。バッチ等の自動処理では null
      */
-    private void cancelConsumptions(Long scheduleId, Long teamId, Long actorUserId) {
+    private void cancelConsumptions(Long scheduleId, Long teamId, Long actorUserId, long publicationGeneration) {
         // 取消先の組織（F01.2.1 AC-G125 / §9.2 #15）。チームの親組織は再解決しない。
         // チームは複数の組織に加盟しうる上、計上後に加盟先が変わっても取消は計上時の組織で行うべきなので、
         // 取消対象の PLANNED 消化行が紐づく割当（allocation_id）の組織を使い、監査・失敗イベントは組織ごとに出す。
@@ -109,7 +109,8 @@ public class ShiftBudgetConsumptionCancelListener {
 
             // 監査ログ・閾値の再判定は、取消前の集計ではなく実際に取り消した行（組織・割当・件数）で行う。
             // 公開中なら整合取消で有効な担当の行は残り、PREPARED の印付き行は遅延、CONFIRMED は取り消さないため。
-            ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelForShift(scheduleId);
+            // イベントの公開世代を上限にし、待機中に再公開された新世代の消化には触れない（CMP-261021-0718）。
+            ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelAllForShift(scheduleId, publicationGeneration);
             int cancelledCount = outcome.cancelled();
 
             if (cancelledCount > 0) {
@@ -156,6 +157,7 @@ public class ShiftBudgetConsumptionCancelListener {
                             Map.of(
                                     "shift_schedule_id", scheduleId,
                                     "team_id", teamId,
+                                    "publication_generation", publicationGeneration,
                                     "archived_by_user_id",
                                     actorUserId == null ? -1L : actorUserId
                             ),
