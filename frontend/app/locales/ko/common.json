@@ -3396,6 +3396,20 @@
       "reissue_revoke_failed": "새 토큰은 발급되었지만 이전 토큰의 무효화에 실패했습니다. 이전 토큰을 직접 무효화해 주세요"
     }
   },
+  "signage": {
+    "layout": {
+      "landscape": "가로",
+      "portrait": "세로",
+      "standard": "표준"
+    },
+    "slotType": {
+      "activityHighlight": "활동 하이라이트",
+      "ranking": "순위",
+      "freeText": "자유 텍스트",
+      "freeImage": "자유 이미지",
+      "clock": "시계"
+    }
+  },
   "globalSearch": {
     "header": {
       "placeholder": "전체 검색",

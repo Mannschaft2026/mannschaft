@@ -3396,6 +3396,20 @@
       "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell"
     }
   },
+  "signage": {
+    "layout": {
+      "landscape": "Querformat",
+      "portrait": "Hochformat",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Aktivitätshöhepunkte",
+      "ranking": "Rangliste",
+      "freeText": "Freitext",
+      "freeImage": "Freies Bild",
+      "clock": "Uhr"
+    }
+  },
   "globalSearch": {
     "header": {
       "placeholder": "Alles durchsuchen",

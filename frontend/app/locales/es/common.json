@@ -3396,6 +3396,20 @@
       "reissue_revoke_failed": "El nuevo token se emitió, pero no se pudo revocar el anterior. Revóquelo manualmente"
     }
   },
+  "signage": {
+    "layout": {
+      "landscape": "Horizontal",
+      "portrait": "Vertical",
+      "standard": "Estándar"
+    },
+    "slotType": {
+      "activityHighlight": "Actividades destacadas",
+      "ranking": "Clasificación",
+      "freeText": "Texto libre",
+      "freeImage": "Imagen libre",
+      "clock": "Reloj"
+    }
+  },
   "globalSearch": {
     "header": {
       "placeholder": "Buscar en todo",

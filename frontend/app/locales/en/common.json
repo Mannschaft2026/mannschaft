@@ -3396,6 +3396,20 @@
       "reissue_revoke_failed": "The new token was issued, but revoking the old token failed. Please revoke the old token manually"
     }
   },
+  "signage": {
+    "layout": {
+      "landscape": "Landscape",
+      "portrait": "Portrait",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Activity highlights",
+      "ranking": "Ranking",
+      "freeText": "Free text",
+      "freeImage": "Free image",
+      "clock": "Clock"
+    }
+  },
   "globalSearch": {
     "header": {
       "placeholder": "Search everything",

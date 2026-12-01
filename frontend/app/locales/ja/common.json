@@ -3396,6 +3396,20 @@
       "reissue_revoke_failed": "新しいトークンは発行済みですが、旧トークンの無効化に失敗しました。旧トークンを手動で無効化してください"
     }
   },
+  "signage": {
+    "layout": {
+      "landscape": "横向き",
+      "portrait": "縦向き",
+      "standard": "標準"
+    },
+    "slotType": {
+      "activityHighlight": "活動ハイライト",
+      "ranking": "ランキング",
+      "freeText": "フリーテキスト",
+      "freeImage": "フリー画像",
+      "clock": "時計"
+    }
+  },
   "globalSearch": {
     "header": {
       "placeholder": "全体を検索",
