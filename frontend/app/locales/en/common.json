@@ -766,6 +766,7 @@
     "detail": {
       "back": "Back",
       "loadFailed": "Failed to load the post",
+      "notFound": "This post was not found or cannot be displayed",
       "repliesLoadFailed": "Failed to load replies",
       "replySuccess": "Reply sent",
       "replyFailed": "Failed to send the reply",

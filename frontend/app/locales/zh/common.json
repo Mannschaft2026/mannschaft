@@ -886,6 +886,7 @@
       "selfReviewHelp": "设定的时间段将作为发布前的审阅期",
       "saveSettings": "保存设置",
       "loadFailed": "无法加载文章",
+      "notFound": "未找到该帖子或无法显示",
       "scheduledPublishUnavailable": "定时发布目前不可用。发布后文章将立即公开。",
       "listHeading": "文章",
       "createButton": "新建",
