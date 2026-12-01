@@ -9,10 +9,11 @@ beforeEach(() => vi.clearAllMocks())
 
 describe('useAuthApi OAuth ログインのHTTP契約（CMP-261012-0911 AC-17）', () => {
   it('認可コードは BE の @RequestParam 契約どおりクエリ（?code=）で送り、本文では送らない', async () => {
-    await useAuthApi().loginWithOAuth('google', { code: 'auth-code/with+chars' })
+    await useAuthApi().loginWithOAuth('google', { code: 'auth-code/with+chars', state: 'st-1' })
 
+    // state（CMP-261121-1332）も同じくクエリで送る。Cookie 側はブラウザが自動で付ける
     expect(mocks.api).toHaveBeenCalledWith('/api/v1/auth/oauth/google', {
-      method: 'POST', query: { code: 'auth-code/with+chars' },
+      method: 'POST', query: { code: 'auth-code/with+chars', state: 'st-1' },
     })
   })
 })
