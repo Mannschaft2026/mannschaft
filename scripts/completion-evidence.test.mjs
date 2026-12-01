@@ -79,7 +79,9 @@ test('1957 AC4: mainも完了済でもPR自身の新完了は祖先から検出�
 // 実workflow scriptを実行する。GitHub APIだけをスタブし、trusted validatorは実物をimportする。
 async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = oldCompleted, files = [], changedFiles = files.length, compareError, invalidAncestor, missingAncestor = false } = {}) {
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
-  const script = workflow.replaceAll('\r\n', '\n').split('          script: |\n')[1].split('\n').map(line => line.replace(/^            /, '')).join('\n');
+  // 先頭に最新 PR 取得ステップがあるため、対象ステップ名で抽出する（CMP-261124-1222）。
+  const stepBlock = workflow.replaceAll('\r\n', '\n').split(/\n(?=      - name: )/).find(block => block.startsWith('      - name: Validate registration and completion evidence'));
+  const script = stepBlock.split('          script: |\n')[1].split('\n').map(line => line.replace(/^            /, '')).join('\n');
   const refs = { ['a'.repeat(40)]: completed, ['b'.repeat(40)]: head, ['c'.repeat(40)]: ancestor };
   const calls = [];
   const github = {
@@ -94,6 +96,8 @@ async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = o
         },
         getContent: async ({ path, ref }) => {
           if (missingAncestor && ref === 'c'.repeat(40)) throw Object.assign(new Error('missing'), { status: 404 });
+          // 台帳の新配置（docs/task-list/）の有無をディレクトリ単位で確かめる（CMP-261124-1222）。旧配置なので 404。
+          if (path === 'docs/task-list' && ref in refs) throw Object.assign(new Error('Not Found'), { status: 404 });
           if (path !== 'docs/task-list.md' || !(ref in refs)) throw new Error(`Unexpected data read: ${path}@${ref}`);
           return { data: { type: 'file', encoding: 'base64', content: Buffer.from(refs[ref]).toString('base64') } };
         },
@@ -225,7 +229,9 @@ test('pull_request_targetはbase trusted validatorだけを実行しPR headを�
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /pull_request_target:/);
   assert.match(workflow, /actions: read/);
-  assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ steps\.latest\.outputs\.base_sha \|\| github\.sha \}\}/);
+  assert.doesNotMatch(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha/);
+  assert.match(workflow, /latest\.base\.ref !== 'main'/);
   assert.match(workflow, /persist-credentials: false/);
   assert.match(workflow, /await import\(pathToFileURL\(validatorPath\)\.href\)/);
   assert.match(workflow, /selectEvidencePaths\(baseTaskList, headTaskList, changedEvidencePaths, \{ ancestorTaskList \}\)/);
@@ -319,6 +325,15 @@ test('AC-2: 同居spec・frontend/testsだけはtest-only、scriptsとテスト�
   assert.equal(infer(['frontend/tests/unit/a.spec.ts', 'frontend/tests/e2e/b.spec.ts']), 'test-only');
   assert.equal(infer(['scripts/check.mjs', 'backend/src/test/java/A.java']), 'test-only');
   assert.equal(infer(['scripts/check.mjs', '.github/workflows/x.yml']), 'tooling');
+});
+
+test('AC-2b: backend/scripts/ のCI用スクリプトはtooling、テストとの混在はtest-only、backend/src や似た名前のディレクトリはapp（CMP-261125-0323）', () => {
+  assert.equal(infer(['backend/scripts/run-ci-tests-with-observability.sh', 'backend/scripts/test_run_ci_observability_patterns.py']), 'tooling');
+  assert.equal(infer(['backend/scripts/gradle-turnstile.sh', 'backend/src/test/java/A.java']), 'test-only');
+  assert.equal(infer(['backend/scripts/x.sh', 'backend/src/main/java/A.java']), 'app');
+  assert.equal(infer(['backend/scripts-extra/x.sh']), 'app');
+  assert.equal(infer(['backend/scripts']), 'app');
+  assert.equal(infer([{ filename: 'backend/scripts/new.sh', previous_filename: 'backend/src/main/old.sh', status: 'renamed' }]), 'app');
 });
 
 // 現行のリポジトリ名と、移管前（2026-11-21 に kenta-0420/mannschaft から移管）に記録された旧名。

@@ -501,6 +501,9 @@ public enum AuditEventType {
      */
     RECRUITMENT_CANCELLATION_FEE_WAIVED(AuditEventCategory.ADMIN_ACTION),
 
+    /** F03.11の欠席免除。確定原本の操作参照を中央監査に残す。 */
+    RECRUITMENT_NO_SHOW_WAIVED(AuditEventCategory.ADMIN_ACTION),
+
     // ─── GUARDIANSHIP_SWITCH (F08.9 P3c 後見切替セッション) ─────────────
     /**
      * 保護者が子として後見切替セッションを開始した（acting-as 開始・03_security §3.2 二重記録）。

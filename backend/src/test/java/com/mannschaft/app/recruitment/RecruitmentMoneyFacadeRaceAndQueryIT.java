@@ -4,8 +4,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -35,6 +37,7 @@ import com.mannschaft.app.recruitment.repository.RecruitmentListingRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentParticipantRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentPenaltySettingRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentUserPenaltyRepository;
+import com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -51,6 +54,7 @@ import org.mockito.Mockito;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -82,6 +86,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -96,6 +101,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <p>{@code *ScopeContractIT} はテスト全体が 1 tx で Facade と tx 本体が同じ tx に畳まれるため、本クラスは
  * <b>意図的に {@code @Transactional} を付けず</b>、データをコミットして実際に 2 段を踏ませる。
  * 終了時に自分で作った行を消す。</p>
+ *
+ * <p>#3503 で手動解除の公開 HTTP を退役したため、解除の競合と計測は実 Facade の内部呼び出しで検証する。</p>
  *
  * <ul>
  *   <li>K1（AC-17）: 認可が<b>許可で終わった直後</b>（recruitment の {@code *Facade} の中からの呼び出しに限る）に、
@@ -117,6 +124,8 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
 
     @Autowired
     private MockMvc mockMvc;
+    @Autowired
+    private RecruitmentMoneyFacade moneyFacade;
     @Autowired
     private ObjectMapper objectMapper;
     @Autowired
@@ -378,7 +387,8 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     private MockHttpServletRequestBuilder raceRequest(RaceCase c) {
         return switch (c) {
             case WAIVE_RECORD_DELETED, WAIVE_LISTING_DELETED -> waiveRequest();
-            case LIFT_PENALTY_DELETED, LIFT_SETTING_DELETED -> liftRequest();
+            case LIFT_PENALTY_DELETED, LIFT_SETTING_DELETED ->
+                    throw new IllegalArgumentException("旧手動解除は内部 Facade で検証する");
             case CONFIRM_PARTICIPANT_DELETED, CONFIRM_LISTING_DELETED -> confirmRequest();
             case POLICY_GET_DELETED -> get("/api/v1/cancellation-policies/{id}", policyId);
             case POLICY_PATCH_DELETED -> policyPatchRequest();
@@ -411,11 +421,19 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
 
         Long actor = c.hook == Hook.PAYEE ? payeeId : adminId;
         setAuth(actor);
-        MvcResult result = mockMvc.perform(raceRequest(c)).andReturn();
-
-        // フックが走らなければ 404 の根拠が崩れるので先に見る（是正前は Facade が無く、ここで落ちる）。
-        assertThat(fired.get()).as("recruitment の Facade の中で許可判定が終わった直後にフックが走ること").isTrue();
-        assertNotFound(result, c.expected);
+        if (c == RaceCase.LIFT_PENALTY_DELETED || c == RaceCase.LIFT_SETTING_DELETED) {
+            BusinessException error = assertThrows(BusinessException.class,
+                    () -> moneyFacade.liftPenalty("TEAM", teamId, penaltyId, actor));
+            assertThat(fired.get()).as("許可判定直後に削除フックが走ること").isTrue();
+            assertThat(error.getErrorCode()).isEqualTo(c.expected);
+            assertThat(error.getHttpStatusOverride()).isNull();
+            assertThat(GlobalExceptionHandler.resolveStatus(error.getErrorCode())).isEqualTo(HttpStatus.NOT_FOUND);
+        } else {
+            MvcResult result = mockMvc.perform(raceRequest(c)).andReturn();
+            // フックが走らなければ 404 が競合によるものとは判断できない。
+            assertThat(fired.get()).as("許可判定直後に削除フックが走ること").isTrue();
+            assertNotFound(result, c.expected);
+        }
         assertThat(snapshot()).as("フックで消した直後から、記録・ペナルティ・参加者・募集・ポリシー・tier は 1 列も変わらない")
                 .isEqualTo(afterHook.get());
     }
@@ -521,10 +539,14 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     @Test
     @DisplayName("AC-18: ペナルティ解除（管理者）— 認可クエリは是正前と同数、ペナルティ・設定の読み直しは認可の後にちょうど 1 巡")
     void 解除_許可経路のクエリ回数() throws Exception {
+        setAuth(adminId);
         long baseline = adminCheckBaseline();
-        Measured m = measure(adminId, liftRequest());
-        m.print("lift");
-        assertThat(m.status).isEqualTo(200);
+        Measured m = measure(adminId, ignored -> {
+            var lifted = moneyFacade.liftPenalty("TEAM", teamId, penaltyId, adminId);
+            assertThat(lifted.getLiftReason()).isEqualTo(PenaltyLiftReason.ADMIN_MANUAL.name());
+            assertThat(lifted.isActive()).isFalse();
+        });
+        m.print("lift facade");
         assertAuthzNotIncreased(m, baseline);
         assertSelects(m, "recruitment_user_penalties", 1, 1);
         assertSelects(m, "recruitment_penalty_settings", 1, 1);
@@ -611,9 +633,9 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
                 .isEqualTo(afterAuthz);
     }
 
-    /** 1 リクエストの計測結果。認可呼び出し（最外側）の区間で、SQL 記録を「前・中・後」に分ける。 */
+    /** 1 操作の計測結果。認可呼び出し（最外側）の区間で、SQL 記録を「前・中・後」に分ける。 */
     private static final class Measured {
-        int status;
+        Integer status;
         List<String> sqls = List.of();
         int firstAuthzStart = -1;
         int lastAuthzEnd = -1;
@@ -632,17 +654,27 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
         }
 
         void print(String label) {
-            System.out.printf("[W4 AC-18] %s status=%d authzSql=%d firstAuthzStart=%d lastAuthzEnd=%d total=%d%n%s%n",
-                    label, status, authzSql, firstAuthzStart, lastAuthzEnd, sqls.size(),
+            System.out.printf("[W4 AC-18] %s status=%s authzSql=%d firstAuthzStart=%d lastAuthzEnd=%d total=%d%n%s%n",
+                    label, status == null ? "内部呼出" : status, authzSql, firstAuthzStart, lastAuthzEnd, sqls.size(),
                     sqls.stream().map(s -> "  " + s).collect(Collectors.joining("\n")));
         }
     }
 
-    /**
-     * 認可の呼び出し（AccessControlService の判定・受取先判定）を包み、その中で発行された SQL を数えながら
-     * リクエストを流す。入れ子（checkAdminOrAbove → isAdminOrAbove 等）は最外側だけを数える。
-     */
     private Measured measure(Long actor, MockHttpServletRequestBuilder request) throws Exception {
+        return measure(actor, measured ->
+                measured.status = mockMvc.perform(request).andReturn().getResponse().getStatus());
+    }
+
+    @FunctionalInterface
+    private interface MeasuredOperation {
+        void run(Measured measured) throws Exception;
+    }
+
+    /**
+     * 認可の呼び出し（AccessControlService の判定・受取先判定）を包み、その中で発行された SQL を数える。
+     * 入れ子（checkAdminOrAbove → isAdminOrAbove 等）は最外側だけを数える。
+     */
+    private Measured measure(Long actor, MeasuredOperation operation) throws Exception {
         Measured m = new Measured();
         ThreadLocal<Integer> depth = ThreadLocal.withInitial(() -> 0);
         Answer<Object> wrap = inv -> {
@@ -674,9 +706,8 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
 
         setAuth(actor);
         SqlIntentCounter.reset();
-        MvcResult result = mockMvc.perform(request).andReturn();
+        operation.run(m);
         m.sqls = new ArrayList<>(SqlIntentCounter.capturedSqls());
-        m.status = result.getResponse().getStatus();
         assertThat(m.sqls).as("SQL 記録が有効であること").isNotEmpty();
         assertThat(m.firstAuthzStart).as("認可の呼び出しがあること").isNotNegative();
         return m;
@@ -699,13 +730,6 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     private MockHttpServletRequestBuilder waiveRequest() {
         return postJson("/api/v1/recruitment-cancellation-records/" + recordId + "/waive",
                 Map.of("reason", "W4 競合テスト"));
-    }
-
-    private MockHttpServletRequestBuilder liftRequest() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("liftReason", PenaltyLiftReason.ADMIN_MANUAL.name());
-        body.put("liftNote", "W4 競合テスト");
-        return postJson("/api/v1/scopes/TEAM/" + teamId + "/penalties/" + penaltyId + "/lift", body);
     }
 
     private MockHttpServletRequestBuilder confirmRequest() {
