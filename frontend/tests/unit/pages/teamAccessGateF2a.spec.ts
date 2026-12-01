@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h, type Component } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -85,6 +85,12 @@ async function mountPage(file: string) {
 function bodyCalls(): number {
   return mocks.api.mock.calls.length + mocks.rawFetch.mock.calls.length
 }
+
+// 34 画面の初回 import（変換）は重く、最初の case の 5 秒に収まらないことがある。
+// 試験本体の判定は緩めず、読み込みだけを hook（hookTimeout）側で先に済ませる。
+beforeAll(async () => {
+  await Promise.all(F2A_FILES.map(file => loaderOf(file)()))
+})
 
 beforeEach(() => {
   vi.clearAllMocks()

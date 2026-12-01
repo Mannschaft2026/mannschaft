@@ -6,6 +6,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import SchedulePage from './schedule.vue'
 
 const role = vi.hoisted(() => ({ admin: true, canManage: false }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {} }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: ref(role.admin),
@@ -48,6 +49,9 @@ async function mountPage() {
 beforeAll(async () => {
   const i18n = useNuxtApp().$i18n
   await Promise.all((['de', 'en', 'ja'] as const).map((locale) => i18n.loadLocaleMessages(locale)))
+  // 初回マウント（ページの初回変換）も最初の case の 5 秒に収まらないことがあるため、hook 側で済ませる。
+  const warmup = await mountPage()
+  warmup.unmount()
 })
 
 describe('チーム予定の翻訳（CMP-261017-0854）', () => {
