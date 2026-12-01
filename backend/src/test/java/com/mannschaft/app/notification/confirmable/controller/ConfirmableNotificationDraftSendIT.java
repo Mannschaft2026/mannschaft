@@ -4,6 +4,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -205,11 +206,8 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
     }
 
     private void seedRoles() {
-        String[][] roles = {{"SYSTEM_ADMIN", "1"}, {"ADMIN", "2"}, {"DEPUTY_ADMIN", "3"},
-                {"MEMBER", "4"}, {"SUPPORTER", "5"}, {"GUEST", "6"}};
-        for (String[] role : roles) {
-            jdbc.update("INSERT IGNORE INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                    + "VALUES (?, ?, ?, 1, NOW(), NOW())", role[0], role[0], Integer.parseInt(role[1]));
+        for (String role : new String[] {"SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST"}) {
+            RoleSeedSupport.ensureCanonical(jdbc, role);
         }
     }
 
