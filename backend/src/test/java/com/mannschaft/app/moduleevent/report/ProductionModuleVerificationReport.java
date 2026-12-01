@@ -33,6 +33,7 @@ public final class ProductionModuleVerificationReport {
         String payload = System.getenv("GITHUB_EVENT_PATH");
         Set<String> required;
         try {
+            ModuleModelCoverage.requireProductionCoverage(modules);
             required = ModuleRegistrationList.requireAppendOnly(repository, relativeList, event,
                     payload == null ? null : Path.of(payload), head, known);
             ModuleRegistrationList.requireWorkingTreeMatch(repository.resolve(relativeList), known, required);
