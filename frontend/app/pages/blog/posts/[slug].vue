@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { BlogPostResponse, BlogSeries, BlogTag } from '~/types/cms'
 import type { GateCheckResponse } from '~/types/payment'
+import { isBlogPostReadQueryInvalid } from '~/utils/blogPostReadQuery'
+import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ key: route => route.fullPath })
 const route = useRoute()
@@ -10,6 +12,7 @@ const { checkAccess } = useContentGateApi()
 const { handleError } = useErrorHandler()
 
 const post = ref<BlogPostResponse | null>(null)
+const notFound = ref(false)
 const loading = ref(true)
 const mitayoLoading = ref(false)
 const gateLoading = ref(false)
@@ -20,6 +23,7 @@ async function loadPost() {
   const request = ++postSequence
   loading.value = true
   post.value = null
+  notFound.value = false
   gateResult.value = null
   try {
     const res = await getPost(String(route.params.slug), route.query)
@@ -30,7 +34,12 @@ async function loadPost() {
       await loadGateCheck(post.value.id, request)
     }
   } catch (error) {
-    if (request === postSequence) handleError(error)
+    if (request !== postSequence) return
+    if (isScopeNotFound(error) || isBlogPostReadQueryInvalid(error)) {
+      notFound.value = true
+      return
+    }
+    handleError(error)
   } finally {
     if (request === postSequence) loading.value = false
   }
@@ -175,6 +184,12 @@ onScopeDispose(() => { ++postSequence })
         />
       </PaywallLock>
     </template>
+
+    <DashboardEmptyState
+      v-else-if="notFound"
+      icon="pi pi-book"
+      :message="$t('blog.post.notFound')"
+    />
 
     <DashboardEmptyState
       v-else

@@ -14,7 +14,7 @@ mockNuxtImport('useRecruitmentApi', () => () => api)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 
 describe('ペナルティ設定の解除操作', () => {
-  it('APIのactiveとliftedAtから状態と解除ボタンを表示する', async () => {
+  it('APIのactiveとliftedAtから状態を表示し、旧解除ボタンを出さない', async () => {
     const activePenalty = {
       id: 1,
       userId: 21,
@@ -45,6 +45,7 @@ describe('ペナルティ設定の解除操作', () => {
     const wrapper = await mountSuspended(PenaltySettingsPage, {
       global: {
         stubs: {
+          ScopeWaiverLink: { props: ['scopeType', 'scopeId'], template: '<a :href="`/scopes/${scopeType}/${scopeId}/no-show-waivers`" />' },
           PageHeader: true,
           SectionCard: true,
           Dialog: true,
@@ -65,7 +66,8 @@ describe('ペナルティ設定の解除操作', () => {
       const liftButtons = wrapper.findAll('button').filter(button =>
         button.text() === 'recruitment.penalty.liftButton',
       )
-      expect(liftButtons).toHaveLength(1)
+      expect(liftButtons).toHaveLength(0)
+      expect(wrapper.find('a[href="/scopes/TEAM/42/no-show-waivers"]').exists()).toBe(true)
       expect(wrapper.findAll('[data-testid="penalty-status"]').map(tag => tag.text())).toEqual([
         'recruitment.penalty.status.active',
         'recruitment.penalty.status.expired',
