@@ -36,6 +36,7 @@
         "periodEndBeforeStart": "The end date must be on or after the start date",
         "optionsLoading": "Loading options", "optionsError": "Failed to load options", "retryOptions": "Retry", "organizationScope": "Organization-wide", "projectScope": "Project scope", "organizationProjects": "Organization projects", "teamProjects": "Selected team projects", "selectPlaceholder": "Select", "noProject": "No project", "previousPage": "Previous", "nextPage": "Next", "optionsRequired": "Select the required options"
       },
+      "categoryType": { "INCOME": "Income", "EXPENSE": "Expense" }, "optionStatus": { "ACTIVE": "Active", "COMPLETED": "Completed", "ARCHIVED": "Archived" },
       "empty": "No allocations registered",
       "loadError": "Failed to load allocations",
       "createSuccess": "Allocation created",

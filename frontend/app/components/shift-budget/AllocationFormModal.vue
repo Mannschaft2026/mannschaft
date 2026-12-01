@@ -83,64 +83,97 @@ const projectTotal = ref(0)
 const projectPage = ref(0)
 const projectStatus = ref<AllocationOptionStatus>('ACTIVE')
 const projectScope = ref<AllocationProjectScope>('organization')
-const optionsLoading = ref(false)
-const optionsError = ref(false)
-let optionsRequest = 0
+const fiscalLoading = ref(false)
+const fiscalError = ref(false)
+const teamLoading = ref(false)
+const teamError = ref(false)
+const categoryLoading = ref(false)
+const categoryError = ref(false)
+const projectLoading = ref(false)
+const projectError = ref(false)
+let fiscalRequest = 0
+let teamRequest = 0
+let categoryRequest = 0
+let projectRequest = 0
+
+function invalidateOptions() {
+  fiscalRequest++
+  teamRequest++
+  categoryRequest++
+  projectRequest++
+}
 
 function resetDependentOptions() {
   createForm.value.budget_category_id = 0
   categories.value = []
 }
 
-async function loadOptions() {
+async function loadFiscalYears() {
   const organizationId = props.organizationId
-  const request = ++optionsRequest
+  const request = ++fiscalRequest
   if (!organizationId || isEdit.value) return
-  optionsLoading.value = true
-  optionsError.value = false
+  fiscalLoading.value = true
+  fiscalError.value = false
   try {
-    const [years, availableTeams] = await Promise.all([
-      api.getAllocationOptions(organizationId, 'fiscalYears'),
-      api.getAllocationOptions(organizationId, 'teams'),
-    ])
-    if (request !== optionsRequest) return
+    const years = await api.getAllocationOptions(organizationId, 'fiscalYears')
+    if (request !== fiscalRequest) return
     fiscalYears.value = years.items
-    teams.value = availableTeams.items
-    if (createForm.value.fiscal_year_id) await loadCategories(createForm.value.fiscal_year_id, request)
-    await loadProjects(request)
   }
   catch {
-    if (request === optionsRequest) optionsError.value = true
+    if (request === fiscalRequest) fiscalError.value = true
   }
   finally {
-    if (request === optionsRequest) optionsLoading.value = false
+    if (request === fiscalRequest) fiscalLoading.value = false
   }
 }
 
-async function loadCategories(fiscalYearId: number, request = ++optionsRequest) {
-  if (!props.organizationId || !fiscalYearId) return
+async function loadTeams() {
+  const organizationId = props.organizationId
+  const request = ++teamRequest
+  if (!organizationId || isEdit.value) return
+  teamLoading.value = true
+  teamError.value = false
   try {
-    const response = await api.getAllocationOptions(props.organizationId, 'categories', { fiscalYearId })
-    if (request === optionsRequest) categories.value = response.items
+    const response = await api.getAllocationOptions(organizationId, 'teams')
+    if (request === teamRequest) teams.value = response.items
+  }
+  catch { if (request === teamRequest) teamError.value = true }
+  finally { if (request === teamRequest) teamLoading.value = false }
+}
+
+async function loadCategories(fiscalYearId: number) {
+  const organizationId = props.organizationId
+  const request = ++categoryRequest
+  if (!organizationId || !fiscalYearId) return
+  categoryLoading.value = true
+  categoryError.value = false
+  try {
+    const response = await api.getAllocationOptions(organizationId, 'categories', { fiscalYearId })
+    if (request === categoryRequest) categories.value = response.items
   }
   catch {
-    if (request === optionsRequest) optionsError.value = true
+    if (request === categoryRequest) categoryError.value = true
   }
+  finally { if (request === categoryRequest) categoryLoading.value = false }
 }
 
-async function loadProjects(request = ++optionsRequest) {
-  if (!props.organizationId) return
+async function loadProjects() {
+  const organizationId = props.organizationId
+  const request = ++projectRequest
+  if (!organizationId) return
   const teamId = createForm.value.team_id
   const scope: AllocationProjectScope = projectScope.value === 'team' && teamId ? 'team' : 'organization'
+  projectLoading.value = true
+  projectError.value = false
   try {
-    const response = await api.getAllocationOptions(props.organizationId, 'projects', {
+    const response = await api.getAllocationOptions(organizationId, 'projects', {
       projectScope: scope,
       teamId: scope === 'team' ? teamId ?? undefined : undefined,
       status: projectStatus.value,
       page: projectPage.value,
       size: 20,
     })
-    if (request === optionsRequest) {
+    if (request === projectRequest) {
       // ページ・状態を替えても、既に選んだプロジェクトを意図せず null にしない。
       const selected = projects.value.find(project => project.id === createForm.value.project_id)
       projects.value = selected && !response.items.some(project => project.id === selected.id)
@@ -150,15 +183,20 @@ async function loadProjects(request = ++optionsRequest) {
     }
   }
   catch {
-    if (request === optionsRequest) optionsError.value = true
+    if (request === projectRequest) projectError.value = true
   }
+  finally { if (request === projectRequest) projectLoading.value = false }
+}
+
+function loadOptions() {
+  void loadFiscalYears()
+  void loadTeams()
+  void loadProjects()
 }
 
 function selectFiscalYear() {
   resetDependentOptions()
-  const request = ++optionsRequest
-  void loadCategories(createForm.value.fiscal_year_id, request)
-  void loadProjects(request)
+  void loadCategories(createForm.value.fiscal_year_id)
 }
 
 function selectTeam() {
@@ -170,6 +208,7 @@ function selectTeam() {
 
 function changeProjectFilter() {
   projectPage.value = 0
+  createForm.value.project_id = null
   void loadProjects()
 }
 
@@ -209,9 +248,9 @@ watch(
 watch(() => props.visible, (visible) => {
   if (visible) clientErrors.value = {}
   if (visible) resetForm({ values: { allocated_amount: props.allocation?.allocated_amount ?? 0 } })
-  if (visible && !isEdit.value) void loadOptions()
+  if (visible && !isEdit.value) loadOptions()
   if (!visible && !isEdit.value) {
-    ++optionsRequest
+    invalidateOptions()
     createForm.value = { team_id: null, project_id: null, fiscal_year_id: 0, budget_category_id: 0, period_start: '', period_end: '', currency: 'JPY', note: '' }
     fiscalYears.value = []
     categories.value = []
@@ -221,7 +260,7 @@ watch(() => props.visible, (visible) => {
 })
 
 watch(() => props.organizationId, () => {
-  ++optionsRequest
+  invalidateOptions()
   if (!isEdit.value) {
     createForm.value = { team_id: null, project_id: null, fiscal_year_id: 0, budget_category_id: 0, period_start: '', period_end: '', currency: 'JPY', note: '' }
     fiscalYears.value = []
@@ -229,7 +268,7 @@ watch(() => props.organizationId, () => {
     teams.value = []
     projects.value = []
     projectTotal.value = 0
-    if (props.visible) void loadOptions()
+    if (props.visible) loadOptions()
   }
 })
 
@@ -258,7 +297,11 @@ function validateCreate(): boolean {
   const errors: Record<string, string> = {}
   if (!f.fiscal_year_id || f.fiscal_year_id < 1) errors.fiscal_year_id = t('shiftBudget.allocation.form.fiscalYearRequired')
   if (!f.budget_category_id || f.budget_category_id < 1) errors.budget_category_id = t('shiftBudget.allocation.form.categoryRequired')
-  if (optionsLoading.value || optionsError.value || fiscalYears.value.length === 0 || categories.value.length === 0) errors.fiscal_year_id = t('shiftBudget.allocation.form.optionsRequired')
+  if (f.fiscal_year_id && !fiscalYears.value.some(year => year.id === f.fiscal_year_id)) errors.fiscal_year_id = t('shiftBudget.allocation.form.optionsRequired')
+  if (f.budget_category_id && !categories.value.some(category => category.id === f.budget_category_id)) errors.budget_category_id = t('shiftBudget.allocation.form.optionsRequired')
+  if (f.team_id && !teams.value.some(team => team.id === f.team_id)) errors.team_id = t('shiftBudget.allocation.form.optionsRequired')
+  if (f.project_id && !projects.value.some(project => project.id === f.project_id)) errors.project_id = t('shiftBudget.allocation.form.optionsRequired')
+  if (fiscalLoading.value || fiscalError.value || categoryLoading.value || categoryError.value || fiscalYears.value.length === 0 || categories.value.length === 0) errors.fiscal_year_id = t('shiftBudget.allocation.form.optionsRequired')
   if (!f.period_start) errors.period_start = t('shiftBudget.allocation.form.periodStartRequired')
   if (!f.period_end) errors.period_end = t('shiftBudget.allocation.form.periodEndRequired')
   else if (f.period_start && f.period_end < f.period_start) errors.period_end = t('shiftBudget.allocation.form.periodEndBeforeStart')
@@ -320,18 +363,19 @@ const onSubmit = handleSubmit((values) => {
 
     <!-- 新規作成モード -->
     <div v-else class="flex flex-col gap-4">
-      <div v-if="optionsLoading" class="text-sm text-surface-500" data-testid="allocation-options-loading">{{ t('shiftBudget.allocation.form.optionsLoading') }}</div>
-      <div v-else-if="optionsError" class="flex items-center gap-2 text-sm text-red-600" data-testid="allocation-options-error">
+      <div v-if="fiscalLoading || teamLoading" class="text-sm text-surface-500" data-testid="allocation-options-loading">{{ t('shiftBudget.allocation.form.optionsLoading') }}</div>
+      <div v-if="fiscalError || teamError" class="flex items-center gap-2 text-sm text-red-600" data-testid="allocation-options-error">
         {{ t('shiftBudget.allocation.form.optionsError') }}
         <Button :label="t('shiftBudget.allocation.form.retryOptions')" size="small" @click="loadOptions" />
       </div>
       <div class="grid grid-cols-2 gap-4">
         <div>
           <label for="allocation-team" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.team') }}</label>
-          <select id="allocation-team" v-model="createForm.team_id" class="w-full rounded border p-2" data-testid="allocation-team" @change="selectTeam">
+          <select id="allocation-team" v-model="createForm.team_id" class="w-full rounded border p-2" :disabled="teamLoading || teamError" :aria-invalid="!!errorOf('team_id')" data-testid="allocation-team" @change="selectTeam">
             <option :value="null">{{ t('shiftBudget.allocation.form.organizationScope') }}</option>
             <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
           </select>
+          <p v-if="teamError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadTeams">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
           <p class="mt-1 text-xs text-surface-500">{{ t('shiftBudget.allocation.form.teamIdHint') }}</p>
         </div>
         <div>
@@ -346,33 +390,36 @@ const onSubmit = handleSubmit((values) => {
       <div class="grid grid-cols-2 gap-4">
         <div>
           <label for="allocation-fiscal-year" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.fiscalYear') }} *</label>
-          <select id="allocation-fiscal-year" v-model="createForm.fiscal_year_id" class="w-full rounded border p-2" :disabled="optionsLoading" :aria-invalid="!!errorOf('fiscal_year_id')" data-testid="allocation-fiscal-year" @change="selectFiscalYear">
+          <select id="allocation-fiscal-year" v-model="createForm.fiscal_year_id" class="w-full rounded border p-2" :disabled="fiscalLoading || fiscalError" :aria-invalid="!!errorOf('fiscal_year_id')" data-testid="allocation-fiscal-year" @change="selectFiscalYear">
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
-            <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ year.startDate }} - {{ year.endDate }}){{ year.status ? ` ${year.status}` : '' }}</option>
+            <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ year.startDate }} - {{ year.endDate }}){{ year.status ? ` ${t(`shiftBudget.allocation.optionStatus.${year.status}`)}` : '' }}</option>
           </select>
+          <p v-if="fiscalError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadFiscalYears">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
           <p v-if="errorOf('fiscal_year_id')" role="alert" class="mt-1 text-sm text-red-600" data-testid="allocation-error-fiscal_year_id">{{ errorOf('fiscal_year_id') }}</p>
         </div>
         <div>
           <label for="allocation-category" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.category') }} *</label>
-          <select id="allocation-category" v-model="createForm.budget_category_id" class="w-full rounded border p-2" :disabled="!createForm.fiscal_year_id || optionsLoading" :aria-invalid="!!errorOf('budget_category_id')" data-testid="allocation-category">
+          <select id="allocation-category" v-model="createForm.budget_category_id" class="w-full rounded border p-2" :disabled="!createForm.fiscal_year_id || categoryLoading || categoryError" :aria-invalid="!!errorOf('budget_category_id')" data-testid="allocation-category">
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
-            <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}{{ category.categoryType ? ` (${category.categoryType})` : '' }}</option>
+            <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.parentId ? '-- ' : '' }}{{ category.name }}{{ category.categoryType ? ` (${t(`shiftBudget.allocation.categoryType.${category.categoryType}`)})` : '' }}</option>
           </select>
+          <p v-if="categoryError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadCategories(createForm.fiscal_year_id)">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
           <p v-if="errorOf('budget_category_id')" role="alert" class="mt-1 text-sm text-red-600" data-testid="allocation-error-budget_category_id">{{ errorOf('budget_category_id') }}</p>
         </div>
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.project') }}</label>
+        <label for="allocation-project" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.project') }}</label>
         <div class="mb-1 flex gap-2">
-          <select v-model="projectStatus" class="rounded border p-2" @change="changeProjectFilter"><option value="ACTIVE">ACTIVE</option><option value="COMPLETED">COMPLETED</option><option value="ARCHIVED">ARCHIVED</option></select>
+          <select v-model="projectStatus" class="rounded border p-2" @change="changeProjectFilter"><option value="ACTIVE">{{ t('shiftBudget.allocation.optionStatus.ACTIVE') }}</option><option value="COMPLETED">{{ t('shiftBudget.allocation.optionStatus.COMPLETED') }}</option><option value="ARCHIVED">{{ t('shiftBudget.allocation.optionStatus.ARCHIVED') }}</option></select>
           <Button :label="t('shiftBudget.allocation.form.previousPage')" size="small" :disabled="projectPage === 0" @click="projectPage--; loadProjects()" />
           <Button :label="t('shiftBudget.allocation.form.nextPage')" size="small" :disabled="(projectPage + 1) * 20 >= projectTotal" @click="projectPage++; loadProjects()" />
         </div>
-        <select v-model="createForm.project_id" class="w-full rounded border p-2" data-testid="allocation-project">
+        <select id="allocation-project" v-model="createForm.project_id" class="w-full rounded border p-2" :disabled="projectLoading || projectError" :aria-invalid="!!errorOf('project_id')" data-testid="allocation-project">
           <option :value="null">{{ t('shiftBudget.allocation.form.noProject') }}</option>
-          <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}{{ project.status ? ` (${project.status})` : '' }}</option>
+          <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}{{ project.status ? ` (${t(`shiftBudget.allocation.optionStatus.${project.status}`)})` : '' }}</option>
         </select>
+        <p v-if="projectError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadProjects">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>
       </div>
 
       <div class="grid grid-cols-2 gap-4">
@@ -411,7 +458,7 @@ const onSubmit = handleSubmit((values) => {
     <template #footer>
       <div class="flex justify-end gap-2">
         <Button :label="t('shiftBudget.allocation.form.cancel')" severity="secondary" @click="close" />
-        <Button :label="t('shiftBudget.allocation.form.save')" :disabled="saving || optionsLoading || optionsError" @click="onSubmit" />
+        <Button :label="t('shiftBudget.allocation.form.save')" :disabled="saving || fiscalLoading || fiscalError || categoryLoading || categoryError || fiscalYears.length === 0 || categories.length === 0" @click="onSubmit" />
       </div>
     </template>
   </Dialog>

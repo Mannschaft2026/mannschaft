@@ -36,6 +36,7 @@
         "periodEndBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio",
         "optionsLoading": "Cargando opciones", "optionsError": "No se pudieron cargar las opciones", "retryOptions": "Reintentar", "organizationScope": "Toda la organización", "projectScope": "Ámbito del proyecto", "organizationProjects": "Proyectos de la organización", "teamProjects": "Proyectos del equipo seleccionado", "selectPlaceholder": "Seleccionar", "noProject": "Sin proyecto", "previousPage": "Anterior", "nextPage": "Siguiente", "optionsRequired": "Seleccione las opciones obligatorias"
       },
+      "categoryType": { "INCOME": "Ingresos", "EXPENSE": "Gastos" }, "optionStatus": { "ACTIVE": "Activo", "COMPLETED": "Completado", "ARCHIVED": "Archivado" },
       "empty": "No hay asignaciones registradas",
       "loadError": "Error al cargar las asignaciones",
       "createSuccess": "Asignación creada",

@@ -36,6 +36,7 @@
         "periodEndBeforeStart": "종료일은 시작일 이후여야 합니다",
         "optionsLoading": "선택지를 불러오는 중입니다", "optionsError": "선택지를 불러오지 못했습니다", "retryOptions": "다시 시도", "organizationScope": "조직 전체", "projectScope": "프로젝트 범위", "organizationProjects": "조직 프로젝트", "teamProjects": "선택한 팀 프로젝트", "selectPlaceholder": "선택하세요", "noProject": "프로젝트 없음", "previousPage": "이전", "nextPage": "다음", "optionsRequired": "필수 선택지를 선택하세요"
       },
+      "categoryType": { "INCOME": "수입", "EXPENSE": "지출" }, "optionStatus": { "ACTIVE": "진행 중", "COMPLETED": "완료", "ARCHIVED": "보관됨" },
       "empty": "등록된 할당이 없습니다",
       "loadError": "할당 목록 불러오기 실패",
       "createSuccess": "할당을 생성했습니다",

@@ -97,8 +97,7 @@ describe('AllocationFormModal 必須項目の検証', () => {
     const wrapper = mountModal()
     await clickSave(wrapper)
     expect(wrapper.emitted('submit-create')).toBeUndefined()
-    expect(wrapper.find('[data-testid="allocation-error-fiscal_year_id"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="allocation-error-budget_category_id"]').exists()).toBe(true)
+    expect(wrapper.find('button[data-label="shiftBudget.allocation.form.save"]').attributes('disabled')).toBeDefined()
   })
 
   it('必須項目がそろっていれば送信する', async () => {
