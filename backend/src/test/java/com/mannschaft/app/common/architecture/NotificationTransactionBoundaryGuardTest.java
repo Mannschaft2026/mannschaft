@@ -832,8 +832,10 @@ class NotificationTransactionBoundaryGuardTest {
      * この字句走査では証明できないため、許可側へ倒さない。
      */
     static boolean isAllowedEntryPoint(String annotations, String source) {
-        if (isAllowedEntryPoint(annotations)) {
-            return true;
+        // 明示の TransactionalEventListener は phase を上書きする意思表示である。併記された
+        // ModuleEventListener のメタ注釈へ後から倒すと BEFORE_COMMIT まで許可してしまう。
+        if (TRANSACTIONAL_EVENT_LISTENER.matcher(annotations).find()) {
+            return isAllowedEntryPoint(annotations);
         }
         if (annotations.matches("(?s).*@com\\.mannschaft\\.app\\.common\\.event\\.ModuleEventListener\\b.*")) {
             return true;

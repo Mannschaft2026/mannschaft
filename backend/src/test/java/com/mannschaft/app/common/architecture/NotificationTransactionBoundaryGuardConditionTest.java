@@ -301,6 +301,17 @@ class NotificationTransactionBoundaryGuardConditionTest {
                     .extracting(Violation::key)
                     .as("同一 package の単純名は字句走査で本物と証明できないため許可しない")
                     .contains(fqcn + "#packageNamesake -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    import com.mannschaft.app.common.event.ModuleEventListener;
+                    import org.springframework.transaction.event.TransactionalEventListener;
+                    import org.springframework.transaction.event.TransactionPhase;
+                    @ModuleEventListener(id = "payload-guard-conflict")
+                    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+                    public void explicitBeforeCommit(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .as("明示 BEFORE_COMMIT は ModuleEventListener のメタ AFTER_COMMIT で反転させない")
+                    .contains(fqcn + "#explicitBeforeCommit -> DIRECT_RUNNER_CALL");
         }
 
         @Test

@@ -38,6 +38,7 @@ class DomainEventPayloadGuardConditionTest {
             assertThat(DomainEventPayloadGuardTest.isCandidate(PayloadFixtureEvents.TransitiveReliableEvent.class)).isTrue();
             assertThat(DomainEventPayloadGuardTest.isCandidate(PayloadFixtureEvents.ApiEvents.NestedApiEvent.class)).isTrue();
             assertThat(DomainEventPayloadGuardTest.isCandidate(PayloadFixtureEvents.ApiDomainInvoicePaid.class)).isTrue();
+            assertThat(DomainEventPayloadGuardTest.isCandidate(PayloadFixtureEvents.AbstractApiPayloadBase.class)).isFalse();
         }
 
         @Test
@@ -53,6 +54,12 @@ class DomainEventPayloadGuardConditionTest {
     @DisplayName("Long/UUID ID、scope、enum/time/boolean は許可する")
     void IDscopeとscalarを許可する() {
         assertThat(keysOf(PayloadFixtureEvents.ValidReliableEvent.class)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("non-record API class は instance field の tenant scope を検査する")
+    void 非recordAPIclassのscopeを検査する() {
+        assertThat(keysOf(PayloadFixtureEvents.ApiScopedEventClass.class)).isEmpty();
     }
 
     @Nested
@@ -111,6 +118,14 @@ class DomainEventPayloadGuardConditionTest {
         void 非Event名のAPIDomainEventも検査する() {
             assertThat(keysOf(PayloadFixtureEvents.ApiDomainInvoicePaid.class))
                     .contains(key(PayloadFixtureEvents.ApiDomainInvoicePaid.class,
+                            "#body -> FORBIDDEN_STRING_PAYLOAD"));
+        }
+
+        @Test
+        @DisplayName("抽象基底の危険 payload は具象 API class の継承 field として検査する")
+        void 継承fieldを検査する() {
+            assertThat(keysOf(PayloadFixtureEvents.ApiInheritedPayloadEvent.class))
+                    .contains(key(PayloadFixtureEvents.ApiInheritedPayloadEvent.class,
                             "#body -> FORBIDDEN_STRING_PAYLOAD"));
         }
     }

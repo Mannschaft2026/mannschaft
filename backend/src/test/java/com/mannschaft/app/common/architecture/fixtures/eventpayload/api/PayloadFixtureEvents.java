@@ -30,6 +30,17 @@ public final class PayloadFixtureEvents {
     public record ApiDomainInvoicePaid(Long organizationId, String body) implements DomainEvent {
         @Override public LocalDateTime occurredAt() { return LocalDateTime.of(2026, 1, 1, 0, 0); }
     }
+    public static final class ApiScopedEventClass implements DomainEvent {
+        private final Long organizationId;
+        public ApiScopedEventClass(Long organizationId) { this.organizationId = organizationId; }
+        @Override public LocalDateTime occurredAt() { return LocalDateTime.of(2026, 1, 1, 0, 0); }
+    }
+    public abstract static class AbstractApiPayloadBase implements DomainEvent {
+        protected final Long organizationId = 1L;
+        protected final String body = "danger";
+        @Override public LocalDateTime occurredAt() { return LocalDateTime.of(2026, 1, 1, 0, 0); }
+    }
+    public static final class ApiInheritedPayloadEvent extends AbstractApiPayloadBase { }
     public record MisnamedIdentifierEvent(Long organizationId, Long amount, UUID correlation,
                                          LocalDateTime occurredAt) implements ReliableEvent { }
     public record Money(long yen) { }

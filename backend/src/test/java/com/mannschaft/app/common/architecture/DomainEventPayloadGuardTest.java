@@ -6,6 +6,7 @@ import com.mannschaft.app.common.event.DomainEvent;
 import com.mannschaft.app.common.event.ReliableEvent;
 import com.mannschaft.app.common.ranchsource.api.SourceOutboxLeasedEvent;
 import com.mannschaft.app.moduleevent.api.event.ModuleEventOperationalAlertEvent;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -106,18 +107,34 @@ class DomainEventPayloadGuardTest {
                 violations.add(new Violation(type.getName() + "#" + name + " -> EXCEPTION_FIELD_NOT_ALLOWED"));
             }
         }
-        if (exception == null && !hasScope) {
-            violations.add(new Violation(type.getName() + " -> MISSING_TENANT_SCOPE"));
-        }
         if (reliable && !hasOccurredAt) {
             violations.add(new Violation(type.getName() + " -> MISSING_OCCURRED_AT_COMPONENT"));
         }
-        if (reliable && !type.isRecord()) {
+        if (!type.isRecord()) {
             for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
                 for (java.lang.reflect.Field field : current.getDeclaredFields()) {
-                    payloadViolation(type, field.getName(), field.getType(), field.getGenericType() != field.getType(), violations);
+                    if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
+                        continue;
+                    }
+                    String name = field.getName();
+                    Class<?> fieldType = field.getType();
+                    if (isScope(name)) {
+                        hasScope = fieldType == Long.class || fieldType == long.class;
+                        if (!hasScope) {
+                            violations.add(new Violation(type.getName() + "#" + name
+                                    + " -> INVALID_TENANT_SCOPE_TYPE"));
+                        }
+                    }
+                    payloadViolation(type, name, fieldType, field.getGenericType() != fieldType, violations);
+                    if (exception != null && !exception.allowedFields().contains(name)) {
+                        violations.add(new Violation(type.getName() + "#" + name
+                                + " -> EXCEPTION_FIELD_NOT_ALLOWED"));
+                    }
                 }
             }
+        }
+        if (exception == null && !hasScope) {
+            violations.add(new Violation(type.getName() + " -> MISSING_TENANT_SCOPE"));
         }
         return violations;
     }
@@ -127,7 +144,7 @@ class DomainEventPayloadGuardTest {
                 && !DomainEvent.class.isAssignableFrom(type)) {
             return false;
         }
-        return !type.isInterface()
+        return !type.isInterface() && !Modifier.isAbstract(type.getModifiers())
                 && (ReliableEvent.class.isAssignableFrom(type)
                         || (isApiPackage(type.getName()) && DomainEvent.class.isAssignableFrom(type))
                         || isCandidateName(type.getName())
