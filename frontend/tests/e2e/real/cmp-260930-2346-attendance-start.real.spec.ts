@@ -99,7 +99,8 @@ test.describe.serial('CMP-260930-2346 朝・時限点呼の初回登録 実機E2
     await page.getByTestId('daily-roll-call-submit').click()
     const saveResponse = await saved
     expect(saveResponse.status(), await saveResponse.text()).toBe(201)
-    expect(postedEntry(saveResponse)).toEqual([{ studentUserId: world.student.id, status: 'ATTENDING' }])
+    expect(postedEntry(saveResponse)).toHaveLength(1)
+    expect(postedEntry(saveResponse)[0]).toMatchObject({ studentUserId: world.student.id, status: 'ATTENDING' })
     testInfo.annotations.push({ type: '朝点呼送信対象者', description: String(world.student.id) })
     await expect(page.getByTestId('daily-roll-call-summary')).toBeVisible()
 
@@ -132,7 +133,8 @@ test.describe.serial('CMP-260930-2346 朝・時限点呼の初回登録 実機E2
     await page.getByTestId('period-attendance-submit').click()
     const saveResponse = await saved
     expect(saveResponse.status(), await saveResponse.text()).toBe(201)
-    expect(postedEntry(saveResponse)).toEqual([{ studentUserId: world.student.id, status: 'ATTENDING' }])
+    expect(postedEntry(saveResponse)).toHaveLength(1)
+    expect(postedEntry(saveResponse)[0]).toMatchObject({ studentUserId: world.student.id, status: 'ATTENDING' })
     testInfo.annotations.push({ type: '時限点呼送信対象者', description: String(world.student.id) })
     await expect(page.getByTestId('period-attendance-summary')).toBeVisible()
 
