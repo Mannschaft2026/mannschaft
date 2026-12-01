@@ -48,6 +48,8 @@ public enum ReferenceType {
 
     /** 募集案件 (Phase C / 既存 enum: {@code recruitment.RecruitmentVisibility}). */
     RECRUITMENT_LISTING,
+    RECRUITMENT_WAIVER_RESULT,
+    RECRUITMENT_WAIVER_REPEAT_ALERT,
 
     /** ジョブ投稿 (Phase C / 既存 enum: {@code jobmatching.enums.VisibilityScope}). */
     JOB_POSTING,
@@ -310,6 +312,11 @@ public enum ReferenceType {
                  EFFORT_TEAM_SHARE -> IdKind.UUID_V7;
             default -> IdKind.BIGINT;
         };
+    }
+
+    /** 確定操作UUIDと配信時の閲覧資格を必ず照合する募集免除通知。 */
+    public boolean isRecruitmentWaiverNotification() {
+        return this == RECRUITMENT_WAIVER_RESULT || this == RECRUITMENT_WAIVER_REPEAT_ALERT;
     }
 
     /**

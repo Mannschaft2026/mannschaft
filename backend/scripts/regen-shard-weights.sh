@@ -29,7 +29,7 @@ import zipfile
 WORKFLOWS = {'nightly-full': 'backend-nightly-full.yml', 'backend-ci': 'backend-ci.yml'}
 ALLOWED = {'class-progress.log', 'task-state.log', 'result.json', 'command-exit-code',
            'started-at-epoch', 'case-intervals.log', 'mfa-intervals.log', 'mfa-resources.log', 'worker-resources.log',
-           'context-progress.log'}  # context-progress.log は [ci-ctx] 計測（REQUIRED にせず重み計算にも使わない。CMP-261111-0508）
+           'context-progress.log', 'archunit-execution.json'}  # 補助観測は REQUIRED にせず重み計算にも使わない。
 REQUIRED = {'class-progress.log', 'task-state.log', 'result.json', 'command-exit-code', 'started-at-epoch'}
 AUXILIARY = {':archTest', ':archUnitTest', ':archUnitFreezeStoreIntegrityTest', ':archSelfTest'}
 

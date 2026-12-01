@@ -1,6 +1,7 @@
 package com.mannschaft.app.timeline;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -214,20 +215,14 @@ class TimelineWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private void insertRoleInTransaction(String name) {
-        Number existingRoleCount = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = :name")
+        boolean existed = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = :name")
                 .setParameter("name", name)
-                .getSingleResult();
-        if (existingRoleCount.longValue() > 0) {
-            return;
+                .getSingleResult()).longValue() > 0;
+        // 既存行があっても必ず正準 priority へ直す（誤った行を残さない）。
+        RoleSeedSupport.ensureCanonical(em, name);
+        if (!existed) {
+            ownRoles.add(roleId(name));
         }
-        em.createNativeQuery(
-                        "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                + "VALUES (:name, :dn, :priority, 1, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("dn", name)
-                .setParameter("priority", 100)
-                .executeUpdate();
-        ownRoles.add(((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue());
     }
 
     private Long roleId(String name) {

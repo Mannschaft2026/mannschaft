@@ -50,6 +50,7 @@ export interface OrgShellContext {
   isAdmin: ComputedRef<boolean>
   /** 対象組織の ADMIN 割当があるか（SYSTEM_ADMIN のみは false。兼任者は true）。組織 ADMIN 専用の操作の出し分け用。 */
   isScopeAdmin: ComputedRef<boolean>
+  canGrantAdminOnlyPermissions: ComputedRef<boolean>
   /** 管理者または副管理者か。 */
   isAdminOrDeputy: ComputedRef<boolean>
   /** ScopeDashboard に渡す実効 viewerRole（レンズ OFF 時は MEMBER）。 */
