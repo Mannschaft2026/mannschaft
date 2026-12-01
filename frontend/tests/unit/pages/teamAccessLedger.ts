@@ -24,6 +24,7 @@ export const TEAM_ACCESS_LEDGER: readonly TeamAccessLedgerEntry[] = [
   { id: 'F-admin-1', file: 'admin/index.vue', system: 2, handling: 'pending:PR-F2a' },
   { id: 'F-admin-2', file: 'admin/reservations.vue', system: 2, handling: 'pending:PR-F2a' },
   { id: 'F-admin-3', file: 'admin/settings.vue', system: 2, handling: 'pending:PR-F2a' },
+  { id: 'F-admin-4', file: 'admin/matching.vue', system: 2, handling: 'gate' },
   { id: 'F-advertiser-1', file: 'advertiser/campaigns/[campaignId].vue', system: 2, handling: 'pending:PR-F2a' },
   { id: 'F-advertiser-2', file: 'advertiser/creatives/index.vue', system: 2, handling: 'pending:PR-F2a' },
   { id: 'F-advertiser-3', file: 'advertiser/credit-limit-requests.vue', system: 2, handling: 'pending:PR-F2a' },
