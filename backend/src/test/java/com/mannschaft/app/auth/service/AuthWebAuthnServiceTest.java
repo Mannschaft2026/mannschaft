@@ -513,7 +513,8 @@ class AuthWebAuthnServiceTest {
 
             // When
             ApiResponse<WebAuthnReauthenticateBeginResponse> response =
-                    authWebAuthnService.beginReauthenticate(TEST_USER_ID);
+                    authWebAuthnService.beginReauthenticate(
+                            TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT);
 
             // Then
             assertThat(response.getData().getChallenge()).isNotNull().isNotBlank();
@@ -536,7 +537,8 @@ class AuthWebAuthnServiceTest {
         void beginReauthenticate_ユーザー不在_AUTH015() {
             given(userRepository.findById(TEST_USER_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(TEST_USER_ID))
+            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(
+                    TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_015"));
@@ -548,7 +550,8 @@ class AuthWebAuthnServiceTest {
             given(userRepository.findById(TEST_USER_ID)).willReturn(Optional.of(createActiveUser()));
             given(webAuthnCredentialRepository.findByUserId(TEST_USER_ID)).willReturn(List.of());
 
-            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(TEST_USER_ID))
+            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(
+                    TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_024"));

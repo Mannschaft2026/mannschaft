@@ -472,13 +472,9 @@ public class AuthWebAuthnService {
      * @return 再認証開始レスポンス
      */
     @Transactional
-    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(Long userId) {
-        return beginReauthenticate(userId, ReauthPurpose.POINTCARD_PRESENT);
-    }
-
-    @Transactional
-    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(Long userId, ReauthPurpose purpose) {
-        if (purpose != ReauthPurpose.POINTCARD_PRESENT) {
+    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(
+            Long userId, String sessionHash, ReauthPurpose purpose) {
+        if (sessionHash == null || sessionHash.isBlank() || purpose != ReauthPurpose.POINTCARD_PRESENT) {
             throw new BusinessException(AuthErrorCode.AUTH_024);
         }
         UserEntity user = findUserOrThrow(userId);
@@ -494,7 +490,7 @@ public class AuthWebAuthnService {
                 .collect(Collectors.toList());
 
         String challenge = generateChallenge();
-        String challengeKey = REAUTH_CHALLENGE_KEY_PREFIX + userId;
+        String challengeKey = reauthenticationChallengeKey(userId, sessionHash, purpose);
         redisTemplate.opsForValue().set(challengeKey, purpose.name() + ":" + challenge,
                 CHALLENGE_TTL_MINUTES, TimeUnit.MINUTES);
 
@@ -539,7 +535,8 @@ public class AuthWebAuthnService {
         }
 
         // 2. challenge を原子的に 1 回だけ消費し、用途を復元する。
-        String stored = redisTemplate.opsForValue().getAndDelete(REAUTH_CHALLENGE_KEY_PREFIX + userId);
+        String stored = redisTemplate.opsForValue().getAndDelete(
+                reauthenticationChallengeKey(userId, sessionHash, ReauthPurpose.POINTCARD_PRESENT));
         if (stored == null) {
             throw new BusinessException(AuthErrorCode.AUTH_027);
         }
@@ -651,6 +648,10 @@ public class AuthWebAuthnService {
 
     private String reauthenticationKey(Long userId, String sessionHash, ReauthPurpose purpose) {
         return REAUTH_VERIFIED_KEY_PREFIX + purpose.name() + ":" + userId + ":" + sessionHash;
+    }
+
+    private String reauthenticationChallengeKey(Long userId, String sessionHash, ReauthPurpose purpose) {
+        return REAUTH_CHALLENGE_KEY_PREFIX + purpose.name() + ":" + userId + ":" + sessionHash;
     }
 
     // === ヘルパーメソッド ===

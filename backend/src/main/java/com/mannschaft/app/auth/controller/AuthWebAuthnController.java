@@ -207,7 +207,8 @@ public class AuthWebAuthnController {
             @Valid @RequestBody(required = false) WebAuthnReauthenticateBeginRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(authWebAuthnService.beginReauthenticate(
-                userId, req == null ? com.mannschaft.app.auth.ReauthPurpose.POINTCARD_PRESENT : req.getPurpose()));
+                userId, SecurityUtils.getCurrentSessionHash(),
+                req == null ? com.mannschaft.app.auth.ReauthPurpose.POINTCARD_PRESENT : req.getPurpose()));
     }
 
     /** 既存の F18 クライアント（本文なし）との直接呼出し互換。 */
