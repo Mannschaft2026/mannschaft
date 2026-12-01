@@ -28,7 +28,7 @@
           "evidence": "frontend/tests/unit/pages/register.spec.ts"
         },
         {
-          "name": "実機E2E commerce-disclosure-modal（5件緑）",
+          "name": "実機E2E commerce-disclosure-modal（全6件緑）",
           "evidence": "frontend/tests/e2e/real/commerce-disclosure-modal.spec.ts"
         }
       ]
@@ -42,7 +42,7 @@
           "evidence": "frontend/tests/unit/components/legal/CommerceDisclosureModal.spec.ts"
         },
         {
-          "name": "実機E2E commerce-disclosure-modal（5件緑）",
+          "name": "実機E2E commerce-disclosure-modal（全6件緑）",
           "evidence": "frontend/tests/e2e/real/commerce-disclosure-modal.spec.ts"
         }
       ]
@@ -56,7 +56,7 @@
           "evidence": "frontend/tests/unit/pages/commerce-disclosure-modal-wiring.spec.ts"
         },
         {
-          "name": "実機E2E commerce-disclosure-modal（5件緑）",
+          "name": "実機E2E commerce-disclosure-modal（全6件緑）",
           "evidence": "frontend/tests/e2e/real/commerce-disclosure-modal.spec.ts"
         }
       ]
