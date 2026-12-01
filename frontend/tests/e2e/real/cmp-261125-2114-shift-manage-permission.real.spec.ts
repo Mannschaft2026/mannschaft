@@ -603,7 +603,7 @@ test('他チーム ADMIN と チームロール無し SYSTEM_ADMIN: URL 直打�
     expect(run.status, `${who} の他チームの自動割当`).toBe(404)
   }
   // 他チームの勤務制約を自チームの権限で作る攻撃（B の ADMIN が A のメンバーの制約を作る）は拒否
-  const cross = await apiAs(W.bAdmin, 'PUT', `/api/v1/shifts/teams/${W.teamB.numericId}/work-constraints/members/${W.member.id}`, { maxHoursPerWeek: 10 })
+  const cross = await apiAs(W.bAdmin, 'PUT', `/api/v1/shifts/teams/${W.teamB.numericId}/work-constraints/members/${W.member.id}`, { maxMonthlyDays: 10 })
   expect([403, 404], 'B の ADMIN が A のメンバーの勤務制約を作れない').toContain(cross.status)
 })
 

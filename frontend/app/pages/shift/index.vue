@@ -6,6 +6,7 @@ import type {
   CreateShiftScheduleRequest,
 } from '~/types/shift'
 import { toLocalDateTimeString } from '~/utils/localDate'
+import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -23,9 +24,6 @@ const showGuide = ref(false)
 // =====================================================
 const selectedTeamId = ref<number | null>(null)
 
-/** シフトを参照できない所属ロール（BE が 403 にする側）。 */
-const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
-
 /**
  * チーム選択セレクトの選択肢＝「自分が所属し、かつシフトを参照できるチーム」。
  *
@@ -39,16 +37,15 @@ const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
  * BE の ShiftScheduleService#checkTeamReadAccess が持ち、
  *   - membership が無い（純 GUEST は user_roles 由来で membership を持たない）→ isMember false で 403
  *   - membership の role_kind が SUPPORTER → isSupporter true で 403
- * となる。よって SUPPORTER / GUEST を除いた集合が BE の許可境界と一致する
- * （memberships.role_kind は MEMBER / SUPPORTER の2値。GUEST は user_roles 側の権限ロール）。
+ * となる。そこで SUPPORTER / GUEST を除く（memberships.role_kind は MEMBER / SUPPORTER の2値。
+ * GUEST は user_roles 側の権限ロール）。ただし /me/teams の role は強い方の一つだけを返すため、
+ * BE の判定と完全には一致せず、緩い方向にずれる残差がある（詳細は utils/shiftTeamRole.ts）。
  *
  * 絞らないと「選択肢には出るのに、選ぶと一覧取得が 403 で失敗する」組み合わせが生じる。
  * 同じ集合のズレは CalendarLayerService の Javadoc にも
  * 「GET /me/teams の一覧には出るのに色を設定すると 403」という前例として記録されている。
  */
-const selectableTeams = computed(() =>
-  teamStore.myTeams.filter((t) => !SHIFT_UNREADABLE_ROLES.includes(t.role)),
-)
+const selectableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
 
 // CMP-261125-2114: 作成・編集の権限は、選択中のチームでの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ
 // （BE: ShiftManageAccessGate）。希望サマリー（提出状況）の閲覧は、これに加えて閲覧切替が ON の副管理者にも許される。
