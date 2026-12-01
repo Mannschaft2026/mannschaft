@@ -11,7 +11,7 @@ import {
 } from './helpers/cmp-260930-2346-world'
 
 /**
- * CMP-260930-2346 実機E2E: 記録ゼロの朝・第1時限を、担任相当の記録者が画面から始める。
+ * CMP-260930-2346 実機E2E: 記録ゼロの朝・第1時限を、現役担任が画面から始める。
  *
  * API はログイン、使い捨て前提データ、開始時のゼロ件確認、後始末だけに使用する。
  * 点呼の状態選択・送信・再読込後の確認は、実FEから実BEを呼ぶブラウザ操作で行う。
@@ -80,7 +80,7 @@ test.describe.serial('CMP-260930-2346 朝・時限点呼の初回登録 実機E2
 
   test('AC1 朝点呼: 記録ゼロの名簿で一人を画面から登録し、再読込後も表示する', async ({ browser }, testInfo) => {
     if (!world) throw new Error('実機fixtureが初期化されていません')
-    const { context, page } = await openAs(browser, world.recorder)
+    const { context, page } = await openAs(browser, world.teacher)
     await page.goto(`/teams/${world.team.slug}`, { waitUntil: 'domcontentloaded' })
     const startCandidates = startCandidatesFor(page, 'daily')
     await page.getByTestId('school-attendance-daily-roll-call-link').click()
@@ -114,7 +114,7 @@ test.describe.serial('CMP-260930-2346 朝・時限点呼の初回登録 実機E2
 
   test('AC1 時限点呼: 記録ゼロの第1時限を画面から登録し、再読込後も表示する', async ({ browser }, testInfo) => {
     if (!world) throw new Error('実機fixtureが初期化されていません')
-    const { context, page } = await openAs(browser, world.recorder)
+    const { context, page } = await openAs(browser, world.teacher)
     await page.goto(`/teams/${world.team.slug}`, { waitUntil: 'domcontentloaded' })
     const startCandidates = startCandidatesFor(page, 'period')
     await page.getByTestId('school-attendance-period-attendance-link').click()
@@ -161,7 +161,7 @@ test.describe.serial('CMP-260930-2346 朝・時限点呼の初回登録 実機E2
 
   test('AC4 他学級: 記録者でも非所属学級の直URLでは開始候補・送信入口を使えない', async ({ browser }) => {
     if (!world) throw new Error('実機fixtureが初期化されていません')
-    const { context, page } = await openAs(browser, world.recorder)
+    const { context, page } = await openAs(browser, world.teacher)
     await page.goto(`/teams/${world.otherTeam.slug}`, { waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('school-attendance-daily-roll-call-link')).toHaveCount(0)
     await expect(page.getByTestId('school-attendance-period-attendance-link')).toHaveCount(0)

@@ -25,6 +25,7 @@ export const CMP_260930_2346_LEDGER = path.resolve(
 
 export interface AttendanceStartWorld {
   recorder: Actor
+  teacher: Actor
   student: Actor
   deniedMember: Actor
   otherTeamOwner: Actor
@@ -59,17 +60,26 @@ export function requireDedicatedAttendanceEnvironment(): void {
 
 export async function createAttendanceStartWorld(): Promise<AttendanceStartWorld> {
   const recorder = await createActor('Attendance Recorder')
+  const teacher = await createActor('Attendance Teacher')
   const student = await createActor('Attendance Student')
   const deniedMember = await createActor('Attendance Denied')
   const otherTeamOwner = await createActor('Attendance Other')
 
   const suffix = Date.now().toString(36)
   const team = await createTeam(recorder, `点呼初回 ${suffix}`, 'MEMBERS_AND_ABOVE', CMP_260930_2346_LEDGER)
+  await joinAsMember('teams', recorder, team.slug, teacher)
   await joinAsMember('teams', recorder, team.slug, student)
   await joinAsMember('teams', recorder, team.slug, deniedMember)
+  const today = new Date()
+  const year = today.getUTCFullYear() - (today.getUTCMonth() < 3 ? 1 : 0)
+  await must(recorder, 'POST', `/api/v1/teams/${team.slug}/homerooms`, {
+    homeroomTeacherUserId: teacher.id,
+    academicYear: year,
+    effectiveFrom: `${year}-04-01`,
+  })
   const otherTeam = await createTeam(otherTeamOwner, `点呼他学級 ${suffix}`, 'MEMBERS_AND_ABOVE', CMP_260930_2346_LEDGER)
 
-  return { recorder, student, deniedMember, otherTeamOwner, team, otherTeam }
+  return { recorder, teacher, student, deniedMember, otherTeamOwner, team, otherTeam }
 }
 
 /** チームは API で論理削除する。利用者は既存 n1p1-world の方針どおり専用ドメインに残る。 */
