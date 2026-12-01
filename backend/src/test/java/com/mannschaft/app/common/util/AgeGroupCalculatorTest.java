@@ -5,7 +5,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -189,6 +191,50 @@ class AgeGroupCalculatorTest {
             boolean result = AgeGroupCalculator.isMinor(birthDate, baseDate);
 
             assertThat(result).isTrue();
+        }
+    }
+
+    // ========================================
+    // isMinorAt（時刻と基準タイムゾーンで判定。CMP-261122-2356）
+    // ========================================
+
+    @Nested
+    @DisplayName("isMinorAt - JST 基準の未成年判定（AC-3a）")
+    class IsMinorAt {
+
+        private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
+        /** 誕生日 2008-06-15 の利用者が 18 歳になる日は 2026-06-15（JST）。 */
+        private final LocalDate birthDate = LocalDate.of(2008, 6, 15);
+
+        @Test
+        @DisplayName("誕生日の前日（JST 6/14 23:59 = UTC 6/14 14:59）は未成年")
+        void 誕生日前日は未成年() {
+            assertThat(AgeGroupCalculator.isMinorAt(birthDate, Instant.parse("2026-06-14T14:59:59Z"), JST)).isTrue();
+        }
+
+        @Test
+        @DisplayName("誕生日当日 JST 0:00（= UTC 前日 15:00）から成人（旧実装は UTC 日付で未成年と誤判定していた）")
+        void 誕生日当日のJST0時は成人() {
+            assertThat(AgeGroupCalculator.isMinorAt(birthDate, Instant.parse("2026-06-14T15:00:00Z"), JST)).isFalse();
+        }
+
+        @Test
+        @DisplayName("誕生日当日 JST 9:00 直前（UTC 6/14 23:59、UTC 日付では前日）も成人")
+        void 誕生日当日のJST午前は成人() {
+            assertThat(AgeGroupCalculator.isMinorAt(birthDate, Instant.parse("2026-06-14T23:59:59Z"), JST)).isFalse();
+        }
+
+        @Test
+        @DisplayName("誕生日の翌日は成人")
+        void 誕生日翌日は成人() {
+            assertThat(AgeGroupCalculator.isMinorAt(birthDate, Instant.parse("2026-06-15T15:00:00Z"), JST)).isFalse();
+        }
+
+        @Test
+        @DisplayName("基準タイムゾーンを UTC にすると同じ瞬間でも判定が変わる（ゾーンが効いている）")
+        void UTCでは前日扱い() {
+            assertThat(AgeGroupCalculator.isMinorAt(birthDate, Instant.parse("2026-06-14T15:00:00Z"), ZoneId.of("UTC")))
+                    .isTrue();
         }
     }
 }

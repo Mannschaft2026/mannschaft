@@ -1,7 +1,9 @@
 package com.mannschaft.app.common.util;
 
 import com.mannschaft.app.auth.AgeGroup;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 
 /**
@@ -49,6 +51,22 @@ public final class AgeGroupCalculator {
      */
     public static boolean isMinor(LocalDate birthDate, LocalDate baseDate) {
         return birthDate.isAfter(adultBirthDateThreshold(baseDate));
+    }
+
+    /**
+     * ある時刻を基準タイムゾーンの暦日へ直してから、カレンダー年齢で18歳未満かを判定する。
+     *
+     * <p>「今日」の取り方で境界が丸一日ずれるのを防ぐため、呼び出し側は基準ゾーン（サービス基準の
+     * {@code Asia/Tokyo} 等）を明示する。未認証リクエストでは {@code TimezoneContextHolder} が UTC を返し、
+     * JST 0〜9 時に誕生日当日の利用者を未成年と誤判定していた（CMP-261122-2356）。</p>
+     *
+     * @param birthDate 生年月日
+     * @param now       判定時刻
+     * @param zone      基準日を決めるタイムゾーン
+     * @return true if 18歳未満
+     */
+    public static boolean isMinorAt(LocalDate birthDate, Instant now, ZoneId zone) {
+        return isMinor(birthDate, LocalDate.ofInstant(now, zone));
     }
 
     /**
