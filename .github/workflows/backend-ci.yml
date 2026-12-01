@@ -779,7 +779,7 @@ jobs:
         if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}
         uses: actions/checkout@v7
         with:
-          ref: '8d392b1b9bab3a247bf5eaaf4c1b1abeeec79992'
+          ref: 'bf3d3a797017a8cc8ef67253e56d6f75768c5b99'
           path: .trusted-backend-ci
           persist-credentials: false
           sparse-checkout-cone-mode: false
