@@ -98,10 +98,10 @@ describe('featureGates 定数と純関数', () => {
     const dynamic = all.filter((p) => p.includes('*'))
     const staticOnly = all.filter((p) => !p.includes('*'))
 
-    // CMP-260820-1018: 代理同意・履歴管理の /admin/proxy を静的プレフィクスへ追加。
-    expect(all).toHaveLength(94)
-    expect(staticOnly).toHaveLength(47)
-    expect(dynamic).toHaveLength(47)
+    // 欠席免除は静的と動的の入口、受信応募管理は動的の入口を追加する。
+    expect(all).toHaveLength(97)
+    expect(staticOnly).toHaveLength(48)
+    expect(dynamic).toHaveLength(49)
 
     const rules = buildGateRouteRules()
     // 静的プレフィクスは 1 件につき `/x` と `/x/**` の 2 エントリを生む。
@@ -139,6 +139,8 @@ describe('featureGates 定数と純関数', () => {
     expect(matchGateKey('/teams/my-team/payment-requests')).toBe('FEATURE_BILLING_PAYMENT_ENABLED')
     expect(matchGateKey('/teams/my-team/payment-requests/request-1')).toBe('FEATURE_BILLING_PAYMENT_ENABLED')
     expect(matchGateKey('/me/jobs')).toBe('FEATURE_MATCHING_ENABLED')
+    expect(matchGateKey('/teams/my-team/admin/matching')).toBe('FEATURE_MATCHING_ENABLED')
+    expect(matchGateKey('/teams/my-team/admin')).toBeNull()
     expect(matchGateKey('/me/recruitment-feed')).toBe('FEATURE_RECRUITMENT_ENABLED')
     expect(matchGateKey('/me/care-links/invite-watcher')).toBe('FEATURE_FAMILY_CARE_ENABLED')
     expect(matchGateKey('/me/ad-deliveries')).toBe('FEATURE_PROMOTION_ENABLED')
@@ -224,5 +226,21 @@ describe('featureGates 定数と純関数', () => {
     expect(buildGateRouteRules()['/admin/proxy-desk']).toEqual({ ssr: false })
     expect(matchGateKey('/admin/proxy-other')).toBeNull()
     expect(matchGateKey('/admin/proxies')).toBeNull()
+  })
+})
+
+
+describe('欠席免除のroute境界', () => {
+  it('管理入口は募集OFFで拒否し、本人通知詳細は募集Gate外である', () => {
+    expect(matchGateKey('/scopes/TEAM/101/no-show-waivers')).toBe('FEATURE_RECRUITMENT_ENABLED')
+    expect(matchGateKey('/system-admin/recruitment-waivers')).toBe('FEATURE_RECRUITMENT_ENABLED')
+    expect(matchGateKey('/notifications/recruitment-waivers/12345678-1234-1234-1234-123456789abc')).toBeNull()
+    expect(matchGateKey('/scopes/TEAM/101/waiver-audit/12345678-1234-1234-1234-123456789abc')).toBeNull()
+    expect(matchGateKey('/system-admin/waiver-audit/12345678-1234-1234-1234-123456789abc')).toBeNull()
+    const common = { isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => false }
+    expect(decideGate({ ...common, path: '/scopes/TEAM/101/no-show-waivers' }).action).toBe('deny')
+    expect(decideGate({ ...common, path: '/notifications/recruitment-waivers/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
+    expect(decideGate({ ...common, path: '/scopes/TEAM/101/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
+    expect(decideGate({ ...common, path: '/system-admin/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
   })
 })

@@ -2,7 +2,9 @@ package com.mannschaft.app.recruitment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.market.MarketErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -31,6 +33,7 @@ import com.mannschaft.app.recruitment.repository.RecruitmentListingRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentParticipantRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentPenaltySettingRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentUserPenaltyRepository;
+import com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -60,19 +63,23 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * recruitment の金銭・制裁 6 EP の認可契約テスト（CMP-260923-0954 W4・存在オラクル是正）。
+ * recruitment の金銭・制裁の認可契約テスト（CMP-260923-0954 W4・存在オラクル是正）。
  *
- * <p>対象 EP: キャンセル料の免除（waive）・ペナルティ解除（lift）・申込確定（participant confirm）・
- * キャンセルポリシーの詳細／編集／論理削除。越境（スコープに所属しない利用者）が実在 ID を叩いた応答と、
+ * <p>対象: キャンセル料の免除・申込確定・キャンセルポリシーの詳細／編集／論理削除と、旧ペナルティ解除
+ * の内部 Facade。越境（スコープに所属しない利用者）が実在 ID を指定したエラーと、
  * 同じ利用者が不在 ID を叩いた応答を status・error.code・error.message まで一致させる。
  * 同一スコープ内の権限不足は従来どおり 403、SYSTEM_ADMIN は是正前の挙動を固定する（マスター裁可 2026-09-30）。</p>
  *
- * <h2>EP 別許可主体表（本クラスが固定する契約。左: 是正前 / 右: 是正後）</h2>
+ * <p>#3503 の旧解除ルートは、有効な要求も不正な ID も 404 でペナルティを変えない。
+ * 新しい欠席免除の公開入力と認可は {@link RecruitmentNoShowWaiverScopeContractIT} が固定する。</p>
+ *
+ * <h2>操作別許可主体表（左: 是正前 / 右: 是正後の HTTP または内部エラーのステータス写像）</h2>
  * <pre>
  * ■ POST /recruitment-cancellation-records/{id}/waive（受取先が個人の記録。募集は teamA・record.teamId=null）
  *   部外者・他チームADMIN                 | 403 C002 → 404 C005（不在と完全一致）
@@ -90,12 +97,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   PAID・部外者 / 受取管理者             | 403 / 409 R315 → 404 C005 / 409 R315（状態判定は認可の後）
  *   WAIVED・部外者 / 受取管理者           | 403 / 200 → 404 C005 / 200（冪等）
  *
- * ■ POST /scopes/{t}/{id}/penalties/{penaltyId}/lift（発動元設定 = teamA）
+ * ■ RecruitmentMoneyFacade.liftPenalty（旧HTTP退役後の内部契約。発動元設定 = teamA）
  *   部外者・他チームADMIN                 | 403 C002 → 404 R310
  *   同スコープ一般メンバー                | 403 C002 → 403 C002
  *   スコープ管理者・user_roles のみ ADMIN/DEPUTY | 200 → 200
  *   非メンバー SYSTEM_ADMIN／メンバー SYSTEM_ADMIN | 403 C002 → 403 C002（新規許可しない）
- *   対象不在・0・負数・MAX                | 404 R310 → 404 R310 / 非数値 400
+ *   対象不在・0・負数・MAX                | 404 R310 → 404 R310
  *   解除済み・期限切れ（部外者）          | 409 R100 → 404 R310（状態判定は認可の後）
  *   解除済み（スコープ管理者）            | 409 R100 → 409 R100
  *   親（発動元設定）だけ不在（部外者）    | 400 R312 → 404 R310
@@ -132,7 +139,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("recruitment 金銭・制裁 6EP 認可契約テスト（W4 存在オラクル）")
+@DisplayName("recruitment 金銭・制裁の認可契約テスト（W4 存在オラクル）")
 class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTest {
 
     private static final long MISSING_ID = 987_654_321L;
@@ -148,6 +155,8 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
 
     @Autowired
     private MockMvc mockMvc;
+    @Autowired
+    private RecruitmentMoneyFacade moneyFacade;
     @Autowired
     private ObjectMapper objectMapper;
     @Autowired
@@ -507,104 +516,101 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 2. penalty lift
+    // 2. 旧ペナルティ手動解除の内部契約と HTTP 退役
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("2. POST /scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift（ペナルティ解除）")
+    @DisplayName("2. RecruitmentMoneyFacade のペナルティ手動解除と旧HTTP退役")
     class Lift {
 
         @Test
-        @DisplayName("AC-1: 部外者・他チームADMINは、実在IDと不在IDで応答が一致（404 RECRUITMENT_310）")
-        void 越境は不在と同一応答() throws Exception {
+        @DisplayName("AC-1: 部外者・他チームADMINは、実在IDと不在IDで同じ例外（RECRUITMENT_310）")
+        void 越境は不在と同一応答() {
             for (Long actor : List.of(outsiderId, adminBId)) {
-                setAuth(actor);
-                assertSameAsMissing(lift("TEAM", teamAId, penaltyAId), lift("TEAM", teamAId, MISSING_ID), 404, R310);
+                assertSameAsMissingLift("TEAM", teamAId, penaltyAId, actor);
             }
-            // 他チーム ADMIN が自チームのパスを付けても同じ
-            setAuth(adminBId);
-            assertSameAsMissing(lift("TEAM", teamBId, penaltyAId), lift("TEAM", teamBId, MISSING_ID), 404, R310);
+            // 他チーム ADMIN が自チームのスコープを指定しても同じ
+            assertSameAsMissingLift("TEAM", teamBId, penaltyAId, adminBId);
         }
 
         @Test
-        @DisplayName("AC-7: 解除済み・期限切れ・発動元設定欠落は、越境者には不在と同一の404（409/400を返さない）")
-        void 状態と設定欠落は越境者に漏れない() throws Exception {
-            setAuth(outsiderId);
+        @DisplayName("AC-7: 解除済み・期限切れ・発動元設定欠落は、越境者には不在と同じ例外")
+        void 状態と設定欠落は越境者に漏れない() {
             for (Long id : List.of(penaltyLiftedAId, penaltyExpiredAId, penaltyOrphanId)) {
-                assertSameAsMissing(lift("TEAM", teamAId, id), lift("TEAM", teamAId, MISSING_ID), 404, R310);
+                assertSameAsMissingLift("TEAM", teamAId, id, outsiderId);
             }
         }
 
         @Test
-        @DisplayName("AC-11: 越境 404 のときペナルティは全列そのまま（解除されない）")
-        void 越境でDB不変() throws Exception {
+        @DisplayName("AC-11: 越境拒否時にペナルティは全列そのまま")
+        void 越境でDB不変() {
             String before = row("recruitment_user_penalties", penaltyAId);
-            setAuth(outsiderId);
-            mockMvc.perform(lift("TEAM", teamAId, penaltyAId)).andReturn();
+            expectError(liftError("TEAM", teamAId, penaltyAId, outsiderId), 404, R310);
             assertThat(row("recruitment_user_penalties", penaltyAId)).isEqualTo(before);
         }
 
         @Test
-        @DisplayName("パスの scopeType/scopeId が発動元設定のスコープと不一致なら、管理者でも不在と同一の404でDB不変")
-        void パスのスコープ不一致は404() throws Exception {
+        @DisplayName("指定スコープが発動元設定と不一致なら、管理者にも不在と同じ例外でDB不変")
+        void パスのスコープ不一致は404() {
             String before = row("recruitment_user_penalties", penaltyAId);
-            setAuth(adminAId);
-            assertSameAsMissing(lift("TEAM", teamBId, penaltyAId), lift("TEAM", teamBId, MISSING_ID), 404, R310);
-            assertSameAsMissing(lift("ORGANIZATION", teamAId, penaltyAId),
-                    lift("ORGANIZATION", teamAId, MISSING_ID), 404, R310);
+            assertSameAsMissingLift("TEAM", teamBId, penaltyAId, adminAId);
+            assertSameAsMissingLift("ORGANIZATION", teamAId, penaltyAId, adminAId);
             assertThat(row("recruitment_user_penalties", penaltyAId)).isEqualTo(before);
         }
 
         @Test
-        @DisplayName("発動元設定が PERSONAL・GLOBAL でも 500 にならず、部外者には不在と同一の404")
-        void 設定がPERSONALやGLOBALでも500にならない() throws Exception {
-            setAuth(outsiderId);
-            assertSameAsMissing(lift("PERSONAL", personalOwnerId, penaltyPersonalId),
-                    lift("PERSONAL", personalOwnerId, MISSING_ID), 404, R310);
-            assertSameAsMissing(lift("GLOBAL", teamAId, penaltyGlobalSettingId),
-                    lift("GLOBAL", teamAId, MISSING_ID), 404, R310);
+        @DisplayName("発動元設定が PERSONAL・GLOBAL でも部外者には不在と同じ例外")
+        void 設定がPERSONALやGLOBALでも500にならない() {
+            assertSameAsMissingLift("PERSONAL", personalOwnerId, penaltyPersonalId, outsiderId);
+            assertSameAsMissingLift("GLOBAL", teamAId, penaltyGlobalSettingId, outsiderId);
         }
 
         @Test
-        @DisplayName("AC-2: 同スコープ一般メンバー（ペナルティ本人）は403 COMMON_002のまま")
-        void 同スコープ一般メンバーは403() throws Exception {
-            setAuth(memberAId);
-            expectError(lift("TEAM", teamAId, penaltyAId), 403, C002);
+        @DisplayName("AC-2: 同スコープ一般メンバー（ペナルティ本人）は COMMON_002")
+        void 同スコープ一般メンバーは403() {
+            expectError(liftError("TEAM", teamAId, penaltyAId, memberAId), 403, C002);
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN（非メンバー／メンバー）は是正前どおり403 COMMON_002（新規許可も404化もしない）")
-        void SYSTEM_ADMINは従来どおり403() throws Exception {
+        @DisplayName("SYSTEM_ADMIN（非メンバー／メンバー）も内部の旧解除では COMMON_002")
+        void SYSTEM_ADMINは従来どおり403() {
             for (Long actor : List.of(systemAdminId, memberSystemAdminId)) {
-                setAuth(actor);
-                expectError(lift("TEAM", teamAId, penaltyAId), 403, C002);
+                expectError(liftError("TEAM", teamAId, penaltyAId, actor), 403, C002);
             }
-            setAuth(systemAdminId);
-            expectError(lift("TEAM", teamAId, MISSING_ID), 404, R310);
+            expectError(liftError("TEAM", teamAId, MISSING_ID, systemAdminId), 404, R310);
         }
 
         @Test
-        @DisplayName("許可主体: スコープ管理者・user_rolesのみのADMIN/DEPUTY_ADMINは200（AC-3）")
-        void 許可主体は200() throws Exception {
-            setAuth(urAdminAId);
-            expectStatus(lift("TEAM", teamAId, penaltyAId), 200);
-            setAuth(urDeputyAId);
-            expectStatus(lift("TEAM", teamAId, penaltyExpiredAId), 409);
+        @DisplayName("AC-3: ADMIN は解除でき、許可主体の期限切れ・解除済みは状態エラー")
+        void 許可主体の解除と状態エラー() {
+            assertThat(moneyFacade.liftPenalty("TEAM", teamAId, penaltyAId, urAdminAId).getLiftReason())
+                    .isEqualTo(PenaltyLiftReason.ADMIN_MANUAL.name());
+            expectError(liftError("TEAM", teamAId, penaltyExpiredAId, urDeputyAId), 409, R100);
+            expectError(liftError("TEAM", teamAId, penaltyLiftedAId, adminAId), 409, R100);
+        }
+
+        @Test
+        @DisplayName("AC-10: ID 0・負数・Long.MAX は Facade で不在と同じ例外")
+        void ID境界() {
+            for (Long actor : List.of(adminAId, outsiderId)) {
+                for (String id : BOUNDARY_IDS) {
+                    expectError(liftError("TEAM", teamAId, Long.valueOf(id), actor), 404, R310);
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("退役した旧解除HTTPは有効な要求も非数値IDも404で全列不変")
+        void 旧解除HTTPの退役は404でDB不変() throws Exception {
+            String before = row("recruitment_user_penalties", penaltyAId);
             setAuth(adminAId);
-            expectError(lift("TEAM", teamAId, penaltyLiftedAId), 409, R100);
-        }
-
-        @Test
-        @DisplayName("AC-10: ID 0・負数・Long.MAXは不在と同じ404、非数値（penaltyId・scopeId）は400")
-        void ID境界() throws Exception {
+            expectStatus(retiredLiftRequest("TEAM", String.valueOf(teamAId), String.valueOf(penaltyAId)), 404);
             for (Long actor : List.of(adminAId, outsiderId)) {
                 setAuth(actor);
-                for (String id : BOUNDARY_IDS) {
-                    expectError(liftRaw("TEAM", String.valueOf(teamAId), id), 404, R310);
-                }
-                expectStatus(liftRaw("TEAM", String.valueOf(teamAId), "abc"), 400);
-                expectStatus(liftRaw("TEAM", "abc", String.valueOf(penaltyAId)), 400);
+                expectStatus(retiredLiftRequest("TEAM", String.valueOf(teamAId), "abc"), 404);
+                expectStatus(retiredLiftRequest("TEAM", "abc", String.valueOf(penaltyAId)), 404);
             }
+            assertThat(row("recruitment_user_penalties", penaltyAId)).isEqualTo(before);
         }
     }
 
@@ -863,7 +869,7 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
         @DisplayName("lift / confirm / ポリシー GET・PATCH・archive は403 COMMON_002（一般メンバーと同じ。404に化けない）")
         void サポーターは管理系で403() throws Exception {
             setAuth(supporterAId);
-            expectError(lift("TEAM", teamAId, penaltyAId), 403, C002);
+            expectError(liftError("TEAM", teamAId, penaltyAId, supporterAId), 403, C002);
             expectError(confirm(listingAId, pAppliedAId), 403, C002);
             expectError(policyGet(policyAId), 403, C002);
             expectError(policyPatch(policyAId), 403, C002);
@@ -891,11 +897,7 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
                 Map.of("reason", "W4 免除テスト"));
     }
 
-    private RequestBuilder lift(String scopeType, Long scopeId, Long penaltyId) {
-        return liftRaw(scopeType, String.valueOf(scopeId), String.valueOf(penaltyId));
-    }
-
-    private RequestBuilder liftRaw(String scopeType, String scopeId, String penaltyId) {
+    private RequestBuilder retiredLiftRequest(String scopeType, String scopeId, String penaltyId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("liftReason", PenaltyLiftReason.ADMIN_MANUAL.name());
         body.put("liftNote", "W4 解除テスト");
@@ -957,16 +959,37 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
     /** 同じ利用者が叩いた実在 ID と不在 ID の応答（status・code・message）が完全一致し、期待の 404 であること。 */
     private void assertSameAsMissing(RequestBuilder real, RequestBuilder missing, int expectedStatus,
                                      String expectedCode) throws Exception {
-        ErrorView realView = perform(real);
-        ErrorView missingView = perform(missing);
-        assertThat(realView).as("実在IDへの応答と不在IDへの応答が一致すること").isEqualTo(missingView);
+        assertSameAsMissing(perform(real), perform(missing), expectedStatus, expectedCode);
+    }
+
+    private void assertSameAsMissingLift(String scopeType, Long scopeId, Long penaltyId, Long actorId) {
+        assertSameAsMissing(liftError(scopeType, scopeId, penaltyId, actorId),
+                liftError(scopeType, scopeId, MISSING_ID, actorId), 404, R310);
+    }
+
+    private ErrorView liftError(String scopeType, Long scopeId, Long penaltyId, Long actorId) {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> moneyFacade.liftPenalty(scopeType, scopeId, penaltyId, actorId));
+        var status = error.getHttpStatusOverride();
+        if (status == null) {
+            status = GlobalExceptionHandler.resolveStatus(error.getErrorCode());
+        }
+        return new ErrorView(status.value(), error.getErrorCode().getCode(), error.getMessage());
+    }
+
+    private void assertSameAsMissing(ErrorView realView, ErrorView missingView,
+                                     int expectedStatus, String expectedCode) {
+        assertThat(realView).as("実在IDのエラーと不在IDのエラーが一致すること").isEqualTo(missingView);
         assertThat(realView.status()).isEqualTo(expectedStatus);
         assertThat(realView.code()).isEqualTo(expectedCode);
         assertThat(realView.message()).isNotBlank();
     }
 
     private void expectError(RequestBuilder request, int expectedStatus, String expectedCode) throws Exception {
-        ErrorView view = perform(request);
+        expectError(perform(request), expectedStatus, expectedCode);
+    }
+
+    private void expectError(ErrorView view, int expectedStatus, String expectedCode) {
         assertThat(view.status()).as(String.valueOf(view)).isEqualTo(expectedStatus);
         assertThat(view.code()).as(String.valueOf(view)).isEqualTo(expectedCode);
     }

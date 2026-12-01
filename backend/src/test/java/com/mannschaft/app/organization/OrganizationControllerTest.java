@@ -14,6 +14,7 @@ import com.mannschaft.app.organization.dto.CreateOrganizationRequest;
 import com.mannschaft.app.organization.dto.OrganizationResponse;
 import com.mannschaft.app.organization.dto.OrganizationSummaryResponse;
 import com.mannschaft.app.organization.dto.UpdateOrganizationRequest;
+import com.mannschaft.app.organization.service.OrganizationRestoreService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.role.dto.BlockRequest;
 import com.mannschaft.app.role.dto.BlockResponse;
@@ -48,12 +49,14 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -69,6 +72,7 @@ class OrganizationControllerTest {
     private static final String ORG_SLUG = "test-org";
 
     @Mock private OrganizationService organizationService;
+    @Mock private OrganizationRestoreService organizationRestoreService;
     @Mock private com.mannschaft.app.organization.service.OrganizationDetailFacade organizationDetailFacade;
     @Mock private com.mannschaft.app.organization.service.OrgTeamListService orgTeamListService;
     @Mock private RoleService roleService;
@@ -231,8 +235,65 @@ class OrganizationControllerTest {
         given(organizationService.getMembers(ORG_ID, pageable)).willReturn(
                 PagedResponse.of(List.of(new MemberResponse(USER_ID, "テスト", null, "ADMIN", LocalDateTime.now())),
                         new PagedResponse.PageMeta(1L, 0, 10, 1)));
-        assertThat(controller.getMembers(ORG_SLUG, pageable).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var response = controller.getMembers(ORG_SLUG, pageable);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().getData()).singleElement()
+                .satisfies(member -> assertThat(member.getPermissionGroups()).isNull());
+        verify(permissionGroupService, never()).findAssignedGroupsByUser(any(), any(), any());
         verify(contentVisibilityChecker).assertCanView(ReferenceType.ORGANIZATION, ORG_ID, USER_ID);
+    }
+
+    @Test
+    @DisplayName("getMembers: 管理者には同じ組織の割当と元のページ情報を返す")
+    void getMembersIncludesScopedAssignmentsForAuthorizedViewer() {
+        Pageable pageable = PageRequest.of(1, 3);
+        var originalMeta = new PagedResponse.PageMeta(7L, 1, 3, 3);
+        var members = List.of(
+                new MemberResponse(11L, "deputy", null, "DEPUTY_ADMIN", null),
+                new MemberResponse(12L, "member", null, "MEMBER", null),
+                new MemberResponse(13L, "admin", null, "ADMIN", null));
+        var assigned = new MemberResponse.PermissionGroupRef(50L, "org group");
+        given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        given(organizationService.getMembers(ORG_ID, pageable))
+                .willReturn(PagedResponse.of(members, originalMeta));
+        given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        given(permissionGroupService.findAssignedGroupsByUser(ORG_ID, "ORGANIZATION", List.of(11L, 12L, 13L)))
+                .willReturn(Map.of(11L, List.of(assigned), 13L, List.of(assigned)));
+
+        var result = controller.getMembers(ORG_SLUG, pageable).getBody();
+
+        assertThat(result.getMeta()).isSameAs(originalMeta);
+        assertThat(result.getData()).extracting(MemberResponse::getUserId).containsExactly(11L, 12L, 13L);
+        assertThat(result.getData()).extracting(MemberResponse::getPermissionGroups)
+                .containsExactly(List.of(assigned), List.of(), List.of());
+    }
+
+    @Test
+    @DisplayName("getMembers: 匿名には割当を載せない")
+    void getMembersDoesNotLoadAssignmentsForAnonymousViewer() {
+        SecurityContextHolder.clearContext();
+        Pageable pageable = PageRequest.of(0, 10);
+        var original = PagedResponse.of(List.of(new MemberResponse(11L, "member", null, "MEMBER", null)),
+                new PagedResponse.PageMeta(1L, 0, 10, 1));
+        given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        given(organizationService.getMembers(ORG_ID, pageable)).willReturn(original);
+
+        assertThat(controller.getMembers(ORG_SLUG, pageable).getBody()).isSameAs(original);
+        verify(permissionGroupService, never()).findAssignedGroupsByUser(any(), any(), any());
+        verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("getMembers: 空ページでは割当を問い合わせない")
+    void getMembersDoesNotLoadAssignmentsForEmptyPage() {
+        Pageable pageable = PageRequest.of(2, 10);
+        PagedResponse<MemberResponse> original =
+                PagedResponse.of(List.of(), new PagedResponse.PageMeta(15L, 2, 10, 2));
+        given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        given(organizationService.getMembers(ORG_ID, pageable)).willReturn(original);
+
+        assertThat(controller.getMembers(ORG_SLUG, pageable).getBody()).isSameAs(original);
+        verify(permissionGroupService, never()).findAssignedGroupsByUser(any(), any(), any());
     }
 
     @Test
@@ -300,22 +361,24 @@ class OrganizationControllerTest {
     @Test
     @DisplayName("restoreOrganization: 204 No Content（checkSystemAdmin を必ず呼ぶ）")
     void restoreOrganization_204() {
-        given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        given(organizationService.resolveOrgIdForRestore(ORG_SLUG)).willReturn(ORG_ID);
         assertThat(controller.restoreOrganization(ORG_SLUG).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         // 組織 ADMIN 判定（checkAdminOrAbove）ではなく SYSTEM_ADMIN 判定であることを固定する
-        verify(accessControlService).checkSystemAdmin(USER_ID);
-        verify(organizationService).restoreOrganization(ORG_ID);
+        var order = inOrder(accessControlService, organizationService, organizationRestoreService);
+        order.verify(accessControlService).checkSystemAdmin(USER_ID);
+        order.verify(organizationService).resolveOrgIdForRestore(ORG_SLUG);
+        order.verify(organizationRestoreService).restoreOrganization(ORG_ID);
     }
 
     @Test
     @DisplayName("restoreOrganization: SYSTEM_ADMIN でなければ 403（COMMON_002）を送出する")
     void restoreOrganization_403_whenNotSystemAdmin() {
-        given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                 .given(accessControlService).checkSystemAdmin(USER_ID);
         assertThatThrownBy(() -> controller.restoreOrganization(ORG_SLUG))
                 .isInstanceOf(BusinessException.class);
-        verify(organizationService, never()).restoreOrganization(any());
+        verify(organizationService, never()).resolveOrgIdForRestore(any());
+        verify(organizationRestoreService, never()).restoreOrganization(any());
     }
 
     @Test
