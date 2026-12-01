@@ -25,6 +25,22 @@ const emit = defineEmits<{
 // ロールアクセス
 const { roleName, isAdmin, isScopeAdmin, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
 
+// 時給設定の導線（CMP-261125-2114）: MANAGE_SHIFTS 無しの副管理者は、チームのシフト設定の「他メンバーの時給の閲覧を許可」が
+// ON のときだけ見られる。切替の値は副管理者のときだけ取得する（管理者・一般メンバーに無駄な要求を撃たない）。
+const deputyHourlyRateViewEnabled = ref(false)
+const { getShiftSettings } = useTeamShiftSettingsApi()
+const { handleApiError } = useErrorHandler()
+
+function shiftPermission(hourlyRateViewEnabled: boolean) {
+  return resolveShiftPermission({
+    roleName: roleName.value,
+    isScopeAdmin: isScopeAdmin.value,
+    permissions: can(MANAGE_SHIFTS_PERMISSION) ? [MANAGE_SHIFTS_PERMISSION] : [],
+    deputyShiftViewEnabled: false,
+    deputyHourlyRateViewEnabled: hourlyRateViewEnabled,
+  })
+}
+
 const featureVisibility = useScopeFeatureVisibility(() => props.scopeType, () => props.scopeId, roleName, () => !!props.memberLensActive)
 
 const loyaltyAccess = useLoyaltyStaffAccess(toRef(props, 'scopeId'), computed(() => props.scopeType === 'team' ? roleName.value : null), isScopeAdmin, can)
@@ -54,6 +70,8 @@ function isItemVisible(item: SidebarItem): boolean {
   if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
   if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))
+  // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
+  if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
   if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
   // 機能ゲートが閉じている（OFF・未取得）項目は SYSTEM_ADMIN にも出さない（fail-closed）。
   // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。
@@ -85,6 +103,33 @@ const basePath = computed(() =>
     : `/teams/${props.scopeId}`,
 )
 
+// 時給閲覧切替の取得世代。アンマウントや再取得で古くなった応答の通知・反映を捨てるために使う。
+let hourlyRateViewGeneration = 0
+onUnmounted(() => { hourlyRateViewGeneration++ })
+
+/** MANAGE_SHIFTS 無しの副管理者のときだけ、時給閲覧切替を取得する。 */
+async function loadHourlyRateViewSwitch() {
+  const generation = ++hourlyRateViewGeneration
+  deputyHourlyRateViewEnabled.value = false
+  if (props.scopeType !== 'team') return
+  if (!shiftPermission(false).isDeputyWithoutManage) return
+  try {
+    const settings = await getShiftSettings(props.scopeId)
+    if (generation !== hourlyRateViewGeneration) return
+    deputyHourlyRateViewEnabled.value = settings.deputyHourlyRateViewEnabled === true
+  }
+  catch (error) {
+    if (generation !== hourlyRateViewGeneration) return
+    // サイドバーは導線の出し分けにしか使わない。403/404（退会済みで membership が無い等）は
+    // 「閲覧不可」という正常な結果なので、通知せず OFF（導線を出さない）に倒す。
+    // 5xx・ネットワークエラーだけを利用者へ通知する（導線は同じく OFF）。
+    const status = (error as { statusCode?: number, status?: number, response?: { status?: number } } | null)
+    const code = status?.statusCode ?? status?.status ?? status?.response?.status
+    if (code === 403 || code === 404) return
+    handleApiError(error)
+  }
+}
+
 // 初回と再試行で権限を確認し、表示判定に必要なモジュールを取り直す。取得失敗は「権限なし」や
 // 「モジュール未有効」と区別し、利用者が再試行できるエラー面へ送る。
 async function loadSidebar() {
@@ -105,6 +150,8 @@ async function loadSidebar() {
       )
     }
     loadState.value = 'loaded'
+    // 時給設定の導線の出し分け用。サイドバーの表示を待たせず、取得できるまでは出さない（安全側）。
+    void loadHourlyRateViewSwitch()
   }
   catch (error) {
     loadError.value = error
