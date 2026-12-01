@@ -244,6 +244,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.advertising.campaign.event.UserAdPreferencePurgeEventListener` | advertising | `user_ad_preferences`を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-260822-1243 第2陣） |
 | AccountPurgedEvent | `com.mannschaft.app.property.event.PropertyWorkHistoryViewPurgeEventListener` | property | `property_work_history_views`を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-260822-1243 第2陣） |
 | AccountPurgedEvent | `com.mannschaft.app.village.event.VillagePersonalSettingsPurgeEventListener` | village | `user_village_nicknames`、`user_village_pins`を所有列で一括物理削除し、所有TXのcommit後に完了記録（休眠中の弱側を強側で補う。CMP-260822-1243 第2陣） |
+| AccountPurgedEvent | `com.mannschaft.app.activity.event.ActivityStatsSettingsPurgeEventListener` | activity | `activity_stats_settings.updated_by`をNULL化（設定行はスコープの共同業務データとして保持）し、所有TXのcommit後に完了記録（CMP-261124-0159） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
 実装同期時点の件数は `UserAnonymizedEvent` 18クラス、`AccountPurgedEvent` 40クラス、両方を購読する11クラス、ユニーク47クラスである。件数は説明用であり、番人は固定件数ではなく購読者の集合そのものを照合する。
