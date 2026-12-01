@@ -5,6 +5,10 @@ import type {
   MyReceiptResponse,
   IssueReceiptRequest,
 } from '~/types/receipt'
+import type { components } from '~/types/generated'
+
+/** OpenAPI 生成型を正本にする。再発行 API は発行結果ではなくこのプレビューを返す。 */
+export type ReceiptPreviewResponse = components['schemas']['ReceiptPreviewResponse']
 
 /** BE ReceiptAdminController / ReceiptSettingsController が受け付けるスコープ種別。 */
 export type ReceiptScopeType = 'TEAM' | 'ORGANIZATION'
@@ -144,7 +148,10 @@ export function useReceiptApi() {
     body: Record<string, unknown> = {},
   ) {
     const qs = buildQuery({ scopeType, scopeId })
-    return api(`/api/v1/admin/receipts/${receiptId}/reissue?${qs}`, { method: 'POST', body })
+    return api<{ data: ReceiptPreviewResponse }>(
+      `/api/v1/admin/receipts/${receiptId}/reissue?${qs}`,
+      { method: 'POST', body },
+    )
   }
 
   async function sendReceiptEmail(
@@ -164,7 +171,9 @@ export function useReceiptApi() {
     kind?: string,
   ) {
     const qs = buildQuery({ scopeType, scopeId, kind })
-    return api(`/api/v1/admin/receipts/${receiptId}/pdf?${qs}`)
+    // responseType は固定しない。useApi/ofetch の MIME 自動判別なら成功時は PDF Blob、
+    // 失敗時は JSON の error.code を保ち useErrorHandler が従来どおり扱える。
+    return api(`/api/v1/admin/receipts/${receiptId}/pdf?${qs}`) as Promise<Blob>
   }
 
   async function exportReceipts(
