@@ -2,7 +2,9 @@ package com.mannschaft.app.common.architecture;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -199,19 +201,107 @@ final class L1GArchitecturePolicy {
     }
 
     static List<Violation> validateKernel(Collection<TypeSpec> types) {
-        return List.of();
+        List<Violation> violations = new ArrayList<>();
+        for (TypeSpec type : types) {
+            if (type.kind() == null) {
+                violations.add(new Violation("KERNEL_TYPE_UNCLASSIFIED", type.fqcn(),
+                    "付録Aにない common 型を kernel 例外にできない"));
+                continue;
+            }
+            for (String dependency : type.directDependencies()) {
+                if (isBusinessDependency(dependency)) {
+                    String code = type.kind() == TypeKind.AUTHORIZATION_INTERFACE
+                        ? "AUTHORIZATION_CORE_DEPENDENCY" : "KERNEL_BUSINESS_DEPENDENCY";
+                    violations.add(new Violation(code, type.fqcn(), dependency));
+                }
+                if (isAwaitingS3Gate(type.fqcn(), dependency)) {
+                    violations.add(new Violation("S3_GATE_AWAITING_OWNER", type.fqcn(),
+                        "BackgroundFeaturePolicy / BackgroundFeatureMode は L1-R＋L2 admin の担当"));
+                }
+            }
+        }
+        return List.copyOf(violations);
     }
 
     static List<Violation> validateBridges(Map<String, BridgeApproval> approvals,
                                             List<BridgeSpec> bridges, int cap) {
-        return List.of();
+        List<Violation> violations = new ArrayList<>();
+        if (bridges.size() > cap) {
+            violations.add(new Violation("BRIDGE_CAP_EXCEEDED", "@TransitionalBridge",
+                "承認上限 " + cap + " 件を超えた"));
+        }
+        for (BridgeSpec bridge : bridges) {
+            if (!"com.mannschaft.app.common.annotation.TransitionalBridge".equals(bridge.annotationFqcn())) {
+                violations.add(new Violation("BRIDGE_CANONICAL_ANNOTATION", bridge.fqcn(), bridge.annotationFqcn()));
+            }
+            if (bridge.reason() == null || bridge.reason().isBlank()) {
+                violations.add(new Violation("BRIDGE_REASON_EMPTY", bridge.fqcn(), "reason が空"));
+            }
+            BridgeApproval approval = approvals.get(bridge.fqcn());
+            if (approval == null) {
+                violations.add(new Violation("BRIDGE_FQCN_UNAPPROVED", bridge.fqcn(), "承認済み集合にない"));
+            } else if (!approval.removalLane().equals(bridge.removalLane())) {
+                violations.add(new Violation("BRIDGE_REMOVAL_LANE_INVALID", bridge.fqcn(), bridge.removalLane()));
+            }
+        }
+        return List.copyOf(violations);
     }
 
     static List<Violation> validateCore(Set<String> domains) {
-        return List.of();
+        Set<String> expected = Set.of("auth", "role", "team", "organization", "membership");
+        List<Violation> violations = new ArrayList<>();
+        for (String domain : expected) {
+            if (!domains.contains(domain)) {
+                violations.add(new Violation("CORE_DOMAIN_MISSING", domain, "暫定core固定領域にない"));
+            }
+        }
+        for (String domain : domains) {
+            if (!expected.contains(domain)) {
+                violations.add(new Violation("CORE_DOMAIN_EXTRA", domain, "裁可なしの暫定core追加"));
+            }
+        }
+        return List.copyOf(violations);
     }
 
     static List<Violation> verifyE(List<Entry> entries, Set<ExactKey> approvedKeys) {
-        return List.of();
+        List<Violation> violations = new ArrayList<>();
+        Set<ExactKey> seen = new HashSet<>();
+        for (Entry entry : entries) {
+            if (!seen.add(entry.key())) {
+                violations.add(new Violation("E_DUPLICATE", entry.key().violationKey(), "重複"));
+            }
+            if (!approvedKeys.contains(entry.key())) {
+                violations.add(new Violation("E_STALE_KEY", entry.key().violationKey(), "D-3/D-3T照合不能"));
+            }
+            if (blank(entry.reason())) {
+                violations.add(new Violation("E_REASON_EMPTY", entry.key().violationKey(), "理由が空"));
+            }
+            if (blank(entry.fAlternativeImpossible())) {
+                violations.add(new Violation("E_F_ALTERNATIVE_NOT_IMPOSSIBLE",
+                    entry.key().violationKey(), "F不能根拠が空"));
+            }
+            if (blank(entry.reviewCondition())) {
+                violations.add(new Violation("E_REVIEW_CONDITION_EMPTY",
+                    entry.key().violationKey(), "見直し条件が空"));
+            }
+            if (blank(entry.atomicRollbackEvidence())) {
+                violations.add(new Violation("E_ATOMIC_ROLLBACK_EVIDENCE_EMPTY",
+                    entry.key().violationKey(), "rollback根拠が空"));
+            }
+        }
+        return List.copyOf(violations);
+    }
+
+    private static boolean isBusinessDependency(String dependency) {
+        return dependency.startsWith("com.mannschaft.app.")
+            && !dependency.startsWith("com.mannschaft.app.common.");
+    }
+
+    private static boolean isAwaitingS3Gate(String fqcn, String dependency) {
+        return fqcn.contains("S3") && dependency.startsWith("com.mannschaft.app.common.backgroundgate.");
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 }
