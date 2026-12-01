@@ -72,9 +72,7 @@ public class FixtureRosterPlayerFacade {
         requireTeamRepresentative(userId, participant.getTeamId());
 
         Long teamId = participant.getTeamId();
-        List<Long> assignableIds = accessControlService.listActiveMemberIds(teamId, TEAM).stream()
-                .filter(id -> isAssignable(id, teamId))
-                .toList();
+        Set<Long> assignableIds = assignableSubset(accessControlService.listActiveMemberIds(teamId, TEAM), teamId);
         return displayNames(assignableIds).entrySet().stream()
                 .map(e -> new RosterCandidateResponse(e.getKey(), e.getValue()))
                 .sorted(Comparator.comparing(RosterCandidateResponse::displayName)
@@ -95,10 +93,39 @@ public class FixtureRosterPlayerFacade {
      * {@code listActiveRegularMemberIds} 単独では SUPPORTER 在籍の ADMIN 等と食い違うため使わない。</p>
      */
     boolean isAssignable(Long userId, Long teamId) {
-        return userId != null
-                && userId > 0
-                && accessControlService.isRegularMemberOrAbove(userId, teamId, TEAM)
-                && userStatusLookupService.isActive(userId);
+        return userId != null && assignableSubset(List.of(userId), teamId).contains(userId);
+    }
+
+    /**
+     * 候補のうち割当可能メンバーである者を一括で返す（述語の本体。クエリ数は候補数に依らず定数）。
+     * 単数の {@link #isAssignable} も候補 API・提出の検証もこれを通るため、判定は一か所にしかない。
+     */
+    Set<Long> assignableSubset(Collection<Long> userIds, Long teamId) {
+        Set<Long> candidates = new HashSet<>();
+        for (Long id : userIds) {
+            if (id != null && id > 0) {
+                candidates.add(id);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return candidates;
+        }
+        // 正式メンバー（role_kind=MEMBER）を一括で取得し、残りの在籍者（SUPPORTER 在籍）のうち ADMIN/DEPUTY_ADMIN だけを加える
+        // （単数版 isRegularMemberOrAbove の「MEMBER 在籍 または 在籍 かつ ADMIN 以上」と同じ意味）
+        Set<Long> result = new HashSet<>(accessControlService.listActiveRegularMemberIds(teamId, TEAM));
+        result.retainAll(candidates);
+        Set<Long> others = new HashSet<>(accessControlService.listActiveMemberIds(teamId, TEAM));
+        others.retainAll(candidates);
+        others.removeAll(result);
+        // SUPPORTER 在籍のうち ADMIN/DEPUTY_ADMIN だけを加える。一括の権限ロール取得は D-3T の新規違反になるため単数の判定を使うが、
+        // 対象は「正式メンバーでない在籍者（SUPPORTER）」だけで、正式メンバーの人数には比例しない
+        for (Long id : others) {
+            if (accessControlService.isAdminOrAbove(id, teamId, TEAM)) {
+                result.add(id);
+            }
+        }
+        result.retainAll(userStatusLookupService.filterActive(result));
+        return result;
     }
 
     /**
@@ -130,15 +157,6 @@ public class FixtureRosterPlayerFacade {
                 .findByMatchIdAndParticipantId(match.getId(), participant.getId())) {
             savedPlayers.add(r.getUserId());
         }
-        for (SubmitRosterRequest.PlayerEntry p : players) {
-            Long userId = p.getUserId();
-            boolean ok = savedPlayers.contains(userId) ? userStatusLookupService.exists(userId)
-                    : isAssignable(userId, teamId);
-            if (!ok) {
-                throw new BusinessException(TournamentErrorCode.USER_NOT_TEAM_MEMBER);
-            }
-        }
-
         Set<Long> savedStaff = new HashSet<>();
         for (FixtureRosterStaffEntity s : staffRepository
                 .findByMatchIdAndParticipantIdOrderByCreatedAtAsc(match.getId(), participant.getId())) {
@@ -146,16 +164,21 @@ public class FixtureRosterPlayerFacade {
                 savedStaff.add(s.getUserId());
             }
         }
-        for (SubmitRosterRequest.StaffEntry s : staff) {
-            Long userId = s.getUserId();
-            if (userId == null) {
-                continue; // 名前だけの外部の人は従来どおり許可
+        // 判定は一括（件数に比例してクエリを出さない）。新規に加わる userId は割当可能メンバーか、保存済みの userId は存在するかだけを見る
+        List<Long> newIds = new java.util.ArrayList<>();
+        List<Long> savedIds = new java.util.ArrayList<>();
+        for (SubmitRosterRequest.PlayerEntry p : players) {
+            (savedPlayers.contains(p.getUserId()) ? savedIds : newIds).add(p.getUserId());
+        }
+        for (SubmitRosterRequest.StaffEntry st : staff) {
+            if (st.getUserId() != null) { // 名前だけの外部の人は従来どおり許可
+                (savedStaff.contains(st.getUserId()) ? savedIds : newIds).add(st.getUserId());
             }
-            boolean ok = savedStaff.contains(userId) ? userStatusLookupService.exists(userId)
-                    : isAssignable(userId, teamId);
-            if (!ok) {
-                throw new BusinessException(TournamentErrorCode.USER_NOT_TEAM_MEMBER);
-            }
+        }
+        Set<Long> assignable = assignableSubset(newIds, teamId);
+        Set<Long> existing = savedIds.isEmpty() ? Set.of() : displayNames(savedIds).keySet();
+        if (!assignable.containsAll(newIds) || !existing.containsAll(savedIds)) {
+            throw new BusinessException(TournamentErrorCode.USER_NOT_TEAM_MEMBER);
         }
 
         Set<Long> takenByOpponent = opponentPlayerUserIds(match.getId(), participant.getId());

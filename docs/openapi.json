@@ -118768,7 +118768,7 @@
           "試合メンバー表"
         ],
         "summary": "自チームの選手候補取得（割当可能メンバー）",
-        "operationId": "listCandidates",
+        "operationId": "listRosterCandidates",
         "parameters": [
           {
             "name": "tId",
@@ -130738,7 +130738,7 @@
         ],
         "summary": "付与候補 dry-run",
         "description": "未付与かつ充足のスコープ抽出（付与はしない）。Phase 1 は TEAM_ORG のみ。",
-        "operationId": "listCandidates_1",
+        "operationId": "listCandidates",
         "parameters": [
           {
             "name": "grantKind",

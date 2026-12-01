@@ -95,6 +95,7 @@ interface RosterPageVm {
   addPlayerFromCandidate: (userId: number) => void
   removePlayer: (index: number) => void
   isUnknownRow: (row: PlayerRow) => boolean
+  hasUnknownRows: boolean
   applyTemplate: () => Promise<void>
   submitRoster: () => Promise<void>
 }
@@ -274,6 +275,29 @@ describe('roster.vue — 選手の選択（CMP-261201-2239）', () => {
     expect(players.map((p) => p.userId)).toEqual([42, 43])
     expect(players.map((p) => p.isStarter)).toEqual([false, false])
     expect(players.every((p) => !('displayName' in p))).toBe(true)
+  })
+
+  it('PS-012: 不明行が残っている間は提出ボタンが無効で注意書きが出る。削除すると有効になり、提出 API は呼ばれない', async () => {
+    rosterResponse = rosterBody({
+      players: [
+        { id: 1, userId: 0, displayName: null, isStarter: true, jerseyNumber: 3, position: null, registrationNumber: null, uniformSetId: null },
+        { id: 3, userId: 42, displayName: '選手A', isStarter: true, jerseyNumber: 5, position: null, registrationNumber: null, uniformSetId: null },
+      ],
+    })
+    const { wrapper, vm } = await mountPage()
+
+    expect(vm.hasUnknownRows).toBe(true)
+    expect(wrapper.find('[data-testid="roster-unknown-rows-notice"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="roster-submit"]').attributes('disabled')).toBeDefined()
+    api.mockClear()
+    await vm.submitRoster()
+    expect(api.mock.calls.some((c) => c[1]?.method === 'PUT')).toBe(false)
+
+    vm.removePlayer(0)
+    await settle()
+    expect(vm.hasUnknownRows).toBe(false)
+    expect(wrapper.find('[data-testid="roster-unknown-rows-notice"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="roster-submit"]').attributes('disabled')).toBeUndefined()
   })
 
   it('PS-010: 締切後（locked）は候補 API を呼ばない', async () => {

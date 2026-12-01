@@ -34121,7 +34121,7 @@ export interface paths {
             cookie?: never;
         };
         /** 自チームの選手候補取得（割当可能メンバー） */
-        get: operations["listCandidates"];
+        get: operations["listRosterCandidates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38784,7 +38784,7 @@ export interface paths {
          * 付与候補 dry-run
          * @description 未付与かつ充足のスコープ抽出（付与はしない）。Phase 1 は TEAM_ORG のみ。
          */
-        get: operations["listCandidates_1"];
+        get: operations["listCandidates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -158282,7 +158282,7 @@ export interface operations {
             };
         };
     };
-    listCandidates: {
+    listRosterCandidates: {
         parameters: {
             query?: never;
             header?: never;
@@ -164977,7 +164977,7 @@ export interface operations {
             };
         };
     };
-    listCandidates_1: {
+    listCandidates: {
         parameters: {
             query: {
                 grantKind: "INDIVIDUAL" | "TEAM_ORG";

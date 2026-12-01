@@ -200,7 +200,7 @@ async function applyTemplate() {
 const submitting = ref(false)
 
 async function submitRoster() {
-  if (!selectedMatchId.value) return
+  if (!selectedMatchId.value || hasUnknownRows.value) return
   submitting.value = true
   const req: SubmitRosterRequest = {
     // displayName は表示専用なので送らない。isStarter は null を送らず未指定は false
@@ -232,6 +232,9 @@ function addPlayerFromCandidate(userId: number) {
   if (!candidate) return
   playerRows.value.push({ userId: candidate.userId, displayName: candidate.displayName, isStarter: false })
 }
+
+/** 不明な行が残っている間は提出できない（BE が 422 にするので、先に削除してもらう） */
+const hasUnknownRows = computed(() => playerRows.value.some(isUnknownRow))
 
 function onCandidateSelected(userId: number | null) {
   if (userId !== null) addPlayerFromCandidate(userId)
@@ -496,9 +499,19 @@ onMounted(async () => {
           />
         </SectionCard>
 
-        <!-- 提出ボタン -->
-        <div v-if="isAdminOrDeputy && !isLocked" class="flex justify-end">
+        <!-- 提出ボタン（不明な行が残っている間は無効） -->
+        <div v-if="isAdminOrDeputy && !isLocked" class="flex flex-col items-end gap-2">
+          <p
+            v-if="hasUnknownRows"
+            class="text-sm text-amber-600"
+            role="alert"
+            data-testid="roster-unknown-rows-notice"
+          >
+            {{ $t('tournament.roster.unknown_rows_notice') }}
+          </p>
           <Button
+            :disabled="hasUnknownRows"
+            data-testid="roster-submit"
             :label="$t('tournament.roster.submit')"
             icon="pi pi-send"
             :loading="submitting"

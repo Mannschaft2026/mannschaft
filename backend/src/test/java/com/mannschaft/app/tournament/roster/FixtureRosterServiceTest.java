@@ -180,8 +180,13 @@ class FixtureRosterServiceTest {
         given(rosterRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
         given(staffRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
         // 選手・役員 userId の検証（CMP-261201-2239）。既定では全員が割当可能メンバー（詳細は FixtureRosterPlayerValidationIT）
-        given(accessControlService.isRegularMemberOrAbove(anyLong(), anyLong(), eq("TEAM"))).willReturn(true);
-        given(userStatusLookupService.isActive(anyLong())).willReturn(true);
+        // 全員が正式メンバー（MEMBER 在籍）として返る
+        given(accessControlService.listActiveRegularMemberIds(anyLong(), eq("TEAM")))
+                .willReturn(List.of(HOME_MEMBER, HOME_REP, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 21L, 22L, 23L));
+        given(accessControlService.listActiveMemberIds(anyLong(), eq("TEAM")))
+                .willReturn(List.of(HOME_MEMBER, HOME_REP, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 21L, 22L, 23L));
+        given(userStatusLookupService.filterActive(any()))
+                .willAnswer(inv -> new java.util.HashSet<Long>(inv.<java.util.Collection<Long>>getArgument(0)));
     }
 
     /** deadline 付きの match を findById に差し替える。 */

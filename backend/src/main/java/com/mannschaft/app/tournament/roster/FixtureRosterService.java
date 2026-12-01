@@ -166,12 +166,19 @@ public class FixtureRosterService {
         Set<Long> takenByOpponent = playerFacade.opponentPlayerUserIds(match.getId(), participant.getId());
         Set<Long> added = new HashSet<>();
         int skipped = 0;
+        // 割当可否は一括で判定する（テンプレの人数に比例してクエリを出さない）
         List<TournamentEntryTemplateMemberEntity> members =
                 templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(template.getId());
+        List<TournamentEntryTemplateStaffEntity> templateStaff =
+                templateStaffRepository.findByTemplateIdOrderBySortOrderAsc(template.getId());
+        List<Long> checkIds = new ArrayList<>();
+        members.forEach(m -> checkIds.add(m.getUserId()));
+        templateStaff.forEach(st -> checkIds.add(st.getUserId()));
+        Set<Long> assignable = playerFacade.assignableSubset(checkIds, participant.getTeamId());
         List<TournamentFixtureRosterEntity> newRosters = new ArrayList<>();
         for (TournamentEntryTemplateMemberEntity m : members) {
             Long memberUserId = m.getUserId();
-            if (!playerFacade.isAssignable(memberUserId, participant.getTeamId())
+            if (!assignable.contains(memberUserId)
                     || takenByOpponent.contains(memberUserId)
                     || !added.add(memberUserId)) {
                 skipped++;
@@ -190,12 +197,10 @@ public class FixtureRosterService {
         }
         saveRostersOrConflict(newRosters);
 
-        List<TournamentEntryTemplateStaffEntity> templateStaff =
-                templateStaffRepository.findByTemplateIdOrderBySortOrderAsc(template.getId());
         List<FixtureRosterStaffEntity> newStaff = new ArrayList<>();
         for (TournamentEntryTemplateStaffEntity s : templateStaff) {
             // 割当不可の役員 userId は null 化する（氏名は残す。外部の人として扱う）
-            Long staffUserId = (s.getUserId() != null && playerFacade.isAssignable(s.getUserId(), participant.getTeamId()))
+            Long staffUserId = (s.getUserId() != null && assignable.contains(s.getUserId()))
                     ? s.getUserId() : null;
             newStaff.add(FixtureRosterStaffEntity.builder()
                     .matchId(match.getId())

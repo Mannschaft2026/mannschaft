@@ -17,7 +17,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -50,6 +53,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>金型: {@link FixtureRosterResubmitIT}。</p>
  */
+@Isolated
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -373,6 +377,50 @@ class FixtureRosterPlayerValidationIT extends AbstractMySqlIntegrationTest {
         assertError(putRoster(bad), 403, "TOUR_046");
     }
 
+    @Test
+    @DisplayName("締切後は不正な本文（userId=0・重複）でも 409 TOUR_048 が先に返る（検査順: 締切 → 検証）")
+    void deadlinePassedComesBeforeValidation() throws Exception {
+        em.createNativeQuery("UPDATE tournament_matches SET roster_deadline = :d WHERE id = :id")
+                .setParameter("d", java.time.LocalDateTime.now().minusHours(1))
+                .setParameter("id", matchId).executeUpdate();
+        em.flush();
+        em.clear();
+        setAuth(teamAdminId);
+        assertError(putRoster(rosterBody(List.of(player(0L, 10), player(0L, 11), player(otherTeamPlayer, 12)), List.of())),
+                409, "TOUR_048");
+        assertError(applyTemplate(UUID.randomUUID(), true), 409, "TOUR_048");
+    }
+
+    @Test
+    @DisplayName("候補 API と提出のクエリ数は、在籍人数に比例しない")
+    void queryCountDoesNotGrowWithMembers() throws Exception {
+        setAuth(teamAdminId);
+        long smallCandidates = countStatements(() -> mockMvc.perform(get(CANDIDATES, tournamentId, matchId)).andReturn());
+        List<Long> submitIds = new ArrayList<>();
+        long smallSubmit = countStatements(() -> putRoster(rosterBody(List.of(player(player1, 1), player(player2, 2)), List.of())));
+
+        for (int i = 0; i < 30; i++) {
+            Long u = insertUser("bulk" + i, "ACTIVE", "追加選手" + i);
+            MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            submitIds.add(u);
+        }
+        em.flush();
+        em.clear();
+        long bigCandidates = countStatements(() -> mockMvc.perform(get(CANDIDATES, tournamentId, matchId)).andReturn());
+        List<Map<String, Object>> many = new ArrayList<>();
+        for (int i = 0; i < submitIds.size(); i++) {
+            many.add(player(submitIds.get(i), 100 + i));
+        }
+        long bigSubmit = countStatements(() -> {
+            MvcResult r = putRoster(rosterBody(many, List.of()));
+            assertOk(r, "大人数の提出");
+            return r;
+        });
+        assertThat(bigCandidates).as("候補 API のクエリ数（30 名増）").isEqualTo(smallCandidates);
+        // 提出は INSERT が人数分出るため、検証のクエリ分（SELECT）が増えていないことを INSERT 件数を除いて確認する
+        assertThat(bigSubmit - many.size()).as("提出のクエリ数から INSERT を除いた数").isLessThanOrEqualTo(smallSubmit - 2 + 5); // 小さい側の INSERT 2 件を除き、既存行の読み込み分の余裕 5
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // AC12 / AC14: 背番号範囲・表示名
     // ═════════════════════════════════════════════════════════════════════
@@ -411,6 +459,21 @@ class FixtureRosterPlayerValidationIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    private long countStatements(java.util.concurrent.Callable<MvcResult> action) throws Exception {
+        em.flush();
+        em.clear();
+        Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean original = stats.isStatisticsEnabled();
+        try {
+            stats.setStatisticsEnabled(true);
+            stats.clear();
+            action.call();
+            return stats.getPrepareStatementCount();
+        } finally {
+            stats.setStatisticsEnabled(original);
+        }
+    }
 
     private MvcResult putRoster(Map<String, Object> body) throws Exception {
         return mockMvc.perform(put(ROSTER_ME, tournamentId, matchId)

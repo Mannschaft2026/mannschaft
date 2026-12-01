@@ -164,7 +164,8 @@
       "unknown_user": "Unbekannter Benutzer",
       "no_candidates": "Keine Mitglieder zum Hinzufügen verfügbar",
       "candidates_load_failed": "Die Spielerkandidaten konnten nicht geladen werden. Bitte später erneut versuchen",
-      "skipped_players": "{count} Spieler wurden nicht hinzugefügt, da sie keine regulären Teammitglieder sind oder bereits vom gegnerischen Team gemeldet wurden"
+      "skipped_players": "{count} Spieler wurden nicht hinzugefügt, da sie keine regulären Teammitglieder sind oder bereits vom gegnerischen Team gemeldet wurden",
+      "unknown_rows_notice": "Entferne die als „Unbekannter Benutzer“ markierten Zeilen. Bis dahin kann nicht eingereicht werden"
     },
     "communication": {
       "title": "Kontaktbereich",

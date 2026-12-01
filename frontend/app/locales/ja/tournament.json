@@ -164,7 +164,8 @@
       "unknown_user": "不明なユーザー",
       "no_candidates": "追加できるメンバーがいません",
       "candidates_load_failed": "選手の候補を取得できませんでした。時間をおいて再度お試しください",
-      "skipped_players": "{count}名の選手は、チームの正式メンバーでない、または相手チームが登録済みのため追加しませんでした"
+      "skipped_players": "{count}名の選手は、チームの正式メンバーでない、または相手チームが登録済みのため追加しませんでした",
+      "unknown_rows_notice": "不明なユーザーの行を削除してください。削除するまで提出できません"
     },
     "communication": {
       "title": "連絡スペース",

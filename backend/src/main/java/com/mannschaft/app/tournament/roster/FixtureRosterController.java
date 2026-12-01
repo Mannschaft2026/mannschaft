@@ -59,7 +59,7 @@ public class FixtureRosterController {
      */
     @GetMapping("/matches/{matchId}/rosters/me/candidates")
     @Operation(summary = "自チームの選手候補取得（割当可能メンバー）")
-    public ResponseEntity<ApiResponse<List<RosterCandidateResponse>>> listCandidates(
+    public ResponseEntity<ApiResponse<List<RosterCandidateResponse>>> listRosterCandidates(
             @PathVariable Long tId, @PathVariable Long matchId) {
         Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.of(playerFacade.listCandidates(tId, matchId, userId)));

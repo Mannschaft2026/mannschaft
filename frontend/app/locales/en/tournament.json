@@ -164,7 +164,8 @@
       "unknown_user": "Unknown user",
       "no_candidates": "No members available to add",
       "candidates_load_failed": "Failed to load player candidates. Please try again later",
-      "skipped_players": "{count} player(s) were not added because they are not regular team members or are already registered by the opposing team"
+      "skipped_players": "{count} player(s) were not added because they are not regular team members or are already registered by the opposing team",
+      "unknown_rows_notice": "Remove the rows marked \"Unknown user\". You cannot submit until they are removed"
     },
     "communication": {
       "title": "Communication Space",

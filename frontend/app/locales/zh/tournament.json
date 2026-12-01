@@ -164,7 +164,8 @@
       "unknown_user": "未知用户",
       "no_candidates": "没有可添加的成员",
       "candidates_load_failed": "无法获取选手候选名单，请稍后重试",
-      "skipped_players": "有 {count} 名选手不是球队正式成员或已由对方球队登记，因此未被添加"
+      "skipped_players": "有 {count} 名选手不是球队正式成员或已由对方球队登记，因此未被添加",
+      "unknown_rows_notice": "请删除标有“未知用户”的行，删除前无法提交"
     },
     "communication": {
       "title": "联络空间",

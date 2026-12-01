@@ -164,7 +164,8 @@
       "unknown_user": "Usuario desconocido",
       "no_candidates": "No hay miembros disponibles para añadir",
       "candidates_load_failed": "No se pudieron cargar los candidatos. Inténtalo de nuevo más tarde",
-      "skipped_players": "No se añadieron {count} jugador(es) porque no son miembros regulares del equipo o ya fueron registrados por el equipo rival"
+      "skipped_players": "No se añadieron {count} jugador(es) porque no son miembros regulares del equipo o ya fueron registrados por el equipo rival",
+      "unknown_rows_notice": "Elimina las filas marcadas como \"Usuario desconocido\". No se puede enviar hasta entonces"
     },
     "communication": {
       "title": "Espacio de contacto",

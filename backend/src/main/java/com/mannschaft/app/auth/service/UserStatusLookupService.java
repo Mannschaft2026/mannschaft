@@ -21,6 +21,15 @@ public class UserStatusLookupService {
         return userRepository.existsActiveById(userId);
     }
 
+    /** 指定 ID のうち有効なユーザーの ID を 1 クエリで返す（null・0 以下は除く）。 */
+    public java.util.Set<Long> filterActive(Collection<Long> userIds) {
+        List<Long> ids = userIds.stream().filter(id -> id != null && id > 0).distinct().toList();
+        if (ids.isEmpty()) {
+            return new java.util.HashSet<>();
+        }
+        return new java.util.HashSet<>(userRepository.findActiveIdsByIdIn(ids));
+    }
+
     /**
      * ユーザーが（論理削除されずに）存在するかを返す。状態（凍結等）は問わない。
      * 0 以下・null は存在しないものとして false を返す。
