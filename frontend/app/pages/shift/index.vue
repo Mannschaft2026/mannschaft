@@ -37,8 +37,9 @@ const selectedTeamId = ref<number | null>(null)
  * BE の ShiftScheduleService#checkTeamReadAccess が持ち、
  *   - membership が無い（純 GUEST は user_roles 由来で membership を持たない）→ isMember false で 403
  *   - membership の role_kind が SUPPORTER → isSupporter true で 403
- * となる。よって SUPPORTER / GUEST を除いた集合が BE の許可境界と一致する
- * （memberships.role_kind は MEMBER / SUPPORTER の2値。GUEST は user_roles 側の権限ロール）。
+ * となる。そこで SUPPORTER / GUEST を除く（memberships.role_kind は MEMBER / SUPPORTER の2値。
+ * GUEST は user_roles 側の権限ロール）。ただし /me/teams の role は強い方の一つだけを返すため、
+ * BE の判定と完全には一致せず、緩い方向にずれる残差がある（詳細は utils/shiftTeamRole.ts）。
  *
  * 絞らないと「選択肢には出るのに、選ぶと一覧取得が 403 で失敗する」組み合わせが生じる。
  * 同じ集合のズレは CalendarLayerService の Javadoc にも

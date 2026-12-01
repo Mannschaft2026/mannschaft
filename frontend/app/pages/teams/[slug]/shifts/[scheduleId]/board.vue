@@ -87,8 +87,9 @@
       </div>
     </div>
 
-    <!-- MANAGE_SHIFTS 無しの副管理者には、割当などを操作できない理由を示す（他のシフト画面と同じ案内） -->
-    <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy" class="mx-4 mt-2 flex-shrink-0" />
+    <!-- MANAGE_SHIFTS 無しの副管理者には、割当などを操作できない理由を示す（他のシフト画面と同じ案内）。
+         シフト表の取得中・取得失敗のときは操作対象が無いので出さない -->
+    <ShiftManageNotice v-if="isDeputyWithoutManage && !scheduleLoading && scheduleError === undefined" variant="deputy" class="mx-4 mt-2 flex-shrink-0" />
 
     <!-- シフト表の取得中 -->
     <PageLoading v-if="scheduleLoading" />

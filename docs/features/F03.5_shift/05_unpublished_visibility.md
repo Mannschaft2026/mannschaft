@@ -37,8 +37,21 @@ FE は非管理者に `PUBLISHED` のみを表示するが（`ShiftScheduleList.
 したがって「ステータスで丸ごと閉じる」軸は誤りである。本文書は隔ての軸を引き直す。
 
 > 補足（CMP-261125-2114）: 希望提出画面のチーム選択肢は、`GET /me/teams`（user_roles と memberships の和集合）のうち
-> SUPPORTER / GUEST を除いたチームだけにする（`utils/shiftTeamRole.ts`。BE がシフト参照を 403 にする集合と一致）。
-> `?teamId=` の直打ちで提出できないチームを指定した場合は、トーストではなく共通の「見つかりません」（`ScopeNotFound`）を出す。
+> SUPPORTER / GUEST を除いたチームだけにする（`utils/shiftTeamRole.ts`）。
+> `/me/teams` の role は user_roles と membership のうち強い方を一つ返す（SYSTEM_ADMIN は常に SYSTEM_ADMIN）ため、
+> 次の 3 ケースは FE で除外できず、選んだあとで BE が 403 を返す（既知の残差）。
+> (1) user_roles に ADMIN / DEPUTY_ADMIN があるが membership が無い人、
+> (2) user_roles が DEPUTY_ADMIN で membership が SUPPORTER の人、
+> (3) SYSTEM_ADMIN でそのチームの membership が SUPPORTER の人。
+> FE の判定は BE より緩い方向にだけずれ、本来出せるチームが消えることはない。根本の対処は BE 側で別行として扱う。
+>
+> URL 指定（`?teamId=&scheduleId=`、リマインド等）で開く対象の扱い:
+> - 提出できないチーム（非所属・サポーター等）を指定した場合、または対象のシフト表一覧・スロット取得が 403/404 を返した場合は、
+>   トーストを出さず共通の「見つかりません」（`ScopeNotFound`）に畳む（所属や権限を示唆しない。#4918）。同じページ内でクエリだけが変わったら解除して開き直す。
+> - 一覧から普通に選んだ場合の取得失敗（403/404 を含む）と、URL 指定でも 5xx・通信断は、従来どおりエラー表示（トースト）のまま。
+> - `scheduleId` が無い場合は URL 指定として扱わず通常の選択画面になる。`scheduleId` が受付中のシフト表に無い（受付終了・別チームの ID 等）場合は、
+>   所属チームのシフト表選択画面に留め「対象を開けません」のトーストを出す（認可済みチームの一覧内の話で、実在を示唆しない中立な文言）。
+> - チーム一覧の読み込みに失敗して再試行したときも、成功後に URL 指定の対象を開き直す。
 
 ---
 

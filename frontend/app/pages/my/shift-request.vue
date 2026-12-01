@@ -12,6 +12,7 @@ import { planShiftRequestWrites } from '~/utils/shiftRequestPlan'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
 import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 import { runWithRequestTimeout } from '~/utils/requestTimeout'
+import { isScopeNotFound } from '~/utils/loadError'
 
 /**
  * F03.5 シフト希望提出フォームページ
@@ -39,7 +40,8 @@ const route = useRoute()
 /**
  * 希望を出せるチーム＝自分が所属し、かつシフトを参照できるチーム（SUPPORTER / GUEST を除く）。
  * `GET /me/teams` は user_roles と memberships の和集合のため、そのまま出すと
- * 「選択肢に出るのに、選ぶとシフト表取得が 403」になる（BE の判定と一致させる。utils/shiftTeamRole 参照）。
+ * 「選択肢に出るのに、選ぶとシフト表取得が 403」になる。除外できるのは role だけで分かる範囲に限る
+ * （BE の判定より緩い方向にだけずれる残差がある。utils/shiftTeamRole 参照）。
  */
 const submittableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
 
@@ -122,8 +124,14 @@ const bulkDialogVisible = ref(false)
 // 送信中
 const submitting = ref(false)
 
-async function selectTeam(id: number) {
-  if (loadedScheduleTeamId.value === id && selectedTeamId.value === id) return
+/**
+ * @param fromUrl URL 指定（リマインド等）で開く対象のとき true。取得が 403/404 なら、トーストを出さず
+ *                共通の「見つかりません」に畳む（所属や権限を示唆しない。#4918）。一覧から普通に選んだ場合は
+ *                従来どおりエラー表示（5xx・通信断はどちらでもエラー表示）。
+ */
+/** @returns シフト表一覧を取得できた（または取得済みだった）とき true */
+async function selectTeam(id: number, fromUrl = false): Promise<boolean> {
+  if (loadedScheduleTeamId.value === id && selectedTeamId.value === id) return true
 
   selectedTeamId.value = id
   step.value = 'schedule-select'
@@ -134,10 +142,16 @@ async function selectTeam(id: number) {
     // 判定はチームのシフト表一覧と共通の isAcceptingShiftRequests に寄せる（CMP-260908-2118）。
     schedules.value = all.filter(isAcceptingShiftRequests)
     loadedScheduleTeamId.value = id
-  } catch {
+    return true
+  } catch (e) {
     loadedScheduleTeamId.value = null
-    showError(t('shift.notification.errorLoad'))
     step.value = 'team-select'
+    if (fromUrl && isScopeNotFound(e)) {
+      targetNotFound.value = true
+    } else {
+      showError(t('shift.notification.errorLoad'))
+    }
+    return false
   } finally {
     schedulesLoading.value = false
   }
@@ -170,16 +184,23 @@ async function openReminderTarget() {
     return
   }
 
-  await selectTeam(teamId)
+  // 取得に失敗したら（見つかりません／エラー表示のどちらでも）以降の「対象を開けません」を重ねて出さない
+  if (!(await selectTeam(teamId, true))) return
   const schedule = schedules.value.find(candidate => candidate.id === scheduleId)
   if (!schedule || !isAcceptingShiftRequests(schedule)) {
     showError(t('shift.reminder.targetUnavailable'))
     return
   }
-  await selectSchedule(schedule)
+  await selectSchedule(schedule, true)
 }
 
-async function selectSchedule(schedule: ShiftScheduleResponse) {
+/** チーム一覧の再取得に成功したら、URL で指定された対象も開き直す（初回読み込みと同じ流れ）。 */
+async function retryLoadTeams() {
+  await loadTeams()
+  await openReminderTarget()
+}
+
+async function selectSchedule(schedule: ShiftScheduleResponse, fromUrl = false) {
   selectedSchedule.value = schedule
   slotsLoading.value = true
   step.value = 'slot-fill'
@@ -227,9 +248,14 @@ async function selectSchedule(schedule: ShiftScheduleResponse) {
     notes.value = newNotes
     touchedSlotIds.value = newTouched
     defaultAppliedSlotIds.value = newDefaultApplied
-  } catch {
-    showError(t('shift.notification.errorLoad'))
-    step.value = 'schedule-select'
+  } catch (e) {
+    if (fromUrl && isScopeNotFound(e)) {
+      targetNotFound.value = true
+      step.value = 'team-select'
+    } else {
+      showError(t('shift.notification.errorLoad'))
+      step.value = 'schedule-select'
+    }
   } finally {
     slotsLoading.value = false
   }
@@ -396,6 +422,16 @@ onMounted(async () => {
   await loadTeams()
   await openReminderTarget()
 })
+
+// 同じページ内でクエリだけが変わる遷移ではコンポーネントが作り直されない。
+// 「見つかりません」のまま固まらないよう、下ろしてから新しい対象を開き直す。
+watch(
+  () => `${String(route.query.teamId ?? '')}|${String(route.query.scheduleId ?? '')}`,
+  async () => {
+    targetNotFound.value = false
+    await openReminderTarget()
+  },
+)
 </script>
 
 <template>
@@ -422,7 +458,7 @@ onMounted(async () => {
           icon="pi pi-refresh"
           :label="t('shift.teamLoad.retry')"
           outlined
-          @click="loadTeams"
+          @click="retryLoadTeams"
         />
       </div>
       <div v-else class="flex flex-col gap-3">
