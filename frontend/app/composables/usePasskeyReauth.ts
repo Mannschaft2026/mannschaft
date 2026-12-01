@@ -1,20 +1,16 @@
 import { useAuthApi } from './useAuthApi'
 import type { ReauthPurpose } from './useAuthApi'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
-import { parseApiError } from '~/utils/apiError'
 
 /**
  * パスキー再認証（WebAuthn assertion）の結果。
  *
  * - ok: 成功（BE に用途付きの再認証済みフラグが5分間立つ）
  * - cancelled: 利用者が認証ダイアログを閉じた、またはタイムアウト（NotAllowedError は常にこちら）
- * - uv_unavailable: UV を満たせないと確定できた（ConstraintError・NotSupportedError・BE の AUTH_024・WebAuthn API が無い）
+ * - uv_unavailable: UV を満たせないと確定できた（ConstraintError・NotSupportedError・WebAuthn API が無い）
  * - failed: サーバー検証の失敗など上記以外
  */
 export type PasskeyReauthResult = 'ok' | 'cancelled' | 'uv_unavailable' | 'failed'
-
-/** BE: UV 不足の assertion（AUTH_024）。 */
-const ERROR_UV_REQUIRED = 'AUTH_024'
 
 /**
  * authenticatorData（固定オフセット）から signCount を抽出する。
@@ -78,12 +74,10 @@ export function usePasskeyReauth() {
         signCount: extractSignCount(assertion.authenticatorData),
       })
       return 'ok'
-    }
-    catch (e) {
-      if (import.meta.dev) console.warn('[passkey-reauth] failed', e)
-      if (parseApiError(e).code === ERROR_UV_REQUIRED) return 'uv_unavailable'
-      if (isUvUnsupported(e)) return 'uv_unavailable'
-      if (e instanceof DOMException && e.name === 'NotAllowedError') return 'cancelled'
+    } catch (error) {
+      if (import.meta.dev) console.warn('[passkey-reauth] failed', error)
+      if (isUvUnsupported(error)) return 'uv_unavailable'
+      if (error instanceof DOMException && error.name === 'NotAllowedError') return 'cancelled'
       return 'failed'
     }
   }
