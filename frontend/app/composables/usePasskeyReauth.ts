@@ -1,7 +1,6 @@
 import { useAuthApi } from './useAuthApi'
 import type { ReauthPurpose } from './useAuthApi'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
-import { parseApiError } from '~/utils/apiError'
 
 export type PasskeyReauthResult = 'ok' | 'cancelled' | 'uv_unavailable' | 'failed'
 
@@ -42,7 +41,7 @@ export function usePasskeyReauth() {
       })
       return 'ok'
     } catch (error) {
-      if (parseApiError(error).code === 'AUTH_024' || isUvUnsupported(error)) return 'uv_unavailable'
+      if (isUvUnsupported(error)) return 'uv_unavailable'
       if (error instanceof DOMException && error.name === 'NotAllowedError') return 'cancelled'
       return 'failed'
     }

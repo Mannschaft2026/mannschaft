@@ -51,4 +51,13 @@ describe('F18 の UV 必須再認証', () => {
     expect(await gate.verifyBiometric()).toBe(false)
     expect(gate.uvUnavailable.value).toBe(false)
   })
+
+  it('開始 API の AUTH_024 は UV 不可と誤分類せず、WebAuthn を呼び出さない', async () => {
+    api.mockRejectedValueOnce({ data: { error: { code: 'AUTH_024' } } })
+    const gate = useBiometricGate()
+
+    expect(await gate.verifyBiometric()).toBe(false)
+    expect(gate.uvUnavailable.value).toBe(false)
+    expect(credentialsGet).not.toHaveBeenCalled()
+  })
 })
