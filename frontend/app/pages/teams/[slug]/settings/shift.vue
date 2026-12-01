@@ -165,7 +165,7 @@ onMounted(async () => {
           <p class="mt-1 text-xs text-surface-500">{{ $t('teamShiftSettings.deputyViewDescription') }}</p>
         </div>
         <div class="flex items-start justify-between gap-4">
-          <div>
+          <div class="min-w-0 flex-1">
             <label for="deputy-shift-view-toggle" class="text-sm font-medium">
               {{ $t('teamShiftSettings.deputyShiftView') }}
             </label>
@@ -174,12 +174,13 @@ onMounted(async () => {
           <ToggleSwitch
             v-model="deputyForm.deputyShiftViewEnabled"
             input-id="deputy-shift-view-toggle"
+            class="shrink-0"
             data-testid="deputy-shift-view-toggle"
             :disabled="!canManageShift"
           />
         </div>
         <div class="flex items-start justify-between gap-4">
-          <div>
+          <div class="min-w-0 flex-1">
             <label for="deputy-hourly-rate-view-toggle" class="text-sm font-medium">
               {{ $t('teamShiftSettings.deputyHourlyRateView') }}
             </label>
@@ -188,6 +189,7 @@ onMounted(async () => {
           <ToggleSwitch
             v-model="deputyForm.deputyHourlyRateViewEnabled"
             input-id="deputy-hourly-rate-view-toggle"
+            class="shrink-0"
             data-testid="deputy-hourly-rate-view-toggle"
             :disabled="!isScopeAdmin"
           />
