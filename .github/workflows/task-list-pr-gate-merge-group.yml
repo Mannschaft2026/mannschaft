@@ -6,10 +6,25 @@
 # skipped の同名チェックが PR 側にも報告され必須チェックの判定に混ざるため、ファイルごと分離した。
 #
 # PR 本文（CMP-ID 登録）と完了証拠の検査は各 PR の pull_request_target で済んでいるため、ここでは行わない。
-# 合成コミット（merge_group.head_sha）の docs/task-list.md の構造（CMP-ID 重複・列数7・未完行の優先度）
-# だけを検査する。検査器は信頼できる merge_group.base_sha からワークスペース直下へ checkout したものだけを
-# 実行し、head_sha からは台帳1ファイルだけを別ディレクトリへ取得する（キュー内 PR が改変した検査器で
-# 自己承認させない）。権限は contents: read のみ。
+# 合成コミット（merge_group.head_sha）の台帳の構造（CMP-ID 重複・列数7・未完行の優先度。新配置では月別ファイル
+# docs/task-list/*.md を横断し配置違反も。CMP-261124-1222）だけを検査する。検査器は確定した main の先端（merge_group.base_ref）から
+# ワークスペース直下へ checkout したものだけを実行し、base_sha・head_sha からは台帳（索引 docs/task-list.md と docs/task-list/）だけを
+# 別ディレクトリへ取得する（キュー内 PR が改変した検査器で自己承認させない）。権限は contents: read のみ。
+#
+# 変更申告（docs/task-list/changes/*.md。CMP-261124-1222 ④）: 構造検査は申告を適用した実効台帳に対して行い、申告の形式・名前・サイズ・
+# ID 一致・連鎖（fork・孤児・重複）・changes/ 配下の不正なものを赤にする。加えて --base .merge-group-base（base_sha の台帳）と group head を
+# 直接比べる等式検査（merge_group は実マージなので分岐点 = base）を行う。申告の改変・削除（正しい畳み込み以外）と
+# 月別ファイルの直接編集（段3 で施行。--allow-direct-edit は付けない）は赤。head の sparse-checkout は docs/task-list/ 配下（changes/ を含む）を取得する。
+#
+# 作者の扱い（殿の判断）: merge_group では PR の作者を見ない（権限は contents: read のみ）。行の中身を変える月別ファイルの直接編集は
+# 等式検査で赤になり（施行後）、人による申告の削除（畳み込み形を含む）は PR 側（pull_request_target）の作者検査で既に赤になる。
+# merge_group で作者を見ないために通るのは月別ファイル内の行の並べ替えと索引 docs/task-list.md の前文の編集だけで、行順は意味を持たない（P1-2）ため無害
+# （月別ファイルの前文の編集は施行後は等式検査で赤）。
+# 試験 scripts/task-list-pr-gate-workflow.test.mjs の「AC-6 表（merge_group 側）」「3回目の検分 A」で固定する。
+#
+# 検査コードの取得元: 確定した main の先端（merge_group.base_ref）。データは base_sha・head_sha から .merge-group-base・.merge-group-head へ。
+# 移行互換: 実行するのは task-list-structure-check.mjs の CLI（<索引> --base <dir>）だけで、段3 の新しい関数を import しない。
+# 施行（直接編集を赤）の有無は main から読む検査器側にあるので、段3 の PR がマージされたときに効き始める。
 
 name: Task-List PR Gate (merge queue)
 
@@ -30,10 +45,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout trusted base
+      # 検査コードは確定した main の先端（base_ref の現在の SHA）から読む。base_sha は merge queue の合成コミットで、
+      # 未マージの先行 PR（検査器を書き換えた PR を含みうる）が入っていることがあるため、検査器の取得元にしない。
+      - name: Checkout trusted checker from main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.merge_group.base_ref }}
+          persist-credentials: false
+
+      # データ（台帳）は従来どおり base_sha と head_sha から、検査コードを含まない sparse-checkout で別ディレクトリへ取る。
+      - name: Fetch task list from merge group base
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.merge_group.base_sha }}
+          path: .merge-group-base
+          sparse-checkout: |
+            docs/task-list.md
+            docs/task-list/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Fetch task list from merge group head
@@ -43,13 +72,15 @@ jobs:
           path: .merge-group-head
           sparse-checkout: |
             docs/task-list.md
+            docs/task-list/
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Validate task list structure
         run: |
           if [ ! -f scripts/task-list-structure-check.mjs ]; then
-            echo "::error::信頼 base（merge_group.base_sha）に scripts/task-list-structure-check.mjs が無い。検査器なしで合格にはしない。"
+            echo "::error::確定した main（merge_group.base_ref）に scripts/task-list-structure-check.mjs が無い。検査器なしで合格にはしない。"
             exit 1
           fi
-          node scripts/task-list-structure-check.mjs .merge-group-head/docs/task-list.md
+          node scripts/task-list-structure-check.mjs .merge-group-head/docs/task-list.md --base .merge-group-base
+

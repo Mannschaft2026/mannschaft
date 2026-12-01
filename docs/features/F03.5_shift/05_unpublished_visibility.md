@@ -4,6 +4,8 @@
 > **初版**: 2026-09-03（軍議やり直し版） / **v1.1**: Codex 検分 12 件を反映 / **v1.2**: U-1 決着（案B・マスター裁可）で設計確定
 > **正本課題**: CMP-260826-2127「シフト表の未公開ステータスが API では絞られていない」
 > **関連**: 本ディレクトリ `04_security_operations.md` §6（PDF・IDOR・情報隠蔽の既存方針）、`02_api_design.md` §4（API 一覧）
+> **管理者の形の再定義（CMP-261125-2114）**: 本書で「管理者」（ADMIN/DEPUTY_ADMIN・SYSTEM_ADMIN）と書いた未公開シフトの可視性・割当の非マスクは、ADMIN と `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN、およびチームの閲覧切替（`deputy_shift_view_enabled`）が ON のときの DEPUTY_ADMIN に限る。切替 OFF の `MANAGE_SHIFTS` 無し DEPUTY_ADMIN は一般メンバーと同じ（未公開は 404）。チームロールを持たない SYSTEM_ADMIN は管理者の形で見られず、他の部外者と同じ応答（[ロール・権限モデル §3.6](../../security/03_role_authority_model.md#36-system_admin-とテナント業務情報の分離2026-11-15-マスター判断)）。B-7 の「親不在・越境」の応答作り分け自体は変更しない。
+>
 > **認可方針更新（CMP-260903-0657）**: §3・§4.2・AC-12・B-7は現行の入力リソース別方針へ同期した。§1・§5の調査記録と過去のテスト影響見積りは調査当時の記録である。
 
 ---
@@ -33,6 +35,23 @@ FE は非管理者に `PUBLISHED` のみを表示するが（`ShiftScheduleList.
   **COLLECTING の枠一覧を丸ごと閉じることもできない**。
 
 したがって「ステータスで丸ごと閉じる」軸は誤りである。本文書は隔ての軸を引き直す。
+
+> 補足（CMP-261125-2114）: 希望提出画面のチーム選択肢は、`GET /me/teams`（user_roles と memberships の和集合）のうち
+> SUPPORTER / GUEST を除いたチームだけにする（`utils/shiftTeamRole.ts`）。
+> `/me/teams` の role は user_roles と membership のうち強い方を一つ返す（SYSTEM_ADMIN は常に SYSTEM_ADMIN）ため、
+> 次の 3 ケースは FE で除外できず、選んだあとで BE が 403 を返す（既知の残差）。
+> (1) user_roles に ADMIN / DEPUTY_ADMIN があるが membership が無い人、
+> (2) user_roles が DEPUTY_ADMIN で membership が SUPPORTER の人、
+> (3) SYSTEM_ADMIN でそのチームの membership が SUPPORTER の人。
+> FE の判定は BE より緩い方向にだけずれ、本来出せるチームが消えることはない。根本の対処は BE 側で別行として扱う。
+>
+> URL 指定（`?teamId=&scheduleId=`、リマインド等）で開く対象の扱い:
+> - 提出できないチーム（非所属・サポーター等）を指定した場合、または対象のシフト表一覧・スロット取得が 403/404 を返した場合は、
+>   トーストを出さず共通の「見つかりません」（`ScopeNotFound`）に畳む（所属や権限を示唆しない。#4918）。同じページ内でクエリだけが変わったら解除して開き直す。
+> - 一覧から普通に選んだ場合の取得失敗（403/404 を含む）と、URL 指定でも 5xx・通信断は、従来どおりエラー表示（トースト）のまま。
+> - `scheduleId` が無い場合は URL 指定として扱わず通常の選択画面になる。`scheduleId` が受付中のシフト表に無い（受付終了・別チームの ID 等）場合は、
+>   所属チームのシフト表選択画面に留め「対象を開けません」のトーストを出す（認可済みチームの一覧内の話で、実在を示唆しない中立な文言）。
+> - チーム一覧の読み込みに失敗して再試行したときも、成功後に URL 指定の対象を開き直す。
 
 ---
 

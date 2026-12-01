@@ -1,7 +1,7 @@
 # F10.1.1 / 03: 管理者向け横断「承認待ち」集約 API 設計
 
 > **ステータス**: 🟢 設計完了
-> **最終更新**: 2026-06-17
+> **最終更新**: 2026-11-30
 > **関連**: [README.md](./README.md) / [04_security_authorization.md](./04_security_authorization.md) / [F22.1_swipe_scope_dashboard/02_api_design.md](../F22.1_swipe_scope_dashboard/02_api_design.md)（ScopeActionRequiredFacade の手本）
 
 本書は管理者向けの**横断承認待ち集約 API** を新規設計する。既存のメンバー向け `action-required`（回覧/アンケ/出欠の自分宛の未対応。実体は `com.mannschaft.app.dashboard.service.ScopeActionRequiredFacade`）とは**別物**であり、こちらは「ADMIN/DEPUTY が処理すべき承認タスク」をドメイン横断で集約する。
@@ -77,7 +77,7 @@
         "pending_count": 1,
         "degraded": false,
         "list_route": "/teams/dev-team/admin/matching?tab=received",
-        "items": [ { "id": "5", "title": "練習試合の申込", "requested_by": "鈴木一郎", "requested_at": "2026-06-15T12:00:00+09:00", "detail_route": "/teams/dev-team/admin/matching/5" } ]
+        "items": [ { "id": "5", "title": "練習試合の申込", "requested_by": "鈴木一郎", "requested_at": "2026-06-15T12:00:00+09:00", "detail_route": "/teams/dev-team/admin/matching?tab=received&requestId=12&proposalId=5" } ]
       }
     ]
   }
@@ -115,8 +115,9 @@
   （`GET /api/v1/{teams|organizations}/{slug}/invite-reissue-requests`）の `totalElements` と同じ述語（`status=REISSUE_REQUESTED`・スコープ一致・
   依頼者 ACTIVE・論理削除なし）で数え、両者は一致する。`preview_size=0` は COUNT の1本だけで、表示名を引く SQL を出さない。
 - `degraded`: boolean（camelCase ではなく snake_case の `degraded`。API は snake_case 規約・§3.5）。当該ドメインの集計が**一時障害（DB 接続断・タイムアウト）で取得できなかった**場合のみ `true`。FE は当該ドメインを「集計失敗（再試行可）」として 0 件と区別して表示する（§4.3）。認可エラー・プログラミングエラーでは `degraded` は立たず、API 全体が当該ステータスを返す（握りつぶさない・§4.3）。
-- `list_route`（DomainSection 単位）: FE が遷移する**一覧ルート**文字列（status / tab 付き）。当該ドメインの承認待ち一覧へ飛ぶ。**BE がスラッグを解決して返す**（FE が ID から再構築しない）。スラッグ解決は他ドメイン Entity を直接参照せず `TeamService.getSlugsByIds(ids): Map<Long,String>` 等のプリミティブ返却 Service メソッド経由（ArchUnit 越境依存 D-1 を避ける。メモリ `project_slug_e2e_open_issues` の教訓）。ルートは §01.4 の実在ルートに整合させる（例: team のシフト承認待ちは `/teams/{slug}/shifts`）。
-- `detail_route`（PreviewItem 単位）: その依頼を扱う**個別画面またはコンテキスト一覧**のルート文字列。`list_route` と**別物**で、**主キー（id）をパスに含める**個別画面、または既存の対象一覧に飛ぶ（例 `/teams/{slug}/admin/reservations/{id}`・`/teams/{slug}/admin/matching/{id}`・`/organizations/{slug}/admin/payments/{id}`）。`list_route` 同様に BE がスラッグ・必要な識別子を解決して返す。シフト変更依頼は `/teams/{slug}/shifts/{scheduleId}/change-requests`、交代申請は `/teams/{slug}/shifts?tab=swaps` を使う。対象依頼への自動定位は行わない。
+- `list_route`（DomainSection 単位）: FE が遷移する**一覧ルート**文字列（status / tab 付き）。当該ドメインの承認待ち一覧へ飛ぶ。MATCHING は既存の `/teams/{slug}/admin/matching?tab=received` を維持し、PAYMENT は `/organizations/{slug}/payment-requests?status=UNSETTLED` を返す。**BE がスラッグを解決して返す**（FE が ID から再構築しない）。スラッグ解決は他ドメイン Entity を直接参照せず `TeamService.getSlugsByIds(ids): Map<Long,String>` 等のプリミティブ返却 Service メソッド経由（ArchUnit 越境依存 D-1 を避ける。メモリ `project_slug_e2e_open_issues` の教訓）。ルートは §01.4 の実在ルートに整合させる（例: team のシフト承認待ちは `/teams/{slug}/shifts`）。
+- `detail_route`（PreviewItem 単位）: その依頼を扱う**個別画面またはコンテキスト一覧**のルート文字列。`list_route` と**別物**で、既存の対象一覧が個別画面を持たない場合は対象をクエリで指定して開く。MATCHING は `/teams/{slug}/admin/matching?tab=received&requestId={proposal.requestId}&proposalId={proposal.id}`、PAYMENT は `/organizations/{slug}/payment-requests?requestId={uuid}` を返す。予約は `/teams/{slug}/admin/reservations/{id}`、シフト変更依頼は `/teams/{slug}/shifts/{scheduleId}/change-requests`、交代申請は `/teams/{slug}/shifts?tab=swaps` を使う。`list_route` 同様に BE がスラッグ・必要な識別子を解決して返す。
+- MATCHING の受信応募管理画面は、既存のマッチング画面と同じ `FEATURE_MATCHING_ENABLED` の route ゲートを通る。フラグが無効なときはダッシュボードへ戻し、共通の機能停止通知を表示する。認証とチーム管理の権限判定も必要となる。
 - `items[]`: `preview_size` 件までのプレビュー。`id` は対象ドメインの主キーを**文字列化**して返す（BIGINT/UUID を JSON 数値ではなく文字列で統一）。**合成 id（`change:{id}` 等の種別接頭辞付き）は使わない**。同一ドメイン内に複数種別があるシフトドメインでは、`id` は各種別テーブルの主キー文字列とし、**種別（変更依頼／交代申請）の判別は `detail_route` のパスで吸収する**（変更依頼 → `/teams/{slug}/shifts/{scheduleId}/change-requests`、交代申請 → `/teams/{slug}/shifts?tab=swaps`）。これにより id 契約（=主キー文字列）を保ったまま種別ごとの既存一覧への遷移を成立させる。交換タブは `tab=swaps` の初期値と同一ページでの query 更新に追従し、未知値・複数値・未指定はシフト表タブを選ぶ。
 
 ### 3.4 各ドメインの「承認待ち」の定義（実コード準拠）

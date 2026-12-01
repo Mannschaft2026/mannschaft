@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "Die Berechtigungen konnten nicht geladen werden. Bitte später neu laden",
-      "forbidden": "Nur Mitglieder dieses Teams können Fähigkeiten und Zertifikate nutzen",
       "mineTab": "Meine Fähigkeiten und Zertifikate",
       "categoriesReloadFailed": "Die Kategorien konnten nicht neu geladen werden"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "Ein Serverfehler ist aufgetreten",
     "server_retry": "Bitte versuchen Sie es später erneut.",
+    "server_multiple": "Es sind {count} Serverfehler aufgetreten",
     "rate_limited": "Zu viele Anfragen",
     "rate_limited_detail": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "rate_limited_retry_after": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte versuchen Sie es in etwa {seconds} Sekunden erneut.",
@@ -460,6 +460,10 @@
     "AUTH_010": "Das aktuelle Passwort ist nicht korrekt",
     "AUTH_011": "Es wurde noch kein Passwort festgelegt",
     "AUTH_044": "Zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut",
+    "SURVEY_014": "Sie haben keine Berechtigung, Erinnerungen zu senden",
+    "SURVEY_015": "Es wurde kürzlich eine Erinnerung gesendet, daher ist noch keine weitere möglich",
+    "SURVEY_016": "Das Erinnerungslimit wurde erreicht",
+    "INVALID_SURVEY_STATUS": "Im aktuellen Umfragestatus können keine Erinnerungen gesendet werden",
     "SURVEY_023": "Die Team-Aufschlüsselung kann bei anonymen Umfragen nicht aktiviert werden",
     "SCHEDULE_KEEP_001": "Die Vormerkung wurde nicht gefunden",
     "SCHEDULE_KEEP_002": "Bitte gib einen Titel ein",
@@ -882,6 +886,7 @@
       "selfReviewHelp": "Der konfigurierte Zeitraum wird als Überprüfungsfenster vor der Veröffentlichung behandelt",
       "saveSettings": "Einstellungen speichern",
       "loadFailed": "Artikel konnte nicht geladen werden",
+      "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
       "listHeading": "Beiträge",
       "createButton": "Neu erstellen",
@@ -1472,13 +1477,21 @@
     "load_more": "Mehr laden"
   },
   "teamShiftSettings": {
-    "title": "Schichtplanungseinstellungen",
-    "description": "Erinnerungsbenachrichtigungen vor der Einreichungsfrist konfigurieren",
+    "title": "Schichteinstellungen",
+    "description": "Erinnerungen vor der Einreichungsfrist und die Einsicht für stellvertretende Administratoren konfigurieren",
     "reminder48h": "48-Stunden-Erinnerung",
     "reminder24h": "24-Stunden-Erinnerung",
     "reminder12h": "12-Stunden-Erinnerung (demnächst)",
     "atLeastOneRequired": "Bitte aktiviere mindestens eine Erinnerung",
-    "saved": "Einstellungen gespeichert"
+    "saved": "Einstellungen gespeichert",
+    "deputyViewTitle": "Einsicht für stellvertretende Administratoren",
+    "deputyViewDescription": "Legt fest, ob stellvertretende Administratoren, denen keine Berechtigungsgruppe „Schichten verwalten“ erteilt, Schichtinformationen einsehen dürfen. Erstellen, Bearbeiten, Veröffentlichen, Zuweisen und Genehmigen bleiben weiterhin untersagt.",
+    "deputyShiftView": "Einsicht in Schichtinformationen erlauben",
+    "deputyShiftViewHint": "Sichtbar sind unveröffentlichte Schichtpläne, Zuweisungen, Tausch- und Änderungsanträge anderer, Wunschlisten, der PDF-Export für Administratoren und offene Aufgaben im Dashboard.",
+    "deputyHourlyRateView": "Einsicht in Stundenlöhne anderer Mitglieder erlauben",
+    "deputyHourlyRateViewHint": "Die Stundenlöhne anderer Mitglieder sind auf der Seite für Stundenlöhne sichtbar (Erfassen und Ändern bleibt untersagt).",
+    "deputyHourlyRateAdminOnly": "Diese Einstellung können nur Administratoren ändern.",
+    "readOnlyNotice": "Diese Einstellungen können Administratoren und stellvertretende Administratoren mit der Berechtigung „Schichten verwalten“ ändern. Die Einsicht in Stundenlöhne können nur Administratoren ändern."
   },
   "corkboard": {
     "pin": "Anheften",
@@ -1970,6 +1983,10 @@
       "downloadLabel": "{format} herunterladen ({type})"
     },
     "menu": "Menü",
+    "scopeNotFound": {
+      "title": "Nicht gefunden",
+      "body": "Die gesuchte Seite kann nicht angezeigt werden."
+    },
     "scopeShell": {
       "memberCount": "{count} Mitglied | {count} Mitglieder",
       "supporterCount": "{count} Unterstützer | {count} Unterstützer",
@@ -2356,7 +2373,8 @@
       "action": "Löschen",
       "confirm": "Dieser Aktivitätsbericht wird gelöscht. Der ursprüngliche Termin bleibt erhalten.",
       "success": "Aktivitätsbericht gelöscht"
-    }
+    },
+    "templateLink": "Aktivitätsvorlagen"
   },
   "dashboard": {
     "team_reservation_link": "Reservierungen"
@@ -2962,6 +2980,7 @@
       "empty": "Noch keine Seiten vorhanden",
       "titleLabel": "Titel",
       "slugLabel": "URL-Slug",
+      "slugHint": "Zum Speichern dieser Seite ist ein URL-Slug erforderlich.",
       "yearLabel": "Bezugsjahr",
       "visibilityLabel": "Sichtbarkeit",
       "visibilityPublic": "Öffentlich",
@@ -3330,6 +3349,10 @@
     "save_success": "Sichtbarkeit gespeichert",
     "nav": "Navigation"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Integration mit der LINE Messaging API konfigurieren",
+    "snsSubtitle": "Feed-Integrationen für Instagram und X verwalten"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Link erstellt",
@@ -3351,6 +3374,41 @@
       "created_at": "Erstellt am",
       "expires_at": "Gültig bis",
       "used_count": "Anzahl der Nutzungen"
+    },
+    "signage": {
+      "section": "Anzeigegeräte-Token",
+      "issue": "Token ausstellen",
+      "device_name": "Gerätename",
+      "device_placeholder": "z. B. Eingangsmonitor",
+      "empty": "Keine Token vorhanden",
+      "issued_title": "Geräte-Token ausgestellt",
+      "no_expiry": "Unbefristet",
+      "inactive": "Widerrufen",
+      "reissue_confirm": "Es wird ein neuer Link ausgestellt und dieses Token widerrufen. Fortfahren?",
+      "revoke_confirm": "Dieses Token widerrufen?",
+      "issue_success": "Token ausgestellt",
+      "issue_failed": "Token konnte nicht ausgestellt werden",
+      "reissue_success": "Token neu ausgestellt",
+      "reissue_failed": "Token konnte nicht neu ausgestellt werden",
+      "revoke_success": "Token widerrufen",
+      "revoke_failed": "Token konnte nicht widerrufen werden",
+      "name_required": "Gerätenamen eingeben",
+      "token_label": "Token zur Einrichtung am Gerät",
+      "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Querformat",
+      "portrait": "Hochformat",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Aktivitätshöhepunkte",
+      "ranking": "Rangliste",
+      "freeText": "Freitext",
+      "freeImage": "Freies Bild",
+      "clock": "Uhr"
     }
   },
   "globalSearch": {
