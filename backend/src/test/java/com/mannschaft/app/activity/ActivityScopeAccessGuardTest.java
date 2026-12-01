@@ -296,4 +296,37 @@ class ActivityScopeAccessGuardTest {
             assertThat(guard.isAdminOrAbove(USER_ID, ActivityScopeType.TEAM, SCOPE_ID)).isFalse();
         }
     }
+
+    @Nested
+    @DisplayName("checkRegularMemberOrAbove（F06.4 §15.2・§15.4 統計の閲覧資格）")
+    class RegularMemberOrAbove {
+
+        @Test
+        @DisplayName("門を通ったうえで MEMBER 以上なら成功")
+        void 正式メンバー以上_成功() {
+            given(accessControlService.isRegularMemberOrAbove(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            assertThatCode(() -> guard.checkRegularMemberOrAbove(USER_ID, ActivityScopeType.TEAM, SCOPE_ID))
+                    .doesNotThrowAnyException();
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
+        }
+
+        @Test
+        @DisplayName("門を通っても MEMBER 未満（公開チームのサポーター等）は 403 COMMON_002")
+        void 門を通るサポーター_403() {
+            given(accessControlService.isRegularMemberOrAbove(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+            assertThatThrownBy(() -> guard.checkRegularMemberOrAbove(USER_ID, ActivityScopeType.TEAM, SCOPE_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+        }
+
+        @Test
+        @DisplayName("COMMITTEE は常に 403 COMMON_002")
+        void 委員会_403() {
+            assertThatThrownBy(() ->
+                    guard.checkRegularMemberOrAbove(USER_ID, ActivityScopeType.COMMITTEE, SCOPE_ID))
+                    .isInstanceOf(BusinessException.class);
+            verifyNoInteractions(accessControlService, scopeContentAccessGate);
+        }
+    }
 }

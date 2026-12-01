@@ -11,6 +11,20 @@ beforeEach(() => {
 })
 
 describe('usePaymentRequestApi', () => {
+  it('複数ステータスを同じ名前のクエリとして送る', async () => {
+    mockApi.mockResolvedValue({ data: [], meta: {} })
+
+    await usePaymentRequestApi().listOrganizationPaymentRequests(10, {
+      status: ['SENT', 'VIEWED', 'PROCESSING', 'OVERDUE'],
+      page: 2,
+      size: 10,
+    })
+
+    expect(mockApi.mock.calls[0]?.[0]).toBe(
+      '/api/v1/organizations/10/payment-requests?status=SENT&status=VIEWED&status=PROCESSING&status=OVERDUE&page=2&size=10',
+    )
+  })
+
   it('支払い開始は Idempotency-Key を付ける', async () => {
     mockApi.mockResolvedValue({ data: { clientSecret: 'pi_secret' } })
 

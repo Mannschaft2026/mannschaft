@@ -115,7 +115,8 @@ public class ActivityStatsController {
     }
 
     /**
-     * カスタムフィールドの集計データを取得する。
+     * カスタムフィールドの集計データを取得する（F06.4 §15.4）。認可は {@code /stats} と同じ MEMBER 以上で、公開チームの
+     * サポーター・ゲスト・部外者・他テナントは部外者と同一の 403（COMMON_002）。
      */
     @GetMapping("/stats/fields")
     @Operation(summary = "フィールド集計")
@@ -127,7 +128,7 @@ public class ActivityStatsController {
             @RequestParam("field_key") String fieldKey,
             @RequestParam(value = "period", defaultValue = "MONTH") String period) {
         ActivityScopeType scope = ActivityScopeType.valueOf(scopeType);
-        checkScopeContentAccess(scope, scopeId);
+        scopeAccessGuard.checkRegularMemberOrAbove(SecurityUtils.getCurrentUserId(), scope, scopeId);
         ActivityFieldStatsResponse response = statsService.getFieldStats(
                 scope, scopeId, templateId, fieldKey, period);
         return ResponseEntity.ok(ApiResponse.of(response));

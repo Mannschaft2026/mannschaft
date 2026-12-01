@@ -426,6 +426,7 @@
   "error": {
     "server": "サーバーエラーが発生しました",
     "server_retry": "しばらく時間をおいて再度お試しください。",
+    "server_multiple": "{count}件のサーバーエラーが発生しました",
     "rate_limited": "操作が集中しています",
     "rate_limited_detail": "短時間に操作が集中しました。しばらく待ってから再度お試しください。",
     "rate_limited_retry_after": "短時間に操作が集中しました。約 {seconds} 秒後に再度お試しください。",
@@ -885,6 +886,7 @@
       "selfReviewHelp": "設定した時間帯は投稿前の見直し期間として扱われます",
       "saveSettings": "設定を保存",
       "loadFailed": "記事を読み込めませんでした",
+      "notFound": "投稿が見つからないか、表示できません",
       "scheduledPublishUnavailable": "予約公開は現在ご利用いただけません。公開すると記事はすぐに公開されます。",
       "listHeading": "記事",
       "createButton": "新規作成",
@@ -1475,13 +1477,21 @@
     "load_more": "もっと読み込む"
   },
   "teamShiftSettings": {
-    "title": "シフトリマインド設定",
-    "description": "希望提出期限前のリマインド通知タイミングを設定します",
+    "title": "シフト設定",
+    "description": "希望提出期限前のリマインド通知タイミングと、副管理者への閲覧許可を設定します",
     "reminder48h": "48時間前リマインド",
     "reminder24h": "24時間前リマインド",
     "reminder12h": "12時間前リマインド（将来対応）",
     "atLeastOneRequired": "少なくとも1つのリマインドを有効にしてください",
-    "saved": "設定を保存しました"
+    "saved": "設定を保存しました",
+    "deputyViewTitle": "副管理者への閲覧許可",
+    "deputyViewDescription": "権限グループで「シフトの管理」を付与されていない副管理者に、閲覧だけを許すかどうかを設定します。作成・編集・公開・割当・承認などの操作は許可されません。",
+    "deputyShiftView": "シフト情報の閲覧を許可",
+    "deputyShiftViewHint": "未公開のシフト表・割当・他人の交代／変更依頼・希望一覧・PDF の管理者出力・ダッシュボードの要対応を表示できます。",
+    "deputyHourlyRateView": "他メンバーの時給の閲覧を許可",
+    "deputyHourlyRateViewHint": "チーム設定の時給設定画面で、他メンバーの時給を表示できます（登録・変更はできません）。",
+    "deputyHourlyRateAdminOnly": "この切替は管理者だけが変更できます。",
+    "readOnlyNotice": "この設定は管理者と「シフトの管理」権限を持つ副管理者が変更できます。時給の閲覧許可は管理者だけが変更できます。"
   },
   "corkboard": {
     "pin": "ピン止めする",
@@ -2363,7 +2373,8 @@
       "action": "削除する",
       "confirm": "活動記録を削除します。元の予定は削除されません。",
       "success": "活動記録を削除しました"
-    }
+    },
+    "templateLink": "活動テンプレート"
   },
   "dashboard": {
     "team_reservation_link": "予約管理"
@@ -2969,6 +2980,7 @@
       "empty": "ページがまだありません",
       "titleLabel": "タイトル",
       "slugLabel": "URLスラッグ",
+      "slugHint": "このページを保存するにはURLスラッグが必要です。",
       "yearLabel": "対象年度",
       "visibilityLabel": "公開範囲",
       "visibilityPublic": "全体公開",
@@ -3337,6 +3349,10 @@
     "save_success": "表示設定を保存しました",
     "nav": "ナビ"
   },
+  "integrationSettings": {
+    "lineSubtitle": "LINE Messaging API との連携設定",
+    "snsSubtitle": "Instagram・X のフィード連携を管理します"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "リンクを発行しました",
@@ -3379,6 +3395,20 @@
       "name_required": "端末名を入力してください",
       "token_label": "端末に設定するトークン",
       "reissue_revoke_failed": "新しいトークンは発行済みですが、旧トークンの無効化に失敗しました。旧トークンを手動で無効化してください"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "横向き",
+      "portrait": "縦向き",
+      "standard": "標準"
+    },
+    "slotType": {
+      "activityHighlight": "活動ハイライト",
+      "ranking": "ランキング",
+      "freeText": "フリーテキスト",
+      "freeImage": "フリー画像",
+      "clock": "時計"
     }
   },
   "globalSearch": {
