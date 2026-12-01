@@ -138,7 +138,9 @@ async function onSubmit(): Promise<void> {
   const result: PeriodAttendanceSummary | null = await submitPeriodAttendance(
     requestedPeriod,
     requestedDate,
-    entries.value.filter((entry) => changedStudentIds.value.has(entry.studentUserId)),
+    entries.value
+      .filter((entry) => changedStudentIds.value.has(entry.studentUserId))
+      .map(toSubmitEntry),
     isCurrent,
   )
   if (!isCurrent()) return
@@ -163,6 +165,15 @@ async function changePage(nextPage: number): Promise<void> {
 
 function markChanged(studentUserId: number): void {
   changedStudentIds.value = new Set(changedStudentIds.value).add(studentUserId)
+}
+
+function toSubmitEntry(entry: StartPeriodEntry): PeriodAttendanceEntry {
+  return {
+    studentUserId: entry.studentUserId,
+    status: entry.status,
+    lateMinutes: entry.lateMinutes,
+    comment: entry.comment,
+  }
 }
 
 async function loadPage(): Promise<void> {

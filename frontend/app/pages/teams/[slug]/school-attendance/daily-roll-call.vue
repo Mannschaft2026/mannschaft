@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import { computed, ref, onMounted, watch } from 'vue'
-import type { DailyAttendanceResponse, DailyRollCallSummary } from '~/types/school'
+import type { DailyAttendanceResponse, DailyRollCallEntry, DailyRollCallSummary } from '~/types/school'
 import { toRollCallEntries, type RollCallStudentEntry } from '~/utils/rollCallEntries'
 
 definePageMeta({
@@ -123,6 +123,18 @@ function markChanged(studentUserId: number): void {
   changedStudentIds.value = new Set(changedStudentIds.value).add(studentUserId)
 }
 
+function toSubmitEntry(entry: DailyEntry): DailyRollCallEntry {
+  return {
+    studentUserId: entry.studentUserId,
+    status: entry.status,
+    absenceReason: entry.absenceReason,
+    arrivalTime: entry.arrivalTime,
+    leaveTime: entry.leaveTime,
+    comment: entry.comment,
+    familyNoticeId: entry.familyNoticeId,
+  }
+}
+
 async function onSubmit(): Promise<void> {
   const requestedTeamSlug = teamSlug.value
   const requestedDate = selectedDate.value
@@ -131,7 +143,9 @@ async function onSubmit(): Promise<void> {
     requestedTeamSlug === teamSlug.value && requestedDate === selectedDate.value && requestedPage === page.value
   const result: DailyRollCallSummary | null = await submitRollCall(
     requestedDate,
-    entries.value.filter((entry) => changedStudentIds.value.has(entry.studentUserId)),
+    entries.value
+      .filter((entry) => changedStudentIds.value.has(entry.studentUserId))
+      .map(toSubmitEntry),
     isCurrent,
   )
   if (!isCurrent()) return
