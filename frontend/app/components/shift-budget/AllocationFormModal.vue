@@ -172,8 +172,15 @@ async function loadFiscalYears() {
     fiscalYears.value = years.items
   }
   catch (error) {
-    if (request === fiscalRequest) fiscalForbidden.value = parseApiError(error).status === 403
-    if (request === fiscalRequest) fiscalError.value = !fiscalForbidden.value
+    if (request === fiscalRequest) {
+      fiscalForbidden.value = parseApiError(error).status === 403
+      fiscalError.value = !fiscalForbidden.value
+      if (fiscalForbidden.value) {
+        fiscalYears.value = []
+        createForm.value.fiscal_year_id = 0
+        resetDependentOptions()
+      }
+    }
   }
   finally {
     if (request === fiscalRequest) fiscalLoading.value = false
@@ -192,8 +199,16 @@ async function loadTeams() {
     if (request === teamRequest) teams.value = response.items
   }
   catch (error) {
-    if (request === teamRequest) teamForbidden.value = parseApiError(error).status === 403
-    if (request === teamRequest) teamError.value = !teamForbidden.value
+    if (request === teamRequest) {
+      teamForbidden.value = parseApiError(error).status === 403
+      teamError.value = !teamForbidden.value
+      if (teamForbidden.value) {
+        teams.value = []
+        createForm.value.team_id = null
+        createForm.value.project_id = null
+        projectScope.value = 'organization'
+      }
+    }
   }
   finally { if (request === teamRequest) teamLoading.value = false }
 }
@@ -210,8 +225,14 @@ async function loadCategories(fiscalYearId: number) {
     if (request === categoryRequest) categories.value = response.items
   }
   catch (error) {
-    if (request === categoryRequest) categoryForbidden.value = parseApiError(error).status === 403
-    if (request === categoryRequest) categoryError.value = !categoryForbidden.value
+    if (request === categoryRequest) {
+      categoryForbidden.value = parseApiError(error).status === 403
+      categoryError.value = !categoryForbidden.value
+      if (categoryForbidden.value) {
+        categories.value = []
+        createForm.value.budget_category_id = 0
+      }
+    }
   }
   finally { if (request === categoryRequest) categoryLoading.value = false }
 }
@@ -243,8 +264,15 @@ async function loadProjects() {
     }
   }
   catch (error) {
-    if (request === projectRequest) projectForbidden.value = parseApiError(error).status === 403
-    if (request === projectRequest) projectError.value = !projectForbidden.value
+    if (request === projectRequest) {
+      projectForbidden.value = parseApiError(error).status === 403
+      projectError.value = !projectForbidden.value
+      if (projectForbidden.value) {
+        projects.value = []
+        projectTotal.value = 0
+        createForm.value.project_id = null
+      }
+    }
   }
   finally { if (request === projectRequest) projectLoading.value = false }
 }
@@ -408,7 +436,7 @@ const onSubmit = handleSubmit((values) => {
       <div class="grid grid-cols-2 gap-4">
         <div>
           <label for="allocation-team" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.team') }}</label>
-          <select id="allocation-team" v-model="createForm.team_id" class="w-full rounded border p-2" :disabled="teamLoading || teamError" :aria-invalid="!!errorOf('team_id')" data-testid="allocation-team" @change="selectTeam">
+          <select id="allocation-team" v-model="createForm.team_id" class="w-full rounded border p-2" :disabled="teamLoading || teamError || teamForbidden" :aria-invalid="!!errorOf('team_id')" data-testid="allocation-team" @change="selectTeam">
             <option :value="null">{{ t('shiftBudget.allocation.form.organizationScope') }}</option>
             <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
           </select>
@@ -428,7 +456,7 @@ const onSubmit = handleSubmit((values) => {
       <div class="grid grid-cols-2 gap-4">
         <div>
           <label for="allocation-fiscal-year" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.fiscalYear') }} *</label>
-          <select id="allocation-fiscal-year" v-model="createForm.fiscal_year_id" class="w-full rounded border p-2" :disabled="fiscalLoading || fiscalError" :aria-invalid="!!errorOf('fiscal_year_id')" data-testid="allocation-fiscal-year" @change="selectFiscalYear">
+          <select id="allocation-fiscal-year" v-model="createForm.fiscal_year_id" class="w-full rounded border p-2" :disabled="fiscalLoading || fiscalError || fiscalForbidden" :aria-invalid="!!errorOf('fiscal_year_id')" data-testid="allocation-fiscal-year" @change="selectFiscalYear">
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
             <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ year.startDate }} - {{ year.endDate }}){{ year.status ? ` ${t(`shiftBudget.allocation.fiscalYearStatus.${year.status}`)}` : '' }}</option>
           </select>
@@ -439,7 +467,7 @@ const onSubmit = handleSubmit((values) => {
         </div>
         <div>
           <label for="allocation-category" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.category') }} *</label>
-          <select id="allocation-category" v-model="createForm.budget_category_id" class="w-full rounded border p-2" :disabled="!createForm.fiscal_year_id || categoryLoading || categoryError" :aria-invalid="!!errorOf('budget_category_id')" data-testid="allocation-category">
+          <select id="allocation-category" v-model="createForm.budget_category_id" class="w-full rounded border p-2" :disabled="!createForm.fiscal_year_id || categoryLoading || categoryError || categoryForbidden" :aria-invalid="!!errorOf('budget_category_id')" data-testid="allocation-category">
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
             <option v-for="category in categories" :key="category.id" :value="category.id">{{ categoryLabel(category) }}</option>
           </select>
@@ -458,7 +486,7 @@ const onSubmit = handleSubmit((values) => {
           <Button :label="t('shiftBudget.allocation.form.previousPage')" size="small" :disabled="projectPage === 0" @click="projectPage--; loadProjects()" />
           <Button :label="t('shiftBudget.allocation.form.nextPage')" size="small" :disabled="(projectPage + 1) * 20 >= projectTotal" @click="projectPage++; loadProjects()" />
         </div>
-        <select id="allocation-project" v-model="createForm.project_id" class="w-full rounded border p-2" :disabled="projectLoading || projectError" :aria-invalid="!!errorOf('project_id')" data-testid="allocation-project">
+        <select id="allocation-project" v-model="createForm.project_id" class="w-full rounded border p-2" :disabled="projectLoading || projectError || projectForbidden" :aria-invalid="!!errorOf('project_id')" data-testid="allocation-project">
           <option :value="null">{{ t('shiftBudget.allocation.form.noProject') }}</option>
           <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}{{ project.status ? ` (${t(`shiftBudget.allocation.optionStatus.${project.status}`)})` : '' }}</option>
         </select>
@@ -503,7 +531,7 @@ const onSubmit = handleSubmit((values) => {
     <template #footer>
       <div class="flex justify-end gap-2">
         <Button :label="t('shiftBudget.allocation.form.cancel')" severity="secondary" :disabled="saving" @click="close" />
-        <Button :label="t('shiftBudget.allocation.form.save')" :disabled="saving || (!isEdit && (fiscalLoading || fiscalError || categoryLoading || categoryError || fiscalYears.length === 0 || categories.length === 0))" @click="onSubmit" />
+        <Button :label="t('shiftBudget.allocation.form.save')" :disabled="saving || (!isEdit && (fiscalLoading || fiscalError || fiscalForbidden || categoryLoading || categoryError || categoryForbidden || fiscalYears.length === 0 || categories.length === 0))" @click="onSubmit" />
       </div>
     </template>
   </Dialog>

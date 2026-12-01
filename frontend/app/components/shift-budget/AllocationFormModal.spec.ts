@@ -179,6 +179,23 @@ describe('AllocationFormModal 候補取得の状態管理', () => {
     expect(wrapper.findAll('button').some(button => button.text() === 'shiftBudget.allocation.form.retryOptions')).toBe(false)
   })
 
+  it('プロジェクト候補の後続403では旧候補と選択を保持しない', async () => {
+    getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string, options?: { status?: string }) => {
+      if (kind === 'projects' && options?.status === 'COMPLETED') throw Object.assign(new Error('Forbidden'), { status: 403 })
+      if (kind === 'projects') return { items: [{ id: 11, name: 'Active project', status: 'ACTIVE' }], total: 1 }
+      return { items: [], total: 0 }
+    })
+    const wrapper = mountModal()
+    await flushPromises()
+    const project = wrapper.get('[data-testid="allocation-project"]')
+    await project.setValue('11')
+    await wrapper.get('#allocation-project-status').setValue('COMPLETED')
+    await flushPromises()
+    expect(project.findAll('option')).toHaveLength(1)
+    expect(project.text()).not.toContain('Active project')
+    expect(project.attributes('disabled')).toBeDefined()
+  })
+
   it('組織変更後に遅れて届く旧年度応答を採用しない', async () => {
     let resolveOld: ((value: { items: Array<{ id: number; name: string }>; total: number }) => void) | undefined
     let fiscalCalls = 0
