@@ -179,6 +179,7 @@ export function useRoleAccess(
     isAdmin,
     isScopeAdmin,
     canGrantAdminOnlyPermissions,
+    canGrantAdminOnlyPermissionsConfirmed: computed(() => !loading.value && roleResolved.value && !roleLoadFailed.value && canGrantFromApi.value === true),
     isAdminOrDeputy,
     isMember,
   }

@@ -75,6 +75,16 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 class CrossDomainTransactionalTransitiveArchTest {
 
     private static final String REPOSITORY_MARKER = ".repository";
+
+    // C09 の確定TXだけが、固定ロック順の中で操作スコープの生存と閉鎖世代を読む。
+    private static final String WAIVER_CONFIRM =
+            "com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverService.confirm("
+                    + "com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverCommand)";
+    private static final Map<String, String> WAIVER_SCOPE_READ_LOCKS = Map.of(
+            "com.mannschaft.app.team.service.TeamWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)",
+            "com.mannschaft.app.team.repository.TeamRepository.findByIdForShare(java.lang.Long)",
+            "com.mannschaft.app.organization.service.OrganizationWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)",
+            "com.mannschaft.app.organization.repository.OrganizationRepository.findByIdForShare(java.lang.Long)");
     private static final String DIAGNOSTICS_PROPERTY = "archunit.d3t.diagnostics";
 
     /**
@@ -179,7 +189,9 @@ class CrossDomainTransactionalTransitiveArchTest {
                 JavaClass targetOwner = call.getTarget().getOwner();
                 List<String> path = append(current.path(), displayName(call));
                 String targetDomain = DomainPackages.domainOf(targetOwner.getPackageName());
-                if (isOtherDomainRepository(targetOwner, sourceDomain, targetDomain)) {
+                if (isOtherDomainRepository(targetOwner, sourceDomain, targetDomain)
+                        && !isAuditedWaiverScopeReadLock(entry.logicalName(), current.codeUnit().getFullName(),
+                                call.getTarget().getFullName())) {
                     TransitiveViolation violation = new TransitiveViolation(
                         entry.logicalName(), sourceDomain, targetOwner.getName(), targetDomain,
                         String.join(" -> ", path));
@@ -199,6 +211,10 @@ class CrossDomainTransactionalTransitiveArchTest {
                 }
             }
         }
+    }
+
+    static boolean isAuditedWaiverScopeReadLock(String entry, String caller, String repositoryMethod) {
+        return WAIVER_CONFIRM.equals(entry) && repositoryMethod.equals(WAIVER_SCOPE_READ_LOCKS.get(caller));
     }
 
     private static boolean isOtherDomainRepository(
