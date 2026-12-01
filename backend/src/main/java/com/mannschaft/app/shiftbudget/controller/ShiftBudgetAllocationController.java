@@ -7,6 +7,11 @@ import com.mannschaft.app.shiftbudget.dto.AllocationListResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationUpdateRequest;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationOptionsService;
+import com.mannschaft.app.shiftbudget.dto.ShiftBudgetAllocationOptionsResponse;
+import com.mannschaft.app.todo.ProjectStatus;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -56,6 +61,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class ShiftBudgetAllocationController {
 
     private final ShiftBudgetAllocationService allocationService;
+    private final ShiftBudgetAllocationOptionsService optionsService;
+
+    @GetMapping("/options")
+    @Operation(summary = "シフト予算割当作成候補を取得")
+    public ApiResponse<ShiftBudgetAllocationOptionsResponse> options(
+            @RequestHeader("X-Organization-Id") Long organizationId,
+            @Parameter(schema = @Schema(allowableValues = {"fiscalYears", "categories", "teams", "projects"})) @RequestParam String kind,
+            @RequestParam(required = false) Long fiscalYearId,
+            @Parameter(schema = @Schema(allowableValues = {"organization", "team"}, defaultValue = "organization")) @RequestParam(required = false) String projectScope,
+            @RequestParam(required = false) Long teamId,
+            @RequestParam(required = false) ProjectStatus status,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.of(optionsService.options(organizationId, kind, fiscalYearId, projectScope, teamId, status, page, size));
+    }
 
     @GetMapping
     @Operation(summary = "シフト予算割当の一覧を取得")
