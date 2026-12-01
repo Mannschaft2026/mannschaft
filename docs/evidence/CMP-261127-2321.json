@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-2321",
+  "scope": "app",
+  "implementation": {
+    "pr": 4989,
+    "sha": "7d72dc3658e233c22bd2a693dc1276e211ae4fbb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-2321-1",
+      "description": "対象5箇所が特商法表記をモーダルで開き、ページ遷移しない",
+      "tests": [
+        {
+          "name": "CommerceDisclosureModal.spec.ts CDM-001〜006",
+          "evidence": "frontend/tests/unit/components/legal/CommerceDisclosureModal.spec.ts"
+        },
+        {
+          "name": "landing-commerce-modal.spec.ts",
+          "evidence": "frontend/tests/unit/layouts/landing-commerce-modal.spec.ts"
+        },
+        {
+          "name": "commerce-disclosure-modal-wiring.spec.ts",
+          "evidence": "frontend/tests/unit/pages/commerce-disclosure-modal-wiring.spec.ts"
+        },
+        {
+          "name": "register.spec.ts REG-006",
+          "evidence": "frontend/tests/unit/pages/register.spec.ts"
+        },
+        {
+          "name": "実機E2E commerce-disclosure-modal（5件緑）",
+          "evidence": "frontend/tests/e2e/real/commerce-disclosure-modal.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2321-2",
+      "description": "お問い合わせは contact へスクロールする",
+      "tests": [
+        {
+          "name": "CommerceDisclosureModal.spec.ts CDM-001〜006",
+          "evidence": "frontend/tests/unit/components/legal/CommerceDisclosureModal.spec.ts"
+        },
+        {
+          "name": "実機E2E commerce-disclosure-modal（5件緑）",
+          "evidence": "frontend/tests/e2e/real/commerce-disclosure-modal.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2321-3",
+      "description": "/commerce-disclosure ページが残り、id が重複しない",
+      "tests": [
+        {
+          "name": "commerce-disclosure-modal-wiring.spec.ts",
+          "evidence": "frontend/tests/unit/pages/commerce-disclosure-modal-wiring.spec.ts"
+        },
+        {
+          "name": "実機E2E commerce-disclosure-modal（5件緑）",
+          "evidence": "frontend/tests/e2e/real/commerce-disclosure-modal.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46010253284
+    },
+    {
+      "runId": 46010253259
+    },
+    {
+      "runId": 46010253146
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4989"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2321-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2321-exploratory.md"
+    }
+  },
+  "regressions": []
+}
