@@ -148,6 +148,20 @@ class L1GArchitectureTrialTest {
                 "E_F_ALTERNATIVE_NOT_IMPOSSIBLE", "E_REVIEW_CONDITION_EMPTY", "E_ATOMIC_ROLLBACK_EVIDENCE_EMPTY");
     }
 
+    @Test
+    void G14_rollback根拠は同一test出力のJUnitメソッドだけを許す() throws Exception {
+        assertThat(CrossDomainTransactionLedger.isRollbackEvidenceMethod(
+            CrossDomainTransactionLedger.class.getDeclaredMethod("rollbackEvidenceProbe"))).isTrue();
+        assertThat(CrossDomainTransactionLedger.isRollbackEvidenceMethod(String.class.getDeclaredMethod("isEmpty")))
+            .isFalse();
+        assertThat(CrossDomainTransactionLedger.isRollbackEvidenceMethod(
+            L1GArchitectureTrialTest.class.getDeclaredMethod("rollbackEvidenceHelper"))).isFalse();
+    }
+
+    private static void rollbackEvidenceHelper() {
+        // @Test のない同一test出力helperは証拠にできない。
+    }
+
     private static L1GArchitecturePolicy.TypeSpec kernel(String fqcn, String... dependencies) {
         return new L1GArchitecturePolicy.TypeSpec(fqcn, L1GArchitecturePolicy.TypeKind.KERNEL,
             Set.of(dependencies));

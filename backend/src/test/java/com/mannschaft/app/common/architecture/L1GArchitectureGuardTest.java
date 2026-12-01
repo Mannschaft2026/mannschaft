@@ -5,6 +5,8 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.platform.commons.annotation.AnnotationSupport;
+import org.junit.platform.commons.annotation.Testable;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -191,10 +193,24 @@ class CrossDomainTransactionLedger {
         assertThat(reference).as("rollback根拠形式: %s", entry.atomicRollbackEvidence()).hasSize(2);
         try {
             Class<?> type = Class.forName(reference[0], false, getClass().getClassLoader());
-            assertThat(type.getDeclaredMethods()).extracting(java.lang.reflect.Method::getName)
-                .as("rollback根拠: %s", entry.atomicRollbackEvidence()).contains(reference[1]);
+            assertThat(java.util.Arrays.stream(type.getDeclaredMethods()).anyMatch(method ->
+                method.getName().equals(reference[1]) && isRollbackEvidenceMethod(method)))
+                .as("rollback根拠: %s", entry.atomicRollbackEvidence()).isTrue();
         } catch (ClassNotFoundException e) {
             throw new AssertionError("rollback根拠のクラスがない: " + entry.atomicRollbackEvidence(), e);
         }
+    }
+
+    static boolean isRollbackEvidenceMethod(java.lang.reflect.Method method) {
+        return AnnotationSupport.isAnnotated(method, Testable.class)
+            && method.getDeclaringClass().getProtectionDomain().getCodeSource() != null
+            && CrossDomainTransactionLedger.class.getProtectionDomain().getCodeSource() != null
+            && method.getDeclaringClass().getProtectionDomain().getCodeSource().getLocation()
+                .equals(CrossDomainTransactionLedger.class.getProtectionDomain().getCodeSource().getLocation());
+    }
+
+    @Test
+    void rollbackEvidenceProbe() {
+        // Eのrollback根拠が参照できる実JUnitメソッドであることの最小検体。
     }
 }
