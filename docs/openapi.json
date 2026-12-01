@@ -118762,6 +118762,47 @@
         }
       }
     },
+    "/api/v1/tournaments/{tId}/matches/{matchId}/rosters/me/candidates": {
+      "get": {
+        "tags": [
+          "試合メンバー表"
+        ],
+        "summary": "自チームの選手候補取得（割当可能メンバー）",
+        "operationId": "listCandidates",
+        "parameters": [
+          {
+            "name": "tId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "matchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListRosterCandidateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tournament-presets": {
       "get": {
         "tags": [
@@ -130697,7 +130738,7 @@
         ],
         "summary": "付与候補 dry-run",
         "description": "未付与かつ充足のスコープ抽出（付与はしない）。Phase 1 は TEAM_ORG のみ。",
-        "operationId": "listCandidates",
+        "operationId": "listCandidates_1",
         "parameters": [
           {
             "name": "grantKind",
@@ -162018,7 +162059,9 @@
           },
           "jerseyNumber": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 1
           },
           "position": {
             "type": "string",
@@ -162110,6 +162153,10 @@
           "rosterDeadline": {
             "type": "string",
             "format": "date-time"
+          },
+          "skippedPlayerCount": {
+            "type": "integer",
+            "format": "int32"
           },
           "staff": {
             "type": "array",
@@ -229323,6 +229370,29 @@
             "type": "string"
           },
           "teamId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponseListRosterCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RosterCandidateResponse"
+            }
+          }
+        }
+      },
+      "RosterCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
             "type": "integer",
             "format": "int64"
           }

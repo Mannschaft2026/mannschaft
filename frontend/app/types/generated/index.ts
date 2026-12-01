@@ -34113,6 +34113,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tournaments/{tId}/matches/{matchId}/rosters/me/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自チームの選手候補取得（割当可能メンバー） */
+        get: operations["listCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tournament-presets": {
         parameters: {
             query?: never;
@@ -38767,7 +38784,7 @@ export interface paths {
          * 付与候補 dry-run
          * @description 未付与かつ充足のスコープ抽出（付与はしない）。Phase 1 は TEAM_ORG のみ。
          */
-        get: operations["listCandidates"];
+        get: operations["listCandidates_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -51824,6 +51841,8 @@ export interface components {
             players?: components["schemas"]["RosterPlayerResponse"][];
             /** Format: date-time */
             rosterDeadline?: string;
+            /** Format: int32 */
+            skippedPlayerCount?: number;
             staff?: components["schemas"]["RosterStaffResponse"][];
             /** Format: int64 */
             teamId?: number;
@@ -76323,6 +76342,14 @@ export interface components {
             teamDisplayName?: string;
             /** Format: int64 */
             teamId?: number;
+        };
+        ApiResponseListRosterCandidateResponse: {
+            data?: components["schemas"]["RosterCandidateResponse"][];
+        };
+        RosterCandidateResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
         };
         PagedResponsePresetResponse: {
             data?: components["schemas"]["PresetResponse"][];
@@ -158255,6 +158282,29 @@ export interface operations {
             };
         };
     };
+    listCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tId: number;
+                matchId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRosterCandidateResponse"];
+                };
+            };
+        };
+    };
     listPublicPresets: {
         parameters: {
             query?: {
@@ -164927,7 +164977,7 @@ export interface operations {
             };
         };
     };
-    listCandidates: {
+    listCandidates_1: {
         parameters: {
             query: {
                 grantKind: "INDIVIDUAL" | "TEAM_ORG";

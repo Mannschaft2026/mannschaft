@@ -155,10 +155,16 @@
         "submit_failed": "Error al enviar la lista",
         "apply_template_failed": "Error al aplicar la plantilla",
         "load_all_failed": "Error al cargar las listas",
-        "update_deadline_failed": "Error al actualizar el plazo"
+        "update_deadline_failed": "Error al actualizar el plazo",
+        "TOUR_063": "El mismo jugador figura más de una vez",
+        "TOUR_064": "La lista incluye un jugador ya registrado en este partido"
       },
       "templates_unavailable": "Las plantillas no están disponibles porque no se pudo determinar la organización del equipo. Introduce los miembros manualmente.",
-      "templates_load_failed": "No se pudieron cargar las plantillas. Aún puedes introducir los miembros manualmente."
+      "templates_load_failed": "No se pudieron cargar las plantillas. Aún puedes introducir los miembros manualmente.",
+      "unknown_user": "Usuario desconocido",
+      "no_candidates": "No hay miembros disponibles para añadir",
+      "candidates_load_failed": "No se pudieron cargar los candidatos. Inténtalo de nuevo más tarde",
+      "skipped_players": "No se añadieron {count} jugador(es) porque no son miembros regulares del equipo o ya fueron registrados por el equipo rival"
     },
     "communication": {
       "title": "Espacio de contacto",
