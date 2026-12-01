@@ -66,6 +66,32 @@ describe('BaseSidebar の取得状態', () => {
     expect(wrapper.find('a[href="/teams/team-shift/settings/shift"]').exists()).toBe(visible)
   })
 
+  // CMP-261125-2114: 時給設定の導線は ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替 ON の副管理者だけ（OFF の副管理者は行き止まりになるので出さない）。
+  it.each([
+    { label: 'ADMIN', response: { roleName: 'ADMIN', scopeAdmin: true, permissions: [] }, toggle: false, visible: true },
+    { label: 'MANAGE_SHIFTS 付き DEPUTY_ADMIN（切替 OFF）', response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_SHIFTS'] }, toggle: false, visible: true },
+    { label: '切替 ON の DEPUTY_ADMIN', response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: [] }, toggle: true, visible: true },
+    { label: '切替 OFF の DEPUTY_ADMIN', response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: [] }, toggle: false, visible: false },
+    { label: 'MEMBER（切替 ON でも）', response: { roleName: 'MEMBER', scopeAdmin: false, permissions: [] }, toggle: true, visible: false },
+  ])('時給設定の導線: $label は $visible', async ({ response, toggle, visible }) => {
+    apiMock.mockImplementation((url: string) => {
+      if (url.endsWith('/me/permissions')) return Promise.resolve({ data: response })
+      if (url.endsWith('/shift-settings')) return Promise.resolve({ deputyShiftViewEnabled: false, deputyHourlyRateViewEnabled: toggle })
+      return Promise.resolve({ data: [] })
+    })
+    const wrapper = await mountSuspended(BaseSidebar, {
+      props: {
+        scopeType: 'team',
+        scopeId: 'team-hourly',
+        categories: [{ key: 'settings', labelKey: 'common.menu', icon: '', items: [
+          { labelKey: 'common.menu', icon: '', path: 'settings/hourly-rate', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' as const, access: 'shift-hourly-rate' as const },
+        ] }],
+      },
+    })
+    await flushPromises()
+    expect(wrapper.find('a[href="/teams/team-hourly/settings/hourly-rate"]').exists()).toBe(visible)
+  })
+
   it('実際の権限composableでADMIN応答を受けるとメニューリンクを描画する', async () => {
     const wrapper = await mountSidebar()
     await flushPromises()

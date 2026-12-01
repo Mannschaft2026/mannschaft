@@ -499,7 +499,8 @@
     },
     "permission": {
       "noManagePermission": "Sie können Schichten nur einsehen, da Ihnen die Berechtigung „Schichten verwalten“ fehlt. Zum Erstellen oder Bearbeiten bitten Sie eine Administratorin oder einen Administrator, sie Ihnen über eine Berechtigungsgruppe zu erteilen.",
-      "adminNotice": "Stellvertretende Administratoren können Schichten nicht verwalten (nur einsehen), wenn ihnen keine Berechtigungsgruppe „Schichten verwalten“ erteilt. Weisen Sie den benötigten Stellvertretern eine Berechtigungsgruppe zu, die „Schichten verwalten“ enthält.",
+      "noManageRequestsPermission": "Ihnen fehlt die Berechtigung „Schichten verwalten“, daher können Sie Änderungsanträge nicht verwalten (genehmigen, ablehnen usw.). Einen Änderungsantrag stellen können Sie weiterhin. Zum Verwalten bitten Sie eine Administratorin oder einen Administrator, sie Ihnen über eine Berechtigungsgruppe zu erteilen.",
+      "adminNotice": "Stellvertretende Administratoren können Schichten nicht verwalten (nur einsehen), wenn ihnen keine Berechtigungsgruppe „Schichten verwalten“ erteilt. Erstellen Sie eine Berechtigungsgruppe mit der Zielrolle „Stellvertretende Administratoren“, fügen Sie „Schichten verwalten“ hinzu und weisen Sie sie den benötigten Stellvertretern zu.",
       "adminNoticeLink": "Berechtigungsgruppen öffnen"
     }
   },
@@ -568,7 +569,7 @@
     },
     "create": {
       "title": "Neuen Schichtplan erstellen",
-      "body": "Team-Administratoren können einen neuen Schichtplan erstellen. Legen Sie zum Start einen Titel und einen Zeitraum fest.",
+      "body": "Team-Administratoren und stellvertretende Administratoren, denen über eine Berechtigungsgruppe „Schichten verwalten“ erteilt wurde, können einen neuen Schichtplan erstellen. Andere Stellvertreter können Schichten nur einsehen, wenn eine Administratorin oder ein Administrator es in den Schichteinstellungen erlaubt (die Stundensätze anderer Mitglieder sind ein eigener Schalter), und können nichts erstellen oder bearbeiten. Legen Sie zum Start einen Titel und einen Zeitraum fest.",
       "steps": {
         "step1": "Klicken Sie oben rechts auf die Schaltfläche „Neu erstellen“",
         "step2": "Geben Sie Titel, Startdatum und Enddatum ein (Pflichtfelder)",

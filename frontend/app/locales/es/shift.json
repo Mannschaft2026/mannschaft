@@ -499,7 +499,8 @@
     },
     "permission": {
       "noManagePermission": "Solo puedes ver los turnos porque no tienes el permiso \"Gestionar turnos\". Para crearlos o editarlos, pide a un administrador que te lo conceda mediante un grupo de permisos.",
-      "adminNotice": "Los administradores adjuntos no pueden gestionar los turnos (solo verlos) si ningún grupo de permisos les concede \"Gestionar turnos\". Asigna un grupo de permisos que incluya \"Gestionar turnos\" a los adjuntos que lo necesiten.",
+      "noManageRequestsPermission": "No tienes el permiso \"Gestionar turnos\", así que no puedes gestionar las solicitudes de cambio (aprobar, rechazar, etc.). Sí puedes enviar una solicitud de cambio. Para gestionarlas, pide a un administrador que te conceda \"Gestionar turnos\" mediante un grupo de permisos.",
+      "adminNotice": "Los administradores adjuntos no pueden gestionar los turnos (solo verlos) si ningún grupo de permisos les concede \"Gestionar turnos\". Crea un grupo de permisos con el rol de destino «Administrador adjunto», añádele \"Gestionar turnos\" y asígnalo a los adjuntos que lo necesiten.",
       "adminNoticeLink": "Abrir grupos de permisos"
     }
   },
@@ -568,7 +569,7 @@
     },
     "create": {
       "title": "Crear un nuevo calendario de turnos",
-      "body": "Los administradores del equipo pueden crear un nuevo calendario de turnos. Empieza indicando un título y un período.",
+      "body": "Los administradores del equipo y los administradores adjuntos a quienes se haya concedido \"Gestionar turnos\" mediante un grupo de permisos pueden crear un nuevo calendario de turnos. Los demás adjuntos solo pueden verlos si un administrador lo permite en la configuración de turnos (ver la tarifa por hora de otros miembros es un interruptor aparte) y no pueden crear ni editar. Empieza indicando un título y un período.",
       "steps": {
         "step1": "Haz clic en el botón «Crear» de la esquina superior derecha",
         "step2": "Introduce el título, la fecha de inicio y la fecha de fin (obligatorios)",

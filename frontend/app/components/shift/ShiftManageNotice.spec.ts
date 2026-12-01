@@ -18,7 +18,7 @@ const stubs = {
   },
 }
 
-async function mountNotice(props: { variant: 'admin' | 'deputy', teamSlug?: string | null }) {
+async function mountNotice(props: { variant: 'admin' | 'deputy' | 'deputy-requests', teamSlug?: string | null }) {
   const w = await mountSuspended(ShiftManageNotice, { props, global: { stubs } })
   await flushPromises()
   return w
@@ -62,6 +62,22 @@ describe('ShiftManageNotice', () => {
     const w = await mountNotice({ variant: 'admin', teamSlug: 'team-a' })
     await w.get('[data-testid="close-btn"]').trigger('click')
     expect(w.find('[data-testid="shift-manage-notice-admin"]').exists()).toBe(false)
+  })
+
+  it('管理者向け: 対象ロールを副管理者にした権限グループを作る手順を案内する（CMP-261125-2114）', async () => {
+    const w = await mountNotice({ variant: 'admin', teamSlug: 'team-a' })
+    const text = w.get('[data-testid="shift-manage-notice-admin"]').text()
+    expect(text).toContain('target role set to Deputy administrator')
+    expect(text).toContain('assign it to the deputies')
+  })
+
+  it('変更依頼画面向け: 「閲覧のみ」とは言わず、依頼は出せるが管理はできない旨を案内する（CMP-261125-2114）', async () => {
+    const w = await mountNotice({ variant: 'deputy-requests' })
+    const text = w.get('[data-testid="shift-manage-notice-deputy-requests"]').text()
+    expect(w.find('[data-testid="close-btn"]').exists()).toBe(false)
+    expect(text).not.toMatch(/only view|view only/i)
+    expect(text).toContain('You can still submit a change request')
+    expect(text).toContain('administrator')
   })
 
   it('権限のない副管理者向け: 閉じられず、管理者に権限グループで付けてもらう旨の案内を出す', async () => {
