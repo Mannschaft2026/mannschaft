@@ -630,6 +630,7 @@ class SurveyResultServiceTest {
         private SurveyEntity buildOrgSurvey(boolean teamBreakdownEnabled, boolean anonymous) {
             SurveyEntity survey = SurveyEntity.builder()
                     .scopeType("ORGANIZATION").scopeId(ORG_ID).title("内訳テスト")
+                    .status(SurveyStatus.PUBLISHED)
                     .isAnonymous(anonymous)
                     .teamBreakdownEnabled(teamBreakdownEnabled)
                     .includeSupporters(false)
