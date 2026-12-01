@@ -251,3 +251,32 @@ test('port-diff: base・head の旧配置に重複 ID があれば移植しな�
     await assert.rejects(portDiff({ baseText: OLD + ROWS[2] + '\n', headText: OLD, root }), /重複 ID/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+
+test('再検分 P3-2: port-diff は base・head の ref を両方解決し、旧単一ファイル配置を読めなければ計画前に失敗する（空台帳扱いで全行削除警告にしない）', async () => {
+  const root = makeRoot();
+  const { spawnSync } = await import('node:child_process');
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8' });
+  try {
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    assert.equal(git('commit', '-q', '-m', 'old layout').status, 0);
+    git('tag', 'old');
+    await migrateLedger(root);
+    git('add', '-A');
+    assert.equal(git('commit', '-q', '-m', 'migrated').status, 0);
+    const logs = [];
+    const io = { root, out: (m) => logs.push(m), err: (m) => logs.push(m) };
+    const before = changeFilesOf(root);
+    assert.equal(await cliMain(['port-diff', 'no-such-ref', 'old'], io), 1);
+    assert.match(logs.join('\n'), /no-such-ref/);
+    assert.equal(await cliMain(['port-diff', 'old', 'no-such-ref'], io), 1);
+    // 新配置の ref（HEAD）は旧単一ファイル配置ではないので読まない
+    assert.equal(await cliMain(['port-diff', 'old', 'HEAD'], io), 1);
+    assert.match(logs.join('\n'), /旧単一ファイル/);
+    assert.ok(!logs.join('\n').includes('行の削除は手で'), '全行削除の警告で成功扱いにしない');
+    assert.deepEqual(changeFilesOf(root), before, '何も書かない');
+    // 両方が旧単一ファイル配置なら動く
+    assert.equal(await cliMain(['port-diff', 'old', 'old'], io), 0, logs.join('\n'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

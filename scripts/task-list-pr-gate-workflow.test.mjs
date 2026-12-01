@@ -57,8 +57,8 @@ test('AC-1/2: ジョブは1つで、名前は必須チェック名 "Task-List PR
   assert.doesNotMatch(jobs, /^    permissions:/m, '権限は workflow 単位の contents: read だけにする');
 });
 
-test('AC-12: 権限は contents: read のみ、concurrency は github.ref ベース', () => {
-  assert.equal(topLevelBlock(mergeGroupWorkflow, 'permissions'), '  contents: read\n');
+test('AC-12 / 再検分 P2-1: 権限は contents: read と（作者を引くための）pull-requests: read だけ、concurrency は github.ref ベース', () => {
+  assert.equal(topLevelBlock(mergeGroupWorkflow, 'permissions'), '  contents: read\n  pull-requests: read\n');
   assert.match(topLevelBlock(mergeGroupWorkflow, 'concurrency'), /^  group: \S*\$\{\{ github\.ref \}\}$/m);
 });
 
@@ -81,7 +81,11 @@ test('AC-12: 検査器は base_sha から直下へ、台帳だけを head_sha �
   const run = all.find((step) => /node scripts\/task-list-structure-check\.mjs/.test(step.block));
   assert.ok(run, '検査器を実行していない');
   assert.ok(run.block.includes('node scripts/task-list-structure-check.mjs ' + head.path + '/docs/task-list.md'), '検査対象は head から取得した台帳、検査器は base 側');
-  assert.doesNotMatch(topLevelBlock(mergeGroupWorkflow, 'jobs'), /github-script|pull_request/, 'merge_group 経路で PR 本文検査を行わない');
+  // github-script は作者検査の1ステップだけで、信頼 base の scripts/task-list-pr-gate.mjs を呼ぶだけ（PR 本文・title の検査はしない）
+  const scripts = all.filter((step) => /github-script/.test(step.uses ?? ''));
+  assert.equal(scripts.length, 1, 'github-script は作者検査の1つだけ');
+  assert.match(scripts[0].block, /checkMergeGroupAuthors/);
+  assert.doesNotMatch(scripts[0].block, /\.title|\.body|pull_request\b/, 'merge_group 経路で PR 本文検査を行わない');
 });
 
 test('CMP-261124-1222 ④: merge_group 経路は構造検査に加え、base_sha（ワークスペース直下）と group head で申告の連鎖・等式を検査する', () => {
@@ -422,10 +426,9 @@ test('AC-6 / P2-4（PR 側・人・施行後）: 月別ファイルの直接編�
 
 // ---------------------------------------------------------------------------
 // AC-6 の表（施行後）: 違反種別 × PR 側 / merge_group 側 × 人 / bot の各セルを独立に試す。
-// merge_group では PR の作者を取らない（設計）: queue に入れるのは必須チェック Task-List PR Gate が PR 側で緑の head だけで、
-// 作者の判定（月別ファイルを変えてよいのは台帳 bot の畳み込みだけ）は PR 側で済んでいる前提とし、merge_group 側は
-// base_sha と group head の等式・連鎖だけで判定する（作者に依らない）。よって merge_group 側の「人／bot」は同じ入力・同じ期待結果になり、
-// 人の畳み込み（等式は正しいが作者が bot でない）だけは merge_group 側では緑・PR 側で赤（PR 側で止まるので queue に入らない）。
+// merge_group 側（再検分 P2-1）: 等式・連鎖の検査（作者に依らない）に加え、group に入った各 PR の作者を pulls.get で引き、
+// 月別ファイルを変える PR の作者が台帳 bot でなければ赤にする（施行前の古いゲートで緑になった PR が head を変えずに queue へ入る経路を塞ぐ）。
+// よって merge_group 側の期待は PR 側と同じ（人は全セル赤、bot は正しい畳み込みだけ緑）。
 // ---------------------------------------------------------------------------
 
 const AC6_CHANGE = chName(T, '20261127T010000Z');
@@ -436,7 +439,40 @@ const AC6_CELLS = [
   ['畳み込みでない申告の削除', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([A0]), 'red', 'red', 'red', /change-deleted/],
   ['不正な畳み込み（申告を消し、月別へ別の内容を書く）', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([C0]), 'red', 'red', 'red', /change-deleted/],
   ['正しい畳み込み', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([B0]), 'red', 'green', 'green', /change-deleted/],
+  ['実効台帳が変わらない月別編集（行の並べ替え）', ledgerFiles([R(P, '完了'), A0]), ledgerFiles([A0, R(P, '完了')]), 'red', 'green', 'green', /direct-edit/],
 ];
+
+/** merge_group workflow の作者検査ステップ（github-script）を、GitHub API のモックで実際に走らせる。 */
+async function runMergeGroupAuthorStep({ author, files, prNumber = 77 }) {
+  const block = steps(mergeGroupWorkflow).find((step) => /github-script/.test(step.uses ?? '')).block;
+  const lines = block.split('\n');
+  const start = lines.findIndex((line) => line === '          script: |');
+  const body = [];
+  for (const line of lines.slice(start + 1)) { if (line.trim() !== '' && !line.startsWith('            ')) break; body.push(line.slice(12)); }
+  const failed = [];
+  const infos = [];
+  const head = 'h'.repeat(40);
+  const github = {
+    paginate: async (fn, params) => (await fn(params)).data,
+    rest: {
+      repos: { compareCommitsWithBasehead: async () => ({ data: { total_commits: 1, commits: [{ sha: head, commit: { message: '件名 (#' + prNumber + ')' } }] } }) },
+      pulls: {
+        get: async () => ({ data: { number: prNumber, user: author, changed_files: files.length } }),
+        listFiles: async () => ({ data: files.map((filename) => ({ filename, status: 'modified' })) }),
+      },
+    },
+  };
+  const context = { repo: { owner: 'o', repo: 'r' }, payload: { merge_group: { base_sha: 'b'.repeat(40), head_sha: head, head_ref: 'refs/heads/gh-readonly-queue/main/pr-' + prNumber + '-' + 'c'.repeat(40) } } };
+  const core = { info: (m) => infos.push(m), notice: (m) => infos.push(m), warning: (m) => infos.push(m), error: (m) => failed.push(m), setFailed: (m) => failed.push(m) };
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+  const previous = process.cwd();
+  process.chdir(repoRoot);
+  try {
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    await new AsyncFunction('github', 'context', 'core', 'require', body.join('\n'))(github, context, core, createRequire(import.meta.url));
+  } finally { process.chdir(previous); }
+  return { failed, infos };
+}
 
 for (const [kind, baseFiles, headFiles, human, bot, , marker] of AC6_CELLS) {
   for (const [who, author, expected] of [['人', { login: 'someone', type: 'User' }, human], ['bot', BOT, bot]]) {
@@ -467,20 +503,28 @@ function runMergeGroupCheck(baseFiles, headFiles) {
   }
 }
 
-for (const [kind, baseFiles, headFiles, , , expected, marker] of AC6_CELLS) {
-  for (const who of ['人', 'bot']) {
-    test('AC-6 表（merge_group 側・' + who + '）: ' + kind + ' は' + (expected === 'red' ? '赤' : '緑') + '（作者は PR 側で判定済みの前提で、等式・連鎖だけで判定）', () => {
+for (const [kind, baseFiles, headFiles, human, bot] of AC6_CELLS) {
+  for (const [who, author, expected] of [['人', { login: 'someone', type: 'User' }, human], ['bot', BOT, bot]]) {
+    test('AC-6 表（merge_group 側・' + who + '）: ' + kind + ' は' + (expected === 'red' ? '赤' : '緑') + '（等式・連鎖の検査＋作者検査の両ステップ）', async () => {
       const r = runMergeGroupCheck(baseFiles, headFiles);
-      if (expected === 'red') {
-        assert.equal(r.status, 1, r.stdout + r.stderr);
-        assert.match(r.stderr, marker);
-      } else {
-        assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.doesNotMatch(r.stdout + r.stderr, /direct-edit/);
-      }
+      const prFiles = [...new Set([...Object.keys(baseFiles), ...Object.keys(headFiles)].filter((p) => baseFiles[p] !== headFiles[p]))];
+      const authors = await runMergeGroupAuthorStep({ author, files: prFiles });
+      const red = r.status !== 0 || authors.failed.length > 0;
+      assert.equal(red, expected === 'red', r.stdout + r.stderr + authors.failed.join('\n'));
+      if (expected === 'green') assert.doesNotMatch(r.stdout + r.stderr, /direct-edit/);
     });
   }
 }
+
+test('再検分 P2-1（merge_group 側）: 施行前のゲートで緑になった人の並べ替え PR（等式は成立）も、作者検査で赤', async () => {
+  const baseFiles = ledgerFiles([R(P, '完了'), A0]);
+  const headFiles = ledgerFiles([A0, R(P, '完了')]);
+  assert.equal(runMergeGroupCheck(baseFiles, headFiles).status, 0, '等式・連鎖だけでは通ってしまう（作者検査が要る理由）');
+  const { failed } = await runMergeGroupAuthorStep({ author: { login: 'someone', type: 'User' }, files: ['docs/task-list/2026-11.md'] });
+  assert.ok(failed.some((m) => /someone/.test(m) && /#77/.test(m)), failed.join('\n'));
+  const bot = await runMergeGroupAuthorStep({ author: BOT, files: ['docs/task-list/2026-11.md'] });
+  assert.deepEqual(bot.failed, []);
+});
 
 test('AC-6（merge_group 側）: 申告の追加だけの group は緑（施行後も申告は通る）', () => {
   const r = runMergeGroupCheck(ledgerFiles([A0]), ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }));

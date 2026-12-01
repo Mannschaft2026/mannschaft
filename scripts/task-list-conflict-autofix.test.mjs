@@ -606,6 +606,7 @@ function setupReposFiles({ base, feature, main }) {
   const commit = (files, msg) => {
     for (const [p, c] of Object.entries(files)) {
       const full = join(seed, p);
+      if (c === null) { rmSync(full, { force: true }); continue; } // null はそのファイルを消す
       spawnSync('node', ['-e', 'require("fs").mkdirSync(require("path").dirname(process.argv[1]),{recursive:true})', full]);
       writeFileSync(full, c);
     }
@@ -1078,7 +1079,7 @@ test('統合 段3: 索引の前置きだけを変えた（月別ファイルを�
   } finally { repos.cleanup(); }
 });
 
-test('統合 段3: 衝突で脱落した旧手順 PR（予約の意思あり）は変換後に auto-merge を予約し直す', async () => {
+test('統合 段3（再検分 P2-3）: 衝突で脱落した旧手順 PR（予約の意思あり）でも、申告へ変換したら auto-merge は予約しない（作者が変換結果を確かめてから予約する）', async () => {
   const repos = setupReposFiles({
     base: splitBase,
     feature: { 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了'), row('CMP-261124-0002', 'P3 未着手'), row('CMP-261124-1001', 'P3 未着手')) },
@@ -1091,7 +1092,8 @@ test('統合 段3: 衝突で脱落した旧手順 PR（予約の意思あり）�
     assert.equal(candidate.autofixTrigger, 'conflict');
     const result = await processPullRequest(candidate, env.deps);
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
-    assert.deepEqual(env.autoMergeCalls, [result.mergeCommit]);
+    assert.deepEqual(env.autoMergeCalls, [], '申告へ変換したときは予約の呼び出しが0回');
+    assert.ok(env.comments.some((b) => /予約していません/.test(b) && /gh pr merge 101 --squash/.test(b)), env.comments.join('\n'));
     assert.equal(changeFilesAt(env.ops, result.mergeCommit).length, 1);
   } finally { repos.cleanup(); }
 });
@@ -1126,3 +1128,81 @@ test('検分 P2: 新しい月のファイルが雛形（現行・段3 以前の�
     } finally { repos.cleanup(); }
   }
 });
+
+
+test('再検分 P2-3: 旧単一ファイル配置の PR を申告へ変換したときも（衝突で脱落・予約の意思あり）予約しない。単純な union 解消は従来どおり予約し直す', async () => {
+  const repos = setupReposFiles({
+    base: { [LEDGER_PATH]: oldBase },
+    feature: { [LEDGER_PATH]: ledger(row('CMP-261124-0001', '完了'), row('CMP-261124-0002', 'P2 実装中')) },
+    main: mainSplit,
+  });
+  try {
+    const env = portEnv2(repos);
+    const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), env.deps);
+    assert.equal(result.outcome, 'fixed', JSON.stringify(result));
+    assert.deepEqual(env.autoMergeCalls, []);
+  } finally { repos.cleanup(); }
+  // 対照: 単純な union 解消（申告への変換なし）は予約し直す
+  const env2 = mockEnv();
+  const plain = await processPullRequest(pr(), env2.deps);
+  assert.equal(plain.outcome, 'fixed');
+  assert.ok(env2.calls.includes('enableAutoMerge'));
+});
+
+test('再検分 P3-1: 分岐点に対象 ID の申告（A→B→A の巻き戻し）があり main が畳み込んだ後に、旧 PR が月別で A→C に直したら人手', async () => {
+  const A = row('CMP-261124-0002', 'P3 未着手');
+  const B = row('CMP-261124-0002', 'P2 実装中');
+  const C = row('CMP-261124-0002', 'P1 実装中');
+  const c1 = CHG + 'CMP-261124-0002--20261124T000000Z--000001.md';
+  const c2 = CHG + 'CMP-261124-0002--20261124T000001Z--000002.md';
+  const repos = setupReposFiles({
+    base: { ...splitBase, [c1]: chUpdT(A, B, 'CMP-261124-0002'), [c2]: chUpdT(B, A, 'CMP-261124-0002') },
+    feature: { 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了'), C) },
+    main: { [c1]: null, [c2]: null, 'README.md': 'main\n' },
+  });
+  try {
+    const env = portEnv2(repos);
+    const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+    const result = await processPullRequest(candidate, env.deps);
+    assert.equal(result.outcome, 'skip-port-unportable', JSON.stringify(result));
+    assert.match(result.reason, /CMP-261124-0002.*申告/);
+    assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
+  } finally { repos.cleanup(); }
+});
+
+for (const [label, interfere] of [
+  ['作者がブランチを祖先へ巻き戻した', (seed, base) => sh(seed, 'push', '-q', '-f', 'origin', base + ':refs/heads/feature/1-x')],
+  ['ブランチが削除された', (seed) => sh(seed, 'push', '-q', 'origin', ':refs/heads/feature/1-x')],
+  ['作者が先に別の commit を push した', (seed) => {
+    sh(seed, 'checkout', '-q', 'feature/1-x');
+    writeFileSync(join(seed, 'NOTE.md'), 'author\n');
+    sh(seed, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'add', '-A');
+    sh(seed, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'author');
+    sh(seed, 'push', '-q', 'origin', 'feature/1-x');
+  }],
+]) {
+  test('再検分 P2-2: 取得時の head を lease にした push なので、' + label + 'ときは push を拒否して次回に回す', async () => {
+    const repos = setupReposFiles({
+      base: splitBase,
+      feature: { 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了'), row('CMP-261124-0002', 'P2 実装中')) },
+      main: { 'README.md': 'main\n' },
+    });
+    try {
+      const env = portEnv2(repos);
+      const seed = join(repos.root, 'seed');
+      const baseCommit = sh(seed, 'rev-parse', 'main~1');
+      const realPush = env.ops.push;
+      const pushes = [];
+      env.deps.gitOps = { ...env.ops, push: (...args) => { pushes.push(args); interfere(seed, baseCommit); return realPush(...args); } };
+      const before = () => spawnSync('git', ['rev-parse', '--verify', '-q', 'refs/heads/feature/1-x'], { cwd: repos.origin, encoding: 'utf8' }).stdout.trim();
+      const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+      const result = await processPullRequest(candidate, env.deps);
+      assert.equal(pushes.length, 1);
+      assert.equal(pushes[0][2], repos.featureOid, 'lease は取得時の head');
+      assert.equal(result.outcome, 'skip-push-rejected', JSON.stringify(result));
+      const now = before();
+      if (now) assert.doesNotMatch(sh(repos.origin, 'log', '-1', '--format=%B', now), new RegExp(FIX_COMMIT_TRAILER), 'bot の commit は入っていない');
+      assert.deepEqual(env.autoMergeCalls, []);
+    } finally { repos.cleanup(); }
+  });
+}

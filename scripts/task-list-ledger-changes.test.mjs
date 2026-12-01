@@ -456,3 +456,22 @@ test('.gitattributes: 申告 docs/task-list/changes/*.md は text eol=lf で、m
   assert.ok(attrs.includes(p + ': merge: unspecified'), attrs);
   assert.ok(attrs.includes('docs/task-list/2026-11.md: merge: union'), attrs);
 });
+
+
+test('再検分（fold の旧雛形）: 施行前の旧雛形で新しい月のファイルを作った正しい畳み込みも、施行後の等式検査で緑', async () => {
+  const id = 'CMP-261201-0000';
+  const line = row(id, 'P3 未着手');
+  const c = cname(id, '20261130T150000Z');
+  const mb = { ...base, [c]: add(line, id) };
+  const current = newFileSkeleton('docs/task-list/2026-12.md');
+  const previous = current.replace(/\n\n[^\n]*規約は \[索引\]\(\.\.\/task-list\.md\) を参照。\n/, '\n\n新しい行は本ファイルの末尾に追加する。規約は [索引](../task-list.md) を参照。\n');
+  assert.notEqual(previous, current);
+  for (const skeleton of [current, previous]) {
+    const r = await vh({ mb, h: { ...base, 'docs/task-list/2026-12.md': skeleton + line + '\n' } });
+    assert.deepEqual(kinds(r), { violations: [], warnings: [] }, skeleton.split('\n')[2]);
+    assert.equal(r.fold, true);
+  }
+  // 雛形でない前置きの新しい月のファイルは従来どおり direct-edit
+  const custom = await vh({ mb, h: { ...base, 'docs/task-list/2026-12.md': '# 独自\n\n' + H + '\n' + line + '\n' } });
+  assert.ok(kinds(custom).violations.includes('direct-edit'));
+});

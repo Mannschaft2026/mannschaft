@@ -111,3 +111,22 @@ test('docs/task-list.md の前文は更新タイミング・ID 採番・置き�
   assert.match(text, /直接編集は禁止/);
   assert.match(text, /mannschaft-ledger-bot\[bot\]/);
 });
+
+
+test('再検分 P3-3: 手動復旧手順は「差分を保存→申告 CLI で申告化→main にある月別ファイルだけ戻す→PR で新設した月別ファイルは削除」で、docs/task-list/ 全体を戻さない', () => {
+  for (const path of ['CLAUDE.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md']) {
+    const text = read(path);
+    assert.doesNotMatch(text, /git checkout origin\/main -- [^`]*docs\/task-list\/(?:\s|`)/, path + ': docs/task-list/ 全体を戻すと手元の申告も消える');
+    assert.match(text, /git diff origin\/main/, path + ': 先に差分を保存する');
+    assert.match(text, /git rm/, path + ': PR で新設した月別ファイルは削除する');
+    assert.match(text, /main にある月別ファイルだけ/, path);
+  }
+});
+
+test('再検分 P3-3: 索引は前文（規約）の編集は可・CMP 行は置けない、と実装どおりに案内する（「索引の直接編集は禁止」と書かない）', () => {
+  for (const path of ['CLAUDE.md', 'docs/task-list.md', 'README.md']) {
+    const text = read(path);
+    assert.doesNotMatch(text, /月別ファイル・索引の直接編集は禁止/, path);
+  }
+  for (const path of ['CLAUDE.md', 'docs/task-list.md']) assert.match(read(path), /前文[^。]*編集(?:して)?(?:よい|可)/, path);
+});

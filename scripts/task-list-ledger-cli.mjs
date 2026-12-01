@@ -341,12 +341,18 @@ export async function portDiff({ baseText, headText, root, dryRun = false, now =
   return result;
 }
 
-function gitShow(ref, path, cwd) {
+/** git の ref の旧単一ファイル配置の台帳本文。ref を解決できない・新配置・索引が無いときは例外（空台帳として扱わない）。 */
+async function oldSingleLedgerText(ref, root) {
+  let ledger;
   try {
-    return execFileSync('git', ['show', ref + ':' + path], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-  } catch {
-    return null; // ref にそのファイルが無い
+    ledger = await readLedger(gitLedgerReader(ref, { cwd: root }), { requireRows: false, raw: true });
+  } catch (error) {
+    throw new LedgerReadError('port-diff: ' + ref + ' を解決・読み取りできない（' + (error?.message ?? error) + '）');
   }
+  if (ledger.layout !== 'single') throw new LedgerReadError('port-diff: ' + ref + ' は旧単一ファイル配置でない（' + LEDGER_DIR + '/ に月別ファイルがある）。port-diff は旧単一ファイル配置どうしの差分を申告にするためのもの');
+  const text = ledger.rawFiles[0]?.content;
+  if (text == null) throw new LedgerReadError('port-diff: ' + ref + ' に旧単一ファイル ' + LEDGER_INDEX_PATH + ' が無い');
+  return text;
 }
 
 /**
@@ -587,7 +593,10 @@ export async function main(argv, { out = console.log, err = console.error, root 
       const dry = rest.includes('--dry-run');
       const [base, head] = rest.filter((a) => a !== '--dry-run');
       if (!base || !head) throw new Error('使い方: port-diff <base> <head> [--dry-run]');
-      const r = await portDiff({ baseText: gitShow(base, LEDGER_INDEX_PATH, root), headText: gitShow(head, LEDGER_INDEX_PATH, root), root, dryRun: dry, now: now(), ...(rand ? { rand } : {}) });
+      // base・head の両方を解決し、旧単一ファイル配置の docs/task-list.md を読めることを計画の前に確かめる（読めない ref を空台帳として扱わない）
+      const baseText = await oldSingleLedgerText(base, root);
+      const headText = await oldSingleLedgerText(head, root);
+      const r = await portDiff({ baseText, headText, root, dryRun: dry, now: now(), ...(rand ? { rand } : {}) });
       out('port-diff' + (dry ? '（dry-run）' : '') + ': 追加 ' + r.added.length + ' 件 [' + r.added.join(', ') + '] / 更新 ' + r.updated.length + ' 件 [' + r.updated.join(', ') + '] / 作った申告 ' + (r.files.join(', ') || 'なし') + '（月別ファイルは書かない）');
       if (r.skippedDeleted.length) err('注意: base にあって head に無い行は適用しない（行の削除は手で）: ' + r.skippedDeleted.join(', '));
       return 0;

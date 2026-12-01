@@ -35,6 +35,7 @@ import {
   gitLedgerReader,
   isLedgerFileName,
   javaTrim,
+  knownNewFileSkeletons,
   newFileSkeleton,
   readLedger,
   splitTableRow,
@@ -273,7 +274,7 @@ export function checkVirtualHead({ mergeBase, base = mergeBase, head, enforceDir
     const before = mbMonths.has(path) ? nonRowLines(mbMonths.get(path), path) : null;
     const after = headMonths.has(path) ? nonRowLines(headMonths.get(path), path) : null;
     if (after == null) nonRowChanged.push(path + '（削除）');
-    else if (before == null) { if (after.join('\n') !== nonRowLines(newFileSkeleton(path), path).join('\n')) nonRowChanged.push(path + '（新しい月のファイルが雛形と違う）'); }
+    else if (before == null) { if (!knownNewFileSkeletons(path).some((s) => after.join('\n') === nonRowLines(s, path).join('\n'))) nonRowChanged.push(path + '（新しい月のファイルが雛形と違う）'); }
     else if (after.join('\n') !== before.join('\n')) nonRowChanged.push(path);
   }
   if (nonRowChanged.length) {

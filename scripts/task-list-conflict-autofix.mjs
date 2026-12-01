@@ -29,7 +29,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkTaskListStructure } from './task-list-structure-check.mjs';
 import { randomInt } from 'node:crypto';
-import { CHANGES_DIR, CHANGES_DIR_NAME, LEDGER_DIR, LEDGER_INDEX_PATH, LEGACY_FILE_NAME, changeRowHash, extractRows, ledgerRowMap, newFileSkeleton, readLedger } from './task-list-ledger.mjs';
+import { CHANGES_DIR, CHANGES_DIR_NAME, LEDGER_DIR, LEDGER_INDEX_PATH, changeRowHash, extractRows, knownNewFileSkeletons, ledgerRowMap, readLedger } from './task-list-ledger.mjs';
 import { changeContent, changeFileName, rewriteLinks } from './task-list-ledger-cli.mjs';
 import { checkVirtualHead } from './task-list-structure-check.mjs';
 
@@ -177,18 +177,9 @@ function nonRowLinesOf(content, path) {
   return lines;
 }
 
-/** 段3 より前の雛形の案内文（月別ファイルを直接編集していた頃の雛形）。新しい月のファイルの前置きとして認める。 */
-const SKELETON_NOTE = '行の追加・更新は node scripts/task-list-ledger.mjs add / update で申告（docs/task-list/changes/）を作り、本ファイルは直接編集しない（反映は台帳 bot の畳み込み）。';
-const PREVIOUS_SKELETON_NOTE = { month: '新しい行は本ファイルの末尾に追加する。', legacy: '新しい行は ID の月のファイル docs/task-list/YYYY-MM.md の末尾に追加する。' };
-
-/**
- * 新しい月のファイルとして認める前置き（表の行以外）。現行の雛形と段3 より前の雛形だけ。
- * これ以外の前置きを持つ新規月別ファイルは、変換（月別ファイルを main に戻す＝そのファイルを消す）で前置きが黙って失われるので人手に回す。
- */
+/** 新しい月のファイルとして認める前置き（現行の雛形と段3 より前の雛形だけ。task-list-ledger.mjs の knownNewFileSkeletons）。 */
 function knownSkeletonPreambles(path) {
-  const current = newFileSkeleton(path);
-  const previous = current.replace(SKELETON_NOTE, path.endsWith('/' + LEGACY_FILE_NAME) ? PREVIOUS_SKELETON_NOTE.legacy : PREVIOUS_SKELETON_NOTE.month);
-  return [...new Set([current, previous])].map((text) => nonRowLinesOf(text, path).join('\n'));
+  return knownNewFileSkeletons(path).map((text) => nonRowLinesOf(text, path).join('\n'));
 }
 
 /** ファイル群（パス → 本文）の行を ID → 行 にする。重複 ID は problems に入れる。 */
@@ -263,6 +254,8 @@ export async function planChangePort({ gitOps, headOid, mainOid, mergedTree, now
   for (const [path, content] of mainMonths) restore[path] = content;
 
   const mbEffective = ledgerRowMap(mbLedger);
+  // 分岐点に未畳み込みの申告がある ID（A→B→A の巻き戻しのように実効行が生の行と同じでも、申告があれば人手に回す）
+  const mbChangeIds = new Set((mbLedger.changes?.entries ?? []).map((e) => e.id).filter(Boolean));
   const mainEffective = ledgerRowMap(mainLedger);
   const result = { added: [], updated: [], unchanged: [], deleted: [] };
   const plans = [];
@@ -274,12 +267,14 @@ export async function planChangePort({ gitOps, headOid, mainOid, mergedTree, now
     const current = mainEffective.get(id);
     if (before !== undefined) {
       const from = headLedger.layout === 'single' ? before : mbEffective.get(id);
+      if (mbChangeIds.has(id)) { reasons.push(id + ' は分岐点で未畳み込みの申告がある行を直接編集している（巻き戻しを含め、どの版を直したのか決められない）'); continue; }
       if (from !== before) { reasons.push(id + ' は分岐点で未畳み込みの申告がある行を直接編集している（どの版を直したのか決められない）'); continue; }
       if (current === line) { result.unchanged.push(id); continue; } // main が既に同じ結果（申告不要）
       if (current !== from) { reasons.push('競合: ' + id + ' は main 側でも更新されている（分岐点・main・PR の3者が異なる）。手で統合すること'); continue; }
       plans.push({ op: 'update', id, base: changeRowHash(from), line });
       result.updated.push(id);
     } else {
+      if (mbChangeIds.has(id)) { reasons.push(id + ' は分岐点で未畳み込みの申告がある行を直接編集している（どの版を直したのか決められない）'); continue; }
       if (current === line) { result.unchanged.push(id); continue; }
       if (current !== undefined) { reasons.push('競合: ' + id + ' は main に別の内容で既にある（分岐点・main・PR の3者が異なる）。手で統合すること'); continue; }
       plans.push({ op: 'add', id, base: 'none', line });
@@ -330,7 +325,9 @@ function formatErrors(errors) {
  */
 export async function processPullRequest(pr, deps) {
   const { gitOps, ghOps, now, log, sleep, checkStructure, botEmail } = deps;
-  const reReserve = pr.autofixTrigger !== TRIGGER_LEDGER_EDIT; // 旧手順の直接編集を理由に選んだ PR は、マージ待ちの意思が分からないので予約しない
+  // 予約し直すかは選定理由と変換結果の両方で決める（下の merged.ported を見る）: 旧手順の直接編集を理由に選んだ PR はマージ待ちの意思が
+  // 分からない。申告へ変換した PR は、作者が変換結果を確かめてから自分で予約する。単純な union 解消（台帳だけの衝突）は従来どおり予約し直す。
+  let reReserve = pr.autofixTrigger !== TRIGGER_LEDGER_EDIT;
   const tag = '#' + pr.number + '（' + pr.headRefName + '）';
   let comments = null;
   const allComments = () => (comments ??= ghOps.listComments(pr));
@@ -398,7 +395,10 @@ export async function processPullRequest(pr, deps) {
       log(tag + ': スキップ（申告へ自動変換できない: ' + port.reasons.join(' / ') + '）');
       return { outcome: 'skip-port-unportable', reason: port.reasons.join(' / '), commentError };
     }
-    if (port.kind === 'ported') merged = { ok: true, tree: port.tree, conflicts: [], ported: port };
+    if (port.kind === 'ported') {
+      merged = { ok: true, tree: port.tree, conflicts: [], ported: port };
+      reReserve = false;
+    }
     else if (pr.autofixTrigger === TRIGGER_LEDGER_EDIT) {
       // 台帳の直接編集を理由に選んだが、変換するもの（月別ファイルの行の変更）が無い（索引の前置きだけの変更等）。push しない。
       log(tag + ': スキップ（月別ファイルの直接編集が無く、変換するものが無い）');
@@ -441,7 +441,8 @@ export async function processPullRequest(pr, deps) {
       ? '台帳の直接編集（行の追加 ' + merged.ported.added.length + ' 件・更新 ' + merged.ported.updated.length + ' 件）を変更申告へ自動移植し、月別ファイル・索引を main の内容に戻した（task-list-conflict-autofix の planChangePort）。\n\n'
       : '台帳 ' + LEDGER_PATH + ' の末尾追記衝突を merge=union で自動解消した（task-list-conflict-autofix）。\n\n') + FIX_COMMIT_TRAILER;
   const mergeCommit = gitOps.commitMerge(merged.tree, headOid, mainOid, message);
-  const pushed = gitOps.push(mergeCommit, pr.headRefName);
+  // 取得時の head を lease にして push する（作者の巻き戻し・ブランチ削除・先行 push のどれでも拒否される）
+  const pushed = gitOps.push(mergeCommit, pr.headRefName, headOid);
   if (!pushed.ok) {
     if (isWorkflowPermissionRejection(pushed.reason)) {
       log(tag + ': スキップ（App に workflows 権限が無く、workflow を変える merge を push できない: ' + pushed.reason + '）');
@@ -455,7 +456,9 @@ export async function processPullRequest(pr, deps) {
   let autoMergeNote = '';
   let outcome = 'fixed';
   if (!reReserve) {
-    autoMergeNote = 'auto-merge は予約していません（マージ待ちの意思が分からない PR のため）。';
+    autoMergeNote = merged.ported
+      ? '台帳を申告へ変換したため auto-merge は予約していません。変換結果（申告と月別ファイルの差し戻し）を確かめてから `gh pr merge ' + pr.number + ' --squash` で予約してください。'
+      : 'auto-merge は予約していません（マージ待ちの意思が分からない PR のため）。';
   } else if (pr.autoMergeRequest == null) {
     let result = { ok: false, error: '未実行' };
     let failures = 0;
@@ -615,10 +618,15 @@ export function createGitOps({ git }) {
     commitMerge(tree, headOid, mainOid, message) {
       return must(git(['commit-tree', tree, '-p', headOid, '-p', mainOid, '-m', message]), 'merge commit の作成');
     },
-    /** fast-forward のみ（force しない）。 */
-    push(commit, branch) {
+    /**
+     * 取得時の head（expectedOid）を lease にした push。fast-forward であっても、リモートのブランチが取得時の head でなければ
+     * （作者が祖先へ巻き戻した・ブランチを消した・先に別の commit を push した）拒否される。expectedOid が無ければ従来の fast-forward push。
+     */
+    push(commit, branch, expectedOid) {
       assertBranchName(branch);
-      const r = git(['push', '--quiet', 'origin', commit + ':refs/heads/' + branch]);
+      if (expectedOid != null && !/^[0-9a-f]{40}$/.test(expectedOid)) throw new Error('lease の SHA が不正: ' + expectedOid);
+      const ref = 'refs/heads/' + branch;
+      const r = git(['push', '--quiet', ...(expectedOid ? ['--force-with-lease=' + ref + ':' + expectedOid] : []), 'origin', commit + ':' + ref]);
       return r.code === 0 ? { ok: true } : { ok: false, reason: r.stderr.trim() || 'push exit ' + r.code };
     },
   };
