@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,744 件（総数の内訳は下記の定数コメント）、
+ * HTTP は 3,766 件（総数の内訳は下記の定数コメント）、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -42,7 +42,11 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3763);   // CMP-260910-1601: シフト予算割当の作成候補GETを追加（3762→3763）。
+                .isEqualTo(3766);   // CMP-261021-1338: パスキー管理前再認証の3 EP を追加（3763→3766）。
+                                    // AuthWebAuthnController の GET reauthenticate-method と POST
+                                    // reauthenticate-factor / reauthenticate-email-otp。いずれも自己スコープで
+                                    // feature gate は未宣言の既存流儀のため 9|9 → 12|12。
+                                    // 3763 = CMP-260910-1601: シフト予算割当の作成候補GETを追加（3762→3763）。
                                     // 3756 = 3757 - CMP-260826-1457 W2 連絡先招待QR（GET /contact-invite-tokens/{token}/qr）廃止 1本。3757 = 3751 + CMP-261107-1833 PR3 再招待依頼の受け手側 InviteReissueRequestController 6本
                                     //   （TEAM/ORG 別メソッド × GET 一覧・POST reissue・POST decline。main 側の増減は実測で上書き）
                                     // 3751 = 3746 + CMP-261107-1833 招待付き新規登録の保留承認 MePendingInviteController 5本

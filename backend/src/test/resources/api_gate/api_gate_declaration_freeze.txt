@@ -80,7 +80,7 @@ HTTP|com.mannschaft.app.auth.controller.Auth2faController|6|12
 HTTP|com.mannschaft.app.auth.controller.AuthLoginController|12|12
 HTTP|com.mannschaft.app.auth.controller.AuthOAuthCallbackController|0|1
 HTTP|com.mannschaft.app.auth.controller.AuthOAuthController|0|3
-HTTP|com.mannschaft.app.auth.controller.AuthWebAuthnController|9|9
+HTTP|com.mannschaft.app.auth.controller.AuthWebAuthnController|12|12
 HTTP|com.mannschaft.app.auth.controller.BirthProfileController|0|3
 HTTP|com.mannschaft.app.auth.controller.GuardianChildViewController|5|5
 HTTP|com.mannschaft.app.auth.controller.GuardianshipSwitchController|5|5
