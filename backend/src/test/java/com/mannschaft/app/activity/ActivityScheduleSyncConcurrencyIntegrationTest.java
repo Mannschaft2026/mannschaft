@@ -39,6 +39,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** testTXを持たず、独立HTTPトランザクションの競合と途中失敗のcommit後状態を検証する。 */
@@ -258,7 +259,10 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         mvc.perform(post("/api/v1/teams/{team}/schedules/{schedule}/activity-sync-preview", teamId, scheduleId)
                 .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("scheduleUpdate", update))))
-                .andExpect(status().is4xxClientError());
+                // 止まる箇所: ActivityScheduleFacade.preview → requireSource → assertCanView（MEMBERS_ONLY の予定・所属なし）
+                // = NOT_A_MEMBER → 403 VISIBILITY_001。管理判定（checkScheduleManagementAccess）の手前で止まる。
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("VISIBILITY_001"));
         mvc.perform(patch("/api/v1/teams/{team}/schedules/{schedule}", teamId, scheduleId)
                 .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(update))).andExpect(status().isForbidden());

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 /**
  * F02.2.1: ダッシュボード閲覧者ロール解決サービス。
  *
- * <p>F01.2 の {@link AccessControlService#getRoleName} の戻り値を {@link ViewerRole} の6値
+ * <p>F01.2 の {@link AccessControlService#getRoleName} の戻り値を {@link ViewerRole} の5値
  * （ADMIN / DEPUTY_ADMIN / MEMBER / SUPPORTER / PUBLIC）に正規化する。</p>
  *
  * <p>マッピングルール:</p>

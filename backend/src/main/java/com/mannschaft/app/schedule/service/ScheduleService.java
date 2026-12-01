@@ -701,7 +701,8 @@ public class ScheduleService {
      * 当該チーム/組織の ADMIN/DEPUTY_ADMIN のみ許可する。PERSONAL スコープ（{@code userId} 設定）は
      * ロール概念が無いため所有者本人一致で判定する
      * （{@code project_scopetype_cross_domain_personal_mismatch}: PERSONAL を membership 系 API に
-     * 渡すと 500 になるため分岐が必須）。SYSTEM_ADMIN は短絡的に許可する。</p>
+     * 渡すと 500 になるため分岐が必須）。運営（SYSTEM_ADMIN）は特別扱いせず部外者と同じ扱い
+     * （戦役 Z-C 第1陣 CMP-261127-1709 で素通しを撤去。孤児の予定はチームの管理者が掃除する）。</p>
      *
      * <p>id 版は {@link ScheduleCrossRefService} 等、他クラスから public な操作入口で
      * BOLA 是正のために呼び出す用途で公開する（duplicateSchedule 自体には認可を埋め込まない方針の受け皿）。</p>
@@ -715,7 +716,11 @@ public class ScheduleService {
         checkScopeAdminAccess(schedule, userId);
     }
 
-    /** 予定の作成・編集・削除・取消・複製だけに適用する認可。出欠管理等の ADMIN 判定とは分ける。 */
+    /**
+     * 予定の作成・編集・削除・取消・複製だけに適用する認可。出欠管理等の ADMIN 判定とは分ける。
+     * 分岐は entity 版 {@link #checkScheduleManagementAccess(ScheduleEntity, Long)} と同一に保つこと
+     * （同値は ScheduleManagementAccessEquivalenceTest が検証する）。
+     */
     public void checkScheduleManagementAccess(Long id, Long userId) {
         ScheduleEntity schedule = findScheduleOrThrow(id);
         // 戦役 Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しを除去した結果、判定ヘルパが Controller から数えて
@@ -730,6 +735,7 @@ public class ScheduleService {
         }
     }
 
+    /** Long 版 {@link #checkScheduleManagementAccess(Long, Long)} と分岐を同一に保つこと（委譲深さの都合で展開が重複している）。 */
     private void checkScheduleManagementAccess(ScheduleEntity schedule, Long userId) {
         if (schedule.isTeamScope()) {
             checkManagementScopeAccess(userId, schedule.getTeamId(), SCOPE_TYPE_TEAM);

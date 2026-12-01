@@ -185,7 +185,7 @@ canPost(scopeType, scopeId, userId):
 | スペース・大会・ディビジョンが不在、または大会とディビジョンの帰属が不一致 | 404（閲覧権なしと同一） |
 | 閲覧権あり・投稿権あり | 許可 |
 
-- 「閲覧権」は §4.1 の許可主体（公開スペースの閲覧者、参加チームの有効メンバー、主催組織 ADMIN、SYSTEM_ADMIN）。**スペース種別（掲示板／チャット）ごとの `is_public` で判定**する（掲示板・フォルダは掲示板スペース、チャットはチャットスペースを基準にする）。
+- 「閲覧権」は §4.1 の許可主体（公開スペースの閲覧者、参加チームの有効メンバー、主催組織 ADMIN）（戦役Z-C 第1陣（CMP-261127-1709）で運営の素通しを撤去。運営は部外者と同じ扱い）。**スペース種別（掲示板／チャット）ごとの `is_public` で判定**する（掲示板・フォルダは掲示板スペース、チャットはチャットスペースを基準にする）。
 - 投稿権の拒否時に 403 か 404 かを分けるのは閲覧権の有無のみ。**投稿権を持つ者は閲覧判定を経ずに通る**。
 - **投稿後に資格を失った本人**（所属チームの脱退・失格等）は、閲覧権がなければ**自分が書いた投稿も不在扱い**（404）になる。公開スペースでは閲覧権があるため、本人の編集・削除は従来どおり行える。
 - 未認証の呼び出しは、公開 EP（大会フォルダ一覧等）を除き、存在の有無によらず同一の 401。
@@ -215,7 +215,7 @@ JOIN は `tournament_participants × team_memberships`（status 絞り込み付�
 
 ## 5. 公開トグル（`is_public`）
 
-主催者（主催組織 ADMIN / SYSTEM_ADMIN）が各スペースの公開可否を切り替える。
+主催者（主催組織 ADMIN のみ）が各スペースの公開可否を切り替える。
 
 ### 5.1 API
 
@@ -223,7 +223,7 @@ JOIN は `tournament_participants × team_memberships`（status 絞り込み付�
 PATCH /api/v1/tournaments/{tournamentId}/contact-spaces/{spaceId}/visibility
 PATCH /api/v1/tournaments/{tournamentId}/divisions/{divisionId}/contact-spaces/{spaceId}/visibility
   body: { "is_public": true }
-  認可: 主催組織 ADMIN / SYSTEM_ADMIN のみ（canPost より厳しい。チーム代表は公開設定できない）
+  認可: 主催組織 ADMIN のみ（戦役Z-C 第1陣（CMP-261127-1709）で運営の素通しを撤去。運営は部外者と同じ扱い）（canPost より厳しい。チーム代表は公開設定できない）
   応答: 200 更新後のスペース / 403 TOUR_032 / 404 TOUR_029
 ```
 
@@ -320,7 +320,7 @@ F08.7 §5.9 は本書 01 へのリンクに置き換える（参加チーム解�
 1. 入口はチーム側の新ページ `/teams/{slug}/tournaments/{tId}/communication`（既存の `fees.vue` / `roster.vue` / `submissions.vue` と並ぶ）。参加大会カードからリンクする。主催組織側画面は主催者用に残す。掲示板一覧・スレッド作成等のコンポーネントは共用する。
 2. 参加者向けの一覧 API を新設する（主催者向け一覧の認可は緩めない）。
 3. 参加者に見せるのは「大会全体」と「自チームが出ている部門」の連絡スペースだけ。部門名は新 API の応答に含め、組織配下の部門一覧 API（`DivisionController` の `GET /api/v1/organizations/{orgId}/tournaments/{tId}/divisions`）は参加者画面から呼ばない。
-4. 主催組織 ADMIN・SYSTEM_ADMIN がチームに所属していない場合、本 API は 404 `TOUR_029`。主催者は主催者用の画面・一覧を使う。主催者がそのチームの会員を兼ねる場合は、全スペースが `POST` になる（AC-P33）。
+4. 主催組織 ADMIN（運営アカウントも部外者として同様）がチームに所属していない場合、本 API は 404 `TOUR_029`。主催者は主催者用の画面・一覧を使う。主催者がそのチームの会員を兼ねる場合は、全スペースが `POST` になる（AC-P33）。
 5. 部門数 D の上限は設けない。`uq_tp_div_team`（`division_id, team_id` の一意。`V8.042__create_tournament_participants_table.sql:11`）により、1 チームの参加は 1 部門に 1 行までで、D は大会の部門数以下に収まる。
 6. 論理削除済みの大会は 404 `TOUR_029`。`TournamentEntity` に `@SQLRestriction("deleted_at IS NULL")`（`TournamentEntity.java:31`）があるため JPA 経由では自然にそうなる。native クエリでは `t.deleted_at IS NULL` を明示する。
 7. Gate（`TournamentContactSpaceAccessGate`）に、例外を投げずにスコープ単位で一括解決するメソッドを追加する（§10.3.5）。既存 Gate（#4643 でマージ済み）への追加として実装する。
@@ -394,7 +394,7 @@ data: {
   3. 参加判定を **native クエリ 1 本**に統合する。入力は `teamId`・`tournamentId`・`userId`、出力は「参加中の部門（`divisionId`, 部門名）と大会名」の行。条件は `TournamentParticipantRepository` の `countActiveMemberOf*`（`:111-128`, `:177-185` 付近。`countActiveMemberOfAnyParticipantTeam` は `:129`、`countActiveMemberOfDivisionParticipantTeam` は `:184` で宣言）と完全に同一にする: `tournament_participants p × tournament_divisions d × tournaments t × memberships m`、`p.team_id = :teamId`、`d.tournament_id = :tournamentId`、`t.deleted_at IS NULL`、`p.status IN ('REGISTERED','ACTIVE')`、`m.scope_type = 'TEAM' AND m.scope_id = p.team_id AND m.user_id = :userId AND m.left_at IS NULL`（ロールでは絞らない。SUPPORTER も含む）。行が 0 件なら 404 `TOUR_029`（呼び出し者が非所属・チームが非参加・参加外・大会不在・論理削除済み大会を区別しない）。
   4. 大会全体と、手順 3 の各部門について、実在するスペース行を `IN` で 1 本取得し、Gate の一括解決（§10.3.5）で見られるものとその水準を決める。
 - 手順 2〜3 の拒否は status・`error.code`・本文が一致する同一応答にする。403 は本 API では返さない（投稿の 403 `TOUR_031` は投稿 API 側）。
-- 主催組織 ADMIN・SYSTEM_ADMIN は、チームの所属者でなければ手順 3 で行が 0 件となり 404（確定事項 4）。所属者を兼ねる場合は手順 3 を満たし、Gate の判定で全スペースが `POST` になる。
+- 主催組織 ADMIN は、チームの所属者でなければ手順 3 で行が 0 件となり 404（確定事項 4）。所属者を兼ねる場合は手順 3 を満たし、Gate の判定で全スペースが `POST` になる。
 - 新規エラーコードは不要（§10.7）。
 
 #### 10.3.5 性能・N+1・Gate の一括解決
@@ -405,7 +405,7 @@ data: {
   2. 部門ごとの代表判定を、部門 ID 群に対する**集約 1 本**（代表である部門 ID の集合を返す）。
   3. 大会全体の有効メンバー判定 1 本（`countActiveMemberOfAnyParticipantTeam` 相当）。
   4. 部門ごとの有効メンバー判定を、部門 ID 群に対する**集約 1 本**（有効メンバーである部門 ID の集合を返す。条件は `countActiveMemberOfDivisionParticipantTeam` と同一）。
-  5. 主催組織 ADMIN・SYSTEM_ADMIN の判定（大会 1 件から組織 ID を引く 1 本 ＋ `isAdmin` / `isSystemAdmin`。スコープに依存しないので 1 回だけ）。
+  5. 主催組織 ADMIN の判定（大会 1 件から組織 ID を引く 1 本 ＋ `isAdmin`。スコープに依存しないので 1 回だけ）。
   - 行ごとの水準（`requireViewResolvingLevel` と同順）: 5 成立、または該当スコープで 1/2 成立 → `POST`。そうでなく `isPublic` → `VIEW`。そうでなく該当スコープで 3/4 成立 → `VIEW`。いずれも不成立ならマップに含めない。
 - Gate は #4643 でマージ済みのため、上記の追加は本設計の実装 PR に含める。**不変条件**: 全 (scope, kind) について、このメソッドの結果は `requireViewResolvingLevel` の戻り値（例外になるものはマップ不在）と一致する。AC-P20・AC-P34 で固定する。
 - 件数: ページングせず全件を返す。上限は `2 + 2×D`（D ≤ 大会の部門数。確定事項 5）。
