@@ -110,6 +110,9 @@ class AdminActionRequiredFacadeTest {
             assertThat(res.domains()).filteredOn(d -> "SHIFT_REQUEST".equals(d.domain()))
                     .extracting(AdminActionRequiredResponse.DomainSection::listRoute)
                     .containsExactly("/teams/dev-team/shifts");
+            assertThat(res.domains()).filteredOn(d -> "MATCHING".equals(d.domain()))
+                    .extracting(AdminActionRequiredResponse.DomainSection::listRoute)
+                    .containsExactly("/teams/dev-team/admin/matching?tab=received");
             verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
             verifyNoInteractions(paymentAdminQueryService);
 
@@ -147,6 +150,8 @@ class AdminActionRequiredFacadeTest {
 
             assertThat(res.domains()).extracting(AdminActionRequiredResponse.DomainSection::domain)
                     .containsExactly("PAYMENT");
+            assertThat(res.domains()).extracting(AdminActionRequiredResponse.DomainSection::listRoute)
+                    .containsExactly("/organizations/dev-org/payment-requests?status=UNSETTLED");
             assertThat(res.totalPending()).isEqualTo(4);
             verify(accessControlService).checkAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION");
             verifyNoInteractions(reservationAdminQueryService, shiftRequestAdminQueryService, matchingAdminQueryService);

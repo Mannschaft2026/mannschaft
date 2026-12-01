@@ -4,25 +4,18 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
-import com.mannschaft.app.recruitment.PenaltyLiftReason;
-import com.mannschaft.app.recruitment.RecruitmentScopeType;
-import com.mannschaft.app.recruitment.entity.RecruitmentPenaltySettingEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentUserPenaltyEntity;
-import com.mannschaft.app.recruitment.event.RecruitmentPenaltyLiftedNotificationEvent;
-import com.mannschaft.app.recruitment.repository.RecruitmentNoShowRecordRepository;
-import com.mannschaft.app.recruitment.repository.RecruitmentPenaltySettingRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentUserPenaltyRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -30,6 +23,8 @@ import java.util.List;
  *
  * <p>異議申立 REVOKED 反映などのため、アクティブペナルティの有効性を再判定する。
  * 閾値を下回った場合は DISPUTE_REVOKED として自動解除する。</p>
+ *
+ * <p>候補の走査はトランザクション外で行い、候補ごとの再確認とコミットは独立して行う。
  *
  * <p>ShedLock による分散ロックで多重起動を防止する。</p>
  *
@@ -60,9 +55,7 @@ public class RecruitmentPenaltyRecomputeBatch {
     private static final int MAX_PAGES = 200;
 
     private final RecruitmentUserPenaltyRepository penaltyRepository;
-    private final RecruitmentPenaltySettingRepository settingRepository;
-    private final RecruitmentNoShowRecordRepository noShowRepository;
-    private final ApplicationEventPublisher eventPublisher;
+    private final RecruitmentPenaltyRecomputeService recomputeService;
 
     /**
      * 毎日 04:00 JST (= 19:00 UTC) に実行。
@@ -73,9 +66,9 @@ public class RecruitmentPenaltyRecomputeBatch {
     @BatchEndpoint(name = "recruitment-penalty-recompute-daily", description = "募集ペナルティの有効性を毎日 04:00 に再判定する")
     @Scheduled(cron = "0 0 19 * * *")
     @SchedulerLock(name = "recruitment-penalty-recompute-batch", lockAtMostFor = "50m", lockAtLeastFor = "5m")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void recomputePenalties() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE);
         int revoked = 0;
         int scanned = 0;
         long cursor = 0L;
@@ -88,41 +81,11 @@ public class RecruitmentPenaltyRecomputeBatch {
                 break;
             }
 
-            List<RecruitmentUserPenaltyEntity> toLift = new ArrayList<>();
             for (RecruitmentUserPenaltyEntity penalty : chunk) {
                 scanned++;
-
-                // ペナルティ設定を取得
-                RecruitmentPenaltySettingEntity setting = settingRepository
-                        .findById(penalty.getTriggeredBySettingId())
-                        .orElse(null);
-                if (setting == null || !setting.isEnabled()) {
-                    toLift.add(penalty);
-                    continue;
+                if (recomputeService.recompute(penalty.getId(), penalty.getUserId())) {
+                    revoked++;
                 }
-
-                // 集計期間内の有効 NO_SHOW 件数を再計算
-                long currentCount = noShowRepository.countConfirmedNoShowsForPenalty(
-                        penalty.getUserId(), setting.getThresholdPeriodDays(),
-                        penalty.getScopeType() == RecruitmentScopeType.GLOBAL,
-                        setting.getScopeType().name(), setting.getScopeId());
-
-                if (currentCount < setting.getThresholdCount()) {
-                    toLift.add(penalty);
-                }
-            }
-
-            for (RecruitmentUserPenaltyEntity penalty : toLift) {
-                if (penaltyRepository.liftUnliftedPenalty(
-                        penalty.getId(), LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE),
-                        PenaltyLiftReason.DISPUTE_REVOKED) == 0) {
-                    continue;
-                }
-
-                revoked++;
-                eventPublisher.publishEvent(new RecruitmentPenaltyLiftedNotificationEvent(
-                        penalty.getId(), penalty.getUserId(), penalty.getScopeType(), penalty.getScopeId(),
-                        PenaltyLiftReason.DISPUTE_REVOKED));
             }
 
             // カーソルを直前チャンクの最終 id まで前進させる（キーセットページング）

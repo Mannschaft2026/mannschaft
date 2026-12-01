@@ -342,7 +342,11 @@ public class NotificationService {
         // fail-soft: ReferenceType に対応しない sourceType (例: MEMBER_PAYMENT)
         // や、sourceId が null の通知は visibility 判定対象外として通過させる。
         // これにより既存の Resolver 未配備 sourceType を破壊しない。
-        if (!isAccessible(sourceType, sourceId, userId)) {
+        boolean accessible = RecruitmentWaiverNotificationSourceGuard.applies(notificationType, sourceType)
+                ? RecruitmentWaiverNotificationSourceGuard.canView(visibilityChecker, notificationType,
+                        sourceType, sourceId, userId, scopeType, scopeId, actionUrl)
+                : isAccessible(sourceType, sourceId, userId);
+        if (!accessible) {
             log.warn("通知作成スキップ (visibility deny): userId={}, type={}, sourceType={}, sourceId={}",
                     userId, notificationType, sourceType, sourceId);
             return null;
@@ -400,6 +404,7 @@ public class NotificationService {
      * @param actionUrl        アクションURL
      * @param actorId          実行者ID
      * @return 作成された通知エンティティ（常に非 null。visibility deny によるスキップは発生しない）
+     * @throws IllegalArgumentException 確定原本の照合が必須の募集免除通知をこの入口に渡した場合
      */
     @Transactional
     public NotificationEntity createNotificationPreAuthorized(
@@ -408,6 +413,9 @@ public class NotificationService {
             String sourceType, Long sourceId,
             NotificationScopeType scopeType, Long scopeId,
             String actionUrl, Long actorId) {
+        if (RecruitmentWaiverNotificationSourceGuard.applies(notificationType, sourceType)) {
+            throw new IllegalArgumentException("募集免除の通知には原本を照合する作成入口が必要です");
+        }
         // 配信母集団で事前認可済みのため Phase F の isAccessible(canView) 二重判定はスキップする。
         NotificationEntity entity = NotificationEntity.builder()
                 .userId(userId)

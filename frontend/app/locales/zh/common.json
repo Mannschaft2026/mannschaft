@@ -2978,6 +2978,7 @@
       "empty": "还没有页面",
       "titleLabel": "标题",
       "slugLabel": "URL 别名",
+      "slugHint": "保存此页面需要填写 URL 别名。",
       "yearLabel": "适用年度",
       "visibilityLabel": "公开范围",
       "visibilityPublic": "完全公开",
@@ -3345,6 +3346,10 @@
     "supporter_label": "向支持者显示{feature}",
     "save_success": "显示设置已保存",
     "nav": "导航"
+  },
+  "integrationSettings": {
+    "lineSubtitle": "配置 LINE Messaging API 集成",
+    "snsSubtitle": "管理 Instagram 和 X 动态集成"
   },
   "secret_token": {
     "issued_dialog": {

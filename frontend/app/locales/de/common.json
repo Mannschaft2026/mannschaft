@@ -2978,6 +2978,7 @@
       "empty": "Noch keine Seiten vorhanden",
       "titleLabel": "Titel",
       "slugLabel": "URL-Slug",
+      "slugHint": "Zum Speichern dieser Seite ist ein URL-Slug erforderlich.",
       "yearLabel": "Bezugsjahr",
       "visibilityLabel": "Sichtbarkeit",
       "visibilityPublic": "Öffentlich",
@@ -3345,6 +3346,10 @@
     "supporter_label": "{feature} für Unterstützer anzeigen",
     "save_success": "Sichtbarkeit gespeichert",
     "nav": "Navigation"
+  },
+  "integrationSettings": {
+    "lineSubtitle": "Integration mit der LINE Messaging API konfigurieren",
+    "snsSubtitle": "Feed-Integrationen für Instagram und X verwalten"
   },
   "secret_token": {
     "issued_dialog": {
