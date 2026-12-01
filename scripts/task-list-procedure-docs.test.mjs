@@ -130,3 +130,18 @@ test('再検分 P3-3: 索引は前文（規約）の編集は可・CMP 行は置
   }
   for (const path of ['CLAUDE.md', 'docs/task-list.md']) assert.match(read(path), /前文[^。]*編集(?:して)?(?:よい|可)/, path);
 });
+
+
+test('3回目の検分 C: 直し方の順番は「差分を保存 → 月別ファイルを main に戻す（新設は git rm）→ 保存した差分を add / update で申告化」', () => {
+  for (const path of ['CLAUDE.md', 'docs/task-list.md', 'docs/development/merge_queue_operations.md', 'docs/development/stalled-worktrees.md']) {
+    const line = read(path).split('\n').find((l) => /git diff origin\/main/.test(l));
+    assert.ok(line, path);
+    // 直し方の文（「直接編集してしまったときの直し方」以降）の中で、各手順が出てくる順番を確かめる
+    const from = line.indexOf('直接編集してしまったときの直し方');
+    assert.ok(from >= 0, path);
+    const recover = line.slice(from);
+    const pos = ['git diff origin/main', 'git checkout origin/main --', 'git rm', 'task-list-ledger.mjs add'].map((s) => recover.indexOf(s));
+    assert.ok(pos.every((p) => p >= 0), path + ': ' + pos.join(','));
+    assert.deepEqual([...pos].sort((a, b) => a - b), pos, path + ' の順番: ' + pos.join(','));
+  }
+});

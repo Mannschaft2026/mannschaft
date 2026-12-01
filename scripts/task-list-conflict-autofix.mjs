@@ -103,6 +103,7 @@ export function selectCandidates(prs) {
     if (pr.isCrossRepository) { skip('fork の PR（head が別リポジトリ）'); continue; }
     if ((pr.labels?.nodes ?? []).some((l) => l.name === OPT_OUT_LABEL)) { skip(OPT_OUT_LABEL + ' ラベル付き'); continue; }
     if (LEDGER_BOT_LOGINS.has(pr.author?.login)) { skip('台帳 bot の PR（畳み込み PR は bot 自身が作り直す）'); continue; }
+    if (pr.isInMergeQueue) { skip('merge queue に入っている（queue 中の PR は触らない）'); continue; }
     if (pr.mergeable !== 'CONFLICTING') {
       if (touchesLedgerFiles(pr)) { candidates.push({ ...pr, autofixTrigger: TRIGGER_LEDGER_EDIT }); continue; }
       skip('mergeable=' + pr.mergeable);
@@ -338,6 +339,12 @@ export async function processPullRequest(pr, deps) {
     return r.ok ? null : r.error;
   };
 
+  // merge queue に入っている PR は触らない（選定でも除くが、念のため git・gh を呼ぶ前に止める）
+  if (pr.isInMergeQueue) {
+    log(tag + ': スキップ（merge queue に入っている）');
+    return { outcome: 'skip-in-merge-queue' };
+  }
+
   // 暴走防止
   const fixes = countRecentFixes(pr, now, { botEmail });
   if (fixes >= MAX_FIXES_PER_DAY) {
@@ -441,6 +448,19 @@ export async function processPullRequest(pr, deps) {
       ? '台帳の直接編集（行の追加 ' + merged.ported.added.length + ' 件・更新 ' + merged.ported.updated.length + ' 件）を変更申告へ自動移植し、月別ファイル・索引を main の内容に戻した（task-list-conflict-autofix の planChangePort）。\n\n'
       : '台帳 ' + LEDGER_PATH + ' の末尾追記衝突を merge=union で自動解消した（task-list-conflict-autofix）。\n\n') + FIX_COMMIT_TRAILER;
   const mergeCommit = gitOps.commitMerge(merged.tree, headOid, mainOid, message);
+  // 申告へ変換する PR が auto-merge を予約済みなら、push の前に予約を解除し、解除を確かめてから push する（変換結果を作者が確かめる前に
+  // 予約のまま queue へ入らないように）。解除できない・確かめられないときは push しない。
+  let disabledReservation = false;
+  if (merged.ported && pr.autoMergeRequest != null) {
+    const disabled = ghOps.disableAutoMerge ? ghOps.disableAutoMerge(pr) : { ok: false, error: 'disableAutoMerge が無い' };
+    const state = disabled.ok && ghOps.autoMergeEnabled ? ghOps.autoMergeEnabled(pr) : null;
+    if (!disabled.ok || state !== false) {
+      const reason = !disabled.ok ? 'auto-merge 予約の解除に失敗: ' + disabled.error : (state === true ? '解除後も auto-merge 予約が残っている' : 'auto-merge 予約の状態を確かめられない');
+      log(tag + ': push しない（' + reason + '）');
+      return { outcome: 'skip-automerge-disable-failed', reason };
+    }
+    disabledReservation = true;
+  }
   // 取得時の head を lease にして push する（作者の巻き戻し・ブランチ削除・先行 push のどれでも拒否される）
   const pushed = gitOps.push(mergeCommit, pr.headRefName, headOid);
   if (!pushed.ok) {
@@ -448,8 +468,8 @@ export async function processPullRequest(pr, deps) {
       log(tag + ': スキップ（App に workflows 権限が無く、workflow を変える merge を push できない: ' + pushed.reason + '）');
       return { outcome: 'skip-workflow-permission', reason: pushed.reason };
     }
-    log(tag + ': push 拒否（' + pushed.reason + '）。次回に回す');
-    return { outcome: 'skip-push-rejected', reason: pushed.reason };
+    log(tag + ': push 拒否（' + pushed.reason + '）。次回に回す' + (disabledReservation ? '（変換前の auto-merge 予約は解除済み）' : ''));
+    return { outcome: 'skip-push-rejected', reason: pushed.reason, ...(disabledReservation ? { reservationDisabled: true } : {}) };
   }
   log(tag + ': push 済み ' + mergeCommit);
 
@@ -457,7 +477,8 @@ export async function processPullRequest(pr, deps) {
   let outcome = 'fixed';
   if (!reReserve) {
     autoMergeNote = merged.ported
-      ? '台帳を申告へ変換したため auto-merge は予約していません。変換結果（申告と月別ファイルの差し戻し）を確かめてから `gh pr merge ' + pr.number + ' --squash` で予約してください。'
+      ? (disabledReservation ? '台帳を申告へ変換するため、push の前に変換前の auto-merge 予約を解除しました（予約し直していません）。' : '台帳を申告へ変換したため auto-merge は予約していません。')
+        + '変換結果（申告と月別ファイルの差し戻し）を確かめてから `gh pr merge ' + pr.number + ' --squash` で予約してください。'
       : 'auto-merge は予約していません（マージ待ちの意思が分からない PR のため）。';
   } else if (pr.autoMergeRequest == null) {
     let result = { ok: false, error: '未実行' };
@@ -633,12 +654,14 @@ export function createGitOps({ git }) {
 }
 
 const PR_QUERY = 'query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,baseRefName:"main",first:50,after:$cursor){pageInfo{hasNextPage endCursor} nodes{'
-  + 'id number baseRefName headRefName headRefOid isCrossRepository mergeable author{login} files(first:100){totalCount nodes{path}} '
+  + 'id number baseRefName headRefName headRefOid isCrossRepository isInMergeQueue mergeable author{login} files(first:100){totalCount nodes{path}} '
   + 'labels(first:30){nodes{name}} autoMergeRequest{enabledAt} '
   + 'timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt}}} '
   + 'commits(last:100){nodes{commit{oid message committedDate author{email} committer{email}}}}}}}}';
 const ENABLE_AUTO_MERGE = 'mutation($id:ID!,$oid:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH,expectedHeadOid:$oid}){pullRequest{number autoMergeRequest{enabledAt}}}}';
 const HEAD_OID = 'query($id:ID!){node(id:$id){... on PullRequest{headRefOid}}}';
+const DISABLE_AUTO_MERGE = 'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{number autoMergeRequest{enabledAt}}}}';
+const AUTO_MERGE_STATE = 'query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt}}}}';
 
 export function createGhOps({ repo }) {
   const [owner, name] = repo.split('/');
@@ -669,6 +692,23 @@ export function createGhOps({ repo }) {
     comment(number, body) {
       const r = gh(['api', '-X', 'POST', 'repos/' + repo + '/issues/' + number + '/comments', '--input', '-'], JSON.stringify({ body }));
       return r.code === 0 ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim() || 'exit ' + r.code };
+    },
+    /** auto-merge 予約を解除する。失敗は { ok: false, error }。 */
+    disableAutoMerge(pr) {
+      const r = gh(['api', 'graphql', '-f', 'query=' + DISABLE_AUTO_MERGE, '-f', 'id=' + pr.id]);
+      return r.code === 0 ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim() || 'exit ' + r.code };
+    },
+    /** auto-merge 予約が今あるか（true / false）。取得できなければ null。 */
+    autoMergeEnabled(pr) {
+      const r = gh(['api', 'graphql', '-f', 'query=' + AUTO_MERGE_STATE, '-f', 'id=' + pr.id]);
+      if (r.code !== 0) return null;
+      try {
+        const node = JSON.parse(r.stdout).data?.node;
+        if (!node || !('autoMergeRequest' in node)) return null;
+        return node.autoMergeRequest != null;
+      } catch {
+        return null;
+      }
     },
     enableAutoMerge(pr, expectedHeadOid) {
       const r = gh(['api', 'graphql', '-f', 'query=' + ENABLE_AUTO_MERGE, '-f', 'id=' + pr.id, '-f', 'oid=' + expectedHeadOid]);

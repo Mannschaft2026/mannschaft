@@ -1206,3 +1206,64 @@ for (const [label, interfere] of [
     } finally { repos.cleanup(); }
   });
 }
+
+
+// ---------------------------------------------------------------------------
+// 3回目の検分 B: 変換前から auto-merge 予約済みの旧手順 PR は、push の前に予約を解除し、解除を確かめられなければ push しない。queue 中は触らない
+// ---------------------------------------------------------------------------
+
+function reservedEnv(repos, { disable = { ok: true }, stillEnabled = false } = {}) {
+  const env = portEnv2(repos);
+  env.order = [];
+  env.deps.ghOps.disableAutoMerge = (p) => { env.order.push('disable'); return disable; };
+  env.deps.ghOps.autoMergeEnabled = (p) => { env.order.push('state'); return stillEnabled; };
+  const realPush = env.ops.push;
+  env.deps.gitOps = { ...env.ops, push: (...args) => { env.order.push('push'); return realPush(...args); } };
+  return env;
+}
+const reservedSetup = () => setupReposFiles({
+  base: splitBase,
+  feature: { 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了'), row('CMP-261124-0002', 'P2 実装中')) },
+  main: { 'README.md': 'main\n' },
+});
+
+test('3回目の検分 B: 予約済みの旧手順 PR は push の前に予約を解除して確かめ、push 後に予約し直さない', async () => {
+  const repos = reservedSetup();
+  try {
+    const env = reservedEnv(repos);
+    const [candidate] = selectCandidates([ledgerEditPr(repos, { autoMergeRequest: { enabledAt: '2026-11-24T00:00:00Z' } })]).candidates;
+    const result = await processPullRequest(candidate, env.deps);
+    assert.equal(result.outcome, 'fixed', JSON.stringify(result));
+    assert.deepEqual(env.order, ['disable', 'state', 'push']);
+    assert.deepEqual(env.autoMergeCalls, [], '予約は0回');
+    assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), result.mergeCommit);
+    const comment = env.comments.find((b) => b.includes(FIX_MARKER));
+    assert.match(comment, /予約を解除しました/);
+    assert.doesNotMatch(comment, /予約済みのまま/);
+  } finally { repos.cleanup(); }
+});
+
+for (const [label, opts] of [['解除が失敗した', { disable: { ok: false, error: 'boom' } }], ['解除後も予約が残っている（確かめられない）', { stillEnabled: true }], ['予約の状態を取得できない', { stillEnabled: null }]]) {
+  test('3回目の検分 B: ' + label + 'ときは push しない', async () => {
+    const repos = reservedSetup();
+    try {
+      const env = reservedEnv(repos, opts);
+      const [candidate] = selectCandidates([ledgerEditPr(repos, { autoMergeRequest: { enabledAt: '2026-11-24T00:00:00Z' } })]).candidates;
+      const result = await processPullRequest(candidate, env.deps);
+      assert.equal(result.outcome, 'skip-automerge-disable-failed', JSON.stringify(result));
+      assert.ok(!env.order.includes('push'));
+      assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
+    } finally { repos.cleanup(); }
+  });
+}
+
+test('3回目の検分 B: merge queue に入っている PR は選ばず、渡されても触らない（git も gh も呼ばない）', async () => {
+  const queued = pr({ number: 9, mergeable: 'MERGEABLE', isInMergeQueue: true, autoMergeRequest: { enabledAt: 'x' }, author: { login: 'someone' }, files: { totalCount: 1, nodes: [{ path: 'docs/task-list/2026-11.md' }] } });
+  const { candidates, skipped } = selectCandidates([queued]);
+  assert.equal(candidates.length, 0);
+  assert.match(skipped[0].reason, /merge queue/);
+  const env = mockEnv();
+  const result = await processPullRequest({ ...queued, autofixTrigger: 'ledger-edit' }, env.deps);
+  assert.equal(result.outcome, 'skip-in-merge-queue');
+  assert.deepEqual(env.calls, []);
+});

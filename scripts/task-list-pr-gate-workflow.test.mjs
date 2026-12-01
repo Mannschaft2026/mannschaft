@@ -57,41 +57,40 @@ test('AC-1/2: ジョブは1つで、名前は必須チェック名 "Task-List PR
   assert.doesNotMatch(jobs, /^    permissions:/m, '権限は workflow 単位の contents: read だけにする');
 });
 
-test('AC-12 / 再検分 P2-1: 権限は contents: read と（作者を引くための）pull-requests: read だけ、concurrency は github.ref ベース', () => {
-  assert.equal(topLevelBlock(mergeGroupWorkflow, 'permissions'), '  contents: read\n  pull-requests: read\n');
+test('AC-12 / 3回目の検分 A: 権限は contents: read のみ（作者検査は撤去）、concurrency は github.ref ベース', () => {
+  assert.equal(topLevelBlock(mergeGroupWorkflow, 'permissions'), '  contents: read\n');
+  assert.doesNotMatch(mergeGroupWorkflow, /github-script|checkMergeGroupAuthors|pull-requests:/);
   assert.match(topLevelBlock(mergeGroupWorkflow, 'concurrency'), /^  group: \S*\$\{\{ github\.ref \}\}$/m);
 });
 
-test('AC-12: 検査器は base_sha から直下へ、台帳だけを head_sha から別ディレクトリへ取得する', () => {
+test('AC-12 / 3回目の検分 A: 検査器は確定した main の先端（base_ref）から直下へ、台帳は base_sha と head_sha から別ディレクトリへ取得する', () => {
   const all = steps(mergeGroupWorkflow);
   for (const step of all) assert.equal(step.if, null, 'step 単位の if は不要: ' + step.name);
   const checkouts = all.filter((step) => /^actions\/checkout@/.test(step.uses ?? ''));
-  assert.equal(checkouts.length, 2);
+  assert.equal(checkouts.length, 3);
   const rootCheckouts = checkouts.filter((step) => step.path === null);
-  assert.equal(rootCheckouts.length, 1, 'ワークスペース直下へ checkout するのは信頼 base の1回だけ');
-  assert.match(rootCheckouts[0].ref, /^\$\{\{ github\.event\.merge_group\.base_sha \}\}$/);
-  const head = checkouts.find((step) => /merge_group\.head_sha/.test(step.ref ?? ''));
-  assert.ok(head, 'head_sha の取得が無い');
-  assert.notEqual(head.path, null, 'head_sha をワークスペース直下へ checkout してはならない');
-  // CMP-261124-1222 AC-6: 新配置の月別ファイル（docs/task-list/）と索引の両方を取得する
-  assert.match(head.block, /sparse-checkout: \|\n\s+docs\/task-list\.md\n\s+docs\/task-list\/\n/);
-  assert.match(head.block, /sparse-checkout-cone-mode: false/);
+  assert.equal(rootCheckouts.length, 1, 'ワークスペース直下へ checkout するのは検査器（main の先端）の1回だけ');
+  assert.match(rootCheckouts[0].ref, /^\$\{\{ github\.event\.merge_group\.base_ref \}\}$/, '未マージの先行 PR を含みうる base_sha ではなく、確定した main の先端から検査器を読む');
+  for (const [key, path] of [['base_sha', '.merge-group-base'], ['head_sha', '.merge-group-head']]) {
+    const data = checkouts.find((step) => new RegExp('merge_group\\.' + key).test(step.ref ?? ''));
+    assert.ok(data, key + ' の取得が無い');
+    assert.equal(data.path, path, key + ' はワークスペース直下へ checkout しない');
+    // CMP-261124-1222 AC-6: 新配置の月別ファイル（docs/task-list/）と索引の両方を取得する（検査コードは取らない）
+    assert.match(data.block, /sparse-checkout: \|\n\s+docs\/task-list\.md\n\s+docs\/task-list\/\n/);
+    assert.match(data.block, /sparse-checkout-cone-mode: false/);
+    assert.ok(checkouts.indexOf(rootCheckouts[0]) < checkouts.indexOf(data), '検査器を先に checkout する');
+  }
   for (const step of checkouts) assert.match(step.block, /persist-credentials: false/);
-  assert.ok(checkouts.indexOf(rootCheckouts[0]) < checkouts.indexOf(head), 'base を先に checkout してから head を別ディレクトリへ取得する');
   const run = all.find((step) => /node scripts\/task-list-structure-check\.mjs/.test(step.block));
   assert.ok(run, '検査器を実行していない');
-  assert.ok(run.block.includes('node scripts/task-list-structure-check.mjs ' + head.path + '/docs/task-list.md'), '検査対象は head から取得した台帳、検査器は base 側');
-  // github-script は作者検査の1ステップだけで、信頼 base の scripts/task-list-pr-gate.mjs を呼ぶだけ（PR 本文・title の検査はしない）
-  const scripts = all.filter((step) => /github-script/.test(step.uses ?? ''));
-  assert.equal(scripts.length, 1, 'github-script は作者検査の1つだけ');
-  assert.match(scripts[0].block, /checkMergeGroupAuthors/);
-  assert.doesNotMatch(scripts[0].block, /\.title|\.body|pull_request\b/, 'merge_group 経路で PR 本文検査を行わない');
+  assert.ok(run.block.includes('node scripts/task-list-structure-check.mjs .merge-group-head/docs/task-list.md --base .merge-group-base'), run.block);
+  assert.doesNotMatch(topLevelBlock(mergeGroupWorkflow, 'jobs'), /github-script|pull_request/, 'merge_group 経路で PR 本文・作者の検査を行わない');
 });
 
 test('CMP-261124-1222 ④: merge_group 経路は構造検査に加え、base_sha（ワークスペース直下）と group head で申告の連鎖・等式を検査する', () => {
   const run = steps(mergeGroupWorkflow).find((step) => /node scripts\/task-list-structure-check\.mjs/.test(step.block));
   assert.ok(run, '検査器を実行していない');
-  assert.ok(run.block.includes('node scripts/task-list-structure-check.mjs .merge-group-head/docs/task-list.md --base .'), run.block);
+  assert.ok(run.block.includes('node scripts/task-list-structure-check.mjs .merge-group-head/docs/task-list.md --base .merge-group-base'), run.block);
 });
 
 test('AC-10: PR 側の task-list-pr-gate.yml は merge_group を持たず、pull_request_target 経路は従来どおり', () => {
@@ -426,9 +425,8 @@ test('AC-6 / P2-4（PR 側・人・施行後）: 月別ファイルの直接編�
 
 // ---------------------------------------------------------------------------
 // AC-6 の表（施行後）: 違反種別 × PR 側 / merge_group 側 × 人 / bot の各セルを独立に試す。
-// merge_group 側（再検分 P2-1）: 等式・連鎖の検査（作者に依らない）に加え、group に入った各 PR の作者を pulls.get で引き、
-// 月別ファイルを変える PR の作者が台帳 bot でなければ赤にする（施行前の古いゲートで緑になった PR が head を変えずに queue へ入る経路を塞ぐ）。
-// よって merge_group 側の期待は PR 側と同じ（人は全セル赤、bot は正しい畳み込みだけ緑）。
+// merge_group 側（3回目の検分 A・殿の判断）: 作者は見ず、等式・連鎖だけで判定する（人／bot 共通）。行の中身を変える直接編集は等式で赤、
+// 人の申告削除は PR 側で赤。merge_group で作者を見ないと通るのは行の並べ替え・前文の編集だけで、行順は意味を持たない（P1-2）ため無害。
 // ---------------------------------------------------------------------------
 
 const AC6_CHANGE = chName(T, '20261127T010000Z');
@@ -438,41 +436,9 @@ const AC6_CELLS = [
   ['申告の改変', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, C0, T) }), 'red', 'red', 'red', /change-modified/],
   ['畳み込みでない申告の削除', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([A0]), 'red', 'red', 'red', /change-deleted/],
   ['不正な畳み込み（申告を消し、月別へ別の内容を書く）', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([C0]), 'red', 'red', 'red', /change-deleted/],
-  ['正しい畳み込み', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([B0]), 'red', 'green', 'green', /change-deleted/],
+  ['正しい畳み込み（人は PR 側で赤）', ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([B0]), 'red', 'green', 'green', /change-deleted/],
   ['実効台帳が変わらない月別編集（行の並べ替え）', ledgerFiles([R(P, '完了'), A0]), ledgerFiles([A0, R(P, '完了')]), 'red', 'green', 'green', /direct-edit/],
 ];
-
-/** merge_group workflow の作者検査ステップ（github-script）を、GitHub API のモックで実際に走らせる。 */
-async function runMergeGroupAuthorStep({ author, files, prNumber = 77 }) {
-  const block = steps(mergeGroupWorkflow).find((step) => /github-script/.test(step.uses ?? '')).block;
-  const lines = block.split('\n');
-  const start = lines.findIndex((line) => line === '          script: |');
-  const body = [];
-  for (const line of lines.slice(start + 1)) { if (line.trim() !== '' && !line.startsWith('            ')) break; body.push(line.slice(12)); }
-  const failed = [];
-  const infos = [];
-  const head = 'h'.repeat(40);
-  const github = {
-    paginate: async (fn, params) => (await fn(params)).data,
-    rest: {
-      repos: { compareCommitsWithBasehead: async () => ({ data: { total_commits: 1, commits: [{ sha: head, commit: { message: '件名 (#' + prNumber + ')' } }] } }) },
-      pulls: {
-        get: async () => ({ data: { number: prNumber, user: author, changed_files: files.length } }),
-        listFiles: async () => ({ data: files.map((filename) => ({ filename, status: 'modified' })) }),
-      },
-    },
-  };
-  const context = { repo: { owner: 'o', repo: 'r' }, payload: { merge_group: { base_sha: 'b'.repeat(40), head_sha: head, head_ref: 'refs/heads/gh-readonly-queue/main/pr-' + prNumber + '-' + 'c'.repeat(40) } } };
-  const core = { info: (m) => infos.push(m), notice: (m) => infos.push(m), warning: (m) => infos.push(m), error: (m) => failed.push(m), setFailed: (m) => failed.push(m) };
-  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
-  const previous = process.cwd();
-  process.chdir(repoRoot);
-  try {
-    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
-    await new AsyncFunction('github', 'context', 'core', 'require', body.join('\n'))(github, context, core, createRequire(import.meta.url));
-  } finally { process.chdir(previous); }
-  return { failed, infos };
-}
 
 for (const [kind, baseFiles, headFiles, human, bot, , marker] of AC6_CELLS) {
   for (const [who, author, expected] of [['人', { login: 'someone', type: 'User' }, human], ['bot', BOT, bot]]) {
@@ -488,42 +454,73 @@ for (const [kind, baseFiles, headFiles, human, bot, , marker] of AC6_CELLS) {
   }
 }
 
-/** merge_group workflow の検査コマンドを、一時ワークスペース（直下＝信頼 base、.merge-group-head＝group head）で実際に走らせる。 */
-function runMergeGroupCheck(baseFiles, headFiles) {
+/**
+ * merge_group workflow の検査コマンドを一時ワークスペースで実際に走らせる。検査器は checkerRoot（既定はこの作業木＝新しい検査器）の
+ * scripts/ から読み、データは .merge-group-base（base_sha の台帳）と .merge-group-head（group head の台帳）に置く。
+ */
+function runMergeGroupCheck(baseFiles, headFiles, { checkerRoot = fileURLToPath(new URL('../', import.meta.url)) } = {}) {
   const run = steps(mergeGroupWorkflow).find((step) => /node scripts\/task-list-structure-check\.mjs/.test(step.block));
   const command = run.block.match(/node (scripts\/task-list-structure-check\.mjs [^\n]+)/)[1].trim().split(/\s+/);
   const workspace = mkdtempSync(join(tmpdir(), 'task-list-mg-'));
   try {
-    for (const [p, c] of Object.entries(baseFiles)) { mkdirSync(dirname(join(workspace, p)), { recursive: true }); writeFileSync(join(workspace, p), c); }
-    for (const [p, c] of Object.entries(headFiles)) { const full = join(workspace, '.merge-group-head', p); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, c); }
-    const script = fileURLToPath(new URL('../' + command[0], import.meta.url));
-    return spawnSync(process.execPath, [script, ...command.slice(1)], { cwd: workspace, encoding: 'utf8' });
+    for (const [dir, files] of [['.merge-group-base', baseFiles], ['.merge-group-head', headFiles]]) {
+      for (const [p, c] of Object.entries(files)) { const full = join(workspace, dir, p); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, c); }
+    }
+    return spawnSync(process.execPath, [join(checkerRoot, command[0]), ...command.slice(1)], { cwd: workspace, encoding: 'utf8' });
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
 }
 
-for (const [kind, baseFiles, headFiles, human, bot] of AC6_CELLS) {
-  for (const [who, author, expected] of [['人', { login: 'someone', type: 'User' }, human], ['bot', BOT, bot]]) {
-    test('AC-6 表（merge_group 側・' + who + '）: ' + kind + ' は' + (expected === 'red' ? '赤' : '緑') + '（等式・連鎖の検査＋作者検査の両ステップ）', async () => {
-      const r = runMergeGroupCheck(baseFiles, headFiles);
-      const prFiles = [...new Set([...Object.keys(baseFiles), ...Object.keys(headFiles)].filter((p) => baseFiles[p] !== headFiles[p]))];
-      const authors = await runMergeGroupAuthorStep({ author, files: prFiles });
-      const red = r.status !== 0 || authors.failed.length > 0;
-      assert.equal(red, expected === 'red', r.stdout + r.stderr + authors.failed.join('\n'));
-      if (expected === 'green') assert.doesNotMatch(r.stdout + r.stderr, /direct-edit/);
-    });
-  }
+for (const [kind, baseFiles, headFiles, , , expected, marker] of AC6_CELLS) {
+  test('AC-6 表（merge_group 側・人／bot 共通）: ' + kind + ' は' + (expected === 'red' ? '赤' : '緑') + '（作者は見ず、等式・連鎖だけで判定）', () => {
+    const r = runMergeGroupCheck(baseFiles, headFiles);
+    if (expected === 'red') {
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, marker);
+    } else {
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.doesNotMatch(r.stdout + r.stderr, /direct-edit/);
+    }
+  });
 }
 
-test('再検分 P2-1（merge_group 側）: 施行前のゲートで緑になった人の並べ替え PR（等式は成立）も、作者検査で赤', async () => {
-  const baseFiles = ledgerFiles([R(P, '完了'), A0]);
-  const headFiles = ledgerFiles([A0, R(P, '完了')]);
-  assert.equal(runMergeGroupCheck(baseFiles, headFiles).status, 0, '等式・連鎖だけでは通ってしまう（作者検査が要る理由）');
-  const { failed } = await runMergeGroupAuthorStep({ author: { login: 'someone', type: 'User' }, files: ['docs/task-list/2026-11.md'] });
-  assert.ok(failed.some((m) => /someone/.test(m) && /#77/.test(m)), failed.join('\n'));
-  const bot = await runMergeGroupAuthorStep({ author: BOT, files: ['docs/task-list/2026-11.md'] });
-  assert.deepEqual(bot.failed, []);
+test('3回目の検分 A: merge_group では人の並べ替えは緑・行の追加/更新の直接編集は赤・申告削除を伴う正しい畳み込み形（人）は PR 側で赤済み', async () => {
+  // 行の並べ替え（行順は意味を持たない P1-2）は merge_group では緑（作者を見ないので人でも通るが無害）
+  assert.equal(runMergeGroupCheck(ledgerFiles([R(P, '完了'), A0]), ledgerFiles([A0, R(P, '完了')])).status, 0);
+  // 行の更新・追加の直接編集は merge_group でも赤
+  const upd = runMergeGroupCheck(ledgerFiles([A0]), ledgerFiles([B0]));
+  assert.equal(upd.status, 1);
+  assert.match(upd.stderr, /direct-edit/);
+  const added = runMergeGroupCheck(ledgerFiles([A0]), ledgerFiles([A0, R('CMP-261128-0100', 'P3 未着手')]));
+  assert.equal(added.status, 1);
+  assert.match(added.stderr, /direct-edit/);
+  // 人の「正しい畳み込み形」（申告を消して月別へ反映）は merge_group では緑だが、PR 側で作者が bot でないので赤（queue に入らない）
+  const base = ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) });
+  const head = ledgerFiles([B0]);
+  assert.equal(runMergeGroupCheck(base, head).status, 0);
+  const { failed } = await runGate({ files: base, refs: { head }, prFiles: docsOnly(AC6_CHANGE, 'docs/task-list/2026-11.md') });
+  assert.ok(failed.some((m) => /change-deleted/.test(m) && m.includes('mannschaft-ledger-bot[bot]')), failed.join('\n'));
+});
+
+test('3回目の検分 A（移行互換）: 新しい merge_group workflow は、段3 の関数を持たない旧 base の検査器（#5000 の世代）でも動く', (t) => {
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+  const candidates = ['origin/feature/cmp-261124-1222-ledger-change-gate', 'origin/main'];
+  const ref = candidates.find((r) => spawnSync('git', ['cat-file', '-e', r + ':scripts/task-list-structure-check.mjs'], { cwd: repoRoot }).status === 0
+    && spawnSync('git', ['grep', '-q', 'checkVirtualHead', r, '--', 'scripts/task-list-structure-check.mjs'], { cwd: repoRoot }).status === 0);
+  if (!ref) return t.skip('旧 base の検査器（--base 対応の task-list-structure-check.mjs）を持つ ref が手元に無い（浅い clone）');
+  const old = mkdtempSync(join(tmpdir(), 'task-list-old-checker-'));
+  try {
+    mkdirSync(join(old, 'scripts'), { recursive: true });
+    const listed = spawnSync('git', ['ls-tree', '--name-only', ref, 'scripts/'], { cwd: repoRoot, encoding: 'utf8' }).stdout.split('\n').filter((p) => /^scripts\/task-list-[^/]+\.mjs$/.test(p) && !p.endsWith('.test.mjs'));
+    for (const p of listed) writeFileSync(join(old, p), spawnSync('git', ['show', ref + ':' + p], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout);
+    // 申告の追加だけは緑、申告の改変は赤（旧検査器でも等式・連鎖は効く）
+    const ok = runMergeGroupCheck(ledgerFiles([A0]), ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), { checkerRoot: old });
+    assert.equal(ok.status, 0, ref + ': ' + ok.stdout + ok.stderr);
+    const bad = runMergeGroupCheck(ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, B0, T) }), ledgerFiles([A0], { [AC6_CHANGE]: chUpd(A0, C0, T) }), { checkerRoot: old });
+    assert.equal(bad.status, 1, ref + ': ' + bad.stdout + bad.stderr);
+    assert.match(bad.stderr, /change-modified/);
+  } finally { rmSync(old, { recursive: true, force: true }); }
 });
 
 test('AC-6（merge_group 側）: 申告の追加だけの group は緑（施行後も申告は通る）', () => {

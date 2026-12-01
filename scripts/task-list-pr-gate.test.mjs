@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { LEDGER_BOT_LOGIN, changedMonthFiles, checkMergeGroupAuthors, createGraphqlLedgerSource, evaluateLedgerChanges, isLedgerBotAuthor, prNumbersOfMergeGroup } from './task-list-pr-gate.mjs';
+import * as gateModule from './task-list-pr-gate.mjs';
+import { LEDGER_BOT_LOGIN, changedMonthFiles, createGraphqlLedgerSource, evaluateLedgerChanges, isLedgerBotAuthor } from './task-list-pr-gate.mjs';
 import { readLedger, ledgerRowMap } from './task-list-ledger.mjs';
 import { selectEvidencePaths, validateCompletionChanges } from './completion-evidence.mjs';
 import { memoryLedgerReader } from './test-support/task-list-split.mjs';
@@ -206,72 +207,8 @@ test('AC-9: 畳み込み（完了申告を月別へ移して申告を消す）�
 });
 
 
-// ---------------------------------------------------------------------------
-// 再検分 P2-1: merge_group でも PR の作者を引く（施行前の古いゲートで緑になった PR が head を変えずに queue へ入っても止める）
-// ---------------------------------------------------------------------------
-
-const MG = { base: 'b'.repeat(40), head: 'h'.repeat(40) };
-const mgRef = (n) => 'refs/heads/gh-readonly-queue/main/pr-' + n + '-' + 'c'.repeat(40);
-function fakeMergeGroupGithub({ commits, totalCommits = commits.length, pulls, failGet = false, failCompare = false }) {
-  const calls = { get: [], listFiles: [] };
-  return {
-    calls,
-    paginate: async (fn, params) => (await fn(params)).data,
-    rest: {
-      repos: { compareCommitsWithBasehead: async ({ basehead }) => {
-        if (failCompare) throw Object.assign(new Error('Server Error'), { status: 502 });
-        assert.equal(basehead, MG.base + '...' + MG.head);
-        return { data: { total_commits: totalCommits, commits: commits.map(([sha, message]) => ({ sha, commit: { message } })) } };
-      } },
-      pulls: {
-        get: async ({ pull_number }) => {
-          calls.get.push(pull_number);
-          if (failGet) throw Object.assign(new Error('Not Found'), { status: 404 });
-          const p = pulls[pull_number];
-          return { data: { number: pull_number, user: p.user, changed_files: p.files.length } };
-        },
-        listFiles: async ({ pull_number }) => { calls.listFiles.push(pull_number); return { data: pulls[pull_number].files.map((filename) => ({ filename, status: 'modified' })) }; },
-      },
-    },
-  };
-}
-const HUMAN = { login: 'someone', type: 'User' };
-const BOT_USER = { login: LEDGER_BOT_LOGIN, type: 'Bot' };
-
-test('再検分 P2-1: merge_group の PR 番号は各 commit の件名「(#N)」と head ref（gh-readonly-queue/main/pr-<N>-<sha>）から取る', () => {
-  const r = prNumbersOfMergeGroup({ headRef: mgRef(30), commits: [['1'.repeat(40), '機能 (#10)\n\n本文'], ['2'.repeat(40), '台帳 (#20)'], [MG.head, '件名に番号が無い']], headSha: MG.head });
-  assert.deepEqual(r, { numbers: [10, 20, 30], problems: [] });
-  const bad = prNumbersOfMergeGroup({ headRef: mgRef(30), commits: [['1'.repeat(40), '番号なし'], [MG.head, 'x (#30)']], headSha: MG.head });
-  assert.equal(bad.problems.length, 1);
-  assert.equal(prNumbersOfMergeGroup({ headRef: 'refs/heads/main', commits: [[MG.head, 'x']], headSha: MG.head }).problems.length, 1);
-});
-
-test('再検分 P2-1: merge_group で人の月別ファイル直接編集（行の並べ替え等を含む）の PR は赤、台帳 bot の畳み込み PR と月別を触らない PR は緑', async () => {
-  const human = fakeMergeGroupGithub({ commits: [['1'.repeat(40), '機能 (#10)'], [MG.head, '並べ替え (#11)']], pulls: { 10: { user: HUMAN, files: ['scripts/x.mjs', 'docs/task-list/changes/CMP-261124-1222--20261127T000000Z--000001.md'] }, 11: { user: HUMAN, files: ['docs/task-list/2026-11.md'] } } });
-  const red = await checkMergeGroupAuthors({ github: human, owner: 'o', repo: 'r', baseSha: MG.base, headSha: MG.head, headRef: mgRef(11) });
-  assert.equal(red.violations.length, 1, red.violations.join('\n'));
-  assert.match(red.violations[0], /#11/);
-  assert.match(red.violations[0], /someone/);
-  assert.match(red.violations[0], /task-list-ledger\.mjs add/);
-  const bot = fakeMergeGroupGithub({ commits: [[MG.head, '台帳の畳み込み (#12)']], pulls: { 12: { user: BOT_USER, files: ['docs/task-list/2026-11.md', 'docs/task-list/changes/CMP-261124-1222--20261127T000000Z--000001.md'] } } });
-  assert.deepEqual((await checkMergeGroupAuthors({ github: bot, owner: 'o', repo: 'r', baseSha: MG.base, headSha: MG.head, headRef: mgRef(12) })).violations, []);
-  // legacy.md も月別ファイルとして扱う。索引（docs/task-list.md）の前文の変更は作者を問わない
-  const legacy = fakeMergeGroupGithub({ commits: [[MG.head, 'x (#13)']], pulls: { 13: { user: HUMAN, files: ['docs/task-list/legacy.md'] } } });
-  assert.equal((await checkMergeGroupAuthors({ github: legacy, owner: 'o', repo: 'r', baseSha: MG.base, headSha: MG.head, headRef: mgRef(13) })).violations.length, 1);
-  const index = fakeMergeGroupGithub({ commits: [[MG.head, '規約 (#14)']], pulls: { 14: { user: HUMAN, files: ['docs/task-list.md'] } } });
-  assert.deepEqual((await checkMergeGroupAuthors({ github: index, owner: 'o', repo: 'r', baseSha: MG.base, headSha: MG.head, headRef: mgRef(14) })).violations, []);
-});
-
-test('再検分 P2-1: merge_group の作者・ファイルの取得失敗、commit 一覧の欠け、PR 番号を決められない commit は赤（不在・緑とは扱わない）', async () => {
-  const pulls = { 11: { user: HUMAN, files: ['scripts/x.mjs'] } };
-  const cases = [
-    fakeMergeGroupGithub({ commits: [[MG.head, 'x (#11)']], pulls, failGet: true }),
-    fakeMergeGroupGithub({ commits: [[MG.head, 'x (#11)']], pulls, failCompare: true }),
-    fakeMergeGroupGithub({ commits: [[MG.head, 'x (#11)']], totalCommits: 300, pulls }),
-    fakeMergeGroupGithub({ commits: [['1'.repeat(40), '番号なし'], [MG.head, 'x (#11)']], pulls }),
-  ];
-  for (const github of cases) {
-    const r = await checkMergeGroupAuthors({ github, owner: 'o', repo: 'r', baseSha: MG.base, headSha: MG.head, headRef: mgRef(11) });
-    assert.ok(r.violations.length > 0);
-  }
+test('3回目の検分 A: merge_group の作者検査（checkMergeGroupAuthors）は撤去した（PR 側の作者検査だけを残す）', () => {
+  assert.equal(gateModule.checkMergeGroupAuthors, undefined);
+  assert.equal(gateModule.prNumbersOfMergeGroup, undefined);
+  assert.equal(typeof gateModule.evaluateLedgerChanges, 'function');
 });

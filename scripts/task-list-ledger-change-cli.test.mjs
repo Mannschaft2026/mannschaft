@@ -299,3 +299,67 @@ test('検分 P2: 分岐点 A・main B・自分の申告 A→C は、古い作業
     assert.deepEqual(checkVirtualHead({ mergeBase: await at(mb), base: await at('origin/main'), head }).violations, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+
+test('3回目の検分 C: 直接編集の直し方（差分を保存→main にある月別ファイルを戻し新設した月別ファイルは git rm→保存した差分の行を add / update）を実際に流すと申告ができ、ゲート（仮想 head）が緑', async () => {
+  const { newFileSkeleton, splitTableRow: cellsOf } = await import('./task-list-ledger.mjs');
+  const { LEDGER_COLUMNS } = await import('./task-list-ledger-cli.mjs');
+  const root = makeRoot();
+  const saved = join(mkdtempSync(join(tmpdir(), 'ledger-recover-')), 'saved.diff');
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr);
+    return r.stdout;
+  };
+  const at = (ref) => readLedger(gitLedgerReader(ref, { cwd: root }), { requireRows: false });
+  try {
+    git('init', '-q', '-b', 'work');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'main');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    // 旧手順: 既存行の更新と、新しい月のファイルへの行追加を月別ファイルへ直接書いた
+    const updated = row(T, 'P2 実装中（直接編集）');
+    const added = row('CMP-261201-0100', 'P3 未着手');
+    writeFileSync(join(root, 'docs/task-list/2026-11.md'), M11.replace(A, updated));
+    writeFileSync(join(root, 'docs/task-list/2026-12.md'), newFileSkeleton('docs/task-list/2026-12.md') + added + '\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'direct edit');
+    const red = evaluateLedgerChanges({ mergeBase: await at('origin/main'), base: await at('origin/main'), head: await at('HEAD'), pull: { user: { login: 'someone', type: 'User' } } });
+    assert.ok(red.violations.length > 0, '直接編集のままでは赤');
+    // ① 差分を保存
+    writeFileSync(saved, git('diff', 'origin/main...HEAD', '--', 'docs/task-list.md', 'docs/task-list/'));
+    // ② main にある月別ファイルだけ戻し、PR で新設した月別ファイルは git rm
+    git('checkout', 'origin/main', '--', 'docs/task-list/2026-11.md');
+    git('rm', '-q', 'docs/task-list/2026-12.md');
+    // ③ 保存した差分の行を申告にする（既存 ID は変わった列だけ update --set、新しい ID は add）
+    const rows = readFileSync(saved, 'utf8').split('\n').filter((l) => /^\+\|\s*CMP-/.test(l)).map((l) => l.slice(1));
+    assert.equal(rows.length, 2);
+    for (const line of rows) {
+      const cells = cellsOf(line);
+      const id = cells[1].trim();
+      const current = ledgerRowMap(await readLedger(fsLedgerReader(root))).get(id);
+      if (current == null) {
+        const r = await run(root, ['add', line]);
+        assert.equal(r.code, 0, r.err);
+      } else {
+        const before = cellsOf(current);
+        const sets = LEDGER_COLUMNS.flatMap((name, i) => (i > 0 && before[i + 1].trim() !== cells[i + 1].trim() ? ['--set', name + '=' + cells[i + 1].trim()] : []));
+        const r = await run(root, ['update', id, ...sets]);
+        assert.equal(r.code, 0, r.err);
+      }
+    }
+    git('add', '-A');
+    git('commit', '-q', '-m', 'recover');
+    const head = await at('HEAD');
+    assert.equal(ledgerRowMap(head).get(T), updated);
+    assert.equal(ledgerRowMap(head).get('CMP-261201-0100'), added);
+    assert.equal(head.changes.entries.length, 2);
+    const mb = git('merge-base', 'HEAD', 'origin/main').trim();
+    const green = evaluateLedgerChanges({ mergeBase: await at(mb), base: await at('origin/main'), head, pull: { user: { login: 'someone', type: 'User' } } });
+    assert.deepEqual(green.violations, []);
+    assert.deepEqual(green.monthFilesChanged, [], '月別ファイルは main と同じ');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dirname(saved), { recursive: true, force: true });
+  }
+});
