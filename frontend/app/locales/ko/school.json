@@ -9,6 +9,20 @@
         "title": "권한 확인에 실패했습니다",
         "message": "권한을 확인하지 못해 조작과 목록 조회를 중지했습니다. 통신 상태를 확인한 후 다시 시도해 주세요."
       },
+      "startCandidates": {
+        "loadErrorTitle": "명부를 불러오지 못했습니다",
+        "loadErrorMessage": "통신 상태를 확인한 후 다시 시도해 주세요.",
+        "conflict": "다른 사용자가 먼저 출결을 기록했습니다. 최신 기록을 표시했으니 확인 후 다시 제출해 주세요.",
+        "latestRecord": "최신 저장 기록",
+        "previousPage": "이전 페이지",
+        "nextPage": "다음 페이지",
+        "page": "{page}페이지"
+      },
+      "navigation": {
+        "title": "학교 출결",
+        "dailyRollCall": "아침 점호 시작",
+        "periodAttendance": "교시별 출결 시작"
+      },
       "status": {
         "ATTENDING": "출석",
         "PARTIAL": "부분 출석",

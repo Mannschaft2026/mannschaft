@@ -9,6 +9,20 @@
         "title": "No se pudieron comprobar los permisos",
         "message": "Como no se pudieron verificar los permisos, se han desactivado las operaciones y la carga de listas. Compruebe la conexión e inténtelo de nuevo."
       },
+      "startCandidates": {
+        "loadErrorTitle": "No se pudo cargar la lista",
+        "loadErrorMessage": "Compruebe la conexión e inténtelo de nuevo.",
+        "conflict": "Otro usuario registró la asistencia primero. Se muestran los registros más recientes; revíselos y vuelva a enviar.",
+        "latestRecord": "Último registro guardado",
+        "previousPage": "Página anterior",
+        "nextPage": "Página siguiente",
+        "page": "Página {page}"
+      },
+      "navigation": {
+        "title": "Asistencia escolar",
+        "dailyRollCall": "Iniciar lista matutina",
+        "periodAttendance": "Iniciar asistencia por período"
+      },
       "status": {
         "ATTENDING": "Presente",
         "PARTIAL": "Parcial",

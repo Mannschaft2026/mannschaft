@@ -9,6 +9,20 @@
         "title": "権限の確認に失敗しました",
         "message": "権限を確認できなかったため、操作と一覧の取得を止めています。通信状況を確認して、もう一度お試しください。"
       },
+      "startCandidates": {
+        "loadErrorTitle": "名簿の取得に失敗しました",
+        "loadErrorMessage": "通信状況を確認して、もう一度お試しください。",
+        "conflict": "他の利用者が先に記録しました。最新の記録を表示しています。内容を確認して、もう一度提出してください。",
+        "latestRecord": "最新の保存済み記録",
+        "previousPage": "前のページ",
+        "nextPage": "次のページ",
+        "page": "{page} ページ"
+      },
+      "navigation": {
+        "title": "学校出欠",
+        "dailyRollCall": "朝の点呼を始める",
+        "periodAttendance": "時限別出欠を始める"
+      },
       "status": {
         "ATTENDING": "出席",
         "PARTIAL": "部分出席",

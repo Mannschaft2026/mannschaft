@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { CandidateItem, PeriodAttendanceEntry } from '~/types/school'
+import type { AttendanceStatus, PeriodAttendanceEntry, PeriodAttendanceResponse } from '~/types/school'
 
 interface PeriodEntry extends PeriodAttendanceEntry {
   displayName: string
-  dailyStatus: CandidateItem['dailyStatus']
-  previousPeriodStatus?: CandidateItem['previousPeriodStatus']
+  dailyStatus: AttendanceStatus | null
+  previousPeriodStatus?: AttendanceStatus
+  latestRecord?: PeriodAttendanceResponse | null
 }
 
 const props = defineProps<{
@@ -16,6 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   change: [entries: PeriodEntry[]]
+  touch: [studentUserId: number]
 }>()
 
 const { t } = useI18n()
@@ -30,6 +32,7 @@ const STATUS_OPTIONS = [
 function updateEntry(index: number, patch: Partial<PeriodEntry>): void {
   const updated = props.entries.map((e, i) => (i === index ? { ...e, ...patch } : e))
   emit('change', updated)
+  emit('touch', props.entries[index]!.studentUserId)
 }
 
 function statusLabel(status: string | undefined): string {
@@ -90,6 +93,11 @@ function statusLabel(status: string | undefined): string {
             class="w-full text-sm"
             @update:model-value="(v) => updateEntry(index, { comment: v || undefined })"
           />
+        </div>
+        <div v-if="entry.latestRecord" class="mt-3 rounded bg-amber-50 p-2 text-xs text-amber-900" :data-testid="'period-row-' + entry.studentUserId + '-latest'">
+          {{ $t('school.attendance.startCandidates.latestRecord') }}:
+          {{ statusLabel(entry.latestRecord.status) }}
+          <template v-if="entry.latestRecord.comment"> / {{ entry.latestRecord.comment }}</template>
         </div>
       </div>
     </div>

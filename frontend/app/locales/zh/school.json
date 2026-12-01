@@ -9,6 +9,20 @@
         "title": "权限确认失败",
         "message": "由于无法确认权限，已停止操作和列表获取。请检查网络后重试。"
       },
+      "startCandidates": {
+        "loadErrorTitle": "无法加载名册",
+        "loadErrorMessage": "请检查网络连接后重试。",
+        "conflict": "其他用户已先记录考勤。现已显示最新记录，请确认后再次提交。",
+        "latestRecord": "最新已保存记录",
+        "previousPage": "上一页",
+        "nextPage": "下一页",
+        "page": "第 {page} 页"
+      },
+      "navigation": {
+        "title": "学校考勤",
+        "dailyRollCall": "开始早晨点名",
+        "periodAttendance": "开始课时考勤"
+      },
       "status": {
         "ATTENDING": "出席",
         "PARTIAL": "部分出席",

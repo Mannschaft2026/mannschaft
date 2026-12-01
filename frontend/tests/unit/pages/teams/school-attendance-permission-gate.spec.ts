@@ -19,6 +19,8 @@ const handleApiError = vi.fn()
 
 const loadRecords = vi.fn()
 const loadCandidates = vi.fn()
+const loadDailyStartCandidates = vi.fn()
+const loadPeriodStartCandidates = vi.fn()
 const loadMonthlyStatistics = vi.fn()
 const loadTermStatistics = vi.fn()
 const downloadCsv = vi.fn()
@@ -37,6 +39,7 @@ mockNuxtImport('useDailyRollCall', () => () => ({
   lastSummary: ref(null),
   forbidden: ref(false),
   loadRecords,
+  loadStartCandidates: loadDailyStartCandidates,
   submitRollCall: vi.fn(),
 }))
 mockNuxtImport('usePeriodAttendance', () => () => ({
@@ -46,6 +49,7 @@ mockNuxtImport('usePeriodAttendance', () => () => ({
   lastSummary: ref(null),
   forbidden: ref(false),
   loadCandidates,
+  loadStartCandidates: loadPeriodStartCandidates,
   submitPeriodAttendance: vi.fn(),
 }))
 mockNuxtImport('useAttendanceStatistics', () => () => ({
@@ -97,7 +101,7 @@ const pages: PageCase[] = [
   {
     name: '日次出欠',
     load: () => import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue'),
-    listMock: loadRecords,
+    listMock: loadDailyStartCandidates,
     act: async (w) => {
       ;(w.vm as unknown as { selectedDate: string }).selectedDate = '2026-01-02'
       const input = w.find('[data-testid="daily-roll-call-date"]')
@@ -107,7 +111,7 @@ const pages: PageCase[] = [
   {
     name: '時限出欠',
     load: () => import('~/pages/teams/[slug]/school-attendance/period-attendance.vue'),
-    listMock: loadCandidates,
+    listMock: loadPeriodStartCandidates,
     act: async (w) => {
       const vm = w.vm as unknown as { selectedDate: string; selectedPeriod: number }
       vm.selectedDate = '2026-01-02'
@@ -139,7 +143,7 @@ const pages: PageCase[] = [
 beforeEach(() => {
   mockGetPermissions.mockReset()
   handleApiError.mockReset()
-  for (const m of [loadRecords, loadCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts]) {
+  for (const m of [loadRecords, loadCandidates, loadDailyStartCandidates, loadPeriodStartCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts]) {
     m.mockReset()
   }
 })

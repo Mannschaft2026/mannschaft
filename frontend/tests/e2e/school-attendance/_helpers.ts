@@ -393,7 +393,7 @@ export async function mockGetDailyAttendance(
   page: Page,
   records: DailyAttendanceResponse[],
 ): Promise<void> {
-  await page.route('**/api/v1/teams/*/attendance/daily**', async (route) => {
+  await page.route('**/api/v1/teams/*/attendance/daily/start-candidates**', async (route) => {
     if (route.request().method() !== 'GET') {
       await route.continue()
       return
@@ -401,7 +401,18 @@ export async function mockGetDailyAttendance(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ data: { records } }),
+      body: JSON.stringify({
+        data: {
+          items: records.map((record) => ({
+            studentUserId: record.studentUserId,
+            displayName: record.studentDisplayName ?? `生徒 ${record.studentUserId}`,
+            record,
+          })),
+          total: records.length,
+          page: 0,
+          size: 50,
+        },
+      }),
     })
   })
 }
@@ -435,7 +446,7 @@ export async function mockGetPeriodCandidates(
   page: Page,
   candidates: CandidateItem[],
 ): Promise<void> {
-  await page.route('**/api/v1/teams/*/attendance/periods/*/candidates', async (route) => {
+  await page.route('**/api/v1/teams/*/attendance/periods/*/start-candidates**', async (route) => {
     if (route.request().method() !== 'GET') {
       await route.continue()
       return
@@ -445,10 +456,13 @@ export async function mockGetPeriodCandidates(
       contentType: 'application/json',
       body: JSON.stringify({
         data: {
-          teamId: DEFAULT_TEAM_ID,
-          periodNumber: 1,
-          date: DEFAULT_DATE,
-          candidates,
+          items: candidates.map((candidate) => ({
+            ...candidate,
+            record: null,
+          })),
+          total: candidates.length,
+          page: 0,
+          size: 50,
         },
       }),
     })

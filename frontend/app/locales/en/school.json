@@ -9,6 +9,20 @@
         "title": "Failed to check permissions",
         "message": "Because permissions could not be verified, operations and list loading are disabled. Check your connection and try again."
       },
+      "startCandidates": {
+        "loadErrorTitle": "Failed to load the roster",
+        "loadErrorMessage": "Check your connection and try again.",
+        "conflict": "Another user recorded attendance first. The latest records are shown; review them and submit again.",
+        "latestRecord": "Latest saved record",
+        "previousPage": "Previous page",
+        "nextPage": "Next page",
+        "page": "Page {page}"
+      },
+      "navigation": {
+        "title": "School attendance",
+        "dailyRollCall": "Start morning roll call",
+        "periodAttendance": "Start period attendance"
+      },
       "status": {
         "ATTENDING": "Present",
         "PARTIAL": "Partial",
