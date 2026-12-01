@@ -1,6 +1,7 @@
 package com.mannschaft.app.signage.repository;
 
 import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
+import com.mannschaft.app.signage.websocket.SignageSocketAccess;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -42,4 +43,32 @@ public interface SignageAccessTokenRepository extends JpaRepository<SignageAcces
                   WHERE s.scope_type = 'TEAM' AND s.scope_id = :teamId)
             """, nativeQuery = true)
     int deactivateActiveTokensByTeam(@Param("teamId") Long teamId);
+
+    /**
+     * CONNECT用。端末トークンのハッシュと画面状態を同時に照合する。
+     *
+     * <p>CMP-261124-0159: 画面の所属チームが非公開チーム（{@code MEMBERS_AND_ABOVE}）なら資格なしとする
+     * （F00 §20.5.3 サイネージ行）。{@code TeamEntity} は {@code @SQLRestriction} で論理削除済みの行を隠し、非公開チームの
+     * 論理削除で資格が復活するため、{@code teams} を直接引く SQL 断片（Hibernate の {@code sql()} 関数）で
+     * 削除状態を問わず公開範囲だけで判定する（{@code MembersOnlyTeamQuery} と同じ意味）。</p>
+     */
+    @Query("""
+            select new com.mannschaft.app.signage.websocket.SignageSocketAccess(
+                t.id, t.screenId, t.expiredAt, t.allowedIps)
+            from SignageAccessTokenEntity t join SignageScreenEntity s on s.id = t.screenId
+            where t.tokenHash = :tokenHash and t.isActive = true and s.isActive = true and s.deletedAt is null
+                and (s.scopeType <> 'TEAM' or sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', s.scopeId) = 0)
+            """)
+    Optional<SignageSocketAccess> findSocketAccessByTokenHash(@Param("tokenHash") String tokenHash);
+
+    /** SUBSCRIBE/配送用。保存済みIDを使い、tokenと画面の有効状態・所属チームの公開範囲を1queryで読み直す。 */
+    @Query("""
+            select new com.mannschaft.app.signage.websocket.SignageSocketAccess(
+                t.id, t.screenId, t.expiredAt, t.allowedIps)
+            from SignageAccessTokenEntity t join SignageScreenEntity s on s.id = t.screenId
+            where t.id = :tokenId and t.screenId = :screenId
+                and t.isActive = true and s.isActive = true and s.deletedAt is null
+                and (s.scopeType <> 'TEAM' or sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', s.scopeId) = 0)
+            """)
+    Optional<SignageSocketAccess> findSocketAccessById(@Param("tokenId") Long tokenId, @Param("screenId") Long screenId);
 }

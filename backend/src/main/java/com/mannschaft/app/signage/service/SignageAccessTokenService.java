@@ -1,5 +1,6 @@
 package com.mannschaft.app.signage.service;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.MembersOnlyTeamQuery;
@@ -10,7 +11,9 @@ import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.entity.SignageScreenEntity;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
 import com.mannschaft.app.signage.repository.SignageScreenRepository;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -47,6 +50,9 @@ public class SignageAccessTokenService {
      * トークン発行リクエスト DTO。
      */
     public record IssueSignageTokenRequest(
+            @NotBlank
+            @Size(min = 1, max = 100)
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
             String name,
             /** 許可IPアドレスリスト（CIDR表記可。nullの場合は全許可） */
             List<String> allowedIps,
@@ -191,40 +197,6 @@ public class SignageAccessTokenService {
 
         log.debug("サイネージトークン検証成功: id={}", entity.getId());
         return entity;
-    }
-
-    /**
-     * STOMP 購読認可用: トークンのハッシュが、指定画面に対して今有効かを判定する（例外を投げない）。
-     *
-     * <p>{@code SignageSubscriptionInterceptor} が {@code /topic/signage/{screenId}/**} の SUBSCRIBE ごとに呼ぶ
-     * （CMP-261124-0159・AC-0159-99 / AC-0159-26b）。次をすべて満たすときだけ true:
-     * トークンが存在し未失効・期限内（{@link #validateToken} と同じ条件）、トークンの画面が {@code screenId} と一致、
-     * 画面が未削除で、所属チームが非公開チームでない。購読のたびに DB を引き直すため、失効・非公開化は次の購読から即時に効く。</p>
-     *
-     * @param tokenHash 接続時に受け取ったトークンの SHA-256 ハッシュ（平文は保持しない）
-     * @param screenId  購読先の画面 ID
-     * @return 購読してよければ true
-     */
-    public boolean canSubscribe(String tokenHash, Long screenId) {
-        if (tokenHash == null || screenId == null) {
-            return false;
-        }
-        return tokenRepository.findByTokenHashAndIsActiveTrue(tokenHash)
-                .filter(token -> !token.isExpired(LocalDateTime.now()))
-                .filter(token -> screenId.equals(token.getScreenId()))
-                .flatMap(token -> screenRepository.findByIdAndDeletedAtIsNull(token.getScreenId()))
-                .map(screen -> !isMembersOnlyTeamScreen(screen))
-                .orElse(false);
-    }
-
-    /**
-     * STOMP 接続時に受け取った平文トークンを、セッションに保持するハッシュへ変換する（平文はセッションに置かない）。
-     *
-     * @param token 平文トークン
-     * @return SHA-256 ハッシュ
-     */
-    public String hashForSession(String token) {
-        return vault.hash(token);
     }
 
     /**

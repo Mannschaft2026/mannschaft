@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <p>未ログイン・ログイン済み部外者・外されたサポーター（是正前データを模したフィクスチャ）の各閲覧者について、
  * 非公開チームでは表の「非公開チームでの扱い」どおりの応答になり、本文に中身が出ないことを確かめる。
  * サイネージ・ファイルリンク・公開マーケットの行は各ドメインの IT（{@code SignageMembersOnlyTeamCeilingIT}・
- * {@code SignageSubscriptionAuthzIntegrationTest}・{@code SharedFileLinkMembersOnlyTeamIT}・
+ * {@code SignageWebSocketAuthorizationIT}・{@code SharedFileLinkMembersOnlyTeamIT}・
  * {@code MarketMembersOnlyTeamCeilingIT}）が担い、活動記録の等価性は {@code ActivityPublicContractIT}（AC-32）が担う。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -130,6 +130,26 @@ class PublicRoutesMembersOnlyTeamIT extends AbstractMySqlIntegrationTest {
     void サイトマップ() throws Exception {
         Resp resp = perform(get("/sitemap.xml"), null);
         assertThat(resp.body()).doesNotContain(fixture.teamSlug);
+    }
+
+    @Test
+    @DisplayName("非公開チームを論理削除しても、公開ユーザープロフィールの投稿一覧に投稿が戻らない（公開チームの投稿は従来どおり含む）")
+    void ユーザーの公開投稿一覧_論理削除後も非表示() throws Exception {
+        for (Long viewer : viewers()) {
+            Resp before = perform(get("/api/v1/public/users/{userId}/posts", authorId), viewer);
+            assertThat(before.body()).as("viewer=%s 削除前", viewer)
+                    .contains(marker + "-other").doesNotContain(marker + "-capped");
+        }
+        em.createNativeQuery("UPDATE teams SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id")
+                .setParameter("id", fixture.teamId).executeUpdate();
+        em.flush();
+        em.clear();
+        for (Long viewer : viewers()) {
+            Resp after = perform(get("/api/v1/public/users/{userId}/posts", authorId), viewer);
+            assertThat(after.status()).as("viewer=%s", viewer).isEqualTo(200);
+            assertThat(after.body()).as("viewer=%s 論理削除後", viewer)
+                    .contains(marker + "-other").doesNotContain(marker + "-capped");
+        }
     }
 
     @Test

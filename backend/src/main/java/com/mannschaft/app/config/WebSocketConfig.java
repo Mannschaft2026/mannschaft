@@ -4,7 +4,9 @@ import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler;
 import com.mannschaft.app.match.live.MatchLiveSubscriptionInterceptor;
 import com.mannschaft.app.reservation.ws.EmergencyClosureSubscriptionInterceptor;
+import com.mannschaft.app.signage.websocket.SignageDeliveryInterceptor;
 import com.mannschaft.app.signage.websocket.SignageSubscriptionInterceptor;
+import com.mannschaft.app.signage.websocket.SignagePeerHandshakeInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -47,10 +49,6 @@ import java.util.Arrays;
  * <p>さらに {@link ChatChannelSubscriptionInterceptor} を認証インターセプタの後段に登録し、
  * チャットチャネルトピック（{@code /topic/channels/{channelId}}）の SUBSCRIBE 認可
  * （チャネルメンバーシップ検査・非メンバー拒否）を行い、既存 IDOR を閉塞する（§2.6・AC-11）。</p>
- *
- * <p>{@link SignageSubscriptionInterceptor} はサイネージ配信トピック（{@code /topic/signage/{screenId}/emergency}・
- * {@code /update}）の SUBSCRIBE を、CONNECT ヘッダ {@code signage-token} のトークンが有効でその画面のものであり、
- * 画面の所属チームが非公開チームでないときだけ許可する（CMP-261124-0159・F00 §20.5.5・AC-0159-26b / AC-0159-99）。</p>
  */
 @Configuration
 @RequiredArgsConstructor
@@ -61,6 +59,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final EmergencyClosureSubscriptionInterceptor emergencyClosureSubscriptionInterceptor;
     private final ChatChannelSubscriptionInterceptor chatChannelSubscriptionInterceptor;
     private final SignageSubscriptionInterceptor signageSubscriptionInterceptor;
+    private final SignageDeliveryInterceptor signageDeliveryInterceptor;
+    private final SignagePeerHandshakeInterceptor signagePeerHandshakeInterceptor;
 
     /**
      * WebSocket ハンドシェイクで許可するオリジン。{@code CorsConfig} と同じプロパティを使用し、
@@ -90,6 +90,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .filter(s -> !s.isEmpty())
                 .toArray(String[]::new);
         registry.addEndpoint("/ws")
+                .addInterceptors(signagePeerHandshakeInterceptor)
                 .setAllowedOriginPatterns(origins)
                 .withSockJS();
         // 拒否理由を ERROR フレームの x-error-code に載せる共通エラーハンドラ（設計書 §2.3.2・CMP-261104-0337）。
@@ -107,5 +108,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 emergencyClosureSubscriptionInterceptor,
                 chatChannelSubscriptionInterceptor,
                 signageSubscriptionInterceptor);
+    }
+
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(signageDeliveryInterceptor);
     }
 }

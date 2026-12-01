@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.migration;
 
 import com.mannschaft.app.common.UuidV7;
+import com.mannschaft.app.recruitment.RecruitmentNoShowWaiverFlywayAssertions;
 import com.mannschaft.app.common.entity.UuidV7Entity;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.circulation.RecipientStatus;
@@ -284,6 +285,17 @@ class FlywayFromScratchMigrationTest {
      * CI コスト増は「Entity 走査 + メタデータ構築 + JDBC メタデータ読み取り」のみで、
      * コンテナ起動も Spring コンテキスト起動も増えない。</p>
      */
+    @Test
+    @Order(2)
+    @DisplayName("C09 AC-16: Flywayスキーマで免除の制約と読み取り範囲を限定する実行計画を確認する")
+    void validatesRecruitmentWaiverSchemaAndPlans() throws SQLException {
+        migrateFromScratch();
+        try (Connection connection = DriverManager.getConnection(
+                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            RecruitmentNoShowWaiverFlywayAssertions.verify(connection);
+        }
+    }
+
     @Test
     @Order(2)
     @DisplayName("全Entityのマッピング列がFlyway実スキーマに存在する（Unknown column 事故の番人）")

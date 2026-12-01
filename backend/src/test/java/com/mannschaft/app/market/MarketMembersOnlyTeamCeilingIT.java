@@ -164,6 +164,44 @@ class MarketMembersOnlyTeamCeilingIT extends AbstractMySqlIntegrationTest {
         assertThat(counts("byCity").get(CITY_B)).isEqualTo(cityBefore.get(CITY_B));
     }
 
+    @Test
+    @DisplayName("非公開チームを論理削除しても、募集は一覧・total・詳細・/summary へ戻らない（TeamEntity の @SQLRestriction で述語が反転しない）")
+    void 論理削除しても非表示を保つ() throws Exception {
+        Map<String, Long> prefPublic = counts("byPrefecture");
+        Map<String, Long> cityPublic = counts("byCity");
+        ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "MEMBERS_AND_ABOVE");
+        em.flush();
+        Map<Long, Long> totalsBeforeDelete = new HashMap<>();
+        for (Long viewer : viewers()) {
+            totalsBeforeDelete.put(viewer == null ? -1L : viewer, total(viewer, null));
+            assertThat(idsWithMarker(viewer)).as("viewer=%s 削除前", viewer).containsExactly(otherTeamListing);
+        }
+
+        em.createNativeQuery("UPDATE teams SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id")
+                .setParameter("id", fixture.teamId).executeUpdate();
+        em.flush();
+        em.clear();
+
+        for (Long viewer : viewers()) {
+            assertThat(idsWithMarker(viewer)).as("viewer=%s 論理削除後も非公開チームの募集は出ない", viewer)
+                    .containsExactly(otherTeamListing);
+            assertThat(total(viewer, null)).as("viewer=%s total は削除前と同じ", viewer)
+                    .isEqualTo(totalsBeforeDelete.get(viewer == null ? -1L : viewer));
+            JsonNode absent = call("/api/v1/public/market/listings/" + Long.MAX_VALUE, viewer);
+            MvcResult raw = raw("/api/v1/public/market/listings/" + listingAB, viewer);
+            assertThat(raw.getResponse().getStatus()).as("viewer=%s 詳細", viewer).isEqualTo(404);
+            assertThat(objectMapper.readTree(raw.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("error"))
+                    .as("viewer=%s 詳細は不在と同一応答", viewer).isEqualTo(absent.path("error"));
+            assertThat(raw.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain(marker);
+        }
+        Map<String, Long> prefAfter = counts("byPrefecture");
+        Map<String, Long> cityAfter = counts("byCity");
+        assertThat(prefAfter.getOrDefault(PREF_A, 0L)).isEqualTo(prefPublic.get(PREF_A) - 2);
+        assertThat(prefAfter.getOrDefault(PREF_B, 0L)).isEqualTo(prefPublic.get(PREF_B) - 1);
+        assertThat(cityAfter.getOrDefault(CITY_A, 0L)).isEqualTo(cityPublic.get(CITY_A) - 2);
+        assertThat(cityAfter.getOrDefault(CITY_B, 0L)).isEqualTo(cityPublic.get(CITY_B) - 1);
+    }
+
     // ─── ヘルパー ─────────────────────────────────────────
 
     /** 未ログイン（null）・ログイン済み部外者・外されたサポーター。 */
