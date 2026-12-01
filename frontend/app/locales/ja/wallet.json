@@ -233,9 +233,9 @@
       "next_card": "次のカード",
       "biometric_required": "提示モードの開始には認証が必要です",
       "biometric_failed": "認証に失敗しました",
+      "uv_unavailable": "この端末では本人確認に対応していません",
       "no_cards": "このグループにカードがありません",
-      "load_failed": "グループの読み込みに失敗しました",
-      "uv_unavailable": "この端末では生体認証または画面ロック（PIN）による本人確認ができないため、提示モードを開けません。"
+      "load_failed": "グループの読み込みに失敗しました"
     },
     "admin": {
       "page_title": "ポイントカード管理",

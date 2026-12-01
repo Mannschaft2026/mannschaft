@@ -11,14 +11,11 @@
  *       Valkey に 5 分 TTL で記録される</li>
  * </ol>
  *
- * <p>UV（生体認証・画面ロック PIN）を必須（userVerification='required'）で要求し、用途 POINTCARD_PRESENT を
- * begin に送って challenge に束ねる。UV を満たせない端末では提示モードを開けず、その旨を {@code uvUnavailable} で返す
- * （汎用の認証失敗にしない）。署名取得の本体は {@link usePasskeyReauth}。</p>
- *
  * <p>completeReauthenticate は AT/RT を再発行しない。フラグは提示モード起動 API が
  * 1 回限りで消費する（POINT_CARD_009 再生攻撃防止）。</p>
  *
- * <p>分割元: {@code frontend/app/pages/wallet/groups/[id]/show.vue}（リファクタリング第11弾）。</p>
+ * <p>分割元: {@code frontend/app/pages/wallet/groups/[id]/show.vue}（リファクタリング第11弾）。
+ * ロジック・呼び出し順序は元実装と完全同一であり、振る舞いの変更は含まれない。</p>
  */
 
 import type { Ref } from 'vue'
@@ -30,7 +27,6 @@ export interface UseBiometricGate {
    * @returns 成功で true / ユーザーキャンセル or 失敗で false
    */
   verifyBiometric: () => Promise<boolean>
-  /** 直近の verifyBiometric が「この端末は UV 不可」で失敗したか（A6: 専用文言を出す）。 */
   uvUnavailable: Ref<boolean>
 }
 
