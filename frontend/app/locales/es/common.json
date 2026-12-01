@@ -912,6 +912,7 @@
       "selfReviewHelp": "El período configurado se trata como tiempo de revisión antes de publicar",
       "saveSettings": "Guardar configuración",
       "loadFailed": "No se pudo cargar el artículo",
+      "notFound": "No se encontró la publicación o no se puede mostrar",
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
       "listHeading": "Artículos",
       "createButton": "Crear nuevo",
@@ -1502,13 +1503,21 @@
     "load_more": "Cargar más"
   },
   "teamShiftSettings": {
-    "title": "Configuración de recordatorios de turno",
-    "description": "Configura los tiempos de notificación de recordatorio antes de la fecha límite de presentación",
+    "title": "Configuración de turnos",
+    "description": "Configura los tiempos de recordatorio antes de la fecha límite de presentación y el acceso de lectura de los administradores adjuntos",
     "reminder48h": "Recordatorio 48 horas antes",
     "reminder24h": "Recordatorio 24 horas antes",
     "reminder12h": "Recordatorio 12 horas antes (próximamente)",
     "atLeastOneRequired": "Por favor activa al menos un recordatorio",
-    "saved": "Configuración guardada"
+    "saved": "Configuración guardada",
+    "deputyViewTitle": "Acceso de lectura para administradores adjuntos",
+    "deputyViewDescription": "Define si los administradores adjuntos a los que ningún grupo de permisos concede \"Gestionar turnos\" pueden ver la información de turnos. Siguen sin poder crear, editar, publicar, asignar ni aprobar.",
+    "deputyShiftView": "Permitir ver la información de turnos",
+    "deputyShiftViewHint": "Podrán ver los cuadrantes sin publicar, las asignaciones, las solicitudes de cambio e intercambio de otros miembros, las listas de preferencias, la exportación PDF de administrador y los pendientes del panel.",
+    "deputyHourlyRateView": "Permitir ver el salario por hora de otros miembros",
+    "deputyHourlyRateViewHint": "Podrán ver el salario por hora de otros miembros en la página de configuración (sin poder registrarlo ni modificarlo).",
+    "deputyHourlyRateAdminOnly": "Solo los administradores pueden cambiar este ajuste.",
+    "readOnlyNotice": "Los administradores y los adjuntos con el permiso \"Gestionar turnos\" pueden cambiar esta configuración. El permiso para ver el salario por hora solo lo pueden cambiar los administradores."
   },
   "corkboard": {
     "pin": "Fijar",
@@ -2390,7 +2399,8 @@
       "action": "Eliminar",
       "confirm": "Se eliminará este registro de actividad. El evento original se conservará.",
       "success": "Registro de actividad eliminado"
-    }
+    },
+    "templateLink": "Plantillas de actividad"
   },
   "dashboard": {
     "team_reservation_link": "Gestión de reservas"
@@ -2996,6 +3006,7 @@
       "empty": "Aún no hay páginas",
       "titleLabel": "Título",
       "slugLabel": "Slug de URL",
+      "slugHint": "Para guardar esta página, se necesita un slug de URL.",
       "yearLabel": "Año de referencia",
       "visibilityLabel": "Visibilidad",
       "visibilityPublic": "Público",
@@ -3364,6 +3375,10 @@
     "save_success": "Visibilidad guardada",
     "nav": "Navegación"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Configura la integración con LINE Messaging API",
+    "snsSubtitle": "Gestiona las integraciones de los feeds de Instagram y X"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Enlace emitido",
@@ -3406,6 +3421,20 @@
       "name_required": "Introduzca el nombre del dispositivo",
       "token_label": "Token que se configura en el dispositivo",
       "reissue_revoke_failed": "El nuevo token se emitió, pero no se pudo revocar el anterior. Revóquelo manualmente"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Horizontal",
+      "portrait": "Vertical",
+      "standard": "Estándar"
+    },
+    "slotType": {
+      "activityHighlight": "Actividades destacadas",
+      "ranking": "Clasificación",
+      "freeText": "Texto libre",
+      "freeImage": "Imagen libre",
+      "clock": "Reloj"
     }
   },
   "globalSearch": {

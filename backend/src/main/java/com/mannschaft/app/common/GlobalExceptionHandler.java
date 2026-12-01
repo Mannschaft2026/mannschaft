@@ -369,6 +369,8 @@ public class GlobalExceptionHandler {
             Map.entry("AUTH_084", HttpStatus.NOT_FOUND),         // 自分の保留が無い → 404
             Map.entry("AUTH_085", HttpStatus.CONFLICT),          // 保留の状態不正 → 409
             Map.entry("AUTH_086", HttpStatus.CONFLICT),          // 保留の参加処理が進行中 → 409
+            Map.entry("AUTH_088", HttpStatus.CONFLICT),          // 保護者招待は同意待ちの本人のみ → 409
+            Map.entry("AUTH_089", HttpStatus.FORBIDDEN),         // 承認者は招待先メールのアカウントのみ → 403
             // F03.3 カレンダー同期: 非メンバーの同期トグルは IDOR 対策で 403 ではなく 404（存在秘匿）
             Map.entry("GCAL_010", HttpStatus.NOT_FOUND),
             // F02.5 行動メモ: IDOR 対策で 403 ではなく 404 を返す
@@ -708,6 +710,7 @@ public class GlobalExceptionHandler {
             Map.entry("SHIFT_BUDGET_030", HttpStatus.NOT_FOUND),            // FAILED_EVENT_NOT_FOUND (IDOR 対策で 404)
             Map.entry("SHIFT_BUDGET_031", HttpStatus.CONFLICT),             // FAILED_EVENT_NOT_RETRIABLE
             Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // MONTH_NOT_ENDED（当月・未来月の月次締め）
+            Map.entry("SHIFT_BUDGET_033", HttpStatus.CONFLICT),             // ALERT_ALREADY_ACKNOWLEDGED (CMP-260910-1607)
             // F03.15 個人時間割（IDOR 対策で 404 統一、上限・遷移エラーは 409）
             Map.entry("PERSONAL_TIMETABLE_001", HttpStatus.NOT_FOUND),       // PERSONAL_TIMETABLE_NOT_FOUND
             Map.entry("PERSONAL_TIMETABLE_010", HttpStatus.CONFLICT),        // LIMIT_EXCEEDED
@@ -2770,6 +2773,21 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
                 new com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse(
                         ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()), ex.getMissingHourlyRates()));
+    }
+
+    /**
+     * CMP-260910-1607 ③: 確認済みの予算警告への再確認（SHIFT_BUDGET_033・409）。既存の確認者・確認時刻を details で返す。
+     * 4xx のため error_reports への記録はしない。
+     */
+    @ExceptionHandler(com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException.class)
+    public ResponseEntity<com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedErrorResponse>
+            handleBudgetAlertAlreadyAcknowledged(
+                    com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException ex) {
+        log.warn("BudgetAlertAlreadyAcknowledgedException: code={}", ex.getErrorCode().getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()),
+                        ex.getAcknowledgedBy(), ex.getAcknowledgedByName(), ex.getAcknowledgedAt()));
     }
 
     /**

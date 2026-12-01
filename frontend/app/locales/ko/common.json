@@ -912,6 +912,7 @@
       "selfReviewHelp": "설정한 시간대는 게시 전 검토 기간으로 처리됩니다",
       "saveSettings": "설정 저장",
       "loadFailed": "게시글을 불러올 수 없습니다",
+      "notFound": "게시물을 찾을 수 없거나 표시할 수 없습니다",
       "scheduledPublishUnavailable": "예약 발행은 현재 사용할 수 없습니다. 발행하면 게시물이 즉시 공개됩니다.",
       "listHeading": "게시글",
       "createButton": "새로 만들기",
@@ -1502,13 +1503,21 @@
     "load_more": "더 불러오기"
   },
   "teamShiftSettings": {
-    "title": "시프트 리마인드 설정",
-    "description": "희망 제출 기한 전 리마인드 알림 타이밍을 설정합니다",
+    "title": "시프트 설정",
+    "description": "희망 제출 기한 전 리마인드 알림 타이밍과 부관리자 열람 허용을 설정합니다",
     "reminder48h": "48시간 전 리마인드",
     "reminder24h": "24시간 전 리마인드",
     "reminder12h": "12시간 전 리마인드（추후 대응）",
     "atLeastOneRequired": "적어도 하나의 리마인드를 활성화해 주세요",
-    "saved": "설정이 저장되었습니다"
+    "saved": "설정이 저장되었습니다",
+    "deputyViewTitle": "부관리자 열람 허용",
+    "deputyViewDescription": "권한 그룹으로 \"근무 시프트 관리\"를 부여받지 않은 부관리자에게 시프트 정보 열람을 허용할지 설정합니다. 작성·편집·공개·배정·승인 등의 조작은 허용되지 않습니다.",
+    "deputyShiftView": "시프트 정보 열람 허용",
+    "deputyShiftViewHint": "비공개 시프트표, 배정, 다른 사람의 교대/변경 요청, 희망 목록, 관리자용 PDF 출력, 대시보드의 처리 필요 항목을 볼 수 있습니다.",
+    "deputyHourlyRateView": "다른 멤버의 시급 열람 허용",
+    "deputyHourlyRateViewHint": "시급 설정 화면에서 다른 멤버의 시급을 볼 수 있습니다(등록·변경은 불가).",
+    "deputyHourlyRateAdminOnly": "이 설정은 관리자만 변경할 수 있습니다.",
+    "readOnlyNotice": "이 설정은 관리자와 \"근무 시프트 관리\" 권한을 가진 부관리자가 변경할 수 있습니다. 시급 열람 허용은 관리자만 변경할 수 있습니다."
   },
   "corkboard": {
     "pin": "고정하기",
@@ -2390,7 +2399,8 @@
       "action": "삭제",
       "confirm": "활동 기록을 삭제합니다. 원래 일정은 삭제되지 않습니다.",
       "success": "활동 기록을 삭제했습니다"
-    }
+    },
+    "templateLink": "활동 템플릿"
   },
   "dashboard": {
     "team_reservation_link": "예약 관리"
@@ -2996,6 +3006,7 @@
       "empty": "아직 페이지가 없습니다",
       "titleLabel": "제목",
       "slugLabel": "URL 슬러그",
+      "slugHint": "이 페이지를 저장하려면 URL 슬러그가 필요합니다.",
       "yearLabel": "대상 연도",
       "visibilityLabel": "공개 범위",
       "visibilityPublic": "전체 공개",
@@ -3364,6 +3375,10 @@
     "save_success": "표시 설정을 저장했습니다",
     "nav": "길 안내"
   },
+  "integrationSettings": {
+    "lineSubtitle": "LINE Messaging API 연동 설정",
+    "snsSubtitle": "Instagram 및 X 피드 연동 관리"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "링크를 발급했습니다",
@@ -3406,6 +3421,20 @@
       "name_required": "단말 이름을 입력하세요",
       "token_label": "단말에 설정할 토큰",
       "reissue_revoke_failed": "새 토큰은 발급되었지만 이전 토큰의 무효화에 실패했습니다. 이전 토큰을 직접 무효화해 주세요"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "가로",
+      "portrait": "세로",
+      "standard": "표준"
+    },
+    "slotType": {
+      "activityHighlight": "활동 하이라이트",
+      "ranking": "순위",
+      "freeText": "자유 텍스트",
+      "freeImage": "자유 이미지",
+      "clock": "시계"
     }
   },
   "globalSearch": {

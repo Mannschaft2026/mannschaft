@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -551,14 +552,8 @@ class ConfirmableNotificationDraftApiAuthzIT extends AbstractMySqlIntegrationTes
     }
 
     private void seedRoles() {
-        for (String[] role : new String[][] {{"SYSTEM_ADMIN", "1"}, {"ADMIN", "2"}, {"DEPUTY_ADMIN", "3"},
-                {"MEMBER", "4"}, {"SUPPORTER", "5"}, {"GUEST", "6"}}) {
-            em.createNativeQuery(
-                            "INSERT IGNORE INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                    + "VALUES (:name, :name, :priority, 1, NOW(), NOW())")
-                    .setParameter("name", role[0])
-                    .setParameter("priority", Integer.parseInt(role[1]))
-                    .executeUpdate();
+        for (String role : new String[] {"SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST"}) {
+            RoleSeedSupport.ensureCanonical(em, role);
         }
         em.flush();
     }

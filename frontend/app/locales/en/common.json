@@ -912,6 +912,7 @@
       "selfReviewHelp": "The configured time period is treated as a review window before publishing",
       "saveSettings": "Save Settings",
       "loadFailed": "Failed to load the post",
+      "notFound": "This post was not found or cannot be displayed",
       "scheduledPublishUnavailable": "Scheduled publishing is currently unavailable. Publishing makes the post live immediately.",
       "listHeading": "Posts",
       "createButton": "New post",
@@ -1502,13 +1503,21 @@
     "load_more": "Load more"
   },
   "teamShiftSettings": {
-    "title": "Shift Reminder Settings",
-    "description": "Configure reminder notification timing before the shift preference submission deadline.",
+    "title": "Shift settings",
+    "description": "Configure reminder timing before the preference submission deadline and view access for deputy administrators.",
     "reminder48h": "48-hour reminder",
     "reminder24h": "24-hour reminder",
     "reminder12h": "12-hour reminder (coming soon)",
     "atLeastOneRequired": "Please enable at least one reminder.",
-    "saved": "Settings saved."
+    "saved": "Settings saved.",
+    "deputyViewTitle": "View access for deputy administrators",
+    "deputyViewDescription": "Choose whether deputy administrators who have not been granted \"Manage shifts\" through a permission group may view shift information. They still cannot create, edit, publish, assign or approve anything.",
+    "deputyShiftView": "Allow viewing shift information",
+    "deputyShiftViewHint": "They can see unpublished schedules, assignments, other members' swap and change requests, availability lists, the administrator PDF export and action-required items on the dashboard.",
+    "deputyHourlyRateView": "Allow viewing other members' hourly rates",
+    "deputyHourlyRateViewHint": "They can see other members' hourly rates on the hourly rate settings page (but cannot register or change them).",
+    "deputyHourlyRateAdminOnly": "Only administrators can change this setting.",
+    "readOnlyNotice": "Administrators and deputy administrators with the \"Manage shifts\" permission can change these settings. Only administrators can change the permission to view hourly rates."
   },
   "corkboard": {
     "pin": "Pin",
@@ -2390,7 +2399,8 @@
       "action": "Delete",
       "confirm": "Delete this activity record. The source schedule will remain.",
       "success": "Activity record deleted"
-    }
+    },
+    "templateLink": "Activity templates"
   },
   "dashboard": {
     "team_reservation_link": "Reservations"
@@ -2996,6 +3006,7 @@
       "empty": "No pages yet",
       "titleLabel": "Title",
       "slugLabel": "URL slug",
+      "slugHint": "A URL slug is required to save this page.",
       "yearLabel": "Year",
       "visibilityLabel": "Visibility",
       "visibilityPublic": "Public",
@@ -3364,6 +3375,10 @@
     "save_success": "Visibility settings saved",
     "nav": "Navigation"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Configure the LINE Messaging API integration",
+    "snsSubtitle": "Manage Instagram and X feed integrations"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Link issued",
@@ -3406,6 +3421,20 @@
       "name_required": "Enter a device name",
       "token_label": "Token to set on the device",
       "reissue_revoke_failed": "The new token was issued, but revoking the old token failed. Please revoke the old token manually"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Landscape",
+      "portrait": "Portrait",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Activity highlights",
+      "ranking": "Ranking",
+      "freeText": "Free text",
+      "freeImage": "Free image",
+      "clock": "Clock"
     }
   },
   "globalSearch": {
