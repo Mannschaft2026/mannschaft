@@ -49,7 +49,8 @@
         "leaveTime": "Abgangszeit",
         "loading": "Wird geladen...",
         "noStudents": "Keine Schüler gefunden",
-        "unknownStudent": "Unbekannter Schüler"
+        "unknownStudent": "Unbekannter Schüler",
+        "unknownStudentWithId": "Unbekannter Schüler #{id}"
       },
       "period": {
         "title": "Stunden-Anwesenheit",

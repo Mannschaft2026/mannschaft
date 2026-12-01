@@ -26,20 +26,33 @@ export function usePeriodAttendance(teamId: Ref<string>) {
   const latestRequest = createLatestGuard()
 
   async function loadCandidates(periodNumber: number, date: string): Promise<void> {
+    const isLatest = latestRequest.next()
+    const requestedTeamId = teamId.value
     loading.value = true
     try {
-      const res = await api.getPeriodCandidates(teamId.value, periodNumber, date)
+      const res = await api.getPeriodCandidates(requestedTeamId, periodNumber, date)
+      if (!isLatest() || requestedTeamId !== teamId.value) return
       candidates.value = res.candidates
       forbidden.value = false
     } catch (e) {
+      if (!isLatest() || requestedTeamId !== teamId.value) return
       if (isForbiddenError(e)) {
         forbidden.value = true
         return
       }
       handleApiError(e, 'school.attendance.period.load')
     } finally {
-      loading.value = false
+      if (isLatest()) loading.value = false
     }
+  }
+
+  function resetForScope(): void {
+    latestRequest.next()
+    candidates.value = []
+    startCandidates.value = null
+    forbidden.value = false
+    loadFailed.value = false
+    conflict.value = false
   }
 
   async function loadStartCandidates(
@@ -116,6 +129,7 @@ export function usePeriodAttendance(teamId: Ref<string>) {
     forbidden,
     loadCandidates,
     loadStartCandidates,
+    resetForScope,
     submitPeriodAttendance,
   }
 }

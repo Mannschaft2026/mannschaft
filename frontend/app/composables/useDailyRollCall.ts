@@ -26,20 +26,33 @@ export function useDailyRollCall(teamId: Ref<string>) {
   const latestRequest = createLatestGuard()
 
   async function loadRecords(date: string): Promise<void> {
+    const isLatest = latestRequest.next()
+    const requestedTeamId = teamId.value
     loading.value = true
     try {
-      const res = await api.getDailyAttendance(teamId.value, date)
+      const res = await api.getDailyAttendance(requestedTeamId, date)
+      if (!isLatest() || requestedTeamId !== teamId.value) return
       records.value = res.records
       forbidden.value = false
     } catch (e) {
+      if (!isLatest() || requestedTeamId !== teamId.value) return
       if (isForbiddenError(e)) {
         forbidden.value = true
         return
       }
       handleApiError(e, 'school.attendance.dailyRollCall.load')
     } finally {
-      loading.value = false
+      if (isLatest()) loading.value = false
     }
+  }
+
+  function resetForScope(): void {
+    latestRequest.next()
+    records.value = []
+    startCandidates.value = null
+    forbidden.value = false
+    loadFailed.value = false
+    conflict.value = false
   }
 
   async function loadStartCandidates(date: string, page: number, size: number): Promise<boolean> {
@@ -110,6 +123,7 @@ export function useDailyRollCall(teamId: Ref<string>) {
     forbidden,
     loadRecords,
     loadStartCandidates,
+    resetForScope,
     submitRollCall,
   }
 }

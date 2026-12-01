@@ -24,6 +24,7 @@ const {
   forbidden,
   loadRecords,
   loadStartCandidates,
+  resetForScope,
   submitRollCall,
 } = useDailyRollCall(teamSlug)
 const { userTimezone } = useDatetime()
@@ -70,7 +71,7 @@ function initEntries(preservedEntries?: DailyEntry[], preservedIds?: Set<number>
         studentUserId: candidate.studentUserId,
         displayName: candidate.displayName?.trim()
           ? candidate.displayName
-          : t('school.attendance.dailyRollCall.unknownStudent'),
+          : t('school.attendance.dailyRollCall.unknownStudentWithId', { id: candidate.studentUserId }),
         status: record?.status ?? 'UNDECIDED',
         absenceReason: record?.absenceReason,
         arrivalTime: record?.arrivalTime,
@@ -152,6 +153,7 @@ async function loadPage(): Promise<void> {
 onMounted(loadPage)
 
 watch(teamSlug, () => {
+  resetForScope()
   entries.value = []
   changedStudentIds.value = new Set()
   page.value = 0

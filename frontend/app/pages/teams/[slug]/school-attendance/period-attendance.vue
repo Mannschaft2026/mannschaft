@@ -29,6 +29,7 @@ const {
   forbidden,
   loadCandidates,
   loadStartCandidates,
+  resetForScope,
   submitPeriodAttendance,
 } =
   usePeriodAttendance(teamSlug)
@@ -85,7 +86,7 @@ function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<n
         studentUserId: candidate.studentUserId,
         displayName: candidate.displayName?.trim()
           ? candidate.displayName
-          : t('school.attendance.dailyRollCall.unknownStudent'),
+          : t('school.attendance.dailyRollCall.unknownStudentWithId', { id: candidate.studentUserId }),
         dailyStatus: candidate.dailyStatus,
         previousPeriodStatus: candidate.previousPeriodStatus ?? undefined,
         status: candidate.record?.status ?? 'UNDECIDED',
@@ -172,6 +173,7 @@ async function loadPage(): Promise<void> {
 onMounted(loadPage)
 
 watch(teamSlug, () => {
+  resetForScope()
   entries.value = []
   changedStudentIds.value = new Set()
   page.value = 0

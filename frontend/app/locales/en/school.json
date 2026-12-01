@@ -49,7 +49,8 @@
         "leaveTime": "Departure Time",
         "loading": "Loading...",
         "noStudents": "No students found",
-        "unknownStudent": "Unknown student"
+        "unknownStudent": "Unknown student",
+        "unknownStudentWithId": "Unknown student #{id}"
       },
       "period": {
         "title": "Period Attendance",

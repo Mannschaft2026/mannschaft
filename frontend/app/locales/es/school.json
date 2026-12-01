@@ -49,7 +49,8 @@
         "leaveTime": "Hora de salida",
         "loading": "Cargando...",
         "noStudents": "No se encontraron estudiantes",
-        "unknownStudent": "Estudiante desconocido"
+        "unknownStudent": "Estudiante desconocido",
+        "unknownStudentWithId": "Estudiante desconocido #{id}"
       },
       "period": {
         "title": "Asistencia por período",

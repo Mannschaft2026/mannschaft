@@ -49,7 +49,8 @@
         "leaveTime": "离校时间",
         "loading": "加载中...",
         "noStudents": "未找到学生",
-        "unknownStudent": "未知学生"
+        "unknownStudent": "未知学生",
+        "unknownStudentWithId": "未知学生 #{id}"
       },
       "period": {
         "title": "课时出勤",
