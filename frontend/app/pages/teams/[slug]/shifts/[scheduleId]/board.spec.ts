@@ -362,3 +362,49 @@ describe('シフトボード: PDF ボタンの出し分け（CMP-261125-2114 D5�
     expect(await pdfVisible({ status: 'ADJUSTING' }, false)).toBe(false)
   })
 })
+
+describe('シフトボード: 権限なし副管理者への案内（CMP-261125-2114）', () => {
+  async function noticeVisible(role: string, scopeAdmin: boolean, permissions: string[] = []): Promise<boolean> {
+    roleState.roleName = role
+    roleState.scopeAdmin = scopeAdmin
+    roleState.permissions = permissions
+    const w = renderPage()
+    await flushPromises()
+    return w.find('[data-testid="shift-manage-notice-deputy"]').exists()
+  }
+
+  it('MANAGE_SHIFTS を持たない DEPUTY_ADMIN には案内を出す', async () => {
+    expect(await noticeVisible('DEPUTY_ADMIN', false)).toBe(true)
+  })
+
+  it('MANAGE_SHIFTS を持つ DEPUTY_ADMIN には出さない', async () => {
+    expect(await noticeVisible('DEPUTY_ADMIN', false, ['MANAGE_SHIFTS'])).toBe(false)
+  })
+
+  it('ADMIN には出さない', async () => {
+    expect(await noticeVisible('ADMIN', true)).toBe(false)
+  })
+
+  it('MEMBER には出さない', async () => {
+    expect(await noticeVisible('MEMBER', false)).toBe(false)
+  })
+
+  it('シフト表の取得に失敗したときは、MANAGE_SHIFTS の無い DEPUTY_ADMIN にも案内を出さない', async () => {
+    mocks.getShiftSchedule.mockRejectedValue(httpError(404))
+    expect(await noticeVisible('DEPUTY_ADMIN', false)).toBe(false)
+  })
+
+  it('シフト表の取得中は案内を出さず、取得が終わると出す', async () => {
+    let resolveSchedule: (v: unknown) => void = () => {}
+    mocks.getShiftSchedule.mockReturnValue(new Promise((r) => { resolveSchedule = r }))
+    roleState.roleName = 'DEPUTY_ADMIN'
+    roleState.scopeAdmin = false
+    roleState.permissions = []
+    const w = renderPage()
+    await flushPromises()
+    expect(w.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(false)
+    resolveSchedule({ data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'DRAFT' } } })
+    await flushPromises()
+    expect(w.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(true)
+  })
+})
