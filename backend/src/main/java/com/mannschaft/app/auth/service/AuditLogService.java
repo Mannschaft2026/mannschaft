@@ -74,6 +74,15 @@ public class AuditLogService {
                            Long teamId, Long organizationId,
                            String ipAddress, String userAgent, String sessionHash,
                            String metadata) {
+        recordSync(eventType, userId, targetUserId, teamId, organizationId,
+                ipAddress, userAgent, sessionHash, metadata, null);
+    }
+
+    /** 操作原本の確定時刻をJPA列の保持形式で指定する場合の監査記録。 */
+    public void recordSync(String eventType, Long userId, Long targetUserId,
+                           Long teamId, Long organizationId,
+                           String ipAddress, String userAgent, String sessionHash,
+                           String metadata, LocalDateTime createdAt) {
         try {
             AuditLogEntity entity = AuditLogEntity.builder()
                     .eventType(eventType)
@@ -85,6 +94,7 @@ public class AuditLogService {
                     .userAgent(userAgent)
                     .sessionHash(sessionHash)
                     .metadata(metadata)
+                    .createdAt(createdAt)
                     .build();
             auditLogRepository.save(entity);
         } catch (Exception e) {

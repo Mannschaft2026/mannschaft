@@ -38,6 +38,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,9 +62,9 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of())
-        );
+        var authentication = new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
+        authentication.setDetails(Map.of("jti", "controller-test-jti"));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
     }
 
     @AfterEach
@@ -370,7 +371,8 @@ class AuthControllerTest {
         void beginReauthenticate_targetsOnlyAuthenticatedUser() {
             var beginResponse = new com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse(
                     "reauth-challenge", "mannschaft.app", List.of("cred-id-1"), USER_ID, 300000L);
-            given(authWebAuthnService.beginReauthenticate(USER_ID)).willReturn(ApiResponse.of(beginResponse));
+            given(authWebAuthnService.beginReauthenticate(eq(USER_ID), anyString(), any()))
+                    .willReturn(ApiResponse.of(beginResponse));
 
             ResponseEntity<ApiResponse<com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse>> response =
                     authWebAuthnController.beginReauthenticate();
@@ -387,14 +389,14 @@ class AuthControllerTest {
                     "cred-id", "auth-data", "client-data", "signature", 7L);
             var completeResponse = new com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse(
                     java.time.OffsetDateTime.now().plusMinutes(5));
-            given(authWebAuthnService.completeReauthenticate(eq(USER_ID), eq(req)))
+            given(authWebAuthnService.completeReauthenticate(eq(USER_ID), anyString(), eq(req)))
                     .willReturn(ApiResponse.of(completeResponse));
 
             ResponseEntity<ApiResponse<com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse>> response =
                     authWebAuthnController.completeReauthenticate(req);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            verify(authWebAuthnService).completeReauthenticate(USER_ID, req);
+            verify(authWebAuthnService).completeReauthenticate(eq(USER_ID), anyString(), eq(req));
         }
     }
 

@@ -109,17 +109,13 @@
       "moveDateAccept": "枠と希望を移動",
       "saveSuccess": "スロットを保存しました",
       "deleteSuccess": "スロットを削除しました",
-      "assignmentMasked": "調整中",
+      "assignmentHidden": "割当は非公開",
       "assignmentMaskedHint": "公開前のため割当は表示されません",
       "deleteTitle": "シフト枠を削除",
       "deleteConfirmPlain": "この枠を削除しますか？",
-
       "deleteConfirmBoth": "この枠を削除しますか？この枠に出された希望 {requests} 件・割当 {assignments} 件も削除されます。通常の操作では元に戻せません。",
-
       "deleteConfirmRequestsOnly": "この枠を削除しますか？この枠に出された希望 {requests} 件も削除されます。通常の操作では元に戻せません。",
-
       "deleteConfirmAssignmentsOnly": "この枠を削除しますか？この枠の割当 {assignments} 件も削除されます。通常の操作では元に戻せません。",
-
       "deleteConfirmUnknown": "この枠を削除しますか？この枠に出された希望と割当があれば、それも削除されます。通常の操作では元に戻せません。"
     },
     "requests": {
@@ -340,11 +336,23 @@
     "board": {
       "title": "シフトボード",
       "memberPool": "未割当メンバー",
+      "remainingHours": "残り {hours}時間",
       "noUnassignedMembers": "未割当のメンバーはいません",
       "noMatchingMembers": "検索条件に一致するメンバーはいません",
       "dragHint": "メンバーをドラッグして割り当て",
       "unassignedSlots": "{count}件未割当",
-      "backToList": "シフト一覧に戻る"
+      "backToList": "シフト一覧に戻る",
+      "colDateTime": "日付・時間帯",
+      "assignedOfRequired": "{assigned} / {required}人",
+      "full": "満員",
+      "addMember": "追加",
+      "addMemberTitle": "メンバーを追加",
+      "addMemberSlotLabel": "{slot}",
+      "noAddableMembers": "追加できるメンバーがいません",
+      "removeAssignment": "{name}の割当を外す",
+      "fullReason": "満員のため追加できません",
+      "overlapReason": "{slot}と時間が重なるため選べません",
+      "overlapSlotLabel": "{date} {time}「{position}」"
     },
     "autoAssign": {
       "button": "自動割当",
@@ -486,7 +494,14 @@
       "validation": {
         "rateRequired": "時給を入力してください",
         "ratePositive": "時給は1円以上で入力してください"
-      }
+      },
+      "readOnlyNotice": "時給の閲覧のみ許可されています。登録・変更には「シフトの管理」権限が必要です。"
+    },
+    "permission": {
+      "noManagePermission": "シフトの管理権限がないため、閲覧のみ可能です。作成・編集などを行うには、管理者に、権限グループで「シフトの管理」を付けてもらってください。",
+      "noManageRequestsPermission": "シフトの管理権限がないため、変更依頼の承認・却下などの管理はできません。変更依頼を出すことはできます。管理するには、管理者に、権限グループで「シフトの管理」を付けてもらってください。",
+      "adminNotice": "副管理者は、権限グループで「シフトの管理」を付与されていないとシフトを管理できません。シフト設定で許可したときだけ閲覧できます。「対象ロール」を「副管理者」にした権限グループを作って「シフトの管理」を付け、必要な副管理者に割り当ててください。",
+      "adminNoticeLink": "権限グループを開く"
     }
   },
   "my_shift_guide": {
@@ -554,7 +569,7 @@
     },
     "create": {
       "title": "新しいシフトスケジュールを作成する",
-      "body": "チームの管理者がシフトスケジュールを新規作成できます。タイトルと期間を設定してスタートしましょう。",
+      "body": "チームの管理者と、権限グループで「シフトの管理」を付けられた副管理者が、シフトスケジュールを新規作成できます。それ以外の副管理者は、シフト設定で管理者が閲覧を許可したときだけ閲覧でき（他メンバーの時給は別の切替）、作成・編集はできません。タイトルと期間を設定してスタートしましょう。",
       "steps": {
         "step1": "右上の「新規作成」ボタンをクリックする",
         "step2": "タイトル・開始日・終了日を入力する（必須）",

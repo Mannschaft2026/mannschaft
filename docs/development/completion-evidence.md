@@ -1,6 +1,6 @@
 # 完了証拠ゲート
 
-`docs/task-list.md` の状態を新たに「完了」へ変えるPRは、同じPRで `docs/evidence/<CMP-ID>.json` を追加し、証拠列へ `[完了証拠](evidence/<CMP-ID>.json)` の形でリンクする。リンク先は台帳ファイルからの相対pathである（台帳の新配置の月別・legacy ファイル `docs/task-list/*.md` からは `[完了証拠](../evidence/<CMP-ID>.json)`。検査器は `evidence/X` と `../evidence/X` を同じ証拠として扱い、配置の移行を証拠の差し替えとは判定しない）。台帳は従来どおり7列で、セル内の `|` は `\|` にする。
+台帳の行の状態を新たに「完了」へ変えるPRは、同じPRで `docs/evidence/<CMP-ID>.json` を追加し、証拠列へ `[完了証拠](evidence/<CMP-ID>.json)` の形でリンクする。リンク先は台帳ファイルからの相対pathである（台帳の新配置の月別・legacy ファイル `docs/task-list/*.md` からは `[完了証拠](../evidence/<CMP-ID>.json)`。検査器は `evidence/X` と `../evidence/X` を同じ証拠として扱い、配置の移行を証拠の差し替えとは判定しない）。台帳の行は月別ファイルを直接編集せず、変更申告で変える（CMP-261124-1222 ④）。完了への遷移は `node scripts/task-list-ledger.mjs update <CMP-ID> --set 状態=完了 --set 証拠="[完了証拠](../evidence/<CMP-ID>.json)"` で update 申告（`docs/task-list/changes/`）を作り、同じ PR に証拠 JSON を入れる。Task-List PR Gate は申告を適用した実効台帳（古い枝の PR は最新 base の月別＋base の申告＋PR が足した申告の仮想 head）で完了遷移を選び、完了 update 申告は証拠 JSON が無ければ赤・あれば検証する。台帳 bot の畳み込み PR（申告を月別ファイルへ反映して消す）は実効台帳が変わらないので証拠の選定は0件。索引 `docs/task-list.md` には CMP 行を置かない。台帳は従来どおり7列で、セル内の `|` は `\|` にする。
 
 台帳の配置（CMP-261124-1222）: 旧配置は `docs/task-list.md` 1ファイル、新配置は索引 `docs/task-list.md`（前置きのみ）＋ `docs/task-list/YYYY-MM.md`（ID `CMP-YYMMDD-HHMM` の YYMM の月）＋ `docs/task-list/legacy.md`（旧形式 ID）。`docs/task-list/` に `YYYY-MM.md` か `legacy.md` があれば新配置と判定する。読む側（Task-List PR Gate・merge_group 検査・完了証拠 CLI・台帳衝突の自動修復・Java 番人・β棚卸し）はすべて共通の読み取り（`scripts/task-list-ledger.mjs` の `readLedger`、Java は `TaskListLedger`）で両配置を同じ行集合として読み、base・head・分岐点の配置が異なっていても判定は変わらない。取得失敗は空とみなさず、行0件は赤にする。
 
@@ -12,7 +12,7 @@ validatorは `pull_request_target` で動くため、workflowのbase SHAからch
 
 - PR 側（`pull_request_target`）: 従来どおり（CMP-ID 登録・完了証拠の検査。checkout・権限・判定ロジックは不変）。
 - merge_group 側: PR 本文検査・完了証拠検査は各 PR の `pull_request_target` で済んでいるため行わない。合成コミット（`merge_group.head_sha`）の台帳（`docs/task-list.md`、新配置では `docs/task-list/*.md` も横断）の構造だけを `scripts/task-list-structure-check.mjs` で検査する。新配置のときだけ配置違反（ID の月以外のファイル・旧形式 ID が legacy 以外・legacy に新形式・ファイル名が YYYY-MM.md / legacy.md 以外・索引に CMP 行）もファイル名付きで fail にする。CMP-ID（新旧両形式）の重複、列数≠7、未完行の状態セル先頭の優先度 `P1`〜`P5` 欠落、ファイル不在・空・CMP 行0件・緩い走査と厳密抽出の件数不一致はいずれも理由を出力して fail にする。判定規則は Java 番人 `TaskListCmpIdDuplicateGuardTest` の移植で、行終端（LF・CRLF・CR・NEL・U+2028・U+2029）や空白・trim の扱いも Java に合わせている。規則を変えるときは両方と共有 fixture `scripts/fixtures/task-list-ledger-cases.json`（Node・Java の両方が読む）を同時に直す。
-- 検査器は信頼できる `merge_group.base_sha` からワークスペース直下へ checkout したものだけを実行し、`head_sha` からは台帳1ファイルだけを sparse checkout で別ディレクトリ（`.merge-group-head/`）へ取得する。キュー内の PR が改変した検査器で自己承認することはできない。base に検査器が無い場合は合格にせず fail する（本 workflow を入れた PR が main に入るまでは merge queue を有効化しないこと）。権限は `contents: read` のみ、`persist-credentials: false`。
+- 検査器は確定した main の先端（`merge_group.base_ref`）からワークスペース直下へ checkout したものだけを実行し（`base_sha` は queue で先行する未マージのエントリを含みうる合成コミットなので検査器の取得元にしない。CMP-261124-1222 ④）、`base_sha`・`head_sha` からは台帳（索引と `docs/task-list/`）だけを sparse checkout で別ディレクトリ（`.merge-group-base/`・`.merge-group-head/`）へ取得する。キュー内の PR が改変した検査器で自己承認することはできない。main に検査器が無い場合は合格にせず fail する（本 workflow を入れた PR が main に入るまでは merge queue を有効化しないこと）。権限は `contents: read` のみ、`persist-credentials: false`。
 
 ## JSON形式
 
