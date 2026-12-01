@@ -4,13 +4,14 @@
 // main は GitHub merge queue（SQUASH）必須で、台帳に行を末尾追記する PR どうしが衝突すると queue から
 // merge_conflict で外れ、auto-merge の予約も消える。GitHub のサーバ側マージは .gitattributes の merge=union を
 // 見ないが、Actions 上のローカル git なら効く。そこで main への push ごとに（取りこぼしは30分毎の schedule で）、
-// 「台帳だけで衝突している PR」を union で直して push し、auto-merge を予約し直す。
+// 「台帳だけで衝突している PR」を直して push し、auto-merge を予約し直す。8回目の検分以降は union を使わない（新配置では月別ファイルを書くのは
+// 台帳 bot の畳み込みだけで、旧手順の直接編集は申告へ変換して月別ファイルを main に戻す。索引は三者マージで、衝突したら人手）。
 //
 // 安全上の方針:
 // - PR の head のコードは実行しない。git merge-tree --write-tree（作業木を使わないマージ）でマージ結果の tree を作り、
 //   台帳の中身を main 側の（信頼済みの）scripts/task-list-structure-check.mjs で検査するだけ。
 //   作業木に PR の内容を展開しないので、merge --abort に当たる後始末も不要（失敗時は何も書かない）。
-// - union は .git/info/attributes に書く（PR 側の .gitattributes に依存しない。info/attributes が最優先）。
+// - 台帳のマージ指定（merge=text）は .git/info/attributes に書く（PR 側の .gitattributes に古い merge=union が残っていても上書きする）。
 // - push は fast-forward のみ（force しない）。先に head が動いていれば拒否され、次回に回る。
 // - 構造検査 NG（同じ行の両側編集で旧行と新行が両方残る等）は push せず PR にコメントして人手に回す。
 // - 暴走防止: 同じ PR を bot が直したのが直近24時間で3回以上ならスキップし、コメントで知らせる。
@@ -56,11 +57,16 @@ export const FIX_COMMIT_TRAILER = 'Ledger-Autofix: task-list-conflict-autofix';
 /** 自動修復の対象にする queue 脱落理由（RemovedFromMergeQueueEvent.reason。GraphQL では String で、実測値は merge_conflict / failed_checks / manual / merged）。 */
 export const CONFLICT_REMOVAL_REASON = 'merge_conflict';
 const DAY_MS = 24 * 3600 * 1000;
-/** .git/info/attributes に書く union 指定（索引＝旧配置の台帳と、新配置の月別・legacy ファイル）。 */
-const UNION_ATTRIBUTE_LINES = [LEDGER_PATH + ' merge=union', LEDGER_DIR + '/*.md merge=union'];
+/**
+ * .git/info/attributes に書く台帳のマージ指定。union は使わず通常の三者マージ（merge=text）にする（8回目の検分 P2）。
+ * info/attributes が最優先なので、PR 側・リポジトリ側の .gitattributes に古い merge=union が残っていても上書きする。
+ */
+const TEXT_MERGE_ATTRIBUTE_LINES = [LEDGER_PATH + ' merge=text', LEDGER_DIR + '/*.md merge=text'];
+/** 索引（docs/task-list.md）が三者マージで衝突し、自動では直さない（人手）ときのコメントの印。 */
+export const INDEX_CONFLICT_MARKER_PREFIX = '<!-- ledger-autofix:index-conflict head=';
 const LEDGER_FILE_IN_DIR = new RegExp('^' + LEDGER_DIR.replace(/[.*+?^$(){}|[\]\\/-]/g, '\\$&') + '/[^/]+\\.md$');
 
-/** 衝突を union で直してよい台帳のパスか（docs/task-list.md と docs/task-list/ 直下の *.md）。 */
+/** 台帳のパスか（docs/task-list.md と docs/task-list/ 直下の *.md）。ここだけの衝突は申告への変換で解消を試みる（union は使わない）。 */
 export function isLedgerPath(path) {
   return path === LEDGER_PATH || LEDGER_FILE_IN_DIR.test(path);
 }
@@ -311,7 +317,7 @@ export async function planChangePort({ gitOps, headOid, mainOid, mergedTree, now
   for (const [id, line] of headRows) if (mbRows.get(id) !== line && afterRows.get(id) !== line) check.push(id + ' が変換後の実効台帳で PR の行にならない');
   for (const v of checkVirtualHead({ mergeBase: mainLedger, base: mainLedger, head: after }).violations) check.push(v.message);
   if (check.length) return { kind: 'unportable', reasons: ['変換後の検査に失敗: ' + check.slice(0, 5).join(' / ')] };
-  return { kind: 'ported', tree, ...result, changeFiles };
+  return { kind: 'ported', tree, ...result, changeFiles, indexRestored: headLedger.layout === 'single' };
 }
 
 // ---------------------------------------------------------------------------
@@ -329,7 +335,7 @@ function formatErrors(errors) {
 export async function processPullRequest(pr, deps) {
   const { gitOps, ghOps, now, log, sleep, checkStructure, botEmail } = deps;
   // 予約し直すかは選定理由と変換結果の両方で決める（下の merged.ported を見る）: 旧手順の直接編集を理由に選んだ PR はマージ待ちの意思が
-  // 分からない。申告へ変換した PR は、作者が変換結果を確かめてから自分で予約する。単純な union 解消（台帳だけの衝突）は従来どおり予約し直す。
+  // 分からない。申告へ変換した PR は、作者が変換結果を確かめてから自分で予約する。申告への変換を伴わない台帳だけの衝突の解消（三者マージ）は従来どおり予約し直す。
   let reReserve = pr.autofixTrigger !== TRIGGER_LEDGER_EDIT;
   const tag = '#' + pr.number + '（' + pr.headRefName + '）';
   let comments = null;
@@ -383,6 +389,8 @@ export async function processPullRequest(pr, deps) {
   const mainOid = gitOps.fetchMain();
 
   let merged = gitOps.mergeTree(headOid, mainOid);
+  // 索引（規約の前文だけ。新配置では CMP 行が無い）は union を使わない三者マージ。衝突したら自動では直さない（下で人手に回す）
+  const indexConflict = !merged.ok && !merged.error && merged.conflicts.includes(LEDGER_PATH);
   if (!merged.ok) {
     gitOps.abortMerge();
     if (merged.error) {
@@ -398,7 +406,7 @@ export async function processPullRequest(pr, deps) {
   }
 
   // 旧手順の PR（月別ファイル・legacy.md や旧単一ファイルへ行を直接書く）は、行の追加・更新を変更申告へ変換し、月別ファイル・索引は
-  // main に戻す（段3 から PR ゲートは直接編集を赤にする）。衝突の有無（union で綺麗にマージされてしまう場合を含む）によらず先に判定する。
+  // main に戻す（段3 から PR ゲートは直接編集を赤にする）。衝突の有無によらず先に判定する（月別ファイルの衝突は main の内容に戻すので解消する）。
   {
     let port;
     try {
@@ -419,6 +427,19 @@ export async function processPullRequest(pr, deps) {
       log(tag + ': スキップ（申告へ自動変換できない: ' + port.reasons.join(' / ') + '）');
       return { outcome: 'skip-port-unportable', reason: port.reasons.join(' / '), commentError };
     }
+    if (indexConflict && !(port.kind === 'ported' && port.indexRestored)) {
+      // 索引の同じ行を PR と main の両方で変えている（規約の前文の衝突）。どちらを採るかは人が決める。union で両方を残して push しない
+      const marker = INDEX_CONFLICT_MARKER_PREFIX + headOid + ' -->';
+      let commentError = null;
+      if (!allComments().some((c) => (c.body ?? '').includes(marker))) {
+        commentError = post(marker + '\n'
+          + '索引 `' + LEDGER_PATH + '`（台帳の規約の前文）が main と三者マージで衝突しています（同じ行を PR と main の両方で変えている）。'
+          + 'どちらの規約を採るかは自動では決めないため、何も push していません。手で `git merge origin/main` して `' + LEDGER_PATH + '` の衝突を解消してください'
+          + (port.kind === 'ported' ? '（月別ファイルの直接編集もあるので、あわせて ' + CHANGE_CLI_GUIDANCE + '）' : '') + '。');
+      }
+      log(tag + ': スキップ（索引 ' + LEDGER_PATH + ' が三者マージで衝突。人手）');
+      return { outcome: 'skip-index-conflict', reason: '索引 ' + LEDGER_PATH + ' が main と衝突（同じ規約行を両側で変更）', commentError };
+    }
     if (port.kind === 'ported') {
       merged = { ok: true, tree: port.tree, conflicts: [], ported: port };
       reReserve = false;
@@ -430,7 +451,7 @@ export async function processPullRequest(pr, deps) {
     }
   }
   if (!merged.ok) {
-    const reason = '台帳の衝突が union でも解消しなかった';
+    const reason = '台帳の衝突を自動で解消できない（union は使わない。手で main を取り込んで解消する）';
     log(tag + ': スキップ（' + reason + '）');
     return { outcome: 'skip-conflict-outside-ledger', reason };
   }
@@ -452,8 +473,8 @@ export async function processPullRequest(pr, deps) {
     let commentError = null;
     if (!allComments().some((c) => (c.body ?? '').includes(marker))) {
       commentError = post(marker + '\n'
-        + '台帳（' + LEDGER_PATH + '）の衝突を union で自動解消しようとしましたが、解消後の台帳が構造検査に合格しないため push しませんでした。'
-        + '同じ行を PR と main の両方で編集した場合、union は旧行と新行を両方残します。人手で main を取り込んで解消してください。\n\n'
+        + '台帳（' + LEDGER_PATH + '）の衝突を自動で解消しようとしましたが、解消後の台帳が構造検査に合格しないため push しませんでした。'
+        + '人手で main を取り込んで解消してください。\n\n'
         + formatErrors(check.errors));
     }
     log(tag + ': 構造検査 NG のため push しない（' + check.errors.length + ' 件）');
@@ -463,7 +484,7 @@ export async function processPullRequest(pr, deps) {
   const message = 'Merge origin/main into ' + pr.headRefName + '\n\n'
     + (merged.ported
       ? '台帳の直接編集（行の追加 ' + merged.ported.added.length + ' 件・更新 ' + merged.ported.updated.length + ' 件）を変更申告へ自動移植し、月別ファイル・索引を main の内容に戻した（task-list-conflict-autofix の planChangePort）。\n\n'
-      : '台帳 ' + LEDGER_PATH + ' の末尾追記衝突を merge=union で自動解消した（task-list-conflict-autofix）。\n\n') + FIX_COMMIT_TRAILER;
+      : '台帳だけの衝突で queue から外れた PR に main を取り込んだ（三者マージ。task-list-conflict-autofix）。\n\n') + FIX_COMMIT_TRAILER;
   const mergeCommit = gitOps.commitMerge(merged.tree, headOid, mainOid, message);
   // 申告へ変換する PR が auto-merge を予約済みなら、push の前に予約を解除し、解除を確かめてから push する（変換結果を作者が確かめる前に
   // 予約のまま queue へ入らないように）。解除できない・確かめられないときは push しない。
@@ -584,7 +605,7 @@ export async function processPullRequest(pr, deps) {
       ? '台帳の月別ファイル・索引への直接編集（旧手順）を変更申告（' + CHANGES_DIR + '/）へ自動移植し（追加: ' + (merged.ported.added.join(', ') || 'なし') + ' / 更新: ' + (merged.ported.updated.join(', ') || 'なし')
         + (merged.ported.unchanged.length ? ' / main に同じ内容があり申告不要: ' + merged.ported.unchanged.join(', ') : '') + '）、月別ファイル・索引を main の内容に戻し、'
         + '今後は ' + CHANGE_CLI_GUIDANCE.replace(/、月別ファイル.*$/, '') + '。'
-      : '台帳（' + LEDGER_PATH + '）だけの衝突を merge=union で自動解消し、')
+      : '台帳だけの衝突で queue から外れた PR に main を三者マージで取り込み、')
     + 'main を取り込む merge commit `' + mergeCommit + '` を push しました'
     + '（取り込んだ main: `' + mainOid + '`）。' + autoMergeNote + '\n\n'
     + '自動修復を止めたいときは `' + OPT_OUT_LABEL + '` ラベルを付けてください（同じ PR への自動修復は24時間に' + MAX_FIXES_PER_DAY + '回まで）。');
@@ -608,15 +629,15 @@ function must(result, what) {
   return result.stdout.trim();
 }
 
-/** .git/info/attributes（worktree 共通）に台帳（索引と docs/task-list/*.md）の merge=union を書く。既にある行は足さない。 */
-export function ensureUnionAttribute(git) {
+/** .git/info/attributes（worktree 共通）に台帳（索引と docs/task-list/*.md）の merge=text を書く。既にある行は足さない。 */
+export function ensureTextMergeAttribute(git) {
   const commonDir = must(git(['rev-parse', '--path-format=absolute', '--git-common-dir']), 'git-common-dir の取得');
   const infoDir = join(commonDir, 'info');
   const file = join(infoDir, 'attributes');
   mkdirSync(infoDir, { recursive: true });
   const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const present = new Set(current.split(/\r?\n/).map((line) => line.trim()));
-  const missing = UNION_ATTRIBUTE_LINES.filter((line) => !present.has(line));
+  const missing = TEXT_MERGE_ATTRIBUTE_LINES.filter((line) => !present.has(line));
   if (!missing.length) return;
   appendFileSync(file, (current && !current.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
 }
@@ -841,7 +862,7 @@ export async function main(argv) {
     cwd: process.cwd(),
     env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email },
   });
-  ensureUnionAttribute(git);
+  ensureTextMergeAttribute(git);
   const deps = {
     gitOps: createGitOps({ git }),
     ghOps,

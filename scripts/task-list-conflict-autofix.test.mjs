@@ -12,7 +12,7 @@ import {
   countRecentFixes,
   pendingMergeability,
   createGitOps,
-  ensureUnionAttribute,
+  ensureTextMergeAttribute,
   FIX_MARKER,
   ABORT_AFTER_DISABLE_MARKER,
   FIX_COMMIT_TRAILER,
@@ -23,8 +23,8 @@ import { newFileSkeleton, readLedger } from './task-list-ledger.mjs';
 import { checkTaskListStructure, checkVirtualHead } from './task-list-structure-check.mjs';
 import { createHash } from 'node:crypto';
 
-// CMP-261124-1222: 台帳だけで衝突している PR を union で直して push し、auto-merge を予約し直す自動修復の試験。
-// gh / git は ops を差し替えてモックし、union の効き目だけは実際の git（一時リポジトリ）で確かめる。
+// CMP-261124-1222: 台帳だけで衝突している PR・旧手順の PR を直して push する自動修復の試験（8回目の検分以降 union は使わない）。
+// gh / git は ops を差し替えてモックし、マージ・変換の挙動は実際の git（一時リポジトリ）で確かめる。
 
 const NOW = new Date('2026-11-24T12:00:00Z');
 const header = '| ID | 戦役 | 状態 | 依存 | 完了条件 | 証拠(PR/テスト) | 台帳 |\n|---|---|---|---|---|---|---|';
@@ -402,6 +402,8 @@ function setupRepos({ baseLedger, featureLedger, mainLedger, featureExtra, mainE
   const seed = join(root, 'seed');
   spawnSync('git', ['init', '--bare', '-b', 'main', origin]);
   spawnSync('git', ['clone', '-q', origin, seed]);
+  // 利用者の git 設定（Windows の core.autocrlf=true 等）で checkout 時に改行が変わり、偽の衝突が出ないよう固定する
+  spawnSync('git', ['config', 'core.autocrlf', 'false'], { cwd: seed });
   const cfg = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false'];
   const commit = (files, msg) => {
     for (const [p, c] of Object.entries(files)) {
@@ -431,7 +433,7 @@ const base = ledger(row('CMP-261124-0001', '完了'));
 const tailA = ledger(row('CMP-261124-0001', '完了'), row('CMP-261124-1001', 'P3 未着手'));
 const tailB = ledger(row('CMP-261124-0001', '完了'), row('CMP-261124-2002', 'P2 未着手'));
 
-test('統合: union なしでは末尾追記どうしが衝突する（対照）', () => {
+test('統合: union を使わないので末尾追記どうしは三者マージで衝突する', () => {
   const repos = setupRepos({ baseLedger: base, featureLedger: tailA, mainLedger: tailB });
   try {
     const ops = createGitOps({ git: makeRealGit(repos.runner) });
@@ -445,51 +447,41 @@ test('統合: union なしでは末尾追記どうしが衝突する（対照）
   }
 });
 
-test('統合: union で末尾追記衝突を自動解消し、両行が残り、構造検査に合格し、fast-forward で push できる', async () => {
+test('8回目の検分 P2: 旧配置どうし（main も旧配置）の末尾追記衝突は union で自動解消しない（索引の衝突として人手に回し、push しない）', async () => {
   const repos = setupRepos({ baseLedger: base, featureLedger: tailA, mainLedger: tailB });
   try {
     const git = makeRealGit(repos.runner);
-    ensureUnionAttribute(git);
-    const attrs = readFileSync(join(repos.runner, '.git', 'info', 'attributes'), 'utf8');
-    assert.match(attrs, /docs\/task-list\.md merge=union/);
+    ensureTextMergeAttribute(git);
     const ops = createGitOps({ git });
     const mainOid = ops.fetchMain();
-    const headOid = ops.fetchHead({ headRefName: 'feature/1-x' });
-    assert.equal(headOid, repos.featureOid);
-    const merged = ops.mergeTree(headOid, mainOid);
-    assert.equal(merged.ok, true, JSON.stringify(merged));
-    const text = ops.readFile(merged.tree, LEDGER_PATH);
-    assert.ok(text.includes('CMP-261124-1001'));
-    assert.ok(text.includes('CMP-261124-2002'));
-    assert.equal(checkTaskListStructure(text).ok, true);
-
-    // processPullRequest を実 git ＋ gh モックで通す
-    const comments = [];
+    assert.deepEqual(ops.mergeTree(repos.featureOid, mainOid).conflicts, [LEDGER_PATH]);
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { pullRequestState: liveState, listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => ({ ok: true }) },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: () => ({ ok: true }), enableAutoMerge: () => assert.fail('予約しない') },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
-    assert.equal(result.outcome, 'fixed', JSON.stringify(result));
-    const remoteHead = sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x');
-    assert.equal(remoteHead, result.mergeCommit);
-    const parents = sh(repos.origin, 'rev-list', '--parents', '-n', '1', remoteHead).split(' ').slice(1);
-    assert.deepEqual(parents, [repos.featureOid, mainOid]);
-    assert.match(comments[0], new RegExp(result.mergeCommit));
-    assert.ok(sh(repos.origin, 'log', '-1', '--format=%B', remoteHead).includes(FIX_COMMIT_TRAILER));
+    assert.equal(result.outcome, 'skip-index-conflict', JSON.stringify(result));
+    assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
   } finally {
     repos.cleanup();
   }
 });
 
-test('統合: 台帳以外のファイルも衝突 → union でも衝突が残り、push しない', async () => {
+// ---------------------------------------------------------------------------
+// workflow の静的検査
+// ---------------------------------------------------------------------------
+
+const repository = fileURLToPath(new URL('../', import.meta.url));
+const readRepo = (p) => readFileSync(join(repository, p), 'utf8').replace(/\r\n/g, '\n');
+
+test('統合: 台帳以外のファイルも衝突 → push しない', async () => {
   const repos = setupRepos({
     baseLedger: base, featureLedger: tailA, mainLedger: tailB,
     featureExtra: { 'README.md': 'feature\n' }, mainExtra: { 'README.md': 'main\n' },
   });
   try {
     const git = makeRealGit(repos.runner);
-    ensureUnionAttribute(git);
+    ensureTextMergeAttribute(git);
     const ops = createGitOps({ git });
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
@@ -504,7 +496,7 @@ test('統合: 台帳以外のファイルも衝突 → union でも衝突が残�
   }
 });
 
-test('統合: 同じ行の両側編集 → union で旧行と新行が両方残り、構造検査が重複を検出して push しない', async () => {
+test('統合: 同じ行の両側編集（旧配置どうし）は三者マージで衝突し、union で旧行と新行を両方残さず、push しない', async () => {
   const repos = setupRepos({
     baseLedger: ledger(row('CMP-261124-0001', 'P3 未着手')),
     featureLedger: ledger(row('CMP-261124-0001', 'P2 実装中')),
@@ -512,52 +504,24 @@ test('統合: 同じ行の両側編集 → union で旧行と新行が両方残�
   });
   try {
     const git = makeRealGit(repos.runner);
-    ensureUnionAttribute(git);
+    ensureTextMergeAttribute(git);
     const ops = createGitOps({ git });
     const mainOid = ops.fetchMain();
     const merged = ops.mergeTree(repos.featureOid, mainOid);
-    assert.equal(merged.ok, true);
-    const text = ops.readFile(merged.tree, LEDGER_PATH);
-    assert.ok(text.includes('P2 実装中') && text.includes('| 完了 |'));
-    const check = checkTaskListStructure(text);
-    assert.equal(check.ok, false);
-    assert.match(check.errors.join('\n'), /重複: CMP-261124-0001/);
-
-    const comments = [];
+    assert.equal(merged.ok, false);
+    assert.deepEqual(merged.conflicts, [LEDGER_PATH]);
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
-      ghOps: { pullRequestState: liveState, listComments: () => [], comment: (n, body) => { comments.push(body); return { ok: true }; }, enableAutoMerge: () => assert.fail('予約しない') },
+      ghOps: { pullRequestState: liveState, listComments: () => [], comment: () => ({ ok: true }), enableAutoMerge: () => assert.fail('予約しない') },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
-    assert.equal(result.outcome, 'structure-ng');
-    assert.equal(comments.length, 1);
+    assert.notEqual(result.outcome, 'fixed');
     assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
   } finally {
     repos.cleanup();
   }
 });
 
-test('統合: ensureUnionAttribute は二重に追記しない', () => {
-  const repos = setupRepos({ baseLedger: base, featureLedger: tailA, mainLedger: tailB });
-  try {
-    const git = makeRealGit(repos.runner);
-    ensureUnionAttribute(git);
-    ensureUnionAttribute(git);
-    const attrs = readFileSync(join(repos.runner, '.git', 'info', 'attributes'), 'utf8');
-    assert.equal(attrs.match(/merge=union/g).length, 2);
-    assert.equal(attrs.split('\n').filter((l) => l === 'docs/task-list.md merge=union').length, 1);
-    assert.equal(attrs.split('\n').filter((l) => l === 'docs/task-list/*.md merge=union').length, 1);
-  } finally {
-    repos.cleanup();
-  }
-});
-
-// ---------------------------------------------------------------------------
-// workflow の静的検査
-// ---------------------------------------------------------------------------
-
-const repository = fileURLToPath(new URL('../', import.meta.url));
-const readRepo = (p) => readFileSync(join(repository, p), 'utf8').replace(/\r\n/g, '\n');
 
 test('workflow: push(main)・schedule・workflow_dispatch(dry_run) で起動し、多重実行を打ち切らずに防ぐ', () => {
   const wf = readRepo('.github/workflows/task-list-conflict-autofix.yml');
@@ -592,11 +556,11 @@ test('AC-7: 衝突を許容する台帳パスは docs/task-list.md と docs/task
   assert.equal(isLedgerPath('docs/evidence/CMP-261124-1222.json'), false);
 });
 
-test('AC-7: 月別ファイルだけの衝突が union でも残れば「台帳以外の衝突」とは言わない', async () => {
+test('AC-7: 月別ファイルだけの衝突が残っても「台帳以外の衝突」とは言わない', async () => {
   const env = mockEnv({ merge: { ok: false, tree: 'tree0001', conflicts: ['docs/task-list/2026-11.md'] } });
   const result = await processPullRequest(pr(), env.deps);
   assert.equal(result.outcome, 'skip-conflict-outside-ledger');
-  assert.equal(result.reason, '台帳の衝突が union でも解消しなかった');
+  assert.match(result.reason, /台帳の衝突を自動で解消できない/);
   const env2 = mockEnv({ merge: { ok: false, tree: 'tree0001', conflicts: ['docs/task-list/2026-11.md', 'backend/A.java'] } });
   assert.match((await processPullRequest(pr(), env2.deps)).reason, /台帳以外にも衝突: backend\/A\.java$/);
 });
@@ -607,6 +571,8 @@ function setupReposFiles({ base, feature, main }) {
   const seed = join(root, 'seed');
   spawnSync('git', ['init', '--bare', '-b', 'main', origin]);
   spawnSync('git', ['clone', '-q', origin, seed]);
+  // 利用者の git 設定（Windows の core.autocrlf=true 等）で checkout 時に改行が変わり、偽の衝突が出ないよう固定する
+  spawnSync('git', ['config', 'core.autocrlf', 'false'], { cwd: seed });
   const cfg = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false'];
   const commit = (files, msg) => {
     for (const [p, c] of Object.entries(files)) {
@@ -643,7 +609,7 @@ async function readTreeLedger(ops, tree) {
   return readLedger({ listDir: (dir) => ops.listDir(tree, dir), readFile: (p) => ops.readFile(tree, p) }, { requireRows: false });
 }
 
-test('統合 AC-7: 新配置で同じ月ファイルへの末尾追記どうしの衝突を union で解消し、全ファイル横断の構造検査に合格して push する', async () => {
+test('統合 AC-7 / 8回目の検分: 新配置で同じ月ファイルへの末尾追記どうしの衝突は union を使わず、申告へ変換して月別ファイルを main に戻し、全ファイル横断の構造検査に合格して push する', async () => {
   const repos = setupReposFiles({
     base: { [LEDGER_PATH]: splitIndex, 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了')) },
     feature: { 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了'), row('CMP-261124-1001', 'P3 未着手')) },
@@ -653,14 +619,8 @@ test('統合 AC-7: 新配置で同じ月ファイルへの末尾追記どうし�
     const git = makeRealGit(repos.runner);
     const ops = createGitOps({ git });
     const mainOid = ops.fetchMain();
-    assert.deepEqual(ops.mergeTree(repos.featureOid, mainOid).conflicts, ['docs/task-list/2026-11.md'], 'union なしでは月ファイルが衝突する（対照）');
-    ensureUnionAttribute(git);
-    const merged = ops.mergeTree(repos.featureOid, mainOid);
-    assert.equal(merged.ok, true, JSON.stringify(merged));
-    const ledgerAfter = await readTreeLedger(ops, merged.tree);
-    assert.equal(ledgerAfter.layout, 'split');
-    assert.deepEqual(ledgerAfter.rows.map((r) => r.id).sort(), ['CMP-261124-0001', 'CMP-261124-1001', 'CMP-261124-2002']);
-    assert.equal(checkTaskListStructure(ledgerAfter).ok, true);
+    ensureTextMergeAttribute(git);
+    assert.deepEqual(ops.mergeTree(repos.featureOid, mainOid).conflicts, ['docs/task-list/2026-11.md'], 'union を使わないので月ファイルは三者マージで衝突する');
     const comments = [];
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
@@ -669,12 +629,15 @@ test('統合 AC-7: 新配置で同じ月ファイルへの末尾追記どうし�
     });
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
     assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), result.mergeCommit);
+    const ledgerAfter = await readTreeLedger(ops, result.mergeCommit);
+    assert.deepEqual(ledgerAfter.rows.map((r) => r.id).sort(), ['CMP-261124-0001', 'CMP-261124-1001', 'CMP-261124-2002']);
+    assert.equal(checkTaskListStructure(ledgerAfter).ok, true);
   } finally {
     repos.cleanup();
   }
 });
 
-test('統合 AC-7: 同じ月ファイルを2つの PR が同時に新規作成（add/add）→ 両方の行が残り、検査に合格したときだけ push する', async () => {
+test('統合 AC-7 / 8回目の検分: 同じ月ファイルを2つの PR が同時に新規作成（add/add）→ union を使わず、PR の行を申告へ変換して両方の行が実効台帳に残る', async () => {
   const repos = setupReposFiles({
     base: { [LEDGER_PATH]: splitIndex, 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了')) },
     feature: { 'docs/task-list/2026-12.md': monthDec(row('CMP-261201-1001', 'P3 未着手')) },
@@ -682,30 +645,26 @@ test('統合 AC-7: 同じ月ファイルを2つの PR が同時に新規作成�
   });
   try {
     const git = makeRealGit(repos.runner);
-    ensureUnionAttribute(git);
+    ensureTextMergeAttribute(git);
     const ops = createGitOps({ git });
     const mainOid = ops.fetchMain();
-    const merged = ops.mergeTree(repos.featureOid, mainOid);
-    assert.equal(merged.ok, true, 'add/add も union で自動解消される: ' + JSON.stringify(merged));
-    const text = ops.readFile(merged.tree, 'docs/task-list/2026-12.md');
-    assert.ok(text.includes('CMP-261201-1001') && text.includes('CMP-261201-2002'), '両方の行が残る: ' + text);
-    // 両側で同じ見出し・表ヘッダは1度だけ残る（union は共通の先頭部分を重ねない）
-    assert.equal(text.split('\n').filter((l) => l.startsWith('| ID |')).length, 1, text);
-    assert.equal(text.split('\n').filter((l) => l === DEC_HEADING).length, 1, text);
-    const ledgerAfter = await readTreeLedger(ops, merged.tree);
-    assert.deepEqual(checkTaskListStructure(ledgerAfter).errors, []);
+    assert.deepEqual(ops.mergeTree(repos.featureOid, mainOid).conflicts, ['docs/task-list/2026-12.md'], 'add/add は三者マージで衝突する（union を使わない）');
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
       ghOps: { pullRequestState: liveState, listComments: () => [], comment: () => ({ ok: true }), enableAutoMerge: () => ({ ok: true }) },
       now: NOW, log: () => {}, sleep: async () => {}, checkStructure: checkTaskListStructure,
     });
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
+    const ledgerAfter = await readTreeLedger(ops, result.mergeCommit);
+    assert.ok(ledgerAfter.rows.some((r) => r.id === 'CMP-261201-1001') && ledgerAfter.rows.some((r) => r.id === 'CMP-261201-2002'));
+    assert.equal(ops.readFile(result.mergeCommit, 'docs/task-list/2026-12.md').split('\n').filter((l) => l === DEC_HEADING).length, 1, '月別ファイルは main の内容（見出しは1つ）');
+    assert.deepEqual(checkTaskListStructure(ledgerAfter).errors, []);
   } finally {
     repos.cleanup();
   }
 });
 
-test('統合 AC-7: add/add で同じ ID を両側が別内容で作った → union は両行を残し、構造検査が重複を検出して push しない', async () => {
+test('統合 AC-7: add/add で同じ ID を両側が別内容で作った → 三者相違として push しない', async () => {
   const repos = setupReposFiles({
     base: { [LEDGER_PATH]: splitIndex, 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了')) },
     feature: { 'docs/task-list/2026-12.md': monthDec(row('CMP-261201-1001', 'P3 未着手')) },
@@ -713,7 +672,7 @@ test('統合 AC-7: add/add で同じ ID を両側が別内容で作った → un
   });
   try {
     const git = makeRealGit(repos.runner);
-    ensureUnionAttribute(git);
+    ensureTextMergeAttribute(git);
     const ops = createGitOps({ git });
     const comments = [];
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
@@ -738,7 +697,7 @@ test('統合 AC-7: 新配置で月ファイルの外（他の台帳でないフ�
   });
   try {
     const git = makeRealGit(repos.runner);
-    ensureUnionAttribute(git);
+    ensureTextMergeAttribute(git);
     const ops = createGitOps({ git });
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), {
       gitOps: ops,
@@ -752,10 +711,11 @@ test('統合 AC-7: 新配置で月ファイルの外（他の台帳でないフ�
   }
 });
 
-test('AC-7: リポジトリの .gitattributes も両配置に union を指定する', () => {
+test('8回目の検分 P2: リポジトリの .gitattributes は台帳に merge=union を付けない（月別は text eol=lf のみ）', () => {
   const attrs = readRepo('.gitattributes');
-  assert.match(attrs, /^docs\/task-list\.md merge=union$/m);
-  assert.match(attrs, /^docs\/task-list\/\*\.md text eol=lf merge=union$/m);
+  assert.doesNotMatch(attrs, /^docs\/task-list\.md merge=union$/m);
+  assert.doesNotMatch(attrs, /^docs\/task-list\/\*\.md .*merge=union/m);
+  assert.match(attrs, /^docs\/task-list\/\*\.md text eol=lf$/m);
 });
 
 
@@ -791,7 +751,7 @@ test('統合 移植: 旧配置の PR の行追加が、新配置の main の月�
   });
   try {
     const env = portEnv(repos);
-    ensureUnionAttribute(makeRealGit(repos.runner));
+    ensureTextMergeAttribute(makeRealGit(repos.runner));
     const result = await processPullRequest(pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid }), env.deps);
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
     assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), result.mergeCommit);
@@ -876,10 +836,12 @@ test('統合 移植: 台帳以外のファイルも衝突していれば移植�
   } finally { repos.cleanup(); }
 });
 
-test('移植: mock の gitOps（listDir 等なし）では従来どおり（旧配置どうしの衝突は移植を試みない）', async () => {
+test('移植: mock の gitOps（listDir 等なし）では移植を試みず、索引（docs/task-list.md）の衝突は union で直さず人手（push しない）', async () => {
   const env = mockEnv({ merge: { ok: false, tree: 'tree0001', conflicts: [LEDGER_PATH] } });
   const result = await processPullRequest(pr(), env.deps);
-  assert.equal(result.outcome, 'skip-conflict-outside-ledger');
+  assert.equal(result.outcome, 'skip-index-conflict');
+  assert.ok(!env.calls.includes('push'));
+  assert.equal(env.comments.length, 1);
 });
 
 test('統合 移植: 行更新で main 側も更新済み（3者が異なる）なら自動移植せず、コメントして push しない（P1）', async () => {
@@ -960,7 +922,7 @@ test('統合 AC-12a: main が該当行を変えていない旧手順 PR（月別
   });
   try {
     const env = portEnv2(repos);
-    ensureUnionAttribute(makeRealGit(repos.runner));
+    ensureTextMergeAttribute(makeRealGit(repos.runner));
     const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
     const result = await processPullRequest(candidate, env.deps);
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
@@ -1092,7 +1054,7 @@ test('統合 段3（再検分 P2-3）: 衝突で脱落した旧手順 PR（予�
   });
   try {
     const env = portEnv2(repos);
-    ensureUnionAttribute(makeRealGit(repos.runner));
+    ensureTextMergeAttribute(makeRealGit(repos.runner));
     const [candidate] = selectCandidates([pr({ headRefName: 'feature/1-x', headRefOid: repos.featureOid, author: { login: 'someone' } })]).candidates;
     assert.equal(candidate.autofixTrigger, 'conflict');
     const result = await processPullRequest(candidate, env.deps);
@@ -1135,7 +1097,7 @@ test('検分 P2: 新しい月のファイルが雛形（現行・段3 以前の�
 });
 
 
-test('再検分 P2-3: 旧単一ファイル配置の PR を申告へ変換したときも（衝突で脱落・予約の意思あり）予約しない。単純な union 解消は従来どおり予約し直す', async () => {
+test('再検分 P2-3: 旧単一ファイル配置の PR を申告へ変換したときも（衝突で脱落・予約の意思あり）予約しない。申告への変換を伴わない台帳衝突の解消は従来どおり予約し直す', async () => {
   const repos = setupReposFiles({
     base: { [LEDGER_PATH]: oldBase },
     feature: { [LEDGER_PATH]: ledger(row('CMP-261124-0001', '完了'), row('CMP-261124-0002', 'P2 実装中')) },
@@ -1147,7 +1109,7 @@ test('再検分 P2-3: 旧単一ファイル配置の PR を申告へ変換した
     assert.equal(result.outcome, 'fixed', JSON.stringify(result));
     assert.deepEqual(env.autoMergeCalls, []);
   } finally { repos.cleanup(); }
-  // 対照: 単純な union 解消（申告への変換なし）は予約し直す
+  // 対照: 申告への変換を伴わない台帳衝突の解消は予約し直す
   const env2 = mockEnv();
   const plain = await processPullRequest(pr(), env2.deps);
   assert.equal(plain.outcome, 'fixed');
@@ -1399,4 +1361,42 @@ test('7回目の検分 P2: 予約解除 API 自体が失敗したときは解除
     assert.equal(result.outcome, 'skip-automerge-disable-failed');
     assert.equal(env.comments.filter((b) => b.includes(ABORT_AFTER_DISABLE_MARKER)).length, 0);
   } finally { repos.cleanup(); }
+});
+
+
+// 8回目の検分 P2: 新配置では union を使わない。索引の同じ規約行を両側で別内容に変えた PR は、月別の直接編集があっても push せずコメント
+test('8回目の検分 P2: main と PR が索引の同じ規約行を別内容に置き換え、PR が月別行も直接編集した → union で両方を残して push しない（コメントのみ）', async () => {
+  const rule = (s) => '# 台帳（索引）\n\n規約: ' + s + '\n';
+  const repos = setupReposFiles({
+    base: { ...splitBase, [LEDGER_PATH]: rule('元の規約') },
+    feature: { [LEDGER_PATH]: rule('PR 側の規約'), 'docs/task-list/2026-11.md': month(row('CMP-261124-0001', '完了'), row('CMP-261124-0002', 'P2 実装中')) },
+    main: { [LEDGER_PATH]: rule('main 側の規約') },
+  });
+  try {
+    const env = portEnv2(repos);
+    ensureTextMergeAttribute(makeRealGit(repos.runner));
+    const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+    const result = await processPullRequest(candidate, env.deps);
+    assert.equal(result.outcome, 'skip-index-conflict', JSON.stringify(result));
+    assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid, 'push しない');
+    assert.equal(env.comments.length, 1);
+    assert.match(env.comments[0], /docs\/task-list\.md/);
+    assert.match(env.comments[0], /手で/);
+    await processPullRequest(candidate, env.deps);
+    assert.equal(env.comments.length, 1, '同じ head には1回だけ');
+  } finally { repos.cleanup(); }
+});
+
+test('8回目の検分 P2: 自動修復は台帳に merge=union を使わない（.git/info/attributes は merge=text で、リポジトリ側の union も上書きする）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ledger-attr-'));
+  try {
+    spawnSync('git', ['init', '-q', root]);
+    const git = makeRealGit(root);
+    ensureTextMergeAttribute(git);
+    ensureTextMergeAttribute(git);
+    const attrs = readFileSync(join(root, '.git', 'info', 'attributes'), 'utf8');
+    assert.doesNotMatch(attrs, /merge=union/);
+    assert.equal(attrs.split('\n').filter((l) => l === 'docs/task-list.md merge=text').length, 1);
+    assert.equal(attrs.split('\n').filter((l) => l === 'docs/task-list/*.md merge=text').length, 1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

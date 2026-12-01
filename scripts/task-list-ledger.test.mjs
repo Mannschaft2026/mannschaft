@@ -139,16 +139,16 @@ test('AC-1/AC-2: CRLF 改行の新配置（月別ファイル・索引）でも 
   assert.deepEqual(checkTaskListStructure(await readLedger(memoryLedgerReader(bad))).errors, checkTaskListStructure(await readLedger(memoryLedgerReader(badLf))).errors);
 });
 
-test('AC-7: .gitattributes で月別ファイルは text eol=lf merge=union、索引は merge=union（git check-attr）', () => {
+test('AC-7 / 8回目の検分 P2: .gitattributes で月別ファイルは text eol=lf、台帳（月別・索引）に merge=union は付けない（git check-attr）', () => {
   const res = spawnSync('git', ['check-attr', 'text', 'eol', 'merge', '--', 'docs/task-list/2026-11.md', 'docs/task-list/legacy.md', 'docs/task-list.md'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   const attrs = res.stdout.replace(/\r/g, '');
   for (const p of ['docs/task-list/2026-11.md', 'docs/task-list/legacy.md']) {
     assert.match(attrs, new RegExp('^' + p.replace(/[./]/g, '\\$&') + ': text: set$', 'm'));
     assert.match(attrs, new RegExp('^' + p.replace(/[./]/g, '\\$&') + ': eol: lf$', 'm'));
-    assert.match(attrs, new RegExp('^' + p.replace(/[./]/g, '\\$&') + ': merge: union$', 'm'));
+    assert.match(attrs, new RegExp('^' + p.replace(/[./]/g, '\\$&') + ': merge: unspecified$', 'm'));
   }
-  assert.match(attrs, /^docs\/task-list\.md: merge: union$/m);
+  assert.match(attrs, /^docs\/task-list\.md: merge: unspecified$/m);
 });
 
 async function withTempRepo(files, fn) {

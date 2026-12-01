@@ -2,8 +2,8 @@
 # 台帳 docs/task-list.md の末尾追記衝突の自動修復 — CMP-261124-1222
 # =============================================================================
 # main は merge queue（SQUASH）必須。台帳に行を末尾追記する PR どうしが衝突すると queue から
-# merge_conflict で外れ、auto-merge の予約も消える。GitHub のサーバ側マージは merge=union を見ないため、
-# ここ（Actions 上のローカル git）で「台帳だけで衝突している PR」を union で直して push し、予約し直す。
+# merge_conflict で外れ、auto-merge の予約も消える。ここ（Actions 上のローカル git）で「台帳だけで衝突している PR」を直して push し、予約し直す。
+# 8回目の検分以降 union は使わない（台帳は merge=text の三者マージ。索引が衝突したら人手。月別ファイルの直接編集は申告へ変換して main に戻す）。
 # 段3（CMP-261124-1222 ④）: 月別ファイル・索引を直接編集した bot 以外の PR（旧手順）は、衝突の有無に関係なく
 # 行の追加・更新を変更申告（docs/task-list/changes/）へ変換し、月別ファイル・索引を main の内容に戻して push する（planChangePort）。
 # 三者相違・行削除・前置き変更など変換できない差分は push せずコメントする。マージ待ちの意思が無い PR は予約しない。

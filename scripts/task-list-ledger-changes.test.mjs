@@ -454,7 +454,7 @@ test('.gitattributes: 申告 docs/task-list/changes/*.md は text eol=lf で、m
   assert.ok(attrs.includes(p + ': text: set'), attrs);
   assert.ok(attrs.includes(p + ': eol: lf'), attrs);
   assert.ok(attrs.includes(p + ': merge: unspecified'), attrs);
-  assert.ok(attrs.includes('docs/task-list/2026-11.md: merge: union'), attrs);
+  assert.ok(attrs.includes('docs/task-list/2026-11.md: merge: unspecified'), attrs + '（8回目の検分 P2: 月別ファイルにも union は付けない）');
 });
 
 
