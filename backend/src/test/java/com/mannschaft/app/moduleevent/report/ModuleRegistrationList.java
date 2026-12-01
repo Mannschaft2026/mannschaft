@@ -24,6 +24,13 @@ final class ModuleRegistrationList {
         return parse(Files.readString(list, StandardCharsets.UTF_8), knownModules);
     }
 
+    static void requireWorkingTreeMatch(Path list, Set<String> knownModules, Set<String> fixedHead)
+            throws IOException {
+        if (!read(list, knownModules).equals(fixedHead)) {
+            throw new IllegalStateException("作業木の登録一覧が固定HEADと一致しない。登録変更をcommitして再実行すること");
+        }
+    }
+
     private static Set<String> parse(String content, Set<String> knownModules) {
         Set<String> result = new LinkedHashSet<>();
         for (String line : content.lines().toList()) {

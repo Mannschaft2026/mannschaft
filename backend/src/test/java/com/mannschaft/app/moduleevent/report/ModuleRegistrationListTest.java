@@ -65,6 +65,30 @@ class ModuleRegistrationListTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"alpha\nbeta\n", ""})
+    void 作業木だけでの登録追加と削除は固定Headとの差分として拒否する(String workingContent) throws Exception {
+        Path repository = repository("working-drift");
+        String head = commitList(repository, "alpha\n");
+        Set<String> required = ModuleRegistrationList.requireAppendOnly(repository, LIST, "local", null, head, KNOWN);
+        Files.writeString(repository.resolve(LIST), workingContent);
+
+        assertThat(catchThrowable(() -> ModuleRegistrationList.requireWorkingTreeMatch(
+                repository.resolve(LIST), KNOWN, required)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("固定HEAD");
+        assertThat(required).containsExactly("alpha");
+    }
+
+    @Test
+    void 作業木と固定Headの登録集合が一致すれば成功する() throws Exception {
+        Path repository = repository("matching-working-list");
+        String head = commitList(repository, "alpha\nbeta\n");
+        Set<String> required = ModuleRegistrationList.requireAppendOnly(repository, LIST, "local", null, head, KNOWN);
+
+        assertThatCode(() -> ModuleRegistrationList.requireWorkingTreeMatch(
+                repository.resolve(LIST), KNOWN, required)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"pull_request", "merge_group", "push"})
     void イベントの比較元に既存登録があれば削除を拒否する(String event) throws Exception {
         Path repository = repository("deletion");

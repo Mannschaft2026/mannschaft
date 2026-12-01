@@ -35,6 +35,7 @@ public final class ProductionModuleVerificationReport {
         try {
             required = ModuleRegistrationList.requireAppendOnly(repository, relativeList, event,
                     payload == null ? null : Path.of(payload), head, known);
+            ModuleRegistrationList.requireWorkingTreeMatch(repository.resolve(relativeList), known, required);
         } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
             try {
                 ModuleVerificationReport.write(modules, report);
