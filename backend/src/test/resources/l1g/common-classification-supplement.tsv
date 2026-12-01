@@ -2,6 +2,7 @@
 com.mannschaft.app.common.MembersOnlyTeamQuery	業務返却
 com.mannschaft.app.common.ScopeClosureState	業務返却
 com.mannschaft.app.common.ScopeClosureState$DeletedGenerationRow	業務返却
+com.mannschaft.app.common.MembersOnlyTeamEntryGuard	業務返却
 com.mannschaft.app.common.ScopeContentAccessGate	業務返却
 com.mannschaft.app.common.annotation.TransitionalBridge	kernel
 com.mannschaft.app.common.event.ModuleEventListener	kernel
