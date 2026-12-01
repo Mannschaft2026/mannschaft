@@ -221,6 +221,24 @@ class ActivityScopeContentCapIT extends AbstractMySqlIntegrationTest {
         assertSameAsOutsider(Actor.SUPPORTER, perform(fieldStats(templateId), Actor.SUPPORTER), outsider);
     }
 
+    @Test
+    @DisplayName("AC-0159-80 /stats/fields: 公開チーム（SUPPORTERS_AND_ABOVE）でもサポーター・ゲストは部外者と同一の 403 COMMON_002、MEMBER は 200（F06.4 §15.4）")
+    void 公開チームでも統計フィールドはMEMBER以上() throws Exception {
+        tx.executeWithoutResult(t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
+        Response member = perform(fieldStats(templateId), Actor.MEMBER);
+        assertThat(member.status()).isEqualTo(200);
+        assertThat(member.body()).contains("自チームの得点-" + suffix);
+        Response outsider = perform(fieldStats(templateId), Actor.OUTSIDER);
+        assertThat(outsider.status()).isEqualTo(403);
+        assertThat(outsider.code()).isEqualTo("COMMON_002");
+        for (Actor actor : List.of(Actor.SUPPORTER, Actor.GUEST)) {
+            Response denied = perform(fieldStats(templateId), actor);
+            assertSameAsOutsider(actor, denied, outsider);
+            assertThat(denied.body()).as("%s の本文にフィールド名を含まない", actor)
+                    .doesNotContain("自チームの得点-" + suffix);
+        }
+    }
+
     // ───────── AC-0159-81 /export は管理者限定 ─────────
 
     @Test

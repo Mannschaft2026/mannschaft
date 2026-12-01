@@ -71,12 +71,12 @@ class ActivityStatsControllerAuthzTest {
         verify(statsService, never()).getStatsWithAutomaticAccess(any(), any(), any(), any(), any(), any(), any());
     }
 
-    // AC-8: フィールド集計も同様に403、サービス非委譲
+    // AC-8 / F06.4 §15.4: フィールド集計は MEMBER 以上でなければ403、サービス非委譲
     @Test
-    @DisplayName("getFieldStats_他スコープ会員は403（COMMON_002）でサービス非委譲")
+    @DisplayName("getFieldStats_MEMBER未満（サポーター・部外者）は403（COMMON_002）でサービス非委譲")
     void フィールド集計_他スコープ_403() {
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(scopeAccessGuard).checkScopeContentAccess(USER_ID, ActivityScopeType.TEAM, SCOPE_ID);
+                .given(scopeAccessGuard).checkRegularMemberOrAbove(USER_ID, ActivityScopeType.TEAM, SCOPE_ID);
 
         assertThatThrownBy(() -> controller.getFieldStats("TEAM", SCOPE_ID, 1L, "key", "MONTH"))
                 .isInstanceOf(BusinessException.class)
