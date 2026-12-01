@@ -71821,6 +71821,10 @@ export interface components {
             /** Format: date-time */
             verifiedUntil?: string;
         };
+        WebAuthnReauthenticateBeginRequest: {
+            /** @enum {string} */
+            purpose: "POINTCARD_PRESENT";
+        };
         ApiResponseWebAuthnReauthenticateBeginResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
         };
@@ -140859,7 +140863,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WebAuthnReauthenticateBeginRequest"];
+            };
+        };
         responses: {
             /** @description チャレンジ生成成功 */
             200: {
