@@ -1,6 +1,5 @@
 import type {
   DisputeNoShowRequest,
-  LiftPenaltyRequest,
   RecruitmentNoShowRecordResponse,
   RecruitmentPenaltySettingResponse,
   RecruitmentUserPenaltyResponse,
@@ -28,7 +27,7 @@ interface PagedResponse<T> {
  * 担当範囲:
  *   - NO_SHOW 記録 / 異議申立 / 裁定
  *   - ペナルティ設定 (Upsert)
- *   - ペナルティ一覧 / 解除 / 自分のペナルティ
+ *   - ペナルティ一覧 / 自分のペナルティ
  */
 export function useRecruitmentMatching() {
   const api = useApi()
@@ -85,13 +84,6 @@ export function useRecruitmentMatching() {
     )
   }
 
-  async function liftPenalty(scopeType: string, scopeId: string, penaltyId: number, body: LiftPenaltyRequest) {
-    return api<ApiResponse<RecruitmentUserPenaltyResponse>>(
-      `/api/v1/scopes/${scopeType}/${scopeId}/penalties/${penaltyId}/lift`,
-      { method: 'POST', body },
-    )
-  }
-
   async function getMyPenalties() {
     return api<ApiResponse<RecruitmentUserPenaltyResponse[]>>(
       '/api/v1/recruitment/penalties/me',
@@ -107,7 +99,6 @@ export function useRecruitmentMatching() {
     getPenaltySetting,
     upsertPenaltySetting,
     getScopePenalties,
-    liftPenalty,
     getMyPenalties,
   }
 }
