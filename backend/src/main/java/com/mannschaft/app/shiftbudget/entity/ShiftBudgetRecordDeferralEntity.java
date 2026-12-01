@@ -30,7 +30,8 @@ import java.util.UUID;
         uniqueConstraints = @UniqueConstraint(name = "uq_sbrd_shift_pending", columnNames = {"shift_id", "pending_key"}),
         indexes = {
                 @Index(name = "idx_sbrd_event_state", columnList = "close_event_id, state"),
-                @Index(name = "idx_sbrd_state_created", columnList = "state, created_at")
+                @Index(name = "idx_sbrd_state_created", columnList = "state, created_at"),
+                @Index(name = "idx_sbrd_state_next_attempt", columnList = "state, next_attempt_at")
         })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -52,6 +53,10 @@ public class ShiftBudgetRecordDeferralEntity extends UuidV7Entity {
 
     @Column(name = "last_error", length = 500)
     private String lastError;
+
+    /** 次に回収バッチが再試行できる時刻（再実行に失敗した行のバックオフ。NULL はすぐ回収してよい。CMP-260909-2152 r13）。 */
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
 
     @Column(name = "claimed_by", length = 36)
     private String claimedBy;

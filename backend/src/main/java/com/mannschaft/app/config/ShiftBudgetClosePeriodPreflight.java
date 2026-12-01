@@ -22,7 +22,8 @@ import java.util.Optional;
  * <ul>
  *   <li>DB の状態の識別は information_schema と Flyway の履歴（info）だけで行う。データ検査は識別した状態に応じた業務表への SELECT のみ</li>
  *   <li>空 DB（履歴表なし、または shift_budget_consumptions なし）は検査を省略して migrate へ進む</li>
- *   <li>α が部分適用なら、<b>次に適用するファイルに必要な検査だけ</b>を行う（失敗行は未適用扱い）。全適用済みなら検査しない</li>
+ *   <li>α が部分適用なら、<b>次に適用するファイルに必要な検査だけ</b>を行う（Flyway の FAILED 行は repair 後に再適用されるので
+ *       未適用扱いで検査に含める。{@code isApplied()} は FAILED でも true のため状態で判定する）。全適用済みなら検査しない</li>
  *   <li>検査項目: 勤務日（work_date）を復元できない消化行（枠なし。backfill 前）／backfill 適用済みで NOT NULL 化が未適用のときの work_date NULL 行／生存旧月次仕訳の月末日以外・同割当同月2件以上・割当なし／
  *       旧 #4560 の V261 表の存在（作り直しの案内）</li>
  * </ul>
@@ -57,7 +58,11 @@ final class ShiftBudgetClosePeriodPreflight {
         List<MigrationInfo> alpha = Arrays.stream(all)
                 .filter(m -> m.getVersion() != null && major(m).equals(alphaMajor.get()))
                 .toList();
-        List<MigrationInfo> pending = alpha.stream().filter(m -> !m.getState().isApplied()).toList();
+        // 再適用の対象: 未適用に加えて FAILED（Flyway の FAILED は isApplied()=true。CLI で取り込みが失敗した後に
+        // データを直さず起動すると、除外したままでは異常行を報告せず repair() が履歴を変えてしまう。CMP-260909-2152 r13 P2）
+        List<MigrationInfo> pending = alpha.stream()
+                .filter(m -> !m.getState().isApplied() || m.getState().isFailed())
+                .toList();
         if (pending.isEmpty()) {
             return;
         }

@@ -247,7 +247,7 @@ class ClosePeriodStageIT extends ClosePeriodTestBase {
         Long journalId = ((Number) journals(allocationId).get(0).get("id")).longValue();
         List<Map<String, Object>> before = consumptions(allocationId);
 
-        stage.commit(event, journalId);
+        assertThat(stage.commit(event, journalId)).as("既に CLOSED なら遷移なし（r13 P2: 段取り役は締め成功に数えない）").isFalse();
 
         assertThat(confirmedAmount(allocationId)).isEqualByComparingTo("16000");
         assertThat(consumptions(allocationId)).isEqualTo(before);

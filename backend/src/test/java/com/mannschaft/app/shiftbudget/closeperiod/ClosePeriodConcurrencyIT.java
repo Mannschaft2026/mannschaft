@@ -459,7 +459,7 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("試練140c/144a AC66・AC71 再実行前・再実行中の障害は PENDING（attempt+1・last_error・所有解除）で残り、回収バッチが REPLAYED にする")
+    @DisplayName("試練140c/144a AC66・AC71 再実行前・再実行中の障害は PENDING（attempt+1・last_error・所有解除・次の再試行時刻）で残り、再試行時刻の後に回収バッチが REPLAYED にする")
     void 試練140c_再実行障害はバッチが回収() throws Exception {
         aprilMay();
         Long worker2 = worker(teamId, orgId);
@@ -480,12 +480,57 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
         assertThat(((Number) d1.get(0).get("attempt_count")).intValue()).isEqualTo(1);
         assertThat((String) d1.get(0).get("last_error")).contains("再実行中の障害");
         assertThat(d1.get(0).get("claimed_by")).as("所有解除").isNull();
+        // r13 P2: 失敗した行は次に再試行できる時刻を置いて後回しにする（失敗行だけで回収枠が埋まらない）
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_record_deferrals WHERE shift_id = ? "
+                + "AND next_attempt_at > NOW(6)", Long.class, s1[0])).as("次の再試行時刻は未来").isEqualTo(1L);
 
         org.mockito.Mockito.reset(hooks);
+        assertThat(coordinator.recoverDeferrals()).as("再試行時刻前は回収しない").isZero();
+        assertThat(deferrals(s1[0])).extracting(r -> r.get("state")).containsExactly("PENDING");
+
+        jdbc.update("UPDATE shift_budget_record_deferrals SET next_attempt_at = NOW(6) - INTERVAL 1 MINUTE WHERE shift_id = ?",
+                s1[0]);
         coordinator.recoverDeferrals();
 
         assertThat(deferrals(s1[0])).extracting(r -> r.get("state")).containsExactly("REPLAYED");
         assertThat(liveStatus(s1[1], worker2)).isEqualTo("PLANNED");
+    }
+
+    @Test
+    @DisplayName("r13 P1 複数組織の割当にまたがるシフト: 有効組織の再公開が締め中に保留され回収されても、機能 OFF 組織の旧世代 PLANNED と消化額は残る")
+    void r13_遅延回収は機能OFF組織の旧世代を残す() throws Exception {
+        allocationId = allocation(d("2026-04-01"), d("2026-04-30"));
+        Long[] other = new Long[3];
+        tx.executeWithoutResult(s -> {
+            other[0] = insertOrganization();
+            insertTeamOrgMembership(teamId, other[0]);
+            other[1] = insertFiscalYear(other[0], "2026-04-01", "2027-03-31", "OPEN");
+            other[2] = insertCategory(other[1]);
+        });
+        Long allocationOff = allocation(other[0], teamId, other[1], other[2], d("2026-05-01"), d("2026-05-31"));
+        long[] s1 = shift(d("2026-04-10"), workerId);
+        long slotOff = addSlot(s1[0], d("2026-05-10"), workerId);
+        publish(s1[0]);
+        assertThat(liveStatus(slotOff, workerId)).isEqualTo("PLANNED");
+        assertThat(consumedAmount(allocationOff)).isEqualByComparingTo("8000");
+        // 2つ目の組織だけ機能を OFF にする（組織別フラグ）
+        tx.executeWithoutResult(s -> em.persist(com.mannschaft.app.budget.entity.BudgetConfigEntity.builder()
+                .scopeType("ORGANIZATION").scopeId(other[0]).shiftBudgetEnabled(Boolean.FALSE).build()));
+
+        PausedClose p = new PausedClose().start("2026-04");
+        // 締めの PREPARED 中に再公開（公開世代 +1）→ 有効組織の旧世代は印付きのため遅延する
+        jdbc.update("UPDATE shift_schedules SET publication_generation = publication_generation + 1 WHERE id = ?", s1[0]);
+        long generation = jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?", Long.class,
+                s1[0]);
+        recordListener.onShiftPublished(new ShiftPublishedEvent(s1[0], teamId, adminId, LocalDateTime.now(), generation));
+        drainEventPool();
+        p.finish();
+
+        assertThat(deferrals(s1[0])).extracting(r -> r.get("state")).containsExactly("REPLAYED");
+        assertThat(liveStatus(slotOff, workerId)).as("機能 OFF 組織の旧世代 PLANNED は回収で取り消さない").isEqualTo("PLANNED");
+        assertThat(consumedAmount(allocationOff)).as("機能 OFF 組織の消化額は不変").isEqualByComparingTo("8000");
+        assertCacheConsistent(allocationOff);
+        assertCacheConsistent(allocationId);
     }
 
     // ───────────────────────── 試練141 AC67 ─────────────────────────

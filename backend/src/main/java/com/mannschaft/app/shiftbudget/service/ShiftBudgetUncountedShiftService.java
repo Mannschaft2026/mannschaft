@@ -83,7 +83,7 @@ public class ShiftBudgetUncountedShiftService {
         }
 
         List<Object[]> slots = allocation.getTeamId() != null
-                ? rateQueryRepository.findPublishedSlotsForTeam(allocation.getTeamId(), from, to)
+                ? rateQueryRepository.findPublishedSlotsForTeam(allocation.getOrganizationId(), allocation.getTeamId(), from, to)
                 : rateQueryRepository.findPublishedSlotsForOrganization(allocation.getOrganizationId(), from, to);
         List<Long> slotIds = slots.stream().map(r -> ((Number) r[0]).longValue()).toList();
         Set<String> counted = new HashSet<>();

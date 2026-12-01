@@ -333,7 +333,8 @@ class ClosePeriodMigrationTest {
                     "allocation_id,active_journal_date");
             assertThat(indexes(c, "shift_budget_monthly_close_events")).contains("allocation_id,close_period_id");
             assertThat(uniqueIndexes(c, "shift_budget_record_deferrals")).contains("shift_id,pending_key");
-            assertThat(indexes(c, "shift_budget_record_deferrals")).contains("close_event_id,state", "state,created_at");
+            assertThat(indexes(c, "shift_budget_record_deferrals")).contains("close_event_id,state", "state,created_at",
+                    "state,next_attempt_at");
             assertThat(uniqueIndexes(c, "shift_budget_closing_day_changes")).contains("setting_id,revision");
             assertThat(indexes(c, "shift_budget_closing_day_changes")).contains("organization_id,effective_period_key");
             assertThat(uniqueIndexes(c, "shift_budget_closing_settings")).contains("organization_id");
@@ -457,6 +458,50 @@ class ClosePeriodMigrationTest {
             assertThat(appliedAlpha(c, db)).isEqualTo(alphaMigrations(db).size());
             assertThat(workDate(c, seed.c2)).isEqualTo("2026-05-20");
             assertThat(scalar(c, "SELECT COUNT(*) FROM shift_budget_consumptions WHERE work_date IS NULL")).isZero();
+        }
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("試練146f r13 P2 旧仕訳の異常で CLI の取り込みが失敗（履歴に FAILED）した後、データを直さず起動 → 事前検査が FAILED の取り込みも検査して異常行 ID を示し、repair せず履歴・スキーマ・データとも不変")
+    void 試練146f_取り込み失敗のFAILEDは事前検査で止める() throws Exception {
+        String db = "m2152_failed";
+        createDb(db);
+        flyway(db, preAlphaTarget(db)).migrate();
+        Seed seed;
+        long notMonthEnd;
+        try (Connection c = conn(db)) {
+            seed = new Seed().into(c);
+            long a5 = seed.allocation(c, "2026-08-01", "2026-08-31");
+            notMonthEnd = seed.journal(c, a5, "2026-08-15", 100, null);
+        }
+        // 事前検査を通らない直実行（CLI 相当）は migration 内防御で取り込みが失敗し、履歴に FAILED が残る
+        assertThatThrownBy(() -> flyway(db, null).migrate()).as("migration 内防御").isInstanceOf(Exception.class);
+        Map<String, Long> before;
+        try (Connection c = conn(db)) {
+            assertThat(scalar(c, "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0 "
+                    + "AND description LIKE '%import legacy monthly close%'")).as("取り込みが FAILED で残る").isEqualTo(1);
+            before = fingerprint(c);
+        }
+
+        assertThatThrownBy(() -> startUp(db))
+                .as("FAILED の取り込みも事前検査の対象")
+                .hasMessageContaining(String.valueOf(notMonthEnd));
+
+        try (Connection c = conn(db)) {
+            assertThat(fingerprint(c)).as("repair せず、履歴・スキーマ・データとも不変").isEqualTo(before);
+            assertThat(scalar(c, "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0")).isEqualTo(1);
+        }
+
+        // 異常を直せば、本番の起動経路で FAILED は repair され、残りが適用されて収束する
+        try (Connection c = conn(db)) {
+            exec(c, "DELETE FROM budget_transactions WHERE id = " + notMonthEnd);
+        }
+        startUp(db);
+        try (Connection c = conn(db)) {
+            assertThat(scalar(c, "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0")).isZero();
+            assertThat(appliedAlpha(c, db)).isEqualTo(alphaMigrations(db).size());
+            assertThat(workDate(c, seed.c2)).isEqualTo("2026-05-20");
         }
     }
 

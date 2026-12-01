@@ -137,9 +137,12 @@ public class ShiftBudgetCloseStageService {
     /**
      * 段3a Commit（判定 POSTED のみ）。冪等（CLOSED なら何もしない）。件数・合計が Prepare 時と一致しなければ TX ロールバック
      * （{@link ShiftBudgetCloseMismatchException}）。一致すれば印付き PLANNED を CONFIRMED にして確定額を加算し、イベントを CLOSED にする。
+     *
+     * @return この呼び出しで PREPARED → CLOSED に遷移させたら true。既に CLOSED だった（並行した手動締め・日次バッチが同じ
+     *         PREPARED を先に確定した）なら false。段取り役は true の分だけを締め件数・消化件数・監査に数える（CMP-260909-2152 r13 P2）
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void commit(UUID closeEventId, Long journalTransactionId) {
+    public boolean commit(UUID closeEventId, Long journalTransactionId) {
         Long allocationId = eventRepository.findAllocationIdById(closeEventId)
                 .orElseThrow(() -> new IllegalStateException("締めイベントが見つかりません: id=" + closeEventId));
         allocationRepository.findByIdForUpdate(allocationId)
@@ -147,7 +150,7 @@ public class ShiftBudgetCloseStageService {
         ShiftBudgetMonthlyCloseEventEntity event = eventRepository.findByIdForUpdate(closeEventId)
                 .orElseThrow(() -> new IllegalStateException("締めイベントが見つかりません: id=" + closeEventId));
         if (event.getState() == ShiftBudgetCloseEventState.CLOSED) {
-            return;
+            return false;
         }
         if (event.getState() != ShiftBudgetCloseEventState.PREPARED) {
             throw new IllegalStateException("PREPARED でないイベントは Commit できません: id=" + closeEventId
@@ -174,6 +177,7 @@ public class ShiftBudgetCloseStageService {
         }
         event.markClosed(journalTransactionId);
         eventRepository.save(event);
+        return true;
     }
 
     /**

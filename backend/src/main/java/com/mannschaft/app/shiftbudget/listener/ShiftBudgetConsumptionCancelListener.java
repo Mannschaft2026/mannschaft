@@ -2,15 +2,14 @@ package com.mannschaft.app.shiftbudget.listener;
 
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
-import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.event.ShiftScheduleClosedEvent;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetCancellationAuditService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
-import com.mannschaft.app.shiftbudget.service.ThresholdAlertEvaluationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -39,9 +38,8 @@ public class ShiftBudgetConsumptionCancelListener {
     private final ShiftBudgetFeatureService featureService;
     private final ShiftBudgetConsumptionService consumptionService;
     private final ShiftBudgetConsumptionRepository consumptionRepository;
-    private final AuditLogService auditLogService;
-    /** Phase 9-δ で追加: 閾値判定 hook */
-    private final ThresholdAlertEvaluationService thresholdAlertEvaluationService;
+    /** 取消の監査・閾値の再判定（遅延回収と共通。CMP-260909-2152 r13 P2） */
+    private final ShiftBudgetCancellationAuditService cancellationAuditService;
     /** Phase 10-β で追加: 失敗イベントの永続化（リトライバッチ + 管理 API の入口） */
     private final ShiftBudgetFailedEventService failedEventService;
 
@@ -111,40 +109,9 @@ public class ShiftBudgetConsumptionCancelListener {
             // 公開中なら整合取消で有効な担当の行は残り、PREPARED の印付き行は遅延、CONFIRMED は取り消さないため。
             // イベントの公開世代を上限にし、待機中に再公開された新世代の消化には触れない（CMP-261021-0718）。
             ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelAllForShift(scheduleId, publicationGeneration);
-            int cancelledCount = outcome.cancelled();
-
-            if (cancelledCount > 0) {
-                for (Map.Entry<Long, Long> entry : outcome.cancelledByOrganization().entrySet()) {
-                    auditLogService.record(
-                            "SHIFT_BUDGET_CONSUMPTION_CANCELLED",
-                            actorUserId, null,
-                            teamId, entry.getKey(),
-                            null, null, null,
-                            String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d}",
-                                    scheduleId, entry.getValue()));
-                }
-
-                // Phase 9-δ 追加: CANCEL 後に影響 allocation の閾値判定を再評価する。
-                // 例外は飲み込む（既存パターン踏襲: hook 失敗が main トランザクションを巻き戻さないため）
-                for (Long allocationId : outcome.cancelledAllocationOrganizations().keySet()) {
-                    try {
-                        thresholdAlertEvaluationService.evaluateAndTrigger(allocationId);
-                    } catch (Exception thresholdEx) {
-                        log.error("F08.7 cancel hook: 閾値判定失敗（処理継続）: allocId={}, scheduleId={}",
-                                allocationId, scheduleId, thresholdEx);
-                        // Phase 10-β: 失敗イベントとして永続化（その割当の組織で）
-                        recordFailureSafe(outcome.cancelledAllocationOrganizations().get(allocationId),
-                                ShiftBudgetFailedEventType.THRESHOLD_ALERT,
-                                allocationId,
-                                Map.of(
-                                        "allocation_id", allocationId,
-                                        "shift_schedule_id", scheduleId,
-                                        "operation", "CANCEL_RE_EVALUATE"
-                                ),
-                                thresholdEx);
-                    }
-                }
-            }
+            // 監査（組織ごと）と閾値の再判定は遅延回収と共通の処理で行う（CMP-260909-2152 r13 P2）。
+            // 監査の投入失敗は下の catch で CONSUMPTION_CANCEL の失敗イベントになる（従来どおり）
+            cancellationAuditService.recordCancelled(scheduleId, teamId, actorUserId, outcome, null);
         } catch (Exception e) {
             log.error("F08.7 cancel hook: シフトアーカイブ消化キャンセルの致命的失敗: scheduleId={}", scheduleId, e);
             // Phase 10-β: 計上時の組織が確定していれば、その組織ごとに failed_events にも記録

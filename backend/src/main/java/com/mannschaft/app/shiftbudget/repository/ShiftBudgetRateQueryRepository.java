@@ -238,13 +238,18 @@ public interface ShiftBudgetRateQueryRepository
     /**
      * 未計上候補の元になる勤務枠（チーム個別の割当用。公開済み・未削除のスケジュールの、未削除の枠。列は
      * {@code slot_id, slot_date, assigned_user_ids, schedule_id}）。
+     *
+     * <p>チームが割当の組織に<b>現在 ACTIVE で加盟</b>していることを必須にする（CMP-260909-2152 r13 P1）。離脱・除名の後も
+     * 過去の割当が残るが、それをチームの現在の勤務枠・担当ユーザー ID へのアクセス権にしない（割当と締めの履歴は残る）。</p>
      */
     @Query(value = "SELECT sl.id, sl.slot_date, sl.assigned_user_ids, sl.schedule_id FROM shift_slots sl "
             + "JOIN shift_schedules s ON s.id = sl.schedule_id "
             + "WHERE s.status = 'PUBLISHED' AND s.deleted_at IS NULL AND sl.deleted_at IS NULL AND s.team_id = :teamId "
+            + "AND EXISTS (SELECT 1 FROM team_org_memberships tom WHERE tom.team_id = :teamId "
+            + "     AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE') "
             + "AND sl.slot_date BETWEEN :from AND :to ORDER BY sl.slot_date, sl.id", nativeQuery = true)
-    List<Object[]> findPublishedSlotsForTeam(@Param("teamId") Long teamId, @Param("from") LocalDate from,
-                                             @Param("to") LocalDate to);
+    List<Object[]> findPublishedSlotsForTeam(@Param("organizationId") Long organizationId, @Param("teamId") Long teamId,
+                                             @Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /**
      * 未計上候補の元になる勤務枠（組織全体の割当用。組織に ACTIVE 加盟するチームの公開済み・未削除のスケジュールの、未削除の枠）。

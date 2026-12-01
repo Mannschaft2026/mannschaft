@@ -7,6 +7,7 @@ F08.7 シフト予算の月次締めバッチ（`MonthlyShiftBudgetCloseBatchJob
 
 Phase 9-δ までは 1 組織失敗で全体停止していたが、Phase 10-β 以降は **closeAll 経路** で
 1 組織失敗を他組織から隔離して続行 + `shift_budget_failed_events` テーブルに失敗イベントを永続化する。
+組織別の機能フラグの取得（DB 読み取り）も組織単位の隔離の内側にあり、取得の失敗もその組織の失敗イベント（`MONTHLY_CLOSE`・`operation`=`CLOSE_FAILED`）になって後続の組織は続く（CMP-260909-2152 r13）。
 
 ---
 
@@ -369,15 +370,21 @@ SELECT e.allocation_id, e.target_month, e.state, e.line_count, e.planned_total, 
 取りこぼし（再実行前の停止・リース切れ）は15分ごとの遅延記録回収バッチ（`ShiftBudgetDeferralRecoveryBatchJob`。日次締め cron・失敗イベント再試行バッチの有効化とは独立に**常時**動く）と、日次バッチ（有効時）が回収する。
 
 ```sql
-SELECT shift_id, state, attempt_count, last_error, claimed_by, lease_until, created_at
-  FROM shift_budget_record_deferrals WHERE state = 'PENDING' ORDER BY created_at;
+SELECT shift_id, state, attempt_count, last_error, next_attempt_at, claimed_by, lease_until, created_at
+  FROM shift_budget_record_deferrals WHERE state = 'PENDING' ORDER BY COALESCE(next_attempt_at, created_at);
 ```
 
-`last_error` が残る PENDING は再実行が失敗している（失敗イベント `DEFERRAL_REPLAY_FAILED`）。原因を除去すれば次の回収で REPLAYED になる。
+`last_error` が残る PENDING は再実行が失敗している（失敗イベント `DEFERRAL_REPLAY_FAILED`）。失敗した行は `next_attempt_at`
+（失敗時刻 ＋ 2^min(attempt_count,10) 分。2分〜1024分）まで回収バッチの対象から外れ、失敗し続ける行だけで1回の回収枠（200件）が埋まらない（CMP-260909-2152 r13）。
+原因を除去すれば `next_attempt_at` の後の回収で REPLAYED になる。待たずに回収させたいときは、原因を除去したうえで対象行の `next_attempt_at` を NULL に戻す
+（`UPDATE shift_budget_record_deferrals SET next_attempt_at = NULL WHERE id = UUID_TO_BIN('<id>') AND state = 'PENDING'`）。
+
+- 公開中のシフトの回収は、整合取消を**機能有効組織の行に限る**（機能 OFF 組織の旧世代 PLANNED と消化額は残る）。
+- 回収で実際に取り消した消化は、通常の取消と同じ監査 `SHIFT_BUDGET_CONSUMPTION_CANCELLED`（`source`=`DEFERRAL_REPLAY`）を組織ごとに残す。監査の投入失敗は ERROR ログのみで、回収結果（取消は確定済み）は変えない。
 
 ### 9.3 migration の事前検査と開発DBの作り直し
 
-α の migration（V263 系の複数ファイル。説明に `shift_budget_close_periods` を含む作成ファイルの major）の適用前に、起動時の事前検査（repair より前）が読み取りだけで検査し、
+α の migration（V276 系の複数ファイル。説明に `shift_budget_close_periods` を含む作成ファイルの major）の適用前に、起動時の事前検査（repair より前）が読み取りだけで検査し、
 **異常があれば異常行 ID を示して起動を止める**（スキーマ・データ・Flyway 履歴は変わらない）。
 
 | 異常 | 対応 |
@@ -388,3 +395,5 @@ SELECT shift_id, state, attempt_count, last_error, claimed_by, lease_until, crea
 
 - 適用は**保守停止中**（全インスタンス停止・cron OFF）に行う。途中障害は失敗ファイルが未適用のまま残り、原因を除去して再起動すれば（自動 repair → 再適用）同じ最終状態に収束する。
 - CLI／Gradle で Flyway を直接実行する場合は事前検査が走らないため、上の異常を同じ SELECT で事前に確認する。migration 内の一時表＋CHECK が防御として残り、異常なら失敗する。
+- 事前検査の対象は未適用のファイルに加えて **Flyway の FAILED のファイル**（CLI で取り込みが失敗して履歴に `success = 0` が残った状態）。データを直さずにアプリを起動しても、
+  事前検査が異常行 ID を示して起動を止め、repair は走らない（FAILED の履歴は残る）。異常を是正して再起動すれば、自動 repair → 再適用で収束する（CMP-260909-2152 r13）。

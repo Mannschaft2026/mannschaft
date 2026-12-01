@@ -171,10 +171,17 @@ public class ShiftBudgetConsumptionService {
     public record PublicationCleanup(boolean accepted, CancelOutcome cancellation) {
     }
 
-    /** 取消の範囲（公開世代の上限と、再公開の掃除なら掃除対象の世代・組織）。 */
-    private record CancelScope(long generationUpperBound, Long publicationGeneration, Set<Long> enabledOrganizationIds) {
+    /**
+     * 取消の範囲（公開世代の上限と、再公開の掃除なら掃除対象の世代）。{@code organizationFilter} が null でなければ、
+     * その組織（機能有効組織）の割当の行だけを対象にする（再公開の掃除と、公開中のシフトの遅延回収の整合取消。CMP-260909-2152 r13 P1）。
+     */
+    private record CancelScope(long generationUpperBound, Long publicationGeneration, Set<Long> organizationFilter) {
         boolean publicationCleanup() {
             return publicationGeneration != null;
+        }
+
+        boolean excludes(Long organizationId) {
+            return organizationFilter != null && (organizationId == null || !organizationFilter.contains(organizationId));
         }
     }
 
@@ -395,7 +402,19 @@ public class ShiftBudgetConsumptionService {
      * @param generationUpperBound 取消対象の公開世代の上限（これを超える世代の行には触れない）
      */
     public CancelOutcome cancelForShift(Long shiftScheduleId, long generationUpperBound) {
-        return runCancel(shiftScheduleId, new CancelScope(generationUpperBound, null, Set.of()));
+        return runCancel(shiftScheduleId, new CancelScope(generationUpperBound, null, null));
+    }
+
+    /**
+     * {@link #cancelForShift} と同じ取消・整合取消を、指定組織（呼出側が組織別の機能フラグで絞った機能有効組織）の割当の行だけに行う。
+     * 公開中のシフトの遅延回収が使う（CMP-260909-2152 r13 P1）。再公開の掃除（{@link #cancelOldPlannedForPublication}）と同じく、
+     * 機能 OFF 組織の旧世代 PLANNED と実額は残す（後続の公開リスナーも OFF 組織には再計上しないため、取り消すと残高だけが減る）。
+     *
+     * @param organizationIds 対象にする組織（空なら何も取り消さない）
+     */
+    public CancelOutcome cancelForShiftInOrganizations(Long shiftScheduleId, long generationUpperBound,
+                                                       Set<Long> organizationIds) {
+        return runCancel(shiftScheduleId, new CancelScope(generationUpperBound, null, Set.copyOf(organizationIds)));
     }
 
     /**
@@ -473,7 +492,7 @@ public class ShiftBudgetConsumptionService {
             }
             ShiftBudgetAllocationEntity allocation = locked.get(row.getAllocationId());
             Long organizationId = allocation == null ? null : allocation.getOrganizationId();
-            if (scope.publicationCleanup() && !scope.enabledOrganizationIds().contains(organizationId)) {
+            if (scope.excludes(organizationId)) {
                 continue;
             }
             boolean pairAssigned = published && currentPairs.contains(row.getSlotId() + ":" + row.getUserId());

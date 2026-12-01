@@ -40,10 +40,17 @@ public interface ShiftBudgetRecordDeferralRepository extends JpaRepository<Shift
             + "resolved_at = NOW(6) WHERE id = :id AND claimed_by = :me AND state = 'PENDING'", nativeQuery = true)
     int resolve(@Param("id") byte[] id, @Param("me") String me, @Param("state") String state);
 
-    /** 失敗の記録と所有解除（PENDING のまま last_error を残す）。attempt_count は確保時に加算済み。 */
+    /**
+     * 失敗の記録と所有解除（PENDING のまま last_error を残す）。attempt_count は確保時に加算済み。
+     *
+     * <p>次に回収バッチが再試行できる時刻を {@code NOW + 2^min(attempt_count, 10) 分}（2分〜1024分）に置き、それまで
+     * {@link #findRecoverableIds} の対象から外す（CMP-260909-2152 r13 P2。失敗し続ける行だけで回収枠が埋まり、後続の正常な行が
+     * 回収されなくなるのを防ぐ）。</p>
+     */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(value = "UPDATE shift_budget_record_deferrals SET claimed_by = NULL, lease_until = NULL, last_error = :error "
+    @Query(value = "UPDATE shift_budget_record_deferrals SET claimed_by = NULL, lease_until = NULL, last_error = :error, "
+            + "next_attempt_at = NOW(6) + INTERVAL (1 << LEAST(GREATEST(attempt_count, 1), 10)) MINUTE "
             + "WHERE id = :id AND claimed_by = :me AND state = 'PENDING'", nativeQuery = true)
     int releaseWithError(@Param("id") byte[] id, @Param("me") String me, @Param("error") String error);
 
@@ -54,11 +61,15 @@ public interface ShiftBudgetRecordDeferralRepository extends JpaRepository<Shift
             + "VALUES (:id, :shiftId, :eventId, 'PENDING', 0, NOW(6))", nativeQuery = true)
     int insertPendingIgnore(@Param("id") byte[] id, @Param("shiftId") Long shiftId, @Param("eventId") byte[] eventId);
 
-    /** 回収対象: イベントが PREPARED でなくなった PENDING、またはリース切れの PENDING（古い順）。 */
+    /**
+     * 回収対象: イベントが PREPARED でなくなった PENDING、またはリース切れの PENDING のうち、再試行時刻（next_attempt_at）に
+     * 達したもの（未失敗は NULL）。再試行時刻（未失敗は作成時刻）の古い順（CMP-260909-2152 r13 P2）。
+     */
     @Query(value = "SELECT d.id FROM shift_budget_record_deferrals d "
             + "JOIN shift_budget_monthly_close_events e ON e.id = d.close_event_id "
             + "WHERE d.state = 'PENDING' AND e.state <> 'PREPARED' AND (d.claimed_by IS NULL OR d.lease_until < NOW(6)) "
-            + "ORDER BY d.created_at, d.id LIMIT :limit", nativeQuery = true)
+            + "AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= NOW(6)) "
+            + "ORDER BY COALESCE(d.next_attempt_at, d.created_at), d.id LIMIT :limit", nativeQuery = true)
     List<byte[]> findRecoverableIds(@Param("limit") int limit);
 
     /** 指定イベントの再実行待ち（Commit／Abort 直後に段取り役が古い順に回す）。 */

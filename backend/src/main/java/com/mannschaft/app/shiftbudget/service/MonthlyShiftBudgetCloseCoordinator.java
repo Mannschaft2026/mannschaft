@@ -131,10 +131,12 @@ public class MonthlyShiftBudgetCloseCoordinator {
         ShiftBudgetCloseActorContext.set(ShiftBudgetCloseActorKind.BATCH, null);
         try {
             for (Long organizationId : organizationIds) {
-                if (!featureService.isEnabled(organizationId)) {
-                    continue;
-                }
                 try {
+                    // 機能フラグの取得（DB 読み取り）も組織単位の try の内側で行う。取得の障害でも、その組織の失敗イベントを残し
+                    // 後続の組織を続ける（CMP-260909-2152 r13 P2。旧経路はフラグ取得を含む組織処理全体を捕捉していた）
+                    if (!featureService.isEnabled(organizationId)) {
+                        continue;
+                    }
                     OrganizationBatch result = processOrganizationBatch(organizationId, byOrganization.get(organizationId),
                             yesterday);
                     if (result.keys() > 0) {
@@ -471,8 +473,15 @@ public class MonthlyShiftBudgetCloseCoordinator {
             if (post.outcome() == ShiftBudgetMonthlyPostResult.Outcome.POSTED) {
                 // 段3a Commit
                 final UUID committing = eventId;
-                ShiftBudgetDeadlockRetry.runVoid("commit", () -> stage.commit(committing, post.journalTransactionId()));
+                boolean transitioned = ShiftBudgetDeadlockRetry.run("commit",
+                        () -> stage.commit(committing, post.journalTransactionId()));
                 replayDeferrals(eventId);
+                if (!transitioned) {
+                    // 並行した手動締め・日次バッチが同じ PREPARED を先に確定した。仕訳は重複しないが、この実行の締め成功には数えない
+                    // （件数・消化件数・監査を実績より多くしない。CMP-260909-2152 r13 P2）
+                    log.info("F08.7 期間締め: 並行実行が先に確定済みのため既締めとして扱う: allocId={}, key={}", allocationId, key);
+                    return new AllocationResult(AllocationResult.Kind.ALREADY_CLOSED, 0);
+                }
                 return new AllocationResult(AllocationResult.Kind.CLOSED, prepared.lineCount());
             }
             // 段3b Abort（判定 ABORTED のみ）

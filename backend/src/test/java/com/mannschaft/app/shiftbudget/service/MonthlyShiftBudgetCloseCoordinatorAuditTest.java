@@ -95,6 +95,8 @@ class MonthlyShiftBudgetCloseCoordinatorAuditTest {
                 UUID.randomUUID(), 3, new BigDecimal("12000.00"), LocalDate.of(2026, 10, 31)));
         when(journalService.post(any())).thenReturn(
                 new ShiftBudgetMonthlyPostResult(ShiftBudgetMonthlyPostResult.Outcome.POSTED, 99L, null));
+        // commit() はこの呼び出しで CLOSED へ遷移させたかを返す（CMP-260909-2152 r13 P2）
+        when(stage.commit(any(), any())).thenReturn(true);
     }
 
     @Test
