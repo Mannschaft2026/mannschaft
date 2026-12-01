@@ -14,6 +14,7 @@ import {
   createGitOps,
   ensureUnionAttribute,
   FIX_MARKER,
+  ABORT_AFTER_DISABLE_MARKER,
   FIX_COMMIT_TRAILER,
   LEDGER_PATH,
   isLedgerPath,
@@ -1358,3 +1359,44 @@ for (const [label, second, outcome, reasonPattern] of [
     } finally { repos.cleanup(); }
   });
 }
+
+
+// 7回目の検分 P2: 予約解除 API の成功以降のすべての中止経路で、状態別の中止通知を1つの共通関数から出す
+for (const [label, setup, outcome, statePattern] of [
+  ['解除後の取り直しで PR の状態を取得できない（状態不明）', (env) => { let n = 0; env.deps.ghOps.pullRequestState = (p) => (++n === 1 ? { ...liveState(p), autoMergeEnabled: true } : null); }, 'skip-state-unavailable', /予約の状態を確認できません/],
+  ['解除後の push が workflow 権限不足で拒否された（解除済み）', (env) => {
+    env.deps.ghOps.pullRequestState = (p) => ({ ...liveState(p), autoMergeEnabled: !env.order.includes('disable') });
+    env.deps.gitOps = { ...env.deps.gitOps, push: () => { env.order.push('push'); return { ok: false, reason: 'refusing to allow a GitHub App to create or update workflow .github/workflows/x.yml without `workflows` permission' }; } };
+  }, 'skip-workflow-permission', /予約は解除されたまま/],
+  ['解除後に作者が予約し直した（再予約済み）', (env) => { let n = 0; env.deps.ghOps.pullRequestState = (p) => ({ ...liveState(p), autoMergeEnabled: ++n !== 0 }); }, 'skip-reserved-again', /予約は作者により入っています/],
+  ['解除 API は成功したが、予約の状態を確かめられない（状態不明）', (env) => { env.deps.ghOps.pullRequestState = (p) => ({ ...liveState(p), autoMergeEnabled: true }); env.deps.ghOps.autoMergeEnabled = () => { env.order.push('state'); return null; }; }, 'skip-automerge-disable-failed', /予約の状態を確認できません/],
+]) {
+  test('7回目の検分 P2: ' + label + 'ときも、共通の中止通知を状態別の文面で出す', async () => {
+    const repos = reservedSetup();
+    try {
+      const env = reservedEnv(repos);
+      setup(env);
+      const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+      const result = await processPullRequest(candidate, env.deps);
+      assert.equal(result.outcome, outcome, JSON.stringify(result));
+      assert.equal(sh(repos.origin, 'rev-parse', 'refs/heads/feature/1-x'), repos.featureOid);
+      const notices = env.comments.filter((b) => b.includes(ABORT_AFTER_DISABLE_MARKER));
+      assert.equal(notices.length, 1, env.comments.join('\n'));
+      assert.match(notices[0], statePattern);
+      assert.match(notices[0], /gh pr merge 101 --squash/);
+      assert.equal(result.reservationDisabled, true);
+    } finally { repos.cleanup(); }
+  });
+}
+
+test('7回目の検分 P2: 予約解除 API 自体が失敗したときは解除していないので、中止通知は出さない', async () => {
+  const repos = reservedSetup();
+  try {
+    const env = reservedEnv(repos, { disable: { ok: false, error: 'boom' } });
+    env.deps.ghOps.pullRequestState = (p) => ({ ...liveState(p), autoMergeEnabled: true });
+    const [candidate] = selectCandidates([ledgerEditPr(repos)]).candidates;
+    const result = await processPullRequest(candidate, env.deps);
+    assert.equal(result.outcome, 'skip-automerge-disable-failed');
+    assert.equal(env.comments.filter((b) => b.includes(ABORT_AFTER_DISABLE_MARKER)).length, 0);
+  } finally { repos.cleanup(); }
+});

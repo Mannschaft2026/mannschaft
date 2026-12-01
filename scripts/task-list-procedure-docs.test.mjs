@@ -148,6 +148,7 @@ function sharedSection(marker) {
   return text;
 }
 const SPLIT_MARKER = '直接編集してしまったときの直し方';
+const splitTableRow6 = (line) => line.split(/(?<!\\)\|/);
 const SINGLE_MARKER = '旧単一ファイル配置のブランチの直し方';
 
 /**
@@ -194,23 +195,43 @@ async function runRecoverDoc(marker, setup) {
     }
     const saved = commands.map((c) => c.match(/> (\S+)$/)?.[1]).find(Boolean);
     assert.ok(saved, '差分の保存先が無い');
-    const rows = readFileSync(join(root, saved), 'utf8').split('\n').filter((l) => /^\+\|\s*CMP-/.test(l)).map((l) => rewriteLinks(l.slice(1)));
+    // 文書の最後の手順: 保存した差分の行ごとに三者（分岐点＝差分の - 行・main＝取り込み後の実効行・PR＝差分の + 行）を比べてから申告にする
+    const diffLines = readFileSync(join(root, saved), 'utf8').split('\n');
+    const idOf = (line) => splitTableRow(line)[1].trim();
+    const baseRows = new Map(diffLines.filter((l) => /^-\|\s*CMP-/.test(l)).map((l) => rewriteLinks(l.slice(1))).map((l) => [idOf(l), l]));
+    const rows = diffLines.filter((l) => /^\+\|\s*CMP-/.test(l)).map((l) => rewriteLinks(l.slice(1)));
+    const effective = spawnSync(process.execPath, [fileURLToPath(new URL('./task-list-ledger.mjs', import.meta.url)), 'effective', '--json'], { cwd: root, encoding: 'utf8' });
+    assert.equal(effective.status, 0, effective.stderr);
+    const mainRows = new Map(JSON.parse(effective.stdout).rows.map((r) => [r.id, r.line]));
     const io = { root, out: () => {}, err: () => {}, now: () => new Date('2026-12-01T00:00:00Z'), rand: (() => { let n = 100000; return () => String(n++); })() };
+    const decisions = {};
     for (const line of rows) {
-      const cells = splitTableRow(line);
-      const id = cells[1].trim();
-      const current = ledgerRowMap(await readLedger(fsLedgerReader(root))).get(id);
-      if (current === line) continue;
-      const argv = current == null ? ['add', line]
-        : ['update', id, ...LEDGER_COLUMNS.flatMap((name, i) => (i > 0 && splitTableRow(current)[i + 1].trim() !== cells[i + 1].trim() ? ['--set', name + '=' + cells[i + 1].trim()] : []))];
-      assert.equal(await cli(argv, io), 0, argv.join(' '));
+      const id = idOf(line);
+      const base = baseRows.get(id) ?? null;
+      const current = mainRows.get(id) ?? null;
+      let target;
+      if (current === line) { decisions[id] = 'main と同じ結果（申告不要）'; continue; }
+      if (current == null) { decisions[id] = '新しい ID（add）'; assert.equal(await cli(['add', line], io), 0); continue; }
+      if (base != null && current === base) { decisions[id] = 'main は分岐点のまま（PR の値）'; target = line; }
+      else {
+        // 三者が異なる: 列ごとに手で統合する（片側だけが変えた列はその値、両側が変えた列は main の値を落とさず PR の値を足す）
+        decisions[id] = '三者相違（手で統合）';
+        const [b, m, p] = [base ?? current, current, line].map((l) => splitTableRow(l).map((c) => c.trim()));
+        target = '|' + m.slice(1, -1).map((mc, i) => {
+          const bc = b[i + 1];
+          const pc = p[i + 1];
+          return ' ' + (pc === bc ? mc : mc === bc ? pc : mc === pc ? mc : mc + '／' + pc) + ' ';
+        }).join('|') + '|';
+      }
+      const sets = LEDGER_COLUMNS.flatMap((name, i) => (i > 0 && splitTableRow(current)[i + 1].trim() !== splitTableRow(target)[i + 1].trim() ? ['--set', name + '=' + splitTableRow(target)[i + 1].trim()] : []));
+      assert.equal(await cli(['update', id, ...sets], io), 0, id);
     }
     git('add', '-A');
     git('commit', '-q', '-m', 'recover');
     const head = await at('HEAD');
     const mb = git('merge-base', 'HEAD', 'origin/main').trim();
     const gate = evaluateLedgerChanges({ mergeBase: await at(mb), base: await at('origin/main'), head, pull: { user: { login: 'someone', type: 'User' } } });
-    return { head, gate, rows, ledgerRowMap };
+    return { head, gate, rows, ledgerRowMap, decisions };
   } finally {
     rmSync(outer, { recursive: true, force: true });
   }
@@ -225,20 +246,20 @@ const IDX6 = '# 台帳（索引）\n\n前置き。\n';
 const SPLIT6 = { 'docs/task-list.md': IDX6, 'docs/task-list/2026-11.md': M11_6, 'docs/task-list/legacy.md': '# legacy\n\n' + H6 + '\n' + row6('CMP-003', 'P5 未着手') + '\n' };
 const FOLDED6 = row6('CMP-261128-0900', 'P3 未着手');
 
-async function splitScenario({ git, put }, { commitEdit }) {
+async function splitScenario({ git, put }, { commitEdit, mainState = null, prState = 'P2 実装中（直接編集）' }) {
   const { newFileSkeleton } = await import('./task-list-ledger.mjs');
   put(SPLIT6);
   git('init', '-q', '-b', 'work');
   git('add', '-A');
   git('commit', '-q', '-m', 'branch point');
   git('checkout', '-q', '-b', 'mainline');
-  put({ 'docs/task-list/2026-11.md': M11_6 + FOLDED6 + '\n' });
+  put({ 'docs/task-list/2026-11.md': (mainState ? M11_6.replace(A6, row6(T6, mainState)) : M11_6) + FOLDED6 + '\n' });
   git('commit', '-q', '-am', 'main: fold');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   git('checkout', '-q', 'work');
   put({ 'docs/task-list.md': IDX6 + '\n規約の追記（この PR の正当な前文編集）。\n' });
   git('commit', '-q', '-am', 'index preamble');
-  put({ 'docs/task-list/2026-11.md': M11_6.replace(A6, row6(T6, 'P2 実装中（直接編集）')) });
+  put({ 'docs/task-list/2026-11.md': M11_6.replace(A6, row6(T6, prState)) });
   if (commitEdit) git('commit', '-q', '-am', 'direct edit');
   put({ 'docs/task-list/2026-12.md': newFileSkeleton('docs/task-list/2026-12.md') + row6('CMP-261201-0100', 'P3 未着手') + '\n' });
   return { '<新設した YYYY-MM>': '2026-12', '<既存の YYYY-MM>': '2026-11' };
@@ -299,4 +320,28 @@ test('5回目の検分 P3: 施行の切替後の確認は、段3 自身の月別
   const yml = read('.github/workflows/task-list-pr-gate-merge-group.yml');
   assert.match(yml, /索引 docs\/task-list\.md の前文の編集だけ/);
   assert.doesNotMatch(yml, /行の並べ替え・前文の編集だけ/);
+});
+
+
+test('7回目の検分 P2: 同じ CMP・同じ列を main と PR が別々に更新していても、直し方の三者比較で手で統合した値の申告になり、main の値が失われない', async () => {
+  const text = sharedSection(SPLIT_MARKER);
+  assert.match(text, /三者/);
+  assert.match(text, /task-list-ledger\.mjs effective/);
+  assert.match(text, /main と PR が同じ結果なら申告不要/);
+  assert.match(text, /main が分岐点のままなら PR の値で申告/);
+  assert.match(text, /手で統合した値で申告/);
+  const { head, gate, ledgerRowMap, decisions } = await runRecoverDoc(SPLIT_MARKER, (ctx) => splitScenario(ctx, { commitEdit: true, mainState: 'P2 実装中（main 側の更新）', prState: 'P2 実装中（PR 側の更新）' }));
+  assert.equal(decisions[T6], '三者相違（手で統合）');
+  const state = splitTableRow6(ledgerRowMap(head).get(T6))[3].trim();
+  assert.match(state, /main 側の更新/, 'main の値が失われない');
+  assert.match(state, /PR 側の更新/);
+  assert.equal(ledgerRowMap(head).get('CMP-261128-0900'), FOLDED6);
+  assert.deepEqual(gate.violations, []);
+});
+
+test('7回目の検分 P2: main が PR と同じ結果なら申告を作らない（三者比較の「申告不要」）', async () => {
+  const { head, gate, decisions } = await runRecoverDoc(SPLIT_MARKER, (ctx) => splitScenario(ctx, { commitEdit: true, mainState: 'P2 実装中（同じ更新）', prState: 'P2 実装中（同じ更新）' }));
+  assert.equal(decisions[T6], 'main と同じ結果（申告不要）');
+  assert.equal(head.changes.entries.length, 1, '新しい ID の add だけ');
+  assert.deepEqual(gate.violations, []);
 });
