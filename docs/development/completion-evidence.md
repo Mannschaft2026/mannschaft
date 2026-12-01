@@ -59,7 +59,7 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
 scopeは `app` / `tooling` / `test-only` の3値。実装PRの変更ファイルを1件ずつ次の順（先勝ち）で分類する。改名ファイルは `previous_filename` も同じ規則で分類する。
 
 1. 不正path（文字列でない、filename欠落、`..` セグメント、`/` か `\` で始まる、`\` を含む、`path.posix.normalize` で変わる）→ app
-2. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling
+2. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling。ルートの `.gitattributes` は、PR の差分（`pulls.listFiles` の `patch`）で追加・削除・変更された属性行のパターンがすべて台帳パス（`docs/task-list.md`・`docs/task-list/` 配下）にだけ作用する場合に限り tooling（台帳の merge・eol 設定は実行時に関与しない）。それ以外の `.gitattributes` の変更（アプリ素材に作用する属性、`backend/.gitattributes` などの階層違い、差分を取得できない場合を含む）は従来どおり app。`.gitignore` も従来どおり app
 3. 次のいずれか（大文字小文字を区別）→ test
    - `backend/src/test/` 配下
    - `frontend/tests/` 配下

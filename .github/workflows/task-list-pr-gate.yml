@@ -246,7 +246,7 @@ jobs:
                   merged: Boolean(implementationPr.merged_at),
                   sha: implementationPr.head.sha,
                   checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at }) : [],
-                  files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status })),
+                  files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status, patch: file.patch })),
                 };
               }
               const runs = [];

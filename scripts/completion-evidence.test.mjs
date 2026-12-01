@@ -340,6 +340,36 @@ test('AC-2b: backend/scripts/ のCI用スクリプトはtooling、テストと�
   assert.equal(infer([{ filename: 'backend/scripts/new.sh', previous_filename: 'backend/src/main/old.sh', status: 'renamed' }]), 'app');
 });
 
+const gaPatch = (...lines) => `@@ -1,3 +1,3 @@\n context\n${lines.join('\n')}\n`;
+const LEDGER_GA = gaPatch('-docs/task-list.md merge=union', '+docs/task-list/*.md text eol=lf', '+docs/task-list/changes/*.md text eol=lf', '+# コメント行は無視', '+');
+const gaFile = (patch, extra = {}) => ({ filename: '.gitattributes', status: 'modified', patch, ...extra });
+
+test('AC-2c: .gitattributes は、変更した属性行のパターンがすべて台帳パス（docs/task-list.md・docs/task-list/ 配下）なら tooling、それ以外は app（CMP-261124-1222）', () => {
+  assert.equal(infer([gaFile(LEDGER_GA)]), 'tooling');
+  assert.equal(infer([gaFile(gaPatch('+/docs/task-list.md text eol=lf'))]), 'tooling');
+  // アプリ素材に作用する属性変更は app
+  assert.equal(infer([gaFile(gaPatch('+backend/src/main/resources/ranch/approved/** -text'))]), 'app');
+  assert.equal(infer([gaFile(gaPatch('+*.png binary'))]), 'app');
+  assert.equal(infer([{ filename: 'backend/.gitattributes', status: 'modified', patch: gaPatch('+*.png text eol=lf') }]), 'app');
+  // 台帳パスと他が混在すれば app
+  assert.equal(infer([gaFile(LEDGER_GA.replace('+# コメント', '+*.png -text\n+# コメント'))]), 'app');
+  assert.equal(infer([gaFile(gaPatch('+docs/task-list/../../x text eol=lf'))]), 'app');
+  assert.equal(infer([gaFile(gaPatch('+docs/task-listx/a.md text'))]), 'app');
+  // 差分を読めない（patch 無し・文字列だけ・空 patch・改名・属性行の変更が無い）場合は安全側の app
+  assert.equal(infer(['.gitattributes']), 'app');
+  assert.equal(infer([{ filename: '.gitattributes', status: 'modified' }]), 'app');
+  assert.equal(infer([gaFile('')]), 'app');
+  assert.equal(infer([gaFile(gaPatch('+# コメントだけ'))]), 'app');
+  assert.equal(infer([gaFile(LEDGER_GA, { status: 'renamed', previous_filename: '.gitattributes.old' })]), 'app');
+});
+
+test('AC-2d: #5003 と同じ種類の変更（台帳パスだけの .gitattributes・docs・scripts・規約文書・同居テスト）は tooling、テストを含めば test-only、.gitignore は従来どおり app', () => {
+  const files = [gaFile(LEDGER_GA), 'docs/task-list.md', 'scripts/task-list-ledger.mjs', 'CLAUDE.md', 'README.md', '.agents/skills/inventory-update/SKILL.md'];
+  assert.equal(infer(files), 'tooling');
+  assert.equal(infer([...files, 'backend/src/test/java/com/mannschaft/app/common/architecture/TaskListCmpIdDuplicateGuardTest.java']), 'test-only');
+  assert.equal(infer(['.gitignore']), 'app');
+});
+
 // 現行のリポジトリ名と、移管前（2026-11-21 に kenta-0420/mannschaft から移管）に記録された旧名。
 const REPOSITORY_NAMES = ['Mannschaft2026/mannschaft', 'kenta-0420/mannschaft'];
 
