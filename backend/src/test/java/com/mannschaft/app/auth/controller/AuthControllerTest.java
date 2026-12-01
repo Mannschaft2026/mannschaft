@@ -445,7 +445,7 @@ class AuthControllerTest {
             // Then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getHeaders().get(org.springframework.http.HttpHeaders.SET_COOKIE))
-                    .hasSize(2)
+                    .hasSize(3) // access / refresh / 使用済み state Cookie の削除
                     .anyMatch(c -> c.startsWith("access_token=oauth-access") && c.contains("Max-Age=900"))
                     .anyMatch(c -> c.startsWith("refresh_token=refresh-token") && c.contains("Max-Age=604800"));
             verify(authOAuthService).loginWithOAuth(eq("GOOGLE"), eq("auth-code"), anyString(), anyString());

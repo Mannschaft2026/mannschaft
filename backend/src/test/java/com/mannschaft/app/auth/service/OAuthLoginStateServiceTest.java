@@ -40,7 +40,7 @@ class OAuthLoginStateServiceTest {
     @BeforeEach
     void setUp() {
         service = new OAuthLoginStateService(redisTemplate);
-        given(redisTemplate.opsForValue()).willReturn(valueOps);
+        org.mockito.Mockito.lenient().when(redisTemplate.opsForValue()).thenReturn(valueOps);
     }
 
     @Test

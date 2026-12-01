@@ -105,7 +105,7 @@ public class AuthOAuthController {
                 provider, code, ipAddress, userAgent));
         // 使用済みの state Cookie は消す
         HttpHeaders headers = new HttpHeaders();
-        headers.putAll(response.getHeaders());
+        response.getHeaders().forEach(headers::addAll);
         headers.add(HttpHeaders.SET_COOKIE, stateCookie("", 0).toString());
         return ResponseEntity.ok().headers(headers).body(response.getBody());
     }
