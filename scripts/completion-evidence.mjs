@@ -104,6 +104,8 @@ function classifyPath(filePath) {
   if (typeof filePath !== 'string' || filePath === '') return 'app';
   if (filePath.startsWith('/') || filePath.startsWith('\\') || filePath.includes('\\')) return 'app';
   if (filePath.split('/').includes('..') || path.posix.normalize(filePath) !== filePath) return 'app';
+  // .gitattributes は階層を問わず、docs/ 等の一般規則より先に app とする（台帳限定のルートの変更だけを classifyFile が例外 tooling にする）。
+  if (path.posix.basename(filePath) === '.gitattributes') return 'app';
   if (TOOLING_PATH.test(filePath)) return 'tooling';
   if (TEST_PATH.test(filePath)) return 'test';
   return 'app';
@@ -125,13 +127,19 @@ function isLedgerOnlyGitattributesChange(file) {
   if (file.filename !== '.gitattributes' || typeof file.patch !== 'string') return false;
   if (file.previous_filename !== undefined && file.previous_filename !== null) return false;
   let changed = 0;
+  let additions = 0;
+  let deletions = 0;
   for (const line of file.patch.split(/\r?\n/)) {
-    if (!/^[+-]/.test(line) || line.startsWith('+++') || line.startsWith('---')) continue;
+    if (!/^[+-]/.test(line)) continue;
+    if (line[0] === '+') additions += 1; else deletions += 1;
     const body = line.slice(1).trim();
     if (body === '' || body.startsWith('#')) continue;
     changed += 1;
     if (!isLedgerAttributePattern(body.split(/\s+/)[0])) return false;
   }
+  // patch は大きい差分で切り詰められる。ハンクから数えた追加・削除行数が additions・deletions と一致する場合だけ全行を確認できたとみなす。
+  if (!Number.isSafeInteger(file.additions) || !Number.isSafeInteger(file.deletions)) return false;
+  if (additions !== file.additions || deletions !== file.deletions) return false;
   return changed > 0;
 }
 
