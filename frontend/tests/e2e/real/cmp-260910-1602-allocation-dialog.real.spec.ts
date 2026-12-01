@@ -4,7 +4,7 @@
  * 対象画面: /admin/shift-budget/allocations（ダイアログ: AllocationFormModal）
  *
  * 受け入れ条件（台帳の完了条件 + PR #4736 の修正内容）
- *   AC-a 選択式の必須項目・期間が未入力なら送信されず、項目にエラーが出る
+ *   AC-a 必須候補が未選択なら保存不可（disabled）となり、候補選択後に期間が未入力なら送信されず項目にエラーが出る
  *   AC-b BE が保存を拒否したとき、BE が返した理由（message）が画面に表示される
  *        - 通貨欄を空にして送信 → BE 400 COMMON_001「入力内容に不備があります」（fieldErrors: currency）
  *        - 同一スコープ・同一期間を重複作成 → BE 409 SHIFT_BUDGET_011「同一スコープのシフト予算割当が既に存在します」
@@ -185,6 +185,18 @@ async function clickSaveAndCapturePost(page: Page, dialog: Locator): Promise<{ s
   return captured
 }
 
+/** disabled の保存ボタンでは割当作成 POST が発火しないことを短時間観測する。 */
+async function expectNoCreatePost(page: Page) {
+  let observed = false
+  const listener = (request: { method(): string; url(): string }) => {
+    if (request.method() === 'POST' && /\/shift-budget\/allocations$/.test(new URL(request.url()).pathname)) observed = true
+  }
+  page.on('request', listener)
+  await page.waitForTimeout(300)
+  page.off('request', listener)
+  expect(observed, 'disabled の保存ボタンでは割当作成 POST は発火しない').toBe(false)
+}
+
 test.beforeAll(async ({ browser }) => {
   api = await pwRequest.newContext()
   // 共有 seed 組織・利用者を変更しない。権限を含む全前提を今回の RUN_TAG 専用データで閉じる。
@@ -318,7 +330,7 @@ test.afterAll(async () => {
   await api?.dispose()
 })
 
-test('ALLOC-01 (AC-a・権限あり): 正規の候補を選んでも期間が未入力なら送信されず、必須候補も未選択なら送信されない', async () => {
+test('ALLOC-01 (AC-a・権限あり): 必須候補が未選択なら保存不可で、候補選択後に期間が未入力なら送信されずエラーになる', async () => {
   const page = adminPage
   await gotoAllocations(page)
 
@@ -329,6 +341,10 @@ test('ALLOC-01 (AC-a・権限あり): 正規の候補を選んでも期間が未
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expectOptionsReady(dialog)
+  const save = dialog.getByRole('button', { name: '保存' })
+  await expect(save, '会計年度・費目が未選択の間は保存できない').toBeDisabled()
+  await expectNoCreatePost(page)
+
   // 年度・費目は select で選択し、期間は空のまま保存する。team/project は null のまま。
   await selectRequiredOptions(dialog)
   await fillCreate(dialog, { amount: AMOUNT })
@@ -339,14 +355,6 @@ test('ALLOC-01 (AC-a・権限あり): 正規の候補を選んでも期間が未
   await expect(page.getByTestId('allocation-error-period_start')).toHaveText('開始日を入力してください')
   await expect(page.getByTestId('allocation-error-period_end')).toHaveText('終了日を入力してください')
   await page.screenshot({ path: SHOT + '/alloc-01-required.png', fullPage: false })
-
-  // 年度・費目を未選択へ戻しても止まる（numeric input を再導入しない）。
-  await dialog.getByTestId('allocation-fiscal-year').selectOption('0')
-  await dialog.getByTestId('allocation-category').selectOption('0')
-  const posted2 = await clickSaveAndCapturePost(page, dialog)
-  expect(posted2).toBeNull()
-  await expect(page.getByTestId('allocation-error-fiscal_year_id')).toBeVisible()
-  await expect(page.getByTestId('allocation-error-budget_category_id')).toBeVisible()
 })
 
 test('ALLOC-02 (AC-c): 終了日が開始日より前なら送信前に止まり、終了日の項目にエラーが出る', async () => {
