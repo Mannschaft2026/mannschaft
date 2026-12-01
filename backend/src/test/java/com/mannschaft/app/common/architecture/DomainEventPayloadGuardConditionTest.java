@@ -12,10 +12,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** {@link DomainEventPayloadGuardTest} の実コンパイル検体による契約テスト。 */
 @DisplayName("Domain event payload 番人 自身の検体テスト")
+@Tag(ArchUnitTestTag.ARCHUNIT)
 class DomainEventPayloadGuardConditionTest {
 
     private static Set<String> keysOf(Class<?> type) {
