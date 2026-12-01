@@ -36,6 +36,10 @@ FE は非管理者に `PUBLISHED` のみを表示するが（`ShiftScheduleList.
 
 したがって「ステータスで丸ごと閉じる」軸は誤りである。本文書は隔ての軸を引き直す。
 
+> 補足（CMP-261125-2114）: 希望提出画面のチーム選択肢は、`GET /me/teams`（user_roles と memberships の和集合）のうち
+> SUPPORTER / GUEST を除いたチームだけにする（`utils/shiftTeamRole.ts`。BE がシフト参照を 403 にする集合と一致）。
+> `?teamId=` の直打ちで提出できないチームを指定した場合は、トーストではなく共通の「見つかりません」（`ScopeNotFound`）を出す。
+
 ---
 
 ## 1. 現状の漏洩経路一覧（実コードで裏取り済み）

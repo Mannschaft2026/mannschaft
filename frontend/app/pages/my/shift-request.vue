@@ -10,6 +10,7 @@ import type {
 import { preferenceToI18nKey } from '~/utils/shiftPreference'
 import { planShiftRequestWrites } from '~/utils/shiftRequestPlan'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
+import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 import { runWithRequestTimeout } from '~/utils/requestTimeout'
 
 /**
@@ -34,6 +35,16 @@ const { listMyRequests, submitRequest, updateRequest } = useShiftRequestApi()
 const { getAvailabilityDefaults } = useShiftAvailabilityDefaultApi()
 const teamStore = useTeamStore()
 const route = useRoute()
+
+/**
+ * 希望を出せるチーム＝自分が所属し、かつシフトを参照できるチーム（SUPPORTER / GUEST を除く）。
+ * `GET /me/teams` は user_roles と memberships の和集合のため、そのまま出すと
+ * 「選択肢に出るのに、選ぶとシフト表取得が 403」になる（BE の判定と一致させる。utils/shiftTeamRole 参照）。
+ */
+const submittableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
+
+/** URL の teamId が、希望を出せないチーム（非所属・サポーター等）だったとき true。共通の「見つかりません」を出す。 */
+const targetNotFound = ref(false)
 
 const TEAM_FETCH_TIMEOUT_MS = 15_000
 type TeamLoadStatus = 'idle' | 'loading' | 'success' | 'error' | 'timeout'
@@ -60,9 +71,9 @@ async function loadTeams() {
   }
 
   teamLoadStatus.value = 'success'
-  // チームが1つの場合は自動選択
-  if (teamStore.myTeams.length === 1) {
-    await selectTeam(teamStore.myTeams[0]!.id)
+  // チームが1つの場合は自動選択（URL で teamId を指定された場合は openReminderTarget が対象を決める）
+  if (submittableTeams.value.length === 1 && !hasReminderTarget()) {
+    await selectTeam(submittableTeams.value[0]!.id)
   }
 }
 
@@ -138,6 +149,11 @@ function getPositiveQueryId(value: unknown): number | null {
   return Number.isSafeInteger(id) ? id : null
 }
 
+/** URL に teamId と scheduleId の両方が指定されているか（リマインド等からの直接遷移） */
+function hasReminderTarget(): boolean {
+  return getPositiveQueryId(route.query.teamId) !== null && getPositiveQueryId(route.query.scheduleId) !== null
+}
+
 async function openReminderTarget() {
   if (teamLoadStatus.value !== 'success') return
 
@@ -147,9 +163,10 @@ async function openReminderTarget() {
 
   // URL の ID だけでは schedule 情報を表示しない。本人の認可済みチーム・一覧に
   // 対象がある場合だけ、通常の選択処理へ進める。
-  const team = teamStore.myTeams.find(candidate => candidate.id === teamId)
+  const team = submittableTeams.value.find(candidate => candidate.id === teamId)
   if (!team) {
-    showError(t('shift.reminder.targetUnavailable'))
+    // 非所属・サポーター等でも「存在しない」と同じ表示に畳む（所属や権限を示唆しない）
+    targetNotFound.value = true
     return
   }
 
@@ -386,7 +403,10 @@ onMounted(async () => {
     <PageHeader :title="t('shift.page.submitRequest')" />
 
     <!-- ステップ 1: チーム選択 -->
-    <template v-if="step === 'team-select'">
+    <!-- URL 直打ちの teamId が希望を出せないチーム（非所属・サポーター等）のときは、共通の「見つかりません」だけを出す -->
+    <ScopeNotFound v-if="targetNotFound" />
+
+    <template v-else-if="step === 'team-select'">
       <PageLoading v-if="teamLoadStatus === 'loading'" size="40px" />
       <div
         v-else-if="teamLoadStatus === 'error' || teamLoadStatus === 'timeout'"
@@ -407,12 +427,12 @@ onMounted(async () => {
       </div>
       <div v-else class="flex flex-col gap-3">
         <DashboardEmptyState
-          v-if="teamStore.myTeams.length === 0"
+          v-if="submittableTeams.length === 0"
           icon="pi-users"
           :message="t('shift.empty.noSchedules')"
         />
         <SectionCard
-          v-for="team in teamStore.myTeams"
+          v-for="team in submittableTeams"
           :key="team.id"
           class="cursor-pointer transition-shadow hover:shadow-md"
           @click="selectTeam(team.id)"

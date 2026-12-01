@@ -6,6 +6,7 @@ import type {
   CreateShiftScheduleRequest,
 } from '~/types/shift'
 import { toLocalDateTimeString } from '~/utils/localDate'
+import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -22,9 +23,6 @@ const showGuide = ref(false)
 // チーム選択
 // =====================================================
 const selectedTeamId = ref<number | null>(null)
-
-/** シフトを参照できない所属ロール（BE が 403 にする側）。 */
-const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
 
 /**
  * チーム選択セレクトの選択肢＝「自分が所属し、かつシフトを参照できるチーム」。
@@ -46,9 +44,7 @@ const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
  * 同じ集合のズレは CalendarLayerService の Javadoc にも
  * 「GET /me/teams の一覧には出るのに色を設定すると 403」という前例として記録されている。
  */
-const selectableTeams = computed(() =>
-  teamStore.myTeams.filter((t) => !SHIFT_UNREADABLE_ROLES.includes(t.role)),
-)
+const selectableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
 
 // CMP-261125-2114: 作成・編集の権限は、選択中のチームでの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ
 // （BE: ShiftManageAccessGate）。希望サマリー（提出状況）の閲覧は、これに加えて閲覧切替が ON の副管理者にも許される。
