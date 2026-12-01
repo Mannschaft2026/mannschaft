@@ -14,6 +14,7 @@
         "loadErrorMessage": "Compruebe la conexión e inténtelo de nuevo.",
         "conflict": "Otro usuario registró la asistencia primero. Se muestran los registros más recientes; revíselos y vuelva a enviar.",
         "latestRecord": "Último registro guardado",
+        "unrecorded": "Sin registrar",
         "previousPage": "Página anterior",
         "nextPage": "Página siguiente",
         "page": "Página {page}"

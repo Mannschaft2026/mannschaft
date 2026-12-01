@@ -6,6 +6,7 @@ import type { DailyAttendanceResponse, DailyRollCallEntry } from '~/types/school
 interface StudentEntry extends DailyRollCallEntry {
   displayName: string
   latestRecord?: DailyAttendanceResponse | null
+  unrecorded?: boolean
 }
 
 const props = defineProps<{
@@ -67,7 +68,10 @@ function needsTimes(entry: StudentEntry): boolean {
           <span class="font-semibold text-surface-800 dark:text-surface-100">
             {{ entry.displayName }}
           </span>
-          <div class="flex gap-1">
+          <span v-if="entry.unrecorded" class="ml-2 rounded bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-300" :data-testid="'roll-call-row-' + entry.studentUserId + '-unrecorded'">
+            {{ $t('school.attendance.startCandidates.unrecorded') }}
+          </span>
+          <div class="ml-auto flex gap-1">
             <button
               v-for="opt in STATUS_OPTIONS"
               :key="opt.value"

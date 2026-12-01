@@ -14,6 +14,7 @@
         "loadErrorMessage": "통신 상태를 확인한 후 다시 시도해 주세요.",
         "conflict": "다른 사용자가 먼저 출결을 기록했습니다. 최신 기록을 표시했으니 확인 후 다시 제출해 주세요.",
         "latestRecord": "최신 저장 기록",
+        "unrecorded": "미기록",
         "previousPage": "이전 페이지",
         "nextPage": "다음 페이지",
         "page": "{page}페이지"

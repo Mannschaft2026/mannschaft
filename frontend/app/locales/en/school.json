@@ -14,6 +14,7 @@
         "loadErrorMessage": "Check your connection and try again.",
         "conflict": "Another user recorded attendance first. The latest records are shown; review them and submit again.",
         "latestRecord": "Latest saved record",
+        "unrecorded": "Not recorded",
         "previousPage": "Previous page",
         "nextPage": "Next page",
         "page": "Page {page}"

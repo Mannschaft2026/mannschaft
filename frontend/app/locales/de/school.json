@@ -14,6 +14,7 @@
         "loadErrorMessage": "Prüfen Sie die Verbindung und versuchen Sie es erneut.",
         "conflict": "Eine andere Person hat die Anwesenheit bereits erfasst. Die aktuellen Einträge werden angezeigt; prüfen Sie sie und reichen Sie erneut ein.",
         "latestRecord": "Zuletzt gespeicherter Eintrag",
+        "unrecorded": "Nicht erfasst",
         "previousPage": "Vorherige Seite",
         "nextPage": "Nächste Seite",
         "page": "Seite {page}"

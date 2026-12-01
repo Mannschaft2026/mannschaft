@@ -14,6 +14,7 @@
         "loadErrorMessage": "通信状況を確認して、もう一度お試しください。",
         "conflict": "他の利用者が先に記録しました。最新の記録を表示しています。内容を確認して、もう一度提出してください。",
         "latestRecord": "最新の保存済み記録",
+        "unrecorded": "未記録",
         "previousPage": "前のページ",
         "nextPage": "次のページ",
         "page": "{page} ページ"

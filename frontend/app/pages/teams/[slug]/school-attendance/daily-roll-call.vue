@@ -53,7 +53,10 @@ const page = ref(0)
 const changedStudentIds = ref(new Set<number>())
 const PAGE_SIZE = 50
 
-type DailyEntry = RollCallStudentEntry & { latestRecord?: DailyAttendanceResponse | null }
+type DailyEntry = RollCallStudentEntry & {
+  latestRecord?: DailyAttendanceResponse | null
+  unrecorded?: boolean
+}
 const entries = ref<DailyEntry[]>([])
 
 function initEntries(preservedEntries?: DailyEntry[], preservedIds?: Set<number>): void {
@@ -65,7 +68,7 @@ function initEntries(preservedEntries?: DailyEntry[], preservedIds?: Set<number>
       const record = candidate.record
       const current = previousByStudentId.get(candidate.studentUserId)
       if (current && preservedIds?.has(candidate.studentUserId)) {
-        return { ...current, latestRecord: candidate.record }
+        return { ...current, latestRecord: candidate.record, unrecorded: candidate.record === null }
       }
       return {
         studentUserId: candidate.studentUserId,
@@ -78,6 +81,7 @@ function initEntries(preservedEntries?: DailyEntry[], preservedIds?: Set<number>
         leaveTime: record?.leaveTime,
         comment: record?.comment,
         familyNoticeId: record?.familyNoticeId,
+        unrecorded: record === null,
       }
     })
     changedStudentIds.value = preservedIds ?? new Set()

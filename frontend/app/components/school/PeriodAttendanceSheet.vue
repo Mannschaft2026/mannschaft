@@ -6,13 +6,13 @@ interface PeriodEntry extends PeriodAttendanceEntry {
   dailyStatus: AttendanceStatus | null
   previousPeriodStatus?: AttendanceStatus
   latestRecord?: PeriodAttendanceResponse | null
+  unrecorded?: boolean
 }
 
 const props = defineProps<{
   entries: PeriodEntry[]
   periodNumber: number
   date: string
-  candidates: CandidateItem[]
 }>()
 
 const emit = defineEmits<{
@@ -35,7 +35,7 @@ function updateEntry(index: number, patch: Partial<PeriodEntry>): void {
   emit('touch', props.entries[index]!.studentUserId)
 }
 
-function statusLabel(status: string | undefined): string {
+function statusLabel(status: AttendanceStatus | null | undefined): string {
   if (!status) return '—'
   return t(`school.attendance.status.${status}`)
 }
@@ -59,6 +59,9 @@ function statusLabel(status: string | undefined): string {
           <div>
             <span class="font-semibold text-surface-800 dark:text-surface-100">
               {{ entry.displayName }}
+            </span>
+            <span v-if="entry.unrecorded" class="ml-2 rounded bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-300" :data-testid="'period-row-' + entry.studentUserId + '-unrecorded'">
+              {{ $t('school.attendance.startCandidates.unrecorded') }}
             </span>
             <div class="flex gap-3 mt-1 text-xs text-surface-500">
               <span>{{ $t('school.attendance.label.dailyStatus') }}: {{ statusLabel(entry.dailyStatus) }}</span>

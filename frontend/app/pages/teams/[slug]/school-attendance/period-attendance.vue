@@ -71,7 +71,10 @@ const showSummary = ref(false)
 const page = ref(0)
 const changedStudentIds = ref(new Set<number>())
 const PAGE_SIZE = 50
-type StartPeriodEntry = PeriodEntry & { latestRecord?: PeriodAttendanceResponse | null }
+type StartPeriodEntry = PeriodEntry & {
+  latestRecord?: PeriodAttendanceResponse | null
+  unrecorded?: boolean
+}
 const entries = ref<StartPeriodEntry[]>([])
 
 function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<number>): void {
@@ -80,7 +83,7 @@ function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<n
     entries.value = startCandidates.value.items.map((candidate) => {
       const current = previousByStudentId.get(candidate.studentUserId)
       if (current && preservedIds?.has(candidate.studentUserId)) {
-        return { ...current, latestRecord: candidate.record }
+        return { ...current, latestRecord: candidate.record, unrecorded: candidate.record === null }
       }
       return {
         studentUserId: candidate.studentUserId,
@@ -92,6 +95,7 @@ function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<n
         status: candidate.record?.status ?? 'UNDECIDED',
         lateMinutes: candidate.record?.lateMinutes,
         comment: candidate.record?.comment,
+        unrecorded: candidate.record === null,
       }
     })
     changedStudentIds.value = preservedIds ?? new Set()
@@ -259,7 +263,6 @@ watch(teamSlug, () => {
           :entries="entries"
           :period-number="selectedPeriod"
           :date="selectedDate"
-          :candidates="candidates"
           @change="(e) => (entries = e)"
           @touch="markChanged"
         />
