@@ -33,10 +33,11 @@ class DomainEventPayloadGuardConditionTest {
     class 候補型の認識 {
 
         @Test
-        @DisplayName("ReliableEvent の推移 interface と api の nested event record を候補として認識する")
-        void ReliableEvent推移interfaceとapiNestedEventを候補として認識する() {
+        @DisplayName("ReliableEvent の推移 interface と api の event／非Event名DomainEvent を候補として認識する")
+        void ReliableEvent推移interfaceとapiDomainEventを候補として認識する() {
             assertThat(DomainEventPayloadGuardTest.isCandidate(PayloadFixtureEvents.TransitiveReliableEvent.class)).isTrue();
             assertThat(DomainEventPayloadGuardTest.isCandidate(PayloadFixtureEvents.ApiEvents.NestedApiEvent.class)).isTrue();
+            assertThat(DomainEventPayloadGuardTest.isCandidate(PayloadFixtureEvents.ApiDomainInvoicePaid.class)).isTrue();
         }
 
         @Test
@@ -103,6 +104,14 @@ class DomainEventPayloadGuardConditionTest {
                     .contains(key(PayloadFixtureEvents.ApiTenantScopeMissingEvent.class,
                             " -> MISSING_TENANT_SCOPE"))
                     .noneMatch(key -> key.contains("MISSING_OCCURRED_AT_COMPONENT"));
+        }
+
+        @Test
+        @DisplayName("Event 接尾辞のない API DomainEvent も payload を検査する")
+        void 非Event名のAPIDomainEventも検査する() {
+            assertThat(keysOf(PayloadFixtureEvents.ApiDomainInvoicePaid.class))
+                    .contains(key(PayloadFixtureEvents.ApiDomainInvoicePaid.class,
+                            "#body -> FORBIDDEN_STRING_PAYLOAD"));
         }
     }
 

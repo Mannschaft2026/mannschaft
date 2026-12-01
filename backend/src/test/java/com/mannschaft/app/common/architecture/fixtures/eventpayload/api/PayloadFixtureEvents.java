@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.architecture.fixtures.eventpayload.api;
 
+import com.mannschaft.app.common.event.DomainEvent;
 import com.mannschaft.app.common.event.ReliableEvent;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,6 +27,9 @@ public final class PayloadFixtureEvents {
     /** 同名 field を持つ system 例外も型検査を通過しなければならない検体。 */
     public record ExceptionKindAsStringEvent(String kind) { }
     public record ApiTenantScopeMissingEvent(Long contractId, LocalDateTime occurredAt) { }
+    public record ApiDomainInvoicePaid(Long organizationId, String body) implements DomainEvent {
+        @Override public LocalDateTime occurredAt() { return LocalDateTime.of(2026, 1, 1, 0, 0); }
+    }
     public record MisnamedIdentifierEvent(Long organizationId, Long amount, UUID correlation,
                                          LocalDateTime occurredAt) implements ReliableEvent { }
     public record Money(long yen) { }

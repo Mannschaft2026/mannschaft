@@ -45,7 +45,9 @@ class DomainEventPayloadGuardTest {
         Set<Class<?>> candidates = new LinkedHashSet<>();
         List<String> unresolved = new ArrayList<>();
         ProductionClasses.get().forEach(javaClass -> {
-            if (!isCandidateName(javaClass.getName()) && !javaClass.isAssignableTo(ReliableEvent.class)) {
+            boolean apiDomainEvent = isApiPackage(javaClass.getName()) && javaClass.isAssignableTo(DomainEvent.class);
+            if (!isCandidateName(javaClass.getName()) && !javaClass.isAssignableTo(ReliableEvent.class)
+                    && !apiDomainEvent) {
                 return;
             }
             try {
@@ -126,7 +128,9 @@ class DomainEventPayloadGuardTest {
             return false;
         }
         return !type.isInterface()
-                && (ReliableEvent.class.isAssignableFrom(type) || isCandidateName(type.getName())
+                && (ReliableEvent.class.isAssignableFrom(type)
+                        || (isApiPackage(type.getName()) && DomainEvent.class.isAssignableFrom(type))
+                        || isCandidateName(type.getName())
                         || (type == SourceOutboxLeasedEvent.class && DomainEvent.class.isAssignableFrom(type)));
     }
 
@@ -173,7 +177,11 @@ class DomainEventPayloadGuardTest {
     }
 
     private static boolean isCandidateName(String name) {
-        return name.contains(API_MARKER) && name.endsWith("Event");
+        return isApiPackage(name) && name.endsWith("Event");
+    }
+
+    private static boolean isApiPackage(String name) {
+        return name.contains(API_MARKER);
     }
 
     private static AllowedException exceptionFor(Class<?> type) {
