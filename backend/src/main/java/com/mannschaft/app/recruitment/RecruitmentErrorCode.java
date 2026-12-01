@@ -148,7 +148,13 @@ public enum RecruitmentErrorCode implements ErrorCode {
     // ========================================
 
     /** テンプレートが見つからない（他チームの ID を指した越境も同一コードで存在秘匿 → 404） */
-    TEMPLATE_NOT_FOUND("RECRUITMENT_313", "テンプレートが見つかりません", Severity.WARN);
+    TEMPLATE_NOT_FOUND("RECRUITMENT_313", "テンプレートが見つかりません", Severity.WARN),
+
+    // 欠席記録の免除における受付と確定
+    WAIVER_INVALID_SELECTION("RECRUITMENT_316", "免除対象の選択が無効です", Severity.WARN),
+    WAIVER_INVALID_REASON("RECRUITMENT_317", "免除理由は150文字以上4,096文字以内で入力してください", Severity.WARN),
+    WAIVER_PREVIEW_STALE("RECRUITMENT_318", "対象または処分の状況が変わりました。再試算してください", Severity.WARN),
+    WAIVER_LIFT_RATE_LIMIT("RECRUITMENT_319", "同じ対象への処分解除は前回の解除から24時間後に実行できます", Severity.WARN);
 
     private final String code;
     private final String message;

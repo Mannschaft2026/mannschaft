@@ -906,6 +906,8 @@ records:
 #
 # 実在しないパス・既に覆われたパスが残っていても番人が red にする（陳腐化防止）。
 route_coverage_exclusions:
+  - path: "/notifications/recruitment-waivers/[operationId]"
+    reason: "確定済み免除の本人通知詳細。募集停止後も本人が結果と理由を確認できるようにし、認証と本人照合をAPIで行う。"
   - path: "/ads/unsubscribe"
     reason: "広告配信停止。definePageMeta({ auth: false }) の未ログイン導線であり、
       メール内リンクから第三者が踏む。ここを塞ぐと配信停止そのものが不能になる（法令・信頼性の観点でも塞げない）。"

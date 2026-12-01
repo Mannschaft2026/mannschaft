@@ -12,6 +12,7 @@ const orgSlug = computed(() => String(route.params.slug))
 const memberProfileApi = useMemberProfileApi()
 const orgApi = useOrganizationApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const { isAdmin, loadPermissions } = useRoleAccess('organization', orgSlug)
 const { t } = useI18n()
 const { handleApiError } = useErrorHandler()
@@ -63,7 +64,9 @@ async function loadData() {
     await loadPermissions()
     await resolveOrganizationId()
     await loadPages()
-  } catch {
+  } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     loadError.value = true
     notification.error(t('memberProfile.loadFailed'))
   } finally {
@@ -472,8 +475,11 @@ onMounted(loadData)
           <InputText v-model="pageForm.title" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">{{ t('memberProfile.pages.slugLabel') }} *</label>
-          <InputText v-model="pageForm.slug" class="w-full" placeholder="members-2026" />
+          <label for="org-member-page-slug" class="mb-1 block text-sm font-medium">{{ t('memberProfile.pages.slugLabel') }} *</label>
+          <InputText id="org-member-page-slug" v-model="pageForm.slug" class="w-full" placeholder="members-2026" aria-describedby="org-member-page-slug-hint" />
+          <p id="org-member-page-slug-hint" data-testid="member-page-slug-hint" class="mt-1 text-sm text-surface-600 dark:text-surface-300">
+            {{ t('memberProfile.pages.slugHint') }}
+          </p>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('memberProfile.pages.yearLabel') }}</label>

@@ -446,7 +446,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("認可: 非メンバーが他人のMEMBERS_ONLY記事をslug取得→assertCanViewで弾かれ、不在と同じCMS_001に畳まれる（漏洩根治・CMP-261008-1701 C2）")
+        @DisplayName("認可: 非メンバーが他人のMEMBERS_ONLY記事をslug取得→不存在と同一の404 CMS_001に畳まれる（漏洩根治・存在オラクル対策）")
         void slug検索_可視性拒否で例外伝播() {
             // Given: MEMBERS_ONLY 記事を slug で引けるが、Checker が VISIBILITY_001（403）で拒否する
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
@@ -463,12 +463,54 @@ class BlogPostServiceTest {
                         .given(contentVisibilityChecker)
                         .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
 
-                // When / Then: 閲覧不可は不在と同じ CMS_001（404）に畳まれ、レスポンス生成（漏洩）に到達しない
-                // （CMP-261008-1701: VISIBILITY_001 の 403 は slug の存在を漏らす存在オラクル）
+                // When / Then: 不存在と同一の例外に畳まれ、レスポンス生成（漏洩）に到達しない
                 assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                                 .isEqualTo("CMS_001"));
+                verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
+            }
+        }
+
+        @Test
+        @DisplayName("存在オラクル: Checker が VISIBILITY_004（対象不在）を投げても slug 取得は 404 CMS_001 に畳む")
+        void slug検索_VISIBILITY004もCMS001に畳む() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "secret-slug")).willReturn(Optional.of(entity));
+
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
+                org.mockito.BDDMockito.willThrow(new BusinessException(
+                        com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004))
+                        .given(contentVisibilityChecker)
+                        .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
+
+                assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                                .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+                verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
+            }
+        }
+
+        @Test
+        @DisplayName("存在オラクル: 閲覧不可以外の BusinessException（VISIBILITY_003 等）は畳まず同一インスタンスのまま伝播する")
+        void slug検索_閲覧不可以外の例外はそのまま伝播() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "secret-slug")).willReturn(Optional.of(entity));
+            BusinessException internal = new BusinessException(
+                    com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_003);
+
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
+                org.mockito.BDDMockito.willThrow(internal)
+                        .given(contentVisibilityChecker)
+                        .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
+
+                assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
+                        .isSameAs(internal);
                 verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
             }
         }
@@ -1332,7 +1374,7 @@ class BlogPostServiceTest {
                 assertThatThrownBy(() -> service.getById(POST_ID))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                                .isEqualTo("VISIBILITY_004"));
+                                .isEqualTo("CMS_001"));
                 verify(paymentGateService, never()).checkAccess(any(), any(), any(), any(ContentGateTarget.class));
             }
         }
