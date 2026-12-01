@@ -205,3 +205,25 @@ describe.each(pages)('学校出欠 $name 画面の権限ゲート', (p) => {
     expect(p.listMock).toHaveBeenCalled()
   })
 })
+
+describe.each([
+  {
+    name: '日次点呼',
+    load: () => import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue'),
+    submitTestId: 'daily-roll-call-submit',
+  },
+  {
+    name: '時限点呼',
+    load: () => import('~/pages/teams/[slug]/school-attendance/period-attendance.vue'),
+    submitTestId: 'period-attendance-submit',
+  },
+])('$name は権限照会中に名簿・保存UIを描かない', ({ load, submitTestId }) => {
+  it('読み込み表示だけを出す', async () => {
+    mockGetPermissions.mockReturnValue(new Promise(() => {}))
+    const page = (await load()).default
+    const w = await mountSuspended(page, { global: { stubs } })
+    await flush()
+    expect(w.find('[data-testid="school-attendance-forbidden"]').exists()).toBe(false)
+    expect(w.find(`[data-testid="${submitTestId}"]`).exists()).toBe(false)
+  })
+})

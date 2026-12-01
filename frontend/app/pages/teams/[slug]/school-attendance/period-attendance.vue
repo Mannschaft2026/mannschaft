@@ -245,7 +245,7 @@ watch(teamSlug, () => {
         </div>
       </div>
 
-      <PageLoading v-if="loading" />
+      <PageLoading v-if="!permissionsReady || loading" />
 
       <DashboardErrorState
         v-else-if="loadFailed"
