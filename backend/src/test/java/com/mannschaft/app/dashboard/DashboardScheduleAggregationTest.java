@@ -268,10 +268,9 @@ class DashboardScheduleAggregationTest {
         given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
                 .willReturn(List.of());
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
-        given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                any(), anyLong(), any()))
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new PageImpl<>(List.of()));
-        given(bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(any(), anyCollection()))
+        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any()))
                 .willReturn(List.of());
         given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), anyLong()))
                 .willReturn(List.of());

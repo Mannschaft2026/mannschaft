@@ -140,7 +140,8 @@ public class BulletinThreadSearchContributor implements SearchContributor {
         ZoneId zone = criteria.viewerZone();
         return new Condition(booleanQuery, safe(teamIds), safe(orgIds), criteria.authorId(),
                 startOf(criteria.dateFrom(), zone),
-                criteria.dateTo() == null ? null : startOf(criteria.dateTo().plusDays(1), zone));
+                criteria.dateTo() == null ? null : startOf(criteria.dateTo().plusDays(1), zone),
+                BulletinSurveyDraftGate.viewerParam(viewer.userId()));
     }
 
     private static List<Long> safe(List<Long> ids) {

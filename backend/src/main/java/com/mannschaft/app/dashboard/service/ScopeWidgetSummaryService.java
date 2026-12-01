@@ -297,9 +297,11 @@ public class ScopeWidgetSummaryService {
      * @return bulletin_count / chat_count を含む Map（chat はスコープ別チャット未読合計）
      */
     public Map<String, Object> buildOrgUnreadThreads(Long orgId, Long userId) {
+        // CMP-261126-2258: 親アンケートが下書きの間、非著者の集計・一覧から専用スレッドを除く（DB 側で除外）
         Page<BulletinThreadEntity> threads = bulletinThreadRepository
-                .findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
+                .findVisibleByScope(
                         com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgId,
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
                         PageRequest.of(0, BULLETIN_SCAN_LIMIT));
         // CMP-261103-1225: スレッドごとの既読判定（N+1）を、bulletin ドメインの照会 Service 経由で
         // 既読スレッド ID を 1 クエリで一括取得する形へまとめる。未読数 = 走査スレッド数 − 既読数
@@ -355,9 +357,10 @@ public class ScopeWidgetSummaryService {
         com.mannschaft.app.bulletin.ScopeType type = isOrganization(scopeType)
                 ? com.mannschaft.app.bulletin.ScopeType.ORGANIZATION
                 : com.mannschaft.app.bulletin.ScopeType.TEAM;
+        // CMP-261126-2258: 親アンケートが下書きの間、非著者の一覧から専用スレッドを除く（DB 側で除外）
         Page<BulletinThreadEntity> threads = bulletinThreadRepository
-                .findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                        type, scopeId, PageRequest.of(0, RECENT_LIMIT));
+                .findVisibleByScope(
+                        type, scopeId, com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId), PageRequest.of(0, RECENT_LIMIT));
         return mapRecentThreads(threads.getContent(), userId);
     }
 

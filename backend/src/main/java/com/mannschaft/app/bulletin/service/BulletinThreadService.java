@@ -58,6 +58,8 @@ public class BulletinThreadService {
     private static final String SOURCE_TYPE_SAFETY_CHECK = "SAFETY_CHECK";
 
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinReplyRepository replyRepository;
     private final BulletinAttachmentService attachmentService;
     private final BulletinCategoryService categoryService;
@@ -100,8 +102,8 @@ public class BulletinThreadService {
         if (!isTournamentScope(scopeType)) {
             accessGuard.checkMembership(userId, scopeType, scopeId);
         }
-        Page<BulletinThreadEntity> page =
-                threadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(scopeType, scopeId, pageable);
+        Page<BulletinThreadEntity> page = threadRepository.findVisibleByScope(
+                scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
         return enrichPage(page, userId);
     }
 
@@ -144,8 +146,8 @@ public class BulletinThreadService {
         // 応答差分から他スコープのカテゴリ実在を判別できない（実在オラクル封じ）。
         categoryService.findCategoryOrThrow(scopeType, scopeId, categoryId);
         Page<BulletinThreadEntity> page =
-                threadRepository.findByScopeTypeAndScopeIdAndCategoryIdOrderByIsPinnedDescUpdatedAtDesc(
-                        scopeType, scopeId, categoryId, pageable);
+                threadRepository.findVisibleByScopeAndCategory(
+                        scopeType, scopeId, categoryId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
         return enrichPage(page, userId);
     }
 
@@ -168,6 +170,7 @@ public class BulletinThreadService {
     public PreviewMetadata getReadMetadata(Long threadId) {
         BulletinThreadEntity entity = threadRepository.findById(threadId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
+        surveyDraftGate.requireVisible(entity, BulletinErrorCode.THREAD_NOT_FOUND);
         return new PreviewMetadata(threadId, entity.getScopeType().name(), entity.getScopeId());
     }
 
@@ -237,6 +240,8 @@ public class BulletinThreadService {
     public ThreadResponse getThreadGlobal(Long threadId, Long userId) {
         BulletinThreadEntity entity = threadRepository.findById(threadId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答（認可判定より前）
+        surveyDraftGate.requireVisible(entity, userId, BulletinErrorCode.THREAD_NOT_FOUND);
         if (entity.getScopeType() == ScopeType.VILLAGE) {
             villageBulletinAccessService.checkVillageBulletinViewAccess(entity.getScopeVillageId(), userId);
         } else if (!isTournamentScope(entity.getScopeType())) {
@@ -270,8 +275,8 @@ public class BulletinThreadService {
      */
     public Page<ThreadResponse> searchThreads(ScopeType scopeType, Long scopeId, Long userId, String keyword, Pageable pageable) {
         accessGuard.checkMembership(userId, scopeType, scopeId);
-        Page<BulletinThreadEntity> page =
-                threadRepository.searchByKeyword(scopeType.name(), scopeId, keyword, pageable);
+        Page<BulletinThreadEntity> page = threadRepository.searchVisibleByKeyword(
+                scopeType.name(), scopeId, keyword, BulletinSurveyDraftGate.viewerParam(userId), pageable);
         return enrichPage(page, userId);
     }
 
@@ -790,8 +795,10 @@ public class BulletinThreadService {
      * スレッドを ID のみで取得する（グローバル方式の逆引き）。存在しなければ 404。
      */
     private BulletinThreadEntity findThreadByIdOrThrow(Long threadId) {
-        return threadRepository.findById(threadId)
+        BulletinThreadEntity thread = threadRepository.findById(threadId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
+        surveyDraftGate.requireVisible(thread, BulletinErrorCode.THREAD_NOT_FOUND);
+        return thread;
     }
 
     /**
@@ -818,15 +825,16 @@ public class BulletinThreadService {
         accessGuard.checkMembership(userId, scopeType, scopeId);
         Page<BulletinThreadEntity> page;
         if (allFolders) {
-            page = threadRepository.findByScopeTypeAndScopeIdAndIsArchivedTrue(scopeType, scopeId, pageable);
+            page = threadRepository.findVisibleArchived(
+                    scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
         } else if (folderId != null) {
             // フォルダ存在 + scope 一致を検証（404 / 409）
             archiveFolderService.validateFolderInScope(scopeType, scopeId, folderId);
-            page = threadRepository.findByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderId(
-                    scopeType, scopeId, folderId, pageable);
+            page = threadRepository.findVisibleArchivedInFolder(
+                    scopeType, scopeId, folderId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
         } else {
-            page = threadRepository.findByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderIdIsNull(
-                    scopeType, scopeId, pageable);
+            page = threadRepository.findVisibleArchivedUnfiled(
+                    scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), pageable);
         }
         return enrichPage(page, userId);
     }
@@ -1034,7 +1042,10 @@ public class BulletinThreadService {
      * スレッドエンティティを取得する。存在しない場合は例外をスローする。
      */
     BulletinThreadEntity findThreadOrThrow(ScopeType scopeType, Long scopeId, Long threadId) {
-        return threadRepository.findByIdAndScopeTypeAndScopeId(threadId, scopeType, scopeId)
+        BulletinThreadEntity thread = threadRepository.findByIdAndScopeTypeAndScopeId(threadId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答（詳細・返信・既読・操作の共通入口）
+        surveyDraftGate.requireVisible(thread, BulletinErrorCode.THREAD_NOT_FOUND);
+        return thread;
     }
 }

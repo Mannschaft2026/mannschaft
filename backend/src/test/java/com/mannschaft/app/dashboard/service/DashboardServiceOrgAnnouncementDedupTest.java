@@ -142,8 +142,7 @@ class DashboardServiceOrgAnnouncementDedupTest {
         given(timelinePostRepository.findFeedByScopeType(
                 any(com.mannschaft.app.timeline.PostScopeType.class), eq(TEAM_ID), any(PageRequest.class)))
                 .willReturn(List.of());
-        given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                any(), eq(TEAM_ID), any(PageRequest.class)))
+        given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), any(PageRequest.class)))
                 .willReturn(new PageImpl<>(List.of()));
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
         given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(0L);

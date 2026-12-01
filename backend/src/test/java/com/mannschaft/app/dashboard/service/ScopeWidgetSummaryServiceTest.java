@@ -232,8 +232,7 @@ class ScopeWidgetSummaryServiceTest {
         void orgUnreadThreads_bulletinThreads() {
             var t1 = thread(1L, "組織スレA", false, LocalDateTime.of(2026, 7, 2, 0, 0));
             var t2 = thread(2L, "組織スレB", false, LocalDateTime.of(2026, 7, 1, 0, 0));
-            given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                    eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), any(Pageable.class)))
+            given(bulletinThreadRepository.findVisibleByScope(eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), org.mockito.ArgumentMatchers.any(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(t1, t2)));
             // CMP-261103-1225: 既読判定はスレッドごとではなく既読 ID の一括取得 1 回
             given(bulletinUnreadQueryService.findReadThreadIds(eq(List.of(1L, 2L)), eq(7L)))
@@ -261,8 +260,7 @@ class ScopeWidgetSummaryServiceTest {
             var pinned = thread(1L, "固定", true, LocalDateTime.of(2026, 6, 1, 0, 0));
             var newest = thread(2L, "最新", false, LocalDateTime.of(2026, 7, 2, 0, 0));
             var mid = thread(3L, "中間", false, LocalDateTime.of(2026, 7, 1, 0, 0));
-            given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                    eq(com.mannschaft.app.bulletin.ScopeType.TEAM), eq(10L), any(Pageable.class)))
+            given(bulletinThreadRepository.findVisibleByScope(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), eq(10L), org.mockito.ArgumentMatchers.any(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(pinned, newest, mid)));
             given(bulletinUnreadQueryService.findReadThreadIds(any(), eq(7L))).willReturn(new java.util.HashSet<>());
 
@@ -276,8 +274,7 @@ class ScopeWidgetSummaryServiceTest {
         @Test
         @DisplayName("buildThreadListForScope: スレッドなしは空配列を正直に返す")
         void threadList_空() {
-            given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                    eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), any(Pageable.class)))
+            given(bulletinThreadRepository.findVisibleByScope(eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), org.mockito.ArgumentMatchers.any(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of()));
 
             assertThat(service.buildThreadListForScope("ORGANIZATION", 20L, 7L)).isEmpty();
