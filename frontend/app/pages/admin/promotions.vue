@@ -9,12 +9,30 @@ const { getPromotions, createPromotion, publishPromotion, cancelPromotion, delet
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
 
-// スコープ設定（クエリパラメータから取得、なければデフォルト）
-const scopeType = ref<'team' | 'organization'>(
-  (route.query.scopeType as 'team' | 'organization') || 'team',
-)
-const scopeIdInput = ref(route.query.scopeId ? String(route.query.scopeId) : '')
+// スコープ設定（クエリパラメータ → 無ければ選択中のスコープ → 既定 team）
+const scopeStore = useScopeStore()
+const storeType =
+  scopeStore.current.type === 'organization' || scopeStore.current.type === 'team'
+    ? scopeStore.current.type
+    : null
+const initialScopeType: 'team' | 'organization' =
+  (route.query.scopeType as 'team' | 'organization') || storeType || 'team'
+const initialScopeId = route.query.scopeId
+  ? String(route.query.scopeId)
+  : storeType === initialScopeType && scopeStore.current.id
+    ? String(scopeStore.current.id)
+    : ''
+const scopeType = ref<'team' | 'organization'>(initialScopeType)
+const scopeIdInput = ref(initialScopeId)
 const scopeId = computed(() => scopeIdInput.value || '')
+
+// 入口ガード: 開いた時点のスコープの ADMIN / DEPUTY_ADMIN（BE の PromotionService は checkAdminOrAbove。CMP-261121-2127）。
+// 入力欄はユーザーが自由に打てるため、入力途中の値では判定せず（打鍵ごとに戻されてしまう）、
+// 開いた時点の値で判定する。入力した別スコープへの操作は BE が checkAdminOrAbove で拒否する。
+useAdminScopeGuard('DEPUTY_ADMIN', {
+  scopeType: ref<string>(initialScopeType),
+  scopeId: ref<string>(initialScopeId),
+})
 
 const scopeTypeOptions = [
   { label: 'チーム', value: 'team' },

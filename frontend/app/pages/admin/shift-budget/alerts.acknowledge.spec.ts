@@ -24,6 +24,8 @@ vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
 }))
 mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: '10' } }))
 mockNuxtImport('useNotification', () => () => notify)
+// 入口ガードは別の番人（admin-pages-guard.spec.ts）で検査する。ここでは Pinia 無しで mount するため無効化する。
+mockNuxtImport('useAdminScopeGuard', () => () => undefined)
 mockNuxtImport('useShiftBudgetApi', () => () => api)
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (v: string) => `<${v}>` }))
 

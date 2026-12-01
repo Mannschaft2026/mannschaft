@@ -1,6 +1,9 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'auth' })
 
+// NEIGHBORHOOD/CONDO チームの ADMIN / DEPUTY_ADMIN のみ（導線の出し分けと同じ）。直リンク防御（CMP-261121-2127）。
+useAdminAnyScopeGuard('proxy-desk-team')
+
 const { t } = useI18n()
 const proxyDeskStore = useProxyDeskStore()
 

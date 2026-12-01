@@ -26,6 +26,14 @@ const organizationId = computed(() => {
   return scopeStore.current.id
 })
 
+// 入口ガード（CMP-261121-2127）。組織スコープの ADMIN / DEPUTY_ADMIN のみ。予算の細かな権限
+// （BUDGET_VIEW / BUDGET_ADMIN）は従来どおり BE とページ内で判定する。組織以外のスコープは
+// organizationId が空でガード対象外になり、ページ自身の案内に任せる。
+useAdminScopeGuard('DEPUTY_ADMIN', {
+  scopeType: computed(() => scopeStore.current.type),
+  scopeId: computed(() => organizationId.value ?? ''),
+})
+
 /**
  * 予算の管理操作（BUDGET_ADMIN）を出してよいかの判定。
  * BE は権限が無ければ 403 を返す（その防御は外していない）。ここでは弾かれる操作を

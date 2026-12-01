@@ -6,12 +6,18 @@ const notification = useNotification()
 
 const dashboard = ref<Record<string, unknown> | null>(null)
 const modules = ref<{ moduleId: string; name: string; enabled: boolean }[]>([])
-const loading = ref(true)
+const loading = ref(false)
 const activeTab = ref('0')
 
 const scopeStore = useScopeStore()
 const scopeType = computed(() => scopeStore.current?.type ?? 'team')
 const scopeId = computed(() => scopeStore.current?.id ?? '')
+// チーム／組織スコープのみが対象。個人スコープでは scopeId が確定せず API を呼べないため、
+// 読み込み中のまま固まらないよう対象外の案内を出す（CMP-261123-2129）。
+const isPersonalScope = computed(() => scopeStore.current?.type === 'personal' || !scopeId.value)
+
+// 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
+useAdminScopeGuard('DEPUTY_ADMIN')
 
 async function loadData() {
   if (!scopeId.value) return
@@ -47,13 +53,16 @@ async function toggleModule(moduleId: string, enabled: boolean) {
 }
 
 onMounted(loadData)
+watch([scopeType, scopeId], loadData)
 </script>
 
 <template>
   <div class="mx-auto max-w-6xl">
     <PageHeader title="管理者ダッシュボード" />
 
-    <PageLoading v-if="loading" />
+    <PersonalScopeUnsupportedNotice v-if="isPersonalScope" />
+
+    <PageLoading v-else-if="loading" />
 
     <template v-else>
       <Tabs v-model:value="activeTab">

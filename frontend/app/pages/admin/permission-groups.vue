@@ -6,6 +6,7 @@ import { toTypedSchema } from '~/utils/toTypedSchema'
 definePageMeta({ middleware: 'auth' })
 
 const api = useApi()
+const scopeStore = useScopeStore()
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
 
@@ -41,8 +42,34 @@ const AVAILABLE_PERMISSIONS: Permission[] = [
   { key: 'settings.edit', label: '設定編集' },
 ]
 
+// admin API は scopeType・scopeId が必須（欠落は 400）。チーム／組織スコープのときだけ呼ぶ（CMP-261123-2129）。
+const apiScopeType = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
+  if (scopeStore.current.type === 'team') return 'TEAM'
+  if (scopeStore.current.type === 'organization') return 'ORGANIZATION'
+  return null
+})
+const apiScopeId = computed(() => {
+  const value = Number(scopeStore.current.id)
+  return Number.isSafeInteger(value) && value > 0 ? value : null
+})
+const hasValidScope = computed(() => apiScopeType.value !== null && apiScopeId.value !== null)
+const scopeQuery = computed(() => ({ scopeType: apiScopeType.value, scopeId: apiScopeId.value }))
+
+// 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
+useAdminScopeGuard('DEPUTY_ADMIN')
+
+/** BE の PermissionGroupResponse（permissions / memberCount）。 */
+interface PermissionGroupWire {
+  id: number
+  name: string
+  description: string | null
+  permissions?: string[]
+  memberCount?: number
+  createdAt: string
+}
+
 const groups = ref<PermissionGroup[]>([])
-const loading = ref(true)
+const loading = ref(false)
 const showCreateDialog = ref(false)
 const showEditDialog = ref(false)
 const showAssignDialog = ref(false)
@@ -66,10 +93,20 @@ const [name, nameAttrs] = defineField('name')
 const [description, descriptionAttrs] = defineField('description')
 
 async function load() {
+  if (!hasValidScope.value) return
   loading.value = true
   try {
-    const res = await api<{ data: PermissionGroup[] }>('/api/v1/admin/permission-groups')
-    groups.value = res.data
+    const res = await api<{ data: PermissionGroupWire[] }>('/api/v1/admin/permission-groups', {
+      query: scopeQuery.value,
+    })
+    groups.value = res.data.map((g) => ({
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      permissionKeys: g.permissions ?? [],
+      assignedCount: g.memberCount ?? 0,
+      createdAt: g.createdAt,
+    }))
   } catch {
     showError('権限グループの取得に失敗しました')
   } finally {
@@ -98,14 +135,7 @@ function openAssign(group: PermissionGroup) {
 
 async function duplicateGroup(group: PermissionGroup) {
   try {
-    await api('/api/v1/admin/permission-groups', {
-      method: 'POST',
-      body: {
-        name: `${group.name} (コピー)`,
-        description: group.description,
-        permissionKeys: group.permissionKeys,
-      },
-    })
+    await api(`/api/v1/admin/permission-groups/${group.id}/duplicate`, { method: 'POST' })
     success('権限グループを複製しました')
     await load()
   } catch {
@@ -129,6 +159,7 @@ const onCreate = handleSubmit(async (values) => {
   try {
     await api('/api/v1/admin/permission-groups', {
       method: 'POST',
+      query: scopeQuery.value,
       body: { ...values, permissionKeys: selectedPermissions.value },
     })
     success('権限グループを作成しました')
@@ -163,10 +194,10 @@ async function assignToUser() {
   if (!selectedGroup.value || !assignUserId.value) return
   saving.value = true
   try {
-    await api(`/api/v1/admin/permission-groups/${selectedGroup.value.id}/assign`, {
-      method: 'POST',
-      body: { userId: assignUserId.value },
-    })
+    await api(
+      `/api/v1/admin/permission-groups/${selectedGroup.value.id}/assign/${assignUserId.value}`,
+      { method: 'PATCH', query: scopeQuery.value },
+    )
     success('ユーザーに権限グループを割り当てました')
     showAssignDialog.value = false
   } catch {
@@ -185,6 +216,7 @@ function togglePermission(key: string) {
   }
 }
 
+watch([apiScopeType, apiScopeId], load)
 onMounted(load)
 </script>
 
@@ -192,10 +224,12 @@ onMounted(load)
   <div class="mx-auto max-w-6xl">
     <div class="mb-6 flex items-center justify-between">
       <PageHeader title="権限グループ管理" />
-      <Button label="新規作成" icon="pi pi-plus" @click="openCreate" />
+      <Button label="新規作成" icon="pi pi-plus" :disabled="!hasValidScope" @click="openCreate" />
     </div>
 
-    <PageLoading v-if="loading" />
+    <PersonalScopeUnsupportedNotice v-if="!hasValidScope" />
+
+    <PageLoading v-else-if="loading" />
 
     <DataTable v-else :value="groups" striped-rows data-key="id">
       <template #empty>

@@ -14,6 +14,10 @@ interface MemberPermissionsResponse {
   permissions: MemberPermissionSetting[]
 }
 
+// 入口ガード: ADMIN のみ（DEPUTY_ADMIN は不可。docs/security/03_role_authority_model.md §3.7。CMP-261121-2127）。
+// ページ内の accessDenied 表示は、ガードが戻す前の一瞬と取得失敗時の二重防御として残す。
+useAdminScopeGuard('ADMIN')
+
 const api = useApi()
 const scopeStore = useScopeStore()
 const teamStore = useTeamStore()

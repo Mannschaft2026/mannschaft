@@ -14,6 +14,8 @@ const RAW = `InvalidDataAccessResourceUsageException: JDBC exception executing S
 
 const listFailedEvents = vi.fn<(...args: unknown[]) => Promise<FailedEventResponse[]>>()
 
+// 入口ガードは別の番人（admin-pages-guard.spec.ts）で検査する。ここでは Pinia 無しで mount するため無効化する。
+mockNuxtImport('useAdminScopeGuard', () => () => undefined)
 mockNuxtImport('useShiftBudgetApi', () => () => ({
   listFailedEvents,
   retryFailedEvent: vi.fn(),
