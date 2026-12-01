@@ -90151,8 +90151,7 @@
                 "$ref": "#/components/schemas/WebAuthnReauthenticateBeginRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
