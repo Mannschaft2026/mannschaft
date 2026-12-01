@@ -1,5 +1,6 @@
 package com.mannschaft.app.gdpr;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.gdpr.dto.PrefetchedPersonalData;
@@ -7,20 +8,37 @@ import com.mannschaft.app.gdpr.dto.UserEmailInfo;
 import com.mannschaft.app.gdpr.entity.DataExportEntity;
 import com.mannschaft.app.gdpr.repository.DataExportRepository;
 import com.mannschaft.app.gdpr.service.DataExportService;
+import com.mannschaft.app.gdpr.service.PersonalDataPrefetcher;
+import com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome;
+import com.mannschaft.app.recruitment.RecruitmentScopeType;
+import com.mannschaft.app.recruitment.dto.RecruitmentNoShowWaiverPenaltyEvidence;
+import com.mannschaft.app.recruitment.entity.RecruitmentNoShowWaiverEntity;
+import com.mannschaft.app.recruitment.entity.RecruitmentNoShowWaiverRecordEntity;
+import com.mannschaft.app.recruitment.repository.RecruitmentNoShowWaiverRecordRepository;
+import com.mannschaft.app.recruitment.repository.RecruitmentNoShowWaiverRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import net.lingala.zip4j.io.inputstream.ZipInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.mockito.ArgumentCaptor;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Map;
+import java.util.UUID;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -28,6 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 
@@ -41,6 +60,9 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private DataExportService service;
     @Autowired private DataExportRepository exports;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PersonalDataPrefetcher prefetcher;
+    @Autowired private RecruitmentNoShowWaiverRepository waivers;
+    @Autowired private RecruitmentNoShowWaiverRecordRepository waiverLinks;
     @Autowired private PlatformTransactionManager transactionManager;
     // Storageは外部I/O境界。具象型を必要とする既存管理Beanとの型互換も維持する。
     @MockitoBean private R2StorageService storage;
@@ -164,6 +186,109 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
             }
         } catch (java.io.IOException e) {
             throw new AssertionError("暗号化outboxのpasswordと実ZIPを照合できない", e);
+        }
+    }
+
+    @Test
+    void c09ActualEncryptedWaiverZipContainsOnlyTheTargetFacts() throws Exception {
+        final String category = "recruitment_no_show_waivers";
+        long owner = USER_ID + 30;
+        long actor = USER_ID + 31;
+        long outsider = USER_ID + 32;
+        long otherTarget = USER_ID + 33;
+        long ownScope = 8_601_502_340_302L;
+        long hiddenTrigger = 8_601_502_340_303L;
+        long selected = 8_601_502_340_304L;
+        String rawReason = "C09 raw reason to retain only in the owning scope";
+        List<Long> exportIds = new ArrayList<>();
+        List<UUID> operationIds = new ArrayList<>();
+        try {
+            UUID operation = seedWaiver(owner, actor, ownScope, hiddenTrigger, selected, rawReason);
+            operationIds.add(operation);
+            operationIds.add(seedWaiver(otherTarget, actor, ownScope + 10, hiddenTrigger + 10,
+                    selected + 10, "separate target"));
+            var json = new ObjectMapper();
+            String content = exportEntry(owner, category, exportIds);
+            var own = json.readTree(content);
+            assertThat(own.isArray()).isTrue();
+            assertThat(own.size()).isEqualTo(1);
+            var row = own.get(0);
+            assertThat(row.properties()).extracting(Map.Entry::getKey).containsExactlyInAnyOrder(
+                    "operationId", "createdAt", "scopeType", "scopeId", "selectedCount", "outcome", "selectedNoShows");
+            assertThat(row.get("operationId").asText()).isEqualTo(operation.toString());
+            assertThat(row.get("scopeType").asText()).isEqualTo("TEAM");
+            assertThat(row.get("scopeId").asLong()).isEqualTo(ownScope);
+            assertThat(row.get("selectedCount").asInt()).isEqualTo(1);
+            assertThat(row.get("outcome").asText()).isEqualTo("LIFTED");
+            var selectedNoShows = row.get("selectedNoShows");
+            assertThat(selectedNoShows.size()).isEqualTo(1);
+            assertThat(selectedNoShows.get(0).get("noShowRecordId").asLong()).isEqualTo(selected);
+            assertThat(selectedNoShows.get(0).get("recordedAt").isNull()).isTrue();
+            assertThat(content).doesNotContain(rawReason, Long.toString(hiddenTrigger),
+                    "actorUserId", "penaltyEvidence", "repeatAlertRequested");
+            assertThat(json.readTree(exportEntry(actor, category, exportIds)).size()).isZero();
+            assertThat(json.readTree(exportEntry(outsider, category, exportIds)).size()).isZero();
+        } finally {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                for (Long exportId : exportIds) {
+                    jdbc.update("DELETE FROM email_outbox WHERE source_domain = 'gdpr' "
+                            + "AND source_event_id IN (?, ?)", "gdpr-export-ready:" + exportId, "gdpr-export-failed:" + exportId);
+                    exports.deleteById(exportId);
+                }
+                for (UUID operationId : operationIds) {
+                    jdbc.update("""
+                            DELETE FROM recruitment_no_show_waiver_records WHERE waiver_id = UNHEX(REPLACE(?, '-', ''))
+                            """, operationId.toString());
+                    waivers.deleteById(operationId);
+                }
+            });
+        }
+    }
+
+    private UUID seedWaiver(long target, long actor, long scope, long hiddenTrigger, long selected, String reason) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            var evidence = new RecruitmentNoShowWaiverPenaltyEvidence(41L, 42L, RecruitmentScopeType.GLOBAL, null,
+                    RecruitmentScopeType.ORGANIZATION, hiddenTrigger, 3, 180, 3, 2, true, true);
+            var waiver = waivers.saveAndFlush(RecruitmentNoShowWaiverEntity.builder()
+                    .scopeType(RecruitmentScopeType.TEAM).scopeId(scope).scopeClosureGeneration(0)
+                    .actorUserId(actor).targetUserId(target).createdAt(Instant.parse("2026-01-01T00:00:00Z"))
+                    .reason(reason).selectedCount(1).outcome(RecruitmentNoShowWaiverOutcome.LIFTED)
+                    .actualLift(true).qualifyingRelease(true).repeatAlertRequested(false).priorQualifyingCount(0)
+                    .penaltyEvidence(List.of(evidence)).build());
+            waiverLinks.saveAndFlush(new RecruitmentNoShowWaiverRecordEntity(waiver.getId(), selected));
+            return waiver.getId();
+        });
+    }
+
+    private String exportEntry(Long userId, String category, List<Long> ownedExports) throws IOException {
+        Set<String> categories = Set.of(category);
+        var requested = service.requestExport(userId, categories);
+        ownedExports.add(requested.getId());
+        var userInfo = new UserEmailInfo(userId, "owned-c09-zip@example.test", "C09", "export",
+                prefetcher.prefetch(userId, categories));
+        service.processExportAsync(requested.getId(), userInfo, categories);
+        var complete = exports.findById(requested.getId()).orElseThrow();
+        assertThat(complete.getStatus()).isEqualTo("COMPLETED");
+
+        byte[] encrypted = jdbc.queryForObject("""
+                SELECT payload_json FROM email_outbox WHERE source_domain = 'gdpr' AND source_event_id = ?
+                """, byte[].class, "gdpr-export-ready:" + requested.getId());
+        String body = new ObjectMapper().readTree(encryption.decryptBytes(encrypted)).get("body").asText();
+        int begin = body.indexOf("<strong>") + "<strong>".length();
+        int end = body.indexOf("</strong>", begin);
+        assertThat(end > begin).isTrue();
+        String password = body.substring(begin, end);
+        assertThat(BCrypt.checkpw(password, complete.getZipPasswordHash())).isTrue();
+
+        var archive = ArgumentCaptor.forClass(byte[].class);
+        verify(storage).upload(eq(complete.getS3Key()), archive.capture(), eq("application/zip"));
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(archive.getValue()), password.toCharArray())) {
+            var entry = zip.getNextEntry();
+            assertThat(entry.isEncrypted()).isTrue();
+            assertThat(entry.getFileName()).isEqualTo(category + ".json");
+            String content = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(zip.getNextEntry()).isNull();
+            return content;
         }
     }
 

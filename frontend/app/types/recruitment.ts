@@ -432,11 +432,6 @@ export interface UpsertPenaltySettingRequest {
   disputeAllowedDays?: number
 }
 
-export interface LiftPenaltyRequest {
-  liftReason: 'AUTO_EXPIRED' | 'ADMIN_MANUAL' | 'DISPUTE_REVOKED'
-  liftNote?: string
-}
-
 // F03.11.1 キャンセル料の免除
 
 export type CancellationPaymentStatus =
