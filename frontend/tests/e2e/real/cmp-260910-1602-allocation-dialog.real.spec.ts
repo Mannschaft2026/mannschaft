@@ -45,7 +45,6 @@ const NOTE = `${RUN_TAG} 備考(更新後も保持されること)`
 const PERIOD_START = '2045-04-01'
 const PERIOD_END = '2045-04-30'
 const MEMBER_PERIOD_START = '2045-05-01'
-const MEMBER_PERIOD_END = '2045-05-31'
 // 0 は有効な配分額。任意の team/project と併せ、選択しない値が null のまま保存されることを実機で固定する。
 const AMOUNT = 0
 const AMOUNT_UPDATED = 150000
@@ -60,6 +59,7 @@ let orgSlug = ''
 let orgName = ''
 let fiscalYearId = 0
 let categoryId = 0
+let organizationProjectId = 0
 let adminActor: Actor
 let memberActor: Actor
 let viewerActor: Actor
@@ -156,6 +156,13 @@ async function expectOptionsReady(dialog: Locator) {
   await expect(dialog.getByTestId('allocation-fiscal-year')).toBeEnabled()
   await expect(dialog.getByTestId('allocation-team')).toHaveValue('')
   await expect(dialog.getByTestId('allocation-project')).toHaveValue('')
+}
+
+/** 組織スコープのプロジェクト候補を正規の select で選ぶ。 */
+async function selectOrganizationProject(dialog: Locator) {
+  const project = dialog.getByTestId('allocation-project')
+  await expect.poll(async () => project.locator(`option[value="${organizationProjectId}"]`).count()).toBe(1)
+  await project.selectOption(String(organizationProjectId))
 }
 
 /** 保存ボタンを押し、その間に飛んだ割当作成 POST（無ければ null）を返す。 */
@@ -259,6 +266,13 @@ test.beforeAll(async ({ browser }) => {
   expect(cat.status(), `費目作成は 201（${await cat.text()}）`).toBe(201)
   categoryId = ((await cat.json()) as { data: { id: number } }).data.id
 
+  // チーム所属の準備は本試験の認可主題から外れるため、組織プロジェクトを通常 API で作成して候補選択を実証する。
+  const project = await api.post(`${BE_API}/organizations/${orgSlug}/projects`, {
+    headers: bearer(adminToken), data: { title: `${RUN_TAG} 割当用プロジェクト` },
+  })
+  expect(project.status(), `組織プロジェクト作成は 201（${await project.text()}）`).toBe(201)
+  organizationProjectId = ((await project.json()) as { data: { id: number } }).data.id
+
   adminPage = await openAs(browser, adminActor)
   memberPage = await openAs(browser, memberActor)
   viewerPage = await openAs(browser, viewerActor)
@@ -295,6 +309,9 @@ test.afterAll(async () => {
   }
   if (fiscalYearId) {
     await cleanup('fiscal-year', () => api.delete(`${BE_API}/budget/fiscal-years/${fiscalYearId}?scopeId=${orgId}&scopeType=ORGANIZATION`, { headers: bearer(adminToken) }))
+  }
+  if (organizationProjectId) {
+    await cleanup('project', () => api.delete(`${BE_API}/organizations/${orgSlug}/projects/${organizationProjectId}`, { headers: bearer(adminToken) }))
   }
   if (orgSlug) await cleanup('organization', () => api.delete(`${BE_API}/organizations/${orgSlug}`, { headers: bearer(adminToken) }))
   for (const p of [adminPage, memberPage, viewerPage, outsiderPage]) await p?.context().close()
@@ -467,7 +484,7 @@ test('ALLOC-06 (AC-d): 作成した割当を、備考を保持したまま金額
   expect(saved.version, '楽観ロックの version が進んでいる').toBeGreaterThan(0)
 })
 
-test('ALLOC-07 (委譲 MEMBER): BUDGET_ADMIN を持つ MEMBER が選択UIで作成できる', async () => {
+test('ALLOC-07 (委譲 MEMBER): BUDGET_ADMIN を持つ MEMBER が年度・費目・組織プロジェクトを選択し、同日割当を作成できる', async () => {
   const page = memberPage
   await gotoAllocations(page)
 
@@ -477,13 +494,20 @@ test('ALLOC-07 (委譲 MEMBER): BUDGET_ADMIN を持つ MEMBER が選択UIで作�
   const dialog = page.getByRole('dialog')
   await expectOptionsReady(dialog)
   await selectRequiredOptions(dialog)
-  await fillCreate(dialog, { start: MEMBER_PERIOD_START, end: MEMBER_PERIOD_END, amount: 0, currency: 'JPY', note: `${RUN_TAG} delegated member` })
+  await selectOrganizationProject(dialog)
+  await fillCreate(dialog, { start: MEMBER_PERIOD_START, end: MEMBER_PERIOD_START, amount: 0, currency: 'JPY', note: `${RUN_TAG} delegated member` })
   const posted = await clickSaveAndCapturePost(page, dialog)
   expect(posted?.status, '委譲 MEMBER の作成は 201').toBe(201)
-  const id = (JSON.parse(posted!.body) as { data: { id: number } }).data.id
+  const created = (JSON.parse(posted!.body) as { data: { id: number; fiscal_year_id: number; budget_category_id: number; project_id: number | null; period_start: string; period_end: string } }).data
+  const id = created.id
   createdAllocationIds.add(id)
+  expect(created.fiscal_year_id, '応答の年度IDは select 選択値').toBe(fiscalYearId)
+  expect(created.budget_category_id, '応答の費目IDは select 選択値').toBe(categoryId)
+  expect(created.project_id, '応答のプロジェクトIDは select 選択値').toBe(organizationProjectId)
+  expect(created.period_start, '開始日').toBe(MEMBER_PERIOD_START)
+  expect(created.period_end, '開始日=終了日の同日割当を許容する').toBe(MEMBER_PERIOD_START)
   await expect(page.getByText('割当を作成しました').first()).toBeVisible()
-  await expect(page.locator('tbody tr', { hasText: `${MEMBER_PERIOD_START} 〜 ${MEMBER_PERIOD_END}` })).toHaveCount(1)
+  await expect(page.locator('tbody tr', { hasText: `${MEMBER_PERIOD_START} 〜 ${MEMBER_PERIOD_START}` })).toHaveCount(1)
   await page.screenshot({ path: SHOT + '/alloc-07-delegated-member.png' })
 })
 
