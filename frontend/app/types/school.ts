@@ -1,4 +1,5 @@
 import type { AbsenceReasonValue } from '~/constants/absenceReason'
+import type { components } from '~/types/generated'
 
 export type AttendanceStatus = 'ATTENDING' | 'PARTIAL' | 'ABSENT' | 'UNDECIDED'
 /** BE `AbsenceReason` と同値（constants/absenceReason.ts が正本）。 */
@@ -27,19 +28,19 @@ export interface DailyAttendanceListResponse {
 }
 
 /** 記録権限者が初回の朝点呼を始めるための名簿候補。 */
-export interface DailyRollCallStartCandidate {
-  studentUserId: number
-  displayName: string | null
+/** 生成契約の候補外形に、既存画面が使う日次記録DTOを復元する。 */
+export type DailyRollCallStartCandidate = Omit<
+  components['schemas']['DailyStartCandidate'],
+  'record'
+> & {
   /** null は未記録、UNDECIDED は保存済みの保留を表す。 */
   record: DailyAttendanceResponse | null
 }
 
-export interface DailyRollCallStartCandidatesResponse {
-  items: DailyRollCallStartCandidate[]
-  total: number
-  page: number
-  size: number
-}
+export type DailyRollCallStartCandidatesResponse = Omit<
+  components['schemas']['DailyAttendanceStartCandidatesResponse'],
+  'items'
+> & { items: DailyRollCallStartCandidate[] }
 
 export interface DailyRollCallEntry {
   studentUserId: number
@@ -148,22 +149,19 @@ export interface PeriodCandidatesResponse {
 }
 
 /** 記録権限者が初回の時限点呼を始めるための名簿候補。 */
-export interface PeriodAttendanceStartCandidate {
-  studentUserId: number
-  displayName: string | null
+/** 生成契約の候補外形に、既存画面が使う時限記録DTOを復元する。 */
+export type PeriodAttendanceStartCandidate = Omit<
+  components['schemas']['PeriodStartCandidate'],
+  'record'
+> & {
   /** null は未記録、UNDECIDED は保存済みの保留を表す。 */
   record: PeriodAttendanceResponse | null
-  dailyStatus: AttendanceStatus | null
-  /** 第1時限では null。 */
-  previousPeriodStatus: AttendanceStatus | null
 }
 
-export interface PeriodAttendanceStartCandidatesResponse {
-  items: PeriodAttendanceStartCandidate[]
-  total: number
-  page: number
-  size: number
-}
+export type PeriodAttendanceStartCandidatesResponse = Omit<
+  components['schemas']['PeriodAttendanceStartCandidatesResponse'],
+  'items'
+> & { items: PeriodAttendanceStartCandidate[] }
 
 export interface PeriodTimelineItem {
   periodNumber: number

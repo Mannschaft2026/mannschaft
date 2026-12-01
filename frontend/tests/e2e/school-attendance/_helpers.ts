@@ -148,6 +148,31 @@ export async function mockCatchAllApis(page: Page): Promise<void> {
   // CMP-261001-0630 AC-18: 教員用画面は権限判定 API の結果で出し分ける。
   // 既存 spec は教員（全権限あり）前提のため既定で全 true を返す（個別 spec が後勝ちで上書き可）
   await mockAttendancePermissions(page, {})
+  // school-attendance はチーム永続シェル配下でも描画される。画面固有のモックが
+  // シェルの主 API を 404 にしてエラー画面へ落とさないよう、最小のチーム情報と権限を返す。
+  await page.route('**/api/v1/teams/*/me/permissions', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true } }),
+    })
+  })
+  await page.route('**/api/v1/teams/1', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        data: {
+          id: String(DEFAULT_TEAM_ID),
+          slug: String(DEFAULT_TEAM_ID),
+          numericId: DEFAULT_TEAM_ID,
+          basicInfo: { name: 'E2E team' },
+          location: { template: 'CLASS' },
+          visibility: { visibility: 'PUBLIC' },
+        },
+      }),
+    })
+  })
 }
 
 export interface AttendancePermissionsMock {
