@@ -88,6 +88,7 @@ class L1GArchitectureTrialTest {
             "b.Bridge", new L1GArchitecturePolicy.BridgeApproval("L1-R"),
             "c.Bridge", new L1GArchitecturePolicy.BridgeApproval("L1-R"));
 
+        assertThat(L1GArchitecturePolicy.validateBridges(approvals, List.of(), 2)).isEmpty();
         assertThat(L1GArchitecturePolicy.validateBridges(approvals,
             List.of(bridge("a.Bridge", BRIDGE_ANNOTATION, "利用者移行中", "L1-R")), 2)).isEmpty();
         assertThat(L1GArchitecturePolicy.validateBridges(approvals,
