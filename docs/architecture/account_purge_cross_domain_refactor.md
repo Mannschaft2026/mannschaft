@@ -1039,6 +1039,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `recruitment_cancellation_records` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `recruitment_listings` | `payee_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `recruitment_no_show_records` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
+| `recruitment_no_show_waivers` | `actor_user_id` / `target_user_id` | 保持 | 退会・物理削除後も免除の効果と監査原本を保つ。スコープ削除時の理由消去は閉鎖世代に基づいて行う |
 | `recruitment_participants` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `recruitment_user_penalties` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `reflection_entries` | `user_id` | 要裁可 | 本人専用の本文（既存方針は本文を対象外としたが、他者と共有しない私有本文の保持根拠は未裁定） |

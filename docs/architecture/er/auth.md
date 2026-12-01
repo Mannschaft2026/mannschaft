@@ -512,6 +512,8 @@ erDiagram
 | [recruitment](recruitment.md) | `recruitment_listings` | `payee_user_id` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_no_show_records` | `recorded_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_no_show_records` | `user_id` | ID参照 | `users` |
+| [recruitment](recruitment.md) | `recruitment_no_show_waivers` | `actor_user_id` | ID参照 | `users` |
+| [recruitment](recruitment.md) | `recruitment_no_show_waivers` | `target_user_id` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participant_history` | `changed_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participants` | `applied_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participants` | `cancelled_by` | ID参照 | `users` |

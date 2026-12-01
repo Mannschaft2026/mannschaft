@@ -29,7 +29,7 @@ import java.util.UUID;
  * {@code user_id} はクロスドメイン参照のため FK を張らない。退会の30日後に
  * Purge Listener が {@code deleteByUserId} で物理削除する。</p>
  *
- * <p>列定義の正本は migration {@code V274.20261126102719__create_confirmable_notification_drafts.sql}。</p>
+ * <p>列定義の正本は migration {@code V276.20261201041636__create_confirmable_notification_drafts.sql}。</p>
  */
 @Entity
 @Table(name = "confirmable_notification_drafts", indexes = {

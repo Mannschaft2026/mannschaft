@@ -10,6 +10,7 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.errorreport.repository.ErrorReportOccurrenceRepository;
 import com.mannschaft.app.errorreport.repository.ErrorReportRepository;
+import com.mannschaft.app.gdpr.dto.PrefetchedPersonalData;
 import com.mannschaft.app.gdpr.service.PersonalDataCollector;
 import com.mannschaft.app.inbox.entity.InboxItemStateEntity;
 import com.mannschaft.app.inbox.entity.InboxLabelLinkEntity;
@@ -140,7 +141,7 @@ class PersonalDataCollectorTest {
     class Collect {
 
         @Test
-        @DisplayName("正常系: nullカテゴリで全カテゴリが収集される（20カテゴリ）")
+        @DisplayName("正常系: nullカテゴリで全カテゴリが収集される（22カテゴリ）")
         void 正常_nullカテゴリ_全カテゴリ収集() {
             given(userRepository.findById(anyLong())).willReturn(Optional.empty());
             given(oAuthAccountRepository.findByUserId(anyLong())).willReturn(List.of());
@@ -190,21 +191,22 @@ class PersonalDataCollectorTest {
             given(ranchPersonalDataExportService.exportUser(anyLong())).willReturn("{}");
             given(effortPersonalDataService.collectForGdpr(anyLong())).willReturn(List.of());
 
-            // memberships は事前取得が必要（F01.2.1 2-D）。0 件の事前取得を渡す
+            // ドメイン横断カテゴリは取得済みの空データを渡す。
             Map<String, String> result = collector.collect(1L, null,
-                    new com.mannschaft.app.gdpr.dto.PrefetchedPersonalData(List.of(), List.of(), List.of()));
+                    new PrefetchedPersonalData(List.of(), List.of(), List.of(), List.of()));
 
-            assertThat(result).hasSize(21);
+            assertThat(result).hasSize(22);
             assertThat(result.keySet()).containsExactlyInAnyOrder(
                     "account.json", "oauth_accounts.json", "memberships.json", "profiles.json",
                     "payments.json", "charts.json", "chat_messages.json", "timeline_posts.json",
                     "audit_logs.json", "notifications.json", "action_memos.json",
                     "error_reports.json", "proxy_input_consents.json", "proxy_input_records.json",
                     "weather_locations.json", "point_cards.json", "resumes.json", "inbox.json",
-                    "scheduleComments", "ranch.json", "effort_records.json"
+                    "scheduleComments", "ranch.json", "effort_records.json", "recruitment_no_show_waivers.json"
             );
             assertThat(result).as("F03.16 予定コメントスレッド（AC-35）が全カテゴリ収集に含まれること")
                     .containsKey("scheduleComments");
+            assertThat(result).containsEntry("recruitment_no_show_waivers.json", "[]");
         }
 
         @Test
@@ -223,7 +225,7 @@ class PersonalDataCollectorTest {
         @DisplayName("異常系: memberships の事前取得が欠けていたら \"[]\" に畳まず失敗を伝播する（F01.2.1 2-D・AC-G127）")
         void 異常_memberships事前取得欠落_失敗を伝播() {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> collector.collect(1L, Set.of("memberships"),
-                            com.mannschaft.app.gdpr.dto.PrefetchedPersonalData.none()))
+                            PrefetchedPersonalData.none()))
                     .isInstanceOf(IllegalStateException.class);
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> collector.collect(1L, Set.of("memberships"), null))
                     .isInstanceOf(IllegalStateException.class);
@@ -240,7 +242,7 @@ class PersonalDataCollectorTest {
         @DisplayName("正常系: memberships の事前取得が 0 件なら \"[]\" を書き出す（欠落とは区別する）")
         void 正常_memberships事前取得0件_空配列() {
             Map<String, String> result = collector.collect(1L, Set.of("memberships"),
-                    new com.mannschaft.app.gdpr.dto.PrefetchedPersonalData(List.of()));
+                    new PrefetchedPersonalData(List.of()));
 
             assertThat(result).containsEntry("memberships.json", "[]");
         }
@@ -262,16 +264,17 @@ class PersonalDataCollectorTest {
     class GetCategoryKeys {
 
         @Test
-        @DisplayName("正常系: 21カテゴリキーが返る")
-        void 正常_20カテゴリキー返却() {
+        @DisplayName("正常系: 22カテゴリキーが返る")
+        void 正常_22カテゴリキー返却() {
             Set<String> keys = collector.getCategoryKeys();
 
-            assertThat(keys).hasSize(21);
+            assertThat(keys).hasSize(22);
             assertThat(keys).containsExactlyInAnyOrder(
                     "account", "oauth", "memberships", "profiles", "payments",
                     "charts", "chat_messages", "timeline", "audit_logs", "notifications",
                     "action_memos", "error_reports", "proxy_consents", "proxy_records",
-                    "location_preference", "point_cards", "resumes", "inbox", "scheduleComments", "ranch", "effort_records"
+                    "location_preference", "point_cards", "resumes", "inbox", "scheduleComments", "ranch", "effort_records",
+                    "recruitment_no_show_waivers"
             );
             assertThat(keys).as("F03.16 予定コメントスレッド（AC-35）のカテゴリキーが含まれること")
                     .contains("scheduleComments");

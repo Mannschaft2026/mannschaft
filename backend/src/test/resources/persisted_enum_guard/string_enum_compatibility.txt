@@ -1453,6 +1453,7 @@ com.mannschaft.app.recruitment.PenaltyApplyScope#THIS_SCOPE_ONLY
 com.mannschaft.app.recruitment.PenaltyLiftReason#ADMIN_MANUAL
 com.mannschaft.app.recruitment.PenaltyLiftReason#AUTO_EXPIRED
 com.mannschaft.app.recruitment.PenaltyLiftReason#DISPUTE_REVOKED
+com.mannschaft.app.recruitment.PenaltyLiftReason#NO_SHOW_WAIVER
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#FOLLOWERS
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#MEMBERS
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#PUBLIC_FEED
@@ -1467,6 +1468,9 @@ com.mannschaft.app.recruitment.RecruitmentListingStatus#COMPLETED
 com.mannschaft.app.recruitment.RecruitmentListingStatus#DRAFT
 com.mannschaft.app.recruitment.RecruitmentListingStatus#FULL
 com.mannschaft.app.recruitment.RecruitmentListingStatus#OPEN
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#CONTINUES
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#LIFTED
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#LIFTED_WITH_REMAINING_RESTRICTION
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#APPLIED
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#ATTENDED
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#CANCELLED
