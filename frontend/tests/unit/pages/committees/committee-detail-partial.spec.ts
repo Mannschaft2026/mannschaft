@@ -76,6 +76,14 @@ function forbidden() {
   })
 }
 
+function notFound() {
+  return Object.assign(new Error('404 Not Found'), {
+    statusCode: 404,
+    status: 404,
+    data: { error: { code: 'COMMON_001', message: 'Not Found' } },
+  })
+}
+
 async function flushMicrotasks() {
   for (let i = 0; i < 10; i++) {
     await Promise.resolve()
@@ -198,6 +206,23 @@ describe('CMP-261028-0513 委員会詳細の部分表示（pages/committees/[id]
 
     expect(wrapper.find('[data-testid="committee-detail-members-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="committee-detail-members-error-retry"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['403', forbidden],
+    ['404', notFound],
+  ])('H3: members が403で詳細の再取得が%sなら、旧詳細と権限状態を無効化して全体エラーを表示する', async (_, rejectedRefresh) => {
+    getCommittee
+      .mockResolvedValueOnce({ data: committeeData('CHAIR') })
+      .mockRejectedValueOnce(rejectedRefresh())
+    listMembers.mockRejectedValue(forbidden())
+    const wrapper = await mountSuspended(CommitteeDetailPage)
+    await flushMicrotasks()
+
+    expect(getCommittee).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="committee-detail-error-state"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('名前のみ公開委員会')
+    expect(wrapper.find('[data-testid="committee-detail-members"]').exists()).toBe(false)
   })
 
   it('H3: members が500なら再試行ボタンがあり、再試行で成功すればメンバーを表示する', async () => {

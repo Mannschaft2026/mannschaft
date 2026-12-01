@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type { CommitteeDetail, CommitteeMember, CommitteeInvitation, CommitteeRole } from '~/types/committee'
+import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -57,6 +58,16 @@ function isForbidden(err: unknown): boolean {
   return e?.statusCode === 403 || e?.status === 403
 }
 
+function clearDeniedCommitteeState() {
+  committee.value = null
+  members.value = []
+  invitations.value = []
+  membersLoadFailed.value = false
+  membersError.value = undefined
+  loadFailed.value = true
+  loading.value = false
+}
+
 /**
  * 現役所属（myRole あり）の利用者だけがメンバー一覧を取得できる。失敗は詳細全体に波及させない。
  * 403 は途中退会・役職変更で所属が変わった可能性があるため、詳細を取り直して myRole を再判定する
@@ -88,6 +99,11 @@ async function loadMembers() {
         }
       } catch (refreshErr) {
         if (seq !== membersSeq) return
+        if (isScopeNotFound(refreshErr)) {
+          clearDeniedCommitteeState()
+          handleApiError(refreshErr, 'loadCommittee')
+          return
+        }
         handleApiError(refreshErr, 'loadCommittee')
       }
     }
@@ -97,6 +113,7 @@ async function loadMembers() {
 
 async function loadData() {
   const seq = ++dataSeq
+  membersSeq++
   loading.value = true
   loadFailed.value = false
   membersLoadFailed.value = false
