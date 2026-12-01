@@ -11,9 +11,6 @@
   "pages/auth/oauth/callback.vue": {
     "isSystemAdmin#error": 1
   },
-  "pages/blog/posts/[id]/edit.vue": {
-    "isSystemAdmin#-": 1
-  },
   "stores/featureFlags.ts": {
     "isSystemAdmin#loadFlags": 1
   },

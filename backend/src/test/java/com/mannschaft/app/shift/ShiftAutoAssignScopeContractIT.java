@@ -719,13 +719,16 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-5: 非メンバーの SYSTEM_ADMIN は通る")
-        void AC5_systemAdminは通る() throws Exception {
+        @DisplayName("AC-5（Z-C1 で反転）: 非メンバーの SYSTEM_ADMIN は通らない（runs・detail とも部外者と同じ 404）")
+        void AC5_systemAdminは通らない() throws Exception {
+            // 戦役 Z-C1: 旧テストは runs 200・detail 200（運営アカウントの素通し）を固定していた。
+            // runs は戦役 Z-A PR3 の共通ゲートで、detail は Z-C1 で run 専用の直書き短絡（requireRunAdminConcealed）を
+            // 除去して、いずれも所属の無い運営アカウントは越境者と同一の 404 になる。
             setAuth(systemAdminId);
             org.assertj.core.api.Assertions.assertThat(call("runs", scheduleAId).getResponse().getStatus())
-                    .isEqualTo(200);
+                    .isEqualTo(404);
             org.assertj.core.api.Assertions.assertThat(call("detail", confirmedRunAId).getResponse().getStatus())
-                    .isEqualTo(200);
+                    .isEqualTo(404);
         }
 
         @Test

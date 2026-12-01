@@ -72,11 +72,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   部外者 × ORG 募集                         | 403 C002 → 404 R001
  *   ORG の一般メンバー                         | 403 C002 → 403 C002
  *   部外者 × PERSONAL 募集（OPEN・DRAFT）       | 404 MARKET_404 / 403 C002（publish・配信対象）→ 404 R001
- *   SYSTEM_ADMIN × PERSONAL 募集               | 404 MARKET_404 → 404 R001 / publish・配信対象は 403 C002 のまま
+ *   SYSTEM_ADMIN × PERSONAL 募集               | 404 MARKET_404 → 404 R001 / publish・配信対象は 403 C002 → 戦役 Z-C1 で 404 R001（存在の開示を除去）
  *   同スコープ一般メンバー                     | 403 C002 → 403 C002
  *   スコープ ADMIN                             | 2xx → 2xx
  *   user_roles のみの ADMIN（在籍なし）        | 2xx → 2xx（AC-3）
- *   非メンバー／メンバー SYSTEM_ADMIN          | 403 C002 → 403 C002（新規許可も 404 化もしない）
+ *   非メンバー／メンバー SYSTEM_ADMIN          | 403 C002 → 403 C002（戦役 Z-C1: 非メンバーは 404 R001、メンバーは 403 C002）
  *   部外者・他チームADMIN × 公開物（PUBLIC・OPEN）| 403 C002 → 403 C002（AC-4）
  *   対象不在・論理削除済み・0・負数・MAX       | 404 R001 → 404 R001 / 非数値 400
  *   CANCELLED への cancel（スコープ ADMIN）     | 409 R102 → 409 R102（状態判定は認可の後）
@@ -85,8 +85,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   TEAM DRAFT × 部外者・他チームADMIN         | 403 R020 → 404 R001
  *   TEAM DRAFT × 同スコープ一般メンバー        | 403 R020 → 403 R020（回帰型 b: C002 に寄せない）
  *   TEAM DRAFT × 作成者・ADMIN・user_roles のみ ADMIN | 200 → 200
- *   TEAM DRAFT × SYSTEM_ADMIN（非メンバー／メンバー） | 403 R020 → 403 R020
- *   PERSONAL DRAFT × 本人 / 部外者 / SYSTEM_ADMIN | 200 / 403 R020 / 403 R020 → 200 / 404 R001 / 403 R020
+ *   TEAM DRAFT × SYSTEM_ADMIN（非メンバー／メンバー） | 403 R020 → 403 R020（戦役 Z-C1: 非メンバーは 404 R001）
+ *   PERSONAL DRAFT × 本人 / 部外者 / SYSTEM_ADMIN | 200 / 403 R020 / 403 R020 → 200 / 404 R001 / 403 R020（戦役 Z-C1: SYSTEM_ADMIN は 404 R001）
  *   PERSONAL 非 DRAFT × 誰でも（本人・部外者・SYSTEM_ADMIN）| 404 MARKET_404 → 404 R001
  *   TEAM PUBLIC OPEN × 部外者                  | 200 → 200（AC-4）
  *   cancellation-fee-estimate（GET 詳細を再利用）× TEAM DRAFT の部外者 | 403 R020 → 404 R001
@@ -96,7 +96,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   ORG テンプレート × 部外者                  | 403 C002 → 404 R313
  *   同スコープ一般メンバー                     | GET 200 / PATCH・archive 403 C002 → 同じ
  *   user_roles のみの ADMIN                    | GET 403 C002 / PATCH 200 / archive 204 → 同じ（AC-3 従来どおり）
- *   非メンバー SYSTEM_ADMIN                    | 403 C002（3 EP）→ 同じ
+ *   非メンバー SYSTEM_ADMIN                    | 403 C002（3 EP）→ 同じ（戦役 Z-C1: 404 R313）
  *   メンバー SYSTEM_ADMIN                      | GET 200 / PATCH・archive 403 C002 → 同じ
  *   対象不在・アーカイブ済み・0・負数・MAX     | 404 R313 → 404 R313 / 非数値 400
  *
@@ -364,15 +364,12 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(ListingEp.class)
-        @DisplayName("PERSONAL 募集 × SYSTEM_ADMIN: 是正前に404だったEPはコードだけR001へ、403だったEP（publish・配信対象）は403 C002のまま")
+        @DisplayName("PERSONAL 募集 × SYSTEM_ADMIN（戦役 Z-C1 で反転）: 全 EP で部外者と同じ不在と同一の404 R001")
         void PERSONAL募集のSYSTEM_ADMIN(ListingEp ep) throws Exception {
+            // 戦役 Z-C1: 旧テストは publish・配信対象の 3 EP で運営アカウントにだけ 403 C002（存在の開示）を返していた。
+            // その特別扱いを除去したので、部外者と同じ 404 R001 になる。
             setAuth(systemAdminId);
-            boolean forbiddenBefore = ep == ListingEp.PUBLISH || ep == ListingEp.DIST_GET || ep == ListingEp.DIST_PUT;
-            if (forbiddenBefore) {
-                expectError(listingEp(ep, listingPersonalId), 403, C002);
-            } else {
-                assertSameAsMissing(listingEp(ep, listingPersonalId), listingEp(ep, MISSING_ID), 404, R001);
-            }
+            assertSameAsMissing(listingEp(ep, listingPersonalId), listingEp(ep, MISSING_ID), 404, R001);
         }
 
         @ParameterizedTest(name = "{0}")
@@ -396,15 +393,16 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(ListingEp.class)
-        @DisplayName("SYSTEM_ADMIN（非メンバー／メンバー）は是正前どおり403 C002（新規許可も404化もしない）")
-        void SYSTEM_ADMINは従来どおり403(ListingEp ep) throws Exception {
-            for (Long actor : List.of(systemAdminId, memberSystemAdminId)) {
-                setAuth(actor);
-                expectError(listingEp(ep, listingAId), 403, C002);
-                expectError(listingEp(ep, listingDraftAId), 403, C002);
-            }
+        @DisplayName("SYSTEM_ADMIN（Z-C1）: 非メンバーは部外者と同じ不在と同一の404 R001、在籍のあるメンバー SYSTEM_ADMIN は一般メンバーと同じ403 C002")
+        void SYSTEM_ADMINは部外者と同じ(ListingEp ep) throws Exception {
+            // 戦役 Z-C1: 旧テストは非メンバー SYSTEM_ADMIN にも 403 C002（運営アカウントにだけ存在を知らせる特別扱い）を
+            // 期待していた。除去後は在籍（memberships）の有無だけで決まる。
             setAuth(systemAdminId);
-            expectError(listingEp(ep, MISSING_ID), 404, R001);
+            assertSameAsMissing(listingEp(ep, listingAId), listingEp(ep, MISSING_ID), 404, R001);
+            assertSameAsMissing(listingEp(ep, listingDraftAId), listingEp(ep, MISSING_ID), 404, R001);
+            setAuth(memberSystemAdminId);
+            expectError(listingEp(ep, listingAId), 403, C002);
+            expectError(listingEp(ep, listingDraftAId), 403, C002);
         }
 
         @ParameterizedTest(name = "{0}")
@@ -509,23 +507,25 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
         }
 
         @Test
-        @DisplayName("TEAM DRAFT は SYSTEM_ADMIN（非メンバー／メンバー）に是正前どおり403 R020")
-        void TEAM_DRAFTのSYSTEM_ADMINは403_R020() throws Exception {
-            for (Long actor : List.of(systemAdminId, memberSystemAdminId)) {
-                setAuth(actor);
-                expectError(getListing(listingDraftAId), 403, R020);
-            }
+        @DisplayName("TEAM DRAFT（Z-C1）: 非メンバー SYSTEM_ADMIN は部外者と同じ不在と同一の404 R001、在籍のあるメンバー SYSTEM_ADMIN は403 R020")
+        void TEAM_DRAFTのSYSTEM_ADMIN() throws Exception {
+            // 戦役 Z-C1: 旧テストは非メンバー SYSTEM_ADMIN にも 403 R020 を期待していた（存在の開示）。
+            setAuth(systemAdminId);
+            assertSameAsMissing(getListing(listingDraftAId), getListing(MISSING_ID), 404, R001);
+            setAuth(memberSystemAdminId);
+            expectError(getListing(listingDraftAId), 403, R020);
         }
 
         @Test
-        @DisplayName("PERSONAL DRAFT: 本人は200、部外者は不在と同一の404 R001、SYSTEM_ADMIN は是正前どおり403 R020")
+        @DisplayName("PERSONAL DRAFT: 本人は200、部外者・SYSTEM_ADMIN（Z-C1）は不在と同一の404 R001")
         void PERSONAL_DRAFT() throws Exception {
             setAuth(personalOwnerId);
             expectStatus(getListing(listingPersonalDraftId), 200);
             setAuth(outsiderId);
             assertSameAsMissing(getListing(listingPersonalDraftId), getListing(MISSING_ID), 404, R001);
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN に 403 R020（存在の開示）を期待していた。
             setAuth(systemAdminId);
-            expectError(getListing(listingPersonalDraftId), 403, R020);
+            assertSameAsMissing(getListing(listingPersonalDraftId), getListing(MISSING_ID), 404, R001);
         }
 
         @Test
@@ -627,11 +627,12 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN: 非メンバーは3EPとも403 C002、メンバーは GET 200・PATCH/archive 403 C002（是正前どおり）")
-        void SYSTEM_ADMINは是正前どおり() throws Exception {
+        @DisplayName("SYSTEM_ADMIN（Z-C1）: 非メンバーは3EPとも部外者と同じ不在と同一の404 R313、メンバーは GET 200・PATCH/archive 403 C002")
+        void SYSTEM_ADMINは部外者と同じ() throws Exception {
+            // 戦役 Z-C1: 旧テストは非メンバー SYSTEM_ADMIN に 3 EP とも 403 C002（存在の開示）を期待していた。
             setAuth(systemAdminId);
             for (TemplateEp ep : TemplateEp.values()) {
-                expectError(templateEp(ep, templateAId), 403, C002);
+                assertSameAsMissing(templateEp(ep, templateAId), templateEp(ep, MISSING_ID), 404, R313);
             }
             expectError(templateEp(TemplateEp.GET, MISSING_ID), 404, R313);
             setAuth(memberSystemAdminId);

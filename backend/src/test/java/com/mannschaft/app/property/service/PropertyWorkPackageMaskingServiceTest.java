@@ -400,10 +400,15 @@ class PropertyWorkPackageMaskingServiceTest {
     class Helpers {
 
         @Test
-        @DisplayName("isVisible: SystemAdmin は visibility に関わらず可視")
-        void isVisible_systemAdmin_true() {
-            PropertyWorkPackageEntity pkg = packageOf(WorkPackageVisibility.ADMINS_ONLY);
-            assertThat(service.isVisible(pkg, new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()))).isTrue();
+        @DisplayName("Z-C1: isVisible: SystemAdmin も所属が無ければ不可視（所属なしと同じ。素通しは除去）")
+        void isVisible_systemAdmin_false() {
+            // 戦役 Z-C1: 旧テストは SystemAdmin を visibility に関わらず可視としていた。
+            // snapshot の systemAdmin は計算され続けるが、可視性の判定では参照しない。
+            for (WorkPackageVisibility v : WorkPackageVisibility.values()) {
+                PropertyWorkPackageEntity pkg = packageOf(v);
+                assertThat(service.isVisible(pkg, new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of())))
+                        .as("visibility=%s", v).isFalse();
+            }
         }
 
         @Test
@@ -432,14 +437,15 @@ class PropertyWorkPackageMaskingServiceTest {
         }
 
         @Test
-        @DisplayName("applyMasking: SystemAdmin はすべて全表示で permissionGroupService を呼ばない")
-        void apply_systemAdmin_all() {
+        @DisplayName("Z-C1: applyMasking: 所属の無い SystemAdmin はすべて hidden（permissionGroupService は呼ばない）")
+        void apply_systemAdmin_hidden() {
+            // 戦役 Z-C1: 旧テストは SystemAdmin を全表示としていた。所属が無ければ visible=false・金額も見えない。
             for (WorkPackageVisibility v : WorkPackageVisibility.values()) {
                 PropertyWorkPackageEntity pkg = packageOf(v);
                 MaskedView m = service.applyMasking(pkg, vendor(), VIEWER_USER_ID,
                         new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
-                assertThat(m.visible()).as("visibility=%s", v).isTrue();
-                assertThat(m.canViewAmount()).as("visibility=%s", v).isTrue();
+                assertThat(m.visible()).as("visibility=%s", v).isFalse();
+                assertThat(m.canViewAmount()).as("visibility=%s", v).isFalse();
             }
             verify(permissionGroupService, never()).hasPermission(anyLong(), any(), any(), any());
         }

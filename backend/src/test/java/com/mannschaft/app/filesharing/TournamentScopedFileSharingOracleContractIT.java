@@ -222,9 +222,15 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     }
 
     @Test
-    @DisplayName("AC-12: 主催ADMIN・SYSTEM_ADMIN・参加チーム代表/一般はフォルダ一覧 200、主催ADMIN・参加チーム代表/副代表は作成 201")
+    @DisplayName("AC-12: 主催ADMIN・参加チーム代表/一般はフォルダ一覧 200、主催ADMIN・参加チーム代表/副代表は作成 201。"
+            + "Z-C1: SYSTEM_ADMIN は閲覧権なしとして不在と同一の 404")
     void ac12_正常系のフォルダ一覧と作成() throws Exception {
-        for (Long actor : List.of(f.orgAdminId, f.sysAdminId, f.pAdminId, f.pMemberId)) {
+        // 戦役 Z-C1: 旧テストは sysAdminId も一覧 200 としていた（運営アカウントの素通し）。除去後は部外者と同じ 404。
+        MvcResult saT = http(get("/api/v1/tournaments/{t}/folders", f.t1), f.sysAdminId);
+        assertThat(saT.getResponse().getStatus()).as(body(saT)).isEqualTo(404);
+        MvcResult saD = http(get("/api/v1/tournaments/{t}/divisions/{d}/folders", f.t1, f.d1), f.sysAdminId);
+        assertThat(saD.getResponse().getStatus()).as(body(saD)).isEqualTo(404);
+        for (Long actor : List.of(f.orgAdminId, f.pAdminId, f.pMemberId)) {
             MvcResult t = http(get("/api/v1/tournaments/{t}/folders", f.t1), actor);
             assertThat(t.getResponse().getStatus()).as("actor=" + actor + " " + body(t)).isEqualTo(200);
             assertThat(body(t)).contains(folderName("T1"));
@@ -380,9 +386,18 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     }
 
     @Test
-    @DisplayName("AC-12: 閲覧可（参加チーム一般・主催ADMIN・SYSTEM_ADMIN）はファイル詳細・フォルダ詳細・コメント一覧を 200 で取得できる")
+    @DisplayName("AC-12: 閲覧可（参加チーム一般・主催ADMIN）はファイル詳細・フォルダ詳細・コメント一覧を 200 で取得できる。"
+            + "Z-C1: SYSTEM_ADMIN は不在と同一の 404")
     void ac12_閲覧可は閲覧系EPで200() throws Exception {
-        for (Long actor : List.of(f.pMemberId, f.orgAdminId, f.sysAdminId)) {
+        // 戦役 Z-C1: 旧テストは sysAdminId も 200 としていた（運営アカウントの素通し）。除去後は部外者と同じ 404。
+        for (MockHttpServletRequestBuilder req : List.of(
+                get("/api/v1/files/{id}", fileT1),
+                get("/api/v1/files/folders/{id}", folderT1),
+                get("/api/v1/files/{id}/comments", fileD1))) {
+            MvcResult r = http(req, f.sysAdminId);
+            assertThat(r.getResponse().getStatus()).as("actor=sysAdmin " + body(r)).isEqualTo(404);
+        }
+        for (Long actor : List.of(f.pMemberId, f.orgAdminId)) {
             for (MockHttpServletRequestBuilder req : List.of(
                     get("/api/v1/files/{id}", fileT1),
                     get("/api/v1/files/folders/{id}", folderT1),

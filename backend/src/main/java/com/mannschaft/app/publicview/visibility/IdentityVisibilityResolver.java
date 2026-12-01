@@ -96,7 +96,7 @@ public class IdentityVisibilityResolver {
         return switch (effectiveStatus) {
             case ANONYMOUS, NON_MEMBER -> anonymousIdentity();
             case SUPPORTER -> resolveForSupporter(author, scopeSettings);
-            case MEMBER, SELF, SYSTEM_ADMIN -> resolveRealName(author);
+            case MEMBER, SELF -> resolveRealName(author);
         };
     }
 

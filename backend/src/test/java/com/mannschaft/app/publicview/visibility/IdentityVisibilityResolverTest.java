@@ -175,21 +175,6 @@ class IdentityVisibilityResolverTest {
     }
 
     @Test
-    @DisplayName("システム管理者: realNameSnapshot があればスナップショットを返す")
-    void systemAdmin_withSnapshot_returnsSnapshot() {
-        PostAuthor authorWithSnapshot = new PostAuthor(
-                42L, "やまだ太郎", "山田 太郎", "山田太郎", "/images/users/42/avatar.png", false);
-        ViewerContext viewer = new ViewerContext(
-                1L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of());
-
-        DisplayIdentity identity = resolver.resolveIdentityForViewer(
-                authorWithSnapshot, viewer, TEAM_SCOPE, DISPLAY_NAME_MODE);
-
-        assertThat(identity.displayLabel()).isEqualTo("山田 太郎");
-        assertThat(identity.teamAffiliationVisible()).isTrue();
-    }
-
-    @Test
     @DisplayName("MINOR 上書きルール（§11.3）: minor=true は MEMBER でも汎用ラベル『投稿者』")
     void minor_overridesAllStatus_returnsAnonymousLabel() {
         PostAuthor minorAuthor = new PostAuthor(
@@ -202,21 +187,6 @@ class IdentityVisibilityResolverTest {
 
         assertThat(identity.displayLabel()).isEqualTo(AnonymousLabels.POSTER);
         assertThat(identity.teamAffiliationVisible()).isFalse();
-        assertThat(identity.anonymized()).isTrue();
-    }
-
-    @Test
-    @DisplayName("MINOR 上書きルール（§11.3）: SYSTEM_ADMIN でも minor=true は汎用ラベル")
-    void minor_overridesSystemAdmin_returnsAnonymousLabel() {
-        PostAuthor minorAuthor = new PostAuthor(
-                42L, "やまだ太郎", null, null, "/images/users/42/avatar.png", true);
-        ViewerContext adminViewer = new ViewerContext(
-                1L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of());
-
-        DisplayIdentity identity = resolver.resolveIdentityForViewer(
-                minorAuthor, adminViewer, TEAM_SCOPE, DISPLAY_NAME_MODE);
-
-        assertThat(identity.displayLabel()).isEqualTo(AnonymousLabels.POSTER);
         assertThat(identity.anonymized()).isTrue();
     }
 
@@ -434,37 +404,6 @@ class IdentityVisibilityResolverTest {
     }
 
     @Test
-    @DisplayName("SYSTEM_ADMIN: snapshot=null, fullName あり → fullName を返す")
-    void systemAdmin_noSnapshot_withFullName_returnsFullName() {
-        PostAuthor authorWithFullName = new PostAuthor(
-                42L, "やまだ太郎", null, "山田太郎", "/images/users/42/avatar.png", false);
-        ViewerContext viewer = new ViewerContext(
-                1L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of());
-
-        DisplayIdentity identity = resolver.resolveIdentityForViewer(
-                authorWithFullName, viewer, TEAM_SCOPE, DISPLAY_NAME_MODE);
-
-        assertThat(identity.displayLabel()).isEqualTo("山田太郎");
-        assertThat(identity.teamAffiliationVisible()).isTrue();
-        assertThat(identity.anonymized()).isFalse();
-    }
-
-    @Test
-    @DisplayName("SYSTEM_ADMIN: snapshot=null, fullName=null → display_name フォールバック")
-    void systemAdmin_noSnapshot_noFullName_fallsBackToDisplayName() {
-        // SAMPLE_AUTHOR は fullName=null, realNameSnapshot=null
-        ViewerContext viewer = new ViewerContext(
-                1L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of());
-
-        DisplayIdentity identity = resolver.resolveIdentityForViewer(
-                SAMPLE_AUTHOR, viewer, TEAM_SCOPE, DISPLAY_NAME_MODE);
-
-        // display_name "やまだ太郎" にフォールバック
-        assertThat(identity.displayLabel()).isEqualTo("やまだ太郎");
-        assertThat(identity.anonymized()).isFalse();
-    }
-
-    @Test
     @DisplayName("MINOR 上書きルール（§11.3）: SUPPORTER でも minor=true は汎用ラベル")
     void minor_overridesSupporter_returnsAnonymousLabel() {
         PostAuthor minorAuthor = new PostAuthor(
@@ -510,20 +449,6 @@ class IdentityVisibilityResolverTest {
         assertThat(identity.anonymized()).isTrue();
         // 退会済みユーザーのアバターは汎用アバター
         assertThat(identity.avatarUrl()).isEqualTo(DisplayIdentity.ANONYMOUS_AVATAR_URL);
-    }
-
-    @Test
-    @DisplayName("退会済みユーザー: SYSTEM_ADMIN が閲覧しても「退会済みユーザー」（MINOR より優先）")
-    void anonymizedAuthor_systemAdmin_returnsWithdrawnLabel() {
-        PostAuthor withdrawnAuthor = PostAuthor.ofPhase1(null, null, null, null);
-        ViewerContext adminViewer = new ViewerContext(
-                1L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of());
-
-        DisplayIdentity identity = resolver.resolveIdentityForViewer(
-                withdrawnAuthor, adminViewer, TEAM_SCOPE, DISPLAY_NAME_MODE);
-
-        assertThat(identity.displayLabel()).isEqualTo("退会済みユーザー");
-        assertThat(identity.anonymized()).isTrue();
     }
 
     @Test

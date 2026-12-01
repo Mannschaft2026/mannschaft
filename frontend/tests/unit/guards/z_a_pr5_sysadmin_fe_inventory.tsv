@@ -96,7 +96,6 @@ pages/admin/villages/creation-requests.vue	8	comment	-	* - SYSTEM_ADMIN 専用�
 pages/admin/villages/creation-requests.vue	26	comment	-	// 権限判定 — SYSTEM_ADMIN 以外は閲覧不可	ii	SYSTEM_ADMIN 専用の運営画面（/system-admin/** と同じ扱い）。残す
 pages/admin/villages/creation-requests.vue	27	code	isSystemAdmin#-	const isAllowed = computed(() => authStore.isSystemAdmin)	ii	SYSTEM_ADMIN 専用の運営画面（/system-admin/** と同じ扱い）。残す
 pages/auth/oauth/callback.vue	81	code	isSystemAdmin#error	if (authStore.isSystemAdmin) {	ii	OAuth ログイン後の遷移先を /system-admin に振る導線。残す
-pages/blog/posts/[id]/edit.vue	287	code	isSystemAdmin#-	const isAdmin = computed(() => authStore.isSystemAdmin)	iii	authStore.isSystemAdmin で PENDING_REVIEW の審査パネルを出す運営業務（テナント画面内）。Z-C で /system-admin へ移すか判断。基準線に残す
 pages/me/recruitment-cancellation-fees/index.vue	5	comment	-	* 受取先側の管理者・受取先本人・SYSTEM_ADMIN が、自分が受け取るべきキャンセル料の	iii	BE 側の SYSTEM_ADMIN 許可の記述（BE 直書き）。Z-C で BE の除去と同時に文言を直す
 pages/my/index.vue	123	comment	-	// F03.11.1 キャンセル料の免除（受取先側の精算管理者・受取先本人・SYSTEM_ADMIN）。	iii	BE 側の SYSTEM_ADMIN 許可の記述（BE 直書き）。Z-C で BE の除去と同時に文言を直す
 pages/organizations/[slug]/admin/point-cards/history.vue	26	code	'SYSTEM_ADMIN'#-	|| myOrg.value?.role === 'SYSTEM_ADMIN'	i	/me/organizations の role==="SYSTEM_ADMIN" を削除

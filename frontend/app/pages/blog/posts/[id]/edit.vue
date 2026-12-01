@@ -8,8 +8,6 @@ const postId = Number(route.params.id)
 
 const { getMyPost, updateMyPost, publishMyPost, selfReviewPost, autoSave } = useBlogApi()
 const { success, info, error: showError } = useNotification()
-const authStore = useAuthStore()
-const api = useApi()
 const { buildOffsetDateTimeStr } = useDatetime()
 
 const title = ref(route.query.title ? String(route.query.title) : '')
@@ -24,11 +22,6 @@ const loadError = ref(false)
 const saving = ref(false)
 const publishing = ref(false)
 const selfReviewing = ref(false)
-const adminReviewing = ref(false)
-
-// 管理者承認却下
-const showRejectionInput = ref(false)
-const rejectionReasonInput = ref('')
 
 // 自動保存
 const AUTO_SAVE_STORAGE_KEY = 'blog-autosave-enabled'
@@ -207,50 +200,6 @@ async function selfReviewDelete() {
   }
 }
 
-// 管理者承認: 承認して公開
-async function adminApprove() {
-  adminReviewing.value = true
-  try {
-    // TODO: adminPublishPost が useBlogApi に追加されたら差し替えること
-    await api(`/api/v1/blog/posts/${postId}/publish`, {
-      method: 'PATCH',
-      body: { status: 'PUBLISHED' },
-    })
-    status.value = 'PUBLISHED'
-    success('記事を承認・公開しました')
-    await navigateTo(publishRedirectPath())
-  } catch {
-    showError('承認に失敗しました')
-  } finally {
-    adminReviewing.value = false
-  }
-}
-
-// 管理者承認: 却下
-async function adminReject() {
-  if (!rejectionReasonInput.value.trim()) {
-    showError('却下理由を入力してください')
-    return
-  }
-  adminReviewing.value = true
-  try {
-    // TODO: adminPublishPost が useBlogApi に追加されたら差し替えること
-    await api(`/api/v1/blog/posts/${postId}/publish`, {
-      method: 'PATCH',
-      body: { status: 'REJECTED', rejection_reason: rejectionReasonInput.value.trim() },
-    })
-    status.value = 'REJECTED'
-    rejectionReason.value = rejectionReasonInput.value.trim()
-    showRejectionInput.value = false
-    rejectionReasonInput.value = ''
-    success('却下しました')
-  } catch {
-    showError('却下処理に失敗しました')
-  } finally {
-    adminReviewing.value = false
-  }
-}
-
 // Ctrl+S で保存
 function onKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
@@ -284,8 +233,9 @@ const statusSeverity = computed(() => {
   }
 })
 
-const isAdmin = computed(() => authStore.isSystemAdmin)
-
+// Z-C1: 運営アカウント（SYSTEM_ADMIN）向けの管理者レビューパネルは撤去した。
+// BE は運営アカウントを通さない（Z-A PR3 以降）ので押しても失敗する死に導線であり、
+// テナントの記事審査は運営の仕事ではない。
 onMounted(async () => {
   await load()
   if (disposed || loadError.value) return
@@ -402,56 +352,6 @@ onUnmounted(() => {
             :loading="selfReviewing"
             @click="selfReviewDelete"
           />
-        </div>
-      </div>
-
-      <!-- 管理者レビューセクション (PENDING_REVIEW かつ管理者) -->
-      <div v-if="status === 'PENDING_REVIEW' && isAdmin" class="rounded-lg border border-blue-200 bg-blue-50 p-4">
-        <p class="mb-1 font-semibold text-blue-800">■ 管理者レビュー</p>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            label="承認して公開"
-            icon="pi pi-check-circle"
-            size="small"
-            severity="success"
-            :loading="adminReviewing"
-            @click="adminApprove"
-          />
-          <Button
-            v-if="!showRejectionInput"
-            label="却下"
-            icon="pi pi-times-circle"
-            size="small"
-            severity="danger"
-            outlined
-            @click="showRejectionInput = true"
-          />
-        </div>
-        <!-- 却下理由入力フォーム -->
-        <div v-if="showRejectionInput" class="mt-3 flex flex-col gap-2">
-          <Textarea
-            v-model="rejectionReasonInput"
-            placeholder="却下理由を入力してください"
-            rows="3"
-            class="w-full"
-          />
-          <div class="flex gap-2">
-            <Button
-              label="却下する"
-              icon="pi pi-times"
-              size="small"
-              severity="danger"
-              :loading="adminReviewing"
-              @click="adminReject"
-            />
-            <Button
-              label="キャンセル"
-              size="small"
-              severity="secondary"
-              text
-              @click="showRejectionInput = false; rejectionReasonInput = ''"
-            />
-          </div>
         </div>
       </div>
 

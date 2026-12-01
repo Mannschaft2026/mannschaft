@@ -1058,7 +1058,7 @@ public class DashboardService {
             return gate != null && !gate.isTitleHidden();
         }).map(feed -> {
             ViewerRole ownerRole = ownerRoleOf.apply(feed);
-            boolean adminBypass = ownerRole == ViewerRole.ADMIN || ownerRole == ViewerRole.SYSTEM_ADMIN;
+            boolean adminBypass = ownerRole == ViewerRole.ADMIN;
             return new GatedAnnouncement(feed, !adminBypass && isAnnouncementLocked(gates.get(feed.getId())));
         }).toList();
     }

@@ -40,8 +40,7 @@ import java.util.stream.Collectors;
  * Controller や tx を持たない Facade から呼ぶこと。tournament ドメイン内の Service からは tx 内で呼んでよい。</p>
  *
  * <h2>rollback-only 対策</h2>
- * <p>判定は Repository と {@link AccessControlService}（{@code isAdmin(userId, orgId, "ORGANIZATION")} と
- * {@code isSystemAdmin} のみ）の真偽値で行い、他 Service の例外を catch して分岐する方式は取らない
+ * <p>判定は Repository と {@link AccessControlService}（{@code isAdmin(userId, orgId, "ORGANIZATION")} のみ）の真偽値で行い、他 Service の例外を catch して分岐する方式は取らない
  * （proxy 越しの例外は外側 tx を rollback-only にし 500 を招くため）。</p>
  *
  * <p>判定に要するクエリ数は参加チーム数・返却件数に比例しない（AC-20）。</p>
@@ -79,7 +78,7 @@ public class TournamentContactSpaceAccessGate {
         if (isActiveParticipantMember(scopeType, scopeId, userId)) {
             return;
         }
-        if (isOrganizerAdminOrSystemAdmin(scopeType, scopeId, userId, notFoundCode)) {
+        if (isOrganizerAdmin(scopeType, scopeId, userId, notFoundCode)) {
             return;
         }
         throw new BusinessException(notFoundCode);
@@ -133,7 +132,7 @@ public class TournamentContactSpaceAccessGate {
         if (isPublic(space)) {
             return ContactAccessLevel.VIEW;
         }
-        // 主催 ADMIN / SYSTEM_ADMIN は canPost で成立済み。残る閲覧者は参加チームの active member のみ。
+        // 主催 ADMIN は canPost で成立済み。残る閲覧者は参加チームの active member のみ。
         if (userId != null && isActiveParticipantMember(scopeType, scopeId, userId)) {
             return ContactAccessLevel.VIEW;
         }
@@ -144,7 +143,7 @@ public class TournamentContactSpaceAccessGate {
      * 公開設定 API の管理権を要求する（AC-11/AC-18）。
      *
      * <p>パスの大会 ID とディビジョンの帰属もここで検証し、大会不在・ディビジョン不在・帰属不一致は
-     * 主催 ADMIN／SYSTEM_ADMIN でも {@link TournamentErrorCode#CONTACT_SPACE_NOT_FOUND}。管理権がなければ、
+     * 主催 ADMIN でも {@link TournamentErrorCode#CONTACT_SPACE_NOT_FOUND}。管理権がなければ、
      * そのスコープのいずれかのスペースを閲覧できる者には 403
      * {@link TournamentErrorCode#CONTACT_SPACE_VISIBILITY_FORBIDDEN}、それ以外には不在と同一の 404。</p>
      *
@@ -168,8 +167,9 @@ public class TournamentContactSpaceAccessGate {
             scopeId = tournamentId;
         }
 
-        if (userId != null && (accessControlService.isSystemAdmin(userId)
-                || accessControlService.isAdmin(userId, tournament.getOrganizationId(), ORGANIZATION_SCOPE))) {
+        // Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは除去した（公開設定の書換は主催組織 ADMIN のみ。
+        // 運営アカウントは知り得ない者として不在 404 を受ける。マスター決定 2026-11-26）
+        if (userId != null && accessControlService.isAdmin(userId, tournament.getOrganizationId(), ORGANIZATION_SCOPE)) {
             return;
         }
 
@@ -197,7 +197,7 @@ public class TournamentContactSpaceAccessGate {
         return Boolean.TRUE.equals(space.getIsPublic());
     }
 
-    /** 投稿者（参加チーム ADMIN/DEPUTY_ADMIN・主催組織 ADMIN・SYSTEM_ADMIN）か。 */
+    /** 投稿者（参加チーム ADMIN/DEPUTY_ADMIN・主催組織 ADMIN）か。 */
     private boolean canPost(ContactSpaceScopeType scopeType, Long scopeId, Long userId, ErrorCode notFoundCode) {
         if (userId == null) {
             return false;
@@ -205,7 +205,7 @@ public class TournamentContactSpaceAccessGate {
         boolean isTeamAdmin = scopeType == ContactSpaceScopeType.TOURNAMENT
                 ? participantRepository.countTeamAdminOfAnyParticipantTeam(scopeId, userId) > 0
                 : participantRepository.countTeamAdminOfDivisionParticipantTeam(scopeId, userId) > 0;
-        return isTeamAdmin || isOrganizerAdminOrSystemAdmin(scopeType, scopeId, userId, notFoundCode);
+        return isTeamAdmin || isOrganizerAdmin(scopeType, scopeId, userId, notFoundCode);
     }
 
     private boolean isActiveParticipantMember(ContactSpaceScopeType scopeType, Long scopeId, Long userId) {
@@ -214,12 +214,11 @@ public class TournamentContactSpaceAccessGate {
                 : participantRepository.countActiveMemberOfDivisionParticipantTeam(scopeId, userId) > 0;
     }
 
-    private boolean isOrganizerAdminOrSystemAdmin(ContactSpaceScopeType scopeType, Long scopeId, Long userId,
+    private boolean isOrganizerAdmin(ContactSpaceScopeType scopeType, Long scopeId, Long userId,
                                                   ErrorCode notFoundCode) {
         Long organizationId = resolveOrganizationId(scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(notFoundCode));
-        return accessControlService.isAdmin(userId, organizationId, ORGANIZATION_SCOPE)
-                || accessControlService.isSystemAdmin(userId);
+        return accessControlService.isAdmin(userId, organizationId, ORGANIZATION_SCOPE);
     }
 
     /** スコープから主催組織 ID を解決する。大会／ディビジョンが存在しなければ空。 */
@@ -289,7 +288,7 @@ public class TournamentContactSpaceAccessGate {
             boolean teamAdmin = tournamentScope
                     ? snapshot.teamAdminOfAny()
                     : snapshot.adminDivisionIds().contains(space.getScopeId());
-            if (teamAdmin || snapshot.organizerAdminOrSystemAdmin()) {
+            if (teamAdmin || snapshot.organizerAdmin()) {
                 levels.put(space.getId(), ContactAccessLevel.POST);
             } else if (isPublic(space)) {
                 levels.put(space.getId(), ContactAccessLevel.VIEW);
@@ -309,8 +308,7 @@ public class TournamentContactSpaceAccessGate {
     /** 利用者の所属を集約クエリで一度ずつ引く（条件は単発の {@code count*} と同一）。 */
     private ParticipationSnapshot loadParticipation(Long userId, Long tournamentId, Long organizationId,
                                                     Set<Long> ownedDivisionIds, boolean hasTournamentScope) {
-        boolean organizerOrSystemAdmin = accessControlService.isAdmin(userId, organizationId, ORGANIZATION_SCOPE)
-                || accessControlService.isSystemAdmin(userId);
+        boolean organizerAdmin = accessControlService.isAdmin(userId, organizationId, ORGANIZATION_SCOPE);
         Set<Long> adminDivisionIds = ownedDivisionIds.isEmpty() ? Set.of()
                 : new HashSet<>(participantRepository.findDivisionIdsWhereTeamAdmin(ownedDivisionIds, userId));
         Set<Long> memberDivisionIds = ownedDivisionIds.isEmpty() ? Set.of()
@@ -319,12 +317,12 @@ public class TournamentContactSpaceAccessGate {
                 && participantRepository.countTeamAdminOfAnyParticipantTeam(tournamentId, userId) > 0;
         boolean activeMemberOfAny = hasTournamentScope
                 && participantRepository.countActiveMemberOfAnyParticipantTeam(tournamentId, userId) > 0;
-        return new ParticipationSnapshot(organizerOrSystemAdmin, teamAdminOfAny, activeMemberOfAny,
+        return new ParticipationSnapshot(organizerAdmin, teamAdminOfAny, activeMemberOfAny,
                 adminDivisionIds, memberDivisionIds);
     }
 
     /** 一括解決に用いる利用者の所属の写し。 */
-    private record ParticipationSnapshot(boolean organizerAdminOrSystemAdmin, boolean teamAdminOfAny,
+    private record ParticipationSnapshot(boolean organizerAdmin, boolean teamAdminOfAny,
                                          boolean activeMemberOfAny, Set<Long> adminDivisionIds,
                                          Set<Long> memberDivisionIds) {
 

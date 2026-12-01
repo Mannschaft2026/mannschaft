@@ -235,21 +235,6 @@ class PublicPostQueryServiceTest {
         }
 
         @Test
-        @DisplayName("AC-8: SystemAdmin 単独も課金結果に従う（未課金は bodyHtml=null。ゲート無視の全文は返さない）")
-        void AC8_SystemAdmin_課金結果に従う() {
-            stubDetail(post("要約"));
-            given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(999L), any(ContentGateTarget.class)))
-                    .willReturn(new GateCheckResponse(false, false, List.of()));
-
-            PublicPostDetail result = service.findPublicPostDetailByTeam(
-                    TEAM_ID, POST_ID, new ViewerContext(999L, com.mannschaft.app.publicview.visibility.ViewerStatus.SYSTEM_ADMIN,
-                            java.util.Set.of(), java.util.Set.of()));
-
-            assertThat(result.bodyHtml()).isEqualTo((String) null);
-            verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(999L), any(ContentGateTarget.class));
-        }
-
-        @Test
         @DisplayName("AC-10: checkAccess 例外＋ゲート有り → fail-closed（bodyHtml=null）")
         void AC10_例外時ゲート有り_failClosed() {
             stubDetail(post("要約"));

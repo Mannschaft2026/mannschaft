@@ -138,9 +138,7 @@ public class ShiftAutoAssignFacade {
      */
     private void requireRunAdminConcealed(Long runId, Long userId) {
         Long teamId = autoAssignService.resolveRunTeamId(runId, null);
-        if (accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
+        // Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは除去した。所属のない運営アカウントは不在と同じ 404。
         if (!accessControlService.isAdminOrAbove(userId, teamId, TEAM)) {
             throw new BusinessException(ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND);
         }

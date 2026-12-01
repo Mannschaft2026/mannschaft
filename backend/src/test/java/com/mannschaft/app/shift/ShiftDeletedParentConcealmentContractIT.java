@@ -328,10 +328,11 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             callRun(role, "revoke", scheduleId, runId).andExpect(status().isNoContent());
         }
         // SYSTEM_ADMIN 単独（所属なし）の確定・破棄は共通ゲートが越境者と同一の404（SHIFT_024）で拒否する（戦役 Z-A PR3）。
-        // detail は run 専用の直書き短絡（requireRunAdminConcealed）が残るため従来どおり 200 で通る。これは残存する素通しを
-        // そのまま固定している期待値であり、Z-C で 404 に反転予定（台帳で追跡）。反転時はこの期待値を isNotFound() へ変える。
+        // detail も、run 専用の直書き短絡（requireRunAdminConcealed）を戦役 Z-C1 で除去したので、同じ 404（SHIFT_024）になる
+        // （旧期待値は短絡のため 200）。
         Long systemAdminRunId = run(scheduleId);
-        callRun("SYSTEM_ADMIN", "detail", scheduleId, systemAdminRunId).andExpect(status().isOk());
+        callRun("SYSTEM_ADMIN", "detail", scheduleId, systemAdminRunId).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
         for (String operation : List.of("confirm", "revoke")) {
             Map<String, String> before = snapshot();
             callRun("SYSTEM_ADMIN", operation, scheduleId, systemAdminRunId).andExpect(status().isNotFound())

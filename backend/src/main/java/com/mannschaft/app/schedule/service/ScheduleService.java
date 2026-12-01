@@ -218,7 +218,15 @@ public class ScheduleService {
     @Transactional
     public ScheduleResponse createSchedule(CreateScheduleRequest req, Long scopeId,
                                            String scopeType, Long userId) {
-        checkCreateScopeAccess(scopeId, scopeType, userId);
+        // 認可（TEAM/ORGANIZATION は ADMIN 以上、または MANAGE_SCHEDULES を明示許可された MEMBER）。
+        // PERSONAL は PersonalScheduleController 経由の自己作成が正規ルートのため無条件許可。不正な scopeType は
+        // 後続の buildScheduleEntity の switch で INVALID_SCOPE として弾かれる。
+        // 戦役 Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは除去した（運営アカウントは所属が無いので 403）。
+        // 呼び出しグラフの委譲深さ（AuthzControllerGuardArchTest の上限 2）に収めるため、
+        // 判定ヘルパは本メソッドから直接呼ぶ。
+        if (SCOPE_TYPE_TEAM.equals(scopeType) || SCOPE_TYPE_ORGANIZATION.equals(scopeType)) {
+            checkManagementScopeAccess(userId, scopeId, scopeType);
+        }
         LocalDateTime startAtJst = toJst(req.getStartAt());
         LocalDateTime endAtJst = toJst(req.getEndAt());
         LocalDateTime deadlineJst = toJst(req.getAttendanceDeadline());
@@ -709,13 +717,20 @@ public class ScheduleService {
 
     /** 予定の作成・編集・削除・取消・複製だけに適用する認可。出欠管理等の ADMIN 判定とは分ける。 */
     public void checkScheduleManagementAccess(Long id, Long userId) {
-        checkScheduleManagementAccess(findScheduleOrThrow(id), userId);
+        ScheduleEntity schedule = findScheduleOrThrow(id);
+        // 戦役 Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しを除去した結果、判定ヘルパが Controller から数えて
+        // 委譲深さ 3 になり AuthzControllerGuardArchTest（上限 2）が認可シグナルを見失うため、
+        // entity 版と同じ分岐をここで直接展開してヘルパを深さ 2 に置く。
+        if (schedule.isTeamScope()) {
+            checkManagementScopeAccess(userId, schedule.getTeamId(), SCOPE_TYPE_TEAM);
+        } else if (schedule.isOrganizationScope()) {
+            checkManagementScopeAccess(userId, schedule.getOrganizationId(), SCOPE_TYPE_ORGANIZATION);
+        } else {
+            checkScopeAdminAccess(schedule, userId);
+        }
     }
 
     private void checkScheduleManagementAccess(ScheduleEntity schedule, Long userId) {
-        if (accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         if (schedule.isTeamScope()) {
             checkManagementScopeAccess(userId, schedule.getTeamId(), SCOPE_TYPE_TEAM);
         } else if (schedule.isOrganizationScope()) {
@@ -738,7 +753,7 @@ public class ScheduleService {
     }
 
     private void checkMemberScheduleDeleteAccess(ScheduleEntity schedule, Long userId) {
-        if (accessControlService.isSystemAdmin(userId) || !schedule.isTeamScope() && !schedule.isOrganizationScope()) {
+        if (!schedule.isTeamScope() && !schedule.isOrganizationScope()) {
             return;
         }
         Long scopeId = schedule.isTeamScope() ? schedule.getTeamId() : schedule.getOrganizationId();
@@ -768,9 +783,6 @@ public class ScheduleService {
      * {@link #checkScopeAdminAccess(Long, Long)} の entity 版（既に fetch 済みの場合に使う）。
      */
     void checkScopeAdminAccess(ScheduleEntity schedule, Long userId) {
-        if (accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         if (schedule.isTeamScope()) {
             accessControlService.checkAdminOrAbove(userId, schedule.getTeamId(), SCOPE_TYPE_TEAM);
         } else if (schedule.isOrganizationScope()) {
@@ -792,32 +804,12 @@ public class ScheduleService {
      */
     public void checkScopeViewAccess(Long id, Long userId) {
         ScheduleEntity schedule = findScheduleOrThrow(id);
-        if (accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         if (schedule.isTeamScope()) {
             accessControlService.checkMembership(userId, schedule.getTeamId(), SCOPE_TYPE_TEAM);
         } else if (schedule.isOrganizationScope()) {
             accessControlService.checkMembership(userId, schedule.getOrganizationId(), SCOPE_TYPE_ORGANIZATION);
         } else if (!Objects.equals(schedule.getUserId(), userId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
-    }
-
-    /**
-     * スケジュール作成時（entity 未生成の path 由来 scope）の per-scope 認可を強制する
-     * （認可根治 Wave3-B6）。TEAM/ORGANIZATION は ADMIN 以上、または
-     * MANAGE_SCHEDULES を明示的に許可された MEMBER。PERSONAL は
-     * {@code PersonalScheduleController} 経由の自己作成が正規ルートのため無条件許可、
-     * 不正な scopeType は後続の {@link #buildScheduleEntity} の switch で
-     * {@link ScheduleErrorCode#INVALID_SCOPE} として弾かれる。
-     */
-    private void checkCreateScopeAccess(Long scopeId, String scopeType, Long userId) {
-        if (accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
-        if (SCOPE_TYPE_TEAM.equals(scopeType) || SCOPE_TYPE_ORGANIZATION.equals(scopeType)) {
-            checkManagementScopeAccess(userId, scopeId, scopeType);
         }
     }
 

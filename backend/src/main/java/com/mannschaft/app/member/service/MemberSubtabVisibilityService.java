@@ -113,15 +113,12 @@ public class MemberSubtabVisibilityService {
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
 
-        // 認可: SYSTEM_ADMIN は所属の有無を問わず無条件で許可（03_role_authority_model.md §SYSTEM_ADMIN の扱い）。
-        // 検分指摘（4巡目・P2）: 所属のない SYSTEM_ADMIN が checkMembership で 403 になり、
-        // checkUpdatePermission 内の SYSTEM_ADMIN バイパスまで到達できていなかった。
-        // 所属チェックより前段で短絡させる。
-        if (!accessControlService.isSystemAdmin(currentUserId)) {
-            // 認可: スコープ所属＋更新権限（Service 層入口二重防御）
-            accessControlService.checkMembership(currentUserId, scopeId, scopeType.name());
-            checkUpdatePermission(currentUserId, scopeId, scopeType.name());
-        }
+        // 認可: スコープ所属＋更新権限（Service 層入口二重防御）。
+        // Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは除去した（運営によるテナントの公開設定の書換は
+        // 廃止。マスター決定 2026-11-26。チーム・組織の管理者が行う）。所属のない運営アカウントは
+        // checkMembership で拒否される。
+        accessControlService.checkMembership(currentUserId, scopeId, scopeType.name());
+        checkUpdatePermission(currentUserId, scopeId, scopeType.name());
 
         // 表示名の先読み（TX 外・書き込み前）: 既存の更新者＋今回の更新者（書き込み後は自分が更新者になる）
         MemberSubtabVisibilitySnapshot before =
@@ -153,15 +150,13 @@ public class MemberSubtabVisibilityService {
      * 閲覧者が指定サブタブの「外側の門」を通過できるかを検証する。通過できなければ
      * {@link BusinessException}（{@link CommonErrorCode#COMMON_002}、403）をスローする。
      *
-     * <p>SYSTEM_ADMIN・スコープの ADMIN/DEPUTY_ADMIN は無条件で通過する（管理者バイパス）。</p>
+     * <p>スコープの ADMIN/DEPUTY_ADMIN は無条件で通過する（管理者バイパス）。運営アカウント（SYSTEM_ADMIN）は
+     * 素通しにしない（Z-C1。ロールの無い閲覧者と同じ min_role 判定）。</p>
      *
      * @param viewerUserId 閲覧者ユーザーID（未認証なら {@code null}）
      */
     public void assertViewable(Long viewerUserId, ScopeType scopeType, Long scopeId, MemberSubtabKey subtabKey) {
         if (viewerUserId != null) {
-            if (accessControlService.isSystemAdmin(viewerUserId)) {
-                return;
-            }
             if (accessControlService.isAdminOrAbove(viewerUserId, scopeId, scopeType.name())) {
                 return;
             }
@@ -189,9 +184,9 @@ public class MemberSubtabVisibilityService {
         return switch (roleName) {
             case "MEMBER" -> MinRole.MEMBER;
             case "SUPPORTER" -> MinRole.SUPPORTER;
-            // ADMIN/DEPUTY_ADMIN/SYSTEM_ADMIN は assertViewable 側で先にバイパス済みだが、
+            // ADMIN/DEPUTY_ADMIN は assertViewable 側で先にバイパス済みだが、
             // 直接 resolveViewerMinRole を呼ぶ利用者向けに安全側（最強）で扱う
-            case "ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN" -> MinRole.MEMBER;
+            case "ADMIN", "DEPUTY_ADMIN" -> MinRole.MEMBER;
             default -> MinRole.PUBLIC; // GUEST 等
         };
     }
@@ -278,9 +273,6 @@ public class MemberSubtabVisibilityService {
 
     private void checkUpdatePermission(Long userId, Long scopeId, String scopeType) {
         if (accessControlService.isAdmin(userId, scopeId, scopeType)) {
-            return;
-        }
-        if (accessControlService.isSystemAdmin(userId)) {
             return;
         }
         accessControlService.checkPermission(userId, scopeId, scopeType, PERMISSION_NAME);

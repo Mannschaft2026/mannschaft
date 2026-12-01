@@ -90,7 +90,12 @@ class TeamRestoreHttpContractIT extends AbstractMySqlIntegrationTest {
                 fixture.systemAdmin()).statusCode()).isEqualTo(404);
         assertThat(request("PATCH", teamUrl + "/restore", fixture.systemAdmin()).statusCode()).isEqualTo(204);
         assertThat(request("DELETE", scheduleUrl, fixture.outsider()).statusCode()).isEqualTo(403);
-        assertThat(request("DELETE", scheduleUrl + "?updateScope=THIS_ONLY", fixture.systemAdmin()).statusCode()).isEqualTo(204);
+        // 戦役 Z-C1（CMP-260902-0059 のマスター決定）: 復元後の孤児の予定は「チームの管理者が掃除する」。
+        // 旧テストは運営アカウントが既存の予定 API（DELETE）で掃除して 204 を期待していたが、運営アカウントの素通しを
+        // 除去したので 403 になる（復元 PATCH /restore は運営業務のため残す）。掃除はチーム ADMIN が行う。
+        assertThat(request("DELETE", scheduleUrl + "?updateScope=THIS_ONLY", fixture.systemAdmin()).statusCode()).isEqualTo(403);
+        assertThat(calendarContainsSchedule(request("GET", calendarUrl, fixture.admin()))).isTrue();
+        assertThat(request("DELETE", scheduleUrl + "?updateScope=THIS_ONLY", fixture.admin()).statusCode()).isEqualTo(204);
         assertThat(calendarContainsSchedule(request("GET", calendarUrl, fixture.admin()))).isFalse();
         assertThat(request("DELETE", teamUrl, fixture.systemAdmin()).statusCode()).isEqualTo(403);
         assertThat(request("DELETE", teamUrl, fixture.admin()).statusCode()).isEqualTo(204);

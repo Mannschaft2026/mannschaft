@@ -52,7 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>AC-2: ADMIN は全ファイルが出る</li>
  *   <li>AC-3: SUPPORTER は MEMBERS_AND_ABOVE ファイルが出ない（NULL / SUPPORTERS は出る）</li>
  *   <li>AC-4: min_visible_role=NULL のファイルは常に出る（フォルダ継承・非回帰）</li>
- *   <li>AC-5: SYSTEM_ADMIN は全ファイルが出る</li>
+ *   <li>AC-5: SYSTEM_ADMIN も貫通しない（NULL ファイルのみ。戦役 Z-C1 で反転）</li>
  *   <li>AC-6: 絞り込み後の総件数(total)・総ページ数(totalPages)が整合（1 ページに収まらないケース）</li>
  * </ul>
  */
@@ -194,14 +194,17 @@ class SharedFileListVisibilityContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @WithMockUser(username = "70004")
-    @DisplayName("AC-5: SYSTEM_ADMIN は B を貫通し全ファイル（5 件）が出る")
-    void AC5_SYSTEM_ADMIN_全件() throws Exception {
-        given(accessControlService.isSystemAdmin(SYS_ADMIN_ID)).willReturn(true);
-
+    @DisplayName("AC-5（Z-C1 で反転）: SYSTEM_ADMIN は B を貫通しない。ロールの無い閲覧者と同じく NULL ファイルのみ（3 件）")
+    void AC5_SYSTEM_ADMIN_貫通しない() throws Exception {
+        // 戦役 Z-C1: 旧テストは isSystemAdmin=true で全ファイル（5 件）が出るとしていた（運営アカウントの素通し）。
+        // 運営アカウントは hasRoleOrAbove をどれも満たさない（mock の既定 false）ので、min_visible_role IS NULL のみ可視。
         mockMvc.perform(get("/api/v1/files").param("folderId", String.valueOf(folderId))
                         .param("page", "0").param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.meta.total").value(5))
-                .andExpect(jsonPath("$.data.length()").value(5));
+                .andExpect(jsonPath("$.meta.total").value(3))
+                .andExpect(jsonPath("$.data.length()").value(3))
+                .andExpect(jsonPath("$.data[0].name").value("a_null.pdf"))
+                .andExpect(jsonPath("$.data[1].name").value("b_null.pdf"))
+                .andExpect(jsonPath("$.data[2].name").value("e_null.pdf"));
     }
 }

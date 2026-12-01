@@ -60,13 +60,10 @@ public class SharedFolderAccessGuard {
      * ファイル単位のダウンロード認可を当てる（閲覧認可 ＋ C: ダウンロード禁止フラグ）。
      *
      * <p>実効禁止 = フォルダ.{@code downloadDisabled} OR ファイル.{@code downloadDisabled}
-     * （禁止は単調であり、ファイル側で解除できない）。SYSTEM_ADMIN は B/C を貫通する。</p>
+     * （禁止は単調であり、ファイル側で解除できない）。運営アカウント（SYSTEM_ADMIN）も例外ではない（Z-C1 で素通しを除去）。</p>
      */
     public void authorizeDownload(SharedFolderEntity folder, SharedFileEntity file, Long userId) {
         authorizeFileView(folder, file, userId);
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         requireDownloadEnabled(folder, file);
     }
 
@@ -158,14 +155,11 @@ public class SharedFolderAccessGuard {
     /**
      * B: 最低可視ロール判定を当てる。{@code role} が {@code null} なら判定スキップ（所属者全員可視）。
      *
-     * <p>SYSTEM_ADMIN は貫通する。PERSONAL は所有者のみ（基本認可で担保済み）ゆえ最低可視ロールを無視する。
+     * <p>運営アカウントも貫通しない（Z-C1。ロールの無い閲覧者として扱い COMMON_002）。PERSONAL は所有者のみ（基本認可で担保済み）ゆえ最低可視ロールを無視する。
      * TEAM / ORGANIZATION は当該スコープ、大会系は主催組織の ORGANIZATION ロールで判定する。</p>
      */
     public void applyMinVisibleRole(SharedFolderEntity folder, FileVisibilityRole role, Long userId) {
         if (role == null) {
-            return;
-        }
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
             return;
         }
         RoleScope scope = resolveRoleScope(folder);
@@ -186,15 +180,12 @@ public class SharedFolderAccessGuard {
      * 最低可視ロールを持つファイルのメタ情報（ファイル名等）が下位ロールの一覧へ載らないようにする。</p>
      *
      * <ul>
-     *   <li>{@code null} … 全許可（フィルタ不要）。PERSONAL スコープまたは SYSTEM_ADMIN。</li>
+     *   <li>{@code null} … 全許可（フィルタ不要）。PERSONAL スコープ。</li>
      *   <li>空集合 … 非 NULL レベルを 1 つも満たさない。{@code min_visible_role IS NULL} のみ可視。</li>
      *   <li>非空集合 … 満たすレベル群。{@code IS NULL} ＋ この集合で絞る。</li>
      * </ul>
      */
     public Set<FileVisibilityRole> resolveVisibleFileLevels(SharedFolderEntity folder, Long userId) {
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return null;
-        }
         RoleScope scope = resolveRoleScope(folder);
         if (scope == null) {
             return null;

@@ -84,7 +84,7 @@ public class OrgAnnouncementAudienceAccess {
         }
         Set<Long> viewerOrgs = new HashSet<>();
         Set<Long> viewerTeams = new LinkedHashSet<>();
-        boolean needsTeams = orgFeeds.stream().anyMatch(f -> !directRoles.get(f.getScopeId()).equals(ViewerRole.SYSTEM_ADMIN));
+        boolean needsTeams = !orgFeeds.isEmpty();
         if (needsTeams) {
             viewerOrgs.addAll(membershipService.getActiveOrgIdsIncludingRoleAssignments(viewerId));
             viewerTeams.addAll(membershipService.getActiveTeamIdsIncludingRoleAssignments(viewerId));
@@ -110,8 +110,7 @@ public class OrgAnnouncementAudienceAccess {
             }
             ViewerRole qd = directRoles.get(feed.getScopeId());
             Set<Long> matchedForFeed = matched.getOrDefault(feed.getId(), Set.of());
-            boolean audienceOk = qd == ViewerRole.SYSTEM_ADMIN
-                    || !AnnouncementAudienceMatcher.isAudienceRestricted(feed)
+            boolean audienceOk = !AnnouncementAudienceMatcher.isAudienceRestricted(feed)
                     || viewerOrgs.contains(feed.getScopeId())
                     || !matchedForFeed.isEmpty();
             boolean directAllowed = audienceOk && AnnouncementVisibility.isVisibleTo(feed.getVisibility(), qd.name());
@@ -132,7 +131,7 @@ public class OrgAnnouncementAudienceAccess {
                 continue;
             }
             switch (role) {
-                case SYSTEM_ADMIN, ADMIN, DEPUTY_ADMIN, MEMBER -> best = "MEMBER";
+                case ADMIN, DEPUTY_ADMIN, MEMBER -> best = "MEMBER";
                 case SUPPORTER -> {
                     if (best == null) {
                         best = "SUPPORTER";

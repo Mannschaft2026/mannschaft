@@ -34,7 +34,7 @@ import static org.mockito.Mockito.verify;
  * スコープのみであり、リクエスト申告値は用いない。検証する層は次の 3 段である。</p>
  * <ol>
  *   <li>基本認可（PERSONAL 所有者 / TEAM・ORGANIZATION メンバーシップ / 大会系はガード委譲）</li>
- *   <li>B: 最低可視ロール（ファイル値優先 → フォルダ継承。SYSTEM_ADMIN は貫通）</li>
+ *   <li>B: 最低可視ロール（ファイル値優先 → フォルダ継承。Z-C1: SYSTEM_ADMIN も貫通しない）</li>
  *   <li>C: ダウンロード禁止フラグ（フォルダ OR ファイルの単調な AND 評価）</li>
  * </ol>
  * <p>加えて、削除・公開リンク管理の強い権限（管理者限定）、親フォルダの接ぎ木封鎖
@@ -319,13 +319,17 @@ class SharedFolderAccessGuardTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN は min role を貫通して閲覧できる（B 貫通）")
-        void SYSTEM_ADMIN_貫通() {
+        @DisplayName("Z-C1: SYSTEM_ADMIN も min role を貫通しない（ロールの無い閲覧者と同じ COMMON_002）")
+        void SYSTEM_ADMIN_貫通しない() {
+            // 戦役 Z-C1 で運営アカウントの素通しを除去した。旧テストは isSystemAdmin=true で通過を期待していたが、
+            // 新方針では運営アカウントも hasRoleOrAbove の判定を受ける（所属が無いので false → 403）。
             SharedFolderEntity folder = teamFolder(FileVisibilityRole.ADMINS_AND_ABOVE);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
-            assertThatCode(() -> guard.authorizeView(folder, USER_ID)).doesNotThrowAnyException();
-            verify(accessControlService, never()).hasRoleOrAbove(anyLong(), anyLong(), any(), any());
+            assertThatThrownBy(() -> guard.authorizeView(folder, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
     }
 
@@ -478,13 +482,17 @@ class SharedFolderAccessGuardTest {
         }
 
         @Test
-        @DisplayName("AC-C6: SYSTEM_ADMIN は DL 禁止を貫通して DL 可（B/C 貫通）")
-        void ACC6_SYSTEM_ADMIN_貫通() {
+        @DisplayName("AC-C6（Z-C1 で反転）: SYSTEM_ADMIN も DL 禁止を貫通しない（DOWNLOAD_DISABLED）")
+        void ACC6_SYSTEM_ADMIN_貫通しない() {
+            // 戦役 Z-C1: 運営アカウントの素通しを除去した。旧テストは DL 可を期待していた。
             SharedFolderEntity folder = dlDisabledTeamFolder();
             SharedFileEntity file = fileIn(folder, null, true);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
-            assertThatCode(() -> guard.authorizeDownload(folder, file, USER_ID)).doesNotThrowAnyException();
+            assertThatThrownBy(() -> guard.authorizeDownload(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.DOWNLOAD_DISABLED));
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
     }
 
@@ -598,15 +606,16 @@ class SharedFolderAccessGuardTest {
         }
 
         @Test
-        @DisplayName("AC-5相当: SYSTEM_ADMIN は全許可（null＝フィルタ不要・hasRoleOrAbove を呼ばない）")
-        void SYSTEM_ADMIN_null() {
+        @DisplayName("AC-5相当（Z-C1 で反転）: SYSTEM_ADMIN も全許可にならない（ロールの無い閲覧者と同じ空集合）")
+        void SYSTEM_ADMIN_空集合() {
+            // 戦役 Z-C1: 旧テストは null（全許可・hasRoleOrAbove を呼ばない）を期待していた。
+            // 運営アカウントも hasRoleOrAbove で判定され、所属が無いので空集合（min_visible_role IS NULL のみ可視）。
             SharedFolderEntity folder = teamFolder(null);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
             Set<FileVisibilityRole> result = guard.resolveVisibleFileLevels(folder, USER_ID);
 
-            assertThat(result).isNull();
-            verify(accessControlService, never()).hasRoleOrAbove(anyLong(), anyLong(), any(), any());
+            assertThat(result).isNotNull().isEmpty();
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
         @Test

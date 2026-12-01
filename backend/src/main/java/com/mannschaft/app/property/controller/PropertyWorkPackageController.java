@@ -434,16 +434,13 @@ public class PropertyWorkPackageController {
     }
 
     /**
-     * 編集可否判定。設計書 §6.1 アクセス制御に基づき、ADMIN / DEPUTY_ADMIN / SystemAdmin
-     * のみ true。MEMBER 以下は false。
+     * 編集可否判定。設計書 §6.1 アクセス制御に基づき、ADMIN / DEPUTY_ADMIN
+     * のみ true（Z-C1: 運営アカウントの素通しは除去）。MEMBER 以下は false。
      *
      * <p>DEPUTY_ADMIN(MANAGE)/(VIEW) の区別は {@link PropertyWorkPackageMaskingService}
      * 同様、本フェーズでは MANAGE 相当として扱う暫定実装。</p>
      */
     private boolean canEdit(PropertyWorkPackageEntity entity, UserScopeRoleSnapshot snapshot) {
-        if (snapshot.isSystemAdmin()) {
-            return true;
-        }
         ScopeKey scope = new ScopeKey(entity.getScopeType(), entity.getScopeId());
         String role = snapshot.roleByScope().get(scope);
         return "ADMIN".equals(role) || "DEPUTY_ADMIN".equals(role);
