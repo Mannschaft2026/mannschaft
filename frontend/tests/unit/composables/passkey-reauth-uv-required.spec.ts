@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-const api = vi.fn()
-vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
-
 import { useBiometricGate } from '~/composables/wallet-group-show/useBiometricGate'
+
+const api = vi.hoisted(() => vi.fn())
+vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
 
 const b64url = (bytes: number[]) => btoa(String.fromCharCode(...bytes)).replace(/=+$/, '')
 
