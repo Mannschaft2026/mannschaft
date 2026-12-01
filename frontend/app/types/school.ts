@@ -29,7 +29,7 @@ export interface DailyAttendanceListResponse {
 /** 記録権限者が初回の朝点呼を始めるための名簿候補。 */
 export interface DailyRollCallStartCandidate {
   studentUserId: number
-  displayName: string
+  displayName: string | null
   /** null は未記録、UNDECIDED は保存済みの保留を表す。 */
   record: DailyAttendanceResponse | null
 }
@@ -94,6 +94,7 @@ export interface PeriodAttendanceResponse {
   attendanceDate: string
   periodNumber: number
   status: AttendanceStatus
+  lateMinutes?: number
   comment?: string
   recordedAt: string
   createdAt: string
@@ -107,6 +108,7 @@ export interface PeriodAttendanceListResponse {
 export interface PeriodAttendanceEntry {
   studentUserId: number
   status: AttendanceStatus
+  lateMinutes?: number
   comment?: string
 }
 
@@ -148,7 +150,7 @@ export interface PeriodCandidatesResponse {
 /** 記録権限者が初回の時限点呼を始めるための名簿候補。 */
 export interface PeriodAttendanceStartCandidate {
   studentUserId: number
-  displayName: string
+  displayName: string | null
   /** null は未記録、UNDECIDED は保存済みの保留を表す。 */
   record: PeriodAttendanceResponse | null
   dailyStatus: AttendanceStatus | null

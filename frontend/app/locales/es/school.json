@@ -55,6 +55,7 @@
         "title": "Asistencia por período",
         "periodNumber": "Período {n}",
         "selectPeriod": "Seleccionar período",
+        "lateMinutes": "{minutes} minutos de retraso",
         "submit": "Registrar asistencia",
         "submitSuccess": "Asistencia por período registrada",
         "previousStatus": "Período anterior",

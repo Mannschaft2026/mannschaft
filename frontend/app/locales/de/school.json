@@ -55,6 +55,7 @@
         "title": "Stunden-Anwesenheit",
         "periodNumber": "Stunde {n}",
         "selectPeriod": "Stunde auswählen",
+        "lateMinutes": "{minutes} Minuten verspätet",
         "submit": "Anwesenheit erfassen",
         "submitSuccess": "Stunden-Anwesenheit wurde aufgezeichnet",
         "previousStatus": "Vorherige Stunde",

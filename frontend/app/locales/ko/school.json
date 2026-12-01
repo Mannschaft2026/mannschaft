@@ -55,6 +55,7 @@
         "title": "교시별 출결",
         "periodNumber": "제{n}교시",
         "selectPeriod": "교시 선택",
+        "lateMinutes": "{minutes}분 지각",
         "submit": "출결 기록",
         "submitSuccess": "교시별 출결이 기록되었습니다",
         "previousStatus": "이전 교시",

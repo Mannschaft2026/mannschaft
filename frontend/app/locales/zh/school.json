@@ -55,6 +55,7 @@
         "title": "课时出勤",
         "periodNumber": "第{n}节",
         "selectPeriod": "选择课时",
+        "lateMinutes": "迟到 {minutes} 分钟",
         "submit": "记录出勤",
         "submitSuccess": "课时出勤已记录",
         "previousStatus": "上节课时",

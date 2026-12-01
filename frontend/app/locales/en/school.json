@@ -55,6 +55,7 @@
         "title": "Period Attendance",
         "periodNumber": "Period {n}",
         "selectPeriod": "Select period",
+        "lateMinutes": "{minutes} minutes late",
         "submit": "Record Attendance",
         "submitSuccess": "Period attendance recorded",
         "previousStatus": "Previous period",

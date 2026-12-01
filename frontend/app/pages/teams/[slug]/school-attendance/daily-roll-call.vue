@@ -68,7 +68,9 @@ function initEntries(preservedEntries?: DailyEntry[], preservedIds?: Set<number>
       }
       return {
         studentUserId: candidate.studentUserId,
-        displayName: candidate.displayName,
+        displayName: candidate.displayName?.trim()
+          ? candidate.displayName
+          : t('school.attendance.dailyRollCall.unknownStudent'),
         status: record?.status ?? 'UNDECIDED',
         absenceReason: record?.absenceReason,
         arrivalTime: record?.arrivalTime,

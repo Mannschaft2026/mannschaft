@@ -15,6 +15,7 @@ interface PeriodEntry extends PeriodAttendanceEntry {
 }
 
 const route = useRoute()
+const { t } = useI18n()
 const teamSlug = computed(() => String(route.params.slug))
 
 const {
@@ -82,10 +83,13 @@ function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<n
       }
       return {
         studentUserId: candidate.studentUserId,
-        displayName: candidate.displayName,
+        displayName: candidate.displayName?.trim()
+          ? candidate.displayName
+          : t('school.attendance.dailyRollCall.unknownStudent'),
         dailyStatus: candidate.dailyStatus,
         previousPeriodStatus: candidate.previousPeriodStatus ?? undefined,
         status: candidate.record?.status ?? 'UNDECIDED',
+        lateMinutes: candidate.record?.lateMinutes,
         comment: candidate.record?.comment,
       }
     })
@@ -105,8 +109,8 @@ function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<n
 async function reload(preserveDraft = false): Promise<void> {
   if (!canQuery.value) return
   showSummary.value = false
-  const previousEntries = entries.value
-  const previousIds = new Set(changedStudentIds.value)
+  const previousEntries = preserveDraft ? entries.value : undefined
+  const previousIds = preserveDraft ? new Set(changedStudentIds.value) : undefined
   if (!preserveDraft) {
     entries.value = []
     changedStudentIds.value = new Set()

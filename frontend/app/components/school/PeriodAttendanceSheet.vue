@@ -97,6 +97,7 @@ function statusLabel(status: string | undefined): string {
         <div v-if="entry.latestRecord" class="mt-3 rounded bg-amber-50 p-2 text-xs text-amber-900" :data-testid="'period-row-' + entry.studentUserId + '-latest'">
           {{ $t('school.attendance.startCandidates.latestRecord') }}:
           {{ statusLabel(entry.latestRecord.status) }}
+          <template v-if="entry.latestRecord.lateMinutes != null"> / {{ $t('school.attendance.period.lateMinutes', { minutes: entry.latestRecord.lateMinutes }) }}</template>
           <template v-if="entry.latestRecord.comment"> / {{ entry.latestRecord.comment }}</template>
         </div>
       </div>
