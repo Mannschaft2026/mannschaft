@@ -39744,6 +39744,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/allocations/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** シフト予算割当作成候補を取得 */
+        get: operations["options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/alerts": {
         parameters: {
             query?: never;
@@ -81483,6 +81500,27 @@ export interface components {
         MappingJacksonValue: {
             filters?: components["schemas"]["FilterProvider"];
             value?: Record<string, never>;
+        };
+        ApiResponseShiftBudgetAllocationOptionsResponse: {
+            data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
+        };
+        ShiftBudgetAllocationOptionItem: {
+            categoryType?: string;
+            /** Format: date */
+            endDate?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            parentId?: number;
+            /** Format: date */
+            startDate?: string;
+            status?: string;
+        };
+        ShiftBudgetAllocationOptionsResponse: {
+            items: components["schemas"]["ShiftBudgetAllocationOptionItem"][];
+            /** Format: int64 */
+            total: number;
         };
         ApiResponseListAlertResponse: {
             data?: components["schemas"]["AlertResponse"][];
@@ -166270,6 +166308,36 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["MappingJacksonValue"];
+                };
+            };
+        };
+    };
+    options: {
+        parameters: {
+            query: {
+                kind: "fiscalYears" | "categories" | "teams" | "projects";
+                fiscalYearId?: number;
+                projectScope?: "organization" | "team";
+                teamId?: number;
+                status?: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+                page?: number;
+                size?: number;
+            };
+            header: {
+                "X-Organization-Id": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetAllocationOptionsResponse"];
                 };
             };
         };
