@@ -123,6 +123,7 @@ const {
   savedFlash,
 } = useFormDraft<ActivityDraftShape>(draftKey.value, {
   source: formSnapshot,
+  canSave: () => !dateValidation.invalid.value,
   debounceMs: 1000,
   flashMs: 2000,
 })
