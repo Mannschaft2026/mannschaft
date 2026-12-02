@@ -36,6 +36,7 @@ const createForm = ref<CreateForm>({
 const creating = ref(false)
 const startDateValidation = useDatePickerManualValidation('yy/mm/dd')
 const dueDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const hasInvalidDateInput = computed(() => startDateValidation.invalid.value || dueDateValidation.invalid.value)
 const detailsSection = useTemplateRef<HTMLDetailsElement>('detailsSection')
 let clearDraftOnHide = false
 // 下書き復元フラッシュの表示フラグ
@@ -46,6 +47,7 @@ const { save, clear, cancelPendingSave, restore, savedFlash } = useFormDraft<Cre
   draftKey.value,
   {
     source: createForm as unknown as import('vue').WatchSource<CreateForm>,
+    canSave: () => !hasInvalidDateInput.value,
     debounceMs: 1000,
     flashMs: 1500,
     autoRestore: false, // ダイアログ open 時に手動で restore する
@@ -134,7 +136,7 @@ const emit = defineEmits<{ created: [] }>()
 
 async function submitCreate() {
   if (creating.value || !createForm.value.title.trim()) return
-  if (startDateValidation.invalid.value || dueDateValidation.invalid.value) {
+  if (hasInvalidDateInput.value) {
     if (detailsSection.value) detailsSection.value.open = true
     return
   }

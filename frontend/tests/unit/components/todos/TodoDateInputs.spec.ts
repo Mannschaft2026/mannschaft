@@ -110,6 +110,47 @@ describe('CMP-260910-1557 ToDo 日付入力', () => {
     }
   })
 
+  it('無効な日付では自動と閉じる際の下書きを上書きせず、修正後に保存を再開する', async () => {
+    const wrapper = await mountSuspended(TodoCreateDialog, { props: { visible: true }, global: { stubs } })
+    try {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const title = wrapper.get('input[data-testid="todo-create-title"]')
+      const dates = wrapper.findAllComponents(DatePicker)
+      const startDate = dates[0]!.get('input')
+      const dueDate = dates[1]!.get('input')
+      await title.setValue('有効な下書き')
+      await startDate.setValue('2099/09/15')
+      await dueDate.setValue('2099/09/18')
+      await vi.advanceTimersByTimeAsync(1000)
+      const saved = () => localStorage.getItem('todo-create-draft-anon')
+      const original = saved()
+      expect(JSON.parse(original ?? '{}').title).toBe('有効な下書き')
+
+      await startDate.setValue('2099/09/29 extra')
+      await title.setValue('修正中の下書き')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(saved()).toBe(original)
+
+      await startDate.setValue('2099/09/16')
+      await vi.advanceTimersByTimeAsync(1000)
+      const recovered = saved()
+      expect(JSON.parse(recovered ?? '{}')).toMatchObject({
+        title: '修正中の下書き',
+        startDate: new Date(2099, 8, 16).toISOString(),
+        dueDate: new Date(2099, 8, 18).toISOString(),
+      })
+
+      await dueDate.setValue('2099/09/')
+      await title.setValue('残さない途中値')
+      wrapper.getComponent(Dialog).vm.$emit('hide')
+      await nextTick()
+      expect(saved()).toBe(recovered)
+    } finally {
+      vi.useRealTimers()
+      wrapper.unmount()
+    }
+  })
+
   it('チームToDoフォームは不正な期限を送らず、明示消去すると期限を空にできる', async () => {
     const wrapper = await mountSuspended(TodoForm, {
       props: { visible: false, scopeType: 'team', scopeId: 'team-a', todoId: 41 },
