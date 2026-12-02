@@ -823,15 +823,15 @@ class ScheduleServiceTest {
         }
 
         @Test
-        @DisplayName("checkScopeViewAccess_SYSTEM_ADMINは従来どおり門を通さず許可（上限を課さない。F00 §20.2 規則6）")
-        void checkScopeViewAccess_SYSTEM_ADMINは従来どおり() {
+        @DisplayName("checkScopeViewAccess_SYSTEM_ADMINも門を通す（戦役 Z-C1 で改訂: 運営アカウントの素通しを除去。F00 §20.2 規則6 の「上限を課さない」も廃止）")
+        void checkScopeViewAccess_SYSTEM_ADMINも門を通す() {
             ScheduleEntity entity = createTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
             scheduleService.checkScopeViewAccess(SCHEDULE_ID, USER_ID);
 
-            verify(scopeContentAccessGate, never()).checkScopeContentAccess(any(), any(), any());
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, entity.getTeamId(), "TEAM");
         }
 
         @Test
