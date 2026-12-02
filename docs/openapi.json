@@ -131814,6 +131814,74 @@
         }
       }
     },
+    "/api/v1/system-admin/batch/{name}/history": {
+      "get": {
+        "tags": [
+          "システム管理 - バッチ起動"
+        ],
+        "summary": "バッチ実行履歴取得",
+        "operationId": "getHistory_4",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功（履歴が無ければ空配列）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseBatchJobLogResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page / size が範囲外",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "未登録のバッチ（本文なし）"
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/batch-logs": {
       "get": {
         "tags": [
@@ -135376,7 +135444,7 @@
           "安否確認管理"
         ],
         "summary": "安否確認履歴",
-        "operationId": "getHistory_4",
+        "operationId": "getHistory_5",
         "parameters": [
           {
             "name": "scopeType",
@@ -139687,7 +139755,7 @@
           "組織駐車区画管理"
         ],
         "summary": "組織区画割り当て履歴",
-        "operationId": "getHistory_5",
+        "operationId": "getHistory_6",
         "parameters": [
           {
             "name": "organizationId",
@@ -143560,7 +143628,7 @@
           "組織備品管理"
         ],
         "summary": "組織備品履歴",
-        "operationId": "getHistory_6",
+        "operationId": "getHistory_7",
         "parameters": [
           {
             "name": "orgId",
@@ -242700,6 +242768,20 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PagedResponseBatchJobLogResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchJobLogResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
