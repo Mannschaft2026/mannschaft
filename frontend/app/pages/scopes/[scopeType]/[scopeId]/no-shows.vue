@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ScopeWaiverLink from '~/components/recruitment/ScopeWaiverLink.vue'
 import { ref, computed, onMounted } from 'vue'
 import type { RecruitmentNoShowRecordResponse, ResolveDisputeRequest } from '~/types/recruitment'
 
@@ -112,6 +113,7 @@ onMounted(() => load())
 <template>
   <div class="container mx-auto max-w-4xl p-4">
     <PageHeader :title="t('recruitment.noShow.adminPageTitle')" />
+    <ScopeWaiverLink :scope-type="scopeType" :scope-id="scopeId" />
 
     <div v-if="loading" class="flex justify-center p-8">
       <LoadingBounce />

@@ -313,8 +313,8 @@ export function useBlogApi() {
     )
   }
 
-  async function getUserPost(userId: number, slug: string) {
-    return api<{ data: BlogPostResponse }>(`/api/v1/users/${userId}/blog/posts/${slug}`)
+  async function getUserPost(userId: string, slug: string) {
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/${userId}/blog/posts/${encodeURIComponent(slug)}`)
   }
 
   // === Blog Reactions (みたよ！) ===

@@ -2,6 +2,8 @@
 
 シフト予算の失敗イベントは対応3種だけを再実行し、非対応種別は元診断を保った手動補正へ案内します。再失敗でも初回診断を保持し、再実行応答には確定済みの更新日時を返します（[仕様](docs/features/F08.7_shift_budget_integration.md)、[復旧手順](docs/operations/f087_monthly_close_recovery.md)）。
 
+シフト予算の新規割当では、会計年度・費目・チーム・プロジェクトを名前で選択できます。候補は現在の組織を対象とし、プロジェクトには通常の閲覧権限が適用されます。[シフト予算割当の仕様](docs/features/F08.7_shift_budget_integration.md#71-予算割当画面管理者向け新規)
+
 あらゆる組織・チーム・個人をシームレスに管理するWebアプリケーション。
 
 確実配信イベントの隔離一覧と理由付き1件再開は SYSTEM_ADMIN 向けAPIで扱う。専用再開監査の保持・匿名化方針と未完了の実装、操作手順、既存通知での遅延・隔離・実復旧の確認と検証境界は[モジュールイベント運用](docs/operations/module-event-operations.md)を参照する。
@@ -91,6 +93,7 @@ Scene は登録された同個体・同段階の静止 fallback を動き抑制�
 | 正式名称 | Mannschaft |
 | リポジトリ名 | mannschaft |
 | パッケージ名 | com.mannschaft.app |
+| 課題台帳 | 戦役をまたぐ課題の正本。索引 [docs/task-list.md](docs/task-list.md)（規約のみ）＋ 月別の行 `docs/task-list/YYYY-MM.md` ＋ 未畳み込みの変更申告 `docs/task-list/changes/`。行の追加・更新は `node scripts/task-list-ledger.mjs add "<7列行>"` / `update <CMP-ID> --set <列名>=<値>` で申告を作る（月別ファイルの直接編集は PR ゲートが赤にする。反映は台帳 bot の畳み込み）。全体表（申告適用後）: `node scripts/task-list-ledger.mjs render [--open] [--priority P1] [--month YYYY-MM]` |
 
 モジュール式テンプレートにより、スポーツチーム、整骨院、学校、会社、飲食店、美容室、ジム、町内会など業種を問わず柔軟に対応する。
 独自のタイムライン（X風UI）やSlack風チャットを備え、メンバー間のコミュニケーションと外部への情報発信を両立する。
@@ -227,7 +230,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 ### セキュリティ・認証
 
-- **CSP違反レポート受信**: `POST /api/v1/security/csp-reports` は未認証で `application/csp-report`・`application/reports+json`・`application/json` を受理し、受信処理は204を返す。Reporting API配列の保存は未対応。公開APIレート制限は維持する（[受信契約](docs/security/03_security_headers_and_csp.md)）。
+- **CSP違反レポート受信**: `POST /api/v1/security/csp-reports` は未認証で `application/csp-report`・`application/reports+json`・`application/json` を受理し、受信処理は204を返す。URL2項目のuserinfo・query・fragmentは集約・保存・ログ出力前に除去し、不正JSONの本文・例外本文もログへ残さない。Reporting API配列の保存は未対応。公開APIレート制限は維持する（[受信契約](docs/security/03_security_headers_and_csp.md)）。
 
 フレンドチーム申請は管理画面の申請元固定と両プロフィールの申請元選択、受信/フォロー返しを実装済み（PR #4106）。実機44件・3住民探索・最終CIを確認。[完了証拠](docs/evidence/CMP-261024-2051.json)に検証範囲と制限を記録しています。
 
@@ -540,6 +543,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - 出欠督促、お知らせ配信
 - LINE連携による自動通知
 - WebSocketによるリアルタイムポップアップ通知
+- **通知一覧の絞り込み**: `GET /api/v1/notifications` は `is_read=false` で本人の未読通知、`is_read=true` で既読通知を取得する。マイスコープフォルダ内の通知一覧でも同じ条件を適用する
 - 重要度に応じた通知チャネル自動選択
 - **通知受信設定**: 個人アカウントが所属する組織・チームごとに通知の受け取り ON/OFF を設定可能
 - **募集の無断欠席異議**: 参加者の異議理由を保存して主催者へアプリ内通知し、TEAM/ORGANIZATION の管理者または PERSONAL 募集の作成者が裁定可能
@@ -649,6 +653,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - メインページから各詳細ページへ遷移可能
 - **メンバー一覧ページ**（年度ごと作成）: 画像、名前、一言、拡張フィールド対応
 - 管理者が「作成ボタン」でプロフィール項目を自由に追加可能
+- チーム・組織のページ作成では、保存にURLスラッグが必要な理由を入力欄のそばに表示する。初期権限設定で「あとで」を選ぶと、同じタブのセッション内では同じスコープの案内を再表示しない。
 
 #### 21. 回覧板
 - 文書・お知らせをメンバーに回覧し、全員の確認完了で完結
@@ -896,6 +901,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 - **消費税設定**: 税名称・税率・表示方式（税込/税抜）の設定
 - **エラーレポート管理（F12.5 Phase 2）**: ユーザーから送信されたエラーレポートの一覧・Kanban・詳細確認（スタックトレース・発生ページ・ユーザーエージェント・任意コメント）。ステータス管理（未対応 / 対応中 / 解決済み）に加え、ワークフロー段階管理（INVESTIGATION_STARTED → ROOT_CAUSE_IDENTIFIED → FIX_IN_PROGRESS → TEST_COMPLETED → RELEASED）、担当者アサイン、操作履歴・コメント、タイムライン（occurrences + activities）、AI 自動分析（Claude Haiku 4.5、月次予算 5,000 円）、GitHub Issue 自動作成（PII 除去 + 内部 URL 付与）に対応。詳細: `docs/features/F12.5_frontend_error_tracking.md` §12
+- 診断URLはFE送信時・BEのFE取込保存前にquery/fragment/userinfoを除去し、capabilityリンク本体と内部HEALTH/BACKENDのpathを維持する。保証範囲は[F12.5の診断URL保存境界](docs/features/F12.5_frontend_error_tracking.md#診断urlの保存境界cmp-261116-1416)を参照。
 - **アフィリエイト設定**: AmazonアソシエイトのタグIDと表示配置（サイドバー右・バナーフッター等）を管理画面から設定・切り替え。将来は楽天アフィリエイト等の追加も対応できる設計とする
 - **広告管理（将来）**: プラットフォーム全体の広告クリエイティブ（画像・タイトル・リンク先・リンク種別）の登録・審査・公開管理。キャンペーン（掲載期間・表示対象プランスコープ・ターゲティング条件）の作成・一覧確認。インプレッション・クリック数の統計確認
 - ユーザーBAN・通報管理
@@ -1001,9 +1007,9 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 組織の管理向けGETはスコープのADMIN/DEPUTY_ADMINで認可する（CMP-260917-1350）。領収書の管理一覧・詳細・PDF、サイネージの画面一覧・詳細も対象。本人用`/api/v1/my/receipts`、TEAM会員の既存閲覧、端末トークンによる表示は維持する。組織アクセス解析の拒否は、採用済みの存在秘匿契約に従い403ではなく404を返す。
 
-領収書の管理詳細/PDFと画面詳細は、非TXの認可Facadeで、自ドメインのscope解決→既存ACL→業務TXで再取得の順に処理する。scope解決はscalarだけを返し、入力scope不一致・不在の既存404を認可前に維持する。
+領収書の管理詳細/PDFと画面詳細は、非TXの認可Facadeで、自ドメインのscope解決→既存ACL→業務TXで再取得の順に処理する。scope解決はscalarだけを返し、入力scope不一致・不在の既存404を認可前に維持する。管理一覧の PDF 操作は `application/pdf` の実ファイル保存を開始する。無効化済み領収書の再発行は、発行・送信・採番を伴わない確認用プレビューとして表示する。
 
-組織・TEAMのサイネージ画面はroute slugを既存の正規detail APIのnumericIdへ解決し、一覧queryと作成bodyへ数値で渡す。所属一覧に依存せず、未解決時やルート切替中は管理componentを外し、古い解決応答を破棄する。
+組織・TEAMのサイネージ画面はroute slugを既存の正規detail APIのnumericIdへ解決し、一覧queryと作成bodyへ数値で渡す。所属一覧に依存せず、未解決時やルート切替中は管理componentを外し、古い解決応答を破棄する。管理画面は画面・スロットの更新とトークン操作をADMIN/DEPUTY_ADMINにだけ表示し（TEAM会員は一覧・スロットの閲覧のみ）、トークン発行フォームで許可IP（単一IP/CIDR、未入力＝制限なし）を設定できる。チームの入口はサイドバー「施設」のデジタルサイネージ（`digital_signage` モジュール有効時・ADMIN/DEPUTY_ADMIN）（CMP-261127-1814）。
 
 全APIプレフィックス: `/api/v1`
 
@@ -1015,6 +1021,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - レスポンス形式: `ApiResponse<T>`（単一）/ `PagedResponse<T>`（リスト+meta）/ `ErrorResponse`（error+fieldErrors）
 - スコープ付きリソース: `/teams/{teamId}/...` または `/organizations/{orgId}/...`
 - WebSocket: STOMP over SockJS（`/ws`）
+- サイネージWS（`/ws`・`/ws/signage`）: 端末capabilityはCONNECT専用header `X-Signage-Token` で提示し、tokenが許可する画面のemergency/updateだけを購読する。購読時と各配送時に失効・期限・画面/IPを再確認する（[F09.10](docs/features/F09.10_digital_signage.md#6-セキュリティ考慮事項)）。
 
 ### Phase 別 API 概要
 

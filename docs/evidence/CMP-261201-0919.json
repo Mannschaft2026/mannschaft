@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261201-0919",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5022,
+    "sha": "66bd51a8318dda531cf65a8bc53e2d0964dfc3d4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "G01",
+      "description": "付録Aのkernel・認可interfaceに許されない直接依存を検出し、返却待ちの既存S3境界を担当付きで診断する。未分類の宣言型を拒否する。",
+      "tests": [
+        {
+          "name": "kernel残置型・認可interfaceの直接依存拒否、S3担当付き診断、未分類の拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureTrialTest.java"
+        },
+        {
+          "name": "付録Aと補足分類を本番クラスへ適用",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G02",
+      "description": "互換ブリッジの正本アノテーション、承認済みFQCN、理由、撤去レーンを検査する。",
+      "tests": [
+        {
+          "name": "正本annotation・FQCN・理由・撤去レーンを要求",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureTrialTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G03",
+      "description": "裁可された50件の集合を使い、0件と上限以下を許容し、上限超過と対象のすり替えを拒否する。",
+      "tests": [
+        {
+          "name": "N−1、N、N＋1、すり替えと0件の試練",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureTrialTest.java"
+        },
+        {
+          "name": "裁可対象50件と実際のブリッジを検査",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G04",
+      "description": "暫定coreの五領域への追加、欠落、別名の混入を拒否する。",
+      "tests": [
+        {
+          "name": "暫定core固定5領域の漏れ・余分を拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureTrialTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G05",
+      "description": "Eを既存D-3・D-3Tの種別付きexact keyで照合し、未承認の違反を例外へ入れない。",
+      "tests": [
+        {
+          "name": "E台帳の重複・失効・別種別・未登録rawの試練",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureTrialTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G06",
+      "description": "EにはFで代替できない理由、見直し条件、実在するJUnit rollback試験を要求する。",
+      "tests": [
+        {
+          "name": "rollback根拠は同一test出力のJUnitメソッドだけを許す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureTrialTest.java"
+        },
+        {
+          "name": "E台帳のD-3/D-3T照合",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/L1GArchitectureGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G07",
+      "description": "推移実装のReliableEvent、API内のイベント型を発見し、永続イベントのrecordとoccurredAt契約を検査する。",
+      "tests": [
+        {
+          "name": "推移interface、API DomainEvent、非Event名の検出",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/DomainEventPayloadGuardConditionTest.java"
+        },
+        {
+          "name": "scopeとoccurredAtを必須にする",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/DomainEventPayloadGuardConditionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G08",
+      "description": "イベントのscopeと安全なscalarを検証し、自由記述・秘密値・不明型を拒否する。",
+      "tests": [
+        {
+          "name": "API通常classと継承field、UUID token、限定例外、tenant scopeの試練",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/DomainEventPayloadGuardConditionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G09",
+      "description": "正本のModuleEventListenerをAFTER_COMMITとして認め、明示したBEFORE_COMMITや同名の偽物を拒否する。",
+      "tests": [
+        {
+          "name": "本物のModuleEventListenerだけを許可し、偽物・別境界・明示BEFORE_COMMIT併記を拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/NotificationTransactionBoundaryGuardConditionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G10",
+      "description": "Modulithの収録集合を本番compiled classと照合し、明示bridgeの端点だけを除外して登録モジュールの依存違反・循環参加を検知する。",
+      "tests": [
+        {
+          "name": "収録漏れ、空モデル、OPEN、bridge残留の拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleModelCoverageTest.java"
+        },
+        {
+          "name": "発生元違反と完全SCC参加、別経路循環の検知",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleVerificationReportTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G11",
+      "description": "登録一覧を固定baseと固定HEADから比較し、登録済みmoduleの削除を拒否する。作業木との不一致や比較元取得失敗も拒否する。",
+      "tests": [
+        {
+          "name": "PR、merge_group、push、shallow、初期空、作業木の追加・削除の検証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleRegistrationListTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G12",
+      "description": "既存の独立JavaExecが本番モデルを一度生成し、診断保存後の登録済みモジュール違反をGradleの非0へ伝播させる。",
+      "tests": [
+        {
+          "name": "登録済み発生元の内部参照違反はレポート保存後に失敗する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleVerificationReportTest.java"
+        },
+        {
+          "name": "archTestと独立JavaExecの実行証跡",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46556659714"
+        }
+      ]
+    },
+    {
+      "id": "G13",
+      "description": "一覧異常・解析異常・診断保存失敗を区別し、登録違反時にも既存レポートを残す。",
+      "tests": [
+        {
+          "name": "書込失敗を握り潰さず、登録済み違反は診断保存後に失敗する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleVerificationReportTest.java"
+        },
+        {
+          "name": "比較元取得不能を初期空一覧にしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleRegistrationListTest.java"
+        }
+      ]
+    },
+    {
+      "id": "G14",
+      "description": "既存の凍結行とcommon例外、L1-G0、シャード配賦を維持し、番人を既存の専用実行経路へ配置する。",
+      "tests": [
+        {
+          "name": "8シャード割当、既存の凍結番人と独立JVMの証跡",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46556659714"
+        },
+        {
+          "name": "範囲の独立検分と変更ファイル",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5022"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46556659714
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5022"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "本番Java、DB、HTTP契約に変更がなく、追加対象はGradleとCIで実走する静的番人と検体である。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "利用者の画面、操作導線、提供するAPIの挙動を変更しない。"
+    }
+  },
+  "regressions": []
+}

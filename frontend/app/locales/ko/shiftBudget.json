@@ -33,8 +33,10 @@
         "categoryRequired": "비목 ID를 입력하세요",
         "periodStartRequired": "시작일을 입력하세요",
         "periodEndRequired": "종료일을 입력하세요",
-        "periodEndBeforeStart": "종료일은 시작일 이후여야 합니다"
+        "periodEndBeforeStart": "종료일은 시작일 이후여야 합니다",
+        "optionsLoading": "선택지를 불러오는 중입니다", "optionsError": "선택지를 불러오지 못했습니다", "retryOptions": "다시 시도", "organizationScope": "조직 전체", "projectScope": "프로젝트 범위", "organizationProjects": "조직 프로젝트", "teamProjects": "선택한 팀 프로젝트", "selectPlaceholder": "선택하세요", "noProject": "프로젝트 없음", "previousPage": "이전", "nextPage": "다음", "optionsRequired": "필수 선택지를 선택하세요", "noFiscalYears": "선택 가능한 회계연도가 없습니다", "noCategories": "이 회계연도에 선택 가능한 비용 항목이 없습니다", "noProjects": "조건에 맞는 프로젝트가 없습니다"
       },
+      "categoryType": { "INCOME": "수입", "EXPENSE": "지출" }, "optionStatus": { "ACTIVE": "진행 중", "COMPLETED": "완료", "ARCHIVED": "보관됨" }, "fiscalYearStatus": { "OPEN": "진행 중", "CLOSED": "마감" },
       "empty": "등록된 할당이 없습니다",
       "loadError": "할당 목록 불러오기 실패",
       "createSuccess": "할당을 생성했습니다",
@@ -74,6 +76,10 @@
       "acknowledgeConfirm": "이 경고（ID: {id}）를 승인합니다. 계속하시겠습니까?",
       "acknowledgeSuccess": "경고를 승인했습니다",
       "acknowledgeError": "경고 승인에 실패했습니다",
+      "alreadyAcknowledgedHeader": "이미 확인된 경고",
+      "alreadyAcknowledgedConfirm": "{name}님이 {time}에 이미 확인했습니다. 덮어쓰시겠습니까?",
+      "unknownAcknowledger": "다른 관리자",
+      "overwrite": "덮어쓰기",
       "loadError": "경고 목록 불러오기 실패",
       "empty": "경고가 없습니다"
     },
