@@ -6,6 +6,7 @@ import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAssignmentService;
 import com.mannschaft.app.parking.service.ParkingSettingsService;
+import com.mannschaft.app.parking.service.ParkingApplicationAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,6 +32,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class OrgParkingSpaceController {
 
     private final ParkingSpaceService spaceService;
+    private final ParkingApplicationAccessPolicy accessPolicy;
     private final ParkingAssignmentService assignmentService;
     private final ParkingSettingsService settingsService;
 
@@ -184,7 +186,10 @@ public class OrgParkingSpaceController {
     @GetMapping("/stats")
     @Operation(summary = "組織駐車場統計")
     public ResponseEntity<ApiResponse<ParkingStatsResponse>> getStats(@PathVariable Long organizationId) {
-        ParkingStatsResponse result = spaceService.getStats(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        // 統計は他人の申請件数を含むため ADMIN / MANAGE_PARKING 保有者のみ（F09.3）。判定は入口で行う（D-3T）
+        accessPolicy.requireManage(SCOPE_TYPE, organizationId, userId);
+        ParkingStatsResponse result = spaceService.getStats(SCOPE_TYPE, organizationId, userId);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
