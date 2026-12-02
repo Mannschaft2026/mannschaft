@@ -76,6 +76,9 @@ import java.util.concurrent.Executor;
 @Tag(name = "システム管理 - バッチ起動", description = "F10.X 第二陣 汎用バッチキック API")
 public class SystemAdminBatchController {
 
+    /** page の上限。page * size（size ≤ 100）が int の範囲を超えて JPA で 500 にならないための上限（1,000 万件超は遡れない）。 */
+    static final int MAX_PAGE = 100_000;
+
     private final BatchEndpointRegistry registry;
     private final BatchJobLogService batchJobLogService;
     private final AdminMapper adminMapper;
@@ -140,7 +143,7 @@ public class SystemAdminBatchController {
      * 指定バッチの実行履歴をページングで取得する（成功・失敗・実行中を含む。開始日時の新しい順）。
      *
      * <p>成功は通知しない方針（CMP-260910-1608）のため、成功の記録を遡る入口はここになる。
-     * page は 0 始まり、size は 1〜100（既定 20）。範囲外は 400。履歴が無ければ空配列で 200。</p>
+     * page は 0 始まりで 0〜100000、size は 1〜100（既定 20）。範囲外は 400。履歴が無ければ空配列で 200。</p>
      */
     @GetMapping("/{name}/history")
     @Operation(summary = "バッチ実行履歴取得")
@@ -151,7 +154,7 @@ public class SystemAdminBatchController {
             reason = "バッチの実行履歴は機能の有効状態に依存せず SYSTEM_ADMIN が失敗の原因や成功の記録を確認するため")
     public ResponseEntity<PagedResponse<BatchJobLogResponse>> getHistory(
             @PathVariable String name,
-            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         if (registry.find(name).isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();

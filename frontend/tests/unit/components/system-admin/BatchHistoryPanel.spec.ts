@@ -113,6 +113,25 @@ describe('components/system-admin/BatchHistoryPanel.vue', () => {
     spy.mockRestore()
   })
 
+  it('BH-006: 次ページの取得に失敗したら、再試行は失敗したページを取り直す（1ページ目に戻らない）', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    getHistory.mockResolvedValueOnce(pageOf([row(20, 'SUCCESS')], 0, 12, 2))
+    getHistory.mockRejectedValueOnce(new Error('network error'))
+    getHistory.mockResolvedValueOnce(pageOf([row(2, 'FAILED', 'old failure')], 1, 12, 2))
+    const wrapper = await mountSuspended(BatchHistoryPanel, { props: { batchName: 'sample' } })
+    await flush()
+
+    await wrapper.find('[data-testid="batch-history-next"]').trigger('click')
+    await flush()
+    expect(wrapper.find('[data-testid="batch-history-error"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="batch-history-retry"]').trigger('click')
+    await flush()
+    expect(getHistory).toHaveBeenLastCalledWith('sample', 1, 10)
+    expect(wrapper.text()).toContain('old failure')
+    spy.mockRestore()
+  })
+
   it('BH-005: 最初のページでは「前へ」、最後のページでは「次へ」が無効', async () => {
     getHistory.mockResolvedValue(pageOf([row(1, 'SUCCESS')], 0, 1, 1))
     const wrapper = await mountSuspended(BatchHistoryPanel, { props: { batchName: 'sample' } })

@@ -34,6 +34,10 @@ const detailDialogOpen = ref(false)
 const detailLoading = ref(false)
 const detailTarget = ref<BatchEndpointSummary | null>(null)
 const detailLog = ref<BatchJobLogResponse | null>(null)
+/** 直近状況（/status）の取得失敗。「履歴なし」とは区別して表示する。 */
+const detailStatusError = ref(false)
+/** 通知の遷移先 ?job=<名前> のうち、まだ詳細を開いていないもの。一覧取得に成功した時点で解決する。 */
+const pendingJob = ref<string | null>(null)
 
 interface StatusOption {
   label: string
@@ -69,6 +73,7 @@ async function load() {
   try {
     const res = await batchApi.listBatches()
     batches.value = res.data
+    await resolvePendingJob()
   } catch (e) {
     console.error('batches.vue: failed to load batches', e)
     notification.error(t('systemAdmin.batches.toast.loadFailed'))
@@ -123,17 +128,28 @@ function handleTriggerResult(
 async function openDetail(batch: BatchEndpointSummary) {
   detailTarget.value = batch
   detailLog.value = null
+  detailStatusError.value = false
   detailDialogOpen.value = true
   detailLoading.value = true
   try {
     const res = await batchApi.getStatus(batch.name)
     detailLog.value = res.data.lastJobLog
   } catch (e) {
+    detailStatusError.value = true
     console.error('batches.vue: getStatus failed', e)
     notification.error(t('systemAdmin.batches.toast.statusFailed'))
   } finally {
     detailLoading.value = false
   }
+}
+
+/** 未処理の ?job= があり、一覧にそのバッチが居れば詳細を開く（未登録名は何も開かない）。 */
+async function resolvePendingJob() {
+  const jobName = pendingJob.value
+  if (!jobName) return
+  pendingJob.value = null
+  const target = batches.value.find((b) => b.name === jobName)
+  if (target) await openDetail(target)
 }
 
 function closeDetail() {
@@ -176,13 +192,10 @@ function statusSeverity(status: string | null): 'success' | 'danger' | 'info' | 
 const route = useRoute()
 
 onMounted(async () => {
-  await load()
   const job = route.query.job
   const jobName = Array.isArray(job) ? job[0] : job
-  if (typeof jobName === 'string' && jobName.length > 0) {
-    const target = batches.value.find((b) => b.name === jobName)
-    if (target) await openDetail(target)
-  }
+  pendingJob.value = typeof jobName === 'string' && jobName.length > 0 ? jobName : null
+  await load()
 })
 </script>
 
@@ -352,7 +365,15 @@ onMounted(async () => {
           </p>
           <p class="mt-0.5 text-xs text-surface-400">{{ detailTarget.description }}</p>
         </div>
-        <div v-if="!detailLog" class="rounded border border-dashed border-surface-300 px-4 py-6 text-center text-sm text-surface-400 dark:border-surface-600">
+        <div
+          v-if="detailStatusError"
+          class="rounded border border-red-300 px-4 py-4 text-center text-sm text-red-600 dark:border-red-700 dark:text-red-400"
+          role="alert"
+          data-testid="batch-detail-status-error"
+        >
+          {{ t('systemAdmin.batches.toast.statusFailed') }}
+        </div>
+        <div v-else-if="!detailLog" class="rounded border border-dashed border-surface-300 px-4 py-6 text-center text-sm text-surface-400 dark:border-surface-600">
           {{ t('systemAdmin.batches.detail.noHistory') }}
         </div>
         <dl v-else class="grid grid-cols-2 gap-3 text-sm">

@@ -291,6 +291,10 @@ class SystemAdminBatchControllerTest {
         mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?size=0")).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?size=101")).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=-1")).andExpect(status().isBadRequest());
+        // page の上限（page * size が int を超えて JPA で 500 になるのを防ぐ）
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=100000&size=100")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=100001")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=2147483647&size=100")).andExpect(status().isBadRequest());
     }
 
     @Test

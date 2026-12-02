@@ -102,7 +102,7 @@ class SystemAdminBatchHistoryIT extends AbstractMySqlIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"?size=0", "?size=101", "?page=-1", "?size=-5"})
+    @ValueSource(strings = {"?size=0", "?size=101", "?page=-1", "?size=-5", "?page=100001", "?page=2147483647&size=100"})
     @DisplayName("size / page が範囲外なら 400（丸めない）")
     void 範囲外は400(String query) throws Exception {
         mvc.perform(get(URL + query, JOB).with(user("1").roles("SYSTEM_ADMIN")))

@@ -47,9 +47,13 @@ test.afterAll(async () => {
 const countOf = (type: string, name: string) =>
   Number(dbScalar(`select count(*) from notifications where user_id=${sysAdminId} and notification_type='${type}' and instr(title, '${name}') > 0`))
 
+// 今回の実行が履歴（batch_job_logs）に記録されたことの確認用（件数増加）
+const logCount = (name: string) => Number(dbScalar(`select count(*) from batch_job_logs where job_name='${name}'`))
+
 test('ADM-G7-1: 日次バッチを画面で実行 → 通知は増えず、実行履歴に成功が出る', async ({ browser }) => {
   const name = 'reservation-waitlist-cleanup'
   const before = countOf('BATCH_COMPLETED', name)
+  const logsBefore = logCount(name)
   const sys = await openSession(browser, SYSADMIN); sessions.push(sys.context)
   await gotoHydrated(sys.page, '/system-admin/batches')
   const btn = sys.page.locator('[data-test="run-sync-reservation-waitlist-cleanup"]')
@@ -62,7 +66,9 @@ test('ADM-G7-1: 日次バッチを画面で実行 → 通知は増えず、実�
   // 成功では通知が作られない（非同期の AFTER_COMMIT 配信が走り終わる猶予を置いてから 0 件増を確認する）
   await sys.page.waitForTimeout(8_000)
   expect(countOf('BATCH_COMPLETED', name), '成功では BATCH_COMPLETED 通知を作らない').toBe(before)
-  // 成功は実行履歴で見える
+  // 成功は実行履歴で見える（今回の実行が記録された＝件数が増え、最新行が成功）
+  expect(logCount(name), '今回の実行が batch_job_logs に記録される').toBeGreaterThan(logsBefore)
+  expect(dbScalar(`select status from batch_job_logs where job_name='${name}' order by started_at desc, id desc limit 1`)).toBe('SUCCESS')
   await sys.page.locator(`[data-test="detail-${name}"]`).click()
   await expect(sys.page.locator('[data-testid="batch-history-row"]').first()).toBeVisible({ timeout: 30_000 })
   await sys.page.screenshot({ path: 'test-results/g3457-adm-1-history.png', fullPage: true })
@@ -73,6 +79,7 @@ test('ADM-G7-2: 失敗するバッチを画面で実行 → 失敗通知が出�
   const name = 'ad-campaign-delivery'
   const title = `バッチ失敗: ${name}`
   const before = countOf('BATCH_FAILED', name)
+  const logsBefore = logCount(name)
   const sys = await openSession(browser, SYSADMIN); sessions.push(sys.context)
   await gotoHydrated(sys.page, '/system-admin/batches')
   const btn = sys.page.locator(`[data-test="run-sync-${name}"]`)
@@ -86,18 +93,22 @@ test('ADM-G7-2: 失敗するバッチを画面で実行 → 失敗通知が出�
   test.info().annotations.push({ type: 'observed', description: `${name} 手動実行 status=${r.status()}` })
   if (r.status() === 500) {
     await expect.poll(() => countOf('BATCH_FAILED', name), { timeout: 60_000, message: '失敗通知が作成される' }).toBeGreaterThan(before)
-    const seen = await expectNotificationOnScreen(sys.page, title, { shot: 'g3457-adm-2-sysadmin-notification', timeoutMs: 45_000 }).then(() => true, () => false)
-    console.log('[ADM-G7-2] 失敗通知が通知一覧の画面で見つかった=' + seen)
-    test.info().annotations.push({ type: 'observed', description: 'バッチ失敗通知の通知一覧画面での発見=' + seen })
+    // 通知の画面検出に失敗したらテストを失敗させる（握りつぶさない。失敗通知は HIGH で一覧の先頭付近に出る）
+    await expectNotificationOnScreen(sys.page, title, { shot: 'g3457-adm-2-sysadmin-notification', timeoutMs: 45_000 })
+    // 通知をクリックして遷移先（/system-admin/batches?job=<名前>）へ到達できる
+    await sys.page.getByText(title).first().click()
+    await expect(sys.page).toHaveURL(new RegExp(`/system-admin/batches\\?job=${name}`), { timeout: 30_000 })
+    expect(logCount(name), '今回の失敗が batch_job_logs に記録される').toBeGreaterThan(logsBefore)
     created.push(...notificationIdsSince(baseline, sysAdminId, 'BATCH_FAILED', { titleSuffixAscii: name }))
     // 通知の遷移先（/system-admin/batches?job=<名前>）が実在し、該当バッチの詳細（履歴に失敗）が開く
-    await gotoHydrated(sys.page, `/system-admin/batches?job=${name}`)
     await expect(sys.page.locator('[data-testid="batch-history-row"]').first()).toBeVisible({ timeout: 60_000 })
+    await expect(sys.page.locator('[data-testid="batch-history-row"]').first()).toContainText(/失敗|FAILED|Failed/)
     await sys.page.screenshot({ path: 'test-results/g3457-adm-2-notification-target.png', fullPage: true })
   } else {
     // 失敗を起こせない環境: 成功では通知が増えないこと・履歴に成功が出ることを確認し、失敗側は IT(BatchEventListenerTest 等)で担保済みとして報告する
     await sys.page.waitForTimeout(8_000)
     expect(countOf('BATCH_COMPLETED', name), '成功では通知を作らない').toBe(0)
+    expect(logCount(name), '今回の実行が batch_job_logs に記録される').toBeGreaterThan(logsBefore)
     created.push(...notificationIdsSince(baseline, sysAdminId, 'BATCH_COMPLETED', { titleSuffixAscii: name }))
   }
 })

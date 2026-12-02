@@ -20,12 +20,15 @@ const rows = ref<BatchJobLogResponse[]>([])
 const page = ref(0)
 const total = ref(0)
 const totalPages = ref(0)
+/** 直近に取得しようとしたページ。失敗後の再試行は、表示中のページではなくこのページを取り直す。 */
+const requestedPage = ref(0)
 
 /** 古い応答が新しい応答を上書きしないよう、リクエストの世代を持つ。 */
 let generation = 0
 
 async function load(targetPage: number) {
   const current = ++generation
+  requestedPage.value = targetPage
   loading.value = true
   loadError.value = null
   try {
@@ -93,7 +96,7 @@ watch(() => props.batchName, () => load(0), { immediate: true })
         size="small"
         severity="secondary"
         data-testid="batch-history-retry"
-        @click="load(page)"
+        @click="load(requestedPage)"
       />
     </div>
 
