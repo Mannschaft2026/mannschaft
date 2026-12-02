@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toLocalDateString } from '~/utils/localDate'
+import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 import { z } from 'zod'
 import type { FormFieldResponse, FormTemplateResponse, SubmissionValueRequest } from '~/types/form'
 
@@ -120,7 +120,7 @@ watch(
             fieldValues.value[val.fieldKey] = {
               textValue: val.textValue ?? '',
               numberValue: val.numberValue ?? null,
-              dateValue: val.dateValue ? new Date(val.dateValue) : null,
+              dateValue: parseDatePickerDate(val.dateValue),
             }
           }
         }
