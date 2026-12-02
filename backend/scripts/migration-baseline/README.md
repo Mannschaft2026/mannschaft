@@ -1,7 +1,9 @@
 # migration ベースライン集約: 生成・同値性検証スクリプト
 
-CMP-261201-2347 の試練。本番 DB 未作成の今のうちに、Flyway の旧 V（1259 本）を 1 本のベースライン V へ集約するための**生成物と検証の仕組み**。
-このディレクトリのスクリプトは `db/migration` を一切変更しない。旧 V の撤去・番人改修は凍結の御裁可後に別途行う。
+CMP-261201-2347。Flyway の旧 V（約 1260 本）の全適用結果を、Flyway の **baseline migration（`B` プレフィックス）1 本**
+`backend/src/main/resources/db/migration-baseline/B{基準版}__baseline.sql` にまとめるための**生成と同値性検証の仕組み**。
+**旧 V は削除しない**（マスター裁可 2026-12-01）。空 DB では B が旧 V を代替して構築が約 2 分半 → 約 20 秒になり、履歴のある DB では B は無視される。
+このディレクトリのスクリプトは `db/migration`・`db/migration-baseline` を変更しない（生成物は `backend/build/migration-baseline/`）。置き換えは下記「再生成手順」で手で行う。
 
 ## 前提
 
@@ -11,7 +13,7 @@ Docker（デーモン起動済み）、bash、python3（標準ライブラリの
 
 ```bash
 cd backend
-scripts/migration-baseline/run-all.sh          # 通し（約 5 分）。--keep で検証用コンテナを残す
+BASELINE_PREFIX=B BASELINE_VERSION=<基準 SHA の最大版> scripts/migration-baseline/run-all.sh   # 通し（約 5 分）。--keep で検証用コンテナを残す
 ```
 
 個別実行（`OUT_DIR` 既定 `backend/build/migration-baseline/`、`.gitignore` 済み）:
@@ -20,11 +22,11 @@ scripts/migration-baseline/run-all.sh          # 通し（約 5 分）。--keep 
 |---|---|
 | `01-apply-old.sh` | `mysql:8.0` を起動し、旧 V 全部＋`R__` を Flyway で fresh 適用（所要 `time-old.txt`） |
 | `02-generate-baseline.sh` | 旧適用済み DB から `V0.0__baseline.sql`（既定名）を生成 |
-| `03-apply-baseline.sh` | ベースライン＋`R__` だけを fresh な MySQL に Flyway で適用（所要 `time-new.txt`） |
+| `03-apply-baseline.sh` | ベースライン（`B`/`V` どちらでも）＋`R__` だけを fresh な MySQL に Flyway CLI で適用（所要 `time-new.txt`） |
 | `04-verify-equivalence.sh` | 旧 DB と新 DB を diff。差分 0 なら exit 0、あれば `verify/*.diff` を出して exit 1 |
 | `extract_seed_tables.py` / `dump_rows.py` / `infoschema.sql` / `lib.sh` | 部品 |
 
-環境変数: `BASELINE_VERSION`（既定 `0.0`。最終版名は凍結時に決める）、`BASE_SHA`（既定は HEAD。ヘッダに記録）、`MIG_DIR`、`OUT_DIR`、`FLYWAY_IMAGE`、`MYSQL_IMAGE`。
+環境変数: `BASELINE_PREFIX`（既定 `V`＝単独適用の検証用。実際に使う生成物は `B`）、`BASELINE_VERSION`（既定 `0.0`。実運用は基準 SHA の `db/migration` の最大版と同じ値）、`BASE_SHA`（既定は HEAD。ヘッダに記録）、`MIG_DIR`、`OUT_DIR`、`FLYWAY_IMAGE`、`MYSQL_IMAGE`。
 
 ## 再現条件（テスト・本番と揃えたもの）
 
@@ -52,28 +54,29 @@ scripts/migration-baseline/run-all.sh          # 通し（約 5 分）。--keep 
 
 検証器自体の健全性は、新 DB に意図的な差分（表コメント変更・seed 行削除）を入れて差分検出されることを確認済み。
 
-## 基準 SHA の決め方（案）
+## 再生成手順
 
-ベースラインは「その時点の main の `db/migration` 全適用結果」なので、凍結後に main へ入った V は含まれない。
+再生成は**必須ではない**（古い B は壊れず、基準以降の V は空 DB でも B の後に通常適用される）。空 DB の構築が気になる程度に V が溜まったら行う。
 
-1. 凍結宣言（migration を追加する PR の merge を止める）を出す。
-2. 凍結時点の main HEAD を `BASE_SHA` とし、その checkout で `BASE_SHA=$(git rev-parse HEAD) run-all.sh` を実行する。
-3. 生成物のヘッダに `BASE_SHA` が入る。ベースラインの版名は「基準 SHA 時点の最大 major を上回る値」を `BASELINE_VERSION` で指定する。
+1. origin/main の最新を checkout する（作業は worktree + PR）。`db/migration` の最大版を確認する:
+   `ls backend/src/main/resources/db/migration | grep ^V | sort -V | tail -1`（例: `V276.20261201041636__...` → 版 `276.20261201041636`）。
+2. `cd backend && BASELINE_PREFIX=B BASELINE_VERSION=276.20261201041636 BASE_SHA=$(git rev-parse HEAD) scripts/migration-baseline/run-all.sh` が差分 0（exit 0）で終わること。
+3. 生成物 `backend/build/migration-baseline/B<版>__baseline.sql` を `db/migration-baseline/` へコピーし、旧 B を `git rm`（B は常に 1 本。`FlywayBaselineEquivalenceTest` が 1 本であることを確認する）。
+4. `FlywayBaselineEquivalenceTest` を実行して緑を確認する（`cd backend && ./gradlew test --tests '*FlywayBaselineEquivalenceTest'`）。
 
-## 凍結時の段取り案
+版名を基準 SHA の最大版と同じにする理由: その V 自身は B に含まれるので Flyway が重複適用せず（B の版以下は飛ばす）、より新しい V だけが B の後に適用される。
 
-1. 凍結宣言。open PR のうち migration を含むものを洗い出し、基準 SHA 確定前に merge するか、集約後に新ベースライン上へ作り直す。
-2. 基準 SHA で `run-all.sh` を実行し、差分 0 を確認する。
-3. 同一 PR で、旧 V 全撤去（`rollback/` 配下含む）、ベースライン V 追加、`R__` 存続、migration 番人テスト（`FlywayTimestampNamingGuardTest`、`MigrationCollationDeclarationGuardTest` 等 V の個別ファイルを前提とするもの）の改修、ER 図再生成、`backend/.claudecode.md` §18 と README の更新を行う。
-4. 開発 DB は作り直し（`docker compose down -v` で `mysql-data` を破棄）。本番 DB は未作成。
-5. CI（backend の migration 再生テスト）が新ベースラインで緑になることを確認して merge。凍結解除。
+## B の挙動（実測: Flyway 11.7.2・Spring Boot 組込み・`out-of-order: true`・MySQL 8.0）
 
-### B プレフィックスについて
-
-Flyway 11.7.2 の OSS CLI では `B<version>__*.sql` のベースライン migration が動作することを実測した（空 DB では B 以下の V を飛ばして B と以降の V のみ適用、`baselineMigrationPrefix` 既定は `B`）。
-採るなら旧 V を残したまま B を足す案も可能だが、今回の方針（旧 V 全撤去）では不要。アプリ組込み（Spring Boot）側の挙動は同一 `flyway-core` jar だが、未検証。
+| 状況 | 結果 |
+|---|---|
+| 空 DB（B + 旧 V + `R__` + より新しい V） | B（履歴の type は `SQL_BASELINE`）→ より新しい V → `R__`。旧 V は適用されない。約 23 秒（旧 V 全適用は約 146 秒） |
+| 履歴ありの DB（旧 V 全適用済み）に B を足す | validate 失敗なし。B は無視、何も再適用されない。その後の新しい V は通常適用 |
+| 途中まで適用済みの DB（例: V230 まで）に B を足す | B は無視。残りの旧 V（V230 以降）が通常適用される |
+| 空 DB で B と同じ版・より古い版を `target` に指定 | **B が適用される**（`target(100.001)` でも B を適用。B 以下の最新を選ぶ仕様ではなかった）。このため B は `db/migration` と別ディレクトリに置き、`target` で旧版を作る既存テストの `classpath:db/migration` に入れない |
 
 ## 注意
 
-- 生成物（`V*__baseline.sql`）はコミットしない（基準 SHA が凍結時に決まるため）。
+- 生成物の B は**手編集しない**（再生成で置き換える）。`backend/build/migration-baseline/` 配下の生成物は `.gitignore` 済み。
 - seed 内の `created_at` 等は旧適用時刻の値が入る（同値性検証ではマスク）。
+- 空 DB で B を適用すると、B が作った表・seed の上に `R__` が再実行されるが、`R__` は冪等（同値性検証で差分 0 を確認済み）。

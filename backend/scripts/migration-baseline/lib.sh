@@ -19,7 +19,8 @@ OLD_CT="${OLD_CT:-mb-old}"
 NEW_CT="${NEW_CT:-mb-new}"
 # ベースラインの Flyway 版名（最終決定は凍結時。ここは検証用の仮値）
 BASELINE_VERSION="${BASELINE_VERSION:-0.0}"
-BASELINE_FILE_NAME="V${BASELINE_VERSION}__baseline.sql"
+BASELINE_PREFIX="${BASELINE_PREFIX:-V}"   # V=単独適用の検証用 / B=Flyway baseline migration（旧 V を残す方式）
+BASELINE_FILE_NAME="${BASELINE_PREFIX}${BASELINE_VERSION}__baseline.sql"
 # seed 対象から常に除外する表（一時表・検証残骸・Flyway 履歴）
 SEED_EXCLUDE_REGEX='^(flyway_schema_history|collation_precheck_findings|tmp_.*)$'
 

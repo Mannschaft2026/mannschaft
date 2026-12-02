@@ -153,3 +153,14 @@ UPDATE teams SET updated_at = UTC_TIMESTAMP() WHERE id = 1;
   チェックサム不一致で全環境の起動を止める。実測でずれは 0 秒であり是正の必要も無い（CMP-260912-2258）。
 
 ---
+
+### ベースライン migration（B）の位置づけ（CMP-261201-2347）
+
+約 1260 本の旧 V を空 DB へ全適用すると約 2 分半かかる。そこで旧 V の全適用結果（スキーマ＋seed 表）を Flyway の baseline migration として 1 本にまとめ、`backend/src/main/resources/db/migration-baseline/B{基準版}__baseline.sql` に置いている。
+
+- **旧 V は削除しない**。Flyway の baseline migration は、空 DB には「B の版以下の V を飛ばして B だけ適用」し、履歴のある DB では無視する（実測: Flyway 11.7.2・アプリ組込み・`out-of-order: true`）。したがって既存の開発 DB・履歴ありの DB は何も再適用されず、作り直しも要らない。
+- **版名**: 基準 SHA の `db/migration` の最大版と同じ版にする（例: 最大が `V276.20261201041636` なら `B276.20261201041636__baseline.sql`）。同じ版にすると、その V 自身も B に含まれて重複適用されず、より新しい V だけが B の後に適用される。
+- **B は `db/migration` に置かない**。空 DB で `.target(旧版)` を指定しても Flyway は B を適用してしまう（実測）ため、旧版スキーマを `target` で作る既存テスト（`FlywayExistingData*MigrationTest` 等、`locations=classpath:db/migration`）を壊さないよう別ディレクトリにしている。`application.yml` の `spring.flyway.locations` は `classpath:db/migration,classpath:db/migration-baseline`。V ファイルを走査する番人（命名・時刻関数・主キー・クロスドメイン FK など）も B を見ない。CI の変更検知（`migration-sensitive-paths.regex` など）は B のディレクトリも対象にしてある。
+- **新しい V を足すときは B に触れない**。B の版より新しい V は空 DB でも履歴あり DB でも通常どおり適用される。**B の版以下の旧 V を編集してはならない**（元々チェックサム不一致で禁止。B は旧 V の結果を写したもので、同値性を番人 `FlywayBaselineEquivalenceTest`〔旧 V 全適用 DB と B 経由 DB のスキーマ・行数を比較〕が守る）。
+- **再生成の頻度**: 必須ではない。B が古くても壊れず、基準以降の V が空 DB で通常適用されるだけ。空 DB の構築時間が気になる程度に V が溜まったら、基準 SHA を上げて再生成する。再生成は main 上の `db/migration` に対して `BASELINE_PREFIX=B BASELINE_VERSION=<最大版> backend/scripts/migration-baseline/run-all.sh` を実行し（同値性検証が差分 0 で終わること）、生成物を `db/migration-baseline/` の旧 B と入れ替える（B は常に 1 本）。**版が変わった B と履歴ありの DB**: 履歴ありの DB は B を無視するだけなので影響しない。
+- **注意（テストの意味）**: 既存の `FlywayFromScratchMigrationTest` は旧 V の全適用を検証し続ける（B を経由しない）。B 経由の起動は `FlywayBaselineEquivalenceTest` が検証する。
