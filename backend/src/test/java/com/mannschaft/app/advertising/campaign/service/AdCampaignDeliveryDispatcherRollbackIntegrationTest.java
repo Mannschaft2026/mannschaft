@@ -96,6 +96,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     private JdbcTemplate jdbc;
     private AdCampaignDeliveryDispatcher dispatcher;
     private AdFrequencyCapService frequencyCapService;
+    private AdFrequencyCapConfig frequencyCapConfig;
     private AdMessagingCampaign campaign;
     private Long deniedUserId;
     private Long allowedUserId;
@@ -237,6 +238,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     @DisplayName("D3: 先行ANNOUNCEMENT成功後のBANNER予約commit失敗はclaimと枠を保持し再送しない")
     void D3_先行成功後のBANNER予約commit失敗は補償対象にしない() {
         LocalDate weekStart = frequencyCapService.currentWeekStart(TOKYO);
+        frequencyCapConfig.setWeeklyPerAdvertiser(2);
         deniedPreference.setAcceptBannerAds(true);
         preferenceRepository.saveAndFlush(deniedPreference);
         channelRepository.saveAndFlush(AdMessagingCampaignChannel.builder()
@@ -261,6 +263,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     @DisplayName("D3: 同一campaign/userの並行dispatcherはBANNER予約・claim・FreqCapを各1件に保つ")
     void D3_同一受信者の並行dispatcherは重複予約しない() throws Exception {
         LocalDate weekStart = frequencyCapService.currentWeekStart(TOKYO);
+        frequencyCapConfig.setWeeklyPerAdvertiser(2);
         deniedPreference.setAcceptBannerAds(true);
         preferenceRepository.saveAndFlush(deniedPreference);
         var start = new CyclicBarrier(2);
@@ -275,7 +278,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
                 return dispatcher.deliverForUser(campaign, deniedUserId);
             });
             assertThat(List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)))
-                    .contains(AdDeliveryOutcome.DELIVERED);
+                    .containsExactlyInAnyOrder(AdDeliveryOutcome.DELIVERED, AdDeliveryOutcome.SKIPPED_ALREADY_CLAIMED);
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
@@ -309,8 +312,9 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
         local.registerBean(PlatformTransactionManager.class, () -> transactionManager);
         local.registerBean(UserAdPreferenceService.class,
                 () -> new UserAdPreferenceService(preferenceRepository, objectMapper));
+        frequencyCapConfig = new AdFrequencyCapConfig();
         local.registerBean(AdFrequencyCapService.class,
-                () -> new AdFrequencyCapService(valkeyTemplate, userRepository, new AdFrequencyCapConfig(), Clock.systemUTC()));
+                () -> new AdFrequencyCapService(valkeyTemplate, userRepository, frequencyCapConfig, Clock.systemUTC()));
         local.registerBean(AdCampaignDeliveryClaimService.class,
                 () -> new AdCampaignDeliveryClaimService(claimRepository));
         local.registerBean(AdBannerChannelService.class, () -> new AdBannerChannelService(bannerDeliveryRepository));
