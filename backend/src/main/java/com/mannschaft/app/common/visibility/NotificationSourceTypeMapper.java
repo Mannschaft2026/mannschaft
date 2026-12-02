@@ -53,6 +53,8 @@ public final class NotificationSourceTypeMapper {
         // F04 / F05 — 募集 / アンケート / 大会
         Map.entry("RECRUITMENT_LISTING", ReferenceType.RECRUITMENT_LISTING),
         Map.entry("RECRUITMENT", ReferenceType.RECRUITMENT_LISTING),
+        Map.entry("RECRUITMENT_WAIVER_RESULT", ReferenceType.RECRUITMENT_WAIVER_RESULT),
+        Map.entry("RECRUITMENT_WAIVER_REPEAT_ALERT", ReferenceType.RECRUITMENT_WAIVER_REPEAT_ALERT),
         Map.entry("SURVEY", ReferenceType.SURVEY),
         Map.entry("TOURNAMENT", ReferenceType.TOURNAMENT),
 

@@ -9,6 +9,7 @@ import com.mannschaft.app.auth.dto.WebAuthnCredentialResponse;
 import com.mannschaft.app.auth.dto.WebAuthnLoginBeginResponse;
 import com.mannschaft.app.auth.dto.WebAuthnLoginCompleteRequest;
 import com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse;
+import com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginRequest;
 import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteRequest;
 import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse;
 import com.mannschaft.app.auth.dto.WebAuthnRegisterBeginResponse;
@@ -202,9 +203,17 @@ public class AuthWebAuthnController {
     @PostMapping("/reauthenticate-begin")
     @Operation(summary = "WebAuthn 再認証開始（提示モード追加保護用）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "チャレンジ生成成功")
-    public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginReauthenticate() {
+    public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginReauthenticate(
+            @Valid @RequestBody(required = false) WebAuthnReauthenticateBeginRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(authWebAuthnService.beginReauthenticate(userId));
+        return ResponseEntity.ok(authWebAuthnService.beginReauthenticate(
+                userId, SecurityUtils.getCurrentSessionHash(),
+                req == null ? com.mannschaft.app.auth.ReauthPurpose.POINTCARD_PRESENT : req.getPurpose()));
+    }
+
+    /** 既存の F18 クライアント（本文なし）との直接呼出し互換。 */
+    public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginReauthenticate() {
+        return beginReauthenticate(null);
     }
 
     /**
@@ -227,7 +236,8 @@ public class AuthWebAuthnController {
     public ResponseEntity<ApiResponse<WebAuthnReauthenticateCompleteResponse>> completeReauthenticate(
             @Valid @RequestBody WebAuthnReauthenticateCompleteRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(authWebAuthnService.completeReauthenticate(userId, req));
+        return ResponseEntity.ok(authWebAuthnService.completeReauthenticate(
+                userId, SecurityUtils.getCurrentSessionHash(), req));
     }
 
     /**

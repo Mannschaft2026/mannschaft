@@ -21,14 +21,11 @@
   "components/public/PublicPostCommentSection.vue": {
     "'SYSTEM_ADMIN'#-": 1
   },
-  "components/shift/ShiftDetailTabs.vue": {
-    "'SYSTEM_ADMIN'#-": 1
-  },
   "composables/useAdminScopeGuard.ts": {
     "SYSTEM_ADMIN:#-": 1
   },
   "composables/useLoginSession.ts": {
-    "isSystemAdmin#armProactiveRefresh": 1
+    "isSystemAdmin#useLoginSession": 1
   },
   "composables/useLoyaltyStaffAccess.ts": {
     "'SYSTEM_ADMIN'#useLoyaltyStaffAccess": 1,
@@ -63,21 +60,6 @@
     "'SYSTEM_ADMIN'#-": 1
   },
   "pages/organizations/[slug]/admin/point-cards/stamp.vue": {
-    "'SYSTEM_ADMIN'#-": 1
-  },
-  "pages/shift/[id]/edit.vue": {
-    "'SYSTEM_ADMIN'#scheduleId": 1
-  },
-  "pages/shift/[id]/index.vue": {
-    "'SYSTEM_ADMIN'#schedule": 1
-  },
-  "pages/shift/[id]/requests.vue": {
-    "'SYSTEM_ADMIN'#schedule": 1
-  },
-  "pages/shift/[id]/work-constraints.vue": {
-    "'SYSTEM_ADMIN'#schedule": 1
-  },
-  "pages/shift/index.vue": {
     "'SYSTEM_ADMIN'#-": 1
   },
   "stores/featureFlags.ts": {

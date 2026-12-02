@@ -38,7 +38,6 @@ describe('欠席理由の選択肢', () => {
       props: {
         periodNumber: 1,
         date: '2026-09-30',
-        candidates: [],
         entries: [
           { studentUserId: 1, displayName: '1', status: 'ABSENT', dailyStatus: 'ATTENDING' },
           { studentUserId: 2, displayName: '2', status: 'PARTIAL', dailyStatus: 'ATTENDING' },
@@ -54,7 +53,6 @@ describe('欠席理由の選択肢', () => {
       props: {
         periodNumber: 1,
         date: '2026-09-30',
-        candidates: [],
         entries: [
           { studentUserId: 1, displayName: '1', status: 'UNDECIDED', dailyStatus: 'ATTENDING' },
         ],
@@ -66,6 +64,20 @@ describe('欠席理由の選択肢', () => {
     const entries = emitted![0]![0] as Array<Record<string, unknown>>
     expect(entries[0]!.status).toBe('ABSENT')
     expect('absenceReason' in entries[0]!).toBe(false)
+  })
+
+  it('DailyRollCallSheet: 未記録の候補だけに未記録ラベルを表示する', async () => {
+    const wrapper = await mountSuspended(DailyRollCallSheet, {
+      props: {
+        date: '2026-09-30',
+        entries: [
+          { studentUserId: 1, displayName: '未記録', status: 'UNDECIDED', unrecorded: true },
+          { studentUserId: 2, displayName: '保存済み', status: 'UNDECIDED', unrecorded: false },
+        ],
+      },
+    })
+    expect(wrapper.find('[data-testid="roll-call-row-1-unrecorded"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="roll-call-row-2-unrecorded"]').exists()).toBe(false)
   })
 
   it('FamilyAbsenceNoticeForm: 提出中は提出ボタンが disabled になる', async () => {
