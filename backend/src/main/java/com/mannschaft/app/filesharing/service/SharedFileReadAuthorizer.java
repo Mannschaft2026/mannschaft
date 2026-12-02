@@ -37,7 +37,8 @@ public class SharedFileReadAuthorizer {
         SharedFileEntity file = fileRepository.findById(fileId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
         SharedFolderEntity folder = folderRepository.findById(file.getFolderId())
-                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND));
+                // 親フォルダが論理削除済みでもファイル不在と同一の応答にする（存在の区別を作らない。認可基盤規約 §存在秘匿）。
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
         folderAccessGuard.authorizeFileView(folder, file, userId);
     }
 }

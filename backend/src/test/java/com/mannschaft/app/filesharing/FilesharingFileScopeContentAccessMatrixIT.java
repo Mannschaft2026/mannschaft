@@ -7,6 +7,21 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
+import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
+import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
+import com.mannschaft.app.filesharing.entity.SharedFileVersionEntity;
+import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
+import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
+import java.time.Duration;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -25,6 +40,60 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("V-0159-11-2: ファイル共有（ファイル詳細・DL URL 発行）の閲覧上限 Matrix（AC-0159-11）")
 class FilesharingFileScopeContentAccessMatrixIT extends AbstractFilesharingScopeContentMatrixIT {
+
+    /** 外部ストレージの署名だけを模擬する（認可・ACL 照合は実物を通す）。 */
+    @MockitoBean
+    private R2StorageService storageService;
+    @Autowired
+    private SharedFileVersionRepository versionRepository;
+    @Autowired
+    private StorageAclService storageAclService;
+    @Autowired
+    private PlatformTransactionManager downloadTxManager;
+
+    /** 対象ファイルに現行バージョンと保存 ACL を用意する（許可側で実際に URL が発行される状態にする）。 */
+    private void prepareDownloadable() {
+        given(storageService.generateDownloadUrl(any(), any()))
+                .willAnswer(inv -> "https://storage.test.invalid/download/" + inv.getArgument(0));
+        Long owner = fixture.user(Actor.ADMIN);
+        String fileKey = "c59/prd1/" + folderId + "/secret.txt";
+        new TransactionTemplate(downloadTxManager).executeWithoutResult(t -> {
+            SharedFileVersionEntity version = versionRepository.save(SharedFileVersionEntity.builder()
+                    .fileId(fileId).versionNumber(1).fileKey(fileKey).fileSize(10L)
+                    .contentType("text/plain").uploadedBy(owner).build());
+            StorageAclScope scope = StorageAclScope.team(fixture.teamId);
+            StorageAclContentReference parent = new StorageAclContentReference("SHARED_FOLDER", folderId.toString());
+            storageAclService.registerPending(fileKey, owner, scope, "text/plain", Duration.ofMinutes(15), parent);
+            storageAclService.claimPending(fileKey, owner, scope, parent,
+                    new StorageAclAttachmentBinding("SHARED_FILE_VERSION", version.getId().toString()));
+        });
+    }
+
+    @Test
+    @DisplayName("V-0159-11-4: 許可側（正規メンバー・管理者）にはダウンロード URL が返る（回帰）")
+    void 正規メンバーにはダウンロードURLが返る() throws Exception {
+        prepareDownloadable();
+        Route route = new Route("R-filesharing-dl", "GET", "/api/v1/files/{fileId}/download-url",
+                Map.of("fileId", "@file"), Map.of());
+        for (Actor actor : List.of(Actor.ADMIN, Actor.MEMBER)) {
+            Response actual = perform(route, actor);
+            assertThat(actual.status()).as("%s は 200: %s", actor, actual).isEqualTo(200);
+            assertThat(actual.body()).as("%s の応答に downloadUrl が含まれる", actor).contains("downloadUrl");
+        }
+    }
+
+    @Test
+    @DisplayName("V-0159-11-5: 公開チーム（SUPPORTERS_AND_ABOVE）の在籍サポーターにはダウンロード URL が返る（回帰）")
+    void 公開チームのサポーターにはダウンロードURLが返る() throws Exception {
+        prepareDownloadable();
+        new TransactionTemplate(downloadTxManager).executeWithoutResult(t ->
+                ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
+        Route route = new Route("R-filesharing-dl", "GET", "/api/v1/files/{fileId}/download-url",
+                Map.of("fileId", "@file"), Map.of());
+        Response actual = perform(route, Actor.SUPPORTER);
+        assertThat(actual.status()).as("公開チームのサポーターは 200: %s", actual).isEqualTo(200);
+        assertThat(actual.body()).contains("downloadUrl");
+    }
 
     @Override
     protected Path matrixFile() {

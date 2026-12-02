@@ -174,7 +174,8 @@ public class BulletinReadStatusService {
             // （BulletinTournamentScopeAccessGuard#checkListView・存在秘匿つき・D-3T。CMP-261116-0726）。
             threadIds = threadRepository.findIdsByScopeTypeAndScopeId(scopeType, scopeId);
         } else {
-            accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
+            // 件数（未読だった件数）を返す書き込みは中身の存在を漏らすため、閲覧の門を通す（F00 §20.3・CMP-261124-0159）。
+            accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
             threadIds = threadRepository.findIdsByScopeTypeAndScopeId(scopeType, scopeId);
         }
         if (threadIds.isEmpty()) {

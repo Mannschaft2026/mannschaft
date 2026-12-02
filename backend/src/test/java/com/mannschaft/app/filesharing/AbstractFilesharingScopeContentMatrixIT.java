@@ -49,6 +49,8 @@ abstract class AbstractFilesharingScopeContentMatrixIT extends AbstractScopeCont
             return;
         }
         new TransactionTemplate(filesTransactionManager).executeWithoutResult(t -> {
+            em.createNativeQuery("DELETE FROM shared_file_versions WHERE file_id = :id").setParameter("id", fileId)
+                    .executeUpdate();
             em.createNativeQuery("DELETE FROM shared_files WHERE folder_id = :id").setParameter("id", folderId)
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM shared_folders WHERE team_id = :id").setParameter("id", fixture.teamId)
