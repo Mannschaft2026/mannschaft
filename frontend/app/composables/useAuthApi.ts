@@ -31,6 +31,9 @@ export interface MfaValidateRequest {
   code: string
 }
 
+/** WebAuthn 再認証の用途。challenge と検証済み結果に束縛する。 */
+export type ReauthPurpose = 'POINTCARD_PRESENT' | 'SUPPORT_ACCESS_GRANT'
+
 export function useAuthApi() {
   const api = useApi()
 
@@ -151,10 +154,10 @@ export function useAuthApi() {
    * チャレンジを記録し、完了 API で「再認証済みフラグ」を立てる。
    * 既存の {@code beginWebAuthnLogin} と異なり email パラメータを取らない。
    */
-  async function beginWebAuthnReauthenticate() {
+  async function beginWebAuthnReauthenticate(purpose: ReauthPurpose = 'POINTCARD_PRESENT') {
     return api<{ data: WebAuthnReauthenticateBeginResponse }>(
       '/api/v1/auth/webauthn/reauthenticate-begin',
-      { method: 'POST' },
+      { method: 'POST', body: { purpose } },
     )
   }
 

@@ -26,7 +26,7 @@ export function usePasskeyReauthAssertion() {
 
   async function getAssertionJson(): Promise<string | null> {
     if (!supported()) throw new PasskeyReauthUnsupportedError()
-    const { data: begin } = await beginWebAuthnReauthenticate()
+    const { data: begin } = await beginWebAuthnReauthenticate('SUPPORT_ACCESS_GRANT')
     let credential: Credential | null
     try {
       credential = await navigator.credentials.get({

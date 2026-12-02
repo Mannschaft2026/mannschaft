@@ -155,8 +155,17 @@
         "submit_failed": "メンバー表の提出に失敗しました",
         "apply_template_failed": "テンプレの適用に失敗しました",
         "load_all_failed": "メンバー表一覧の取得に失敗しました",
-        "update_deadline_failed": "提出締切の更新に失敗しました"
-      }
+        "update_deadline_failed": "提出締切の更新に失敗しました",
+        "TOUR_063": "同じ選手が重複して登録されています",
+        "TOUR_064": "この試合に既に登録されている選手が含まれています"
+      },
+      "templates_unavailable": "テンプレを利用できません。チームの所属組織を確認できないため、メンバーは手動で入力してください",
+      "templates_load_failed": "テンプレの取得に失敗しました。メンバーは手動で入力できます",
+      "unknown_user": "不明なユーザー",
+      "no_candidates": "追加できるメンバーがいません",
+      "candidates_load_failed": "選手の候補を取得できませんでした。時間をおいて再度お試しください",
+      "skipped_players": "{count}名の選手は、チームの正式メンバーでない、または相手チームが登録済みのため追加しませんでした",
+      "unknown_rows_notice": "不明なユーザーの行を削除してください。削除するまで提出できません"
     },
     "communication": {
       "title": "連絡スペース",

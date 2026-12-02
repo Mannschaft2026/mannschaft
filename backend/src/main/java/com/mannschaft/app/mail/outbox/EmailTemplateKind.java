@@ -83,6 +83,18 @@ public enum EmailTemplateKind {
     /** 柱②-2: SYSTEM_ADMIN による販促プロビジョニング招待メール (raw token 含む) */
     PROVISIONING_ADMIN_INVITE,
 
+    // 保護者同意系 (F01.9。auth が subject/body を組み立てて payloadVars に詰めるスルー方式。CMP-261123-1124)
+    /** 保護者への同意依頼（承認画面へのリンク含む。raw token 含む） */
+    PARENTAL_CONSENT_INVITATION,
+    /** 子への「保護者が同意した」通知 */
+    PARENTAL_CONSENT_APPROVED,
+    /** 子への「保護者が同意を拒否した」通知 */
+    PARENTAL_CONSENT_REJECTED,
+    /** 子への「同意が得られず期限切れでアカウントを削除した」通知 */
+    PARENTAL_CONSENT_EXPIRED_ACCOUNT_DELETED,
+    /** 子への「成人到達により保護者との連携を自動解除した」通知 */
+    PARENTAL_CONSENT_RELEASED,
+
     // サポート閲覧系 (F10.9・スルー方式)
     /** F10.9 本人・保護者へのサポート閲覧の依頼・閲覧開始の通知（安全上必須。理由はプレーンテキスト・リンクは設定画面のみ） */
     SUPPORT_ACCESS_NOTICE

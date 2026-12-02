@@ -6,6 +6,7 @@ import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteRequest;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.supportaccess.dto.SupportAccessApproveRequest;
 import com.mannschaft.app.supportaccess.port.SupportAccessReauthenticationVerifier;
 import lombok.RequiredArgsConstructor;
@@ -76,7 +77,7 @@ public class SupportAccessReauthenticationAdapter implements SupportAccessReauth
             }
             WebAuthnReauthenticateCompleteRequest req = new WebAuthnReauthenticateCompleteRequest(
                     credentialId, authenticatorData, clientDataJson, signature, node.path("signCount").asLong(0L));
-            authWebAuthnService.verifyReauthenticationAssertionOnly(userId, req);
+            authWebAuthnService.verifyReauthenticationAssertionOnly(userId, SecurityUtils.getCurrentSessionHash(), req);
             return true;
         } catch (BusinessException e) {
             log.warn("サポート閲覧のパスキー再認証に失敗: userId={}, code={}", userId, e.getErrorCode().getCode());

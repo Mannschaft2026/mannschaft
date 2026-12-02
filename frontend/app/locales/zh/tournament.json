@@ -155,8 +155,17 @@
         "submit_failed": "提交名单失败",
         "apply_template_failed": "应用模板失败",
         "load_all_failed": "获取名单列表失败",
-        "update_deadline_failed": "更新截止日期失败"
-      }
+        "update_deadline_failed": "更新截止日期失败",
+        "TOUR_063": "同一名选手被重复登记",
+        "TOUR_064": "名单中包含已在本场比赛登记的选手"
+      },
+      "templates_unavailable": "无法确定球队所属组织，因此无法使用模板，请手动输入成员。",
+      "templates_load_failed": "模板加载失败。您仍可手动输入成员。",
+      "unknown_user": "未知用户",
+      "no_candidates": "没有可添加的成员",
+      "candidates_load_failed": "无法获取选手候选名单，请稍后重试",
+      "skipped_players": "有 {count} 名选手不是球队正式成员或已由对方球队登记，因此未被添加",
+      "unknown_rows_notice": "请删除标有“未知用户”的行，删除前无法提交"
     },
     "communication": {
       "title": "联络空间",

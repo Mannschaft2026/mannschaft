@@ -56,6 +56,7 @@ class AuthWebAuthnReauthStrictTest {
     private static final String RP_ID = "mannschaft.app";
     private static final String ORIGIN = "https://mannschaft.app";
     private static final Long USER_ID = 1L;
+    private static final String SESSION = "session-hash";
     private static final byte FLAG_UP = 0x01;
     private static final byte FLAG_UV = 0x04;
 
@@ -87,7 +88,7 @@ class AuthWebAuthnReauthStrictTest {
         credentialIdBytes = "credential-id-0001".getBytes(StandardCharsets.UTF_8);
         challenge = "support-access-reauth-challenge".getBytes(StandardCharsets.UTF_8);
         given(redisTemplate.opsForValue()).willReturn(valueOperations);
-        given(valueOperations.get(anyString())).willReturn(b64(challenge));
+        given(valueOperations.getAndDelete(anyString())).willReturn("SUPPORT_ACCESS_GRANT:" + b64(challenge));
     }
 
     private static String b64(byte[] bytes) {
@@ -129,7 +130,7 @@ class AuthWebAuthnReauthStrictTest {
     void UVが無いと拒否() throws Exception {
         storedCredential(0L);
 
-        assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID,
+        assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion(FLAG_UP, 0, 99L)))
                 .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_024"));
         verify(webAuthnCredentialRepository, never()).save(any());
@@ -140,7 +141,7 @@ class AuthWebAuthnReauthStrictTest {
     void UPが無いと拒否() throws Exception {
         storedCredential(0L);
 
-        assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID,
+        assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion(FLAG_UV, 0, 99L)))
                 .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_024"));
     }
@@ -150,7 +151,7 @@ class AuthWebAuthnReauthStrictTest {
     void 同期パスキーの0と0は成功() throws Exception {
         storedCredential(0L);
 
-        authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID,
+        authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 0, 0L));
 
         ArgumentCaptor<WebAuthnCredentialEntity> saved = ArgumentCaptor.forClass(WebAuthnCredentialEntity.class);
@@ -163,7 +164,7 @@ class AuthWebAuthnReauthStrictTest {
     void カウンタはauthenticatorDataで判定() throws Exception {
         storedCredential(5L);
 
-        assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID,
+        assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 5, 100L)))
                 .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_026"));
         verify(webAuthnCredentialRepository, never()).save(any());
@@ -174,7 +175,7 @@ class AuthWebAuthnReauthStrictTest {
     void カウンタ増加は成功() throws Exception {
         storedCredential(5L);
 
-        authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID,
+        authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 6, 1000L));
 
         ArgumentCaptor<WebAuthnCredentialEntity> saved = ArgumentCaptor.forClass(WebAuthnCredentialEntity.class);
@@ -187,9 +188,21 @@ class AuthWebAuthnReauthStrictTest {
     void F18のフラグを書かない() throws Exception {
         storedCredential(0L);
 
-        authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID,
+        authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 0, 0L));
 
         verify(valueOperations, never()).set(anyString(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("用途の分離: F18 提示モード用に発行されたチャレンジではサポート閲覧を許可できない（AUTH_027）")
+    void 別用途のチャレンジは拒否() throws Exception {
+        storedCredential(0L);
+        given(valueOperations.getAndDelete(anyString())).willReturn("POINTCARD_PRESENT:" + b64(challenge));
+
+        assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
+                assertion((byte) (FLAG_UP | FLAG_UV), 0, 0L)))
+                .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_027"));
+        verify(webAuthnCredentialRepository, never()).save(any());
     }
 }

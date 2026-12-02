@@ -77,9 +77,18 @@ public class AuditLogService {
                            Long teamId, Long organizationId,
                            String ipAddress, String userAgent, String sessionHash,
                            String metadata) {
+        recordSync(eventType, userId, targetUserId, teamId, organizationId,
+                ipAddress, userAgent, sessionHash, metadata, null);
+    }
+
+    /** 操作原本の確定時刻をJPA列の保持形式で指定する場合の監査記録。 */
+    public void recordSync(String eventType, Long userId, Long targetUserId,
+                           Long teamId, Long organizationId,
+                           String ipAddress, String userAgent, String sessionHash,
+                           String metadata, LocalDateTime createdAt) {
         try {
             AuditLogEntity entity = buildEntity(eventType, userId, targetUserId, teamId, organizationId,
-                    ipAddress, userAgent, sessionHash, metadata);
+                    ipAddress, userAgent, sessionHash, metadata, createdAt);
             if (SupportAccessContextHolder.isActive()) {
                 // F10.9 代理閲覧中は呼び出し元の業務 TX の接続が READ ONLY のため、その TX に参加すると INSERT が失敗して
                 // 監査が消える。独立した書込可能な TX（REQUIRES_NEW・別 Bean）で書く。
@@ -102,13 +111,13 @@ public class AuditLogService {
      */
     public void recordStrict(String eventType, Long userId, Long targetUserId, String metadata) {
         auditLogStrictWriter.write(buildEntity(eventType, userId, targetUserId, null, null,
-                null, null, null, metadata));
+                null, null, null, metadata, null));
     }
 
     private static AuditLogEntity buildEntity(String eventType, Long userId, Long targetUserId,
                                               Long teamId, Long organizationId,
                                               String ipAddress, String userAgent, String sessionHash,
-                                              String metadata) {
+                                              String metadata, LocalDateTime createdAt) {
         // F10.9 サポート閲覧中は、本人の視点の操作でも記録の actor を運営者にし、本人は targetUserId へ移す。
         // metadata に grantId を残す（誰が・どの許可で・誰の視点で行ったかを監査から辿れるようにする）。
         SupportAccessContext supportAccess = SupportAccessContextHolder.get().orElse(null);
@@ -130,6 +139,7 @@ public class AuditLogService {
                 .userAgent(userAgent)
                 .sessionHash(sessionHash)
                 .metadata(metadata)
+                .createdAt(createdAt)
                 .build();
     }
 

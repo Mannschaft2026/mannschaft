@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { waiverOperationId } from '~/utils/waiverAudit'
 import type { AuditLog, AuditLogParams, EventCategory } from '~/types/audit-log'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
@@ -109,7 +110,7 @@ onMounted(loadLogs)
           <Badge :value="data.eventCategory" severity="secondary" />
         </template>
       </Column>
-      <Column field="eventType" header="イベント" />
+      <Column header="イベント"><template #body="{ data }"><NuxtLink v-if="waiverOperationId(data.eventType, data.metadata)" :to="`/system-admin/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`">{{ data.eventType }}</NuxtLink><span v-else>{{ data.eventType }}</span></template></Column>
       <Column field="ipAddress" header="IPアドレス" />
       <Column header="対象">
         <template #body="{ data }">

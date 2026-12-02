@@ -155,8 +155,17 @@
         "submit_failed": "Meldeliste konnte nicht eingereicht werden",
         "apply_template_failed": "Vorlage konnte nicht angewendet werden",
         "load_all_failed": "Meldelisten konnten nicht geladen werden",
-        "update_deadline_failed": "Frist konnte nicht aktualisiert werden"
-      }
+        "update_deadline_failed": "Frist konnte nicht aktualisiert werden",
+        "TOUR_063": "Derselbe Spieler ist mehrfach aufgeführt",
+        "TOUR_064": "Die Aufstellung enthält einen Spieler, der für dieses Spiel bereits gemeldet ist"
+      },
+      "templates_unavailable": "Vorlagen sind nicht verfügbar, da die Organisation des Teams nicht ermittelt werden konnte. Bitte Mitglieder manuell eingeben.",
+      "templates_load_failed": "Vorlagen konnten nicht geladen werden. Mitglieder können weiterhin manuell eingegeben werden.",
+      "unknown_user": "Unbekannter Benutzer",
+      "no_candidates": "Keine Mitglieder zum Hinzufügen verfügbar",
+      "candidates_load_failed": "Die Spielerkandidaten konnten nicht geladen werden. Bitte später erneut versuchen",
+      "skipped_players": "{count} Spieler wurden nicht hinzugefügt, da sie keine regulären Teammitglieder sind oder bereits vom gegnerischen Team gemeldet wurden",
+      "unknown_rows_notice": "Entferne die als „Unbekannter Benutzer“ markierten Zeilen. Bis dahin kann nicht eingereicht werden"
     },
     "communication": {
       "title": "Kontaktbereich",

@@ -12,6 +12,10 @@ import type {
   CreateConfirmableRecipientGroupRequest,
   UpdateConfirmableNotificationSettingsRequest,
   CreateConfirmableNotificationTemplateRequest,
+  ConfirmableNotificationDraftSummary,
+  ConfirmableNotificationDraftDetail,
+  ConfirmableNotificationDraftSaveRequest,
+  ConfirmableNotificationDraftUpdateRequest,
 } from '~/types/confirmable'
 
 export function useConfirmableNotificationApi() {
@@ -247,7 +251,45 @@ export function useConfirmableNotificationApi() {
     return api(`${buildRecipientGroupBaseUrl(scopeType, scopeId)}/${groupId}`, { method: 'DELETE' })
   }
 
+  // === Drafts（CMP-261126-1558） ===
+
+  /** 自分の下書き一覧（updatedAt 降順） */
+  async function listDrafts(scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string): Promise<{ data: ConfirmableNotificationDraftSummary[] }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts`)
+  }
+
+  /** 下書きを作成する（201。スコープ×作成者ごとに10件まで） */
+  async function createDraft(
+    scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, data: ConfirmableNotificationDraftSaveRequest,
+  ): Promise<{ data: ConfirmableNotificationDraftDetail }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts`, { method: 'POST', body: data })
+  }
+
+  /** 下書きの全項目と version を取得する */
+  async function getDraft(
+    scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, draftId: string,
+  ): Promise<{ data: ConfirmableNotificationDraftDetail }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts/${draftId}`)
+  }
+
+  /** 下書きを更新する（baseVersion 必須。食い違えば 409 VERSION_CONFLICT） */
+  async function updateDraft(
+    scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, draftId: string, data: ConfirmableNotificationDraftUpdateRequest,
+  ): Promise<{ data: ConfirmableNotificationDraftDetail }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts/${draftId}`, { method: 'PUT', body: data })
+  }
+
+  /** 下書きを削除する（204） */
+  async function deleteDraft(scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, draftId: string): Promise<void> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts/${draftId}`, { method: 'DELETE' })
+  }
+
   return {
+    listDrafts,
+    createDraft,
+    getDraft,
+    updateDraft,
+    deleteDraft,
     getSettings,
     updateSettings,
     sendNotification,
