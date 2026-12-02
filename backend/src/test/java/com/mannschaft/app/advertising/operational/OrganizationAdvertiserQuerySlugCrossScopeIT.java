@@ -42,8 +42,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * をチーム T の ID（= X）へ解決するため、組織 A を見たつもりの利用者に<b>組織 B</b>の広告主アカウントが返り、
  * 更新も組織 B に書き込まれる。</p>
  *
- * <p>修正方針（組織として解決 / 400）は実装役に委ねるため、各テストは「200 なら組織 A、そうでなければ 400」
- * を許容し、組織 B のデータが返る・書き換わることだけを禁止する。</p>
+ * <p>当初（#4921）は「200 なら組織 A、そうでなければ 400」を許容していた。CMP-261126-1100
+ * （slug 解決の許可リスト化・マスター決定 2026-12-02）でクエリの非数値は一切解決せず 400 COMMON_001 に反転した。
+ * クエリ {@code organizationId} はパターン上の直前リテラル teams/organizations の {@code @PathVariable} ではないため。
+ * 組織 A・組織 B のどちらにも届かず、書き込みも起きないことを固定する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -100,18 +102,20 @@ class OrganizationAdvertiserQuerySlugCrossScopeIT extends AbstractMySqlIntegrati
     }
 
     @Test
-    @DisplayName("G4: 組織 A の ADMIN が account?organizationId=<同名slug> → 組織 A（200）か 400。同名チームと同 ID の組織 B は返らない")
+    @DisplayName("G4（CMP-261126-1100 で反転）: 組織 A の ADMIN が account?organizationId=<同名slug> → 400 COMMON_001。組織 A も組織 B も返らない")
     void G4_同名slugのクエリで別組織の広告主アカウントが返らない() throws Exception {
         setAuthentication(adminABId);
 
         MvcResult result = mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", SHARED_SLUG))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"))
                 .andReturn();
 
-        assertOrgAOrBadRequest(result);
+        assertThat(result.getResponse().getContentAsString()).doesNotContain(COMPANY_A).doesNotContain(COMPANY_B);
     }
 
     @Test
-    @DisplayName("G4: 組織 A の ADMIN が PATCH account?organizationId=<同名slug> → 組織 B の広告主アカウントは書き換わらない")
+    @DisplayName("G4（CMP-261126-1100 で反転）: 組織 A の ADMIN が PATCH account?organizationId=<同名slug> → 400 COMMON_001。組織 A・B とも書き換わらない")
     void G4_同名slugのクエリ更新で別組織の広告主アカウントが書き換わらない() throws Exception {
         setAuthentication(adminABId);
 
@@ -121,13 +125,11 @@ class OrganizationAdvertiserQuerySlugCrossScopeIT extends AbstractMySqlIntegrati
                         .content("{\"companyName\":\"ε1改ざん\"}"))
                 .andReturn();
 
-        int httpStatus = result.getResponse().getStatus();
-        assertThat(httpStatus).as("組織として解決（200）か 400").isIn(200, 400);
+        assertThat(result.getResponse().getStatus()).as("クエリの非数値は 400（CMP-261126-1100 で反転）").isEqualTo(400);
+        assertThat(JsonPath.<String>read(result.getResponse().getContentAsString(), "$.error.code")).isEqualTo("COMMON_001");
         em.clear();
         assertThat(companyNameOf(orgBId)).as("組織 B（同名チームと同じ数値 ID）は不変").isEqualTo(COMPANY_B);
-        if (httpStatus == 200) {
-            assertThat(companyNameOf(orgAId)).as("200 なら組織 A が更新される").isEqualTo("ε1改ざん");
-        }
+        assertThat(companyNameOf(orgAId)).as("組織 A も不変（slug は解決しない）").isEqualTo(COMPANY_A);
     }
 
     @Test
@@ -141,15 +143,13 @@ class OrganizationAdvertiserQuerySlugCrossScopeIT extends AbstractMySqlIntegrati
     }
 
     @Test
-    @DisplayName("G5: 他テナント（組織 C のみの ADMIN）が account?organizationId=<組織A slug> → 403/404")
+    @DisplayName("G5（CMP-261126-1100 で反転）: 他テナント（組織 C のみの ADMIN）が account?organizationId=<組織A slug> → 400 COMMON_001")
     void G5_他テナントADMINは組織Aのslugで照会できない() throws Exception {
         setAuthentication(adminCId);
 
-        MvcResult result = mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", SHARED_SLUG))
-                .andReturn();
-
-        assertThat(result.getResponse().getStatus()).as("他テナントの組織は 403/404（400 も入力拒否として許容）")
-                .isIn(400, 403, 404);
+        mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", SHARED_SLUG))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
     }
 
     @Test
@@ -166,15 +166,6 @@ class OrganizationAdvertiserQuerySlugCrossScopeIT extends AbstractMySqlIntegrati
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
-
-    private void assertOrgAOrBadRequest(MvcResult result) throws Exception {
-        int httpStatus = result.getResponse().getStatus();
-        assertThat(httpStatus).as("組織として解決（200）か 400").isIn(200, 400);
-        if (httpStatus == 200) {
-            String companyName = JsonPath.read(result.getResponse().getContentAsString(), "$.data.companyName");
-            assertThat(companyName).as("同名チームの ID と一致する組織 B のデータを返してはならない").isEqualTo(COMPANY_A);
-        }
-    }
 
     private void setAuthentication(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(

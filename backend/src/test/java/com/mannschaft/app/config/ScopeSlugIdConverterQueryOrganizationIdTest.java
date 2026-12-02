@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.mannschaft.app.common.BusinessException;
@@ -47,8 +48,9 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>G3: TEAM 経路（パス変数 {@code /teams/{slug}}）と数値 ID の高速パスは回帰しない。</li>
  * </ul>
  *
- * <p>修正方針（組織解決 / 400）は実装役の選択に委ねるため、G4 は「200 なら組織 ID、そうでなければ 400」
- * の両方を許容し、TEAM 解決（チーム ID の混入・TeamService の呼び出し）だけを禁止する。</p>
+ * <p>修正方針（組織解決 / 400）は実装役の選択に委ねるため、G4 は当初「200 なら組織 ID、そうでなければ 400」
+ * の両方を許容していた。CMP-261126-1100（slug 解決の許可リスト化・マスター決定 2026-12-02）で 400 COMMON_001
+ * のみに反転した（クエリはパターン上の直前リテラル teams/organizations の {@code @PathVariable} ではないため）。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ScopeSlugIdConverter クエリ organizationId の越境解決（CMP-261125-2124 / ε1 G3・G4）")
@@ -76,34 +78,40 @@ class ScopeSlugIdConverterQueryOrganizationIdTest {
                 .build();
     }
 
+    // ─── CMP-261126-1100 で反転 ───────────────────────────────────────────
+    // #4921 時点の期待は「クエリ organizationId の slug は組織として解決（200）か 400」だった。
+    // 許可リスト化（slug 解決はパターン上の直前リテラル teams/organizations の @PathVariable だけ）により、
+    // クエリの非数値は組織解決も含めて一切解決せず 400 COMMON_001 とし、Team/OrganizationService を呼ばない。
+
     @Test
-    @DisplayName("G4: /organizations/ を含まない URI のクエリ organizationId に同名 slug → TEAM として解決せず、組織 ID（200）か 400")
+    @DisplayName("G4（CMP-261126-1100 で反転）: /organizations/ を含まない URI のクエリ organizationId に同名 slug → 400 COMMON_001・Service を呼ばない")
     void G4_同名チームがあってもクエリのorganizationIdはチームIDにならない() throws Exception {
         lenient().when(organizationService.resolveOrgId("dup-slug")).thenReturn(ORG_ID);
         lenient().when(teamService.resolveTeamId("dup-slug")).thenReturn(SAME_NAME_TEAM_ID);
 
-        MvcResult result = mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", "dup-slug"))
-                .andReturn();
+        mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", "dup-slug"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
 
-        assertOrganizationResolvedOrBadRequest(result, String.valueOf(ORG_ID));
         verify(teamService, never()).resolveTeamId(anyString());
+        verify(organizationService, never()).resolveOrgId(anyString());
     }
 
     @Test
-    @DisplayName("G4: 同名チームだけが存在し組織が無い slug → チーム ID で 200 にならない（400 か 404）")
+    @DisplayName("G4（CMP-261126-1100 で反転）: 同名チームだけが存在し組織が無い slug → 400 COMMON_001（404 でもチーム ID でもない）")
     void G4_組織不在で同名チームだけある場合もチームIDを返さない() throws Exception {
         lenient().when(organizationService.resolveOrgId("team-only-slug"))
                 .thenThrow(new BusinessException(OrgErrorCode.ORG_001));
         lenient().when(teamService.resolveTeamId("team-only-slug")).thenReturn(SAME_NAME_TEAM_ID);
 
         MvcResult result = mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", "team-only-slug"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"))
                 .andReturn();
 
-        assertThat(result.getResponse().getStatus())
-                .as("組織として解決できない slug は 400 か 404（チーム ID での 200 は越境）")
-                .isIn(400, 404);
         assertThat(result.getResponse().getContentAsString()).isNotEqualTo(String.valueOf(SAME_NAME_TEAM_ID));
         verify(teamService, never()).resolveTeamId(anyString());
+        verify(organizationService, never()).resolveOrgId(anyString());
     }
 
     @Test
@@ -142,29 +150,17 @@ class ScopeSlugIdConverterQueryOrganizationIdTest {
     }
 
     @Test
-    @DisplayName("G4: 明示名つき @RequestParam(value=\"organizationId\") は Java 引数名が違っても組織として解決される")
+    @DisplayName("G4（CMP-261126-1100 で反転）: 明示名つき @RequestParam(value=\"organizationId\") の slug も 400 COMMON_001・Service を呼ばない")
     void G4_明示名つきのorganizationIdも組織として解決される() throws Exception {
         lenient().when(organizationService.resolveOrgId("dup-slug")).thenReturn(ORG_ID);
         lenient().when(teamService.resolveTeamId("dup-slug")).thenReturn(SAME_NAME_TEAM_ID);
 
         mockMvc.perform(get("/api/v1/advertiser/explicit").param("organizationId", "dup-slug"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(String.valueOf(ORG_ID)));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
 
         verify(teamService, never()).resolveTeamId(anyString());
-    }
-
-    private static void assertOrganizationResolvedOrBadRequest(MvcResult result, String expectedOrgId)
-            throws Exception {
-        int httpStatus = result.getResponse().getStatus();
-        assertThat(httpStatus)
-                .as("組織として解決（200）か 400 のどちらか")
-                .isIn(200, 400);
-        if (httpStatus == 200) {
-            assertThat(result.getResponse().getContentAsString())
-                    .as("200 の場合は組織 ID が入っていること（同名チームの ID は越境）")
-                    .isEqualTo(expectedOrgId);
-        }
+        verify(organizationService, never()).resolveOrgId(anyString());
     }
 
     /** 実コントローラ（AdvertiserDashboardController 等）と同形で Long を受けるテスト専用コントローラ。 */
