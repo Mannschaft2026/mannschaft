@@ -5,7 +5,13 @@ import {
   normalizeManualDateInput,
 } from '~/utils/primevueDatePickerManualInput'
 
-type EditableDateFormat = 'yy/mm/dd' | 'yy-mm-dd'
+const EDITABLE_DATE_PATTERNS = {
+  'yy/mm/dd': '\\d{4}/\\d{1,2}/\\d{1,2}',
+  'yy-mm-dd': '\\d{4}-\\d{1,2}-\\d{1,2}',
+  'mm/dd/yy': '\\d{1,2}/\\d{1,2}/\\d{4}',
+}
+
+type EditableDateFormat = keyof typeof EDITABLE_DATE_PATTERNS
 
 /** 最後の手入力を検査し、以前の Date モデルをフォームから送信させない。 */
 export function useDatePickerManualValidation(
@@ -17,7 +23,7 @@ export function useDatePickerManualValidation(
   } = {},
 ) {
   const invalid = ref(false)
-  const date = dateFormat === 'yy/mm/dd' ? '\\d{4}/\\d{1,2}/\\d{1,2}' : '\\d{4}-\\d{1,2}-\\d{1,2}'
+  const date = EDITABLE_DATE_PATTERNS[dateFormat]
   const time = '\\d{2}:\\d{2}'
   const pattern = new RegExp(`^${timeOnly ? time : date + (showTime ? `\\s+${time}` : '')}$`)
 
