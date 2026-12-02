@@ -6,6 +6,7 @@ import type {
   PeriodAttendanceUpdateRequest,
   PeriodCandidatesResponse,
   StudentTimelineResponse,
+  PeriodAttendanceStartCandidatesResponse,
 } from '~/types/school'
 
 interface ApiResponse<T> {
@@ -33,6 +34,19 @@ export function usePeriodAttendanceApi() {
   ): Promise<PeriodCandidatesResponse> {
     const res = await api<ApiResponse<PeriodCandidatesResponse>>(
       `/api/v1/teams/${teamId}/attendance/periods/${periodNumber}/candidates?date=${date}`,
+    )
+    return res.data
+  }
+
+  async function getStartCandidates(
+    teamId: string,
+    periodNumber: number,
+    date: string,
+    page: number,
+    size: number,
+  ): Promise<PeriodAttendanceStartCandidatesResponse> {
+    const res = await api<ApiResponse<PeriodAttendanceStartCandidatesResponse>>(
+      `/api/v1/teams/${teamId}/attendance/periods/${periodNumber}/start-candidates?date=${date}&page=${page}&size=${size}`,
     )
     return res.data
   }
@@ -71,6 +85,7 @@ export function usePeriodAttendanceApi() {
   return {
     getPeriodAttendance,
     getPeriodCandidates,
+    getStartCandidates,
     submitPeriodAttendance,
     updatePeriodRecord,
     getMyTimeline,
