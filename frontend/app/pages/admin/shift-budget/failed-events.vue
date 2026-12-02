@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import type { FailedEventResponse, FailedEventStatus } from '~/types/shiftBudget'
+import { parseApiError } from '~/utils/apiError'
 
 /**
  * F08.7 Phase 10-γ: 失敗イベント管理 (`/admin/shift-budget/failed-events`)。
@@ -127,13 +128,18 @@ async function confirmRetry() {
   try {
     await api.retryFailedEvent(organizationId.value, retryTarget.value.id)
     notification.success(t('shiftBudget.failedEvent.retrySuccess'))
-    retryConfirmVisible.value = false
-    retryTarget.value = null
-    await load()
   }
-  catch {
-    notification.error(t('shiftBudget.failedEvent.retryError'))
+  catch (error) {
+    const conflict = parseApiError(error)
+    if (conflict.status !== 409 || conflict.code !== 'SHIFT_BUDGET_031') {
+      notification.error(t('shiftBudget.failedEvent.retryError'))
+      return
+    }
+    notification.warn(t('shiftBudget.failedEvent.retryConflict'))
   }
+  retryConfirmVisible.value = false
+  retryTarget.value = null
+  await load()
 }
 
 /** 実際に再実行できる種別だけを提供する。EXHAUSTEDの運用再試行は許可する。 */
