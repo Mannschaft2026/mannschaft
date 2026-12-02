@@ -17,7 +17,7 @@ BEのlegacy直接POSTでは従来どおり元pageUrlからseverity enumだけを
 | 用途 | 確認した境界 | 今回の扱い |
 |---|---|---|
 | 通常ログイン／通常WS | stompAuth.tsのCONNECT Authorization: BearerとuseChatWebSocketのURL/header分離 | frontend/appのcomposables/pluginsの限定query調査で同じaccessJWTをqueryへ付与するcallsiteは未検出。全動的組立・設定・全ページ・外部システムで不存在とは保証しない |
-| 掲示端末 | 専用capabilityのSTOMP CONNECT X-Signage-Tokenは別修復。実BE SignageDisplayController:53にはGET `/signage/{token}` consumerが存在 | WS資格のURL query禁止とHTTP pathは別契約。HTTPの実到達認可を本資料で実証したとはしない |
+| 掲示端末 | 専用capabilityのSTOMP CONNECT の passcodeは別修復。実BE SignageDisplayController:53にはGET `/signage/{token}` consumerが存在 | WS資格のURL query禁止とHTTP pathは別契約。HTTPの実到達認可を本資料で実証したとはしない |
 | 将来掲示player／REST | F09.10:286-292は将来仕様。player `/signage/{token}` は:968で未実装。将来REST `/api/v1/signage/{token}/screen`・`/api/v1/signage/{token}/content/{slotId}`・`/api/v1/signage/{token}/weather` はpath token設計 | 現BE consumerまで未実装とは扱わず、「掲示tokenを全URLから撤去済み」とも言わない。将来HTTP/playerの全面再設計は今回の決裁外 |
 | メール確認／reset／MFA回復 | AuthEmailEventListener:42,65,89、MfaSecurityEmailEventListener:103のqueryリンク | 確認・回復用capability。リンク方式は維持し診断への二次コピーを防御 |
 | OAuth連携／メール変更確認API | useAuthApi:194／useUserSettingsApi:63のquery。AuthOAuthServiceはUUID/hash・1h、UserServiceはUUID/hash・24h、双方期限／usedAt拒否→markUsed | 通常accessJWTと区別。transportは維持。並行二重消費の排他性は未監査。5xxのmeta.apiUrl二次コピーを局所修復 |

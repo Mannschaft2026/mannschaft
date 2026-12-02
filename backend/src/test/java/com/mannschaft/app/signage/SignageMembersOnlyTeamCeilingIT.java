@@ -2,6 +2,9 @@ package com.mannschaft.app.signage;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.RoleClaimResolver;
+import com.mannschaft.app.auth.service.StatusClaimResolver;
 import com.mannschaft.app.signage.service.SignageAccessTokenService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
@@ -9,16 +12,12 @@ import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.assertj.core.api.SoftAssertions;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -50,7 +49,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       トークンだけを無効にする（非公開化フロー PR-T が呼ぶ）。</li>
  * </ul>
  */
-@AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261124-0159 サイネージの親チーム上限（管理画面・トークン発行・表示・一括無効化）")
@@ -64,6 +62,15 @@ class SignageMembersOnlyTeamCeilingIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private SignageAccessTokenService tokenService;
+
+    @Autowired
+    private AuthTokenService authTokenService;
+
+    @Autowired
+    private RoleClaimResolver roleClaimResolver;
+
+    @Autowired
+    private StatusClaimResolver statusClaimResolver;
 
     @PersistenceContext
     private EntityManager em;
@@ -88,11 +95,6 @@ class SignageMembersOnlyTeamCeilingIT extends AbstractMySqlIntegrationTest {
         broadcastEmergency(screenId);
         em.flush();
         em.clear();
-    }
-
-    @AfterEach
-    void tearDown() {
-        SecurityContextHolder.clearContext();
     }
 
     // ─── 管理画面の読み取り 4 経路 ─────────────────────────────
@@ -167,18 +169,19 @@ class SignageMembersOnlyTeamCeilingIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("公開中に発行したトークン（期限なし）は、非公開化後の表示 API で無効トークンと同一応答・画面名もスロットも返さず、公開に戻すと 200")
     void 非公開チームのトークンは表示で無効と同一応答() throws Exception {
+        Long viewer = fixture.user(Actor.OUTSIDER);
         setVisibility("PUBLIC");
         String token = issueToken("期限なし", null);
-        assertThat(perform(get("/signage/{token}", token), null).status()).isEqualTo(200);
+        assertThat(perform(get("/signage/{token}", token), viewer).status()).isEqualTo(200);
 
         setVisibility("MEMBERS_AND_ABOVE");
-        Resp absent = perform(get("/signage/{token}", UUID.randomUUID().toString()), null);
-        Resp actual = perform(get("/signage/{token}", token), null);
+        Resp absent = perform(get("/signage/{token}", UUID.randomUUID().toString()), viewer);
+        Resp actual = perform(get("/signage/{token}", token), viewer);
         assertThat(actual.sameAs(absent)).as("actual=%s absent=%s", actual, absent).isTrue();
         assertThat(actual.body()).doesNotContain(screenName).doesNotContain("上限試練スロット");
 
         setVisibility("PUBLIC");
-        assertThat(perform(get("/signage/{token}", token), null).status()).isEqualTo(200);
+        assertThat(perform(get("/signage/{token}", token), viewer).status()).isEqualTo(200);
     }
 
     // ─── 一括無効化 ───────────────────────────────────────
@@ -216,13 +219,10 @@ class SignageMembersOnlyTeamCeilingIT extends AbstractMySqlIntegrationTest {
     }
 
     private Resp perform(MockHttpServletRequestBuilder builder, Long userId) throws Exception {
-        if (userId == null) {
-            SecurityContextHolder.clearContext();
-        } else {
-            SecurityContextHolder.getContext().setAuthentication(
-                    new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
-        }
-        MvcResult result = mockMvc.perform(builder).andReturn();
+        // 実 Security フィルターを通すため、JWT（Bearer）で認証する（TEST_CONVENTION §3.1.2）
+        String bearer = "Bearer " + authTokenService.issueAccessToken(userId, roleClaimResolver.resolveRoles(userId),
+                statusClaimResolver.isPendingParentalConsent(userId));
+        MvcResult result = mockMvc.perform(builder.header("Authorization", bearer)).andReturn();
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         String code = null;
         String message = null;
