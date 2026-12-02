@@ -39045,6 +39045,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/batch/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** バッチ実行履歴取得 */
+        get: operations["getHistory_4"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/batch-logs": {
         parameters: {
             query?: never;
@@ -40355,7 +40372,7 @@ export interface paths {
             cookie?: never;
         };
         /** 安否確認履歴 */
-        get: operations["getHistory_4"];
+        get: operations["getHistory_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42093,7 +42110,7 @@ export interface paths {
             cookie?: never;
         };
         /** 組織区画割り当て履歴 */
-        get: operations["getHistory_5"];
+        get: operations["getHistory_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43479,7 +43496,7 @@ export interface paths {
             cookie?: never;
         };
         /** 組織備品履歴 */
-        get: operations["getHistory_6"];
+        get: operations["getHistory_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -81203,6 +81220,10 @@ export interface components {
         BatchStatusResponse: {
             lastJobLog?: components["schemas"]["BatchJobLogResponse"];
             name?: string;
+        };
+        PagedResponseBatchJobLogResponse: {
+            data?: components["schemas"]["BatchJobLogResponse"][];
+            meta?: components["schemas"]["PageMeta"];
         };
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
@@ -166009,6 +166030,47 @@ export interface operations {
             };
         };
     };
+    getHistory_4: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（履歴が無ければ空配列） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseBatchJobLogResponse"];
+                };
+            };
+            /** @description page / size が範囲外 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登録のバッチ（本文なし） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getLogs: {
         parameters: {
             query?: {
@@ -167872,7 +167934,7 @@ export interface operations {
             };
         };
     };
-    getHistory_4: {
+    getHistory_5: {
         parameters: {
             query: {
                 scopeType: string;
@@ -170346,7 +170408,7 @@ export interface operations {
             };
         };
     };
-    getHistory_5: {
+    getHistory_6: {
         parameters: {
             query?: {
                 page?: number;
@@ -172270,7 +172332,7 @@ export interface operations {
             };
         };
     };
-    getHistory_6: {
+    getHistory_7: {
         parameters: {
             query?: {
                 page?: number;
