@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "No se pudo obtener la información de permisos. Vuelva a cargar más tarde",
-      "forbidden": "Solo los miembros de este equipo pueden usar habilidades y certificaciones",
       "mineTab": "Mis habilidades y certificaciones",
       "categoriesReloadFailed": "No se pudieron recargar las categorías"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "Se produjo un error del servidor",
     "server_retry": "Por favor, inténtelo de nuevo más tarde.",
+    "server_multiple": "Se produjeron {count} errores del servidor",
     "rate_limited": "Demasiadas solicitudes",
     "rate_limited_detail": "Ha realizado demasiadas solicitudes en poco tiempo. Espere un momento e inténtelo de nuevo.",
     "rate_limited_retry_after": "Ha realizado demasiadas solicitudes en poco tiempo. Inténtelo de nuevo en unos {seconds} segundos.",
@@ -461,6 +461,10 @@
     "AUTH_010": "La contraseña actual no es correcta",
     "AUTH_011": "Aún no se ha establecido ninguna contraseña",
     "AUTH_044": "Demasiadas solicitudes. Por favor, espere un momento y vuelva a intentarlo",
+    "SURVEY_014": "No tiene permiso para enviar recordatorios",
+    "SURVEY_015": "Se envió un recordatorio recientemente, por lo que aún no puede enviar otro",
+    "SURVEY_016": "Se alcanzó el límite de recordatorios",
+    "INVALID_SURVEY_STATUS": "No se pueden enviar recordatorios en el estado actual de la encuesta",
     "SURVEY_023": "No se puede activar el desglose por equipo en encuestas anónimas",
     "SCHEDULE_KEEP_001": "No se encontró el plan en espera",
     "SCHEDULE_KEEP_002": "Introduce un título",
@@ -629,6 +633,30 @@
     }
   },
   "confirmable": {
+    "draft": {
+      "list_title": "Borradores",
+      "count": "{count}/{limit}",
+      "empty": "Aún no hay borradores. Lo que escriba se guarda automáticamente como borrador y puede conservar hasta 10.",
+      "new": "Escribir uno nuevo",
+      "untitled": "(Sin título)",
+      "delete": "Eliminar",
+      "delete_confirm": "¿Eliminar el borrador \"{title}\"? Esta acción no se puede deshacer.",
+      "delete_header": "Eliminar borrador",
+      "limit_reached": "Se admiten hasta {limit} borradores, así que este no se puede guardar automáticamente. Elimina uno antiguo para continuar (lo que escribiste se conserva).",
+      "conflict": "Este borrador se actualizó en otra pantalla. El guardado automático está en pausa.",
+      "reload_latest": "Cargar lo más reciente",
+      "overwrite": "Sobrescribir con esta versión",
+      "open": "Abrir este borrador",
+      "unsaved_header": "Cambios sin guardar",
+      "unsaved_confirm": "Hay cambios que no se han guardado. ¿Descartarlos y cambiar?",
+      "discard_and_switch": "Descartar y cambiar",
+      "unsaved_leave_confirm": "Hay cambios que no se han guardado. ¿Descartarlos y salir de esta página?",
+      "discard_and_leave": "Descartar y salir",
+      "status_saving": "Guardando…",
+      "status_saved": "Guardado",
+      "status_error": "No se pudo guardar. Se reintentará automáticamente cuando vuelva la conexión.",
+      "save_failed_notice": "No se pudo guardar el borrador. Se reintentará automáticamente cuando vuelva la conexión"
+    },
     "delivery_stopped": "Entrega detenida",
     "templates": "Administrar plantillas",
     "template_name": "Nombre de la plantilla",
@@ -744,7 +772,9 @@
     },
     "help": {
       "title": "Notificaciones de confirmación",
-      "body": "Elija un grupo de destinatarios o el ámbito actual. La entrega es asíncrona; consulte el historial."
+      "body": "Elija un grupo de destinatarios o el ámbito actual. La entrega es asíncrona; consulte el historial.",
+      "draft_title": "Sobre los borradores",
+      "draft_body": "Lo que escriba se guarda automáticamente como borrador (hasta 10). Puede continuar tras cerrar la página o desde otro dispositivo. Los borradores se eliminan automáticamente 90 días después de su última actualización, y un borrador desaparece al enviarlo."
     },
     "guide": {
       "quickConfirm": {
@@ -883,6 +913,7 @@
       "selfReviewHelp": "El período configurado se trata como tiempo de revisión antes de publicar",
       "saveSettings": "Guardar configuración",
       "loadFailed": "No se pudo cargar el artículo",
+      "notFound": "No se encontró la publicación o no se puede mostrar",
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
       "listHeading": "Artículos",
       "createButton": "Crear nuevo",
@@ -1473,13 +1504,21 @@
     "load_more": "Cargar más"
   },
   "teamShiftSettings": {
-    "title": "Configuración de recordatorios de turno",
-    "description": "Configura los tiempos de notificación de recordatorio antes de la fecha límite de presentación",
+    "title": "Configuración de turnos",
+    "description": "Configura los tiempos de recordatorio antes de la fecha límite de presentación y el acceso de lectura de los administradores adjuntos",
     "reminder48h": "Recordatorio 48 horas antes",
     "reminder24h": "Recordatorio 24 horas antes",
     "reminder12h": "Recordatorio 12 horas antes (próximamente)",
     "atLeastOneRequired": "Por favor activa al menos un recordatorio",
-    "saved": "Configuración guardada"
+    "saved": "Configuración guardada",
+    "deputyViewTitle": "Acceso de lectura para administradores adjuntos",
+    "deputyViewDescription": "Define si los administradores adjuntos a los que ningún grupo de permisos concede \"Gestionar turnos\" pueden ver la información de turnos. Siguen sin poder crear, editar, publicar, asignar ni aprobar.",
+    "deputyShiftView": "Permitir ver la información de turnos",
+    "deputyShiftViewHint": "Podrán ver los cuadrantes sin publicar, las asignaciones, las solicitudes de cambio e intercambio de otros miembros, las listas de preferencias, la exportación PDF de administrador y los pendientes del panel.",
+    "deputyHourlyRateView": "Permitir ver el salario por hora de otros miembros",
+    "deputyHourlyRateViewHint": "Podrán ver el salario por hora de otros miembros en la página de configuración (sin poder registrarlo ni modificarlo).",
+    "deputyHourlyRateAdminOnly": "Solo los administradores pueden cambiar este ajuste.",
+    "readOnlyNotice": "Los administradores y los adjuntos con el permiso \"Gestionar turnos\" pueden cambiar esta configuración. El permiso para ver el salario por hora solo lo pueden cambiar los administradores."
   },
   "corkboard": {
     "pin": "Fijar",
@@ -1971,6 +2010,10 @@
       "downloadLabel": "Descargar {format} ({type})"
     },
     "menu": "Menú",
+    "scopeNotFound": {
+      "title": "No encontrado",
+      "body": "No se puede mostrar la página que busca."
+    },
     "scopeShell": {
       "memberCount": "{count} miembro | {count} miembros",
       "supporterCount": "{count} seguidor | {count} seguidores",
@@ -2357,7 +2400,8 @@
       "action": "Eliminar",
       "confirm": "Se eliminará este registro de actividad. El evento original se conservará.",
       "success": "Registro de actividad eliminado"
-    }
+    },
+    "templateLink": "Plantillas de actividad"
   },
   "dashboard": {
     "team_reservation_link": "Gestión de reservas"
@@ -2963,6 +3007,7 @@
       "empty": "Aún no hay páginas",
       "titleLabel": "Título",
       "slugLabel": "Slug de URL",
+      "slugHint": "Para guardar esta página, se necesita un slug de URL.",
       "yearLabel": "Año de referencia",
       "visibilityLabel": "Visibilidad",
       "visibilityPublic": "Público",
@@ -3331,6 +3376,10 @@
     "save_success": "Visibilidad guardada",
     "nav": "Navegación"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Configura la integración con LINE Messaging API",
+    "snsSubtitle": "Gestiona las integraciones de los feeds de Instagram y X"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Enlace emitido",
@@ -3352,6 +3401,150 @@
       "created_at": "Emitido el",
       "expires_at": "Caduca el",
       "used_count": "Veces usado"
+    },
+    "signage": {
+      "section": "Tokens de pantallas",
+      "issue": "Emitir token",
+      "device_name": "Nombre del dispositivo",
+      "device_placeholder": "p. ej. Monitor de entrada",
+      "empty": "No hay tokens",
+      "issued_title": "Token del dispositivo emitido",
+      "no_expiry": "Sin caducidad",
+      "inactive": "Revocado",
+      "reissue_confirm": "Se emitirá un enlace nuevo y se revocará este token. ¿Continuar?",
+      "revoke_confirm": "¿Revocar este token?",
+      "issue_success": "Token emitido",
+      "issue_failed": "No se pudo emitir el token",
+      "reissue_success": "Token reemitido",
+      "reissue_failed": "No se pudo reemitir el token",
+      "revoke_success": "Token revocado",
+      "revoke_failed": "No se pudo revocar el token",
+      "name_required": "Introduzca el nombre del dispositivo",
+      "token_label": "Token que se configura en el dispositivo",
+      "reissue_revoke_failed": "El nuevo token se emitió, pero no se pudo revocar el anterior. Revóquelo manualmente",
+      "allowed_ips_label": "Direcciones IP permitidas",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "Introduce una dirección IP o un rango CIDR (IPv4 o IPv6) por línea. Déjalo vacío para permitir el acceso desde cualquier dirección.",
+      "allowed_ips_invalid": "Introduce direcciones IP o rangos CIDR (p. ej., 192.168.1.10, 10.0.0.0/24)",
+      "allowed_ips_list": "IP permitidas",
+      "allowed_ips_none": "Sin restricción",
+      "revoke_action": "Revocar token"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Horizontal",
+      "portrait": "Vertical",
+      "standard": "Estándar"
+    },
+    "slotType": {
+      "activityHighlight": "Actividades destacadas",
+      "ranking": "Clasificación",
+      "freeText": "Texto libre",
+      "freeImage": "Imagen libre",
+      "clock": "Reloj",
+      "announcement": "Avisos",
+      "schedule": "Calendario",
+      "weather": "Tiempo"
+    },
+    "title": "Señalización digital",
+    "add_screen": "Añadir pantalla",
+    "empty": "Aún no hay pantallas de señalización",
+    "seconds": "{n} s",
+    "role_load_failed": "Las acciones de gestión están ocultas porque no se pudieron verificar tus permisos.",
+    "status": {
+      "active": "Activa",
+      "inactive": "Inactiva"
+    },
+    "action": {
+      "manage": "Gestionar",
+      "detail": "Detalles",
+      "activate": "Activar",
+      "deactivate": "Desactivar",
+      "emergency": "Emergencia",
+      "edit": "Editar",
+      "delete": "Eliminar"
+    },
+    "detail": {
+      "title": "Gestión de pantalla",
+      "view_title": "Detalles de la pantalla"
+    },
+    "slots": {
+      "title": "Espacios",
+      "add": "Añadir espacio",
+      "empty": "Aún no hay espacios",
+      "col_type": "Tipo",
+      "col_duration": "Duración",
+      "col_content_id": "ID de contenido",
+      "delete_action": "Eliminar espacio"
+    },
+    "screen_form": {
+      "create_title": "Crear pantalla de señalización",
+      "edit_title": "Editar pantalla de señalización",
+      "name": "Nombre de la pantalla",
+      "name_placeholder_team": "p. ej., Monitor de entrada",
+      "name_placeholder_org": "p. ej., Monitor del vestíbulo",
+      "description": "Descripción",
+      "description_placeholder": "Descripción opcional",
+      "layout": "Diseño",
+      "duration": "Tiempo de visualización predeterminado (segundos)",
+      "transition": "Efecto de transición",
+      "cancel": "Cancelar",
+      "create": "Crear",
+      "update": "Actualizar"
+    },
+    "slot_form": {
+      "title": "Añadir espacio",
+      "type": "Tipo de contenido",
+      "content_source_id": "ID de origen del contenido",
+      "optional_placeholder": "Opcional",
+      "duration": "Tiempo de visualización (segundos)",
+      "display_condition": "Condición de visualización",
+      "submit": "Añadir"
+    },
+    "transition": {
+      "none": "Ninguno",
+      "fade": "Fundido",
+      "slide": "Deslizar"
+    },
+    "validation": {
+      "name_required": "El nombre de la pantalla es obligatorio",
+      "name_max": "Introduce un máximo de 100 caracteres",
+      "description_max": "Introduce un máximo de 500 caracteres",
+      "number": "Introduce un número",
+      "duration_min": "Indica al menos 1 segundo",
+      "duration_max": "Indica 3600 segundos o menos"
+    },
+    "toast": {
+      "load_screens_failed": "No se pudieron cargar las pantallas de señalización",
+      "load_slots_failed": "No se pudieron cargar los espacios",
+      "load_tokens_failed": "No se pudieron cargar los tokens",
+      "screen_created": "Pantalla de señalización creada",
+      "screen_updated": "Pantalla de señalización actualizada",
+      "screen_create_failed": "No se pudo crear la pantalla",
+      "screen_update_failed": "No se pudo actualizar la pantalla",
+      "screen_deleted": "Pantalla de señalización eliminada",
+      "screen_delete_failed": "No se pudo eliminar la pantalla",
+      "screen_activated": "Pantalla activada",
+      "screen_deactivated": "Pantalla desactivada",
+      "status_failed": "No se pudo actualizar el estado",
+      "slot_added": "Espacio añadido",
+      "slot_add_failed": "No se pudo añadir el espacio",
+      "slot_deleted": "Espacio eliminado",
+      "slot_delete_failed": "No se pudo eliminar el espacio",
+      "emergency_sent": "Mensaje de emergencia enviado",
+      "emergency_failed": "No se pudo enviar el mensaje de emergencia"
+    },
+    "confirm": {
+      "delete_screen": "¿Eliminar «{name}»?",
+      "delete_slot": "¿Eliminar este espacio?"
+    },
+    "emergency": {
+      "title": "Enviar mensaje de emergencia",
+      "warning": "El mensaje se muestra en la pantalla de señalización inmediatamente después de enviarlo.",
+      "message": "Mensaje",
+      "placeholder": "Introduce el mensaje que se mostrará en una emergencia",
+      "send": "Enviar"
     }
   },
   "globalSearch": {

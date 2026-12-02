@@ -19,6 +19,7 @@ import com.mannschaft.app.supporter.dto.FollowStatusResponse;
 import com.mannschaft.app.supporter.service.SupporterService;
 import com.mannschaft.app.team.dto.TeamResponse;
 import com.mannschaft.app.team.dto.UpdateTeamRequest;
+import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +64,7 @@ class TeamControllerTest {
 
     @Mock private TeamService teamService;
     @Mock private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+    @Mock private TeamRestoreService teamRestoreService;
     @Mock private com.mannschaft.app.team.service.TeamOrgSummaryService teamOrgSummaryService;
     @Mock private RoleService roleService;
     @Mock private AccessControlService accessControlService;
@@ -403,7 +405,7 @@ class TeamControllerTest {
         assertThat(controller.restoreTeam(TEAM_SLUG).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         // チーム ADMIN 判定（checkAdminOrAbove）ではなく SYSTEM_ADMIN 判定であることを固定する
         verify(accessControlService).checkSystemAdmin(USER_ID);
-        verify(teamService).restoreTeam(TEAM_ID, USER_ID);
+        verify(teamRestoreService).restoreTeam(TEAM_ID, USER_ID);
     }
 
     @Test
@@ -414,7 +416,7 @@ class TeamControllerTest {
         assertThatThrownBy(() -> controller.restoreTeam(TEAM_SLUG))
                 .isInstanceOf(BusinessException.class);
         verify(teamService, Mockito.never()).resolveTeamIdForRestore(Mockito.anyString());
-        verify(teamService, Mockito.never()).restoreTeam(Mockito.anyLong(), Mockito.anyLong());
+        verify(teamRestoreService, Mockito.never()).restoreTeam(Mockito.anyLong(), Mockito.anyLong());
     }
 
     @Test
