@@ -203922,7 +203922,8 @@
             "type": "string"
           },
           "downloadDisabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "このリンクでダウンロードできないか。リンクが閲覧専用（downloadAllowed\u003dfalse）またはファイル/フォルダがダウンロード禁止なら true（download-url が 403 になる条件と一致）"
           },
           "fileSize": {
             "type": "integer",
