@@ -77,7 +77,7 @@ OAuth ログインのログイン CSRF 対策（F01.1「OAuth ログインの st
 | Secure | `mannschaft.cookie.secure`（access_token と同じ） |
 | SameSite | Strict |
 | Path | `/api/v1/auth/oauth`（OAuth 経路以外へは送られない） |
-| Max-Age | 600（Valkey 上の state の TTL 10 分と揃える）。コールバックで state を検証した後は、成否にかかわらず `Max-Age=0` で削除する |
+| Max-Age | 600（Valkey 上の state の TTL 10 分と揃える）。state の検証に通った後は、認可コード交換の成否にかかわらず `Max-Age=0` で削除する。検証に失敗した場合は削除せず、Max-Age 600 で失効するか次回の開始で上書きされる |
 
 注意: Cookie は 1 ブラウザに 1 つだけで、後から開始した認可が上書きする。同一ブラウザで 2 タブ同時に OAuth ログインを開始すると、先に開始したタブのコールバックは Cookie と state が一致せず 400 `AUTH_090` になる（再度ログインを開始すればよい）。
 
