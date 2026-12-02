@@ -697,6 +697,18 @@ public enum AuditEventType {
      */
     EFFORT_RECORD_DELETED(AuditEventCategory.EFFORT),
 
+    /**
+     * F06.4.1 本人がチーム共有を取り消した（原本削除に伴う取消を含まない）。metadata は recordId・shareId・teamId・
+     * shareVersion のみ（値・note・token は含めない。AC-61）。
+     */
+    EFFORT_SHARE_REVOKED(AuditEventCategory.EFFORT),
+
+    /**
+     * F06.4.1 チーム管理者（ADMIN・委任 DEPUTY_ADMIN）が共有を非表示（MODERATED）にした。
+     * metadata は shareId・teamId・version のみ（値・note は含めない。AC-61）。
+     */
+    EFFORT_SHARE_MODERATED(AuditEventCategory.EFFORT),
+
     // ─── SUPPORT_ACCESS (F10.9 本人承認制のサポート閲覧・戦役Z-B) ─────────────
     // actor（userId）は運営者、targetUserId は本人、metadata に grantId を含める。
     /** 運営者がサポート閲覧を依頼した。 */

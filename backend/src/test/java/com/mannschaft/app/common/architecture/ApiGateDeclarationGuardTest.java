@@ -42,7 +42,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3788);   // 3788 = 3776 + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                .isEqualTo(3796);   // 3796 = 3784 + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3784 = 3776 + F06.4.1 PR-3b EffortShareController 4本・EffortTeamRecordController 4本（@AlwaysReachable(CORE) 宣言済み）。
                                     // 3776 = 3774 + CMP-260930-2346 点呼開始候補GET 2本。
                                     // 3774 = 3773 + CMP-261201-2239 試合メンバー表の選手候補GET（FixtureRosterController 5|5 → 6|6）。
                                     // 3773 = 3763 + CMP-261126-1558 確認通知の下書き Team/OrgConfirmableNotificationDraftController 各5本（@AlwaysReachable(CORE) 宣言済み）。CMP-260910-1601: シフト予算割当の作成候補GETを追加（3762→3763）。
