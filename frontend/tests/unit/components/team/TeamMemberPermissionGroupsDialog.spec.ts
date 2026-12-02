@@ -208,6 +208,11 @@ describe('TeamMemberPermissionGroupsDialog', () => {
     expect((w.find('[data-testid="pg-check-2"]').element as HTMLInputElement).disabled).toBe(false)
     expect(w.find('[data-testid="pg-role-mismatch-1"]').exists()).toBe(true)
     expect(w.find('[data-testid="pg-role-mismatch-2"]').exists()).toBe(false)
+    // CMP-261125-2114: 対象ロール・メンバーのロールとも素の enum（DEPUTY_ADMIN / MEMBER）ではなく表示名で出す
+    const text = w.text()
+    expect(text).toContain('副管理者')
+    expect(text).not.toContain('DEPUTY_ADMIN')
+    expect(w.get('[data-testid="pg-role-mismatch-1"]').text()).not.toMatch(/MEMBER|DEPUTY_ADMIN/)
 
     const deputy = await mountDialog({ member: { userId: 43, displayName: '佐藤', roleName: 'DEPUTY_ADMIN', permissionGroups: [] } })
     expect((deputy.find('[data-testid="pg-check-1"]').element as HTMLInputElement).disabled).toBe(false)
