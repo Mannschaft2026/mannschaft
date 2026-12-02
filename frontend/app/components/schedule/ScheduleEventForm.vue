@@ -353,8 +353,6 @@ function applyInitialDateTime() {
   }
 }
 
-// ユーザーのタイムゾーン設定に基づいてDateをYYYY-MM-DD文字列に変換する。
-// recurrenceRule.endDate など「日付のみ」フィールドに使用する。
 // ReminderResponse（BE）を ReminderFormEntry（フォーム状態）に変換する。
 // reminderKind が RELATIVE の場合は remindBeforeMinutes から relativeValue/relativeUnit を逆算する。
 function reminderResponseToFormEntry(r: Record<string, unknown>): ReminderFormEntry {
