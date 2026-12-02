@@ -84703,6 +84703,47 @@ export interface components {
             scopeType?: string;
             status?: string;
         };
+        MyPaymentListMoney: {
+            amountPaid?: number;
+            currency?: string;
+        };
+        MyPaymentListResponse: {
+            audit?: components["schemas"]["PaymentAuditDto"];
+            /** Format: int64 */
+            id?: number;
+            money?: components["schemas"]["MyPaymentListMoney"];
+            /** @description 項目が物理削除済みの歴史行ではnull */
+            paymentItem?: components["schemas"]["PaymentItemDisplay"];
+            /** Format: int64 */
+            paymentItemId?: number;
+            paymentMethod?: string;
+            refund?: components["schemas"]["PaymentRefundDto"];
+            /** @description 項目文脈が無い歴史行ではnull。削除済みなど名前未取得のスコープはtype/idを保持し、nameだけnullにする */
+            scope?: components["schemas"]["ScopeDisplay"];
+            statusInfo?: components["schemas"]["PaymentStatusDto"];
+            /** Format: int64 */
+            userId?: number;
+            userName?: string;
+        };
+        PagedResponseMyPaymentListResponse: {
+            data?: components["schemas"]["MyPaymentListResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PaymentItemDisplay: {
+            amount?: number;
+            currency?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            type?: string;
+        };
+        ScopeDisplay: {
+            /** Format: int64 */
+            id?: number;
+            /** @description 削除済みスコープではnull */
+            name?: string;
+            type?: string;
+        };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
         };
@@ -173623,7 +173664,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseMemberPaymentResponse"];
+                    "*/*": components["schemas"]["PagedResponseMyPaymentListResponse"];
                 };
             };
         };
