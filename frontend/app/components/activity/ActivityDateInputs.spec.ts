@@ -44,8 +44,8 @@ const fields = (['DATE', 'DATETIME'] as const).map((fieldType, index): ActivityT
   sortOrder: index,
 }))
 const template: ActivityTemplate = {
-  id: 1, scopeType: 'TEAM', scopeId: 10, name: '活動', icon: null, color: null,
-  isParticipantRequired: false, defaultVisibility: null, fields,
+  id: 1, scopeType: 'TEAM', scopeId: 10, name: '活動', description: null, icon: null, color: null,
+  isParticipantRequired: false, defaultVisibility: null, sortOrder: 0, fields,
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 }
 const record: ActivityDetailResponse = {
