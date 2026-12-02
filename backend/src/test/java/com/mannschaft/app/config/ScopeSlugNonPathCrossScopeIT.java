@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -220,21 +221,9 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
         return Math.max(maxOrg.longValue(), maxTeam.longValue()) + 1000L;
     }
 
+    /** roles は seed と同じ priority で用意する（誤った priority を commit して後続 IT を壊さない。RoleSeedSupport 経由のみ許可）。 */
     private void insertRole(String name, String displayName, int priority, boolean isSystem) {
-        Number existing = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult();
-        if (existing.longValue() > 0) {
-            return;
-        }
-        em.createNativeQuery(
-                        "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                + "VALUES (:name, :dn, :priority, :sys, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("dn", displayName)
-                .setParameter("priority", priority)
-                .setParameter("sys", isSystem ? 1 : 0)
-                .executeUpdate();
+        RoleSeedSupport.ensureCanonical(em, name);
     }
 
     private Long roleId(String name) {
