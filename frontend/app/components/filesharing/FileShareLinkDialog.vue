@@ -162,11 +162,13 @@ async function onDelete(link: PublicFileLink) {
   }
 }
 
-// ダイアログが開かれるたびに最新のリンク一覧を読み込む
+// ダイアログが開かれるたびに最新のリンク一覧を読み込む。
+// 呼び出し元（FileBrowser）は activeFile と visible を同じティックで立てるため、本コンポーネントは
+// visible=true のままマウントされうる。immediate で「開いた状態でのマウント」も初回の読み込み対象にする。
 watch(visible, (open) => {
   if (open) loadLinks()
   else reissueTargetId.value = null
-})
+}, { immediate: true })
 </script>
 
 <template>
