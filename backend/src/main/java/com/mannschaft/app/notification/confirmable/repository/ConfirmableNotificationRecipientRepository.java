@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.repository;
 
+import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -375,8 +377,8 @@ public interface ConfirmableNotificationRecipientRepository
            "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
            "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId IN :scopeIds")
     List<Long> findUnconfirmedScopeIds(
-            @Param("scopeType") com.mannschaft.app.membership.ScopeType scopeType,
-            @Param("scopeIds") java.util.Collection<Long> scopeIds,
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeIds") Collection<Long> scopeIds,
             @Param("userId") Long userId);
 
     /**
@@ -387,7 +389,7 @@ public interface ConfirmableNotificationRecipientRepository
            "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
            "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId")
     long countUnconfirmedForUserInScope(
-            @Param("scopeType") com.mannschaft.app.membership.ScopeType scopeType,
+            @Param("scopeType") ScopeType scopeType,
             @Param("scopeId") Long scopeId,
             @Param("userId") Long userId);
 
@@ -402,7 +404,7 @@ public interface ConfirmableNotificationRecipientRepository
            "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId " +
            "ORDER BY CASE WHEN n.deadlineAt IS NULL THEN 1 ELSE 0 END, n.deadlineAt ASC, n.id ASC")
     List<Object[]> findUnconfirmedItemsForUserInScope(
-            @Param("scopeType") com.mannschaft.app.membership.ScopeType scopeType,
+            @Param("scopeType") ScopeType scopeType,
             @Param("scopeId") Long scopeId,
             @Param("userId") Long userId,
             Pageable pageable);

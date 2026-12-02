@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -46,7 +47,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>AC1-7: actionUrl がある通知は、インボックスでは actionUrl へ移る。</li>
  *   <li>AC1-9: 同じ確認通知（受信者行＋通知行）は 1 枚に畳まれ（groupCount=2）、代表の行のリンクは正しい。</li>
  *   <li>AC1-10: ACTIVE でない（取り消し・期限切れ・完了）確認通知は、確認必須（CONFIRMABLE）として出ない。</li>
- *   <li>AC1-3（インボックス部分）: 確認すると確認必須（CONFIRMABLE）から消える。</li>
+ *   <li>AC1-3（インボックス部分）: 確認すると確認必須（CONFIRMABLE）から消え、残るカード（通知の行）は既読になる。</li>
+ *   <li>サマリの種類別件数は、種類フィルタと同じく畳んだカードの中の種類で数える。</li>
  * </ul>
  */
 @Transactional
@@ -148,21 +150,75 @@ class ConfirmableInboxAggregationIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Kind.class)
-    @DisplayName("AC1-3: 確認すると、確認必須（CONFIRMABLE）の行はインボックスから消える")
-    void 確認すると確認必須から消える(Kind kind) {
+    @DisplayName("AC1-3: 確認すると、確認必須（CONFIRMABLE）の行は消え、残るカードは未読でなくなる（リマインドの行も既読）")
+    void 確認すると確認必須から消えカードは未読でなくなる(Kind kind) {
         Long user = insertUser("inbox-confirm-" + kind.name().toLowerCase());
         Long scopeId = insertScope(kind);
         MembershipTestHelper.insertMembership(em, user, kind.membershipScope, scopeId, RoleKind.MEMBER);
         Delivered d = deliver(kind, scopeId, user, ConfirmableNotificationStatus.ACTIVE, null);
+        // 自動リマインド（ConfirmableNotificationReminderRunner）も同じソースキーで本人に通知の行を作る。
+        Long reminderRowId = insertRow(kind, scopeId, user, d.parentId(), "CONFIRMABLE_NOTIFICATION_REMINDER_1");
+        // 他人宛ての同じ確認通知の行は触らない。
+        Long other = insertUser("inbox-confirm-other-" + kind.name().toLowerCase());
+        Long otherRowId = insertRow(kind, scopeId, other, d.parentId(), "CONFIRMABLE_NOTIFICATION");
         em.flush();
         em.clear();
-        assertThat(allRefs(user)).contains(new InboxItemRef(InboxSourceType.CONFIRMABLE, d.recipientId()));
+        assertThat(cardsFor(user, d)).as("確認前は未読のカードが 1 枚ある")
+                .singleElement().satisfies(card -> assertThat(card.state()).isEqualTo(InboxState.UNREAD));
 
         confirmableNotificationService.confirm(d.parentId(), user);
         em.flush();
         em.clear();
 
         assertThat(allRefs(user)).doesNotContain(new InboxItemRef(InboxSourceType.CONFIRMABLE, d.recipientId()));
+        assertThat(cardsFor(user, d)).as("確認した通知のカードは、残っていても未読ではない（READ か、消える）")
+                .allSatisfy(card -> assertThat(card.state()).isNotEqualTo(InboxState.UNREAD));
+        assertThat(isRead(d.notificationRowId())).as("配信の通知行は既読").isTrue();
+        assertThat(isRead(reminderRowId)).as("リマインドの通知行も既読").isTrue();
+        assertThat(isRead(otherRowId)).as("他人宛ての行は既読にしない").isFalse();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Kind.class)
+    @DisplayName("AC1-3 境界: 送信者向けの未確認アラートは、本人が受信者を兼ねて確認しても既読にしない")
+    void 確認しても送信者向けアラートは既読にしない(Kind kind) {
+        Long user = insertUser("inbox-confirm-sender-" + kind.name().toLowerCase());
+        Long scopeId = insertScope(kind);
+        MembershipTestHelper.insertMembership(em, user, kind.membershipScope, scopeId, RoleKind.MEMBER);
+        Delivered d = deliver(kind, scopeId, user, ConfirmableNotificationStatus.ACTIVE, null);
+        Long senderAlertRowId = insertRow(kind, scopeId, user, d.parentId(), "CONFIRMABLE_NOTIFICATION_SENDER_ALERT");
+        em.flush();
+        em.clear();
+
+        confirmableNotificationService.confirm(d.parentId(), user);
+        em.flush();
+        em.clear();
+
+        assertThat(isRead(d.notificationRowId())).isTrue();
+        assertThat(isRead(senderAlertRowId)).as("送信者への別の知らせは残す").isFalse();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Kind.class)
+    @DisplayName("サマリの種類別件数は、一覧の種類フィルタと同じく、畳んだカードの中の種類で数える")
+    void サマリの種類別件数は種類フィルタの件数と一致する(Kind kind) {
+        Long user = insertUser("inbox-summary-" + kind.name().toLowerCase());
+        Long scopeId = insertScope(kind);
+        MembershipTestHelper.insertMembership(em, user, kind.membershipScope, scopeId, RoleKind.MEMBER);
+        // actionUrl があると代表は通知行（NOTIFICATION）になりやすい。代表の種類だけで数えると CONFIRMABLE が 0 になる。
+        deliver(kind, scopeId, user, ConfirmableNotificationStatus.ACTIVE, "/teams/1/schedules/9");
+        deliver(kind, scopeId, user, ConfirmableNotificationStatus.ACTIVE, null);
+        em.flush();
+        em.clear();
+
+        Map<String, Long> bySourceType = aggregationService.getSummary(user).bySourceType();
+        for (InboxSourceType type : List.of(InboxSourceType.CONFIRMABLE, InboxSourceType.NOTIFICATION)) {
+            long filtered = aggregationService.getInbox(user, "ALL", null, List.of(type), null, 0, 50)
+                    .totalEstimated();
+            assertThat(bySourceType.getOrDefault(type.name(), 0L))
+                    .as("%s の件数はフィルタの件数と一致する", type).isEqualTo(filtered);
+        }
+        assertThat(bySourceType.get(InboxSourceType.CONFIRMABLE.name())).isEqualTo(2L);
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -226,6 +282,31 @@ class ConfirmableInboxAggregationIT extends AbstractMySqlIntegrationTest {
         em.persist(row);
         em.flush();
         return new Delivered(parent.getId(), recipient.getId(), row.getId());
+    }
+
+    /** 同じ確認通知のソースキーで通知の行を 1 つ置く（リマインド・送信者アラート・他人宛ての再現用）。 */
+    private Long insertRow(Kind kind, Long scopeId, Long user, Long parentId, String notificationType) {
+        NotificationEntity row = NotificationEntity.builder()
+                .userId(user)
+                .organizationId(kind == Kind.ORG ? scopeId : null)
+                .notificationType(notificationType)
+                .priority(NotificationPriority.NORMAL)
+                .title("インボックス 確認通知 " + notificationType)
+                .body("本文")
+                .sourceType("CONFIRMABLE_NOTIFICATION")
+                .sourceId(parentId)
+                .scopeType(kind == Kind.ORG ? NotificationScopeType.ORGANIZATION : NotificationScopeType.TEAM)
+                .scopeId(scopeId)
+                .isRead(false)
+                .build();
+        em.persist(row);
+        em.flush();
+        return row.getId();
+    }
+
+    private boolean isRead(Long notificationRowId) {
+        return ((Number) em.createNativeQuery("SELECT is_read FROM notifications WHERE id = :id")
+                .setParameter("id", notificationRowId).getSingleResult()).intValue() == 1;
     }
 
     private Long insertScope(Kind kind) {

@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -55,6 +56,24 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Modifying
     @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.userId = :userId AND n.isRead = false")
     int markAllAsReadByUserId(@Param("userId") Long userId);
+
+    /**
+     * 本人宛ての、指定ソース（種別・ID）かつ指定の通知種別の未読通知を既読にする（CMP-261002-1602 AC1-3）。
+     *
+     * <p>確認通知を確認したとき、配信・リマインドで本人に作られた通知の行（同じソースキー）を
+     * まとめて既読にし、インボックスのカードが未読のまま残らないようにする。既読の行は触らない（read_at を保つ）。</p>
+     *
+     * @return 既読にした件数
+     */
+    @Modifying
+    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP"
+            + " WHERE n.userId = :userId AND n.sourceType = :sourceType AND n.sourceId = :sourceId"
+            + " AND n.notificationType IN :notificationTypes AND n.isRead = false")
+    int markAsReadByUserIdAndSource(
+            @Param("userId") Long userId,
+            @Param("sourceType") String sourceType,
+            @Param("sourceId") Long sourceId,
+            @Param("notificationTypes") Collection<String> notificationTypes);
 
     /**
      * 全ユーザーの未読通知件数を取得する（管理者統計用）。

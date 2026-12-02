@@ -10,6 +10,7 @@ import com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotification
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
+import com.mannschaft.app.notification.confirmable.entity.ConfirmedVia;
 import com.mannschaft.app.notification.confirmable.entity.UnconfirmedVisibility;
 import com.mannschaft.app.notification.confirmable.error.ConfirmableNotificationErrorCode;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
@@ -22,6 +23,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -108,7 +110,7 @@ public class ConfirmableNotificationQueryService {
                 .isConfirmed(toBoolean(row[5]))
                 .confirmedAt(maskConfirmationDetails ? null : toLocalDateTime(row[6]))
                 .confirmedVia(maskConfirmationDetails || row[7] == null ? null
-                        : com.mannschaft.app.notification.confirmable.entity.ConfirmedVia.valueOf((String) row[7]))
+                        : ConfirmedVia.valueOf((String) row[7]))
                 .excludedAt(maskConfirmationDetails ? null : toLocalDateTime(row[8]))
                 .createdAt(toLocalDateTime(row[9]))
                 .build();
@@ -148,14 +150,14 @@ public class ConfirmableNotificationQueryService {
      * はこの JVM の既定タイムゾーン（Asia/Tokyo）で壁時計化する。これは Entity 経由（Hibernate の
      * {@code UTC} タイムゾーン変換）で読んだ値と一致する。
      */
-    private static java.time.LocalDateTime toLocalDateTime(Object value) {
+    private static LocalDateTime toLocalDateTime(Object value) {
         if (value == null) {
             return null;
         }
         if (value instanceof java.sql.Timestamp ts) {
             return ts.toLocalDateTime();
         }
-        if (value instanceof java.time.LocalDateTime ldt) {
+        if (value instanceof LocalDateTime ldt) {
             return ldt;
         }
         throw new IllegalArgumentException(
@@ -424,8 +426,8 @@ public class ConfirmableNotificationQueryService {
                         toLong(row[0]),
                         (String) row[1],
                         (ConfirmableNotificationPriority) row[2],
-                        toOffset((java.time.LocalDateTime) row[3]),
-                        toOffset((java.time.LocalDateTime) row[4])))
+                        toOffset((LocalDateTime) row[3]),
+                        toOffset((LocalDateTime) row[4])))
                 .toList();
         return new UnconfirmedConfirmables(count, items);
     }
@@ -444,7 +446,7 @@ public class ConfirmableNotificationQueryService {
     /**
      * エンティティの壁時計（基準ゾーン {@link UserZoneLocalDateTimeParser#SERVER_ZONE}）を瞬間（オフセット付き）にする。
      */
-    private static OffsetDateTime toOffset(java.time.LocalDateTime wallClock) {
+    private static OffsetDateTime toOffset(LocalDateTime wallClock) {
         return wallClock == null ? null
                 : wallClock.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime();
     }

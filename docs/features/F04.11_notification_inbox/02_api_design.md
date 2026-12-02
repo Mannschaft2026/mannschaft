@@ -97,6 +97,8 @@
 }
 ```
 
+> `bySourceType` は一覧の `sourceTypes` フィルタと同じ数え方で、畳んだカードは構成メンバーに含まれる種類それぞれに 1 件として数える（合計はカード枚数を超えうる。[03](./03_business_logic.md) §7.1）。
+
 ### 3.3 triage 操作（snooze / unsnooze / archive / unarchive）
 
 **`POST /api/v1/inbox/snooze` リクエストボディ**

@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -104,7 +105,11 @@ public class InboxAggregationService {
         for (InboxItemDto it : merged) {
             byState.merge(it.state().name(), 1L, Long::sum);
             byPriority.merge(it.priority().name(), 1L, Long::sum);
-            bySourceType.merge(it.sourceType().name(), 1L, Long::sum);
+            // 種類別は、一覧の種類フィルタ（matchesSourceTypes）と同じく畳んだカードの中の種類で数える
+            // （CMP-261002-1602: 代表の行の種類だけで数えると、代表が通知の行になった確認通知が 0 件になる）。
+            for (InboxSourceType type : sourceTypesOf(it)) {
+                bySourceType.merge(type.name(), 1L, Long::sum);
+            }
         }
         return new InboxSummaryResponse(byState, byPriority, bySourceType);
     }
@@ -166,6 +171,17 @@ public class InboxAggregationService {
         }
         return item.groupMembers() != null
                 && item.groupMembers().stream().anyMatch(ref -> sourceTypes.contains(ref.sourceType()));
+    }
+
+    /** カードに含まれる種類（代表の種類＋構成メンバーの種類・重複なし）。{@link #matchesSourceTypes} と同じ範囲。 */
+    private static Set<InboxSourceType> sourceTypesOf(InboxItemDto item) {
+        Set<InboxSourceType> types = EnumSet.of(item.sourceType());
+        if (item.groupMembers() != null) {
+            for (InboxItemRef ref : item.groupMembers()) {
+                types.add(ref.sourceType());
+            }
+        }
+        return types;
     }
 
     /**

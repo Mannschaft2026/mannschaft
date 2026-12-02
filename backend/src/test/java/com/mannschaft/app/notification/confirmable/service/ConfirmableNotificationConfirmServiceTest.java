@@ -14,6 +14,7 @@ import com.mannschaft.app.notification.confirmable.error.ConfirmableNotification
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
 import com.mannschaft.app.notification.confirmable.event.ConfirmableReminderResendEvent;
+import com.mannschaft.app.notification.repository.NotificationRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -64,6 +66,9 @@ class ConfirmableNotificationConfirmServiceTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private NotificationRepository appNotificationRepository;
 
     @InjectMocks
     private ConfirmableNotificationConfirmService confirmService;
@@ -139,6 +144,48 @@ class ConfirmableNotificationConfirmServiceTest {
             assertThat(notification.getUnconfirmedCount()).isEqualTo(1);
             verify(recipientRepository).save(recipient1);
             verify(notificationRepository).save(notification);
+        }
+
+        @Test
+        @DisplayName("confirm_正常系_本人宛ての配信・リマインドの通知行を同じソースキーで既読にする（CMP-261002-1602 AC1-3）")
+        void confirm_正常系_本人宛ての通知行を既読にする() {
+            ConfirmableNotificationEntity notification =
+                    createActiveNotification(2, 2, ConfirmableNotificationDeliveryStatus.DELIVERING);
+            ReflectionTestUtils.setField(notification, "id", NOTIFICATION_ID);
+            ConfirmableNotificationRecipientEntity recipient1 = createRecipient(notification, USER_ID_1, false);
+
+            given(recipientRepository.existsByConfirmableNotificationIdAndUserIdAndExcludedAtIsNull(
+                    NOTIFICATION_ID, USER_ID_1)).willReturn(true);
+            given(notificationRepository.findByIdForUpdate(NOTIFICATION_ID))
+                    .willReturn(Optional.of(notification));
+            given(recipientRepository.findByNotificationIdAndUserIdForUpdate(NOTIFICATION_ID, USER_ID_1))
+                    .willReturn(Optional.of(recipient1));
+
+            confirmService.confirm(NOTIFICATION_ID, USER_ID_1);
+
+            verify(appNotificationRepository).markAsReadByUserIdAndSource(
+                    USER_ID_1, "CONFIRMABLE_NOTIFICATION", NOTIFICATION_ID,
+                    List.of("CONFIRMABLE_NOTIFICATION", "RECRUITMENT_PENALTY_APPLIED", "CONFIRMABLE_NOTIFICATION_REMINDER",
+                            "CONFIRMABLE_NOTIFICATION_REMINDER_1", "CONFIRMABLE_NOTIFICATION_REMINDER_2"));
+        }
+
+        @Test
+        @DisplayName("confirm_異常系_確認済みなら通知行を既読化しない（確認が成立しないときは触らない）")
+        void confirm_異常系_確認済みなら既読化しない() {
+            ConfirmableNotificationEntity notification =
+                    createActiveNotification(2, 2, ConfirmableNotificationDeliveryStatus.DELIVERING);
+            ConfirmableNotificationRecipientEntity recipient1 = createRecipient(notification, USER_ID_1, true);
+
+            given(recipientRepository.existsByConfirmableNotificationIdAndUserIdAndExcludedAtIsNull(
+                    NOTIFICATION_ID, USER_ID_1)).willReturn(true);
+            given(notificationRepository.findByIdForUpdate(NOTIFICATION_ID))
+                    .willReturn(Optional.of(notification));
+            given(recipientRepository.findByNotificationIdAndUserIdForUpdate(NOTIFICATION_ID, USER_ID_1))
+                    .willReturn(Optional.of(recipient1));
+
+            assertThatThrownBy(() -> confirmService.confirm(NOTIFICATION_ID, USER_ID_1))
+                    .isInstanceOf(BusinessException.class);
+            verify(appNotificationRepository, never()).markAsReadByUserIdAndSource(any(), any(), any(), any());
         }
 
         @Test

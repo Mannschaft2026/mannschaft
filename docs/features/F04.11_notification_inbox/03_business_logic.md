@@ -201,7 +201,8 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 
 - **既定の行き先**: 関連ページ（`action_url`）がある確認通知はそちらへ移る。無ければ受信者のページ `/confirmations/{親id}`（F04.9。BE の正本は `ConfirmableNotificationLinks.receiverPath`）。受信者本人が読む API は `GET /api/v1/me/confirmable-notifications/{id}`。
 - **ACTIVE で絞る**: 親が `CANCELLED` / `EXPIRED` / `COMPLETED` の確認通知は、もう確認できないため確認必須（CONFIRMABLE ソース）に出さない（`findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(userId, Pageable)` が `n.status = 'ACTIVE'` で絞る）。
-- **確認したあと**: CONFIRMABLE の行は消える（未確認だけを読むため）。配信で作られた通知テーブルの行（NOTIFICATION）は、普通の既読・未読の通知として残る（行き先は上の既定の行き先）。
+- **確認したあと**: CONFIRMABLE の行は消える（未確認だけを読むため）。あわせて、配信・リマインドで本人に作られた通知テーブルの行（`source_type=CONFIRMABLE_NOTIFICATION`・`source_id=親id`・`user_id=本人`、通知種別 `CONFIRMABLE_NOTIFICATION` / `RECRUITMENT_PENALTY_APPLIED` / `CONFIRMABLE_NOTIFICATION_REMINDER` / `_REMINDER_1` / `_REMINDER_2`）を、確認と同じトランザクションでまとめて既読にする（`ConfirmableNotificationConfirmService#doConfirm` → `NotificationRepository#markAsReadByUserIdAndSource`。notifications は確認通知と同じ notification ドメインなので越境ではない）。行は消さずに残り、インボックスのカードは既読（READ）として見える（行き先は上の既定の行き先）。アプリ内の確認・トークン URL の確認のどちらでも同じ。送信者向けの未確認アラート（`CONFIRMABLE_NOTIFICATION_SENDER_ALERT`）は送信者への別の知らせなので既読にしない。
+- **サマリの種類別件数**: `GET /inbox/summary` の `bySourceType` は、一覧の種類フィルタと同じく、畳んだカードの中に含まれる種類（代表＋構成メンバー）でカードを数える。1 枚のカードが複数の種類に数えられることがある（確認通知のカードは CONFIRMABLE と NOTIFICATION の両方に 1 件ずつ）。
 
 ---
 

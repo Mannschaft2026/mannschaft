@@ -3,6 +3,7 @@ package com.mannschaft.app.dashboard.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -89,9 +90,9 @@ public record ActionRequiredSummaryResponse(
             @JsonProperty("title") String title,
             @JsonProperty("priority") String priority,
             /** 締切（瞬間・オフセット付き。締切なしは null）。 */
-            @JsonProperty("deadline_at") java.time.OffsetDateTime deadlineAt,
+            @JsonProperty("deadline_at") OffsetDateTime deadlineAt,
             /** 作成日時（瞬間・オフセット付き）。 */
-            @JsonProperty("created_at") java.time.OffsetDateTime createdAt
+            @JsonProperty("created_at") OffsetDateTime createdAt
     ) {
     }
 

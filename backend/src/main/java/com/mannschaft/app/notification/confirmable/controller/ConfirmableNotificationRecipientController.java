@@ -4,9 +4,11 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationRecipientResponse;
+import com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import com.mannschaft.app.notification.confirmable.mapper.ConfirmableNotificationMapper;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationService;
+import com.mannschaft.app.notification.confirmable.service.MyConfirmableNotificationReader;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -32,8 +34,7 @@ public class ConfirmableNotificationRecipientController {
 
     private final ConfirmableNotificationService notificationService;
     /** CMP-261002-1602: 受信者本人の 1 件取得（tx 本体の結果にスコープ表示名を足す・tx を持たない）。 */
-    private final com.mannschaft.app.notification.confirmable.service.MyConfirmableNotificationReader
-            myConfirmableNotificationReader;
+    private final MyConfirmableNotificationReader myConfirmableNotificationReader;
     private final ConfirmableNotificationMapper mapper;
 
     /**
@@ -77,7 +78,7 @@ public class ConfirmableNotificationRecipientController {
     @Operation(summary = "自分宛ての確認通知を1件取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @AuthorizedInService
-    public ResponseEntity<ApiResponse<com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse>>
+    public ResponseEntity<ApiResponse<MyConfirmableNotificationResponse>>
             getMine(@PathVariable Long notificationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.of(myConfirmableNotificationReader.read(notificationId, currentUserId)));
