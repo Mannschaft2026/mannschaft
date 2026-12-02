@@ -551,8 +551,69 @@ class BlogPostServiceTest {
 
             // Then
             assertThat(result).isNotNull();
-            verify(postRepository).saveAndFlush(any(BlogPostEntity.class));
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
             verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, TEAM_ID, "TEAM");
+        }
+
+        @Test
+        @DisplayName("個人新規記事はvisibility未指定ならPRIVATEで保存する")
+        void 個人新規_可視性未指定はPRIVATEで保存() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    null, null, null, "個人記事", null, "本文",
+                    null, null, null, null, null, null, null, null, null, null, null);
+            BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
+
+            service.createPost(USER_ID, request);
+
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.PRIVATE);
+            assertThat(captor.getValue().getUserId()).isEqualTo(USER_ID);
+            assertThat(captor.getValue().getTeamId()).isNull();
+            assertThat(captor.getValue().getOrganizationId()).isNull();
+        }
+
+        @Test
+        @DisplayName("個人新規記事はvisibilityを明示すればその値を維持する")
+        void 個人新規_可視性明示値を維持() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    null, null, null, "個人公開記事", null, "本文",
+                    null, null, null, "PUBLIC", null, null, null, null, null, null, null);
+            BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
+
+            service.createPost(USER_ID, request);
+
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.PUBLIC);
+        }
+
+        @Test
+        @DisplayName("組織新規記事はvisibility未指定なら従来どおりMEMBERS_ONLYで保存する")
+        void 組織新規_可視性未指定はMEMBERSONLYで保存() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    null, "2", null, "組織記事", null, "本文",
+                    null, null, null, null, null, null, null, null, null, null, null);
+            BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
+
+            service.createPost(USER_ID, request);
+
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
+            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, 2L, "ORGANIZATION");
         }
 
         @Test
