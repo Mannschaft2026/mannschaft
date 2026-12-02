@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
 import com.mannschaft.app.budget.repository.BudgetTransactionRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.shiftbudget.dto.ConsumptionSummaryResponse;
 import com.mannschaft.app.shiftbudget.entity.BudgetThresholdAlertEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
@@ -14,7 +15,9 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepositor
 import com.mannschaft.app.shiftbudget.repository.TodoBudgetLinkRepository;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryFacade;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryAccessPolicy;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -97,6 +100,8 @@ class ShiftBudgetEndToEndIntegrationTest {
     @Mock
     private AccessControlService accessControlService;
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+    @Mock
     private BudgetTransactionRepository budgetTransactionRepository;
     @Mock
     private AuditLogService auditLogService;
@@ -108,7 +113,7 @@ class ShiftBudgetEndToEndIntegrationTest {
     @Mock
     private ObjectProvider<MonthlyShiftBudgetCloseService> closeServiceSelfProvider;
 
-    private ShiftBudgetSummaryService summaryService;
+    private ShiftBudgetSummaryFacade summaryService;
     private MonthlyShiftBudgetCloseService closeService;
 
     private ShiftBudgetAllocationEntity allocation;
@@ -117,9 +122,11 @@ class ShiftBudgetEndToEndIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        summaryService = new ShiftBudgetSummaryService(
+        ShiftBudgetSummaryService calculationService = new ShiftBudgetSummaryService(
                 allocationRepository, consumptionRepository, todoBudgetLinkRepository,
                 alertRepository, featureService, accessControlService);
+        summaryService = new ShiftBudgetSummaryFacade(featureService,
+                new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), calculationService);
         closeService = new MonthlyShiftBudgetCloseService(
                 allocationRepository, consumptionRepository, budgetTransactionRepository,
                 featureService, accessControlService, auditLogService,
@@ -188,6 +195,11 @@ class ShiftBudgetEndToEndIntegrationTest {
                 new UsernamePasswordAuthenticationToken(ADMIN_USER_ID.toString(), null, List.of()));
         lenient().when(accessControlService.isSystemAdmin(ADMIN_USER_ID)).thenReturn(false);
         lenient().when(accessControlService.isMember(ADMIN_USER_ID, ORG_ID, "ORGANIZATION")).thenReturn(true);
+        lenient().when(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, ORG_ID, "ORGANIZATION")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(ADMIN_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW"))
+                .thenReturn(true);
+        lenient().when(accessControlService.hasPermission(ADMIN_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN"))
+                .thenReturn(true);
         lenient().doNothing().when(accessControlService)
                 .checkPermission(ADMIN_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
         lenient().doNothing().when(accessControlService)
@@ -200,6 +212,11 @@ class ShiftBudgetEndToEndIntegrationTest {
                 new UsernamePasswordAuthenticationToken(VIEWER_USER_ID.toString(), null, List.of()));
         lenient().when(accessControlService.isSystemAdmin(VIEWER_USER_ID)).thenReturn(false);
         lenient().when(accessControlService.isMember(VIEWER_USER_ID, ORG_ID, "ORGANIZATION")).thenReturn(true);
+        lenient().when(scopeContentAccessGate.canAccessScopeContent(VIEWER_USER_ID, ORG_ID, "ORGANIZATION")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(VIEWER_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW"))
+                .thenReturn(true);
+        lenient().when(accessControlService.hasPermission(VIEWER_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN"))
+                .thenReturn(false);
         lenient().doNothing().when(accessControlService)
                 .checkPermission(VIEWER_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
         lenient().doThrow(new com.mannschaft.app.common.BusinessException(
