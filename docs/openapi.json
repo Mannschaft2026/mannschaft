@@ -127651,6 +127651,82 @@
         }
       }
     },
+    "/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates": {
+      "get": {
+        "tags": [
+          "学校出欠管理"
+        ],
+        "summary": "時限点呼開始候補取得",
+        "description": "記録権限を持つ利用者へ通常名簿と保存済み状態を返す。",
+        "operationId": "getPeriodStartCandidates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "periodNumber",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 15,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePeriodAttendanceStartCandidatesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/candidates": {
       "get": {
         "tags": [
@@ -127874,6 +127950,71 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseDailyAttendanceListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/attendance/daily/start-candidates": {
+      "get": {
+        "tags": [
+          "学校出欠管理"
+        ],
+        "summary": "朝点呼開始候補取得",
+        "description": "記録権限を持つ利用者へ通常名簿と保存済み状態を返す。",
+        "operationId": "getDailyStartCandidates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDailyAttendanceStartCandidatesResponse"
                 }
               }
             }
@@ -203797,7 +203938,8 @@
             "type": "string"
           },
           "downloadDisabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "このリンクでダウンロードできないか。リンクが閲覧専用（downloadAllowed\u003dfalse）またはファイル/フォルダがダウンロード禁止なら true（download-url が 403 になる条件と一致）"
           },
           "fileSize": {
             "type": "integer",
@@ -236910,6 +237052,114 @@
           }
         }
       },
+      "ApiResponsePeriodAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PeriodAttendanceStartCandidatesResponse"
+          }
+        }
+      },
+      "PeriodAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodStartCandidate"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ]
+      },
+      "PeriodStartCandidate": {
+        "type": "object",
+        "properties": {
+          "dailyStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "対象日の日次状態。未記録なら null",
+                "enum": [
+                  "ATTENDING",
+                  "PARTIAL",
+                  "ABSENT",
+                  "UNDECIDED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousPeriodStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "直前時限の状態。第1時限または未記録なら null",
+                "enum": [
+                  "ATTENDING",
+                  "PARTIAL",
+                  "ABSENT",
+                  "UNDECIDED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodAttendanceResponse",
+                "description": "対象時限の保存済み記録。未記録なら null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "studentUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "dailyStatus",
+          "displayName",
+          "previousPeriodStatus",
+          "record",
+          "studentUserId"
+        ]
+      },
       "ApiResponsePeriodCandidatesResponse": {
         "type": "object",
         "properties": {
@@ -237088,6 +237338,78 @@
             "format": "int32"
           }
         }
+      },
+      "ApiResponseDailyAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DailyAttendanceStartCandidatesResponse"
+          }
+        }
+      },
+      "DailyAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyStartCandidate"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ]
+      },
+      "DailyStartCandidate": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyAttendanceResponse",
+                "description": "対象日の保存済み日次記録。未記録なら null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "studentUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "displayName",
+          "record",
+          "studentUserId"
+        ]
       },
       "ApiResponseListAttendanceStatsResponse": {
         "type": "object",

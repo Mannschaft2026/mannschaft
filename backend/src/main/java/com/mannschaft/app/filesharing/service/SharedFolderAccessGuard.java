@@ -78,11 +78,21 @@ public class SharedFolderAccessGuard {
      * DL 禁止なら DL 不可」という AND 評価を保証する。</p>
      */
     public void requireDownloadEnabled(SharedFolderEntity folder, SharedFileEntity file) {
-        boolean effectiveDisabled = Boolean.TRUE.equals(folder.getDownloadDisabled())
-                || Boolean.TRUE.equals(file.getDownloadDisabled());
-        if (effectiveDisabled) {
+        if (isDownloadDisabled(folder, file)) {
             throw new BusinessException(FileSharingErrorCode.DOWNLOAD_DISABLED);
         }
+    }
+
+    /**
+     * C: 実効ダウンロード禁止（フォルダ OR ファイル。禁止は単調・ファイルで解除不可）を判定する。
+     *
+     * <p>{@link #requireDownloadEnabled} の判定本体。公開リンクの access 応答で「ダウンロード不可」を
+     * 先に知らせるため、例外を投げない形でも使う（判定を一か所に保ち、表示と実判定をずらさない）。
+     * Entity を引数に取るため同一パッケージ内（{@link SharedFolderQueryService}）からのみ使う（D-1 API 境界）。</p>
+     */
+    boolean isDownloadDisabled(SharedFolderEntity folder, SharedFileEntity file) {
+        return Boolean.TRUE.equals(folder.getDownloadDisabled())
+                || Boolean.TRUE.equals(file.getDownloadDisabled());
     }
 
     /**

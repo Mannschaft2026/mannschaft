@@ -492,6 +492,34 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
     def test_ac9_required_check_name_compile_and_test_remains(self):
         self.assertIn("    name: Compile & Test", job_block("backend-ci.yml", "gate"))
 
+    def test_cmp_261028_1554_gate_requires_trusted_published_diagnostics(self):
+        gate = job_block("backend-ci.yml", "gate")
+        config, steps = gate.split("    steps:\n", 1)
+        self.assertIn("    permissions:\n      actions: read\n      contents: read\n", config)
+        checkout_name = "      - name: 採用済み公開診断検証器を取得\n"
+        verify_name = "      - name: 公開された全シャードの診断を検証\n"
+        judgement, remainder = steps.split(checkout_name, 1)
+        checkout, verify_step = remainder.split(verify_name, 1)
+        self.assertIn("      - name: 集約結果を判定\n", judgement)
+        condition = "        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}\n"
+        self.assertIn(condition, checkout)
+        self.assertIn(condition, verify_step)
+        self.assertRegex(checkout, r"(?m)^          ref: '(?!0{40}')[0-9a-f]{40}'$")
+        self.assertIn("          persist-credentials: false\n", checkout)
+        self.assertEqual(steps.count("uses: actions/checkout@"), 1)
+        self.assertNotIn("GITHUB_TOKEN:", judgement + checkout)
+        self.assertIn("          GITHUB_TOKEN: ${{ github.token }}\n", verify_step)
+        self.assertIn("timeout --kill-after=5s 130s python3 -Es .trusted-backend-ci/backend/scripts/check_published_ci_diagnostics.py",
+                      verify_step)
+        self.assertNotIn("continue-on-error:", gate)
+
+    def test_cmp_261028_1554_diagnostic_unit_tests_run_in_detect_for_backend_changes(self):
+        detect = job_block("backend-ci.yml", "detect")
+        regen_step = detect.split("        id: regen_test\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("        if: steps.changes.outputs.backend_changed == 'true'\n", regen_step)
+        self.assertIn("python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'", regen_step)
+        self.assertNotIn("GITHUB_TOKEN:", regen_step)
+
     def test_ac11_build_logic_unit_tests_are_configured_and_run_in_shard_coverage_guard(self):
         # CMP-261120-1301 PR-B: shard-coverage-guard / lint は独立ジョブをやめ detect ジョブの step へ同居した。
         import re

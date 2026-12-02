@@ -155,6 +155,32 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             Pageable pageable);
 
     /**
+     * 通常のメンバー一覧と同じ在籍条件で、GDPR マスキング済みを除いた対象者 ID を安定してページングする。
+     *
+     * <p>同一ユーザーの重複在籍行をページ境界の前に畳むため、候補一覧などで表示行と保存対象を
+     * 一対一に対応させる用途に使う。</p>
+     */
+    @Query(value = "SELECT DISTINCT m.userId FROM MembershipEntity m "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+            + "AND m.leftAt IS NULL AND m.archivedAt IS NULL AND m.userId IS NOT NULL "
+            + "ORDER BY m.userId ASC",
+            countQuery = "SELECT COUNT(DISTINCT m.userId) FROM MembershipEntity m "
+                    + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+                    + "AND m.leftAt IS NULL AND m.archivedAt IS NULL AND m.userId IS NOT NULL")
+    Page<Long> findPageOfActiveDistinctUserIdsByScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            Pageable pageable);
+
+    /** {@link #findPageOfActiveDistinctUserIdsByScope} と同じ母集団の件数。巨大オフセット時に使用する。 */
+    @Query("SELECT COUNT(DISTINCT m.userId) FROM MembershipEntity m "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+            + "AND m.leftAt IS NULL AND m.archivedAt IS NULL AND m.userId IS NOT NULL")
+    long countActiveDistinctUserIdsByScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId);
+
+    /**
      * 指定ユーザー × 指定スコープの全履歴を joined_at 降順で取得する（再加入歴の表示用）。
      */
     @Query("SELECT m FROM MembershipEntity m " +

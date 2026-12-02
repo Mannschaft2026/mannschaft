@@ -27,6 +27,9 @@
    ストレージキー（`fileKey`）・作成者ユーザーID（`createdBy`）・内部ID等の内部情報が出ないよう、
    表示に必要な項目だけの専用 DTO を使い、IT で `doesNotExist()` 検証する
    （例: `PublicFileLinkResponse` / `PublicFileLinkContractIT`、CMP-261127-1816）。
+   応答の可否フラグ（例: `downloadDisabled`）は、後続の公開操作（例: `download-url`）の拒否条件と
+   同じ判定で組み立てる。片方の条件（ファイル側だけ等）を写すと、UI が押せるボタンを出して押下時に 403 になる
+   （例: リンクの閲覧専用を反映していなかった `downloadDisabled`、CMP-261127-1816 ALIC-5）。
 
 ## 2. どのレート制限方式を使うか
 
