@@ -1009,7 +1009,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 領収書の管理詳細/PDFと画面詳細は、非TXの認可Facadeで、自ドメインのscope解決→既存ACL→業務TXで再取得の順に処理する。scope解決はscalarだけを返し、入力scope不一致・不在の既存404を認可前に維持する。管理一覧の PDF 操作は `application/pdf` の実ファイル保存を開始する。無効化済み領収書の再発行は、発行・送信・採番を伴わない確認用プレビューとして表示する。
 
-組織・TEAMのサイネージ画面はroute slugを既存の正規detail APIのnumericIdへ解決し、一覧queryと作成bodyへ数値で渡す。所属一覧に依存せず、未解決時やルート切替中は管理componentを外し、古い解決応答を破棄する。
+組織・TEAMのサイネージ画面はroute slugを既存の正規detail APIのnumericIdへ解決し、一覧queryと作成bodyへ数値で渡す。所属一覧に依存せず、未解決時やルート切替中は管理componentを外し、古い解決応答を破棄する。管理画面は画面・スロットの更新とトークン操作をADMIN/DEPUTY_ADMINにだけ表示し（TEAM会員は一覧・スロットの閲覧のみ）、トークン発行フォームで許可IP（単一IP/CIDR、未入力＝制限なし）を設定できる。チームの入口はサイドバー「施設」のデジタルサイネージ（`digital_signage` モジュール有効時・ADMIN/DEPUTY_ADMIN）（CMP-261127-1814）。
 
 全APIプレフィックス: `/api/v1`
 
