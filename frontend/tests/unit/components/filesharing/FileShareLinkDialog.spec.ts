@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { useNuxtApp } from '#imports'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '~/stores/useAuthStore'
 import FileShareLinkDialog from '~/components/filesharing/FileShareLinkDialog.vue'
@@ -68,9 +70,11 @@ async function withSystemTz<T>(tz: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  // 訳文を ja で照合する（テスト環境のブラウザ言語検出に依存させない）
+  await useNuxtApp().$i18n.setLocale('ja')
   mockGetFileLinks.mockResolvedValue({ data: [] })
 })
 
@@ -220,8 +224,10 @@ describe('FileShareLinkDialog.vue', () => {
     await wrapper.vm.$nextTick()
     await vm.onCreate()
 
-    expect(mockShowError).toHaveBeenCalledWith('file_sharing.publicLink.reissueDeleteError')
-    expect(mockShowError).not.toHaveBeenCalledWith('file_sharing.publicLink.revokeError')
+    // 生キーではなく ja の訳文で出す（ALIC-1: 以前はロケールにファイル名ラッパが無く生キーが渡っていた）
+    expect(mockShowError).toHaveBeenCalledWith('新しいリンクは発行済みですが、旧リンクの削除に失敗しました。一覧から旧リンクを手動で削除してください。')
+    expect(mockShowError).not.toHaveBeenCalledWith('失効に失敗しました')
+    expect(mockShowError).not.toHaveBeenCalledWith(expect.stringContaining('file_sharing.'))
   })
 
   it('FSL-007: 再発行で旧期限が過去なら、期限欄を空にせず7日後前後を入れる', async () => {
@@ -237,5 +243,35 @@ describe('FileShareLinkDialog.vue', () => {
     const days = (vm.expiresAt!.getTime() - Date.now()) / 86_400_000
     expect(days).toBeGreaterThan(6.9)
     expect(days).toBeLessThan(7.1)
+  })
+
+  it('FSL-008: 最初から開いた状態でマウントされても（FileBrowser の初回「公開リンク」押下）一覧を1回読み込む', async () => {
+    // FileBrowser.vue は activeFile と showShareDialog を同じティックで立てるため、
+    // v-if="activeFile" のダイアログは visible=true のままマウントされる（false→true の変化が無い）。
+    mockGetFileLinks.mockResolvedValue({
+      data: [{
+        id: 9, fileId: 42, downloadAllowed: true, hasPassword: false, active: true,
+        accessCount: 0, expiresAt: '2099-01-01T00:00:00+09:00', lastAccessedAt: null,
+        createdAt: '2026-05-01T00:00:00+09:00',
+      }],
+    })
+    await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    await flushPromises()
+    expect(mockGetFileLinks).toHaveBeenCalledTimes(1)
+    expect(mockGetFileLinks).toHaveBeenCalledWith(42)
+    expect(document.body.querySelector('[data-testid="share-link-reissue-9"]')).not.toBeNull()
+  })
+
+  it('FSL-009: ダイアログの見出し・説明は ja の訳文で出て、file_sharing.* の生キーが残らない（ALIC-1）', async () => {
+    await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    await flushPromises()
+    const dialog = document.body.querySelector('[data-testid="file-share-link-dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.textContent).toContain('公開リンク')
+    expect(dialog!.innerHTML).not.toContain('file_sharing.')
   })
 })

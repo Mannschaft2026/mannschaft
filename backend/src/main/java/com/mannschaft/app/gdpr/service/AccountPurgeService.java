@@ -243,7 +243,9 @@ public class AccountPurgeService {
                 // F06.4.1 個人の頑張り記録（私的メモを含む原本・冪等 receipt の強消去）
                 "effortrecord",
                 // F06.4 活動統計のスコープ別設定（最終更新者 updated_by の NULL 化。CMP-261124-0159）
-                "activity");
+                "activity",
+                // CMP-261126-1558: 確認通知の下書き（本人の作成フォーム保存）の強消去
+                "confirmabledraft");
         LocalDateTime purgeAttemptedAt = LocalDateTime.now();
         purgeTargetDomains.forEach(domain -> {
             AccountPurgeCompletionStatusEntity pending = new AccountPurgeCompletionStatusEntity();
