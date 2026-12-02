@@ -3,6 +3,9 @@ package com.mannschaft.app.committee;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.committee.dto.CommitteeLimitedResponse;
+import com.mannschaft.app.committee.dto.CommitteeListItem;
+import com.mannschaft.app.committee.dto.CommitteeSummaryResponse;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
 import com.mannschaft.app.committee.entity.CommitteeRole;
@@ -67,7 +70,10 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
 
     @Test
     void 可視二種と本人現役HIDDENだけを返しDTO内nullableは保持する() throws Exception {
-        Long nameOnly = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.DRAFT).getId();
+        Long nameOnly = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE).getId();
+        // CMP-261126-1101: 草案（DRAFT / CANCELLED_DRAFT）は非委員の一覧に出さない（F04.10 §654,658）
+        committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.DRAFT);
+        committee(organizationId, CommitteeVisibility.NAME_AND_PURPOSE, CommitteeStatus.CANCELLED_DRAFT);
         Long purpose = committee(organizationId, CommitteeVisibility.NAME_AND_PURPOSE, CommitteeStatus.ACTIVE).getId();
         CommitteeEntity own = committee(organizationId, CommitteeVisibility.HIDDEN, CommitteeStatus.ACTIVE);
         member(own.getId(), userId, false);
@@ -75,9 +81,11 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
 
         JsonNode page = page(userId, organizationId, 0, null);
         assertPage(page, List.of(nameOnly, purpose, own.getId()), 3);
-        assertThat(page.path("content").get(0).path("memberCount").isNull()).isTrue();
-        assertThat(page.path("content").get(0).path("myRole").isNull()).isTrue();
-        assertThat(page.path("content").get(0).path("purposeTag").isNull()).isTrue();
+        // 非委員の NAME_ONLY は名前だけ。memberCount/myRole/purposeTag 等はキーごと出さない
+        // （旧 assert の「purposeTag が null」はキー欠落でも値 null でも通り、実値の漏えいを検出できなかった）。
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        page.path("content").get(0).fieldNames().forEachRemaining(keys::add);
+        assertThat(keys).isEqualTo(CommitteeNameOnlyProjectionIT.BASE_KEYS);
         assertThat(page.path("content").get(2).path("memberCount").asInt()).isEqualTo(1);
     }
 
@@ -116,27 +124,84 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
 
     @ParameterizedTest
     @EnumSource(CommitteeStatus.class)
-    void status指定は可視集合のcontentとcount双方へ適用する(CommitteeStatus selected) throws Exception {
+    void status指定は非委員には状態を開示した委員会にだけ効き隠した行は一致扱いにしない(CommitteeStatus selected)
+            throws Exception {
         List<Long> allIds = new ArrayList<>();
-        Long selectedId = null;
+        Long disclosedId = null;
         for (CommitteeStatus value : CommitteeStatus.values()) {
-            Long id = committee(organizationId, CommitteeVisibility.NAME_ONLY, value).getId();
-            allIds.add(id);
-            if (value == selected) {
-                selectedId = id;
+            // 状態を開示していない委員会（既定）。status 指定の結果から状態を推測させない。
+            Long hiddenStatusId = committee(organizationId, CommitteeVisibility.NAME_ONLY, value).getId();
+            // CMP-261126-1101: 草案は非委員の可視集合に入らない
+            boolean draft = value == CommitteeStatus.DRAFT || value == CommitteeStatus.CANCELLED_DRAFT;
+            if (!draft) {
+                allIds.add(hiddenStatusId);
+            }
+            Long disclosed = committee(organizationId, CommitteeVisibility.NAME_ONLY, value).getId();
+            discloseStatus(disclosed);
+            if (!draft) {
+                allIds.add(disclosed);
+            }
+            if (value == selected && !draft) {
+                disclosedId = disclosed;
             }
             committee(organizationId, CommitteeVisibility.HIDDEN, value);
         }
-        assertPage(page(userId, organizationId, 0, selected), List.of(selectedId), 1);
+        List<Long> selectedIds = disclosedId == null ? List.of() : List.of(disclosedId);
+        assertPage(page(userId, organizationId, 0, selected), selectedIds, selectedIds.size());
         assertPage(page(userId, organizationId, 0, null), allIds, allIds.size());
         // 満杯の1件ページでcount経路も実行し、status述語の漏れを検出する。
         var filtered = committeeService.listCommittees(organizationId, selected, userId,
                 PageRequest.of(0, 1, Sort.by("id")));
-        assertThat(filtered.getContent()).extracting(CommitteeEntity::getId).containsExactly(selectedId);
-        assertThat(filtered.getTotalElements()).isEqualTo(1);
+        assertThat(filtered.getContent()).extracting(CommitteeListVisibilityIntegrationTest::idOf).containsExactlyElementsOf(selectedIds);
+        assertThat(filtered.getTotalElements()).isEqualTo(selectedIds.size());
         Long emptyOrg = organization();
         MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, emptyOrg, RoleKind.MEMBER);
         assertPage(page(userId, emptyOrg, 0, selected), List.of(), 0);
+    }
+
+    @Test
+    void status指定は現役委員の委員会と作成者本人の草案にも効く() throws Exception {
+        // 状態を開示していない ACTIVE 委員会でも、現役委員には絞り込みが効く
+        CommitteeEntity own = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        member(own.getId(), userId, false);
+        committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        // 作成者本人の草案（委員ではない）
+        CommitteeEntity draft = CommitteeEntity.builder().organizationId(organizationId).name("自作の草案")
+                .visibilityToOrg(CommitteeVisibility.HIDDEN).status(CommitteeStatus.DRAFT).createdBy(userId).build();
+        em.persist(draft);
+        // 他人の草案は作成者でなければ見えない
+        em.persist(CommitteeEntity.builder().organizationId(organizationId).name("他人の草案")
+                .visibilityToOrg(CommitteeVisibility.NAME_ONLY).status(CommitteeStatus.DRAFT)
+                .createdBy(otherUserId).build());
+
+        assertPage(page(userId, organizationId, 0, CommitteeStatus.ACTIVE), List.of(own.getId()), 1);
+        assertPage(page(userId, organizationId, 0, CommitteeStatus.DRAFT), List.of(draft.getId()), 1);
+        assertPage(page(userId, organizationId, 0, null), List.of(own.getId(), draft.getId()), 2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"status", "startDate", "endDate", "purposeTag", "description", "archivedAt"})
+    void 非管理者は隠した項目での並び替えを400で拒否する(String property) throws Exception {
+        committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        em.flush();
+        mockMvc.perform(get("/api/v1/organizations/{orgId}/committees", organizationId)
+                        .with(authentication(new UsernamePasswordAuthenticationToken(userId, null, List.of())))
+                        .param("sort", property + ",asc"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"id", "name", "createdAt"})
+    void 非管理者は許可リスト内の項目での並び替えができる(String property) throws Exception {
+        Long id = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE).getId();
+        assertPage(page(userId, organizationId, 0, null, property + ",asc"), List.of(id), 1);
+    }
+
+    @Test
+    void 組織管理者は隠した項目での並び替えも従来どおりできる() throws Exception {
+        MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, organizationId);
+        Long id = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE).getId();
+        assertPage(page(userId, organizationId, 0, null, "status,asc"), List.of(id), 1);
     }
 
     @Test
@@ -157,7 +222,7 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
         em.flush();
         var result = committeeService.listCommittees(organizationId, null, userId,
                 PageRequest.of(0, 1, Sort.by("id")));
-        assertThat(result.getContent()).extracting(CommitteeEntity::getId).containsExactly(own.getId());
+        assertThat(result.getContent()).extracting(CommitteeListVisibilityIntegrationTest::idOf).containsExactly(own.getId());
         assertThat(result.getTotalElements()).isEqualTo(1);
     }
 
@@ -235,7 +300,7 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
         em.flush();
         var result = committeeService.listCommittees(organizationId, null, userId,
                 PageRequest.of(0, PAGE_SIZE, Sort.by("id")));
-        assertThat(result.getContent()).extracting(CommitteeEntity::getId).containsExactly(visible.getId());
+        assertThat(result.getContent()).extracting(CommitteeListVisibilityIntegrationTest::idOf).containsExactly(visible.getId());
         assertThat(result.getTotalElements()).isEqualTo(1);
     }
 
@@ -349,6 +414,20 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
                 .visibilityToOrg(visibility).status(committeeStatus).build();
         em.persist(committee);
         return committee;
+    }
+
+    /** 一覧の 1 行（全項目 / 縮小のどちらか）から委員会 ID を取り出す。 */
+    private static Long idOf(CommitteeListItem item) {
+        return item instanceof CommitteeSummaryResponse summary
+                ? summary.getId()
+                : ((CommitteeLimitedResponse) item).getId();
+    }
+
+    private void discloseStatus(Long committeeId) {
+        em.flush();
+        em.createNativeQuery("UPDATE committees SET disclose_status = 1 WHERE id = :id")
+                .setParameter("id", committeeId).executeUpdate();
+        em.clear();
     }
 
     private void member(Long committeeId, Long actor, boolean left) {

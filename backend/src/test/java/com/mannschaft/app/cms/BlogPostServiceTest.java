@@ -18,6 +18,7 @@ import com.mannschaft.app.cms.service.BlogPostRevisionService;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostShareService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -103,7 +104,9 @@ class BlogPostServiceTest {
     private OrganizationService organizationService;
     @Mock
     private AccessControlService accessControlService;
+
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
 
     @InjectMocks
@@ -275,9 +278,7 @@ class BlogPostServiceTest {
             Page<BlogPostEntity> page = new PageImpl<>(List.of(entity));
 
             ReflectionTestUtils.setField(entity, "id", POST_ID);
-            TeamEntity mockTeam = TeamEntity.builder().build();
-            org.springframework.test.util.ReflectionTestUtils.setField(mockTeam, "id", TEAM_ID);
-            given(teamRepository.findBySlugAndDeletedAtIsNull(teamSlug)).willReturn(java.util.Optional.of(mockTeam));
+            given(teamService.findIdBySlug(teamSlug)).willReturn(java.util.Optional.of(TEAM_ID));
             given(postRepository.findByTeamIdOrderByPinnedDescCreatedAtDesc(eq(TEAM_ID), any(Pageable.class)))
                     .willReturn(page);
             given(cmsMapper.toBlogPostResponse(any(BlogPostEntity.class))).willReturn(createPostResponse());
@@ -294,7 +295,7 @@ class BlogPostServiceTest {
 
                 // Then
                 assertThat(result).hasSize(1);
-                verify(teamRepository).findBySlugAndDeletedAtIsNull(teamSlug);
+                verify(teamService).findIdBySlug(teamSlug);
                 // CMP-261007-2052 AC-16: 一覧はメンバー限定を外した（可視性は F00 で判定する）。
                 verify(accessControlService, never()).checkMembership(any(), any(), any());
             }
@@ -402,11 +403,20 @@ class BlogPostServiceTest {
             given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), isNull(), any(ContentGateTarget.class)))
                     .willReturn(new GateCheckResponse(true, false, List.of()));
 
-            // When
-            BlogPostResponse result = service.getBySlug(TEAM_ID, null, null, "test-slug");
+            // フルシャードの先行テストが残した認証状態に依存せず、匿名閲覧を検証する。
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(null);
 
-            // Then
-            assertThat(result).isNotNull();
+                // When
+                BlogPostResponse result = service.getBySlug(TEAM_ID, null, null, "test-slug");
+
+                // Then
+                assertThat(result).isNotNull();
+                assertThat(result.getAccessState()).isEqualTo(ContentAccessState.FULL.name());
+                verify(contentVisibilityChecker).assertCanView(ReferenceType.BLOG_POST, POST_ID, null);
+                verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID),
+                        isNull(), any(ContentGateTarget.class));
+            }
         }
 
         @Test
@@ -446,7 +456,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("認可: 非メンバーが他人のMEMBERS_ONLY記事をslug取得→assertCanViewで弾かれる（漏洩根治）")
+        @DisplayName("認可: 非メンバーが他人のMEMBERS_ONLY記事をslug取得→不存在と同一の404 CMS_001に畳まれる（漏洩根治・存在オラクル対策）")
         void slug検索_可視性拒否で例外伝播() {
             // Given: MEMBERS_ONLY 記事を slug で引けるが、Checker が VISIBILITY_001（403）で拒否する
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
@@ -463,11 +473,54 @@ class BlogPostServiceTest {
                         .given(contentVisibilityChecker)
                         .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
 
-                // When / Then: 例外がそのまま伝播し、レスポンス生成（漏洩）に到達しない
+                // When / Then: 不存在と同一の例外に畳まれ、レスポンス生成（漏洩）に到達しない
                 assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                                .isEqualTo("VISIBILITY_001"));
+                                .isEqualTo("CMS_001"));
+                verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
+            }
+        }
+
+        @Test
+        @DisplayName("存在オラクル: Checker が VISIBILITY_004（対象不在）を投げても slug 取得は 404 CMS_001 に畳む")
+        void slug検索_VISIBILITY004もCMS001に畳む() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "secret-slug")).willReturn(Optional.of(entity));
+
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
+                org.mockito.BDDMockito.willThrow(new BusinessException(
+                        com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004))
+                        .given(contentVisibilityChecker)
+                        .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
+
+                assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                                .isEqualTo(com.mannschaft.app.cms.CmsErrorCode.POST_NOT_FOUND));
+                verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
+            }
+        }
+
+        @Test
+        @DisplayName("存在オラクル: 閲覧不可以外の BusinessException（VISIBILITY_003 等）は畳まず同一インスタンスのまま伝播する")
+        void slug検索_閲覧不可以外の例外はそのまま伝播() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "secret-slug")).willReturn(Optional.of(entity));
+            BusinessException internal = new BusinessException(
+                    com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_003);
+
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
+                org.mockito.BDDMockito.willThrow(internal)
+                        .given(contentVisibilityChecker)
+                        .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
+
+                assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
+                        .isSameAs(internal);
                 verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
             }
         }
@@ -499,7 +552,7 @@ class BlogPostServiceTest {
             // Then
             assertThat(result).isNotNull();
             verify(postRepository).saveAndFlush(any(BlogPostEntity.class));
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, TEAM_ID, "TEAM");
         }
 
         @Test
@@ -608,15 +661,16 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 非所有者かつ非ADMINの更新は403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる記事を非所有者かつ非ADMINが更新すると403(COMMON_002)")
         void 更新_非所有者非ADMIN_例外() {
-            // Given: entity.authorId=USER_ID, teamId=TEAM_ID。実際は非所有者かつ非ADMINなので拒否。
+            // Given: entity.authorId=USER_ID, teamId=TEAM_ID。非所有者かつ非ADMINで、記事は閲覧できる（assertCanView 通過）。
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            org.mockito.BDDMockito.willThrow(new BusinessException(
-                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(otherUserId, TEAM_ID, "TEAM");
+            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
 
@@ -625,6 +679,24 @@ class BlogPostServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
+            verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系(CMP-261125-2033): 閲覧できない記事を非所有者かつ非ADMINが更新すると不存在と同一の404(CMS_001)")
+        void 更新_非所有者非ADMIN_閲覧不可は404() {
+            BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            Long otherUserId = 999L;
+            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            // 閲覧判定（canView）は既定で false＝閲覧不可。
+            UpdateBlogPostRequest request = new UpdateBlogPostRequest(
+                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> service.updatePost(POST_ID, otherUserId, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(com.mannschaft.app.cms.CmsErrorCode.POST_NOT_FOUND));
             verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
         }
     }
@@ -802,7 +874,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 個人記事(team/org無し)を非所有者が削除しようとすると403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる個人記事(team/org無し)を非所有者が削除しようとすると403(COMMON_002)")
         void 削除_個人記事_非所有者_例外() {
             BlogPostEntity entity = BlogPostEntity.builder()
                     .userId(USER_ID).authorId(USER_ID)
@@ -811,6 +883,9 @@ class BlogPostServiceTest {
                     .priority(PostPriority.NORMAL).status(PostStatus.DRAFT)
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
 
             assertThatThrownBy(() -> service.deletePost(POST_ID, 999L))
                     .isInstanceOf(BusinessException.class)
@@ -1331,7 +1406,7 @@ class BlogPostServiceTest {
                 assertThatThrownBy(() -> service.getById(POST_ID))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                                .isEqualTo("VISIBILITY_004"));
+                                .isEqualTo("CMS_001"));
                 verify(paymentGateService, never()).checkAccess(any(), any(), any(), any(ContentGateTarget.class));
             }
         }

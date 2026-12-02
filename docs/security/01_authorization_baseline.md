@@ -210,6 +210,7 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - `scopeId` は**リソース実体から解決した値**を渡す（パス・クエリの scope 値を鵜呑みにしない）。
 - 公開されているリソース（PUBLIC のチーム・公開中の募集など）と、§3.3.1 の `?teamId=` 一覧型には使わない（非メンバーに常に同一の 403 のまま）。
 - 採用には、試練の前に「EP 別許可主体表」（EP / 許可主体 / 同一スコープの権限不足 / 越境 / 不在 / ID 省略・null の期待値）を作り、契約 IT で実在 ID と不在 ID の応答を並べて比較する（一致だけでは両方壊れたとき偽 green になるので絶対値も固定する）。初出の適用先はシフト希望・ポジション（`ShiftRequestPositionScopeContractIT`）。
+- **親チーム上限（CMP-261124-0159・F00 §20.4・AC-0159-94）**: 所属チームが非公開チーム（`MEMBERS_AND_ABOVE`）で、スコープのロールが MEMBER 未満（在籍サポーター・GUEST・外された元所有者など）なら、所有者一致・`permitted`・在籍メンバーの**成功経路でも** `notFoundCode`（越境と同一）に倒す（`ScopeContentAccessGate#isBeyondTeamContentCap`）。拒否経路でもそうした在籍者は 403 ではなく越境と同じ `notFoundCode`。SYSTEM_ADMIN・ADMIN／DEPUTY_ADMIN の短絡（所有者経路で上限を越える所有者も、管理者資格があれば従来どおり許可）と、公開側のチームでの結果は変えない。
 
 **操作対象ユーザーの所属検証（CMP-261123-1821）**: 管理者が「ユーザー ID を指定してリソースに紐づける」API は、操作者の権限（上表）とは別に、**紐づけ先ユーザーが当該スコープの現役メンバーであること**（`isRegularMemberOrAbove`、かつ ACTIVE・論理削除なし）を検証する。操作者が自チームの ADMIN であることは、他チームのユーザーを自チームの資源へ割り当ててよい根拠にならない。実例: シフト枠の割当に新たに入る人の検査（`ShiftSlotFacade`。違反は 400 `SHIFT_049`）。塞いだ経路は、`PATCH /shifts/slots/{id}/assignments` の `addUserIds`、`PATCH /shifts/slots/{id}` の `assignedUserIds` 置換（親・枠のロック取得後の現在の割当との差分のみを、同一トランザクション内で検査）、`POST /shifts/slots/{id}/assignments/move` の移動先。範囲外（意図的）: 自動割当の確定時の再検査、検査と書き込みが別トランザクションである窓（受諾者再検査と同じ割り切り）。存在しないユーザーと他スコープのユーザーは同一応答にし、ユーザー ID の存在オラクルにしない。画面側も、URL のスコープ識別子とリソースの所属スコープが食い違うときは 404 相当で描画せず、他スコープのメンバー一覧を取得しない。**新しい「ユーザー ID を受けて紐づける」経路を足すときは、この検査を通すこと。**
 
@@ -260,6 +261,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - 匿名は全 EP で 401（Security filter）。ID の型不正は 400。
 - 範囲外（別行）: NAME_ONLY の委員会で非委員に `CommitteeResponse` の全項目を返している件、`scope_type=COMMITTEE` を受ける他ドメインの ID 指定 API。
 - 契約は `CommitteeExistenceOracleContractIT`（全 EP × 主体、不可視と不在の応答のバイト等価）と `CommitteeExistenceOracleLockOrderTest`（不可視の要求でロック・副作用なし）が固定する。
+
+**ブログ記事の書込系への適用（CMP-261125-2033）**: ブログ記事の書込系 ID 経路（更新・削除・公開・自動保存・複製・リビジョン復元・プレビュートークン・public-visible・共有・セルフレビュー・一括操作）は、`BlogPostViewAccessGuard#assertWritableOrHide`（書込の門）で「書込可（作者本人・スコープ ADMIN/DEPUTY_ADMIN）→ 通す（閲覧判定はしない。管理者は閲覧できない他人の下書きも編集できる）／書込不可で閲覧不可（F00）→ 不存在と同一の 404 `CMS_001`／書込不可で閲覧可 → 403」の順に判定する（閲覧可は記事の属するチーム・組織と記事自体の両方を F00 で閲覧できること。論理削除されたスコープの記事は閲覧不可）。閲覧判定は監査ログを書かない `ContentVisibilityChecker#canView` を使う（cms の書込トランザクションから auth ドメインの監査 Repository に届かせない・D-3T）。一括操作は閲覧できない ID を不存在 ID と同じく skip する。契約は `BlogPostWriteOracleIT` が固定する。
 
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。

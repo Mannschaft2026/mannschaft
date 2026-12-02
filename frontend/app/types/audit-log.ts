@@ -12,7 +12,7 @@ export interface AuditLog {
   eventCategory: EventCategory
   ipAddress: string
   userAgent: string | null
-  metadata: Record<string, unknown> | null
+  metadata: string | Record<string, unknown> | null
   createdAt: string
 }
 

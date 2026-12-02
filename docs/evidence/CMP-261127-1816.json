@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-1816",
+  "scope": "app",
+  "implementation": {
+    "pr": 5105,
+    "sha": "e1a11515dd185acbf2a54727e9b3396455bcfd4c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開リンクの応答は6項目のみで内部情報を含まず、DL禁止はリンク・フォルダ・ファイルの実効値を反映し、公開ページで i18n が正しく表示される",
+      "tests": [
+        {
+          "name": "PublicFileLinkContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/PublicFileLinkContractIT.java"
+        },
+        {
+          "name": "shared-token-page.spec / FileShareLinkDialog.spec",
+          "evidence": "frontend/tests/unit/pages/shared-token-page.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46783788474
+    },
+    {
+      "runId": 46783789788
+    },
+    {
+      "runId": 46783789933
+    },
+    {
+      "runId": 46783789971
+    },
+    {
+      "runId": 46783789979
+    },
+    {
+      "runId": 46783790022
+    },
+    {
+      "runId": 46783790024
+    },
+    {
+      "runId": 46783790078
+    },
+    {
+      "runId": 46783790081
+    },
+    {
+      "runId": 46783790082
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5105"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-1816-real.md",
+      "summary": "2026-12-02 BE 8081 / FE 3001 で権限あり・なし・他チーム・URL直打ち・ヘッダー偽装・en ロケールを確認し合格"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-1816-exploratory.md",
+      "summary": "alic-261202b 住民4体、確定不備0件"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ALIC-1 file_sharing の i18n キーが全6言語で生表示、ALIC-5 閲覧専用リンクでも downloadDisabled=false、共有ダイアログの初回一覧未読込",
+      "test": "PublicFileLinkContractIT / shared-token-page.spec.ts / FileShareLinkDialog.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5105",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46783790082"
+    }
+  ]
+}

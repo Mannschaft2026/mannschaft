@@ -26,7 +26,11 @@
       "visibility_to_org": "조직 공개 설정",
       "start_date": "시작일",
       "end_date": "종료일",
-      "member_count": "멤버 수"
+      "member_count": "멤버 수",
+      "chair": "위원장",
+      "status": "상태",
+      "period": "활동 기간",
+      "period_separator": "~"
     },
     "visibility": {
       "HIDDEN": "비공개",
@@ -35,6 +39,7 @@
     },
     "detail": {
       "members": "멤버",
+      "members_load_failed": "멤버 목록을 불러오지 못했습니다.",
       "invite": "멤버 초대하기",
       "distributions": "전달 이력",
       "activate": "활동 시작",
@@ -42,7 +47,9 @@
       "archive": "아카이브",
       "leave": "위원회 탈퇴",
       "remove_member": "멤버 해임",
-      "remove_member_confirm": "{name}을(를) 해임하시겠습니까？"
+      "remove_member_confirm": "{name}을(를) 해임하시겠습니까？",
+      "edit": "위원회 정보 편집",
+      "edit_saved": "위원회 정보를 업데이트했습니다"
     },
     "distributions": {
       "title": "전달 이력",
@@ -96,7 +103,25 @@
       "invitee": "초대 대상"
     },
     "create_dialog": {
-      "title": "위원회 설립하기"
+      "title": "위원회 설립하기",
+      "chair_placeholder": "위원장을 선택하세요",
+      "purpose_placeholder": "목적 태그를 선택하세요"
+    },
+    "purpose_tag": {
+      "TOURNAMENT": "대회 운영",
+      "GOVERNANCE": "거버넌스",
+      "ELECTION": "선거",
+      "PROJECT": "프로젝트",
+      "OTHER": "기타"
+    },
+    "disclose": {
+      "title": "조직 구성원에게 보여 줄 항목",
+      "hint": "위원회 이름은 항상 보입니다. 다른 항목은 선택한 것만 위원이 아닌 조직 구성원에게 보입니다.",
+      "status": "상태",
+      "period": "활동 기간",
+      "purpose_tag": "목적 태그",
+      "description": "설명",
+      "always_on": "이 공개 설정에서는 목적 태그와 설명이 항상 보입니다."
     }
   }
 }

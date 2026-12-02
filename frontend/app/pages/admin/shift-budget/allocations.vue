@@ -47,9 +47,12 @@ const loading = ref(false)
 /** 一覧取得の失敗。空配列のまま「割当が登録されていません」に化けさせないために保持する。 */
 const loadError = ref<unknown>(null)
 const loadFailed = ref(false)
+let loadRequest = 0
 
 const formVisible = ref(false)
 const editingAllocation = ref<AllocationResponse | null>(null)
+const saving = ref(false)
+let saveRequest = 0
 
 /** 保存 API が返した理由。ダイアログ内に出す（握りつぶさない）。 */
 const formFieldErrors = ref<Record<string, string>>({})
@@ -72,7 +75,9 @@ const deleteConfirmVisible = ref(false)
 const deleteTarget = ref<AllocationResponse | null>(null)
 
 async function load() {
-  if (!organizationId.value) {
+  const request = ++loadRequest
+  const loadOrganizationId = organizationId.value
+  if (!loadOrganizationId) {
     allocations.value = []
     total.value = 0
     return
@@ -81,11 +86,13 @@ async function load() {
   loadFailed.value = false
   loadError.value = null
   try {
-    const res = await api.listAllocations(organizationId.value, page.value, pageSize.value)
+    const res = await api.listAllocations(loadOrganizationId, page.value, pageSize.value)
+    if (request !== loadRequest || organizationId.value !== loadOrganizationId) return
     allocations.value = res.items
     total.value = res.total
   }
   catch (error) {
+    if (request !== loadRequest || organizationId.value !== loadOrganizationId) return
     allocations.value = []
     total.value = 0
     loadError.value = error
@@ -93,7 +100,7 @@ async function load() {
     notification.error(t('shiftBudget.allocation.loadError'))
   }
   finally {
-    loading.value = false
+    if (request === loadRequest) loading.value = false
   }
 }
 
@@ -110,31 +117,45 @@ function openEdit(allocation: AllocationResponse) {
 }
 
 async function handleCreate(payload: AllocationCreateRequest) {
+  if (saving.value) return
   if (!organizationId.value) return
+  const request = ++saveRequest
+  const saveOrganizationId = organizationId.value
+  saving.value = true
   clearFormErrors()
   try {
-    await api.createAllocation(organizationId.value, payload)
+    await api.createAllocation(saveOrganizationId, payload)
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     notification.success(t('shiftBudget.allocation.createSuccess'))
     formVisible.value = false
     await load()
   }
   catch (error) {
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     reportSaveError(error, 'shiftBudget.allocation.createError')
   }
+  finally { if (request === saveRequest) saving.value = false }
 }
 
 async function handleUpdate(args: { id: number; request: AllocationUpdateRequest }) {
+  if (saving.value) return
   if (!organizationId.value) return
+  const request = ++saveRequest
+  const saveOrganizationId = organizationId.value
+  saving.value = true
   clearFormErrors()
   try {
-    await api.updateAllocation(organizationId.value, args.id, args.request)
+    await api.updateAllocation(saveOrganizationId, args.id, args.request)
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     notification.success(t('shiftBudget.allocation.updateSuccess'))
     formVisible.value = false
     await load()
   }
   catch (error) {
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     reportSaveError(error, 'shiftBudget.allocation.updateError')
   }
+  finally { if (request === saveRequest) saving.value = false }
 }
 
 function openDelete(allocation: AllocationResponse) {
@@ -170,6 +191,12 @@ function onPage(event: { page: number; rows: number }) {
 }
 
 watch(organizationId, () => {
+  ++loadRequest
+  ++saveRequest
+  saving.value = false
+  formVisible.value = false
+  editingAllocation.value = null
+  clearFormErrors()
   load()
   ensureBudgetAdminAccess()
 })
@@ -280,6 +307,8 @@ onMounted(() => {
     <AllocationFormModal
       v-model:visible="formVisible"
       :allocation="editingAllocation"
+      :organization-id="organizationId"
+      :saving="saving"
       :field-errors="formFieldErrors"
       :form-error="formError"
       @submit-create="handleCreate"

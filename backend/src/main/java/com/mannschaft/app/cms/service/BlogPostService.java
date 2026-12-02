@@ -26,12 +26,11 @@ import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostTagRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
-import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
@@ -39,7 +38,6 @@ import com.mannschaft.app.payment.spi.ContentGateTarget;
 import com.mannschaft.app.payment.service.ContentAccessState;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.publicview.service.PostAuthorSnapshotService;
-import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -90,13 +88,13 @@ public class BlogPostService {
     // TODO: publicview ドメインが cms ドメインを参照（CLAUDE.md 原則5）。将来はイベント駆動化を検討。
     private final PostAuthorSnapshotService postAuthorSnapshotService;
     // TODO: cms ドメインが team/organization ドメインを参照（CLAUDE.md 原則5）。将来はイベント駆動化を検討。
-    private final TeamRepository teamRepository;
-    private final OrganizationRepository organizationRepository;
     // 検分第2巡 残存経路チェック用（assertScopeNotProvisioned）。CrossDomainEntityImportArchTest(D-1)
     // 根治のため Entity 直参照ではなく boolean のみを返す Service API 経由にする。
     private final TeamService teamService;
     private final OrganizationService organizationService;
     private final AccessControlService accessControlService;
+    /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     // TODO: cms ドメインが payment ドメインを参照（CLAUDE.md 原則5）。クロスドメイン FK は張らず
     //       PaymentGateService のメソッド呼び（ID 渡し）に限定する。将来はイベント駆動化を検討。
     private final PaymentGateService paymentGateService;
@@ -229,8 +227,8 @@ public class BlogPostService {
      *
      * <p>F00 可視性認可（{@link #getById} と同一挙動）: slug→entity 解決直後に
      * {@link ContentVisibilityChecker#assertCanView} を呼び、閲覧不可なら
-     * {@link com.mannschaft.app.common.BusinessException}（{@code VISIBILITY_001}=403 /
-     * {@code VISIBILITY_004}=404 相当）を投げる。これを欠くと slug 経由で他人の
+     * {@link com.mannschaft.app.common.BusinessException}（{@link CmsErrorCode#POST_NOT_FOUND}=404 CMS_001。
+     * 存在オラクル対策で VISIBILITY_001/004 は不存在 slug と同一応答に畳む）を投げる。これを欠くと slug 経由で他人の
      * MEMBERS_ONLY/DRAFT 記事が漏洩する（実機E2Eで捕捉した認可漏洩バグ）。
      * viewerUserId は認証コンテキストから取得する（リクエスト引数 {@code userId} は
      * スコープ解決用であり閲覧者IDではないため使用しない）。</p>
@@ -269,7 +267,9 @@ public class BlogPostService {
         }
         // 可視性判定を ContentVisibilityChecker に一元化（getById と完全に同じ認可挙動）。
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        contentVisibilityChecker.assertCanView(ReferenceType.BLOG_POST, entity.getId(), viewerUserId);
+        // 存在オラクル対策: 閲覧不可（他人の下書き等）は VISIBILITY_001（403）ではなく、不存在 slug と同一の
+        // POST_NOT_FOUND（404 CMS_001）に畳む。403 のままだと「その slug の記事が存在する」ことが判ってしまう。
+        BlogPostViewAccessGuard.assertCanViewOrNotFound(contentVisibilityChecker, entity.getId(), viewerUserId);
         // 可視性(F00)通過の「後段」でペイウォール本文ゲートを適用する（可視性 deny が優先）。
         // 表示経路なので、マスクを免れた本文のみ r2Key を署名 URL へ解決する。
         return resolveBodyMedia(
@@ -281,8 +281,8 @@ public class BlogPostService {
      *
      * <p>F00 Phase B (設計書 §12.3): 可視性判定を
      * {@link ContentVisibilityChecker#assertCanView} に委譲する。
-     * 閲覧不可の場合は {@link com.mannschaft.app.common.BusinessException}
-     * ({@code VISIBILITY_001} = 403 / {@code VISIBILITY_004} = 404 相当) を投げる。
+     * 閲覧不可・不在の場合は {@link com.mannschaft.app.common.BusinessException}
+     * ({@link CmsErrorCode#POST_NOT_FOUND} = 404 CMS_001。存在オラクル対策で VISIBILITY_001/004 を畳む) を投げる。
      *
      * <p><b>注意（本文メディアの解決）</b>: 本メソッドは現状どの Controller からも呼ばれていない
      * （呼び出し元はテストのみ）ため、本文メディアの署名 URL 解決を結線していない。
@@ -294,7 +294,8 @@ public class BlogPostService {
         // 実存確認 + 可視性判定を ContentVisibilityChecker に一元化する。
         // viewerUserId が null（未認証）の場合は PUBLIC かつ PUBLISHED の記事のみ可。
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        contentVisibilityChecker.assertCanView(ReferenceType.BLOG_POST, id, viewerUserId);
+        // 存在オラクル対策: 閲覧不可・不在とも POST_NOT_FOUND（404 CMS_001）に畳む（getBySlug と同一）。
+        BlogPostViewAccessGuard.assertCanViewOrNotFound(contentVisibilityChecker, id, viewerUserId);
         BlogPostEntity entity = findPostOrThrow(id);
         // 可視性(F00)通過の「後段」でペイウォール本文ゲートを適用する（可視性 deny が優先）。
         return applyPaywallMask(cmsMapper.toBlogPostResponse(entity), entity, viewerUserId);
@@ -326,9 +327,9 @@ public class BlogPostService {
 
         // メンバーシップチェック: チームまたは組織への帰属確認（非メンバーは403）
         if (resolvedTeamId != null) {
-            accessControlService.checkMembership(userId, resolvedTeamId, "TEAM");
+            scopeContentAccessGate.checkMembershipForWrite(userId, resolvedTeamId, "TEAM");
         } else if (resolvedOrgId != null) {
-            accessControlService.checkMembership(userId, resolvedOrgId, "ORGANIZATION");
+            scopeContentAccessGate.checkMembershipForWrite(userId, resolvedOrgId, "ORGANIZATION");
         }
 
         // slug 決定: 明示指定は重複なら 409（CMS_005）、自動生成は同一スコープで一意になるまで連番を付与する
@@ -390,7 +391,7 @@ public class BlogPostService {
     @Transactional
     public BlogPostResponse updatePost(Long id, Long userId, UpdateBlogPostRequest request) {
         BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
 
         Visibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
@@ -434,7 +435,7 @@ public class BlogPostService {
         BlogPostEntity entity = request.getRanchCaptureContext()!=null && request.getRanchCaptureContext().qualified()
                 ? postRepository.findForPublicationUpdate(id).orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND))
                 : findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         PostStatus newStatus = BlogRanchNativeMutationRules.changeStatus(entity, request, LocalDateTime.now());
 
         if(request.getRanchCaptureContext()!=null) ranchPublicationCapture.capture(entity,userId,request.getRanchCaptureContext(),
@@ -451,7 +452,7 @@ public class BlogPostService {
     @Transactional
     public void deletePost(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         entity.softDelete();
         postRepository.save(entity);
         log.info("記事削除: postId={}", id);
@@ -464,7 +465,7 @@ public class BlogPostService {
     @RetryOnAutoSlugConflict
     public BlogPostResponse duplicatePost(Long id, Long userId) {
         BlogPostEntity original = findPostOrThrow(id);
-        checkWriteAccess(original, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, original, userId);
         String newSlug = uniqueSlug(original.getTeamId(), original.getOrganizationId(), original.getUserId(),
                 generateSlug(original.getTitle() + "-copy"));
         short readingTime = calculateReadingTime(original.getBody());
@@ -532,7 +533,7 @@ public class BlogPostService {
     @Transactional
     public BlogPostResponse autoSave(Long id, Long userId, AutoSaveRequest request) {
         BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
 
         if (request.getTitle() != null) {
             entity.update(request.getTitle(), entity.getSlug(),
@@ -574,9 +575,14 @@ public class BlogPostService {
                 continue;
             }
             // 認可根治戦役 Wave3-B7: 一括操作は対象記事ごとに所有者/スコープADMINを検証する。
-            // 非所有者かつ非ADMINの記事が1件でも含まれる場合は即座に403で全体を中断する
+            // 閲覧できるが書込できない記事が1件でも含まれる場合は即座に403で全体を中断する
             // （fail-closed。部分適用による越境操作の既成事実化を防ぐ）。
-            checkWriteAccess(entity, userId);
+            // CMP-261125-2033: 書込できず閲覧もできない記事は、存在オラクル対策として不存在 ID と同じく skip する。
+            if (!BlogPostViewAccessGuard.writableOrSkipHidden(
+                    contentVisibilityChecker, accessControlService, entity, userId)) {
+                skippedIds.add(id);
+                continue;
+            }
 
             switch (request.getAction().toUpperCase()) {
                 case "ARCHIVE" -> {
@@ -676,7 +682,7 @@ public class BlogPostService {
         BlogPostEntity entity = request.getRanchCaptureContext()!=null && request.getRanchCaptureContext().qualified()
                 ? postRepository.findForPublicationUpdate(postId).orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND))
                 : findPostOrThrow(postId);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
 
         BlogRanchNativeMutationRules.selfReview(entity, request, LocalDateTime.now());
 
@@ -702,7 +708,9 @@ public class BlogPostService {
     /**
      * F19.1 Phase 7: 投稿の public_visible フラグを切り替える。
      *
-     * <p>投稿者本人のみ操作可能。それ以外は {@link PublicViewErrorCode#PUBLIC_011}（403）を返す。</p>
+     * <p>投稿者本人のみ操作可能。それ以外（スコープ ADMIN/DEPUTY_ADMIN を含む）は、記事を閲覧できるなら
+     * {@link PublicViewErrorCode#PUBLIC_011}（403）、閲覧できないなら存在オラクル対策として不存在と同一の
+     * {@link CmsErrorCode#POST_NOT_FOUND}（404）を返す（CMP-261125-2033）。</p>
      *
      * <p>TODO: BlogPostService (cms ドメイン) が PublicViewErrorCode (publicview ドメイン) を参照している。
      *          将来はイベント駆動化 or cms ドメイン内に独自エラーコードを定義することで解消する。</p>
@@ -711,14 +719,16 @@ public class BlogPostService {
      * @param requestUserId 操作ユーザー ID
      * @param publicVisible true=公開ページに表示 / false=非表示
      * @throws BusinessException 記事が存在しない場合（CMS_001、404）
-     * @throws BusinessException 投稿者本人以外が操作した場合（PUBLIC_011、403）
+     * @throws BusinessException 投稿者本人以外が閲覧できない記事を操作した場合（CMS_001、404）
+     * @throws BusinessException 投稿者本人以外が閲覧できる記事を操作した場合（PUBLIC_011、403）
      */
     @Transactional
     public void patchPublicVisible(Long postId, Long requestUserId, boolean publicVisible) {
         BlogPostEntity post = findPostOrThrow(postId);
-        if (!post.getAuthorId().equals(requestUserId)) {
-            throw new BusinessException(PublicViewErrorCode.PUBLIC_011);
-        }
+        // CMP-261125-2033: 書込可は作者本人のみ。それ以外（スコープ管理者を含む）は、閲覧できれば 403 PUBLIC_011、
+        // 閲覧できなければ存在オラクル対策として不存在と同一の 404 CMS_001。
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, requestUserId,
+                post.getAuthorId().equals(requestUserId), PublicViewErrorCode.PUBLIC_011);
         post.updatePublicVisible(publicVisible);
         postRepository.save(post);
         log.info("public_visible 更新: postId={}, publicVisible={}, userId={}", postId, publicVisible, requestUserId);
@@ -881,32 +891,6 @@ public class BlogPostService {
     }
 
     /**
-     * 記事書込操作の認可を検証する（認可根治戦役 Wave3-B7）。
-     *
-     * <p>投稿者本人（{@code authorId == actorUserId}）はスコープ種別を問わず許可する。
-     * それ以外は、記事が所属するスコープ（teamId優先→organizationId）の ADMIN/DEPUTY_ADMIN
-     * であることを {@link AccessControlService#checkAdminOrAbove} で要求する（違反時 403 = COMMON_002）。
-     * 個人ブログ（teamId/organizationId ともに null）で非所有者の場合はスコープ判定不能のため
-     * 直接 403（COMMON_002）とする。</p>
-     *
-     * @param entity      対象記事エンティティ
-     * @param actorUserId 操作ユーザー ID
-     * @throws BusinessException 非所有者かつスコープ ADMIN 未満の場合（COMMON_002、403）
-     */
-    private void checkWriteAccess(BlogPostEntity entity, Long actorUserId) {
-        if (actorUserId != null && actorUserId.equals(entity.getAuthorId())) {
-            return;
-        }
-        if (entity.getTeamId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        } else if (entity.getOrganizationId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        } else {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
-    }
-
-    /**
      * 推定読了時間を算出する（日本語: 500文字/分、最小1分）。
      */
     private short calculateReadingTime(String body) {
@@ -1007,7 +991,7 @@ public class BlogPostService {
      * チームID文字列（スラッグ or Long文字列）を内部Long IDに解決する。
      *
      * <p>後方互換のため Long 文字列（数値文字列）も受け入れる。
-     * 数値でない場合はスラッグとして {@link com.mannschaft.app.team.repository.TeamRepository#findBySlugAndDeletedAtIsNull}
+     * 数値でない場合はスラッグとして {@link TeamService#findIdBySlug}
      * から内部IDを引く。</p>
      *
      * @param idStr チームのスラッグまたは内部Long ID文字列
@@ -1018,9 +1002,8 @@ public class BlogPostService {
         try {
             return Long.parseLong(idStr);
         } catch (NumberFormatException e) {
-            return teamRepository.findBySlugAndDeletedAtIsNull(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND))
-                    .getId();
+            return teamService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND));
         }
     }
 
@@ -1028,7 +1011,7 @@ public class BlogPostService {
      * 組織ID文字列（スラッグ or Long文字列）を内部Long IDに解決する。
      *
      * <p>後方互換のため Long 文字列（数値文字列）も受け入れる。
-     * 数値でない場合はスラッグとして {@link com.mannschaft.app.organization.repository.OrganizationRepository#findBySlugAndDeletedAtIsNull}
+     * 数値でない場合はスラッグとして {@link OrganizationService#findIdBySlug}
      * から内部IDを引く。</p>
      *
      * @param idStr 組織のスラッグまたは内部Long ID文字列
@@ -1039,9 +1022,8 @@ public class BlogPostService {
         try {
             return Long.parseLong(idStr);
         } catch (NumberFormatException e) {
-            return organizationRepository.findBySlugAndDeletedAtIsNull(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND))
-                    .getId();
+            return organizationService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND));
         }
     }
 

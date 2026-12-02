@@ -11,6 +11,7 @@ import com.mannschaft.app.cms.repository.BlogRanchTransportRepository;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
+import com.mannschaft.app.role.authorization.RolePriority;
 import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
@@ -90,7 +91,7 @@ class BlogRanchPublicationCoverageIT extends AbstractMySqlIntegrationTest {
         membership=memberships.saveAndFlush(MembershipEntity.builder().userId(editor).scopeType(ScopeType.TEAM)
                 .scopeId(team).joinedAt(LocalDateTime.now()).build()).getId();
         Long admin=roles.findByName("ADMIN").map(RoleEntity::getId).orElseGet(() -> roles.saveAndFlush(
-                RoleEntity.builder().name("ADMIN").displayName("ADMIN").priority(2).isSystem(true).build()).getId());
+                RoleEntity.builder().name("ADMIN").displayName("ADMIN").priority(RolePriority.priority("ADMIN")).isSystem(true).build()).getId());
         assignment=assignments.saveAndFlush(UserRoleEntity.builder().userId(editor).roleId(admin).teamId(team).build()).getId();
     }
     @Test void existingTeamAdminMayPublishDifferentAuthorAndCapturesRecipientAuthor() {
@@ -111,13 +112,17 @@ class BlogRanchPublicationCoverageIT extends AbstractMySqlIntegrationTest {
     }
     @Test void deniedSecondBulkPostRollsBackFirstNativeSaveAndQualification() {
         Long permitted=draft(null,null),forbidden=draft(null,null);
-        jdbc.update("UPDATE blog_posts SET author_id=?,user_id=? WHERE id=?",editor,editor,forbidden);
+        // CMP-261125-2033: 閲覧できない他人の記事は一括操作で不存在と同じく skip されるため、403 で全体を中断させる
+        // 「閲覧できるが書込できない」記事（他人の公開済み PUBLIC 記事）を2件目に置く。
+        jdbc.update("UPDATE blog_posts SET author_id=?,user_id=?,status='PUBLISHED',visibility='PUBLIC' WHERE id=?",
+                editor,editor,forbidden);
         actor(author);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.bulkAction(new BulkActionRequest(List.of(permitted,forbidden),"PUBLISH")))
                 .isInstanceOfSatisfying(com.mannschaft.app.common.BusinessException.class,error ->
                         assertThat(error.getErrorCode()).isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002));
+        assertThat(jdbc.queryForObject("SELECT status FROM blog_posts WHERE id=?",String.class,forbidden)).isEqualTo("PUBLISHED");
         for(Long id:List.of(permitted,forbidden)) {
-            assertThat(jdbc.queryForObject("SELECT status FROM blog_posts WHERE id=?",String.class,id)).isEqualTo("DRAFT");
+            if(id.equals(permitted)) assertThat(jdbc.queryForObject("SELECT status FROM blog_posts WHERE id=?",String.class,id)).isEqualTo("DRAFT");
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_posts WHERE id=? AND first_published_at IS NULL "
                     +"AND first_published_author_user_id IS NULL",Integer.class,id)).isEqualTo(1);
         }
