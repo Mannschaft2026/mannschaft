@@ -72,15 +72,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class CommitteeNameOnlyProjectionIT extends AbstractMySqlIntegrationTest {
 
-    /** 非委員に常に返す識別子と名前。 */
-    static final Set<String> BASE_KEYS = Set.of("id", "organizationId", "name");
+    /**
+     * 非委員に常に返す識別子・名前と、全項目表示と見分けるための viewLevel（LIMITED）。
+     * 殿の決定: FE が縮小表示と全項目表示を型で見分けられるよう、両 DTO に viewLevel（FULL / LIMITED）を入れる。
+     */
+    static final Set<String> BASE_KEYS = Set.of("id", "organizationId", "name", "viewLevel");
 
     /** 委員・管理者向け詳細が必ず含むキー（全項目＋開示設定＋myRole）。 */
     static final Set<String> FULL_DETAIL_KEYS = Set.of(
             "id", "organizationId", "name", "description", "purposeTag", "startDate", "endDate", "status",
             "visibilityToOrg", "defaultConfirmationMode", "defaultAnnouncementEnabled", "defaultDistributionScope",
             "archivedAt", "createdBy", "createdAt", "updatedAt",
-            "discloseStatus", "disclosePeriod", "disclosePurposeTag", "discloseDescription", "myRole");
+            "discloseStatus", "disclosePeriod", "disclosePurposeTag", "discloseDescription", "myRole", "viewLevel");
 
     /** 非委員には決して出してはならないキー。 */
     static final Set<String> NEVER_FOR_NON_MEMBER = Set.of(
@@ -203,6 +206,7 @@ class CommitteeNameOnlyProjectionIT extends AbstractMySqlIntegrationTest {
         for (Long actor : List.of(activeMemberId, adminId, deputyId)) {
             JsonNode detail = detailOk(actor, committeeId);
             assertThat(keys(detail)).as("actor=%s の詳細は全項目", actor).containsAll(FULL_DETAIL_KEYS);
+            assertThat(detail.path("viewLevel").asText()).as("全項目表示は viewLevel=FULL").isEqualTo("FULL");
             assertThat(detail.path("description").asText()).isEqualTo(DESCRIPTION);
             assertThat(detail.path("purposeTag").asText()).isEqualTo("GOVERNANCE");
             assertThat(detail.path("startDate").asText()).isEqualTo(START.toString());
@@ -216,7 +220,8 @@ class CommitteeNameOnlyProjectionIT extends AbstractMySqlIntegrationTest {
 
             JsonNode item = listItem(actor, committeeId);
             assertThat(keys(item)).as("actor=%s の一覧も縮小しない", actor)
-                    .contains("status", "purposeTag", "startDate", "endDate", "myRole");
+                    .contains("status", "purposeTag", "startDate", "endDate", "myRole", "viewLevel");
+            assertThat(item.path("viewLevel").asText()).isEqualTo("FULL");
             assertThat(item.path("purposeTag").asText()).isEqualTo("GOVERNANCE");
         }
         assertThat(detailOk(activeMemberId, committeeId).path("myRole").asText()).isEqualTo("VICE_CHAIR");
@@ -248,15 +253,10 @@ class CommitteeNameOnlyProjectionIT extends AbstractMySqlIntegrationTest {
         member(committeeId, nonResidentMemberId, CommitteeRole.CHAIR, false);
         disclose(committeeId, false, false, false, false);
 
+        // 殿の決定: 親組織に在籍しない委員は「組織の外の人」。縮小表示ではなく、データを返さない（2xx 以外）
         MockHttpServletResponse response = detailRaw(nonResidentMemberId, committeeId);
-        JsonNode body = objectMapper.readTree(response.getContentAsString());
-        if (response.getStatus() >= 200 && response.getStatus() < 300) {
-            // 縮小表示で返す場合は非委員と同じキー集合（名前だけ）
-            assertThat(keys(body.path("data"))).isEqualTo(BASE_KEYS);
-        } else {
-            // 組織非所属として拒否する場合はデータを返さない
-            assertThat(body.has("data")).isFalse();
-        }
+        assertThat(response.getStatus() >= 200 && response.getStatus() < 300).as(response.getContentAsString()).isFalse();
+        assertThat(objectMapper.readTree(response.getContentAsString()).has("data")).isFalse();
     }
 
     // ========================================
@@ -405,6 +405,7 @@ class CommitteeNameOnlyProjectionIT extends AbstractMySqlIntegrationTest {
     }
 
     private void assertDisclosedValues(JsonNode node, Long committeeId) {
+        assertThat(node.path("viewLevel").asText()).as("縮小表示は viewLevel=LIMITED").isEqualTo("LIMITED");
         assertThat(node.path("id").asLong()).isEqualTo(committeeId);
         assertThat(node.path("organizationId").asLong()).isEqualTo(organizationId);
         assertThat(node.path("name").asText()).startsWith("縮小表示");

@@ -51,11 +51,15 @@ mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 
-/** 非委員向けの縮小表示（BE が隠した項目はキーごと無い）。 */
-const nameOnlyView = { id: 1, organizationId: 100, name: '名前だけ委員会' }
+/**
+ * 非委員向けの縮小表示（BE が隠した項目はキーごと無い）。
+ * 殿の決定: 縮小表示と全項目表示を FE が見分けられるよう、BE は両方に viewLevel（FULL / LIMITED）を返す。
+ */
+const nameOnlyView = { viewLevel: 'LIMITED', id: 1, organizationId: 100, name: '名前だけ委員会' }
 
 function fullView(myRole: string | null, overrides: Record<string, unknown> = {}) {
   return {
+    viewLevel: 'FULL',
     id: 1,
     organizationId: 100,
     name: '全項目委員会',

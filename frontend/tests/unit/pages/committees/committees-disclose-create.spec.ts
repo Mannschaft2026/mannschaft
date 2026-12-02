@@ -166,7 +166,7 @@ describe('CMP-261126-1101 委員会設立フォームの開示項目（pages/org
 
   it('CDC-004: 一覧の縮小行（名前だけ）に状態タグや人数を出さない', async () => {
     listCommittees.mockResolvedValue({
-      data: [{ id: 7, organizationId: 100, name: '名前だけ委員会' }],
+      data: [{ viewLevel: 'LIMITED', id: 7, organizationId: 100, name: '名前だけ委員会' }],
       meta: { page: 0, size: 20, total: 1, totalPages: 1 },
     })
     const wrapper = await mountSuspended(CommitteesPage)
