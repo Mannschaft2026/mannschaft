@@ -18,6 +18,7 @@
 | `shift_assignments` | 自動割当の実行結果履歴（監査・差し戻し用）【v2 新規】 | 親削除時に連鎖 |
 | `member_work_constraints` | メンバー単位の任意勤務制約（月次時間上限・連勤上限等）【v2 新規】 | なし |
 | `shift_assignment_runs` | 自動割当バッチの実行ログ（実行ユーザー・戦略・実行時間・警告集計・**【v2.1】**目視確認承認記録） | なし |
+| `shift_overlap_assignment_purges` | **【CMP-261125-2115】** 同一シフト表内の重なり割当を一回きり削除した記録（1 行 = 外した（外すはずだった）（枠, 人）。主キー UUIDv7・`UNIQUE(slot_id, user_id)`・FK なし。件数・後始末の完了日時・復元日時を持つ。V277.20261202030245。運用は `docs/operations/shift_overlap_assignment_purge.md`） | なし |
 
 ### テーブル定義
 

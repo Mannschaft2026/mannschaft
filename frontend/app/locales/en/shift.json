@@ -28,7 +28,16 @@
       "removeAssignment": "Remove {name} from this slot",
       "fullReason": "Full: cannot add more",
       "overlapReason": "Overlaps with {slot}, so unavailable",
-      "overlapSlotLabel": "{date} {time} \"{position}\""
+      "overlapSlotLabel": "{date} {time} \"{position}\"",
+      "overlapConflictMessage": "The same member is already assigned to another slot that overlaps in time: {slots}. Choose a different member or change the slot time.",
+      "overlapConflictNoDetail": "The same member is already assigned to another slot that overlaps in time. Choose a different member or change the slot time.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names} overlaps with the slot(s) {slots}. Choose a different member or change the slot time.",
+      "overlapConflictSwapMessage": "The same member is already assigned to another slot that overlaps in time: {slots}. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictSwapMessageNamed": "{names} overlaps with the slot(s) {slots}. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictSwapNoDetail": "The same member is already assigned to another slot that overlaps in time. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
     },
     "autoAssign": {
       "button": "Auto Assign",
@@ -233,7 +242,9 @@
       "deleteConfirmBoth": "Delete this slot? The {requests} request(s) submitted for it and its {assignments} assignment(s) will also be deleted. This cannot be undone through normal operations.",
       "deleteConfirmRequestsOnly": "Delete this slot? The {requests} request(s) submitted for it will also be deleted. This cannot be undone through normal operations.",
       "deleteConfirmAssignmentsOnly": "Delete this slot? Its {assignments} assignment(s) will also be deleted. This cannot be undone through normal operations.",
-      "deleteConfirmUnknown": "Delete this slot? Any requests submitted for it and any assignments will also be deleted. This cannot be undone through normal operations."
+      "deleteConfirmUnknown": "Delete this slot? Any requests submitted for it and any assignments will also be deleted. This cannot be undone through normal operations.",
+      "editAria": "Edit slot on {date} {time}",
+      "deleteAria": "Delete slot on {date} {time}"
     },
     "requests": {
       "submissionRate": "Submission rate",

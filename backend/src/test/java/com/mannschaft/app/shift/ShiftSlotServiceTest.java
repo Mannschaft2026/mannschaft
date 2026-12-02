@@ -80,6 +80,9 @@ class ShiftSlotServiceTest {
     private jakarta.persistence.EntityManager entityManager;
 
     @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    @Mock
     private Clock wallClock;
 
     @InjectMocks

@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 11
+- テーブル数: 12
 - ビュー数: 0
 
 ## ER 図
@@ -44,6 +44,11 @@ erDiagram
         bigint user_id "ID参照"
         bigint team_id "ID参照"
     }
+    shift_overlap_assignment_purges {
+        binary id PK
+        bigint user_id "ID参照"
+        bigint schedule_id "ID参照"
+    }
     shift_positions {
         bigint id PK
         bigint team_id "ID参照"
@@ -76,6 +81,7 @@ erDiagram
     }
     projects
     proxy_input_records
+    schedules
     teams
     users
     teams ||..o{ member_availability_defaults : "ID参照(FKなし) team_id"
@@ -93,6 +99,8 @@ erDiagram
     users ||..o{ shift_change_requests : "ID参照(FKなし) requested_by"
     teams ||..o{ shift_hourly_rates : "ID参照(FKなし) team_id"
     users ||..o{ shift_hourly_rates : "ID参照(FKなし) user_id"
+    schedules ||..o{ shift_overlap_assignment_purges : "ID参照(FKなし) schedule_id"
+    users ||..o{ shift_overlap_assignment_purges : "ID参照(FKなし) user_id"
     teams ||..o{ shift_positions : "ID参照(FKなし) team_id"
     proxy_input_records |o..o{ shift_requests : "ID参照(FKなし) proxy_input_record_id"
     shift_schedules ||--o{ shift_requests : "schedule_id"
@@ -124,6 +132,8 @@ erDiagram
 | --- | --- | --- |
 | `shift_assignments` | `run_id` | 参照先テーブルを特定できない |
 | `shift_change_requests` | `reviewer_id` | 参照先テーブルを特定できない |
+| `shift_overlap_assignment_purges` | `kept_slot_id` | 参照先テーブルを特定できない |
+| `shift_overlap_assignment_purges` | `slot_id` | 参照先テーブルを特定できない |
 | `shift_swap_requests` | `accepter_id` | 参照先テーブルを特定できない |
 | `shift_swap_requests` | `requester_id` | 参照先テーブルを特定できない |
 
@@ -228,6 +238,34 @@ erDiagram
 | `effective_from` | `date` | NO | （なし） |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `shift_overlap_assignment_purges`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `slot_id` | `bigint unsigned` | NO | （なし） | 割当を外した（外すはずだった）枠 |
+| `user_id` | `bigint unsigned` | NO | （なし） | 外した（外すはずだった）ユーザー（FK なし） |
+| `schedule_id` | `bigint unsigned` | NO | （なし） | 枠の所属シフト表 |
+| `schedule_status` | `varchar(20)` | NO | （なし） | 実行時のシフト表の状態 |
+| `kept_slot_id` | `bigint unsigned` | NO | （なし） | 重なりの相手として残した枠（代表 1 件） |
+| `slot_date` | `date` | NO | （なし） |  |
+| `start_time` | `time` | NO | （なし） |  |
+| `end_time` | `time` | NO | （なし） |  |
+| `ends_next_day` | `tinyint(1)` | NO | （なし） |  |
+| `original_assigned_user_ids` | `json` | NO | （なし） | 外す前の枠の割当（復元の手がかり。丸ごと上書きには使わない） |
+| `action` | `varchar(20)` | NO | （なし） | PURGED（外した）/ RECORDED_ONLY（記録のみ） |
+| `recorded_only_reason` | `varchar(20)` | YES | NULL | RECORDED_ONLY の理由（PAST_DATE / ARCHIVED） |
+| `assignment_rows_revoked` | `int` | NO | `0` | REVOKED にした履歴行の件数 |
+| `swaps_cancelled` | `int` | NO | `0` | CANCELLED にした交代依頼の件数 |
+| `change_requests_expired` | `int` | NO | `0` | EXPIRED にした変更依頼の件数 |
+| `consumptions_cancelled` | `int` | NO | `0` | 取り消した PLANNED 予算消化の件数 |
+| `consumptions_confirmed_left` | `int` | NO | `0` | 締め済み（CONFIRMED）で触らなかった予算消化の件数 |
+| `todos_cancelled` | `int` | NO | `0` | CANCELLED にした個人 ToDo の件数 |
+| `aftermath_completed_at` | `datetime(6)` | YES | NULL | 予算消化・ToDo の後始末を終えた日時（NULL なら再実行で続きを行う） |
+| `restored_at` | `datetime(6)` | YES | NULL | 復元した日時。未復元は NULL |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
 ### `shift_positions`
 
