@@ -54,15 +54,30 @@ BASELINE_PREFIX=B BASELINE_VERSION=<基準 SHA の最大版> scripts/migration-b
 
 検証器自体の健全性は、新 DB に意図的な差分（表コメント変更・seed 行削除）を入れて差分検出されることを確認済み。
 
-## 再生成手順
+## 再生成の時期と担当
 
-再生成は**必須ではない**（古い B は壊れず、基準以降の V は空 DB でも B の後に通常適用される）。空 DB の構築が気になる程度に V が溜まったら行う。
+- **いつ**: 最新 B より新しい V が **100 本を超えたとき**、または空 DB の構築（`FlywayBaselineEquivalenceTest` の B 経由側・Spring IT の起動）が 1 分を超えたと感じたとき。必須ではない（古い B は壊れず、基準以降の V は空 DB でも B の後に通常適用される）。数え方: `ls backend/src/main/resources/db/migration | grep -c ^V` − 最新マニフェストの行数。
+- **誰が**: 殿が台帳に戦役として起票し、足軽が worktree + PR で行う（生成物の手編集・本陣での作業はしない）。
+- **事前通知**: 新しい B の版以下に入ってしまう V を持つ open PR（B の生成前に採番した PR）は、B の merge 後に採番し直しが要る。生成前に `gh api` で `backend/src/main/resources/db/migration/V*` を含む open PR を洗い出し、該当 PR に通知する（`FlywayBaselineVersionGuardTest` が取り込み時に赤で知らせるが、先に知らせておく）。
+- **どう**: 下記「再生成手順」。
+
+## 再生成手順（積み増し方式）
+
+**旧 B とそのマニフェストは消さない**。B は積み増し方式で、新しい B とマニフェストを追加する。旧 B を消すと、その B で作った DB（履歴に旧 B がある）が Flyway の validate で「適用済みの migration がローカルに無い」となり起動できなくなる。空 DB では Flyway が最新の B を選ぶ。
 
 1. origin/main の最新を checkout する（作業は worktree + PR）。`db/migration` の最大版を確認する:
    `ls backend/src/main/resources/db/migration | grep ^V | sort -V | tail -1`（例: `V276.20261201041636__...` → 版 `276.20261201041636`）。
 2. `cd backend && BASELINE_PREFIX=B BASELINE_VERSION=276.20261201041636 BASE_SHA=$(git rev-parse HEAD) scripts/migration-baseline/run-all.sh` が差分 0（exit 0）で終わること。
-3. 生成物 `backend/build/migration-baseline/B<版>__baseline.sql` を `db/migration-baseline/` へコピーし、旧 B を `git rm`（B は常に 1 本。`FlywayBaselineEquivalenceTest` が 1 本であることを確認する）。
-4. `FlywayBaselineEquivalenceTest` を実行して緑を確認する（`cd backend && ./gradlew test --tests '*FlywayBaselineEquivalenceTest'`）。
+3. 生成物 `backend/build/migration-baseline/B<版>__baseline.sql` を `db/migration-baseline/` へ、マニフェスト `backend/build/migration-baseline/B<版>__baseline.v-files.txt`（この B に含めた V の一覧）を `scripts/migration-baseline/manifests/` へ**追加**する（旧 B・旧マニフェストはそのまま）。
+4. `cd backend && ./gradlew test -x archUnitTest --tests '*FlywayBaselineVersionGuardTest' --tests '*FlywayBaselineEquivalenceTest'` が緑であること（前者は B とマニフェストの 1 対 1・版 ≤ B の新規 V が無いこと、後者は最新 B の同値性）。
+
+## 版 ≤ 最新 B の新規 V（禁止）
+
+B で作った DB の履歴では、B の版以下はすべて B に含まれる扱いになる。B の生成後に版 ≤ B の V が main に入ると、旧 V で作った DB には適用されるのに B で作った DB では黙って飛ばされ、スキーマが分岐する。新規 V は「origin/main 全体の最大 major + 1」で採番すれば B より大きくなる。番人 `FlywayBaselineVersionGuardTest` がマニフェストに無い版 ≤ B の V を拒否する（`backend/.claudecode.md` §18）。
+
+## テストへの影響
+
+`spring.flyway.enabled=true` でアプリ既定のロケーション（`classpath:db/migration,classpath:db/migration-baseline`）を使う Spring IT（2026-12-02 時点で 15 クラス）は、空の Testcontainers DB から B 経由でスキーマを作る。旧 V の全適用は `FlywayFromScratchMigrationTest` と `.target()` 系テスト（`locations=classpath:db/migration`）が引き続き検証する。
 
 版名を基準 SHA の最大版と同じにする理由: その V 自身は B に含まれるので Flyway が重複適用せず（B の版以下は飛ばす）、より新しい V だけが B の後に適用される。
 
