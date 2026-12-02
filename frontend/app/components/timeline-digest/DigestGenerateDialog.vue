@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { AiQuotaResponse } from '~/types/timeline-digest'
 
 const props = defineProps<{
@@ -26,6 +27,17 @@ const form = ref({
   digestStyle: 'SUMMARY',
   customPromptSuffix: '',
 })
+
+const {
+  invalid: startDateInvalid,
+  listeners: startDateListeners,
+  reset: resetStartDateValidation,
+} = useDatePickerManualValidation('yy/mm/dd')
+const {
+  invalid: endDateInvalid,
+  listeners: endDateListeners,
+  reset: resetEndDateValidation,
+} = useDatePickerManualValidation('yy/mm/dd')
 
 const quota = ref<AiQuotaResponse>({
   enabled: true,
@@ -67,7 +79,7 @@ function validate(): boolean {
 }
 
 async function submit() {
-  if (!validate()) return
+  if (startDateInvalid.value || endDateInvalid.value || !validate()) return
   submitting.value = true
   try {
     const res = await generateDigest({
@@ -97,6 +109,8 @@ async function submit() {
 }
 
 function resetForm() {
+  resetStartDateValidation()
+  resetEndDateValidation()
   form.value = {
     periodStart: null,
     periodEnd: null,
@@ -133,7 +147,13 @@ function onHide() {
           :placeholder="$t('timeline_digest.placeholder_period_start')"
           class="w-full"
           show-icon
+          :invalid="startDateInvalid"
+          :aria-describedby="startDateInvalid ? 'digest-period-start-error' : undefined"
+          v-on="startDateListeners"
         />
+        <small v-if="startDateInvalid" id="digest-period-start-error" class="text-sm text-red-600" role="alert">
+          {{ $t('common.dateInputInvalid') }}
+        </small>
         <small v-if="errors.periodStart" class="text-red-500">{{ errors.periodStart }}</small>
       </div>
 
@@ -145,7 +165,13 @@ function onHide() {
           :placeholder="$t('timeline_digest.placeholder_period_end')"
           class="w-full"
           show-icon
+          :invalid="endDateInvalid"
+          :aria-describedby="endDateInvalid ? 'digest-period-end-error' : undefined"
+          v-on="endDateListeners"
         />
+        <small v-if="endDateInvalid" id="digest-period-end-error" class="text-sm text-red-600" role="alert">
+          {{ $t('common.dateInputInvalid') }}
+        </small>
         <small v-if="errors.periodEnd" class="text-red-500">{{ errors.periodEnd }}</small>
       </div>
 

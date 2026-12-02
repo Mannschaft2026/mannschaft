@@ -284,6 +284,39 @@ describe('pages/committees/[id]/distributions.vue — 配信操作（CMP-260930-
     expect(dialogEl('distribution-form-error')?.textContent).toContain('in the past')
   })
 
+  it('CMP-260910-1557: 期限の途中入力を確認ダイアログと配信へ渡さない', async () => {
+    getCommittee.mockResolvedValue({ data: { id: 1, myRole: 'CHAIR', defaultConfirmationMode: 'REQUIRED' } })
+    distribute.mockResolvedValue({ data: { id: 42 } })
+    const wrapper = await mountSuspended(DistributionsPage)
+    try {
+      await flushMicrotasks()
+      await openDialog(wrapper)
+      typeInto('distribution-title-input', '連絡')
+      const deadline = document.body.querySelector<HTMLInputElement>('#distribution-deadline-input')
+      expect(deadline).not.toBeNull()
+      const input = deadline!
+      async function enter(value: string) {
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        await flushMicrotasks()
+      }
+      await enter('12/31/2030 10:00')
+      await enter('12/31/2030 10:')
+      input.dispatchEvent(new FocusEvent('blur'))
+      await clickSubmit()
+      expect(distribute).not.toHaveBeenCalled()
+      expect(globalThis.confirm).not.toHaveBeenCalled()
+      expect(document.body.querySelector('#distribution-deadline-error')?.getAttribute('role')).toBe('alert')
+
+      await enter('12/31/2030 10:45')
+      await clickSubmit()
+      expect(distribute).toHaveBeenCalledOnce()
+      expect(distribute.mock.calls[0]?.[1].confirmationDeadlineAt).toContain('2030-12-31T10:45')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('CD-014: 画面の配信種別は CUSTOM_MESSAGE のみ（対象ID入力欄を持たない）', async () => {
     getCommittee.mockResolvedValue({ data: { id: 1, myRole: 'CHAIR' } })
     const wrapper = await mountSuspended(DistributionsPage)

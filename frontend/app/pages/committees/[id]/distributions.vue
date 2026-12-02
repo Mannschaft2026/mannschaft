@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import dayjs from 'dayjs'
 import type {
   CommitteeConfirmationMode,
@@ -30,6 +31,11 @@ const CONFIRMATION_MODES: CommitteeConfirmationMode[] = ['NONE', 'OPTIONAL', 'RE
 
 const canDistribute = ref(false)
 const showDialog = ref(false)
+const {
+  invalid: deadlineInvalid,
+  listeners: deadlineListeners,
+  reset: resetDeadlineValidation,
+} = useDatePickerManualValidation('mm/dd/yy', { showTime: true })
 const submitting = ref(false)
 /** 入力エラーの i18n キー。null ならエラーなし。 */
 const formErrorKey = ref<string | null>(null)
@@ -69,13 +75,17 @@ async function loadPermission() {
 }
 
 function openDialog() {
+  if (deadlineInvalid.value) {
+    form.confirmationDeadlineAt = null
+    resetDeadlineValidation()
+  }
   formErrorKey.value = null
   minDeadline.value = new Date()
   showDialog.value = true
 }
 
 async function submitDistribution() {
-  if (submitting.value) return
+  if (submitting.value || (form.confirmationMode === 'REQUIRED' && deadlineInvalid.value)) return
   const built = buildCommitteeDistributeRequest(form)
   if (!built.ok) {
     formErrorKey.value = built.errorKey
@@ -253,7 +263,13 @@ onMounted(async () => {
             show-time
             hour-format="24"
             class="w-full"
+            :invalid="deadlineInvalid"
+            :aria-describedby="deadlineInvalid ? 'distribution-deadline-error' : undefined"
+            v-on="deadlineListeners"
           />
+          <small v-if="deadlineInvalid" id="distribution-deadline-error" class="text-sm text-red-600" role="alert">
+            {{ $t('common.dateTimeInputInvalid') }}
+          </small>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium text-gray-700">{{ $t('committee.distributions.field_headline') }}</label>
