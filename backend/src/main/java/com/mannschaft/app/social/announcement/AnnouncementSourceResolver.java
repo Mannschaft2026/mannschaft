@@ -10,8 +10,8 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.committee.entity.CommitteeDistributionLogEntity;
 import com.mannschaft.app.committee.repository.CommitteeDistributionLogRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
 import com.mannschaft.app.survey.service.SurveyDraftVisibility;
@@ -51,7 +51,8 @@ public class AnnouncementSourceResolver {
     private final SurveyRepository surveyRepository;
 
     // ── 下書きの可視性判定（作成者・スコープ管理権限者以外には不在扱い。CMP-261126-2258） ──
-    private final AccessControlService accessControlService;
+    // 管理権限の照会は共通の門を経由する（お知らせ作成のトランザクションから role の Repository へ届かせない。番人 D-3T）
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ── 委員会関連リポジトリ（COMMITTEE スコープサポート用） ──
     private final CommitteeDistributionLogRepository committeeDistributionLogRepository;
@@ -240,7 +241,7 @@ public class AnnouncementSourceResolver {
     private SourceInfo resolveCirculationDocument(AnnouncementScopeType scopeType, Long scopeId, Long sourceId,
                                                   Long requestUserId) {
         CirculationDocumentEntity doc = circulationDocumentRepository.findById(sourceId)
-                .filter(d -> !CirculationDraftVisibility.isHidden(d, requestUserId, accessControlService))
+                .filter(d -> !CirculationDraftVisibility.isHidden(d, requestUserId, scopeContentAccessGate))
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_006));
 
         // スコープ一致検証
@@ -280,7 +281,7 @@ public class AnnouncementSourceResolver {
     private SourceInfo resolveSurvey(AnnouncementScopeType scopeType, Long scopeId, Long sourceId,
                                      Long requestUserId) {
         SurveyEntity survey = surveyRepository.findById(sourceId)
-                .filter(sv -> !SurveyDraftVisibility.isHidden(sv, requestUserId, accessControlService))
+                .filter(sv -> !SurveyDraftVisibility.isHidden(sv, requestUserId, scopeContentAccessGate))
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_006));
 
         // スコープ一致検証

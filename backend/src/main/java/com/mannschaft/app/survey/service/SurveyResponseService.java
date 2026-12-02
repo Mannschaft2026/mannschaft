@@ -374,7 +374,8 @@ public class SurveyResponseService {
      * 不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を、状態・認可判定より前に投げる。
      */
     private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
-        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, accessControlService)) {
+        // 管理権限の照会は SurveyService が持つ共通の門を経由する（番人 D-3T）
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, surveyService.draftAccessGate())) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
     }

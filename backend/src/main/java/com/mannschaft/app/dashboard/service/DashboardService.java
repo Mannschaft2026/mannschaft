@@ -4,7 +4,7 @@ import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.admin.entity.PlatformAnnouncementEntity;
 import com.mannschaft.app.admin.repository.PlatformAnnouncementRepository;
 import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
-import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
+import com.mannschaft.app.bulletin.service.BulletinUnreadQueryService;
 import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.common.AccessControlService;
@@ -93,7 +93,7 @@ public class DashboardService {
     private final ScheduleRepository scheduleRepository;
     private final TodoRepository todoRepository;
     private final TimelinePostRepository timelinePostRepository;
-    private final BulletinThreadRepository bulletinThreadRepository;
+    private final BulletinUnreadQueryService bulletinUnreadQueryService;
     private final BulletinReadStatusRepository bulletinReadStatusRepository;
     private final ChatChannelMemberRepository chatChannelMemberRepository;
     private final PlatformAnnouncementRepository platformAnnouncementRepository;
@@ -264,11 +264,9 @@ public class DashboardService {
         long totalUnreadBulletin = 0;
         if (!teamIds.isEmpty()) {
             // CMP-261126-2258: 親アンケートが下書きの間、非著者の未読集計から専用スレッドを除く
-            List<Long> threadIds = bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(
-                    com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds,
-                    com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
-                    com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
-                            accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds));
+            // （bulletin の Repository と下書きの判定は bulletin ドメインの照会 Service が扱う。番人 D-5）
+            List<Long> threadIds = bulletinUnreadQueryService.findVisibleThreadIds(
+                    com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds, userId);
             if (!threadIds.isEmpty()) {
                 Set<Long> readThreadIds = new java.util.HashSet<>(
                         bulletinReadStatusRepository.findReadThreadIds(threadIds, userId));
@@ -471,27 +469,24 @@ public class DashboardService {
                 .findFeedByScopeType(PostScopeType.TEAM, teamId, PageRequest.of(0, DASHBOARD_ITEM_LIMIT));
 
         // チーム未読スレッド
-        Page<com.mannschaft.app.bulletin.entity.BulletinThreadEntity> teamThreads =
-                bulletinThreadRepository.findVisibleByScope(
-                        com.mannschaft.app.bulletin.ScopeType.TEAM, teamId,
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIdsOf(
-                                accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.TEAM, teamId),
-                        PageRequest.of(0, 100));
+        // CMP-261126-2258: 親アンケートが下書きの間、非著者の一覧・集計から専用スレッドを除く（番人 D-5 のため
+        // bulletin ドメインの照会 Service 経由）
+        List<BulletinUnreadQueryService.ThreadSummary> teamThreads = bulletinUnreadQueryService
+                .findVisibleRecentThreads(com.mannschaft.app.bulletin.ScopeType.TEAM, teamId, userId, 100);
         long unreadBulletinCount = 0;
         // dashboard-scope-panel-content 第二陣: 直近スレッド一覧（クエリ順の先頭3件）を件数集計と
         // 同一ループで構築する（各スレッドの is_read は existsByThreadIdAndUserId で判定）。
         List<Map<String, Object>> teamBulletinThreads = new ArrayList<>();
-        for (var thread : teamThreads.getContent()) {
-            boolean read = bulletinReadStatusRepository.existsByThreadIdAndUserId(thread.getId(), userId);
+        for (BulletinUnreadQueryService.ThreadSummary thread : teamThreads) {
+            boolean read = bulletinReadStatusRepository.existsByThreadIdAndUserId(thread.id(), userId);
             if (!read) {
                 unreadBulletinCount++;
             }
             if (teamBulletinThreads.size() < DASHBOARD_ITEM_LIMIT_THREADS) {
                 Map<String, Object> threadMap = new HashMap<>();
-                threadMap.put("id", thread.getId());
-                threadMap.put("title", thread.getTitle());
-                threadMap.put("updated_at", thread.getUpdatedAt());
+                threadMap.put("id", thread.id());
+                threadMap.put("title", thread.title());
+                threadMap.put("updated_at", thread.updatedAt());
                 threadMap.put("is_read", read);
                 teamBulletinThreads.add(threadMap);
             }

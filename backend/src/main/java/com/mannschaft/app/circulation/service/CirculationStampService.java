@@ -23,6 +23,7 @@ import com.mannschaft.app.circulation.repository.CirculationStampDelegationRepos
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
@@ -73,6 +74,8 @@ public class CirculationStampService {
      * 他団体の回覧受信者を強制スキップする操作を遮断する。</p>
      */
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F05.2 Phase 11 第三陣 3-B: 押印訂正履歴。 */
     @Autowired(required = false)
@@ -461,7 +464,7 @@ public class CirculationStampService {
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
         // （管理操作は従来どおりこの後の checkAdminOrAbove 等で認可する）
-        if (CirculationDraftVisibility.isHidden(document, actorUserId, accessControlService)) {
+        if (CirculationDraftVisibility.isHidden(document, actorUserId, scopeContentAccessGate)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
         return document;

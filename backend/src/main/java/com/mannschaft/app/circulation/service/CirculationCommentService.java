@@ -9,8 +9,8 @@ import com.mannschaft.app.circulation.entity.CirculationCommentEntity;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.repository.CirculationCommentRepository;
 import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -45,7 +45,7 @@ public class CirculationCommentService {
      * 下書き（DRAFT）の可視性判定（作成者・管理権限者以外には不在扱い）に使う（CMP-261126-2258）。
      * Bean 不在のテスト構成では {@code null} 注入され、管理権限なしとして扱う。
      */
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * コメントの更新・削除の本人性判定に用いるガード。
@@ -70,12 +70,12 @@ public class CirculationCommentService {
             // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは、この EP の不在応答（VISIBILITY_004 / 404）と同一にする。
             // 管理権限者は他人の下書きを読取 ACL（作成者・受信者）の代わりに管理権限で読む。
             CirculationDocumentEntity document = documentRepository.findById(documentId).orElse(null);
-            if (document != null && CirculationDraftVisibility.isHidden(document, viewerId, accessControlService)) {
+            if (document != null && CirculationDraftVisibility.isHidden(document, viewerId, scopeContentAccessGate)) {
                 throw new BusinessException(
                         com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
             }
             if (document == null
-                    || !CirculationDraftVisibility.isDraftReadAsManager(document, viewerId, accessControlService)) {
+                    || !CirculationDraftVisibility.isDraftReadAsManager(document, viewerId, scopeContentAccessGate)) {
                 contentVisibilityChecker.assertCanView(
                         ReferenceType.CIRCULATION_DOCUMENT, documentId, viewerId);
             }
@@ -98,7 +98,7 @@ public class CirculationCommentService {
         CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
-        if (CirculationDraftVisibility.isHidden(document, userId, accessControlService)) {
+        if (CirculationDraftVisibility.isHidden(document, userId, scopeContentAccessGate)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
 
@@ -106,7 +106,7 @@ public class CirculationCommentService {
         // 受信者は読める文書にコメントできる、という設計方針（listComments と同一 ACL）。
         // 管理権限者が他人の下書きにコメントする場合は、管理権限で読取を許可する（CMP-261126-2258）。
         if (contentVisibilityChecker != null
-                && !CirculationDraftVisibility.isDraftReadAsManager(document, userId, accessControlService)) {
+                && !CirculationDraftVisibility.isDraftReadAsManager(document, userId, scopeContentAccessGate)) {
             contentVisibilityChecker.assertCanView(ReferenceType.CIRCULATION_DOCUMENT, documentId, userId);
         }
 

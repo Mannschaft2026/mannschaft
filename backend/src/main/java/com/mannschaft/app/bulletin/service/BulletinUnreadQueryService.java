@@ -3,13 +3,16 @@ package com.mannschaft.app.bulletin.service;
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -19,6 +22,11 @@ import java.util.Set;
  * （スレッド数比例の SQL）を、まとめて 1 クエリで引けるようにする。他ドメインから bulletin の
  * Repository を直接参照しない（番人 D-5）ため本 Service を経由させ、シグネチャには ID と数値だけを出す
  * （番人 D-1 API 境界）。入力が空なら SQL を発行しない。</p>
+ *
+ * <p>CMP-261126-2258: ダッシュボードが掲示板の一覧・未読集計の対象スレッドを引く照会もここに置く
+ * （{@link #findVisibleThreadIds} / {@link #findVisibleRecentThreads}）。親アンケートが他人の下書きのスレッドは
+ * 作成者と管理権限者以外から除く（{@link BulletinSurveyDraftGate}）。dashboard から bulletin の Repository と
+ * 下書きの判定を直接扱わないため（番人 D-5）。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -28,8 +36,18 @@ public class BulletinUnreadQueryService {
     private final BulletinThreadRepository threadRepository;
     private final BulletinReadStatusRepository readStatusRepository;
 
-    /** 親アンケートが下書きのスレッドを管理権限者には見せるための権限判定（CMP-261126-2258）。 */
-    private final AccessControlService accessControlService;
+    /** 親アンケートが下書きのスレッドを管理権限者には見せるための権限照会（共通の門経由。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
+    /**
+     * ダッシュボード表示用のスレッド要約（Entity を公開しない。番人 D-1 API 境界）。
+     *
+     * @param id        スレッド ID
+     * @param title     タイトル
+     * @param updatedAt 更新日時
+     */
+    public record ThreadSummary(Long id, String title, LocalDateTime updatedAt) {
+    }
 
     /**
      * 指定スレッド群のうち、指定ユーザーが既読のスレッド ID を返す。
@@ -64,6 +82,50 @@ public class BulletinUnreadQueryService {
             return 0L;
         }
         return threadRepository.countUnreadInTopThreadsPerScope(scopeType.name(), scopeIds, perScopeLimit, userId,
-                BulletinSurveyDraftGate.manageScopeIds(accessControlService, userId, scopeType, scopeIds));
+                BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, userId, scopeType, scopeIds));
+    }
+
+    /**
+     * 同一スコープ種別の複数スコープについて、閲覧者に見えるスレッドの ID を返す（ダッシュボードの未読集計用）。
+     *
+     * <p>親アンケートが他人の下書きのスレッドは、作成者と管理権限者以外から除く（CMP-261126-2258）。
+     * 管理権限は候補スコープ群に対して一括で 1 回だけ解決する。</p>
+     *
+     * @param scopeType    スコープ種別
+     * @param scopeIds     スコープ ID 群（空なら空リスト・SQL 非発行）
+     * @param viewerUserId 閲覧者ユーザー ID
+     * @return スレッド ID のリスト
+     */
+    public List<Long> findVisibleThreadIds(ScopeType scopeType, Collection<Long> scopeIds, Long viewerUserId) {
+        if (scopeIds == null || scopeIds.isEmpty()) {
+            return List.of();
+        }
+        return threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(scopeType, scopeIds,
+                BulletinSurveyDraftGate.viewerParam(viewerUserId),
+                BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, viewerUserId, scopeType, scopeIds));
+    }
+
+    /**
+     * 指定スコープの、閲覧者に見えるスレッドの先頭 {@code limit} 件（ピン留め優先 → 更新日時降順）を要約で返す
+     * （ダッシュボードの直近スレッド一覧・未読集計用）。
+     *
+     * <p>親アンケートが他人の下書きのスレッドは、作成者と管理権限者以外から除く（CMP-261126-2258）。</p>
+     *
+     * @param scopeType    スコープ種別
+     * @param scopeId      スコープ ID
+     * @param viewerUserId 閲覧者ユーザー ID
+     * @param limit        取得件数の上限
+     * @return スレッド要約のリスト（クエリ順）
+     */
+    public List<ThreadSummary> findVisibleRecentThreads(ScopeType scopeType, Long scopeId, Long viewerUserId,
+                                                        int limit) {
+        return threadRepository.findVisibleByScope(scopeType, scopeId,
+                        BulletinSurveyDraftGate.viewerParam(viewerUserId),
+                        BulletinSurveyDraftGate.manageScopeIdsOf(scopeContentAccessGate, viewerUserId, scopeType,
+                                scopeId),
+                        PageRequest.of(0, limit))
+                .getContent().stream()
+                .map(thread -> new ThreadSummary(thread.getId(), thread.getTitle(), thread.getUpdatedAt()))
+                .toList();
     }
 }

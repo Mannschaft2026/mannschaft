@@ -41,6 +41,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -122,6 +123,8 @@ public class CirculationService {
      * または SYSTEM_ADMIN）を実施し、他団体の回覧文書への管理操作を遮断する。</p>
      */
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * Phase 11 第三陣 3-A/3-B: 監査ログサービス。
@@ -152,7 +155,7 @@ public class CirculationService {
         // CMP-261126-2258: 下書きは作成者本人と管理権限者（DEPUTY_ADMIN 以上）にだけ見せる。管理権限は閲覧者×スコープで
         // 1 回だけ判定し、除外は WHERE 句側で行う（ページング総数も見えるものだけで数え、追加クエリは増えない）。
         boolean canManage = CirculationDraftVisibility.canManageDrafts(
-                accessControlService, viewerId, scopeType, scopeId);
+                scopeContentAccessGate, viewerId, scopeType, scopeId);
         Page<CirculationDocumentEntity> page;
         if (status != null) {
             CirculationStatus circulationStatus = CirculationStatus.valueOf(status);
@@ -247,7 +250,9 @@ public class CirculationService {
         Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一の DOCUMENT_NOT_FOUND（CIRCULATION_001 / 404）。
         CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, viewerId);
-        assertCanViewDocument(entity, viewerId);
+        if (!isDraftReadAsManager(entity, viewerId)) {
+            contentVisibilityChecker.assertCanView(ReferenceType.CIRCULATION_DOCUMENT, entity.getId(), viewerId);
+        }
         return enrichCreatedByName(circulationMapper.toDocumentResponse(entity));
     }
 
@@ -509,11 +514,11 @@ public class CirculationService {
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは、この EP の不在応答（VISIBILITY_004 / 404）と同一にする。
         // 管理権限者は他人の下書きを読取 ACL（作成者・受信者）の代わりに管理権限で読む。
         CirculationDocumentEntity document = documentRepository.findById(documentId).orElse(null);
-        if (document != null && CirculationDraftVisibility.isHidden(document, viewerId, accessControlService)) {
+        if (document != null && CirculationDraftVisibility.isHidden(document, viewerId, scopeContentAccessGate)) {
             throw new BusinessException(
                     com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
         }
-        if (document == null || !CirculationDraftVisibility.isDraftReadAsManager(document, viewerId, accessControlService)) {
+        if (document == null || !CirculationDraftVisibility.isDraftReadAsManager(document, viewerId, scopeContentAccessGate)) {
             contentVisibilityChecker.assertCanView(
                     ReferenceType.CIRCULATION_DOCUMENT, documentId, viewerId);
         }
@@ -636,7 +641,10 @@ public class CirculationService {
      */
     public List<AttachmentResponse> listAttachments(Long documentId) {
         CirculationDocumentEntity document = findDocumentById(documentId, SecurityUtils.getCurrentUserIdOrNull());
-        assertCanViewDocument(document, SecurityUtils.getCurrentUserIdOrNull());
+        if (!isDraftReadAsManager(document, SecurityUtils.getCurrentUserIdOrNull())) {
+            contentVisibilityChecker.assertCanView(
+                    ReferenceType.CIRCULATION_DOCUMENT, documentId, SecurityUtils.getCurrentUserIdOrNull());
+        }
         List<CirculationAttachmentEntity> attachments =
                 attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId);
         List<StorageAclDownloadRequest> requests = attachments.stream()
@@ -799,7 +807,7 @@ public class CirculationService {
         // CMP-261126-2258: 下書き件数は、管理権限者（DEPUTY_ADMIN 以上）には全件、それ以外（管理権限なしの SYSTEM_ADMIN）には
         // 本人の分だけ数える（件数から他人の下書きの存在を推測させない）。
         Long statsViewerId = SecurityUtils.getCurrentUserId();
-        long draft = CirculationDraftVisibility.canManageDrafts(accessControlService, statsViewerId, scopeType, scopeId)
+        long draft = CirculationDraftVisibility.canManageDrafts(scopeContentAccessGate, statsViewerId, scopeType, scopeId)
                 ? documentRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, CirculationStatus.DRAFT)
                 : documentRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
                         scopeType, scopeId, CirculationStatus.DRAFT, statsViewerId);
@@ -1131,23 +1139,22 @@ public class CirculationService {
         CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
-        if (CirculationDraftVisibility.isHidden(document, viewerUserId, accessControlService)) {
+        if (CirculationDraftVisibility.isHidden(document, viewerUserId, scopeContentAccessGate)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
         return document;
     }
 
     /**
-     * 文書の読取 ACL を検証する。管理権限者が他人の下書きを読む場合は、可視性基盤（DRAFT を作成者と SystemAdmin にしか
-     * 通さない）の代わりに管理権限で許可する（CMP-261126-2258 / MC-261201-1917 (a)）。それ以外は従来どおり
-     * {@link ContentVisibilityChecker#assertCanView}（作成者・受信者・SystemAdmin）。
+     * 管理権限者として他人の下書きを読む場合か。真なら、可視性基盤（DRAFT を作成者と SystemAdmin にしか通さない）の
+     * 読取 ACL の代わりに管理権限で許可する（CMP-261126-2258 / MC-261201-1917 (a)）。偽なら呼び出し側が従来どおり
+     * {@link ContentVisibilityChecker#assertCanView}（作成者・受信者・SystemAdmin）で検証する。
+     *
+     * <p>読取 ACL の検証（監査ログを書く可視性基盤の呼び出し）はこの補助に入れず、各入口に置く。この補助を
+     * トランザクション入口にして他ドメイン（監査ログ）の Repository へ届く新しい経路を作らないため（番人 D-3T）。</p>
      */
-    private void assertCanViewDocument(CirculationDocumentEntity document, Long viewerUserId) {
-        if (CirculationDraftVisibility.isDraftReadAsManager(document, viewerUserId, accessControlService)) {
-            return;
-        }
-        contentVisibilityChecker.assertCanView(
-                ReferenceType.CIRCULATION_DOCUMENT, document.getId(), viewerUserId);
+    private boolean isDraftReadAsManager(CirculationDocumentEntity document, Long viewerUserId) {
+        return CirculationDraftVisibility.isDraftReadAsManager(document, viewerUserId, scopeContentAccessGate);
     }
 
     /**
@@ -1159,7 +1166,7 @@ public class CirculationService {
                 documentRepository.findByIdAndScopeTypeAndScopeId(documentId, scopeType, scopeId)
                         .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
-        if (CirculationDraftVisibility.isHidden(document, viewerUserId, accessControlService)) {
+        if (CirculationDraftVisibility.isHidden(document, viewerUserId, scopeContentAccessGate)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
         return document;

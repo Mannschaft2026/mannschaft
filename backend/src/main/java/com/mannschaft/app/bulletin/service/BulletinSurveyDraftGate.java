@@ -3,7 +3,7 @@ package com.mannschaft.app.bulletin.service;
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
@@ -28,7 +28,9 @@ import java.util.Set;
  * 本クラスは単件（詳細・返信・リアクション・既読・添付）の入口用でもある。</p>
  *
  * <p>管理権限の判定はアンケート側の {@code SurveyDraftVisibility} と同じ
- * {@link AccessControlService#hasAdminOrPermissionInScope}（bulletin から survey のクラスは参照しない）。</p>
+ * {@code AccessControlService#hasAdminOrPermissionInScope}（bulletin から survey のクラスは参照しない）。照会は共通の門
+ * {@link ScopeContentAccessGate}（同一判定への委譲）を経由し、掲示板の読み取りの {@code @Transactional} 入口から
+ * role ドメインの Repository へ推移的に届かないようにする（番人 D-3T）。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -46,7 +48,7 @@ public class BulletinSurveyDraftGate {
     private static final long NO_VIEWER = -1L;
 
     private final BulletinThreadRepository threadRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate accessGate;
 
     /** Repository の {@code :viewerId} に渡す値。未認証は実在しない ID にして fail-closed にする。 */
     public static Long viewerParam(Long userId) {
@@ -59,16 +61,16 @@ public class BulletinSurveyDraftGate {
      * 持たなければ番兵 {@code -1} 1 件（{@code IN ()} を発行しないため）。
      */
     public List<Long> manageScopeIdsOf(Long viewerUserId, ScopeType scopeType, Long scopeId) {
-        return manageScopeIdsOf(accessControlService, viewerUserId, scopeType, scopeId);
+        return manageScopeIdsOf(accessGate, viewerUserId, scopeType, scopeId);
     }
 
     /** {@link #manageScopeIdsOf(Long, ScopeType, Long)} の static 版（Gate を DI していない呼び出し元用）。 */
-    public static List<Long> manageScopeIdsOf(AccessControlService accessControlService, Long viewerUserId,
+    public static List<Long> manageScopeIdsOf(ScopeContentAccessGate accessGate, Long viewerUserId,
                                               ScopeType scopeType, Long scopeId) {
         String type = managedScopeTypeName(scopeType);
         List<Long> ids = new ArrayList<>();
-        if (accessControlService != null && viewerUserId != null && type != null && scopeId != null
-                && accessControlService.hasAdminOrPermissionInScope(
+        if (accessGate != null && viewerUserId != null && type != null && scopeId != null
+                && accessGate.hasScopeAdminOrPermission(
                         viewerUserId, scopeId, type, PERMISSION_MANAGE_SURVEYS)) {
             ids.add(scopeId);
         }
@@ -83,16 +85,16 @@ public class BulletinSurveyDraftGate {
      * 一般メンバーだけの閲覧者では追加の権限照会をしない（SQL 数が所属スコープ数に依存しない）。管理系ロールを持つ
      * スコープに限り、{@code MANAGE_SURVEYS} の有無を含めてスコープごとに判定する。</p>
      */
-    public static List<Long> manageScopeIds(AccessControlService accessControlService, Long viewerUserId,
+    public static List<Long> manageScopeIds(ScopeContentAccessGate accessGate, Long viewerUserId,
                                             ScopeType scopeType, Collection<Long> candidateScopeIds) {
         String type = managedScopeTypeName(scopeType);
         List<Long> ids = new ArrayList<>();
-        if (accessControlService != null && viewerUserId != null && type != null
+        if (accessGate != null && viewerUserId != null && type != null
                 && candidateScopeIds != null && !candidateScopeIds.isEmpty()) {
-            Set<Long> adminOrAbove = accessControlService.findAdminOrAboveScopeIds(viewerUserId, type);
+            Set<Long> adminOrAbove = accessGate.findScopeAdminOrAboveScopeIds(viewerUserId, type);
             for (Long scopeId : candidateScopeIds) {
-                if (scopeId != null && adminOrAbove.contains(scopeId) && accessControlService
-                        .hasAdminOrPermissionInScope(viewerUserId, scopeId, type, PERMISSION_MANAGE_SURVEYS)) {
+                if (scopeId != null && adminOrAbove.contains(scopeId) && accessGate
+                        .hasScopeAdminOrPermission(viewerUserId, scopeId, type, PERMISSION_MANAGE_SURVEYS)) {
                     ids.add(scopeId);
                 }
             }
@@ -154,9 +156,9 @@ public class BulletinSurveyDraftGate {
         Object[] row = scope.get(0);
         String scopeType = (String) row[0];
         Long scopeId = (Long) row[1];
-        boolean canManage = accessControlService != null && viewerUserId != null && scopeId != null
+        boolean canManage = accessGate != null && viewerUserId != null && scopeId != null
                 && ("TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType))
-                && accessControlService.hasAdminOrPermissionInScope(
+                && accessGate.hasScopeAdminOrPermission(
                         viewerUserId, scopeId, scopeType, PERMISSION_MANAGE_SURVEYS);
         return !canManage;
     }

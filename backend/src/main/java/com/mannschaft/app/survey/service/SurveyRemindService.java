@@ -2,6 +2,7 @@ package com.mannschaft.app.survey.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.SurveyErrorCode;
@@ -45,6 +46,8 @@ public class SurveyRemindService {
     private final SurveyRepository surveyRepository;
     private final SurveyResponseRepository responseRepository;
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     /** 母集団解決の唯一の窓口（公開時の target_count スナップショットと同一定義）。 */
@@ -78,7 +81,7 @@ public class SurveyRemindService {
         SurveyEntity survey = surveyRepository.findById(surveyId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
-        if (SurveyDraftVisibility.isHidden(survey, currentUserId, accessControlService)) {
+        if (SurveyDraftVisibility.isHidden(survey, currentUserId, scopeContentAccessGate)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
 

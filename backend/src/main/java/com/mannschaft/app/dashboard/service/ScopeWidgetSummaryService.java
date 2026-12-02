@@ -1,7 +1,5 @@
 package com.mannschaft.app.dashboard.service;
 
-import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
-import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.bulletin.service.BulletinUnreadQueryService;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
@@ -55,14 +53,10 @@ public class ScopeWidgetSummaryService {
     private final ChatChannelRepository chatChannelRepository;
     private final ScheduleRepository scheduleRepository;
     private final TimelinePostRepository timelinePostRepository;
-    private final BulletinThreadRepository bulletinThreadRepository;
     private final BulletinUnreadQueryService bulletinUnreadQueryService;
     private final ChatMemberBatchQueryService chatMemberBatchQueryService;
     private final NameResolverService nameResolverService;
     private final ContentVisibilityChecker contentVisibilityChecker;
-
-    /** 親アンケートが下書きのスレッドを管理権限者には見せるための権限判定（CMP-261126-2258。{@code null} は管理権限なし）。 */
-    private final com.mannschaft.app.common.AccessControlService accessControlService;
 
     /** 直近アイテムの件数（02 §3.3: ブログ/タイムライン等 直近 3 件）。 */
     private static final int RECENT_LIMIT = 3;
@@ -300,27 +294,22 @@ public class ScopeWidgetSummaryService {
      * @return bulletin_count / chat_count を含む Map（chat はスコープ別チャット未読合計）
      */
     public Map<String, Object> buildOrgUnreadThreads(Long orgId, Long userId) {
-        // CMP-261126-2258: 親アンケートが下書きの間、非著者の集計・一覧から専用スレッドを除く（DB 側で除外）
-        Page<BulletinThreadEntity> threads = bulletinThreadRepository
-                .findVisibleByScope(
-                        com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgId,
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIdsOf(
-                                accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.ORGANIZATION,
-                                orgId),
-                        PageRequest.of(0, BULLETIN_SCAN_LIMIT));
+        // CMP-261126-2258: 親アンケートが下書きの間、非著者の集計・一覧から専用スレッドを除く（DB 側で除外）。
+        // bulletin の Repository と下書きの判定は bulletin ドメインの照会 Service が扱う（番人 D-5）。
+        List<BulletinUnreadQueryService.ThreadSummary> threads = bulletinUnreadQueryService.findVisibleRecentThreads(
+                com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgId, userId, BULLETIN_SCAN_LIMIT);
         // CMP-261103-1225: スレッドごとの既読判定（N+1）を、bulletin ドメインの照会 Service 経由で
         // 既読スレッド ID を 1 クエリで一括取得する形へまとめる。未読数 = 走査スレッド数 − 既読数
         //（既読集合は走査スレッドの部分集合で重複を持たないため、1 件ずつ判定した修正前と同じ件数になる）。
         List<Long> threadIds = new ArrayList<>();
-        for (BulletinThreadEntity thread : threads.getContent()) {
-            threadIds.add(thread.getId());
+        for (BulletinUnreadQueryService.ThreadSummary thread : threads) {
+            threadIds.add(thread.id());
         }
         Set<Long> readIds = bulletinUnreadQueryService.findReadThreadIds(threadIds, userId);
         long unreadBulletin = threadIds.size() - readIds.size();
 
         // 直近スレッド一覧（クエリ順 = isPinned降順→updated_at降順 の先頭3件）を同時に構築する。
-        List<Map<String, Object>> threadList = mapRecentThreads(threads.getContent(), userId);
+        List<Map<String, Object>> threadList = mapRecentThreads(threads, userId);
 
         // 組織スコープのチャット未読合計（当該ユーザーが参加するチャンネルのみ）
         // CMP-261103-1225: チャンネルごとの取得（N+1）を chat ドメインの照会 Service 経由の 1 クエリへまとめる
@@ -363,41 +352,38 @@ public class ScopeWidgetSummaryService {
         com.mannschaft.app.bulletin.ScopeType type = isOrganization(scopeType)
                 ? com.mannschaft.app.bulletin.ScopeType.ORGANIZATION
                 : com.mannschaft.app.bulletin.ScopeType.TEAM;
-        // CMP-261126-2258: 親アンケートが下書きの間、非著者の一覧から専用スレッドを除く（DB 側で除外）
-        Page<BulletinThreadEntity> threads = bulletinThreadRepository
-                .findVisibleByScope(
-                        type, scopeId, com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIdsOf(
-                                accessControlService, userId, type, scopeId),
-                        PageRequest.of(0, RECENT_LIMIT));
-        return mapRecentThreads(threads.getContent(), userId);
+        // CMP-261126-2258: 親アンケートが下書きの間、非著者の一覧から専用スレッドを除く（DB 側で除外。番人 D-5 のため
+        // bulletin ドメインの照会 Service 経由）
+        return mapRecentThreads(
+                bulletinUnreadQueryService.findVisibleRecentThreads(type, scopeId, userId, RECENT_LIMIT), userId);
     }
 
     /**
-     * 掲示板スレッドエンティティ列を直近 3 件の表示用 Map リストへ変換する。
+     * 掲示板スレッド要約の列を直近 3 件の表示用 Map リストへ変換する。
      * 入力はクエリ順（isPinned 降順 → updated_at 降順）を前提とし、その順のまま先頭 3 件を採る。
      */
-    private List<Map<String, Object>> mapRecentThreads(List<BulletinThreadEntity> threads, Long userId) {
+    private List<Map<String, Object>> mapRecentThreads(List<BulletinUnreadQueryService.ThreadSummary> threads,
+                                                       Long userId) {
         // CMP-261103-1225: スレッドごとの既読判定（N+1）を、先頭 RECENT_LIMIT 件分の既読 ID 一括取得 1 クエリへまとめる
         List<Long> recentIds = new ArrayList<>(RECENT_LIMIT);
-        for (BulletinThreadEntity thread : threads) {
+        for (BulletinUnreadQueryService.ThreadSummary thread : threads) {
             if (recentIds.size() >= RECENT_LIMIT) {
                 break;
             }
-            recentIds.add(thread.getId());
+            recentIds.add(thread.id());
         }
         Set<Long> readIds = bulletinUnreadQueryService.findReadThreadIds(recentIds, userId);
 
         List<Map<String, Object>> result = new ArrayList<>();
-        for (BulletinThreadEntity thread : threads) {
+        for (BulletinUnreadQueryService.ThreadSummary thread : threads) {
             if (result.size() >= RECENT_LIMIT) {
                 break;
             }
-            Long threadId = thread.getId();
+            Long threadId = thread.id();
             Map<String, Object> map = new HashMap<>();
             map.put("id", threadId);
-            map.put("title", thread.getTitle());
-            map.put("updated_at", thread.getUpdatedAt());
+            map.put("title", thread.title());
+            map.put("updated_at", thread.updatedAt());
             map.put("is_read", readIds.contains(threadId));
             result.add(map);
         }

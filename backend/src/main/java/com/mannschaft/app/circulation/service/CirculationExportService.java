@@ -13,6 +13,7 @@ import com.mannschaft.app.circulation.repository.CirculationRecipientRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
@@ -73,6 +74,8 @@ public class CirculationExportService {
      * （{@code CirculationService#contentVisibilityChecker} と同じ null-safe 防御パターン）。
      */
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 押印済み証跡 PDF のエクスポートを要求する。
@@ -96,7 +99,7 @@ public class CirculationExportService {
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の
         // 使い分けで下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
-        if (CirculationDraftVisibility.isHidden(entity, actorId, accessControlService)) {
+        if (CirculationDraftVisibility.isHidden(entity, actorId, scopeContentAccessGate)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
 
@@ -161,7 +164,7 @@ public class CirculationExportService {
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（CIRCULATION_021 と CIRCULATION_001 の
         // 使い分けで下書きの存在を漏らさない。非完了状態の判定・認可判定より前に判定する）。
-        if (CirculationDraftVisibility.isHidden(entity, actorId, accessControlService)) {
+        if (CirculationDraftVisibility.isHidden(entity, actorId, scopeContentAccessGate)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
 

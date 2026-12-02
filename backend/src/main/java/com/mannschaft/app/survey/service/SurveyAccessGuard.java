@@ -3,6 +3,7 @@ package com.mannschaft.app.survey.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
@@ -45,6 +46,8 @@ public class SurveyAccessGuard {
 
     private final SurveyRepository surveyRepository;
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * アンケートを新規作成できるかを検証する。
@@ -110,7 +113,7 @@ public class SurveyAccessGuard {
      * 他人の下書きも管理操作できる。
      */
     private void requireNotHiddenDraft(Long userId, SurveyEntity survey) {
-        if (SurveyDraftVisibility.isHidden(survey, userId, accessControlService)) {
+        if (SurveyDraftVisibility.isHidden(survey, userId, scopeContentAccessGate)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
     }

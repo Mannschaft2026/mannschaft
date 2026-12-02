@@ -1,7 +1,7 @@
 package com.mannschaft.app.circulation.service;
 
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 
 /**
  * 回覧板の下書き（DRAFT）を誰に見せるかの<b>唯一の判定点</b>（CMP-261126-2258 / MC-261201-1917 論点1 (a)）。
@@ -11,7 +11,8 @@ import com.mannschaft.app.common.AccessControlService;
  * （{@code DOCUMENT_NOT_FOUND} / 404）を返すこと。</p>
  *
  * <p>管理権限の判定は管理操作の認可（{@code checkAdminOrAbove}）と同じ
- * {@link AccessControlService#isAdminOrAbove} に揃える。他人の下書きでない場合は権限照会をしない。</p>
+ * {@code AccessControlService#isAdminOrAbove} に揃える。照会は共通の門 {@link ScopeContentAccessGate#isScopeAdminOrAbove}
+ * （同一判定への委譲）を経由する（番人 D-3T）。他人の下書きでない場合は権限照会をしない。</p>
  */
 public final class CirculationDraftVisibility {
 
@@ -23,19 +24,19 @@ public final class CirculationDraftVisibility {
      *
      * <p>一覧は閲覧者×スコープで 1 回だけ呼び、結果をクエリ条件へ渡す（行ごとに呼ばない）。</p>
      *
-     * @param accessControlService 権限判定（{@code null} の構成では管理権限なしとして扱う）
+     * @param accessGate           権限照会（共通の門。{@code null} の構成では管理権限なしとして扱う）
      * @param viewerUserId         閲覧者ユーザー ID（{@code null} = 未認証は管理権限なし）
      * @param scopeType            文書のスコープ種別（TEAM / ORGANIZATION 以外は管理権限なし）
      * @param scopeId              文書のスコープ ID
      * @return DEPUTY_ADMIN 以上なら true
      */
-    public static boolean canManageDrafts(AccessControlService accessControlService, Long viewerUserId,
+    public static boolean canManageDrafts(ScopeContentAccessGate accessGate, Long viewerUserId,
                                           String scopeType, Long scopeId) {
-        if (accessControlService == null || viewerUserId == null || scopeId == null
+        if (accessGate == null || viewerUserId == null || scopeId == null
                 || !("TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType))) {
             return false;
         }
-        return accessControlService.isAdminOrAbove(viewerUserId, scopeId, scopeType);
+        return accessGate.isScopeAdminOrAbove(viewerUserId, scopeId, scopeType);
     }
 
     /**
@@ -43,13 +44,13 @@ public final class CirculationDraftVisibility {
      *
      * @param document             対象文書
      * @param viewerUserId         閲覧者ユーザー ID（{@code null} 可。fail-closed で他人の下書き扱い）
-     * @param accessControlService 権限判定
+     * @param accessGate           権限照会（共通の門）
      * @return 非作成者かつ管理権限なしの下書きなら true
      */
     public static boolean isHidden(CirculationDocumentEntity document, Long viewerUserId,
-                                   AccessControlService accessControlService) {
+                                   ScopeContentAccessGate accessGate) {
         return document.isDraftOfOthers(viewerUserId)
-                && !canManageDrafts(accessControlService, viewerUserId,
+                && !canManageDrafts(accessGate, viewerUserId,
                         document.getScopeType(), document.getScopeId());
     }
 
@@ -60,9 +61,9 @@ public final class CirculationDraftVisibility {
      * 受信者・コメント等を読むときは、呼び出し側が読取 ACL の代わりにこの判定で許可する。</p>
      */
     public static boolean isDraftReadAsManager(CirculationDocumentEntity document, Long viewerUserId,
-                                               AccessControlService accessControlService) {
+                                               ScopeContentAccessGate accessGate) {
         return document.isDraftOfOthers(viewerUserId)
-                && canManageDrafts(accessControlService, viewerUserId,
+                && canManageDrafts(accessGate, viewerUserId,
                         document.getScopeType(), document.getScopeId());
     }
 }

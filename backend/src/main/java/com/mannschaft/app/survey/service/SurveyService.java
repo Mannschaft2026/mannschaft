@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.role.repository.UserRoleRepository;
@@ -69,6 +70,8 @@ public class SurveyService {
     private final SurveyMapper surveyMapper;
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ApplicationEventPublisher eventPublisher;
     /** 母集団解決の唯一の窓口（公開時のスナップショットと結果閲覧時の分母を同一定義にする）。 */
     private final SurveyUniverseResolver universeResolver;
@@ -99,7 +102,7 @@ public class SurveyService {
 
         // CMP-261126-2258: 下書きは作成者本人と管理権限者にだけ見せる。管理権限は閲覧者×スコープで 1 回だけ判定し、
         // 除外は WHERE 句側で行う（ページング総数も見えるものだけで数え、追加クエリは増えない）。
-        boolean canManage = SurveyDraftVisibility.canManageDrafts(accessControlService, viewerId, scopeType, scopeId);
+        boolean canManage = SurveyDraftVisibility.canManageDrafts(scopeContentAccessGate, viewerId, scopeType, scopeId);
         Page<SurveyEntity> page;
         if (status != null) {
             // follow-up④: SurveyStatus.valueOf(status) は不正値で IllegalArgumentException → 500 に
@@ -755,7 +758,7 @@ public class SurveyService {
         accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
         // CMP-261126-2258: 下書き件数は、管理権限者には全件、それ以外には本人の分だけ数える
         // （件数から他人の下書きの存在を推測させない）。
-        long draft = SurveyDraftVisibility.canManageDrafts(accessControlService, viewerId, scopeType, scopeId)
+        long draft = SurveyDraftVisibility.canManageDrafts(scopeContentAccessGate, viewerId, scopeType, scopeId)
                 ? surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.DRAFT)
                 : surveyRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
                         scopeType, scopeId, SurveyStatus.DRAFT, viewerId);
@@ -787,9 +790,21 @@ public class SurveyService {
      * 不在と一致するため、応答から下書きの存在は読み取れない。</p>
      */
     private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
-        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, accessControlService)) {
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, scopeContentAccessGate)) {
             throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
         }
+    }
+
+    /**
+     * 下書きを見せる管理権限の照会に使う共通の門（同じパッケージの {@link SurveyResultService} /
+     * {@link SurveyResponseService} が {@link SurveyDraftVisibility} に渡す）。
+     *
+     * <p>両者は注入済みの本 Service から門を受け取り、{@code AccessControlService} を直接呼ばない
+     * （読み取りの {@code @Transactional} 入口から role ドメインの Repository へ推移的に届かせない。番人 D-3T）。
+     * {@code null}（門の無いテスト構成）は管理権限なしとして扱われる（fail-closed）。</p>
+     */
+    ScopeContentAccessGate draftAccessGate() {
+        return scopeContentAccessGate;
     }
 
     /**
