@@ -1,6 +1,5 @@
 package com.mannschaft.app.shiftbudget;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.auth.entity.UserEntity;
@@ -12,6 +11,9 @@ import com.mannschaft.app.budget.entity.BudgetCategoryEntity;
 import com.mannschaft.app.budget.entity.BudgetFiscalYearEntity;
 import com.mannschaft.app.budget.repository.BudgetCategoryRepository;
 import com.mannschaft.app.budget.repository.BudgetFiscalYearRepository;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
@@ -20,27 +22,16 @@ import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,50 +54,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * ApplicationContext が分裂するため、本クラスを不必要に増やさないこと
  * （手本: {@code SharedFileLinkFlywayColumnIT}）。</p>
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
-        "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none",
-        "feature.shift-budget.enabled=true"
-})
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
-@Testcontainers
 @Transactional
-@EnabledIf("com.mannschaft.app.shiftbudget.ShiftBudgetAllocationFlywaySchemaIT#isDockerAvailable")
 @DisplayName("シフト予算割当 API の Flyway 実スキーマ契約（CMP-260909-0541）")
-class ShiftBudgetAllocationFlywaySchemaIT {
-
-    @SuppressWarnings("resource")
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_shiftbudget_flyway")
-            .withUsername("test")
-            .withPassword("test")
-            .withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--log_bin_trust_function_creators=1");
-
-    static {
-        if (isDockerAvailable()) {
-            MYSQL.start();
-        }
-    }
-
-    @MockitoBean
-    org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-    }
-
-    public static boolean isDockerAvailable() {
-        try {
-            return DockerClientFactory.instance().isDockerAvailable();
-        } catch (Exception e) {
-            return false;
-        }
-    }
+class ShiftBudgetAllocationFlywaySchemaIT extends AbstractFlywaySchemaIntegrationTest {
 
     private static final String BASE = "/api/v1/shift-budget/allocations";
 
@@ -138,7 +88,10 @@ class ShiftBudgetAllocationFlywaySchemaIT {
         actor = users.save(UserEntity.builder().email(slug() + "@example.com").lastName("検証")
                 .firstName("管理者").displayName("管理者").status(UserEntity.UserStatus.ACTIVE)
                 .locale("ja").timezone("Asia/Tokyo").isSearchable(false).build()).getId();
-        MembershipTestHelper.insertUserRole(em, actor, "SYSTEM_ADMIN", null, null);
+        // SYSTEM_ADMIN は権限判定を素通りするため使わない。組織 ADMIN の一般ユーザーが
+        // Flyway（V11.034）で付与される BUDGET_VIEW / BUDGET_ADMIN の実データで通ることを確かめる。
+        MembershipTestHelper.insertMembership(em, actor, ScopeType.ORGANIZATION, org, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, actor, "ADMIN", null, org);
         year = years.save(BudgetFiscalYearEntity.builder().scopeType("ORGANIZATION").scopeId(org)
                 .name("今年度").startDate(LocalDate.of(2026, 4, 1)).endDate(LocalDate.of(2027, 3, 31))
                 .status(BudgetFiscalYearStatus.OPEN).createdBy(actor).build()).getId();
@@ -148,8 +101,8 @@ class ShiftBudgetAllocationFlywaySchemaIT {
     }
 
     @Test
-    @DisplayName("作成・一覧・取得・消化サマリが Flyway 実スキーマ上で 2xx を返す")
-    void allocationCrudAndConsumptionSummaryWorkOnFlywaySchema() throws Exception {
+    @DisplayName("組織ADMINが割当の作成・一覧・取得・消化サマリを Flyway 実スキーマ上で通せる")
+    void 割当の作成一覧取得と消化サマリがFlyway実スキーマで通る() throws Exception {
         String body = """
                 {"fiscal_year_id": %d, "budget_category_id": %d,
                  "period_start": "2026-04-01", "period_end": "2026-04-30",
@@ -164,19 +117,42 @@ class ShiftBudgetAllocationFlywaySchemaIT {
         long id = mapper.readTree(created).path("data").path("id").asLong();
 
         // 一覧（Entity の _uq 列宣言が実スキーマに無いと SELECT で Unknown column になる）
-        String list = http(get(BASE)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(list).contains("\"id\":" + id);
+        http(get(BASE)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(id))
+                .andExpect(jsonPath("$.data.total").value(1));
 
         // 取得
         http(get(BASE + "/" + id)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(id));
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.organization_id").value(org))
+                .andExpect(jsonPath("$.data.fiscal_year_id").value(year))
+                .andExpect(jsonPath("$.data.budget_category_id").value(category))
+                .andExpect(jsonPath("$.data.allocated_amount").value(100000));
 
         // 消化サマリ（消化 0 件でも allocation を SELECT するため実スキーマ不一致を踏む）
-        String summary = http(get(BASE + "/" + id + "/consumption-summary")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        JsonNode data = mapper.readTree(summary).path("data");
-        assertThat(data.isMissingNode()).isFalse();
+        http(get(BASE + "/" + id + "/consumption-summary")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allocation_id").value(id))
+                .andExpect(jsonPath("$.data.allocated_amount").value(100000))
+                .andExpect(jsonPath("$.data.consumed_amount").value(0))
+                .andExpect(jsonPath("$.data.remaining_amount").value(100000));
+    }
+
+    @Test
+    @DisplayName("通常メンバー（権限なし）の作成は Flyway 実データの権限で拒否される")
+    void 通常メンバーの作成は拒否される() throws Exception {
+        Long member = users.save(UserEntity.builder().email(slug() + "@example.com").lastName("検証")
+                .firstName("一般").displayName("一般").status(UserEntity.UserStatus.ACTIVE)
+                .locale("ja").timezone("Asia/Tokyo").isSearchable(false).build()).getId();
+        MembershipTestHelper.insertMembership(em, member, ScopeType.ORGANIZATION, org, RoleKind.MEMBER);
+        String body = """
+                {"fiscal_year_id": %d, "budget_category_id": %d,
+                 "period_start": "2026-05-01", "period_end": "2026-05-31", "allocated_amount": 1}
+                """.formatted(year, category);
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(body)
+                        .header("X-Organization-Id", org)
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(member, List.of("MEMBER"))))
+                .andExpect(status().isForbidden());
     }
 
     private ResultActions http(MockHttpServletRequestBuilder request) throws Exception {
