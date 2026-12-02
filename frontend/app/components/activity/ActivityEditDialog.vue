@@ -139,14 +139,18 @@ watch(visible, async (open) => {
     handleApiError(error, '活動テンプレート取得')
   }
 })
-const save = handleSubmit(async (values) => {
+function hasInvalidDateInput() {
+  return dateValidations.some(({ invalid }) => invalid.value) ||
+    activityFields.value?.hasInvalidDateInput()
+}
+
+const saveValidated = handleSubmit(async (values) => {
   if (
     !props.record.canEdit ||
     props.record.metadataOnly ||
     !activityDate.value ||
     saving.value ||
-    dateValidations.some(({ invalid }) => invalid.value) ||
-    activityFields.value?.hasInvalidDateInput()
+    hasInvalidDateInput()
   )
     return
   saving.value = true
@@ -181,6 +185,14 @@ const save = handleSubmit(async (values) => {
     saving.value = false
   }
 })
+
+function save(event: Event) {
+  if (!activityDate.value || hasInvalidDateInput()) {
+    event.preventDefault()
+    return
+  }
+  return saveValidated(event)
+}
 </script>
 
 <template>

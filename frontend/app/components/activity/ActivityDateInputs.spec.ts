@@ -146,4 +146,36 @@ describe('CMP-260910-1557 活動の日付入力', () => {
       wrapper.unmount()
     }
   })
+
+  it('無効な状態で始めた送信は検証中に修正しても通さず、再送のみを保存する', async () => {
+    const wrapper = await mountSuspended(ActivityEditDialog, {
+      props: { visible: false, record },
+      global: { stubs: { Dialog, Select: true, MultiSelect: true } },
+    })
+    try {
+      await wrapper.setProps({ visible: true })
+      await flushPromises()
+      const field = wrapper.get<HTMLInputElement>('#activity-edit-date')
+      const form = wrapper.get('form')
+      await field.setValue('2027/09/')
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const submitted = new Event('submit', { bubbles: true, cancelable: true })
+      form.element.dispatchEvent(submitted)
+      const corrected = field.setValue('2027/09/18')
+      await vi.advanceTimersByTimeAsync(100)
+      await corrected
+      expect(submitted.defaultPrevented).toBe(true)
+      expect(updateActivity).not.toHaveBeenCalled()
+
+      await form.trigger('submit')
+      await vi.advanceTimersByTimeAsync(100)
+      expect(updateActivity).toHaveBeenCalledExactlyOnceWith(
+        7, expect.objectContaining({ activityDate: '2027-09-18' }),
+      )
+    } finally {
+      vi.useRealTimers()
+      wrapper.unmount()
+    }
+  })
 })
