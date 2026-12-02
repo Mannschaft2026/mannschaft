@@ -327,10 +327,10 @@ async function initialize(): Promise<void> {
     scheduleLoading.value = false
   }
   // 枠・ポジション・権限のどれかが取れないボードは、枠が無いボードと見分けがつかず、
-  // 権限不明のまま操作できてしまう。例外を伝播させず、取得失敗の状態として持つ。
+  // 権限不明のまま操作できてしまう。これらは fail-closed のまま取得失敗状態として持つ。
   scheduleLoading.value = true
   try {
-    const [, , , permissionResult] = await Promise.all([loadSlots(), loadPositions(), loadMembers(), loadPermissions()])
+    const [, , permissionResult] = await Promise.all([loadSlots(), loadPositions(), loadPermissions()])
     // loadPermissions は失敗しても例外を投げず ok:false を返す。権限不明のままボードを出さない。
     if (!permissionResult.ok) throw permissionResult.error
     // 認可根治 Wave7: 実行履歴 API は管理者専用になったため、権限解決後に管理者のときだけ取得する。
@@ -341,6 +341,10 @@ async function initialize(): Promise<void> {
     if (canAssign.value && autoAssignEnabled.value) {
       await fetchRuns()
     }
+    // メンバー欄はボード本体の可用性とは独立している。core preflight が成功してから
+    // 開始すれば、失敗した初期化からの重複 GET を避けつつ、遅い取得中はプール自身の
+    // loading を描画できる。loadMembers は例外を membersError に保持して解決する。
+    void loadMembers()
   } catch (error) {
     scheduleError.value = error
     captureQuiet(error, { context: 'ShiftBoard: ボード構成データ取得' })
