@@ -31,7 +31,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link CommitteeAccessGuard} の単体テスト。
@@ -186,8 +185,37 @@ class CommitteeAccessGuardTest {
         }
 
         @Test
-        @DisplayName("招集者本人は委員会・組織の照会なしで取り下げられる")
-        void 招集者本人は取り下げられる() {
+        @DisplayName("S1: 招集者本人でも、親組織に在籍する現役委員なら取り下げられる")
+        void 在籍する現役委員の招集者は取り下げられる() {
+            stubInvitation(USER_ID);
+            committeeRole(CommitteeRole.VICE_CHAIR);
+            given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+
+            assertThatCode(() -> guard.requireInvitationCanceller(INVITATION_ID, USER_ID))
+                    .doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("S1: 組織を離れた招集者（残存所属・現役委員のまま）は招集者本人でも招集状不在と同じ 404")
+        void 残存所属の招集者は404() {
+            stubInvitation(USER_ID);
+            committeeRole(CommitteeRole.VICE_CHAIR);
+
+            assertNotFound();
+        }
+
+        @Test
+        @DisplayName("S1: 組織を離れ委員でもない招集者本人も招集状不在と同じ 404（委員会・組織を見ずに通さない）")
+        void 組織を離れた招集者は404() {
+            stubInvitation(USER_ID);
+
+            assertNotFound();
+            verify(committeeRepository).findById(COMMITTEE_ID);
+        }
+
+        @Test
+        @DisplayName("S1: 委員会が不在（招集状だけ残る）なら招集者本人でも招集状不在と同じ 404")
+        void 委員会不在の招集者は404() {
             given(committeeInvitationRepository.findById(INVITATION_ID))
                     .willReturn(Optional.of(CommitteeInvitationEntity.builder()
                             .committeeId(COMMITTEE_ID)
@@ -196,10 +224,9 @@ class CommitteeAccessGuardTest {
                             .inviteTokenHash("token-hash")
                             .expiresAt(LocalDateTime.now().plusDays(1))
                             .build()));
+            given(committeeRepository.findById(COMMITTEE_ID)).willReturn(Optional.empty());
 
-            assertThatCode(() -> guard.requireInvitationCanceller(INVITATION_ID, USER_ID))
-                    .doesNotThrowAnyException();
-            verifyNoInteractions(committeeRepository, committeeMemberRepository, accessControlService);
+            assertNotFound();
         }
 
         @Test

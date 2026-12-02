@@ -233,12 +233,13 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 **委員会（F04.10）への適用（CMP-261125-2349・実装済み）**: 委員会のスコープは**委員会**（`committee_members` の現役行）であり、親組織の所属とは別軸のため、`ScopeConcealingAccessGate` の判定順（生存確認 → `isAdminOrAbove` → 個別条件 → 所属判定）に準拠して委員会側の判定（`CommitteeAccessGuard` の `requireVisible`（読取）・`requireWritable`（書込の入口）・`requireInvitationCanceller`（招集状 ID 指定）を拡張）を置く。別の Guard は新設しない。**判定順の 2 段目「SYSTEM_ADMIN は通す」は委員会では置かない**（戦役Z・[03_role_authority_model.md §3.6](03_role_authority_model.md)。マスター追加決定 2026-12-02）。組織に所属しない SYSTEM_ADMIN は他テナントと同じ扱い＝不在と等価の 404。共通の `ScopeConcealingAccessGate` 本体の SYSTEM_ADMIN 段は本件では変えていない（別戦役）。
 
-- 「存在を知り得る」利用者（**可視**）= 親組織の ADMIN・DEPUTY_ADMIN（`isAdminOrAbove`。user_roles のみの者を含む）/ 親組織の在籍メンバー（`isMember`）で、かつ「委員会の現役メンバー」または「`visibility_to_org` が HIDDEN でない」者。委員会メンバーでも親組織に在籍していない者（残存所属）は不可視（PR #4424 の「詳細で親組織所属必須」を可視判定に含める）。
+- 「存在を知り得る」利用者（**可視**）= 親組織の ADMIN・DEPUTY_ADMIN（`isAdminOrAbove`。user_roles のみの者を含む）/ 親組織の在籍メンバー（`isMember`）で、かつ次のいずれかを満たす者: 「委員会の現役メンバー」／「その委員会が草案（`DRAFT` / `CANCELLED_DRAFT`）で、自分が作成者」／「`visibility_to_org` が HIDDEN でも草案でもない」。HIDDEN・草案は、現役委員・親組織 ADMIN・草案の作成者本人以外には存在を見せない（F04.10 §7-6a と一致）。委員会メンバーでも親組織に在籍していない者（残存所属）は不可視（PR #4424 の「詳細で親組織所属必須」を可視判定に含める）。
 - **読取**: 可視だが許可されない者は 403 `COMMON_002`、不可視は不在と完全一致の 404。`GET /committees/{id}` は可視なら 200（現役委員・ADMIN・草案の作成者は全項目、それ以外の組織メンバーは縮小表示。CMP-261126-1101・F04.10 §7-6a）。
 - **書込**（GET 以外）: 委員会の現役メンバー（親組織に在籍）で役職不足、または親組織 ADMIN で許可されない者だけを 403 `COMMON_002` とする。**委員会の非メンバー（組織の一般メンバー）は、委員会が組織に可視でも 404**（F04.10 §7-1「それ以外: 404」）。
 - 404 のコードは、委員会 ID 指定系が `COMMITTEE_NOT_FOUND`、招集状 ID 指定（取り下げ）が `COMMITTEE_INVITATION_NOT_FOUND`。子 ID（伝達ログ・活動記録・対象ユーザー）を持つ EP でも、委員会が不可視なら子の実在によらず `COMMITTEE_NOT_FOUND`。
 - 招集トークン（accept/decline-by-token）は、宛先でない利用者の有効トークンを無効トークンと完全一致（400 `COMMITTEE_INVITATION_TOKEN_INVALID`）にする。
 - 判定は行ロック（`findByIdForUpdate`・`UserRowLockService`）・通知・お知らせ生成・伝達ログ保存より**前**に置く。不可視の要求ではロックも副作用も起こさない（ロック後の再判定は多層防御として残す）。組織の在籍・ロール（他ドメイン）を読む判定のため、D-3T（`@Transactional` 入口から他ドメイン Repository へ到達しない）に従い、**Controller が tx の外で** `CommitteeAccessGuard#requireVisible` / `#requireWritable` / `#requireInvitationCanceller` を通してから業務サービスを呼ぶ（業務サービス内には委員会のメンバーシップ・ロールだけを見る `requireCommitteeMember` / `requireCommitteeRole` を残す）。例外は `GET /committees/{id}` の読み取り（`CommitteeService#getCommittee`。凍結済みの既存の到達経路）のみ。
+- 判定後からロック取得までの間に、委員会から外された・組織を離れた・委員会が HIDDEN に変わった利用者は、ロック後の再判定（`requireCommitteeMember` / `requireCommitteeRole`）で 403 `COMMON_002` を受ける窓がある。この利用者は直前まで正当に当該委員会へ到達できた本人で、委員会の実在を既に知っているため、403 は実在のオラクルにならない（チャット節の自己参加の再確認と同じ整理）。招集状の取り下げも、招集者本人・CHAIR の判定を業務サービス内で委員会ドメインだけで再判定する（多層防御。組織の在籍は読まない）。
 
 | EP | 許可主体 | 403 `COMMON_002`（可視の非許可者） | 404（不可視・非委員の書込） | 不在 |
 |---|---|---|---|---|
@@ -255,7 +256,7 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 | `POST /committees/{id}/invitations` | CHAIR・VICE_CHAIR | SECRETARY・MEMBER・組織 ADMIN | 組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 404 `COMMITTEE_NOT_FOUND` |
 | `GET /committees/{id}/invitations` | CHAIR・VICE_CHAIR | SECRETARY・MEMBER・組織 ADMIN・非 HIDDEN の組織非委員 | HIDDEN の組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 同上 |
 | `PATCH /committees/{id}/activity-records/{recordId}/confirm` | CHAIR・VICE_CHAIR | SECRETARY・MEMBER・組織 ADMIN | 組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属（活動記録の実在によらず） | 404 `COMMITTEE_NOT_FOUND`（記録不在・他委員会の記録も同じ） |
-| `DELETE /committee-invitations/{invitationId}` | 招集者本人・招集状の委員会の CHAIR | 当該委員会のその他メンバー・組織 ADMIN | 組織非委員（被招集者を含む）・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 404 `COMMITTEE_INVITATION_NOT_FOUND` |
+| `DELETE /committee-invitations/{invitationId}` | 招集者本人（親組織に在籍する現役委員に限る）・招集状の委員会の CHAIR | 当該委員会のその他メンバー・組織 ADMIN | 組織非委員（被招集者を含む）・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 404 `COMMITTEE_INVITATION_NOT_FOUND` |
 | `POST /committee-invitations/accept-by-token` | 被招集者本人 | （なし） | （該当なし：宛先でない者は無効トークンと同じ 400 `COMMITTEE_INVITATION_TOKEN_INVALID`） | 400 `COMMITTEE_INVITATION_TOKEN_INVALID` |
 | `POST /committee-invitations/decline-by-token` | 被招集者本人 | （なし） | 同上 | 同上 |
 

@@ -100,6 +100,13 @@ class CommitteeExistenceOracleLockOrderTest {
     private static final Long OUTSIDER_ID = 9_001L;
     /** 組織 A の一般メンバーで委員会の非メンバー。 */
     private static final Long ORG_NON_MEMBER_ID = 9_002L;
+    /** 委員会の現役委員のまま組織 A を離れた者（残存所属。PR #4424）。 */
+    private static final Long RESIDUAL_ID = 9_003L;
+    /** SYSTEM_ADMIN（組織に所属しない。戦役Z により他テナントと同じ扱い）。 */
+    private static final Long SYSTEM_ADMIN_ID = 9_004L;
+    /** 組織 A の一般メンバーで、HIDDEN の委員会 H の非委員。 */
+    private static final Long HIDDEN_NON_MEMBER_ID = 9_005L;
+    private static final Long HIDDEN_COMMITTEE_ID = 101L;
     private static final String TOKEN = "valid-token-of-invitee";
 
     @Mock private CommitteeRepository committeeRepository;
@@ -152,6 +159,17 @@ class CommitteeExistenceOracleLockOrderTest {
         given(committeeRepository.findById(COMMITTEE_ID)).willReturn(Optional.of(committee));
         given(committeeRepository.findByIdForUpdate(COMMITTEE_ID)).willReturn(Optional.of(committee));
 
+        CommitteeEntity hidden = CommitteeEntity.builder()
+                .organizationId(ORG_ID)
+                .name("非公開の委員会")
+                .status(CommitteeStatus.ACTIVE)
+                .visibilityToOrg(CommitteeVisibility.HIDDEN)
+                .createdBy(CHAIR_ID)
+                .build();
+        ReflectionTestUtils.setField(hidden, "id", HIDDEN_COMMITTEE_ID);
+        given(committeeRepository.findById(HIDDEN_COMMITTEE_ID)).willReturn(Optional.of(hidden));
+        given(committeeRepository.findByIdForUpdate(HIDDEN_COMMITTEE_ID)).willReturn(Optional.of(hidden));
+
         CommitteeMemberEntity chair = member(CHAIR_ID, CommitteeRole.CHAIR);
         CommitteeMemberEntity target = member(TARGET_MEMBER_ID, CommitteeRole.MEMBER);
         given(committeeMemberRepository.findByCommitteeIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(COMMITTEE_ID))
@@ -170,6 +188,13 @@ class CommitteeExistenceOracleLockOrderTest {
         // 組織 A: ORG_NON_MEMBER は在籍、OUTSIDER は非在籍。どちらも ADMIN・SYSTEM_ADMIN ではない。
         given(accessControlService.isMember(ORG_NON_MEMBER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         given(accessControlService.isMember(OUTSIDER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+        given(accessControlService.isMember(HIDDEN_NON_MEMBER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        // 残存所属: 委員会の現役委員だが組織に在籍しない。SYSTEM_ADMIN: 組織に所属せず、短絡も置かない。
+        given(accessControlService.isMember(RESIDUAL_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+        given(accessControlService.isSystemAdmin(SYSTEM_ADMIN_ID)).willReturn(true);
+        CommitteeMemberEntity residual = member(RESIDUAL_ID, CommitteeRole.CHAIR);
+        given(committeeMemberRepository.findByCommitteeIdAndUserIdAndLeftAtIsNull(COMMITTEE_ID, RESIDUAL_ID))
+                .willReturn(Optional.of(residual));
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                 .given(accessControlService).checkMembership(OUTSIDER_ID, ORG_ID, "ORGANIZATION");
 
@@ -258,6 +283,73 @@ class CommitteeExistenceOracleLockOrderTest {
             assertNotFound(() -> committeeController.leaveCommittee(COMMITTEE_ID),
                     CommitteeErrorCode.NOT_FOUND);
             assertNoCommitteeLockNorMemberWrite();
+        }
+    }
+
+    @Nested
+    @DisplayName("N4: 残存所属・SYSTEM_ADMIN・HIDDEN の非委員")
+    class OtherSubjects {
+
+        @Test
+        @DisplayName("N4: 残存所属（現役委員のまま組織を離れた者）の解任はロックせず404")
+        void N4_残存所属の解任はロックせず404() {
+            loginAs(RESIDUAL_ID);
+            assertNotFound(() -> committeeController.removeMember(COMMITTEE_ID, TARGET_MEMBER_ID),
+                    CommitteeErrorCode.NOT_FOUND);
+            assertNoCommitteeLockNorMemberWrite();
+        }
+
+        @Test
+        @DisplayName("N4: 残存所属の離脱・ロール変更もロックせず404")
+        void N4_残存所属の離脱とロール変更はロックせず404() {
+            loginAs(RESIDUAL_ID);
+            assertNotFound(() -> committeeController.leaveCommittee(COMMITTEE_ID), CommitteeErrorCode.NOT_FOUND);
+            assertNotFound(() -> committeeController.updateMemberRole(
+                    COMMITTEE_ID, TARGET_MEMBER_ID, roleRequest(CommitteeRole.SECRETARY)),
+                    CommitteeErrorCode.NOT_FOUND);
+            assertNoCommitteeLockNorMemberWrite();
+        }
+
+        @Test
+        @DisplayName("N4: SYSTEM_ADMIN（組織非所属）の解任・離脱は短絡せず404で、ロックも保存もしない")
+        void N4_SYSTEM_ADMINはロックせず404() {
+            loginAs(SYSTEM_ADMIN_ID);
+            assertNotFound(() -> committeeController.removeMember(COMMITTEE_ID, TARGET_MEMBER_ID),
+                    CommitteeErrorCode.NOT_FOUND);
+            assertNotFound(() -> committeeController.leaveCommittee(COMMITTEE_ID), CommitteeErrorCode.NOT_FOUND);
+            assertNoCommitteeLockNorMemberWrite();
+        }
+
+        @Test
+        @DisplayName("N4: HIDDEN の委員会の非委員（組織メンバー）の解任・離脱はロックせず404")
+        void N4_HIDDEN委員会の非委員はロックせず404() {
+            loginAs(HIDDEN_NON_MEMBER_ID);
+            assertNotFound(() -> committeeController.removeMember(HIDDEN_COMMITTEE_ID, TARGET_MEMBER_ID),
+                    CommitteeErrorCode.NOT_FOUND);
+            assertNotFound(() -> committeeController.leaveCommittee(HIDDEN_COMMITTEE_ID),
+                    CommitteeErrorCode.NOT_FOUND);
+            assertNoCommitteeLockNorMemberWrite();
+        }
+
+        @Test
+        @DisplayName("N4: 残存所属の招集者（招集者本人）の取り下げは招集状不在と同じ404で、保存しない")
+        void N4_残存所属の招集者の取り下げは404() {
+            CommitteeInvitationEntity own = CommitteeInvitationEntity.builder()
+                    .committeeId(COMMITTEE_ID)
+                    .inviteeUserId(INVITEE_ID)
+                    .proposedRole(CommitteeRole.MEMBER)
+                    .inviteTokenHash(vault.hash("residual-token"))
+                    .invitedBy(RESIDUAL_ID)
+                    .expiresAt(LocalDateTime.now().plusDays(7))
+                    .build();
+            ReflectionTestUtils.setField(own, "id", INVITATION_ID + 1);
+            given(committeeInvitationRepository.findById(INVITATION_ID + 1)).willReturn(Optional.of(own));
+
+            loginAs(RESIDUAL_ID);
+            assertNotFound(() -> invitationController.cancelInvitation(INVITATION_ID + 1),
+                    CommitteeErrorCode.INVITATION_NOT_FOUND);
+            verify(committeeInvitationRepository, never()).findByIdForUpdate(anyLong());
+            verify(committeeInvitationRepository, never()).save(any());
         }
     }
 

@@ -212,6 +212,12 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
     private Long orgAId;
     private Target committeeA;
     private Target committeeHidden;
+    /** NAME_AND_PURPOSE の ACTIVE 委員会（委員会 A と同じ構成。CMP-261125-2349 N2）。 */
+    private Target committeePurpose;
+    /** 草案（DRAFT）の委員会（作成者は主体ではない。非権限者には不在と等価）。 */
+    private Target committeeDraft;
+    /** 招集者が残存所属（現役委員のまま組織 A を離れた者）の招集状（委員会 A）。 */
+    private Long residualInviterInvitationId;
 
     @BeforeEach
     void setUp() {
@@ -243,6 +249,9 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
         Long bId = insertCommittee(orgAId, "存在オラクル 委員会B", CommitteeVisibility.NAME_ONLY);
         Long hId = insertCommittee(orgAId, "存在オラクル 委員会H", CommitteeVisibility.HIDDEN);
         Long cId = insertCommittee(orgBId, "存在オラクル 委員会C（他テナント）", CommitteeVisibility.NAME_ONLY);
+        Long pId = insertCommittee(orgAId, "存在オラクル 委員会P", CommitteeVisibility.NAME_AND_PURPOSE);
+        Long dId = insertCommittee(orgAId, "存在オラクル 委員会D（草案）", CommitteeVisibility.NAME_ONLY,
+                CommitteeStatus.DRAFT);
 
         insertMember(aId, users.get(Subject.CHAIR), CommitteeRole.CHAIR);
         insertMember(aId, users.get(Subject.VICE_CHAIR), CommitteeRole.VICE_CHAIR);
@@ -252,6 +261,13 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
         insertMember(bId, users.get(Subject.OTHER_COMMITTEE_CHAIR), CommitteeRole.CHAIR);
         insertMember(cId, users.get(Subject.OTHER_TENANT), CommitteeRole.CHAIR);
         insertMember(hId, chairHiddenId, CommitteeRole.CHAIR);
+        for (Long id : List.of(pId, dId)) {
+            insertMember(id, users.get(Subject.CHAIR), CommitteeRole.CHAIR);
+            insertMember(id, users.get(Subject.VICE_CHAIR), CommitteeRole.VICE_CHAIR);
+            insertMember(id, users.get(Subject.SECRETARY), CommitteeRole.SECRETARY);
+            insertMember(id, users.get(Subject.MEMBER), CommitteeRole.MEMBER);
+            insertMember(id, users.get(Subject.RESIDUAL), CommitteeRole.MEMBER);
+        }
         em.flush();
 
         CommitteeInvitationEntity invitationA = insertInvitation(aId, users.get(Subject.ORG_NON_MEMBER),
@@ -267,8 +283,23 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
                 insertCommitteeActivityRecord(hId, chairHiddenId),
                 invitationH.getId(), plaintextByInvitationId.get(invitationH.getId()));
 
+        committeePurpose = fixtureOf(pId);
+        committeeDraft = fixtureOf(dId);
+        residualInviterInvitationId = insertInvitation(aId, users.get(Subject.ORG_NON_MEMBER),
+                users.get(Subject.RESIDUAL)).getId();
+
         em.flush();
         em.clear();
+    }
+
+    /** 委員会 A と同じ形の子リソース（被招集者は組織 A の一般メンバー、招集者は VICE_CHAIR）を持つ Target。 */
+    private Target fixtureOf(Long committeeId) {
+        CommitteeInvitationEntity invitation = insertInvitation(committeeId, users.get(Subject.ORG_NON_MEMBER),
+                users.get(Subject.VICE_CHAIR));
+        return new Target(committeeId, users.get(Subject.MEMBER),
+                insertDistributionLog(committeeId, users.get(Subject.CHAIR)),
+                insertCommitteeActivityRecord(committeeId, users.get(Subject.CHAIR)),
+                invitation.getId(), plaintextByInvitationId.get(invitation.getId()));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -295,6 +326,48 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
         void EP別許可主体表どおりに応答する(Ep ep, Subject subject, String expected) throws Exception {
             verify(ep, subject, committeeA, expected);
         }
+    }
+
+    @Nested
+    @DisplayName("N2: NAME_AND_PURPOSE の委員会も NAME_ONLY と同じ EP 別許可主体表どおりに応答する")
+    class NameAndPurpose {
+
+        @ParameterizedTest(name = "[N2] NAME_AND_PURPOSE {0} × {1} → {2}")
+        @MethodSource("com.mannschaft.app.committee.CommitteeExistenceOracleContractIT#matrix")
+        void NAME_AND_PURPOSEも許可主体表どおり(Ep ep, Subject subject, String expected) throws Exception {
+            verify(ep, subject, committeePurpose, expected);
+        }
+    }
+
+    @Nested
+    @DisplayName("N2/S1: 草案の委員会・残存所属の招集者")
+    class DraftAndResidualInviter {
+
+        @ParameterizedTest(name = "[N2] 草案 {0} × {1} → 不在と等価の404")
+        @MethodSource("com.mannschaft.app.committee.CommitteeExistenceOracleContractIT#hiddenMatrix")
+        void 草案の委員会は非委員に不在と等価(Ep ep, Subject subject) throws Exception {
+            // 草案は作成者・現役委員・組織 ADMIN にしか存在を見せない（作成者 FOREIGN_USER_ID は主体に含まれない）
+            verify(ep, subject, committeeDraft, "404");
+        }
+
+        @ParameterizedTest(name = "[N2] 草案 詳細 × {0} → 200（権限者は従来どおり）")
+        @MethodSource("com.mannschaft.app.committee.CommitteeExistenceOracleContractIT#draftPrivileged")
+        void 草案の詳細は権限者に200(Subject subject) throws Exception {
+            verify(Ep.GET_COMMITTEE, subject, committeeDraft, "200");
+        }
+
+        @org.junit.jupiter.api.Test
+        @DisplayName("S1: 招集者本人でも組織を離れた（残存所属の）者の取り下げは招集状不在と等価の404で、状態を変えない")
+        void 残存所属の招集者の取り下げは404() throws Exception {
+            Target target = new Target(committeeA.committeeId(), committeeA.memberTargetUserId(),
+                    committeeA.distributionId(), committeeA.recordId(), residualInviterInvitationId, null);
+            verifyConcealed(Ep.CANCEL_INVITATION, users.get(Subject.RESIDUAL), target);
+        }
+    }
+
+    static Stream<Arguments> draftPrivileged() {
+        return Stream.of(Arguments.of(Subject.CHAIR), Arguments.of(Subject.MEMBER),
+                Arguments.of(Subject.ORG_ADMIN), Arguments.of(Subject.ORG_ADMIN_ROLE_ONLY));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -514,10 +587,15 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertCommittee(Long organizationId, String name, CommitteeVisibility visibility) {
+        return insertCommittee(organizationId, name, visibility, CommitteeStatus.ACTIVE);
+    }
+
+    private Long insertCommittee(Long organizationId, String name, CommitteeVisibility visibility,
+                                 CommitteeStatus status) {
         return committeeRepository.save(CommitteeEntity.builder()
                 .organizationId(organizationId)
                 .name(name)
-                .status(CommitteeStatus.ACTIVE)
+                .status(status)
                 .visibilityToOrg(visibility)
                 .createdBy(FOREIGN_USER_ID)
                 .build()).getId();
