@@ -20,6 +20,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +65,28 @@ class BatchEventListenerTest {
         given(userLocaleCache.getLocales(any())).willReturn(Map.of());
         listener = new BatchEventListener(
                 notificationDeliveryRunner, userRoleRepository, errorReportAsyncExecutor, messageSource, userLocaleCache);
+    }
+
+    @Test
+    @DisplayName("CMP-261202-1953: 失敗通知の遷移先は FE の実ルート /system-admin/batches で、バッチ名がクエリで渡る（ログ行が無くても有効）")
+    void shouldPointActionUrlAtExistingFrontendRoute() throws Exception {
+        given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of(10L));
+
+        listener.onFailed(new BatchFailedEvent("sample-foo", BatchJobLogEntity.builder().build(),
+                new RuntimeException("x"), Instant.now()));
+        listener.onFailed(new BatchFailedEvent("a b/c", null, new RuntimeException("x"), Instant.now()));
+
+        List<NotificationDeliveryRequest> sent = sentRequests(2);
+        assertThat(sent.get(0).actionUrl()).isEqualTo("/system-admin/batches?job=sample-foo");
+        assertThat(sent.get(1).actionUrl()).as("log=null でも有効・名前は URL エンコード")
+                .isEqualTo("/system-admin/batches?job=a+b%2Fc");
+        assertThat(BatchEventListener.actionUrl(null)).isEqualTo("/system-admin/batches");
+        assertThat(sent.get(0).actionUrl()).doesNotContain("batch-jobs");
+
+        // 遷移先の FE ページが実在すること（死んだ URL を再発させない）。frontend が見えない実行環境では検査しない。
+        Path page = Paths.get("..", "frontend", "app", "pages", "system-admin", "batches.vue");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Paths.get("..", "frontend", "app", "pages")));
+        assertThat(page).as("通知の遷移先ページ").exists();
     }
 
     @Test

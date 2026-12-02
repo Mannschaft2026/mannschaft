@@ -10,7 +10,7 @@ import type {
  * F10.X 第三陣（丁組） — システム管理者向けバッチ管理ページ。
  *
  * <p>登録済みバッチの一覧表示・名前検索・ステータス絞り込み・実行/同期実行ボタンと、
- * バッチ詳細（直近 1 件の {@code batch_job_logs}）をモーダルで確認できる。</p>
+ * バッチ詳細（直近 1 件と、成功・失敗を含む実行履歴のページング）をモーダルで確認できる。</p>
  *
  * <p>非同期実行は即座にトーストで通知し、結果は一覧の再読込または詳細モーダルの
  * {@code batch_job_logs} で確認する。</p>
@@ -35,6 +35,10 @@ const detailDialogOpen = ref(false)
 const detailLoading = ref(false)
 const detailTarget = ref<BatchEndpointSummary | null>(null)
 const detailLog = ref<BatchJobLogResponse | null>(null)
+/** 直近状況（/status）の取得失敗。「履歴なし」とは区別して表示する。 */
+const detailStatusError = ref(false)
+/** 通知の遷移先 ?job=<名前> のうち、まだ詳細を開いていないもの。一覧取得に成功した時点で解決する。 */
+const pendingJob = ref<string | null>(null)
 
 interface StatusOption {
   label: string
@@ -70,6 +74,7 @@ async function load() {
   try {
     const res = await batchApi.listBatches()
     batches.value = res.data
+    await resolvePendingJob()
   } catch (e) {
     console.error('batches.vue: failed to load batches', e)
     notification.error(t('systemAdmin.batches.toast.loadFailed'))
@@ -124,17 +129,28 @@ function handleTriggerResult(
 async function openDetail(batch: BatchEndpointSummary) {
   detailTarget.value = batch
   detailLog.value = null
+  detailStatusError.value = false
   detailDialogOpen.value = true
   detailLoading.value = true
   try {
     const res = await batchApi.getStatus(batch.name)
     detailLog.value = res.data.lastJobLog
   } catch (e) {
+    detailStatusError.value = true
     console.error('batches.vue: getStatus failed', e)
     notification.error(t('systemAdmin.batches.toast.statusFailed'))
   } finally {
     detailLoading.value = false
   }
+}
+
+/** 未処理の ?job= があり、一覧にそのバッチが居れば詳細を開く（未登録名は何も開かない）。 */
+async function resolvePendingJob() {
+  const jobName = pendingJob.value
+  if (!jobName) return
+  pendingJob.value = null
+  const target = batches.value.find((b) => b.name === jobName)
+  if (target) await openDetail(target)
 }
 
 function closeDetail() {
@@ -170,7 +186,18 @@ function statusSeverity(status: string | null): 'success' | 'danger' | 'info' | 
 }
 
 
-onMounted(load)
+/**
+ * 失敗通知の遷移先 {@code /system-admin/batches?job=<バッチ名>} を受けて、該当バッチの詳細を開く。
+ * 未登録のバッチ名は何も開かず一覧のまま（遷移先として有効な状態を保つ）。
+ */
+const route = useRoute()
+
+onMounted(async () => {
+  const job = route.query.job
+  const jobName = Array.isArray(job) ? job[0] : job
+  pendingJob.value = typeof jobName === 'string' && jobName.length > 0 ? jobName : null
+  await load()
+})
 </script>
 
 <template>
@@ -339,7 +366,15 @@ onMounted(load)
           </p>
           <p class="mt-0.5 text-xs text-surface-400">{{ detailTarget.description }}</p>
         </div>
-        <div v-if="!detailLog" class="rounded border border-dashed border-surface-300 px-4 py-6 text-center text-sm text-surface-400 dark:border-surface-600">
+        <div
+          v-if="detailStatusError"
+          class="rounded border border-red-300 px-4 py-4 text-center text-sm text-red-600 dark:border-red-700 dark:text-red-400"
+          role="alert"
+          data-testid="batch-detail-status-error"
+        >
+          {{ t('systemAdmin.batches.toast.statusFailed') }}
+        </div>
+        <div v-else-if="!detailLog" class="rounded border border-dashed border-surface-300 px-4 py-6 text-center text-sm text-surface-400 dark:border-surface-600">
           {{ t('systemAdmin.batches.detail.noHistory') }}
         </div>
         <dl v-else class="grid grid-cols-2 gap-3 text-sm">
@@ -366,6 +401,8 @@ onMounted(load)
             </dd>
           </template>
         </dl>
+        <!-- 成功は通知しないため、成功・失敗を含む履歴はここで遡る（CMP-260910-1608） -->
+        <BatchHistoryPanel v-if="detailTarget" :batch-name="detailTarget.name" />
       </template>
       <template #footer>
         <Button :label="t('systemAdmin.batches.button.close')" text @click="closeDetail" />

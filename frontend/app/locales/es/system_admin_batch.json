@@ -59,7 +59,22 @@
         "errorMessage": "Mensaje de error"
       },
       "empty": "No hay lotes registrados",
-      "noResults": "No hay lotes que coincidan con los criterios"
+      "noResults": "No hay lotes que coincidan con los criterios",
+      "history": {
+        "title": "Historial de ejecuciones",
+        "note": "Las ejecuciones correctas no se notifican. Aquí puede revisar todas las ejecuciones, correctas y fallidas.",
+        "empty": "No hay historial de ejecuciones",
+        "loadFailed": "No se pudo cargar el historial de ejecuciones",
+        "retry": "Reintentar",
+        "prev": "Página anterior",
+        "next": "Página siguiente",
+        "pageInfo": "Página {page} / {totalPages} ({total} en total)",
+        "startedAt": "Inicio",
+        "finishedAt": "Fin",
+        "status": "Estado",
+        "processedCount": "Procesados",
+        "errorMessage": "Mensaje de error"
+      }
     }
   }
 }

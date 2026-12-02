@@ -59,7 +59,22 @@
         "errorMessage": "エラーメッセージ"
       },
       "empty": "登録されているバッチがありません",
-      "noResults": "条件に一致するバッチがありません"
+      "noResults": "条件に一致するバッチがありません",
+      "history": {
+        "title": "実行履歴",
+        "note": "成功は通知されません。成功・失敗を含む実行履歴をここで確認できます。",
+        "empty": "実行履歴がありません",
+        "loadFailed": "実行履歴の取得に失敗しました",
+        "retry": "再試行",
+        "prev": "前のページ",
+        "next": "次のページ",
+        "pageInfo": "{page} / {totalPages} ページ（全 {total} 件）",
+        "startedAt": "開始時刻",
+        "finishedAt": "終了時刻",
+        "status": "ステータス",
+        "processedCount": "処理件数",
+        "errorMessage": "エラーメッセージ"
+      }
     }
   }
 }

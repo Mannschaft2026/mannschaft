@@ -59,7 +59,22 @@
         "errorMessage": "Fehlermeldung"
       },
       "empty": "Keine registrierten Batches",
-      "noResults": "Keine passenden Batches gefunden"
+      "noResults": "Keine passenden Batches gefunden",
+      "history": {
+        "title": "Ausführungsverlauf",
+        "note": "Erfolgreiche Ausführungen werden nicht gemeldet. Hier sehen Sie alle Ausführungen, erfolgreiche wie fehlgeschlagene.",
+        "empty": "Kein Ausführungsverlauf vorhanden",
+        "loadFailed": "Der Ausführungsverlauf konnte nicht geladen werden",
+        "retry": "Erneut versuchen",
+        "prev": "Vorherige Seite",
+        "next": "Nächste Seite",
+        "pageInfo": "Seite {page} / {totalPages} ({total} insgesamt)",
+        "startedAt": "Gestartet",
+        "finishedAt": "Beendet",
+        "status": "Status",
+        "processedCount": "Verarbeitet",
+        "errorMessage": "Fehlermeldung"
+      }
     }
   }
 }

@@ -59,7 +59,22 @@
         "errorMessage": "Error message"
       },
       "empty": "No batches registered",
-      "noResults": "No batches match the filter"
+      "noResults": "No batches match the filter",
+      "history": {
+        "title": "Run history",
+        "note": "Successful runs are not notified. Review all runs, successes and failures, here.",
+        "empty": "No run history",
+        "loadFailed": "Failed to load the run history",
+        "retry": "Retry",
+        "prev": "Previous page",
+        "next": "Next page",
+        "pageInfo": "Page {page} / {totalPages} ({total} total)",
+        "startedAt": "Started",
+        "finishedAt": "Finished",
+        "status": "Status",
+        "processedCount": "Processed",
+        "errorMessage": "Error message"
+      }
     }
   }
 }

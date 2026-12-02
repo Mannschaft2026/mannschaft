@@ -11,11 +11,17 @@ import com.mannschaft.app.admin.dto.BatchTriggerResponse;
 import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.admin.service.BatchJobLogService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicyEvaluator;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,6 +46,7 @@ import java.util.concurrent.Executor;
  * <ul>
  *   <li>{@code GET    /} — 登録済みバッチ一覧（{@link BatchEndpointRegistry#listAll()} を DTO 化）</li>
  *   <li>{@code GET    /{name}/status} — 直近 1 件の {@link BatchJobLogEntity} を返す</li>
+ *   <li>{@code GET    /{name}/history?page=&size=} — 実行履歴（成功・失敗を含む）をページングで返す</li>
  *   <li>{@code POST   /{name}/trigger?sync={bool}} — バッチを起動（既定 sync=false=非同期）</li>
  * </ul>
  *
@@ -68,6 +75,9 @@ import java.util.concurrent.Executor;
 @RequestMapping("/api/v1/system-admin/batch")
 @Tag(name = "システム管理 - バッチ起動", description = "F10.X 第二陣 汎用バッチキック API")
 public class SystemAdminBatchController {
+
+    /** page の上限。page * size（size ≤ 100）が int の範囲を超えて JPA で 500 にならないための上限（1,000 万件超は遡れない）。 */
+    static final int MAX_PAGE = 100_000;
 
     private final BatchEndpointRegistry registry;
     private final BatchJobLogService batchJobLogService;
@@ -127,6 +137,31 @@ public class SystemAdminBatchController {
                 .map(adminMapper::toBatchJobLogResponse)
                 .orElse(null);
         return ResponseEntity.ok(ApiResponse.of(new BatchStatusResponse(name, lastLog)));
+    }
+
+    /**
+     * 指定バッチの実行履歴をページングで取得する（成功・失敗・実行中を含む。開始日時の新しい順）。
+     *
+     * <p>成功は通知しない方針（CMP-260910-1608）のため、成功の記録を遡る入口はここになる。
+     * page は 0 始まりで 0〜100000、size は 1〜100（既定 20）。範囲外は 400。履歴が無ければ空配列で 200。</p>
+     */
+    @GetMapping("/{name}/history")
+    @Operation(summary = "バッチ実行履歴取得")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功（履歴が無ければ空配列）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "page / size が範囲外")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "未登録のバッチ")
+    @AlwaysReachable(category = AlwaysReachableCategory.PLATFORM_INFRA,
+            reason = "バッチの実行履歴は機能の有効状態に依存せず SYSTEM_ADMIN が失敗の原因や成功の記録を確認するため")
+    public ResponseEntity<PagedResponse<BatchJobLogResponse>> getHistory(
+            @PathVariable String name,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(MAX_PAGE) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        if (registry.find(name).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        Page<BatchJobLogResponse> result = batchJobLogService.getHistoryByJobName(name, page, size);
+        return ResponseEntity.ok(PagedResponse.of(result.getContent(), new PagedResponse.PageMeta(
+                result.getTotalElements(), page, size, result.getTotalPages())));
     }
 
     /**

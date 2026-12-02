@@ -245,4 +245,63 @@ class SystemAdminBatchControllerTest {
         assertThat(probe.isLocked(null)).isFalse();
         assertThat(probe.isLocked("")).isFalse();
     }
+
+    @Test
+    @DisplayName("GET /{name}/history — 履歴をページ情報つきで返し、page は 0 始まり・size は既定 20")
+    void getHistory_returnsPagedHistory() throws Exception {
+        given(registry.find("foo-batch")).willReturn(Optional.of(descriptor("foo-batch", null)));
+        List<BatchJobLogResponse> rows = List.of(
+                new BatchJobLogResponse(2L, "foo-batch", "SUCCESS", null, null, 0, null, null),
+                new BatchJobLogResponse(1L, "foo-batch", "FAILED", null, null, 0, "boom", null));
+        given(batchJobLogService.getHistoryByJobName("foo-batch", 0, 20))
+                .willReturn(new org.springframework.data.domain.PageImpl<>(rows,
+                        org.springframework.data.domain.PageRequest.of(0, 20), 2));
+
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].status").value("SUCCESS"))
+                .andExpect(jsonPath("$.data[1].status").value("FAILED"))
+                .andExpect(jsonPath("$.meta.total").value(2))
+                .andExpect(jsonPath("$.meta.page").value(0))
+                .andExpect(jsonPath("$.meta.size").value(20));
+    }
+
+    @Test
+    @DisplayName("GET /{name}/history — 履歴 0 件は空配列で 200")
+    void getHistory_emptyReturnsEmptyArray() throws Exception {
+        given(registry.find("foo-batch")).willReturn(Optional.of(descriptor("foo-batch", null)));
+        given(batchJobLogService.getHistoryByJobName("foo-batch", 1, 5))
+                .willReturn(org.springframework.data.domain.Page.empty());
+
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=1&size=5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /{name}/history — size 境界（1 と 100 は 200、0 と 101 は 400）、page 負数は 400")
+    void getHistory_sizeBoundaries() throws Exception {
+        given(registry.find("foo-batch")).willReturn(Optional.of(descriptor("foo-batch", null)));
+        given(batchJobLogService.getHistoryByJobName(org.mockito.ArgumentMatchers.eq("foo-batch"),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt()))
+                .willReturn(org.springframework.data.domain.Page.empty());
+
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?size=1")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?size=100")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?size=0")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?size=101")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=-1")).andExpect(status().isBadRequest());
+        // page の上限（page * size が int を超えて JPA で 500 になるのを防ぐ）
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=100000&size=100")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=100001")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/system-admin/batch/foo-batch/history?page=2147483647&size=100")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("GET /{name}/history — 未登録のバッチ名は 404（status と同じ扱い）")
+    void getHistory_unknownBatchIs404() throws Exception {
+        given(registry.find("nope")).willReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/v1/system-admin/batch/nope/history")).andExpect(status().isNotFound());
+    }
 }
