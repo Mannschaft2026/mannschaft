@@ -94,8 +94,9 @@ class PaymentItemAccessFacadeTest {
             ConnectCheckoutResponse actual = facade.createConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY);
 
             assertThat(actual).isSameAs(expected);
-            InOrder inOrder = Mockito.inOrder(paymentAuthorizationService, eligibilityGate, memberPaymentService);
+            InOrder inOrder = Mockito.inOrder(paymentAuthorizationService, paymentItemService, eligibilityGate, memberPaymentService);
             inOrder.verify(paymentAuthorizationService).authorizePayment(PAYER, BENEFICIARY, ITEM_ID, false);
+            inOrder.verify(paymentItemService).findByIdOrThrow(ITEM_ID);
             inOrder.verify(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
             inOrder.verify(memberPaymentService).createConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY);
         }
@@ -115,9 +116,8 @@ class PaymentItemAccessFacadeTest {
         }
 
         @Test
-        @DisplayName("[AC4] 払い手の権原が無ければ 403 のまま・受益者適格判定は呼ばない")
+        @DisplayName("[AC4/AC8] 払い手の権原が無ければ項目の存否を問わず 403・項目も受益者適格判定も呼ばない")
         void 無権原なら適格判定に進まない() {
-            given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
             Mockito.doThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED))
                     .when(paymentAuthorizationService).authorizePayment(OTHER_PAYER, BENEFICIARY, ITEM_ID, false);
 
@@ -126,12 +126,14 @@ class PaymentItemAccessFacadeTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED);
 
+            // 項目の存否に依存させない: 権原欠落（403）は項目を引く前に確定する（存在オラクルを作らない）。
+            verifyNoInteractions(paymentItemService);
             verifyNoInteractions(eligibilityGate);
             verifyNoInteractions(memberPaymentService);
         }
 
         @Test
-        @DisplayName("[AC8] 項目が存在しなければ PAYMENT_001（越境と同一）・権原評価にも進まない")
+        @DisplayName("[AC8] 権原が成立した上で項目が存在しなければ PAYMENT_001（越境と同一）")
         void 項目不在は404() {
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willThrow(notFound());
 
@@ -140,7 +142,6 @@ class PaymentItemAccessFacadeTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND);
 
-            verifyNoInteractions(paymentAuthorizationService);
             verifyNoInteractions(eligibilityGate);
             verifyNoInteractions(memberPaymentService);
         }
@@ -163,8 +164,9 @@ class PaymentItemAccessFacadeTest {
 
             assertThat(response.getPaymentItemId()).isEqualTo(ITEM_ID);
             assertThat(response.getBeneficiaryUserId()).isEqualTo(BENEFICIARY);
-            InOrder inOrder = Mockito.inOrder(paymentAuthorizationService, eligibilityGate, membershipSubscriptionService);
+            InOrder inOrder = Mockito.inOrder(paymentAuthorizationService, paymentItemService, eligibilityGate, membershipSubscriptionService);
             inOrder.verify(paymentAuthorizationService).authorizePayment(PAYER, BENEFICIARY, ITEM_ID, false);
+            inOrder.verify(paymentItemService).findByIdOrThrow(ITEM_ID);
             inOrder.verify(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
             inOrder.verify(membershipSubscriptionService).subscribe(ITEM_ID, PAYER, BENEFICIARY, (short) 15, KEY);
         }
@@ -184,9 +186,8 @@ class PaymentItemAccessFacadeTest {
         }
 
         @Test
-        @DisplayName("[AC4] 払い手の権原が無ければ 403 のまま・受益者適格判定は呼ばない")
+        @DisplayName("[AC4/AC8] 払い手の権原が無ければ項目の存否を問わず 403・項目も受益者適格判定も呼ばない")
         void 無権原なら適格判定に進まない() {
-            given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
             Mockito.doThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED))
                     .when(paymentAuthorizationService).authorizePayment(OTHER_PAYER, BENEFICIARY, ITEM_ID, false);
 
@@ -195,6 +196,8 @@ class PaymentItemAccessFacadeTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED);
 
+            // 項目の存否に依存させない: 権原欠落（403）は項目を引く前に確定する（存在オラクルを作らない）。
+            verifyNoInteractions(paymentItemService);
             verifyNoInteractions(eligibilityGate);
             verifyNoInteractions(membershipSubscriptionService);
         }
@@ -222,8 +225,8 @@ class PaymentItemAccessFacadeTest {
         private static final Long ITEM_ABSENT = 13L;
 
         @Test
-        @DisplayName("[AC10] 受益者が非所属の項目は NOT_AUTHORIZED でスキップ・他は委譲し、結果はリクエスト順")
-        void 非適格の項目だけスキップして順序を保つ() {
+        @DisplayName("[AC10] 非適格・不在の項目は ITEM_NOT_FOUND（同一）でスキップ・適格は委譲し、結果はリクエスト順")
+        void 非適格と不在は同一理由で順序を保つ() {
             given(paymentItemService.findByIdOrThrow(ITEM_OK)).willReturn(teamItem());
             given(paymentItemService.findByIdOrThrow(ITEM_NG))
                     .willReturn(PaymentItemEntity.builder().organizationId(ORG_ID).build());
@@ -231,26 +234,56 @@ class PaymentItemAccessFacadeTest {
             given(eligibilityGate.isBeneficiaryEligible(BENEFICIARY, TEAM_ID, null)).willReturn(true);
             given(eligibilityGate.isBeneficiaryEligible(BENEFICIARY, null, ORG_ID)).willReturn(false);
             given(payableDuesService.bulkCheckout(eq(PAYER), any())).willReturn(new BulkCheckoutResponse(List.of(
-                    BulkCheckoutResultItem.checkedOut(ITEM_OK),
-                    BulkCheckoutResultItem.skipped(ITEM_ABSENT, "ITEM_NOT_FOUND"))));
+                    BulkCheckoutResultItem.checkedOut(ITEM_OK))));
 
             BulkCheckoutResponse response = facade.bulkCheckout(PAYER,
                     new BulkCheckoutRequest(BENEFICIARY, List.of(ITEM_OK, ITEM_NG, ITEM_ABSENT)));
 
-            // 委譲するのは適格な項目＋不在（不在は従来どおり ITEM_NOT_FOUND を返させる）のみ。
             ArgumentCaptor<BulkCheckoutRequest> captor = ArgumentCaptor.forClass(BulkCheckoutRequest.class);
             verify(payableDuesService).bulkCheckout(eq(PAYER), captor.capture());
-            assertThat(captor.getValue().beneficiaryUserId()).isEqualTo(BENEFICIARY);
-            assertThat(captor.getValue().paymentItemIds()).containsExactly(ITEM_OK, ITEM_ABSENT);
-
+            assertThat(captor.getValue().paymentItemIds()).containsExactly(ITEM_OK);
             assertThat(response.results()).containsExactly(
                     BulkCheckoutResultItem.checkedOut(ITEM_OK),
-                    BulkCheckoutResultItem.skipped(ITEM_NG, "NOT_AUTHORIZED"),
+                    BulkCheckoutResultItem.skipped(ITEM_NG, "ITEM_NOT_FOUND"),
                     BulkCheckoutResultItem.skipped(ITEM_ABSENT, "ITEM_NOT_FOUND"));
         }
 
         @Test
-        @DisplayName("[AC10] 全項目が非適格なら委譲せず、すべて NOT_AUTHORIZED")
+        @DisplayName("[AC10] 結果は itemId キーで対応づける（委譲先の返却順・件数に依存しない）")
+        void 結果はitemIdで対応づける() {
+            Long second = 14L;
+            given(paymentItemService.findByIdOrThrow(any())).willReturn(teamItem());
+            given(eligibilityGate.isBeneficiaryEligible(BENEFICIARY, TEAM_ID, null)).willReturn(true);
+            given(payableDuesService.bulkCheckout(eq(PAYER), any())).willReturn(new BulkCheckoutResponse(List.of(
+                    BulkCheckoutResultItem.skipped(second, "ALREADY_PAID"),
+                    BulkCheckoutResultItem.checkedOut(ITEM_OK))));
+
+            BulkCheckoutResponse response = facade.bulkCheckout(PAYER,
+                    new BulkCheckoutRequest(BENEFICIARY, List.of(ITEM_OK, second)));
+
+            assertThat(response.results()).containsExactly(
+                    BulkCheckoutResultItem.checkedOut(ITEM_OK),
+                    BulkCheckoutResultItem.skipped(second, "ALREADY_PAID"));
+        }
+
+        @Test
+        @DisplayName("[AC8] 払い手の権原が無ければ項目の存否を問わず全項目 NOT_AUTHORIZED（項目は引かない）")
+        void 無権原は存否を問わず全件NOT_AUTHORIZED() {
+            Mockito.doThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED))
+                    .when(paymentAuthorizationService).authorizePayment(OTHER_PAYER, BENEFICIARY, ITEM_OK, false);
+
+            BulkCheckoutResponse response = facade.bulkCheckout(OTHER_PAYER,
+                    new BulkCheckoutRequest(BENEFICIARY, List.of(ITEM_OK, ITEM_ABSENT)));
+
+            assertThat(response.results()).containsExactly(
+                    BulkCheckoutResultItem.skipped(ITEM_OK, "NOT_AUTHORIZED"),
+                    BulkCheckoutResultItem.skipped(ITEM_ABSENT, "NOT_AUTHORIZED"));
+            verifyNoInteractions(paymentItemService);
+            verify(payableDuesService, never()).bulkCheckout(any(), any());
+        }
+
+        @Test
+        @DisplayName("[AC10] 全項目が非適格なら委譲せず、すべて ITEM_NOT_FOUND")
         void 全件非適格は委譲しない() {
             given(paymentItemService.findByIdOrThrow(ITEM_NG)).willReturn(teamItem());
             given(eligibilityGate.isBeneficiaryEligible(BENEFICIARY, TEAM_ID, null)).willReturn(false);
@@ -258,7 +291,7 @@ class PaymentItemAccessFacadeTest {
             BulkCheckoutResponse response = facade.bulkCheckout(PAYER,
                     new BulkCheckoutRequest(BENEFICIARY, List.of(ITEM_NG)));
 
-            assertThat(response.results()).containsExactly(BulkCheckoutResultItem.skipped(ITEM_NG, "NOT_AUTHORIZED"));
+            assertThat(response.results()).containsExactly(BulkCheckoutResultItem.skipped(ITEM_NG, "ITEM_NOT_FOUND"));
             verify(payableDuesService, never()).bulkCheckout(any(), any());
         }
     }

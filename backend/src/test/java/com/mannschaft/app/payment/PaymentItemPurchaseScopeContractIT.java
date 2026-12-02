@@ -57,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
-@MockitoBean(types = {StripePaymentProvider.class})
+@MockitoBean(types = {StripePaymentProvider.class, com.mannschaft.app.payment.escrow.ConnectChargeService.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("会費の購入・取得 受益者スコープ契約テスト（CMP-261202-0850）")
 class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
@@ -73,7 +73,11 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private MemberPaymentRepository memberPaymentRepository;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private StripePaymentProvider stripePaymentProvider;
+    @Autowired private com.mannschaft.app.payment.escrow.ConnectChargeService connectChargeService;
+    @Autowired private com.mannschaft.app.payment.connect.ConnectAccountRepository connectAccountRepository;
+    @Autowired private com.mannschaft.app.payment.repository.StripeCustomerRepository stripeCustomerRepository;
     @PersistenceContext private EntityManager em;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private Long teamAId;
     private Long teamBId;
@@ -95,6 +99,8 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long oneTimeItemId;
     private Long recurringItemId;
     private Long orgItemId;
+    private Long otherTenantOneTimeItemId;
+    private Long otherTenantRecurringItemId;
 
     @BeforeEach
     void setUp() {
@@ -136,6 +142,8 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
         oneTimeItemId = insertPaymentItem("PIPS 年会費", teamAId, null, "ANNUAL_FEE", false);
         recurringItemId = insertPaymentItem("PIPS 月会費", teamAId, null, "MONTHLY_FEE", true);
         orgItemId = insertPaymentItem("PIPS 組織年会費", null, orgId, "ANNUAL_FEE", false);
+        otherTenantOneTimeItemId = insertPaymentItem("PIPS 他テナント年会費", teamBId, null, "ANNUAL_FEE", false);
+        otherTenantRecurringItemId = insertPaymentItem("PIPS 他テナント月会費", teamBId, null, "MONTHLY_FEE", true);
 
         em.flush();
         em.clear();
@@ -225,6 +233,16 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
 
             assertSameEnvelope(concealed, absent, 404, ITEM_NOT_FOUND);
         }
+
+        @Test
+        @DisplayName("[AC8] 権原なし×不在ID と 権原なし×実在の他テナントID は 403 MEMBERSHIP_BILLING_001 で完全一致（項目の存否を漏らさない）")
+        void 権原なしは項目の存否によらず同一応答() throws Exception {
+            // outsider が memberA（権原なし）を受益者にする。項目が不在でも実在（他テナント）でも 403。
+            MockHttpServletResponse absent = checkout(outsider, ABSENT_ITEM_ID, memberA).response;
+            MockHttpServletResponse real = checkout(outsider, otherTenantOneTimeItemId, memberA).response;
+
+            assertSameEnvelope(real, absent, 403, PAYER_NOT_AUTHORIZED);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -277,6 +295,15 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
 
             assertSameEnvelope(concealed, absent, 404, ITEM_NOT_FOUND);
         }
+
+        @Test
+        @DisplayName("[AC8] 権原なし×不在ID と 権原なし×実在の他テナントID は 403 MEMBERSHIP_BILLING_001 で完全一致（項目の存否を漏らさない）")
+        void 権原なしは項目の存否によらず同一応答() throws Exception {
+            MockHttpServletResponse absent = subscribe(outsider, ABSENT_ITEM_ID, memberA).response;
+            MockHttpServletResponse real = subscribe(outsider, otherTenantRecurringItemId, memberA).response;
+
+            assertSameEnvelope(real, absent, 403, PAYER_NOT_AUTHORIZED);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -287,27 +314,48 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     @DisplayName("まとめ払い bulk-checkout")
     class BulkCheckout {
 
-        @Test
-        @DisplayName("[AC10] 受益者が非所属の項目は skipped NOT_AUTHORIZED、所属の項目は認可を通過する")
-        void 非所属の項目はスキップ() throws Exception {
-            setAuthentication(guardianOfOutsider);
-            mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
+        private String bulk(Long payer, Long beneficiary, List<Long> itemIds) throws Exception {
+            setAuthentication(payer);
+            return mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(
-                                    new BulkCheckoutRequest(childOutsider, List.of(oneTimeItemId)))))
+                            .content(objectMapper.writeValueAsString(new BulkCheckoutRequest(beneficiary, itemIds))))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.results[0].status").value("SKIPPED"))
-                    .andExpect(jsonPath("$.data.results[0].skipReason").value("NOT_AUTHORIZED"));
+                    .andReturn().getResponse().getContentAsString();
+        }
+
+        @Test
+        @DisplayName("[AC10] 受益者が非所属の項目は不在・他テナントと同じ skipped ITEM_NOT_FOUND で、起票されない")
+        void 非所属の項目は不在と同一理由でスキップ() throws Exception {
+            JsonNode results = objectMapper.readTree(bulk(guardianOfOutsider, childOutsider,
+                    List.of(oneTimeItemId, otherTenantOneTimeItemId, ABSENT_ITEM_ID))).at("/data/results");
+
+            assertThat(results).hasSize(3);
+            for (JsonNode r : results) {
+                assertThat(r.get("status").asText()).isEqualTo("SKIPPED");
+                assertThat(r.get("skipReason").asText()).isEqualTo("ITEM_NOT_FOUND");
+            }
             em.flush();
             assertThat(memberPaymentRepository.findByPaymentItemId(oneTimeItemId)).isEmpty();
+        }
 
-            setAuthentication(memberA);
-            mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(
-                                    new BulkCheckoutRequest(memberA, List.of(oneTimeItemId)))))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.results[0].skipReason").value("CONNECT_NOT_READY"));
+        @Test
+        @DisplayName("[AC8] 払い手の権原が無ければ、項目が不在でも他テナントでも同じ skipped NOT_AUTHORIZED")
+        void 無権原は存否によらず同一理由() throws Exception {
+            JsonNode results = objectMapper.readTree(bulk(outsider, memberA,
+                    List.of(ABSENT_ITEM_ID, otherTenantOneTimeItemId))).at("/data/results");
+
+            assertThat(results.get(0).get("skipReason").asText()).isEqualTo("NOT_AUTHORIZED");
+            assertThat(results.get(1).get("skipReason").asText()).isEqualTo("NOT_AUTHORIZED");
+        }
+
+        @Test
+        @DisplayName("[AC10] 所属項目は認可を通過し、非所属の組織項目は ITEM_NOT_FOUND（結果はリクエスト順）")
+        void 所属項目は通過する() throws Exception {
+            JsonNode results = objectMapper.readTree(bulk(memberA, memberA,
+                    List.of(oneTimeItemId, orgItemId))).at("/data/results");
+
+            assertThat(results.get(0).get("skipReason").asText()).isEqualTo("CONNECT_NOT_READY");
+            assertThat(results.get(1).get("skipReason").asText()).isEqualTo("ITEM_NOT_FOUND");
         }
     }
 
@@ -347,6 +395,123 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(get("/api/v1/payment-items/{itemId}", oneTimeItemId))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value(ITEM_NOT_FOUND));
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 成功経路（受領口座 READY・PM 保存済み・Stripe/escrow はモック）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("成功経路（201）")
+    class SuccessPaths {
+
+        @org.junit.jupiter.api.BeforeEach
+        void seedPayee() {
+            connectAccountRepository.save(com.mannschaft.app.payment.connect.ConnectAccountEntity.builder()
+                    .scopeKind(ScopeKind.TEAM).scopeId(teamAId).stripeAccountId("acct_pips")
+                    .onboardingStatus(com.mannschaft.app.payment.connect.OnboardingStatus.READY)
+                    .payoutsEnabled(true).chargesEnabled(true).country("JP").defaultCurrency("JPY").build());
+            for (Long uid : List.of(memberA, guardianOfMember)) {
+                stripeCustomerRepository.save(com.mannschaft.app.payment.entity.StripeCustomerEntity.builder()
+                        .userId(uid).stripeCustomerId("cus_pips_" + uid).defaultPaymentMethod("pm_pips").build());
+            }
+            when(connectChargeService.charge(org.mockito.ArgumentMatchers.any()))
+                    .thenReturn(new com.mannschaft.app.payment.escrow.MembershipChargeResult(
+                            UUID.randomUUID(), "cs_pips", "pi_pips",
+                            com.mannschaft.app.payment.escrow.EscrowStatus.AUTHORIZED));
+            when(stripePaymentProvider.createProduct(anyString(), org.mockito.ArgumentMatchers.any())).thenReturn("prod_pips");
+            when(stripePaymentProvider.createRecurringPrice(anyString(), org.mockito.ArgumentMatchers.any(),
+                    anyString(), org.mockito.ArgumentMatchers.any())).thenReturn("price_pips");
+            when(stripePaymentProvider.createSubscription(anyString(), org.mockito.ArgumentMatchers.any(), anyString(),
+                    anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(), anyString()))
+                    .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_pips", "incomplete", null));
+            em.flush();
+            em.clear();
+        }
+
+        /**
+         * 単発 checkout の member_payments 起票は REQUIRES_NEW で<b>テストのロールバック外に確定</b>する。
+         * 後続テストへ残さないよう、本クラスが作った項目の起票を別トランザクションで削除する。
+         */
+        @org.junit.jupiter.api.AfterEach
+        void cleanCommittedPayments() {
+            new org.springframework.transaction.support.TransactionTemplate(transactionManager,
+                    new org.springframework.transaction.support.DefaultTransactionDefinition(
+                            org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW))
+                    .executeWithoutResult(tx -> em.createNativeQuery(
+                                    "DELETE FROM member_payments WHERE payment_item_id IN (:ids)")
+                            .setParameter("ids", List.of(oneTimeItemId, recurringItemId, orgItemId))
+                            .executeUpdate());
+        }
+
+        @Test
+        @DisplayName("[AC1] 所属 MEMBER 本人の checkout は 201 で支払いを PENDING 起票する")
+        void 所属本人のcheckoutは201() throws Exception {
+            setAuthentication(memberA);
+            mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
+                            .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new MembershipCheckoutRequest(memberA, null))))
+                    .andExpect(status().isCreated());
+            em.flush();
+            org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+        }
+
+        @Test
+        @DisplayName("[AC2] 非所属の保護者が所属の子の分を checkout すると 201（GUARDIAN）")
+        void 非所属保護者のcheckoutは201() throws Exception {
+            setAuthentication(guardianOfMember);
+            mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
+                            .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new MembershipCheckoutRequest(childMemberOfA, null))))
+                    .andExpect(status().isCreated());
+            em.flush();
+            org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+        }
+
+        @Test
+        @DisplayName("[AC1] 所属 MEMBER 本人の subscribe は 201 で継続課金を起票する")
+        void 所属本人のsubscribeは201() throws Exception {
+            long before = membershipSubscriptionRepository.count();
+            setAuthentication(memberA);
+            mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
+                            .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new SubscribeRequest(memberA, null, null))))
+                    .andExpect(status().isCreated());
+            em.flush();
+            assertThat(membershipSubscriptionRepository.count()).isEqualTo(before + 1);
+        }
+
+        @Test
+        @DisplayName("[AC2] 非所属の保護者が所属の子の分を subscribe すると 201（GUARDIAN）")
+        void 非所属保護者のsubscribeは201() throws Exception {
+            long before = membershipSubscriptionRepository.count();
+            setAuthentication(guardianOfMember);
+            mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
+                            .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new SubscribeRequest(childMemberOfA, null, null))))
+                    .andExpect(status().isCreated());
+            em.flush();
+            assertThat(membershipSubscriptionRepository.count()).isEqualTo(before + 1);
+        }
+
+        @Test
+        @DisplayName("[AC10] まとめ払い: 所属項目は起票され CHECKED_OUT、非所属の組織項目は ITEM_NOT_FOUND")
+        void まとめ払いの所属項目は起票される() throws Exception {
+            setAuthentication(memberA);
+            mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(
+                                    new BulkCheckoutRequest(memberA, List.of(oneTimeItemId, orgItemId)))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.results[0].status").value("CHECKED_OUT"))
+                    .andExpect(jsonPath("$.data.results[1].skipReason").value("ITEM_NOT_FOUND"));
+            em.flush();
+            org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
         }
     }
 
