@@ -82,7 +82,7 @@ public class CommitteeInvitationService {
         committeeRepository.findById(committeeId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
 
-        // 認可チェック: CHAIR または VICE_CHAIR
+        // 認可チェック: CHAIR または VICE_CHAIR（不可視・非委員の 404 は、Controller が tx の外で通す）
         committeeAccessGuard.requireCommitteeRole(
                 committeeId, currentUserId, CommitteeRole.CHAIR, CommitteeRole.VICE_CHAIR);
 
@@ -143,7 +143,7 @@ public class CommitteeInvitationService {
         committeeRepository.findById(committeeId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
 
-        // 認可チェック: CHAIR または VICE_CHAIR
+        // 認可チェック: CHAIR または VICE_CHAIR（不可視の 404 は、Controller が tx の外で通す）
         committeeAccessGuard.requireCommitteeRole(
                 committeeId, currentUserId, CommitteeRole.CHAIR, CommitteeRole.VICE_CHAIR);
 
@@ -164,8 +164,8 @@ public class CommitteeInvitationService {
         CommitteeInvitationEntity invitation = committeeInvitationRepository.findById(invitationId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_NOT_FOUND));
 
-        // 認可チェック: 招集者本人 または 当該招集状が属する委員会の CHAIR（状態判定より前に通す）
-        committeeAccessGuard.requireInvitationCanceller(invitation, currentUserId);
+        // 認可（招集者本人 または 当該招集状が属する委員会の CHAIR。立てない利用者は招集状不在と同じ 404）は、
+        // 状態判定より前に Controller が tx の外で通している（CMP-261125-2349 X5/X6）。
 
         // 未解決チェック
         if (invitation.getResolvedAt() != null) {
@@ -187,12 +187,15 @@ public class CommitteeInvitationService {
      */
     @Transactional
     public CommitteeMemberEntity acceptInvitation(String inviteToken, Long currentUserId) {
-        // 組織脱退は user → committee → member → invitation の順にロックするため、同じ順序に揃える。
-        userRowLockService.lockAll(currentUserId);
-
+        // 宛先でない利用者の有効トークンは、無効トークンと同じ応答にする。この判定はロックより前に置く
+        // （他人のトークンで利用者行・委員会・招集状のロックを取らない。CMP-261125-2349 X5/X7）。
         CommitteeInvitationEntity initialInvitation = committeeInvitationRepository
                 .findByInviteTokenHash(vault.hash(inviteToken))
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_TOKEN_INVALID));
+        committeeAccessGuard.requireInvitee(initialInvitation, currentUserId);
+
+        // 組織脱退は user → committee → member → invitation の順にロックするため、同じ順序に揃える。
+        userRowLockService.lockAll(currentUserId);
 
         CommitteeEntity committee = committeeRepository.findByIdForUpdate(initialInvitation.getCommitteeId())
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_EXPIRED));
@@ -202,8 +205,7 @@ public class CommitteeInvitationService {
                 .findByIdForUpdate(initialInvitation.getId())
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_TOKEN_INVALID));
 
-        // ロック後の最新行で、宛先本人・委員会状態・親組織所属を再検査する。
-        committeeAccessGuard.requireInvitee(invitation, currentUserId);
+        // ロック後の最新行で、委員会状態・親組織所属を再検査する（宛先本人は不変なのでロック前に判定済み）。
         if (committee.getStatus() != CommitteeStatus.DRAFT
                 && committee.getStatus() != CommitteeStatus.ACTIVE) {
             throw new BusinessException(CommitteeErrorCode.INVITATION_EXPIRED);

@@ -12,12 +12,11 @@ import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
 import com.mannschaft.app.committee.entity.CommitteeRole;
 import com.mannschaft.app.committee.entity.CommitteeStatus;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.common.security.AuthorizedInService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -50,8 +49,9 @@ import java.util.Map;
 public class CommitteeController {
 
     private final CommitteeService committeeService;
+    /** 不可視・非委員の 404 を、tx の外で（行ロック・保存より前に）通す門。CMP-261125-2349。 */
+    private final CommitteeAccessGuard committeeAccessGuard;
     private final NameResolverService nameResolverService;
-    private final AccessControlService accessControlService;
 
     // ========================================
     // 委員会 CRUD
@@ -115,7 +115,7 @@ public class CommitteeController {
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeUpdateRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        requireParentOrgMembership(committeeId, currentUserId);
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         CommitteeEntity committee = committeeService.updateCommittee(committeeId, request, currentUserId);
 
         CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
@@ -135,7 +135,7 @@ public class CommitteeController {
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeStatusTransitionRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        requireParentOrgMembership(committeeId, currentUserId);
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         CommitteeEntity committee = committeeService.transitionStatus(committeeId, request, currentUserId);
 
         CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
@@ -157,6 +157,7 @@ public class CommitteeController {
     @Operation(summary = "委員会メンバー一覧取得")
     public ApiResponse<List<CommitteeMemberResponse>> listMembers(@PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireVisible(committeeId, currentUserId);
         List<CommitteeMemberEntity> members = committeeService.listMembers(committeeId, currentUserId);
 
         return ApiResponse.of(toMemberResponses(members));
@@ -167,12 +168,12 @@ public class CommitteeController {
      */
     @PatchMapping("/committees/{committeeId}/members/{userId}")
     @Operation(summary = "委員会メンバーロール変更")
-    @AuthorizedInService
     public ApiResponse<CommitteeMemberResponse> updateMemberRole(
             @PathVariable Long committeeId,
             @PathVariable Long userId,
             @Valid @RequestBody UpdateMemberRoleRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         CommitteeMemberEntity member = committeeService.updateMemberRole(
                 committeeId, userId, request.getRole(), currentUserId);
 
@@ -184,11 +185,11 @@ public class CommitteeController {
      */
     @DeleteMapping("/committees/{committeeId}/members/{userId}")
     @Operation(summary = "委員会メンバー解任")
-    @AuthorizedInService
     public ResponseEntity<Void> removeMember(
             @PathVariable Long committeeId,
             @PathVariable Long userId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         committeeService.removeMember(committeeId, userId, currentUserId);
 
         return ResponseEntity.noContent().build();
@@ -199,21 +200,12 @@ public class CommitteeController {
      */
     @PostMapping("/committees/{committeeId}/members/me/leave")
     @Operation(summary = "委員会から離脱")
-    @AuthorizedInService
     public ResponseEntity<Void> leaveCommittee(@PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         committeeService.leaveCommittee(committeeId, currentUserId);
 
         return ResponseEntity.noContent().build();
-    }
-
-    /**
-     * 書込みの前に、親組織に在籍していることを確認する（TX の外）。
-     * 組織を離れた委員長・副委員長に、書込みも全項目の応答も許さない（詳細・一覧の閲覧と同じ規則）。
-     */
-    private void requireParentOrgMembership(Long committeeId, Long currentUserId) {
-        Long organizationId = committeeService.getOrganizationId(committeeId);
-        accessControlService.checkMembership(currentUserId, organizationId, "ORGANIZATION");
     }
 
     /**

@@ -3,7 +3,13 @@ package com.mannschaft.app.committee;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.activity.repository.ActivityResultRepository;
 import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.committee.controller.CommitteeController;
+import com.mannschaft.app.committee.controller.CommitteeDistributionController;
+import com.mannschaft.app.committee.controller.CommitteeInvitationController;
+import com.mannschaft.app.committee.controller.CommitteeMinutesController;
 import com.mannschaft.app.committee.dto.CommitteeDistributeRequest;
+import com.mannschaft.app.committee.dto.InviteByTokenRequest;
+import com.mannschaft.app.committee.dto.UpdateMemberRoleRequest;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeInvitationEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
@@ -25,9 +31,12 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationService;
 import com.mannschaft.app.social.announcement.AnnouncementFeedService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -37,6 +46,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -63,9 +74,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
  * <p>主体: 他テナント（組織 A に在籍せず、委員会のメンバーでもなく、ADMIN でもない）と、
  * 組織 A の一般メンバーで委員会の非メンバー（NAME_ONLY で委員会は可視だが書込は 404）。</p>
  *
- * <p>本テストは判定部品として実物の {@link CommitteeAccessGuard} を、その下のリポジトリと
- * {@link AccessControlService} をモックにして組み立てる。実装で判定部品の依存が増えた場合は、
- * ここでの組み立てを合わせて更新すること（期待値は変えない）。</p>
+ * <p>本テストは実物の Controller・{@link CommitteeAccessGuard}・業務サービスを、その下のリポジトリと
+ * {@link AccessControlService} をモックにして組み立て、Controller メソッドを直接呼ぶ。
+ * 判定（{@code requireVisible} / {@code requireWritable} / {@code requireInvitationCanceller}）は組織の在籍・ロール
+ * （他ドメイン）を読むため、D-3T により業務サービスの {@code @Transactional} の中には置けない。Controller が tx の外で、
+ * ロック・通知・保存を伴うサービス呼び出しより前に通す。したがって本テストは、Controller 経由の呼び出しで
+ * ロック・副作用が起きないことを固定する（Controller がゲートを通さなくなれば、ここが赤になる）。
+ * 実装で判定部品の依存が増えた場合は、ここでの組み立てを合わせて更新すること（期待値は変えない）。</p>
  *
  * <p>監査ログ・レート制限カウンタは現時点で委員会ドメインに存在しないため対象外（足すときは本テストに追加する）。</p>
  */
@@ -97,23 +112,34 @@ class CommitteeExistenceOracleLockOrderTest {
     @Mock private AnnouncementFeedService announcementFeedService;
     @Mock private ConfirmableNotificationService confirmableNotificationService;
 
-    private CommitteeService committeeService;
-    private CommitteeInvitationService invitationService;
-    private CommitteeDistributionService distributionService;
-    private CommitteeMinutesService minutesService;
+    /** 招集トークンは平文を保存せずハッシュで照合する（#4878）。 */
+    private final SecretTokenVault vault = new SecretTokenVault();
+
+    @Mock private NameResolverService nameResolverService;
+
+    private CommitteeController committeeController;
+    private CommitteeInvitationController invitationController;
+    private CommitteeDistributionController distributionController;
+    private CommitteeMinutesController minutesController;
 
     @BeforeEach
     void setUp() {
-        CommitteeAccessGuard guard = new CommitteeAccessGuard(committeeMemberRepository);
-        committeeService = new CommitteeService(committeeRepository, committeeMemberRepository,
+        CommitteeAccessGuard guard = new CommitteeAccessGuard(committeeMemberRepository, committeeRepository,
+                committeeInvitationRepository, accessControlService);
+        CommitteeService committeeService = new CommitteeService(committeeRepository, committeeMemberRepository,
                 accessControlService, userRowLockService, guard);
-        invitationService = new CommitteeInvitationService(committeeRepository, committeeMemberRepository,
-                committeeInvitationRepository, accessControlService, userRowLockService, guard);
-        distributionService = new CommitteeDistributionService(committeeRepository, committeeMemberRepository,
-                distributionLogRepository, guard, new ObjectMapper(), announcementFeedService,
-                confirmableNotificationService);
-        minutesService = new CommitteeMinutesService(committeeRepository, activityResultRepository,
-                new ObjectMapper(), guard);
+        CommitteeInvitationService invitationService = new CommitteeInvitationService(committeeRepository,
+                committeeMemberRepository, committeeInvitationRepository, accessControlService, userRowLockService,
+                vault, guard);
+        CommitteeDistributionService distributionService = new CommitteeDistributionService(committeeRepository,
+                committeeMemberRepository, distributionLogRepository, guard, new ObjectMapper(),
+                announcementFeedService, confirmableNotificationService);
+        CommitteeMinutesService minutesService = new CommitteeMinutesService(committeeRepository,
+                activityResultRepository, new ObjectMapper(), guard);
+        committeeController = new CommitteeController(committeeService, guard, nameResolverService);
+        invitationController = new CommitteeInvitationController(invitationService, guard, nameResolverService);
+        distributionController = new CommitteeDistributionController(distributionService, guard, new ObjectMapper());
+        minutesController = new CommitteeMinutesController(minutesService, guard);
 
         CommitteeEntity committee = CommitteeEntity.builder()
                 .organizationId(ORG_ID)
@@ -151,14 +177,37 @@ class CommitteeExistenceOracleLockOrderTest {
                 .committeeId(COMMITTEE_ID)
                 .inviteeUserId(INVITEE_ID)
                 .proposedRole(CommitteeRole.MEMBER)
-                .inviteToken(TOKEN)
+                .inviteTokenHash(vault.hash(TOKEN))
                 .invitedBy(CHAIR_ID)
                 .expiresAt(LocalDateTime.now().plusDays(7))
                 .build();
         ReflectionTestUtils.setField(invitation, "id", INVITATION_ID);
         given(committeeInvitationRepository.findById(INVITATION_ID)).willReturn(Optional.of(invitation));
-        given(committeeInvitationRepository.findByInviteToken(TOKEN)).willReturn(Optional.of(invitation));
+        given(committeeInvitationRepository.findByInviteTokenHash(vault.hash(TOKEN))).willReturn(Optional.of(invitation));
         given(committeeInvitationRepository.findByIdForUpdate(INVITATION_ID)).willReturn(Optional.of(invitation));
+    }
+
+    @AfterEach
+    void clearAuthentication() {
+        SecurityContextHolder.clearContext();
+    }
+
+    /** Controller が読む現在の利用者を設定する（本番は JWT フィルタが設定する）。 */
+    private static void loginAs(Long userId) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+    }
+
+    private static UpdateMemberRoleRequest roleRequest(CommitteeRole role) {
+        UpdateMemberRoleRequest request = new UpdateMemberRoleRequest();
+        ReflectionTestUtils.setField(request, "role", role);
+        return request;
+    }
+
+    private static InviteByTokenRequest tokenRequest(String token) {
+        InviteByTokenRequest request = new InviteByTokenRequest();
+        request.setInviteToken(token);
+        return request;
     }
 
     @Nested
@@ -168,8 +217,9 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X5: 他テナントのロール変更は404で、委員会・メンバー行のロックも保存もしない")
         void X5_他テナントのロール変更はロックせず404() {
-            assertNotFound(() -> committeeService.updateMemberRole(
-                    COMMITTEE_ID, TARGET_MEMBER_ID, CommitteeRole.SECRETARY, OUTSIDER_ID),
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> committeeController.updateMemberRole(
+                    COMMITTEE_ID, TARGET_MEMBER_ID, roleRequest(CommitteeRole.SECRETARY)),
                     CommitteeErrorCode.NOT_FOUND);
             assertNoCommitteeLockNorMemberWrite();
         }
@@ -177,7 +227,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X5: 他テナントの解任は404で、ロックも保存もしない")
         void X5_他テナントの解任はロックせず404() {
-            assertNotFound(() -> committeeService.removeMember(COMMITTEE_ID, TARGET_MEMBER_ID, OUTSIDER_ID),
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> committeeController.removeMember(COMMITTEE_ID, TARGET_MEMBER_ID),
                     CommitteeErrorCode.NOT_FOUND);
             assertNoCommitteeLockNorMemberWrite();
         }
@@ -185,7 +236,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X5: 他テナントの離脱は404で、ロックも保存もしない")
         void X5_他テナントの離脱はロックせず404() {
-            assertNotFound(() -> committeeService.leaveCommittee(COMMITTEE_ID, OUTSIDER_ID),
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> committeeController.leaveCommittee(COMMITTEE_ID),
                     CommitteeErrorCode.NOT_FOUND);
             assertNoCommitteeLockNorMemberWrite();
         }
@@ -193,7 +245,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X3/X5: 組織メンバーの非委員の解任は（委員会が可視でも）404で、ロックも保存もしない")
         void X3_X5_組織メンバー非委員の解任はロックせず404() {
-            assertNotFound(() -> committeeService.removeMember(COMMITTEE_ID, TARGET_MEMBER_ID, ORG_NON_MEMBER_ID),
+            loginAs(ORG_NON_MEMBER_ID);
+            assertNotFound(() -> committeeController.removeMember(COMMITTEE_ID, TARGET_MEMBER_ID),
                     CommitteeErrorCode.NOT_FOUND);
             assertNoCommitteeLockNorMemberWrite();
         }
@@ -201,7 +254,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X3/X5: 組織メンバーの非委員の離脱は404で、ロックも保存もしない")
         void X3_X5_組織メンバー非委員の離脱はロックせず404() {
-            assertNotFound(() -> committeeService.leaveCommittee(COMMITTEE_ID, ORG_NON_MEMBER_ID),
+            loginAs(ORG_NON_MEMBER_ID);
+            assertNotFound(() -> committeeController.leaveCommittee(COMMITTEE_ID),
                     CommitteeErrorCode.NOT_FOUND);
             assertNoCommitteeLockNorMemberWrite();
         }
@@ -214,7 +268,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X5/X7: 宛先でない利用者の受諾は無効トークンと同じ応答で、利用者行・委員会・招集状のロックを取らない")
         void X5_X7_宛先でない利用者の受諾はロックせず無効トークン() {
-            assertNotFound(() -> invitationService.acceptInvitation(TOKEN, OUTSIDER_ID),
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> invitationController.acceptInvitation(tokenRequest(TOKEN)),
                     CommitteeErrorCode.INVITATION_TOKEN_INVALID);
             verifyNoInteractions(userRowLockService);
             verify(committeeRepository, never()).findByIdForUpdate(anyLong());
@@ -226,7 +281,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X5/X7: 宛先でない利用者の辞退は無効トークンと同じ応答で、招集状を保存しない")
         void X5_X7_宛先でない利用者の辞退は無効トークン() {
-            assertNotFound(() -> invitationService.declineInvitation(TOKEN, ORG_NON_MEMBER_ID),
+            loginAs(ORG_NON_MEMBER_ID);
+            assertNotFound(() -> invitationController.declineInvitation(tokenRequest(TOKEN)),
                     CommitteeErrorCode.INVITATION_TOKEN_INVALID);
             verify(committeeInvitationRepository, never()).findByIdForUpdate(anyLong());
             verify(committeeInvitationRepository, never()).save(any());
@@ -235,7 +291,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X5/X6: 他テナントの招集状取り下げは招集状不在と同じ404で、招集状を保存しない")
         void X5_X6_他テナントの取り下げは不在と同じ404() {
-            assertNotFound(() -> invitationService.cancelInvitation(INVITATION_ID, OUTSIDER_ID),
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> invitationController.cancelInvitation(INVITATION_ID),
                     CommitteeErrorCode.INVITATION_NOT_FOUND);
             verify(committeeInvitationRepository, never()).findByIdForUpdate(anyLong());
             verify(committeeInvitationRepository, never()).save(any());
@@ -256,7 +313,8 @@ class CommitteeExistenceOracleLockOrderTest {
             ReflectionTestUtils.setField(request, "announcementEnabled", true);
             ReflectionTestUtils.setField(request, "confirmationMode", ConfirmationMode.REQUIRED);
 
-            assertNotFound(() -> distributionService.distribute(COMMITTEE_ID, request, OUTSIDER_ID),
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> distributionController.distribute(COMMITTEE_ID, request),
                     CommitteeErrorCode.NOT_FOUND);
             verifyNoInteractions(announcementFeedService, confirmableNotificationService);
             verify(distributionLogRepository, never()).save(any());
@@ -265,7 +323,8 @@ class CommitteeExistenceOracleLockOrderTest {
         @Test
         @DisplayName("X3/X5: 組織メンバーの非委員の議事録確定は404で、活動記録を読まず保存もしない")
         void X3_X5_組織メンバー非委員の議事録確定は404() {
-            assertNotFound(() -> minutesService.confirmMinutes(COMMITTEE_ID, RECORD_ID, ORG_NON_MEMBER_ID),
+            loginAs(ORG_NON_MEMBER_ID);
+            assertNotFound(() -> minutesController.confirmMinutes(COMMITTEE_ID, RECORD_ID),
                     CommitteeErrorCode.NOT_FOUND);
             verifyNoInteractions(activityResultRepository);
         }
