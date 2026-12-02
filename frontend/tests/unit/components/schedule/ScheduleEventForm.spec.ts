@@ -28,7 +28,7 @@ const scheduleApiMock = {
   getSchedule: vi.fn(),
   getMyScheduleDetail: vi.fn(),
 }
-const notificationMock = { success: vi.fn(), error: vi.fn() }
+const notificationMock = { success: vi.fn(), error: vi.fn(), warn: vi.fn() }
 const errorHandlerMock = { handleApiError: vi.fn(), getFieldErrors: vi.fn(() => ({})) }
 const googleCalendarMock = { googleSyncEnabled: ref(false), fetchPersonalSyncStatus: vi.fn() }
 const previewApiMock = vi.fn()
@@ -296,6 +296,79 @@ describe('CMP-260910-1557 統合予定の日付の手入力', () => {
         expect.objectContaining({ startAt: '2026-09-23T10:00:00+09:00' }),
         undefined,
       )
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['survey-off', 'date-and-recurrence'] as const)('活動同期の確認中に %s が変われば、再送時の内容だけを更新する', async (change) => {
+    notificationMock.warn.mockClear()
+    scheduleApiMock.getSchedule.mockReset().mockResolvedValue({
+      data: {
+        content: { title: '活動同期付きの予定' },
+        time: { startAt: '2099-09-22T10:00:00+09:00', endAt: '2099-09-27T11:00:00+09:00', allDay: false },
+        scheduledTasks: [{ taskType: 'SURVEY', status: 'PENDING', scheduledAt: '2099-09-21T17:30:00+09:00' }],
+      },
+    })
+    scheduleApiMock.updateSchedule.mockReset().mockResolvedValue({ data: {} })
+    const response = { data: { expectedScheduleState, activities: [] } }
+    let finishPreview!: (value: typeof response) => void
+    const delayed = new Promise<typeof response>(resolve => { finishPreview = resolve })
+    previewApiMock.mockReset().mockReturnValueOnce(delayed).mockResolvedValue(response)
+    const wrapper = await mountSuspended(ScheduleEventForm, {
+      props: { visible: true, scopeType: 'team', scopeId: 's1', scheduleId: 42 },
+      global: { stubs: { Dialog: DialogStub, ScheduleTargetPicker: true, Select: true } },
+    })
+    try {
+      await flushPromises()
+      const form = wrapper.getComponent(ScheduleEventBasicFields).props('form')
+      form.recurrence = true
+      form.recurrenceEndType = 'DATE'
+      form.recurrenceEndDate = new Date(2099, 8, 30)
+      await wrapper.vm.$nextTick()
+      const save = wrapper.get('[data-testid="schedule-submit"]')
+      await save.trigger('click')
+      expect(previewApiMock).toHaveBeenCalledOnce()
+      expect(previewApiMock.mock.calls[0]![1].body.scheduleUpdate).toMatchObject({
+        startAt: '2099-09-22T10:00:00+09:00',
+        recurrenceRule: { endType: 'DATE', endDate: '2099-09-30' },
+        scheduledSurveys: [expect.objectContaining({ scheduledAt: '2099-09-21T17:30:00+09:00' })],
+      })
+
+      if (change === 'survey-off') {
+        const surveyDate = wrapper.findAllComponents(DatePicker).find(field => field.props('showTime'))!.get('input')
+        await surveyDate.setValue('2099/09/21 17:')
+        expect(wrapper.get('[role="alert"]').text()).toBe('Enter a valid date and time.')
+        form.scheduledSurvey.enabled = false
+        await wrapper.vm.$nextTick()
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      } else {
+        await wrapper.get('#schedule-start-date').setValue('2099/09/23')
+        await wrapper.get('#schedule-end-date').setValue('2099/09/28')
+        form.recurrenceEndType = 'COUNT'
+        await wrapper.vm.$nextTick()
+      }
+      finishPreview(response)
+      await flushPromises()
+      expect(scheduleApiMock.updateSchedule).not.toHaveBeenCalled()
+      expect(wrapper.emitted('saved')).toBeUndefined()
+      expect(notificationMock.warn).toHaveBeenCalledExactlyOnceWith('Unsaved changes')
+
+      await save.trigger('click')
+      await flushPromises()
+      expect(previewApiMock).toHaveBeenCalledTimes(2)
+      expect(scheduleApiMock.updateSchedule).toHaveBeenCalledOnce()
+      const sent = scheduleApiMock.updateSchedule.mock.calls[0]![3]
+      expect(sent).toMatchObject(previewApiMock.mock.calls[1]![1].body.scheduleUpdate)
+      if (change === 'survey-off') {
+        expect(sent).not.toHaveProperty('scheduledSurveys')
+      } else {
+        expect(sent).toMatchObject({
+          startAt: '2099-09-23T10:00:00+09:00',
+          endAt: '2099-09-28T11:00:00+09:00',
+          recurrenceRule: { endType: 'COUNT', count: 10 },
+        })
+      }
     } finally {
       wrapper.unmount()
     }

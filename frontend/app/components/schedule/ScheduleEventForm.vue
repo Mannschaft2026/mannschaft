@@ -188,6 +188,13 @@ const form = ref<ScheduleEventFormState>({
   },
 })
 
+let formRevision = 0
+watch(
+  [form, effectiveScope, targetMode, targetUserIds, () => props.scheduleId, () => props.visible],
+  () => { formRevision++ },
+  { deep: true, flush: 'sync' },
+)
+
 /**
  * 初期日時の一括適用（{@link applyInitialDateTime}）の間だけ、下の「開始時刻→終了時刻を1時間後」
  * 自動補正を抑止するフラグ。明示的に渡された終了時刻（`initialEndAt`）を自動補正が
@@ -597,8 +604,14 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
       }
     } else {
       if (isEdit.value && props.scheduleId) {
+        // 活動同期の確認は、この時点で組み立てた body に対するもの。
+        const confirmedRevision = formRevision
         const confirmation = await activitySync.confirm(savedScope.scopeType, savedScope.scopeId, props.scheduleId, body, updateScope)
         if (confirmation === null || hasInvalidDateInput(savedScope.isPersonal)) return
+        if (formRevision !== confirmedRevision) {
+          if (props.visible) notification.warn(t('common.unsavedChanges.title'))
+          return
+        }
         await scheduleApi.updateSchedule(savedScope.scopeType, savedScope.scopeId, props.scheduleId, { ...body, syncConfirmation: confirmation }, updateScope)
       } else {
         await scheduleApi.createSchedule(savedScope.scopeType, savedScope.scopeId, body)
