@@ -3,11 +3,14 @@ import { apiAs, gotoAndHydrate, responseOf } from './helpers/n1p1-world'
 import {
   archiveCompletedThrough,
   buildBatchWorld,
-  insertBatchFixture,
+  failureNotificationId,
+  insertLegacyCompletedFixture,
+  installDeterministicFailureFixture,
   notificationExists,
   notificationPriority,
   openAs,
   removeBatchWorld,
+  removeDeterministicFailureFixture,
   requireDedicatedBatchWorld,
   unreadCount,
   type BatchWorld,
@@ -22,6 +25,8 @@ test.setTimeout(300_000)
 
 let world: BatchWorld
 const sessions: BrowserContext[] = []
+let actualFailureNotificationId = 0
+let actualFailureTitle = ''
 
 async function pageOf(browser: Browser, actor: BatchWorld['sysAdmin']): Promise<Page> {
   const session = await openAs(browser, actor)
@@ -92,49 +97,79 @@ test('ADM-G7-1: SYSTEM_ADMIN の成功実行は管理画面の履歴 SUCCESS に
 test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務通知で観測できる', async ({
   browser,
 }) => {
-  const endpoint = 'ad-campaign-delivery'
+  const endpoint = 'reservation-waitlist-cleanup'
   const beforeUnread = unreadCount(world.sysAdmin.id)
-  const fixture = insertBatchFixture(world.sysAdmin.id, endpoint, 'FAILED')
-  expect(notificationPriority(fixture.id), '失敗業務通知の優先度').toBe('HIGH')
   const page = await pageOf(browser, world.sysAdmin)
   await openBatches(page)
-  const detail = page.waitForResponse(
-    (r) =>
-      r.request().method() === 'GET' &&
-      new URL(r.url()).pathname === `/api/v1/system-admin/batch/${endpoint}/status`,
-  )
-  await page.locator(`[data-test="detail-${endpoint}"]`).click()
-  expect((await detail).status(), '失敗履歴の詳細取得').toBe(200)
-  await expect(page.getByRole('dialog')).toContainText('失敗')
-  await gotoAndHydrate(page, '/notifications')
-  await expect(page.getByText(fixture.title)).toBeVisible()
-  expect(unreadCount(world.sysAdmin.id), 'HIGH 通知は未読として増える').toBe(beforeUnread + 1)
+  const fixture = installDeterministicFailureFixture(world)
+  try {
+    const trigger = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' &&
+        new URL(r.url()).pathname === `/api/v1/system-admin/batch/${endpoint}/trigger`,
+    )
+    await page.locator(`[data-test="run-sync-${endpoint}"]`).click()
+    expect((await trigger).status(), '専用 fixture による同期失敗').toBe(500)
+    await expect
+      .poll(
+        async () =>
+          (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${endpoint}/status`)).body
+            .data.lastJobLog?.status,
+        { timeout: 60_000 },
+      )
+      .toBe('FAILED')
+    const logId = Number(
+      (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${endpoint}/status`)).body
+        .data.lastJobLog.id,
+    )
+    await expect
+      .poll(() => failureNotificationId(world.sysAdmin.id, logId), { timeout: 60_000 })
+      .toBeGreaterThan(0)
+    actualFailureNotificationId = failureNotificationId(world.sysAdmin.id, logId)
+    actualFailureTitle = `バッチ失敗: ${endpoint}`
+    expect(notificationPriority(actualFailureNotificationId), 'onFailed 実配送の優先度').toBe(
+      'HIGH',
+    )
+    const detail = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'GET' &&
+        new URL(r.url()).pathname === `/api/v1/system-admin/batch/${endpoint}/status`,
+    )
+    await page.locator(`[data-test="detail-${endpoint}"]`).click()
+    expect((await detail).status(), '失敗履歴の詳細取得').toBe(200)
+    await expect(page.getByRole('dialog')).toContainText('失敗')
+    await gotoAndHydrate(page, '/notifications')
+    await expect(page.getByText(`バッチ失敗: ${endpoint}`)).toBeVisible()
+    expect(unreadCount(world.sysAdmin.id), 'onFailed の HIGH 通知は未読として増える').toBe(
+      beforeUnread + 1,
+    )
+  } finally {
+    removeDeterministicFailureFixture(fixture)
+  }
 })
 
 test('ADM-G7-3: 成功通知だけを CLI 退避し、画面と未読数から消える。失敗 HIGH は残る', async ({
   browser,
 }) => {
-  const completed = insertBatchFixture(
+  const completed = insertLegacyCompletedFixture(
     world.sysAdmin.id,
     `cmp-260910-archive-${Date.now().toString(36)}`,
-    'SUCCESS',
-  )
-  const failed = insertBatchFixture(
-    world.sysAdmin.id,
-    `cmp-260910-keep-failed-${Date.now().toString(36)}`,
-    'FAILED',
   )
   const page = await pageOf(browser, world.sysAdmin)
   const before = unreadCount(world.sysAdmin.id)
+  expect(actualFailureNotificationId, '前ケースの実配送失敗通知').toBeGreaterThan(0)
   await gotoAndHydrate(page, '/notifications')
   await expect(page.getByText(completed.title)).toBeVisible()
-  await expect(page.getByText(failed.title)).toBeVisible()
+  await expect(page.getByText(actualFailureTitle)).toBeVisible()
   archiveCompletedThrough(completed.id)
   expect(notificationExists(completed.id), '成功通知本体は退避済み').toBe(false)
-  expect(notificationExists(failed.id), 'HIGH 失敗通知はCLI対象外').toBe(true)
+  expect(
+    notificationExists(actualFailureNotificationId),
+    '実配送された HIGH 失敗通知はCLI対象外',
+  ).toBe(true)
   await gotoAndHydrate(page, '/notifications')
   await expect(page.getByText(completed.title)).toHaveCount(0)
-  await expect(page.getByText(failed.title)).toBeVisible()
+  await expect(page.getByText(actualFailureTitle)).toBeVisible()
   expect(unreadCount(world.sysAdmin.id), '成功通知1件分だけ未読が減る').toBe(before - 1)
 })
 
