@@ -47,6 +47,32 @@ final class BlogPostViewAccessGuard {
         }
     }
 
+    /** 書込の門（CMP-261125-2033）。試練の段階では未実装。 */
+    static boolean canWrite(com.mannschaft.app.common.AccessControlService accessControlService,
+                            com.mannschaft.app.cms.entity.BlogPostEntity post, Long actorUserId) {
+        throw new UnsupportedOperationException("CMP-261125-2033 未実装");
+    }
+
+    /** 書込の門（CMP-261125-2033）。試練の段階では未実装。 */
+    static void assertWritableOrHide(ContentVisibilityChecker checker,
+                                     com.mannschaft.app.common.AccessControlService accessControlService,
+                                     com.mannschaft.app.cms.entity.BlogPostEntity post, Long actorUserId) {
+        throw new UnsupportedOperationException("CMP-261125-2033 未実装");
+    }
+
+    /** 書込の門の下位版（CMP-261125-2033）。試練の段階では未実装。 */
+    static void assertWritableOrHide(ContentVisibilityChecker checker, Long postId, Long actorUserId,
+                                     boolean writable, com.mannschaft.app.common.ErrorCode forbidden) {
+        throw new UnsupportedOperationException("CMP-261125-2033 未実装");
+    }
+
+    /** 一括操作用の書込の門（CMP-261125-2033）。試練の段階では未実装。 */
+    static boolean writableOrSkipHidden(ContentVisibilityChecker checker,
+                                        com.mannschaft.app.common.AccessControlService accessControlService,
+                                        com.mannschaft.app.cms.entity.BlogPostEntity post, Long actorUserId) {
+        throw new UnsupportedOperationException("CMP-261125-2033 未実装");
+    }
+
     private static boolean isNotViewable(BusinessException e) {
         return e.getErrorCode() == VisibilityErrorCode.VISIBILITY_001
                 || e.getErrorCode() == VisibilityErrorCode.VISIBILITY_004;
