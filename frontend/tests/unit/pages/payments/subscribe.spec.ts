@@ -451,7 +451,9 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     await flush(10)
 
     expect(errorText(wrapper)).toContain('This fee could not be found, or it is not available to you')
-    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').text()).toContain('Back to dashboard')
+    // 404 は再試行しても結果が変わらないため再試行ボタンを出さない。
+    expect(wrapper.find('[data-testid="subscribe-retry"]').exists()).toBe(false)
     expectBlocked(wrapper)
   })
 
@@ -533,5 +535,45 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     await flush(10)
 
     expect(errorText(wrapper)).toContain('You are not authorized to pay for this member')
+  })
+
+  it('SUB-020: GET 500 → 再試行ボタン表示・押下で項目取得からやり直し成功すると加入フローへ進む', async () => {
+    mockGetPaymentItemById.mockRejectedValueOnce(apiError(500, 'COMMON_999'))
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush(10)
+
+    const retry = wrapper.find('[data-testid="subscribe-retry"]')
+    expect(retry.exists()).toBe(true)
+    expect(mockListSwitchableChildren).not.toHaveBeenCalled()
+
+    await retry.trigger('click')
+    await flush(10)
+
+    expect(mockGetPaymentItemById).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-retry"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(true)
+    expect(mockListSwitchableChildren).toHaveBeenCalledTimes(1)
+    warnSpy.mockRestore()
+  })
+
+  it('SUB-021: 3DS 復帰時の GET 一時失敗（500）→ 再試行で復帰処理が続行し加入が完了する', async () => {
+    mockGetPaymentItemById.mockRejectedValueOnce(apiError(500, 'COMMON_999'))
+    mockRetrieveSetupIntent.mockResolvedValue({
+      status: 'ok',
+      setupIntent: { id: 'seti_1', status: 'succeeded', payment_method: 'pm_retry3ds' },
+    })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith({ setup_intent_client_secret: 'seti_secret_retry', beneficiaryUserId: '42' })
+    await flush(10)
+
+    expect(mockSubscribe).not.toHaveBeenCalled()
+    await wrapper.find('[data-testid="subscribe-retry"]').trigger('click')
+    await flush(15)
+
+    expect(mockSubscribe).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
+    warnSpy.mockRestore()
   })
 })

@@ -88,7 +88,7 @@ describe('me/guardianship/bulk-payment', () => {
     expect(createConnectCheckout).toHaveBeenCalledTimes(1)
   })
 
-  it('起票が 404 PAYMENT_001 → 対象外メッセージを表示し後続を起票しない（CMP-261202-0850）', async () => {
+  it('起票が 404 PAYMENT_001 → その項目だけ失敗扱いにして残りの項目は続行する（CMP-261202-0850）', async () => {
     createConnectCheckout.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'PAYMENT_001' } } })
     const wrapper = await mountPage()
     const vm = wrapper.vm as unknown as PageVm
@@ -96,6 +96,20 @@ describe('me/guardianship/bulk-payment', () => {
     vm.confirmCheckout()
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
+    expect(createConnectCheckout).toHaveBeenCalledTimes(2)
+    expect(createConnectCheckout).toHaveBeenNthCalledWith(1, 7, 10, expect.any(String))
+    expect(createConnectCheckout).toHaveBeenNthCalledWith(2, 8, 10, expect.any(String))
+  })
+
+  it('起票が 404 PAYMENT_001 のみ（単独）→ 対象外メッセージを表示（CMP-261202-0850）', async () => {
+    createConnectCheckout.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'PAYMENT_001' } } })
+    const wrapper = await mountPage()
+    const vm = wrapper.vm as unknown as PageVm
+    vm.selected = new Set(['10:7'])
+    vm.confirmCheckout()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(createConnectCheckout).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('This fee could not be found, or it is not available to you')
   })
@@ -104,10 +118,12 @@ describe('me/guardianship/bulk-payment', () => {
     createConnectCheckout.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'MEMBERSHIP_BILLING_001' } } })
     const wrapper = await mountPage()
     const vm = wrapper.vm as unknown as PageVm
-    vm.selected = new Set(['10:7'])
+    vm.selected = new Set(['10:7', '10:8'])
     vm.confirmCheckout()
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
+    // 権原なし（払い手×受益者の欠落）は従来どおり一括を停止し、後続を起票しない。
+    expect(createConnectCheckout).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('You are not authorized to pay for this member')
   })
 

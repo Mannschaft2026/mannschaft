@@ -17,7 +17,8 @@ const localesDir = resolve(here, '../../../app/locales')
 const NEW_KEYS = [
   'payment.membership.subscribe.itemUnavailable',
   'payment.membership.subscribe.errorPayerNotAuthorized',
-  'payment.membership.subscribe.backToScope',
+  'payment.membership.subscribe.backToDashboard',
+  'payment.membership.subscribe.retry',
   'payment.guardianBulkPayment.itemUnavailable',
   'payment.guardianBulkPayment.payerNotAuthorized',
 ] as const
