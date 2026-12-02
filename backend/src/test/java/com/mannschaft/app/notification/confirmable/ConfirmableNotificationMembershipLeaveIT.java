@@ -202,6 +202,52 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         assertThat(recipients).as("脱退者には届かない").doesNotContain(leaver);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Kind.class)
+    @DisplayName("AC1-11: 取り消し・期限切れの確認通知も、脱退前は 200、脱退後は不在と同じ 404。所属し続ける人は 200 のまま")
+    void 取り消しと期限切れも脱退後は404(Kind kind) throws Exception {
+        Long scopeId = insertScope(kind);
+        Long leaver = insertUser("leave-past-" + kind.name().toLowerCase());
+        Long stayer = insertUser("stay-past-" + kind.name().toLowerCase());
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, kind.membershipScope, scopeId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, kind.membershipScope, scopeId, RoleKind.MEMBER);
+        });
+        List<Long> past = tx.execute(s -> {
+            Long cancelled = deliverWithStatus(kind, scopeId, leaver, stayer, ConfirmableNotificationStatus.CANCELLED);
+            Long expired = deliverWithStatus(kind, scopeId, leaver, stayer, ConfirmableNotificationStatus.EXPIRED);
+            return List.of(cancelled, expired);
+        });
+
+        for (Long id : past) {
+            MvcResult before = perform(leaver, get(BASE + id));
+            assertThat(before.getResponse().getStatus()).as("脱退前は 200: " + body(before)).isEqualTo(200);
+        }
+
+        assertThat(membershipService.leaveByUserAndScope(
+                leaver, kind.membershipScope, scopeId, LeaveReason.SELF, null)).isTrue();
+
+        MvcResult missing = perform(leaver, get(BASE + MISSING_ID));
+        for (Long id : past) {
+            MvcResult after = perform(leaver, get(BASE + id));
+            assertThat(after.getResponse().getStatus()).as("脱退後は 404: " + body(after)).isEqualTo(404);
+            assertThat(json(after).path("error").path("code").asText())
+                    .isEqualTo(ConfirmableNotificationErrorCode.NOT_FOUND.getCode())
+                    .isEqualTo(json(missing).path("error").path("code").asText());
+            assertThat(json(after).path("error").path("message").asText())
+                    .isEqualTo(json(missing).path("error").path("message").asText());
+
+            MvcResult stayerView = perform(stayer, get(BASE + id));
+            assertThat(stayerView.getResponse().getStatus()).as("所属し続ける人は 200: " + body(stayerView))
+                    .isEqualTo(200);
+            // 受信者行・確認の記録は書き換えない（取り消し・期限切れの通知の受信者行は除外しない）。
+            assertThat(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM confirmable_notification_recipients "
+                            + "WHERE confirmable_notification_id = ? AND user_id = ? AND excluded_at IS NULL",
+                    Integer.class, id, leaver)).isEqualTo(1);
+        }
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
@@ -241,6 +287,16 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         Long leaverRow = bellRow(kind, scopeId, leaver, parent.getId());
         Long stayerRow = bellRow(kind, scopeId, stayer, parent.getId());
         return new Delivered(parent.getId(), leaverRecipient.getId(), leaverRow, stayerRow);
+    }
+
+    /** 指定状態の親と、2 人分の受信者行を置く。 */
+    private Long deliverWithStatus(Kind kind, Long scopeId, Long leaver, Long stayer,
+            ConfirmableNotificationStatus status) {
+        ConfirmableNotificationEntity parent = parent(kind, scopeId, null);
+        parent = notificationRepository.save(parent.toBuilder().status(status).build());
+        recipient(parent, leaver);
+        recipient(parent, stayer);
+        return parent.getId();
     }
 
     private ConfirmableNotificationRecipientEntity recipient(ConfirmableNotificationEntity parent, Long user) {

@@ -553,6 +553,24 @@ public class MembershipService {
     }
 
     /**
+     * CMP-261002-1602: 指定スコープを脱退し、今は所属していないか（脱退した履歴があり、現役の所属が無い）。
+     *
+     * <p>確認通知の受信者本人向け 1 件取得（notification ドメインの {@code MyConfirmableNotificationReader}）が、
+     * 脱退した人に旧所属スコープの確認通知を見せないために使う。一度も所属していない人（例: 組織から配下全体へ
+     * 送られた通知を、配下チームの所属で受け取った人）は false（脱退者ではない）。{@code boolean} のみを返し、
+     * Entity を漏らさない（D-3/D-5 準拠の公開窓口）。</p>
+     *
+     * @param userId    対象ユーザー ID
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     * @return 脱退済みで現役の所属が無ければ true
+     */
+    public boolean hasLeftScope(Long userId, ScopeType scopeType, Long scopeId) {
+        List<MembershipEntity> history = membershipRepository.findHistoryByUserAndScope(userId, scopeType, scopeId);
+        return !history.isEmpty() && history.stream().noneMatch(MembershipEntity::isActive);
+    }
+
+    /**
      * 指定スコープのアクティブなサポーター（{@code role_kind = SUPPORTER} かつ {@code left_at IS NULL}）の人数を返す。
      *
      * <p>CMP-261004-1942: 組織詳細のヘッダ表示（{@code social.supporterCount}）用の集計窓口。
