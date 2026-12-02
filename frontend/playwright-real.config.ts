@@ -58,6 +58,8 @@ export default defineConfig({
         '**/real/cmp-261116-0726-*.real.spec.ts',
         // 専用設定 playwright-cmp0900.config.ts でのみ実行（BE 8081 / FE 3001・自前で作った前提データの後始末あり）
         '**/real/cmp-261118-0900-*.real.spec.ts',
+        // CMP-260930-2346 は専用DBを明示する専用設定でのみ実行する（共有DBへの混在を防ぐ）。
+        '**/real/cmp-260930-2346-attendance-start.real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
         '**/real/action-memo-team-post-split.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
