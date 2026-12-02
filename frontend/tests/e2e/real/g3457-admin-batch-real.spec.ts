@@ -5,6 +5,7 @@ import {
   buildBatchWorld,
   failureNotificationId,
   insertLegacyCompletedFixture,
+  insertOrdinaryNotificationFixture,
   installDeterministicFailureFixture,
   notificationExists,
   notificationPriority,
@@ -13,6 +14,8 @@ import {
   removeDeterministicFailureFixture,
   requireDedicatedBatchWorld,
   unreadCount,
+  unreadCountFromApi,
+  waitlistCleanupLockReleased,
   type BatchWorld,
 } from './helpers/cmp-260910-1608-batch-world'
 
@@ -56,7 +59,7 @@ test('ADM-G7-1: SYSTEM_ADMIN の成功実行は管理画面の履歴 SUCCESS に
   const name = 'reservation-waitlist-cleanup'
   const page = await pageOf(browser, world.sysAdmin)
   await openBatches(page)
-  const beforeUnread = unreadCount(world.sysAdmin.id)
+  const beforeUnread = await unreadCountFromApi(world.sysAdmin)
   const beforeCompleted = Number(
     (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${name}/status`)).body.data
       .lastJobLog?.id ?? 0,
@@ -84,7 +87,9 @@ test('ADM-G7-1: SYSTEM_ADMIN の成功実行は管理画面の履歴 SUCCESS に
   expect((await detail).status(), '詳細は status/latest log を読む').toBe(200)
   await expect(page.getByRole('dialog')).toContainText('成功')
   await expect(page.getByRole('dialog')).toContainText(name)
-  expect(unreadCount(world.sysAdmin.id), '成功で未読業務通知を増やさない').toBe(beforeUnread)
+  expect(await unreadCountFromApi(world.sysAdmin), '成功で未読業務通知を増やさない').toBe(
+    beforeUnread,
+  )
   const latest = Number(
     (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${name}/status`)).body.data
       .lastJobLog.id,
@@ -98,9 +103,10 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
   browser,
 }) => {
   const endpoint = 'reservation-waitlist-cleanup'
-  const beforeUnread = unreadCount(world.sysAdmin.id)
+  const beforeUnread = await unreadCountFromApi(world.sysAdmin)
   const page = await pageOf(browser, world.sysAdmin)
   await openBatches(page)
+  await expect.poll(waitlistCleanupLockReleased, { timeout: 60_000 }).toBe(true)
   const fixture = installDeterministicFailureFixture(world)
   try {
     const trigger = page.waitForResponse(
@@ -140,7 +146,7 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
     await expect(page.getByRole('dialog')).toContainText('失敗')
     await gotoAndHydrate(page, '/notifications')
     await expect(page.getByText(`バッチ失敗: ${endpoint}`)).toBeVisible()
-    expect(unreadCount(world.sysAdmin.id), 'onFailed の HIGH 通知は未読として増える').toBe(
+    expect(await unreadCountFromApi(world.sysAdmin), 'onFailed の HIGH 通知は未読として増える').toBe(
       beforeUnread + 1,
     )
   } finally {
@@ -155,22 +161,26 @@ test('ADM-G7-3: 成功通知だけを CLI 退避し、画面と未読数から�
     world.sysAdmin.id,
     `cmp-260910-archive-${Date.now().toString(36)}`,
   )
+  const ordinary = insertOrdinaryNotificationFixture(world.sysAdmin.id)
   const page = await pageOf(browser, world.sysAdmin)
-  const before = unreadCount(world.sysAdmin.id)
+  const before = await unreadCountFromApi(world.sysAdmin)
   expect(actualFailureNotificationId, '前ケースの実配送失敗通知').toBeGreaterThan(0)
   await gotoAndHydrate(page, '/notifications')
   await expect(page.getByText(completed.title)).toBeVisible()
   await expect(page.getByText(actualFailureTitle)).toBeVisible()
+  await expect(page.getByText(ordinary.title)).toBeVisible()
   archiveCompletedThrough(completed.id)
   expect(notificationExists(completed.id), '成功通知本体は退避済み').toBe(false)
   expect(
     notificationExists(actualFailureNotificationId),
     '実配送された HIGH 失敗通知はCLI対象外',
   ).toBe(true)
+  expect(notificationExists(ordinary.id), '通常通知はCLI対象外').toBe(true)
   await gotoAndHydrate(page, '/notifications')
   await expect(page.getByText(completed.title)).toHaveCount(0)
   await expect(page.getByText(actualFailureTitle)).toBeVisible()
-  expect(unreadCount(world.sysAdmin.id), '成功通知1件分だけ未読が減る').toBe(before - 1)
+  await expect(page.getByText(ordinary.title)).toBeVisible()
+  expect(await unreadCountFromApi(world.sysAdmin), '成功通知1件分だけ未読が減る').toBe(before - 1)
 })
 
 test('ADM-G7-4: 一般 MEMBER と別組織 ADMIN は system-admin の画面・APIとも拒否される', async ({
@@ -180,6 +190,12 @@ test('ADM-G7-4: 一般 MEMBER と別組織 ADMIN は system-admin の画面・AP
     const page = await pageOf(browser, actor)
     const status = await apiAs(actor, 'GET', '/api/v1/system-admin/batch')
     expect(status.status, `${actor.label} の system-admin API`).toBe(403)
+    const trigger = await apiAs(
+      actor,
+      'POST',
+      '/api/v1/system-admin/batch/reservation-waitlist-cleanup/trigger?sync=true',
+    )
+    expect([401, 403, 404], `${actor.label} の直接POST拒否`).toContain(trigger.status)
     await gotoAndHydrate(page, '/system-admin/batches')
     await expect(
       page.locator('[data-test="batch-table"]'),
