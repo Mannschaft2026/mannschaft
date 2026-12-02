@@ -509,8 +509,13 @@ async function onConfirmAutoAssignWithNote(_note: string | undefined): Promise<v
   const run = pendingRun.value
   if (!run) return
   const assignmentIds = (run.assignments ?? []).map((a) => a.id)
-  await confirmAutoAssign(run.id, assignmentIds, scheduleVersion.value)
-  // スロット情報を再取得
+  try {
+    await confirmAutoAssign(run.id, assignmentIds, scheduleVersion.value)
+  } catch (e) {
+    // 確定で時間の重なり（SHIFT_042）・版競合になり得る。握りつぶさず、割当操作と同じ作法で通知する
+    notifyAssignmentError(e, 'shift-board:confirm-auto-assign')
+  }
+  // スロット情報を再取得（失敗時も、手元の盤面を最新にして次の操作に備える）
   await loadSlots()
 }
 
