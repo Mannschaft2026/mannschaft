@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { useNuxtApp } from '#imports'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '~/stores/useAuthStore'
 import FileShareLinkDialog from '~/components/filesharing/FileShareLinkDialog.vue'
@@ -68,9 +70,11 @@ async function withSystemTz<T>(tz: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  // 訳文を ja で照合する（テスト環境のブラウザ言語検出に依存させない）
+  await useNuxtApp().$i18n.setLocale('ja')
   mockGetFileLinks.mockResolvedValue({ data: [] })
 })
 
@@ -123,5 +127,151 @@ describe('FileShareLinkDialog.vue', () => {
       const bodyArg = mockCreateFileLink.mock.calls[0]?.[1] as Record<string, unknown>
       expect(bodyArg.expiresAt).toBe('2026-06-10T15:00:00-07:00')
     })
+  })
+
+  it('FSL-003: 発行応答の平文は SecretIssuedDialog に1回だけ渡り、一覧の再取得には token が含まれない（CMP-260826-1457）', async () => {
+    const plaintext = 'A'.repeat(43)
+    mockCreateFileLink.mockResolvedValueOnce({ data: { id: 7, fileId: 42, token: plaintext } })
+    mockGetFileLinks.mockResolvedValue({
+      data: [{
+        id: 7, fileId: 42, downloadAllowed: false, hasPassword: false, active: true,
+        accessCount: 3, expiresAt: '2099-01-01T00:00:00+09:00', lastAccessedAt: null,
+        createdAt: '2026-05-01T00:00:00+09:00',
+      }],
+    })
+    const wrapper = await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    const vm = wrapper.vm as unknown as {
+      expiresAt: Date | null
+      onCreate: () => Promise<void>
+      issuedUrl: string
+      showIssuedDialog: boolean
+      onIssuedVisibleChange: (open: boolean) => void
+    }
+    vm.expiresAt = new Date(2026, 5, 10, 15, 0, 0)
+    await wrapper.vm.$nextTick()
+    await vm.onCreate()
+
+    expect(vm.showIssuedDialog).toBe(true)
+    expect(vm.issuedUrl).toBe(`${window.location.origin}/shared/${plaintext}`)
+
+    // 閉じたら平文はメモリから消える
+    vm.onIssuedVisibleChange(false)
+    expect(vm.issuedUrl).toBe('')
+
+    // 一覧には URL・コピーを出さず、再発行・削除だけがある
+    // 一覧のダイアログ本体（発行直後ダイアログとは別）には平文がどこにも出ない
+    const listDialog = document.body.querySelector('[data-testid="file-share-link-dialog"]')
+    expect(listDialog).not.toBeNull()
+    expect(listDialog!.innerHTML).not.toContain(plaintext)
+    expect(document.body.querySelector('[data-testid="share-link-reissue-7"]')).not.toBeNull()
+  })
+
+  it('FSL-004: 再発行は新リンクの発行に成功した後で旧リンクを削除する', async () => {
+    mockCreateFileLink.mockResolvedValueOnce({ data: { id: 8, fileId: 42, token: 'B'.repeat(43) } })
+    mockDeleteFileLink.mockResolvedValueOnce(undefined)
+    const wrapper = await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    const vm = wrapper.vm as unknown as {
+      expiresAt: Date | null
+      onCreate: () => Promise<void>
+      onReissue: (link: { id: number, downloadAllowed: boolean, expiresAt: string | null }) => void
+    }
+    vm.onReissue({ id: 7, downloadAllowed: true, expiresAt: null })
+    vm.expiresAt = new Date(2026, 5, 10, 15, 0, 0)
+    await wrapper.vm.$nextTick()
+    await vm.onCreate()
+
+    expect(mockCreateFileLink).toHaveBeenCalledTimes(1)
+    expect((mockCreateFileLink.mock.calls[0]?.[1] as Record<string, unknown>).downloadAllowed).toBe(true)
+    expect(mockDeleteFileLink).toHaveBeenCalledWith(42, 7)
+    expect(mockCreateFileLink.mock.invocationCallOrder[0]).toBeLessThan(mockDeleteFileLink.mock.invocationCallOrder[0]!)
+  })
+
+  it('FSL-005: 新リンクの発行に失敗したときは旧リンクを削除しない', async () => {
+    mockCreateFileLink.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    const vm = wrapper.vm as unknown as {
+      expiresAt: Date | null
+      onCreate: () => Promise<void>
+      onReissue: (link: { id: number, downloadAllowed: boolean, expiresAt: string | null }) => void
+    }
+    vm.onReissue({ id: 7, downloadAllowed: false, expiresAt: null })
+    vm.expiresAt = new Date(2026, 5, 10, 15, 0, 0)
+    await wrapper.vm.$nextTick()
+    await vm.onCreate()
+
+    expect(mockDeleteFileLink).not.toHaveBeenCalled()
+  })
+
+  it('FSL-006: 旧リンクの削除に失敗したら、成功トーストに続けて専用のエラー文言を出す', async () => {
+    mockCreateFileLink.mockResolvedValueOnce({ data: { id: 8, fileId: 42, token: 'C'.repeat(43) } })
+    mockDeleteFileLink.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    const vm = wrapper.vm as unknown as {
+      expiresAt: Date | null
+      onCreate: () => Promise<void>
+      onReissue: (link: { id: number, downloadAllowed: boolean, expiresAt: string | null }) => void
+    }
+    vm.onReissue({ id: 7, downloadAllowed: false, expiresAt: null })
+    vm.expiresAt = new Date(2026, 5, 10, 15, 0, 0)
+    await wrapper.vm.$nextTick()
+    await vm.onCreate()
+
+    // 生キーではなく ja の訳文で出す（ALIC-1: 以前はロケールにファイル名ラッパが無く生キーが渡っていた）
+    expect(mockShowError).toHaveBeenCalledWith('新しいリンクは発行済みですが、旧リンクの削除に失敗しました。一覧から旧リンクを手動で削除してください。')
+    expect(mockShowError).not.toHaveBeenCalledWith('失効に失敗しました')
+    expect(mockShowError).not.toHaveBeenCalledWith(expect.stringContaining('file_sharing.'))
+  })
+
+  it('FSL-007: 再発行で旧期限が過去なら、期限欄を空にせず7日後前後を入れる', async () => {
+    const wrapper = await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    const vm = wrapper.vm as unknown as {
+      expiresAt: Date | null
+      onReissue: (link: { id: number, downloadAllowed: boolean, expiresAt: string | null }) => void
+    }
+    vm.onReissue({ id: 7, downloadAllowed: false, expiresAt: '2020-01-01T00:00:00+09:00' })
+    expect(vm.expiresAt).not.toBeNull()
+    const days = (vm.expiresAt!.getTime() - Date.now()) / 86_400_000
+    expect(days).toBeGreaterThan(6.9)
+    expect(days).toBeLessThan(7.1)
+  })
+
+  it('FSL-008: 最初から開いた状態でマウントされても（FileBrowser の初回「公開リンク」押下）一覧を1回読み込む', async () => {
+    // FileBrowser.vue は activeFile と showShareDialog を同じティックで立てるため、
+    // v-if="activeFile" のダイアログは visible=true のままマウントされる（false→true の変化が無い）。
+    mockGetFileLinks.mockResolvedValue({
+      data: [{
+        id: 9, fileId: 42, downloadAllowed: true, hasPassword: false, active: true,
+        accessCount: 0, expiresAt: '2099-01-01T00:00:00+09:00', lastAccessedAt: null,
+        createdAt: '2026-05-01T00:00:00+09:00',
+      }],
+    })
+    await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    await flushPromises()
+    expect(mockGetFileLinks).toHaveBeenCalledTimes(1)
+    expect(mockGetFileLinks).toHaveBeenCalledWith(42)
+    expect(document.body.querySelector('[data-testid="share-link-reissue-9"]')).not.toBeNull()
+  })
+
+  it('FSL-009: ダイアログの見出し・説明は ja の訳文で出て、file_sharing.* の生キーが残らない（ALIC-1）', async () => {
+    await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    await flushPromises()
+    const dialog = document.body.querySelector('[data-testid="file-share-link-dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.textContent).toContain('公開リンク')
+    expect(dialog!.innerHTML).not.toContain('file_sharing.')
   })
 })
