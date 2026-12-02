@@ -43,8 +43,10 @@
         "categoryRequired": "費目IDを入力してください",
         "periodStartRequired": "開始日を入力してください",
         "periodEndRequired": "終了日を入力してください",
-        "periodEndBeforeStart": "終了日は開始日以降にしてください"
+        "periodEndBeforeStart": "終了日は開始日以降にしてください",
+        "optionsLoading": "候補を読み込んでいます", "optionsError": "候補の取得に失敗しました", "retryOptions": "再試行", "organizationScope": "組織全体", "projectScope": "プロジェクトの範囲", "organizationProjects": "組織のプロジェクト", "teamProjects": "選択チームのプロジェクト", "selectPlaceholder": "選択してください", "noProject": "プロジェクトなし", "previousPage": "前へ", "nextPage": "次へ", "optionsRequired": "必須候補を選択してください", "noFiscalYears": "選択できる会計年度がありません", "noCategories": "この年度に選択できる費目がありません", "noProjects": "条件に一致するプロジェクトがありません"
       },
+      "categoryType": { "INCOME": "収入", "EXPENSE": "支出" }, "optionStatus": { "ACTIVE": "進行中", "COMPLETED": "完了", "ARCHIVED": "アーカイブ" }, "fiscalYearStatus": { "OPEN": "開始", "CLOSED": "締め済み" },
       "empty": "割当が登録されていません",
       "loadError": "割当一覧の取得に失敗しました",
       "createSuccess": "割当を作成しました",
@@ -90,6 +92,10 @@
       "acknowledgeConfirm": "この警告 (ID: {id}) を承認します。よろしいですか？",
       "acknowledgeSuccess": "警告を承認しました",
       "acknowledgeError": "警告の承認に失敗しました",
+      "alreadyAcknowledgedHeader": "確認済みの警告",
+      "alreadyAcknowledgedConfirm": "{name}さんが{time}に確認済みです。上書きしますか？",
+      "unknownAcknowledger": "別の管理者",
+      "overwrite": "上書きする",
       "loadError": "警告一覧の取得に失敗しました",
       "empty": "警告はありません"
     },
@@ -132,10 +138,12 @@
       "button": "月次締め実行",
       "yearMonth": "対象月",
       "yearMonthHint": "YYYY-MM 形式（例: 2026-04）",
+      "invalidFormat": "YYYY-MM 形式（例: 2026-10）で入力してください",
       "confirm": "{month} 分のシフト予算を確定します。よろしいですか？",
       "execute": "実行",
       "success": "月次締め完了: {month}（消化レコード {count} 件を確定）",
       "alreadyClosed": "該当月は既に締め済みです",
+      "notEnded": "{month} はまだ終わっていないため締められません。月末を過ぎた月のみ締められます",
       "error": "月次締めに失敗しました"
     },
     "failedEvent": {

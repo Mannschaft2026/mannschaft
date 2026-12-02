@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1601",
+  "scope": "app",
+  "implementation": {
+    "pr": 5019,
+    "sha": "7db7f99bcbcabddf80e9bab1cde3506cb2d64344"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "作成ダイアログの四項目を名前付き候補から選択し、年度の期間・状態、費目の階層を表示する。",
+      "tests": [
+        {
+          "name": "作成権限を持つ利用者は四種類の候補を取得できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        },
+        {
+          "name": "年度は期間状態を含み現在組織だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        },
+        {
+          "name": "費目は選択年度の全階層と種別",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        },
+        {
+          "name": "ALLOC-07 委譲された作成者が候補を選択する",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "年度と組織の変更で旧候補を破棄し、必須候補のない作成を防ぐ。任意指定をnullで保存できる。",
+      "tests": [
+        {
+          "name": "年度を切り替えたときの候補取得と旧応答の破棄",
+          "evidence": "frontend/app/components/shift-budget/AllocationFormModal.spec.ts"
+        },
+        {
+          "name": "ALLOC-01 必須未選択は保存不可",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        },
+        {
+          "name": "ALLOC-04 通常割当を作成して一覧へ反映",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "選択値を既存の作成APIへ送信し、既存の保存エラーと編集を維持する。",
+      "tests": [
+        {
+          "name": "ALLOC-03 項目エラー400",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        },
+        {
+          "name": "ALLOC-05 重複409",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        },
+        {
+          "name": "ALLOC-06 金額の更新と備考の維持",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        },
+        {
+          "name": "ALLOC-07 同日・0円・プロジェクトのIDを保存",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "管理者と委譲されたMEMBERが作成でき、閲覧専用や非所属の利用者へ作成導線を出さない。権限不足と取得失敗と空候補を区別する。",
+      "tests": [
+        {
+          "name": "割当作成候補の権限・機能フラグ契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        },
+        {
+          "name": "取得失敗の再試行と権限エラー後の選択解除",
+          "evidence": "frontend/app/components/shift-budget/AllocationFormModal.spec.ts"
+        },
+        {
+          "name": "ALLOC-07 / ALLOC-08 / ALLOC-09 ロール別の画面確認",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "現在の有効な組織の年度・費目と加盟チームに絞り、通常の閲覧範囲内のプロジェクトを返す。",
+      "tests": [
+        {
+          "name": "別組織年度・削除組織の候補を返さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        },
+        {
+          "name": "現在組織の加盟チームだけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        },
+        {
+          "name": "プロジェクトは選択チームだけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "プロジェクトの状態を切り替え、20件を超える候補にもページ送りで到達できる。",
+      "tests": [
+        {
+          "name": "21件ある場合の候補ページング",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationOptionsContractIT.java"
+        },
+        {
+          "name": "完了済みプロジェクトの21件目を選択して作成",
+          "evidence": "docs/evidence/CMP-260910-1601-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46552143941
+    },
+    {
+      "runId": 46552143939
+    },
+    {
+      "runId": 46552144066
+    },
+    {
+      "runId": 46552143958
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5019"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1601-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1601-verification.md"
+    }
+  },
+  "regressions": []
+}

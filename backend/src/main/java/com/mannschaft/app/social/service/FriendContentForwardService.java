@@ -3,6 +3,7 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.effortrecord.EffortErrorCode;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.ForwardRequest;
@@ -82,6 +83,7 @@ public class FriendContentForwardService {
     private final TeamFriendRepository teamFriendRepository;
     private final TeamService teamService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
     private final TimelineFriendForwardPostService timelineFriendForwardPostService;
 
@@ -107,7 +109,7 @@ public class FriendContentForwardService {
         //    投稿のチームに所属する（投稿が見えている）操作者に限って判定するため、見えない者には
         //    努力由来かどうかを漏らさない（既存の 403 SOCIAL_105 / 404 SOCIAL_122 のまま）。
         Optional<Long> effortTeamId = timelineFriendForwardPostService.findEffortSourceTeamId(sourcePostId);
-        if (effortTeamId.isPresent() && accessControlService.isMember(userId, effortTeamId.get(), SCOPE_TEAM)) {
+        if (effortTeamId.isPresent() && scopeContentAccessGate.canAccessScopeContent(userId, effortTeamId.get(), SCOPE_TEAM)) {
             throw new BusinessException(EffortErrorCode.EFFORT_003);
         }
 

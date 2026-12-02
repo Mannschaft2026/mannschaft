@@ -33,8 +33,10 @@
         "categoryRequired": "Introduzca el ID de la categoría",
         "periodStartRequired": "Introduzca la fecha de inicio",
         "periodEndRequired": "Introduzca la fecha de fin",
-        "periodEndBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio"
+        "periodEndBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio",
+        "optionsLoading": "Cargando opciones", "optionsError": "No se pudieron cargar las opciones", "retryOptions": "Reintentar", "organizationScope": "Toda la organización", "projectScope": "Ámbito del proyecto", "organizationProjects": "Proyectos de la organización", "teamProjects": "Proyectos del equipo seleccionado", "selectPlaceholder": "Seleccionar", "noProject": "Sin proyecto", "previousPage": "Anterior", "nextPage": "Siguiente", "optionsRequired": "Seleccione las opciones obligatorias", "noFiscalYears": "No hay ejercicios fiscales disponibles", "noCategories": "No hay categorías para este ejercicio", "noProjects": "No hay proyectos que coincidan"
       },
+      "categoryType": { "INCOME": "Ingresos", "EXPENSE": "Gastos" }, "optionStatus": { "ACTIVE": "Activo", "COMPLETED": "Completado", "ARCHIVED": "Archivado" }, "fiscalYearStatus": { "OPEN": "Abierto", "CLOSED": "Cerrado" },
       "empty": "No hay asignaciones registradas",
       "loadError": "Error al cargar las asignaciones",
       "createSuccess": "Asignación creada",
@@ -74,6 +76,10 @@
       "acknowledgeConfirm": "Reconocer esta alerta (ID: {id}). ¿Está seguro?",
       "acknowledgeSuccess": "Alerta reconocida",
       "acknowledgeError": "Error al reconocer la alerta",
+      "alreadyAcknowledgedHeader": "Alerta ya reconocida",
+      "alreadyAcknowledgedConfirm": "{name} ya reconoció esta alerta el {time}. ¿Desea sobrescribirlo?",
+      "unknownAcknowledger": "Otro administrador",
+      "overwrite": "Sobrescribir",
       "loadError": "Error al cargar la lista de alertas",
       "empty": "Sin alertas"
     },
@@ -116,9 +122,11 @@
       "confirm": "Se confirmará el presupuesto de turnos de {month}. ¿Desea continuar?",
       "success": "Cierre mensual completado: {month} ({count} registros de consumo confirmados)",
       "alreadyClosed": "Este mes ya ha sido cerrado",
+      "notEnded": "{month} aún no ha terminado, por lo que no se puede cerrar. Solo se pueden cerrar los meses ya finalizados.",
       "title": "Cierre mensual",
       "yearMonth": "Mes objetivo",
       "yearMonthHint": "Formato YYYY-MM (ej.: 2026-04)",
+      "invalidFormat": "Introduce el mes en formato YYYY-MM (p. ej., 2026-10)",
       "execute": "Ejecutar",
       "error": "Error en el cierre mensual"
     },

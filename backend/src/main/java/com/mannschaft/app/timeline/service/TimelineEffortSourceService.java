@@ -11,14 +11,16 @@ import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * F06.4.1 努力由来の TEAM タイムライン投稿の内部 Service（データ設計 §7。外部 Controller へ公開しない）。
@@ -102,9 +104,8 @@ public class TimelineEffortSourceService {
         if (wasRevoked) {
             // 取消で論理削除した同じ投稿を戻す（再共有でも投稿を増やさない）。@SQLRestriction を通らない native 更新。
             entityManager.createNativeQuery("UPDATE timeline_posts SET deleted_at = NULL, status = 'PUBLISHED', "
-                            + "updated_at = ?1 WHERE id = ?2")
-                    .setParameter(1, LocalDateTime.now())
-                    .setParameter(2, row.getTimelinePostId())
+                            + "updated_at = UTC_TIMESTAMP(6) WHERE id = ?1")
+                    .setParameter(1, row.getTimelinePostId())
                     .executeUpdate();
         }
         return UpsertResult.APPLIED;
@@ -137,14 +138,56 @@ public class TimelineEffortSourceService {
         return true;
     }
 
-    /** 投稿が努力由来ならその share UUID（通報による非表示を effort の MODERATED へ寄せるため）。 */
-    @Transactional(readOnly = true)
+    /**
+     * 投稿が努力由来ならその share UUID（通報による非表示を effort の MODERATED へ寄せるため）。非表示の commit 直後の
+     * 非同期の後処理が、この結果で共有を MODERATED（終端）にするかを決める（再送は無い）。複製の遅れで対応行を見落とすと
+     * 共有が MODERATED にならないため、PRIMARY の独立 TX で読む（readOnly=false は ReplicaRoutingAspect の PRIMARY 経路
+     * 選択用。DML は行わない）。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = false)
     public Optional<UUID> findShareUuidByPostId(Long postId) {
         return sources.findByTimelinePostId(postId).map(TimelineEffortSourceEntity::getShareUuid);
     }
 
-    /** 投稿 ID 集合のうち努力由来のものの post ID → share UUID（1 回の照会）。 */
+    /**
+     * share UUID の集合のうち、対応行が未失効で対応投稿が公開中（非表示・削除でない）のものの share UUID → post ID
+     * （1 回の照会）。effort の F00 が投稿の非表示・削除状態を判定に含めるために読む（データ設計 §7.2）。
+     */
     @Transactional(readOnly = true)
+    public Map<UUID, Long> findLivePostIdsByShareUuids(Collection<UUID> shareUuids) {
+        Map<UUID, Long> result = new HashMap<>();
+        if (shareUuids == null || shareUuids.isEmpty()) {
+            return result;
+        }
+        sources.findLiveByShareUuidIn(shareUuids).forEach(s -> result.put(s.getShareUuid(), s.getTimelinePostId()));
+        return result;
+    }
+
+    /**
+     * share UUID の集合のうち、対応行がまだ失効していないもの（effort の保守が後処理の残りを判定する。1 回の照会）。
+     * 保守はこの結果で失効の後処理を再実行する行を選ぶため、PRIMARY の独立 TX で読む（readOnly=false は
+     * ReplicaRoutingAspect の PRIMARY 経路選択用。DML は行わない）。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = false)
+    public Set<UUID> findUnrevokedShareUuids(Collection<UUID> shareUuids) {
+        if (shareUuids == null || shareUuids.isEmpty()) {
+            return Set.of();
+        }
+        return sources.findByShareUuidInAndIsRevokedFalse(shareUuids).stream()
+                .map(TimelineEffortSourceEntity::getShareUuid)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * 投稿 ID 集合のうち努力由来のものの post ID → share UUID（1 回の照会）。
+     *
+     * <p>タイムラインの読み取りガード（{@link TimelineEffortReadGuard}）は、この結果に載らない投稿を通常の投稿として
+     * F00・hydrate・匿名化を通さずに返す（不在を公開可否の判断に使う）。投稿本体は PRIMARY から読まれるため、対応行を
+     * レプリカから読むと複製の遅れで努力由来の投稿（owner 未 ack の PENDING など）を通常の投稿と取り違えて投稿者情報付きで
+     * 返してしまう。そのため PRIMARY の独立 TX で読む（readOnly=false は ReplicaRoutingAspect の PRIMARY 経路選択用。
+     * DML は行わない）。照会の障害は呼出元のガードが 503 EFFORT_004 へ変換する。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = false)
     public Map<Long, UUID> findShareUuidsByPostIds(Collection<Long> postIds) {
         Map<Long, UUID> result = new HashMap<>();
         if (postIds == null || postIds.isEmpty()) {

@@ -33,8 +33,10 @@
         "categoryRequired": "Geben Sie die Kategorie-ID ein",
         "periodStartRequired": "Geben Sie ein Startdatum ein",
         "periodEndRequired": "Geben Sie ein Enddatum ein",
-        "periodEndBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen"
+        "periodEndBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen",
+        "optionsLoading": "Optionen werden geladen", "optionsError": "Optionen konnten nicht geladen werden", "retryOptions": "Erneut versuchen", "organizationScope": "Gesamte Organisation", "projectScope": "Projektbereich", "organizationProjects": "Organisationsprojekte", "teamProjects": "Projekte des ausgewählten Teams", "selectPlaceholder": "Auswählen", "noProject": "Kein Projekt", "previousPage": "Zurück", "nextPage": "Weiter", "optionsRequired": "Wählen Sie die erforderlichen Optionen", "noFiscalYears": "Keine Geschäftsjahre verfügbar", "noCategories": "Keine Kategorien für dieses Geschäftsjahr verfügbar", "noProjects": "Keine passenden Projekte"
       },
+      "categoryType": { "INCOME": "Einnahmen", "EXPENSE": "Ausgaben" }, "optionStatus": { "ACTIVE": "Aktiv", "COMPLETED": "Abgeschlossen", "ARCHIVED": "Archiviert" }, "fiscalYearStatus": { "OPEN": "Offen", "CLOSED": "Geschlossen" },
       "empty": "Keine Zuweisungen registriert",
       "loadError": "Zuweisungen konnten nicht geladen werden",
       "createSuccess": "Zuweisung erstellt",
@@ -74,6 +76,10 @@
       "acknowledgeConfirm": "Diese Warnung (ID: {id}) bestätigen. Sind Sie sicher?",
       "acknowledgeSuccess": "Warnung bestätigt",
       "acknowledgeError": "Warnung konnte nicht bestätigt werden",
+      "alreadyAcknowledgedHeader": "Warnung bereits bestätigt",
+      "alreadyAcknowledgedConfirm": "{name} hat diese Warnung bereits am {time} bestätigt. Möchten Sie sie überschreiben?",
+      "unknownAcknowledger": "Ein anderer Administrator",
+      "overwrite": "Überschreiben",
       "loadError": "Warnungsliste konnte nicht geladen werden",
       "empty": "Keine Warnungen"
     },
@@ -116,9 +122,11 @@
       "confirm": "Schichtbudget für {month} wird bestätigt. Möchten Sie fortfahren?",
       "success": "Monatsabschluss abgeschlossen: {month} ({count} Verbrauchseinträge bestätigt)",
       "alreadyClosed": "Dieser Monat wurde bereits abgeschlossen",
+      "notEnded": "{month} ist noch nicht beendet und kann daher nicht abgeschlossen werden. Nur bereits beendete Monate können abgeschlossen werden.",
       "title": "Monatsabschluss",
       "yearMonth": "Zielmonat",
       "yearMonthHint": "Format YYYY-MM (z.B. 2026-04)",
+      "invalidFormat": "Bitte im Format YYYY-MM eingeben (z. B. 2026-10)",
       "execute": "Ausführen",
       "error": "Monatsabschluss fehlgeschlagen"
     },

@@ -12,8 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class NotificationTypeTest {
 
     @Test
-    @DisplayName("通知種別が全て定義されている（既存49種別 + MODULE_EVENT_NOTICE + INVITE_REISSUE_REQUESTED = 51）")
-    void 全51種別が定義() {
+    @DisplayName("既存53種と欠席免除の新2種が定義されている")
+    void 全55種別が定義() {
         // 内訳: 設計書§5 の通知種別（F03.4.5 §6.1 の RESERVATION_WAITLIST_OPENING を含む 25 種別）
         //       ＋ TODO_HANDED_OFF（後付け）＋ F20.3 ベータ特典の BETA_PERK_GRANTED/_REVOKED/_EXTENDED/
         //       _REVIEW_FLAGGED（4 種）＋ F03.4.5 §6.3 の RESERVATION_PENDING_EXPIRED（仮押さえ自動失効）
@@ -25,8 +25,10 @@ class NotificationTypeTest {
         //       ＋ F01.2.1 §6.7 チーム加盟の TEAM_ORG_*（9種）
         //       ＋ L1-M の MODULE_EVENT_NOTICE（1種）
         //       ＋ CMP-261107-1833 招待付き新規登録の保留承認の INVITE_REISSUE_REQUESTED（招待権限者への再発行依頼、1種）
-        //       = 計 51 種別。
-        assertThat(NotificationType.values()).hasSize(51);
+        //       ＋ CMP-261107-1833 PR3 依頼者への INVITE_REISSUED / INVITE_REISSUE_DECLINED（2種）
+        //       ＋ C09 の欠席免除結果と運営反復通知（2種）
+        //       = 計 55 種別。
+        assertThat(NotificationType.values()).hasSize(55);
         assertThat(NotificationType.values())
                 .contains(NotificationType.BETA_PERK_GRANTED, NotificationType.BETA_PERK_REVOKED,
                         NotificationType.BETA_PERK_EXTENDED, NotificationType.BETA_PERK_REVIEW_FLAGGED,
@@ -40,6 +42,8 @@ class NotificationTypeTest {
                         NotificationType.NEW_DEVICE_LOGIN,
                         NotificationType.RECRUITMENT_PENALTY_LIFTED,
                         NotificationType.RECRUITMENT_PENALTY_APPLIED,
+                        NotificationType.RECRUITMENT_WAIVER_RESULT,
+                        NotificationType.RECRUITMENT_WAIVER_REPEAT_ALERT,
                         NotificationType.TEAM_ORG_APPLICATION_RECEIVED,
                         NotificationType.TEAM_ORG_APPLICATION_APPROVED,
                         NotificationType.TEAM_ORG_APPLICATION_REJECTED,
@@ -60,6 +64,18 @@ class NotificationTypeTest {
                 .isEqualTo(NotificationPriority.NORMAL);
         // sourceType は F00 visibility / 受信権の判定キー。予約ドメインの既存種別と揃える。
         assertThat(NotificationType.RESERVATION_PENDING_EXPIRED.getSourceType()).isEqualTo("RESERVATION");
+    }
+
+    @Test
+    @DisplayName("本人結果と運営反復通知は異なるソース種別と優先度を持つ")
+    void 欠席免除通知の種別と優先度() {
+        var result = NotificationType.RECRUITMENT_WAIVER_RESULT;
+        assertThat(result.getSourceType()).isEqualTo("RECRUITMENT_WAIVER_RESULT");
+        assertThat(result.getPriority()).isEqualTo(NotificationPriority.NORMAL);
+
+        var repeat = NotificationType.RECRUITMENT_WAIVER_REPEAT_ALERT;
+        assertThat(repeat.getSourceType()).isEqualTo("RECRUITMENT_WAIVER_REPEAT_ALERT");
+        assertThat(repeat.getPriority()).isEqualTo(NotificationPriority.HIGH);
     }
 
     @Test

@@ -20,6 +20,8 @@
 拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
 既存の管理者認可と公開前の目視確認は維持する。
 
+作成時は現行のシフト管理認可（在籍中の ADMIN または MANAGE_SHIFTS 付き DEPUTY_ADMIN）を先に行い、Facadeから公開窓口`TeamService.findTeamSummary`で未削除チームの存在を1回確認してから書込Serviceへ進む。不在・論理削除済みなら`403 COMMON_002`で作成しない。認可拒否時には親存在照会をしない。ACTIVE/PROVISIONEDやアーカイブの新条件は加えない。親確認後の同時削除保証は別課題1821の範囲とする。
+
 ```
 1. 管理者がシフトスケジュールを作成（DRAFT）
    a. 期間（start_date / end_date）、期間種別（WEEKLY / MONTHLY / CUSTOM）を設定
@@ -267,7 +269,7 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
       （依頼内容に従って人を差し替え・別日へ移動・スロットから外す等）
    b. 作業完了後に「この依頼を受諾した」ボタンで PATCH /review を action=ACCEPTED で呼ぶ
    c. shift_change_requests.status = ACCEPTED, reviewed_by, reviewed_at, admin_note を記録
-   d. 依頼者にプッシュ通知（「変更依頼が受諾されました」）
+   d. 依頼者にプッシュ通知（「変更依頼が承認されました」）
    e. 監査ログ: SHIFT_CHANGE_REQUEST_REVIEWED (ACCEPTED)
 
    ＜REJECTED のケース＞
