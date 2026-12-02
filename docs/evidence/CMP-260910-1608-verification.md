@@ -45,4 +45,3 @@ cd frontend && npx playwright test -c playwright-cmp-260910-1608.config.ts
 既存リンクの修正は後続の CMP-261202-1953 で追跡する。保存済みの旧URLを持つ失敗通知を実際にクリックして該当実行に到達できることを、修正時の回帰試験に含める。調査時の候補 #5141 は新規通知のURLを変える案で、保存済みの旧URLの互換は確認できていない。[後続台帳申告 #5156](https://github.com/Mannschaft2026/mannschaft/pull/5156)
 
 検証は合成データを使った専用環境で実施した。稼働DBでの履歴退避は別途承認の対象。
-
