@@ -28,6 +28,10 @@ import java.util.Optional;
  * 再加入後の配信）は読める。再加入しても、脱退前に届いた通知は見えないまま。受信者行・確認の記録は書き換えない。
  * 受信者本人の確認（{@code POST .../confirm}）も同じ判定を通す。所属の確認は他ドメインへ届くため、
  * tx を持たない本クラスで行う（D-3T）。</p>
+ *
+ * <p><b>上位の組織スコープの確認通知</b>: 親のスコープが ORGANIZATION のときは、上の判定に加えて、受信者行が届いた後に
+ * 宛先の経路（配下の組織・チーム）を抜け、今は宛先になれない（{@link ConfirmableRecipientReachService}。配信と同じ展開）
+ * なら同じ 404 にする（例: 組織の配下のチームにだけいた人が、そのチームを抜けた）。まだ別の経路で宛先になれるなら読める。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -36,6 +40,8 @@ public class MyConfirmableNotificationReader {
     private final ConfirmableNotificationQueryService queryService;
     private final NameResolverService nameResolverService;
     private final MembershipService membershipService;
+    /** CMP-261002-1602: 「今も宛先になれるか」の判定（脱退時の後始末と同じもの）。 */
+    private final ConfirmableRecipientReachService reachService;
 
     /**
      * 受信者本人向けの確認通知 1 件を返す。受信者でない人・除外・不在 ID は同じ 404。
@@ -76,6 +82,34 @@ public class MyConfirmableNotificationReader {
             // 受信者でない場合と同じ 404（同じコード・同じメッセージ）。実在も状態も漏らさない。
             throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
         }
+        if (delivery.scopeType() == ScopeType.ORGANIZATION && isHiddenByLeavingRoute(notificationId, userId,
+                delivery.deliveredAt())) {
+            throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
+        }
+    }
+
+    /**
+     * 組織スコープの確認通知で、届いた後に宛先の経路（配下の組織・チーム）を抜けて、今は宛先になれないかを返す
+     * （CMP-261002-1602 マスター裁定「抜けたら消える」）。
+     *
+     * <p>受信者行が届いた瞬間以降に脱退したスコープ（membership ドメインの {@link MembershipService#findScopesLeftSince}）
+     * のどれかが今もこの確認通知の宛先の経路にあり、かつ今は宛先になれない（{@link ConfirmableRecipientReachService}・
+     * 配信と同じ展開）なら true。まだ別の経路で宛先になれるなら false。状態（ACTIVE・取り消し・期限切れ・完了）は問わない。</p>
+     */
+    private boolean isHiddenByLeavingRoute(Long notificationId, Long userId, Instant deliveredAt) {
+        List<MembershipService.LeftScope> left = membershipService.findScopesLeftSince(userId, deliveredAt);
+        if (left.isEmpty()) {
+            return false;
+        }
+        List<Long> leftOrganizationIds = left.stream()
+                .filter(s -> s.scopeType() == com.mannschaft.app.membership.domain.ScopeType.ORGANIZATION)
+                .map(MembershipService.LeftScope::scopeId)
+                .toList();
+        List<Long> leftTeamIds = left.stream()
+                .filter(s -> s.scopeType() == com.mannschaft.app.membership.domain.ScopeType.TEAM)
+                .map(MembershipService.LeftScope::scopeId)
+                .toList();
+        return reachService.isHiddenByLeaving(notificationId, userId, leftOrganizationIds, leftTeamIds);
     }
 
     /** 所属の概念があるスコープ（TEAM / ORGANIZATION）だけを membership のスコープ種別へ写す。 */

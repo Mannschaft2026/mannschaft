@@ -434,4 +434,18 @@ public interface ConfirmableNotificationRecipientRepository
             @Param("scopeType") ScopeType scopeType,
             @Param("scopeId") Long scopeId,
             @Param("userId") Long userId);
+
+    /**
+     * CMP-261002-1602: 本人が受信者（状態・除外を問わない）になっている、指定スコープ種別・指定スコープ ID 群の
+     * 確認通知の親 ID（昇順）。脱退時に、抜けたスコープを含む上位の組織スコープの確認通知を見直す候補を決めるために使う。
+     * 昇順はロック順序を決定的にするため。
+     */
+    @Query("SELECT DISTINCT n.id FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND n.scopeType = :scopeType AND n.scopeId IN :scopeIds " +
+           "ORDER BY n.id ASC")
+    List<Long> findNotificationIdsForUserInScopes(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeIds") Collection<Long> scopeIds,
+            @Param("userId") Long userId);
 }
