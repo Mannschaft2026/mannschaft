@@ -160,7 +160,7 @@ class AuthRegistrationServiceBirthDateTest {
             // given
             Long userId = 1L;
             String rawToken = "rawToken";
-            given(clock.instant()).willReturn(java.time.Instant.now());
+            given(clock.instant()).willReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
             given(authTokenService.hashToken(rawToken)).willReturn("hashedToken");
             given(emailVerificationTokenRepository.findByTokenHash("hashedToken"))
                     .willReturn(Optional.of(buildVerificationToken(userId)));
@@ -193,7 +193,7 @@ class AuthRegistrationServiceBirthDateTest {
             // given
             Long userId = 1L;
             String rawToken = "rawToken";
-            given(clock.instant()).willReturn(java.time.Instant.now());
+            given(clock.instant()).willReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
             given(authTokenService.hashToken(rawToken)).willReturn("hashedToken");
             given(emailVerificationTokenRepository.findByTokenHash("hashedToken"))
                     .willReturn(Optional.of(buildVerificationToken(userId)));

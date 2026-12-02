@@ -59,6 +59,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **しきい値は国別 `GuardianshipAgePolicy` で解決**（初等教育終了年齢は国で異なるため焼き付けない）。`GuardianshipAgePolicyRegistry.forCountry(child.country_code)` → `policy.resolve(birthDate, clock) → { switchAllowed, stageKey }`。
   - 既定 `JapanGuardianshipAgePolicy`：満12歳に達する年度の3月末まで `switchAllowed=true`（小学生）、翌年度4月から `false`（中学生以降・封印）。
   - 未対応 `country_code` は**安全側フォールバック**（満13歳の誕生日で封印）＋ログ記録（症状を隠さない）。
+  - フォールバックの「満13歳の誕生日」は**子本人の `users.timezone` の暦日**で判定する（未設定・不正は `Asia/Tokyo`。CMP-261122-2356）。
 - `birthDate`・`country_code` から算出。`birthDate` は暗号化保存（既存）、判定は復号値で実行し結果（`switchAllowed`/`stageKey`）のみ扱い生年月日は持ち回らない。
 - **birth_date 復号はバッチ化（是正 2026-06-04）**: 決済/切替の都度に暗号化 `birthDate` を復号するのではなく、**年齢段階判定を @Scheduled バッチで事前算出**（`switchAllowed`/`stageKey` をスナップショット）し、ホットパスでは復号を持ち回らない。境界日（年度末・誕生日）に再計算する（Clock 注入・date-pin テストで CI を塞がない）。バッチ未到達の境界跨ぎは実行時ゲートが二重防御（封印漏れを防ぐ）。
 - **Clock 注入必須**（date-pin テストで CI を塞がぬよう・[[project_f0411_inbox_complete]] の JobQrTokenServiceTest 教訓）。**ポリシーごとに**境界の必須ケースを置く（Clock 固定）：
