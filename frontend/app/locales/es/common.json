@@ -1894,6 +1894,7 @@
     }
   },
   "common": {
+    "timeInputInvalid": "Introduce una hora válida.",
     "dateInputInvalid": "Introduce una fecha válida.",
     "dateTimeInputInvalid": "Introduce una fecha y una hora válidas.",
     "back": "Volver",

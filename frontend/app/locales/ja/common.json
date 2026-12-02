@@ -1894,6 +1894,7 @@
     }
   },
   "common": {
+    "timeInputInvalid": "時刻を正しく入力してください。",
     "dateInputInvalid": "実在する日付を入力してください。",
     "dateTimeInputInvalid": "実在する日付と時刻を入力してください。",
     "back": "戻る",

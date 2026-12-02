@@ -1894,6 +1894,7 @@
     }
   },
   "common": {
+    "timeInputInvalid": "请输入有效的时间。",
     "dateInputInvalid": "请输入有效日期。",
     "dateTimeInputInvalid": "请输入有效日期和时间。",
     "back": "返回",
