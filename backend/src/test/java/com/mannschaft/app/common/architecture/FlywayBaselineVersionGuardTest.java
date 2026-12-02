@@ -3,6 +3,7 @@ package com.mannschaft.app.common.architecture;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -73,6 +75,15 @@ class FlywayBaselineVersionGuardTest {
                     + "（V{major}.{date -u '+%Y%m%d%H%M%S'}__{説明}.sql）。\n違反:\n  ✗ "
                     + String.join("\n  ✗ ", violations));
         }
+    }
+
+    @Test
+    @DisplayName("サブディレクトリに置いた版 ≤ B の V も拾う（Flyway は db/migration を再帰的に読む）")
+    void サブディレクトリのVも検査対象(@TempDir Path tmp) throws IOException {
+        Path sub = Files.createDirectories(tmp.resolve("sub").resolve("deeper"));
+        Files.writeString(sub.resolve("V1.20200101000000__nested.sql"), "SELECT 1;");
+        Files.writeString(tmp.resolve("V2.20200101000000__top.sql"), "SELECT 1;");
+        assertEquals(List.of("V1.20200101000000__nested.sql", "V2.20200101000000__top.sql"), versionedFilesIn(tmp));
     }
 
     @Test
@@ -141,7 +152,11 @@ class FlywayBaselineVersionGuardTest {
     }
 
     private static List<String> versionedFiles() throws IOException {
-        return listNames(MIGRATION_DIR).stream().filter(n -> VERSIONED_NAME.matcher(n).matches()).toList();
+        return versionedFilesIn(MIGRATION_DIR);
+    }
+
+    private static List<String> versionedFilesIn(Path dir) throws IOException {
+        return listNames(dir).stream().filter(n -> VERSIONED_NAME.matcher(n).matches()).toList();
     }
 
     private static Set<String> readManifest(String baselineFile) throws IOException {
@@ -166,7 +181,7 @@ class FlywayBaselineVersionGuardTest {
 
     private static List<String> listNames(Path dir) throws IOException {
         assertTrue(Files.isDirectory(dir), "ディレクトリが無い: " + dir.toAbsolutePath());
-        try (Stream<Path> s = Files.list(dir)) {
+        try (Stream<Path> s = Files.walk(dir)) { // Flyway は再帰的に読むためサブディレクトリも対象
             return s.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).sorted().toList();
         }
     }

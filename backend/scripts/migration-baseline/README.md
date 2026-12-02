@@ -1,6 +1,6 @@
 # migration ベースライン集約: 生成・同値性検証スクリプト
 
-CMP-261201-2347。Flyway の旧 V（約 1260 本）の全適用結果を、Flyway の **baseline migration（`B` プレフィックス）1 本**
+CMP-261201-2347。Flyway の旧 V（約 1260 本）の全適用結果を、Flyway の **baseline migration（`B` プレフィックス。B は積み増し方式で複数本を持てる）**
 `backend/src/main/resources/db/migration-baseline/B{基準版}__baseline.sql` にまとめるための**生成と同値性検証の仕組み**。
 **旧 V は削除しない**（マスター裁可 2026-12-01）。空 DB では B が旧 V を代替して構築が約 2 分半 → 約 20 秒になり、履歴のある DB では B は無視される。
 このディレクトリのスクリプトは `db/migration`・`db/migration-baseline` を変更しない（生成物は `backend/build/migration-baseline/`）。置き換えは下記「再生成手順」で手で行う。
@@ -21,7 +21,7 @@ BASELINE_PREFIX=B BASELINE_VERSION=<基準 SHA の最大版> scripts/migration-b
 | スクリプト | 役割 |
 |---|---|
 | `01-apply-old.sh` | `mysql:8.0` を起動し、旧 V 全部＋`R__` を Flyway で fresh 適用（所要 `time-old.txt`） |
-| `02-generate-baseline.sh` | 旧適用済み DB から `V0.0__baseline.sql`（既定名）を生成 |
+| `02-generate-baseline.sh` | 旧適用済み DB から `V0.0__baseline.sql`（既定名）を生成。`BASELINE_PREFIX=B BASELINE_VERSION=…` 指定時は `B<版>__baseline.sql` |
 | `03-apply-baseline.sh` | ベースライン（`B`/`V` どちらでも）＋`R__` だけを fresh な MySQL に Flyway CLI で適用（所要 `time-new.txt`） |
 | `04-verify-equivalence.sh` | 旧 DB と新 DB を diff。差分 0 なら exit 0、あれば `verify/*.diff` を出して exit 1 |
 | `extract_seed_tables.py` / `dump_rows.py` / `infoschema.sql` / `lib.sh` | 部品 |

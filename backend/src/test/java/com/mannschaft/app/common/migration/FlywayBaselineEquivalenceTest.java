@@ -268,7 +268,8 @@ class FlywayBaselineEquivalenceTest {
         try (Connection c = DriverManager.getConnection(url(db), "root", "test");
              Statement st = c.createStatement();
              ResultSet rs = st.executeQuery("SELECT TABLE_NAME, COLUMN_NAME, "
-                     + "LOWER(CONCAT(COALESCE(COLUMN_DEFAULT, ''), ' ', EXTRA)), DATA_TYPE "
+                     + "LOWER(CONCAT(COALESCE(COLUMN_DEFAULT, ''), ' ', EXTRA)), DATA_TYPE, "
+                     + "LOWER(COLUMN_TYPE) "
                      + "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + db
                      + "' ORDER BY TABLE_NAME, ORDINAL_POSITION")) {
             while (rs.next()) {
@@ -281,7 +282,8 @@ class FlywayBaselineEquivalenceTest {
                 }
                 String col = "`" + rs.getString(2) + "`";
                 String expr = BINARY_TYPES.contains(rs.getString(4)) ? "HEX(" + col + ")" : col;
-                out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(new String[] {rs.getString(2), expr});
+                out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+                        .add(new String[] {rs.getString(2), expr, rs.getString(5)});
             }
         }
         return out;
@@ -309,7 +311,8 @@ class FlywayBaselineEquivalenceTest {
                 try (ResultSet rs = st.executeQuery(sql.append(" FROM `").append(e.getKey()).append('`').toString())) {
                     while (rs.next()) {
                         for (int i = 0; i < cols.size(); i++) {
-                            if (isRuntimeValue(rs.getString(i + 1), fromMillis, toMillis)) {
+                            if (isRuntimeCandidateType(cols.get(i)[2])
+                                    && isRuntimeValue(rs.getString(i + 1), fromMillis, toMillis)) {
                                 out.add(e.getKey() + "." + cols.get(i)[0]);
                             }
                         }
@@ -318,6 +321,13 @@ class FlywayBaselineEquivalenceTest {
             }
         }
         return out;
+    }
+
+    /** 実行時生成値になりうる列型: datetime/timestamp 系列、および UUID を持つ char(36) / binary(16) / varchar(36) 系列。 */
+    private static boolean isRuntimeCandidateType(String columnType) {
+        String t = columnType.toLowerCase(java.util.Locale.ROOT);
+        return t.startsWith("datetime") || t.startsWith("timestamp")
+                || t.equals("char(36)") || t.equals("varchar(36)") || t.equals("binary(16)");
     }
 
     private static final Pattern DATETIME_VALUE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}.*");
