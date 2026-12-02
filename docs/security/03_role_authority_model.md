@@ -307,11 +307,13 @@ const isScopeAdmin = computed(
 | フィードバック | `GET /admin/feedbacks`（scopeType・scopeId 指定） | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
 | フィードバック | `PATCH /admin/feedbacks/{id}/respond`・`/status`（ID のみ） | 同上（フィードバックの所属スコープで判定） | 404（存在を隠す） |
 | ダッシュボード | `GET /admin/dashboard`・`/users`、`PATCH /admin/dashboard/users/{userId}/role` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
-| 権限グループ | `GET`・`POST /admin/permission-groups`、`assign`・`unassign` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
-| 権限グループ | `PUT`・`DELETE /{id}`、`POST /{id}/duplicate` | グループの所属スコープの ADMIN または DEPUTY_ADMIN（ADMIN 専用権限を含む変更は ADMIN のみ） | 403 |
-| MEMBER 既定権限 | `GET`・`PUT /admin/member-permissions` | 対象スコープの ADMIN のみ（DEPUTY_ADMIN は不可） | 403 |
+| 権限グループ | `GET`・`POST /admin/permission-groups`、`assign`・`unassign` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403（`assign` で別スコープの権限グループ ID を指す場合は不在と同一の 404 `ROLE_006`） |
+| 権限グループ | `PUT`・`DELETE /{id}`、`POST /{id}/duplicate` | グループの所属スコープの ADMIN または DEPUTY_ADMIN（ADMIN 専用権限を含む変更は ADMIN のみ） | ADMIN/DEPUTY_ADMIN でない者（他テナント・一般メンバー）の実在 ID は不在 ID と同一の 404 `ROLE_006`（status・error.code・message が一致）。ADMIN 専用権限を含む変更をする DEPUTY_ADMIN は 403 |
+| MEMBER 既定権限 | `GET`・`PUT /admin/member-permissions` | 対象スコープの ADMIN のみ（DEPUTY_ADMIN は不可。SYSTEM_ADMIN を併有するチーム ADMIN も不可。下記「MEMBER 既定権限の SYSTEM_ADMIN 併有」参照） | 403 |
 
 - 判断の根拠: 権限グループ・MEMBER 既定権限は「誰が何をできるか」の設計そのもので、昇格の足場になるため、既存の書込系（`assign` 等の `checkAdminOrAbove`）と同水準以上とした。MEMBER 既定権限は天井の範囲内で全メンバーの権限を変えるため ADMIN 限定（`checkScopeAdminOnly`、既存実装を維持）。
+- 権限グループの `PUT`・`DELETE`・`duplicate` は、グループが他テナントのものか不在かを応答から区別させない（§3.3.2 の存在秘匿。`PermissionGroupService#concealUnlessScopeAdmin` が不在時と同じ `ROLE_006` を返す。`ScopeConcealingAccessGate` は、SYSTEM_ADMIN 素通しが §3.6 に反し、在籍判定が `@Transactional` 層から membership ドメインへ届いて D-3T 番人に違反するため使わない。チームロールの無い SYSTEM_ADMIN と同スコープの一般メンバーも他の部外者と同じ 404 になる）。他テナントの実在 ID に 403 を返すと、ID の総当たりで他テナントのグループの実在が割れるため（マスター裁可 2026-12-02）。
+- MEMBER 既定権限の SYSTEM_ADMIN 併有: `checkScopeAdminOnly` は SYSTEM_ADMIN を監査 read-only として扱い、チーム ADMIN でも SYSTEM_ADMIN を併有する操作者を拒否する（`DefaultAccessControlService#canActAsScopeAdminOnly`）。挙動は本戦役で変えていない。併有者の扱いはマスター判断事項（PR 本文「未決」）。
 - 認可はリクエスト検証より前に効かせる。ただし scopeType が不正値・必須パラメータ欠落・`@Valid` 違反は認可対象を決められないため 400 のまま（権限の有無とは無関係な入力不備）。
 - 権限なしで 400 に見える既知の原因: 管理画面の FE が scopeType・scopeId を付けずに `/admin/permission-groups` 等を呼ぶと、BE の必須パラメータ欠落で 400 になる（認可の欠落ではない）。FE 側の修正課題。
 - 試験: `AdminScopeControllersAuthzContractIT`（権限あり・権限なし・他テナント・未認証を実フィルタで網羅）。SYSTEM_ADMIN の素通しは本項で追加しない（§3.6）。
