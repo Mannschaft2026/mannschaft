@@ -1,0 +1,30 @@
+package com.mannschaft.app.shift;
+
+import com.mannschaft.app.common.BusinessException;
+import lombok.Getter;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+
+/**
+ * 同じシフト表内で、同一メンバーの割当が時間的に重なるため割当を拒否する例外（CMP-261125-2115・409 SHIFT_042）。
+ *
+ * <p>重なる相手の枠を {@code error.details.conflicts} で返す（応答への載せ方は別途ハンドラで実装する）。
+ * <b>試練（red 先行）用の最小の骨組み</b>。本体の実装は出陣で行う。</p>
+ */
+@Getter
+public class ShiftAssignmentOverlapException extends BusinessException {
+
+    /** 重なる相手の枠。{@code LocalDateTime} 型の項目は持たない（DateTimeAndZoneGuardTest）。 */
+    public record Conflict(Long userId, Long slotId, LocalDate slotDate,
+                           LocalTime startTime, LocalTime endTime, boolean endsNextDay) {
+    }
+
+    private final transient List<Conflict> conflicts;
+
+    public ShiftAssignmentOverlapException(List<Conflict> conflicts) {
+        super(ShiftErrorCode.DUPLICATE_ASSIGNMENT);
+        this.conflicts = List.copyOf(conflicts);
+    }
+}
