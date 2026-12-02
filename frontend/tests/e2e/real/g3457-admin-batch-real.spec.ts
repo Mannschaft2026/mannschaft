@@ -96,7 +96,11 @@ test('ADM-G7-1: SYSTEM_ADMIN の成功実行は管理画面の履歴 SUCCESS に
       new URL(r.url()).pathname === `/api/v1/system-admin/batch/${name}/trigger`,
   )
   await page.locator(`[data-test="run-sync-${name}"]`).click()
-  expect((await trigger).status(), '同期実行').toBe(200)
+  const triggerRes = await trigger
+  expect(triggerRes.status(), '同期実行').toBe(200)
+  // 同期 POST が返す jobLogId を、今回の実行を特定する正とする
+  const jobLogId = Number((await triggerRes.json()).data.jobLogId)
+  expect(jobLogId, 'trigger 応答の jobLogId').toBeGreaterThan(0)
   await expect
     .poll(
       async () =>
@@ -123,10 +127,12 @@ test('ADM-G7-1: SYSTEM_ADMIN の成功実行は管理画面の履歴 SUCCESS に
   expect(latest, '今回の実行履歴').toBeGreaterThan(beforeCompleted)
   // CMP-261202-1953: 成功は通知しない代わりに、詳細ダイアログの実行履歴（ページング API）で今回の実行をさかのぼれる
   const history = (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${name}/history?page=0&size=20`)).body
-  expect(history.data[0].id, '履歴の先頭は今回の実行').toBe(latest)
+  expect(latest, '最新ログは trigger 応答の jobLogId').toBe(jobLogId)
+  expect(history.data[0].id, '履歴の先頭は今回の実行（jobLogId）').toBe(jobLogId)
   expect(history.data[0].status).toBe('SUCCESS')
-  await expect(page.locator('[data-testid="batch-history-row"]').first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('[data-testid="batch-history-row"]').first()).toContainText('成功')
+  const successRow = page.locator(`[data-testid="batch-history-row"][data-job-log-id="${jobLogId}"]`)
+  await expect(successRow).toBeVisible({ timeout: 30_000 })
+  await expect(successRow).toContainText('成功')
   await gotoAndHydrate(page, '/notifications')
   await expect(page.getByText(`バッチ完了: ${name}`)).toHaveCount(0)
 })
@@ -147,7 +153,10 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
         new URL(r.url()).pathname === `/api/v1/system-admin/batch/${endpoint}/trigger`,
     )
     await page.locator(`[data-test="run-sync-${endpoint}"]`).click()
-    expect((await trigger).status(), '専用 fixture による同期失敗').toBe(500)
+    const triggerRes = await trigger
+    expect(triggerRes.status(), '専用 fixture による同期失敗').toBe(500)
+    const jobLogId = Number((await triggerRes.json()).data.jobLogId)
+    expect(jobLogId, 'trigger 応答の jobLogId').toBeGreaterThan(0)
     await expect
       .poll(
         async () =>
@@ -156,10 +165,7 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
         { timeout: 60_000 },
       )
       .toBe('FAILED')
-    const logId = Number(
-      (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${endpoint}/status`)).body
-        .data.lastJobLog.id,
-    )
+    const logId = jobLogId
     await expect
       .poll(() => failureNotificationId(world.sysAdmin.id, logId), { timeout: 60_000 })
       .toBeGreaterThan(0)
@@ -188,11 +194,12 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
     await expect(page.getByText(`バッチ失敗: ${endpoint}`)).toBeVisible()
     expect(notificationUnread(actualFailureNotificationId), 'BATCH_FAILED は未読').toBe(true)
     // CMP-261202-1953: 通知クリックで実在する画面（/system-admin/batches?job=<名前>）へ遷移し、該当ジョブの詳細（履歴の失敗）に到達する
-    await page.getByText(actualFailureTitle).first().click()
+    await page.locator(`[data-notification-id="${actualFailureNotificationId}"]`).click()
     await expect(page).toHaveURL(new RegExp(`/system-admin/batches\\?job=${endpoint}`), { timeout: 30_000 })
     await expect(page.getByRole('dialog')).toContainText(endpoint, { timeout: 30_000 })
-    await expect(page.locator('[data-testid="batch-history-row"]').first()).toBeVisible({ timeout: 60_000 })
-    await expect(page.locator('[data-testid="batch-history-row"]').first()).toContainText('失敗')
+    const failedRow = page.locator(`[data-testid="batch-history-row"][data-job-log-id="${jobLogId}"]`)
+    await expect(failedRow).toBeVisible({ timeout: 60_000 })
+    await expect(failedRow).toContainText('失敗')
   } finally {
     removeDeterministicFailureFixture(fixture)
   }

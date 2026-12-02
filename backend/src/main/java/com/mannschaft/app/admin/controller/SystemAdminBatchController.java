@@ -148,8 +148,11 @@ public class SystemAdminBatchController {
     @GetMapping("/{name}/history")
     @Operation(summary = "バッチ実行履歴取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功（履歴が無ければ空配列）")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "page / size が範囲外")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "未登録のバッチ")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "page / size が範囲外",
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = com.mannschaft.app.common.ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "未登録のバッチ（本文なし）",
+            content = @io.swagger.v3.oas.annotations.media.Content)
     @AlwaysReachable(category = AlwaysReachableCategory.PLATFORM_INFRA,
             reason = "バッチの実行履歴は機能の有効状態に依存せず SYSTEM_ADMIN が失敗の原因や成功の記録を確認するため")
     public ResponseEntity<PagedResponse<BatchJobLogResponse>> getHistory(

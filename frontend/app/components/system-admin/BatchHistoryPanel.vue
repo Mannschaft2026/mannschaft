@@ -110,7 +110,7 @@ watch(() => props.batchName, () => load(0), { immediate: true })
 
     <template v-else>
       <ul class="mt-2 divide-y divide-surface-200 text-sm dark:divide-surface-700" data-testid="batch-history-list">
-        <li v-for="row in rows" :key="row.id" class="py-2" data-testid="batch-history-row">
+        <li v-for="row in rows" :key="row.id" class="py-2" data-testid="batch-history-row" :data-job-log-id="row.id">
           <div class="flex flex-wrap items-center gap-2">
             <Tag :value="statusLabel(row.status)" :severity="statusSeverity(row.status)" />
             <span class="text-surface-700 dark:text-surface-200">{{ formatDateTime(row.startedAt) }}</span>
