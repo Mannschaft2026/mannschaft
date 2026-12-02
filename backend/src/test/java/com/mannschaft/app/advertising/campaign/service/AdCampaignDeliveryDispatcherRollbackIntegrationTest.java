@@ -32,6 +32,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -109,12 +110,8 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
 
     @BeforeAll
     static void startValkey() {
-        if (!isDockerAvailable()) return;
-        try {
-            VALKEY.start();
-        } catch (Exception e) {
-            org.junit.jupiter.api.Assumptions.abort("Valkeyコンテナ起動失敗（環境問題）: " + e.getMessage());
-        }
+        // Docker 不在だけは @EnabledIf でskipする。利用可能と判定後の起動失敗はCI失敗として扱う。
+        VALKEY.start();
         valkeyConnectionFactory = new LettuceConnectionFactory(
                 new RedisStandaloneConfiguration(VALKEY.getHost(), VALKEY.getFirstMappedPort()));
         valkeyConnectionFactory.afterPropertiesSet();
@@ -130,7 +127,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     @BeforeEach
     void setUp() {
         jdbc = new JdbcTemplate(dataSource);
-        valkeyConnectionFactory.getConnection().serverCommands().flushAll();
+        flushValkey();
         campaign = persistCampaign();
         deniedUserId = insertUser("cmp261009-denied-" + UUID.randomUUID() + "@example.test");
         allowedUserId = insertUser("cmp261009-allowed-" + UUID.randomUUID() + "@example.test");
@@ -146,20 +143,29 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     void cleanUp() {
         try {
             if (local != null) local.close();
-            if (campaign != null) {
-                jdbc.update("DELETE FROM ad_campaign_delivery_claims WHERE campaign_id = UUID_TO_BIN(?)", campaign.getId().toString());
-                jdbc.update("DELETE FROM ad_banner_deliveries WHERE campaign_id = UUID_TO_BIN(?)", campaign.getId().toString());
-                channelRepository.deleteByCampaignId(campaign.getId());
-                campaignRepository.deleteById(campaign.getId());
-            }
-            for (Long userId : new Long[] {deniedUserId, allowedUserId}) {
-                if (userId != null) {
-                    preferenceRepository.deleteByUserId(userId);
-                    jdbc.update("DELETE FROM users WHERE id = ?", userId);
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                if (campaign != null) {
+                    jdbc.update("DELETE FROM ad_campaign_delivery_claims WHERE campaign_id = UUID_TO_BIN(?)", campaign.getId().toString());
+                    jdbc.update("DELETE FROM ad_banner_deliveries WHERE campaign_id = UUID_TO_BIN(?)", campaign.getId().toString());
+                    channelRepository.deleteByCampaignId(campaign.getId());
+                    campaignRepository.deleteById(campaign.getId());
                 }
-            }
+                for (Long userId : new Long[] {deniedUserId, allowedUserId}) {
+                    if (userId != null) {
+                        preferenceRepository.deleteByUserId(userId);
+                        jdbc.update("DELETE FROM users WHERE id = ?", userId);
+                    }
+                }
+            });
         } finally {
-            if (valkeyConnectionFactory != null) valkeyConnectionFactory.getConnection().serverCommands().flushAll();
+            flushValkey();
+        }
+    }
+
+    private static void flushValkey() {
+        if (valkeyConnectionFactory == null) return;
+        try (var connection = valkeyConnectionFactory.getConnection()) {
+            connection.serverCommands().flushAll();
         }
     }
 
