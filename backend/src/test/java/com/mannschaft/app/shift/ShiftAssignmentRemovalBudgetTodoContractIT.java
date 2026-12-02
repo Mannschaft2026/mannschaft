@@ -11,6 +11,7 @@ import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
+import com.mannschaft.app.shiftbudget.ShiftBudgetProperties;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
@@ -34,7 +35,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -69,7 +69,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 到達待ちは Awaitility で行う。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261125-2115 AC-38/36: 実行時の割当解除による予算消化取消・ToDo取消（実DB）")
 class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegrationTest {
@@ -84,6 +83,10 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private MockMvc mockMvc;
+    // 構成キーを増やさないため @TestPropertySource は使わず実行時にフラグを立てる（CMP-261111-0508 番人）
+    @Autowired
+    private ShiftBudgetProperties budgetProperties;
+    private boolean oldBudgetEnabled;
     @Autowired
     private ObjectMapper objectMapper;
     @Autowired
@@ -124,6 +127,8 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
 
     @BeforeEach
     void setUp() {
+        oldBudgetEnabled = budgetProperties.isEnabled();
+        budgetProperties.setEnabled(true);
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
         String nonce = String.valueOf(System.nanoTime());
         transactionTemplate.executeWithoutResult(tx -> {
@@ -173,6 +178,7 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
 
     @AfterEach
     void tearDown() {
+        budgetProperties.setEnabled(oldBudgetEnabled);
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
         SecurityContextHolder.clearContext();
     }

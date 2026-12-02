@@ -14,6 +14,8 @@ import com.mannschaft.app.shift.service.ShiftOverlapAssignmentPurgeService;
 import com.mannschaft.app.shift.service.ShiftOverlapAssignmentPurgeService.PurgeSummary;
 import com.mannschaft.app.shift.service.ShiftOverlapAssignmentPurgeService.RestoreSummary;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
+import com.mannschaft.app.shiftbudget.ShiftBudgetProperties;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetAssignmentRemovalService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
@@ -27,8 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.mockito.Mockito;
 
 import java.math.BigDecimal;
@@ -60,7 +62,6 @@ import static org.mockito.Mockito.doThrow;
  * 所有行だけを後始末する。処理は DB 全体のシフト表を走査するため、検証は自分のフィクスチャの行だけに限る。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("CMP-261125-2115 AC-21〜26/36/37: 既存の重なり割当の一回きり削除（実DB）")
 class ShiftOverlapAssignmentPurgeIT extends AbstractMySqlIntegrationTest {
 
@@ -89,8 +90,33 @@ class ShiftOverlapAssignmentPurgeIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    @MockitoSpyBean
+    // 構成キーを増やさないため @TestPropertySource / @MockitoSpyBean は使わず、実行時にフラグ設定と spy 差し替えを行う（CMP-261111-0508 番人）
+    @Autowired
+    private ShiftBudgetProperties budgetProperties;
+    @Autowired
+    private ShiftBudgetAssignmentRemovalService removalService;
+    @Autowired
+    private ShiftBudgetConsumptionService realConsumptionService;
+
     private ShiftBudgetConsumptionService consumptionServiceSpy;
+    private boolean oldBudgetEnabled;
+
+    @BeforeEach
+    void enableBudgetAndInstallSpy() {
+        oldBudgetEnabled = budgetProperties.isEnabled();
+        budgetProperties.setEnabled(true);
+        consumptionServiceSpy = Mockito.mock(ShiftBudgetConsumptionService.class,
+                org.mockito.AdditionalAnswers.delegatesTo(realConsumptionService)); // TX プロキシへ委譲し、既定は実処理
+        ReflectionTestUtils.setField((Object) AopTestUtils.getUltimateTargetObject(removalService), "consumptionService",
+                consumptionServiceSpy);
+    }
+
+    @AfterEach
+    void restoreBudgetAndSpy() {
+        ReflectionTestUtils.setField((Object) AopTestUtils.getUltimateTargetObject(removalService), "consumptionService",
+                realConsumptionService);
+        budgetProperties.setEnabled(oldBudgetEnabled);
+    }
 
     private long u;
     private long v;
