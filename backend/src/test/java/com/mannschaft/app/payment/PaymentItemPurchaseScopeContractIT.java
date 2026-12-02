@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -57,7 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
-@MockitoBean(types = {StripePaymentProvider.class, com.mannschaft.app.payment.escrow.ConnectChargeService.class})
+@MockitoBean(types = {StripePaymentProvider.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("会費の購入・取得 受益者スコープ契約テスト（CMP-261202-0850）")
 class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
@@ -73,7 +74,6 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private MemberPaymentRepository memberPaymentRepository;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private StripePaymentProvider stripePaymentProvider;
-    @Autowired private com.mannschaft.app.payment.escrow.ConnectChargeService connectChargeService;
     @Autowired private com.mannschaft.app.payment.connect.ConnectAccountRepository connectAccountRepository;
     @Autowired private com.mannschaft.app.payment.repository.StripeCustomerRepository stripeCustomerRepository;
     @PersistenceContext private EntityManager em;
@@ -414,10 +414,16 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                 stripeCustomerRepository.save(com.mannschaft.app.payment.entity.StripeCustomerEntity.builder()
                         .userId(uid).stripeCustomerId("cus_pips_" + uid).defaultPaymentMethod("pm_pips").build());
             }
-            when(connectChargeService.charge(org.mockito.ArgumentMatchers.any()))
-                    .thenReturn(new com.mannschaft.app.payment.escrow.MembershipChargeResult(
-                            UUID.randomUUID(), "cs_pips", "pi_pips",
-                            com.mannschaft.app.payment.escrow.EscrowStatus.AUTHORIZED));
+            // 実 ConnectChargeService を通し、Stripe 境界（PaymentIntent 作成）だけをスタブする。
+            // Spring コンテキスト構成キーを増やさないため、他の契約 IT と同じ @MockitoBean(StripePaymentProvider) のみを使う。
+            when(stripePaymentProvider.createDestinationPaymentIntent(anyLong(), anyString(), anyString(), anyLong(),
+                    anyString(), org.mockito.ArgumentMatchers.any(), anyString()))
+                    .thenAnswer(inv -> new StripePaymentProvider.PaymentIntentInfo(
+                            "pi_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20), "cs_pips", "requires_payment_method"));
+            when(stripePaymentProvider.createAndConfirmDestinationPaymentIntent(anyLong(), anyString(), anyString(),
+                    anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString(), anyString()))
+                    .thenAnswer(inv -> new StripePaymentProvider.PaymentIntentInfo(
+                            "pi_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20), "cs_pips", "processing"));
             when(stripePaymentProvider.createProduct(anyString(), org.mockito.ArgumentMatchers.any())).thenReturn("prod_pips");
             when(stripePaymentProvider.createRecurringPrice(anyString(), org.mockito.ArgumentMatchers.any(),
                     anyString(), org.mockito.ArgumentMatchers.any())).thenReturn("price_pips");
@@ -435,13 +441,26 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
          * checkout・まとめ払いのテストの末尾でだけ呼ぶ）。
          */
         void cleanCommittedPayments() {
+            runInNewTransaction("DELETE FROM member_payments WHERE payment_item_id = :itemId", oneTimeItemId);
+            cleanCommittedEscrow();
+        }
+
+        /** 実 ConnectChargeService の escrow 起票も独立 TX で確定するため、本クラスの冪等キーで始まる行を削除する。 */
+        void cleanCommittedEscrow() {
             new org.springframework.transaction.support.TransactionTemplate(transactionManager,
                     new org.springframework.transaction.support.DefaultTransactionDefinition(
                             org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW))
                     .executeWithoutResult(tx -> em.createNativeQuery(
-                                    "DELETE FROM member_payments WHERE payment_item_id = :itemId")
-                            .setParameter("itemId", oneTimeItemId)
+                                    "DELETE FROM escrow_transactions WHERE stripe_idempotency_key LIKE 'pips-ok-%'")
                             .executeUpdate());
+        }
+
+        private void runInNewTransaction(String sql, Long itemId) {
+            new org.springframework.transaction.support.TransactionTemplate(transactionManager,
+                    new org.springframework.transaction.support.DefaultTransactionDefinition(
+                            org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW))
+                    .executeWithoutResult(tx -> em.createNativeQuery(sql)
+                            .setParameter("itemId", itemId).executeUpdate());
         }
 
         @Test
@@ -454,7 +473,8 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                             .content(objectMapper.writeValueAsString(new MembershipCheckoutRequest(memberA, null))))
                     .andExpect(status().isCreated());
             em.flush();
-            org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verify(stripePaymentProvider).createDestinationPaymentIntent(anyLong(), anyString(),
+                    anyString(), anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString());
             cleanCommittedPayments();
         }
 
@@ -468,7 +488,8 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                             .content(objectMapper.writeValueAsString(new MembershipCheckoutRequest(childMemberOfA, null))))
                     .andExpect(status().isCreated());
             em.flush();
-            org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verify(stripePaymentProvider).createDestinationPaymentIntent(anyLong(), anyString(),
+                    anyString(), anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString());
             cleanCommittedPayments();
         }
 
@@ -484,6 +505,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isCreated());
             em.flush();
             assertThat(membershipSubscriptionRepository.count()).isEqualTo(before + 1);
+            cleanCommittedEscrow();
         }
 
         @Test
@@ -498,6 +520,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isCreated());
             em.flush();
             assertThat(membershipSubscriptionRepository.count()).isEqualTo(before + 1);
+            cleanCommittedEscrow();
         }
 
         @Test
@@ -512,7 +535,8 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data.results[0].status").value("CHECKED_OUT"))
                     .andExpect(jsonPath("$.data.results[1].skipReason").value("ITEM_NOT_FOUND"));
             em.flush();
-            org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verify(stripePaymentProvider).createDestinationPaymentIntent(anyLong(), anyString(),
+                    anyString(), anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString());
             cleanCommittedPayments();
         }
     }
