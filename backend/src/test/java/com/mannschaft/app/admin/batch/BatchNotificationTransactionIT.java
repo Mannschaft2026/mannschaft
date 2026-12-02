@@ -45,9 +45,9 @@ import static org.mockito.BDDMockito.willThrow;
 /**
  * Issue #2997 / CMP-260827-1152 G7-b（管理バッチ）— バッチ完了・失敗通知の業務TX切り離しの実DB検証。
  *
- * <p>対象: {@link BatchExecutionAspect} が発火する {@code BatchCompletedEvent} / {@code BatchFailedEvent} を受ける
- * {@code BatchEventListener#onCompleted / #onFailed}。{@code @BatchEndpoint} 付きのプローブBeanを本物の Aspect・
- * TX インタセプタ越しに呼び、SYSTEM_ADMIN への通知行を別接続で観測する。</p>
+ * <p>対象: {@link BatchExecutionAspect} の成功ログ記録と、{@code BatchFailedEvent} を受ける
+ * {@code BatchEventListener#onFailed}。{@code @BatchEndpoint} 付きのプローブBeanを本物の Aspect・
+ * TX インタセプタ越しに呼び、成功時は実行ログと通知抑制、失敗時は SYSTEM_ADMIN への通知行を別接続で観測する。</p>
  *
  * <h2>保証範囲（M7）</h2>
  * <p>エンドポイント自身の TX が確定（commit / rollback）した後に必ず通知する。外側の TX から呼ばれた場合は対象外

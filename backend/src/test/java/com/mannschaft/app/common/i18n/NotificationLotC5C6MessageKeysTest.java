@@ -61,8 +61,6 @@ class NotificationLotC5C6MessageKeysTest {
                 new Object[]{"notification.memberinfo.updateReminder.body", new Object[]{"Contact Info"}},
                 new Object[]{"notification.actionmemo.reminder.title", new Object[]{}},
                 new Object[]{"notification.actionmemo.reminder.body", new Object[]{}},
-                new Object[]{"notification.admin.batchCompleted.title", new Object[]{"BATCH_X"}},
-                new Object[]{"notification.admin.batchCompleted.body", new Object[]{5000}},
                 new Object[]{"notification.admin.batchFailed.title", new Object[]{"BATCH_X"}},
                 new Object[]{"notification.admin.batchFailed.body", new Object[]{"NPE at Foo.java:1"}},
                 new Object[]{"notification.advertising.push.defaultTitle", new Object[]{}},

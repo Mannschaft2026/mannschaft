@@ -1,6 +1,5 @@
 package com.mannschaft.app.admin.batch;
 
-import com.mannschaft.app.admin.batch.event.BatchCompletedEvent;
 import com.mannschaft.app.admin.batch.event.BatchFailedEvent;
 import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
@@ -16,7 +15,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.annotation.Async;
-import org.springframework.context.event.EventListener;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -35,13 +33,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link BatchEventListener} の単体テスト。
  *
- * <p>完了イベント / 失敗イベントを受けて、SYSTEM_ADMIN 通知配信（{@link NotificationDeliveryRunner#sendOne}）および
- * F12.5 起票が期待通り呼ばれることを Mockito で検証する。実DB・実TXでの切り離しは
+ * <p>失敗イベントを受けて、SYSTEM_ADMIN 通知配信（{@link NotificationDeliveryRunner#sendOne}）および
+ * F12.5 起票が期待通り呼ばれることを Mockito で検証する。成功時の実行記録と通知抑制を含む実DB検証は
  * {@code BatchNotificationTransactionIT}（Issue #2997 G7-b）が担う。</p>
  */
 @DisplayName("BatchEventListener 単体テスト")
@@ -65,21 +62,6 @@ class BatchEventListenerTest {
         given(userLocaleCache.getLocales(any())).willReturn(Map.of());
         listener = new BatchEventListener(
                 notificationDeliveryRunner, userRoleRepository, errorReportAsyncExecutor, messageSource, userLocaleCache);
-    }
-
-    @Test
-    @DisplayName("onCompleted は SYSTEM_ADMIN を検索せず通知を送らない")
-    void shouldNotNotifyOnCompleted() {
-        given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of(10L, 20L));
-
-        BatchJobLogEntity log = BatchJobLogEntity.builder().build();
-        log.complete(7);
-        BatchCompletedEvent event = new BatchCompletedEvent("sample-foo", log, Instant.now());
-
-        listener.onCompleted(event);
-
-        verifyNoInteractions(notificationDeliveryRunner, userRoleRepository);
-        verifyNoInteractions(errorReportAsyncExecutor);
     }
 
     @Test
@@ -115,7 +97,6 @@ class BatchEventListenerTest {
         given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of());
         BatchJobLogEntity log = BatchJobLogEntity.builder().build();
 
-        listener.onCompleted(new BatchCompletedEvent("sample-foo", log, Instant.now()));
         listener.onFailed(new BatchFailedEvent("sample-foo", log, new RuntimeException("x"), Instant.now()));
 
         verify(notificationDeliveryRunner, never()).sendOne(any());
@@ -175,20 +156,16 @@ class BatchEventListenerTest {
     }
 
     @Test
-    @DisplayName("TX 境界の宣言: 素の @EventListener ではなく @Async(event-pool) + AFTER_COMMIT(fallbackExecution=true)")
+    @DisplayName("失敗通知のTX境界: @Async(event-pool) + AFTER_COMMIT(fallbackExecution=true)")
     void shouldDeclareAfterCommitBoundary() throws NoSuchMethodException {
-        for (Method m : List.of(
-                BatchEventListener.class.getMethod("onCompleted", BatchCompletedEvent.class),
-                BatchEventListener.class.getMethod("onFailed", BatchFailedEvent.class))) {
-            assertThat(m.getAnnotation(EventListener.class)).as(m.getName() + " は素の @EventListener にしない").isNull();
-            TransactionalEventListener tel = m.getAnnotation(TransactionalEventListener.class);
-            assertThat(tel).as(m.getName()).isNotNull();
-            assertThat(tel.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
-            assertThat(tel.fallbackExecution()).isTrue();
-            Async async = m.getAnnotation(Async.class);
-            assertThat(async).as(m.getName()).isNotNull();
-            assertThat(async.value()).isEqualTo("event-pool");
-        }
+        Method m = BatchEventListener.class.getMethod("onFailed", BatchFailedEvent.class);
+        TransactionalEventListener tel = m.getAnnotation(TransactionalEventListener.class);
+        assertThat(tel).isNotNull();
+        assertThat(tel.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
+        assertThat(tel.fallbackExecution()).isTrue();
+        Async async = m.getAnnotation(Async.class);
+        assertThat(async).isNotNull();
+        assertThat(async.value()).isEqualTo("event-pool");
     }
 
     private List<NotificationDeliveryRequest> sentRequests(int expected) {
