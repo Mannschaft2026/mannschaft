@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261201-2239",
+  "scope": "app",
+  "implementation": {
+    "pr": 5074,
+    "sha": "12bd8460680a078edc394fe126a11f9fcf7c3233"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "BE は選手・役員の userId がそのチームの在籍メンバーでない（0・存在しない・他チーム・重複・登録済み）場合に 4xx（400 TOUR_063 / 409 TOUR_064 等）で拒否し、500 にならない",
+      "tests": [
+        {
+          "name": "FixtureRosterPlayerValidationIT（18件）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/roster/FixtureRosterPlayerValidationIT.java"
+        },
+        {
+          "name": "FixtureRosterServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/roster/FixtureRosterServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "再提出・テンプレ上書き適用の既存挙動（全置換・UNIQUE 衝突なし）を維持する",
+      "tests": [
+        {
+          "name": "FixtureRosterResubmitIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/roster/FixtureRosterResubmitIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "FE の選手追加でチームの正式メンバー候補から選択でき、氏名が表示される。登録済みは候補から除外され、不明ユーザー行は注意表示のうえ提出を無効にする",
+      "tests": [
+        {
+          "name": "roster-player-select.spec.ts PS-001..012",
+          "evidence": "frontend/tests/unit/pages/tournaments/roster-player-select.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機で権限あり・権限なし・他チーム・無関係ユーザーを横断し、候補選択→提出→再読込、409/400 の日本語トースト、モバイル幅を確認する",
+      "tests": [
+        {
+          "name": "実機E2E（代表者・一般メンバー・他チーム代表者・無関係）",
+          "evidence": "docs/evidence/CMP-261201-2239-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46739759571 },
+    { "runId": 46739759846 },
+    { "runId": 46739759782 },
+    { "runId": 46739759707 },
+    { "runId": 46739759922 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5074"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261201-2239-real.md",
+      "summary": "2026-12-02 main f90cfea6 以降、BE 8080・FE 3001、モックなし。候補選択→提出→再読込、権限横断、409/400 の日本語トースト、390x844 を確認。締切後 409・uniform 保持は手段が無く未確認（限界に明記）。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261201-2239-exploratory.md",
+      "summary": "住民3体の探索。新規不備2件は CMP-261202-0856・CMP-261202-0857 へ起票。住民3は安全機能により途中停止（限界に明記）。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "FE が選手選択 UI を持たず userId=0 の行を積み、BE が userId の在籍・存在を検証せず保存して UNIQUE(match_id,user_id) 衝突で 500 になる",
+      "test": "FixtureRosterPlayerValidationIT / roster-player-select.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5074",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46739759571"
+    }
+  ]
+}

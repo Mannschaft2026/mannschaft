@@ -61,7 +61,8 @@
       "lineSettings": "LINE 설정",
       "snsSettings": "SNS 설정",
       "scheduleSettings": "일정 설정",
-      "bulletinCategories": "게시판 카테고리 관리"
+      "bulletinCategories": "게시판 카테고리 관리",
+      "signage": "디지털 사이니지"
     }
   }
 }
