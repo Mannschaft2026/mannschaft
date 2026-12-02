@@ -11,6 +11,7 @@ const columns = [
 ];
 const maximumLimit = 10_000;
 const decimalId = /^(?:0|[1-9][0-9]*)$/;
+const maximumUnsignedBigInt = 18_446_744_073_709_551_615n;
 
 function fail(message) {
   throw new Error(message);
@@ -20,6 +21,7 @@ function parseId(value, name) {
   if (typeof value !== 'string' || !decimalId.test(value)) {
     fail(`${name} は 0 以上の10進整数で指定してください`);
   }
+  if (BigInt(value) > maximumUnsignedBigInt) fail(`${name} は BIGINT UNSIGNED の範囲で指定してください`);
   return value;
 }
 
@@ -59,33 +61,15 @@ function parseArguments(argv) {
   return options;
 }
 
-function isTarget(row) {
-  // BINARY は既定の case-insensitive collation を迂回する。対象は業務列が後から変わらず、
-  // 全 producer を停止した固定上限までを処理する運用に限定する。
-  return row.notification_type === 'BATCH_COMPLETED'
-    && row.source_type === 'BATCH_JOB_LOG'
-    && row.scope_type === 'SYSTEM'
-    && row.organization_id === null
-    && row.scope_id === null
-    && row.actor_id === null;
-}
+const targetWhere = `
+  CAST(notification_type AS BINARY) = CAST('BATCH_COMPLETED' AS BINARY)
+  AND CAST(source_type AS BINARY) = CAST('BATCH_JOB_LOG' AS BINARY)
+  AND CAST(scope_type AS BINARY) = CAST('SYSTEM' AS BINARY)
+  AND organization_id IS NULL AND scope_id IS NULL AND actor_id IS NULL`;
 
-function sameBusinessRow(left, right) {
-  return columns.every((column) => comparableValue(left[column]) === comparableValue(right[column]));
-}
-
-function comparableValue(value) {
-  if (value === null || typeof value !== 'object') return value;
-  return JSON.stringify(value);
-}
-
-function insertValue(column, value) {
-  // mysql2 は JSON 列を object に復元する。プレースホルダへそのまま渡すと
-  // "[object Object]" になり JSON 制約を破るので、DB に戻すときだけ文字列化する。
-  return column === 'channels_sent' && value !== null && typeof value === 'object'
-    ? JSON.stringify(value)
-    : value;
-}
+const exactBusinessRow = columns.map((column) =>
+  `CAST(n.${column} AS BINARY) <=> CAST(a.${column} AS BINARY)`,
+).join(' AND ');
 
 async function selectedDatabase(connection) {
   const [rows] = await connection.query('SELECT DATABASE() AS selected_database');
@@ -97,37 +81,45 @@ async function maxId(connection) {
   return rows[0].id;
 }
 
+async function countTargets(connection, ids) {
+  if (ids.length === 0) return 0;
+  const [rows] = await connection.query(
+    `SELECT COUNT(*) AS count FROM notifications WHERE id IN (?) AND ${targetWhere}`, [ids],
+  );
+  return Number(rows[0].count);
+}
+
 async function scanAndApply(connection, options) {
   await connection.beginTransaction();
   try {
     // 主キー順の連続窓を先にロックする。対象外も必ず cursor を前進させる。
     const [window] = await connection.query(
-      `SELECT ${columns.join(', ')} FROM notifications
-       WHERE id > CAST(? AS UNSIGNED) AND id <= CAST(? AS UNSIGNED)
+      `SELECT id FROM notifications FORCE INDEX (PRIMARY)
+       WHERE id > ? AND id <= ?
        ORDER BY id ASC LIMIT ? FOR UPDATE`,
       [options.afterId, options.throughId, options.limit],
     );
-    const matched = window.filter(isTarget);
-    if (matched.length > 0) {
-      const ids = matched.map((row) => row.id);
-      const [archived] = await connection.query(
-        `SELECT ${columns.join(', ')} FROM notifications_archive WHERE id IN (?) FOR UPDATE`, [ids],
+    const windowIds = window.map((row) => row.id);
+    let matched = [];
+    if (windowIds.length > 0) {
+      const [targetRows] = await connection.query(
+        `SELECT id FROM notifications WHERE id IN (?) AND ${targetWhere} FOR UPDATE`, [windowIds],
       );
-      const byId = new Map(archived.map((row) => [row.id, row]));
-      for (const row of matched) {
-        const existing = byId.get(row.id);
-        if (existing && !sameBusinessRow(row, existing)) {
-          fail(`退避先に同一 ID の異なる行があります: ${row.id}`);
-        }
-      }
-      const newRows = matched.filter((row) => !byId.has(row.id));
-      if (newRows.length > 0) {
-        await connection.query(
-          `INSERT INTO notifications_archive (${columns.join(', ')}) VALUES ?`,
-          [newRows.map((row) => columns.map((column) => insertValue(column, row[column])))],
-        );
-      }
-      const [deleted] = await connection.query('DELETE FROM notifications WHERE id IN (?)', [ids]);
+      matched = targetRows.map((row) => row.id);
+    }
+    if (matched.length > 0) {
+      const [mismatched] = await connection.query(
+        `SELECT n.id FROM notifications n JOIN notifications_archive a ON a.id = n.id
+         WHERE n.id IN (?) AND NOT (${exactBusinessRow}) FOR UPDATE`, [matched],
+      );
+      if (mismatched.length > 0) fail(`退避先に同一 ID の異なる行があります: ${mismatched[0].id}`);
+      await connection.query(
+        `INSERT INTO notifications_archive (${columns.join(', ')})
+         SELECT ${columns.map((column) => `n.${column}`).join(', ')}
+         FROM notifications n LEFT JOIN notifications_archive a ON a.id = n.id
+         WHERE n.id IN (?) AND a.id IS NULL`, [matched],
+      );
+      const [deleted] = await connection.query('DELETE FROM notifications WHERE id IN (?)', [matched]);
       if (deleted.affectedRows !== matched.length) fail('通知本体の削除件数が退避対象と一致しません');
     }
     await connection.commit();
@@ -147,8 +139,8 @@ async function scanAndApply(connection, options) {
 
 async function scanDryRun(connection, options) {
   const [window] = await connection.query(
-    `SELECT ${columns.join(', ')} FROM notifications
-     WHERE id > CAST(? AS UNSIGNED) AND id <= CAST(? AS UNSIGNED)
+    `SELECT id FROM notifications FORCE INDEX (PRIMARY)
+     WHERE id > ? AND id <= ?
      ORDER BY id ASC LIMIT ?`,
     [options.afterId, options.throughId, options.limit],
   );
@@ -156,7 +148,7 @@ async function scanDryRun(connection, options) {
   return {
     nextAfterId: lastId,
     scanned: window.length,
-    matched: window.filter(isTarget).length,
+    matched: await countTargets(connection, window.map((row) => row.id)),
     archived: 0,
     done: window.length < options.limit,
   };

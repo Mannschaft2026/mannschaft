@@ -144,6 +144,14 @@ async function rows(table = 'notifications') {
   return found;
 }
 
+async function binaryBusinessValues(table, id) {
+  const [found] = await connection.query(
+    `SELECT HEX(CAST(body AS BINARY)) AS body, HEX(CAST(channels_sent AS BINARY)) AS channels_sent
+     FROM ${table} WHERE id = ?`, [id],
+  );
+  return found[0];
+}
+
 function runCli(...args) {
   const result = spawnSync(process.execPath, [cli, ...args], {
     encoding: 'utf8',
@@ -197,6 +205,17 @@ test('通知が空なら明示 dry-run は走査なしで終了する', async ()
   assert.equal(result.done, true);
   assert.deepEqual(await rows(), []);
   assert.deepEqual(await rows('notifications_archive'), []);
+});
+
+test('主キー窓の dry EXPLAIN は limit 付きの range 走査を使う', async () => {
+  await seed({ id: '10' }, { id: '11' }, { id: '12' });
+  const [plan] = await connection.query(
+    'EXPLAIN SELECT id FROM notifications FORCE INDEX (PRIMARY) WHERE id > ? AND id <= ? ORDER BY id LIMIT ?',
+    ['0', '12', 2],
+  );
+  assert.equal(plan[0].key, 'PRIMARY');
+  assert.equal(plan[0].type, 'range');
+  assert.ok(Number(plan[0].rows) <= 2, '少なくとも limit 行だけを見積もる');
 });
 
 test('対象外の窓を越えて再開し、固定上限までを精度を落とさず全ユーザー分移す', async () => {
@@ -262,6 +281,8 @@ test('適用の接続先確認と走査範囲の検証に失敗したら行を�
     [...valid, '--limit', '0'],
     [...valid, '--limit', '10001'],
     [...valid, '--after-id', '11'],
+    ['--apply', '--confirm-database', database, '--through-id', '18446744073709551616'],
+    ['--apply', '--confirm-database', database, '--through-id', '10', '--after-id', '18446744073709551616'],
   ]) {
     assert.notEqual(runCli(...args).status, 0, args.join(' '));
   }
@@ -278,6 +299,19 @@ test('同一内容が既に退避済みなら重複を作らず本体を除外�
 
   assert.deepEqual(await rows(), []);
   assert.deepEqual(await rows('notifications_archive'), original);
+});
+
+test('JSON の大整数・JSON null と SQL NULL、本文の引用符とバックスラッシュを DB 内でビット保持する', async () => {
+  const json = '{"number":9007199254740993,"jsonNull":null,"quoted":"\\\\\\\""}';
+  const body = '本文: "引用" と \\backslash\\ を含む';
+  await seed({ id: '10', body, channels_sent: json }, { id: '11', channels_sent: null });
+  const before = await binaryBusinessValues('notifications', '10');
+
+  apply('11');
+
+  assert.deepEqual(await binaryBusinessValues('notifications_archive', '10'), before);
+  const archived = await rows('notifications_archive');
+  assert.equal(archived.find((row) => row.id === '11').channels_sent, null, 'SQL NULL は JSON null と混同しない');
 });
 
 test('退避先の同一 ID が異なる本文を持つ場合はチャンク全体を保持する', async () => {

@@ -62,4 +62,4 @@ cd ../..
 /tmp/cmp-260910-1608-node.JEe9Xp/bin/node --test backend/scripts/archive-batch-success-notifications.test.cjs
 ```
 
-試練は dry-run、巨大な BIGINT ID、対象外を含む再開、DB 名確認、既退避の完全一致／不一致、削除途中のロールバックを検証する。終了後、ラベル `io.mannschaft.test=cmp-260910-1608` の試練コンテナが残っていないことを確認する。
+試練は dry-run、巨大な BIGINT ID、対象外を含む再開、DB 名確認、既退避の完全一致／不一致、削除途中のロールバックを検証する。さらに MySQL 8 の dry `EXPLAIN` で主キー range 走査と `limit` 上限を確認し、JSON 大整数・JSON null・SQL NULL と引用符／バックスラッシュを含む本文を DB 内コピーでバイト保持することを検証する。終了後、ラベル `io.mannschaft.test=cmp-260910-1608` の試練コンテナが残っていないことを確認する。
