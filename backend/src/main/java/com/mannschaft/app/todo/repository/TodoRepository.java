@@ -288,4 +288,25 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
               AND t.deletedAt IS NULL
             """)
     List<TodoEntity> findOpenShiftLinkedTodosByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 指定の枠に紐づく、指定ユーザーの個人 TODO のうち未完了（OPEN / IN_PROGRESS）のものを取得する。
+     *
+     * <p>CMP-261125-2115: シフト枠から割当を外された人の、公開時に自動作成された個人 TODO を取り消すために使う。
+     * 完了済み・取消済み・論理削除済みは含めない。</p>
+     *
+     * @param slotId  シフト枠ID（{@code linked_shift_slot_id}）
+     * @param userIds 割当を外されたユーザーID（個人 TODO の {@code scope_id}）
+     */
+    @Query("""
+            SELECT t FROM TodoEntity t
+            WHERE t.linkedShiftSlotId = :slotId
+              AND t.scopeType = com.mannschaft.app.todo.TodoScopeType.PERSONAL
+              AND t.scopeId IN :userIds
+              AND t.status IN (com.mannschaft.app.todo.TodoStatus.OPEN,
+                               com.mannschaft.app.todo.TodoStatus.IN_PROGRESS)
+              AND t.deletedAt IS NULL
+            """)
+    List<TodoEntity> findOpenPersonalShiftSlotTodos(
+            @Param("slotId") Long slotId, @Param("userIds") java.util.Collection<Long> userIds);
 }

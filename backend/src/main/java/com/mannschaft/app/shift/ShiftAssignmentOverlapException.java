@@ -10,8 +10,9 @@ import java.util.List;
 /**
  * 同じシフト表内で、同一メンバーの割当が時間的に重なるため割当を拒否する例外（CMP-261125-2115・409 SHIFT_042）。
  *
- * <p>重なる相手の枠を {@code error.details.conflicts} で返す（応答への載せ方は別途ハンドラで実装する）。
- * <b>試練（red 先行）用の最小の骨組み</b>。本体の実装は出陣で行う。</p>
+ * <p>重なる相手の枠を {@code error.details.conflicts} で返す
+ * （{@link ShiftAssignmentOverlapErrorResponse}。{@code GlobalExceptionHandler} が組み立てる）。
+ * 別のシフト表・別チームの枠は含めない（マスター裁定 R1）。</p>
  */
 @Getter
 public class ShiftAssignmentOverlapException extends BusinessException {

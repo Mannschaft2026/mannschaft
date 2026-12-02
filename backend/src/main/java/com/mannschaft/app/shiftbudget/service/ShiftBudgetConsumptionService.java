@@ -238,21 +238,19 @@ public class ShiftBudgetConsumptionService {
     }
 
     /**
-     * 単一 (slot, user) を CANCELLED 遷移する（必要時に外部から呼べる API）。
+     * 単一 (slot, user) の PLANNED 消化を CANCELLED 遷移し、{@code allocation.consumed_amount} を減算する。
+     *
+     * <p>消化行の状態遷移と割当の減算は同一 TX で対にする（片方だけ SQL で行うと残高が壊れる）。
+     * claim できた行だけ減算するので、同じ (slot, user) を繰り返し取り消しても二重に減らない（冪等）。
+     * CONFIRMED（月次締め済み）は対象にしない。</p>
+     *
+     * <p>CMP-261125-2115: 実行時の割当解除（{@link ShiftBudgetCancelReason#USER_UNASSIGNED}）から呼ばれる。
+     * 監査ログと閾値の再評価は呼び出し側（{@code ShiftBudgetAssignmentRemovalService}）が、返す結果の組織・割当で行う。</p>
+     *
+     * @return 実際に取り消した件数と、その組織・割当（取り消すものが無ければ {@link CancellationResult#empty()}）
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void cancelSingleConsumption(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
-        consumptionRepository
-                .findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(
-                        slotId, userId, ShiftBudgetConsumptionStatus.PLANNED)
-                .ifPresent(c -> {
-                    Long allocationId = c.getAllocationId();
-                    BigDecimal amount = c.getAmount();
-                    if (consumptionRepository.cancelPlannedById(
-                            c.getId(), reason, LocalDateTime.now(wallClock)) == 1) {
-                        requireAllocationUpdate(allocationRepository.decrementConsumedAmount(allocationId, amount),
-                                allocationId);
-                    }
-                });
+    public CancellationResult cancelSingleConsumption(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
+        return cancelClaimed(consumptionRepository.findPlannedCancellationRowsBySlotAndUser(slotId, userId), reason);
     }
 }

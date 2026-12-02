@@ -128,6 +128,20 @@ public interface ShiftBudgetConsumptionRepository
     List<PlannedCancellationRow> findPlannedCancellationRows(
             @Param("shiftId") Long shiftId, @Param("generationUpperBound") long generationUpperBound);
 
+    /**
+     * 指定の枠・ユーザーの PLANNED 消化を、計上先の割当・組織つきで取得する（割当解除による取消用。CMP-261125-2115）。
+     * 取消<b>より前</b>に呼ぶこと（取消後は PLANNED でなくなり空になる）。
+     */
+    @Query(value = "SELECT c.id AS consumptionId, c.allocation_id AS allocationId, "
+            + "a.organization_id AS organizationId, c.amount AS amount "
+            + "FROM shift_budget_consumptions c "
+            + "INNER JOIN shift_budget_allocations a ON a.id = c.allocation_id "
+            + "WHERE c.slot_id = :slotId AND c.user_id = :userId AND c.status = 'PLANNED' "
+            + "AND c.deleted_at IS NULL "
+            + "ORDER BY c.allocation_id, c.id", nativeQuery = true)
+    List<PlannedCancellationRow> findPlannedCancellationRowsBySlotAndUser(
+            @Param("slotId") Long slotId, @Param("userId") Long userId);
+
     /** claim前の不変スナップショット。clearAutomaticallyで失効するEntityを持ち回らない。 */
     interface PlannedCancellationRow {
         Long getConsumptionId();
