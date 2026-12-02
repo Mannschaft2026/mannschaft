@@ -175,13 +175,13 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <h2 class="mt-3 text-xl font-semibold break-words" data-testid="confirmation-title">
+      <h2 class="mt-3 text-xl font-semibold [overflow-wrap:break-word] [hyphens:auto]" data-testid="confirmation-title">
         {{ detail.title }}
       </h2>
 
       <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
         <dt class="text-surface-500">{{ t('confirmable.receiver.scope') }}</dt>
-        <dd class="min-w-0 break-words" data-testid="confirmation-scope">{{ scopeLabel }}</dd>
+        <dd class="min-w-0 [overflow-wrap:break-word] [hyphens:auto]" data-testid="confirmation-scope">{{ scopeLabel }}</dd>
         <dt class="text-surface-500">{{ t('confirmable.deadline') }}</dt>
         <dd v-if="detail.deadlineAt" data-testid="confirmation-deadline">{{ formatDateTime(detail.deadlineAt) }}</dd>
         <dd v-else class="text-surface-400" data-testid="confirmation-deadline-none">{{ t('confirmable.receiver.deadline_none') }}</dd>
@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
 
       <p
         v-if="detail.body"
-        class="mt-4 whitespace-pre-wrap break-words text-surface-700 dark:text-surface-200"
+        class="mt-4 whitespace-pre-wrap [overflow-wrap:break-word] [hyphens:auto] text-surface-700 dark:text-surface-200"
         data-testid="confirmation-body"
       >
         {{ detail.body }}

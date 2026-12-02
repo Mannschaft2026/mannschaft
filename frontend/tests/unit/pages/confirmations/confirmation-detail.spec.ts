@@ -283,4 +283,14 @@ describe('確認通知の画面（受信者）', () => {
     expect(mocks.captureQuiet).toHaveBeenCalledTimes(1)
     expect(mocks.handleApiError).not.toHaveBeenCalled()
   })
+
+  it.each(['confirmation-title', 'confirmation-scope', 'confirmation-body'])(
+    '利用者入力の長い文字列（%s）は PageHeader と同じ折り返し（overflow-wrap と hyphens:auto）を持つ',
+    async (testid) => {
+      const wrapper = await mountPage()
+      const cls = wrapper.get(`[data-testid="${testid}"]`).classes()
+      expect(cls).toContain('[overflow-wrap:break-word]')
+      expect(cls).toContain('[hyphens:auto]')
+    },
+  )
 })
