@@ -66649,6 +66649,34 @@ export interface components {
             action: string;
             adminNote?: string;
         };
+        /** @description 重なる相手の枠（同じシフト表の枠）。userId は重なっているメンバー */
+        ShiftAssignmentOverlapConflict: {
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
+            /** Format: date */
+            slotDate?: string;
+            /** Format: int64 */
+            slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
+        ShiftAssignmentOverlapErrorDetail: {
+            code?: string;
+            details?: components["schemas"]["ShiftAssignmentOverlapErrorDetails"];
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ShiftAssignmentOverlapErrorDetails: {
+            /** @description 重なる相手の枠（同じシフト表の枠だけ。slotId 昇順） */
+            conflicts?: components["schemas"]["ShiftAssignmentOverlapConflict"][];
+        };
+        /** @description 同じシフト表内で時間が重なる割当の 409 応答（SHIFT_042） */
+        ShiftAssignmentOverlapErrorResponse: {
+            error?: components["schemas"]["ShiftAssignmentOverlapErrorDetail"];
+        };
         SlotAssignmentMoveRequest: {
             /** Format: int64 */
             sourceSlotVersion: number;
@@ -123164,6 +123192,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseSwapRequestResponse"];
                 };
             };
+            /** @description 承認時に、受諾者が同じシフト表の時間が重なる別の枠にいる、またはその枠にすでにいる（SHIFT_042）。重なる相手の枠を error.details.conflicts で返し、交代依頼・枠・履歴のどれも変えない。ほかに状態競合の 409 もある（その場合 details は conflicts を持たない） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
+            };
         };
     };
     acceptSwapRequest: {
@@ -123212,13 +123249,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseSlotAssignmentMoveResponse"];
                 };
             };
-            /** @description 競合（楽観ロック・移動元に不在・重複） */
+            /** @description 競合。移動先の枠が同じシフト表の別の枠（移動元以外）と時間が重なる、または移動先にすでにいる（SHIFT_042）ときは、重なる相手の枠を error.details.conflicts で返し、どちらの枠も変えない。ほかに楽観ロック・移動元に不在の 409 もある（その場合 details は conflicts を持たない） */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSlotAssignmentMoveResponse"];
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
                 };
             };
         };
@@ -150149,6 +150186,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
                 };
             };
+            /** @description 同じシフト表内で時間が重なる割当（SHIFT_042）。割当を置換して新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と重なるとき。重なる相手の枠を error.details.conflicts で返し、何も保存しない。ほかに変更依頼の確認要求（SHIFT_048）などの 409 もある（その場合 details は conflicts を持たない） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
+            };
         };
     };
     patchSlotAssignments: {
@@ -150175,13 +150221,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
                 };
             };
-            /** @description 競合（楽観ロック） */
+            /** @description 競合。同じシフト表内で時間が重なる割当（SHIFT_042）は、重なる相手の枠を error.details.conflicts で返し何も保存しない（部分重なり・包含・日またぎを含む。端点が接するだけは重ならない）。ほかに楽観ロック（SHIFT_018）・必要人数超過（SHIFT_017）の 409 もある（その場合 details は conflicts を持たない） */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
                 };
             };
         };
