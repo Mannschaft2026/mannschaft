@@ -436,16 +436,39 @@ public interface ConfirmableNotificationRecipientRepository
             @Param("userId") Long userId);
 
     /**
-     * CMP-261002-1602: 本人が受信者（状態・除外を問わない）になっている、指定スコープ種別・指定スコープ ID 群の
-     * 確認通知の親 ID（昇順）。脱退時に、抜けたスコープを含む上位の組織スコープの確認通知を見直す候補を決めるために使う。
-     * 昇順はロック順序を決定的にするため。
+     * CMP-261002-1602: 脱退時に、抜けたスコープを含む上位の組織スコープの確認通知のうち、見直す必要があるものの候補を返す
+     * （検分 中-1。全履歴ではなく、後始末で何かが変わり得るものだけに絞る）。
+     *
+     * <p>候補は、本人が受信者で、宛先ターゲットの行を持つ（持たないものは経路の判定が常に偽になる）組織スコープの確認通知のうち、
+     * 次の和集合。</p>
+     * <ul>
+     *   <li>親が ACTIVE で、本人の受信者行が未除外のもの（受信者行を除外する対象になり得る）。</li>
+     *   <li>本人宛ての、受信者向けのベルの通知の行（{@code notifications}・{@code source_type}・種別で絞る）が残っているもの
+     *       （状態を問わず、行を消す対象になり得る）。</li>
+     * </ul>
+     * <p>投影は {@code [親ID, 除外対象か(1/0)]}、親 ID の昇順。除外対象かは「親 ACTIVE かつ未除外」。</p>
+     *
+     * @param scopeIds          上位の組織ID（空にしない）
+     * @param userId            脱退した本人
+     * @param bellSourceType    ベルの通知の行の {@code source_type}
+     * @param bellNotificationTypes 受信者向けのベルの通知の種別
+     * @return {@code [親ID, 除外対象か]} の一覧（親 ID 昇順）
      */
-    @Query("SELECT DISTINCT n.id FROM ConfirmableNotificationRecipientEntity r " +
-           "JOIN r.confirmableNotification n " +
-           "WHERE r.user.id = :userId AND n.scopeType = :scopeType AND n.scopeId IN :scopeIds " +
-           "ORDER BY n.id ASC")
-    List<Long> findNotificationIdsForUserInScopes(
-            @Param("scopeType") ScopeType scopeType,
+    @Query(value = "SELECT n.id, CASE WHEN n.status = 'ACTIVE' AND r.excluded_at IS NULL THEN 1 ELSE 0 END "
+            + "FROM confirmable_notification_recipients r "
+            + "JOIN confirmable_notifications n ON n.id = r.confirmable_notification_id "
+            + "WHERE r.user_id = :userId AND n.scope_type = 'ORGANIZATION' AND n.scope_id IN (:scopeIds) "
+            + "  AND EXISTS (SELECT 1 FROM confirmable_notification_targets t "
+            + "      WHERE t.confirmable_notification_id = n.id) "
+            + "  AND ( (n.status = 'ACTIVE' AND r.excluded_at IS NULL) "
+            + "    OR EXISTS (SELECT 1 FROM notifications an WHERE an.source_type = :bellSourceType "
+            + "      AND an.source_id = n.id AND an.user_id = :userId "
+            + "      AND an.notification_type IN (:bellNotificationTypes)) ) "
+            + "ORDER BY n.id ASC",
+            nativeQuery = true)
+    List<Object[]> findUpperOrganizationLeaveCandidates(
             @Param("scopeIds") Collection<Long> scopeIds,
-            @Param("userId") Long userId);
+            @Param("userId") Long userId,
+            @Param("bellSourceType") String bellSourceType,
+            @Param("bellNotificationTypes") Collection<String> bellNotificationTypes);
 }
