@@ -75,6 +75,11 @@ class MarketMembersOnlyTeamCeilingIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        // マーケット公開 API は FEATURE_MARKET_ENABLED で門が掛かる（MarketController）。この試練は親チーム上限だけを検証するため、
+        // 門を開けた状態を前提として明示する（フラグ行が無い・無効の環境でも 403 FEATURE_GATE_001 にならない。テスト tx で巻き戻る）。
+        em.createNativeQuery("INSERT INTO feature_flags (flag_key, is_enabled, description, created_at, updated_at) "
+                + "VALUES ('FEATURE_MARKET_ENABLED', TRUE, 'market', UTC_TIMESTAMP(), UTC_TIMESTAMP()) "
+                + "ON DUPLICATE KEY UPDATE is_enabled = TRUE").executeUpdate();
         fixture = ScopeContentFixture.create(em);
         ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "PUBLIC");
         ScopeContentFixture.setTeamVisibility(em, fixture.otherTeamId, "PUBLIC");

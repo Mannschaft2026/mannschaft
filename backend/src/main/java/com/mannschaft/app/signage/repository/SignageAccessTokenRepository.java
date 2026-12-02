@@ -36,7 +36,7 @@ public interface SignageAccessTokenRepository extends JpaRepository<SignageAcces
     // 画面の Entity は論理削除済みを JPQL から隠す（@SQLRestriction）ため、削除済み画面のトークンも確実に止めるよう
     // ネイティブ SQL で書く。
     @Query(value = """
-            UPDATE signage_access_tokens SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+            UPDATE signage_access_tokens SET is_active = FALSE, updated_at = UTC_TIMESTAMP()
             WHERE is_active = TRUE
               AND screen_id IN (
                   SELECT s.id FROM signage_screens s
