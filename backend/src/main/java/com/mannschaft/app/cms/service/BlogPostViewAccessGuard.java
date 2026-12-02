@@ -25,7 +25,9 @@ import com.mannschaft.app.common.visibility.VisibilityErrorCode;
  *   <li>書込可（作者本人、またはチーム/組織記事でそのスコープの ADMIN/DEPUTY_ADMIN）→ 通す。
  *       <b>閲覧判定はしない</b>（スコープ管理者は F00 上は他人の下書きを閲覧できないが、編集はできる。
  *       閲覧判定を前に置くと管理者の編集が壊れる）。</li>
- *   <li>書込不可で閲覧不可 → 不存在と同一の 404 CMS_001。</li>
+ *   <li>書込不可で閲覧不可 → 不存在と同一の 404 CMS_001。「閲覧可」は読取の詳細経路と揃え、記事の属するスコープ
+ *       （チーム/組織）を閲覧できること（論理削除・アーカイブ・不存在のスコープは閲覧不可）と記事自体を閲覧できることの
+ *       両方を求める。</li>
  *   <li>書込不可で閲覧可 → 403（既定は COMMON_002。public-visible は PUBLIC_011）。</li>
  * </ol>
  * <p>書込可否の判定は本クラスの {@link #canWrite} が唯一の正本である（旧 {@code checkWriteAccess} の重複3か所を
@@ -105,7 +107,7 @@ final class BlogPostViewAccessGuard {
      */
     static void assertWritableOrHide(ContentVisibilityChecker checker, AccessControlService accessControlService,
                                      BlogPostEntity post, Long actorUserId) {
-        assertWritableOrHide(checker, post.getId(), actorUserId,
+        assertWritableOrHide(checker, post, actorUserId,
                 canWrite(accessControlService, post, actorUserId), CommonErrorCode.COMMON_002);
     }
 
@@ -114,17 +116,17 @@ final class BlogPostViewAccessGuard {
      * （public-visible は作者のみ書込可・403 は PUBLIC_011）。
      *
      * @param checker     F00 可視性判定
-     * @param postId      記事ID
+     * @param post        対象記事
      * @param actorUserId 操作ユーザーID
      * @param writable    書込可か
      * @param forbidden   閲覧可で書込不可のときに投げるエラーコード
      */
-    static void assertWritableOrHide(ContentVisibilityChecker checker, Long postId, Long actorUserId,
+    static void assertWritableOrHide(ContentVisibilityChecker checker, BlogPostEntity post, Long actorUserId,
                                      boolean writable, ErrorCode forbidden) {
         if (writable) {
             return;
         }
-        if (!checker.canView(ReferenceType.BLOG_POST, postId, actorUserId)) {
+        if (!isViewable(checker, post, actorUserId)) {
             throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
         }
         throw new BusinessException(forbidden);
@@ -133,9 +135,6 @@ final class BlogPostViewAccessGuard {
     /**
      * 一括操作用の書込の門。書込可なら true、書込不可で閲覧不可なら false（呼び出し側は不存在 ID と同じく
      * skipped に入れる）、書込不可で閲覧可なら 403 COMMON_002 を投げて全体を中断させる。
-     *
-     * <p>skip した後も処理を続けるため、閲覧判定は例外を投げない {@link ContentVisibilityChecker#canView} で行う
-     * （{@code assertCanView} の例外はトランザクションを rollback-only にしうる）。</p>
      *
      * @param checker              F00 可視性判定
      * @param accessControlService ロール判定
@@ -148,10 +147,28 @@ final class BlogPostViewAccessGuard {
         if (canWrite(accessControlService, post, actorUserId)) {
             return true;
         }
-        if (!checker.canView(ReferenceType.BLOG_POST, post.getId(), actorUserId)) {
+        if (!isViewable(checker, post, actorUserId)) {
             return false;
         }
         throw new BusinessException(CommonErrorCode.COMMON_002);
+    }
+
+    /**
+     * 書込できない者にとって記事が「閲覧可」か（書込の門の2段目）。読取の詳細経路と揃え、
+     * 記事が属するスコープ（チーム優先→組織）を閲覧できること（F00 TEAM/ORGANIZATION。論理削除・アーカイブ・
+     * 不存在のスコープは閲覧不可）と、記事自体を閲覧できること（F00 BLOG_POST）の両方を求める。
+     * 個人ブログはスコープ判定を持たない。どちらも例外を投げない {@link ContentVisibilityChecker#canView} で判定する。
+     */
+    private static boolean isViewable(ContentVisibilityChecker checker, BlogPostEntity post, Long actorUserId) {
+        if (post.getTeamId() != null) {
+            if (!checker.canView(ReferenceType.TEAM, post.getTeamId(), actorUserId)) {
+                return false;
+            }
+        } else if (post.getOrganizationId() != null
+                && !checker.canView(ReferenceType.ORGANIZATION, post.getOrganizationId(), actorUserId)) {
+            return false;
+        }
+        return checker.canView(ReferenceType.BLOG_POST, post.getId(), actorUserId);
     }
 
     private static boolean isNotViewable(BusinessException e) {

@@ -153,7 +153,7 @@ class BlogPostShareServiceTest {
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
-                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
             SharePostRequest request = new SharePostRequest(2L, null);
 
@@ -237,7 +237,7 @@ class BlogPostShareServiceTest {
             Long otherUserId = 999L;
             given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
-                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
 
             assertThatThrownBy(() -> service.revokeShare(POST_ID, 5L, otherUserId))
@@ -302,7 +302,7 @@ class BlogPostShareServiceTest {
             Long otherUserId = 999L;
             given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
-                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
 
             assertThatThrownBy(() -> service.issuePreviewToken(POST_ID, otherUserId))

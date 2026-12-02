@@ -174,7 +174,7 @@ class BlogPostRevisionServiceTest {
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
-                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
 
             assertThatThrownBy(() -> service.restoreRevision(POST_ID, 5L, 999L))

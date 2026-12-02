@@ -709,9 +709,9 @@ public class BlogPostService {
     /**
      * F19.1 Phase 7: 投稿の public_visible フラグを切り替える。
      *
-     * <p>投稿者本人のみ操作可能。それ以外は、記事を閲覧できるなら {@link PublicViewErrorCode#PUBLIC_011}（403）、
-     * 閲覧できないなら存在オラクル対策として不存在と同一の {@link CmsErrorCode#POST_NOT_FOUND}（404）を返す
-     * （CMP-261125-2033）。</p>
+     * <p>投稿者本人のみ操作可能。それ以外は {@link PublicViewErrorCode#PUBLIC_011}（403）。ただし記事に書き込めず
+     * （スコープ ADMIN/DEPUTY_ADMIN でもなく）閲覧もできない者には、存在オラクル対策として不存在と同一の
+     * {@link CmsErrorCode#POST_NOT_FOUND}（404）を返す（CMP-261125-2033）。</p>
      *
      * <p>TODO: BlogPostService (cms ドメイン) が PublicViewErrorCode (publicview ドメイン) を参照している。
      *          将来はイベント駆動化 or cms ドメイン内に独自エラーコードを定義することで解消する。</p>
@@ -726,9 +726,14 @@ public class BlogPostService {
     @Transactional
     public void patchPublicVisible(Long postId, Long requestUserId, boolean publicVisible) {
         BlogPostEntity post = findPostOrThrow(postId);
-        // CMP-261125-2033: 書込可（作者本人）以外は、閲覧不可なら不存在と同一の 404 CMS_001、閲覧可なら 403 PUBLIC_011。
-        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, postId, requestUserId,
-                post.getAuthorId().equals(requestUserId), PublicViewErrorCode.PUBLIC_011);
+        // CMP-261125-2033: 作者本人以外は 403 PUBLIC_011。ただし記事に書き込めず（スコープ管理者でもなく）閲覧もできない者には、
+        // 存在オラクル対策として不存在と同一の 404 CMS_001 を返す（スコープ管理者は記事の存在を知り得るので 403 のまま）。
+        if (!post.getAuthorId().equals(requestUserId)) {
+            BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, requestUserId,
+                    BlogPostViewAccessGuard.canWrite(accessControlService, post, requestUserId),
+                    PublicViewErrorCode.PUBLIC_011);
+            throw new BusinessException(PublicViewErrorCode.PUBLIC_011);
+        }
         post.updatePublicVisible(publicVisible);
         postRepository.save(post);
         log.info("public_visible 更新: postId={}, publicVisible={}, userId={}", postId, publicVisible, requestUserId);

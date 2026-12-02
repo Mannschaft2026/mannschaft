@@ -1,8 +1,13 @@
-package com.mannschaft.app.cms;
+package com.mannschaft.app.cms.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.cms.PostStatus;
+import com.mannschaft.app.cms.PostType;
+import com.mannschaft.app.cms.Visibility;
+import com.mannschaft.app.cms.dto.PublishRequest;
+import com.mannschaft.app.cms.dto.SelfReviewRequest;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -20,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,6 +37,10 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 
@@ -42,6 +52,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * そのため本クラスはテストメソッドに {@code @Transactional} を付けず、フィクスチャを commit し、
  * {@link AfterEach} で自分が作った行だけを消す。牧場経路も最終的に {@code BlogPostService#changeStatus}・
  * {@code #selfReview} を呼ぶので、門は同じく効く。</p>
+ *
+ * <p>Facade は作者不在・例外・受付拒否のとき黙って通常経路（{@code Optional.empty()}）へ戻るため、応答だけでは
+ * 牧場経路を通ったか判らない。{@link BlogRanchNativeWriter} を spy し、牧場経路の書込口が当該記事・作者で呼ばれたこと、
+ * 捕捉の取りこぼし（{@link BlogRanchCaptureTelemetry#lossCount()}。通常経路への後退で増える）が増えていないことを断言する。
+ * spy のため専用の Spring コンテキストになる（package-private の牧場部品を検証するため本パッケージに置く）。</p>
  */
 @AutoConfigureMockMvc
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -64,6 +79,12 @@ class BlogPostWriteOracleRanchIT extends AbstractMySqlIntegrationTest {
 
     @PersistenceContext
     private EntityManager em;
+
+    @MockitoSpyBean
+    private BlogRanchNativeWriter nativeWriter;
+
+    @Autowired
+    private BlogRanchCaptureTelemetry telemetry;
 
     private final List<Long> ownUsers = new ArrayList<>();
     private final List<Long> ownPosts = new ArrayList<>();
@@ -114,28 +135,40 @@ class BlogPostWriteOracleRanchIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-18: 牧場経路の publish — 他人の下書きは同一404・DB 不変、閲覧できる公開記事は 403 COMMON_002")
     void ac18_牧場経路のpublish() throws Exception {
         String before = statusOf(teamDraftId);
+        long lossesBefore = telemetry.lossCount();
         MvcResult missing = publish("/api/v1/blog/posts/{id}/publish", MISSING_ID, memberId);
         MvcResult hidden = publish("/api/v1/blog/posts/{id}/publish", teamDraftId, memberId);
         assertSameAsMissing(missing, hidden);
         assertThat(statusOf(teamDraftId)).isEqualTo(before);
+        verify(nativeWriter).changeStatus(eq(teamDraftId), eq(memberId), any(PublishRequest.class), eq(authorId),
+                anyBoolean());
 
         MvcResult forbidden = publish("/api/v1/blog/posts/{id}/publish", teamPublishedId, memberId);
         assertThat(forbidden.getResponse().getStatus()).isEqualTo(403);
         assertThat(code(forbidden)).isEqualTo("COMMON_002");
+        verify(nativeWriter).changeStatus(eq(teamPublishedId), eq(memberId), any(PublishRequest.class), eq(authorId),
+                anyBoolean());
+        assertThat(telemetry.lossCount()).as("通常経路へ後退していない").isEqualTo(lossesBefore);
     }
 
     @Test
     @DisplayName("AC-18: 牧場経路の self-review — 他人のセルフレビュー待ちは同一404・DB 不変、閲覧できる公開記事は 403 COMMON_002")
     void ac18_牧場経路のselfReview() throws Exception {
         String before = statusOf(personalPendingId);
+        long lossesBefore = telemetry.lossCount();
         MvcResult missing = selfReview(MISSING_ID, foreignId);
         MvcResult hidden = selfReview(personalPendingId, foreignId);
         assertSameAsMissing(missing, hidden);
         assertThat(statusOf(personalPendingId)).isEqualTo(before);
+        verify(nativeWriter).selfReview(eq(personalPendingId), eq(foreignId), any(SelfReviewRequest.class),
+                eq(authorId), anyBoolean());
 
         MvcResult forbidden = selfReview(personalPublishedId, foreignId);
         assertThat(forbidden.getResponse().getStatus()).isEqualTo(403);
         assertThat(code(forbidden)).isEqualTo("COMMON_002");
+        verify(nativeWriter).selfReview(eq(personalPublishedId), eq(foreignId), any(SelfReviewRequest.class),
+                eq(authorId), anyBoolean());
+        assertThat(telemetry.lossCount()).as("通常経路へ後退していない").isEqualTo(lossesBefore);
     }
 
     private MvcResult publish(String path, long postId, Long viewer) throws Exception {

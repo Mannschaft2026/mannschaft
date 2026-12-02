@@ -668,7 +668,7 @@ class BlogPostServiceTest {
             Long otherUserId = 999L;
             given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
-                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
@@ -883,7 +883,7 @@ class BlogPostServiceTest {
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
-                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
 
             assertThatThrownBy(() -> service.deletePost(POST_ID, 999L))

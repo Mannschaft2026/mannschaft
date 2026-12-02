@@ -58,7 +58,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>ロール: 作者 A・同スコープ一般 M・チーム ADMIN TA・組織 ADMIN OA・他スコープ ADMIN XA・他テナント一般 X・
  * SYSTEM_ADMIN SA・未ログイン U。牧場（ranchNative）経路は本クラスが {@code @Transactional} のため通らない。
- * そちらは {@link BlogPostWriteOracleRanchIT} が受け持つ（AC-18）。</p>
+ * そちらは {@link com.mannschaft.app.cms.service.BlogPostWriteOracleRanchIT} が受け持つ（AC-18）。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
@@ -337,6 +337,20 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             assertThat(outcome(publicVisible(published.getId(), memberId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
             assertThat(outcome(publicVisible(published.getId(), authorId)).status()).isEqualTo(204);
         }
+
+        @Test
+        @DisplayName("AC-14: スコープ管理者（書込可で記事の存在を知り得る）は作者でなければ、閲覧できない下書きでも 403 PUBLIC_011")
+        void ac14_スコープ管理者は403() throws Exception {
+            BlogPostEntity draft = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+            BlogPostEntity published = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+            BlogPostEntity orgDraft = newPost(Scope.ORGANIZATION, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+            String before = snapshot(draft.getId());
+
+            assertThat(outcome(publicVisible(draft.getId(), teamAdminId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
+            assertThat(outcome(publicVisible(published.getId(), teamAdminId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
+            assertThat(outcome(publicVisible(orgDraft.getId(), orgAdminId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
+            assertThat(snapshot(draft.getId())).isEqualTo(before);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -448,6 +462,53 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
 
             assertThat(result.path("status").asInt()).isEqualTo(200);
             assertThat(result.path("body").path("data").path("processedCount").asInt()).isEqualTo(1);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 推奨2（検分）: スコープが生きていない記事は、記事が公開でも「閲覧不可」＝不存在と同一の 404
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("論理削除されたチーム・組織の記事（読取の詳細経路と揃える）")
+    class DeletedScope {
+
+        @ParameterizedTest(name = "{0} {1}")
+        @MethodSource("com.mannschaft.app.cms.BlogPostWriteOracleIT#scopesAndOps")
+        @DisplayName("論理削除されたスコープの PUBLISHED×PUBLIC 記事に他人が E → 同一404・DB 不変（チーム削除で記事は連鎖削除されない）")
+        void 論理削除スコープの公開記事は同一404(Scope scope, Op op) throws Exception {
+            BlogPostEntity published = newPost(scope, Visibility.PUBLIC, PostStatus.PUBLISHED);
+            softDeleteScope(scope);
+            assertHiddenAsMissing(op, published, foreignId);
+            assertHiddenAsMissing(op, published, memberId);
+        }
+
+        @Test
+        @DisplayName("論理削除されたチームの記事でも、一括操作は閲覧不可として不存在 ID と同じく skip")
+        void 論理削除チームの一括操作はskip() throws Exception {
+            BlogPostEntity published = newPost(Scope.TEAM, Visibility.PUBLIC, PostStatus.PUBLISHED);
+            softDeleteScope(Scope.TEAM);
+
+            JsonNode result = bulk(foreignId, "DELETE", published.getId());
+
+            assertThat(result.path("status").asInt()).isEqualTo(200);
+            assertThat(result.path("body").path("data").path("processedCount").asInt()).isZero();
+            assertThat(result.path("body").path("data").path("skippedIds").get(0).asLong()).isEqualTo(published.getId());
+        }
+
+        private void softDeleteScope(Scope scope) {
+            em.flush();
+            em.createNativeQuery(scope == Scope.TEAM
+                            ? "UPDATE teams SET deleted_at = NOW() WHERE id = :id"
+                            : "UPDATE organizations SET deleted_at = NOW() WHERE id = :id")
+                    .setParameter("id", scope == Scope.TEAM ? teamId : orgId)
+                    .executeUpdate();
+            em.clear();
+            // 記事は残っている（チーム・組織の論理削除で記事は連鎖削除されない＝ ID で到達できる）。
+            assertThat(((Number) em.createNativeQuery("SELECT COUNT(*) FROM blog_posts WHERE "
+                            + (scope == Scope.TEAM ? "team_id" : "organization_id") + " = :id AND deleted_at IS NULL")
+                    .setParameter("id", scope == Scope.TEAM ? teamId : orgId)
+                    .getSingleResult()).longValue()).isPositive();
         }
     }
 
