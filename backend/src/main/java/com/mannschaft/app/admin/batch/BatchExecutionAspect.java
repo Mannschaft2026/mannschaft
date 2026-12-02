@@ -40,8 +40,8 @@ import java.time.Instant;
  * pod でも実行失敗が記録されるため、ShedLock 側を 15 に寄せてある（{@code ShedLockConfig#ADVISOR_ORDER}）。
  * 保証範囲: エンドポイント自身の TX が確定した後に失敗を通知する。外側 TX から呼ばれた場合は対象外。</p>
  *
- * <p>既存 75 バッチには {@link BatchEndpoint} を付与しないため、本 Aspect は何にも影響しない。
- * 第一陣の責務は基盤の据え付けのみで、既存挙動は完全に不変である。</p>
+ * <p>{@link BatchEndpoint} 付与済みの全バッチに本 Aspect が適用される。正常終了は実行ログへ記録し、
+ * 失敗時だけ失敗イベントを発火する。</p>
  */
 @Slf4j
 @Aspect
