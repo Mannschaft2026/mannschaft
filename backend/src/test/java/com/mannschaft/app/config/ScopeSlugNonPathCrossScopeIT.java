@@ -112,7 +112,7 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
     void 管理者ダッシュボード_数値IDは型変換で400にならない() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/v1/admin/dashboard")
                 .param("scopeType", "ORGANIZATION").param("scopeId", orgAId.toString())).andReturn();
-        assertThat(result.getResponse().getStatus()).as("数値 ID の正常系は不変").isNotEqualTo(400);
+        assertThat(result.getResponse().getStatus()).as("数値 ID の正常系は 200（ADMIN 権限のある組織 A）").isEqualTo(200);
     }
 
     @Test
@@ -133,7 +133,7 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
     void 活動記録一覧_数値IDは型変換で400にならない() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/v1/activities")
                 .param("scope_type", "ORGANIZATION").param("scope_id", orgAId.toString())).andReturn();
-        assertThat(result.getResponse().getStatus()).as("数値 ID の正常系は不変").isNotEqualTo(400);
+        assertThat(result.getResponse().getStatus()).as("数値 ID の正常系は 200（ADMIN 権限のある組織 A）").isEqualTo(200);
     }
 
     @Test
@@ -173,7 +173,7 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
     void 募集ペナルティ設定取得_数値IDは型変換で400にならない() throws Exception {
         MvcResult result = mockMvc.perform(
                 get("/api/v1/scopes/ORGANIZATION/" + orgAId + "/penalty-settings")).andReturn();
-        assertThat(result.getResponse().getStatus()).as("数値 ID の正常系は不変").isNotEqualTo(400);
+        assertThat(result.getResponse().getStatus()).as("数値 ID の正常系は 200（ADMIN 権限のある組織 A）").isEqualTo(200);
     }
 
     @Test
@@ -200,8 +200,12 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.error.code").value("COMMON_001"))
                 .andReturn();
 
+        // 400 の本文は定数で、入力値（slug）や越境先（同名チーム T = 組織 B と同じ ID）の情報を含まない。
+        // JSON の数値 ID は引用符で囲まれないため、ID の数字そのものではなく名称・入力値・data の有無で検査する。
         String body = result.getResponse().getContentAsString();
-        assertThat(body).as("組織 B（= 同名チームの ID）の ID を含まない").doesNotContain("\"" + orgBId + "\"");
+        assertThat(body).as("入力値（slug）をエコーしない").doesNotContain(SHARED_SLUG);
+        assertThat(body).as("越境先の組織 B・チーム T の名称を含まない").doesNotContain("CMP1100");
+        assertThat(body).as("成功本文（data）を返さない").doesNotContain("\"data\"");
         em.clear();
         assertThat(tableCounts()).as("書込が起きない（型変換で止まる）").isEqualTo(before);
     }

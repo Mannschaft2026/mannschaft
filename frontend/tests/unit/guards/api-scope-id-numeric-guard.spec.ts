@@ -15,7 +15,15 @@
  *  - S4 ヘッダ `X-Organization-Id`
  *  - S5 種類が変数のパス: `${scope}/${scopeId}`（直前の置換が scope / scopeType 等）の ID
  * 違反の判定: 送る式の型が string を含む（`string` / `string | number` 等）、または型が解決できず式に slug を含む。
- * Number(...) / parseInt(...) で数値化した式は対象外（jobs/index.vue の Number(slug)=NaN は範囲外で別行）。
+ * Number(...) / parseInt(...) で数値化した式は対象外。ただし引数が slug 名の識別子・route.params 由来なら
+ * 「数値化したつもりの slug」（非数値は NaN）として違反にする。
+ *
+ * 判定できない限界（この番人は静的・名前と型だけで見る。以下は素通りする）:
+ *  - noLib で型検査するため、Nuxt の自動 import（useRoute 等）や外部型は unresolved（any）になり、
+ *    型で string と分からない。未解決の値は式に slug を含むときだけ検出する（slug と名前に出ない string は見逃す）。
+ *  - クエリ文字列を組み立てて返すヘルパー（例: buildQuery の戻り値）を別ファイルの関数へ包むと、
+ *    その戻り値に入る ID の型は追わない（ヘルパーへ渡す箇所のオブジェクトだけを検査する）。
+ *  - Number(x) の x が slug と名前に出ない（例: route.query 由来）場合は数値化済みとみなす。
  *
  * 型は TypeScript の型検査器で判定する（Nuxt の自動 import は解決しないため、未解決は any 扱いで slug 名だけ見る）。
  * 棚卸し（試練時点の違反一覧）は fixtures/api-scope-id-numeric-inventory.json に残す。
@@ -74,6 +82,17 @@ const OUT_OF_SCOPE: ReadonlyArray<{ prefix: string; reason: string }> = [
   },
 ]
 
+/**
+ * 既知の違反（台帳で別行管理。最小限）。ここに足すときは台帳 ID と理由を書き、解消したら外す。
+ */
+const KNOWN_ISSUES: ReadonlyArray<{ file: string; expr: string; reason: string }> = [
+  {
+    file: 'pages/teams/[slug]/jobs/index.vue',
+    expr: 'Number(teamSlug.value)',
+    reason: 'CMP-261202-1618: チーム求人一覧が slug のとき NaN を送る。画面テストと合わせて別戦役で直す',
+  },
+]
+
 export interface Hit {
   file: string
   line: number
@@ -124,6 +143,18 @@ function isUnresolved(t: ts.Type): boolean {
   return (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0
 }
 
+/** Number(slug) は非数値で NaN になる。引数が slug 名の識別子や route.params 由来なら「数値化したつもりの slug」として違反扱いにする。 */
+const SLUG_LIKE_ARG = /slug|\broute\.params\b|\bparams\.\w+/i
+
+function isSlugNumberCall(expr: ts.Expression): boolean {
+  let e: ts.Expression = expr
+  while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) e = e.expression
+  if (!ts.isCallExpression(e)) return false
+  if (!/^(Number|parseInt|Number\.parseInt|Number\.parseFloat|parseFloat)$/.test(e.expression.getText())) return false
+  const arg = e.arguments[0]
+  return !!arg && SLUG_LIKE_ARG.test(arg.getText())
+}
+
 function unwrap(expr: ts.Expression): ts.Expression | null {
   let e: ts.Expression = expr
   for (;;) {
@@ -133,8 +164,11 @@ function unwrap(expr: ts.Expression): ts.Expression | null {
     }
     if (ts.isCallExpression(e)) {
       const callee = e.expression.getText()
-      if (/^(Number|parseInt|Number\.parseInt|Number\.parseFloat|parseFloat)$/.test(callee))
-        return null
+      if (/^(Number|parseInt|Number\.parseInt|Number\.parseFloat|parseFloat)$/.test(callee)) {
+        // 引数が slug 由来なら NaN が流れる（数値化済みとみなさず、呼び出し式ごと違反として返す）
+        const arg = e.arguments[0]
+        return arg && SLUG_LIKE_ARG.test(arg.getText()) ? e : null
+      }
       if (/^(String|encodeURIComponent)$/.test(callee) && e.arguments.length > 0) {
         e = e.arguments[0]!
         continue
@@ -184,7 +218,9 @@ export function scanSources(sources: Map<string, string>, rootForReport = ''): H
       const type = checker.getTypeAtLocation(expr)
       const text = expr.getText(sf)
       let reason: string | null = null
-      if (isStringish(type)) reason = `string を含む型（${checker.typeToString(type)}）`
+      if (ts.isCallExpression(expr) && /^(Number|parseInt|Number\.parseInt|Number\.parseFloat|parseFloat)$/.test(expr.expression.getText(sf)))
+        reason = 'Number(slug 由来) は非数値で NaN になる（resolveScopeNumericId で数値 ID へ解決する）'
+      else if (isStringish(type)) reason = `string を含む型（${checker.typeToString(type)}）`
       else if (isUnresolved(type) && /slug/i.test(text)) reason = 'slug 由来の値'
       if (!reason) return
       const display = (rootForReport ? relative(rootForReport, fileName) : fileName)
@@ -241,6 +277,9 @@ export function scanSources(sources: Map<string, string>, rootForReport = ''): H
           if (ts.isPropertyAssignment(prop)) {
             const key = propertyKeyText(prop.name)
             if (key && isQueryObject && ID_KEY.test(key)) report(prop, 'query', prop.initializer)
+            // S6: クエリ用オブジェクトでなくても、ID 系キーへ Number(slug 由来) を入れるのは NaN の元（API 引数オブジェクト等）
+            else if (key && ID_KEY.test(key) && isSlugNumberCall(prop.initializer))
+              report(prop, 'query', prop.initializer)
             // S4: ヘッダ
             if (key && HEADER_NAME.test(key)) report(prop, 'header', prop.initializer)
           } else if (
@@ -295,7 +334,9 @@ function scanApp(): Hit[] {
   const sources = new Map<string, string>()
   for (const f of files) sources.set(f, toTsSource(f, readFileSync(f, 'utf8')))
   return scanSources(sources, APP_DIR).filter(
-    (h) => !OUT_OF_SCOPE.some((o) => h.file.startsWith(o.prefix)),
+    (h) =>
+      !OUT_OF_SCOPE.some((o) => h.file.startsWith(o.prefix)) &&
+      !KNOWN_ISSUES.some((k) => k.file === h.file && k.expr === h.expr),
   )
 }
 
@@ -380,7 +421,38 @@ describe('API スコープ ID 数値化の番人（CMP-261126-1100 AC6）', () =
     it('Number(...) で数値化した値は対象外', () => {
       expect(
         scanSnippet(
-          'export function f(api: any, slug: string) { return api(`/api/v1/x?teamId=${Number(slug)}`) }',
+          'export function f(api: any, n: string) { return api(`/api/v1/x?teamId=${Number(n)}`) }',
+        ),
+      ).toEqual([])
+    })
+
+    it('Number(slug) は NaN になるため、引数が slug 名の識別子なら違反として検出する', () => {
+      const hits = scanSnippet(
+        'export function f(api: any, slug: string) { return api(`/api/v1/x?teamId=${Number(slug)}`) }',
+      )
+      expect(hits).toHaveLength(1)
+      expect(hits[0]!.reason).toContain('NaN')
+    })
+
+    it('Number(route.params.x) も違反として検出する', () => {
+      const hits = scanSnippet(
+        'export function f(api: any, route: any) { return api("/api/v1/x", { query: { scopeId: Number(route.params.id) } }) }',
+      )
+      expect(hits).toHaveLength(1)
+    })
+
+    it('クエリ用でない API 引数オブジェクトの teamId: Number(slug 由来) も検出する', () => {
+      const hits = scanSnippet(
+        'export function f(api: any, teamSlug: { value: string }) { return api.search({ teamId: Number(teamSlug.value) }) }',
+      )
+      expect(hits).toHaveLength(1)
+      expect(hits[0]!.reason).toContain('NaN')
+    })
+
+    it('Number(slug 以外) は従来どおり対象外', () => {
+      expect(
+        scanSnippet(
+          'export function f(api: any, raw: string) { return api(`/api/v1/x?teamId=${Number(raw)}`) }',
         ),
       ).toEqual([])
     })

@@ -151,7 +151,7 @@ class ScopeSlugIdConverterQueryOrganizationIdTest {
 
     @Test
     @DisplayName("G4（CMP-261126-1100 で反転）: 明示名つき @RequestParam(value=\"organizationId\") の slug も 400 COMMON_001・Service を呼ばない")
-    void G4_明示名つきのorganizationIdも組織として解決される() throws Exception {
+    void G4_明示名つきのorganizationIdのslugも400で拒否されServiceを呼ばない() throws Exception {
         lenient().when(organizationService.resolveOrgId("dup-slug")).thenReturn(ORG_ID);
         lenient().when(teamService.resolveTeamId("dup-slug")).thenReturn(SAME_NAME_TEAM_ID);
 

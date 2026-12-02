@@ -27,7 +27,9 @@ const organizationId = computed<string>(() => {
   return raw ? String(Array.isArray(raw) ? raw[0] : raw) : ''
 })
 
-const api = computed(() => useDisclosureApi(Number(organizationId.value)))
+const { numericOrgId, resolve: resolveOrgId } = useDisclosureOrgScope(organizationId)
+// 解決前は 0（load / 操作側で numericOrgId が null のときは API を呼ばない）
+const api = computed(() => useDisclosureApi(numericOrgId.value ?? 0))
 
 const drafts = ref<DisclosureFormDraft[]>([])
 const totalElements = ref(0)
@@ -42,6 +44,7 @@ async function load() {
   if (!organizationId.value) return
   loading.value = true
   try {
+    if ((await resolveOrgId()) === null) throw new Error('organizationId unresolved')
     const res = await api.value.listDrafts({ page: page.value, size: size.value })
     drafts.value = res.data
     totalElements.value = res.meta?.total ?? res.data.length
@@ -300,7 +303,7 @@ function statusSeverity(status: string): 'info' | 'success' | 'warn' | 'secondar
     <!-- 様式選択モーダル -->
     <DisclosureTemplatePicker
       v-model:visible="showTemplatePicker"
-      :organization-id="Number(organizationId)"
+      :organization-id="numericOrgId ?? 0"
       @select="onTemplateSelected"
     />
 

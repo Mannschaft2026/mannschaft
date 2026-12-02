@@ -21,6 +21,12 @@ export function useScopeNumericId() {
     return /^\d+$/.test(ref) && Number.isSafeInteger(Number(ref)) && Number(ref) > 0 ? Number(ref) : null
   }
 
+  function toScopeType(raw: string): 'TEAM' | 'ORGANIZATION' {
+    if (/^teams?$/i.test(raw)) return 'TEAM'
+    if (/^organizations?$/i.test(raw)) return 'ORGANIZATION'
+    throw new Error(`Unsupported scope type for numeric ID resolution: ${raw}`)
+  }
+
   async function fetchNumericId(scopeType: 'TEAM' | 'ORGANIZATION', slug: string): Promise<number> {
     const detail =
       scopeType === 'TEAM'
@@ -34,16 +40,17 @@ export function useScopeNumericId() {
   }
 
   /**
-   * @param scopeTypeRaw スコープ種別。`TEAM` / `team` / `teams` はチーム、それ以外（`ORGANIZATION` / `organization` / `organizations`）は組織
+   * @param scopeTypeRaw スコープ種別。`TEAM` / `team` / `teams` はチーム、`ORGANIZATION` / `organization` / `organizations` は組織。
+   *                     それ以外（`PERSONAL` 等）は黙って組織扱いにせず例外にする
    * @param scopeRef     slug もしくは数値（文字列可）
    */
   async function resolveScopeNumericId(
     scopeTypeRaw: string,
     scopeRef: string | number,
   ): Promise<number> {
+    const scopeType = toScopeType(scopeTypeRaw)
     const numeric = asNumeric(scopeRef)
     if (numeric !== null) return numeric
-    const scopeType = /^team/i.test(scopeTypeRaw) ? 'TEAM' : 'ORGANIZATION'
     const slug = String(scopeRef)
     const key = `${scopeType}:${slug}`
     let pending = pendingByKey.get(key)

@@ -143,6 +143,38 @@ class ScopeSlugAllowlistControllerScanGuardTest {
                 .isZero();
     }
 
+    @Test
+    void OrgScopeId_TeamScopeId型の引数は_PathVariableでのみ受ける() throws Exception {
+        // OrgScopeId / TeamScopeId は専用コンバータが常に slug を解決する型。@PathVariable 以外
+        // （@RequestParam・ヘッダ・@ModelAttribute・注釈なし）で受けると、許可リスト外の位置で slug 解決が入り込む。
+        List<String> violations = new ArrayList<>();
+        int pathVariables = 0;
+        for (Class<?> controller : productionControllers()) {
+            for (Method method : controller.getDeclaredMethods()) {
+                // ハンドラ（@RequestMapping 系）だけが対象。private ヘルパー（値の取り出し等）は HTTP の入口ではない
+                if (method.isSynthetic() || method.isBridge()
+                        || AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class) == null) {
+                    continue;
+                }
+                for (int i = 0; i < method.getParameterCount(); i++) {
+                    Class<?> type = method.getParameterTypes()[i];
+                    if (type != OrgScopeId.class && type != TeamScopeId.class) {
+                        continue;
+                    }
+                    MethodParameter parameter = new MethodParameter(method, i);
+                    if (parameter.hasParameterAnnotation(PathVariable.class)) {
+                        pathVariables++;
+                    } else {
+                        violations.add(controller.getSimpleName() + "#" + method.getName() + "(引数 " + i + ": "
+                                + type.getSimpleName() + ") は @PathVariable ではない");
+                    }
+                }
+            }
+        }
+        assertThat(pathVariables).as("@PathVariable の OrgScopeId/TeamScopeId が表に載る").isGreaterThan(0);
+        assertThat(violations).as("OrgScopeId/TeamScopeId は @PathVariable 専用").isEmpty();
+    }
+
     private static String check(Expected expected, Object result, Throwable failure, int teamCalls, int orgCalls) {
         return switch (expected) {
             case TEAM -> (failure == null && Long.valueOf(TEAM_ID).equals(result) && orgCalls == 0)

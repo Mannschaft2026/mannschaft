@@ -23,7 +23,9 @@ const organizationId = computed<string>(() => {
   return raw ? String(Array.isArray(raw) ? raw[0] : raw) : ''
 })
 
-const api = computed(() => useDisclosureApi(Number(organizationId.value)))
+const { numericOrgId, resolve: resolveOrgId } = useDisclosureOrgScope(organizationId)
+// 解決前は 0（load / 操作側で numericOrgId が null のときは API を呼ばない）
+const api = computed(() => useDisclosureApi(numericOrgId.value ?? 0))
 
 /**
  * 権限解決用の組織 **slug**。
@@ -40,7 +42,7 @@ const organizationSlug = ref<string>('')
 
 async function resolveOrganizationSlug(numericId: string): Promise<void> {
   const res = await useApi()<{ data: Array<{ id: number; slug: string }> }>('/api/v1/me/organizations')
-  organizationSlug.value = (res.data ?? []).find((o) => String(o.id) === numericId)?.slug ?? ''
+  organizationSlug.value = (res.data ?? []).find((o) => String(o.id) === numericId || o.slug === numericId)?.slug ?? ''
 }
 
 // ADMIN のみ「保管延長」ボタンを表示する（バックエンドでも認可される）
@@ -91,6 +93,7 @@ async function load() {
   if (organizationId.value === '') return
   loading.value = true
   try {
+    if ((await resolveOrgId()) === null) throw new Error('organizationId unresolved')
     const res = await api.value.listExports({ page: page.value, size: size.value })
     exports_.value = res.data
     totalElements.value = res.meta?.total ?? res.data.length
@@ -253,7 +256,7 @@ function formatSeverity(format: string): 'info' | 'success' | 'secondary' {
       <ExtendExpiryDialog
         v-if="extendTargetExport"
         v-model:open="extendDialogOpen"
-        :organization-id="Number(organizationId)"
+        :organization-id="numericOrgId ?? 0"
         :export="extendTargetExport"
         @extended="onExtended"
       />
