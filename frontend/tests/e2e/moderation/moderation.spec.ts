@@ -25,7 +25,8 @@ const MOCK_REPORTS = [
   },
   {
     id: 2,
-    targetType: 'CHAT_MESSAGE',
+    // 非表示操作は BE が実装済みの RECRUITMENT_LISTING にだけ出る（他種別は操作・バッジを出さない）
+    targetType: 'RECRUITMENT_LISTING',
     targetId: 200,
     reason: '誹謗中傷が含まれています',
     description: '調査中',

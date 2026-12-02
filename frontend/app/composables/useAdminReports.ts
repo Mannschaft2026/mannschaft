@@ -42,6 +42,8 @@ export function useAdminReports(options: { initialStatus?: unknown } = {}) {
   const notes = ref<InternalNoteResponse[]>([])
   // メモ取得に失敗したら true。空配列（メモ 0 件）と取得失敗を画面で区別するために持つ。
   const notesError = ref(false)
+  // メモ取得中。読み込み中・0 件・失敗を画面で区別する。
+  const notesLoading = ref(false)
   // 更新系操作の処理中フラグ。連打・二重送信を防ぐ（ボタンの loading/disabled にも使う）。
   const acting = ref(false)
   const newNote = ref('')
@@ -104,6 +106,7 @@ export function useAdminReports(options: { initialStatus?: unknown } = {}) {
 
   async function fetchNotes(reportId: number) {
     const seq = ++detailSeq
+    notesLoading.value = true
     try {
       const res = await adminReportApi.getReportNotes(reportId)
       if (seq !== detailSeq) return
@@ -113,7 +116,16 @@ export function useAdminReports(options: { initialStatus?: unknown } = {}) {
       if (seq !== detailSeq) return
       notes.value = []
       notesError.value = true
+    } finally {
+      if (seq === detailSeq) notesLoading.value = false
     }
+  }
+
+  /** メモ取得の再試行（開いている詳細の通報に対して取り直す）。 */
+  function retryNotes() {
+    const target = selectedReport.value
+    if (!target) return Promise.resolve()
+    return fetchNotes(target.id)
   }
 
   async function openDetail(report: ReportResponse) {
@@ -127,14 +139,17 @@ export function useAdminReports(options: { initialStatus?: unknown } = {}) {
   function addNote() {
     return guarded(async () => {
       const target = selectedReport.value
-      if (!target || !newNote.value.trim()) return
+      const text = newNote.value
+      if (!target || !text.trim()) return
       try {
-        await adminReportApi.createReportNote(target.id, { note: newNote.value })
+        await adminReportApi.createReportNote(target.id, { note: text })
       } catch {
         showError(t('admin_report.messages.note_add_failed'))
         return
       }
       success(t('admin_report.messages.note_added'))
+      // 保存中に別の通報へ切り替わっていたら、入力欄（別通報の下書き）やメモ一覧には触らない。
+      if (!showDetailDialog.value || selectedReport.value?.id !== target.id) return
       newNote.value = ''
       // 追加は成功済み。再取得の失敗は「追加失敗」ではなく「メモ取得失敗」として表に出す。
       await fetchNotes(target.id)
@@ -262,7 +277,8 @@ export function useAdminReports(options: { initialStatus?: unknown } = {}) {
       () => adminReportApi.restoreContent(id),
       { ok: 'admin_report.messages.content_restored', ng: 'admin_report.messages.restore_failed' },
       () => {
-        showDetailDialog.value = false
+        // 開いている詳細が復元対象のときだけ閉じる（別の通報を開いていたら触らない）。
+        if (selectedReport.value?.id === id) showDetailDialog.value = false
       },
     )
   }
@@ -311,6 +327,8 @@ export function useAdminReports(options: { initialStatus?: unknown } = {}) {
     showDetailDialog,
     notes,
     notesError,
+    notesLoading,
+    retryNotes,
     acting,
     newNote,
     showResolveDialog,

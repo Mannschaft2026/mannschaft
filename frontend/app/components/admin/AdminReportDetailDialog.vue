@@ -6,6 +6,8 @@ const props = defineProps<{
   notes: InternalNoteResponse[]
   /** メモ取得に失敗したか（0 件との区別用） */
   notesError?: boolean
+  /** メモ取得中か */
+  notesLoading?: boolean
   /** 更新系操作の処理中（連打防止） */
   busy?: boolean
   statusSeverity: (status: string) => string
@@ -17,12 +19,21 @@ const props = defineProps<{
  * - 対応中・未対応など（非 RESOLVED）: 非表示にする / 非表示中なら解除する（hide-content / unhide-content）
  * - 却下（DISMISSED）: 新たに非表示にはしないが、非表示のまま残っていれば解除できる
  */
+/**
+ * 実際に対象コンテンツの非表示処理が実装されている対象種別。
+ * BE の ContentReportService#hideContent / unhideContent は RECRUITMENT_LISTING にだけ
+ * RecruitmentListingModerationService を呼ぶ。他の種別は通報の contentHidden フラグが変わるだけで
+ * 対象自体は非表示にならないため、画面に「非表示」操作・バッジを出さない（「非表示中」と偽らない）。
+ * BE が他種別の非表示を実装したらここへ追加する。
+ */
+const HIDEABLE_TARGET_TYPES: readonly string[] = ['RECRUITMENT_LISTING']
+const supportsHide = computed(() => !!props.report && HIDEABLE_TARGET_TYPES.includes(props.report.targetType))
 const isResolved = computed(() => props.report?.status === 'RESOLVED')
-const isHidden = computed(() => props.report?.contentHidden === true)
+const isHidden = computed(() => supportsHide.value && props.report?.contentHidden === true)
 const canHide = computed(
-  () => !!props.report && !isHidden.value && !isResolved.value && props.report.status !== 'DISMISSED',
+  () => supportsHide.value && !isHidden.value && !isResolved.value && props.report.status !== 'DISMISSED',
 )
-const canUnhide = computed(() => !!props.report && isHidden.value && !isResolved.value)
+const canUnhide = computed(() => isHidden.value && !isResolved.value)
 
 const visible = defineModel<boolean>('visible', { required: true })
 const newNote = defineModel<string>('newNote', { required: true })
@@ -33,6 +44,7 @@ const emit = defineEmits<{
   addNote: []
   hideContent: [id: number]
   unhideContent: [id: number]
+  retryNotes: []
   restoreContent: [id: number]
 }>()
 </script>
@@ -110,20 +122,19 @@ const emit = defineEmits<{
       <Divider />
       <h3 class="text-sm font-semibold">{{ $t('admin_report.detail.internal_notes') }}</h3>
       <div class="max-h-40 space-y-2 overflow-y-auto">
-        <div v-for="note in notes" :key="note.id" class="rounded border border-surface-300 p-2">
+        <div v-for="note in notesLoading || notesError ? [] : notes" :key="note.id" class="rounded border border-surface-300 p-2">
           <p class="text-sm">{{ note.note }}</p>
           <p class="text-xs text-surface-400">
             {{ note.createdAt ? formatDateTime(note.createdAt) : '-' }}
           </p>
         </div>
-        <p
-          v-if="notesError"
-          class="text-sm text-red-600"
-          role="alert"
-          data-testid="admin-report-notes-error"
-        >
-          {{ $t('admin_report.detail.notes_load_failed') }}
-        </p>
+        <PageLoading v-if="notesLoading" size="24px" data-testid="admin-report-notes-loading" />
+        <DashboardErrorState
+          v-else-if="notesError"
+          :message="$t('admin_report.detail.notes_load_failed')"
+          testid="admin-report-notes-error"
+          @retry="emit('retryNotes')"
+        />
         <p
           v-else-if="notes.length === 0"
           class="text-sm text-surface-400"

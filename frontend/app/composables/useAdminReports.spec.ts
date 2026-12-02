@@ -324,3 +324,54 @@ describe('AC6 失敗・二重送信', () => {
     expect(notify.error).toHaveBeenCalledWith('admin_report.messages.load_failed')
   })
 })
+
+describe('メモ・復元と開いている詳細の整合（検分指摘）', () => {
+  it('メモ保存中に別の通報へ切り替わったら、入力欄の下書きとメモ一覧に触れない', async () => {
+    let finish!: () => void
+    api.createReportNote.mockImplementationOnce(() => new Promise<void>((res) => { finish = res }))
+    const r = useAdminReports()
+    await flush()
+    await r.openDetail(rep(1) as never)
+    r.newNote.value = 'A へのメモ'
+    const saving = r.addNote()
+    await r.openDetail(rep(2) as never)
+    r.newNote.value = 'B の下書き'
+    api.getReportNotes.mockClear()
+    finish()
+    await saving
+    expect(r.newNote.value).toBe('B の下書き')
+    expect(api.getReportNotes).not.toHaveBeenCalled()
+    expect(notify.success).toHaveBeenCalledWith('admin_report.messages.note_added')
+  })
+
+  it('復元完了時、開いている詳細が復元対象でなければ閉じない（対象なら閉じる）', async () => {
+    const r = useAdminReports()
+    await flush()
+    await r.openDetail(rep(5, 'RESOLVED') as never)
+    await r.restoreContent(9)
+    expect(r.showDetailDialog.value).toBe(true)
+    await r.restoreContent(5)
+    expect(r.showDetailDialog.value).toBe(false)
+  })
+
+  it('メモは読み込み中→完了で notesLoading が切り替わり、失敗後は retryNotes で取り直せる', async () => {
+    let finish!: (v: { data: never[] }) => void
+    api.getReportNotes.mockImplementationOnce(() => new Promise((res) => { finish = res }))
+    const r = useAdminReports()
+    await flush()
+    const opening = r.openDetail(rep(1) as never)
+    expect(r.notesLoading.value).toBe(true)
+    finish({ data: [] })
+    await opening
+    expect(r.notesLoading.value).toBe(false)
+
+    api.getReportNotes.mockRejectedValueOnce(new Error('boom'))
+    await r.openDetail(rep(2) as never)
+    expect(r.notesError.value).toBe(true)
+    api.getReportNotes.mockResolvedValueOnce({ data: [{ id: 1, note: 'x' }] })
+    await r.retryNotes()
+    expect(api.getReportNotes).toHaveBeenLastCalledWith(2)
+    expect(r.notesError.value).toBe(false)
+    expect(r.notes.value).toHaveLength(1)
+  })
+})

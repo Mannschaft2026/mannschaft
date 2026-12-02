@@ -105,7 +105,8 @@ test.describe('ADMIN-009〜017: 管理画面表示確認', () => {
     await expect(page.getByRole('heading', { name: 'レポート管理' })).toBeVisible({
       timeout: 10_000,
     })
-    expect(listQuery).toContain('status=PENDING')
+    // 一覧リクエストは描画後に飛ぶため、固定の一回判定ではなく到達まで待って検証する
+    await expect.poll(() => listQuery).toContain('status=PENDING')
   })
 
   test('ADMIN-015: 監査ログページが表示される', async ({ page }) => {

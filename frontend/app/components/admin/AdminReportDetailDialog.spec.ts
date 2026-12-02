@@ -10,7 +10,7 @@ import AdminReportDetailDialog from './AdminReportDetailDialog.vue'
  */
 const base = {
   id: 7,
-  targetType: 'POST',
+  targetType: 'RECRUITMENT_LISTING', // BE が実際に非表示処理を実装している唯一の種別
   reason: 'SPAM',
   description: null,
   createdAt: null,
@@ -79,7 +79,35 @@ describe('状態ごとに出すボタン', () => {
   })
 })
 
+describe('非表示が未実装の対象種別（検分 P1）', () => {
+  it('他種別では「非表示」操作・「非表示中」バッジを出さない（contentHidden=true でも偽らない）', async () => {
+    await open({ ...base, targetType: 'TIMELINE_POST', contentHidden: true })
+    expect(q('admin-report-hide-content')).toBeNull()
+    expect(q('admin-report-unhide-content')).toBeNull()
+    expect(q('admin-report-hidden-badge')).toBeNull()
+  })
+
+  it('他種別でも解決済みの復元は出る（通報の再オープンは種別に依らない）', async () => {
+    await open({ ...base, targetType: 'TIMELINE_POST', status: 'RESOLVED' })
+    expect(q('admin-report-restore-content')).not.toBeNull()
+  })
+})
+
 describe('メモの表示', () => {
+  it('読み込み中は 0 件表示も失敗表示も出さない', async () => {
+    await open({ ...base }, { notesLoading: true })
+    expect(q('admin-report-notes-loading')).not.toBeNull()
+    expect(q('admin-report-notes-empty')).toBeNull()
+    expect(q('admin-report-notes-error')).toBeNull()
+  })
+
+  it('取得失敗は再試行ボタン付きで、押すと retryNotes を発火する', async () => {
+    const onRetryNotes = vi.fn()
+    await open({ ...base }, { notesError: true, onRetryNotes })
+    q('admin-report-notes-error-retry')!.click()
+    expect(onRetryNotes).toHaveBeenCalledTimes(1)
+  })
+
   it('0 件は「メモがありません」、取得失敗はエラー表示（空表示に化けさせない）', async () => {
     await open({ ...base })
     expect(q('admin-report-notes-empty')).not.toBeNull()

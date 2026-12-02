@@ -14,6 +14,8 @@ const {
   showDetailDialog,
   notes,
   notesError,
+  notesLoading,
+  retryNotes,
   acting,
   newNote,
   showResolveDialog,
@@ -152,11 +154,13 @@ const { formatDateTime } = useDatetime()
       :report="selectedReport"
       :notes="notes"
       :notes-error="notesError"
+      :notes-loading="notesLoading"
       :busy="acting"
       :status-severity="statusSeverity"
       @add-note="addNote"
       @hide-content="hideContent"
       @unhide-content="unhideContent"
+      @retry-notes="retryNotes"
       @restore-content="restoreContent"
     />
 
