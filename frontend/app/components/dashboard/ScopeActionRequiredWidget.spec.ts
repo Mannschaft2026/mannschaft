@@ -111,7 +111,7 @@ describe('ScopeActionRequiredWidget 確認通知の区分', () => {
     wrapper.unmount()
   })
 
-  it('AC2-9: バッジの件数（表示中の要対応件数）に確認通知を含める', async () => {
+  it('AC2-9: ウィジェットの表示中の要対応件数に確認通知を含める（チップのバッジの unread_count とは別物）', async () => {
     getActionRequired.mockResolvedValueOnce({
       ...structuredClone(confirmableOnly),
       survey: { unansweredCount: 3, items: [] },
@@ -130,6 +130,72 @@ describe('ScopeActionRequiredWidget 確認通知の区分', () => {
     await flushPromises()
     expect(wrapper.findComponent({ name: 'DashboardEmptyState' }).exists()).toBe(false)
     expect(wrapper.find('[data-testid="action-required-confirmable-55"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('回覧板・アンケート・出席確認が全部 OFF で確認通知も 0 件なら、ウィジェットごと出さない（取得は 1 回だけ）', async () => {
+    getActionRequired.mockResolvedValueOnce({
+      circulation: { unconfirmedCount: 4, items: [] },
+      survey: { unansweredCount: 2, items: [] },
+      attendance: { unansweredCount: 3, items: [] },
+      confirmable: { unconfirmedCount: 0, items: [] },
+      totalActionCount: 9,
+    })
+    const wrapper = render({ circulation: false, survey: false, attendance: false })
+    expect(wrapper.find('section').exists()).toBe(false)
+    await (wrapper.vm as unknown as Vm).fetchSummary()
+    await flushPromises()
+    expect(wrapper.find('section').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'DashboardEmptyState' }).exists()).toBe(false)
+    expect(getActionRequired).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('3 区分が全部 OFF でも、取得に失敗したときはエラーを隠さず出す', async () => {
+    getActionRequired.mockRejectedValueOnce(new Error('boom'))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = render({ circulation: false, survey: false, attendance: false })
+    await (wrapper.vm as unknown as Vm).fetchSummary()
+    await flushPromises()
+    expect(wrapper.find('section').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'Message' }).exists()).toBe(true)
+    errorSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('3 区分のどれかが ON なら、確認通知が 0 件でも従来どおり空状態を出す', async () => {
+    getActionRequired.mockResolvedValueOnce({
+      circulation: { unconfirmedCount: 0, items: [] },
+      survey: { unansweredCount: 0, items: [] },
+      attendance: { unansweredCount: 0, items: [] },
+      confirmable: { unconfirmedCount: 0, items: [] },
+      totalActionCount: 0,
+    })
+    const wrapper = render({ circulation: false, survey: true, attendance: false })
+    await (wrapper.vm as unknown as Vm).fetchSummary()
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'DashboardEmptyState' }).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('4 件目以降がある（件数 > 表示項目数）ときは、統合インボックスへの導線を出して /inbox へ移る', async () => {
+    getActionRequired.mockResolvedValueOnce({
+      ...structuredClone(confirmableOnly),
+      confirmable: { unconfirmedCount: 5, items: structuredClone(confirmableOnly.confirmable.items) },
+    })
+    const wrapper = render({ circulation: true, survey: true, attendance: true })
+    await (wrapper.vm as unknown as Vm).fetchSummary()
+    await flushPromises()
+    await wrapper.get('[data-testid="action-required-confirmable-view-all"]').trigger('click')
+    expect(navigateTo).toHaveBeenCalledWith('/inbox')
+    wrapper.unmount()
+  })
+
+  it('全件が表示項目に収まっているときは、インボックスへの導線を出さない', async () => {
+    const wrapper = render({ circulation: true, survey: true, attendance: true })
+    await (wrapper.vm as unknown as Vm).fetchSummary()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="action-required-confirmable-view-all"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

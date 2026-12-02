@@ -446,6 +446,7 @@
       "survey": "Encuesta",
       "attendance": "Asistencia",
       "confirmable": "Avisos de confirmación",
+      "confirmableViewAll": "Ver todos los avisos de confirmación",
       "unconfirmed": "{count} sin confirmar",
       "unanswered": "{count} sin responder",
       "empty": "No hay elementos que requieran acción",

@@ -59,6 +59,7 @@ describe('確認通知の受信側の文言（CMP-261002-1602 PR2）', () => {
         ...RECEIVER_KEYS.map((key): [string, unknown] => [`confirmable.receiver.${key}`, pick(common, `confirmable.receiver.${key}`)]),
         ['dashboard.commandCenter.chipConfirmable', pick(dashboard, 'dashboard.commandCenter.chipConfirmable')],
         ['swipeWidgets.actionRequired.confirmable', pick(dashboard, 'swipeWidgets.actionRequired.confirmable')],
+        ['swipeWidgets.actionRequired.confirmableViewAll', pick(dashboard, 'swipeWidgets.actionRequired.confirmableViewAll')],
       ]
       const missing = values.filter(([, v]) => !isNonEmpty(v)).map(([k]) => k)
       expect(missing).toEqual([])

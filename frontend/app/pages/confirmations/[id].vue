@@ -4,6 +4,7 @@
  *
  * - GET /api/v1/me/confirmable-notifications/{id} で 1 件を読み、題名・本文・締切・スコープ・状態を出す
  * - 「確認する」は ACTIVE かつ未確認のときだけ出し、既存の POST .../{id}/confirm を呼ぶ
+ * - 確認に成功したら、BE がベルの通知行を既読にするので、ベルのバッジ（badge:notifCount）を取り直して即時に反映する
  * - 受信者でない・除外・脱退・不存在（403/404）と不正な ID は区別せず同じ「見つかりません」にする（トーストなし）
  * - CANCELLED / EXPIRED は内容を出し、確認ボタンは出さない
  * - ログイン後の画面なので、データはブラウザ側で取得する（FRONTEND_CODING_CONVENTION §4a）
@@ -23,6 +24,8 @@ definePageMeta({
 const { t } = useI18n()
 const route = useRoute()
 const { getMyNotification, confirmPersonalNotification } = useConfirmableNotificationApi()
+const { getUnreadCount } = useNotificationApi()
+const { captureQuiet } = useErrorReport()
 const { handleApiError } = useErrorHandler()
 const notification = useNotification()
 const { formatDateTime } = useDatetime()
@@ -33,6 +36,7 @@ const state = ref<ViewState>('loading')
 const detail = ref<MyConfirmableNotification | null>(null)
 const loadError = ref<unknown>(null)
 const confirming = ref(false)
+const notifBadgeCount = useState<number>('badge:notifCount', () => 0)
 /** 画面を離れた・別の ID へ移った後に届いた古い応答を捨てるための世代。 */
 let generation = 0
 
@@ -41,6 +45,17 @@ const notificationId = computed(() => parseConfirmationId(route.params.id))
 function isDenied(error: unknown): boolean {
   const status = getLoadErrorHttpStatus(error)
   return status === 403 || status === 404
+}
+
+/** 確認でベルの通知行が既読になるので、ベルのバッジを BE の件数に合わせる（失敗しても 60 秒ごとのポーリングで追いつく）。 */
+async function refreshBellBadge() {
+  try {
+    const res = await getUnreadCount()
+    notifBadgeCount.value = res.data.unreadCount
+  }
+  catch (error) {
+    captureQuiet(error, { context: 'confirmations/[id]: 確認後のベルのバッジ更新' })
+  }
 }
 
 /** 初回表示・再試行・確認失敗後の取り直しで同じ取得処理を通す。 */
@@ -79,6 +94,7 @@ async function onConfirm() {
     await confirmPersonalNotification(id)
     detail.value = { ...detail.value, isConfirmed: true, confirmedAt: new Date().toISOString() }
     notification.success(t('confirmable.receiver.confirm_success'))
+    await refreshBellBadge()
   }
   catch (error) {
     if (isDenied(error)) {

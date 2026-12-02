@@ -446,6 +446,7 @@
       "survey": "问卷",
       "attendance": "出席确认",
       "confirmable": "确认通知",
+      "confirmableViewAll": "查看全部确认通知",
       "unconfirmed": "{count}件未确认",
       "unanswered": "{count}件未回答",
       "empty": "没有需要处理的项目",

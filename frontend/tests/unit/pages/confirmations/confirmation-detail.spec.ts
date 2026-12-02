@@ -12,23 +12,32 @@
  * - AC1-6: CANCELLED/EXPIRED は表示し、確認ボタンは出さない
  * - AC1-7: actionUrl があれば関連ページへのリンクを出す
  * - AC1-11: 脱退などで confirm が 404 を返したら、同じ「見つかりません」表示にする
+ * - 確認に成功したらベルのバッジ（useState('badge:notifCount')）を BE の未読件数に合わせる
+ * - COMPLETED は締め切り済みの表示にし、route.params.id が変わったら取り直す
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import ConfirmationPage from '~/pages/confirmations/[id].vue'
 import type { MyConfirmableNotification } from '~/types/confirmable'
 
-const mocks = vi.hoisted(() => ({
-  getMyNotification: vi.fn(),
-  confirmPersonalNotification: vi.fn(),
-  handleApiError: vi.fn(),
-  success: vi.fn(),
-  error: vi.fn(),
-  route: { params: { id: '42' } as Record<string, string>, query: {}, path: '/confirmations/42', fullPath: '/confirmations/42' },
-}))
+const mocks = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return {
+    getMyNotification: vi.fn(),
+    confirmPersonalNotification: vi.fn(),
+    getUnreadCount: vi.fn(),
+    captureQuiet: vi.fn(),
+    handleApiError: vi.fn(),
+    success: vi.fn(),
+    error: vi.fn(),
+    // route.params.id の変化（同じページコンポーネントのまま別の通知へ移る）を watch できるようリアクティブにする。
+    route: reactive({ params: { id: '42' } as Record<string, string>, query: {}, path: '/confirmations/42', fullPath: '/confirmations/42' }),
+  }
+})
 
 // auth middleware（未ログインなら /login）は AC1-4 の静的検査で確かめる。ここではログイン済みの画面として route だけ差し替える。
 mockNuxtImport('useRoute', () => () => mocks.route)
@@ -37,6 +46,8 @@ mockNuxtImport('useConfirmableNotificationApi', () => () => ({
   getMyNotification: mocks.getMyNotification,
   confirmPersonalNotification: mocks.confirmPersonalNotification,
 }))
+mockNuxtImport('useNotificationApi', () => () => ({ getUnreadCount: mocks.getUnreadCount }))
+mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: mocks.captureQuiet }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError, handleError: mocks.handleApiError }))
 mockNuxtImport('useNotification', () => () => ({ success: mocks.success, error: mocks.error }))
 
@@ -75,6 +86,8 @@ async function mountPage(id: string | number = 42) {
 beforeEach(() => {
   mocks.getMyNotification.mockReset().mockResolvedValue({ data: detail() })
   mocks.confirmPersonalNotification.mockReset().mockResolvedValue(undefined)
+  mocks.getUnreadCount.mockReset().mockResolvedValue({ data: { unreadCount: 0 } })
+  mocks.captureQuiet.mockReset()
   mocks.handleApiError.mockReset()
   mocks.success.mockReset()
   mocks.error.mockReset()
@@ -218,5 +231,56 @@ describe('確認通知の画面（受信者）', () => {
     mocks.getMyNotification.mockResolvedValueOnce({ data: detail({ actionUrl }) })
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="confirmation-related-link"]').exists()).toBe(false)
+  })
+
+  it('COMPLETED は締め切り済みの表示にし、確認ボタンは出さない', async () => {
+    mocks.getMyNotification.mockResolvedValueOnce({ data: detail({ status: 'COMPLETED' }) })
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="confirmation-completed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="confirmation-confirm-button"]').exists()).toBe(false)
+  })
+
+  it('route.params.id が変わったら、新しい ID で取り直して表示を入れ替える', async () => {
+    const wrapper = await mountPage(42)
+    expect(wrapper.get('[data-testid="confirmation-title"]').text()).toContain('避難訓練のお知らせ')
+    mocks.getMyNotification.mockResolvedValueOnce({ data: detail({ id: 43, title: '別の確認通知' }) })
+    mocks.route.params = { id: '43' }
+    await nextTick()
+    await flushPromises()
+    expect(mocks.getMyNotification).toHaveBeenLastCalledWith(43)
+    expect(wrapper.get('[data-testid="confirmation-title"]').text()).toContain('別の確認通知')
+  })
+
+  it('確認に成功したら、ベルのバッジを BE の未読件数に合わせる', async () => {
+    const badge = useState<number>('badge:notifCount', () => 0)
+    badge.value = 5
+    mocks.getUnreadCount.mockResolvedValueOnce({ data: { unreadCount: 4 } })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="confirmation-confirm-button"]').trigger('click')
+    await flushPromises()
+    expect(mocks.getUnreadCount).toHaveBeenCalledTimes(1)
+    expect(badge.value).toBe(4)
+    expect(wrapper.find('[data-testid="confirmation-confirmed"]').exists()).toBe(true)
+  })
+
+  it('確認に失敗したときはベルのバッジに触れない', async () => {
+    const badge = useState<number>('badge:notifCount', () => 0)
+    badge.value = 5
+    mocks.confirmPersonalNotification.mockRejectedValueOnce(httpError(404))
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="confirmation-confirm-button"]').trigger('click')
+    await flushPromises()
+    expect(mocks.getUnreadCount).not.toHaveBeenCalled()
+    expect(badge.value).toBe(5)
+  })
+
+  it('バッジの取り直しに失敗しても、確認済みの表示は崩さず、静かに記録する', async () => {
+    mocks.getUnreadCount.mockRejectedValueOnce(httpError(503))
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="confirmation-confirm-button"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="confirmation-confirmed"]').exists()).toBe(true)
+    expect(mocks.captureQuiet).toHaveBeenCalledTimes(1)
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
   })
 })

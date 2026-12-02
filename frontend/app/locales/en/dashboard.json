@@ -446,6 +446,7 @@
       "survey": "Survey",
       "attendance": "Attendance",
       "confirmable": "Confirmation notices",
+      "confirmableViewAll": "View all confirmation notices",
       "unconfirmed": "{count} unconfirmed",
       "unanswered": "{count} unanswered",
       "empty": "No action items",

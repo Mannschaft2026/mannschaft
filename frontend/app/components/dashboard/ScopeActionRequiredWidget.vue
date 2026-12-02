@@ -11,7 +11,6 @@
  */
 import type {
   ScopeTabType,
-  ActionRequiredSummary,
   CirculationActionItem,
   SurveyActionItem,
   AttendanceActionItem,
@@ -23,15 +22,10 @@ const props = defineProps<{
   sections?: { circulation: boolean; survey: boolean; attendance: boolean; confirmable?: boolean }
 }>()
 
-const { getActionRequired } = useScopeTabApi()
-
-const summary = ref<ActionRequiredSummary | null>(null)
-const loading = ref(false)
-const errorKey = ref<string | null>(null)
-const loaded = ref(false)
-
-const rootEl = ref<HTMLElement | null>(null)
-let observer: IntersectionObserver | null = null
+const {
+  summary, loading, errorKey, loaded, rootEl,
+  fetchSummary, decrementCirculation, decrementSurvey, decrementAttendance,
+} = useScopeActionRequiredSummary(() => ({ scopeType: props.scopeType, scopeId: props.scopeId }))
 
 // === モーダル状態 ===
 const circulationModal = ref<{ visible: boolean; item: CirculationActionItem | null }>({
@@ -47,54 +41,6 @@ const attendanceModal = ref<{ visible: boolean; item: AttendanceActionItem | nul
   item: null,
 })
 
-async function fetchSummary() {
-  if (loaded.value || loading.value) return
-  loading.value = true
-  errorKey.value = null
-  try {
-    summary.value = await getActionRequired(props.scopeType, props.scopeId)
-    loaded.value = true
-  } catch (e) {
-    // 握り潰さない。i18n キーを保持して UI に表示する。
-    console.error('[ScopeActionRequiredWidget] fetch failed', e)
-    errorKey.value = 'swipeWidgets.actionRequired.loadError'
-  } finally {
-    loading.value = false
-  }
-}
-
-// scopeId が変わったら再取得対象に戻す。
-watch(
-  () => props.scopeId,
-  () => {
-    loaded.value = false
-    summary.value = null
-    if (rootEl.value) observeViewport()
-  },
-)
-
-function observeViewport() {
-  if (!import.meta.client || !rootEl.value) return
-  observer?.disconnect()
-  observer = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) {
-        fetchSummary()
-        observer?.disconnect()
-      }
-    }
-  })
-  observer.observe(rootEl.value)
-}
-
-onMounted(() => {
-  observeViewport()
-})
-
-onBeforeUnmount(() => {
-  observer?.disconnect()
-})
-
 const sectionVisible = (key: 'circulation' | 'survey' | 'attendance' | 'confirmable') => props.sections?.[key] ?? true
 const visibleActionCount = computed(() => !summary.value ? 0 :
   (sectionVisible('circulation') ? summary.value.circulation.unconfirmedCount : 0)
@@ -104,6 +50,14 @@ const visibleActionCount = computed(() => !summary.value ? 0 :
 )
 const isEmpty = computed(
   () => loaded.value && visibleActionCount.value === 0,
+)
+// 回覧板・アンケート・出席確認が全部 OFF のスコープは、未確認の確認通知が無ければウィジェットごと出さない。
+// 件数は 1 回の取得で分かるので、確認通知の有無のために追加の API 呼び出しは増えない。
+const onlyConfirmable = computed(
+  () => !sectionVisible('circulation') && !sectionVisible('survey') && !sectionVisible('attendance'),
+)
+const hideCard = computed(
+  () => onlyConfirmable.value && !errorKey.value && (!loaded.value || isEmpty.value),
 )
 
 const surveyListPath = computed(() =>
@@ -124,51 +78,18 @@ const schedulePath = computed(() =>
     : `/organizations/${props.scopeId}/schedule`,
 )
 
+// 取得の起点はビューポート進入だが、親・テストから明示的に取得させられるよう公開する。
+defineExpose({ fetchSummary })
+
 // === 件数減算 ===
-function decrementCirculation() {
-  if (!summary.value) return
-  summary.value.totalActionCount = Math.max(0, summary.value.totalActionCount - 1)
-  summary.value.circulation.unconfirmedCount = Math.max(
-    0,
-    summary.value.circulation.unconfirmedCount - 1,
-  )
-  if (circulationModal.value.item) {
-    const removedId = circulationModal.value.item.id
-    summary.value.circulation.items = summary.value.circulation.items.filter(
-      (i) => i.id !== removedId,
-    )
-  }
-}
-
-function decrementSurvey() {
-  if (!summary.value) return
-  summary.value.totalActionCount = Math.max(0, summary.value.totalActionCount - 1)
-  summary.value.survey.unansweredCount = Math.max(0, summary.value.survey.unansweredCount - 1)
-  if (surveyModal.value.item) {
-    const removedId = surveyModal.value.item.id
-    summary.value.survey.items = summary.value.survey.items.filter((i) => i.id !== removedId)
-  }
-}
-
-function decrementAttendance() {
-  if (!summary.value) return
-  summary.value.totalActionCount = Math.max(0, summary.value.totalActionCount - 1)
-  summary.value.attendance.unansweredCount = Math.max(
-    0,
-    summary.value.attendance.unansweredCount - 1,
-  )
-  if (attendanceModal.value.item) {
-    const removedId = attendanceModal.value.item.scheduleId
-    summary.value.attendance.items = summary.value.attendance.items.filter(
-      (i) => i.scheduleId !== removedId,
-    )
-  }
-}
+const onCirculationConfirmed = () => decrementCirculation(circulationModal.value.item?.id)
+const onSurveySubmitted = () => decrementSurvey(surveyModal.value.item?.id)
+const onAttendanceSubmitted = () => decrementAttendance(attendanceModal.value.item?.scheduleId)
 </script>
 
 <template>
   <div ref="rootEl">
-    <SectionCard :title="$t('swipeWidgets.actionRequired.title')">
+    <SectionCard v-if="!hideCard" :title="$t('swipeWidgets.actionRequired.title')">
       <div v-if="loading" class="py-4 text-center text-sm text-surface-500">
         <i class="pi pi-spin pi-spinner" />
       </div>
@@ -282,7 +203,7 @@ function decrementAttendance() {
     :scope-type="scopeType"
     :scope-id="scopeId"
     @update:visible="circulationModal.visible = $event"
-    @confirmed="decrementCirculation"
+    @confirmed="onCirculationConfirmed"
   />
 
   <!-- アンケート回答モーダル -->
@@ -293,7 +214,7 @@ function decrementAttendance() {
     :scope-type="scopeType"
     :scope-id="scopeId"
     @update:visible="surveyModal.visible = $event"
-    @submitted="decrementSurvey"
+    @submitted="onSurveySubmitted"
   />
 
   <!-- 出席確認モーダル -->
@@ -304,6 +225,6 @@ function decrementAttendance() {
     :scope-type="scopeType"
     :scope-id="scopeId"
     @update:visible="attendanceModal.visible = $event"
-    @submitted="decrementAttendance"
+    @submitted="onAttendanceSubmitted"
   />
 </template>

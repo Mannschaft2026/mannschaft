@@ -446,6 +446,7 @@
       "survey": "アンケート",
       "attendance": "出席確認",
       "confirmable": "確認通知",
+      "confirmableViewAll": "確認通知をすべて見る",
       "unconfirmed": "{count}件未確認",
       "unanswered": "{count}件未回答",
       "empty": "対応が必要な項目はありません",

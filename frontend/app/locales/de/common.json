@@ -799,7 +799,7 @@
       "completed_message": "Diese Bestätigungsmitteilung ist abgeschlossen.",
       "related_link": "Zugehörige Seite öffnen",
       "not_found": "Bestätigungsmitteilung nicht gefunden",
-      "not_found_hint": "Bitte prüfe, ob die URL stimmt. Möglicherweise ist diese Mitteilung für dich nicht verfügbar.",
+      "not_found_hint": "Bitte prüfen Sie, ob die URL stimmt. Möglicherweise ist diese Mitteilung für Sie nicht verfügbar.",
       "load_error": "Die Bestätigungsmitteilung konnte nicht geladen werden"
     }
   },

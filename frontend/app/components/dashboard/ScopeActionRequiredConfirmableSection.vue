@@ -5,14 +5,17 @@
  * 受信者向けの一覧画面は無いので、区分の見出しは遷移しない。
  * 項目を押すと受信者の確認画面 /confirmations/{id} へ移る（AC2-4）。確認するとそこで消え、
  * ダッシュボードへ戻ったときの再取得で件数も減る。
+ * BE が返す項目は先頭の数件だけなので、残りがあるときは統合インボックス（/inbox）への導線を出す。
  */
 import type { ConfirmableActionItem } from '~/types/dashboard-scope'
 import { ACTION_REQUIRED_KIND_ICON, confirmationDetailPath } from '~/utils/confirmableReceiver'
 
-defineProps<{
+const props = defineProps<{
   unconfirmedCount: number
   items: ConfirmableActionItem[]
 }>()
+
+const hasMore = computed(() => props.unconfirmedCount > props.items.length)
 </script>
 
 <template>
@@ -35,5 +38,15 @@ defineProps<{
         </button>
       </li>
     </ul>
+    <button
+      v-if="hasMore"
+      type="button"
+      class="mt-1 ml-6 text-xs text-primary hover:underline"
+      data-testid="action-required-confirmable-view-all"
+      @click="navigateTo('/inbox')"
+    >
+      {{ $t('swipeWidgets.actionRequired.confirmableViewAll') }}
+      <i class="pi pi-chevron-right ml-1 text-xs" />
+    </button>
   </div>
 </template>

@@ -446,6 +446,7 @@
       "survey": "Umfrage",
       "attendance": "Anwesenheit",
       "confirmable": "Bestätigungsmitteilungen",
+      "confirmableViewAll": "Alle Bestätigungsmitteilungen ansehen",
       "unconfirmed": "{count} unbestätigt",
       "unanswered": "{count} unbeantwortet",
       "empty": "Keine Aufgaben erforderlich",
