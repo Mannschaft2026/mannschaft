@@ -57,7 +57,7 @@ public interface SignageAccessTokenRepository extends JpaRepository<SignageAcces
                 t.id, t.screenId, t.expiredAt, t.allowedIps)
             from SignageAccessTokenEntity t join SignageScreenEntity s on s.id = t.screenId
             where t.tokenHash = :tokenHash and t.isActive = true and s.isActive = true and s.deletedAt is null
-                and (s.scopeType <> 'TEAM' or sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', s.scopeId) = 0)
+                and (s.scopeType <> 'TEAM' or cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', s.scopeId) as integer) = 0)
             """)
     Optional<SignageSocketAccess> findSocketAccessByTokenHash(@Param("tokenHash") String tokenHash);
 
@@ -68,7 +68,7 @@ public interface SignageAccessTokenRepository extends JpaRepository<SignageAcces
             from SignageAccessTokenEntity t join SignageScreenEntity s on s.id = t.screenId
             where t.id = :tokenId and t.screenId = :screenId
                 and t.isActive = true and s.isActive = true and s.deletedAt is null
-                and (s.scopeType <> 'TEAM' or sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', s.scopeId) = 0)
+                and (s.scopeType <> 'TEAM' or cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', s.scopeId) as integer) = 0)
             """)
     Optional<SignageSocketAccess> findSocketAccessById(@Param("tokenId") Long tokenId, @Param("screenId") Long screenId);
 }

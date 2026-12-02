@@ -632,6 +632,30 @@
     }
   },
   "confirmable": {
+    "draft": {
+      "list_title": "Entwürfe",
+      "count": "{count}/{limit}",
+      "empty": "Noch keine Entwürfe. Ihre Eingaben werden automatisch als Entwurf gespeichert, es bleiben bis zu 10 erhalten.",
+      "new": "Neu schreiben",
+      "untitled": "(Ohne Titel)",
+      "delete": "Löschen",
+      "delete_confirm": "Entwurf „{title}“ löschen? Das lässt sich nicht rückgängig machen.",
+      "delete_header": "Entwurf löschen",
+      "limit_reached": "Es sind höchstens {limit} Entwürfe möglich, daher kann dieser nicht automatisch gespeichert werden. Lösche einen alten Entwurf (deine Eingabe bleibt erhalten).",
+      "conflict": "Dieser Entwurf wurde auf einem anderen Bildschirm geändert. Die automatische Speicherung ist pausiert.",
+      "reload_latest": "Neueste Version laden",
+      "overwrite": "Mit dieser Version überschreiben",
+      "open": "Diesen Entwurf öffnen",
+      "unsaved_header": "Nicht gespeicherte Änderungen",
+      "unsaved_confirm": "Es gibt Änderungen, die nicht gespeichert wurden. Verwerfen und wechseln?",
+      "discard_and_switch": "Verwerfen und wechseln",
+      "unsaved_leave_confirm": "Es gibt Änderungen, die nicht gespeichert wurden. Verwerfen und diese Seite verlassen?",
+      "discard_and_leave": "Verwerfen und verlassen",
+      "status_saving": "Wird gespeichert…",
+      "status_saved": "Gespeichert",
+      "status_error": "Speichern nicht möglich. Es wird automatisch erneut versucht, sobald die Verbindung wieder steht.",
+      "save_failed_notice": "Der Entwurf konnte nicht gespeichert werden. Es wird automatisch erneut versucht, sobald die Verbindung wieder steht"
+    },
     "delivery_stopped": "Zustellung gestoppt",
     "templates": "Vorlagen verwalten",
     "template_name": "Vorlagenname",
@@ -747,7 +771,9 @@
     },
     "help": {
       "title": "Bestätigungsbenachrichtigungen",
-      "body": "Wählen Sie eine Empfängergruppe oder den aktuellen Bereich. Die Zustellung läuft asynchron; verfolgen Sie sie im Verlauf."
+      "body": "Wählen Sie eine Empfängergruppe oder den aktuellen Bereich. Die Zustellung läuft asynchron; verfolgen Sie sie im Verlauf.",
+      "draft_title": "Zu Entwürfen",
+      "draft_body": "Ihre Eingaben werden automatisch als Entwurf gespeichert (bis zu 10). Sie können nach dem Schließen der Seite oder auf einem anderen Gerät weiterschreiben. Entwürfe werden 90 Tage nach der letzten Änderung automatisch gelöscht, und ein Entwurf verschwindet, sobald Sie ihn senden."
     },
     "guide": {
       "quickConfirm": {
@@ -3394,7 +3420,14 @@
       "revoke_failed": "Token konnte nicht widerrufen werden",
       "name_required": "Gerätenamen eingeben",
       "token_label": "Token zur Einrichtung am Gerät",
-      "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell"
+      "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell",
+      "allowed_ips_label": "Zulässige IP-Adressen",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "Gib pro Zeile eine IP-Adresse oder einen CIDR-Bereich (IPv4 oder IPv6) ein. Leer lassen, um den Zugriff nicht einzuschränken.",
+      "allowed_ips_invalid": "Bitte IP-Adressen oder CIDR-Bereiche eingeben (z. B. 192.168.1.10, 10.0.0.0/24)",
+      "allowed_ips_list": "Zulässige IPs",
+      "allowed_ips_none": "Keine Einschränkung",
+      "revoke_action": "Token widerrufen"
     }
   },
   "signage": {
@@ -3408,7 +3441,109 @@
       "ranking": "Rangliste",
       "freeText": "Freitext",
       "freeImage": "Freies Bild",
-      "clock": "Uhr"
+      "clock": "Uhr",
+      "announcement": "Ankündigungen",
+      "schedule": "Termine",
+      "weather": "Wetter"
+    },
+    "title": "Digitale Beschilderung",
+    "add_screen": "Bildschirm hinzufügen",
+    "empty": "Noch keine Beschilderungsbildschirme",
+    "seconds": "{n} s",
+    "role_load_failed": "Verwaltungsaktionen werden ausgeblendet, da deine Berechtigungen nicht geprüft werden konnten.",
+    "status": {
+      "active": "Aktiv",
+      "inactive": "Inaktiv"
+    },
+    "action": {
+      "manage": "Verwalten",
+      "detail": "Details",
+      "activate": "Aktivieren",
+      "deactivate": "Deaktivieren",
+      "emergency": "Notfall",
+      "edit": "Bearbeiten",
+      "delete": "Löschen"
+    },
+    "detail": {
+      "title": "Bildschirmverwaltung",
+      "view_title": "Bildschirmdetails"
+    },
+    "slots": {
+      "title": "Slots",
+      "add": "Slot hinzufügen",
+      "empty": "Noch keine Slots",
+      "col_type": "Typ",
+      "col_duration": "Anzeigedauer",
+      "col_content_id": "Inhalts-ID",
+      "delete_action": "Slot löschen"
+    },
+    "screen_form": {
+      "create_title": "Beschilderungsbildschirm erstellen",
+      "edit_title": "Beschilderungsbildschirm bearbeiten",
+      "name": "Bildschirmname",
+      "name_placeholder_team": "z. B. Eingangsmonitor",
+      "name_placeholder_org": "z. B. Lobbymonitor",
+      "description": "Beschreibung",
+      "description_placeholder": "Optionale Beschreibung",
+      "layout": "Layout",
+      "duration": "Standard-Anzeigedauer (Sekunden)",
+      "transition": "Übergangseffekt",
+      "cancel": "Abbrechen",
+      "create": "Erstellen",
+      "update": "Aktualisieren"
+    },
+    "slot_form": {
+      "title": "Slot hinzufügen",
+      "type": "Inhaltstyp",
+      "content_source_id": "Inhaltsquellen-ID",
+      "optional_placeholder": "Optional",
+      "duration": "Anzeigedauer (Sekunden)",
+      "display_condition": "Anzeigebedingung",
+      "submit": "Hinzufügen"
+    },
+    "transition": {
+      "none": "Keiner",
+      "fade": "Überblenden",
+      "slide": "Schieben"
+    },
+    "validation": {
+      "name_required": "Bildschirmname ist erforderlich",
+      "name_max": "Bitte höchstens 100 Zeichen eingeben",
+      "description_max": "Bitte höchstens 500 Zeichen eingeben",
+      "number": "Bitte eine Zahl eingeben",
+      "duration_min": "Bitte mindestens 1 Sekunde angeben",
+      "duration_max": "Bitte höchstens 3600 Sekunden angeben"
+    },
+    "toast": {
+      "load_screens_failed": "Beschilderungsbildschirme konnten nicht geladen werden",
+      "load_slots_failed": "Slots konnten nicht geladen werden",
+      "load_tokens_failed": "Token konnten nicht geladen werden",
+      "screen_created": "Beschilderungsbildschirm erstellt",
+      "screen_updated": "Beschilderungsbildschirm aktualisiert",
+      "screen_create_failed": "Bildschirm konnte nicht erstellt werden",
+      "screen_update_failed": "Bildschirm konnte nicht aktualisiert werden",
+      "screen_deleted": "Beschilderungsbildschirm gelöscht",
+      "screen_delete_failed": "Bildschirm konnte nicht gelöscht werden",
+      "screen_activated": "Bildschirm aktiviert",
+      "screen_deactivated": "Bildschirm deaktiviert",
+      "status_failed": "Status konnte nicht aktualisiert werden",
+      "slot_added": "Slot hinzugefügt",
+      "slot_add_failed": "Slot konnte nicht hinzugefügt werden",
+      "slot_deleted": "Slot gelöscht",
+      "slot_delete_failed": "Slot konnte nicht gelöscht werden",
+      "emergency_sent": "Notfallnachricht gesendet",
+      "emergency_failed": "Notfallnachricht konnte nicht gesendet werden"
+    },
+    "confirm": {
+      "delete_screen": "„{name}“ löschen?",
+      "delete_slot": "Diesen Slot löschen?"
+    },
+    "emergency": {
+      "title": "Notfallnachricht senden",
+      "warning": "Die Nachricht wird sofort nach dem Senden auf dem Beschilderungsbildschirm angezeigt.",
+      "message": "Nachricht",
+      "placeholder": "Nachricht für den Notfall eingeben",
+      "send": "Senden"
     }
   },
   "globalSearch": {

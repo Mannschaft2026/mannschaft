@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-0913",
+  "scope": "app",
+  "implementation": {
+    "pr": 5099,
+    "sha": "ebb24242dd6f8711b7627b3283088a6fdbddbaff"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "tar を最小互換の 7.5.21 へ完全固定し、監査例外・検査変更なしで npm audit（audit-with-exemption）が通り、Frontend CI の Install ジョブが緑になる",
+      "tests": [
+        {
+          "name": "Frontend CI Install（audit-with-exemption）緑 / npm ci / npm ls tar / registry integrity 一致",
+          "evidence": "docs/evidence/CMP-261202-0913-real.md"
+        },
+        {
+          "name": "tar 公開 API の作成・一覧・展開・内容照合（7.5.22 と 7.5.21 の比較）",
+          "evidence": "docs/evidence/CMP-261202-0913-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46778182935 },
+    { "runId": 46778182787 },
+    { "runId": 46778182850 },
+    { "runId": 46778182800 },
+    { "runId": 46778182910 },
+    { "runId": 46778182774 },
+    { "runId": 46778182874 },
+    { "runId": 46778183147 },
+    { "runId": 46778182773 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5099"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-0913-real.md",
+      "summary": "正規 npm ci、npm ls、同一監査ゲート、registry integrity、PR #5099 の9 workflow成功を確認。tar 7.5.22/7.5.21 の公開 API による通常の作成・一覧・展開・内容照合も成功した。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-0913-exploratory.md",
+      "summary": "旧版・新版を別々に導入して通常の tar API 動作を比較し、依存経路の維持と異常なしを確認。脆弱性の再現・悪用試験は行わない。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "@mapbox/node-pre-gyp の許容範囲から解決した tar 7.5.22 が GHSA-25mm-r35j-6hgm の影響範囲に入り、Frontend CI の npm audit を high 1件で失敗させる",
+      "test": "node scripts/audit-with-exemption.mjs / Frontend CI Install",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46776066094",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46778182850"
+    }
+  ]
+}

@@ -76,6 +76,22 @@ class BlogPostPublicVisibleRepositoryIntegrationTest extends AbstractMySqlIntegr
                         .isCloseTo(visible.getCreatedAt(), within(1, ChronoUnit.MICROS)));
     }
 
+    @Test
+    @DisplayName("公開コメント対象判定の JPQL が起動でき、公開条件を満たす記事だけ true を返す")
+    void isPubliclyCommentableQueryRuns() {
+        Long teamId = SEQ.incrementAndGet();
+        BlogPostEntity visible = savePost(teamId, null, true);
+        BlogPostEntity hidden = savePost(teamId, null, false);
+        BlogPostEntity personal = savePost(null, SEQ.incrementAndGet(), true);
+
+        assertThat(repository.isPubliclyCommentable(visible.getId())).isTrue();
+        assertThat(repository.isPubliclyCommentable(hidden.getId())).isFalse();
+        assertThat(repository.isPubliclyCommentable(personal.getId())).isTrue();
+        assertThat(repository.isPubliclyCommentable(-1L)).isFalse();
+        assertThat(repository.findPublicPostsByAuthorId(visible.getAuthorId(), PageRequest.of(0, 20))
+                .getContent()).extracting(BlogPostEntity::getId).containsExactly(visible.getId());
+    }
+
     private BlogPostEntity savePost(Long teamId, Long organizationId, boolean publicVisible) {
         return savePost(teamId, organizationId, publicVisible, Visibility.PUBLIC);
     }

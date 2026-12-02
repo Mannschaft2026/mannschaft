@@ -548,8 +548,8 @@ com.mannschaft.app.todo.service.TodoStatusLabelService#validateScopeAccess
 ## tournament
 com.mannschaft.app.tournament.entry.TournamentEntryMemberService#checkEntryViewable
 com.mannschaft.app.tournament.entry.TournamentEntryTemplateService#checkTemplateViewable
+com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#resolveMyParticipant
 com.mannschaft.app.tournament.roster.FixtureRosterService#requireTeamMember
-com.mannschaft.app.tournament.roster.FixtureRosterService#resolveMyParticipant
 com.mannschaft.app.tournament.service.TournamentTemplateService#getTemplate
 com.mannschaft.app.tournament.service.TournamentTemplateService#listTemplates
 

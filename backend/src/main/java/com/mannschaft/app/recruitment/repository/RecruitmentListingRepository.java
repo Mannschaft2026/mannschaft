@@ -362,7 +362,7 @@ public interface RecruitmentListingRepository extends JpaRepository<RecruitmentL
                          AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE
                          AND u.publicProfileEnabled = TRUE))
               AND (l.scopeType <> com.mannschaft.app.recruitment.RecruitmentScopeType.TEAM
-                   OR sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) = 0)
+                   OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) as integer) = 0)
               AND l.status IN (
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.OPEN,
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.FULL)
@@ -421,7 +421,7 @@ public interface RecruitmentListingRepository extends JpaRepository<RecruitmentL
                          AND (l.visibility = com.mannschaft.app.recruitment.RecruitmentVisibility.SELECTED_SCOPES
                               OR u.publicProfileEnabled = TRUE)))
               AND (l.scopeType <> com.mannschaft.app.recruitment.RecruitmentScopeType.TEAM
-                   OR sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) = 0)
+                   OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) as integer) = 0)
               AND l.status IN (
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.OPEN,
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.FULL)
@@ -480,7 +480,7 @@ public interface RecruitmentListingRepository extends JpaRepository<RecruitmentL
                          AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE
                          AND u.publicProfileEnabled = TRUE))
               AND (l.scopeType <> com.mannschaft.app.recruitment.RecruitmentScopeType.TEAM
-                   OR sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) = 0)
+                   OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) as integer) = 0)
               AND l.status IN (
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.OPEN,
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.FULL)
@@ -506,7 +506,7 @@ public interface RecruitmentListingRepository extends JpaRepository<RecruitmentL
                          AND (l.visibility = com.mannschaft.app.recruitment.RecruitmentVisibility.SELECTED_SCOPES
                               OR u.publicProfileEnabled = TRUE)))
               AND (l.scopeType <> com.mannschaft.app.recruitment.RecruitmentScopeType.TEAM
-                   OR sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) = 0)
+                   OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) as integer) = 0)
               AND l.status IN (
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.OPEN,
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.FULL)
@@ -542,7 +542,7 @@ public interface RecruitmentListingRepository extends JpaRepository<RecruitmentL
                          AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE
                          AND u.publicProfileEnabled = TRUE))
               AND (l.scopeType <> com.mannschaft.app.recruitment.RecruitmentScopeType.TEAM
-                   OR sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) = 0)
+                   OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) as integer) = 0)
               AND l.status IN (
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.OPEN,
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.FULL)
@@ -575,7 +575,7 @@ public interface RecruitmentListingRepository extends JpaRepository<RecruitmentL
                          AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE
                          AND u.publicProfileEnabled = TRUE))
               AND (l.scopeType <> com.mannschaft.app.recruitment.RecruitmentScopeType.TEAM
-                   OR sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) = 0)
+                   OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', l.scopeId) as integer) = 0)
               AND l.status IN (
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.OPEN,
                   com.mannschaft.app.recruitment.RecruitmentListingStatus.FULL)
