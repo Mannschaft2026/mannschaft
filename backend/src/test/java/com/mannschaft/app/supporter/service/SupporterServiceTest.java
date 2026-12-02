@@ -3,6 +3,7 @@ package com.mannschaft.app.supporter.service;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
@@ -79,8 +80,17 @@ class SupporterServiceTest {
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
+    /** ロック順の検証用（users 行のロック。F01.2 03「ロック順の規則」）。フィールド注入。 */
+    @Mock private UserRowLockService userRowLockService;
+
     @InjectMocks
     private SupporterService service;
+
+    /** コンストラクタ注入の @InjectMocks はフィールド注入を行わないので、フィールド注入の依存はここで差し込む。 */
+    @org.junit.jupiter.api.BeforeEach
+    void injectFieldDependencies() {
+        ReflectionTestUtils.setField(service, "userRowLockService", userRowLockService);
+    }
 
     // ============================================================
     // follow()
@@ -286,8 +296,22 @@ class SupporterServiceTest {
             assertThatThrownBy(() -> service.approve(1L, "TEAM", 20L))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", com.mannschaft.app.team.TeamErrorCode.TEAM_073);
-            verify(applicationRepository, never()).findById(any());
             verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+        }
+
+        @Test
+        @DisplayName("ロック順: 申請者の users 行 → チーム行（関所）→ 入会（join）。チーム行の共有ロックを持ったまま users 行を待たない")
+        void ロック順はusersからteams() {
+            SupporterApplicationEntity app = pendingApp(10L, "TEAM", 20L);
+            ReflectionTestUtils.setField(app, "id", 1L);
+            given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
+
+            service.approve(1L, "TEAM", 20L);
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(userRowLockService, membersOnlyTeamEntryGuard, membershipService);
+            order.verify(userRowLockService).lock(10L);
+            order.verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(20L);
+            order.verify(membershipService).join(any(MembershipCreateRequest.class));
         }
 
         @Test
@@ -321,6 +345,7 @@ class SupporterServiceTest {
 
             given(applicationRepository.findById(1L)).willReturn(Optional.of(app1));
             given(applicationRepository.findById(2L)).willReturn(Optional.of(app2));
+            given(applicationRepository.findAllById(List.of(1L, 2L))).willReturn(List.of(app1, app2));
             given(membershipService.join(any(MembershipCreateRequest.class))).willReturn(null);
 
             BulkApproveRequest req = new BulkApproveRequest();
@@ -336,6 +361,48 @@ class SupporterServiceTest {
                 assertThat(r.getRoleKind()).isEqualTo(RoleKind.SUPPORTER);
                 assertThat(r.getSource()).isEqualTo("SUPPORTER_APPLICATION");
             });
+        }
+    }
+
+    @Nested
+    @DisplayName("ロック順（users → teams → 申請・在籍）")
+    class LockOrderTest {
+
+        @Test
+        @DisplayName("bulkApprove(): 対象ユーザー全員を lockAll で先にロック（ID 昇順・重複排除は UserRowLockService.lockAll 側）してからチーム行の関所、その後に join")
+        void 一括承認は全ユーザーをロックしてからチーム行() {
+            SupporterApplicationEntity app1 = pendingApp(11L, "TEAM", 20L);
+            SupporterApplicationEntity app2 = pendingApp(10L, "TEAM", 20L);
+            ReflectionTestUtils.setField(app1, "id", 1L);
+            ReflectionTestUtils.setField(app2, "id", 2L);
+            given(applicationRepository.findById(1L)).willReturn(Optional.of(app1));
+            given(applicationRepository.findById(2L)).willReturn(Optional.of(app2));
+            given(applicationRepository.findAllById(List.of(1L, 2L))).willReturn(List.of(app1, app2));
+
+            BulkApproveRequest req = new BulkApproveRequest();
+            ReflectionTestUtils.setField(req, "applicationIds", List.of(1L, 2L));
+
+            service.bulkApprove(req, "TEAM", 20L);
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(userRowLockService, membersOnlyTeamEntryGuard, membershipService);
+            order.verify(userRowLockService).lockAll(11L, 10L);
+            order.verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(20L);
+            order.verify(membershipService, org.mockito.Mockito.times(2)).join(any(MembershipCreateRequest.class));
+        }
+
+        @Test
+        @DisplayName("follow()（自動承認）: 申請者の users 行 → チーム行（関所）→ join")
+        void 自動承認フォローもusersからteams() {
+            given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L)).willReturn(false);
+            given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
+                    .willReturn(Optional.of(settingsEntity(true)));
+
+            service.follow(10L, "TEAM", 20L);
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(userRowLockService, membersOnlyTeamEntryGuard, membershipService);
+            order.verify(userRowLockService).lock(10L);
+            order.verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(20L);
+            order.verify(membershipService).join(any(MembershipCreateRequest.class));
         }
     }
 

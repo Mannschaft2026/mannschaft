@@ -1214,7 +1214,7 @@ WHERE o.archived_at IS NULL
 #### 手順（チームドメインの `TeamVisibilityTransitionFacade`）
 
 1. 認可（`PATCH /teams/{slug}` と同じ）。
-2. `SELECT ... FROM teams WHERE id = ? FOR UPDATE` でチーム行を排他ロックし、`version` を照合する（不一致は既存の楽観ロック競合 409）。**ロック順の規則（2026-11-25 第 2 版で改訂・PR-E で確定）: 各トランザクションで、非公開化のトランザクションも取る行（memberships・user_roles・invite_tokens・supporter_applications・shared_file_links・signage_access_tokens）より前に `teams` 行をロックする。** 非公開化のトランザクションが取らない行（users・invite_token_claims）の後でよい（精査 M-3。非公開化と同じ行を逆順で取る経路を作らないことでデッドロックを起こさない）。非公開化のトランザクション自身は `teams` 行を最初に取る。
+2. `SELECT ... FROM teams WHERE id = ? FOR UPDATE` でチーム行を排他ロックし、`version` を照合する（不一致は既存の楽観ロック競合 409）。**ロック順の規則（2026-11-25 第 2 版で改訂・PR-E で確定。2026-12-02 追記: サポーター承認・一括承認・自己登録の入口は、チーム行より前に申請者の `users` 行をロックする（`users` → `teams` → 申請・在籍）。招待承諾の `MembershipGrantService#grantRole` が `users` 行を先に取るため、承認側が `teams` の共有ロックを持ったまま `users` 行を待つと、非公開化の排他ロック要求を挟んで循環する。一括承認は対象ユーザーを ID 昇順で全員ロックしてからチーム行を取る）: 各トランザクションで、非公開化のトランザクションも取る行（memberships・user_roles・invite_tokens・supporter_applications・shared_file_links・signage_access_tokens）より前に `teams` 行をロックする。** 非公開化のトランザクションが取らない行（users・invite_token_claims）の後でよい（精査 M-3。非公開化と同じ行を逆順で取る経路を作らないことでデッドロックを起こさない）。非公開化のトランザクション自身は `teams` 行を最初に取る。
 3. 遷移が「公開側 → MEMBERS_AND_ABOVE」で `confirmSupporterRemoval` が true でなければ 409 `TEAM_074`（何も変えずにロールバック）。
 4. `teams.visibility` を更新する。
 5. **同一トランザクション内**で、次を集合演算で行う（行単位のループ問い合わせをしない）。
