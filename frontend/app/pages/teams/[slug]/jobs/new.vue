@@ -51,6 +51,7 @@ function createDefaultForm(): JobPostingFormState {
 
 const form = ref<JobPostingFormState>(createDefaultForm())
 const submitting = ref(false)
+const jobFormRef = ref<{ hasInvalidDateInput: () => boolean } | null>(null)
 
 function toIsoOrThrow(d: Date | null, field: string): string {
   if (!d) throw new Error(`${field} is required`)
@@ -58,6 +59,7 @@ function toIsoOrThrow(d: Date | null, field: string): string {
 }
 
 function validate(): string | null {
+  if (jobFormRef.value?.hasInvalidDateInput()) return t('common.dateTimeInputInvalid')
   const f = form.value
   if (!f.title.trim()) return t('jobmatching.validation.titleRequired')
   if (!f.description.trim()) return t('jobmatching.validation.descriptionRequired')
@@ -127,6 +129,7 @@ function cancel() {
     </p>
 
     <JobPostingForm
+      ref="jobFormRef"
       v-model="form"
       :submitting="submitting"
     >
