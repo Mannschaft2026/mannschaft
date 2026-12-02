@@ -216,7 +216,7 @@ public class ShiftOverlapAssignmentPurgeWorker {
     private List<Loser> findLosers(Long scheduleId, List<ShiftSlotEntity> slots) {
         Map<String, String> assignedAtByPair = new HashMap<>();
         for (ShiftSlotRepository.AssignmentTimeRow row : slotRepository.findAssignmentTimesByScheduleId(scheduleId)) {
-            assignedAtByPair.merge(key(row.getSlotId(), row.getUserId()), row.getAssignedAt(),
+            assignedAtByPair.merge(key(row.getSlotId(), row.getUserId()), row.getAssignmentSortKey(),
                     (a, b) -> a.compareTo(b) <= 0 ? a : b);
         }
 

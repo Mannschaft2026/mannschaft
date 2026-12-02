@@ -211,7 +211,7 @@ public interface ShiftSlotRepository extends JpaRepository<ShiftSlotEntity, Long
                           FROM shift_assignments a
                          WHERE a.slot_id = s.id AND a.user_id = jt.user_id
                            AND a.status <> 'REVOKED' AND a.deleted_at IS NULL),
-                       s.created_at), '%Y-%m-%d %H.%i.%s.%f') AS assignedAt
+                       s.created_at), '%Y-%m-%d %H.%i.%s.%f') AS assignmentSortKey
             FROM shift_slots s
             CROSS JOIN JSON_TABLE(s.assigned_user_ids, '$[*]' COLUMNS (user_id BIGINT UNSIGNED PATH '$')) jt
             WHERE s.schedule_id = :scheduleId AND s.deleted_at IS NULL
@@ -219,12 +219,12 @@ public interface ShiftSlotRepository extends JpaRepository<ShiftSlotEntity, Long
             """, nativeQuery = true)
     List<AssignmentTimeRow> findAssignmentTimesByScheduleId(@Param("scheduleId") Long scheduleId);
 
-    /** {@link #findAssignmentTimesByScheduleId(Long)} の射影。{@code assignedAt} は辞書順で比較できる固定書式。 */
+    /** {@link #findAssignmentTimesByScheduleId(Long)} の射影。{@code assignmentSortKey} は割当時刻を辞書順で比較できる固定書式の文字列にした並べ替えキー（SQL へ束縛しない）。 */
     interface AssignmentTimeRow {
         Long getSlotId();
 
         Long getUserId();
 
-        String getAssignedAt();
+        String getAssignmentSortKey();
     }
 }
