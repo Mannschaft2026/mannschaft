@@ -17,6 +17,7 @@
       "close": "Schließen",
       "cancel": "Abbrechen",
       "forbidden": "Sie haben keine Berechtigung, diesen Umlauf anzusehen (Sie sind kein Empfänger).",
+      "not_found": "Dieser Umlauf wurde nicht gefunden oder kann nicht angezeigt werden (Entwürfe sind nur für den Autor und Administratoren sichtbar).",
       "load_failed": "Umlauf konnte nicht geladen werden",
       "unknown_user": "Unbekannter Benutzer",
       "created_by": "{name}",
