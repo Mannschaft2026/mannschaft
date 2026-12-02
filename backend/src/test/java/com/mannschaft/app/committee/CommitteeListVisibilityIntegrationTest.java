@@ -67,7 +67,10 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
 
     @Test
     void 可視二種と本人現役HIDDENだけを返しDTO内nullableは保持する() throws Exception {
-        Long nameOnly = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.DRAFT).getId();
+        Long nameOnly = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE).getId();
+        // CMP-261126-1101: 草案（DRAFT / CANCELLED_DRAFT）は非委員の一覧に出さない（F04.10 §654,658）
+        committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.DRAFT);
+        committee(organizationId, CommitteeVisibility.NAME_AND_PURPOSE, CommitteeStatus.CANCELLED_DRAFT);
         Long purpose = committee(organizationId, CommitteeVisibility.NAME_AND_PURPOSE, CommitteeStatus.ACTIVE).getId();
         CommitteeEntity own = committee(organizationId, CommitteeVisibility.HIDDEN, CommitteeStatus.ACTIVE);
         member(own.getId(), userId, false);
@@ -75,9 +78,11 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
 
         JsonNode page = page(userId, organizationId, 0, null);
         assertPage(page, List.of(nameOnly, purpose, own.getId()), 3);
-        assertThat(page.path("content").get(0).path("memberCount").isNull()).isTrue();
-        assertThat(page.path("content").get(0).path("myRole").isNull()).isTrue();
-        assertThat(page.path("content").get(0).path("purposeTag").isNull()).isTrue();
+        // 非委員の NAME_ONLY は名前だけ。memberCount/myRole/purposeTag 等はキーごと出さない
+        // （旧 assert の「purposeTag が null」はキー欠落でも値 null でも通り、実値の漏えいを検出できなかった）。
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        page.path("content").get(0).fieldNames().forEachRemaining(keys::add);
+        assertThat(keys).isEqualTo(CommitteeNameOnlyProjectionIT.BASE_KEYS);
         assertThat(page.path("content").get(2).path("memberCount").asInt()).isEqualTo(1);
     }
 
@@ -121,19 +126,24 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
         Long selectedId = null;
         for (CommitteeStatus value : CommitteeStatus.values()) {
             Long id = committee(organizationId, CommitteeVisibility.NAME_ONLY, value).getId();
-            allIds.add(id);
-            if (value == selected) {
+            // CMP-261126-1101: 草案は非委員の可視集合に入らない
+            boolean draft = value == CommitteeStatus.DRAFT || value == CommitteeStatus.CANCELLED_DRAFT;
+            if (!draft) {
+                allIds.add(id);
+            }
+            if (value == selected && !draft) {
                 selectedId = id;
             }
             committee(organizationId, CommitteeVisibility.HIDDEN, value);
         }
-        assertPage(page(userId, organizationId, 0, selected), List.of(selectedId), 1);
+        List<Long> selectedIds = selectedId == null ? List.of() : List.of(selectedId);
+        assertPage(page(userId, organizationId, 0, selected), selectedIds, selectedIds.size());
         assertPage(page(userId, organizationId, 0, null), allIds, allIds.size());
         // 満杯の1件ページでcount経路も実行し、status述語の漏れを検出する。
         var filtered = committeeService.listCommittees(organizationId, selected, userId,
                 PageRequest.of(0, 1, Sort.by("id")));
-        assertThat(filtered.getContent()).extracting(CommitteeEntity::getId).containsExactly(selectedId);
-        assertThat(filtered.getTotalElements()).isEqualTo(1);
+        assertThat(filtered.getContent()).extracting(CommitteeEntity::getId).containsExactlyElementsOf(selectedIds);
+        assertThat(filtered.getTotalElements()).isEqualTo(selectedIds.size());
         Long emptyOrg = organization();
         MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, emptyOrg, RoleKind.MEMBER);
         assertPage(page(userId, emptyOrg, 0, selected), List.of(), 0);
