@@ -51,6 +51,7 @@ describe('CMP-260910-1557 キープの候補日入力', () => {
   it.each([
     ['2027/09/15, 2027/09/', false],
     ['2027/09/15, 2027/09/31', true],
+    ['2027/09/15, 2027/09/29 extra', true],
   ])('無効または途中の候補日 %s を以前の日付で登録しない（離脱: %s）', async (typed, blur) => {
     const { wrapper, form, picker, input } = await mountForm()
     try {

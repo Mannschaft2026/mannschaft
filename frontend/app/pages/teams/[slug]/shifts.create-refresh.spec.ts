@@ -150,6 +150,7 @@ describe('CMP-260910-1557 シフト表作成の手入力', () => {
     ['2026/09/31', false],
     ['2026/09/31', true],
     ['2026/09/', true],
+    ['2026/09/29 extra', true],
   ])('無効または途中の入力 %s では保存しない（離脱: %s）', async (typed, blur) => {
     const wrapper = await mountPage()
     const dialog = await openForm(wrapper)
@@ -158,11 +159,11 @@ describe('CMP-260910-1557 シフト表作成の手入力', () => {
     await field.setValue(typed)
     if (blur) await field.trigger('blur')
     await nextTick()
-    expect(field.element.value).toBe(typed)
     await button(dialog, '作成').trigger('click')
     await settle()
 
     expect(createSchedule).not.toHaveBeenCalled()
+    expect(field.element.value).toBe(typed)
     const alert = field.element.closest('[role="dialog"]')?.querySelector('[role="alert"]')
     expect(alert?.textContent?.trim()).toBe('shift.index.formDateInvalid')
     expect(dialog.props('visible')).toBe(true)

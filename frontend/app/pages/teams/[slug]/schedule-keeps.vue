@@ -58,7 +58,8 @@ function canEdit(keep: ScheduleKeepResponse): boolean {
 const newTitle = ref('')
 const newMemo = ref('')
 const newCandidateDates = ref<Date[] | null>(null)
-const candidateDatesInvalid = ref(false)
+const { invalid: candidateDatesInvalid, listeners: candidateDatesListeners } =
+  useDatePickerManualValidation('yy/mm/dd', { multiple: true })
 const showCreateDetails = ref(false)
 const creating = ref(false)
 
@@ -271,9 +272,7 @@ onMounted(async () => {
               class="w-full"
               date-format="yy/mm/dd"
               data-testid="schedule-keep-candidate-dates-input"
-              @update:model-value="candidateDatesInvalid = false"
-              @input="candidateDatesInvalid = !isAcceptedDatePickerManualInput($event)"
-              @blur="keepInvalidDatePickerText($event, candidateDatesInvalid)"
+              v-on="candidateDatesListeners"
             />
             <small v-if="candidateDatesInvalid" class="mt-1 block text-sm text-red-600" role="alert">
               {{ t('scheduleKeep.form.candidateDatesInvalid') }}
