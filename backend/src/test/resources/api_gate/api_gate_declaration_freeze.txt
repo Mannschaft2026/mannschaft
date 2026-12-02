@@ -168,7 +168,7 @@ HTTP|com.mannschaft.app.common.storage.quota.controller.StorageUsageController|1
 HTTP|com.mannschaft.app.contact.controller.ContactController|2|2
 HTTP|com.mannschaft.app.contact.controller.ContactHandleController|4|4
 HTTP|com.mannschaft.app.contact.controller.ContactInviteController|2|2
-HTTP|com.mannschaft.app.contact.controller.ContactInviteTokenController|4|4
+HTTP|com.mannschaft.app.contact.controller.ContactInviteTokenController|3|3
 HTTP|com.mannschaft.app.contact.controller.ContactPrivacyController|2|2
 HTTP|com.mannschaft.app.contact.controller.ContactRequestBlockController|3|3
 HTTP|com.mannschaft.app.contact.controller.ContactRequestController|6|6
@@ -340,11 +340,13 @@ HTTP|com.mannschaft.app.navsettings.controller.NavSettingsController|2|2
 HTTP|com.mannschaft.app.navsettings.controller.SystemAdminNavFeaturesController|4|4
 HTTP|com.mannschaft.app.notification.confirmable.controller.ConfirmableNotificationRecipientController|2|2
 HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableNotificationController|9|9
+HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableNotificationDraftController|0|5
 HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableNotificationSettingsController|2|2
 HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableNotificationTemplateController|4|4
 HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableRecipientGroupController|4|4
 HTTP|com.mannschaft.app.notification.confirmable.controller.PublicConfirmationController|1|1
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController|9|9
+HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationDraftController|0|5
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationSettingsController|2|2
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationTemplateController|4|4
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableRecipientGroupController|4|4
@@ -500,7 +502,9 @@ HTTP|com.mannschaft.app.recruitment.controller.RecruitmentCancellationRecordCont
 HTTP|com.mannschaft.app.recruitment.controller.RecruitmentCategoryController|1|1
 HTTP|com.mannschaft.app.recruitment.controller.RecruitmentListingController|9|10
 HTTP|com.mannschaft.app.recruitment.controller.RecruitmentNoShowController|5|5
-HTTP|com.mannschaft.app.recruitment.controller.RecruitmentPenaltyController|5|5
+HTTP|com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverController|0|4
+HTTP|com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverDetailController|0|3
+HTTP|com.mannschaft.app.recruitment.controller.RecruitmentPenaltyController|4|4
 HTTP|com.mannschaft.app.recruitment.controller.RecruitmentTemplateController|9|9
 HTTP|com.mannschaft.app.recruitment.controller.TeamCancellationPolicyController|2|2
 HTTP|com.mannschaft.app.recruitment.controller.TeamRecruitmentListingController|2|2
@@ -618,7 +622,7 @@ HTTP|com.mannschaft.app.shift.controller.ShiftSlotController|7|7
 HTTP|com.mannschaft.app.shift.controller.ShiftSwapController|5|5
 HTTP|com.mannschaft.app.shiftbudget.controller.BudgetThresholdAlertController|0|2
 HTTP|com.mannschaft.app.shiftbudget.controller.MonthlyShiftBudgetCloseController|0|1
-HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|5
+HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|6
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetCalcController|0|1
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetFailedEventController|0|3
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController|0|1
@@ -738,7 +742,7 @@ HTTP|com.mannschaft.app.tournament.fee.TournamentFeeCheckoutController|2|2
 HTTP|com.mannschaft.app.tournament.fee.TournamentFeeController|4|4
 HTTP|com.mannschaft.app.tournament.leaguetransfer.LeagueTransferController|7|7
 HTTP|com.mannschaft.app.tournament.leaguetransfer.TeamLeagueTransferController|1|1
-HTTP|com.mannschaft.app.tournament.roster.FixtureRosterController|5|5
+HTTP|com.mannschaft.app.tournament.roster.FixtureRosterController|6|6
 HTTP|com.mannschaft.app.tournament.scorekeeper.TournamentScorekeeperController|3|3
 HTTP|com.mannschaft.app.tournament.submission.TournamentSubmissionRequirementController|6|6
 HTTP|com.mannschaft.app.translation.controller.ContentTranslationController|22|22

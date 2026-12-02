@@ -71,7 +71,9 @@ class ProvisioningLeakGuardTest {
             ),
             "OrganizationRepository", Set.of(
                     "existsBySlugAndDeletedAtIsNull",
-                    "findBySlugAndDeletedAtIsNull"
+                    "findBySlugAndDeletedAtIsNull",
+                    // SYSTEM_ADMIN認可後の復元専用。論理削除済みのACTIVE組織を検索する。
+                    "findActiveIdBySlugIncludingDeleted"
             )
     );
 

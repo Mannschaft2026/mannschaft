@@ -111,6 +111,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
+    private com.mannschaft.app.common.token.SecretTokenVault vault;
+
+    @Autowired
     private MockMvc mockMvc;
 
     @Autowired
@@ -481,7 +484,10 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/shared-links/{token}/access", personalLinkToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.id").value(personalFileId.intValue()));
+                    .andExpect(jsonPath("$.data.name").exists())
+                    .andExpect(jsonPath("$.data.fileKey").doesNotExist())
+                    .andExpect(jsonPath("$.data.createdBy").doesNotExist())
+                    .andExpect(jsonPath("$.data.id").doesNotExist());
         }
     }
 
@@ -894,7 +900,7 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                           String passwordHash, boolean active, Long createdBy) {
         SharedFileLinkEntity.SharedFileLinkEntityBuilder<?, ?> builder = SharedFileLinkEntity.builder()
                 .fileId(fileId)
-                .token(token)
+                .tokenHash(vault.hash(token))
                 .expiresAt(expiresAt)
                 .active(active)
                 .createdBy(createdBy);

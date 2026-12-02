@@ -233,6 +233,7 @@
       "next_card": "Next card",
       "biometric_required": "Authentication is required to start presentation mode",
       "biometric_failed": "Authentication failed",
+      "uv_unavailable": "This device cannot complete identity verification",
       "no_cards": "This group has no cards",
       "load_failed": "Failed to load the group"
     },
