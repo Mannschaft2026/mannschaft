@@ -35,6 +35,8 @@ export interface UseFormDraftOptions<T> {
    * フォーム側で既に ref/reactive を持っている場合はそれを渡して自動保存させる。
    */
   source?: WatchSource<T>
+  /** 最後の入力が保存可能か。未指定時は従来どおり保存する。 */
+  canSave?: () => boolean
 }
 
 export interface UseFormDraftReturn<T> {
@@ -65,6 +67,7 @@ export function useFormDraft<T>(
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   let flashTimer: ReturnType<typeof setTimeout> | null = null
+  const isSaveAllowed = () => options.canSave?.() ?? true
 
   /**
    * localStorage から前回の下書きを読み出す。JSON パースに失敗した場合や未保存時は null。
@@ -85,7 +88,7 @@ export function useFormDraft<T>(
    * 値を即座に localStorage へ保存する。空（null / undefined / 空文字）の場合は削除する。
    */
   function save(value: T): void {
-    if (!isBrowser()) return
+    if (!isBrowser() || !isSaveAllowed()) return
     try {
       if (isEmptyDraft(value)) {
         window.localStorage.removeItem(key)
@@ -130,19 +133,27 @@ export function useFormDraft<T>(
    * 監視対象の変更を debounce して保存する。
    */
   const watched: WatchSource<T> = source ?? (draft as unknown as WatchSource<T>)
+  function scheduleSave(value: T) {
+    cancelPendingSave()
+    if (!isSaveAllowed()) return
+    saveTimer = setTimeout(() => {
+      save(value)
+      saveTimer = null
+    }, debounceMs)
+  }
   watch(
     watched,
-    (next) => {
-      if (saveTimer) clearTimeout(saveTimer)
-      saveTimer = setTimeout(() => {
-        save(next as T)
-        saveTimer = null
-      }, debounceMs)
-    },
+    next => scheduleSave(next as T),
     // flush: 'sync' — 値の変更と同時に debounce タイマーを張る。描画後 flush まで
     // 待つと「入力からちょうど1秒後に保存」という体感がずれるため sync が適切。
     { deep: true, flush: 'sync' },
   )
+  if (options.canSave) {
+    watch(options.canSave, (allowed) => {
+      cancelPendingSave()
+      if (allowed) scheduleSave((typeof watched === 'function' ? watched() : watched.value) as T)
+    }, { flush: 'sync' })
+  }
 
   // 初期化時に自動復元（source を渡さない draft モードのときのみ draft へ反映する。
   // source を渡す場合は呼び出し側が restore() の戻り値を自分でフォームへ流し込む）
