@@ -78,6 +78,42 @@ test('同一操作の同stem _N 番号変更を検出する', t => {
   assert.match(result.stderr, /find_1.*find_2/);
 });
 
+for (const [name, baseId, headId] of [
+  ['既存 ID を stem とする枝番追加', 'find_1', 'find_1_1'],
+  ['既存 ID を stem とする枝番除去', 'find_1_1', 'find_1'],
+]) {
+  test(`${name}を同一操作の変更として検出する`, t => {
+    const result = run(t,
+      document({ '/a': { get: operation(baseId) } }),
+      document({ '/a': { get: operation(headId) } }),
+    );
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /GET \/a/);
+    assert.match(result.stderr, new RegExp(`${baseId}.*${headId}`));
+  });
+}
+
+test('旧ルート消失後の同一ID移動は新規衝突として数えず通す', t => {
+  const result = run(t,
+    document({ '/a': { get: operation('find_1') }, '/b': { get: operation('find_2') } }),
+    document({ '/moved': { get: operation('find_1') }, '/b': { get: operation('find_2') } }),
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('旧ルートを残す同一ID移動は head の正確な重複として検出する', t => {
+  const result = run(t,
+    document({ '/a': { get: operation('find_1') }, '/b': { get: operation('find_2') } }),
+    document({
+      '/a': { get: operation('find_1') },
+      '/moved': { get: operation('find_1') },
+      '/b': { get: operation('find_2') },
+    }),
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /operationId 重複: find_1 .*GET \/a.*GET \/moved/);
+});
+
 test('head の正確な operationId 重複を検出する', t => {
   const result = run(t,
     document({ '/teams': { get: operation('find') } }),

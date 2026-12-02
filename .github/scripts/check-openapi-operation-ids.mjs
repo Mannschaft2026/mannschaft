@@ -57,6 +57,12 @@ try {
   const failures = [];
 
   const exactIds = new Map();
+  const baseExactIds = new Map();
+  for (const operation of base.values()) {
+    const group = baseExactIds.get(operation.operationId) ?? [];
+    group.push(operation);
+    baseExactIds.set(operation.operationId, group);
+  }
   for (const operation of head.values()) {
     const group = exactIds.get(operation.operationId) ?? [];
     group.push(operation);
@@ -75,7 +81,11 @@ try {
     const newSuffix = suffix(current.operationId);
     const oldStem = oldSuffix?.stem ?? previous.operationId;
     const newStem = newSuffix?.stem ?? current.operationId;
-    if (oldStem === newStem && (oldSuffix || newSuffix)) {
+    if (
+      (oldStem === newStem && (oldSuffix || newSuffix))
+      || newSuffix?.stem === previous.operationId
+      || oldSuffix?.stem === current.operationId
+    ) {
       failures.push(`${key}: 同stem の _N operationId を変更しました (${previous.operationId} -> ${current.operationId})`);
     }
   }
@@ -92,6 +102,9 @@ try {
     const parsed = suffix(current.operationId);
     const previous = base.get(key);
     if (!parsed || previous?.operationId === current.operationId) continue;
+    // 旧操作が消え、新規の操作へ完全な ID を一意に持ち越しただけなら、API 差分側に任せる。
+    // 既存操作の ID 転用は previous があるため、この例外に入れない。
+    if (!previous && baseExactIds.get(current.operationId)?.some(({ key: previousKey }) => !head.has(previousKey))) continue;
     const siblings = [
       ...(suffixGroups.get(parsed.stem) ?? []),
       ...(exactIds.get(parsed.stem) ?? []),
