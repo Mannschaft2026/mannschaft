@@ -84781,6 +84781,45 @@ export interface components {
             scopeType?: string;
             status?: string;
         };
+        MyPaymentListMoney: {
+            amountPaid?: number;
+            currency?: string;
+        };
+        MyPaymentListResponse: {
+            audit?: components["schemas"]["PaymentAuditDto"];
+            /** Format: int64 */
+            id?: number;
+            money?: components["schemas"]["MyPaymentListMoney"];
+            paymentItem: components["schemas"]["PaymentItemDisplay"] | null;
+            /** Format: int64 */
+            paymentItemId?: number;
+            paymentMethod?: string;
+            refund?: components["schemas"]["PaymentRefundDto"];
+            scope: components["schemas"]["ScopeDisplay"] | null;
+            statusInfo?: components["schemas"]["PaymentStatusDto"];
+            /** Format: int64 */
+            userId?: number;
+            userName?: string;
+        };
+        PagedResponseMyPaymentListResponse: {
+            data?: components["schemas"]["MyPaymentListResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PaymentItemDisplay: {
+            amount?: number;
+            currency?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            type?: string;
+        };
+        ScopeDisplay: {
+            /** Format: int64 */
+            id?: number;
+            /** @description 削除済みスコープではnull */
+            name?: string | null;
+            type?: string;
+        };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
         };
@@ -173754,7 +173793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseMemberPaymentResponse"];
+                    "*/*": components["schemas"]["PagedResponseMyPaymentListResponse"];
                 };
             };
         };
