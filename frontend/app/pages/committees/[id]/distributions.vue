@@ -74,18 +74,25 @@ async function loadPermission() {
   }
 }
 
+function clearInvalidDeadline() {
+  if (!deadlineInvalid.value) return
+  form.confirmationDeadlineAt = null
+  resetDeadlineValidation()
+}
+
+watch(() => form.confirmationMode, (mode) => {
+  if (mode !== 'REQUIRED') clearInvalidDeadline()
+}, { flush: 'sync' })
+
 function openDialog() {
-  if (deadlineInvalid.value) {
-    form.confirmationDeadlineAt = null
-    resetDeadlineValidation()
-  }
+  clearInvalidDeadline()
   formErrorKey.value = null
   minDeadline.value = new Date()
   showDialog.value = true
 }
 
 async function submitDistribution() {
-  if (submitting.value || (form.confirmationMode === 'REQUIRED' && deadlineInvalid.value)) return
+  if (submitting.value || deadlineInvalid.value) return
   const built = buildCommitteeDistributeRequest(form)
   if (!built.ok) {
     formErrorKey.value = built.errorKey

@@ -1,3 +1,4 @@
+import Select from 'primevue/select'
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref } from 'vue'
@@ -312,6 +313,36 @@ describe('pages/committees/[id]/distributions.vue — 配信操作（CMP-260930-
       await clickSubmit()
       expect(distribute).toHaveBeenCalledOnce()
       expect(distribute.mock.calls[0]?.[1].confirmationDeadlineAt).toContain('2030-12-31T10:45')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['OPTIONAL', 'NONE'])('CMP-260910-1557: 無効な期限を確認方式 %s に引き継がない', async (mode) => {
+    getCommittee.mockResolvedValue({ data: { id: 1, myRole: 'CHAIR', defaultConfirmationMode: 'REQUIRED' } })
+    distribute.mockResolvedValue({ data: { id: 42 } })
+    const wrapper = await mountSuspended(DistributionsPage)
+    try {
+      await flushMicrotasks()
+      await openDialog(wrapper)
+      typeInto('distribution-title-input', '期限モード試験')
+      const deadline = document.body.querySelector<HTMLInputElement>('#distribution-deadline-input')
+      expect(deadline).not.toBeNull()
+      const input = deadline!
+      input.value = '12/31/2030 10:00'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushMicrotasks()
+      input.value = '12/31/2030 10:'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushMicrotasks()
+      const confirmation = wrapper.findAllComponents(Select).find(select => select.props('modelValue') === 'REQUIRED')
+      expect(confirmation).toBeDefined()
+      confirmation!.vm.$emit('update:modelValue', mode)
+      await flushMicrotasks()
+      await clickSubmit()
+      expect(distribute).toHaveBeenCalledOnce()
+      expect(distribute.mock.calls[0]?.[1].confirmationMode).toBe(mode)
+      expect(distribute.mock.calls[0]?.[1].confirmationDeadlineAt).toBeNull()
     } finally {
       wrapper.unmount()
     }
