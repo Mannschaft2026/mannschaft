@@ -152,6 +152,20 @@ export function removeDeterministicFailureFixture(fixture: FailureFixture): void
 export function unreadCount(userId: number): number {
   return Number(sql(`SELECT COUNT(*) FROM notifications WHERE user_id=${userId} AND is_read=FALSE`))
 }
+/** ログイン済み利用者の実APIを主判定に使う。DB件数は fixture の補助だけに留める。 */
+export async function unreadCountFromApi(actor: Actor): Promise<number> {
+  const result = await apiAs(actor, 'GET', '/api/v1/notifications/unread-count')
+  if (result.status !== 200) throw new Error(`unread-count API失敗: ${result.status}`)
+  return Number(result.body.data.unreadCount)
+}
+/** ShedLock の DB 時刻で、直前の手動実行が次の起動を拒まないことを確認する。 */
+export function waitlistCleanupLockReleased(): boolean {
+  return (
+    sql(
+      "SELECT IFNULL((SELECT lock_until <= CURRENT_TIMESTAMP(3) FROM shedlock WHERE name='reservationWaitlistCleanupBatch'), 1)",
+    ) === '1'
+  )
+}
 export function notificationExists(id: number): boolean {
   return Number(sql(`SELECT COUNT(*) FROM notifications WHERE id=${id}`)) === 1
 }
@@ -164,6 +178,48 @@ export function failureNotificationId(userId: number, logId: number): number {
       `SELECT id FROM notifications WHERE user_id=${userId} AND notification_type='BATCH_FAILED' AND source_type='BATCH_JOB_LOG' AND source_id=${logId} ORDER BY id DESC LIMIT 1`,
     ),
   )
+}
+export function completedNotificationCount(logId: number): number {
+  return Number(
+    sql(
+      `SELECT COUNT(*) FROM notifications WHERE notification_type='BATCH_COMPLETED' AND source_type='BATCH_JOB_LOG' AND source_id=${logId}`,
+    ),
+  )
+}
+export function batchFailureErrorReportCount(): number {
+  return Number(
+    sql(
+      "SELECT COUNT(*) FROM error_reports WHERE page_url='batch://reservation-waitlist-cleanup' AND severity='HIGH'",
+    ),
+  )
+}
+export function latestBatchFailureErrorReportId(): number {
+  return Number(
+    sql(
+      "SELECT id FROM error_reports WHERE page_url='batch://reservation-waitlist-cleanup' AND severity='HIGH' ORDER BY id DESC LIMIT 1",
+    ),
+  )
+}
+export function errorReportNotificationId(userId: number, reportId: number): number {
+  return Number(
+    sql(
+      `SELECT id FROM notifications WHERE user_id=${userId} AND notification_type='ERROR_REPORT_CRITICAL' AND source_type='ERROR_REPORT' AND source_id=${reportId} ORDER BY id DESC LIMIT 1`,
+    ),
+  )
+}
+export function notificationUnread(id: number): boolean {
+  return sql(`SELECT is_read FROM notifications WHERE id=${id}`) === '0'
+}
+/** CLI対象外の通常通知。退避前後に無関係な通知を巻き込まないことの画面確認に使う。 */
+export function insertOrdinaryNotificationFixture(userId: number): FixtureNotification {
+  const title = `通常通知 CMP-260910-${Date.now().toString(36)}`
+  const id = Number(
+    sql(
+      `INSERT INTO notifications (user_id, organization_id, notification_type, priority, title, body, source_type, source_id, scope_type, scope_id, actor_id, is_read, created_at) VALUES (${userId}, NULL, 'CMP_260910_ORDINARY', 'NORMAL', ${quote(title)}, '退避対象外の通常通知', 'CMP_260910_FIXTURE', NULL, 'SYSTEM', NULL, NULL, FALSE, NOW()); SELECT LAST_INSERT_ID();`,
+    ),
+  )
+  if (!id) throw new Error('通常通知fixture の採番取得に失敗しました')
+  return { id, title }
 }
 
 export function archiveCompletedThrough(id: number): void {
