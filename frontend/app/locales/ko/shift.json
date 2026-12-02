@@ -28,7 +28,10 @@
       "removeAssignment": "{name} 배정 해제",
       "fullReason": "정원이 가득 차 추가할 수 없습니다",
       "overlapReason": "{slot}와(과) 시간이 겹쳐 선택할 수 없습니다",
-      "overlapSlotLabel": "{date} {time} \"{position}\""
+      "overlapSlotLabel": "{date} {time} \"{position}\"",
+      "overlapConflictMessage": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다: {slots}",
+      "overlapConflictNoDetail": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다",
+      "overlapConflictSlot": "{date} {time}"
     },
     "autoAssign": {
       "button": "자동 배정",

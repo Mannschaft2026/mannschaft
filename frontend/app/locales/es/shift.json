@@ -28,7 +28,10 @@
       "removeAssignment": "Quitar a {name} de este turno",
       "fullReason": "Completo: no se puede añadir",
       "overlapReason": "Se solapa con {slot}; no se puede elegir",
-      "overlapSlotLabel": "{date} {time} «{position}»"
+      "overlapSlotLabel": "{date} {time} «{position}»",
+      "overlapConflictMessage": "El mismo miembro ya está asignado a otro turno que se solapa en el horario: {slots}",
+      "overlapConflictNoDetail": "El mismo miembro ya está asignado a otro turno que se solapa en el horario",
+      "overlapConflictSlot": "{date} {time}"
     },
     "autoAssign": {
       "button": "Asignación automática",

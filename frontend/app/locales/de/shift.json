@@ -28,7 +28,10 @@
       "removeAssignment": "{name} aus dieser Schicht entfernen",
       "fullReason": "Voll: Hinzufügen nicht möglich",
       "overlapReason": "Überschneidet sich mit {slot}, daher nicht wählbar",
-      "overlapSlotLabel": "{date} {time} „{position}“"
+      "overlapSlotLabel": "{date} {time} „{position}“",
+      "overlapConflictMessage": "Dasselbe Mitglied ist bereits einer anderen, zeitlich überschneidenden Schicht zugewiesen: {slots}",
+      "overlapConflictNoDetail": "Dasselbe Mitglied ist bereits einer anderen, zeitlich überschneidenden Schicht zugewiesen",
+      "overlapConflictSlot": "{date} {time}"
     },
     "autoAssign": {
       "button": "Automatisch zuweisen",
