@@ -45,6 +45,8 @@ class BlogPostShareServiceTest {
     private CmsMapper cmsMapper;
     @Mock
     private AccessControlService accessControlService;
+    @Mock
+    private com.mannschaft.app.common.visibility.ContentVisibilityChecker contentVisibilityChecker;
 
     /** 本番の {@code ClockConfig#utcClock} と同じ UTC 固定 Clock を実インスタンスで注入する。 */
     @Spy
@@ -140,7 +142,7 @@ class BlogPostShareServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 個人記事の非所有者による共有は403(COMMON_002・IDOR対策)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる個人記事の非所有者による共有は403(COMMON_002・IDOR対策)")
         void 共有_非所有者_例外() {
             // entity.userId/authorId=USER_ID（個人ブログ・team/org無し）。actor=999L は非所有者。
             BlogPostEntity entity = BlogPostEntity.builder()
@@ -150,6 +152,9 @@ class BlogPostShareServiceTest {
                     .priority(PostPriority.NORMAL).status(PostStatus.PUBLISHED)
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
             SharePostRequest request = new SharePostRequest(2L, null);
 
             assertThatThrownBy(() -> service.sharePost(POST_ID, 999L, request))
@@ -224,20 +229,37 @@ class BlogPostShareServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 非所有者かつ非ADMINの共有取消は403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる記事の非所有者かつ非ADMINによる共有取消は403(COMMON_002)")
         void 共有取消_非所有者非ADMIN_例外() {
             // entity.authorId=USER_ID, teamId=TEAM_ID。非所有者・非ADMINなので拒否。
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            org.mockito.BDDMockito.willThrow(new BusinessException(
-                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(otherUserId, TEAM_ID, "TEAM");
+            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
 
             assertThatThrownBy(() -> service.revokeShare(POST_ID, 5L, otherUserId))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
+            verify(shareRepository, org.mockito.Mockito.never()).findById(any());
+        }
+
+        @Test
+        @DisplayName("異常系(CMP-261125-2033): 閲覧できない記事の共有取消は shareId を引かず不存在と同一の404(CMS_001)")
+        void 共有取消_閲覧不可は404() {
+            BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            Long otherUserId = 999L;
+            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            // 閲覧判定（canView）は既定で false＝閲覧不可。
+
+            assertThatThrownBy(() -> service.revokeShare(POST_ID, 5L, otherUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_001"));
             verify(shareRepository, org.mockito.Mockito.never()).findById(any());
         }
     }
@@ -273,14 +295,15 @@ class BlogPostShareServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 非所有者かつ非ADMINのプレビュートークン発行は403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる記事の非所有者かつ非ADMINによるプレビュートークン発行は403(COMMON_002)")
         void プレビュートークン発行_非所有者非ADMIN_例外() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            org.mockito.BDDMockito.willThrow(new BusinessException(
-                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(otherUserId, TEAM_ID, "TEAM");
+            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
 
             assertThatThrownBy(() -> service.issuePreviewToken(POST_ID, otherUserId))
                     .isInstanceOf(BusinessException.class)

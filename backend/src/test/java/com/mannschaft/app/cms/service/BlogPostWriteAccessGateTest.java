@@ -7,14 +7,11 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
-import com.mannschaft.app.common.visibility.VisibilityErrorCode;
 import com.mannschaft.app.publicview.error.PublicViewErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -24,7 +21,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -64,8 +60,11 @@ class BlogPostWriteAccessGateTest {
     }
 
     private void hidden() {
-        willThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_001))
-                .given(checker).assertCanView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID);
+        given(checker.canView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID)).willReturn(false);
+    }
+
+    private void visible() {
+        given(checker.canView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID)).willReturn(true);
     }
 
     @Nested
@@ -117,19 +116,18 @@ class BlogPostWriteAccessGateTest {
     @DisplayName("②書込不可で閲覧不可 → 不存在と同一の 404 CMS_001")
     class HiddenIsNotFound {
 
-        @ParameterizedTest(name = "{0}")
-        @EnumSource(value = VisibilityErrorCode.class, names = {"VISIBILITY_001", "VISIBILITY_004"})
-        @DisplayName("チーム記事で管理者でない者が閲覧不可なら 404 CMS_001")
-        void 閲覧不可は404(VisibilityErrorCode deny) {
+        @Test
+        @DisplayName("チーム記事で管理者でない者が閲覧不可なら 404 CMS_001（監査を書く assertCanView は使わない）")
+        void 閲覧不可は404() {
             given(accessControlService.isAdminOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
-            willThrow(new BusinessException(deny))
-                    .given(checker).assertCanView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID);
+            hidden();
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
                     checker, accessControlService, teamPost(), ACTOR_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CmsErrorCode.POST_NOT_FOUND);
+            verify(checker, never()).assertCanView(any(), any(), any());
         }
 
         @Test
@@ -145,16 +143,15 @@ class BlogPostWriteAccessGateTest {
         }
 
         @Test
-        @DisplayName("閲覧不可・不在以外の業務例外（VISIBILITY_002 等）は畳まずそのまま伝播する")
-        void その他の例外は伝播() {
+        @DisplayName("閲覧判定の障害（例外）は 404 に畳まずそのまま伝播する（fail-closed・握りつぶさない）")
+        void 閲覧判定の障害は伝播() {
             given(accessControlService.isAdminOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
-            willThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_002))
-                    .given(checker).assertCanView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID);
+            IllegalStateException failure = new IllegalStateException("DB 障害");
+            given(checker.canView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID)).willThrow(failure);
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
                     checker, accessControlService, teamPost(), ACTOR_ID))
-                    .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(VisibilityErrorCode.VISIBILITY_002);
+                    .isSameAs(failure);
         }
     }
 
@@ -166,17 +163,19 @@ class BlogPostWriteAccessGateTest {
         @DisplayName("チーム記事を閲覧できる一般メンバーは 403 COMMON_002")
         void 閲覧可は403() {
             given(accessControlService.isAdminOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
+            visible();
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
                     checker, accessControlService, teamPost(), ACTOR_ID))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CommonErrorCode.COMMON_002);
-            verify(checker).assertCanView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID);
         }
 
         @Test
         @DisplayName("個人記事を閲覧できる他人は 403 COMMON_002")
         void 個人記事で閲覧可は403() {
+            visible();
+
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
                     checker, accessControlService, post(null, null, AUTHOR_ID), ACTOR_ID))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
@@ -199,6 +198,8 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("書込不可で閲覧可なら差し替えた 403（PUBLIC_011）")
         void 閲覧可は差し替えた403() {
+            visible();
+
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
                     checker, POST_ID, ACTOR_ID, false, PublicViewErrorCode.PUBLIC_011))
                     .extracting(e -> ((BusinessException) e).getErrorCode())

@@ -498,7 +498,7 @@ class BlogPostServiceTest {
                 assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                                .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+                                .isEqualTo(com.mannschaft.app.cms.CmsErrorCode.POST_NOT_FOUND));
                 verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
             }
         }
@@ -660,15 +660,16 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 非所有者かつ非ADMINの更新は403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる記事を非所有者かつ非ADMINが更新すると403(COMMON_002)")
         void 更新_非所有者非ADMIN_例外() {
-            // Given: entity.authorId=USER_ID, teamId=TEAM_ID。実際は非所有者かつ非ADMINなので拒否。
+            // Given: entity.authorId=USER_ID, teamId=TEAM_ID。非所有者かつ非ADMINで、記事は閲覧できる（assertCanView 通過）。
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            org.mockito.BDDMockito.willThrow(new BusinessException(
-                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(otherUserId, TEAM_ID, "TEAM");
+            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
 
@@ -677,6 +678,24 @@ class BlogPostServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
+            verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系(CMP-261125-2033): 閲覧できない記事を非所有者かつ非ADMINが更新すると不存在と同一の404(CMS_001)")
+        void 更新_非所有者非ADMIN_閲覧不可は404() {
+            BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            Long otherUserId = 999L;
+            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            // 閲覧判定（canView）は既定で false＝閲覧不可。
+            UpdateBlogPostRequest request = new UpdateBlogPostRequest(
+                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> service.updatePost(POST_ID, otherUserId, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(com.mannschaft.app.cms.CmsErrorCode.POST_NOT_FOUND));
             verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
         }
     }
@@ -854,7 +873,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 個人記事(team/org無し)を非所有者が削除しようとすると403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる個人記事(team/org無し)を非所有者が削除しようとすると403(COMMON_002)")
         void 削除_個人記事_非所有者_例外() {
             BlogPostEntity entity = BlogPostEntity.builder()
                     .userId(USER_ID).authorId(USER_ID)
@@ -863,6 +882,9 @@ class BlogPostServiceTest {
                     .priority(PostPriority.NORMAL).status(PostStatus.DRAFT)
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.eq(com.mannschaft.app.common.visibility.ReferenceType.BLOG_POST),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
 
             assertThatThrownBy(() -> service.deletePost(POST_ID, 999L))
                     .isInstanceOf(BusinessException.class)

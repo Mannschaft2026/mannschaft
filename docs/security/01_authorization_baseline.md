@@ -230,6 +230,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - 判定は**トランザクションの外**で行い、判定部品は例外の catch で分岐せず、Repository と `AccessControlService` の真偽値で決める（tx 内で例外を握ると rollback-only で 500 になるため）。tx 内の `checkPost` は多層防御として残す。
 - 子リソース ID を直接指定するファイル共有 EP（コメント・タグ・リンク・権限の ID 指定の更新／削除）は未是正で、派生戦役の対象。
 
+**ブログ記事の書込系への適用（CMP-261125-2033）**: ブログ記事の書込系 ID 経路（更新・削除・公開・自動保存・複製・リビジョン復元・プレビュートークン・public-visible・共有・セルフレビュー・一括操作）は、`BlogPostViewAccessGuard#assertWritableOrHide`（書込の門）で「書込可（作者本人・スコープ ADMIN/DEPUTY_ADMIN）→ 通す（閲覧判定はしない。管理者は閲覧できない他人の下書きも編集できる）／書込不可で閲覧不可（F00）→ 不存在と同一の 404 `CMS_001`／書込不可で閲覧可 → 403」の順に判定する。閲覧判定は監査ログを書かない `ContentVisibilityChecker#canView` を使う（cms の書込トランザクションから auth ドメインの監査 Repository に届かせない・D-3T）。一括操作は閲覧できない ID を不存在 ID と同じく skip する。契約は `BlogPostWriteOracleIT` が固定する。
+
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。
 
