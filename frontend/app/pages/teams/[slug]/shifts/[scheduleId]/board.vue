@@ -370,7 +370,7 @@ async function loadPositions(): Promise<void> {
   // teamSlug はスラッグであり teamId ではないため、schedule.teamId（数値）を使う
   // （isSupporter の判定 [schedule.value!.teamId] と同じ既存パターンに倣う）。
   if (!schedule.value) return
-  const res = await shiftApi.getPositions(String(schedule.value.teamId))
+  const res = await shiftApi.getPositions(schedule.value.teamId)
   positions.value = (res as { data: ShiftPositionResponse[] }).data
 }
 

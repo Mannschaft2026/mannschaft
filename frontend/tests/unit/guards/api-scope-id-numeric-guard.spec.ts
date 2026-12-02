@@ -53,6 +53,10 @@ const HEADER_NAME = /^x-organization-id$/i
  */
 const OUT_OF_SCOPE: ReadonlyArray<{ prefix: string; reason: string }> = [
   {
+    prefix: 'composables/useFileSharingApi.ts',
+    reason: 'SharedFolderController は @RequestParam(scope_id) String で受け自前で解決する（Long ではない）',
+  },
+  {
     prefix: 'composables/bulletin/',
     reason: 'Bulletin*Controller は @PathVariable String scopeId',
   },
@@ -393,7 +397,7 @@ describe('API スコープ ID 数値化の番人（CMP-261126-1100 AC6）', () =
   describe('実コードの走査', () => {
     it('棚卸しの主要箇所（陣立て書 AC6 列挙）が試練時点の棚卸し fixture に載っている', () => {
       // fixture は試練時点の違反一覧（記録）。主要箇所を検出器が捉えていたことだけを確かめる。
-      const files = new Set((inventory.hits as Hit[]).map((h) => h.file))
+      const files = new Set((inventory.trialInventory.hits as Hit[]).map((h) => h.file))
       for (const f of [
         'composables/useShiftBudgetApi.ts',
         'composables/useAttendanceStatisticsApi.ts',
@@ -410,7 +414,7 @@ describe('API スコープ ID 数値化の番人（CMP-261126-1100 AC6）', () =
         // 棚卸し fixture の再生成（試練時点の記録用。通常の実行では書き込まない）
         writeFileSync(
           join(__dirname, 'fixtures', 'api-scope-id-numeric-inventory.json'),
-          `${JSON.stringify({ campaign: 'CMP-261126-1100', note: '試練時点の違反棚卸し（記録）。番人の期待値は違反ゼロ。', count: hits.length, hits }, null, 2)}\n`,
+          `${JSON.stringify({ ...inventory, count: hits.length, hits }, null, 2)}\n`,
         )
       }
       const lines = hits.map((h) => `${h.file}:${h.line} [${h.sink}] ${h.expr} — ${h.reason}`)

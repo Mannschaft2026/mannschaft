@@ -27,7 +27,7 @@ const organizationId = computed<string>(() => {
   return raw ? String(Array.isArray(raw) ? raw[0] : raw) : ''
 })
 
-const api = computed(() => useDisclosureApi(organizationId.value))
+const api = computed(() => useDisclosureApi(Number(organizationId.value)))
 
 const drafts = ref<DisclosureFormDraft[]>([])
 const totalElements = ref(0)

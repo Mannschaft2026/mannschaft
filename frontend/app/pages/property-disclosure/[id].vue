@@ -28,7 +28,7 @@ const organizationId = computed<string>(() => {
 })
 const draftId = computed<number>(() => Number(route.params.id))
 
-const api = computed(() => useDisclosureApi(organizationId.value))
+const api = computed(() => useDisclosureApi(Number(organizationId.value)))
 
 const draft = ref<DisclosureFormDraft | null>(null)
 const template = ref<DisclosureFormTemplate | null>(null)

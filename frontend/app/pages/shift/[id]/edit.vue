@@ -54,7 +54,7 @@ async function load() {
     if (!perm.ok) throw perm.error
     const [sl, pos] = await Promise.all([
       listSlots(scheduleId.value),
-      listPositions(String(s.teamId)),
+      listPositions(s.teamId),
     ])
     schedule.value = s
     slots.value = sl

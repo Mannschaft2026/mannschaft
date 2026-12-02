@@ -133,7 +133,7 @@ async function loadTemplates() {
       templates.value = []
       return
     }
-    const res = await getTemplates(props.scopeType, String(resolvedScopeId.value))
+    const res = await getTemplates(props.scopeType, resolvedScopeId.value)
     templates.value = res.data ?? []
     // テンプレが1件のときは自動選択
     if (templates.value.length === 1) {

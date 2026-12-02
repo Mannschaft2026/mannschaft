@@ -94,7 +94,7 @@ async function loadRows() {
     const teamId = teamNumericId.value ?? (await resolveTeamNumericId())
     teamNumericId.value = teamId
     const today = dayjs().format('YYYY-MM-DD')
-    const result = await loadAll(teamSlug, String(teamId), today)
+    const result = await loadAll(teamSlug, teamId, today)
     rows.value = result.rows
     totalRecords.value = result.totalElements
   }
@@ -129,7 +129,7 @@ async function loadHistory(row: MemberRateRow) {
   if (teamNumericId.value === null) return
   historyLoading.value = true
   try {
-    history.value = await getHourlyRate(String(teamNumericId.value), row.member.userId)
+    history.value = await getHourlyRate(teamNumericId.value, row.member.userId)
   }
   catch {
     notification.error(t('shift.hourlyRate.historyLoadFailed'))
@@ -155,7 +155,7 @@ async function submit() {
   }
   saving.value = true
   try {
-    await setHourlyRate(String(teamId), {
+    await setHourlyRate(teamId, {
       userId: row.member.userId,
       hourlyRate: rate,
       effectiveFrom: dayjs(formEffectiveFrom.value).format('YYYY-MM-DD'),

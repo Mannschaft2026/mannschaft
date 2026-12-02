@@ -74,7 +74,7 @@ describe('シフト新規作成のAPI契約', () => {
     expect(vm.createForm.requestDeadline).toEqual(chosenDate)
     await vm.handleCreate()
     expect(createSchedule).toHaveBeenCalledWith(
-      '12',
+      12,
       expect.objectContaining({ requestDeadline: '2026-10-04T23:30' }),
     )
     expect(vm.createForm.requestDeadline).toBeNull()

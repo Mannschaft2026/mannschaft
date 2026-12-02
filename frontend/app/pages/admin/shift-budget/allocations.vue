@@ -27,9 +27,11 @@ const scopeStore = useScopeStore()
 const notification = useNotification()
 const api = useShiftBudgetApi()
 
+// ストアの組織 ID は数値 ID（文字列）。BE のヘッダ X-Organization-Id は数値のみ受けるため number で扱う（CMP-261126-1100）
 const organizationId = computed(() => {
   if (scopeStore.current.type !== 'organization') return null
-  return scopeStore.current.id
+  const id = Number(scopeStore.current.id)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
 })
 
 /**

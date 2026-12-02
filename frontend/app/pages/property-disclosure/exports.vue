@@ -23,7 +23,7 @@ const organizationId = computed<string>(() => {
   return raw ? String(Array.isArray(raw) ? raw[0] : raw) : ''
 })
 
-const api = computed(() => useDisclosureApi(organizationId.value))
+const api = computed(() => useDisclosureApi(Number(organizationId.value)))
 
 /**
  * 権限解決用の組織 **slug**。
@@ -253,7 +253,7 @@ function formatSeverity(format: string): 'info' | 'success' | 'secondary' {
       <ExtendExpiryDialog
         v-if="extendTargetExport"
         v-model:open="extendDialogOpen"
-        :organization-id="organizationId"
+        :organization-id="Number(organizationId)"
         :export="extendTargetExport"
         @extended="onExtended"
       />
