@@ -31,7 +31,7 @@ const supportsHide = computed(() => HIDEABLE_TARGET_TYPES.includes(props.report?
 const isResolved = computed(() => props.report?.status === 'RESOLVED')
 const isHidden = computed(() => supportsHide.value && props.report?.contentHidden === true)
 const canHide = computed(
-  () => supportsHide.value && !isHidden.value && !isResolved.value && props.report.status !== 'DISMISSED',
+  () => supportsHide.value && !isHidden.value && !isResolved.value && props.report?.status !== 'DISMISSED',
 )
 const canUnhide = computed(() => isHidden.value && !isResolved.value)
 
