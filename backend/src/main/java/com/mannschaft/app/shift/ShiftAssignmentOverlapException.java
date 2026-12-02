@@ -18,6 +18,8 @@ import java.util.List;
 public class ShiftAssignmentOverlapException extends BusinessException {
 
     /** 重なる相手の枠。{@code LocalDateTime} 型の項目は持たない（DateTimeAndZoneGuardTest）。 */
+    @io.swagger.v3.oas.annotations.media.Schema(name = "ShiftAssignmentOverlapConflict",
+            description = "重なる相手の枠（同じシフト表の枠）。userId は重なっているメンバー")
     public record Conflict(Long userId, Long slotId, LocalDate slotDate,
                            LocalTime startTime, LocalTime endTime, boolean endsNextDay) {
     }
