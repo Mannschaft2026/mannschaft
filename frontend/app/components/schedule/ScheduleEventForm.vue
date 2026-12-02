@@ -90,6 +90,11 @@ const { googleSyncEnabled, fetchPersonalSyncStatus } = useGoogleCalendarApi()
 const activitySync = useActivityScheduleSync()
 const submitting = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
+type DateInputSection = { hasInvalidDateInput(): boolean }
+const basicFields = useTemplateRef<DateInputSection>('basicFields')
+const recurrenceInput = useTemplateRef<DateInputSection>('recurrenceInput')
+const reminderInput = useTemplateRef<DateInputSection>('reminderInput')
+const scheduledAttachmentInput = useTemplateRef<DateInputSection>('scheduledAttachmentInput')
 const isEdit = computed(() => !!props.scheduleId)
 const editLoading = ref(false)
 const editLoaded = ref(false)
@@ -439,6 +444,13 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     fieldErrors.value = { title: t('schedule.error_title_required') }
     return
   }
+  if (
+    basicFields.value?.hasInvalidDateInput?.() ||
+    recurrenceInput.value?.hasInvalidDateInput?.() ||
+    reminderInput.value?.hasInvalidDateInput?.() ||
+    (!effectiveScope.value.isPersonal && scheduledAttachmentInput.value?.hasInvalidDateInput?.())
+  ) return
+
   if (!effectiveScope.value.isPersonal && targetValidationError.value) {
     notification.error(targetValidationError.value)
     return
@@ -850,6 +862,7 @@ watch(
         :scope-options="props.scopeOptions"
       />
       <ScheduleEventBasicFields
+        ref="basicFields"
         v-model:form="form"
         :field-errors="fieldErrors"
         :is-personal-scope="effectiveScope.isPersonal"
@@ -914,14 +927,15 @@ watch(
         </div>
       </div>
 
-      <ScheduleEventRecurrenceInput v-model:form="form" />
+      <ScheduleEventRecurrenceInput ref="recurrenceInput" v-model:form="form" />
 
       <!-- 機能55: リマインダー入力（全スコープ） -->
-      <ScheduleEventReminderInput v-model:form="form" />
+      <ScheduleEventReminderInput ref="reminderInput" v-model:form="form" />
 
       <!-- 機能55: 予約アンケート・予約出欠（team/org のみ。編集時も表示） -->
       <ScheduleEventScheduledAttachmentInput
-        v-if="!effectiveScope.isPersonal"
+        v-show="!effectiveScope.isPersonal"
+        ref="scheduledAttachmentInput"
         v-model:form="form"
       />
 

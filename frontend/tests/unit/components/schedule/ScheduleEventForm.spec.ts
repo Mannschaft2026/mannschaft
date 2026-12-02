@@ -4,7 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import DatePicker from 'primevue/datepicker'
 import ScheduleEventForm from '~/components/schedule/ScheduleEventForm.vue'
+import ScheduleEventBasicFields from '~/components/schedule/event-form/ScheduleEventBasicFields.vue'
+import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import { PERSONAL_SCOPE_KEY, scheduleScopeKey } from '~/utils/scheduleScopeKey'
 
 /**
@@ -127,6 +130,122 @@ const globalStubs = {
 // 食い違いこそが欠陥2 の温床だったため、テストでもその非対称を再現する。
 const teamScope = { label: 'チームA', value: scheduleScopeKey('TEAM', 't1'), isPersonal: false, scopeType: 'team' as const, scopeId: 't1' }
 const personalScope = { label: '個人', value: PERSONAL_SCOPE_KEY, isPersonal: true, scopeType: 'team' as const, scopeId: '' }
+
+describe('CMP-260910-1557 統合予定の日付の手入力', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    applyDatePickerManualInputFix(DatePicker)
+    scheduleApiMock.createSchedule.mockReset().mockResolvedValue({ data: { id: 1 } })
+  })
+
+  async function openDateFields(withScopeOptions = false) {
+    const wrapper = await mountSuspended(ScheduleEventForm, {
+      props: {
+        visible: true,
+        scopeType: 'team',
+        scopeId: 't1',
+        scopeOptions: withScopeOptions ? [teamScope, personalScope] : undefined,
+      },
+      attachTo: document.body,
+      global: { stubs: {
+        Dialog: DialogStub,
+        ScheduleTargetPicker: true,
+        ScheduleEventScopeSelector: ScopeSelectorStub,
+        Select: true,
+      } },
+    })
+    const form = wrapper.getComponent(ScheduleEventBasicFields).props('form')
+    form.title = '日付変更のある予定'
+    form.recurrence = true
+    form.recurrenceType = 'DAILY'
+    form.recurrenceEndType = 'DATE'
+    form.reminders = [{ key: 'rem-1', kind: 'ABSOLUTE', relativeValue: 30, relativeUnit: 'MINUTES', absoluteAt: null }]
+    form.scheduledSurvey.enabled = true
+    form.scheduledAttendance.enabled = true
+    await wrapper.vm.$nextTick()
+    const fields = wrapper.findAllComponents(DatePicker)
+    expect(fields).toHaveLength(7)
+    for (const [index, field] of fields.entries()) {
+      const date = `2099/09/${[15, 18, 29, 11, 12, 13, 14][index]}`
+      await field.get('input').setValue(field.props('showTime') ? `${date} 17:30` : date)
+    }
+    return { wrapper, form, fields, save: wrapper.get('[data-testid="schedule-submit"]') }
+  }
+
+  it.each([
+    ['開始日', 0, '2099/09/31', '2099/09/16', { startAt: expect.stringMatching(/^2099-09-16T/) }],
+    ['終了日', 1, '2099/09/', '2099/09/19', { endAt: expect.stringMatching(/^2099-09-19T/) }],
+    ['繰り返し終了日', 2, '2099/09/29 extra', '2099/09/30', { recurrenceRule: expect.objectContaining({ endDate: '2099-09-30' }) }],
+    ['絶対リマインダー', 3, '2099/09/11 17:', '2099/09/11 17:45', { reminders: [expect.objectContaining({ remindAt: expect.stringMatching(/^2099-09-11T17:45/) })] }],
+    ['予約アンケート日時', 4, '2099/09/12 17:301', '2099/09/12 17:45', { scheduledSurveys: [expect.objectContaining({ scheduledAt: expect.stringMatching(/^2099-09-12T17:45/) })] }],
+    ['予約出欠日時', 5, '2099/09/13 24:00', '2099/09/13 17:45', { scheduledAttendance: expect.objectContaining({ scheduledAt: expect.stringMatching(/^2099-09-13T17:45/) }) }],
+    ['出欠締切', 6, '2099/09/14 17:', '', { scheduledAttendance: expect.objectContaining({ attendanceDeadline: undefined }) }],
+  ] as const)('%s の無効入力を保存せず、修正した値を保存する', async (_label, index, invalid, corrected, data) => {
+    const { wrapper, fields, save } = await openDateFields()
+    try {
+      const input = fields[index]!.get('input')
+      await input.setValue(invalid)
+      await save.trigger('click')
+      expect(scheduleApiMock.createSchedule).not.toHaveBeenCalled()
+      await input.trigger('blur')
+      await wrapper.vm.$nextTick()
+      await save.trigger('click')
+      expect(scheduleApiMock.createSchedule).not.toHaveBeenCalled()
+      expect(input.element.value).toBe(invalid)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+      await input.setValue(corrected)
+      await save.trigger('click')
+      expect(scheduleApiMock.createSchedule).toHaveBeenCalledExactlyOnceWith('team', 't1', expect.objectContaining(data))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('無効な終了日は、カレンダーから明示的に選び直すと保存できる', async () => {
+    const { wrapper, fields, save } = await openDateFields()
+    try {
+      const picker = fields[1]!
+      const input = picker.get('input')
+      await input.setValue('2099/09/31')
+      await input.trigger('blur')
+      const calendarButton = picker.get('button[aria-haspopup="dialog"]')
+      await calendarButton.trigger('click')
+      const calendar = document.getElementById(calendarButton.attributes('aria-controls') ?? '')
+      const day = calendar?.querySelector<HTMLElement>('td[aria-label="19"] span')
+      expect(day).not.toBeNull()
+      day!.click()
+      await wrapper.vm.$nextTick()
+      await save.trigger('click')
+      expect(scheduleApiMock.createSchedule).toHaveBeenCalledExactlyOnceWith(
+        'team', 't1', expect.objectContaining({ endAt: expect.stringMatching(/^2099-09-19T/) }),
+      )
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('共有スコープへ戻っても無効な予約日時を保持し、予約の無効化で送信対象から外せる', async () => {
+    const { wrapper, form, fields, save } = await openDateFields(true)
+    try {
+      const input = fields[4]!.get('input')
+      await input.setValue('2099/09/12 17:')
+      await input.trigger('blur')
+      const scope = wrapper.get('[data-testid="scope-selector-stub"]')
+      await scope.setValue(PERSONAL_SCOPE_KEY)
+      await scope.setValue(teamScope.value)
+      await save.trigger('click')
+      expect(scheduleApiMock.createSchedule).not.toHaveBeenCalled()
+
+      form.scheduledSurvey.enabled = false
+      await wrapper.vm.$nextTick()
+      await save.trigger('click')
+      expect(scheduleApiMock.createSchedule).toHaveBeenCalledOnce()
+      expect(scheduleApiMock.createSchedule.mock.calls[0]![2]).not.toHaveProperty('scheduledSurveys')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
 
 describe('ScheduleEventForm: saved イベントのスコープ', () => {
   beforeEach(() => {
