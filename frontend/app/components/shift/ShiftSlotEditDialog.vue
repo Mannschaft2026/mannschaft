@@ -21,7 +21,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { createSlot, updateSlot } = useShiftSlotApi()
 const { handleApiError } = useErrorHandler()
-const { success } = useNotification()
+const { success, showError } = useNotification()
+const { conflictMessage } = useShiftOverlapMessage()
 const confirm = useConfirm()
 const { formatCalendarDay } = useDatetime()
 
@@ -141,6 +142,12 @@ async function save(moveRequestsConfirmed = false) {
   } catch (error) {
     // 失敗時は再試行できるようボタンを戻す
     saving.value = false
+    // 時刻の変更で、割当済みメンバーが時間の重なる別の枠と重なる（409 SHIFT_042）
+    const overlapMessage = conflictMessage(error)
+    if (overlapMessage) {
+      showError(overlapMessage)
+      return
+    }
     handleApiError(error)
   }
 }

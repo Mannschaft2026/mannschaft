@@ -229,6 +229,7 @@ const shiftApi = useShiftApi()
 const teamApi = useTeamApi()
 const { t } = useI18n()
 const { handleApiError } = useErrorHandler()
+const { conflictMessage, dropOverlapMessage } = useShiftOverlapMessage()
 const { showError } = useNotification()
 const { captureQuiet } = useErrorReport()
 const { runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fetchRuns } =
@@ -237,7 +238,7 @@ const { runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fet
 // データ
 const schedule = ref<ShiftScheduleResponse | null>(null)
 const slots = ref<ShiftSlotResponse[]>([])
-const { localAssignments, loadSlots, moveUser, addUser, removeUser } = useShiftBoard(scheduleId, slots)
+const { localAssignments, loadSlots, moveUser, findDropConflict, addUser, removeUser } = useShiftBoard(scheduleId, slots)
 const positions = ref<ShiftPositionResponse[]>([])
 const allMembers = ref<Array<{ userId: number; displayName: string; avatarUrl: string | null }>>([])
 const membersLoading = ref(true)
@@ -404,6 +405,13 @@ async function loadMembers(): Promise<void> {
  * ロールバックされるだけで画面には何も出ない（errorReport には載るが UI 表示は無い）。
  */
 function notifyAssignmentError(e: unknown, context: string): void {
+  // 時間が重なる割当（SHIFT_042）は、重なる枠の日時を含む文言で出す。
+  // 枠一覧の取り直しは useShiftBoard が失敗時に行う（addUser / moveUser / removeUser 共通）。
+  const overlapMessage = conflictMessage(e)
+  if (overlapMessage) {
+    showError(overlapMessage)
+    return
+  }
   const apiError = e as { data?: { error?: { code?: string } } }
   if (apiError?.data?.error?.code) {
     handleApiError(e, context)
@@ -436,6 +444,13 @@ async function onDropUser(payload: {
   if (!canAssign.value) return
   const { fromSlotId, toSlotId, userId } = payload
   const involved = fromSlotId !== null ? [fromSlotId, toSlotId] : [toSlotId]
+
+  // 時間が重なる枠へのドロップは、BE を呼ばずに理由を出す（移動元の枠は判定から除く）
+  const conflicting = findDropConflict(fromSlotId, toSlotId, userId)
+  if (conflicting) {
+    showError(dropOverlapMessage(conflicting))
+    return
+  }
 
   try {
     await runExclusive(involved, async () => {

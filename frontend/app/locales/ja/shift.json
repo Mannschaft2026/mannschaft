@@ -352,7 +352,10 @@
       "removeAssignment": "{name}の割当を外す",
       "fullReason": "満員のため追加できません",
       "overlapReason": "{slot}と時間が重なるため選べません",
-      "overlapSlotLabel": "{date} {time}「{position}」"
+      "overlapSlotLabel": "{date} {time}「{position}」",
+      "overlapConflictMessage": "同じメンバーが時間の重なる別の枠に既に割り当てられています: {slots}",
+      "overlapConflictNoDetail": "同じメンバーが時間の重なる別の枠に既に割り当てられています",
+      "overlapConflictSlot": "{date} {time}"
     },
     "autoAssign": {
       "button": "自動割当",

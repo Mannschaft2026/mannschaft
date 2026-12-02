@@ -521,3 +521,27 @@ export interface ReviewChangeRequestPayload {
 
 // オープンコール
 // SwapRequestStatus は上部（行28付近）で定義済み（重複削除）
+
+/** 枠間移動リクエスト（POST /shifts/slots/{slotId}/assignments/move。パスの slotId が移動元）。CMP-261125-2115 */
+export interface SlotAssignmentMoveRequest {
+  targetSlotId: number
+  userId: number
+  sourceSlotVersion: number
+  targetSlotVersion: number
+}
+
+/** 枠間移動レスポンス（両枠とも更新後）。 */
+export interface SlotAssignmentMoveResponse {
+  source: ShiftSlotResponse
+  target: ShiftSlotResponse
+}
+
+/** 409 SHIFT_042（時間が重なる割当）の details.conflicts の 1 件。startTime/endTime は秒付きの場合がある。 */
+export interface ShiftOverlapConflict {
+  userId: number
+  slotId: number
+  slotDate: string
+  startTime: string
+  endTime: string
+  endsNextDay: boolean
+}

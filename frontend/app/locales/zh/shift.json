@@ -28,7 +28,10 @@
       "removeAssignment": "将{name}移出此班次",
       "fullReason": "已满员，无法添加",
       "overlapReason": "与{slot}时间重叠，无法选择",
-      "overlapSlotLabel": "{date} {time}“{position}”"
+      "overlapSlotLabel": "{date} {time}“{position}”",
+      "overlapConflictMessage": "同一成员已被分配到时间重叠的其他班次：{slots}",
+      "overlapConflictNoDetail": "同一成员已被分配到时间重叠的其他班次",
+      "overlapConflictSlot": "{date} {time}"
     },
     "autoAssign": {
       "button": "自动分配",

@@ -28,7 +28,10 @@
       "removeAssignment": "Remove {name} from this slot",
       "fullReason": "Full: cannot add more",
       "overlapReason": "Overlaps with {slot}, so unavailable",
-      "overlapSlotLabel": "{date} {time} \"{position}\""
+      "overlapSlotLabel": "{date} {time} \"{position}\"",
+      "overlapConflictMessage": "The same member is already assigned to another slot that overlaps in time: {slots}",
+      "overlapConflictNoDetail": "The same member is already assigned to another slot that overlaps in time",
+      "overlapConflictSlot": "{date} {time}"
     },
     "autoAssign": {
       "button": "Auto Assign",
