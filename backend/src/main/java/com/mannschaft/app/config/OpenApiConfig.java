@@ -186,6 +186,33 @@ public class OpenApiConfig {
     }
 
     /**
+     * 本人支払い一覧の履歴欠損文脈を OAS 3.1 の null union で表現する。
+     *
+     * <p>springdoc の {@code nullable=true} は OAS 3.1 の生成物に反映されないため、既存の
+     * announcement preview と同じ {@code anyOf[$ref, {type:null}]} で、このレスポンスの
+     * {@code paymentItem} / {@code scope} にだけ適用する。</p>
+     */
+    @Bean
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public OpenApiCustomizer myPaymentListSchemaCustomizer() {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
+            Schema response = openApi.getComponents().getSchemas().get("MyPaymentListResponse");
+            if (response == null || response.getProperties() == null) return;
+            Map<String, Schema> properties = response.getProperties();
+            for (String field : List.of("paymentItem", "scope")) {
+                Schema value = properties.get(field);
+                if (value == null || hasAnnouncementPreviewNullBranch(value)) continue;
+                Schema nullValue = new Schema();
+                nullValue.setTypes(java.util.Set.of("null"));
+                Schema nullable = new Schema();
+                nullable.setAnyOf(List.of(value, nullValue));
+                properties.put(field, nullable);
+            }
+        };
+    }
+
+    /**
      * {@link com.mannschaft.app.reflection.RecallDirection} を named component として登録する。
      *
      * <p>springdoc は ネストされた record フィールドの enum を inline 展開するため、

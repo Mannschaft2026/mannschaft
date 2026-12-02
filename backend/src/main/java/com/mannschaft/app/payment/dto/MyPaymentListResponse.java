@@ -25,14 +25,14 @@ public class MyPaymentListResponse {
     MemberPaymentResponse.PaymentStatusDto statusInfo;
     MemberPaymentResponse.PaymentRefundDto refund;
     MemberPaymentResponse.PaymentAuditDto audit;
-    @Schema(nullable = true, description = "項目が物理削除済みの歴史行ではnull")
+    @Schema(description = "項目が物理削除済みの歴史行ではnull")
     PaymentItemDisplay paymentItem;
-    @Schema(nullable = true, description = "項目文脈が無い歴史行ではnull。削除済みなど名前未取得のスコープはtype/idを保持し、nameだけnullにする")
+    @Schema(description = "項目文脈が無い歴史行ではnull。削除済みなど名前未取得のスコープはtype/idを保持し、nameだけnullにする")
     ScopeDisplay scope;
 
     /** 本エンドポイント専用の支払実績金額表現（額面ではなく member_payments.amount_paid）。 */
     public record MyPaymentListMoney(BigDecimal amountPaid, String currency) {}
     public record PaymentItemDisplay(Long id, String name, String type, BigDecimal amount, String currency) {}
     public record ScopeDisplay(String type, Long id,
-                               @Schema(nullable = true, description = "削除済みスコープではnull") String name) {}
+                               @Schema(types = {"string", "null"}, description = "削除済みスコープではnull") String name) {}
 }
