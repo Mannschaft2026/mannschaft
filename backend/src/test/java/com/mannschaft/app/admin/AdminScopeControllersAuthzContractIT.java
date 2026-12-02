@@ -398,6 +398,20 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
         assertThat(permissionGroupRepository.findById(groupAId)).isPresent();
     }
 
+    @Test
+    @DisplayName("AC-2（§3.7 マスター裁可 2026-12-02）: SYSTEM_ADMIN を併有するチームADMINは member-permissions の GET/PUT で403 COMMON_002")
+    void teamAdminWithSystemAdminCannotUseMemberPermissions() throws Exception {
+        Long adminWithSysId = insertUser("adm4-admin-sys-a@example.com");
+        MembershipTestHelper.insertMembership(em, adminWithSysId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, adminWithSysId, "ADMIN", teamAId, null);
+        MembershipTestHelper.insertUserRole(em, adminWithSysId, "SYSTEM_ADMIN", null, null);
+        em.flush();
+        em.clear();
+        for (Ep ep : adminOnlyEndpoints()) {
+            assertStatus(ep, adminWithSysId, teamAId, 403, "COMMON_002", "teamADMIN+SYSTEM_ADMIN");
+        }
+    }
+
     // ── helpers ──
 
     private List<Ep> all() {

@@ -473,8 +473,8 @@ public class PermissionGroupService {
      * <p>{@code ScopeConcealingAccessGate} は使わない。(1) Gate の SYSTEM_ADMIN 素通しは docs/security/03 §3.6 に反する
      * （チームロールの無い SYSTEM_ADMIN も他の部外者と同じ 404 にする。shift の {@code ShiftManageAccessGate} と同方針）。
      * (2) Gate の「在籍者には 403」の作り分けは在籍判定（memberships）を要し、{@code @Transactional} のこのクラスから
-     * membership ドメインの Repository へ届いて D-3T 番人に違反する。同スコープの一般メンバーの 404 は、
-     * 管理画面に出ない操作を叩いた場合の応答であり実害は無い。</p>
+     * membership ドメインの Repository へ届いて D-3T 番人に違反する。同スコープの一般メンバーにも 404 を返すことは、
+     * マスター裁可（2026-12-02）による確定仕様である（docs/security/03 §3.7）。</p>
      */
     private void concealUnlessScopeAdmin(Long actorUserId, PermissionGroupEntity group) {
         if (!accessControlService.isAdminOrAbove(actorUserId, scopeId(group), scopeType(group))) {
