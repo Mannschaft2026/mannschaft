@@ -61,7 +61,8 @@
       "lineSettings": "LINE設定",
       "snsSettings": "SNS設定",
       "scheduleSettings": "スケジュール設定",
-      "bulletinCategories": "掲示板カテゴリ管理"
+      "bulletinCategories": "掲示板カテゴリ管理",
+      "signage": "デジタルサイネージ"
     }
   }
 }
