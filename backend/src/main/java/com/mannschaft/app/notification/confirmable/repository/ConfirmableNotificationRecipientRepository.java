@@ -65,8 +65,9 @@ public interface ConfirmableNotificationRecipientRepository
      * ユーザーの未確認かつ除外されていない受信者一覧を、親 {@code confirmableNotification} を
      * JOIN FETCH しつつ<b>境界付きウィンドウ</b>で取得する（F04.11 統合インボックス Phase3 ③ 用）。
      *
-     * <p>{@link #findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(Long)} と同じ絞り込み・
-     * 同じ N+1 防止（親を同一クエリで取得）だが、{@link Pageable} で取得件数に上限を設けて無制限 fetch を
+     * <p>{@link #findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(Long)} と同じ絞り込みに加え、
+     * <b>親が ACTIVE のものだけ</b>に絞る（CMP-261002-1602 AC1-10: 取り消し・期限切れ・完了の確認通知は、もう確認
+     * できないため「確認必須」として出さない）。同じ N+1 防止（親を同一クエリで取得）だが、{@link Pageable} で取得件数に上限を設けて無制限 fetch を
      * 避ける（設計書 03_business_logic.md §4）。親 created_at 降順で「直近の保留中」を優先して上位を返すため、
      * 集約側の新着優先順序と整合する。{@code JOIN FETCH} 対象は to-one（コレクションでない）ため
      * ページングはメモリではなく SQL の {@code LIMIT} で効く。</p>
@@ -78,6 +79,7 @@ public interface ConfirmableNotificationRecipientRepository
     @Query("SELECT r FROM ConfirmableNotificationRecipientEntity r " +
            "JOIN FETCH r.confirmableNotification n " +
            "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' " +
            "ORDER BY n.createdAt DESC, r.id DESC")
     List<ConfirmableNotificationRecipientEntity> findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(
             @Param("userId") Long userId, Pageable pageable);
@@ -351,4 +353,57 @@ public interface ConfirmableNotificationRecipientRepository
             nativeQuery = true)
     Page<Object[]> findUnconfirmedRecipientRowsPage(
             @Param("notificationId") Long notificationId, Pageable pageable);
+
+    // -------------------------------------------------------------------------
+    // CMP-261002-1602: 「要対応」（F22.1）の材料。本人宛て・親 ACTIVE・未確認・未除外の確認通知。
+    //
+    // ファサード（dashboard）は CompletableFuture の別スレッドから呼ぶため、エンティティを返さず
+    // スカラー投影と COUNT で返す（並行実行の中で LAZY 関連を読まない）。
+    // -------------------------------------------------------------------------
+
+    /**
+     * 指定スコープ群のうち、本人に親 ACTIVE・未確認・未除外の確認通知があるスコープ ID を返す
+     * （個人横断「要対応」の候補投影。所属集合内の候補であり、認可を代替しない）。
+     *
+     * @param scopeType スコープ種別
+     * @param scopeIds  候補スコープ ID（空でないこと）
+     * @param userId    本人ユーザー ID
+     * @return 該当スコープ ID（重複なし）
+     */
+    @Query("SELECT DISTINCT n.scopeId FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId IN :scopeIds")
+    List<Long> findUnconfirmedScopeIds(
+            @Param("scopeType") com.mannschaft.app.membership.ScopeType scopeType,
+            @Param("scopeIds") java.util.Collection<Long> scopeIds,
+            @Param("userId") Long userId);
+
+    /**
+     * スコープ内で本人に宛てた親 ACTIVE・未確認・未除外の確認通知の件数（COUNT）。
+     */
+    @Query("SELECT COUNT(r) FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId")
+    long countUnconfirmedForUserInScope(
+            @Param("scopeType") com.mannschaft.app.membership.ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId);
+
+    /**
+     * スコープ内で本人に宛てた親 ACTIVE・未確認・未除外の確認通知を、締切の近い順（締切なしは最後）→ id 昇順で
+     * 投影する。行は {@code [id, title, priority, deadlineAt, createdAt]}。件数は {@link Pageable} で SQL の LIMIT に効かせる。
+     */
+    @Query("SELECT n.id, n.title, n.priority, n.deadlineAt, n.createdAt " +
+           "FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId " +
+           "ORDER BY CASE WHEN n.deadlineAt IS NULL THEN 1 ELSE 0 END, n.deadlineAt ASC, n.id ASC")
+    List<Object[]> findUnconfirmedItemsForUserInScope(
+            @Param("scopeType") com.mannschaft.app.membership.ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId,
+            Pageable pageable);
 }

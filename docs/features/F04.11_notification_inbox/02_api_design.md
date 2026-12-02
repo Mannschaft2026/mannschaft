@@ -49,7 +49,7 @@
 |----|----|------|------|
 | `state` | enum | `INBOX` | `INBOX`（未アーカイブ＆スヌーズ期限切れ含む）/ `SNOOZED`（`snoozed_until > now`）/ `ARCHIVED` / `ALL` |
 | `priority` | enum[] | — | `URGENT/HIGH/NORMAL/LOW`（複数可）|
-| `sourceType` | enum[] | — | `NOTIFICATION/ANNOUNCEMENT/MENTION/CONFIRMABLE/TODO_DUE`（複数可）|
+| `sourceType` | enum[] | — | `NOTIFICATION/ANNOUNCEMENT/MENTION/CONFIRMABLE/TODO_DUE`（複数可）。名寄せで畳んだカードは、構成メンバーのどれかが該当すれば出る（[03](./03_business_logic.md) §8.2）|
 | `labelId` | UUID | — | ラベル絞り込み |
 | `page` | int | 0 | オフセットページング |
 | `size` | int | 20 | 1〜50（ハードリミット）|

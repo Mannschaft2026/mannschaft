@@ -71,7 +71,11 @@ class ConfirmableUnconfirmedScopeQueryIT extends AbstractMySqlIntegrationTest {
         other = insertUser("uq-other");
         teamA = insertTeam();
         teamB = insertTeam();
-        orgA = insertOrganization();
+        // teams と organizations は採番が独立しているため、orgA が teamB と同じ数値 ID になりうる。
+        // そうなると「orgA」と「teamB と同じ数値 ID の組織スコープ」が同じスコープになり、AC2-2 の 2 スコープを区別できない。
+        do {
+            orgA = insertOrganization();
+        } while (orgA.equals(teamB));
         orgSameAsTeamB = teamB; // 種別違いの同一数値 ID（scope_id は種別をまたいで重なりうる）
 
         // teamA: 本人宛て・ACTIVE・未確認・未除外が 5 件（締切 +3, +1, なし, +2, +5 の順に作る）
@@ -133,7 +137,10 @@ class ConfirmableUnconfirmedScopeQueryIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC2-5: 他人の候補には本人宛ての行が混ざらない")
     void findUnconfirmedScopeIds_otherUser() {
-        assertThat(queryService.findUnconfirmedScopeIds("TEAM", List.of(teamA), other)).isEmpty();
+        // teamA・teamB の雑多な行には other 宛ての ACTIVE・未確認（othersOnly）があるため、本人宛ての行だけがある
+        // スコープ（orgA）で確かめる。
+        assertThat(queryService.findUnconfirmedScopeIds("ORGANIZATION", List.of(orgA), other))
+                .as("本人宛ての行しかない組織は、other の候補に入らない").isEmpty();
         assertThat(queryService.findUnconfirmedScopeIds("TEAM", List.of(teamB), other))
                 .as("他人宛ての ACTIVE・未確認は other の候補には入る").containsExactly(teamB);
     }

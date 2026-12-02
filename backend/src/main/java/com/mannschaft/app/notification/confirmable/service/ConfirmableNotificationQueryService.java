@@ -2,10 +2,13 @@ package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationRecipientPageResponse;
 import com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationRecipientResponse;
+import com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
+import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import com.mannschaft.app.notification.confirmable.entity.UnconfirmedVisibility;
 import com.mannschaft.app.notification.confirmable.error.ConfirmableNotificationErrorCode;
@@ -19,6 +22,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -338,28 +342,50 @@ public class ConfirmableNotificationQueryService {
     }
 
     // -------------------------------------------------------------------------
-    // CMP-261002-1602: 受信者本人の 1 件取得・要対応の未確認集計（試練 / red 先行のスタブ）
+    // CMP-261002-1602: 受信者本人の 1 件取得・要対応の未確認集計
     // -------------------------------------------------------------------------
 
     /**
      * 受信者本人が 1 件の確認通知を読む（{@code GET /api/v1/me/confirmable-notifications/{id}}）。
      *
-     * <p>受信者の行（user 一致・{@code excluded_at IS NULL}）で認可する。受信者でない人・除外・不在 ID は
-     * すべて同じ 404 {@code CONFIRMABLE_NOTIFICATION_NOT_FOUND}。CANCELLED / EXPIRED は 200 で返す。</p>
+     * <p><b>認可</b>: 受信者の行（{@code user_id} 一致・{@code excluded_at IS NULL}）があることを条件にする。
+     * 受信者でない人・除外された人・他テナントの人・不在 ID は、すべて同じ 404
+     * {@code CONFIRMABLE_NOTIFICATION_NOT_FOUND}（実在を漏らさない）。親の状態は問わず、CANCELLED / EXPIRED /
+     * COMPLETED も 200 で返して {@code status} に載せる（FE は確認ボタンを出さない）。</p>
      *
-     * <p><b>試練</b>: 未実装。</p>
+     * <p>本メソッドは認可クラスに依存しない（W3b の tx 本体の規則）。受信者行そのものが本人宛ての ACL である。
+     * スコープ表示名（{@code scopeName}）は他ドメインのリポジトリへ届くため、tx の外の
+     * {@link MyConfirmableNotificationReader} が足す（本メソッドでは NULL）。</p>
+     *
+     * @param notificationId 確認通知ID（親）
+     * @param userId         サーバ側で確定したログインユーザーID
+     * @return 受信者向けの応答
      */
-    public com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse getForRecipient(
-            Long notificationId, Long userId) {
-        throw new UnsupportedOperationException(
-                "未実装: ConfirmableNotificationQueryService.getForRecipient（CMP-261002-1602 試練）");
+    public MyConfirmableNotificationResponse getForRecipient(Long notificationId, Long userId) {
+        ConfirmableNotificationRecipientEntity recipient = recipientRepository
+                .findByConfirmableNotificationIdAndUserId(notificationId, userId)
+                .filter(r -> !r.isExcluded())
+                .orElseThrow(() -> new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND));
+        ConfirmableNotificationEntity notification = recipient.getConfirmableNotification();
+        return MyConfirmableNotificationResponse.builder()
+                .id(notification.getId())
+                .title(notification.getTitle())
+                .body(notification.getBody())
+                .priority(notification.getPriority())
+                .status(notification.getStatus())
+                .scopeType(notification.getScopeType())
+                .scopeId(notification.getScopeId())
+                .deadlineAt(toOffset(notification.getDeadlineAt()))
+                .actionUrl(notification.getActionUrl())
+                .isConfirmed(Boolean.TRUE.equals(recipient.getIsConfirmed()))
+                .confirmedAt(toOffset(recipient.getConfirmedAt()))
+                .createdAt(toOffset(notification.getCreatedAt()))
+                .build();
     }
 
     /**
      * 個人横断「要対応」の候補投影: 指定スコープ群のうち、本人に ACTIVE・未確認・未除外の確認通知がある
      * スコープ ID を返す（候補の絞り込み専用。最終取得の認可を代替しない）。
-     *
-     * <p><b>試練</b>: 未実装。</p>
      *
      * @param scopeType スコープ種別（TEAM / ORGANIZATION）
      * @param scopeIds  候補スコープ ID
@@ -367,20 +393,60 @@ public class ConfirmableNotificationQueryService {
      * @return 該当スコープ ID
      */
     public List<Long> findUnconfirmedScopeIds(String scopeType, List<Long> scopeIds, Long userId) {
-        throw new UnsupportedOperationException(
-                "未実装: ConfirmableNotificationQueryService.findUnconfirmedScopeIds（CMP-261002-1602 試練）");
+        ScopeType type = toActionRequiredScopeType(scopeType);
+        if (type == null || scopeIds == null || scopeIds.isEmpty()) {
+            return List.of();
+        }
+        return recipientRepository.findUnconfirmedScopeIds(type, scopeIds, userId);
     }
 
     /**
      * スコープ内で本人に宛てた ACTIVE・未確認・未除外の確認通知を、件数（COUNT）と直近 {@code limit} 件
      * （締切の近い順・締切なしは最後）の投影で返す。
      *
-     * <p><b>試練</b>: 未実装。</p>
+     * <p>呼び出し元（dashboard の {@code ScopeActionRequiredFacade}）は {@code CompletableFuture} の別スレッドから
+     * 呼ぶため、エンティティを返さず COUNT とスカラー投影だけで組み立てる（遅延読み込みをしない）。
+     * スコープへの所属はファサードの入口で検証済み。受信者行そのものが本人宛ての ACL であり、他人宛ては返らない。</p>
      */
     public UnconfirmedConfirmables getUnconfirmedForUserInScope(
             String scopeType, Long scopeId, Long userId, int limit) {
-        throw new UnsupportedOperationException(
-                "未実装: ConfirmableNotificationQueryService.getUnconfirmedForUserInScope（CMP-261002-1602 試練）");
+        ScopeType type = toActionRequiredScopeType(scopeType);
+        if (type == null || scopeId == null) {
+            return new UnconfirmedConfirmables(0, List.of());
+        }
+        long count = recipientRepository.countUnconfirmedForUserInScope(type, scopeId, userId);
+        if (count == 0 || limit <= 0) {
+            return new UnconfirmedConfirmables(count, List.of());
+        }
+        List<UnconfirmedConfirmableItem> items = recipientRepository
+                .findUnconfirmedItemsForUserInScope(type, scopeId, userId, PageRequest.of(0, limit)).stream()
+                .map(row -> new UnconfirmedConfirmableItem(
+                        toLong(row[0]),
+                        (String) row[1],
+                        (ConfirmableNotificationPriority) row[2],
+                        toOffset((java.time.LocalDateTime) row[3]),
+                        toOffset((java.time.LocalDateTime) row[4])))
+                .toList();
+        return new UnconfirmedConfirmables(count, items);
+    }
+
+    /** 要対応の対象は今回チームと組織だけ（PLATFORM・COMMITTEE は別件で起票）。それ以外は null。 */
+    private static ScopeType toActionRequiredScopeType(String scopeType) {
+        if ("TEAM".equals(scopeType)) {
+            return ScopeType.TEAM;
+        }
+        if ("ORGANIZATION".equals(scopeType)) {
+            return ScopeType.ORGANIZATION;
+        }
+        return null;
+    }
+
+    /**
+     * エンティティの壁時計（基準ゾーン {@link UserZoneLocalDateTimeParser#SERVER_ZONE}）を瞬間（オフセット付き）にする。
+     */
+    private static OffsetDateTime toOffset(java.time.LocalDateTime wallClock) {
+        return wallClock == null ? null
+                : wallClock.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime();
     }
 
     /**
@@ -398,8 +464,16 @@ public class ConfirmableNotificationQueryService {
     public record UnconfirmedConfirmableItem(
             Long id,
             String title,
-            com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority priority,
-            java.time.OffsetDateTime deadlineAt,
-            java.time.OffsetDateTime createdAt) {
+            ConfirmableNotificationPriority priority,
+            OffsetDateTime deadlineAt,
+            OffsetDateTime createdAt) {
+
+        /**
+         * 優先度の名前（NORMAL / HIGH / URGENT。無ければ NULL）。他ドメイン（dashboard）は確認通知の
+         * エンティティ層の列挙型に触れず、この文字列を使う（D-1）。
+         */
+        public String priorityName() {
+            return priority != null ? priority.name() : null;
+        }
     }
 }

@@ -689,17 +689,6 @@ public class ConfirmableNotificationService {
         return queryService.listPending(userId);
     }
 
-    /**
-     * CMP-261002-1602: 受信者本人が 1 件の確認通知を読む。
-     *
-     * <p>実装は {@link ConfirmableNotificationQueryService#getForRecipient(Long, Long)} に委譲（試練段階は未実装）。</p>
-     */
-    @Transactional(readOnly = true)
-    public com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse getForRecipient(
-            Long notificationId, Long userId) {
-        return queryService.getForRecipient(notificationId, userId);
-    }
-
     // =========================================================================
     // プライベートヘルパーメソッド（send 内部で使用）
     // =========================================================================

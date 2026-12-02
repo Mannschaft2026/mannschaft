@@ -74,8 +74,7 @@ public class InboxAggregationService {
         // フィルタ（state → sourceType → priority → label）
         List<InboxItemDto> filtered = merged.stream()
                 .filter(it -> matchesState(it, stateFilter))
-                .filter(it -> sourceTypes == null || sourceTypes.isEmpty()
-                        || sourceTypes.contains(it.sourceType()))
+                .filter(it -> matchesSourceTypes(it, sourceTypes))
                 .filter(it -> priorities == null || priorities.isEmpty()
                         || priorities.contains(it.priority()))
                 .filter(it -> labelId == null || hasLabel(it, labelId))
@@ -140,6 +139,34 @@ public class InboxAggregationService {
                     .thenComparing(it -> it.sourceType().name())   // タイブレーク1: ソース種別名（昇順）
                     .thenComparing(InboxItemDto::sourceId,
                             Comparator.nullsLast(Comparator.naturalOrder()));  // タイブレーク2: sourceId（昇順）
+
+    /**
+     * 名寄せの代表の選び方（CMP-261002-1602 AC1-9）: actionUrl が空（null・空白のみ）でない行を先に、
+     * 同じ側の中では {@link #ITEM_ORDER}。
+     */
+    private static final Comparator<InboxItemDto> REPRESENTATIVE_ORDER =
+            Comparator.<InboxItemDto>comparingInt(it -> hasActionUrl(it) ? 0 : 1)
+                    .thenComparing(ITEM_ORDER);
+
+    private static boolean hasActionUrl(InboxItemDto item) {
+        return item.actionUrl() != null && !item.actionUrl().isBlank();
+    }
+
+    /**
+     * 種類フィルタ（CMP-261002-1602）。畳んだカードは、構成メンバーの中に指定の種類の行が 1 つでもあれば出す
+     * （代表の行の種類だけで判定すると、代表を actionUrl で選んだ結果、確認必須などの種類で絞ったときに
+     * カードが消える）。
+     */
+    private static boolean matchesSourceTypes(InboxItemDto item, List<InboxSourceType> sourceTypes) {
+        if (sourceTypes == null || sourceTypes.isEmpty()) {
+            return true;
+        }
+        if (sourceTypes.contains(item.sourceType())) {
+            return true;
+        }
+        return item.groupMembers() != null
+                && item.groupMembers().stream().anyMatch(ref -> sourceTypes.contains(ref.sourceType()));
+    }
 
     /**
      * 当該ページまでに必要な取得ウィンドウ件数を算出する（Phase3 ③）。
@@ -289,7 +316,8 @@ public class InboxAggregationService {
      * canonicalRef に詰めているため、決して他項目と同一グループにならない（設計書 §8）。</p>
      *
      * <ul>
-     *   <li><b>代表</b>: グループ内で {@link #ITEM_ORDER} 最上位（priority 最優先・新着）。</li>
+     *   <li><b>代表</b>: actionUrl が空でない行を優先し、その中で {@link #ITEM_ORDER} 最上位（priority 最優先・新着）。
+     *       全員が空なら従来どおり {@link #ITEM_ORDER} 最上位（CMP-261002-1602）。</li>
      *   <li><b>groupCount</b>: 構成メンバー件数（単一は 1）。</li>
      *   <li><b>groupMembers</b>: 全構成メンバーの {@code (sourceType, sourceId)}（FE が bulk triage で一括適用）。</li>
      *   <li><b>state</b>: 最も未処理側（UNREAD &gt; READ &gt; SNOOZED &gt; ARCHIVED を優先）。</li>
@@ -312,8 +340,9 @@ public class InboxAggregationService {
                 continue;
             }
 
-            // 代表＝ITEM_ORDER 最上位。
-            InboxItemDto representative = group.stream().min(ITEM_ORDER).orElse(group.get(0));
+            // 代表＝行き先（actionUrl）が空でない行を優先し、その中で ITEM_ORDER 最上位（CMP-261002-1602 AC1-9:
+            // 畳んだカードのリンクが空になり、押しても行き先が無い事故を防ぐ）。
+            InboxItemDto representative = group.stream().min(REPRESENTATIVE_ORDER).orElse(group.get(0));
 
             // groupMembers＝全メンバーの参照（重複排除・出現順）。
             List<InboxItemRef> members = group.stream()

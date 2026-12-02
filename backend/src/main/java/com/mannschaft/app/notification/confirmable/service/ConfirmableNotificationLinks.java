@@ -3,11 +3,9 @@ package com.mannschaft.app.notification.confirmable.service;
 /**
  * F04.9 確認通知の画面 URL を 1 か所で組み立てる（CMP-261002-1602）。
  *
- * <p>受信者本人が 1 件を開く画面（FE {@code /confirmations/{id}}）の URL を、インボックス・要対応・
- * 通知の補完で共通に使うための正本。</p>
- *
- * <p><b>試練（red 先行）</b>: 本体は出陣で実装する。現段階は未実装のため
- * {@link UnsupportedOperationException} を投げる。</p>
+ * <p>受信者本人が 1 件を開く画面（FE {@code /confirmations/{id}}）の URL を、インボックス
+ * （{@code ConfirmableInboxAdapter}・{@code NotificationInboxAdapter} の補完）で共通に使うための正本。
+ * FE の要対応（{@code item_type=CONFIRMABLE}）も同じパスへ移る。</p>
  */
 public final class ConfirmableNotificationLinks {
 
@@ -22,7 +20,12 @@ public final class ConfirmableNotificationLinks {
      * @return 受信者向け確認画面のパス
      */
     public static String receiverPath(Long notificationId) {
-        throw new UnsupportedOperationException(
-                "未実装: ConfirmableNotificationLinks.receiverPath（CMP-261002-1602 試練）");
+        if (notificationId == null) {
+            throw new IllegalArgumentException("notificationId は必須です");
+        }
+        return RECEIVER_PATH_PREFIX + notificationId;
     }
+
+    /** 受信者向け確認画面のパスの接頭辞。 */
+    private static final String RECEIVER_PATH_PREFIX = "/confirmations/";
 }

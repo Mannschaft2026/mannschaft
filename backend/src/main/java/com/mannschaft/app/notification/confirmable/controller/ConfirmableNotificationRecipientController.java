@@ -31,6 +31,9 @@ import java.util.List;
 public class ConfirmableNotificationRecipientController {
 
     private final ConfirmableNotificationService notificationService;
+    /** CMP-261002-1602: 受信者本人の 1 件取得（tx 本体の結果にスコープ表示名を足す・tx を持たない）。 */
+    private final com.mannschaft.app.notification.confirmable.service.MyConfirmableNotificationReader
+            myConfirmableNotificationReader;
     private final ConfirmableNotificationMapper mapper;
 
     /**
@@ -67,9 +70,8 @@ public class ConfirmableNotificationRecipientController {
      * <p><b>認可（{@link AuthorizedInService} 付与の根拠）</b>: 対象ユーザーはリクエストから受け取らず、
      * サーバ側で確定した {@link SecurityUtils#getCurrentUserId()} を
      * {@code ConfirmableNotificationQueryService#getForRecipient} に渡し、受信者の行（user 一致・未除外）で
-     * 認可する。受信者でない人・除外・不在 ID は同じ 404。未ログインは 401。</p>
-     *
-     * <p><b>試練</b>: 本体（QueryService）は未実装。</p>
+     * 認可する。受信者でない人・除外・不在 ID は同じ 404。未ログインは 401。CANCELLED / EXPIRED も 200 で返し、
+     * 状態は {@code status} に載せる。</p>
      */
     @GetMapping("/{notificationId}")
     @Operation(summary = "自分宛ての確認通知を1件取得")
@@ -78,7 +80,7 @@ public class ConfirmableNotificationRecipientController {
     public ResponseEntity<ApiResponse<com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse>>
             getMine(@PathVariable Long notificationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(notificationService.getForRecipient(notificationId, currentUserId)));
+        return ResponseEntity.ok(ApiResponse.of(myConfirmableNotificationReader.read(notificationId, currentUserId)));
     }
 
     /**

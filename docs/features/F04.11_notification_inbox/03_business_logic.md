@@ -38,10 +38,10 @@ interface InboxSourceAdapter {
 
 | アダプタ | ソース表 / リポジトリ | 取得条件 | title / excerpt | actionUrl | occurredAt |
 |---------|--------------------|---------|----------------|-----------|-----------|
-| `NotificationInboxAdapter` | `notifications`（F04.3）| `user_id` 一致・直近 N 件 | title / body | `action_url` | created_at |
+| `NotificationInboxAdapter` | `notifications`（F04.3）| `user_id` 一致・直近 N 件 | title / body | `action_url`（`source_type=CONFIRMABLE_NOTIFICATION` で空なら `/confirmations/{source_id}` で補う・CMP-261002-1602） | created_at |
 | `AnnouncementInboxAdapter` | `AnnouncementFeedQueryRepository.findByScope`（＋`announcement_read_status`）| 本人の所属スコープ・未失効 | title_cache / excerpt_cache | 導出 `/announcements/{id}` | created_at |
 | `MentionInboxAdapter` | `mentions`（F04.1）| `mentioned_user_id` 一致 | content_snippet | `MentionService.resolveUrl` 流用 | created_at |
-| `ConfirmableInboxAdapter` | `confirmable_notification_recipients`（F04.9）| `user_id` 一致・`excluded_at IS NULL` | 親.title / 親.body | `action_url` or `/confirmations/{id}` | 親.created_at |
+| `ConfirmableInboxAdapter` | `confirmable_notification_recipients`（F04.9）| `user_id` 一致・`is_confirmed = false`・`excluded_at IS NULL`・**親 `status = ACTIVE`**（CMP-261002-1602） | 親.title / 親.body | `action_url`（空でなければ）or `/confirmations/{親id}`（正本 `ConfirmableNotificationLinks.receiverPath`） | 親.created_at |
 | `TodoDueInboxAdapter` | `todos`（F02.3）| 本人担当・`status IN (OPEN,IN_PROGRESS)`・`due_date` が近接/超過 | title | `/todos/{id}` | due_date |
 
 > **announcement の注意**: `PersonalAnnouncementController.getPersonalFeed` は未実装（空返却）のため依存しない。`AnnouncementFeedQueryRepository.findByScope`（`DashboardService` が使用中）を直接利用する。
@@ -197,6 +197,12 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 - インボックス上で「アーカイブ」してもタスク（確認）は完了しない。
 - 「確認する」操作は F04.9 の確認 API（`action_url` 経由）へ誘導する。UI で「確認はこちら」を明示し、アーカイブ＝視界から消すだけ、確認＝義務の履行、を区別する（[04](./04_security_operations.md) §4 UX）。
 
+### 7.1 確認通知の受信側（CMP-261002-1602）
+
+- **既定の行き先**: 関連ページ（`action_url`）がある確認通知はそちらへ移る。無ければ受信者のページ `/confirmations/{親id}`（F04.9。BE の正本は `ConfirmableNotificationLinks.receiverPath`）。受信者本人が読む API は `GET /api/v1/me/confirmable-notifications/{id}`。
+- **ACTIVE で絞る**: 親が `CANCELLED` / `EXPIRED` / `COMPLETED` の確認通知は、もう確認できないため確認必須（CONFIRMABLE ソース）に出さない（`findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(userId, Pageable)` が `n.status = 'ACTIVE'` で絞る）。
+- **確認したあと**: CONFIRMABLE の行は消える（未確認だけを読むため）。配信で作られた通知テーブルの行（NOTIFICATION）は、普通の既読・未読の通知として残る（行き先は上の既定の行き先）。
+
 ---
 
 ## 8. 名寄せ（重複）方針 — Phase 3 ① 実装済み
@@ -213,7 +219,9 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 | ANNOUNCEMENT | `announcement_feeds.sourceType`（enum `AnnouncementSourceType`）+ `sourceId` を正規化（**feed は終端 sourceType+sourceId を保持する**） | 成功時 `"BLOG_POST:123"` 等／不能時は `"ANNOUNCEMENT_FEED:{feedId}"`（畳まれない） |
 | MENTION | `mentions.targetType`（VARCHAR）+ `targetId` を正規化 | 成功時 `"TIMELINE_POST:42"` 等／不能時（`TIMELINE_COMMENT` 等 ReferenceType 未マッピング語）は自分自身 `"MENTION:{id}"` |
 | TODO_DUE | 固有実体（畳む相手なし） | 常に自分自身 `"TODO_DUE:{id}"` |
-| CONFIRMABLE | 固有実体（畳む相手なし） | 常に自分自身 `"CONFIRMABLE:{recipientId}"` |
+| CONFIRMABLE | 親（`confirmable_notifications.id`）を終端実体とする（CMP-261002-1602） | 常に `"CONFIRMABLE_NOTIFICATION:{親id}"`（`InboxDedupeKeyResolver.confirmableNotificationKey`）。`id`・`sourceId` は受信者行のまま |
+
+**確認通知の名寄せ（CMP-261002-1602・インボックス限定の特別扱い）**: 確認通知を配信すると、同じ人に受信者行（CONFIRMABLE）と通知テーブルの行（NOTIFICATION・`source_type=CONFIRMABLE_NOTIFICATION`・`source_id=親id`）の 2 行が届く。以前は CONFIRMABLE を「固有実体」とし、通知の `CONFIRMABLE_NOTIFICATION` も `NotificationSourceTypeMapper` に対応が無かったため名寄せされず、インボックスに 2 行出ていた。いまは `InboxDedupeKeyResolver` が `CONFIRMABLE_NOTIFICATION` を特別扱いして `"CONFIRMABLE_NOTIFICATION:{親id}"` に正規化し、受信者行も同じキーを持つので 1 枚に畳まれる。`NotificationSourceTypeMapper`（可視性解決の正本）には足さない（確認通知は `ReferenceType` の可視性解決の対象ではなく、受信者行そのものが ACL のため）。親 id が違えば別キー、親 id が null なら自分自身キーへフォールバックする。
 
 **誤突合の安全弁**: `terminalId` が null、または `sourceType` が `ReferenceType` に未マッピングの場合は正規化不能（`Optional.empty()`）とし、各アダプタが**自分自身キー**（当該項目に固有・他項目と決して衝突しない値）を `canonicalRef` に詰める。よって正規化不能な項目は決して他項目と同一グループにならない。
 
@@ -221,7 +229,8 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 
 `collectMergedItems` の後段で `canonicalRef` でグルーピングし、**2 件以上のグループのみ** 1 代表へ畳む（単一はアダプタ既定 `groupCount=1`・`groupMembers` 自分 1 件のまま）。
 
-- **代表**: グループ内で `ITEM_ORDER` 最上位（priority 最優先 → 新着）。
+- **代表**: グループ内で **`actionUrl` が空でない（null・空白のみでない）行を優先**し、その中で `ITEM_ORDER` 最上位（priority 最優先 → 新着）。全員が空なら `ITEM_ORDER` 最上位（CMP-261002-1602: 畳んだカードのリンクが空になる事故を防ぐ）。
+- **種類フィルタ（`sourceType`）**: 畳んだカードは、構成メンバー（`groupMembers`）の中に指定の種類の行が 1 つでもあれば出す。代表の行の種類だけでは判定しない（代表を `actionUrl` で選ぶため、例えば CONFIRMABLE で絞ったときに代表が NOTIFICATION のカードが消えないようにする・CMP-261002-1602）。
 - **`groupCount`**（`InboxItemDto.groupCount`・int）: 構成メンバー件数。FE の「N 件」バッジ用。
 - **`groupMembers`**（`List<InboxItemRef{sourceType, sourceId}>`）: 全構成メンバーの `(sourceType, sourceId)` を公開。FE は **Phase 2 の bulk triage API** で各メンバーへ一括適用し「片方だけ既読/アーカイブ」を防ぐ（BE triage API は単一のまま＝今回はデータ公開のみ）。
 - **state**: 構成メンバーの最も未処理側（UNREAD > READ > SNOOZED > ARCHIVED の優先順）。

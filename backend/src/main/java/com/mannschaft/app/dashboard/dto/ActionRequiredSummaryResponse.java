@@ -8,8 +8,8 @@ import java.util.List;
 /**
  * F22.1 第二波: 統合「要対応」集計レスポンス DTO。
  *
- * <p>回覧板（circulation）・アンケート（survey）・出席確認（attendance）の 3 ドメインを
- * 跨ぐ読み取り集計を 1 つの JSON に集約する。各区分は独立して縮退可能で、
+ * <p>回覧板（circulation）・アンケート（survey）・出席確認（attendance）・確認通知（confirmable、
+ * CMP-261002-1602）の 4 ドメインを跨ぐ読み取り集計を 1 つの JSON に集約する。各区分は独立して縮退可能で、
  * 1 ドメインが例外を投げても当該区分のみ 0 件になり他区分は返る（02 §3.4 / 04 §5.3）。</p>
  *
  * <p>JSON は設計書 02 §3.4 のレスポンス例に合わせて snake_case で出力する
@@ -32,13 +32,11 @@ public record ActionRequiredSummaryResponse(
         @JsonProperty("attendance") AttendanceSection attendance,
 
         /**
-         * 確認通知（未確認）区分（CMP-261002-1602）。
-         *
-         * <p><b>試練</b>: DTO の形だけ先に置く。ファサードの集計は未実装。</p>
+         * 確認通知（未確認）区分（CMP-261002-1602）。チーム・組織の本人宛て・ACTIVE・未確認・未除外の確認通知。
          */
         @JsonProperty("confirmable") ConfirmableSection confirmable,
 
-        /** 3 区分の未対応合計（タグバッジにも反映）。 */
+        /** 4 区分（回覧板・アンケート・出席確認・確認通知）の未対応合計（タグバッジにも反映）。 */
         @JsonProperty("total_action_count") long totalActionCount
 ) {
 
@@ -90,7 +88,9 @@ public record ActionRequiredSummaryResponse(
             @JsonProperty("id") Long id,
             @JsonProperty("title") String title,
             @JsonProperty("priority") String priority,
+            /** 締切（瞬間・オフセット付き。締切なしは null）。 */
             @JsonProperty("deadline_at") java.time.OffsetDateTime deadlineAt,
+            /** 作成日時（瞬間・オフセット付き）。 */
             @JsonProperty("created_at") java.time.OffsetDateTime createdAt
     ) {
     }

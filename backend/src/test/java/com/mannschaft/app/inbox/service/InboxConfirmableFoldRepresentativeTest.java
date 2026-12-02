@@ -101,4 +101,31 @@ class InboxConfirmableFoldRepresentativeTest {
         assertThat(page.items()).singleElement()
                 .extracting(InboxItemDto::actionUrl).isEqualTo("/confirmations/42");
     }
+
+    @Test
+    @DisplayName("殿の判断（非後退）: 種類で絞るとき、代表が別の種類でも、畳んだ中に該当の種類の行があればカードを出す")
+    void sourceTypeFilterMatchesAnyGroupMember() {
+        LocalDateTime now = LocalDateTime.now();
+        // 両方とも actionUrl がある → 代表は ITEM_ORDER 上位の通知行（NOTIFICATION）になる。
+        given(notificationAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+                item(InboxSourceType.NOTIFICATION, 902L, InboxPriority.URGENT, now, "/confirmations/42")));
+        given(confirmableAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+                item(InboxSourceType.CONFIRMABLE, 702L, InboxPriority.NORMAL, now.minusMinutes(5), "/confirmations/42")));
+
+        InboxPageResponse confirmableOnly =
+                service.getInbox(USER_ID, null, null, List.of(InboxSourceType.CONFIRMABLE), null, 0, 20);
+        assertThat(confirmableOnly.items()).as("確認必須で絞っても、確認通知の行を含むカードは出る")
+                .singleElement().satisfies(card -> {
+                    assertThat(card.sourceType()).as("代表は通知行").isEqualTo(InboxSourceType.NOTIFICATION);
+                    assertThat(card.groupMembers()).contains(new InboxItemRef(InboxSourceType.CONFIRMABLE, 702L));
+                });
+
+        InboxPageResponse notificationOnly =
+                service.getInbox(USER_ID, null, null, List.of(InboxSourceType.NOTIFICATION), null, 0, 20);
+        assertThat(notificationOnly.items()).as("代表の種類で絞った場合も従来どおり出る").hasSize(1);
+
+        InboxPageResponse mentionOnly =
+                service.getInbox(USER_ID, null, null, List.of(InboxSourceType.MENTION), null, 0, 20);
+        assertThat(mentionOnly.items()).as("どの行も該当しない種類では出ない").isEmpty();
+    }
 }
