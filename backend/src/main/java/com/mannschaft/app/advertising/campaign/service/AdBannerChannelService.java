@@ -7,6 +7,7 @@ import com.mannschaft.app.advertising.campaign.repository.AdBannerDeliveryReposi
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -43,7 +44,15 @@ public class AdBannerChannelService {
      * @param userId   受信者
      * @return 常に true（FreqCap は呼び出し側で消費済み）
      */
-    @Transactional
+    /**
+     * BANNER予約のDB commit を dispatcher の補償可能区間内で確定させる。
+     *
+     * <p>予約は未表示の {@code ad_banner_deliveries} 行だけであり、ここで外部送信は発生しない。
+     * そのため、親の user 単位 transaction と切り離して commit 時の制約違反を呼出元へ返せば、
+     * dispatcher が claim と FreqCap を返却して安全に再試行できる。EMAIL / PUSH のように外部副作用を
+     * 伴うチャネルへこの境界を横展開してはならない。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean deliver(AdMessagingCampaign campaign,
                            AdMessagingCampaignChannel channel,
                            Long userId) {
