@@ -43,7 +43,7 @@ class FilesharingFileScopeContentAccessMatrixIT extends AbstractFilesharingScope
 
     /** 外部ストレージの署名だけを模擬する（認可・ACL 照合は実物を通す）。 */
     @MockitoBean
-    private R2StorageService storageService;
+    private R2StorageService r2StorageService;
     @Autowired
     private SharedFileVersionRepository versionRepository;
     @Autowired
@@ -53,7 +53,7 @@ class FilesharingFileScopeContentAccessMatrixIT extends AbstractFilesharingScope
 
     /** 対象ファイルに現行バージョンと保存 ACL を用意する（許可側で実際に URL が発行される状態にする）。 */
     private void prepareDownloadable() {
-        given(storageService.generateDownloadUrl(any(), any()))
+        given(r2StorageService.generateDownloadUrl(any(), any()))
                 .willAnswer(inv -> "https://storage.test.invalid/download/" + inv.getArgument(0));
         Long owner = fixture.user(Actor.ADMIN);
         String fileKey = "c59/prd1/" + folderId + "/secret.txt";
