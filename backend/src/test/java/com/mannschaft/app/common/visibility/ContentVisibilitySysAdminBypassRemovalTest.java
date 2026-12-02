@@ -68,6 +68,9 @@ class ContentVisibilitySysAdminBypassRemovalTest {
     void setUp() {
         resolver = new FakeResolver(membershipBatchQueryService, templateEvaluator,
                 new VisibilityMetrics(new SimpleMeterRegistry()), followBatchService, auditLogService);
+        // 委任役割への差し替え時の親チーム上限の補完（CMP-261124-0159）。ここでは差し替え後のスナップショットをそのまま通す。
+        org.mockito.Mockito.lenient().when(membershipBatchQueryService.supplementMembersOnlyTeamCapForRoleOverride(
+                any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(1));
     }
 
     private void content(String scopeType, Long scopeId, FakeVisibility visibility, ContentStatus status) {
