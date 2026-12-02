@@ -196,7 +196,7 @@ export function parseDatePickerDate(value: string | null | undefined): Date | nu
 }
 
 /** `yyyy-MM-dd` を UTC 暦日の Date にする（TZ 変換を経由しない。表示は必ず timeZone:'UTC' で行う）。空・不正は null。 */
-function ymdToUtcDate(ymd: string | null | undefined): Date | null {
+export function ymdToUtcDate(ymd: string | null | undefined): Date | null {
   if (!ymd) return null
   // 入力全体の完全一致 + 往復確認（Date.UTC は 2月30日 を 3月2日 へ自動補正するため、補正された値は不正として弾く）
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)

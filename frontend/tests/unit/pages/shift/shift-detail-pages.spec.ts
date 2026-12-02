@@ -139,6 +139,45 @@ it('詳細ではプロフィールTZにかかわらず月末をまたぐ期間�
   }
 })
 
+it.each([
+  ['America/Los_Angeles', 0],
+  ['America/Santiago', 1],
+] as const)('端末TZ %s でも日別行に期間の最終日を含める', async (timezone, midnightHour) => {
+  const originalTimezone = process.env.TZ
+  process.env.TZ = timezone
+  try {
+    expect(new Date(2026, 8, 6).getHours()).toBe(midnightHour)
+    mocks.getSchedule.mockResolvedValue({
+      ...schedule,
+      period: { startDate: '2026-09-05', endDate: '2026-09-07', requestDeadline: null },
+    })
+    const wrapper = await mountPage(ShiftDetailIndex)
+    try {
+      expect(wrapper.text()).toContain('09/05/2026 〜 09/07/2026')
+      const rows = wrapper.get('[data-testid="shift-overview-calendar"]').findAll('tbody tr')
+      expect(rows.map(row => row.get('td span').text())).toEqual(['9/5', '9/6', '9/7'])
+    } finally {
+      wrapper.unmount()
+    }
+  } finally {
+    if (originalTimezone === undefined) delete process.env.TZ
+    else process.env.TZ = originalTimezone
+  }
+})
+
+it('詳細の日別行は長い期間でも61行まで出す', async () => {
+  mocks.getSchedule.mockResolvedValue({
+    ...schedule,
+    period: { startDate: '2026-09-01', endDate: '2026-12-01', requestDeadline: null },
+  })
+  const wrapper = await mountPage(ShiftDetailIndex)
+  try {
+    expect(wrapper.get('[data-testid="shift-overview-calendar"]').findAll('tbody tr')).toHaveLength(61)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 describe.each(PAGES)('/shift/{id} %s の取得失敗（AC-E1〜E3）', (_name, component, secondary) => {
   it('対照: 取得成功のときはエラー状態を出さず、共有タブ nav を出す（AC-K1）', async () => {
     const wrapper = await mountPage(component)

@@ -11,7 +11,7 @@ import dayjs from 'dayjs'
 import { statusToStep } from '~/utils/shiftStatus'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
-import { formatNumericLocalDate, parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
+import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -131,14 +131,15 @@ async function handleTransition() {
  */
 const dateList = computed<string[]>(() => {
   if (!schedule.value) return []
-  const cur = parseDatePickerDate(schedule.value.period.startDate)
-  const end = parseDatePickerDate(schedule.value.period.endDate)
+  const cur = ymdToUtcDate(schedule.value.period.startDate)
+  const end = ymdToUtcDate(schedule.value.period.endDate)
   if (!cur || !end) return []
 
   const dates: string[] = []
   while (cur <= end && dates.length <= 60) {
-    dates.push(toLocalDateString(cur))
-    cur.setDate(cur.getDate() + 1)
+    // cur は列挙専用の UTC 暦日。端末で夏時間が始まる日も UTC 内で翌日へ進める。
+    dates.push(cur.toISOString().slice(0, 10))
+    cur.setUTCDate(cur.getUTCDate() + 1)
   }
   return dates
 })
