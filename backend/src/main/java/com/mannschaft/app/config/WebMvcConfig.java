@@ -13,10 +13,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * <p>スコープのスラッグ（slug）→ 内部 BIGINT ID 変換を登録する。</p>
  *
  * <ul>
- *   <li>{@link ScopeSlugIdConverter}（{@code String→Long}）: 単一スコープ（{@code /teams/{id}} または
- *       {@code /organizations/{id}}）を持つ 118 本のコントローラ用。変換先が {@code Long} で共通のため
- *       1 本に統合し、引数名が {@code organizationId} なら常に組織、それ以外は URI の直前セグメントで
- *       スコープを推定する（クエリ organizationId の TEAM 誤解決＝越境を根治。CMP-261125-2124）。</li>
+ *   <li>{@link ScopeSlugIdConverter}（{@code String→Long}）: slug 解決を許すのは、マッチしたパターン上で
+ *       直前リテラルが {@code teams} / {@code organizations} の {@code @PathVariable} だけ（teams→チーム、
+ *       organizations→組織）。クエリ・ヘッダ・注釈なし・DTO フィールド・scope でないパス変数・種類が変数のパス
+ *       （{@code /scopes/{scopeType}/{scopeId}} 等）は<b>数値 ID のみ</b>で、非数値は 400。
+ *       値一致や引数名での推測はしない（越境の根治。CMP-261125-2124・CMP-261126-1100、2026-12-02 マスター決定）。</li>
  *   <li>{@link OrgScopeIdConverter}（{@code String→}{@link OrgScopeId}） / {@link TeamScopeIdConverter}
  *       （{@code String→}{@link TeamScopeId}）: ネスト二重スコープ
  *       {@code /organizations/{orgId}/teams/{teamId}} を持つコントローラ用（課題 #12・案A）。
