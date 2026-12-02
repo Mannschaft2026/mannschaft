@@ -80,7 +80,8 @@ import static org.mockito.Mockito.verify;
  * repository・claim サービス・トランザクション・Aspect（{@code BackgroundFeaturePolicy} / {@code BatchEndpoint}）は
  * すべて本物で、{@code runDelivery()} は<b>プロキシ経由</b>で呼ぶ（本番の毎分起動と同じ入口）。
  * ShedLock は {@code test} プロファイルで無効（{@code ShedLockConfig} の {@code @Profile}）のため、
- * {@code @SchedulerLock} は宣言の不変を検査する（D4）。</p>
+ * 共有コンテキストでは no-op provider になる。D4 は所有する実DB lock表・実 {@code JdbcTemplateLockProvider}・
+ * 局所2 contextで同じ {@code runDelivery()} を競合させ、保持中のskipと期限切れ後の再取得を検査する。</p>
  *
  * <p><b>機能フラグ</b>: {@code runDelivery} は {@code @BackgroundFeaturePolicy(SKIP_WHEN_DISABLED,
  * gateKeys="FEATURE_PROMOTION_ENABLED")} でゲートされる。テストは Flyway 無効・{@code ddl-auto: create} で
@@ -383,7 +384,7 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
         CountDownLatch releaseAudienceResolution = new CountDownLatch(1);
         given(audienceResolver.streamCandidateUserIds(campaign.getId())).willAnswer(invocation -> {
             audienceResolutionEntered.complete(null);
-            if (!releaseAudienceResolution.await(20, TimeUnit.SECONDS)) {
+            if (!releaseAudienceResolution.await(30, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("D4 所有候補解決ラッチの解放timeout");
             }
             return Stream.of(84003L);
@@ -393,7 +394,11 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
         ExecutorService executor = Executors.newSingleThreadExecutor();
         Future<?> running = executor.submit(first::runDelivery);
         try {
-            audienceResolutionEntered.get(10, TimeUnit.SECONDS);
+            audienceResolutionEntered.get(30, TimeUnit.SECONDS);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + shedLockTable
+                    + " WHERE name = ? AND lock_until > CURRENT_TIMESTAMP(3)", Long.class, "adCampaignDelivery"))
+                    .as("ロック保有中は実DBの所有ShedLock表に未期限切れの行がある")
+                    .isEqualTo(1L);
             second.runDelivery();
 
             verify(audienceResolver, times(1)).streamCandidateUserIds(campaign.getId());
@@ -401,12 +406,24 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
         } finally {
             releaseAudienceResolution.countDown();
             try {
-                running.get(20, TimeUnit.SECONDS);
+                running.get(30, TimeUnit.SECONDS);
             } finally {
                 executor.shutdownNow();
                 assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
             }
         }
+        verify(dispatcher, times(1)).deliverForUser(
+                argThat(c -> c != null && campaign.getId().equals(c.getId())), eq(84003L));
+
+        // ShedLock は同じロック行を再利用する。所有表の期限だけを過去へ戻し、同じ2番手が
+        // lock非保持時には本体へ到達できる対照を置く（行削除では provider の行キャッシュを誤判定し得る）。
+        assertThat(jdbc.update("UPDATE " + shedLockTable
+                + " SET lock_until = CURRENT_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE name = ?",
+                "adCampaignDelivery")).isEqualTo(1);
+        second.runDelivery();
+        verify(audienceResolver, times(2)).streamCandidateUserIds(campaign.getId());
+        verify(dispatcher, times(2)).deliverForUser(
+                argThat(c -> c != null && campaign.getId().equals(c.getId())), eq(84003L));
     }
 
     /** 自動スケジュールを起動せず、productionと同じ ShedLock advisor を局所 worker にだけ適用する。 */
