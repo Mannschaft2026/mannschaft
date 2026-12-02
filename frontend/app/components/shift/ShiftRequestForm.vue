@@ -16,6 +16,8 @@ const shiftApi = useShiftApi()
 const notification = useNotification()
 const { userTimezone } = useDatetime()
 const { t } = useI18n()
+const { invalid: slotDateInvalid, listeners: slotDateListeners, reset: resetSlotDateInput } = useDatePickerManualValidation('yy/mm/dd')
+const slotDatePt = { pcInputText: { root: { 'aria-describedby': 'shift-request-date-error' } } }
 
 const submitting = ref(false)
 const form = ref({
@@ -25,7 +27,7 @@ const form = ref({
 })
 
 async function submit() {
-  if (!form.value.slotDate || submitting.value) return
+  if (!form.value.slotDate || submitting.value || slotDateInvalid.value) return
   submitting.value = true
   try {
     const slotDate = dayjs(form.value.slotDate).tz(userTimezone.value).format('YYYY-MM-DD')
@@ -48,6 +50,7 @@ async function submit() {
 function close() {
   emit('update:visible', false)
   form.value = { slotDate: null, preference: 'PREFERRED' as ShiftPreference, note: '' }
+  resetSlotDateInput()
 }
 </script>
 
@@ -61,14 +64,21 @@ function close() {
   >
     <div class="flex flex-col gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium">{{ t('shift.field.slotDate') }}</label>
+        <label for="shift-request-date" class="mb-1 block text-sm font-medium">{{ t('shift.field.slotDate') }}</label>
         <DatePicker
           v-model="form.slotDate"
+          input-id="shift-request-date"
           date-format="yy/mm/dd"
           class="w-full"
           input-class="min-h-11 text-base"
           show-icon
+          :invalid="slotDateInvalid"
+          :pt="slotDatePt"
+          v-on="slotDateListeners"
         />
+        <small v-if="slotDateInvalid" id="shift-request-date-error" class="text-red-600" role="alert">
+          {{ t('common.dateInputInvalid') }}
+        </small>
       </div>
       <div>
         <label class="mb-2 block text-sm font-medium">{{ t('shift.field.preference') }}</label>
