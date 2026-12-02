@@ -59,6 +59,9 @@ class MembershipSubscriptionControllerTest {
     @Mock
     private MembershipSubscriptionService service;
 
+    @Mock
+    private com.mannschaft.app.payment.service.PaymentItemAccessFacade facade;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockedStatic<SecurityUtils> securityUtilsMock;
@@ -69,7 +72,7 @@ class MembershipSubscriptionControllerTest {
         // 本番同様 ISO-8601 文字列で日付を出力（タイムスタンプ配列にしない）。
         objectMapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         MessageSource ms = new StaticMessageSource();
-        MembershipSubscriptionController controller = new MembershipSubscriptionController(service);
+        MembershipSubscriptionController controller = new MembershipSubscriptionController(service, facade);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -101,8 +104,8 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 正常系 → 201・camelCase・PENDING")
     void subscribe_201() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
-                .willReturn(pendingSubscription());
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+                .willReturn(com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(pendingSubscription()));
 
         String body = "{\"beneficiaryUserId\":1,\"billingAnchorDay\":15}";
 
@@ -118,7 +121,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 無権原 → 403（MEMBERSHIP_BILLING_001）")
     void subscribe_notAuthorized_403() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(2L), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(2L), any(), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
 
         String body = "{\"beneficiaryUserId\":2}";
@@ -132,7 +135,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 非継続項目 → 409（MEMBERSHIP_BILLING_019）")
     void subscribe_notRecurring_409() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ITEM_NOT_RECURRING));
 
         String body = "{\"beneficiaryUserId\":1}";
@@ -146,7 +149,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe PM 未保存 → 409（MEMBERSHIP_BILLING_020）")
     void subscribe_pmNotSaved_409() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED));
 
         String body = "{\"beneficiaryUserId\":1}";
@@ -160,7 +163,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 受領口座 非READY → 409（PAYMENT_C030）")
     void subscribe_notReady_409() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
                 .willThrow(new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
 
         String body = "{\"beneficiaryUserId\":1}";
