@@ -14,11 +14,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * CMP-260909-2152 α Codex 再検分 P2: 同じ枠×人で内容の変わる再公開を3回以上繰り返しても、取消が
- * {@code uq_sbc_slot_user_status (slot_id, user_id, status, deleted_at_uq)} に違反せず、毎回の取消の履歴（CANCELLED 行・
- * 取消理由・金額・時給・時間）を消さずに残す（実DB）。
+ * {@code uq_sbc_slot_user_status} に違反せず、毎回の取消の履歴（CANCELLED 行・取消理由・金額・時給・時間）を消さずに残す（実DB）。
  *
- * <p>1回目の再公開で生存 CANCELLED が1行でき、2回目以降の取消が同キーの2行目の生存 CANCELLED を作ろうとして UNIQUE 違反で
- * TX がロールバックしていた。取消の前に、同キーの旧 CANCELLED を論理削除（deleted_at）して deleted_at_uq をずらす。</p>
+ * <p>当初の一意索引 (slot_id, user_id, status, deleted_at_uq) では2行目の生存 CANCELLED が UNIQUE 違反になり、α は取消の前に旧 CANCELLED を
+ * 論理削除して退避していた。CMP-261021-0718（#4308）の統合で一意索引は (slot_id, user_id, active_status, deleted_at_uq)
+ * （active_status は CANCELLED なら NULL）へ差し替わり、退避処理は廃止した（F08.7 §5.3「取消履歴の保持」）。
+ * 以後、同じ枠×人の CANCELLED は何行でも生存（deleted_at なし）のまま残る。</p>
  */
 @DisplayName("CMP-260909-2152 α 再検分 P2 内容の変わる再公開の繰り返しで取消が UNIQUE に当たらず履歴を残す")
 class ClosePeriodRepublishHistoryIT extends ClosePeriodTestBase {
@@ -75,7 +76,8 @@ class ClosePeriodRepublishHistoryIT extends ClosePeriodTestBase {
                 Long.class, orgId);
         assertThat(failed).as("記録・取消の失敗イベントが無い").isZero();
 
-        // 履歴: 4回分の内容がすべて CANCELLED として残る（物理削除・上書きなし）。生存 CANCELLED は最新の1行のみ
+        // 履歴: 4回分の内容がすべて CANCELLED として残る（物理削除・上書き・退避なし）。F08.7 §5.3「取消履歴の保持」により
+        // CANCELLED は一意制約の対象外（active_status が NULL）なので、全行が生存のまま残る
         List<Map<String, Object>> all = rows(slotId);
         assertThat(all).hasSize(4);
         assertThat(all).allSatisfy(r -> assertThat(r.get("status")).isEqualTo("CANCELLED"));
@@ -85,7 +87,6 @@ class ClosePeriodRepublishHistoryIT extends ClosePeriodTestBase {
                 .containsExactly("4", "2", "4", "8");
         assertThat(all).extracting(r -> String.valueOf(r.get("cancel_reason")))
                 .containsExactly("RE_PUBLISHED", "RE_PUBLISHED", "RE_PUBLISHED", "SHIFT_DELETED");
-        assertThat(all).filteredOn(r -> r.get("deleted_at") == null).hasSize(1);
-        assertThat(all.get(3).get("deleted_at")).as("最新の取消は生存のまま").isNull();
+        assertThat(all).as("取消履歴は論理削除で退避されず、全行が生存のまま").allSatisfy(r -> assertThat(r.get("deleted_at")).isNull());
     }
 }

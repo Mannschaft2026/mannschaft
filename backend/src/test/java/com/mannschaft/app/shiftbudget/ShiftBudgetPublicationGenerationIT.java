@@ -37,6 +37,7 @@ import org.springframework.aop.framework.Advised;
 import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -106,7 +107,12 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private ShiftBudgetConsumptionRecordListener recordListener;
     @Autowired private ShiftBudgetConsumptionCancelListener cancelListener;
-    @Autowired private ShiftBudgetConsumptionService consumptionService;
+    /**
+     * 消化サービスは記録・取消の TX を {@code TransactionTemplate}（REQUIRES_NEW・名前付き・ロック集合不一致の再試行）で持ち、
+     * {@code @Transactional} を付けないため Spring AOP proxy にならない（CMP-260909-2152 α の統合）。呼出の観測は proxy への
+     * advisor 追加ではなく、実処理へ委譲する spy で行う（リスナー・整合バッチには spy が注入される）。
+     */
+    @MockitoSpyBean private ShiftBudgetConsumptionService consumptionService;
     private final AtomicInteger recordInvocations = new AtomicInteger();
     private final List<Runnable> removeObservers = new ArrayList<>();
 
@@ -165,22 +171,32 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
 
     /** 実proxyの内側に一時advisorを追加し、実処理と非同期配送を維持する。 */
     private void observeRealDeliveries() {
-        addObserver(consumptionService, invocation -> {
-            String method = invocation.getMethod().getName();
-            Object[] args = invocation.getArguments();
-            if (method.equals("recordSingleConsumption") && scheduleId.equals(args[1])) {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (scheduleId.equals(invocation.getArgument(1))) {
                 recordInvocations.incrementAndGet();
-            } else if (method.equals("cancelAllForShift") && args.length == 2 && scheduleId.equals(args[0])
-                    && holdNextBatchCancellation.compareAndSet(true, false)) {
-                batchGeneration.set((Long) args[1]);
+            }
+            return invocation.callRealMethod();
+        }).when(consumptionService).recordSingleConsumption(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyLong());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (scheduleId.equals(invocation.getArgument(0)) && holdNextBatchCancellation.compareAndSet(true, false)) {
+                batchGeneration.set(invocation.getArgument(1));
                 batchCandidateSelected.countDown();
                 assertThat(releaseBatchCancellation.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
                         .as("候補選択済み・DB取消前のbatch解放待ち").isTrue();
             }
-            return invocation.proceed();
-        });
+            return invocation.callRealMethod();
+        }).when(consumptionService).cancelAllForShift(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyLong());
         addObserver(recordListener, invocation -> {
-            if (!invocation.getMethod().getName().equals("onShiftPublished")) return invocation.proceed();
+            // 非同期の配送入口は handleShiftPublished（同期本体 onShiftPublished を自己呼出しするため proxy を通らない。
+            // CMP-260909-2152 α で遅延再実行が同期本体を呼べるよう分離）。直接呼出しは onShiftPublished で観測する
+            String publishMethod = invocation.getMethod().getName();
+            if (!publishMethod.equals("handleShiftPublished") && !publishMethod.equals("onShiftPublished")) {
+                return invocation.proceed();
+            }
             ShiftPublishedEvent event = (ShiftPublishedEvent) invocation.getArguments()[0];
             if (!scheduleId.equals(event.getScheduleId())) return invocation.proceed();
             try {
@@ -682,6 +698,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                     .allocationId(allocationId).shiftId(scheduleId).slotId(slotId).userId(firstUserId)
                     .publicationGeneration(0L).hourlyRateSnapshot(BigDecimal.ZERO).hours(new BigDecimal("8.00"))
                     .amount(BigDecimal.ZERO).currency("JPY").status(ShiftBudgetConsumptionStatus.PLANNED)
+                    .workDate(slots.findById(slotId).orElseThrow().getSlotDate())
                     .recordedAt(legacy.getPublishedAt()).build());
         });
         assertThat(plannedCount(firstUserId)).isEqualTo(1);
