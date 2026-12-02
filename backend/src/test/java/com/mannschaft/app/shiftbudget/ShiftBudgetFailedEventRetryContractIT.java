@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -82,6 +83,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
     @PersistenceContext private EntityManager em;
 
     private final List<Long> events = new ArrayList<>();
+    private final List<String> notificationTitles = new ArrayList<>();
     private Long org;
     private Long actor;
     private Long member;
@@ -115,6 +117,9 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
     void 後始末() {
         SecurityContextHolder.clearContext();
         repository.deleteAllById(events);
+        for (String title : notificationTitles) {
+            jdbc.update("DELETE FROM notifications WHERE user_id = ? AND title = ?", member, title);
+        }
         properties.setEnabled(oldEnabled);
     }
 
@@ -321,7 +326,59 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
         }
     }
 
+    @Test
+    void 古いバッチ候補の退避と再実行は手動成功や補正済の行を変更しない() throws Exception {
+        String retriedTitle = "上限候補 " + UUID.randomUUID();
+        Long retriedId = notificationEvent(retriedTitle);
+        jdbc.update("UPDATE shift_budget_failed_events SET retry_count = ? WHERE id = ?",
+                ShiftBudgetRetryExecutor.MAX_RETRY, retriedId);
+        ShiftBudgetFailedEventEntity retirementCandidate = repository.findById(retriedId).orElseThrow();
+
+        assertThat(retryViaMvc(retriedId)).isEqualTo(200);
+        Map<String, Object> retried = row(retriedId);
+        assertThat(retried).containsEntry("status", "SUCCEEDED")
+                .containsEntry("retry_count", ShiftBudgetRetryExecutor.MAX_RETRY + 1)
+                .containsEntry("error_message", DIAGNOSIS);
+        assertThat(executor.retireBatchCandidate(retirementCandidate)).isFalse();
+        assertThat(row(retriedId)).isEqualTo(retried);
+        assertThat(notificationCount(retriedTitle)).isEqualTo(1);
+
+        String resolvedTitle = "手動補正候補 " + UUID.randomUUID();
+        Long resolvedId = notificationEvent(resolvedTitle);
+        ShiftBudgetFailedEventEntity retryCandidate = repository.findById(resolvedId).orElseThrow();
+
+        mvc.perform(post("/api/v1/shift-budget/failed-events/{id}/resolve", resolvedId)
+                        .with(user(actor.toString())).with(csrf()).header("X-Organization-Id", org))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("MANUAL_RESOLVED"));
+        Map<String, Object> resolved = row(resolvedId);
+        assertThatThrownBy(() -> executor.execute(retryCandidate)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE));
+        assertThat(resolved).containsEntry("status", "MANUAL_RESOLVED").containsEntry("retry_count", 0)
+                .containsEntry("error_message", DIAGNOSIS);
+        assertThat(row(resolvedId)).isEqualTo(resolved);
+        assertThat(notificationCount(resolvedTitle)).isZero();
+
+        String cooldownTitle = "自動再試行間隔 " + UUID.randomUUID();
+        Long cooldownId = notificationEvent(cooldownTitle);
+        LocalDateTime threshold = LocalDateTime.now().minusMinutes(10).withNano(0);
+        ShiftBudgetFailedEventEntity cooldown = repository.findById(cooldownId).orElseThrow();
+        repository.saveAndFlush(cooldown.toBuilder().lastRetriedAt(threshold.minusSeconds(1)).build());
+        var statuses = List.of(ShiftBudgetFailedEventStatus.PENDING, ShiftBudgetFailedEventStatus.RETRYING);
+        var page = PageRequest.of(0, 100);
+        ShiftBudgetFailedEventEntity selected = repository.findRetryablePending(statuses, threshold, page).stream()
+                .filter(candidate -> candidate.getId().equals(cooldownId)).findFirst().orElseThrow();
+        repository.saveAndFlush(selected.toBuilder().lastRetriedAt(threshold).build());
+        Map<String, Object> newerAttemptTime = row(cooldownId);
+        assertThat(repository.findRetryablePending(statuses, threshold, page))
+                .noneMatch(candidate -> candidate.getId().equals(cooldownId));
+        assertThatThrownBy(() -> executor.execute(selected)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE));
+        assertThat(row(cooldownId)).isEqualTo(newerAttemptTime);
+        assertThat(notificationCount(cooldownTitle)).isZero();
+    }
+
     private Long notificationEvent(String title) {
+        notificationTitles.add(title);
         String payload = String.format("""
                 {"user_ids":[%d],"title":"%s","body":"試練","scope_id":%d}
                 """, member, title, org);
