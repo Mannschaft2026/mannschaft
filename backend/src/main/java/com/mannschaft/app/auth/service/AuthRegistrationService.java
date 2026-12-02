@@ -33,13 +33,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mannschaft.app.common.timezone.TimezoneContextHolder;
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -86,9 +84,6 @@ public class AuthRegistrationService {
     // register と同じ 10 回/時/IP に揃える。
     private static final int RESEND_VERIFICATION_MAX_ATTEMPTS = 10;
     private static final Duration RESEND_VERIFICATION_WINDOW = Duration.ofHours(1);
-
-    /** 年齢判定（18歳未満か）の基準タイムゾーン。ParentalConsentReleaseBatchService.BATCH_ZONE と同じ JST。 */
-    private static final ZoneId AGE_JUDGMENT_ZONE = UserZoneLocalDateTimeParser.SERVER_ZONE;
 
     // トークン有効期限
     private static final Duration EMAIL_VERIFICATION_EXPIRY = Duration.ofHours(24);
@@ -294,8 +289,8 @@ public class AuthRegistrationService {
         if (user.getBirthDate() != null) {
             LocalDate parsedBirthDate = LocalDate.parse(user.getBirthDate());
             // メール認証は未認証リクエストで、TimezoneContextHolder は UTC になる。年齢の「今日」は
-            // サービス基準の JST で決める（保護者同意の自動解放バッチと同じ基準。CMP-261122-2356）
-            if (AgeGroupCalculator.isMinorAt(parsedBirthDate, Instant.now(clock), AGE_JUDGMENT_ZONE)) {
+            // 本人の users.timezone の暦日で決める（未設定・不正値は Asia/Tokyo。CMP-261122-2356）
+            if (AgeGroupCalculator.isMinorInUserZone(parsedBirthDate, Instant.now(clock), user.getTimezone())) {
                 // 18歳未満: 保護者同意待ちステータスに遷移
                 user.pendingParentalConsent();
             } else {

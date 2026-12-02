@@ -199,7 +199,7 @@ class AgeGroupCalculatorTest {
     // ========================================
 
     @Nested
-    @DisplayName("isMinorAt - JST 基準の未成年判定（AC-3a）")
+    @DisplayName("isMinorAt - 指定ゾーンの暦日での未成年判定（JST の例）")
     class IsMinorAt {
 
         private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
@@ -235,6 +235,70 @@ class AgeGroupCalculatorTest {
         void UTCでは前日扱い() {
             assertThat(AgeGroupCalculator.isMinorAt(birthDate, Instant.parse("2026-06-14T15:00:00Z"), ZoneId.of("UTC")))
                     .isTrue();
+        }
+    }
+
+    // ========================================
+    // isMinorInUserZone（利用者の users.timezone で「今日」を決める。CMP-261122-2356 マスター裁可）
+    // ========================================
+
+    @Nested
+    @DisplayName("isMinorInUserZone - 利用者 TZ の暦日で年齢が上がる")
+    class IsMinorInUserZone {
+
+        /** 18 歳の誕生日は 2026-06-15（各利用者の TZ の暦日）。 */
+        private final LocalDate birthDate = LocalDate.of(2008, 6, 15);
+
+        @Test
+        @DisplayName("Pacific/Kiritimati（UTC+14）: UTC 6/14 10:00 は現地 6/15 0:00 → 成人（UTC では前日）")
+        void キリティマティは現地の誕生日0時で成人() {
+            Instant atLocalMidnight = Instant.parse("2026-06-14T10:00:00Z");
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, atLocalMidnight, "Pacific/Kiritimati")).isFalse();
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, atLocalMidnight.minusSeconds(1), "Pacific/Kiritimati"))
+                    .isTrue();
+            // 同じ瞬間でも JST（6/14 19:00）の利用者はまだ未成年
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, atLocalMidnight, "Asia/Tokyo")).isTrue();
+        }
+
+        @Test
+        @DisplayName("Pacific/Pago_Pago（UTC-11）: UTC 6/15 10:59 は現地 6/14 23:59 → 未成年、UTC 6/15 11:00 で成人")
+        void パゴパゴは現地の誕生日0時まで未成年() {
+            Instant atLocalMidnight = Instant.parse("2026-06-15T11:00:00Z");
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, atLocalMidnight.minusSeconds(1), "Pacific/Pago_Pago"))
+                    .isTrue();
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, atLocalMidnight, "Pacific/Pago_Pago")).isFalse();
+            // 同じ「UTC では誕生日」の瞬間でも JST（6/15 19:59）の利用者は成人
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, atLocalMidnight.minusSeconds(1), "Asia/Tokyo"))
+                    .isFalse();
+        }
+
+        @Test
+        @DisplayName("timezone 未設定（null・空白）は Asia/Tokyo とみなす")
+        void 未設定はJST() {
+            Instant jstMidnight = Instant.parse("2026-06-14T15:00:00Z");
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, jstMidnight, null)).isFalse();
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, jstMidnight.minusSeconds(1), null)).isTrue();
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, jstMidnight, " ")).isFalse();
+        }
+
+        @Test
+        @DisplayName("timezone が不正な文字列なら Asia/Tokyo とみなす（例外にしない）")
+        void 不正値はJST() {
+            Instant jstMidnight = Instant.parse("2026-06-14T15:00:00Z");
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, jstMidnight, "Mars/Olympus")).isFalse();
+            assertThat(AgeGroupCalculator.isMinorInUserZone(birthDate, jstMidnight.minusSeconds(1), "Mars/Olympus")).isTrue();
+        }
+
+        @Test
+        @DisplayName("2/29 生まれ: 平年の 18 歳は利用者 TZ の 2/28 0:00 で成人（Kiritimati で UTC 2/27 10:00）")
+        void うるう日生まれは平年2月28日で成人() {
+            LocalDate leapBirth = LocalDate.of(2008, 2, 29);
+            Instant kiritimatiFeb28 = Instant.parse("2026-02-27T10:00:00Z");
+            assertThat(AgeGroupCalculator.isMinorInUserZone(leapBirth, kiritimatiFeb28.minusSeconds(1), "Pacific/Kiritimati"))
+                    .isTrue();
+            assertThat(AgeGroupCalculator.isMinorInUserZone(leapBirth, kiritimatiFeb28, "Pacific/Kiritimati")).isFalse();
+            // Pago_Pago では同じ瞬間は 2/27 → 未成年
+            assertThat(AgeGroupCalculator.isMinorInUserZone(leapBirth, kiritimatiFeb28, "Pacific/Pago_Pago")).isTrue();
         }
     }
 }

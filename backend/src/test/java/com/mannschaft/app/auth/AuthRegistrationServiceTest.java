@@ -557,17 +557,20 @@ class AuthRegistrationServiceTest {
     @DisplayName("verifyEmail")
     class VerifyEmail {
 
-        /** 18 歳の誕生日 2027-03-10（JST）の利用者が、JST の時刻 {@code nowJst} にメール認証したときのステータス。 */
-        private UserEntity.UserStatus verifyAt(String nowJst) {
+        /**
+         * 18 歳の誕生日が 2027-03-10（利用者 TZ の暦日）の利用者が、時刻 {@code now}（オフセット付き ISO）に
+         * メール認証したときのステータス。年齢の「今日」は利用者の {@code users.timezone} で決める。
+         */
+        private UserEntity.UserStatus verifyAt(String now, String userTimezone) {
             String rawToken = "boundary-token";
-            given(clock.instant()).willReturn(java.time.OffsetDateTime.parse(nowJst).toInstant());
+            given(clock.instant()).willReturn(java.time.OffsetDateTime.parse(now).toInstant());
             given(authTokenService.hashToken(rawToken)).willReturn("h");
             given(emailVerificationTokenRepository.findByTokenHash("h")).willReturn(Optional.of(
                     EmailVerificationTokenEntity.builder().userId(1L).tokenHash("h")
                             .expiresAt(LocalDateTime.now().plusHours(1)).build()));
             UserEntity user = UserEntity.builder()
                     .email(TEST_EMAIL).passwordHash(ENCODED_PASSWORD).lastName("山田").firstName("太郎")
-                    .displayName("yamada").locale("ja").timezone("Asia/Tokyo").birthDate("2009-03-10")
+                    .displayName("yamada").locale("ja").timezone(userTimezone).birthDate("2009-03-10")
                     .status(UserEntity.UserStatus.PENDING_VERIFICATION).isSearchable(true).build();
             given(userRepository.findById(1L)).willReturn(Optional.of(user));
 
@@ -576,21 +579,35 @@ class AuthRegistrationServiceTest {
         }
 
         @Test
-        @DisplayName("CMP-261122-2356: 18歳の誕生日当日の JST 0 時台（UTC では前日）は成人 → ACTIVE")
-        void verifyEmail_誕生日当日のJST0時台は成人() {
-            assertThat(verifyAt("2027-03-10T00:30:00+09:00")).isEqualTo(UserEntity.UserStatus.ACTIVE);
+        @DisplayName("CMP-261122-2356: Asia/Tokyo の利用者は誕生日当日の JST 0 時台（UTC では前日）から成人 → ACTIVE")
+        void verifyEmail_JST利用者は誕生日当日0時台で成人() {
+            assertThat(verifyAt("2027-03-10T00:30:00+09:00", "Asia/Tokyo")).isEqualTo(UserEntity.UserStatus.ACTIVE);
         }
 
         @Test
-        @DisplayName("CMP-261122-2356: 誕生日の前日の JST 23:59 はまだ未成年 → PENDING_PARENTAL_CONSENT")
-        void verifyEmail_誕生日前日は未成年() {
-            assertThat(verifyAt("2027-03-09T23:59:00+09:00")).isEqualTo(UserEntity.UserStatus.PENDING_PARENTAL_CONSENT);
+        @DisplayName("CMP-261122-2356: Asia/Tokyo の利用者は誕生日前日の JST 23:59 はまだ未成年 → PENDING_PARENTAL_CONSENT")
+        void verifyEmail_JST利用者は誕生日前日は未成年() {
+            assertThat(verifyAt("2027-03-09T23:59:00+09:00", "Asia/Tokyo"))
+                    .isEqualTo(UserEntity.UserStatus.PENDING_PARENTAL_CONSENT);
         }
 
         @Test
-        @DisplayName("CMP-261122-2356: 誕生日当日の JST 9 時台（UTC でも当日）は成人 → ACTIVE")
-        void verifyEmail_誕生日当日のJST午前は成人() {
-            assertThat(verifyAt("2027-03-10T09:30:00+09:00")).isEqualTo(UserEntity.UserStatus.ACTIVE);
+        @DisplayName("CMP-261122-2356: Pacific/Kiritimati の利用者は現地の誕生日 0 時（UTC 前日 10:00）から成人 → ACTIVE")
+        void verifyEmail_キリティマティ利用者は現地誕生日で成人() {
+            assertThat(verifyAt("2027-03-09T10:00:00Z", "Pacific/Kiritimati")).isEqualTo(UserEntity.UserStatus.ACTIVE);
+        }
+
+        @Test
+        @DisplayName("CMP-261122-2356: Pacific/Pago_Pago の利用者は UTC で誕生日でも現地が前日なら未成年 → PENDING_PARENTAL_CONSENT")
+        void verifyEmail_パゴパゴ利用者は現地前日なら未成年() {
+            assertThat(verifyAt("2027-03-10T10:59:00Z", "Pacific/Pago_Pago"))
+                    .isEqualTo(UserEntity.UserStatus.PENDING_PARENTAL_CONSENT);
+        }
+
+        @Test
+        @DisplayName("CMP-261122-2356: timezone 未設定の利用者は Asia/Tokyo とみなす（JST 0 時台で成人）")
+        void verifyEmail_TZ未設定はJST() {
+            assertThat(verifyAt("2027-03-10T00:30:00+09:00", null)).isEqualTo(UserEntity.UserStatus.ACTIVE);
         }
 
         @Test
