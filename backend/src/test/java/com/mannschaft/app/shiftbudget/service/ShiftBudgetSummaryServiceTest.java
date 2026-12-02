@@ -2,6 +2,7 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
@@ -72,6 +73,8 @@ class ShiftBudgetSummaryServiceTest {
     private ShiftBudgetFeatureService featureService;
     @Mock
     private AccessControlService accessControlService;
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ShiftBudgetSummaryService service;
@@ -80,7 +83,8 @@ class ShiftBudgetSummaryServiceTest {
 
     @BeforeEach
     void setUpSecurity() {
-        facade = new ShiftBudgetSummaryFacade(featureService, new ShiftBudgetSummaryAccessPolicy(accessControlService), service);
+        facade = new ShiftBudgetSummaryFacade(featureService,
+                new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), service);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
     }
@@ -92,7 +96,7 @@ class ShiftBudgetSummaryServiceTest {
 
     /** BUDGET_VIEW のみ保有（BUDGET_ADMIN 不保持）。FacadeのPolicyが判定する。 */
     private void givenBudgetViewerOnly() {
-        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(false);
         // alerts 実集計の戻り（デフォルトで空）
@@ -102,7 +106,7 @@ class ShiftBudgetSummaryServiceTest {
 
     /** BUDGET_ADMIN 保有（BUDGET_VIEW も自動保有）。 */
     private void givenBudgetAdmin() {
-        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(true);
         lenient().when(alertRepository.findByAllocationIdOrderByTriggeredAtDesc(ALLOCATION_ID))
@@ -389,7 +393,7 @@ class ShiftBudgetSummaryServiceTest {
         @Test
         @DisplayName("BUDGET_VIEW 権限なし → BUDGET_VIEW_REQUIRED (403)")
         void view権限なし_403() {
-            given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
 
             assertThatThrownBy(() -> facade.getConsumptionSummary(ORG_ID, ALLOCATION_ID))
                     .isInstanceOf(BusinessException.class)

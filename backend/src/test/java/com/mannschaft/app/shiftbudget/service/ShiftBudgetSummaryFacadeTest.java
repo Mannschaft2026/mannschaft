@@ -2,6 +2,7 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
@@ -52,6 +53,7 @@ import static org.mockito.Mockito.when;
 class ShiftBudgetSummaryFacadeTest {
     @Mock private ShiftBudgetFeatureService featureService;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private ShiftBudgetAllocationRepository allocationRepository;
     @Mock private ShiftBudgetConsumptionRepository consumptionRepository;
     @Mock private TodoBudgetLinkRepository todoBudgetLinkRepository;
@@ -79,7 +81,7 @@ class ShiftBudgetSummaryFacadeTest {
                 allocationRepository, consumptionRepository, todoBudgetLinkRepository, alertRepository,
                 featureService, accessControlService));
         context.registerBean(ShiftBudgetSummaryAccessPolicy.class,
-                () -> new ShiftBudgetSummaryAccessPolicy(accessControlService));
+                () -> new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate));
         context.registerBean(ShiftBudgetSummaryFacade.class, () -> new ShiftBudgetSummaryFacade(
                 featureService, context.getBean(ShiftBudgetSummaryAccessPolicy.class),
                 context.getBean(ShiftBudgetSummaryService.class)));
@@ -99,7 +101,7 @@ class ShiftBudgetSummaryFacadeTest {
             assertNoTransaction();
             return null;
         }).when(featureService).requireEnabled(1L);
-        when(accessControlService.isMember(100L, 1L, "ORGANIZATION")).thenAnswer(invocation -> {
+        when(scopeContentAccessGate.canAccessScopeContent(100L, 1L, "ORGANIZATION")).thenAnswer(invocation -> {
             assertNoTransaction();
             return true;
         });
@@ -113,9 +115,9 @@ class ShiftBudgetSummaryFacadeTest {
         assertThat(AopUtils.isCglibProxy(context.getBean(ShiftBudgetSummaryService.class))).isTrue();
         assertThat(facade.getConsumptionSummary(1L, 42L).allocationId()).isEqualTo(42L);
         assertNoTransaction();
-        var order = inOrder(featureService, accessControlService, allocationRepository);
+        var order = inOrder(featureService, scopeContentAccessGate, accessControlService, allocationRepository);
         order.verify(featureService).requireEnabled(1L);
-        order.verify(accessControlService).isMember(100L, 1L, "ORGANIZATION");
+        order.verify(scopeContentAccessGate).canAccessScopeContent(100L, 1L, "ORGANIZATION");
         order.verify(accessControlService).hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_VIEW");
         order.verify(accessControlService).hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN");
         order.verify(allocationRepository).findByIdAndOrganizationIdAndDeletedAtIsNull(42L, 1L);
@@ -132,14 +134,14 @@ class ShiftBudgetSummaryFacadeTest {
     @Test
     void 非所属ならVIEW_ADMIN判定と計算に進まない() {
         assertThatThrownBy(() -> facade.getConsumptionSummary(1L, 42L)).isInstanceOf(BusinessException.class);
-        verify(accessControlService).isMember(100L, 1L, "ORGANIZATION");
+        verify(scopeContentAccessGate).canAccessScopeContent(100L, 1L, "ORGANIZATION");
         verify(accessControlService, never()).hasPermission(any(), any(), any(), any());
         verifyNoInteractions(allocationRepository, consumptionRepository, alertRepository);
     }
 
     @Test
     void 所属していてもVIEWなしならADMIN判定と計算に進まない() {
-        when(accessControlService.isMember(100L, 1L, "ORGANIZATION")).thenReturn(true);
+        when(scopeContentAccessGate.canAccessScopeContent(100L, 1L, "ORGANIZATION")).thenReturn(true);
         assertThatThrownBy(() -> facade.getConsumptionSummary(1L, 42L)).isInstanceOf(BusinessException.class);
         verify(accessControlService, never()).hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN");
         verifyNoInteractions(allocationRepository, consumptionRepository, alertRepository);
@@ -147,7 +149,7 @@ class ShiftBudgetSummaryFacadeTest {
 
     @Test
     void 集計後VIEWが失効したらADMINが残っていても表示判定は降格する() {
-        when(accessControlService.isMember(100L, 1L, "ORGANIZATION")).thenReturn(true);
+        when(scopeContentAccessGate.canAccessScopeContent(100L, 1L, "ORGANIZATION")).thenReturn(true);
         when(accessControlService.hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_VIEW"))
                 .thenReturn(true, false);
         when(accessControlService.hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(true);
