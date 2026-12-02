@@ -189,6 +189,12 @@ export function parseInstantStrict(iso: string | null | undefined): Date | null 
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** 日付ピッカー用の暦日をローカル午前0時へ戻す。従来の時刻付きISOはそのまま解釈する。 */
+export function parseDatePickerDate(value: string | null | undefined): Date | null {
+  if (!value) return null
+  return parseInstantStrict(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value)
+}
+
 /** `yyyy-MM-dd` を UTC 暦日の Date にする（TZ 変換を経由しない。表示は必ず timeZone:'UTC' で行う）。空・不正は null。 */
 function ymdToUtcDate(ymd: string | null | undefined): Date | null {
   if (!ymd) return null

@@ -9,6 +9,7 @@ import TodoForm from '~/components/todos/TodoForm.vue'
 import QuickMemoConvertDialog from '~/components/quick-memo/QuickMemoConvertDialog.vue'
 import TodoDetailPage from '~/pages/todos/[id].vue'
 import type { QuickMemoResponse } from '~/types/quickMemo'
+import { useAuthStore } from '~/stores/useAuthStore'
 import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 
 applyDatePickerManualInputFix(DatePicker)
@@ -74,14 +75,84 @@ async function openDateCard(wrapper: VueWrapper, label: 'startDate' | 'dueDate')
   await card.trigger('click')
 }
 
+function useWestProfile() {
+  useAuthStore().user = {
+    id: 1, email: 'user@example.com', fullName: 'Test User', profileImageUrl: null, timezone: 'Etc/GMT+12',
+  }
+}
+
 beforeEach(() => {
   for (const method of Object.values(api)) method.mockReset().mockResolvedValue({ data: record })
   api.convertToTodo.mockResolvedValue({ data: { todoId: 41 } })
   localStorage.removeItem('todo-create-draft-anon')
 })
-afterEach(() => localStorage.removeItem('todo-create-draft-anon'))
+afterEach(() => {
+  localStorage.removeItem('todo-create-draft-anon')
+  useAuthStore().user = null
+})
 
 describe('CMP-260910-1557 ToDo 日付入力', () => {
+  it('チーム期限の暦日は端末とプロフィールTZが異なっても同じ日を表示・保存する', async () => {
+    const wrapper = await mountSuspended(TodoForm, {
+      props: { visible: true, scopeType: 'team', scopeId: 'team-a', todoId: 41 },
+      global: { stubs },
+    })
+    try {
+      useWestProfile()
+      await flushPromises()
+      const input = wrapper.getComponent(DatePicker).get('input')
+      expect(input.element.value).toBe('2099/09/19')
+      await input.setValue('2099/09/22')
+      await wrapper.get('[data-testid="team-todo-form-submit"]').trigger('click')
+      expect(api.updateTodo).toHaveBeenCalledExactlyOnceWith('team', 'team-a', 41, expect.objectContaining({
+        startDate: '2099-09-15', dueDate: '2099-09-22', dueTime: '17:30:00',
+      }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([false, true])('個人の日付は端末とプロフィールTZが異なっても同じ日を表示・保存する（インライン: %s）', async (inline) => {
+    const wrapper = await openDetail()
+    try {
+      useWestProfile()
+      if (inline) await openDateCard(wrapper, 'startDate')
+      else await action(wrapper, 'pi pi-pencil').trigger('click')
+      const pickers = wrapper.findAllComponents(DatePicker)
+      const start = pickers[0]!.get('input')
+      expect(start.element.value).toBe('2099/09/15')
+      await start.setValue('2099/09/17')
+      if (!inline) {
+        const due = pickers[1]!.get('input')
+        expect(due.element.value).toBe('2099/09/19')
+        await due.setValue('2099/09/22')
+      }
+      await action(wrapper, 'pi pi-check').trigger('click')
+      expect(api.updatePersonalTodo).toHaveBeenCalledExactlyOnceWith(41, expect.objectContaining({
+        startDate: '2099-09-17', dueDate: inline ? '2099-09-19' : '2099-09-22', dueTime: '17:30:00',
+      }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('メモ変換の期限を端末とプロフィールTZが異なっても指定日で保存する', async () => {
+    const wrapper = await mountSuspended(QuickMemoConvertDialog, {
+      props: { memo, visible: true }, global: { stubs },
+    })
+    try {
+      useWestProfile()
+      await wrapper.getComponent(DatePicker).get('input').setValue('2099-09-22')
+      const submit = wrapper.findAllComponents(Button).find(button =>
+        button.props('label') === wrapper.vm.$t('quick_memo.convert_modal.submit'),
+      )!
+      await submit.trigger('click')
+      expect(api.convertToTodo).toHaveBeenCalledExactlyOnceWith(21, expect.objectContaining({ dueDate: '2099-09-22' }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each([
     [0, 'keydown', 'startDate'],
     [1, 'click', 'dueDate'],

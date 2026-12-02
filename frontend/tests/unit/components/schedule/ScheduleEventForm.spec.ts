@@ -7,6 +7,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import DatePicker from 'primevue/datepicker'
 import ScheduleEventForm from '~/components/schedule/ScheduleEventForm.vue'
 import ScheduleEventBasicFields from '~/components/schedule/event-form/ScheduleEventBasicFields.vue'
+import { useAuthStore } from '~/stores/useAuthStore'
 import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import { PERSONAL_SCOPE_KEY, scheduleScopeKey } from '~/utils/scheduleScopeKey'
 
@@ -171,6 +172,49 @@ describe('CMP-260910-1557 統合予定の日付の手入力', () => {
     }
     return { wrapper, form, fields, save: wrapper.get('[data-testid="schedule-submit"]') }
   }
+
+  it('繰り返し終了日は端末とプロフィールTZが異なっても指定日で保存する', async () => {
+    const { wrapper, save } = await openDateFields()
+    try {
+      useAuthStore().user = {
+        id: 1, email: 'user@example.com', fullName: 'Test User', profileImageUrl: null, timezone: 'Etc/GMT+12',
+      }
+      await save.trigger('click')
+      expect(scheduleApiMock.createSchedule).toHaveBeenCalledExactlyOnceWith('team', 't1', expect.objectContaining({
+        recurrenceRule: expect.objectContaining({ endDate: '2099-09-29' }),
+        startAt: '2099-09-15T09:00:00-12:00',
+      }))
+    } finally {
+      useAuthStore().user = null
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    [false, '2099-09-30'],
+    [true, '2099-09-30'],
+    [false, '2099-09-30T10:00:00+09:00'],
+  ] as const)('既存の繰り返し終了日は西側端末でも暦日とISOを区別する（個人: %s、値: %s）', async (isPersonal, endDate) => {
+    const rule = { type: 'WEEKLY', interval: 1, endType: 'DATE', endDate }
+    const get = isPersonal ? scheduleApiMock.getMyScheduleDetail : scheduleApiMock.getSchedule
+    get.mockResolvedValueOnce({
+      data: { recurrenceInfo: { recurrenceRule: rule }, status: { recurrenceRule: rule } },
+    })
+    const wrapper = await mountSuspended(ScheduleEventForm, {
+      props: { visible: true, isPersonal, scopeType: 'team', scopeId: 's1', scheduleId: 42 },
+      global: { stubs: { Dialog: DialogStub, ScheduleTargetPicker: true, Select: true } },
+    })
+    try {
+      await flushPromises()
+      const dateFields = wrapper.findAllComponents(DatePicker)
+      expect(dateFields).toHaveLength(3)
+      const field = dateFields[2]!
+      if (endDate.includes('T')) expect(field.props('modelValue')).toEqual(new Date(endDate))
+      else expect(field.get('input').element.value).toBe('2099/09/30')
+    } finally {
+      wrapper.unmount()
+    }
+  })
 
   it.each([
     ['開始日', 0, '2099/09/31', '2099/09/16', { startAt: expect.stringMatching(/^2099-09-16T/) }],

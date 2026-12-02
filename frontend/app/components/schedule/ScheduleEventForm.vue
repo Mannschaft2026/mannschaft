@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { parseWallClockInTz } from '~/utils/wallClock'
+import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 import dayjs from 'dayjs'
 import type { RecurrenceEndType, RecurrenceType, ReminderFormEntry, ScheduleEventFormState, TimeHistoryEntry } from './event-form/types'
 import type { ScheduleTargetMode } from '~/types/schedule'
@@ -354,10 +355,6 @@ function applyInitialDateTime() {
 
 // ユーザーのタイムゾーン設定に基づいてDateをYYYY-MM-DD文字列に変換する。
 // recurrenceRule.endDate など「日付のみ」フィールドに使用する。
-function toLocalDateStr(date: Date): string {
-  return dayjs(date).tz(userTimezone.value).format('YYYY-MM-DD')
-}
-
 // ReminderResponse（BE）を ReminderFormEntry（フォーム状態）に変換する。
 // reminderKind が RELATIVE の場合は remindBeforeMinutes から relativeValue/relativeUnit を逆算する。
 function reminderResponseToFormEntry(r: Record<string, unknown>): ReminderFormEntry {
@@ -517,7 +514,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
         : undefined,
       endType: form.value.recurrenceEndType,
       endDate: form.value.recurrenceEndType === 'DATE' && form.value.recurrenceEndDate
-        ? toLocalDateStr(form.value.recurrenceEndDate)
+        ? toLocalDateString(form.value.recurrenceEndDate)
         : undefined,
       count: form.value.recurrenceEndType === 'COUNT'
         ? form.value.recurrenceCount
@@ -754,7 +751,7 @@ watch(
             form.value.recurrenceDaysOfWeek = (recurrenceRule.daysOfWeek as string[]) ?? []
             form.value.recurrenceEndType = ((recurrenceRule.endType as string) ?? 'NEVER') as RecurrenceEndType
             if (recurrenceRule.endDate) {
-              form.value.recurrenceEndDate = new Date(recurrenceRule.endDate as string)
+              form.value.recurrenceEndDate = parseDatePickerDate(recurrenceRule.endDate as string)
             }
             if (recurrenceRule.count != null) {
               form.value.recurrenceCount = recurrenceRule.count as number
@@ -804,7 +801,7 @@ watch(
             form.value.recurrenceInterval = (recurrenceRule.interval as number) ?? 1
             form.value.recurrenceDaysOfWeek = (recurrenceRule.daysOfWeek as string[]) ?? []
             form.value.recurrenceEndType = ((recurrenceRule.endType as string) ?? 'NEVER') as RecurrenceEndType
-            if (recurrenceRule.endDate) form.value.recurrenceEndDate = new Date(recurrenceRule.endDate as string)
+            if (recurrenceRule.endDate) form.value.recurrenceEndDate = parseDatePickerDate(recurrenceRule.endDate as string)
             if (recurrenceRule.count != null) form.value.recurrenceCount = recurrenceRule.count as number
           }
           for (const task of scheduledTasks) {

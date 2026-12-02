@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
 import type { QuickMemoResponse, ConvertToTodoRequest } from '~/types/quickMemo'
+import { toLocalDateString } from '~/utils/localDate'
 
 const props = defineProps<{
   memo: QuickMemoResponse
@@ -12,7 +12,6 @@ const emit = defineEmits<{ converted: [todoId: number] }>()
 const { t } = useI18n()
 const notification = useNotification()
 const memoApi = useQuickMemoApi()
-const { userTimezone } = useDatetime()
 
 const form = ref<ConvertToTodoRequest>({
   priority: 'MEDIUM',
@@ -30,17 +29,13 @@ const priorityOptions = [
   { label: t('todo.priorityValue.LOW'), value: 'LOW' },
 ]
 
-function toLocalDateStr(d: Date): string {
-  return dayjs(d).tz(userTimezone.value).format('YYYY-MM-DD')
-}
-
 async function submit() {
   if (loading.value || dueDateValidation.invalid.value) return
   loading.value = true
   try {
     const body: ConvertToTodoRequest = {
       priority: form.value.priority,
-      dueDate: dueDateObj.value ? toLocalDateStr(dueDateObj.value) : undefined,
+      dueDate: dueDateObj.value ? toLocalDateString(dueDateObj.value) : undefined,
     }
     const res = await memoApi.convertToTodo(props.memo.id, body)
     visible.value = false

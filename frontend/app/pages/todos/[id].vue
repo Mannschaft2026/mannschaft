@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 
 definePageMeta({
   middleware: 'auth',
@@ -14,7 +14,6 @@ const todoApi = useTodoApi()
 const notification = useNotification()
 const errorHandler = useErrorHandler()
 const authStore = useAuthStore()
-const { userTimezone } = useDatetime()
 const { formatDate, formatDateTime } = useDatetime()
 
 /** Wave 1 DTO刷新: ネスト構造 */
@@ -140,8 +139,8 @@ function startEdit() {
     progressRate: todo.value.content?.progressRate ?? 0,
     projectId: todo.value.scope?.projectId ?? null,
     milestoneId: todo.value.scope?.milestoneId ?? null,
-    startDate: todo.value.content?.startDate ? new Date(todo.value.content.startDate) : null,
-    dueDate: todo.value.schedule?.dueDate ? new Date(todo.value.schedule.dueDate) : null,
+    startDate: parseDatePickerDate(todo.value.content?.startDate),
+    dueDate: parseDatePickerDate(todo.value.schedule?.dueDate),
   }
   editing.value = true
 }
@@ -149,10 +148,6 @@ function startEdit() {
 function cancelEdit() {
   if (saving.value) return
   editing.value = false
-}
-
-function toLocalDateStr(d: Date): string {
-  return dayjs(d).tz(userTimezone.value).format('YYYY-MM-DD')
 }
 
 async function saveEdit() {
@@ -169,8 +164,8 @@ async function saveEdit() {
       progressRate: editForm.value.progressRate,
       projectId: editForm.value.projectId,
       milestoneId: editForm.value.milestoneId,
-      startDate: editForm.value.startDate ? toLocalDateStr(editForm.value.startDate) : null,
-      dueDate: editForm.value.dueDate ? toLocalDateStr(editForm.value.dueDate) : null,
+      startDate: editForm.value.startDate ? toLocalDateString(editForm.value.startDate) : null,
+      dueDate: editForm.value.dueDate ? toLocalDateString(editForm.value.dueDate) : null,
       dueTime: todo.value?.schedule?.dueTime ?? null,
     })
     notification.success(t('todo.action.updated'))
@@ -216,11 +211,11 @@ function startFieldEdit(field: EditableField) {
   if (field === 'priority') inlinePriority.value = todo.value.priority ?? 'MEDIUM'
   if (field === 'startDate') {
     inlineStartDateValidation.reset()
-    inlineStartDate.value = todo.value.content?.startDate ? new Date(todo.value.content.startDate) : null
+    inlineStartDate.value = parseDatePickerDate(todo.value.content?.startDate)
   }
   if (field === 'dueDate') {
     inlineDueDateValidation.reset()
-    inlineDueDate.value = todo.value.schedule?.dueDate ? new Date(todo.value.schedule.dueDate) : null
+    inlineDueDate.value = parseDatePickerDate(todo.value.schedule?.dueDate)
   }
   if (field === 'progressRate') inlineProgressRate.value = todo.value.content?.progressRate ?? 0
   if (field === 'status') inlineStatusLabelId.value = todo.value.statusLabel?.id ?? null
@@ -265,8 +260,8 @@ async function saveFieldEdit() {
         progressRate: todo.value?.content?.progressRate ?? null,
       }
       if (editingField.value === 'priority') payload.priority = inlinePriority.value
-      if (editingField.value === 'startDate') payload.startDate = inlineStartDate.value ? toLocalDateStr(inlineStartDate.value) : null
-      if (editingField.value === 'dueDate') payload.dueDate = inlineDueDate.value ? toLocalDateStr(inlineDueDate.value) : null
+      if (editingField.value === 'startDate') payload.startDate = inlineStartDate.value ? toLocalDateString(inlineStartDate.value) : null
+      if (editingField.value === 'dueDate') payload.dueDate = inlineDueDate.value ? toLocalDateString(inlineDueDate.value) : null
       if (editingField.value === 'progressRate') payload.progressRate = inlineProgressRate.value
       await todoApi.updatePersonalTodo(todoId, payload)
     }

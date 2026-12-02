@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
@@ -14,7 +14,6 @@ const emit = defineEmits<{
 
 const todoApi = useTodoApi()
 const notification = useNotification()
-const { userTimezone } = useDatetime()
 const { handleApiError, getFieldErrors } = useErrorHandler()
 
 const submitting = ref(false)
@@ -55,7 +54,7 @@ watch(
         form.value.title = res.data.content?.title ?? ''
         form.value.description = res.data.content?.description ?? ''
         form.value.priority = res.data.priority ?? 'MEDIUM'
-        form.value.dueDate = res.data.schedule?.dueDate ? new Date(res.data.schedule.dueDate) : null
+        form.value.dueDate = parseDatePickerDate(res.data.schedule?.dueDate)
         form.value.startDate = res.data.content?.startDate ?? null
         form.value.dueTime = res.data.schedule?.dueTime ?? null
         form.value.assigneeIds = res.data.assignees.map((a: { userId: number }) => a.userId)
@@ -82,7 +81,7 @@ async function submit() {
     title: form.value.title.trim(),
     description: form.value.description.trim() || undefined,
     priority: form.value.priority,
-    dueDate: form.value.dueDate ? dayjs(form.value.dueDate).tz(userTimezone.value).format('YYYY-MM-DD') : undefined,
+    dueDate: form.value.dueDate ? toLocalDateString(form.value.dueDate) : undefined,
     assigneeIds: form.value.assigneeIds.length > 0 ? form.value.assigneeIds : undefined,
   }
 
