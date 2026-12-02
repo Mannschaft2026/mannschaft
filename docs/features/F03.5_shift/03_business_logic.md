@@ -327,6 +327,7 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
 
 2. 確定（POST /shifts/schedules/{id}/auto-assign/confirm）
    a. PROPOSED → CONFIRMED, shift_slots.assigned_user_ids へ反映
+   a2. 【CMP-261125-2115】反映の前に、今回確定する PROPOSED を同じシフト表の既存の割当・提案どうしと時間の重なりで判定し、重なれば 409 SHIFT_042（conflicts 付き）で何も変えない。再確定（既に CONFIRMED）は冪等。自動割当の実行（Greedy）も、既存の割当と自分の提案を突き合わせて重なる枠へは提案せず、warnings に ASSIGNMENT_OVERLAP を出す
    b. この段階でも visual_review_confirmed_at は NULL のまま（確定 ≠ 目視確認）
 
 3. 目視確認の記録（POST /shifts/assignment-runs/{runId}/confirm-visual-review）

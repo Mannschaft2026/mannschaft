@@ -1678,7 +1678,9 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 | 400 | バリデーションエラー |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | 実行 ID が存在しない / 他スケジュールの run_id |
-| 409 | 楽観的ロック競合 / run_id の status が SUCCEEDED ではない |
+| 409 | 楽観的ロック競合 / run_id の status が SUCCEEDED ではない / **`SHIFT_042`**（【CMP-261125-2115】今回確定する提案が、同じシフト表の既存の割当、または選んだ提案どうしと時間が重なる。`error.details.conflicts` を返し、提案の状態も枠の割当も変えない） |
+
+- 【CMP-261125-2115】再確定は冪等。既に CONFIRMED の提案は何もせず、手動で外した人は戻らない。判定の対象は今回新たに確定する PROPOSED だけ。
 
 ---
 

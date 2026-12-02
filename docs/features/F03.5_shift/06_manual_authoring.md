@@ -72,6 +72,14 @@
 
 7. `docs/inventory/feature-inventory.yaml` に停止理由を記載する:「時刻を見ない割当が二重割当を生むため。方針転換 2026-09-09」。
 
+   > **【CMP-261125-2115】自動割当の重なり判定（フラグを ON に戻したときの挙動）**: 上の停止理由（時刻を見ない割当）は、実行・確定の両方に重なり判定を入れて解消した。判定の対象は**同じシフト表の枠だけ**（他のシフト表・他チームとは突き合わせない。裁定 R1）。
+   >
+   > - **実行（`POST /auto-assign`・Greedy）**: 既存の割当（枠の `assigned_user_ids`）と、今回の実行で既に積んだ提案を台帳（`ShiftAssignmentOverlapLedger`）で突き合わせ、時間の重なる枠へは同じ人を提案しない。外した候補は `warnings[]` に `code = "ASSIGNMENT_OVERLAP"`（`slotId`・`userId` 付き）で出す。実行自体は 201 のまま（提案の段階なので拒否はしない）。この `ASSIGNMENT_OVERLAP` は提案の警告であり、手動割当の警告として廃止した旧 `ASSIGNMENT_OVERLAP` とは別物。
+   > - **確定（`POST /auto-assign/confirm`）**: 親スケジュールを `FOR UPDATE` で取った後、枠を `findByScheduleIdForShare`（現在読み取り）で読み、**今回新たに確定する PROPOSED だけ**を、既存の割当・提案どうしと突き合わせる。1 件でも重なれば 409 `SHIFT_042`（`error.details.conflicts` 付き）で、提案の状態も枠の JSON も変えない（全件ロールバック）。台帳を作る読み取りは `findById` より前に行う（永続化コンテキストに入った枠は `FOR SHARE` で読み直しても更新されないため）。
+   > - **再確定は冪等（AC-34）**: 既に CONFIRMED の提案は何もしない。手動で外した人は戻らず、そのとき別枠と重なる人を手動で足していても 409 にならない。
+   > - **解除の後始末は不要**: 確定は枠の JSON へ担当を**追加するだけ**で、既存の担当を外さない。そのため `ShiftAssignmentRemovedEvent`（予算消化・ToDo の取消）は発行しない。
+   > - 同時実行: 確定と手動追加は同じ親ロックで直列化され、ちょうど 1 本だけ成功する（AC-35）。
+
 ### 11.1.3 未確認 run を持つシフト表は公開できなくなる（既知の制約）【Codex 検分 P1-1・申し送り】
 
 **実測（`origin/main`）**: `PUBLISHED` への遷移時に `autoAssignService.assertNoUnreviewedRuns(id)` が呼ばれ（`backend/src/main/java/com/mannschaft/app/shift/service/ShiftScheduleService.java:226`）、当該 schedule に **`SUCCEEDED` の run が 1 件でも存在すれば** `VISUAL_REVIEW_REQUIRED` を投げる（`ShiftAutoAssignService.java:320-326`）。これを解除する唯一の手段は `confirmVisualReview` が run の status を `SUCCEEDED` → `CONFIRMED` へ遷移させることだが（`ShiftAutoAssignService.java:294-306` / `ShiftAssignmentRunEntity.java:117-123`）、**その経路もクラスレベルのゲートで塞がれる**。したがってフラグを OFF にすると、未確認の `SUCCEEDED` run を持つシフト表は公開できなくなる。**これは本設計における既知の制約であり、仕様である。** 本プロジェクトは**本番稼働前でありローカル環境のデータしか存在しないため、該当行は破棄してよい**（移行設計もデータ移行マイグレーションも不要）。
