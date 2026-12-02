@@ -92,6 +92,34 @@ afterEach(() => {
 })
 
 describe('CMP-260910-1557 ToDo 日付入力', () => {
+  it('ToDo閲覧カードは日付をプロフィールTZへ投影せず、編集欄と同日を表示する', async () => {
+    api.getPersonalTodo.mockResolvedValue({
+      data: {
+        ...record,
+        content: { ...record.content, startDate: '2099-09-30' },
+        schedule: { ...record.schedule, dueDate: '2099-10-01' },
+        completedAt: '2099-09-30T23:30:00Z',
+      },
+    })
+    const wrapper = await openDetail()
+    try {
+      useAuthStore().user = {
+        id: 1, email: 'user@example.com', fullName: 'Test User', profileImageUrl: null, timezone: 'Asia/Tokyo',
+      }
+      await nextTick()
+      for (const [field, expected] of [['startDate', 'Sep 30, 2099'], ['dueDate', 'Oct 1, 2099']]) {
+        const title = wrapper.vm.$t(`todo.field.${field}`)
+        const label = wrapper.findAll('p').find(candidate => candidate.text() === title)
+        expect(label?.element.nextElementSibling?.textContent?.trim()).toBe(expected)
+      }
+      expect(wrapper.text()).toContain('10/01/2099 08:30')
+      await openDateCard(wrapper, 'startDate')
+      expect(wrapper.getComponent(DatePicker).get('input').element.value).toBe('2099/09/30')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('チーム期限の暦日は端末とプロフィールTZが異なっても同じ日を表示・保存する', async () => {
     const wrapper = await mountSuspended(TodoForm, {
       props: { visible: true, scopeType: 'team', scopeId: 'team-a', todoId: 41 },

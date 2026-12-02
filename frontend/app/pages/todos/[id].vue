@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
-import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
+import { formatLocalDateOnly, parseDatePickerDate, parseInstantStrict, toLocalDateString } from '~/utils/localDate'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const todoId = Number(route.params.id)
@@ -15,6 +15,12 @@ const notification = useNotification()
 const errorHandler = useErrorHandler()
 const authStore = useAuthStore()
 const { formatDate, formatDateTime } = useDatetime()
+
+function formatTodoDate(value?: string | null): string {
+  if (!value) return ''
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value)
+  return parseInstantStrict(value) ? formatLocalDateOnly(value, locale.value) : ''
+}
 
 /** Wave 1 DTO刷新: ネスト構造 */
 interface PersonalTodoDetail {
@@ -404,7 +410,7 @@ onUnmounted(() => {
               </div>
             </div>
           </template>
-          <p v-else class="mt-1 text-sm font-medium">{{ formatDate(todo.content?.startDate ?? null) }}</p>
+          <p v-else class="mt-1 text-sm font-medium">{{ formatTodoDate(todo.content?.startDate) }}</p>
         </div>
 
         <!-- 期限カード -->
@@ -445,7 +451,7 @@ onUnmounted(() => {
                 todo.status !== 'COMPLETED',
             }"
           >
-            {{ formatDate(todo.schedule?.dueDate ?? null) }}
+            {{ formatTodoDate(todo.schedule?.dueDate) }}
           </p>
         </div>
 
