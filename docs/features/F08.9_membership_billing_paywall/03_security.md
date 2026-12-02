@@ -58,21 +58,20 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 
 ```
 購入（subscribe / checkout / bulk-checkout の各明細）:
-  1. item が存在する                      else 404 PAYMENT_001
-  2. authorizePayment(payer, beneficiary)   else 403 MEMBERSHIP_BILLING_001   ← 払い手の権原（据え置き）
+  1. authorizePayment(payer, beneficiary)   else 403 MEMBERSHIP_BILLING_001   ← 払い手の権原（据え置き・項目を参照しない）
+  2. item が存在する                      else 404 PAYMENT_001
   3. beneficiary が item のスコープの所属者  else 404 PAYMENT_001               ← 本節（受益者スコープ適格）
   4. 二重加入/支払い済み判定 → Connect 口座 → 課金・起票
 ```
 
 - **所属の判定内容**（`PaymentBeneficiaryEligibilityGate`・旧 `MemberPaymentService#isBeneficiaryMember` を移設し判定は不変）: チーム/組織別の「受益者は会員のみ」設定（既定 ON）で分岐する。ON は全スコープで純 SUPPORTER を除外し、TEAM は MEMBER 以上、ORGANIZATION は組織の直接 MEMBER 以上または**配下チームの MEMBER**。OFF は応援者も可（`isMemberOrDescendant(includeSupporters=false)`）。退会済み・inactive は除外。スコープ（team/org）未設定の不整合データは非適格。
-- **順序（2 → 3）の理由**: 所属判定を権原より先に置くと、任意のユーザー ID を `beneficiaryUserId` に入れて 403 と 404 の差から「その人が当該スコープの所属者か」を探れてしまう。権原が成立した（＝本人か承認済み保護者の）受益者についてだけ所属を評価する。
+- **順序（1 → 2 → 3）の理由**: ①権原（`manualRecordByAdmin=false` では項目を参照しない）を項目の存在確認より先に置く。後ろに置くと、権原のない者が「不在=404／実在（他テナント含む）=403」の差で項目の存在を探れる。②所属判定を権原より先に置くと、任意のユーザー ID を `beneficiaryUserId` に入れて 403 と 404 の差から所属者を探れる。権原が成立した（＝本人か承認済み保護者の）受益者についてだけ、項目の存在と所属を評価する。権原欠落は項目の存否・所属によらず同一の 403。
 - **GUARDIAN**: 保護者自身が非所属でも、所属の子の分は購入できる（受益者＝子が所属者であればよい）。子が非所属なら 404。
 - **`authorizePayment` に所属を入れない理由**: ①同メソッドは解約・今月スキップ・再開の `isOwnerOrGuardian` にも流用されており、所属を要件にすると子の退会後に保護者が解約できなくなる（解約は所属を要件にしない。IT で回帰固定）。②大会費の旧 `createCheckout` は他チーム代表が払う意図的な越境。③責務が別軸（払い手の権原 vs 受益者の資格）。
 - **エラー契約**: 非適格は不在 ID と **status・code・message が完全一致**する 404 `PAYMENT_ITEM_NOT_FOUND`（PAYMENT_001。`docs/security/01_authorization_baseline.md` §3.3.2）。`USER_NOT_MEMBER`（PAYMENT_027）は管理者の手動入金専用で購入には使わない。`MEMBERSHIP_PAYER_NOT_AUTHORIZED`（403）は払い手の権原欠落専用。
-- **項目の閲覧（`GET /payment-items/{itemId}`）**: 閲覧可否＝加入の資格。許可は SYSTEM_ADMIN・当該スコープの ADMIN/DEPUTY_ADMIN、または本人が受益者適格、あるいは承認済み保護者として子のいずれかが受益者適格（非所属の保護者が子のために加入ページを開ける）。それ以外（非所属・他テナント・会員のみ ON の純 SUPPORTER・退会済み）は `ScopeConcealingAccessGate.requireOrConceal` で不在と同一の 404 に畳む（403 にしない＝項目の存在オラクルを作らない）。保護者の子は `parental_consent_links=APPROVED` と `user_care_links=ACTIVE(PARENT)` から引く（`authorizePayment` の GUARDIAN と同じ根拠）。
-- **実装の置き場**: 認可は `@Transactional` の外（`PaymentItemAccessFacade`・tx なし）で評価してから、課金・起票を行う既存サービスへ委譲する（W6a・D-3T）。対象は `POST /payment-items/{id}/subscribe`、`POST /payment-items/{id}/checkout`、`POST /me/payable-dues/bulk-checkout`（非適格の明細は skipped `NOT_AUTHORIZED`）、`GET /payment-items/{id}`。
+- **項目の閲覧（`GET /payment-items/{itemId}`）**: 閲覧可否＝加入の資格。許可は SYSTEM_ADMIN・当該スコープの ADMIN/DEPUTY_ADMIN（管理者は閲覧できるが、自分が所属者でなければ購入はできない）、または本人が受益者適格、あるいは承認済み保護者として子のいずれかが受益者適格（非所属の保護者が子のために加入ページを開ける）。それ以外（非所属・他テナント・会員のみ ON の純 SUPPORTER・退会済み）は `ScopeConcealingAccessGate.requireOrConceal` で不在と同一の 404 に畳む（403 にしない＝項目の存在オラクルを作らない）。保護者の子は `parental_consent_links=APPROVED` と `user_care_links=ACTIVE(PARENT)` から引く（`authorizePayment` の GUARDIAN と同じ根拠）。
+- **実装の置き場**: 認可は `@Transactional` の外（`PaymentItemAccessFacade`・tx なし）で評価してから、課金・起票を行う既存サービスへ委譲する（W6a・D-3T）。対象は `POST /payment-items/{id}/subscribe`、`POST /payment-items/{id}/checkout`、`POST /me/payable-dues/bulk-checkout`（不在・非適格の明細は skipped `ITEM_NOT_FOUND`、権原欠落は全明細 skipped `NOT_AUTHORIZED`）、`GET /payment-items/{id}`。
 - **対象外（意図的）**: 旧 `createCheckout`（大会費・代表者ゲート）、大会参加費 `TournamentFeePaymentService#checkoutFee`（主催組織の会員判定を自前で行う）、協会請求の pay、ペイウォール gate-check、旧 `SubscriptionController`。
-- **別起票（本戦役の範囲外）**: bulk-checkout の `ITEM_NOT_FOUND` と `NOT_AUTHORIZED` の区別による存在オラクル（P3）。
 
 ---
 

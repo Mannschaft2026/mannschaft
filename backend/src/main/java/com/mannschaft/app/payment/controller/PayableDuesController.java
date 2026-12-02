@@ -64,9 +64,10 @@ public class PayableDuesController {
      * {@code PaymentAuthorizationService.authorizePayment}
      * （{@code payment/service/PaymentAuthorizationService.java:97}）で毎回実行時評価する
      * （{@code PayableDuesService.processOneItem}・{@code payment/service/PayableDuesService.java:242} 経由）。
-     * 権原が成立しない明細に加え、<b>受益者が項目のスコープに所属していない明細</b>
-     * （CMP-261202-0850・{@code PaymentItemAccessFacade.bulkCheckout}）も
-     * {@code skipReason="NOT_AUTHORIZED"} として結果に記録するだけで、
+     * 権原が成立しない場合は項目の存否を問わず全明細を {@code skipReason="NOT_AUTHORIZED"}、権原が成立した上で
+     * <b>項目が不在、または受益者が項目のスコープに所属していない明細</b>
+     * （CMP-261202-0850・{@code PaymentItemAccessFacade.bulkCheckout}）は不在と同一の
+     * {@code skipReason="ITEM_NOT_FOUND"} として結果に記録するだけで、
      * <b>Connect への課金起票も member_payments の INSERT も一切行わない</b>
      * （権原検証は起票・外部課金より前に位置する）。</p>
      */

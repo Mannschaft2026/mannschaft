@@ -16,24 +16,27 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
  * 会費項目の購入・取得の入口（CMP-261202-0850 — 会費加入・単発決済の受益者スコープ所属チェック漏れ・P1）。
  *
  * <p>会費・支払い項目の購入は「項目のスコープ（TEAM / ORGANIZATION）に所属する受益者」に限る（fail-closed）。
- * 本クラスは対象 EP の入口で、<b>払い手の権原（{@link PaymentAuthorizationService#authorizePayment}）の後・
- * 課金/起票/二重判定の前</b>に受益者適格（{@link PaymentBeneficiaryEligibilityGate}）を課してから、
- * 既存の {@code @Transactional} サービスへ委譲する。</p>
+ * 本クラスは対象 EP の入口で、<b>払い手の権原（{@link PaymentAuthorizationService#authorizePayment}）→ 項目の存在 →
+ * 受益者適格（{@link PaymentBeneficiaryEligibilityGate}）</b>の順に課してから（いずれも課金/起票/二重判定の前）、
+ * 既存の {@code @Transactional} サービスへ委譲する。権原は項目を参照しない（{@code manualRecordByAdmin=false}）ため
+ * 項目の存否に依存せず、403 から項目の存在を探れない。</p>
  *
  * <h2>対象 EP と本クラスのメソッド</h2>
  * <ul>
  *   <li>{@code POST /payment-items/{id}/subscribe} → {@link #subscribe}</li>
  *   <li>{@code POST /payment-items/{id}/checkout} → {@link #createConnectCheckout}</li>
- *   <li>{@code POST /me/payable-dues/bulk-checkout} → {@link #bulkCheckout}（非適格の項目は skipped {@code NOT_AUTHORIZED}）</li>
+ *   <li>{@code POST /me/payable-dues/bulk-checkout} → {@link #bulkCheckout}（権原欠落は全項目 skipped {@code NOT_AUTHORIZED}、不在・非適格は skipped {@code ITEM_NOT_FOUND}）</li>
  *   <li>{@code GET /payment-items/{id}} → {@link #getPaymentItem}（越境は 404 に畳む）</li>
  * </ul>
  *
@@ -49,8 +52,13 @@ import java.util.Set;
  *
  * <h2>エラー契約（docs/security/01_authorization_baseline.md §3.3.2）</h2>
  * <p>受益者非適格・項目不在はいずれも 404 {@code PAYMENT_ITEM_NOT_FOUND}（PAYMENT_001）で、status・code・message が
- * 完全に一致する。払い手の権原欠落（403 {@code MEMBERSHIP_BILLING_001}）は据え置きで、所属判定より先に評価する
- * （先に所属を判定すると、任意のユーザー ID の所属有無を 403/404 の差で探れてしまう）。</p>
+ * 完全に一致する。払い手の権原欠落（403 {@code MEMBERSHIP_BILLING_001}）は据え置きで、<b>項目の存在確認よりも先</b>に評価する
+ * （項目を先に引くと、権原のない者が 404/403 の差で項目の存在を探れる。所属判定を先に置くと任意のユーザー ID の
+ * 所属有無も探れる）。権原欠落は項目の存否・所属によらず同一の 403 になる。</p>
+ *
+ * <h2>項目の二重取得について</h2>
+ * <p>本クラスで項目を引いたあと、委譲先のサービスも項目を引き直す。Entity はサービス API の境界（D-1）を越えて
+ * 渡せず、委譲先は自前のトランザクションで取得する必要があるため解消しない（読み取り 1 回の重複）。</p>
  */
 @Slf4j
 @Service
@@ -71,6 +79,7 @@ public class PaymentItemAccessFacade {
      *
      * <p>許可条件は、管理者（SYSTEM_ADMIN・当該スコープの ADMIN/DEPUTY_ADMIN）、または
      * 本人が受益者適格、あるいは承認済み保護者として子のいずれかが受益者適格（非所属の保護者が子のために開く）。
+     * 管理者は閲覧できるが、自分が当該スコープの所属者でなければ<b>購入はできない</b>（購入は受益者適格が要件）。
      * それ以外（非所属・他テナント・純 SUPPORTER で会員のみ ON・退会済み）は、項目の不在と完全に同一の
      * 404 {@code PAYMENT_001} に畳む。GET の可否が「加入の資格」と一致するため、加入ページは開けた時点で加入できる。</p>
      *
@@ -121,9 +130,16 @@ public class PaymentItemAccessFacade {
     }
 
     /**
-     * 複数の会費をまとめて決済起票する。受益者がスコープ非所属の項目は、委譲せず skipped
-     * {@code NOT_AUTHORIZED} にする（結果はリクエストの項目順）。存在しない項目は従来どおり委譲先が
-     * {@code ITEM_NOT_FOUND} を返す。各項目の払い手の権原・支払い済み・受領口座の判定は委譲先が行う。
+     * 複数の会費をまとめて決済起票する（結果はリクエストの項目順）。
+     *
+     * <ul>
+     *   <li>払い手の権原（受益者に対するもの・項目に依存しない）が無ければ、項目の存否を問わず<b>全項目</b>
+     *       skipped {@code NOT_AUTHORIZED}。</li>
+     *   <li>権原が成立した上で、項目が不在、または受益者がスコープ非所属の項目は、委譲せず skipped
+     *       {@code ITEM_NOT_FOUND}（<b>不在と非適格は同一</b>・項目の存在オラクルを作らない）。</li>
+     *   <li>適格な項目だけを委譲先へ渡し、返却は {@code paymentItemId} をキーに元の順へ対応づける
+     *       （件数・順序の一致に依存しない）。同じ項目 ID の重複指定は 1 回だけ委譲し、同じ結果を返す。</li>
+     * </ul>
      *
      * @see PayableDuesService#bulkCheckout
      */
@@ -131,16 +147,27 @@ public class PaymentItemAccessFacade {
         Long beneficiaryUserId = request.beneficiaryUserId();
         List<Long> itemIds = request.paymentItemIds();
 
-        Set<Integer> ineligibleIndexes = new HashSet<>();
-        List<Long> delegated = new ArrayList<>();
-        for (int i = 0; i < itemIds.size(); i++) {
-            Long itemId = itemIds.get(i);
+        try {
+            // 権原は項目を参照しない（manualRecordByAdmin=false）。項目 ID は呼び出し規約上の引数にすぎない。
+            paymentAuthorizationService.authorizePayment(payerUserId, beneficiaryUserId, itemIds.get(0), false);
+        } catch (BusinessException e) {
+            log.info("まとめ払い拒否（払い手の権原なし）: payer={}, beneficiary={}", payerUserId, beneficiaryUserId);
+            return new BulkCheckoutResponse(itemIds.stream()
+                    .map(id -> BulkCheckoutResultItem.skipped(id, "NOT_AUTHORIZED"))
+                    .toList());
+        }
+
+        Set<Long> delegated = new LinkedHashSet<>();
+        Set<Long> notFound = new HashSet<>();
+        for (Long itemId : itemIds) {
+            if (delegated.contains(itemId) || notFound.contains(itemId)) {
+                continue;
+            }
             PaymentItemEntity item;
             try {
                 item = paymentItemService.findByIdOrThrow(itemId);
             } catch (BusinessException e) {
-                // 不在は委譲先が ITEM_NOT_FOUND として扱う（従来どおり）。
-                delegated.add(itemId);
+                notFound.add(itemId);
                 continue;
             }
             if (eligibilityGate.isBeneficiaryEligible(beneficiaryUserId, item.getTeamId(), item.getOrganizationId())) {
@@ -148,31 +175,37 @@ public class PaymentItemAccessFacade {
             } else {
                 log.info("まとめ払いスキップ（受益者がスコープ非所属）: payer={}, beneficiary={}, itemId={}",
                         payerUserId, beneficiaryUserId, itemId);
-                ineligibleIndexes.add(i);
+                notFound.add(itemId);
             }
         }
 
-        Iterator<BulkCheckoutResultItem> delegatedResults = delegated.isEmpty()
-                ? List.<BulkCheckoutResultItem>of().iterator()
-                : payableDuesService.bulkCheckout(payerUserId, new BulkCheckoutRequest(beneficiaryUserId, delegated))
-                        .results().iterator();
+        Map<Long, BulkCheckoutResultItem> delegatedResults = new HashMap<>();
+        if (!delegated.isEmpty()) {
+            payableDuesService.bulkCheckout(payerUserId,
+                            new BulkCheckoutRequest(beneficiaryUserId, new ArrayList<>(delegated)))
+                    .results()
+                    .forEach(r -> delegatedResults.put(r.paymentItemId(), r));
+        }
 
         List<BulkCheckoutResultItem> merged = new ArrayList<>(itemIds.size());
-        for (int i = 0; i < itemIds.size(); i++) {
-            merged.add(ineligibleIndexes.contains(i)
-                    ? BulkCheckoutResultItem.skipped(itemIds.get(i), "NOT_AUTHORIZED")
-                    : delegatedResults.next());
+        for (Long itemId : itemIds) {
+            BulkCheckoutResultItem result = notFound.contains(itemId)
+                    ? BulkCheckoutResultItem.skipped(itemId, "ITEM_NOT_FOUND")
+                    : delegatedResults.get(itemId);
+            // 委譲先が結果を返さなかった項目は握りつぶさず ERROR として可視化する。
+            merged.add(result != null ? result : BulkCheckoutResultItem.skipped(itemId, "ERROR"));
         }
         return new BulkCheckoutResponse(merged);
     }
 
     /**
-     * 購入の前提検証: 項目の存在（不在は 404）→ 払い手の権原（無権原は 403）→ 受益者適格（非適格は 404）の順。
-     * 委譲先のサービスも権原検証を再実行する（二重防御・権原はキャッシュしない）。
+     * 購入の前提検証: 払い手の権原（無権原は 403）→ 項目の存在（不在は 404）→ 受益者適格（非適格は 404）の順。
+     * 権原は項目を参照しないため、403 は項目の存否に依存しない。委譲先のサービスも権原検証を再実行する
+     * （二重防御・権原はキャッシュしない）。
      */
     private void requirePurchasable(Long itemId, Long beneficiaryUserId, Long payerUserId) {
-        PaymentItemEntity item = paymentItemService.findByIdOrThrow(itemId);
         paymentAuthorizationService.authorizePayment(payerUserId, beneficiaryUserId, itemId, false);
+        PaymentItemEntity item = paymentItemService.findByIdOrThrow(itemId);
         eligibilityGate.requireBeneficiaryEligible(beneficiaryUserId, item.getTeamId(), item.getOrganizationId());
     }
 }

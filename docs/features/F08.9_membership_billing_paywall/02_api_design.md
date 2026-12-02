@@ -47,7 +47,7 @@ POST /api/v1/payment-items/{itemId}/checkout
 Body: { beneficiaryUserId: number }
 Headers: Idempotency-Key（選択明細ごとに安定したキー）
 ```
-- **まとめ払いの受益者スコープ適格（CMP-261202-0850）**：選択明細のうち、受益者が項目のスコープ非所属のものは起票せず `skipped`（`skipReason=NOT_AUTHORIZED`）として結果に返す（`POST /api/v1/me/payable-dues/bulk-checkout`。結果はリクエストの項目順）。権原失効（払い手の権原欠落）も同じ `NOT_AUTHORIZED`。
+- **まとめ払いの受益者スコープ適格（CMP-261202-0850）**：選択明細のうち、項目が不在、または受益者が項目のスコープ非所属のものは起票せず `skipped`（`skipReason=ITEM_NOT_FOUND`・**不在と非所属は同一**＝項目の存在オラクルを作らない）として結果に返す（`POST /api/v1/me/payable-dues/bulk-checkout`。結果はリクエストの項目順・`paymentItemId` キーで対応づけ）。払い手の権原欠落は項目の存否を問わず**全明細** `skipReason=NOT_AUTHORIZED`（権原は項目に依存しないため）。
 - 「まとめて決済」は **1回の利用者選択・確認フロー**を意味し、Stripe上の単一 PaymentIntent を意味しない。複数受領者へ destination charge で直接着金するため、選択明細ごとに上記個別 checkout を順次起票・confirm する。1つの platform PaymentIntent を後から複数受領者へ振り分ける方式は採用しない。
 - **開始前の明示同意**：確認モーダルで、決済件数・受益者/受領先・明細・合計額に加え、カード明細が複数になる可能性、順次処理であること、途中失敗時は一部だけ成功し得ること、成功済み明細は再課金せず未完了分のみ再試行することを表示する。利用者が同意するまで checkout を1件も起票しない。
 - **各起票直前に再認可**（一覧取得後に権原が失効/支払い済みに変わる可能性があるため）：明細ごとに `authorizePayment(payer, beneficiary, item)` と `existsValidPaidPayment` を**都度評価**する。権原喪失/支払い済みは当該明細だけ失敗として表示し、後続を自動課金しない。

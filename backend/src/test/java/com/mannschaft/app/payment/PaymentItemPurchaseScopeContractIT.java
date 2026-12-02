@@ -131,10 +131,8 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, childMemberOfA, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, orgMember, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, descendantMember, ScopeType.TEAM, descendantTeamId, RoleKind.MEMBER);
-        // 組織配下チーム MEMBER の母集団判定足場（isInOrgDistributionAudience は user_roles(team_id) を見る）。
-        em.createNativeQuery("INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, updated_at) "
-                        + "VALUES (:uid, (SELECT id FROM roles WHERE name = 'MEMBER'), :tid, NULL, NOW(), NOW())")
-                .setParameter("uid", descendantMember).setParameter("tid", descendantTeamId).executeUpdate();
+        // 所属は memberships のみで表現する（V60.010 以降 user_roles に MEMBER/SUPPORTER は存在しない）。
+        // 配下チーム MEMBER の判定（isInOrgDistributionAudience）も memberships を引く。
 
         insertGuardianLink(guardianOfMember, childMemberOfA);
         insertGuardianLink(guardianOfOutsider, childOutsider);
@@ -432,16 +430,17 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
 
         /**
          * 単発 checkout の member_payments 起票は REQUIRES_NEW で<b>テストのロールバック外に確定</b>する。
-         * 後続テストへ残さないよう、本クラスが作った項目の起票を別トランザクションで削除する。
+         * 後続テストへ残さないよう、単発会費項目（checkout 専用）の起票だけを別トランザクションで削除する
+         * （継続課金の起票はテストのトランザクション内で行われロールバックされる。subscribe 系のテストで呼ぶとロック待ちになるため、
+         * checkout・まとめ払いのテストの末尾でだけ呼ぶ）。
          */
-        @org.junit.jupiter.api.AfterEach
         void cleanCommittedPayments() {
             new org.springframework.transaction.support.TransactionTemplate(transactionManager,
                     new org.springframework.transaction.support.DefaultTransactionDefinition(
                             org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW))
                     .executeWithoutResult(tx -> em.createNativeQuery(
-                                    "DELETE FROM member_payments WHERE payment_item_id IN (:ids)")
-                            .setParameter("ids", List.of(oneTimeItemId, recurringItemId, orgItemId))
+                                    "DELETE FROM member_payments WHERE payment_item_id = :itemId")
+                            .setParameter("itemId", oneTimeItemId)
                             .executeUpdate());
         }
 
@@ -456,6 +455,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isCreated());
             em.flush();
             org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+            cleanCommittedPayments();
         }
 
         @Test
@@ -469,6 +469,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isCreated());
             em.flush();
             org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+            cleanCommittedPayments();
         }
 
         @Test
@@ -512,6 +513,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data.results[1].skipReason").value("ITEM_NOT_FOUND"));
             em.flush();
             org.mockito.Mockito.verify(connectChargeService).charge(org.mockito.ArgumentMatchers.any());
+            cleanCommittedPayments();
         }
     }
 
