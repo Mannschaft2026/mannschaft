@@ -245,6 +245,61 @@ describe('CMP-260910-1557 統合予定の日付の手入力', () => {
       wrapper.unmount()
     }
   })
+
+  it.each([
+    ['team', 'teams'],
+    ['organization', 'organizations'],
+  ] as const)('%s の活動同期の確認待ちに無効になった日付は、訂正して再送するまで更新しない', async (scopeType, scopePath) => {
+    scheduleApiMock.getSchedule.mockReset().mockResolvedValue({
+      data: {
+        content: { title: '活動同期付きの予定' },
+        time: { startAt: '2026-09-22T10:00:00+09:00', endAt: '2026-09-22T11:00:00+09:00', allDay: false },
+      },
+    })
+    scheduleApiMock.updateSchedule.mockReset().mockResolvedValue({ data: {} })
+    const response = { data: { expectedScheduleState, activities: [] } }
+    let finishPreview!: (value: typeof response) => void
+    const delayed = new Promise<typeof response>(resolve => { finishPreview = resolve })
+    previewApiMock.mockReset().mockReturnValueOnce(delayed).mockResolvedValue(response)
+    const wrapper = await mountSuspended(ScheduleEventForm, {
+      props: { visible: true, scopeType, scopeId: 's1', scheduleId: 42 },
+      global: { stubs: { Dialog: DialogStub, ScheduleTargetPicker: true, Select: true } },
+    })
+    try {
+      await flushPromises()
+      const startDate = wrapper.get('#schedule-start-date')
+      const save = wrapper.get('[data-testid="schedule-submit"]')
+      await save.trigger('click')
+      expect(previewApiMock).toHaveBeenCalledExactlyOnceWith(
+        `/api/v1/${scopePath}/s1/schedules/42/activity-sync-preview`,
+        expect.objectContaining({
+          body: expect.objectContaining({
+            scheduleUpdate: expect.objectContaining({ startAt: '2026-09-22T10:00:00+09:00' }),
+          }),
+        }),
+      )
+
+      await startDate.setValue('2026/09/31')
+      await startDate.trigger('blur')
+      finishPreview(response)
+      await flushPromises()
+      expect(scheduleApiMock.updateSchedule).not.toHaveBeenCalled()
+      expect(wrapper.emitted('saved')).toBeUndefined()
+      expect(wrapper.get('[role="alert"]').text()).toBe('Enter a valid date.')
+
+      await startDate.setValue('2026/09/23')
+      await save.trigger('click')
+      await flushPromises()
+      expect(previewApiMock).toHaveBeenCalledTimes(2)
+      expect(scheduleApiMock.updateSchedule).toHaveBeenCalledExactlyOnceWith(
+        scopeType, 's1', 42,
+        expect.objectContaining({ startAt: '2026-09-23T10:00:00+09:00' }),
+        undefined,
+      )
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })
 
 describe('ScheduleEventForm: saved イベントのスコープ', () => {

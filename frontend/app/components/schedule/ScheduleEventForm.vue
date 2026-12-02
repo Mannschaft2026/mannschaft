@@ -438,18 +438,22 @@ function validateScheduledInputs(): string | null {
   return null
 }
 
+function hasInvalidDateInput(isPersonal: boolean) {
+  return (
+    basicFields.value?.hasInvalidDateInput?.() ||
+    recurrenceInput.value?.hasInvalidDateInput?.() ||
+    reminderInput.value?.hasInvalidDateInput?.() ||
+    (!isPersonal && scheduledAttachmentInput.value?.hasInvalidDateInput?.())
+  )
+}
+
 async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
   if (isEdit.value && !editLoaded.value) return
   if (!form.value.title.trim()) {
     fieldErrors.value = { title: t('schedule.error_title_required') }
     return
   }
-  if (
-    basicFields.value?.hasInvalidDateInput?.() ||
-    recurrenceInput.value?.hasInvalidDateInput?.() ||
-    reminderInput.value?.hasInvalidDateInput?.() ||
-    (!effectiveScope.value.isPersonal && scheduledAttachmentInput.value?.hasInvalidDateInput?.())
-  ) return
+  if (hasInvalidDateInput(effectiveScope.value.isPersonal)) return
 
   if (!effectiveScope.value.isPersonal && targetValidationError.value) {
     notification.error(targetValidationError.value)
@@ -594,7 +598,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     } else {
       if (isEdit.value && props.scheduleId) {
         const confirmation = await activitySync.confirm(savedScope.scopeType, savedScope.scopeId, props.scheduleId, body, updateScope)
-        if (confirmation === null) return
+        if (confirmation === null || hasInvalidDateInput(savedScope.isPersonal)) return
         await scheduleApi.updateSchedule(savedScope.scopeType, savedScope.scopeId, props.scheduleId, { ...body, syncConfirmation: confirmation }, updateScope)
       } else {
         await scheduleApi.createSchedule(savedScope.scopeType, savedScope.scopeId, body)
