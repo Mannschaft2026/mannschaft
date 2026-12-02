@@ -284,6 +284,7 @@
       "convertFromCandidate": "Pick this date",
       "pickDate": "Choose a date",
       "specifyTime": "Specify a time",
+      "invalidTime": "Enter a valid time.",
       "archive": "Archive",
       "restore": "Restore",
       "revert": "Undo scheduling",

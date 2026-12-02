@@ -284,6 +284,7 @@
       "convertFromCandidate": "この日に決める",
       "pickDate": "日付を選ぶ",
       "specifyTime": "時刻を指定する",
+      "invalidTime": "時刻を正しく入力してください。",
       "archive": "見送る",
       "restore": "もどす",
       "revert": "予定を取り消す",

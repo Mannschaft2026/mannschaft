@@ -110,12 +110,17 @@ function button(wrapper: VueWrapper, label: string) {
   return found
 }
 
-async function openForm(wrapper: VueWrapper) {
+async function openDialog(wrapper: VueWrapper) {
   await button(wrapper, '新規作成').trigger('click')
   await settle()
   const dialog = wrapper.findAllComponents(Dialog).find(candidate => candidate.props('header') === 'シフト表を作成')
   if (!dialog) throw new Error('作成ダイアログがありません')
   expect(dialog.props('visible')).toBe(true)
+  return dialog
+}
+
+async function openForm(wrapper: VueWrapper) {
+  const dialog = await openDialog(wrapper)
   await dialog.findComponent(InputText).setValue('新しいシフト表')
   const dates = dialog.findAllComponents(DatePicker)
   expect(dates).toHaveLength(2)
@@ -138,6 +143,44 @@ beforeEach(() => {
   handleApiError.mockReset()
   listSchedules.mockResolvedValue([])
   createSchedule.mockResolvedValue(schedule(2, '新しいシフト表'))
+})
+
+describe('CMP-260910-1557 シフト表作成の手入力', () => {
+  it.each([
+    ['2026/09/31', false],
+    ['2026/09/31', true],
+    ['2026/09/', true],
+  ])('無効または途中の入力 %s では保存しない（離脱: %s）', async (typed, blur) => {
+    const wrapper = await mountPage()
+    const dialog = await openForm(wrapper)
+    const field = dialog.findAllComponents(DatePicker)[1]!.get('input')
+    await field.trigger('focus')
+    await field.setValue(typed)
+    if (blur) await field.trigger('blur')
+    await nextTick()
+    expect(field.element.value).toBe(typed)
+    await button(dialog, '作成').trigger('click')
+    await settle()
+
+    expect(createSchedule).not.toHaveBeenCalled()
+    const alert = field.element.closest('[role="dialog"]')?.querySelector('[role="alert"]')
+    expect(alert?.textContent?.trim()).toBe('shift.index.formDateInvalid')
+    expect(dialog.props('visible')).toBe(true)
+  })
+
+  it('無効な必須日付を残してキャンセルしたとき、再表示で以前の日付を保存しない', async () => {
+    const wrapper = await mountPage()
+    const dialog = await openForm(wrapper)
+    await dialog.findAllComponents(DatePicker)[1]!.get('input').setValue('2026/09/')
+    await button(dialog, 'キャンセル').trigger('click')
+    await settle()
+
+    const reopened = await openDialog(wrapper)
+    const field = reopened.findAllComponents(DatePicker)[1]!.get('input')
+    expect(field.element.value).toBe('')
+    await button(reopened, '作成').trigger('click')
+    expect(createSchedule).not.toHaveBeenCalled()
+  })
 })
 
 describe('CMP-260910-1600 作成後の実一覧更新', () => {

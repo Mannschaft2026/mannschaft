@@ -284,6 +284,7 @@
       "convertFromCandidate": "定在这一天",
       "pickDate": "选择日期",
       "specifyTime": "指定时间",
+      "invalidTime": "请输入有效的时间。",
       "archive": "搁置",
       "restore": "恢复",
       "revert": "撤销日程",

@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import ShiftScheduleList from '~/components/shift/ShiftScheduleList.vue'
+import {
+  isAcceptedDatePickerManualInput,
+  keepInvalidDatePickerText,
+} from '~/utils/primevueDatePickerManualInput'
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
@@ -90,9 +94,22 @@ const createForm = ref({
   periodEnd: null as Date | null,
 })
 const creating = ref(false)
+const periodStartInvalid = ref(false)
+const periodEndInvalid = ref(false)
+
+watch(showCreateDialog, (visible) => {
+  if (visible) return
+
+  if (periodStartInvalid.value) createForm.value.periodStart = null
+  if (periodEndInvalid.value) createForm.value.periodEnd = null
+  periodStartInvalid.value = false
+  periodEndInvalid.value = false
+})
 
 async function createSchedule() {
   if (
+    periodStartInvalid.value ||
+    periodEndInvalid.value ||
     !createForm.value.title.trim() ||
     !createForm.value.periodStart ||
     !createForm.value.periodEnd ||
@@ -233,7 +250,14 @@ onMounted(() => {
                   date-format="yy/mm/dd"
                   class="w-full"
                   show-icon
+                  :invalid="periodStartInvalid"
+                  @update:model-value="periodStartInvalid = false"
+                  @input="periodStartInvalid = !isAcceptedDatePickerManualInput($event)"
+                  @blur="keepInvalidDatePickerText($event, periodStartInvalid)"
                 />
+                <small v-if="periodStartInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
+                  t('shift.index.formDateInvalid')
+                }}</small>
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">終了日</label>
@@ -242,7 +266,14 @@ onMounted(() => {
                   date-format="yy/mm/dd"
                   class="w-full"
                   show-icon
+                  :invalid="periodEndInvalid"
+                  @update:model-value="periodEndInvalid = false"
+                  @input="periodEndInvalid = !isAcceptedDatePickerManualInput($event)"
+                  @blur="keepInvalidDatePickerText($event, periodEndInvalid)"
                 />
+                <small v-if="periodEndInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
+                  t('shift.index.formDateInvalid')
+                }}</small>
               </div>
             </div>
           </div>
