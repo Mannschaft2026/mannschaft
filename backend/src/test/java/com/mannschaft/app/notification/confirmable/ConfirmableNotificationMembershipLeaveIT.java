@@ -45,6 +45,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,6 +67,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       インボックスの確認必須の行（CONFIRMABLE）とベルの通知の行（NOTIFICATION）の両方が消える。
  *       ほかの受信者の行・通知の行は触らない。親の未確認数は脱退者の分だけ減る。</li>
  *   <li>AC1-12: 脱退の後に同じスコープへ送った確認通知は、脱退者には届かない（配信時の宛先展開が所属で絞る）。</li>
+ *   <li>上位の組織スコープ（マスター裁定「抜けたら消える」）: 組織の配下のチームにだけいる人がそのチームを抜けると、
+ *       上位の組織宛ての確認通知も見えなくなる (a)(c)。配下の別のチームに残っていれば見え続ける (b)。抜けた後に
+ *       上位の組織宛てで送った確認通知は届かない (d)。</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = true)
@@ -373,8 +377,201 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 上位の組織スコープの確認通知（マスター裁定「抜けたら消える」）
+    // 構成: 組織 root の配下に組織 child、child にチームが ACTIVE 所属。確認通知は root 宛て（ORGANIZATION(root) ターゲット）。
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("(a) 組織の配下のチームにだけいる人がそのチームを抜けると、上位の組織宛ての ACTIVE の通知は 404・両方の行が消え・未確認数が減る")
+    void 配下チームだけの人がチームを抜けると上位組織の通知が消える() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long leaver = insertUser("upper-leave");
+        Long stayer = insertUser("upper-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+        });
+        Delivered d = tx.execute(s -> deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, leaver, stayer));
+
+        MvcResult before = perform(leaver, get(BASE + d.parentId()));
+        assertThat(before.getResponse().getStatus()).as("脱退前は配下チーム経由で読める: " + body(before)).isEqualTo(200);
+        assertThat(inboxRefs(leaver)).contains(
+                new InboxItemRef(InboxSourceType.CONFIRMABLE, d.leaverRecipientId()),
+                new InboxItemRef(InboxSourceType.NOTIFICATION, d.leaverRowId()));
+
+        assertThat(membershipService.leaveByUserAndScope(
+                leaver, Kind.TEAM.membershipScope, teamId, LeaveReason.SELF, null)).isTrue();
+
+        MvcResult missing = perform(leaver, get(BASE + MISSING_ID));
+        MvcResult after = perform(leaver, get(BASE + d.parentId()));
+        assertThat(after.getResponse().getStatus()).as(body(after)).isEqualTo(404);
+        assertThat(json(after).path("error").path("code").asText())
+                .isEqualTo(json(missing).path("error").path("code").asText());
+        assertThat(json(after).path("error").path("message").asText())
+                .isEqualTo(json(missing).path("error").path("message").asText());
+        MvcResult confirm = perform(leaver, post(BASE + d.parentId() + "/confirm"));
+        assertThat(confirm.getResponse().getStatus()).as(body(confirm)).isEqualTo(404);
+
+        assertThat(inboxRefs(leaver)).doesNotContain(
+                new InboxItemRef(InboxSourceType.CONFIRMABLE, d.leaverRecipientId()),
+                new InboxItemRef(InboxSourceType.NOTIFICATION, d.leaverRowId()));
+        assertThat(countRows(d.leaverRowId())).as("ベルの通知の行は消える").isZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT unconfirmed_count FROM confirmable_notifications WHERE id = ?", Integer.class, d.parentId()))
+                .as("親の未確認数は脱退者の分だけ減る").isEqualTo(1);
+
+        // 組織に直接いる人には影響しない。
+        assertThat(countRows(d.stayerRowId())).isEqualTo(1);
+        MvcResult stayerView = perform(stayer, get(BASE + d.parentId()));
+        assertThat(stayerView.getResponse().getStatus()).as(body(stayerView)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("(b) 配下のチームを2つ掛け持ちしている人が1つだけ抜けても、上位の組織宛ての通知は 200 のまま")
+    void 配下チームを掛け持ちする人が1つ抜けても上位組織の通知は残る() throws Exception {
+        Tree tree = insertTree(2);
+        Long user = insertUser("upper-two-teams");
+        Long other = insertUser("upper-two-teams-other");
+        tx.executeWithoutResult(s -> {
+            for (Long teamId : tree.teams()) {
+                MembershipTestHelper.insertMembership(em, user, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            }
+            MembershipTestHelper.insertMembership(em, other, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+        });
+        Delivered d = tx.execute(s -> deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, user, other));
+
+        assertThat(membershipService.leaveByUserAndScope(
+                user, Kind.TEAM.membershipScope, tree.teams().get(0), LeaveReason.SELF, null)).isTrue();
+
+        MvcResult view = perform(user, get(BASE + d.parentId()));
+        assertThat(view.getResponse().getStatus()).as("別のチーム経由でまだ宛先: " + body(view)).isEqualTo(200);
+        assertThat(inboxRefs(user)).contains(
+                new InboxItemRef(InboxSourceType.CONFIRMABLE, d.leaverRecipientId()),
+                new InboxItemRef(InboxSourceType.NOTIFICATION, d.leaverRowId()));
+        assertThat(jdbc.queryForObject(
+                "SELECT unconfirmed_count FROM confirmable_notifications WHERE id = ?", Integer.class, d.parentId()))
+                .isEqualTo(2);
+        MvcResult confirm = perform(user, post(BASE + d.parentId() + "/confirm"));
+        assertThat(confirm.getResponse().getStatus()).as("確認できる: " + body(confirm)).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("(c) 上位の組織宛ての通知が取り消された後に、配下のチームにだけいる人がそのチームを抜けると、詳細 API が 404")
+    void 取り消し後に配下チームを抜けると上位組織の通知は404() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long leaver = insertUser("upper-cancel-leave");
+        Long stayer = insertUser("upper-cancel-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+        });
+        Delivered d = tx.execute(s ->
+                deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.CANCELLED, leaver, stayer));
+        ageRecipients(List.of(d.parentId()), 2);
+
+        MvcResult before = perform(leaver, get(BASE + d.parentId()));
+        assertThat(before.getResponse().getStatus()).as("脱退前は 200: " + body(before)).isEqualTo(200);
+
+        assertThat(membershipService.leaveByUserAndScope(
+                leaver, Kind.TEAM.membershipScope, teamId, LeaveReason.SELF, null)).isTrue();
+
+        MvcResult missing = perform(leaver, get(BASE + MISSING_ID));
+        MvcResult after = perform(leaver, get(BASE + d.parentId()));
+        assertThat(after.getResponse().getStatus()).as(body(after)).isEqualTo(404);
+        assertThat(json(after).path("error").path("code").asText())
+                .isEqualTo(json(missing).path("error").path("code").asText());
+        assertThat(countRows(d.leaverRowId())).as("取り消し済みでもベルの通知の行は消える").isZero();
+        // 取り消し済みの親の記録（受信者行）は書き換えない。
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM confirmable_notification_recipients "
+                        + "WHERE confirmable_notification_id = ? AND user_id = ? AND excluded_at IS NULL",
+                Integer.class, d.parentId(), leaver)).isEqualTo(1);
+        MvcResult stayerView = perform(stayer, get(BASE + d.parentId()));
+        assertThat(stayerView.getResponse().getStatus()).as(body(stayerView)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("(d) 配下のチームを抜けた後に上位の組織宛てで送った通知は、その人には届かない")
+    void 配下チームを抜けた後の上位組織の配信は届かない() {
+        Tree tree = insertTree(2);
+        Long leaver = insertUser("upper-send-leave");
+        Long stayer = insertUser("upper-send-stay");
+        Long sender = insertUser("upper-send-sender");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, tree.teams().get(0),
+                    RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.TEAM.membershipScope, tree.teams().get(1),
+                    RoleKind.MEMBER);
+        });
+        Long beforeLeave = tx.execute(s -> orgWideParent(tree.rootOrg(), sender));
+        assertThat(fanout(beforeLeave)).as("脱退前は配下チーム経由で届く").contains(leaver, stayer);
+
+        assertThat(membershipService.leaveByUserAndScope(
+                leaver, Kind.TEAM.membershipScope, tree.teams().get(0), LeaveReason.SELF, null)).isTrue();
+
+        Long afterLeave = tx.execute(s -> orgWideParent(tree.rootOrg(), sender));
+        List<Long> recipients = fanout(afterLeave);
+        assertThat(recipients).as("残る人には届く").contains(stayer);
+        assertThat(recipients).as("抜けた人には届かない").doesNotContain(leaver);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    /** 組織 root の配下に組織 child、child に ACTIVE 所属するチーム群。 */
+    private record Tree(Long rootOrg, Long childOrg, List<Long> teams) {
+    }
+
+    private Tree insertTree(int teamCount) {
+        Long root = insertScope(Kind.ORG);
+        Long child = insertScope(Kind.ORG);
+        jdbc.update("UPDATE organizations SET parent_organization_id = ? WHERE id = ?", root, child);
+        List<Long> teams = new ArrayList<>();
+        for (int i = 0; i < teamCount; i++) {
+            Long team = insertScope(Kind.TEAM);
+            jdbc.update("INSERT INTO team_org_memberships (team_id, organization_id, status, invited_at, created_at) "
+                    + "VALUES (?, ?, 'ACTIVE', NOW(), NOW())", team, child);
+            teams.add(team);
+        }
+        return new Tree(root, child, List.copyOf(teams));
+    }
+
+    /** 組織 root 宛て（ORGANIZATION(root) ターゲット）の ACTIVE の親とターゲットを置く。 */
+    private Long orgWideParent(Long rootOrg, Long sender) {
+        ConfirmableNotificationEntity parent = notificationRepository.save(parent(Kind.ORG, rootOrg, sender));
+        targetRepository.save(ConfirmableNotificationTargetEntity.builder()
+                .confirmableNotificationId(parent.getId())
+                .targetType(ConfirmableTargetType.ORGANIZATION)
+                .targetId(rootOrg)
+                .build());
+        return parent.getId();
+    }
+
+    /** 組織 root 宛ての親（指定状態）・ターゲット・2 人分の受信者行とベルの通知の行を置く。 */
+    private Delivered deliverOrgWide(Long rootOrg, ConfirmableNotificationStatus status, Long leaver, Long stayer) {
+        ConfirmableNotificationEntity parent = notificationRepository.save(
+                parent(Kind.ORG, rootOrg, null).toBuilder().status(status).build());
+        targetRepository.save(ConfirmableNotificationTargetEntity.builder()
+                .confirmableNotificationId(parent.getId())
+                .targetType(ConfirmableTargetType.ORGANIZATION)
+                .targetId(rootOrg)
+                .build());
+        ConfirmableNotificationRecipientEntity leaverRecipient = recipient(parent, leaver);
+        recipient(parent, stayer);
+        Long leaverRow = bellRow(Kind.ORG, rootOrg, leaver, parent.getId());
+        Long stayerRow = bellRow(Kind.ORG, rootOrg, stayer, parent.getId());
+        return new Delivered(parent.getId(), leaverRecipient.getId(), leaverRow, stayerRow);
+    }
+
+    private List<Long> fanout(Long parentId) {
+        return recipientSource.nextPage(
+                        new FanoutPageRequest(String.valueOf(parentId), 0L, 1_000, false, 0, 1)).stream()
+                .map(FanoutRecipient::userId)
+                .toList();
+    }
 
     private List<InboxItemRef> inboxRefs(Long user) {
         return inboxAggregationService.getInbox(user, "ALL", null, null, null, 0, 50).items().stream()

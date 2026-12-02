@@ -577,6 +577,36 @@ public class MembershipService {
     }
 
     /**
+     * CMP-261002-1602: 指定ユーザーが、指定の瞬間以降に脱退したスコープ（TEAM / ORGANIZATION）を返す。
+     *
+     * <p>確認通知の受信者本人向けの取得・確認（notification ドメイン）が、「受信者行が届いた後に、その確認通知の宛先の
+     * 経路だったスコープを抜けたか」を判定するために使う。{@code since} が null なら脱退履歴のすべて。{@code left_at} は
+     * サーバの壁時計（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）なので、その壁時計へ直して比べる（同じ秒は「以降」に含む。
+     * {@link #findLastLeftAt} を使う判定の「届いた時刻が脱退時刻以前なら隠す」と同じ向き）。Entity を漏らさない。</p>
+     *
+     * @param userId 対象ユーザー ID
+     * @param since  この瞬間以降の脱退だけを返す（null なら全履歴）
+     * @return 脱退したスコープ（重複なし）
+     */
+    public List<LeftScope> findScopesLeftSince(Long userId, Instant since) {
+        LocalDateTime from = since == null
+                ? LocalDateTime.of(1970, 1, 1, 0, 0)
+                : LocalDateTime.ofInstant(since, UserZoneLocalDateTimeParser.SERVER_ZONE);
+        return membershipRepository.findScopesLeftSince(userId, from).stream()
+                .map(row -> new LeftScope((ScopeType) row[0], (Long) row[1]))
+                .toList();
+    }
+
+    /**
+     * 脱退したスコープ（{@link #findScopesLeftSince} の結果）。
+     *
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     */
+    public record LeftScope(ScopeType scopeType, Long scopeId) {
+    }
+
+    /**
      * 指定スコープのアクティブなサポーター（{@code role_kind = SUPPORTER} かつ {@code left_at IS NULL}）の人数を返す。
      *
      * <p>CMP-261004-1942: 組織詳細のヘッダ表示（{@code social.supporterCount}）用の集計窓口。

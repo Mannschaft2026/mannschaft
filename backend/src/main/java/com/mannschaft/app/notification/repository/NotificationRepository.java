@@ -66,7 +66,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      * @return 既読にした件数
      */
     @Modifying
-    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP"
+    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = function('UTC_TIMESTAMP')"
             + " WHERE n.userId = :userId AND n.sourceType = :sourceType AND n.sourceId = :sourceId"
             + " AND n.notificationType IN :notificationTypes AND n.isRead = false")
     int markAsReadByUserIdAndSource(
@@ -88,7 +88,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      * @return 既読にした件数
      */
     @Modifying
-    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP"
+    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = function('UTC_TIMESTAMP')"
             + " WHERE n.sourceType = :sourceType AND n.sourceId = :sourceId"
             + " AND n.notificationType IN :notificationTypes AND n.isRead = false")
     int markAsReadBySource(

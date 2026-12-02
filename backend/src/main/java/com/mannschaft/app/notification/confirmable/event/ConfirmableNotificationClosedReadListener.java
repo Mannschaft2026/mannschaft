@@ -1,5 +1,7 @@
 package com.mannschaft.app.notification.confirmable.event;
 
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationLinks;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,8 @@ public class ConfirmableNotificationClosedReadListener {
      *
      * @param event 確認通知が閉じたイベント
      */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。取り消し・期限切れと同じトランザクションで同期に走る既読化で、止めるともう確認できない確認通知のベルの通知が未読のまま残り、イベントは再生されない")
     @EventListener
     public void onClosed(ConfirmableNotificationClosedEvent event) {
         int read = notificationRepository.markAsReadBySource(
