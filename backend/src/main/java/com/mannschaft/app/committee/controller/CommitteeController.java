@@ -13,7 +13,7 @@ import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
 import com.mannschaft.app.committee.entity.CommitteeRole;
 import com.mannschaft.app.committee.entity.CommitteeStatus;
 import com.mannschaft.app.committee.service.CommitteeService;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
@@ -51,7 +51,7 @@ public class CommitteeController {
 
     private final CommitteeService committeeService;
     private final NameResolverService nameResolverService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // 委員会 CRUD
@@ -210,10 +210,11 @@ public class CommitteeController {
     /**
      * 書込みの前に、親組織に在籍していることを確認する（TX の外）。
      * 組織を離れた委員長・副委員長に、書込みも全項目の応答も許さない（詳細・一覧の閲覧と同じ規則）。
+     * 応答に委員会の全項目を返すため、中身を返さない書き込み用ではなく読み取り系の共通の門を使う（F00 §20.5.1）。
      */
     private void requireParentOrgMembership(Long committeeId, Long currentUserId) {
         Long organizationId = committeeService.getOrganizationId(committeeId);
-        accessControlService.checkMembership(currentUserId, organizationId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, organizationId, "ORGANIZATION");
     }
 
     /**

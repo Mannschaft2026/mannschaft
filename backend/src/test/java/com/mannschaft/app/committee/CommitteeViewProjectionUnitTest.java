@@ -14,8 +14,8 @@ import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
 import com.mannschaft.app.committee.repository.CommitteeRepository;
 import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.committee.dto.CommitteeViewLevel;
 import org.junit.jupiter.api.AfterEach;
@@ -58,7 +58,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -104,6 +103,8 @@ class CommitteeViewProjectionUnitTest {
         provided.put(CommitteeRepository.class, committeeRepository);
         provided.put(CommitteeMemberRepository.class, committeeMemberRepository);
         provided.put(AccessControlService.class, accessControlService);
+        provided.put(ScopeContentAccessGate.class, new ScopeContentAccessGate(
+                accessControlService, Mockito.mock(MembersOnlyTeamQuery.class)));
         CommitteeService service = construct(CommitteeService.class, provided);
         provided.put(CommitteeService.class, service);
         CommitteeController controller = construct(CommitteeController.class, provided);
@@ -270,8 +271,8 @@ class CommitteeViewProjectionUnitTest {
     void 親組織に在籍しない委員長のPATCHは403で何も保存しない() throws Exception {
         committee(COMMITTEE_ID, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
         activeMember(COMMITTEE_ID);
-        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
-                .checkMembership(eq(ACTIVE_MEMBER), eq(ORG_ID), anyString());
+        // 親組織の中身の門（ScopeContentAccessGate）は isMember を見る。組織を離れた委員長は偽
+        when(accessControlService.isMember(eq(ACTIVE_MEMBER), eq(ORG_ID), anyString())).thenReturn(false);
 
         login(ACTIVE_MEMBER);
         MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/committees/{id}", COMMITTEE_ID)
