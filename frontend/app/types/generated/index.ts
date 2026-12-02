@@ -67184,6 +67184,7 @@ export interface components {
         PublicFileLinkResponse: {
             contentType?: string;
             description?: string;
+            /** @description このリンクでダウンロードできないか。リンクが閲覧専用（downloadAllowed=false）またはファイル/フォルダがダウンロード禁止なら true（download-url が 403 になる条件と一致） */
             downloadDisabled?: boolean;
             /** Format: int64 */
             fileSize?: number;
