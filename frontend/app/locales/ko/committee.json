@@ -27,7 +27,9 @@
       "start_date": "시작일",
       "end_date": "종료일",
       "member_count": "멤버 수",
-      "chair": "위원장"
+      "chair": "위원장",
+      "status": "상태",
+      "period": "활동 기간"
     },
     "visibility": {
       "HIDDEN": "비공개",
@@ -44,7 +46,8 @@
       "archive": "아카이브",
       "leave": "위원회 탈퇴",
       "remove_member": "멤버 해임",
-      "remove_member_confirm": "{name}을(를) 해임하시겠습니까？"
+      "remove_member_confirm": "{name}을(를) 해임하시겠습니까？",
+      "edit": "위원회 정보 편집"
     },
     "distributions": {
       "title": "전달 이력",
@@ -108,6 +111,15 @@
       "ELECTION": "선거",
       "PROJECT": "프로젝트",
       "OTHER": "기타"
+    },
+    "disclose": {
+      "title": "조직 구성원에게 보여 줄 항목",
+      "hint": "위원회 이름은 항상 보입니다. 다른 항목은 선택한 것만 위원이 아닌 조직 구성원에게 보입니다.",
+      "status": "상태",
+      "period": "활동 기간",
+      "purpose_tag": "목적 태그",
+      "description": "설명",
+      "always_on": "이 공개 설정에서는 목적 태그와 설명이 항상 보입니다."
     }
   }
 }

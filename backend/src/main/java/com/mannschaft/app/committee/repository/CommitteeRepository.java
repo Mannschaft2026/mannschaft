@@ -30,13 +30,17 @@ public interface CommitteeRepository extends JpaRepository<CommitteeEntity, Long
 
     /**
      * 組織の非管理者に可視な委員会だけを、ページング前に抽出する。
+     * HIDDEN と草案（DRAFT / CANCELLED_DRAFT）は、本人が現役委員のときだけ含める（非委員には存在を見せない）。
      * 現役本人の所属をEXISTSで照合し、履歴や重複所属があっても委員会行と総件数を増やさない。
      */
     @Query(value = """
             SELECT c FROM CommitteeEntity c
             WHERE c.organizationId = :organizationId
               AND (:status IS NULL OR c.status = :status)
-              AND (c.visibilityToOrg <> :hidden OR EXISTS (
+              AND ((c.visibilityToOrg <> :hidden
+                    AND c.status NOT IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
+                                         com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT))
+                   OR EXISTS (
                   SELECT m.id FROM CommitteeMemberEntity m
                   WHERE m.committeeId = c.id
                     AND m.userId = :userId
@@ -46,7 +50,10 @@ public interface CommitteeRepository extends JpaRepository<CommitteeEntity, Long
             SELECT COUNT(c) FROM CommitteeEntity c
             WHERE c.organizationId = :organizationId
               AND (:status IS NULL OR c.status = :status)
-              AND (c.visibilityToOrg <> :hidden OR EXISTS (
+              AND ((c.visibilityToOrg <> :hidden
+                    AND c.status NOT IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
+                                         com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT))
+                   OR EXISTS (
                   SELECT m.id FROM CommitteeMemberEntity m
                   WHERE m.committeeId = c.id
                     AND m.userId = :userId

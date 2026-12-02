@@ -1,17 +1,22 @@
 package com.mannschaft.app.committee.controller;
 
 import com.mannschaft.app.committee.dto.CommitteeCreateRequest;
+import com.mannschaft.app.committee.dto.CommitteeDetailView;
+import com.mannschaft.app.committee.dto.CommitteeLimitedResponse;
+import com.mannschaft.app.committee.dto.CommitteeListItem;
 import com.mannschaft.app.committee.dto.CommitteeMemberResponse;
 import com.mannschaft.app.committee.dto.CommitteeResponse;
 import com.mannschaft.app.committee.dto.CommitteeSummaryResponse;
 import com.mannschaft.app.committee.dto.CommitteeStatusTransitionRequest;
 import com.mannschaft.app.committee.dto.CommitteeUpdateRequest;
+import com.mannschaft.app.committee.dto.CommitteeViewLevel;
 import com.mannschaft.app.committee.dto.UpdateMemberRoleRequest;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
 import com.mannschaft.app.committee.entity.CommitteeRole;
 import com.mannschaft.app.committee.entity.CommitteeStatus;
 import com.mannschaft.app.committee.service.CommitteeService;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
@@ -49,6 +54,7 @@ public class CommitteeController {
 
     private final CommitteeService committeeService;
     private final NameResolverService nameResolverService;
+    private final AccessControlService accessControlService;
 
     // ========================================
     // 委員会 CRUD
@@ -58,21 +64,29 @@ public class CommitteeController {
      * 組織の委員会一覧を取得する。
      */
     @GetMapping("/organizations/{orgId}/committees")
-    @Operation(summary = "委員会一覧取得")
-    public ApiResponse<Page<CommitteeSummaryResponse>> listCommittees(
+    @Operation(summary = "委員会一覧取得",
+            description = "現役委員・組織 ADMIN/DEPUTY_ADMIN の行は全項目（viewLevel=FULL）、"
+                    + "それ以外の組織メンバーの行は名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）。")
+    public ApiResponse<Page<CommitteeListItem>> listCommittees(
             @PathVariable Long orgId,
             @RequestParam(required = false) CommitteeStatus status,
             Pageable pageable) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        // 組織への在籍確認と可視集合の絞り込み（HIDDEN・草案）はサービス側で行う
         Page<CommitteeEntity> committees = committeeService.listCommittees(orgId, status, currentUserId, pageable);
+        boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, orgId, "ORGANIZATION");
 
-        Page<CommitteeSummaryResponse> response = committees.map(c -> {
-            CommitteeRole myRole = committeeService.getCommitteeRole(c.getId(), currentUserId);
-            // メンバーのみカウントを取得（非メンバーには null を返す）
-            Integer memberCount = myRole != null
-                    ? committeeService.getMemberCount(c.getId())
-                    : null;
-            return CommitteeSummaryResponse.builder()
+        // ロールと人数はページ内の委員会についてまとめて取得する（委員会ごとに問い合わせない）
+        List<Long> ids = committees.getContent().stream().map(CommitteeEntity::getId).toList();
+        Map<Long, CommitteeRole> roles = committeeService.findActiveRoles(currentUserId, ids);
+        Map<Long, Integer> memberCounts = committeeService.countActiveMembers(roles.keySet());
+
+        Page<CommitteeListItem> response = committees.map(c -> {
+            CommitteeRole myRole = roles.get(c.getId());
+            if (CommitteeViewLevel.resolve(isAdmin, myRole) == CommitteeViewLevel.LIMITED) {
+                return (CommitteeListItem) CommitteeLimitedResponse.of(c);
+            }
+            return (CommitteeListItem) CommitteeSummaryResponse.builder()
                     .id(c.getId())
                     .name(c.getName())
                     .status(c.getStatus())
@@ -80,7 +94,8 @@ public class CommitteeController {
                     .purposeTag(c.getPurposeTag())
                     .startDate(c.getStartDate())
                     .endDate(c.getEndDate())
-                    .memberCount(memberCount)
+                    // 人数は現役委員にだけ見せる（委員でない管理者の行は null）
+                    .memberCount(myRole != null ? memberCounts.getOrDefault(c.getId(), 0) : null)
                     .myRole(myRole)
                     .createdAt(c.getCreatedAt())
                     .build();
@@ -112,17 +127,12 @@ public class CommitteeController {
      * 委員会詳細を取得する。
      */
     @GetMapping("/committees/{committeeId}")
-    @Operation(summary = "委員会詳細取得")
-    public ApiResponse<CommitteeResponse> getCommittee(@PathVariable Long committeeId) {
+    @Operation(summary = "委員会詳細取得",
+            description = "現役委員・組織 ADMIN/DEPUTY_ADMIN には全項目（viewLevel=FULL）、"
+                    + "それ以外の組織メンバーには名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）を返す。")
+    public ApiResponse<CommitteeDetailView> getCommittee(@PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        CommitteeEntity committee = committeeService.getCommittee(committeeId, currentUserId);
-
-        CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
-        CommitteeResponse response = CommitteeResponse.of(committee).toBuilder()
-                .myRole(myRole)
-                .build();
-
-        return ApiResponse.of(response);
+        return ApiResponse.of(committeeService.getCommittee(committeeId, currentUserId));
     }
 
     /**

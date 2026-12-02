@@ -27,7 +27,9 @@
       "start_date": "开始日期",
       "end_date": "结束日期",
       "member_count": "成员数量",
-      "chair": "委员长"
+      "chair": "委员长",
+      "status": "状态",
+      "period": "活动期间"
     },
     "visibility": {
       "HIDDEN": "隐藏",
@@ -44,7 +46,8 @@
       "archive": "归档",
       "leave": "离开委员会",
       "remove_member": "移除成员",
-      "remove_member_confirm": "解除{name}的委员职务？"
+      "remove_member_confirm": "解除{name}的委员职务？",
+      "edit": "编辑委员会信息"
     },
     "distributions": {
       "title": "传达记录",
@@ -108,6 +111,15 @@
       "ELECTION": "选举",
       "PROJECT": "项目",
       "OTHER": "其他"
+    },
+    "disclose": {
+      "title": "向组织成员显示的内容",
+      "hint": "委员会名称始终可见。其他项目仅在您选择后，才会向非委员的组织成员显示。",
+      "status": "状态",
+      "period": "活动期间",
+      "purpose_tag": "目的标签",
+      "description": "说明",
+      "always_on": "在此公开设置下，目的标签和说明始终可见。"
     }
   }
 }

@@ -27,7 +27,9 @@
       "start_date": "Startdatum",
       "end_date": "Enddatum",
       "member_count": "Mitglieder",
-      "chair": "Vorsitz"
+      "chair": "Vorsitz",
+      "status": "Status",
+      "period": "Aktivitätszeitraum"
     },
     "visibility": {
       "HIDDEN": "Versteckt",
@@ -44,7 +46,8 @@
       "archive": "Archivieren",
       "leave": "Komitee verlassen",
       "remove_member": "Mitglied entfernen",
-      "remove_member_confirm": "{name} aus dem Komitee entfernen?"
+      "remove_member_confirm": "{name} aus dem Komitee entfernen?",
+      "edit": "Ausschussdaten bearbeiten"
     },
     "distributions": {
       "title": "Verteilungshistorie",
@@ -108,6 +111,15 @@
       "ELECTION": "Wahl",
       "PROJECT": "Projekt",
       "OTHER": "Sonstiges"
+    },
+    "disclose": {
+      "title": "Für Organisationsmitglieder sichtbare Angaben",
+      "hint": "Der Name des Ausschusses ist immer sichtbar. Die übrigen Angaben sehen Organisationsmitglieder außerhalb des Ausschusses nur, wenn Sie sie auswählen.",
+      "status": "Status",
+      "period": "Aktivitätszeitraum",
+      "purpose_tag": "Zweck-Tag",
+      "description": "Beschreibung",
+      "always_on": "Bei dieser Sichtbarkeitseinstellung sind Zweck-Tag und Beschreibung immer sichtbar."
     }
   }
 }

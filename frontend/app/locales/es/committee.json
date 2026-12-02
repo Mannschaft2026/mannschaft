@@ -27,7 +27,9 @@
       "start_date": "Fecha de inicio",
       "end_date": "Fecha de fin",
       "member_count": "Miembros",
-      "chair": "Presidente/a"
+      "chair": "Presidente/a",
+      "status": "Estado",
+      "period": "Periodo de actividad"
     },
     "visibility": {
       "HIDDEN": "Oculto",
@@ -44,7 +46,8 @@
       "archive": "Archivar",
       "leave": "Abandonar el comité",
       "remove_member": "Remover miembro",
-      "remove_member_confirm": "¿Destituir a {name} del comité?"
+      "remove_member_confirm": "¿Destituir a {name} del comité?",
+      "edit": "Editar los datos del comité"
     },
     "distributions": {
       "title": "Historial de distribución",
@@ -108,6 +111,15 @@
       "ELECTION": "Elección",
       "PROJECT": "Proyecto",
       "OTHER": "Otro"
+    },
+    "disclose": {
+      "title": "Datos visibles para los miembros de la organización",
+      "hint": "El nombre del comité siempre es visible. Los demás datos solo se muestran a los miembros de la organización ajenos al comité si los seleccionas.",
+      "status": "Estado",
+      "period": "Periodo de actividad",
+      "purpose_tag": "Etiqueta de propósito",
+      "description": "Descripción",
+      "always_on": "Con esta configuración de visibilidad, la etiqueta de propósito y la descripción siempre se muestran."
     }
   }
 }
