@@ -58,19 +58,53 @@ const termEndsOnFormatted = computed<string | null>(() => {
   return formatLocalDateOnly(d, locale.value)
 })
 
+/** 項目取得中フラグ。取得が終わるまで受益者選択・子一覧取得を始めない。 */
+const itemLoading = ref(false)
 /**
- * 支払い項目を取得する（TERM 型の有効期間表示に使用）。
- * Issue #2657 で BE エンドポイント（GET /api/v1/payment-items/{itemId}）を実装済み。
- * 取得失敗時（権限なし・削除済み等）は加入フロー自体を止めず、UI 上は期間表示のみ省略する。
- * 症状を隠さない原則：エラー時は WARN でログに出す（ユーザー向けエラー表示はしない）。
+ * 加入フローを止めるか（項目を取得できない＝加入対象外）。
+ * 項目の取得可否は加入資格と一致する（BE は受益者スコープ所属を fail-closed で検証し、
+ * 非適格・不在はどちらも 404 PAYMENT_001 で応答する。保護者が所属の子のために開く場合は取得できる）。
+ * そのため取得に失敗したら手順・カード欄を描画せず、フローを停止する。
  */
-async function loadPaymentItem() {
-  if (itemId.value === null) return
+const itemBlocked = ref(false)
+
+/** ofetch 由来のエラーから HTTP ステータスを取り出す。 */
+function errorStatus(err: unknown): number | undefined {
+  const e = err as { statusCode?: number, status?: number, response?: { status?: number } } | null
+  return e?.response?.status ?? e?.statusCode ?? e?.status
+}
+
+/** BE 共通エラー形（data.error.code）からエラーコードを取り出す。 */
+function errorCode(err: unknown): string | undefined {
+  return (err as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
+}
+
+/**
+ * 支払い項目を取得する（TERM 型の有効期間表示と、加入資格の確認を兼ねる）。
+ * Issue #2657 で BE エンドポイント（GET /api/v1/payment-items/{itemId}）を実装済み。
+ * 取得できない場合は加入フローを止める（成功時のみ true を返す）:
+ *   - 404（PAYMENT_001）/ 403: 加入対象外 → itemUnavailable を表示
+ *   - それ以外（5xx・通信断など）: 握りつぶさず genericError を表示（再読み込みで再試行できる）
+ */
+async function loadPaymentItem(): Promise<boolean> {
+  if (itemId.value === null) return false
+  itemLoading.value = true
   try {
     const res = await paymentApi.getPaymentItemById(itemId.value)
     paymentItem.value = res.data
+    return true
   } catch (err) {
-    console.warn('[subscribe] 支払い項目の取得に失敗（TERM 型表示は省略）', { itemId: itemId.value, err })
+    itemBlocked.value = true
+    const status = errorStatus(err)
+    if (status === 404 || status === 403) {
+      pageError.value = t('payment.membership.subscribe.itemUnavailable')
+    } else {
+      console.warn('[subscribe] 支払い項目の取得に失敗したため加入フローを停止', { itemId: itemId.value, status, err })
+      pageError.value = t('payment.membership.subscribe.genericError')
+    }
+    return false
+  } finally {
+    itemLoading.value = false
   }
 }
 
@@ -125,8 +159,12 @@ const returnUrl = computed(() => {
  * 未知コードは genericError にフォールバックする（症状を隠さず一般文言で表示）。
  */
 function mapSubscribeError(err: unknown): string {
-  const code = (err as { data?: { error?: { code?: string } } })?.data?.error?.code
+  const code = errorCode(err)
   switch (code) {
+    case 'PAYMENT_001':
+      return t('payment.membership.subscribe.itemUnavailable')
+    case 'MEMBERSHIP_BILLING_001':
+      return t('payment.membership.subscribe.errorPayerNotAuthorized')
     case 'MEMBERSHIP_BILLING_019':
       return t('payment.membership.subscribe.errorNotRecurring')
     case 'MEMBERSHIP_BILLING_020':
@@ -351,8 +389,8 @@ onMounted(async () => {
     pageError.value = t('payment.membership.subscribe.invalidItem')
     return
   }
-  // 支払い項目情報（TERM 型の有効期間表示用）を並行で取得する。失敗しても加入フローは続行可能。
-  void loadPaymentItem()
+  // 項目を先に取得する。取得できない（加入対象外）場合は子一覧取得も含め以降のフローを始めない。
+  if (!(await loadPaymentItem())) return
   // 3DS 復帰クエリがある場合は復帰処理を優先する。
   if (route.query.setup_intent_client_secret) {
     await handleRedirectReturn()
@@ -367,7 +405,7 @@ onMounted(async () => {
     <PageHeader :title="$t('payment.membership.subscribe.pageTitle')" class="mb-4" />
 
     <!-- ステップ表示（記号併用でアクセシビリティ配慮） -->
-    <ol class="mb-6 flex flex-wrap gap-2 text-sm text-surface-500" aria-label="steps">
+    <ol v-if="!itemBlocked" class="mb-6 flex flex-wrap gap-2 text-sm text-surface-500" aria-label="steps">
       <li :class="{ 'font-semibold text-primary': step === 'beneficiary' }">
         1. {{ $t('payment.membership.subscribe.stepBeneficiary') }}
       </li>
@@ -397,8 +435,25 @@ onMounted(async () => {
       {{ pageError }}
     </Message>
 
+    <!-- 加入対象外（項目を取得できない）のときは所属団体へ戻る導線のみ出す -->
+    <div v-if="itemBlocked" class="flex justify-start">
+      <NuxtLink to="/dashboard" data-testid="subscribe-back-link">
+        <Button
+          :label="$t('payment.membership.subscribe.backToScope')"
+          icon="pi pi-arrow-left"
+          severity="secondary"
+          outlined
+        />
+      </NuxtLink>
+    </div>
+
+    <!-- 項目取得中 -->
+    <div v-else-if="itemLoading" class="flex justify-center p-4">
+      <LoadingBounce />
+    </div>
+
     <!-- 不正な itemId のときは以降のフォームを描画しない -->
-    <template v-if="itemId !== null">
+    <template v-else-if="itemId !== null">
       <!-- ① 受益者選択 -->
       <section v-if="step === 'beneficiary'" class="flex flex-col gap-4">
         <h2 class="text-lg font-semibold">

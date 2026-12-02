@@ -32,6 +32,9 @@
         "errorNotRecurring": "This fee does not support recurring payments",
         "errorPmNotSaved": "No payment method is saved. Please enter your card details again",
         "errorAlreadyExists": "An active recurring payment already exists for this member",
+        "itemUnavailable": "This fee could not be found, or it is not available to you",
+        "errorPayerNotAuthorized": "You are not authorized to pay for this member",
+        "backToScope": "Back to my organization page",
         "beneficiaryUnverified": "The intended member could not be verified; processing has been stopped. Your payment method has been saved. Please reselect the member and try again",
         "doneTitle": "Subscription complete",
         "doneMessage": "Your recurring payment has started. Future payments will be charged automatically.",
@@ -251,6 +254,8 @@
       "confirmPayment": "Pay this item",
       "paymentTitle": "Card payment",
       "paymentError": "This payment could not be completed",
+      "itemUnavailable": "This fee could not be found, or it is not available to you",
+      "payerNotAuthorized": "You are not authorized to pay for this member",
       "unknownRecipient": "Unknown recipient",
       "webhookPending": "Payment confirmation is still pending. This item has not been marked paid.",
       "result": {

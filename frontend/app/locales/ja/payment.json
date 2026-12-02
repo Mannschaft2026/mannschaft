@@ -32,6 +32,9 @@
         "errorNotRecurring": "この会費は継続のお支払いに対応していません",
         "errorPmNotSaved": "お支払い方法が保存されていません。カード情報を再度ご入力ください",
         "errorAlreadyExists": "この対象では、すでに継続のお支払いに加入済みです",
+        "itemUnavailable": "この会費は見つからないか、加入対象外です",
+        "errorPayerNotAuthorized": "この会員の分をお支払いする権限がありません",
+        "backToScope": "所属団体のページへ戻る",
         "beneficiaryUnverified": "受益者を確認できなかったため処理を中断しました。お支払い方法は保存済みです。受益者を選び直してください",
         "doneTitle": "加入が完了しました",
         "doneMessage": "継続のお支払いを開始しました。次回以降は自動でお支払いされます。",
@@ -251,6 +254,8 @@
       "confirmPayment": "この内容で支払う",
       "paymentTitle": "カード決済",
       "paymentError": "この項目の決済に失敗しました",
+      "itemUnavailable": "この会費は見つからないか、加入対象外です",
+      "payerNotAuthorized": "この会員の分をお支払いする権限がありません",
       "unknownRecipient": "受領先不明",
       "webhookPending": "決済の反映を確認できませんでした。未完了として扱います。",
       "result": {

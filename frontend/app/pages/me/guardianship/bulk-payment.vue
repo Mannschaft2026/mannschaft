@@ -162,8 +162,21 @@ async function processNext() {
     }
   } catch (error) {
     replaceRunStatus(key, 'FAILED')
-    await stopRun(error instanceof Error ? error.message : t('payment.guardianBulkPayment.paymentError'))
+    await stopRun(mapCheckoutError(error))
   }
+}
+
+/**
+ * 起票（POST /payment-items/{id}/checkout）の失敗を利用者向け文言へ写像する。
+ *   - PAYMENT_001（404）: 受益者がこの項目のスコープに所属していない／項目が無い（BE は区別せず同一応答）
+ *   - MEMBERSHIP_BILLING_001（403）: 払い手に受益者分を支払う権原がない
+ * 上記以外は従来どおり、Error ならそのメッセージ、それ以外は汎用文言を出す（握りつぶさない）。
+ */
+function mapCheckoutError(error: unknown): string {
+  const code = (error as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
+  if (code === 'PAYMENT_001') return t('payment.guardianBulkPayment.itemUnavailable')
+  if (code === 'MEMBERSHIP_BILLING_001') return t('payment.guardianBulkPayment.payerNotAuthorized')
+  return error instanceof Error ? error.message : t('payment.guardianBulkPayment.paymentError')
 }
 
 async function finalizeCurrentPayment(item: PayableDueItem, memberPaymentId: number) {

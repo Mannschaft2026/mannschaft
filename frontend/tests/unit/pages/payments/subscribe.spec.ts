@@ -273,8 +273,8 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
       setup_intent_client_secret: 'seti_secret_3ds',
       beneficiaryUserId: '42',
     })
-    // onMounted の復帰処理を待つ。
-    await flush()
+    // onMounted の項目取得 → 復帰処理を待つ。
+    await flush(10)
 
     expect(mockRetrieveSetupIntent).toHaveBeenCalledWith('seti_secret_3ds')
     expect(mockConfirmPaymentMethod).toHaveBeenCalledWith({ paymentMethodId: 'pm_3ds' })
