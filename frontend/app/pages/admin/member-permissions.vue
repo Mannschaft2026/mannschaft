@@ -16,7 +16,7 @@ interface MemberPermissionsResponse {
 
 // 入口ガード: ADMIN のみ（DEPUTY_ADMIN は不可。docs/security/03_role_authority_model.md §3.7。CMP-261121-2127）。
 // ページ内の accessDenied 表示は、ガードが戻す前の一瞬と取得失敗時の二重防御として残す。
-useAdminScopeGuard('ADMIN')
+const { ready } = useAdminScopeGuard('ADMIN')
 
 const api = useApi()
 const scopeStore = useScopeStore()
@@ -51,6 +51,8 @@ function permissionLabel(name: string): string {
 }
 
 async function load() {
+  // 入口ガードの判定が通るまで admin API を呼ばない。
+  if (!ready.value) return
   const requestId = ++loadRequestId
   const requestedScopeType = scopeType.value
   const requestedScopeId = scopeId.value
@@ -141,11 +143,11 @@ async function save() {
 }
 
 watch([scopeType, scopeId], load)
-onMounted(load)
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
+  <div v-if="ready" class="mx-auto max-w-3xl">
     <PageHeader class="md:-mt-2" :title="t('memberPermissions.title')" :subtitle="t('memberPermissions.description')">
       <template #actions>
         <Button

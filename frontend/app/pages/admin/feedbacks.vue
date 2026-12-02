@@ -38,10 +38,11 @@ const apiScopeId = computed(() => {
 const hasValidScope = computed(() => apiScopeType.value !== null && apiScopeId.value !== null)
 
 // 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
-useAdminScopeGuard('DEPUTY_ADMIN')
+const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
 async function load() {
-  if (!hasValidScope.value) return
+  // 入口ガードの判定が通るまで admin API を呼ばない。
+  if (!ready.value || !hasValidScope.value) return
   loading.value = true
   try {
     const res = await adminReportApi.getFeedbacks({
@@ -114,11 +115,11 @@ function statusSeverity(status: string) {
 }
 
 watch([statusFilter, apiScopeType, apiScopeId], () => load())
-onMounted(load)
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
+  <div v-if="ready" class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader title="フィードバック管理" />
       <Select

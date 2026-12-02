@@ -17,10 +17,10 @@ const scopeId = computed(() => scopeStore.current?.id ?? '')
 const isPersonalScope = computed(() => scopeStore.current?.type === 'personal' || !scopeId.value)
 
 // 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
-useAdminScopeGuard('DEPUTY_ADMIN')
+const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
 async function loadData() {
-  if (!scopeId.value) return
+  if (!ready.value || !scopeId.value) return
   loading.value = true
   try {
     const [dashData, modsData] = await Promise.all([
@@ -52,7 +52,7 @@ async function toggleModule(moduleId: string, enabled: boolean) {
   }
 }
 
-onMounted(loadData)
+whenAdminGuardReady(ready, loadData)
 watch([scopeType, scopeId], loadData)
 </script>
 
@@ -60,7 +60,10 @@ watch([scopeType, scopeId], loadData)
   <div class="mx-auto max-w-6xl">
     <PageHeader title="管理者ダッシュボード" />
 
-    <PersonalScopeUnsupportedNotice v-if="isPersonalScope" />
+    <!-- 入口ガードの判定が通るまで本文を出さない（権限なしで admin API に届かせない） -->
+    <template v-if="!ready" />
+
+    <PersonalScopeUnsupportedNotice v-else-if="isPersonalScope" />
 
     <PageLoading v-else-if="loading" />
 

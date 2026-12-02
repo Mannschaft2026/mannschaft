@@ -56,7 +56,7 @@ const hasValidScope = computed(() => apiScopeType.value !== null && apiScopeId.v
 const scopeQuery = computed(() => ({ scopeType: apiScopeType.value, scopeId: apiScopeId.value }))
 
 // 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
-useAdminScopeGuard('DEPUTY_ADMIN')
+const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
 /** BE の PermissionGroupResponse（permissions / memberCount）。 */
 interface PermissionGroupWire {
@@ -93,7 +93,8 @@ const [name, nameAttrs] = defineField('name')
 const [description, descriptionAttrs] = defineField('description')
 
 async function load() {
-  if (!hasValidScope.value) return
+  // 入口ガードの判定が通るまで admin API を呼ばない。
+  if (!ready.value || !hasValidScope.value) return
   loading.value = true
   try {
     const res = await api<{ data: PermissionGroupWire[] }>('/api/v1/admin/permission-groups', {
@@ -217,11 +218,11 @@ function togglePermission(key: string) {
 }
 
 watch([apiScopeType, apiScopeId], load)
-onMounted(load)
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
+  <div v-if="ready" class="mx-auto max-w-6xl">
     <div class="mb-6 flex items-center justify-between">
       <PageHeader title="権限グループ管理" />
       <Button label="新規作成" icon="pi pi-plus" :disabled="!hasValidScope" @click="openCreate" />

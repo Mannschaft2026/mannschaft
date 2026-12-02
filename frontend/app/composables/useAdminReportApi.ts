@@ -90,17 +90,15 @@ export function useAdminReportApi() {
     return api<{ data: unknown }>('/api/v1/admin/dashboard', { query: scope })
   }
 
-  async function getAdminDashboardUsers(params?: Record<string, unknown>) {
-    const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v != null) q.set(k, String(v))
-      }
+  /** スコープ内ユーザー一覧。BE は scopeType・scopeId 必須（欠落は 400）。 */
+  async function getAdminDashboardUsers(
+    scope: AdminApiScope,
+    params?: { page?: number; size?: number },
+  ) {
+    const q = new URLSearchParams({ scopeType: scope.scopeType, scopeId: String(scope.scopeId) })
+    if (params?.page != null) q.set('page', String(params.page))
+    if (params?.size != null) q.set('size', String(params.size))
     return api<AdminDashboardUsersResponse>(`/api/v1/admin/dashboard/users?${q}`)
-  }
-
-  async function updateUserRole(userId: number, body: { role: string }) {
-    return api(`/api/v1/admin/dashboard/users/${userId}/role`, { method: 'PATCH', body })
   }
 
   // === Admin Feedback (F10.1) ===
@@ -232,7 +230,6 @@ export function useAdminReportApi() {
     duplicatePermissionGroup,
     getAdminDashboard,
     getAdminDashboardUsers,
-    updateUserRole,
     getFeedbacks,
     respondToFeedback,
     updateFeedbackStatus,

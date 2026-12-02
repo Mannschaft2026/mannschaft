@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, watchEffect } from 'vue'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useAdminAnyScopeGuard, type AdminAnyScopeKind } from '~/composables/useAdminAnyScopeGuard'
 
@@ -13,21 +13,25 @@ import { useAdminAnyScopeGuard, type AdminAnyScopeKind } from '~/composables/use
  *  AASG-004: 他テナントの管理権限（チーム ADMIN）は組織の代理入力に効かない → 戻す
  *  AASG-005: proxy-desk-team は NEIGHBORHOOD/CONDO チームの ADMIN / DEPUTY のみ通す
  *  AASG-006: 一覧の取得に失敗しても権限ありと見なさず戻す（fail closed）
+ *  AASG-007: ready は通ったときだけ true（本文を v-if で隠すための戻り値）
  */
 
 const navigateToMock = vi.hoisted(() => vi.fn())
 mockNuxtImport('navigateTo', () => navigateToMock)
 
 async function run(kind: AdminAnyScopeKind) {
+  let ready = false
   const C = defineComponent({
     setup() {
-      useAdminAnyScopeGuard(kind)
+      const guard = useAdminAnyScopeGuard(kind)
+      watchEffect(() => { ready = guard.ready.value })
       return () => h('div')
     },
   })
   await mountSuspended(C)
   await new Promise((r) => setTimeout(r, 0))
   await new Promise((r) => setTimeout(r, 0))
+  return ready
 }
 
 function setOrgs(orgs: Array<{ id: number; role: string }>) {
@@ -96,5 +100,12 @@ describe('useAdminAnyScopeGuard', () => {
     vi.spyOn(store, 'fetchMyOrganizations').mockRejectedValue(new Error('network'))
     await run('organization')
     expect(navigateToMock).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('AASG-007: ready は通ったときだけ true', async () => {
+    setOrgs([{ id: 2, role: 'ADMIN' }])
+    expect(await run('organization')).toBe(true)
+    setOrgs([{ id: 1, role: 'MEMBER' }])
+    expect(await run('organization')).toBe(false)
   })
 })

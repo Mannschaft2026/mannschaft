@@ -2,7 +2,7 @@
 definePageMeta({ middleware: 'auth' })
 
 // NEIGHBORHOOD/CONDO チームの ADMIN / DEPUTY_ADMIN のみ（導線の出し分けと同じ）。直リンク防御（CMP-261121-2127）。
-useAdminAnyScopeGuard('proxy-desk-team')
+const { ready } = useAdminAnyScopeGuard('proxy-desk-team')
 
 const { t } = useI18n()
 const proxyDeskStore = useProxyDeskStore()
@@ -13,7 +13,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <div v-if="ready">
     <h1 class="mb-4 text-2xl font-bold">
       {{ t('proxy.title') }}
     </h1>

@@ -41,11 +41,12 @@ ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-setti
 | promotions | 開いた時点のスコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN', source)` | BE の PromotionService は `checkAdminOrAbove`。スコープ入力欄は自由入力のため、入力途中の値ではなく開いた時点（クエリ→選択中スコープ）で判定する |
 | proxy/consents・proxy/records | いずれかの組織の ADMIN / DEPUTY_ADMIN | `useAdminAnyScopeGuard('organization')` | BE の ProxyInputConsentService は `checkAdminOrAbove`。ページ内で管理対象の組織を選ぶ設計のため、スコープ切替ではなく所属先で判定 |
 | proxy-desk | NEIGHBORHOOD / CONDO チームの ADMIN / DEPUTY_ADMIN | `useAdminAnyScopeGuard('proxy-desk-team')` | 導線の出し分け（useAppNavGroups）と同じ条件 |
-| shift-budget/{alerts,allocations,dashboard,failed-events} | 組織スコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN', 組織スコープ)` | 入口は組織の管理ロールまで。BUDGET_VIEW / BUDGET_ADMIN の細かな権限は従来どおり BE とページ内で判定。先行リリースでは範囲外（閉鎖予定）だが URL 直打ちを止めるため付ける |
+| shift-budget/{alerts,allocations,dashboard,failed-events} | 組織に在籍し **BUDGET_VIEW を持つ**（組織ロールでは判定しない） | `useShiftBudgetViewGuard(useShiftBudgetAdminAccess())` | BE の閲覧系 API（`ShiftBudgetSummaryService#hasOrgPermission`）は在籍＋BUDGET_VIEW。DEPUTY_ADMIN でも BUDGET_VIEW が無ければ BE は 403、MEMBER でも BUDGET_VIEW があれば通る。ロール判定だと BE と食い違うため、導線出し分けと同じ `useShiftBudgetAdminAccess`（権限 API）で判定する。先行リリースでは範囲外（閉鎖予定）だが URL 直打ちを止めるため付ける |
 
 - 個人スコープ（チーム・組織でない）ではガードは何もしない。ページ自身が「対象外」の案内（`PersonalScopeUnsupportedNotice`）を出し、読み込み中のまま固まらせない。
 - 権限不足は `adminConsole.middleware.accessDeniedTitle` / `accessDeniedBody` のトーストを出して `/dashboard` へ戻す（既存の慣習）。所属一覧の取得失敗は権限ありと見なさず同じ扱い（fail closed）。
 - admin API（`/api/v1/admin/feedbacks`・`permission-groups`・`dashboard`・`member-permissions`）は `scopeType`（TEAM / ORGANIZATION）と `scopeId` が必須（欠落は BE が 400）。スコープが決まる画面だけ付けて呼び、決まらない画面（個人スコープ）では呼ばない（CMP-261123-2129）。
+- **判定が通るまで API を呼ばない（ready ゲート）**: ガードは `{ ready }` を返す（判定が通った、または対象外のときだけ true）。ページは本文を `v-if="ready"` で隠し、初回読み込みを `whenAdminGuardReady(ready, load)`（`ready` が true になってから）で走らせ、`load()` の先頭でも `ready` を確認する。onMounted 内で描画後に弾くだけだと、ページの onMounted(load) が判定と並走して権限なしでも admin API に届き、エラートーストも二重に出るため。**route middleware 化は採らない**（スコープが slug を持たない横断ルートの既存ページ全体に波及するため）。先行の7ページ（3.1）は従来の onMounted 方式のまま、別件で段階移行する。実ガードで「権限なし・他テナントでは API が1回も呼ばれない」ことを `tests/unit/pages/admin/admin-guard-before-api.spec.ts` が固定する。
 - 番人 `admin-pages-guard.spec.ts` はページごとの最低ロールを表で持ち、入口ガードの欠落・ロールの緩みを赤で検出する。
 
 ## 4. 残課題

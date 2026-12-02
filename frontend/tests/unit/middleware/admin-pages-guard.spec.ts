@@ -45,10 +45,11 @@ const SYSTEM_ADMIN_PAGES = [
  * 値は「入口ガードが要求する最低ロール」。BE の最低ロールは docs/security/03_role_authority_model.md §3.7 と揃える。
  *  - 'DEPUTY_ADMIN': useAdminScopeGuard('DEPUTY_ADMIN'…)（対象スコープの ADMIN / DEPUTY_ADMIN）
  *  - 'ADMIN': useAdminScopeGuard('ADMIN'…)（ADMIN のみ。DEPUTY_ADMIN は不可）
+ *  - 'BUDGET_VIEW': useShiftBudgetViewGuard(...)（組織に在籍し BUDGET_VIEW を持つ。BE の ShiftBudgetSummaryService#hasOrgPermission と同じ。ロールでは判定しない）
  *  - 'ANY_ORG_ADMIN' / 'PROXY_DESK_TEAM': useAdminAnyScopeGuard(...)（スコープ切替に依らず、所属先のいずれかで管理ロールを持つか）
  * shift-budget は先行リリースでは範囲外（閉鎖予定）だが、URL 直打ちを止めるためガード自体は付ける。
  */
-const GUARDED_MIN_ROLE: Record<string, 'DEPUTY_ADMIN' | 'ADMIN' | 'ANY_ORG_ADMIN' | 'PROXY_DESK_TEAM'> = {
+const GUARDED_MIN_ROLE: Record<string, 'DEPUTY_ADMIN' | 'ADMIN' | 'BUDGET_VIEW' | 'ANY_ORG_ADMIN' | 'PROXY_DESK_TEAM'> = {
   'bulletin-categories.vue': 'DEPUTY_ADMIN',
   'line-settings.vue': 'DEPUTY_ADMIN',
   'receipt-settings.vue': 'DEPUTY_ADMIN',
@@ -64,11 +65,34 @@ const GUARDED_MIN_ROLE: Record<string, 'DEPUTY_ADMIN' | 'ADMIN' | 'ANY_ORG_ADMIN
   'proxy-desk.vue': 'PROXY_DESK_TEAM',
   'proxy/consents.vue': 'ANY_ORG_ADMIN',
   'proxy/records.vue': 'ANY_ORG_ADMIN',
-  'shift-budget/alerts.vue': 'DEPUTY_ADMIN',
-  'shift-budget/allocations.vue': 'DEPUTY_ADMIN',
-  'shift-budget/dashboard.vue': 'DEPUTY_ADMIN',
-  'shift-budget/failed-events.vue': 'DEPUTY_ADMIN',
+  'shift-budget/alerts.vue': 'BUDGET_VIEW',
+  'shift-budget/allocations.vue': 'BUDGET_VIEW',
+  'shift-budget/dashboard.vue': 'BUDGET_VIEW',
+  'shift-budget/failed-events.vue': 'BUDGET_VIEW',
 }
+
+/**
+ * 判定が通るまで admin API を呼ばず本文も出さない（`ready` ゲート）ページ（CMP-261121-2127）。
+ * 入口ガードが描画後に弾くだけだと、onMounted の読み込みが判定と並走して権限なしでも API に届く。
+ * 方式: ガードが `ready` を返し、ページは本文を `v-if="ready"` で隠し、読み込みを `ready` 後に走らせる。
+ * route middleware 化は slug を持たない横断ルートの既存ページにも波及するため採らない。
+ * 注: 先行の7ページ（bulletin-categories・line-settings・receipt-settings・receipts・schedule-settings・
+ * sns-settings・vendors/index）は従来の onMounted 方式のまま（別件で段階移行）。
+ */
+const READY_GATED_PAGES = [
+  'dashboard.vue',
+  'feedbacks.vue',
+  'member-permissions.vue',
+  'permission-groups.vue',
+  'promotions.vue',
+  'proxy-desk.vue',
+  'proxy/consents.vue',
+  'proxy/records.vue',
+  'shift-budget/alerts.vue',
+  'shift-budget/allocations.vue',
+  'shift-budget/dashboard.vue',
+  'shift-budget/failed-events.vue',
+]
 
 const SCOPE_ADMIN_PAGES = Object.keys(GUARDED_MIN_ROLE)
 
@@ -113,6 +137,7 @@ describe('admin 配下ページのガード網羅（番人）', () => {
   it('スコープ系の全ページが、決めた最低ロールで入口ガードを呼んでいる（ガードが外れる・ロールが緩むと赤）', () => {
     const wrong = Object.entries(GUARDED_MIN_ROLE).filter(([p, role]) => {
       const src = readFileSync(join(ROOT, p), 'utf8')
+      if (role === 'BUDGET_VIEW') return !/useShiftBudgetViewGuard\(/.test(src) || /useAdminScopeGuard\(/.test(src)
       if (role === 'ANY_ORG_ADMIN') return !/useAdminAnyScopeGuard\(\s*'organization'/.test(src)
       if (role === 'PROXY_DESK_TEAM') return !/useAdminAnyScopeGuard\(\s*'proxy-desk-team'/.test(src)
       return !new RegExp(`useAdminScopeGuard\\(\\s*'${role}'`).test(src)
@@ -120,10 +145,22 @@ describe('admin 配下ページのガード網羅（番人）', () => {
     expect(wrong.map(([p]) => p)).toEqual([])
   })
 
+  it('ready ゲートのページは、ガードの ready を受け取り、本文を v-if で隠し、判定前に API を呼ばない', () => {
+    const bad = READY_GATED_PAGES.filter((p) => {
+      const src = readFileSync(join(ROOT, p), 'utf8')
+      const receives = /const \{ ready \} = use(AdminScopeGuard|AdminAnyScopeGuard|ShiftBudgetViewGuard)\(/.test(src)
+      const hides = /v-if="ready"|v-if="!ready"|v-else-if/.test(src) && /\bready\b/.test(src.split('<template>')[1] ?? '')
+      // onMounted の素の読み込み（判定と並走する）が残っていないこと。
+      const racing = /onMounted\(\s*(load|loadData|\(\) => load\(\))\s*\)/.test(src)
+      return !receives || !hides || racing
+    })
+    expect(bad).toEqual([])
+  })
+
   it('入口ガード未実装の「要判断」ページは残っていない（CMP-261121-2127）', () => {
     const unguarded = allPages.filter((p) => {
       if (SYSTEM_ADMIN_PAGES.includes(p)) return false
-      return !/useAdminScopeGuard\(|useAdminAnyScopeGuard\(/.test(readFileSync(join(ROOT, p), 'utf8'))
+      return !/useAdminScopeGuard\(|useAdminAnyScopeGuard\(|useShiftBudgetViewGuard\(/.test(readFileSync(join(ROOT, p), 'utf8'))
     })
     expect(unguarded).toEqual([])
   })

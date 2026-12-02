@@ -11,6 +11,8 @@
  *
  * 権限不足は `useAdminScopeGuard` と同じくトースト付きでダッシュボードへ戻す。
  * 所属一覧の取得に失敗したときは権限ありと見なさず（fail closed）同じ扱いにする。
+ * 判定が通るまで本文を出さないため、戻り値の `ready`（通ったときだけ true）を返す。
+ * ページは本文を `v-if="ready"` で隠す。
  * これは UX（誤遷移の早期遮断）であり、認可の最終判断は BE が担う。
  */
 export type AdminAnyScopeKind = 'organization' | 'proxy-desk-team'
@@ -53,6 +55,8 @@ export function useAdminAnyScopeGuard(kind: AdminAnyScopeKind) {
     )
   }
 
+  const ready = ref(false)
+
   async function check() {
     let allowed = false
     try {
@@ -61,10 +65,12 @@ export function useAdminAnyScopeGuard(kind: AdminAnyScopeKind) {
       // 取得失敗は権限ありに倒さない（fail closed）。
       allowed = false
     }
-    if (!allowed) deny()
+    if (allowed) ready.value = true
+    else deny()
   }
 
   onMounted(() => {
     void check()
   })
+  return { ready }
 }
