@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import path from 'node:path'
-import { apiAs, createActor, createOrg, createTeam, openAs, sql, type Actor } from './n1p1-world'
+import { apiAs, createActor, createOrg, createTeam, openAs, refreshActorToken, sql, type Actor } from './n1p1-world'
 
 /** この spec は共有DB/WSL を決して対象にしない。 */
 export function requireDedicatedBatchWorld(): void {
@@ -52,6 +52,7 @@ export async function buildBatchWorld(): Promise<BatchWorld> {
     sql(`SELECT id FROM user_roles WHERE user_id=${sysAdmin.id} AND role_id=1`),
   )
   if (!sysAdminRoleRowId) throw new Error('SYSTEM_ADMIN fixture の作成に失敗しました')
+  await refreshActorToken(sysAdmin)
   const otherOrg = await createOrg(
     otherOrgAdmin,
     `260910 別組織 ${Date.now().toString(36)}`,
