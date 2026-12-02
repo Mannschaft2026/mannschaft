@@ -41,8 +41,8 @@ const stubs = {
 const fields = [1, 2].map(id => ({ id, fieldKey: `date${id}`, fieldLabel: `日付${id}`, fieldType: 'DATE', isRequired: false }))
 const jobForm = (): JobPostingFormState => ({
   title: '求人', description: '業務説明', category: '', workLocationType: 'ONLINE', workAddress: '',
-  workStartAt: new Date('2027-09-30T17:30:00Z'), workEndAt: new Date('2027-10-02T17:30:00Z'),
-  applicationDeadlineAt: new Date('2027-09-15T17:30:00Z'), rewardType: 'LUMP_SUM', baseRewardJpy: 1000, capacity: 1, visibilityScope: 'TEAM_MEMBERS',
+  workStartAt: new Date(2027, 8, 30, 17, 30), workEndAt: new Date(2027, 9, 2, 17, 30),
+  applicationDeadlineAt: new Date(2027, 8, 15, 17, 30), rewardType: 'LUMP_SUM', baseRewardJpy: 1000, capacity: 1, visibilityScope: 'TEAM_MEMBERS',
 })
 
 beforeEach(() => {
@@ -100,7 +100,7 @@ describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
       expect(api.createTemplate).not.toHaveBeenCalled()
       await input.setValue(mode === 'clear' ? '' : '2027/09/15 17:30')
       await vm.submit()
-      expect(api.createTemplate).toHaveBeenCalledWith('team', '1', expect.objectContaining({ deadline: mode === 'clear' ? undefined : '2027-09-15T17:30:00.000Z' }))
+      expect(api.createTemplate).toHaveBeenCalledWith('team', '1', expect.objectContaining({ deadline: mode === 'clear' ? undefined : new Date(2027, 8, 15, 17, 30).toISOString() }))
     } finally { wrapper.unmount() }
   })
 
@@ -131,7 +131,7 @@ describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
       }
       await submit()
       const call = mode === 'new' ? api.createJob.mock.calls[0]?.[0] : api.updateJob.mock.calls[0]?.[1]
-      expect(call).toMatchObject({ workStartAt: '2027-09-30T17:30:00.000Z', workEndAt: '2027-10-02T17:30:00.000Z', applicationDeadlineAt: '2027-09-15T17:30:00.000Z' })
+      expect(call).toMatchObject({ workStartAt: new Date(2027, 8, 30, 17, 30).toISOString(), workEndAt: new Date(2027, 9, 2, 17, 30).toISOString(), applicationDeadlineAt: new Date(2027, 8, 15, 17, 30).toISOString() })
     } finally { wrapper.unmount() }
   })
 
@@ -151,11 +151,12 @@ describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
       expect(vm.title).toBe('締切検証')
       await wrapper.getComponent(DatePicker).get('input').setValue(mode === 'clear' ? '' : '2027/09/15 17:30')
       await vm.submitDraft()
-      expect(api.createSurvey).toHaveBeenCalledWith('TEAM', '1', expect.objectContaining({ expiresAt: mode === 'clear' ? undefined : '2027-09-15T17:30:00.000Z' }))
+      expect(api.createSurvey).toHaveBeenCalledWith('TEAM', '1', expect.objectContaining({ expiresAt: mode === 'clear' ? undefined : new Date(2027, 8, 15, 17, 30).toISOString() }))
     } finally { wrapper.unmount() }
   })
 
-  it.each(['correct', 'clear'] as const)('アンケート回答は任意DATEも検証し、%s後だけ送る', async (mode) => {
+  // BE QuestionType に DATE は無い。この合成fixtureはFE内の現契約だけを固定し、実API保存の証拠にはしない。
+  it.each(['correct', 'clear'] as const)('未対応DATEのFE内契約として、任意入力を検証し%s後だけ境界へ渡す', async (mode) => {
     const survey = { id: 1, questions: [{ id: 11, questionText: '希望日', questionType: 'DATE', sortOrder: 0, isRequired: false, options: [] }] } as unknown as SurveyDetailResponse['data']
     const wrapper = await mountSuspended(SurveyResponseForm, { props: { survey, alreadyResponded: false, allowMultiple: false }, global: { stubs } })
     try {
@@ -168,7 +169,7 @@ describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
       expect(api.submitResponse).not.toHaveBeenCalled()
       await input.setValue(mode === 'clear' ? '' : '2026/09/15')
       await vm.onSubmit()
-      expect(api.submitResponse).toHaveBeenCalledWith(1, { answers: mode === 'clear' ? [] : [{ questionId: 11, dateValue: '2026-09-15T00:00:00.000Z' }] })
+      expect(api.submitResponse).toHaveBeenCalledWith(1, { answers: mode === 'clear' ? [] : [{ questionId: 11, dateValue: new Date(2026, 8, 15).toISOString() }] })
     } finally { wrapper.unmount() }
   })
 
@@ -194,8 +195,8 @@ describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
       vm.onSubmit()
       await nextTick()
       await parent.onSubmit()
-      expect(api.createPost).toHaveBeenCalledWith(expect.objectContaining({ poll: expect.objectContaining({ question: '日程', ...(mode === 'correct' ? { expiresAt: '2027-09-15T17:30:00.000Z' } : {}) }) }))
-      expect(api.createPost.mock.calls[0]?.[0].poll.expiresAt).toBe(mode === 'clear' ? undefined : '2027-09-15T17:30:00.000Z')
+      expect(api.createPost).toHaveBeenCalledWith(expect.objectContaining({ poll: expect.objectContaining({ question: '日程', ...(mode === 'correct' ? { expiresAt: new Date(2027, 8, 15, 17, 30).toISOString() } : {}) }) }))
+      expect(api.createPost.mock.calls[0]?.[0].poll.expiresAt).toBe(mode === 'clear' ? undefined : new Date(2027, 8, 15, 17, 30).toISOString())
     } finally { wrapper.unmount() }
   })
 })

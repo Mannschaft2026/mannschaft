@@ -382,7 +382,7 @@ describe('CMP-260910-1557 確認通知の実DatePickerと下書き', () => {
       await input.setValue('2027/09/15 17:30')
       await advance(DEBOUNCE_MS)
       expect(mocks.createDraft).toHaveBeenCalledTimes(1)
-      expect(mocks.createDraft.mock.calls[0]?.[2]).toMatchObject({ deadlineAt: '2027-09-15T17:30:00.000Z' })
+      expect(mocks.createDraft.mock.calls[0]?.[2]).toMatchObject({ deadlineAt: new Date(2027, 8, 15, 17, 30).toISOString() })
     } finally { wrapper.unmount() }
   })
 

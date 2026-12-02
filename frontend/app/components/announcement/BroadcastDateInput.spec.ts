@@ -96,7 +96,7 @@ describe('CMP-260910-1557 配信の実DatePicker', () => {
       await input.trigger('focus')
       await picker.get('td[aria-label="15"]:not([data-p-other-month="true"]) span').trigger('click')
       await vm.handleSubmit()
-      expect(broadcast).toHaveBeenCalledWith(expect.objectContaining({ content: expect.objectContaining({ startAt: '2027-09-15T00:00:00.000Z' }) }))
+      expect(broadcast).toHaveBeenCalledWith(expect.objectContaining({ content: expect.objectContaining({ startAt: new Date(2027, 8, 15).toISOString() }) }))
     } finally { wrapper.unmount() }
   })
 })
