@@ -201,7 +201,9 @@
       "pending": "Pending",
       "noReceipts": "No receipts",
       "loadError": "Failed to load payment records",
-      "loadReceiptError": "Failed to load receipt"
+      "loadReceiptError": "Failed to load receipt",
+      "unknownPaymentItem": "Unknown payment item",
+      "unknownScope": "Unknown group"
     },
     "summary": {
       "expired": "Expired",

@@ -5,9 +5,9 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.payment.dto.MemberPaymentResponse;
+import com.mannschaft.app.payment.dto.MyPaymentListResponse;
 import com.mannschaft.app.payment.dto.PaymentRequirementResponse;
-import com.mannschaft.app.payment.service.MemberPaymentService;
+import com.mannschaft.app.payment.service.MyPaymentReadFacade;
 import com.mannschaft.app.payment.service.PaymentRequirementService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,7 +57,7 @@ class MyPaymentControllerTest {
     private static final Long CALLER_USER_ID = 7L;
 
     @Mock
-    private MemberPaymentService memberPaymentService;
+    private MyPaymentReadFacade myPaymentReadFacade;
 
     @Mock
     private PaymentRequirementService paymentRequirementService;
@@ -71,7 +71,7 @@ class MyPaymentControllerTest {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
         MyPaymentController controller =
-                new MyPaymentController(memberPaymentService, paymentRequirementService);
+                new MyPaymentController(paymentRequirementService, myPaymentReadFacade);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -89,8 +89,8 @@ class MyPaymentControllerTest {
     @Test
     @DisplayName("listMyPayments: Service には SecurityUtils の userId のみが渡る（自己スコープ）")
     void listMyPayments_自己スコープでService呼び出し() throws Exception {
-        Page<MemberPaymentResponse> page = new PageImpl<>(List.of(), PageRequest.of(0, 20), 0);
-        given(memberPaymentService.listMyPayments(eq(CALLER_USER_ID), any(PageRequest.class)))
+        Page<MyPaymentListResponse> page = new PageImpl<>(List.of(), PageRequest.of(0, 20), 0);
+        given(myPaymentReadFacade.listMyPayments(eq(CALLER_USER_ID), any(PageRequest.class)))
                 .willReturn(page);
 
         mockMvc.perform(get("/api/v1/me/payments"))

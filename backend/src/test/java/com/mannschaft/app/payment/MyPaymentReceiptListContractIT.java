@@ -55,12 +55,14 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
     private Long callerUserId;
     private Long otherUserId;
     private Long paymentItemId;
+    private Long organizationItemId;
 
     @BeforeEach
     void setUp() {
         callerUserId = insertUser("my-payment-receipt-caller@example.com");
         otherUserId = insertUser("my-payment-receipt-other@example.com");
         Long teamId = insertTeam("領収書一覧 契約チーム");
+        Long organizationId = insertOrganization("領収書一覧 契約組織");
 
         paymentItemId = paymentItemRepository.save(PaymentItemEntity.builder()
                 .teamId(teamId)
@@ -69,10 +71,13 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
                 .amount(new BigDecimal("1234.56"))
                 .currency("JPY")
                 .build()).getId();
+        organizationItemId = paymentItemRepository.save(PaymentItemEntity.builder()
+                .organizationId(organizationId).name("組織の年会費").type(PaymentItemType.ANNUAL_FEE)
+                .amount(new BigDecimal("4321.00")).currency("JPY").build()).getId();
 
-        savePaidPayment(callerUserId, LocalDateTime.of(2026, 10, 2, 12, 0));
-        savePaidPayment(callerUserId, LocalDateTime.of(2026, 10, 1, 12, 0));
-        savePaidPayment(otherUserId, LocalDateTime.of(2026, 10, 3, 12, 0));
+        savePaidPayment(callerUserId, paymentItemId, LocalDateTime.of(2026, 10, 2, 12, 0));
+        savePaidPayment(callerUserId, paymentItemId, LocalDateTime.of(2026, 10, 1, 12, 0));
+        savePaidPayment(otherUserId, paymentItemId, LocalDateTime.of(2026, 10, 3, 12, 0));
         em.flush();
         em.clear();
     }
@@ -111,10 +116,38 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data[0].scope.name").value("領収書一覧 契約チーム"));
     }
 
-    private void savePaidPayment(Long userId, LocalDateTime paidAt) {
+    @Test
+    @DisplayName("組織スコープの支払済み履歴にも組織名を付加する")
+    void 組織スコープの支払済み履歴に組織名を付加する() throws Exception {
+        savePaidPayment(callerUserId, organizationItemId, LocalDateTime.of(2026, 10, 4, 12, 0));
+        em.flush();
+        setAuth(callerUserId);
+
+        mockMvc.perform(get("/api/v1/me/payments").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].paymentItem.id").value(organizationItemId))
+                .andExpect(jsonPath("$.data[0].scope.type").value("ORGANIZATION"))
+                .andExpect(jsonPath("$.data[0].scope.name").value("領収書一覧 契約組織"));
+    }
+
+    @Test
+    @DisplayName("項目が物理的に失われた歴史行も一覧に残し、表示文脈はnullにする")
+    void 項目が失われた歴史行も一覧に残す() throws Exception {
+        savePaidPayment(callerUserId, 999_999L, LocalDateTime.of(2026, 10, 5, 12, 0));
+        em.flush();
+        setAuth(callerUserId);
+
+        mockMvc.perform(get("/api/v1/me/payments").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].paymentItemId").value(999_999L))
+                .andExpect(jsonPath("$.data[0].paymentItem").doesNotExist())
+                .andExpect(jsonPath("$.data[0].scope").doesNotExist());
+    }
+
+    private void savePaidPayment(Long userId, Long itemId, LocalDateTime paidAt) {
         memberPaymentRepository.save(MemberPaymentEntity.builder()
                 .userId(userId)
-                .paymentItemId(paymentItemId)
+                .paymentItemId(itemId)
                 .amountPaid(new BigDecimal("1234.56"))
                 .currency("JPY")
                 .paymentMethod(PaymentMethod.CASH)
@@ -152,6 +185,17 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
                     CONCAT('receipt-contract-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())
                 """).setParameter("name", name).executeUpdate();
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
+                .setParameter("name", name).getSingleResult()).longValue();
+    }
+
+    private Long insertOrganization(String name) {
+        em.createNativeQuery("""
+                INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, supporter_enabled,
+                    version, slug, created_at, updated_at)
+                VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0,
+                    CONCAT('receipt-contract-org-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())
+                """).setParameter("name", name).executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
                 .setParameter("name", name).getSingleResult()).longValue();
     }
 }

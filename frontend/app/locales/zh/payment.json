@@ -201,7 +201,9 @@
       "pending": "准备中",
       "noReceipts": "暂无收据",
       "loadError": "获取支付记录失败",
-      "loadReceiptError": "获取收据失败"
+      "loadReceiptError": "获取收据失败",
+      "unknownPaymentItem": "未知支付项目",
+      "unknownScope": "未知团体"
     },
     "summary": {
       "expired": "已过期",

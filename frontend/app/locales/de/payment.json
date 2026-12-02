@@ -201,7 +201,9 @@
       "pending": "In Vorbereitung",
       "noReceipts": "Keine Quittungen",
       "loadError": "Zahlungsdatensätze konnten nicht geladen werden",
-      "loadReceiptError": "Quittung konnte nicht geladen werden"
+      "loadReceiptError": "Quittung konnte nicht geladen werden",
+      "unknownPaymentItem": "Unbekannter Zahlungsartikel",
+      "unknownScope": "Unbekannte Gruppe"
     },
     "summary": {
       "expired": "Abgelaufen",

@@ -139,24 +139,14 @@ export interface GateCheckResponse {
   requiredItems: RequiredPaymentItem[]
 }
 
-export interface MyPaymentResponse {
-  id: number
-  paymentItem: { id: number; name: string; type: PaymentItemType; amount: number; currency: string }
-  scope: { type: 'TEAM' | 'ORGANIZATION'; id: number; name: string }
+/** GET /api/v1/me/payments の実wire。管理用の MemberPaymentResponse 9項目も保持する。 */
+export interface MyPaymentListResponse extends MemberPaymentResponse {
   money: {
     amountPaid: number
     currency: string
   }
-  statusInfo: {
-    status: PaymentStatus
-    validFrom: string | null
-    validUntil: string | null
-    paidAt: string | null
-  }
-  receipt: {
-    receiptUrl: string | null
-    paymentMethod: PaymentMethod | null
-  }
+  paymentItem: { id: number; name: string; type: PaymentItemType; amount: number; currency: string } | null
+  scope: { type: 'TEAM' | 'ORGANIZATION'; id: number; name: string | null } | null
 }
 
 /**

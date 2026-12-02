@@ -201,7 +201,9 @@
       "pending": "発行準備中",
       "noReceipts": "領収書はありません",
       "loadError": "支払い情報の取得に失敗しました",
-      "loadReceiptError": "領収書の取得に失敗しました"
+      "loadReceiptError": "領収書の取得に失敗しました",
+      "unknownPaymentItem": "不明な支払い項目",
+      "unknownScope": "不明な団体"
     },
     "summary": {
       "expired": "期限切れ",

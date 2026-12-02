@@ -201,7 +201,9 @@
       "pending": "En preparación",
       "noReceipts": "Sin recibos",
       "loadError": "Error al cargar los registros de pago",
-      "loadReceiptError": "Error al cargar el recibo"
+      "loadReceiptError": "Error al cargar el recibo",
+      "unknownPaymentItem": "Concepto de pago desconocido",
+      "unknownScope": "Grupo desconocido"
     },
     "summary": {
       "expired": "Vencido",
