@@ -3,8 +3,8 @@
   "cmpId": "CMP-261127-1814",
   "scope": "app",
   "implementation": {
-    "pr": 5103,
-    "sha": "b72abe56c9b144bde191492bca57e8d8ce5a2201"
+    "pr": 4986,
+    "sha": "3daee7b2697a24b3425e0e52464d7f1fb14060d5"
   },
   "acceptanceCriteria": [
     {
@@ -24,37 +24,28 @@
   ],
   "ci": [
     {
-      "runId": 46783447884
+      "runId": 46626160541
     },
     {
-      "runId": 46783447900
+      "runId": 46626160449
     },
     {
-      "runId": 46783447905
+      "runId": 46626160625
     },
     {
-      "runId": 46783447922
+      "runId": 46626160732
     },
     {
-      "runId": 46783447974
+      "runId": 46626160554
     },
     {
-      "runId": 46783447975
-    },
-    {
-      "runId": 46783448008
-    },
-    {
-      "runId": 46783448207
-    },
-    {
-      "runId": 46783448222
+      "runId": 46626160495
     }
   ],
   "stages": {
     "review": {
       "status": "passed",
-      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5103"
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4986"
     },
     "real": {
       "status": "passed",
