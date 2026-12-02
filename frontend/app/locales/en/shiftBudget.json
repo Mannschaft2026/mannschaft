@@ -189,6 +189,7 @@
         "THRESHOLD_ALERT": "Threshold alert",
         "WORKFLOW_START": "Workflow start",
         "NOTIFICATION_SEND": "Notification delivery",
+        "MONTHLY_CLOSE": "Period close",
         "UNKNOWN": "Unknown type"
       },
       "summaryValue": {
@@ -197,6 +198,7 @@
         "THRESHOLD_ALERT": "Processing the threshold alert failed. You can retry it; if it persists, contact us with the ID.",
         "WORKFLOW_START": "Starting the approval workflow failed. You can retry it; if it persists, contact us with the ID.",
         "NOTIFICATION_SEND": "Sending the notification failed. You can retry it; if it persists, contact us with the ID.",
+        "MONTHLY_CLOSE": "Closing the period failed. It is not retried automatically. Check the closing-day settings and the period status, then run the monthly close again. If it persists, contact support with the ID.",
         "UNKNOWN": "Processing failed. Please quote the ID when contacting us."
       }
     },

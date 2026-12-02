@@ -306,26 +306,28 @@ onMounted(() => {
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader :title="t('shiftBudget.dashboard.title')" />
-      <div v-if="organizationId && canManageBudget" class="flex items-center gap-2">
-        <NuxtLink to="/admin/shift-budget/settings" data-testid="closing-settings-link">
+    <!-- 見出し横の操作は PageHeader の actions に置く（狭い幅では max-md:flex-wrap で折り返す） -->
+    <PageHeader :title="t('shiftBudget.dashboard.title')" class="mb-4">
+      <template v-if="organizationId && canManageBudget" #actions>
+        <NuxtLink to="/admin/shift-budget/settings" class="shrink-0" data-testid="closing-settings-link">
           <Button
             :label="t('shiftBudget.dashboard.viewClosingSettings')"
             icon="pi pi-cog"
             severity="secondary"
             text
             as="span"
+            class="whitespace-nowrap"
           />
         </NuxtLink>
         <Button
           :label="t('shiftBudget.monthlyClose.button')"
           icon="pi pi-calendar-times"
           severity="secondary"
+          class="whitespace-nowrap"
           @click="openMonthlyClose"
         />
-      </div>
-    </div>
+      </template>
+    </PageHeader>
     <p class="mb-6 text-sm text-surface-500">{{ t('shiftBudget.dashboard.subtitle') }}</p>
 
     <Message v-if="!organizationId" severity="warn" :closable="false" class="mb-4">

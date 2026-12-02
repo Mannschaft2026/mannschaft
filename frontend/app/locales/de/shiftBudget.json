@@ -189,6 +189,7 @@
         "THRESHOLD_ALERT": "Schwellenwert-Alarm",
         "WORKFLOW_START": "Start des Freigabeablaufs",
         "NOTIFICATION_SEND": "Benachrichtigungsversand",
+        "MONTHLY_CLOSE": "Periodenabschluss",
         "UNKNOWN": "Unbekannter Typ"
       },
       "summaryValue": {
@@ -197,6 +198,7 @@
         "THRESHOLD_ALERT": "Die Verarbeitung des Schwellenwert-Alarms ist fehlgeschlagen. Sie können es erneut ausführen; bei anhaltendem Problem kontaktieren Sie uns mit der ID.",
         "WORKFLOW_START": "Der Start des Freigabeablaufs ist fehlgeschlagen. Sie können es erneut ausführen; bei anhaltendem Problem kontaktieren Sie uns mit der ID.",
         "NOTIFICATION_SEND": "Der Versand der Benachrichtigung ist fehlgeschlagen. Sie können es erneut ausführen; bei anhaltendem Problem kontaktieren Sie uns mit der ID.",
+        "MONTHLY_CLOSE": "Der Periodenabschluss ist fehlgeschlagen. Er wird nicht automatisch wiederholt. Prüfen Sie die Abschlusstag-Einstellungen und den Periodenstatus und führen Sie den Monatsabschluss erneut aus. Bei anhaltendem Problem wenden Sie sich mit der ID an den Support.",
         "UNKNOWN": "Die Verarbeitung ist fehlgeschlagen. Nennen Sie bei Rückfragen die ID."
       }
     },

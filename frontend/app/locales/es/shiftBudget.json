@@ -189,6 +189,7 @@
         "THRESHOLD_ALERT": "Alerta de umbral",
         "WORKFLOW_START": "Inicio de flujo de aprobación",
         "NOTIFICATION_SEND": "Envío de notificación",
+        "MONTHLY_CLOSE": "Cierre de período",
         "UNKNOWN": "Tipo desconocido"
       },
       "summaryValue": {
@@ -197,6 +198,7 @@
         "THRESHOLD_ALERT": "Falló el procesamiento de la alerta de umbral. Puede reintentarlo; si persiste, contáctenos con el ID.",
         "WORKFLOW_START": "Falló el inicio del flujo de aprobación. Puede reintentarlo; si persiste, contáctenos con el ID.",
         "NOTIFICATION_SEND": "Falló el envío de la notificación. Puede reintentarlo; si persiste, contáctenos con el ID.",
+        "MONTHLY_CLOSE": "El cierre del período falló. No se reintenta automáticamente. Revise la configuración del día de cierre y el estado del período, y vuelva a ejecutar el cierre mensual. Si persiste, contacte con soporte indicando el ID.",
         "UNKNOWN": "Falló el procesamiento. Indique el ID al contactarnos."
       }
     },

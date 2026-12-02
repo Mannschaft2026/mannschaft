@@ -72,6 +72,21 @@ describe('CMP-260910-1606 失敗イベントの操作導線', () => {
     expect(state.retry).not.toHaveBeenCalled()
   })
 
+  it('期間締めの失敗(MONTHLY_CLOSE)は専用の種別名と説明を出し、再実行は出さない', async () => {
+    state.events = [event(2001, 'MONTHLY_CLOSE'), event(2002, 'MONTHLY_CLOSE', 'EXHAUSTED')]
+    const wrapper = await mountSuspended(FailedEvents)
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row.text()).toContain('shiftBudget.failedEvent.eventTypeValue.MONTHLY_CLOSE')
+      expect(row.text()).toContain('shiftBudget.failedEvent.summaryValue.MONTHLY_CLOSE')
+      expect(row.text()).not.toContain('eventTypeValue.UNKNOWN')
+      expect(row.findAll('button').some(button => button.text() === 'shiftBudget.failedEvent.retry')).toBe(false)
+      expect(row.findAll('button').some(button => button.text() === 'shiftBudget.failedEvent.resolve')).toBe(true)
+    }
+  })
+
   it('権限なしでは対応種にも管理操作を提供しない', async () => {
     state.admin = false
     state.events = [event(1001, 'THRESHOLD_ALERT')]

@@ -189,6 +189,7 @@
         "THRESHOLD_ALERT": "阈值警报",
         "WORKFLOW_START": "审批流程启动",
         "NOTIFICATION_SEND": "通知发送",
+        "MONTHLY_CLOSE": "期间结账",
         "UNKNOWN": "未知类型"
       },
       "summaryValue": {
@@ -197,6 +198,7 @@
         "THRESHOLD_ALERT": "阈值警报处理失败。可以重新执行；若仍未解决，请附上 ID 联系我们。",
         "WORKFLOW_START": "审批流程启动失败。可以重新执行；若仍未解决，请附上 ID 联系我们。",
         "NOTIFICATION_SEND": "通知发送失败。可以重新执行；若仍未解决，请附上 ID 联系我们。",
+        "MONTHLY_CLOSE": "期间结账失败。不会自动重试。请确认结账日设置和期间状态后，重新执行月度结账。若仍无法解决，请附上 ID 联系我们。",
         "UNKNOWN": "处理失败。联系时请提供 ID。"
       }
     },

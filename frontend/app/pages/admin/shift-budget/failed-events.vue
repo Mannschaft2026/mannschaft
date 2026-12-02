@@ -103,7 +103,7 @@ function statusLabel(status: string): string {
  * CMP-260909-0544: 生コードや生の error_message は内部情報の混入経路になるため画面へ出さない。
  */
 const KNOWN_EVENT_TYPES = [
-  'CONSUMPTION_RECORD', 'CONSUMPTION_CANCEL', 'THRESHOLD_ALERT', 'WORKFLOW_START', 'NOTIFICATION_SEND',
+  'CONSUMPTION_RECORD', 'CONSUMPTION_CANCEL', 'THRESHOLD_ALERT', 'WORKFLOW_START', 'NOTIFICATION_SEND', 'MONTHLY_CLOSE',
 ]
 function knownEventType(type: string): string {
   return KNOWN_EVENT_TYPES.includes(type) ? type : 'UNKNOWN'
