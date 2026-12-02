@@ -277,6 +277,7 @@
       "titlePlaceholder": "예: 여름 합숙",
       "memoLabel": "메모(선택)",
       "candidateDatesLabel": "후보일(선택)",
+      "candidateDatesInvalid": "올바른 후보일을 입력해 주세요.",
       "submit": "킵하기"
     },
     "action": {

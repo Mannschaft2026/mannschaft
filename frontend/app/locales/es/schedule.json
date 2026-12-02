@@ -261,6 +261,7 @@
       "titlePlaceholder": "p. ej., Campamento de verano",
       "memoLabel": "Nota (opcional)",
       "candidateDatesLabel": "Fechas candidatas (opcional)",
+      "candidateDatesInvalid": "Introduce fechas candidatas válidas.",
       "submit": "Guardar en espera"
     },
     "action": {

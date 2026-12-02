@@ -261,6 +261,7 @@
       "titlePlaceholder": "z. B. Sommercamp",
       "memoLabel": "Notiz (optional)",
       "candidateDatesLabel": "Terminvorschläge (optional)",
+      "candidateDatesInvalid": "Gib gültige Terminvorschläge ein.",
       "submit": "Vormerken"
     },
     "action": {

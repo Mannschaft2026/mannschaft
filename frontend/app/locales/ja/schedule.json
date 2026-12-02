@@ -277,6 +277,7 @@
       "titlePlaceholder": "例: 夏合宿",
       "memoLabel": "メモ（任意）",
       "candidateDatesLabel": "候補日（任意）",
+      "candidateDatesInvalid": "候補日を正しく入力してください。",
       "submit": "キープする"
     },
     "action": {

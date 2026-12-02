@@ -277,6 +277,7 @@
       "titlePlaceholder": "e.g. Summer camp",
       "memoLabel": "Memo (optional)",
       "candidateDatesLabel": "Candidate dates (optional)",
+      "candidateDatesInvalid": "Enter valid candidate dates.",
       "submit": "Keep it"
     },
     "action": {
