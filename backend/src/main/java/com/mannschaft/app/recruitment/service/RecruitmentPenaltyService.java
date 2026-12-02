@@ -20,7 +20,10 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +44,7 @@ public class RecruitmentPenaltyService {
     private final RecruitmentNoShowRecordRepository noShowRepository;
     private final AccessControlService accessControlService;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock utcClock;
 
     // ===========================================
     // ペナルティ発動判定（NO_SHOW 確定後に呼ぶ）
@@ -72,7 +76,8 @@ public class RecruitmentPenaltyService {
         // 集計期間内の確定 NO_SHOW 件数
         boolean allScopes = setting.getApplyScope() == PenaltyApplyScope.ALL_SCOPES;
         long noShowCount = noShowRepository.countConfirmedNoShowsForPenalty(
-                userId, setting.getThresholdPeriodDays(), allScopes, scopeType.name(), scopeId);
+                userId, setting.getThresholdPeriodDays(), allScopes, scopeType.name(), scopeId,
+                ChronoUnit.MICROS.between(Instant.EPOCH, utcClock.instant()));
 
         if (noShowCount < setting.getThresholdCount()) {
             return Optional.empty();

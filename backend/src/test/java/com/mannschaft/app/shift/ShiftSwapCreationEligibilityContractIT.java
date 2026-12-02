@@ -106,10 +106,10 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
             for (String role : List.of("MEMBER", "ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN", "SUPPORTER")) {
                 Long actor = user(role);
                 actors.put(role, actor);
-                if (!role.equals("SYSTEM_ADMIN")) {
-                    MembershipTestHelper.insertMembership(em, actor, ScopeType.TEAM, teamId,
-                            role.equals("SUPPORTER") ? RoleKind.SUPPORTER : RoleKind.MEMBER);
-                }
+                // CMP-261125-2114: SYSTEM_ADMIN を特別扱いしないので、作成資格（業務条件）の検査は
+                // 「チームの在籍メンバーでもある SYSTEM_ADMIN」で行う（在籍が無ければ部外者として 404 で資格検査に届かない）。
+                MembershipTestHelper.insertMembership(em, actor, ScopeType.TEAM, teamId,
+                        role.equals("SUPPORTER") ? RoleKind.SUPPORTER : RoleKind.MEMBER);
                 if (List.of("ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN").contains(role)) {
                     MembershipTestHelper.insertUserRole(em, actor, role,
                             role.equals("SYSTEM_ADMIN") ? null : teamId, null);
@@ -417,8 +417,10 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
     }
 
     private Long team(String label) {
+        // CMP-261124-0159: サポーターが在籍するチームは公開側にする（F00 §20.1 不変条件「非公開チームにサポーターは在籍しない」）。
+        // 非公開チームの在籍サポーターへの応答（不在と同一の 404。AC-0159-94）は ScopeConcealingAccessGateMembersOnlyCapTest が固定する。
         Long id = teams.save(TeamEntity.builder().slug("swap-" + UUID.randomUUID().toString().substring(0, 20))
-                .name(label).visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE).supporterEnabled(true).build()).getId();
+                .name(label).visibility(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE).supporterEnabled(true).build()).getId();
         teamIds.add(id);
         return id;
     }
