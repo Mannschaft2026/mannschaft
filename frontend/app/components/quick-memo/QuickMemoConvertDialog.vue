@@ -21,6 +21,7 @@ const form = ref<ConvertToTodoRequest>({
 })
 const loading = ref(false)
 const dueDateObj = ref<Date | null>(null)
+const dueDateValidation = useDatePickerManualValidation('yy-mm-dd')
 
 const priorityOptions = [
   { label: t('todo.priorityValue.URGENT'), value: 'URGENT' },
@@ -34,6 +35,7 @@ function toLocalDateStr(d: Date): string {
 }
 
 async function submit() {
+  if (loading.value || dueDateValidation.invalid.value) return
   loading.value = true
   try {
     const body: ConvertToTodoRequest = {
@@ -54,6 +56,7 @@ async function submit() {
 function resetForm() {
   form.value = { priority: 'MEDIUM', dueDate: undefined, projectId: undefined }
   dueDateObj.value = null
+  dueDateValidation.reset()
 }
 </script>
 
@@ -90,7 +93,12 @@ function resetForm() {
           :min-date="new Date()"
           date-format="yy-mm-dd"
           class="w-full"
+          :invalid="dueDateValidation.invalid.value"
+          v-on="dueDateValidation.listeners"
         />
+        <small v-if="dueDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+          {{ t('common.dateInputInvalid') }}
+        </small>
       </div>
     </div>
 
