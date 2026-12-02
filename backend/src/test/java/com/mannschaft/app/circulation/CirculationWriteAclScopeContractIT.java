@@ -179,9 +179,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINの更新は200（管理者自身が作成した下書き・CMP-261126-2258）")
+        @DisplayName("正当ADMINの更新は200（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINの更新は200() throws Exception {
-            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
+            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
 
             setAuthentication(adminAId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/circulations/{id}", teamAId, docId)
@@ -209,9 +209,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINの公開は200（管理者自身が作成した下書き・CMP-261126-2258）")
+        @DisplayName("正当ADMINの公開は200（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINの公開は200() throws Exception {
-            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
+            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
             insertRecipient(docId, recipientOnlyId);
 
             setAuthentication(adminAId);
@@ -237,9 +237,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINのキャンセルは200（管理者自身が作成した下書き・CMP-261126-2258）")
+        @DisplayName("正当ADMINのキャンセルは200（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINのキャンセルは200() throws Exception {
-            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
+            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
 
             setAuthentication(adminAId);
             mockMvc.perform(post("/api/v1/teams/{teamId}/circulations/{id}/cancel", teamAId, docId))
@@ -264,9 +264,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINの削除は204（管理者自身が作成した下書き・CMP-261126-2258）")
+        @DisplayName("正当ADMINの削除は204（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINの削除は204() throws Exception {
-            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
+            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
 
             setAuthentication(adminAId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/circulations/{id}", teamAId, docId))
@@ -459,9 +459,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("当該スコープADMINの追加は201（作成者本人でなくても管理者は可）（管理者自身が作成した下書き・CMP-261126-2258）")
+        @DisplayName("当該スコープADMINの追加は201（作成者本人でなくても管理者は可）（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void スコープADMINの追加は201() throws Exception {
-            Long docId = insertDocument(teamAId, adminAId, "DRAFT");
+            Long docId = insertDocument(teamAId, memberAId, "DRAFT");
 
             setAuthentication(adminAId);
             String fileKey = presignAttachmentFileKey(docId);

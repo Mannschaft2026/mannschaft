@@ -155,16 +155,6 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
     Optional<BulletinThreadEntity> findByIdAndScopeTypeAndScopeId(Long id, ScopeType scopeType, Long scopeId);
 
     /**
-     * スコープ内の全スレッド ID を取得する（一括既読の対象抽出用）。
-     *
-     * <p>F17.1 村掲示板グローバル方式の一括既読（{@code POST /threads/read-all}）で
-     * ORG/TEAM/PERSONAL スコープの未読スレッドを抽出する起点として使う。
-     * 論理削除済みは Entity の {@code @SQLRestriction} により自動除外される。</p>
-     */
-    @Query("SELECT t.id FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId")
-    List<Long> findIdsByScopeTypeAndScopeId(@Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId);
-
-    /**
      * 同一スコープ種別の複数スコープ ID に属するスレッド ID を 1 クエリで一括取得する（N+1 解消用）。
      *
      * <p>個人ダッシュボードの掲示板未読集計は、所属チーム数 N に対して
@@ -227,7 +217,7 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
     /**
      * 村スコープ内の全スレッド ID を取得する（一括既読の対象抽出用）。
      *
-     * <p>{@link #findIdsByScopeTypeAndScopeId} の村スコープ対称メソッド。</p>
+     * <p>{@link #findVisibleIdsByScopeTypeAndScopeIdIn} の村スコープ対称メソッド（村スコープにアンケート専用スレッドは無い）。</p>
      */
     @Query("SELECT t.id FROM BulletinThreadEntity t WHERE t.scopeVillageId = :villageId")
     List<Long> findIdsByScopeVillageId(@Param("villageId") UUID villageId);
@@ -259,12 +249,17 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
 
     /**
      * 保管庫直下（未分類）スレッド数。{@code archive_folder_id IS NULL かつ is_archived = TRUE}。
+     * 親が隠れる下書きのスレッドは数えない（一覧 {@link #findVisibleArchivedUnfiled} と同じ母集団。CMP-261126-2258）。
      */
-    long countByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderIdIsNull(
-            ScopeType scopeType, Long scopeId);
+    @Query("SELECT COUNT(t) FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId"
+            + " AND t.isArchived = TRUE AND t.archiveFolderId IS NULL" + NOT_HIDDEN_SURVEY_DRAFT_JPQL)
+    long countVisibleArchivedUnfiled(
+            @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("viewerId") Long viewerId, @Param("manageScopeIds") Collection<Long> manageScopeIds);
 
     /**
      * フォルダ別のアーカイブ済みスレッド数を一括集計する（ツリーの threadCount 算出・1 クエリ）。
+     * 親が隠れる下書きのスレッドは数えない（一覧 {@link #findVisibleArchivedInFolder} と同じ母集団。CMP-261126-2258）。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープ ID
@@ -272,10 +267,12 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
      */
     @Query("SELECT t.archiveFolderId, COUNT(t) FROM BulletinThreadEntity t "
             + "WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId "
-            + "AND t.isArchived = TRUE AND t.archiveFolderId IS NOT NULL "
-            + "GROUP BY t.archiveFolderId")
-    List<Object[]> countArchivedThreadsByFolder(
-            @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId);
+            + "AND t.isArchived = TRUE AND t.archiveFolderId IS NOT NULL"
+            + NOT_HIDDEN_SURVEY_DRAFT_JPQL
+            + " GROUP BY t.archiveFolderId")
+    List<Object[]> countVisibleArchivedThreadsByFolder(
+            @Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("viewerId") Long viewerId, @Param("manageScopeIds") Collection<Long> manageScopeIds);
 
     /**
      * 指定フォルダ直下のアーカイブ済みスレッド一覧（保管庫ビュー）。

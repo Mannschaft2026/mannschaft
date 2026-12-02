@@ -268,9 +268,9 @@ class SurveyViewerCanViewResultsConsistencyIT extends AbstractMySqlIntegrationTe
                 .andExpect(status().isForbidden());
     }
 
-    /** AC-9 — DRAFT は作成者以外には詳細そのものが不在と同一の 404（CMP-261126-2258）。作成者は true。 */
+    /** AC-9 — DRAFT は作成者と管理権限者以外には詳細そのものが不在と同一の 404（CMP-261126-2258）。作成者は true。 */
     @Test
-    @DisplayName("AC-9: DRAFT は作成者以外に対して不在と同一の404、作成者には true")
+    @DisplayName("AC-9: DRAFT は作成者と管理権限者以外（一般メンバー）に対して不在と同一の404、作成者には true")
     void ac9_draftIsHiddenFromNonAuthor() throws Exception {
         Long surveyId = insertSurvey("SVCANVIEW 下書き", SurveyStatus.DRAFT,
                 ResultsVisibility.ALWAYS, null);

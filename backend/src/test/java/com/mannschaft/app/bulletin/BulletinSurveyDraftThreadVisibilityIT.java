@@ -2,7 +2,9 @@ package com.mannschaft.app.bulletin;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.bulletin.entity.BulletinArchiveFolderEntity;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
+import com.mannschaft.app.bulletin.repository.BulletinArchiveFolderRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -30,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,6 +66,7 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private BulletinThreadRepository threadRepository;
+    @Autowired private BulletinArchiveFolderRepository archiveFolderRepository;
     @Autowired private SurveyRepository surveyRepository;
     @PersistenceContext private EntityManager em;
 
@@ -211,7 +215,106 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
         }
     }
 
+    @Test
+    @DisplayName("SYSTEM_ADMIN（作成者でもスコープ役職者でもない）には、下書きの専用スレッドの詳細・/surveys/{id}/thread が不在と同一"
+            + "（2026-12-02 マスター裁可: システム管理専用アカウントで通常作業をしない）")
+    void systemAdminWithoutScopeRoleSeesDraftThreadAsAbsent() throws Exception {
+        Long sysAdminId = insertUser("buldraft-sysadmin@example.com");
+        MembershipTestHelper.insertUserRole(em, sysAdminId, "SYSTEM_ADMIN", null, null);
+        em.flush();
+        em.clear();
+        assertSameAsAbsent(sysAdminId, id -> get("/api/v1/teams/{t}/bulletin/threads/{id}", teamAId, id),
+                draftSurveyThreadId);
+        assertSameAsAbsent(sysAdminId, id -> get("/api/v1/bulletin/threads/{id}", id), draftSurveyThreadId);
+        assertSameAsAbsent(sysAdminId, id -> get("/api/v1/surveys/{id}/thread", id), draftSurveyId);
+    }
+
+    @Test
+    @DisplayName("M-1: 一般メンバーの一括既読で隠しスレッドが件数に入らず既読化もされない")
+    void readAll_memberDoesNotCountOrMarkHiddenThread() throws Exception {
+        setAuth(memberId);
+        mockMvc.perform(post("/api/v1/bulletin/threads/read-all")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scopeType\":\"TEAM\",\"scopeId\":" + teamAId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.markedCount").value(2));
+        em.flush();
+        em.clear();
+        assertThat(readThreadIdsOf(memberId))
+                .contains(plainThreadId, publishedSurveyThreadId)
+                .doesNotContain(draftSurveyThreadId);
+    }
+
+    @Test
+    @DisplayName("M-1: 管理権限者の一括既読は下書きの専用スレッドも件数に含めて既読化する（回帰）")
+    void readAll_adminMarksDraftThread() throws Exception {
+        setAuth(adminId);
+        mockMvc.perform(post("/api/v1/bulletin/threads/read-all")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scopeType\":\"TEAM\",\"scopeId\":" + teamAId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.markedCount").value(3));
+        em.flush();
+        em.clear();
+        assertThat(readThreadIdsOf(adminId)).contains(draftSurveyThreadId);
+    }
+
+    @Test
+    @DisplayName("L-3: 保管庫フォルダツリーの件数（フォルダ別・未分類）は、親が下書きで隠れるスレッドを一般メンバーには数えず、管理権限者には数える")
+    void archiveFolderCountsExcludeHiddenThreads() throws Exception {
+        UUID folderId = insertArchiveFolder("BULDRAFT フォルダ");
+        Long secondDraftSurveyId = insertSurvey("BULDRAFT 下書きアンケート2", SurveyStatus.DRAFT);
+        Long unfiledDraftThreadId = insertThread("BULDRAFT 下書き2の掲示板", "SURVEY", secondDraftSurveyId);
+        em.flush();
+        archive(draftSurveyThreadId, folderId);
+        archive(plainThreadId, folderId);
+        archive(unfiledDraftThreadId, null);
+        archive(publishedSurveyThreadId, null);
+        em.flush();
+        em.clear();
+
+        for (Long u : List.of(memberId, deputyNoPermId)) {
+            JsonNode tree = folderTree(u);
+            assertThat(tree.path("data").get(0).path("threadCount").asInt()).as("一般メンバーのフォルダ件数").isEqualTo(1);
+            assertThat(tree.path("meta").path("unfiledThreadCount").asLong()).as("一般メンバーの未分類件数").isEqualTo(1);
+        }
+        for (Long u : List.of(authorId, adminId, deputyWithPermId)) {
+            JsonNode tree = folderTree(u);
+            assertThat(tree.path("data").get(0).path("threadCount").asInt()).as("作成者・管理権限者のフォルダ件数").isEqualTo(2);
+            assertThat(tree.path("meta").path("unfiledThreadCount").asLong()).as("作成者・管理権限者の未分類件数").isEqualTo(2);
+        }
+    }
+
     // ─── ヘルパー ───
+
+    private JsonNode folderTree(Long userId) throws Exception {
+        setAuth(userId);
+        String body = mockMvc.perform(get("/api/v1/teams/{t}/bulletin/archive/folders", teamAId))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(body);
+    }
+
+    private UUID insertArchiveFolder(String name) {
+        return archiveFolderRepository.save(BulletinArchiveFolderEntity.builder()
+                .scopeType(com.mannschaft.app.bulletin.ScopeType.TEAM).scopeId(teamAId)
+                .name(name).createdBy(adminId).build()).getId();
+    }
+
+    private void archive(Long threadId, UUID folderId) {
+        BulletinThreadEntity thread = threadRepository.findById(threadId).orElseThrow();
+        thread.archive();
+        thread.assignArchiveFolder(folderId);
+        threadRepository.save(thread);
+    }
+
+    private List<Long> readThreadIdsOf(Long userId) {
+        List<Long> ids = new ArrayList<>();
+        for (Object o : em.createNativeQuery("SELECT thread_id FROM bulletin_read_status WHERE user_id = :u")
+                .setParameter("u", userId).getResultList()) {
+            ids.add(((Number) o).longValue());
+        }
+        return ids;
+    }
 
     /** 同じ URL 形で「存在しない ID」を叩いた応答と、指定 ID の応答が status・code・message まで一致する。 */
     private void assertSameAsAbsent(Long userId, Function<Long, MockHttpServletRequestBuilder> request, Long targetId)

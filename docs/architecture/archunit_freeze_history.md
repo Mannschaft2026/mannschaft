@@ -1052,8 +1052,9 @@ CMP-261124-0159 の第1波では、各ドメインの読み取り経路を F00 �
 
 **返済として数えない**: 以後、各ドメインを門へ移す PR で、旧 `checkMembership` / `isMember` 経由で D-3T に載っていた行（入口 → `role.repository.*` / `membership.repository.*`）が chip-away で消える。これは越境の解消（負債の返済）ではなく、境界の定義による付け替えである。締めレーンは、これらの減少を返済件数に数えず、「門への移行による付け替え」として本節を参照して分類すること。門を経由しない越境（同じ入口から別の経路で他ドメインの Repository へ届くもの）は従来どおり残り、その解消だけが返済である。
 
-## CMP-261126-2258（下書きは作成者のみ）による凍結ストアの変更
+## CMP-261126-2258（下書きは作成者と管理権限者のみ）による凍結ストアの変更
 
 - D-5（`427c445d-…`）: 掲示板スレッドの一覧・未読集計の Repository メソッドが「親アンケートが他人の下書きのスレッドを除く」版（`findVisibleByScope` / `findVisibleIdsByScopeTypeAndScopeIdIn`）に置き換わったため、`DashboardService` / `ScopeWidgetSummaryService` の既存4行を新メソッド名へ書き換えた（行数・越境の件数は不変。新しい越境は増やしていない）。
 - D-1 サービス API 境界（`93124b52-…`）: `CirculationService.findDocumentById(Long)`（Entity を返す公開メソッド）を、Entity を返さない `resolveDocumentScope(Long, Long)` に置き換えたため、既存1行が chip-away で消えた（返済）。
 - 新規に増やした違反は無い（D-3T には、他テナント判定を `@Transactional` の外の `CirculationScopeAccessGuard` に置いて載せていない）。
+- 検分指摘 M-2 の反映（お知らせ化の元コンテンツ解決で、隠すべき他人の下書きを不在扱いにする）: `AnnouncementSourceResolver` が下書きの可視性判定に `AccessControlService` を受け取るようになり、コンストラクタと `resolveSurvey` / `resolveCirculationDocument` の引数が1つ増えた。D-5（`427c445d-…`）8行・D-1 Entity 参照（`584c3a46-…`）14行を新しいシグネチャへ書き換えた（同じ越境の言い換えで、行数・件数は不変）。

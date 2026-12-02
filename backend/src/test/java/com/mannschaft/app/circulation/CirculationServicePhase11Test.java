@@ -131,7 +131,7 @@ class CirculationServicePhase11Test {
                 .title("テスト回覧").body("本文").build();
     }
 
-    /** 作成者を指定した下書き（CMP-261126-2258: 下書きは作成者のみ見えるため、操作者本人の下書きで状態検証する）。 */
+    /** 作成者を指定した下書き（CMP-261126-2258: 下書きは作成者と管理権限者のみ見えるため、操作者本人の下書きで状態検証する）。 */
     private CirculationDocumentEntity buildDraftBy(Long createdBy) {
         return CirculationDocumentEntity.builder()
                 .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).createdBy(createdBy)
