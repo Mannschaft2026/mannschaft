@@ -42,6 +42,14 @@ export interface CommitteeInvitation {
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'CANCELLED'
 }
 
+/**
+ * 招集状の発行応答。平文の `inviteToken` を返すのは発行時の一度きり（DB にはハッシュしか残らず、
+ * 一覧・詳細の {@link CommitteeInvitation} には含まれない）。
+ */
+export interface CommitteeInvitationIssued extends CommitteeInvitation {
+  inviteToken: string
+}
+
 export interface CommitteeDistributionLog {
   id: number
   committeeId: number
@@ -55,4 +63,21 @@ export interface CommitteeDistributionLog {
   customTitle: string | null
   customBody: string | null
   createdAt: string
+}
+
+export type CommitteeDistributionContentType = 'SURVEY_RESULT' | 'ACTIVITY_RECORD' | 'CIRCULATION_RESULT' | 'CUSTOM_MESSAGE'
+export type CommitteeDistributionScope = 'COMMITTEE_ONLY' | 'PARENT_ORG' | 'PARENT_ORG_AND_CHILDREN'
+export type CommitteeConfirmationMode = 'NONE' | 'OPTIONAL' | 'REQUIRED'
+
+/** POST /api/v1/committees/{id}/distributions のリクエスト（BE CommitteeDistributeRequest）。 */
+export interface CommitteeDistributeRequest {
+  contentType: CommitteeDistributionContentType
+  contentId?: number | null
+  customTitle?: string | null
+  customBody?: string | null
+  targetScope: CommitteeDistributionScope
+  announcementEnabled: boolean
+  confirmationMode: CommitteeConfirmationMode
+  confirmationDeadlineAt?: string | null
+  customHeadline?: string | null
 }

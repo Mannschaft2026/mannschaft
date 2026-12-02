@@ -308,7 +308,12 @@ function onDragEnd() {
     <!-- 並び順確定後: 保存順で初描画（ここで初めてマウントするためジャンプしない） -->
     <!-- ウィジェットグリッド -->
     <DashboardErrorState v-else-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
-    <DashboardScopeAccordion v-else :widgets="visibleWidgets" @configure="showConfig = true">
+    <DashboardScopeAccordion
+      v-else
+      :widgets="visibleWidgets"
+      :scope-type="scopeType"
+      :scope-id="scopeId"
+      @configure="showConfig = true">
       <template #default="{ widgets }">
         <TransitionGroup
           tag="div"
@@ -338,7 +343,7 @@ function onDragEnd() {
           >
             <!-- ドラッグハンドル（hover時に表示） -->
             <i
-              class="pi pi-grip-vertical absolute right-3 top-3 cursor-grab text-sm text-surface-300 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing dark:text-surface-600"
+              class="pi pi-ellipsis-v absolute right-3 top-3 cursor-grab text-sm text-surface-300 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing dark:text-surface-600"
             />
 
             <div

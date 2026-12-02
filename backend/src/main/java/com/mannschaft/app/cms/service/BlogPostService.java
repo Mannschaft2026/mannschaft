@@ -26,12 +26,12 @@ import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostTagRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
-import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
@@ -39,7 +39,6 @@ import com.mannschaft.app.payment.spi.ContentGateTarget;
 import com.mannschaft.app.payment.service.ContentAccessState;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.publicview.service.PostAuthorSnapshotService;
-import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -48,6 +47,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -89,13 +89,13 @@ public class BlogPostService {
     // TODO: publicview ドメインが cms ドメインを参照（CLAUDE.md 原則5）。将来はイベント駆動化を検討。
     private final PostAuthorSnapshotService postAuthorSnapshotService;
     // TODO: cms ドメインが team/organization ドメインを参照（CLAUDE.md 原則5）。将来はイベント駆動化を検討。
-    private final TeamRepository teamRepository;
-    private final OrganizationRepository organizationRepository;
     // 検分第2巡 残存経路チェック用（assertScopeNotProvisioned）。CrossDomainEntityImportArchTest(D-1)
     // 根治のため Entity 直参照ではなく boolean のみを返す Service API 経由にする。
     private final TeamService teamService;
     private final OrganizationService organizationService;
     private final AccessControlService accessControlService;
+    /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     // TODO: cms ドメインが payment ドメインを参照（CLAUDE.md 原則5）。クロスドメイン FK は張らず
     //       PaymentGateService のメソッド呼び（ID 渡し）に限定する。将来はイベント駆動化を検討。
     private final PaymentGateService paymentGateService;
@@ -228,8 +228,8 @@ public class BlogPostService {
      *
      * <p>F00 可視性認可（{@link #getById} と同一挙動）: slug→entity 解決直後に
      * {@link ContentVisibilityChecker#assertCanView} を呼び、閲覧不可なら
-     * {@link com.mannschaft.app.common.BusinessException}（{@code VISIBILITY_001}=403 /
-     * {@code VISIBILITY_004}=404 相当）を投げる。これを欠くと slug 経由で他人の
+     * {@link com.mannschaft.app.common.BusinessException}（{@link CmsErrorCode#POST_NOT_FOUND}=404 CMS_001。
+     * 存在オラクル対策で VISIBILITY_001/004 は不存在 slug と同一応答に畳む）を投げる。これを欠くと slug 経由で他人の
      * MEMBERS_ONLY/DRAFT 記事が漏洩する（実機E2Eで捕捉した認可漏洩バグ）。
      * viewerUserId は認証コンテキストから取得する（リクエスト引数 {@code userId} は
      * スコープ解決用であり閲覧者IDではないため使用しない）。</p>
@@ -268,7 +268,9 @@ public class BlogPostService {
         }
         // 可視性判定を ContentVisibilityChecker に一元化（getById と完全に同じ認可挙動）。
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        contentVisibilityChecker.assertCanView(ReferenceType.BLOG_POST, entity.getId(), viewerUserId);
+        // 存在オラクル対策: 閲覧不可（他人の下書き等）は VISIBILITY_001（403）ではなく、不存在 slug と同一の
+        // POST_NOT_FOUND（404 CMS_001）に畳む。403 のままだと「その slug の記事が存在する」ことが判ってしまう。
+        BlogPostViewAccessGuard.assertCanViewOrNotFound(contentVisibilityChecker, entity.getId(), viewerUserId);
         // 可視性(F00)通過の「後段」でペイウォール本文ゲートを適用する（可視性 deny が優先）。
         // 表示経路なので、マスクを免れた本文のみ r2Key を署名 URL へ解決する。
         return resolveBodyMedia(
@@ -280,8 +282,8 @@ public class BlogPostService {
      *
      * <p>F00 Phase B (設計書 §12.3): 可視性判定を
      * {@link ContentVisibilityChecker#assertCanView} に委譲する。
-     * 閲覧不可の場合は {@link com.mannschaft.app.common.BusinessException}
-     * ({@code VISIBILITY_001} = 403 / {@code VISIBILITY_004} = 404 相当) を投げる。
+     * 閲覧不可・不在の場合は {@link com.mannschaft.app.common.BusinessException}
+     * ({@link CmsErrorCode#POST_NOT_FOUND} = 404 CMS_001。存在オラクル対策で VISIBILITY_001/004 を畳む) を投げる。
      *
      * <p><b>注意（本文メディアの解決）</b>: 本メソッドは現状どの Controller からも呼ばれていない
      * （呼び出し元はテストのみ）ため、本文メディアの署名 URL 解決を結線していない。
@@ -293,7 +295,8 @@ public class BlogPostService {
         // 実存確認 + 可視性判定を ContentVisibilityChecker に一元化する。
         // viewerUserId が null（未認証）の場合は PUBLIC かつ PUBLISHED の記事のみ可。
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        contentVisibilityChecker.assertCanView(ReferenceType.BLOG_POST, id, viewerUserId);
+        // 存在オラクル対策: 閲覧不可・不在とも POST_NOT_FOUND（404 CMS_001）に畳む（getBySlug と同一）。
+        BlogPostViewAccessGuard.assertCanViewOrNotFound(contentVisibilityChecker, id, viewerUserId);
         BlogPostEntity entity = findPostOrThrow(id);
         // 可視性(F00)通過の「後段」でペイウォール本文ゲートを適用する（可視性 deny が優先）。
         return applyPaywallMask(cmsMapper.toBlogPostResponse(entity), entity, viewerUserId);
@@ -301,8 +304,13 @@ public class BlogPostService {
 
     /**
      * 記事を作成する。
+     *
+     * <p>slug の同時作成競合（事前確認後に別リクエストが同じ slug を確定させた一意制約違反）は、
+     * 自動採番なら {@link BlogSlugConflictRetryAspect} がトランザクションの外側から採番し直し、
+     * 明示指定なら 409（CMS_005）にする。</p>
      */
     @Transactional
+    @RetryOnAutoSlugConflict
     public BlogPostResponse createPost(Long userId, CreateBlogPostRequest request) {
         PostType postType = request.getPostType() != null
                 ? EnumInputParser.parse(PostType.class, request.getPostType(), "postType") : PostType.BLOG;
@@ -311,19 +319,24 @@ public class BlogPostService {
         PostPriority priority = request.getPriority() != null
                 ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : PostPriority.NORMAL;
 
-        String slug = request.getSlug() != null ? request.getSlug() : generateSlug(request.getTitle());
         short readingTime = calculateReadingTime(request.getBody());
 
         // teamId / organizationId の文字列（UUID or Long文字列）を内部Long IDに解決する
         Long resolvedTeamId = request.getTeamId() != null ? resolveTeamId(request.getTeamId()) : null;
         Long resolvedOrgId = request.getOrganizationId() != null ? resolveOrganizationId(request.getOrganizationId()) : null;
+        Long slugUserId = resolvedTeamId == null && resolvedOrgId == null ? userId : null;
 
         // メンバーシップチェック: チームまたは組織への帰属確認（非メンバーは403）
         if (resolvedTeamId != null) {
-            accessControlService.checkMembership(userId, resolvedTeamId, "TEAM");
+            scopeContentAccessGate.checkMembershipForWrite(userId, resolvedTeamId, "TEAM");
         } else if (resolvedOrgId != null) {
-            accessControlService.checkMembership(userId, resolvedOrgId, "ORGANIZATION");
+            scopeContentAccessGate.checkMembershipForWrite(userId, resolvedOrgId, "ORGANIZATION");
         }
+
+        // slug 決定: 明示指定は重複なら 409（CMS_005）、自動生成は同一スコープで一意になるまで連番を付与する
+        String slug = request.getSlug() != null
+                ? requireUniqueSlug(resolvedTeamId, resolvedOrgId, slugUserId, request.getSlug(), null)
+                : uniqueSlug(resolvedTeamId, resolvedOrgId, slugUserId, generateSlug(request.getTitle()));
 
         // F19.1 Phase 2: チーム/組織が REAL_NAME モードの場合に投稿者本名スナップショットを取得する（§4.7 非対称切替ルール対応）
         String authorRealNameSnapshot;
@@ -358,7 +371,7 @@ public class BlogPostService {
                 .authorRealNameSnapshot(authorRealNameSnapshot)
                 .build();
 
-        BlogPostEntity saved = postRepository.save(entity);
+        BlogPostEntity saved = saveAndFlushSlug(entity, request.getSlug() == null);
 
         mediaAclService.bindBodyMedia(saved, userId);
 
@@ -374,7 +387,7 @@ public class BlogPostService {
     }
 
     /**
-     * 記事を更新する。
+     * 記事を更新する。slug は明示指定のみなので、同時更新の一意制約違反は 409（CMS_005）。
      */
     @Transactional
     public BlogPostResponse updatePost(Long id, Long userId, UpdateBlogPostRequest request) {
@@ -385,7 +398,12 @@ public class BlogPostService {
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
         PostPriority priority = request.getPriority() != null
                 ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : entity.getPriority();
-        String slug = request.getSlug() != null ? request.getSlug() : entity.getSlug();
+        // 自分自身は除外して判定する。DB 照合順序は大文字小文字を区別しないため、文字列比較で自分を除くと
+        // "abc" → "ABC" の変更が自分自身に一致して 409 になる。
+        String slug = request.getSlug() != null
+                ? requireUniqueSlug(entity.getTeamId(), entity.getOrganizationId(), entity.getUserId(),
+                        request.getSlug(), entity.getId())
+                : entity.getSlug();
         short readingTime = calculateReadingTime(request.getBody());
 
         // PUBLISHED 記事を再編集する場合、リビジョンを自動保存
@@ -404,7 +422,7 @@ public class BlogPostService {
             }
         }
 
-        BlogPostEntity saved = postRepository.save(entity);
+        BlogPostEntity saved = saveAndFlushSlug(entity, false);
         log.info("記事更新: postId={}", id);
         mediaAclService.bindBodyMedia(saved, userId);
         return cmsMapper.toBlogPostResponse(saved);
@@ -442,13 +460,15 @@ public class BlogPostService {
     }
 
     /**
-     * 記事を複製する。
+     * 記事を複製する。slug は自動採番なので、同時作成の競合は {@link #createPost} と同じく採番し直す。
      */
     @Transactional
+    @RetryOnAutoSlugConflict
     public BlogPostResponse duplicatePost(Long id, Long userId) {
         BlogPostEntity original = findPostOrThrow(id);
         checkWriteAccess(original, userId);
-        String newSlug = generateSlug(original.getTitle() + "-copy");
+        String newSlug = uniqueSlug(original.getTeamId(), original.getOrganizationId(), original.getUserId(),
+                generateSlug(original.getTitle() + "-copy"));
         short readingTime = calculateReadingTime(original.getBody());
 
         BlogPostEntity copy = BlogPostEntity.builder()
@@ -467,7 +487,7 @@ public class BlogPostService {
                 .seriesId(original.getSeriesId())
                 .build();
 
-        BlogPostEntity saved = postRepository.save(copy);
+        BlogPostEntity saved = saveAndFlushSlug(copy, true);
         mediaCopyService.copyMedia(original, saved, userId);
 
         // タグのコピー
@@ -901,6 +921,79 @@ public class BlogPostService {
     }
 
     /**
+     * slug を確定させる INSERT/UPDATE を即時に flush し、slug 一意制約違反をこの場で判定する。
+     *
+     * <p>違反した永続化コンテキストとトランザクションはロールバック専用になるため、ここでは再試行しない。
+     * 自動採番なら {@link BlogSlugAutoConflictException} を投げ、{@link BlogSlugConflictRetryAspect} が
+     * トランザクションの外側で採番からやり直す。明示指定なら 409（CMS_005）。slug 以外の制約違反はそのまま投げる。</p>
+     */
+    private BlogPostEntity saveAndFlushSlug(BlogPostEntity entity, boolean autoSlug) {
+        try {
+            return postRepository.saveAndFlush(entity);
+        } catch (DataIntegrityViolationException e) {
+            if (!BlogSlugAutoConflictException.isSlugUniqueViolation(e)) {
+                throw e;
+            }
+            throw autoSlug
+                    ? new BlogSlugAutoConflictException(e)
+                    : new BusinessException(CmsErrorCode.DUPLICATE_SLUG, e);
+        }
+    }
+
+    /**
+     * 同一スコープ（チーム・組織・個人）に生存中の同 slug があるか。論理削除済みは数えない。
+     * 照合は DB の照合順序に従う（大文字小文字を区別しない＝一意制約と同じ基準）。
+     *
+     * @param excludeId 判定から除く記事 ID（更新時の自分自身）。作成時は {@code null}
+     */
+    private boolean slugExists(Long teamId, Long organizationId, Long userId, String slug, Long excludeId) {
+        if (teamId != null) {
+            return excludeId == null
+                    ? postRepository.existsByTeamIdAndSlug(teamId, slug)
+                    : postRepository.existsByTeamIdAndSlugAndIdNot(teamId, slug, excludeId);
+        }
+        if (organizationId != null) {
+            return excludeId == null
+                    ? postRepository.existsByOrganizationIdAndSlug(organizationId, slug)
+                    : postRepository.existsByOrganizationIdAndSlugAndIdNot(organizationId, slug, excludeId);
+        }
+        // 個人スコープ。userId が null のときに user_id IS NULL（チーム・組織記事）へ一致させない
+        if (userId == null) {
+            return false;
+        }
+        return excludeId == null
+                ? postRepository.existsByUserIdAndSlug(userId, slug)
+                : postRepository.existsByUserIdAndSlugAndIdNot(userId, slug, excludeId);
+    }
+
+    /**
+     * 明示指定された slug が同一スコープで未使用であることを確認する。使用済みなら 409（CMS_005）。
+     *
+     * @param excludeId 判定から除く記事 ID（更新時の自分自身）。作成時は {@code null}
+     */
+    private String requireUniqueSlug(Long teamId, Long organizationId, Long userId, String slug, Long excludeId) {
+        if (slugExists(teamId, organizationId, userId, slug, excludeId)) {
+            throw new BusinessException(CmsErrorCode.DUPLICATE_SLUG);
+        }
+        return slug;
+    }
+
+    /** 自動生成した base が使用済みなら -2, -3 ... の連番を付けて同一スコープで一意にする。 */
+    private String uniqueSlug(Long teamId, Long organizationId, Long userId, String base) {
+        if (!slugExists(teamId, organizationId, userId, base, null)) {
+            return base;
+        }
+        for (int n = 2; n <= 1000; n++) {
+            String candidate = base + "-" + n;
+            if (!slugExists(teamId, organizationId, userId, candidate, null)) {
+                return candidate;
+            }
+        }
+        // 連番が尽きた場合は乱数サフィックスで確定させる（base は 180 文字以内なので 200 文字に収まる）
+        return base + "-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /**
      * slug を自動生成する。
      */
     private String generateSlug(String title) {
@@ -916,7 +1009,7 @@ public class BlogPostService {
      * チームID文字列（スラッグ or Long文字列）を内部Long IDに解決する。
      *
      * <p>後方互換のため Long 文字列（数値文字列）も受け入れる。
-     * 数値でない場合はスラッグとして {@link com.mannschaft.app.team.repository.TeamRepository#findBySlugAndDeletedAtIsNull}
+     * 数値でない場合はスラッグとして {@link TeamService#findIdBySlug}
      * から内部IDを引く。</p>
      *
      * @param idStr チームのスラッグまたは内部Long ID文字列
@@ -927,9 +1020,8 @@ public class BlogPostService {
         try {
             return Long.parseLong(idStr);
         } catch (NumberFormatException e) {
-            return teamRepository.findBySlugAndDeletedAtIsNull(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND))
-                    .getId();
+            return teamService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND));
         }
     }
 
@@ -937,7 +1029,7 @@ public class BlogPostService {
      * 組織ID文字列（スラッグ or Long文字列）を内部Long IDに解決する。
      *
      * <p>後方互換のため Long 文字列（数値文字列）も受け入れる。
-     * 数値でない場合はスラッグとして {@link com.mannschaft.app.organization.repository.OrganizationRepository#findBySlugAndDeletedAtIsNull}
+     * 数値でない場合はスラッグとして {@link OrganizationService#findIdBySlug}
      * から内部IDを引く。</p>
      *
      * @param idStr 組織のスラッグまたは内部Long ID文字列
@@ -948,9 +1040,8 @@ public class BlogPostService {
         try {
             return Long.parseLong(idStr);
         } catch (NumberFormatException e) {
-            return organizationRepository.findBySlugAndDeletedAtIsNull(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND))
-                    .getId();
+            return organizationService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND));
         }
     }
 

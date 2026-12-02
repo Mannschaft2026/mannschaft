@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gitLedgerReader, readLedger } from './task-list-ledger.mjs';
 
 const MARKDOWN_LINK_PATTERN = /\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/g;
 
@@ -32,7 +33,27 @@ function splitRow(line) {
   return result;
 }
 
-export function parseTaskList(markdown) {
+/**
+ * 台帳を解析する。input は旧配置の docs/task-list.md の本文（文字列）か、scripts/task-list-ledger.mjs の readLedger の結果
+ * （旧配置・新配置のどちらでもよい。新配置は索引・月別・legacy の全ファイルを横断し、ファイル跨ぎの重複も拒否する）。
+ */
+export function parseTaskList(input) {
+  if (input && typeof input === 'object' && Array.isArray(input.files)) {
+    const rows = [];
+    const byId = new Map();
+    const files = input.layout === 'split' ? input.files : input.files.filter(file => file.path === 'docs/task-list.md');
+    for (const file of files) {
+      if (typeof file.content !== 'string') throw new Error(`${file.path} が文字列ではありません`);
+      for (const row of parseTaskList(file.content).rows) {
+        if (byId.has(row.id)) throw new Error(`台帳に ${row.id} の重複があります（${byId.get(row.id).file}, ${file.path}）`);
+        const located = { ...row, file: file.path };
+        byId.set(row.id, located);
+        rows.push(located);
+      }
+    }
+    return { rows, byId, layout: input.layout };
+  }
+  const markdown = input;
   if (typeof markdown !== 'string') throw new Error('docs/task-list.md が文字列ではありません');
   const rows = [];
   const byId = new Map();
@@ -46,11 +67,11 @@ export function parseTaskList(markdown) {
     // 状態セル先頭の優先度 P1〜P5（CMP-261106-0049）は state から分離して priority へ持つ（`**P1 保留**` 形も `**` 除去後に処理）。
     const rawState = cells[2].replaceAll('**', '').trim();
     const priorityMatch = /^(P[1-5])\s+/.exec(rawState);
-    const row = { id, cells, state: priorityMatch ? rawState.slice(priorityMatch[0].length) : rawState, priority: priorityMatch ? priorityMatch[1] : null, evidence: cells[5], lineNumber };
+    const row = { id, cells, state: priorityMatch ? rawState.slice(priorityMatch[0].length) : rawState, priority: priorityMatch ? priorityMatch[1] : null, evidence: cells[5], lineNumber, file: 'docs/task-list.md' };
     byId.set(id, row);
     rows.push(row);
   }
-  return { rows, byId };
+  return { rows, byId, layout: 'single' };
 }
 
 export function isComplete(state) {
@@ -59,7 +80,8 @@ export function isComplete(state) {
 
 function evidenceJsonLink(cell, cmpId) {
   const matches = [...cell.matchAll(MARKDOWN_LINK_PATTERN)].flatMap(([, destination]) => {
-    const match = /^(?:\.\/)?(?:evidence|docs\/evidence)\/(CMP-(?:\d{6}-\d{4}|\d{3}))([^/]*)\.json$/.exec(destination);
+    // 索引（docs/task-list.md）から見た evidence/X と、新配置の月別ファイル（docs/task-list/*.md）から見た ../evidence/X は同じ証拠。
+    const match = /^(?:\.\/|\.\.\/)?(?:evidence|docs\/evidence)\/(CMP-(?:\d{6}-\d{4}|\d{3}))([^/]*)\.json$/.exec(destination);
     if (!match) return [];
     return [{ path: `docs/evidence/${match[1]}.json`, cmp: match[1], suffix: match[2] }];
   });
@@ -70,7 +92,7 @@ function evidenceJsonLink(cell, cmpId) {
   return matches[0]?.path ?? null;
 }
 
-const TOOLING_PATH = /^(?:scripts\/|\.github\/|\.claude\/|docs\/|CLAUDE\.md$|AGENTS\.md$|README\.md$|TEST_CONVENTION\.md$|backend\/\.claudecode\.md$)/;
+const TOOLING_PATH = /^(?:scripts\/|\.github\/|\.claude\/|\.agents\/|docs\/|backend\/scripts\/|CLAUDE\.md$|AGENTS\.md$|README\.md$|TEST_CONVENTION\.md$|backend\/\.claudecode\.md$)/;
 
 /** テストコードだけの変更と認めるpath。大文字小文字を区別し、テスト設定（vitest/playwright設定・package.json・build.gradle）は含めない。 */
 const TEST_PATH = /^(?:backend\/src\/test\/|frontend\/tests\/|frontend\/(?:app|server|scripts|eslint-rules)\/.+\.(?:spec|test)\.(?:ts|mjs)$)/;
@@ -82,14 +104,49 @@ function classifyPath(filePath) {
   if (typeof filePath !== 'string' || filePath === '') return 'app';
   if (filePath.startsWith('/') || filePath.startsWith('\\') || filePath.includes('\\')) return 'app';
   if (filePath.split('/').includes('..') || path.posix.normalize(filePath) !== filePath) return 'app';
+  // .gitattributes は階層を問わず、docs/ 等の一般規則より先に app とする（台帳限定のルートの変更だけを classifyFile が例外 tooling にする）。
+  if (path.posix.basename(filePath) === '.gitattributes') return 'app';
   if (TOOLING_PATH.test(filePath)) return 'tooling';
   if (TEST_PATH.test(filePath)) return 'test';
   return 'app';
 }
 
+/** .gitattributes の属性行のパターンが台帳パス（docs/task-list.md・docs/task-list/ 配下）だけを指すか。 */
+function isLedgerAttributePattern(pattern) {
+  const normalized = pattern.startsWith('/') ? pattern.slice(1) : pattern;
+  if (normalized.includes('..') || normalized.startsWith('!')) return false;
+  return normalized === 'docs/task-list.md' || normalized.startsWith('docs/task-list/');
+}
+
+/**
+ * ルートの .gitattributes の変更が、台帳パスに作用する属性行の追加・削除・変更だけか。
+ * 差分（patch）が無い・属性行の変更が無い・台帳パス以外の行を含む場合は false（安全側で app）。
+ * アプリ素材に作用する属性（例: PNG の eol や binary）の変更を tooling にしないため。
+ */
+function isLedgerOnlyGitattributesChange(file) {
+  if (file.filename !== '.gitattributes' || typeof file.patch !== 'string') return false;
+  if (file.previous_filename !== undefined && file.previous_filename !== null) return false;
+  let changed = 0;
+  let additions = 0;
+  let deletions = 0;
+  for (const line of file.patch.split(/\r?\n/)) {
+    if (!/^[+-]/.test(line)) continue;
+    if (line[0] === '+') additions += 1; else deletions += 1;
+    const body = line.slice(1).trim();
+    if (body === '' || body.startsWith('#')) continue;
+    changed += 1;
+    if (!isLedgerAttributePattern(body.split(/\s+/)[0])) return false;
+  }
+  // patch は大きい差分で切り詰められる。ハンクから数えた追加・削除行数が additions・deletions と一致する場合だけ全行を確認できたとみなす。
+  if (!Number.isSafeInteger(file.additions) || !Number.isSafeInteger(file.deletions)) return false;
+  if (additions !== file.additions || deletions !== file.deletions) return false;
+  return changed > 0;
+}
+
 function classifyFile(file) {
   if (typeof file === 'string') return [classifyPath(file)];
   if (!file || typeof file !== 'object' || Array.isArray(file)) return ['app'];
+  if (isLedgerOnlyGitattributesChange(file)) return ['tooling'];
   const kinds = [classifyPath(file.filename)];
   if (file.previous_filename !== undefined && file.previous_filename !== null) kinds.push(classifyPath(file.previous_filename));
   return kinds;
@@ -154,12 +211,17 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt } 
   return summary;
 }
 
-/** 行の位置を除いた内容が祖先と同一で、参照JSONにもPR差分が無い場合だけmain側の前進と認める。 */
+/** 証拠JSONへの相対リンクの書き方（evidence/ ./evidence/ ../evidence/ docs/evidence/）を揃えたセル。配置の移行で行が同一と判定されるようにする。 */
+function canonicalCell(cell) {
+  return cell.replace(/\]\((?:\.\/|\.\.\/)?(?:docs\/)?evidence\/(CMP-(?:\d{6}-\d{4}|\d{3})\.json)/g, '](evidence/$1');
+}
+
+/** 行の位置（所在ファイルを含む）を除いた内容が祖先と同一で、参照JSONにもPR差分が無い場合だけmain側の前進と認める。 */
 function unchangedFromAncestor(id, baseRow, headRow, ancestor, changed) {
   if (!ancestor) return false;
   const ancestorRow = ancestor.byId.get(id);
   const sameRow = !headRow && !ancestorRow
-    || headRow && ancestorRow && headRow.cells.every((cell, index) => cell === ancestorRow.cells[index]);
+    || headRow && ancestorRow && headRow.cells.every((cell, index) => canonicalCell(cell) === canonicalCell(ancestorRow.cells[index]));
   if (!sameRow) return false;
   const links = [baseRow, ancestorRow].filter(Boolean).map(row => evidenceJsonLink(row.evidence, id));
   return !links.some(link => link && changed.has(link));
@@ -207,12 +269,27 @@ function evidenceReferences(evidence) {
   return refs;
 }
 
+// リポジトリ移管（kenta-0420/mannschaft から Mannschaft2026/mannschaft）後の名前。旧名は GitHub がリダイレクトするため、
+// 過去の証拠URLも同一リポジトリとみなす。名前を増やすときはここだけを直す。GitHub の仕様どおり大文字小文字は区別しない。
+const CURRENT_REPOSITORY = 'mannschaft2026/mannschaft';
+const REPOSITORY_FORMER_NAMES = ['kenta-0420/mannschaft'];
+
+function repositoryIdentity(name) {
+  const lower = String(name).toLowerCase();
+  return REPOSITORY_FORMER_NAMES.includes(lower) ? CURRENT_REPOSITORY : lower;
+}
+
+export function isSameRepository(actual, expected) {
+  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  return repositoryIdentity(actual) === repositoryIdentity(expected);
+}
+
 function validateReference(reference, cmpId, options) {
   if (typeof reference !== 'string' || !reference.trim()) throw new Error(`${cmpId}: 証拠参照が空です`);
   if (/^https:\/\//i.test(reference)) {
     let url;
     try { url = new URL(reference); } catch { throw new Error(`${cmpId}: 証拠URLが不正です`); }
-    if (url.hostname !== 'github.com' || url.pathname.split('/').slice(1, 3).join('/') !== options.repository) {
+    if (url.hostname !== 'github.com' || !isSameRepository(url.pathname.split('/').slice(1, 3).join('/'), options.repository)) {
       throw new Error(`${cmpId}: 証拠URLは同一GitHubリポジトリを指す必要があります`);
     }
     return;
@@ -276,7 +353,7 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   if (options.implementations && !implementationMeta) throw new Error(`${cmpId}: 実装PR ${evidence.implementation.pr} のGitHub照合情報がありません`);
   if (implementationMeta) {
     const implementation = implementationMeta;
-    if (implementation.repository !== options.repository || implementation.merged !== true) throw new Error(`${cmpId}: 実装PRが同一repoでmergedではありません`);
+    if (!isSameRepository(implementation.repository, options.repository) || implementation.merged !== true) throw new Error(`${cmpId}: 実装PRが同一repoでmergedではありません`);
     if (implementation.sha !== evidence.implementation.sha) throw new Error(`${cmpId}: 実装PR head SHAが証拠JSONと一致しません`);
     const acceptableChecks = new Set(['success', 'skipped', 'neutral']);
     if (!Array.isArray(implementation.checks) || implementation.checks.length === 0 || !implementation.checks.includes('success') || implementation.checks.some(conclusion => !acceptableChecks.has(conclusion))) {
@@ -288,7 +365,7 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   if (options.runs) {
     for (const ci of evidence.ci) {
       const run = options.runs instanceof Map ? options.runs.get(ci.runId) : options.runs[ci.runId];
-      if (!run || run.repository !== options.repository || run.sha !== evidence.implementation.sha || run.conclusion !== 'success') {
+      if (!run || !isSameRepository(run.repository, options.repository) || run.sha !== evidence.implementation.sha || run.conclusion !== 'success') {
         throw new Error(`${cmpId}: CI run ${ci.runId} が同一repo・実装SHAのsuccessではありません`);
       }
     }
@@ -332,10 +409,10 @@ export function validateCompletionChanges(baseText, headText, evidenceByPath = {
 }
 
 function gitShow(ref, file) {
-  return execFileSync('git', ['show', `${ref}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return execFileSync('git', ['show', `${ref}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 });
 }
 
-function cli() {
+async function cli() {
   const args = process.argv.slice(2);
   if (args[0] === '--input' && args[1]) {
     const input = JSON.parse(readFileSync(args[1], 'utf8'));
@@ -355,8 +432,9 @@ function cli() {
   if (baseIndex < 0 || headIndex < 0 || !args[baseIndex + 1] || !args[headIndex + 1]) throw new Error('使い方: node scripts/completion-evidence.mjs --base <ref> --head <ref>');
   const baseRef = args[baseIndex + 1];
   const headRef = args[headIndex + 1];
-  const baseTaskList = gitShow(baseRef, 'docs/task-list.md');
-  const headTaskList = gitShow(headRef, 'docs/task-list.md');
+  // base・head それぞれの配置（旧: docs/task-list.md 1ファイル / 新: 索引＋docs/task-list/*.md）を判別して読む。
+  const baseTaskList = await readLedger(gitLedgerReader(baseRef, { maxBuffer: 16 * 1024 * 1024 }));
+  const headTaskList = await readLedger(gitLedgerReader(headRef, { maxBuffer: 16 * 1024 * 1024 }));
   const before = parseTaskList(baseTaskList);
   const after = parseTaskList(headTaskList);
   const evidenceByPath = {};
@@ -401,5 +479,5 @@ function cli() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { cli(); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  cli().catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

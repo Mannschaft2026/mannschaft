@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "権限情報の取得に失敗しました。時間をおいて再読み込みしてください",
-      "forbidden": "このチームのメンバーのみ、スキル・資格を利用できます",
       "mineTab": "自分のスキル・資格",
       "categoriesReloadFailed": "カテゴリの再取得に失敗しました"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "サーバーエラーが発生しました",
     "server_retry": "しばらく時間をおいて再度お試しください。",
+    "server_multiple": "{count}件のサーバーエラーが発生しました",
     "rate_limited": "操作が集中しています",
     "rate_limited_detail": "短時間に操作が集中しました。しばらく待ってから再度お試しください。",
     "rate_limited_retry_after": "短時間に操作が集中しました。約 {seconds} 秒後に再度お試しください。",
@@ -460,6 +460,10 @@
     "AUTH_010": "現在のパスワードが正しくありません",
     "AUTH_011": "パスワードがまだ設定されていません",
     "AUTH_044": "リクエストが集中しています。しばらく時間をおいて再試行してください",
+    "SURVEY_014": "督促する権限がありません",
+    "SURVEY_015": "前回の督促から時間が経っていないため、まだ督促できません",
+    "SURVEY_016": "督促の上限回数に達しています",
+    "INVALID_SURVEY_STATUS": "このアンケートの状態では督促できません",
     "SURVEY_023": "匿名アンケートではチーム別内訳を有効化できません",
     "SCHEDULE_KEEP_001": "キープが見つかりません",
     "SCHEDULE_KEEP_002": "タイトルを入力してください",
@@ -628,6 +632,30 @@
     }
   },
   "confirmable": {
+    "draft": {
+      "list_title": "下書き",
+      "count": "{count}/{limit}件",
+      "empty": "下書きはありません。入力すると自動で下書きに保存され、最大10件まで残せます。",
+      "new": "新しく書く",
+      "untitled": "（無題）",
+      "delete": "削除",
+      "delete_confirm": "下書き「{title}」を削除しますか？この操作は取り消せません。",
+      "delete_header": "下書きの削除",
+      "limit_reached": "下書きは最大{limit}件までのため、この内容は自動保存できません。不要な下書きを削除してください（入力内容は残っています）。",
+      "conflict": "この下書きは別の画面で更新されました。自動保存を止めています。",
+      "reload_latest": "最新を読み込む",
+      "overwrite": "この内容で上書き保存",
+      "open": "この下書きを開く",
+      "unsaved_header": "保存されていない変更",
+      "unsaved_confirm": "保存されていない変更があります。破棄して切り替えますか？",
+      "discard_and_switch": "破棄して切り替える",
+      "unsaved_leave_confirm": "保存されていない変更があります。破棄してこの画面を離れますか？",
+      "discard_and_leave": "破棄して離れる",
+      "status_saving": "保存中…",
+      "status_saved": "保存済み",
+      "status_error": "保存できませんでした。通信が戻ると自動で再試行します。",
+      "save_failed_notice": "下書きを保存できませんでした。通信が戻ると自動で再試行します"
+    },
     "delivery_stopped": "配信停止",
     "templates": "テンプレート管理",
     "template_name": "テンプレート名",
@@ -743,7 +771,9 @@
     },
     "help": {
       "title": "確認通知の使い方",
-      "body": "宛先グループまたは現在の組織・チームを選ぶと、対象の有効なメンバーへ非同期で配信されます。配信状況と確認状況は履歴で確認できます。"
+      "body": "宛先グループまたは現在の組織・チームを選ぶと、対象の有効なメンバーへ非同期で配信されます。配信状況と確認状況は履歴で確認できます。",
+      "draft_title": "下書きについて",
+      "draft_body": "入力すると自動で下書きに保存されます（最大10件）。画面を閉じても、別の端末でも続きから再開できます。更新から90日たった下書きは自動で削除され、送信すると、その下書きは消えます。"
     },
     "guide": {
       "quickConfirm": {
@@ -882,6 +912,7 @@
       "selfReviewHelp": "設定した時間帯は投稿前の見直し期間として扱われます",
       "saveSettings": "設定を保存",
       "loadFailed": "記事を読み込めませんでした",
+      "notFound": "投稿が見つからないか、表示できません",
       "scheduledPublishUnavailable": "予約公開は現在ご利用いただけません。公開すると記事はすぐに公開されます。",
       "listHeading": "記事",
       "createButton": "新規作成",
@@ -1197,7 +1228,8 @@
           "step3": "既読にするとベルのバッジも0になります"
         }
       }
-    }
+    },
+    "settingsTitle": "通知設定"
   },
   "project": {
     "back_label": "プロジェクト一覧",
@@ -1471,13 +1503,21 @@
     "load_more": "もっと読み込む"
   },
   "teamShiftSettings": {
-    "title": "シフトリマインド設定",
-    "description": "希望提出期限前のリマインド通知タイミングを設定します",
+    "title": "シフト設定",
+    "description": "希望提出期限前のリマインド通知タイミングと、副管理者への閲覧許可を設定します",
     "reminder48h": "48時間前リマインド",
     "reminder24h": "24時間前リマインド",
     "reminder12h": "12時間前リマインド（将来対応）",
     "atLeastOneRequired": "少なくとも1つのリマインドを有効にしてください",
-    "saved": "設定を保存しました"
+    "saved": "設定を保存しました",
+    "deputyViewTitle": "副管理者への閲覧許可",
+    "deputyViewDescription": "権限グループで「シフトの管理」を付与されていない副管理者に、閲覧だけを許すかどうかを設定します。作成・編集・公開・割当・承認などの操作は許可されません。",
+    "deputyShiftView": "シフト情報の閲覧を許可",
+    "deputyShiftViewHint": "未公開のシフト表・割当・他人の交代／変更依頼・希望一覧・PDF の管理者出力・ダッシュボードの要対応を表示できます。",
+    "deputyHourlyRateView": "他メンバーの時給の閲覧を許可",
+    "deputyHourlyRateViewHint": "チーム設定の時給設定画面で、他メンバーの時給を表示できます（登録・変更はできません）。",
+    "deputyHourlyRateAdminOnly": "この切替は管理者だけが変更できます。",
+    "readOnlyNotice": "この設定は管理者と「シフトの管理」権限を持つ副管理者が変更できます。時給の閲覧許可は管理者だけが変更できます。"
   },
   "corkboard": {
     "pin": "ピン止めする",
@@ -1971,6 +2011,10 @@
     "menu": "メニュー",
     "moreActions": "その他の操作",
     "openNavigation": "ナビゲーションを開く",
+    "scopeNotFound": {
+      "title": "見つかりません",
+      "body": "お探しのページは表示できません。"
+    },
     "scopeShell": {
       "memberCount": "メンバー {count}人",
       "supporterCount": "サポーター {count}人",
@@ -2355,7 +2399,8 @@
       "action": "削除する",
       "confirm": "活動記録を削除します。元の予定は削除されません。",
       "success": "活動記録を削除しました"
-    }
+    },
+    "templateLink": "活動テンプレート"
   },
   "dashboard": {
     "team_reservation_link": "予約管理"
@@ -2961,6 +3006,7 @@
       "empty": "ページがまだありません",
       "titleLabel": "タイトル",
       "slugLabel": "URLスラッグ",
+      "slugHint": "このページを保存するにはURLスラッグが必要です。",
       "yearLabel": "対象年度",
       "visibilityLabel": "公開範囲",
       "visibilityPublic": "全体公開",
@@ -3329,6 +3375,10 @@
     "save_success": "表示設定を保存しました",
     "nav": "ナビ"
   },
+  "integrationSettings": {
+    "lineSubtitle": "LINE Messaging API との連携設定",
+    "snsSubtitle": "Instagram・X のフィード連携を管理します"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "リンクを発行しました",
@@ -3350,9 +3400,159 @@
       "created_at": "発行日時",
       "expires_at": "有効期限",
       "used_count": "利用回数"
+    },
+    "signage": {
+      "section": "表示端末トークン",
+      "issue": "トークン発行",
+      "device_name": "端末名",
+      "device_placeholder": "例: エントランスモニター",
+      "empty": "トークンがありません",
+      "issued_title": "表示端末用トークンを発行しました",
+      "no_expiry": "無期限",
+      "inactive": "無効",
+      "reissue_confirm": "新しいリンクを発行し、このトークンを無効にします。よろしいですか？",
+      "revoke_confirm": "このトークンを無効化しますか？",
+      "issue_success": "トークンを発行しました",
+      "issue_failed": "トークンの発行に失敗しました",
+      "reissue_success": "トークンを再発行しました",
+      "reissue_failed": "トークンの再発行に失敗しました",
+      "revoke_success": "トークンを無効化しました",
+      "revoke_failed": "トークンの無効化に失敗しました",
+      "name_required": "端末名を入力してください",
+      "token_label": "端末に設定するトークン",
+      "reissue_revoke_failed": "新しいトークンは発行済みですが、旧トークンの無効化に失敗しました。旧トークンを手動で無効化してください",
+      "allowed_ips_label": "許可IPアドレス",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "1行に1つずつ、IPアドレスまたはCIDR（IPv4・IPv6）を入力します。未入力の場合は接続元を制限しません。",
+      "allowed_ips_invalid": "IPアドレスまたはCIDR表記（例: 192.168.1.10、10.0.0.0/24）で入力してください",
+      "allowed_ips_list": "許可IP",
+      "allowed_ips_none": "制限なし",
+      "revoke_action": "トークンを無効化"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "横向き",
+      "portrait": "縦向き",
+      "standard": "標準"
+    },
+    "slotType": {
+      "activityHighlight": "活動ハイライト",
+      "ranking": "ランキング",
+      "freeText": "フリーテキスト",
+      "freeImage": "フリー画像",
+      "clock": "時計",
+      "announcement": "お知らせ",
+      "schedule": "スケジュール",
+      "weather": "天気"
+    },
+    "title": "デジタルサイネージ",
+    "add_screen": "画面を追加",
+    "empty": "サイネージ画面がありません",
+    "seconds": "{n}秒",
+    "role_load_failed": "権限を確認できなかったため、管理操作を表示していません。",
+    "status": {
+      "active": "有効",
+      "inactive": "無効"
+    },
+    "action": {
+      "manage": "管理",
+      "detail": "詳細",
+      "activate": "有効化",
+      "deactivate": "無効化",
+      "emergency": "緊急",
+      "edit": "編集",
+      "delete": "削除"
+    },
+    "detail": {
+      "title": "画面管理",
+      "view_title": "画面の詳細"
+    },
+    "slots": {
+      "title": "スロット",
+      "add": "スロット追加",
+      "empty": "スロットがありません",
+      "col_type": "種別",
+      "col_duration": "表示時間",
+      "col_content_id": "コンテンツID",
+      "delete_action": "スロットを削除"
+    },
+    "screen_form": {
+      "create_title": "サイネージ画面を作成",
+      "edit_title": "サイネージ画面を編集",
+      "name": "画面名",
+      "name_placeholder_team": "例: エントランスモニター",
+      "name_placeholder_org": "例: ロビーモニター",
+      "description": "説明",
+      "description_placeholder": "任意の説明",
+      "layout": "レイアウト",
+      "duration": "デフォルト表示時間（秒）",
+      "transition": "トランジション効果",
+      "cancel": "キャンセル",
+      "create": "作成",
+      "update": "更新"
+    },
+    "slot_form": {
+      "title": "スロットを追加",
+      "type": "コンテンツ種別",
+      "content_source_id": "コンテンツソースID",
+      "optional_placeholder": "任意",
+      "duration": "表示時間（秒）",
+      "display_condition": "表示条件",
+      "submit": "追加"
+    },
+    "transition": {
+      "none": "なし",
+      "fade": "フェード",
+      "slide": "スライド"
+    },
+    "validation": {
+      "name_required": "画面名は必須です",
+      "name_max": "100文字以内で入力してください",
+      "description_max": "500文字以内で入力してください",
+      "number": "数値を入力してください",
+      "duration_min": "1秒以上を指定してください",
+      "duration_max": "3600秒以内で指定してください"
+    },
+    "toast": {
+      "load_screens_failed": "サイネージ画面一覧の取得に失敗しました",
+      "load_slots_failed": "スロット一覧の取得に失敗しました",
+      "load_tokens_failed": "トークン一覧の取得に失敗しました",
+      "screen_created": "サイネージ画面を作成しました",
+      "screen_updated": "サイネージ画面を更新しました",
+      "screen_create_failed": "画面の作成に失敗しました",
+      "screen_update_failed": "画面の更新に失敗しました",
+      "screen_deleted": "サイネージ画面を削除しました",
+      "screen_delete_failed": "画面の削除に失敗しました",
+      "screen_activated": "画面を有効化しました",
+      "screen_deactivated": "画面を無効化しました",
+      "status_failed": "ステータスの更新に失敗しました",
+      "slot_added": "スロットを追加しました",
+      "slot_add_failed": "スロットの追加に失敗しました",
+      "slot_deleted": "スロットを削除しました",
+      "slot_delete_failed": "スロットの削除に失敗しました",
+      "emergency_sent": "緊急メッセージを送信しました",
+      "emergency_failed": "緊急メッセージの送信に失敗しました"
+    },
+    "confirm": {
+      "delete_screen": "「{name}」を削除しますか？",
+      "delete_slot": "このスロットを削除しますか？"
+    },
+    "emergency": {
+      "title": "緊急メッセージ送信",
+      "warning": "送信したメッセージは即座にサイネージ画面に表示されます。",
+      "message": "メッセージ",
+      "placeholder": "緊急時に表示するメッセージを入力してください",
+      "send": "送信"
     }
   },
   "globalSearch": {
+    "header": {
+      "placeholder": "全体を検索",
+      "open": "検索を開く",
+      "suggestions": "検索候補",
+      "keyword": "キーワード"
+    },
     "title": "検索",
     "placeholder": "キーワードで検索（2文字以上）",
     "submit": "検索",
@@ -3375,5 +3575,28 @@
       "ORGANIZATION": "組織",
       "ACTIVITY": "活動記録"
     }
+  },
+  "inviteReissue": {
+    "title": "再招待の依頼",
+    "description": "招待の期限が切れた方からの再招待の依頼です。再招待すると新しい招待（7日間有効）が発行され、本人に通知されます。",
+    "empty": "再招待の依頼はありません",
+    "requested_at": "依頼日時",
+    "role": "参加ロール",
+    "reissue": "再招待する",
+    "decline": "見送る",
+    "decline_confirm_title": "再招待を見送りますか？",
+    "decline_confirm_message": "{name} さんの再招待の依頼を見送ります。本人にはその旨が通知されます。",
+    "reissued": "{name} さんを再招待しました",
+    "already_member": "すでに参加済みのため、依頼を完了しました",
+    "declined": "再招待を見送りました",
+    "already_handled": "この依頼はすでに対応済みです。一覧を更新しました",
+    "requester_unavailable": "この方は現在参加できない状態のため、再招待できません。見送ってください",
+    "activation_failed": "再招待を有効にできませんでした。しばらくしてからもう一度お試しください",
+    "forbidden": "再招待の依頼を扱う権限がありません",
+    "load_error": "再招待の依頼を取得できませんでした",
+    "retry": "再試行",
+    "load_more": "もっと見る",
+    "reissue_context": "再招待",
+    "decline_context": "再招待を見送る操作"
   }
 }

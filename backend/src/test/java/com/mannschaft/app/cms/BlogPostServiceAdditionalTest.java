@@ -15,6 +15,7 @@ import com.mannschaft.app.cms.service.BlogPostRevisionService;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostShareService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -94,7 +95,9 @@ class BlogPostServiceAdditionalTest {
     private OrganizationService organizationService;
     @Mock
     private AccessControlService accessControlService;
+
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
 
     @InjectMocks
@@ -349,8 +352,8 @@ class BlogPostServiceAdditionalTest {
         }
 
         @Test
-        @DisplayName("異常系: ContentVisibilityChecker が NOT_FOUND を投げると VISIBILITY_004")
-        void IDで記事取得_不在_VISIBILITY004() {
+        @DisplayName("異常系: ContentVisibilityChecker が NOT_FOUND（VISIBILITY_004）を投げると 404 CMS_001 に畳む（存在オラクル対策）")
+        void IDで記事取得_不在_CMS001() {
             // F00 Phase B: 実存確認は ContentVisibilityChecker が担う。
             //   不在 → assertCanView 内で VisibilityErrorCode.VISIBILITY_004 (404) をスロー。
             Mockito.doThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_004))
@@ -362,12 +365,12 @@ class BlogPostServiceAdditionalTest {
             assertThatThrownBy(() -> service.getById(POST_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("VISIBILITY_004"));
+                            .isEqualTo("CMS_001"));
         }
 
         @Test
-        @DisplayName("異常系: ContentVisibilityChecker が権限不足を投げると VISIBILITY_001")
-        void IDで記事取得_権限不足_VISIBILITY001() {
+        @DisplayName("異常系: ContentVisibilityChecker が権限不足（VISIBILITY_001）を投げると不存在と同一の 404 CMS_001 に畳む（存在オラクル対策）")
+        void IDで記事取得_権限不足_CMS001() {
             Mockito.doThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_001))
                     .when(contentVisibilityChecker).assertCanView(
                             org.mockito.ArgumentMatchers.eq(ReferenceType.BLOG_POST),
@@ -377,7 +380,7 @@ class BlogPostServiceAdditionalTest {
             assertThatThrownBy(() -> service.getById(POST_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("VISIBILITY_001"));
+                            .isEqualTo("CMS_001"));
         }
     }
 
@@ -396,13 +399,13 @@ class BlogPostServiceAdditionalTest {
                     TEAM_ID_STR, null, null, "日本語記事タイトル", null, "本文",
                     null, null, null, null, null, null, null, null, null, null, null);
             BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
             given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.createPost(USER_ID, request);
 
             assertThat(result).isNotNull();
-            verify(postRepository).save(any(BlogPostEntity.class));
+            verify(postRepository).saveAndFlush(any(BlogPostEntity.class));
         }
 
         @Test
@@ -413,7 +416,7 @@ class BlogPostServiceAdditionalTest {
                     "excerpt", "url", "ANNOUNCEMENT", "PUBLIC", "IMPORTANT",
                     null, null, null, null, null, null);
             BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
             given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.createPost(USER_ID, request);
@@ -439,7 +442,7 @@ class BlogPostServiceAdditionalTest {
                     new com.mannschaft.app.cms.dto.UpdateBlogPostRequest(
                             "更新タイトル", null, "更新本文", null, null, null, null,
                             List.of(3L, 4L), null, null, null, null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             service.updatePost(POST_ID, USER_ID, request);
@@ -823,7 +826,7 @@ class BlogPostServiceAdditionalTest {
         void 複製_タグあり_タグコピー() {
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(original);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             BlogPostTagEntity tag = new BlogPostTagEntity(POST_ID, 5L);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of(tag));
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());

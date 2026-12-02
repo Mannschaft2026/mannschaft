@@ -460,10 +460,11 @@ def job_block(workflow, job):
 
 class CiShardWorkflowStaticTest(unittest.TestCase):
     # (workflow, shard ジョブ名, ジョブ上限, テスト step 上限) — 上限は現状値から変えない（AC-9）
+    # PR Check は CMP-261114-0713 で採択した実行上限を維持し、8 shard 化で巻き戻さない。
     TARGETS = [
         ("backend-ci.yml", "shard",
-         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 100 }}",
-         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 105 || 85 }}"),
+         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 110 }}",
+         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 110 || 95 }}"),
         ("backend-nightly-full.yml", "full-test", "timeout-minutes: 120", "timeout-minutes: 105"),
         ("backend-deploy.yml", "test",
          "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 100 }}",
@@ -491,15 +492,163 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
     def test_ac9_required_check_name_compile_and_test_remains(self):
         self.assertIn("    name: Compile & Test", job_block("backend-ci.yml", "gate"))
 
+    def test_cmp_261028_1554_gate_requires_trusted_published_diagnostics(self):
+        gate = job_block("backend-ci.yml", "gate")
+        config, steps = gate.split("    steps:\n", 1)
+        self.assertIn("    permissions:\n      actions: read\n      contents: read\n", config)
+        checkout_name = "      - name: 採用済み公開診断検証器を取得\n"
+        verify_name = "      - name: 公開された全シャードの診断を検証\n"
+        judgement, remainder = steps.split(checkout_name, 1)
+        checkout, verify_step = remainder.split(verify_name, 1)
+        self.assertIn("      - name: 集約結果を判定\n", judgement)
+        condition = "        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}\n"
+        self.assertIn(condition, checkout)
+        self.assertIn(condition, verify_step)
+        self.assertRegex(checkout, r"(?m)^          ref: '(?!0{40}')[0-9a-f]{40}'$")
+        self.assertIn("          persist-credentials: false\n", checkout)
+        self.assertEqual(steps.count("uses: actions/checkout@"), 1)
+        self.assertNotIn("GITHUB_TOKEN:", judgement + checkout)
+        self.assertIn("          GITHUB_TOKEN: ${{ github.token }}\n", verify_step)
+        self.assertIn("timeout --kill-after=5s 130s python3 -Es .trusted-backend-ci/backend/scripts/check_published_ci_diagnostics.py",
+                      verify_step)
+        self.assertNotIn("continue-on-error:", gate)
+
+    def test_cmp_261028_1554_diagnostic_unit_tests_run_in_detect_for_backend_changes(self):
+        detect = job_block("backend-ci.yml", "detect")
+        regen_step = detect.split("        id: regen_test\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("        if: steps.changes.outputs.backend_changed == 'true'\n", regen_step)
+        self.assertIn("python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'", regen_step)
+        self.assertNotIn("GITHUB_TOKEN:", regen_step)
+
     def test_ac11_build_logic_unit_tests_are_configured_and_run_in_shard_coverage_guard(self):
+        # CMP-261120-1301 PR-B: shard-coverage-guard / lint は独立ジョブをやめ detect ジョブの step へ同居した。
         import re
         build = (BUILD_LOGIC / "build.gradle.kts").read_text(encoding="utf-8")
         self.assertIn("useJUnitPlatform()", build)
         self.assertTrue(list((BUILD_LOGIC / "src" / "test" / "kotlin").glob("*Test.kt")), "build-logic の単体テストが存在すること")
-        guard = job_block("backend-ci.yml", "shard-coverage-guard")
+        guard = job_block("backend-ci.yml", "detect")
         self.assertRegex(guard, r"gradlew\b[^\n]*(?:-p\s+build-logic\b[^\n]*\btest\b|:(?:mannschaft-)?build-logic:test\b)",
-                         "shard-coverage-guard ジョブで build-logic の test タスクを実行すること")
-        self.assertIn("    needs: detect", guard)
+                         "detect ジョブ（同居した shard-coverage-guard）で build-logic の test タスクを実行すること")
+        self.assertIn("verifyShardCoverage", guard)
+        self.assertIn("test_regen_shard_weights.py", guard)
+
+    def test_cmp_261120_1301_colocated_checks_are_steps_of_detect_and_gate_requires_their_outcomes(self):
+        text = (WORKFLOWS_DIR / "backend-ci.yml").read_text(encoding="utf-8")
+        for removed in ("  lint:", "  shard-coverage-guard:"):
+            self.assertNotIn(removed, text.splitlines(), f"独立ジョブ {removed} は残さない（同居済み）")
+        gate = job_block("backend-ci.yml", "gate")
+        self.assertNotRegex(gate, r"needs:[^\n]*\b(lint|shard-coverage-guard)\b", "gate の needs から外すこと")
+        detect = job_block("backend-ci.yml", "detect")
+        self.assertIn("timeout-minutes: 20", detect)
+        self.assertNotIn("continue-on-error", detect, "同居 step に continue-on-error は使わない")
+        for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage"):
+            self.assertIn(f"steps.{key}.outcome", detect, f"detect の outputs に {key} の outcome を出すこと")
+            self.assertIn(f"needs.detect.outputs.{key}", gate, f"gate が {key} の outcome を検査すること")
+
+
+def find_bash():
+    """bash を探す。Windows では WSL の System32\\bash.exe を避け Git for Windows の bash を優先する。"""
+    import os
+    import shutil
+    candidates = [os.environ.get("BASH")]
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"), os.environ.get("ProgramFiles(x86)")):
+        if base:
+            candidates.append(str(Path(base) / "Git" / "bin" / "bash.exe"))
+    candidates.append(shutil.which("bash"))
+    for c in candidates:
+        if c and Path(c).exists() and "system32" not in c.lower():
+            return c
+    return None
+
+
+def load_gate_step():
+    """backend-ci.yml の gate ジョブの判定 step から (run スクリプト, env キー一覧) を返す。"""
+    import re
+    text = (WORKFLOWS_DIR / "backend-ci.yml").read_text(encoding="utf-8")
+    try:
+        import yaml
+    except ImportError:
+        yaml = None
+    if yaml is not None:
+        steps = yaml.safe_load(text)["jobs"]["gate"]["steps"]
+        step = next(s for s in steps if "run" in s and "env" in s)
+        return step["run"], list(step["env"].keys())
+    # PyYAML が無い環境向けの素朴な抽出（job_block の行構造に依拠）
+    lines = job_block("backend-ci.yml", "gate").splitlines()
+    env_at = next(i for i, l in enumerate(lines) if l.strip() == "env:")
+    keys = []
+    for l in lines[env_at + 1:]:
+        m = re.match(r"^ {10}([A-Z0-9_]+):", l)
+        if m:
+            keys.append(m.group(1))
+        elif l.strip() and not l.strip().startswith("#"):
+            break
+    run_at = next(i for i, l in enumerate(lines) if l.strip() == "run: |")
+    body = []
+    for l in lines[run_at + 1:]:
+        if l.strip() and not l.startswith(" " * 10):
+            break
+        body.append(l[10:])
+    return "\n".join(body), keys
+
+
+class GateJudgementExecutionTest(unittest.TestCase):
+    """gate ジョブの判定 run スクリプトを bash で実際に実行し、終了コードで合否を検証する。"""
+
+    COLOCATED = ["D5_LINT_OUTCOME", "REGEN_TEST_OUTCOME", "BUILD_LOGIC_TEST_OUTCOME", "SHARD_COVERAGE_OUTCOME"]
+    ALL_SUCCESS = {
+        "DETECT_RESULT": "success", "CHANGED": "true", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
+        "ARCH_TEST_RESULT": "success", "D5_LINT_OUTCOME": "success", "REGEN_TEST_OUTCOME": "success",
+        "BUILD_LOGIC_TEST_OUTCOME": "success", "SHARD_COVERAGE_OUTCOME": "success",
+    }
+    BAD = ["failure", "cancelled", "skipped", ""]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script, cls.keys = load_gate_step()
+        cls.bash = find_bash()
+        if cls.bash is None:
+            raise AssertionError("bash が見つからない。gate 判定の実行検証は skip せず失敗とする（CI では必ず実行する）")
+
+    def run_gate(self, **overrides):
+        import os
+        import subprocess
+        values = dict(self.ALL_SUCCESS)
+        values.update(overrides)
+        self.assertEqual(set(values), set(self.keys), "step の env キーとテスト値のキーが一致すること（キー追加時はここも更新）")
+        env = dict(os.environ)
+        env.update(values)
+        env["GITHUB_OUTPUT"] = os.devnull
+        return subprocess.run([self.bash, "-c", self.script], env=env, capture_output=True, timeout=60).returncode
+
+    def test_all_success_passes(self):
+        self.assertEqual(self.run_gate(), 0)
+
+    def test_backend_unchanged_passes_with_skipped_checks(self):
+        skipped = {k: "skipped" for k in self.COLOCATED}
+        skipped.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", CHANGED="false")
+        self.assertEqual(self.run_gate(**skipped), 0)
+
+    def test_detect_not_success_fails(self):
+        for result in self.BAD:
+            for changed in ("true", "false", ""):
+                with self.subTest(detect=result, changed=changed):
+                    self.assertNotEqual(self.run_gate(DETECT_RESULT=result, CHANGED=changed), 0)
+
+    def test_backend_changed_empty_fails(self):
+        self.assertNotEqual(self.run_gate(CHANGED=""), 0)
+
+    def test_each_colocated_outcome_not_success_fails(self):
+        for key in self.COLOCATED:
+            for bad in self.BAD:
+                with self.subTest(key=key, value=bad):
+                    self.assertNotEqual(self.run_gate(**{key: bad}), 0)
+
+    def test_each_job_result_not_success_fails_when_backend_changed(self):
+        for key in ("SHARD_RESULT", "NON_JST_RESULT", "ARCH_TEST_RESULT"):
+            for bad in ("failure", "cancelled", "skipped"):
+                with self.subTest(key=key, value=bad):
+                    self.assertNotEqual(self.run_gate(**{key: bad}), 0)
 
 
 # ---------------------------------------------------------------------------
@@ -535,6 +684,32 @@ class ContextProgressLogCompatibilityTest(unittest.TestCase):
         weights = self.program["build_weights"](run, jobs, shards, "nightly-full")
         self.program["atomic_write"](target, self.program["render"](run, weights))
         return weights
+
+    def test_archunit_execution_manifest_is_optional_and_does_not_change_weights(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = fixture()
+            target = Path(d) / "weights"
+            expected = self.generate(data, target)
+            expected_output = target.read_bytes()
+            for _, files in data[2].values():
+                files["archunit-execution.json"] = b'{"engineTests":37,"failed":0}\n'
+                meta, payload = runtime_zip(files)
+                parsed = self.program["safe_zip"](meta, payload)
+                files.clear()
+                files.update(parsed)
+            self.assertEqual(self.generate(data, target), expected)
+            self.assertEqual(target.read_bytes(), expected_output)
+
+    def test_archunit_execution_manifest_keeps_zip_safety_limits(self):
+        for members in [
+            [("../archunit-execution.json", b"{}")],
+            [("runtime/archunit-execution.json", b"{}"), ("other/archunit-execution.json", b"{}")],
+            [("runtime/archunit-execution.json", b"x" * (2 * 1024 * 1024 + 1))],
+        ]:
+            with self.subTest(names=[name for name, _ in members]):
+                meta, payload = runtime_zip(fixture()[2][0][1], members)
+                with self.assertRaises(ValueError):
+                    self.program["safe_zip"](meta, payload)
 
     def test_k7_context_progress_log_is_allowed_but_not_required(self):
         self.assertIn("context-progress.log", self.program["ALLOWED"], "ZIP 許可リストに context-progress.log を足すこと")

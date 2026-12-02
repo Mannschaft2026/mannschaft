@@ -17,6 +17,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import com.mannschaft.app.circulation.service.CirculationPublicationStatusService;
+import com.mannschaft.app.cms.service.BlogPostPublicationStatusService;
+import com.mannschaft.app.survey.service.SurveyPublicationStatusService;
+import com.mannschaft.app.timeline.service.TimelinePostPublicationStatusService;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -52,6 +57,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  * </p>
  */
 @WebMvcTest(AnnouncementFeedController.class)
+@Import(AnnouncementSourcePublicationGuard.class)
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("AnnouncementFeedController 結合テスト")
 class AnnouncementFeedControllerTest {
@@ -79,6 +85,18 @@ class AnnouncementFeedControllerTest {
     @MockitoBean
     private AnnouncementScopedFeedVisibilityGuard visibilityGuard;
 
+    // お知らせ化の元コンテンツ公開状態（N9）。入口判定の部品（AnnouncementSourcePublicationGuard）は本物を @Import し、
+    // 元ドメインへの問い合わせ（cms・timeline の Service）だけを差し替える（認可型の部品を mock にしない）。
+    @MockitoBean
+    private BlogPostPublicationStatusService blogPostPublicationStatusService;
+    @MockitoBean
+    private TimelinePostPublicationStatusService timelinePostPublicationStatusService;
+    // アンケート・回覧板の公開状態（CMP-261122-1300）。同じく元ドメインの Service だけを差し替える。
+    @MockitoBean
+    private SurveyPublicationStatusService surveyPublicationStatusService;
+    @MockitoBean
+    private CirculationPublicationStatusService circulationPublicationStatusService;
+
     // JwtAuthenticationFilter の依存解決用
     @MockitoBean
     private AuthTokenService authTokenService;
@@ -102,6 +120,8 @@ class AnnouncementFeedControllerTest {
         UsernamePasswordAuthenticationToken auth =
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
         SecurityContextHolder.getContext().setAuthentication(auth);
+        // お知らせ化の元（SOURCE_ID のブログ記事）は公開済みとする。非公開の場合は個別のテストで上書きする。
+        given(blogPostPublicationStatusService.isPublished(SOURCE_ID)).willReturn(true);
     }
 
     // ── ヘルパー: テスト用エンティティ生成 ──
@@ -198,6 +218,20 @@ class AnnouncementFeedControllerTest {
     @Nested
     @DisplayName("POST /api/v1/teams/{teamId}/announcements — お知らせ化")
     class CreateAnnouncement {
+
+        @Test
+        @DisplayName("異常系: 元が下書き等（公開済みでない）→ 404 ANNOUNCE_006。お知らせ化の Service には進まない（N9）")
+        void createAnnouncement_元が非公開_404() throws Exception {
+            given(blogPostPublicationStatusService.isPublished(SOURCE_ID)).willReturn(false);
+
+            mockMvc.perform(post("/api/v1/teams/{teamId}/announcements", TEAM_ID)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"sourceType\": \"BLOG_POST\", \"sourceId\": %d}".formatted(SOURCE_ID)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("ANNOUNCE_006"));
+
+            org.mockito.Mockito.verifyNoInteractions(announcementFeedService);
+        }
 
         @Test
         @DisplayName("正常系: 201 Created + sourceType/sourceId が処理されること")

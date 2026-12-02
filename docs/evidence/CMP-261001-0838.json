@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261001-0838",
+  "scope": "app",
+  "implementation": {
+    "pr": 4204,
+    "sha": "e0c9ef76cd5a31a3725f22a8fa32c38bc3e39d88"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC1",
+      "description": "空欄の理由案内: 組織/チームの新規作成で、slug入力が必要だと分かる説明が入力近傍に常時表示される。disabledボタンのhoverに依存しない。title入力済み・slug空なら保存無効・作成通信0。title空/両方空でも説明が矛盾せず、既存有効条件を変えない。",
+      "tests": [
+        {
+          "name": "紹介ページの案内・入力条件",
+          "evidence": "frontend/app/pages/organizations/[slug]/member-profiles.guidance.spec.ts"
+        },
+        {
+          "name": "TEAM／ORGANIZATIONの実機",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "AC2",
+      "description": "正常保存と途中失敗: 正常title/slugで保存可能となり、既存payloadで作成が1回だけ行われ一覧へ反映する。失敗時は成功扱いにせず、既存通知と入力維持を確認する。既存slug重複等の契約を変更しない。",
+      "tests": [
+        {
+          "name": "紹介ページの案内・入力条件",
+          "evidence": "frontend/app/pages/organizations/[slug]/member-profiles.guidance.spec.ts"
+        },
+        {
+          "name": "TEAM／ORGANIZATIONの実機",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "AC3",
+      "description": "同sessionの抑止: TEAM/ORGANIZATIONそれぞれ未設定時の初回dialogで「あとで」を通常クリックし、シェル外へ移動・復帰して実アンマウント/再マウントしても同scopeでは再表示されない。同tab再読込も保持し、新しい独立sessionでは未設定なら再提示する。権限PUT0/権限値変更0。既存実装で成立する部分はcharacterizationとして扱う。",
+      "tests": [
+        {
+          "name": "初期設定ダイアログのセッション境界",
+          "evidence": "frontend/app/components/MemberPermissionSetupDialog.session.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC4",
+      "description": "空/0/null・scope境界・取得失敗: scopeId未解決/null/0、非ADMIN、設定0件/設定済みで不用意に開かない。TEAM/ORGANIZATIONの同数値ID・別scopeIDの抑止を混同しない。初期設定GET失敗では通常画面を塞がず既存エラー通知を表示し、dismiss済みにしない。遅延応答は別scopeへ誤表示しない。",
+      "tests": [
+        {
+          "name": "初期設定ダイアログのセッション境界",
+          "evidence": "frontend/app/components/MemberPermissionSetupDialog.session.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC5",
+      "description": "翻訳・表示・性能: 案内キーを6言語のcommon辞書へ揃え、実辞書/実ページのja/deで解決する。390pxで切れ・ページ横溢れがなく、キーボードでも理由を読める。案内の新規API0、dismiss済み再マウントの初期設定GET0、watchの無限要求0。BE/SQL差分はなく、新規SQL性能測定は対象外。",
+      "tests": [
+        {
+          "name": "紹介ページの案内・入力条件",
+          "evidence": "frontend/app/pages/organizations/[slug]/member-profiles.guidance.spec.ts"
+        },
+        {
+          "name": "TEAM／ORGANIZATIONの実機",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "AC6",
+      "description": "実機と認可: rootの資源採用・準備後、ADMINの組織/チーム両導線でAC1–3をモックなし確認する。MEMBER/SUPPORTER/他tenant管理者/未認証には管理UIを新たに開放せず、既存directURL/API拒否を維持する。公開閲覧仕様は変更しない。自作ページだけを正常APIでcleanupし、「あとで」による権限変更0を確認する。未実行をpassにしない。",
+      "tests": [
+        {
+          "name": "スコープ別の実機14ケース",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "AC7",
+      "description": "実機後の独立探索と完了証拠: 最低3 Agent並列・別account/contextで、人格×攻め口を分けて目的のみを渡し探索する。手順・正解selector・期待結果・実装は渡さない。rootが観測を裏取り/triageし、全context正常閉鎖を確認する。未起動なら住民0と記録する。最終検分・実機・探索の証拠をACへ対応付けて完了判定する。",
+      "tests": [
+        {
+          "name": "3ロールの独立探索と再確認",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46216477032
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "空のスラッグで保存が無効な理由を表示する",
+      "test": "member-profiles.guidance.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261001-0838-plan.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46216477032"
+    }
+  ]
+}

@@ -52,6 +52,9 @@
         "delete": "删除模板",
         "maxCount": "最多可创建5个",
         "noTemplates": "没有模板",
+        "createSuccess": "模板已保存",
+        "saveHint": "将当前已保存的参赛名单（号码与位置）保存为模板。请先保存参赛名单。",
+        "loadFailed": "无法获取模板列表，因此无法保存。请重新打开此窗口。",
         "name": "模板名称",
         "description": "说明",
         "members": "选手一览",
@@ -152,8 +155,17 @@
         "submit_failed": "提交名单失败",
         "apply_template_failed": "应用模板失败",
         "load_all_failed": "获取名单列表失败",
-        "update_deadline_failed": "更新截止日期失败"
-      }
+        "update_deadline_failed": "更新截止日期失败",
+        "TOUR_063": "同一名选手被重复登记",
+        "TOUR_064": "名单中包含已在本场比赛登记的选手"
+      },
+      "templates_unavailable": "无法确定球队所属组织，因此无法使用模板，请手动输入成员。",
+      "templates_load_failed": "模板加载失败。您仍可手动输入成员。",
+      "unknown_user": "未知用户",
+      "no_candidates": "没有可添加的成员",
+      "candidates_load_failed": "无法获取选手候选名单，请稍后重试",
+      "skipped_players": "有 {count} 名选手不是球队正式成员或已由对方球队登记，因此未被添加",
+      "unknown_rows_notice": "请删除标有“未知用户”的行，删除前无法提交"
     },
     "communication": {
       "title": "联络空间",
@@ -172,7 +184,15 @@
       "visibility_failed": "更改公开设置失败",
       "load_failed": "获取联络空间失败",
       "divisions_load_failed": "获取分组列表失败",
-      "permissions_load_failed": "获取权限信息失败，部分操作可能受限"
+      "permissions_load_failed": "获取权限信息失败，部分操作可能受限",
+      "participant": {
+        "title": "赛事联络空间",
+        "open_link": "打开联络空间",
+        "view_only_notice": "仅可查看。只有球队负责人、副负责人和主办方可以发帖。",
+        "unavailable": "无法使用该赛事的联络空间",
+        "unavailable_hint": "仅参赛球队的成员可以使用。请确认球队的参赛状态。",
+        "load_retry": "重新加载"
+      }
     },
     "submission": {
       "title": "文件提交受理",
@@ -275,8 +295,7 @@
       "pdfFailed": "导出PDF失败",
       "empty": "暂无积分数据",
       "noDivisions": "未登记分组",
-      "loadFailed": "加载积分榜失败",
-      "forbidden": "您没有权限查看此赛事"
+      "loadFailed": "加载积分榜失败"
     },
     "rankings": {
       "title": "排行榜",
@@ -290,8 +309,7 @@
       "pdfFailed": "导出PDF失败",
       "empty": "暂无排行数据",
       "noCategories": "暂无排行项目",
-      "loadFailed": "加载排行榜失败",
-      "forbidden": "您没有权限查看此赛事"
+      "loadFailed": "加载排行榜失败"
     },
     "matrix": {
       "title": "对战矩阵",
@@ -303,7 +321,6 @@
       "empty": "暂无矩阵数据",
       "noDivisions": "未登记分组",
       "loadFailed": "加载矩阵失败",
-      "forbidden": "您没有权限查看此赛事",
       "setsNote": "本赛事采用局制，每个单元格显示所有局的总得分。胜负由获胜局数决定。"
     },
     "visibility": {
@@ -403,6 +420,40 @@
         "invalidUserId": "用户 ID 必须为正整数",
         "searchFailed": "会员搜索失败"
       }
+    },
+    "create": {
+      "createFailed": "创建赛事失败",
+      "createFailedHint": "请检查输入内容",
+      "fields": {
+        "name": "赛事名称",
+        "season": "赛季",
+        "format": "赛制",
+        "sport": "项目",
+        "description": "说明",
+        "visibility": "公开范围",
+        "winPoints": "胜场积分",
+        "drawPoints": "平局积分",
+        "lossPoints": "负场积分"
+      },
+      "title": "创建赛事",
+      "openButton": "创建赛事",
+      "submit": "创建",
+      "cancel": "取消",
+      "success": "赛事已创建",
+      "namePlaceholder": "例如：2026年春季联赛",
+      "nameRequired": "请输入赛事名称",
+      "seasonRequired": "请输入赛季年份"
+    },
+    "list": {
+      "title": "赛事・联赛",
+      "empty": "暂无赛事",
+      "loadError": "获取赛事列表失败",
+      "scoreSummary": "胜{win} 平{draw} 负{loss}"
+    },
+    "formats": {
+      "LEAGUE": "联赛",
+      "KNOCKOUT": "淘汰赛",
+      "GROUP_KNOCKOUT": "小组赛+淘汰赛"
     }
   },
   "dashboard_widgets": {

@@ -15,19 +15,28 @@ import java.util.Map;
  *                           invited_by・responded_by として関わった加盟）。カテゴリが収集対象でなければ {@code null}
  * @param chatMessages 本人のチャット発言。収集対象でなければ {@code null}
  * @param auditLogs 本人が操作者の監査ログ。収集対象でなければ {@code null}
+ * @param recruitmentNoShowWaivers 本人の募集欠席免除の事実と結果。収集対象でなければ {@code null}
  */
 public record PrefetchedPersonalData(
         List<Map<String, Object>> teamOrgMemberships,
         List<Map<String, Object>> chatMessages,
-        List<Map<String, Object>> auditLogs) {
+        List<Map<String, Object>> auditLogs,
+        List<Map<String, Object>> recruitmentNoShowWaivers) {
 
     /** 加盟だけを事前取得する既存の呼び出しとの互換用。 */
     public PrefetchedPersonalData(List<Map<String, Object>> teamOrgMemberships) {
-        this(teamOrgMemberships, null, null);
+        this(teamOrgMemberships, null, null, null);
+    }
+
+    /** 既存の3カテゴリだけを事前取得する呼び出しとの互換用。 */
+    public PrefetchedPersonalData(List<Map<String, Object>> teamOrgMemberships,
+                                  List<Map<String, Object>> chatMessages,
+                                  List<Map<String, Object>> auditLogs) {
+        this(teamOrgMemberships, chatMessages, auditLogs, null);
     }
 
     /** 何も事前取得していない（事前取得の要るカテゴリは収集できない）。 */
     public static PrefetchedPersonalData none() {
-        return new PrefetchedPersonalData(null, null, null);
+        return new PrefetchedPersonalData(null, null, null, null);
     }
 }

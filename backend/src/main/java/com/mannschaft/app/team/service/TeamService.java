@@ -10,7 +10,6 @@ import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.event.TeamArchivedEvent;
 import com.mannschaft.app.team.event.TeamCreatedEvent;
 import com.mannschaft.app.team.event.TeamDeletedEvent;
-import com.mannschaft.app.team.event.TeamRestoredEvent;
 import com.mannschaft.app.team.event.TeamMemberRemovedEvent;
 import com.mannschaft.app.team.event.TeamUnarchivedEvent;
 import com.mannschaft.app.team.repository.TeamRepository;
@@ -262,6 +261,23 @@ public class TeamService {
     }
 
     /**
+     * スラッグからチームの内部 ID を引く（論理削除済みは除く。ライフサイクル状態は問わない）。
+     *
+     * <p>他ドメイン（cms）が TeamRepository を直接注入せず、
+     * 本 Service 経由でスラッグを内部 ID へ解決するための窓口（番人 D-5・D-3）。
+     * 判定条件は {@code findBySlugAndDeletedAtIsNull} と同一。</p>
+     *
+     * @param slug チームのスラッグ
+     * @return チームの内部 ID。不在・論理削除済み・slug が null なら空
+     */
+    public Optional<Long> findIdBySlug(String slug) {
+        if (slug == null) {
+            return Optional.empty();
+        }
+        return teamRepository.findBySlugAndDeletedAtIsNull(slug).map(e -> e.getId());
+    }
+
+    /**
      * F06.4 公開活動記録: 他ドメインが「このチームは匿名公開してよいか」を判定するための横断 SPI。
      *
      * <p>公開コンテンツ（活動記録など）を匿名公開する経路は、コンテンツ自身が PUBLIC でも
@@ -360,7 +376,8 @@ public class TeamService {
                         team.getName(),
                         team.getArchivedAt() != null,
                         team.getVisibility() == TeamEntity.Visibility.PUBLIC,
-                        team.getLifecycleStatus() == TeamEntity.LifecycleStatus.PROVISIONED));
+                        team.getLifecycleStatus() == TeamEntity.LifecycleStatus.PROVISIONED,
+                        team.getSlug()));
     }
 
     /**
@@ -370,8 +387,16 @@ public class TeamService {
      * @param archived    アーカイブ済みか
      * @param isPublic    可視性が PUBLIC か
      * @param provisioned PROVISIONED（承諾前の事前作成状態）か
+     * @param slug        URL 識別子（公開ページ・招待管理画面への導線用。CMP-261107-1833）
      */
-    public record JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned) {
+    public record JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned,
+                                     String slug) {
+
+        /** slug を使わない呼び出し元向け（slug は null）。 */
+        public JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned) {
+            this(name, archived, isPublic, provisioned, null);
+        }
+
         public boolean joinable() {
             return !archived && !provisioned && isPublic;
         }
@@ -1157,40 +1182,6 @@ public class TeamService {
                     m.getGroupId()));
         }
         return result;
-    }
-
-    /**
-     * 論理削除済みチームを復元する（SYSTEM_ADMIN専用）。
-     */
-    @Transactional
-    @Caching(evict = {
-            @CacheEvict(value = "team-detail", allEntries = true),
-            @CacheEvict(value = "team-search", allEntries = true),
-            // issue #2496: 論理削除の復元は @SQLRestriction("deleted_at IS NULL") の効き方が反転するため、
-            // teamFriendList も失効させる必要がある。
-            // deleteTeam で全消し → TTL(30分) の間に誰かが一覧を引くと toView の .orElse(null) により
-            // friendTeamName = null がキャッシュされる → restoreTeam しても失効しなければ
-            // 復元後もフレンド名が空欄のまま最大 30 分表示され続ける。
-            @CacheEvict(value = "teamFriendList", allEntries = true)
-    })
-    public void restoreTeam(Long teamId, Long userId) {
-        TeamEntity team = teamRepository.findByIdIncludingDeletedForUpdate(teamId)
-                .orElseThrow(() -> new BusinessException(TeamErrorCode.TEAM_001));
-        // ロッキングリードで同時復元を直列化する。片付けは永続化コンテキストをクリアするため旧値を先に捕捉する。
-        java.time.LocalDateTime originallyDeletedAt = team.getDeletedAt();
-        if (originallyDeletedAt == null) {
-            throw new BusinessException(TeamErrorCode.TEAM_006);
-        }
-        // F01.2.1 §4.5: 論理削除の片付け（加盟の PENDING・ACTIVE と制限）がまだ済んでいなければ、復元の前に同じ tx で済ませる
-        // （チーム行のロックの下で状態を確かめる。復元で削除前の加盟を戻さない。済んでいれば何もしない）
-        teamOrgLifecycleCleanupService.cleanUpTeam(teamId);
-        int updated = teamRepository.restoreById(teamId);
-        if (updated == 0) {
-            throw new BusinessException(TeamErrorCode.TEAM_006);
-        }
-        eventPublisher.publishEvent(new TeamRestoredEvent(userId, teamId,
-                originallyDeletedAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
-        log.info("チーム復元完了: teamId={}", teamId);
     }
 
     /** SYSTEM_ADMIN認可後の復元経路専用。通常のresolveTeamIdの生存・ACTIVE条件は変えない。 */

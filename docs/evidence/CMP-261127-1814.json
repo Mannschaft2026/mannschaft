@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-1814",
+  "scope": "app",
+  "implementation": {
+    "pr": 4986,
+    "sha": "3daee7b2697a24b3425e0e52464d7f1fb14060d5"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "allowedIps を指定したトークンは許可外IPからの表示要求を拒否し、許可内は成功、未指定は従来どおり。管理画面から許可IPを設定でき、権限別に操作が出し分けられる",
+      "tests": [
+        {
+          "name": "SignageScopeContractIT DisplayAllowedIps",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageScopeContractIT.java"
+        },
+        {
+          "name": "TeamSidebarSignage.spec / SignageManager.spec",
+          "evidence": "frontend/tests/unit/components/TeamSidebarSignage.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46626160541
+    },
+    {
+      "runId": 46626160449
+    },
+    {
+      "runId": 46626160625
+    },
+    {
+      "runId": 46626160732
+    },
+    {
+      "runId": 46626160554
+    },
+    {
+      "runId": 46626160495
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4986"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-1814-real.md",
+      "summary": "2026-12-02 BE 8081 / FE 3001 で権限あり・なし・他チーム・URL直打ち・ヘッダー偽装・en ロケールを確認し合格"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-1814-exploratory.md",
+      "summary": "alic-261202b 住民4体、確定不備0件"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ALIC-6 許可IPを画面から設定できない（入力欄・SIGNAGE_010 表示なし）、ALIC-4 一般メンバーに管理ボタンが出て 403、ALIC-7 チームからの導線なし、ALIC-8 日本語直書き、ALIC-9 長い端末名で390px幅からはみ出し",
+      "test": "frontend/app/components/signage/SignageManager.spec.ts / frontend/tests/unit/components/TeamSidebarSignage.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5103",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46783447884"
+    }
+  ]
+}

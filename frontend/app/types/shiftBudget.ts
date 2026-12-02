@@ -4,6 +4,7 @@
  * 設計書 docs/features/F08.7_shift_budget_integration.md (v1.3) §6.2 に準拠。
  * バックエンド DTO の JSON 形状と完全一致させる（snake_case を維持）。
  */
+import type { components, operations } from '~/types/generated'
 
 // ===== 共通 =====
 
@@ -120,6 +121,14 @@ export interface AllocationListResponse {
   total: number
 }
 
+/** 作成モーダル用の候補取得 API。 */
+type AllocationOptionsQuery = operations['options']['parameters']['query']
+export type AllocationOptionKind = AllocationOptionsQuery['kind']
+export type AllocationProjectScope = NonNullable<AllocationOptionsQuery['projectScope']>
+export type AllocationOptionStatus = NonNullable<AllocationOptionsQuery['status']>
+export type AllocationOption = components['schemas']['ShiftBudgetAllocationOptionItem']
+export type AllocationOptionsResponse = components['schemas']['ShiftBudgetAllocationOptionsResponse']
+
 // ===== 消化サマリ（§6.2.3） =====
 
 /**
@@ -198,6 +207,8 @@ export interface TodoBudgetLinkResponse {
 
 export interface AlertAcknowledgeRequest {
   comment?: string | null
+  /** true なら確認済みの警告でも確認者・時刻を上書きする（未指定・false は確認済みで 409）。 */
+  overwrite?: boolean
 }
 
 // ===== 月次締め（§6.1 #11 / Phase 9-δ 第2段 + 10-β 拡張） =====

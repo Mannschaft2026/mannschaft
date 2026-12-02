@@ -16,6 +16,11 @@ const props = defineProps<{
    * 省略時は出さない（既存の利用箇所を壊さないため既定 false）。
    */
   canManageBoard?: boolean
+  /**
+   * 変更依頼画面への導線を出してよいか（当該チームの MEMBER 以上。SUPPORTER は出さない）。
+   * 受付外（PUBLISHED 以降）でも既存依頼の閲覧・取り下げのために導線は残す。
+   */
+  canRequestChange?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -24,6 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { formatDate } = useDatetime()
 const shiftApi = useShiftApi()
 const notification = useNotification()
 const confirm = useConfirm()
@@ -114,6 +120,15 @@ function goToBulkRequest() {
   navigateTo('/my/shift-request')
 }
 
+/** 枠編集画面（シフト枠の作成・編集の唯一の画面）へ。表示は canManage（ADMIN / DEPUTY_ADMIN）のみ。 */
+function goToEdit(scheduleId: number) {
+  navigateTo(`/shift/${scheduleId}/edit`)
+}
+
+function goToChangeRequests(scheduleId: number) {
+  navigateTo(`/teams/${props.teamSlug}/shifts/${scheduleId}/change-requests`)
+}
+
 function goToBoard(scheduleId: number) {
   navigateTo(`/teams/${props.teamSlug}/shifts/${scheduleId}/board`)
 }
@@ -158,7 +173,7 @@ onMounted(load)
           <div>
             <p class="font-medium">{{ s.content.title }}</p>
             <p class="text-xs text-surface-500">
-              {{ s.period.startDate }} 〜 {{ s.period.endDate }}
+              {{ formatDate(s.period.startDate) }} 〜 {{ formatDate(s.period.endDate) }}
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -212,13 +227,34 @@ onMounted(load)
             {{ t('shift.entry.closed') }}
           </span>
           <Button
+            v-if="canManage"
+            :data-testid="`shift-edit-${s.id}`"
+            :label="t('shift.entry.edit')"
+            icon="pi pi-calendar-plus"
+            size="small"
+            severity="secondary"
+            outlined
+            @click="goToEdit(s.id)"
+          />
+          <Button
             v-if="canManageBoard"
+            :data-testid="`shift-board-${s.id}`"
             :label="t('shift.entry.board')"
             icon="pi pi-th-large"
             size="small"
             severity="secondary"
             outlined
             @click="goToBoard(s.id)"
+          />
+          <Button
+            v-if="canRequestChange"
+            :data-testid="`shift-change-request-${s.id}`"
+            :label="t('shift.entry.changeRequest')"
+            icon="pi pi-pencil"
+            size="small"
+            severity="secondary"
+            outlined
+            @click="goToChangeRequests(s.id)"
           />
           <ShiftReminderButton :schedule="s" :can-manage="canManage" />
         </div>

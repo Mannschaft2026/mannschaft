@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-0718",
+  "scope": "app",
+  "implementation": {
+    "pr": 4308,
+    "sha": "2a38915f6c410639a0044dddcfc8b529af01fa7d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "履歴上の公開・取消・再公開を実MySQLのfixtureで再現し、旧世代の遅延取消や再配送後も最新世代のPLANNEDと消化額を保持する。取消と減算を同じトランザクションで一度だけ行う。",
+      "tests": [
+        {
+          "name": "ShiftBudgetPublicationGenerationIT.担当変更して再公開した後の旧取消は新消化を取り消さない()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        },
+        {
+          "name": "ShiftBudgetPublicationGenerationIT.世代0の旧取消は二回の再公開後も最新消化を取り消さない()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        },
+        {
+          "name": "ShiftBudgetPublicationGenerationIT.世代0と2の公開取消再配送は全列と実額を変えない()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        },
+        {
+          "name": "ShiftBudgetConsumptionCancelRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "親行を先にロックし、記録のコミットまで保持する。複数の取消処理で割当と消化の取得順を統一し、並行実行後も消化額が一致する。",
+      "tests": [
+        {
+          "name": "ShiftBudgetPublicationLockOrderIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationLockOrderIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "既存行を保持して世代0を付与し、空のMySQLにも同じスキーマを適用する。無効な時給を既存消化の取消前に拒否する。",
+      "tests": [
+        {
+          "name": "ShiftBudgetPublicationMigrationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationMigrationIT.java"
+        },
+        {
+          "name": "ShiftBudgetPositiveRateContractIT.G08_nullゼロ負数は既存消化を取り消す前に拒否する()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPositiveRateContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "現行mainの公開済みから希望収集中・調整中への戻し禁止を維持する。実画面で通常の割当と公開を行い、公開中は割当削除409、アーカイブ後は取消と消化額0円を確認したうえで削除204となる。",
+      "tests": [
+        {
+          "name": "ShiftScheduleServiceTest.不許可遷移は外部副作用を呼ばない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleServiceTest.java"
+        },
+        {
+          "name": "正式ランナーのシフト割当・公開・アーカイブ・割当削除と固定SELECT照合",
+          "evidence": "docs/evidence/CMP-261021-0718.json"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46431294230
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4308/files",
+      "summary": "独立検分で遷移ガード、親ロック、世代上限、取消claimと減算の原子性、およびテスト対応を照合。最新mainとの競合解消では既存の加盟・C09の監査条件を保持し、公開世代の親行ロック監査を追加。時刻APIの凍結明細と定数は1639件で一致。確定指摘0件。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0718.json",
+      "summary": "固定HEADのアプリと専用MySQL・Valkeyで、通常アカウント3ロールを検証。管理者の割当・状態遷移・削除は実画面から送信。一般メンバーは下書き詳細404、公開済み閲覧と割当・遷移導線非表示を確認。別組織では自組織の管理画面に対象割当がなく、対象シフト詳細・ボードへの直URLは拒否。両者の対象予算詳細GETは403。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0718.json",
+      "summary": "別アカウント・ブラウザ・専用fixtureを用いた住民3名の独立探索。3名の最終報告をランナー内に保存し、DOM・実HTTPで照合。対象に関する確定不備0件。"
+    }
+  },
+  "regressions": [],
+  "verification": {
+    "baseSha": "7882fc6133e58d6716df25e02d195f19af96ecbc",
+    "sourceTree": "ba4e14eb6ed305820e57923d8fb59bf9f9ab133b",
+    "localMySql": {
+      "tests": 31,
+      "failures": 0,
+      "skipped": 0
+    },
+    "requiredChecks": [
+      {
+        "name": "Compile & Test",
+        "runId": 46431294230
+      },
+      {
+        "name": "OpenAPI Drift Check",
+        "runId": 46431294117
+      },
+      {
+        "name": "Task-List PR Gate",
+        "runId": 46447862785
+      },
+      {
+        "name": "ER Diagram Drift Check",
+        "runId": 46431294038
+      }
+    ],
+    "formal": {
+      "browser": "148.0.7778.96",
+      "node": "v22.23.2",
+      "jdk": "21.0.13.1",
+      "mysql": "8.0.46",
+      "valkey": "8.1.12",
+      "migrations": 1260,
+      "initializeBudget": false,
+      "exceptionApis": 0,
+      "fixedSelects": 15,
+      "uiHttp": [
+        {
+          "operation": "割当",
+          "method": "PATCH",
+          "status": 200
+        },
+        {
+          "operation": "COLLECTING",
+          "method": "POST",
+          "status": 200
+        },
+        {
+          "operation": "ADJUSTING",
+          "method": "POST",
+          "status": 200
+        },
+        {
+          "operation": "PUBLISHED",
+          "method": "POST",
+          "status": 200
+        },
+        {
+          "operation": "公開中の割当削除",
+          "method": "DELETE",
+          "status": 409
+        },
+        {
+          "operation": "ARCHIVED",
+          "method": "POST",
+          "status": 200
+        },
+        {
+          "operation": "アーカイブ後の割当削除",
+          "method": "DELETE",
+          "status": 204
+        }
+      ],
+      "database": {
+        "before": {
+          "scheduleStatus": "DRAFT",
+          "generation": 0,
+          "consumptionStatus": null,
+          "consumedJPY": 0,
+          "allocationDeleted": false
+        },
+        "published": {
+          "scheduleStatus": "PUBLISHED",
+          "generation": 1,
+          "consumptionStatus": "PLANNED",
+          "consumedJPY": 6000,
+          "allocationDeleted": false
+        },
+        "afterRejectedDelete": {
+          "scheduleStatus": "PUBLISHED",
+          "generation": 1,
+          "consumptionStatus": "PLANNED",
+          "consumedJPY": 6000,
+          "allocationDeleted": false
+        },
+        "archived": {
+          "scheduleStatus": "ARCHIVED",
+          "generation": 1,
+          "consumptionStatus": "CANCELLED",
+          "consumedJPY": 0,
+          "allocationDeleted": false
+        },
+        "deleted": {
+          "scheduleStatus": "ARCHIVED",
+          "generation": 1,
+          "consumptionStatus": "CANCELLED",
+          "consumedJPY": 0,
+          "allocationDeleted": true
+        }
+      },
+      "budgetDetailGets": {
+        "member": 403,
+        "cross": 403
+      },
+      "cleanup": "removed",
+      "exitCode": 0
+    },
+    "residents": {
+      "A": {
+        "observations": 27,
+        "role": "自組織・自チームの通常管理者",
+        "confirmed": "割当PATCH 200、希望収集中と調整中へのPOST 200。選択した担当者の有効時給が未設定で確定公開POSTは400。時給設定の案内を画面で確認。設定ボタンを探すリレーの指定が期限切れとなり、時給更新のHTTP送信は0件。",
+        "unverified": "時給登録後の再操作、確定公開、予算の消化額・残額。"
+      },
+      "B": {
+        "observations": 30,
+        "role": "対象チームの一般メンバー",
+        "confirmed": "対象チームの一覧、個人の希望初期値設定の入口、画面を離れて戻る操作を観測。下書きと作成・公開・予算管理の導線は非表示。対象への書き込み0件。",
+        "unverified": "探索用の未公開シフトの詳細・割当金額。"
+      },
+      "C": {
+        "observations": 27,
+        "role": "別組織の通常管理者",
+        "confirmed": "自組織で管理導線を確認。別組織・公開チームでは公開情報が閲覧可能で管理導線は非表示。シフト一覧と交換の通常GET 403を観測。対象への書き込み0件。",
+        "unverified": "別組織の保護された予算内容。"
+      }
+    },
+    "ciShards": 8,
+    "ciSyntheticCheckout": "d03c8f744c0fd7cf459cc2f6f5f0f9a0287c2fbc",
+    "ciAttempt": 1,
+    "ciTestResults": {
+      "suites": 7804,
+      "tests": 37621,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 34
+    },
+    "ciTargetTests": {
+      "ShiftBudgetConsumptionCancelRaceIT": 4,
+      "ShiftBudgetPositiveRateContractIT": 3,
+      "ShiftBudgetPublicationGenerationIT": 19,
+      "ShiftBudgetPublicationLockOrderIT": 3,
+      "ShiftBudgetPublicationMigrationIT": 2
+    },
+    "clockGuard": [
+      {
+        "shard": "shard-7",
+        "tests": 3,
+        "failures": 0,
+        "skipped": 0
+      }
+    ],
+    "preQueueMainSha": "0964bd4bc7bb51dd59cecfd4f666ec84cdb32fba",
+    "mergeQueue": {
+      "mergedAt": "2026-11-30T16:47:54Z",
+      "mergeCommit": "1bfe2a2649a46e29f7676e7b9e53cd2cd83cfb83",
+      "method": "SQUASH",
+      "backendShards": 8,
+      "requiredChecks": [
+        {
+          "name": "Compile & Test",
+          "runId": 46448239193,
+          "conclusion": "success"
+        },
+        {
+          "name": "OpenAPI Drift Check",
+          "runId": 46448238739,
+          "conclusion": "success"
+        },
+        {
+          "name": "Task-List PR Gate",
+          "runId": 46448239196,
+          "conclusion": "success"
+        },
+        {
+          "name": "ER Diagram Drift Check",
+          "runId": 46448238613,
+          "conclusion": "success"
+        }
+      ]
+    }
+  }
+}

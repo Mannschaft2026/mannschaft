@@ -18,6 +18,7 @@ import com.mannschaft.app.cms.service.BlogPostRevisionService;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostShareService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -103,7 +104,9 @@ class BlogPostServiceTest {
     private OrganizationService organizationService;
     @Mock
     private AccessControlService accessControlService;
+
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
 
     @InjectMocks
@@ -275,9 +278,7 @@ class BlogPostServiceTest {
             Page<BlogPostEntity> page = new PageImpl<>(List.of(entity));
 
             ReflectionTestUtils.setField(entity, "id", POST_ID);
-            TeamEntity mockTeam = TeamEntity.builder().build();
-            org.springframework.test.util.ReflectionTestUtils.setField(mockTeam, "id", TEAM_ID);
-            given(teamRepository.findBySlugAndDeletedAtIsNull(teamSlug)).willReturn(java.util.Optional.of(mockTeam));
+            given(teamService.findIdBySlug(teamSlug)).willReturn(java.util.Optional.of(TEAM_ID));
             given(postRepository.findByTeamIdOrderByPinnedDescCreatedAtDesc(eq(TEAM_ID), any(Pageable.class)))
                     .willReturn(page);
             given(cmsMapper.toBlogPostResponse(any(BlogPostEntity.class))).willReturn(createPostResponse());
@@ -294,7 +295,7 @@ class BlogPostServiceTest {
 
                 // Then
                 assertThat(result).hasSize(1);
-                verify(teamRepository).findBySlugAndDeletedAtIsNull(teamSlug);
+                verify(teamService).findIdBySlug(teamSlug);
                 // CMP-261007-2052 AC-16: 一覧はメンバー限定を外した（可視性は F00 で判定する）。
                 verify(accessControlService, never()).checkMembership(any(), any(), any());
             }
@@ -402,11 +403,20 @@ class BlogPostServiceTest {
             given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), isNull(), any(ContentGateTarget.class)))
                     .willReturn(new GateCheckResponse(true, false, List.of()));
 
-            // When
-            BlogPostResponse result = service.getBySlug(TEAM_ID, null, null, "test-slug");
+            // フルシャードの先行テストが残した認証状態に依存せず、匿名閲覧を検証する。
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(null);
 
-            // Then
-            assertThat(result).isNotNull();
+                // When
+                BlogPostResponse result = service.getBySlug(TEAM_ID, null, null, "test-slug");
+
+                // Then
+                assertThat(result).isNotNull();
+                assertThat(result.getAccessState()).isEqualTo(ContentAccessState.FULL.name());
+                verify(contentVisibilityChecker).assertCanView(ReferenceType.BLOG_POST, POST_ID, null);
+                verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID),
+                        isNull(), any(ContentGateTarget.class));
+            }
         }
 
         @Test
@@ -446,7 +456,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("認可: 非メンバーが他人のMEMBERS_ONLY記事をslug取得→assertCanViewで弾かれる（漏洩根治）")
+        @DisplayName("認可: 非メンバーが他人のMEMBERS_ONLY記事をslug取得→不存在と同一の404 CMS_001に畳まれる（漏洩根治・存在オラクル対策）")
         void slug検索_可視性拒否で例外伝播() {
             // Given: MEMBERS_ONLY 記事を slug で引けるが、Checker が VISIBILITY_001（403）で拒否する
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
@@ -463,11 +473,54 @@ class BlogPostServiceTest {
                         .given(contentVisibilityChecker)
                         .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
 
-                // When / Then: 例外がそのまま伝播し、レスポンス生成（漏洩）に到達しない
+                // When / Then: 不存在と同一の例外に畳まれ、レスポンス生成（漏洩）に到達しない
                 assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                                .isEqualTo("VISIBILITY_001"));
+                                .isEqualTo("CMS_001"));
+                verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
+            }
+        }
+
+        @Test
+        @DisplayName("存在オラクル: Checker が VISIBILITY_004（対象不在）を投げても slug 取得は 404 CMS_001 に畳む")
+        void slug検索_VISIBILITY004もCMS001に畳む() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "secret-slug")).willReturn(Optional.of(entity));
+
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
+                org.mockito.BDDMockito.willThrow(new BusinessException(
+                        com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004))
+                        .given(contentVisibilityChecker)
+                        .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
+
+                assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                                .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+                verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
+            }
+        }
+
+        @Test
+        @DisplayName("存在オラクル: 閲覧不可以外の BusinessException（VISIBILITY_003 等）は畳まず同一インスタンスのまま伝播する")
+        void slug検索_閲覧不可以外の例外はそのまま伝播() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "secret-slug")).willReturn(Optional.of(entity));
+            BusinessException internal = new BusinessException(
+                    com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_003);
+
+            try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
+                securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
+                org.mockito.BDDMockito.willThrow(internal)
+                        .given(contentVisibilityChecker)
+                        .assertCanView(ReferenceType.BLOG_POST, POST_ID, VIEWER_ID);
+
+                assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
+                        .isSameAs(internal);
                 verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
             }
         }
@@ -489,7 +542,7 @@ class BlogPostServiceTest {
                     TEAM_ID_STR, null, null, "新規記事", null, "本文テスト",
                     null, null, null, null, null, null, null, null, null, null, null);
             BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
             given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
             // accessControlService.checkMembership はモック（void なので stubbing 不要）
 
@@ -498,8 +551,8 @@ class BlogPostServiceTest {
 
             // Then
             assertThat(result).isNotNull();
-            verify(postRepository).save(any(BlogPostEntity.class));
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            verify(postRepository).saveAndFlush(any(BlogPostEntity.class));
+            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, TEAM_ID, "TEAM");
         }
 
         @Test
@@ -510,7 +563,7 @@ class BlogPostServiceTest {
                     TEAM_ID_STR, null, null, "新ラダー記事", null, "本文",
                     null, null, null, "MEMBERS_AND_ABOVE", null, null, null, null, null, null, null);
             BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
             given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
 
             // When: 以前は Visibility.valueOf("MEMBERS_AND_ABOVE") が IllegalArgumentException → 500
@@ -520,7 +573,7 @@ class BlogPostServiceTest {
             assertThat(result).isNotNull();
             org.mockito.ArgumentCaptor<BlogPostEntity> captor =
                     org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
-            verify(postRepository).save(captor.capture());
+            verify(postRepository).saveAndFlush(captor.capture());
             assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_AND_ABOVE);
         }
 
@@ -532,7 +585,7 @@ class BlogPostServiceTest {
                     TEAM_ID_STR, null, null, "タグ付き記事", null, "本文",
                     null, null, null, null, null, List.of(1L, 2L), null, null, null, null, null);
             BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
             given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
 
             // When
@@ -559,7 +612,7 @@ class BlogPostServiceTest {
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             // When
@@ -578,7 +631,7 @@ class BlogPostServiceTest {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, "MEMBERS_AND_ABOVE",
                     null, null, null, null, null, null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             // When: 以前は Visibility.valueOf("MEMBERS_AND_ABOVE") が IllegalArgumentException → 500
@@ -597,7 +650,7 @@ class BlogPostServiceTest {
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             // When
@@ -625,7 +678,116 @@ class BlogPostServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
-            verify(postRepository, never()).save(any(BlogPostEntity.class));
+            verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
+        }
+    }
+
+    // ========================================
+    // slug 一意性（自分自身の除外・同時作成競合）
+    // ========================================
+
+    @Nested
+    @DisplayName("slug 一意性")
+    class SlugUniqueness {
+
+        private org.springframework.dao.DataIntegrityViolationException slugViolation() {
+            return new org.springframework.dao.DataIntegrityViolationException("could not execute statement",
+                    new org.hibernate.exception.ConstraintViolationException("could not execute statement",
+                            new java.sql.SQLIntegrityConstraintViolationException("Duplicate entry", "23000", 1062),
+                            "blog_posts.uq_bp_slug_team_active"));
+        }
+
+        @Test
+        @DisplayName("更新: 自分の slug を大文字小文字だけ変えるのは自分を除いた判定で通る（文字列比較で自分に一致させない）")
+        void 更新_大文字小文字だけの変更は自分を除いて判定() {
+            BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.existsByTeamIdAndSlugAndIdNot(TEAM_ID, "TEST-ARTICLE", POST_ID)).willReturn(false);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
+            given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
+            UpdateBlogPostRequest request = new UpdateBlogPostRequest(
+                    "タイトル", "TEST-ARTICLE", "本文", null, null, null, null, null, null, null, null, null, null);
+
+            service.updatePost(POST_ID, USER_ID, request);
+
+            assertThat(entity.getSlug()).isEqualTo("TEST-ARTICLE");
+            verify(postRepository).existsByTeamIdAndSlugAndIdNot(TEAM_ID, "TEST-ARTICLE", POST_ID);
+            verify(postRepository, never()).existsByTeamIdAndSlug(any(), any());
+        }
+
+        @Test
+        @DisplayName("更新: 同スコープの別記事が使う slug（自分を除いて存在）は 409（CMS_005）")
+        void 更新_別記事のslugは409() {
+            BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
+            ReflectionTestUtils.setField(entity, "id", POST_ID);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.existsByTeamIdAndSlugAndIdNot(TEAM_ID, "taken", POST_ID)).willReturn(true);
+            UpdateBlogPostRequest request = new UpdateBlogPostRequest(
+                    "タイトル", "taken", "本文", null, null, null, null, null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> service.updatePost(POST_ID, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_005"));
+            verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
+        }
+
+        @Test
+        @DisplayName("作成(明示 slug): 事前確認後に別リクエストが同 slug を確定させた一意制約違反は 409（CMS_005）")
+        void 作成_明示slugの競合は409() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    TEAM_ID_STR, null, null, "記事", "race-slug", "本文",
+                    null, null, null, null, null, null, null, null, null, null, null);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willThrow(slugViolation());
+
+            assertThatThrownBy(() -> service.createPost(USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .isNotInstanceOf(com.mannschaft.app.cms.service.BlogSlugAutoConflictException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_005"));
+            verify(postRepository, org.mockito.Mockito.times(1)).saveAndFlush(any(BlogPostEntity.class));
+        }
+
+        @Test
+        @DisplayName("作成(自動採番): 一意制約違反は再試行用の BlogSlugAutoConflictException（CMS_027 自動割り当ての混雑）で投げる（再試行はアスペクトが外側で行う）")
+        void 作成_自動採番の競合は再試行用例外() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    TEAM_ID_STR, null, null, "Weekly Report", null, "本文",
+                    null, null, null, null, null, null, null, null, null, null, null);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willThrow(slugViolation());
+
+            assertThatThrownBy(() -> service.createPost(USER_ID, request))
+                    .isInstanceOf(com.mannschaft.app.cms.service.BlogSlugAutoConflictException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_027"));
+        }
+
+        @Test
+        @DisplayName("複製(自動採番): 一意制約違反は再試行用の BlogSlugAutoConflictException で投げる")
+        void 複製_競合は再試行用例外() {
+            BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willThrow(slugViolation());
+
+            assertThatThrownBy(() -> service.duplicatePost(POST_ID, USER_ID))
+                    .isInstanceOf(com.mannschaft.app.cms.service.BlogSlugAutoConflictException.class);
+        }
+
+        @Test
+        @DisplayName("slug 以外の制約違反は変換せずそのまま投げる")
+        void 作成_slug以外の制約違反はそのまま() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    TEAM_ID_STR, null, null, "記事", null, "本文",
+                    null, null, null, null, null, null, null, null, null, null, null);
+            org.springframework.dao.DataIntegrityViolationException other =
+                    new org.springframework.dao.DataIntegrityViolationException("fk",
+                            new org.hibernate.exception.ConstraintViolationException("fk",
+                                    new java.sql.SQLIntegrityConstraintViolationException("fk", "23000", 1452),
+                                    "fk_blog_posts_series"));
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willThrow(other);
+
+            assertThatThrownBy(() -> service.createPost(USER_ID, request)).isSameAs(other);
         }
     }
 
@@ -725,7 +887,7 @@ class BlogPostServiceTest {
             // Given
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(original);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of());
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());
 
@@ -1222,7 +1384,7 @@ class BlogPostServiceTest {
                 assertThatThrownBy(() -> service.getById(POST_ID))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                                .isEqualTo("VISIBILITY_004"));
+                                .isEqualTo("CMS_001"));
                 verify(paymentGateService, never()).checkAccess(any(), any(), any(), any(ContentGateTarget.class));
             }
         }

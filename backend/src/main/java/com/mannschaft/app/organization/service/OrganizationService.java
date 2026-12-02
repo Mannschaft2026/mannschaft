@@ -215,6 +215,13 @@ public class OrganizationService {
         return findOrganizationBySlugOrThrow(slug).getId();
     }
 
+    /** SYSTEM_ADMIN認可後の復元専用。論理削除済みの ACTIVE 組織も解決する。 */
+    @Transactional(readOnly = false)
+    public Long resolveOrgIdForRestore(String slug) {
+        return organizationRepository.findActiveIdBySlugIncludingDeleted(slug)
+                .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_001));
+    }
+
     /**
      * 組織の存在確認・アーカイブ状態・表示名を軽量サマリとして返す。
      *
@@ -260,7 +267,8 @@ public class OrganizationService {
                         org.getName(),
                         org.getArchivedAt() != null,
                         org.getVisibility() == OrganizationEntity.Visibility.PUBLIC,
-                        org.getLifecycleStatus() == OrganizationEntity.LifecycleStatus.PROVISIONED));
+                        org.getLifecycleStatus() == OrganizationEntity.LifecycleStatus.PROVISIONED,
+                        org.getSlug()));
     }
 
     /**
@@ -270,8 +278,16 @@ public class OrganizationService {
      * @param archived    アーカイブ済みか
      * @param isPublic    可視性が PUBLIC か
      * @param provisioned PROVISIONED（承諾前の事前作成状態）か
+     * @param slug        URL 識別子（公開ページ・招待管理画面への導線用。CMP-261107-1833）
      */
-    public record JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned) {
+    public record JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned,
+                                     String slug) {
+
+        /** slug を使わない呼び出し元向け（slug は null）。 */
+        public JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned) {
+            this(name, archived, isPublic, provisioned, null);
+        }
+
         public boolean joinable() {
             return !archived && !provisioned && isPublic;
         }
@@ -290,6 +306,23 @@ public class OrganizationService {
         if (org.getLifecycleStatus() != OrganizationEntity.LifecycleStatus.ACTIVE) {
             throw new BusinessException(OrgErrorCode.ORG_001);
         }
+    }
+
+    /**
+     * スラッグから組織の内部 ID を引く（論理削除済みは除く。ライフサイクル状態は問わない）。
+     *
+     * <p>他ドメイン（cms）が OrganizationRepository を直接注入せず、
+     * 本 Service 経由でスラッグを内部 ID へ解決するための窓口（番人 D-5・D-3）。
+     * 判定条件は {@code findBySlugAndDeletedAtIsNull} と同一。</p>
+     *
+     * @param slug 組織のスラッグ
+     * @return 組織の内部 ID。不在・論理削除済み・slug が null なら空
+     */
+    public Optional<Long> findIdBySlug(String slug) {
+        if (slug == null) {
+            return Optional.empty();
+        }
+        return organizationRepository.findBySlugAndDeletedAtIsNull(slug).map(e -> e.getId());
     }
 
     /**
@@ -883,34 +916,6 @@ public class OrganizationService {
      */
     public List<OrgAllMembersResponse> getAllMembers(Long orgId, String scope) {
         return organizationMembershipService.getAllMembers(orgId, scope);
-    }
-
-    /**
-     * 論理削除済み組織を復元する（SYSTEM_ADMIN専用）。
-     *
-     * <p>認可は Controller で {@code AccessControlService.checkSystemAdmin} が担保する。
-     * 組織 ADMIN では不可（自組織を任意に復活させられてしまうため）。</p>
-     *
-     * <p><b>既知の制約（本メソッドは現状 本来の用途で到達不能）</b>:
-     * 唯一の呼び出し元 {@code OrganizationController#restoreOrganization} は
-     * {@code resolveOrgId(slug)} で slug を解決するが、その実体
-     * {@code findBySlugAndDeletedAtIsNull} は論理削除済み組織を除外する。
-     * したがって「削除済み組織を slug 指定で復元する」経路は成立せず、常に {@code ORG_001} になる。
-     * 復元機能を実際に使うには、削除済みを含めて解決する経路（ID 指定 EP 等）が別途必要。
-     * これは認可とは独立した既存の機能欠陥であり、修正は別タスクとする。</p>
-     */
-    @Transactional
-    public void restoreOrganization(Long orgId) {
-        if (organizationRepository.countByIdIncludingDeleted(orgId) == 0) {
-            throw new BusinessException(OrgErrorCode.ORG_001);
-        }
-        int updated = organizationRepository.restoreById(orgId);
-        if (updated == 0) {
-            throw new BusinessException(OrgErrorCode.ORG_006);
-        }
-        // F01.2.1 §4.5: 論理削除の片付けがまだ済んでいなくても、削除より前の PENDING は復元しない（unarchiveOrganization と同じ）
-        eventPublisher.publishEvent(new OrganizationReopenedEvent(orgId));
-        log.info("組織復元完了: orgId={}", orgId);
     }
 
     // ========================================

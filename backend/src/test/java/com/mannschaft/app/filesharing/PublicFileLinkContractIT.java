@@ -78,6 +78,8 @@ class PublicFileLinkContractIT extends AbstractMySqlIntegrationTest {
     private StorageAclService storageAclService;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private com.mannschaft.app.common.token.SecretTokenVault vault;
 
     /** R2 は外部依存のため mock（DL URL 発行の成功パスで使用）。 */
     @MockitoBean
@@ -130,8 +132,10 @@ class PublicFileLinkContractIT extends AbstractMySqlIntegrationTest {
 
     private String seedLink(Long targetFileId, LocalDateTime expiresAt, boolean active,
                             boolean downloadAllowed, String rawPassword) {
+        // 保存するのはハッシュだけ。呼び出し側へは平文（発行応答相当）を返す。
+        String plaintext = vault.issueBase64Url().plaintext();
         SharedFileLinkEntity.SharedFileLinkEntityBuilder<?, ?> b = SharedFileLinkEntity.builder()
-                .fileId(targetFileId).token(java.util.UUID.randomUUID().toString())
+                .fileId(targetFileId).tokenHash(vault.hash(plaintext))
                 .expiresAt(expiresAt).downloadAllowed(downloadAllowed).accessCount(0).createdBy(1L);
         if (rawPassword != null) {
             b.passwordHash(passwordEncoder.encode(rawPassword));
@@ -141,7 +145,7 @@ class PublicFileLinkContractIT extends AbstractMySqlIntegrationTest {
             saved.deactivate();
             saved = linkRepository.save(saved);
         }
-        return saved.getToken();
+        return plaintext;
     }
 
     // ======================= access（メタ）=======================
@@ -209,8 +213,80 @@ class PublicFileLinkContractIT extends AbstractMySqlIntegrationTest {
         String token = seedLink(fileId, LocalDateTime.now().plusDays(1), true, false, null);
         mockMvc.perform(post("/api/v1/public/file-links/{token}/access", token))
                 .andExpect(status().isOk());
-        SharedFileLinkEntity reloaded = linkRepository.findByToken(token).orElseThrow();
+        SharedFileLinkEntity reloaded = linkRepository.findByTokenHash(vault.hash(token)).orElseThrow();
         org.assertj.core.api.Assertions.assertThat(reloaded.getAccessCount()).isEqualTo(1);
+    }
+
+    // ======================= access 応答の downloadDisabled（ALIC-5）=======================
+    // 公開応答の「ダウンロード不可」は download-url の判定（リンク B' → ファイル/フォルダ C）と一致させる。
+    // 閲覧専用リンクで downloadDisabled=false を返すと、FE がボタンを出し押下で 403 FILE_SHARING_019 になる。
+
+    @Test
+    @DisplayName("ALIC-5: 閲覧専用リンク（download_allowed=false）の access 応答は downloadDisabled=true")
+    void ALIC5_閲覧専用リンク_downloadDisabled_true() throws Exception {
+        String token = seedLink(fileId, LocalDateTime.now().plusDays(1), true, false, null);
+        mockMvc.perform(post("/api/v1/public/file-links/{token}/access", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.downloadDisabled").value(true));
+    }
+
+    @Test
+    @DisplayName("ALIC-5: DL 許可リンクでもファイルが DL 禁止なら access 応答は downloadDisabled=true")
+    void ALIC5_ファイル禁止_downloadDisabled_true() throws Exception {
+        String token = seedLink(downloadDisabledFileId, LocalDateTime.now().plusDays(1), true, true, null);
+        mockMvc.perform(post("/api/v1/public/file-links/{token}/access", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.downloadDisabled").value(true));
+    }
+
+    @Test
+    @DisplayName("ALIC-5: DL 許可リンクでもフォルダが DL 禁止なら access 応答は downloadDisabled=true（download-url と一致）")
+    void ALIC5_フォルダ禁止_downloadDisabled_true() throws Exception {
+        SharedFolderEntity lockedFolder = folderRepository.save(SharedFolderEntity.builder()
+                .scopeType(FileScopeType.TEAM).teamId(9001L).name("DL禁止フォルダ")
+                .downloadDisabled(true).createdBy(1L).build());
+        String fileKey = "team/9001/" + UUID.randomUUID() + "/in-locked-folder.pdf";
+        SharedFileEntity file = fileRepository.save(SharedFileEntity.builder()
+                .folderId(lockedFolder.getId()).name("in-locked-folder.pdf").fileKey(fileKey)
+                .fileSize(512L).contentType("application/pdf").createdBy(1L).build());
+        registerClaimedVersion(file, lockedFolder, fileKey, 512L);
+        String token = seedLink(file.getId(), LocalDateTime.now().plusDays(1), true, true, null);
+        mockMvc.perform(post("/api/v1/public/file-links/{token}/access", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.downloadDisabled").value(true));
+        // 同じリンクの download-url も DL 不可（応答と実判定が一致していること）。
+        mockMvc.perform(post("/api/v1/public/file-links/{token}/download-url", token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FILE_SHARING_017"));
+    }
+
+    @Test
+    @DisplayName("ALIC-5: リンク DL 許可かつファイル/フォルダ未禁止なら access 応答は downloadDisabled=false")
+    void ALIC5_両方許可_downloadDisabled_false() throws Exception {
+        String token = seedLink(fileId, LocalDateTime.now().plusDays(1), true, true, null);
+        mockMvc.perform(post("/api/v1/public/file-links/{token}/access", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.downloadDisabled").value(false));
+    }
+
+    @Test
+    @WithMockUser(username = "88888")
+    @DisplayName("ALIC-5: 旧経路 /shared-links/{token}/access も閲覧専用リンクで downloadDisabled=true")
+    void ALIC5_旧経路_閲覧専用_downloadDisabled_true() throws Exception {
+        String token = seedLink(fileId, LocalDateTime.now().plusDays(1), true, false, null);
+        mockMvc.perform(post("/api/v1/shared-links/{token}/access", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.downloadDisabled").value(true));
+    }
+
+    @Test
+    @WithMockUser(username = "88888")
+    @DisplayName("ALIC-5: 旧経路 /shared-links/{token}/access も両方許可なら downloadDisabled=false")
+    void ALIC5_旧経路_両方許可_downloadDisabled_false() throws Exception {
+        String token = seedLink(fileId, LocalDateTime.now().plusDays(1), true, true, null);
+        mockMvc.perform(post("/api/v1/shared-links/{token}/access", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.downloadDisabled").value(false));
     }
 
     // ======================= download-url =======================
