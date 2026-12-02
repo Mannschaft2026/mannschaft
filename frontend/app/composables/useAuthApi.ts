@@ -211,12 +211,11 @@ export function useAuthApi() {
 
   // === Email Verification ===
   async function resendVerificationEmail(email: string) {
-    return api<{ data: MessageResponse }>(
-      `/api/v1/auth/verify-email/resend?email=${encodeURIComponent(email)}`,
-      {
-        method: 'POST',
-      },
-    )
+    // BE（ResendVerificationRequest）は body の email を読む。クエリでは 400 になる
+    return api<{ data: MessageResponse }>('/api/v1/auth/verify-email/resend', {
+      method: 'POST',
+      body: { email },
+    })
   }
 
   return {

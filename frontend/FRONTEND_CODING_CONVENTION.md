@@ -195,6 +195,7 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **Line Limit**: 1つのコンポーネントが **300行** を超える場合は、ロジックを `composables` に、UIをサブコンポーネントに分割する。
 
 ## 7. セキュリティ (Security)
+- **`/admin/*` ページの入口ガード（CMP-261121-2127）**: `pages/admin/` に置く SYSTEM_ADMIN 専用以外のページは、スコープの管理ロールを要求する入口ガードを必ず付ける。選択中スコープで判定するなら `useAdminScopeGuard(minRole)`、スコープ切替に依らず所属先で判定するなら `useAdminAnyScopeGuard(kind)`。最低ロールはページごとに決めて `docs/security/admin_pages_fe_guard_inventory.md` に記録する（BE の最低ロールは `docs/security/03_role_authority_model.md` に合わせる）。admin API は `scopeType`・`scopeId` が必須のため、スコープが決まる画面だけ付けて呼び、個人スコープでは API を呼ばず `PersonalScopeUnsupportedNotice` を出す。ガードは `{ ready }` を返すので、本文を `v-if="ready"` で隠し、初回読み込みは `whenAdminGuardReady(ready, load)` で判定後に走らせる（描画後に弾くだけだと権限なしでも admin API に届く）。予算管理（`/admin/shift-budget/*`）は BE が在籍＋BUDGET_VIEW で判定するため `useShiftBudgetViewGuard` を使う。番人: `tests/unit/middleware/admin-pages-guard.spec.ts`・`tests/unit/pages/admin/admin-guard-before-api.spec.ts`。
 - **XSS対策**: `v-html` は原則禁止。使用する場合はサニタイズ処理を必須とする。
 - **Validation**: フォーム入力は **Zod** と **VeeValidate** を併用する。Zod でバリデーションスキーマ（ルール）を定義し、VeeValidate の `useForm` 等に渡してフォーム管理を行う。Zod の `z.infer<>` を活用して TypeScript 型も抽出すること。
 - **Environment Variables**: APIキー等の機密情報は `runtimeConfig` を介し、ブラウザに公開するもの（public）とサーバー側限定のもの（private）を厳密に区別する。
