@@ -29,7 +29,8 @@
       "member_count": "Miembros",
       "chair": "Presidente/a",
       "status": "Estado",
-      "period": "Periodo de actividad"
+      "period": "Periodo de actividad",
+      "period_separator": "a"
     },
     "visibility": {
       "HIDDEN": "Oculto",
@@ -47,7 +48,8 @@
       "leave": "Abandonar el comité",
       "remove_member": "Remover miembro",
       "remove_member_confirm": "¿Destituir a {name} del comité?",
-      "edit": "Editar los datos del comité"
+      "edit": "Editar los datos del comité",
+      "edit_saved": "Se actualizaron los datos del comité"
     },
     "distributions": {
       "title": "Historial de distribución",

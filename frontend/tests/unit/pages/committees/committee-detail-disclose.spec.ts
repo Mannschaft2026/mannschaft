@@ -32,6 +32,7 @@ const getCommittee = vi.fn()
 const listMembers = vi.fn()
 const listInvitations = vi.fn()
 const updateCommittee = vi.fn()
+const notificationSuccess = vi.fn()
 
 mockNuxtImport('useRoute', () => () => ({ params: { id: '1' } }))
 mockNuxtImport('useCommitteeApi', () => () => ({
@@ -47,7 +48,7 @@ mockNuxtImport('useCommitteeInvitationApi', () => () => ({
   sendInvitations: vi.fn(),
   cancelInvitation: vi.fn(),
 }))
-mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: notificationSuccess, error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 
@@ -124,6 +125,7 @@ beforeEach(() => {
   getCommittee.mockReset()
   listMembers.mockReset().mockResolvedValue({ data: [] })
   listInvitations.mockReset().mockResolvedValue({ data: [] })
+  notificationSuccess.mockReset()
   updateCommittee.mockReset().mockImplementation(async (_id: number, body: Record<string, unknown>) => ({
     data: { ...fullView('CHAIR'), ...body },
   }))
@@ -162,6 +164,26 @@ describe('CMP-261126-1101 委員会詳細の縮小表示と開示設定（pages/
     expect(wrapper.find('[data-testid="committee-detail-distributions-link"]').exists()).toBe(false)
   })
 
+  it('CDD-003b: 期間は片方の日付だけのときその日付だけを出し、区切り「〜」も「—」も出さない', async () => {
+    const startOnly = await mount({ ...nameOnlyView, startDate: '2026-04-01' })
+    const startText = startOnly.find('[data-testid="committee-detail-period"]').text()
+    expect(startText).toContain('2026/04/01')
+    expect(startText).not.toContain('〜')
+    expect(startText).not.toContain('—')
+    startOnly.unmount()
+
+    const endOnly = await mount({ ...nameOnlyView, endDate: '2027-03-31' })
+    const endText = endOnly.find('[data-testid="committee-detail-period"]').text()
+    expect(endText).toContain('2027/03/31')
+    expect(endText).not.toContain('〜')
+    expect(endText).not.toContain('—')
+  })
+
+  it('CDD-003c: 期間が両方あるときは区切りをロケールのキー（テスト環境は en の「to」）で挟む', async () => {
+    const wrapper = await mount({ ...nameOnlyView, startDate: '2026-04-01', endDate: '2027-03-31' })
+    expect(wrapper.find('[data-testid="committee-detail-period"]').text()).toContain('2026/04/01 to 2027/03/31')
+  })
+
   it('CDD-004（対照）: 委員には全欄と伝達履歴リンクを出す', async () => {
     const wrapper = await mount(fullView('MEMBER'))
     for (const id of ['status', 'period', 'purpose-tag', 'description']) {
@@ -195,6 +217,15 @@ describe('CMP-261126-1101 委員会詳細の縮小表示と開示設定（pages/
       disclosePurposeTag: false,
       discloseDescription: true,
     })
+  })
+
+  it('CDD-005b: 保存に成功したら専用の通知文言（committee.detail.edit_saved）を出す', async () => {
+    const wrapper = await mount(fullView('CHAIR'))
+    await openEdit(wrapper)
+    ;(document.body.querySelector('[data-testid="committee-edit-submit"]') as HTMLButtonElement).click()
+    await flush()
+    expect(notificationSuccess).toHaveBeenCalledTimes(1)
+    expect(notificationSuccess.mock.calls[0]![1]).toBe('Committee details updated')
   })
 
   it('CDD-006: NAME_AND_PURPOSE の委員会では編集ダイアログの目的タグ・説明文がオン固定', async () => {

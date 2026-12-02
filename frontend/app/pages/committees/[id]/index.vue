@@ -66,6 +66,16 @@ const editForm = ref({
   disclosePurposeTag: false,
   discloseDescription: false,
 })
+/**
+ * 活動期間の表示。片方の日付だけのときはその日付だけを出す（「〜 —」のような欠けた区切りを出さない）。
+ * 両方あるときの区切りはロケールのキー（committee.field.period_separator）。
+ */
+const periodText = computed(() => {
+  const start = committee.value?.startDate ? formatDate(committee.value.startDate) : ''
+  const end = committee.value?.endDate ? formatDate(committee.value.endDate) : ''
+  if (start && end) return `${start} ${t('committee.field.period_separator')} ${end}`
+  return start || end
+})
 const canSaveEdit = computed(() => !!editForm.value.name.trim() && !saving.value)
 
 function statusSeverity(status: CommitteeDetail['status']): string {
@@ -226,7 +236,7 @@ async function onSaveEdit() {
     })
     committee.value = res.data
     showEditDialog.value = false
-    notification.success(t('committee.label'), t('committee.detail.edit'))
+    notification.success(t('committee.label'), t('committee.detail.edit_saved'))
   } catch (err) {
     handleApiError(err, 'updateCommittee')
   } finally {
@@ -374,7 +384,7 @@ onMounted(async () => {
             <div class="grid grid-cols-2 gap-3 text-sm">
               <div v-if="committee.startDate || committee.endDate" data-testid="committee-detail-period">
                 <span class="text-gray-500">{{ $t('committee.field.period') }}:</span>
-                <span class="ml-2">{{ formatDate(committee.startDate ?? null) }} 〜 {{ formatDate(committee.endDate ?? null) }}</span>
+                <span class="ml-2">{{ periodText }}</span>
               </div>
               <div v-if="committee.purposeTag" data-testid="committee-detail-purpose-tag">
                 <span class="text-gray-500">{{ $t('committee.field.purpose_tag') }}:</span>

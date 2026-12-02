@@ -29,7 +29,8 @@
       "member_count": "成员数量",
       "chair": "委员长",
       "status": "状态",
-      "period": "活动期间"
+      "period": "活动期间",
+      "period_separator": "至"
     },
     "visibility": {
       "HIDDEN": "隐藏",
@@ -47,7 +48,8 @@
       "leave": "离开委员会",
       "remove_member": "移除成员",
       "remove_member_confirm": "解除{name}的委员职务？",
-      "edit": "编辑委员会信息"
+      "edit": "编辑委员会信息",
+      "edit_saved": "委员会信息已更新"
     },
     "distributions": {
       "title": "传达记录",

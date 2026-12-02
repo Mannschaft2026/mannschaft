@@ -29,7 +29,8 @@
       "member_count": "Mitglieder",
       "chair": "Vorsitz",
       "status": "Status",
-      "period": "Aktivitätszeitraum"
+      "period": "Aktivitätszeitraum",
+      "period_separator": "bis"
     },
     "visibility": {
       "HIDDEN": "Versteckt",
@@ -47,7 +48,8 @@
       "leave": "Komitee verlassen",
       "remove_member": "Mitglied entfernen",
       "remove_member_confirm": "{name} aus dem Komitee entfernen?",
-      "edit": "Ausschussdaten bearbeiten"
+      "edit": "Ausschussdaten bearbeiten",
+      "edit_saved": "Ausschussdaten wurden aktualisiert"
     },
     "distributions": {
       "title": "Verteilungshistorie",

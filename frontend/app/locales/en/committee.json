@@ -29,7 +29,8 @@
       "member_count": "Members",
       "chair": "Chairperson",
       "status": "Status",
-      "period": "Activity period"
+      "period": "Activity period",
+      "period_separator": "to"
     },
     "visibility": {
       "HIDDEN": "Hidden",
@@ -47,7 +48,8 @@
       "leave": "Leave committee",
       "remove_member": "Remove member",
       "remove_member_confirm": "Remove {name} from the committee?",
-      "edit": "Edit committee details"
+      "edit": "Edit committee details",
+      "edit_saved": "Committee details updated"
     },
     "distributions": {
       "title": "Distribution History",

@@ -29,7 +29,8 @@
       "member_count": "メンバー数",
       "chair": "委員長",
       "status": "状態",
-      "period": "活動期間"
+      "period": "活動期間",
+      "period_separator": "〜"
     },
     "visibility": {
       "HIDDEN": "非公開",
@@ -47,7 +48,8 @@
       "leave": "委員会を離脱する",
       "remove_member": "メンバーを解任する",
       "remove_member_confirm": "{name} を解任しますか？",
-      "edit": "委員会の情報を編集する"
+      "edit": "委員会の情報を編集する",
+      "edit_saved": "委員会の情報を更新しました"
     },
     "distributions": {
       "title": "伝達履歴",

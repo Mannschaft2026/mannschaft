@@ -3,7 +3,7 @@
  * `viewLevel` は BE が常に `FULL` で返す。縮小表示（{@link CommitteeLimited}）と見分けるための判別子。
  */
 export interface CommitteeSummary {
-  viewLevel?: 'FULL'
+  viewLevel: 'FULL'
   id: number
   organizationId: number
   name: string

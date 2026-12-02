@@ -71,6 +71,34 @@ describe('CMP-261126-1101 委員会の開示項目の文言（6言語）', () =>
   })
 })
 
+describe('CMP-261126-1101 検分対応の文言（期間の区切りと編集保存の通知、6言語）', () => {
+  const PAIRS = [
+    ['field', 'period_separator'],
+    ['detail', 'edit_saved'],
+  ] as const
+  for (const lang of LANGS) {
+    it(`${lang}: committee.field.period_separator と committee.detail.edit_saved がある`, () => {
+      const committee = committeeLocale(lang)
+      for (const [group, key] of PAIRS) {
+        const value = (committee[group] as Record<string, unknown>)[key]
+        expect(typeof value, `${lang}: committee.${group}.${key}`).toBe('string')
+        expect((value as string).trim().length).toBeGreaterThan(0)
+      }
+    })
+  }
+
+  it('ja 以外は ja と同じ文字列を置かない', () => {
+    const ja = committeeLocale('ja')
+    for (const lang of LANGS.filter((l) => l !== 'ja')) {
+      const other = committeeLocale(lang)
+      for (const [group, key] of PAIRS) {
+        expect((other[group] as Record<string, string>)[key], `${lang}: committee.${group}.${key}`)
+          .not.toBe((ja[group] as Record<string, string>)[key])
+      }
+    }
+  })
+})
+
 describe('CMP-261126-1101 開示フラグの型', () => {
   it('生成型の作成・更新リクエストと詳細レスポンスに開示フラグがある', () => {
     const generated = readFileSync(resolve(appDir, 'types/generated/index.ts'), 'utf8')

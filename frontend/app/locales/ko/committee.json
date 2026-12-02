@@ -29,7 +29,8 @@
       "member_count": "멤버 수",
       "chair": "위원장",
       "status": "상태",
-      "period": "활동 기간"
+      "period": "활동 기간",
+      "period_separator": "~"
     },
     "visibility": {
       "HIDDEN": "비공개",
@@ -47,7 +48,8 @@
       "leave": "위원회 탈퇴",
       "remove_member": "멤버 해임",
       "remove_member_confirm": "{name}을(를) 해임하시겠습니까？",
-      "edit": "위원회 정보 편집"
+      "edit": "위원회 정보 편집",
+      "edit_saved": "위원회 정보를 업데이트했습니다"
     },
     "distributions": {
       "title": "전달 이력",
