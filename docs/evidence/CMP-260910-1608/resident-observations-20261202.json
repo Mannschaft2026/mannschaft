@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "runId": "cmp-260910-1608-resident-exploration-20261202",
+  "sourceHead": "99086945ace177a74b0c7d5abd2b8e542eb5ea65",
+  "registrationSource": "actual-resident-artifacts",
+  "trusted": false,
+  "status": "observed-unverified",
+  "coveragePassed": false,
+  "independentResidentCount": 3,
+  "independentJourneyCount": 3,
+  "selectedInsightCount": 2,
+  "idAssignment": "原本にはrunId、personaId、journeyId、insightIdがないため登録時に付与した。固定P01-P20へは変換していない。sourceHeadは実探索時の製品sourceであり、登録時のmainや後続実装headとは区別する。",
+  "artifacts": [
+    {"artifactId":"cmp1608-resident-a-report.md","sha256":"b512cdb0346bfbbc8be3b96eb92fa8e0d95b9f669690a5eba3012b18a7d179ab","visibility":"private-original-not-published"},
+    {"artifactId":"cmp1608-resident-a-inbox.png","sha256":"5f0ffacd8639624c5ea8ca6a7cf472d6b53959a84b1e7070879803e753511755","visibility":"private-original-not-published"},
+    {"artifactId":"cmp1608-resident-a-404.png","sha256":"870a219ad27acfd3785f5da954087349055f10eb17099084ea22dab1fbf61549","visibility":"private-original-not-published"},
+    {"artifactId":"cmp1608-resident-a-batch-detail.png","sha256":"abb16a07998ea8b6599843e2d2c241a915cd10e8f4bacd4ea036a04294ae51aa","visibility":"private-original-not-published"},
+    {"artifactId":"cmp-1608-B-report.txt","sha256":"fd043863028bf9415c779c90c76872c753749f59f1168bc4c4ab06edd82b9c79","visibility":"private-original-not-published"},
+    {"artifactId":"cmp-1608-B-inbox.png","sha256":"6c476b922c7fe414321bf5e74e5aa6951872e850089a2d221e378858bb030374","visibility":"private-original-not-published"},
+    {"artifactId":"cmp-1608-B-batch-left.png","sha256":"37619cf2ef3bb84c834a4c2aca75bf657bf167e346e9755e49dbb5faa9d0f2c6","visibility":"private-original-not-published"},
+    {"artifactId":"cmp-1608-B-detail.png","sha256":"ace25844801b3d45cb3a9d04bbb024c604bebf5ff24951da2535c7356a3a4431","visibility":"private-original-not-published"},
+    {"artifactId":"cmp-1608-B-reservation-detail.png","sha256":"062231fa0f1e2cbbf842e5babe61ae9eab9f67619e84f794879f037d4f46c4e2","visibility":"private-original-not-published"},
+    {"artifactId":"resident-c/report.md","sha256":"506bd0fd9c79b4f2b18ed11df46980c7045c7d9f28496e93d5b463378b6ce6ba","visibility":"private-original-not-published"},
+    {"artifactId":"resident-c/check.log","sha256":"244d84041ff7032ba959dc5f358e6eb11a541e6bd095967ca12b9a2c40deb337","visibility":"private-original-not-published"},
+    {"artifactId":"resident-c/02-notifications.png","sha256":"c5411abf0c5a95346812251862862733d599a843bc554daefa6062388c6b6b8d","visibility":"private-original-not-published"},
+    {"artifactId":"resident-c/05-new-tab.png","sha256":"19ae5306b5c623935402d68495082a0d61bab57c8fc51da821b9392b7dc31cb2","visibility":"private-original-not-published"},
+    {"artifactId":"resident-c/06-recovery-control.png","sha256":"57e6b6472090956a4a86f639e5587b50f1f8570e2374719f4d8effd1ce0c87e5","visibility":"private-original-not-published"}
+  ],
+  "personas": [
+    {"id":"ALIC-CMP2609101608-A-20261202","personaArchetype":"管理者×障害調査","registrationSource":"アリシゼーションテスト","idAssignment":"原本にIDがないため登録時付与。","originalContextId":"resident-a","runId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","trusted":false,"status":"observed-unverified","coveragePassed":false},
+    {"id":"ALIC-CMP2609101608-B-20261202","personaArchetype":"スマホ利用×横幅制約","registrationSource":"アリシゼーションテスト","idAssignment":"原本にIDがないため登録時付与。","originalContextId":"resident-b","runId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","trusted":false,"status":"observed-unverified","coveragePassed":false},
+    {"id":"ALIC-CMP2609101608-C-20261202","personaArchetype":"一般利用者×共有リンク境界","registrationSource":"アリシゼーションテスト","idAssignment":"原本にIDがないため登録時付与。","originalContextId":"resident-c","runId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","trusted":false,"status":"observed-unverified","coveragePassed":false}
+  ],
+  "journeys": [
+    {"id":"ALIC-CMP2609101608-A-20261202-J1","personaId":"ALIC-CMP2609101608-A-20261202","purpose":"失敗通知から対象の実行結果とエラーを開き、直近実行の状態を調べる。","executionCompleted":true,"allGoalsReached":false,"goalScope":"通常UIの読み取り探索。成功通知停止のAC、全履歴の閲覧、B0 runner実行またはcoverage合格を意味しない。","observedOutcome":"通知の個別実行リンク2件は404画面となった。一方、管理ダッシュボードからバッチ管理を開き、ジョブ名検索と詳細で直近1回の失敗・処理0件・同じエラーを確認できた。過去回や通知の個別実行識別子は画面で確認できなかった。","originalContextId":"resident-a","runId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","trusted":false,"status":"observed-unverified","coveragePassed":false},
+    {"id":"ALIC-CMP2609101608-B-20261202-J1","personaId":"ALIC-CMP2609101608-B-20261202","purpose":"375px幅でバッチ名を絞り込み、状態・実行時刻・詳細を読み取る。","executionCompleted":true,"allGoalsReached":true,"goalScope":"通常UIの読み取り探索。実行・同期実行は行わず、全モバイル導線の網羅やB0 coverage合格を意味しない。","observedOutcome":"検索と詳細表示で失敗、開始・終了時刻、処理0件、エラー全文を確認できた。表は表示枠311pxに対し約890px幅で、直近ステータス・実行・詳細を読むには横スクロールが必要だった。詳細ダイアログの横溢れは観測しなかった。","originalContextId":"resident-b","runId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","trusted":false,"status":"observed-unverified","coveragePassed":false},
+    {"id":"ALIC-CMP2609101608-C-20261202-J1","personaId":"ALIC-CMP2609101608-C-20261202","purpose":"一般利用者として共有された管理URLの拒否境界を確認し、本人の通知一覧へ戻る。","executionCompleted":true,"allGoalsReached":true,"goalScope":"認可境界と通常通知への復帰の読み取り探索。管理データの閲覧可否を越える操作、書込み、全認可網羅やB0 coverage合格を意味しない。","observedOutcome":"同一タブと新規タブの両経路で管理者権限が必要と拒否され、バッチ一覧DOM挿入と管理データAPI呼出しは観測されなかった。通知一覧GET 200と本人の通常通知2件への復帰を確認した。これは仕様どおりの拒否であり欠陥候補にはしない。","originalContextId":"resident-c","runId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","trusted":false,"status":"observed-unverified","coveragePassed":false}
+  ],
+  "insights": [
+    {"id":"ALIC-CMP2609101608-A-20261202-I001","featureKey":"notification-inbox","featureDetail":"失敗通知から個別バッチ実行へ遷移する保存済みURL","personaId":"ALIC-CMP2609101608-A-20261202","journeyId":"ALIC-CMP2609101608-A-20261202-J1","personaArchetype":"管理者×障害調査","originalRunId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","sourceEvidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","originalObservationId":"resident-a-failed-batch-link-404","title":"失敗通知の個別実行リンクは404となり、画面では直近実行だけ確認できた","detail":"原本とrootの既存リンク照合で404を確認。管理画面の検索・詳細は直近1回の失敗内容を表示するが、通知が指す過去個別実行の識別子と履歴は表示しない。既存 #5156 / CMP-261202-1953（確認時点OPEN）で追跡し、#5141の新規配送URL変更は保存済み旧URLを処理しない。成功通知停止のACとは独立で、原因・修復・再検証は断定しない。","page":"/system-admin/batch-jobs/186","screenshotPath":"docs/evidence/CMP-260910-1608/resident-a-404.png","urgency":"normal","priority":"should","registrationSource":"アリシゼーションテスト","trusted":false,"status":"observed-unverified","coveragePassed":false},
+    {"id":"ALIC-CMP2609101608-B-20261202-I001","featureKey":"notification-inbox","featureDetail":"モバイルのバッチ実行一覧","personaId":"ALIC-CMP2609101608-B-20261202","journeyId":"ALIC-CMP2609101608-B-20261202-J1","personaArchetype":"スマホ利用×横幅制約","originalRunId":"cmp-260910-1608-resident-exploration-20261202","sourceHead":"99086945ace177a74b0c7d5abd2b8e542eb5ea65","evidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","sourceEvidencePath":"docs/evidence/CMP-260910-1608/resident-observations-20261202.json","originalObservationId":"resident-b-mobile-batch-table-horizontal-scroll","title":"375px幅のバッチ一覧では状態・詳細を見るため横スクロールが必要だった","detail":"375×812の原本で、表の内容幅は約890px、表示枠は311pxと観測した。初期位置から直近ステータス、直近実行、詳細は見えず横スクロールで読めた。詳細ダイアログは373pxで横溢れなし。操作の可否・アクセシビリティ・修正要否は未検証であり、観測を確定不具合へ昇格しない。","page":"/system-admin/batches","screenshotPath":"docs/evidence/CMP-260910-1608/resident-b-batch-left.png","urgency":"when-free","priority":"could","registrationSource":"アリシゼーションテスト","trusted":false,"status":"observed-unverified","coveragePassed":false}
+  ],
+  "excludedCandidates": [
+    "一般利用者の管理画面拒否は、管理者権限が必要という仕様どおりの境界としてjourneyに保存し、気づきや不具合へ昇格しない。",
+    "失敗通知リンク404は既存 #5156 / CMP-261202-1953 が追跡する。成功通知停止のAC、#5144の実装、およびB0 coverageとは独立である。",
+    "モバイル表の横スクロールは原本での観測に限り、原因、修正、全端末での再現を断定しない。"
+  ],
+  "publicationBoundary": "原report、check.log、画像はprivate原本に保持し、画像実体・絶対path・認証情報は公開しない。artifactIdとSHA256で来歴を結ぶ。",
+  "formalParentCompletion": true
+}
