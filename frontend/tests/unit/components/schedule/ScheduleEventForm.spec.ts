@@ -175,7 +175,7 @@ describe('CMP-260910-1557 統合予定の日付の手入力', () => {
 
   it.each([[3, '絶対リマインダー'], [4, 'アンケート'], [5, '出欠']] as const)(
     '%s: %s の過去判定はプロフィールTZで送る瞬間を使う',
-    async (index) => {
+    async (index, _label) => {
       const { wrapper, fields, save } = await openDateFields()
       const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-09-01T17:45:00Z'))
       try {
