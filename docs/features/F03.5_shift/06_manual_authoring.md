@@ -241,7 +241,8 @@ GET /api/v1/shifts/schedules/{scheduleId}/authoring-view?date=YYYY-MM-DD
 - **同時操作**: 判定はシフト表の行ロック（共有ロック）の配下で行い、同時の割当操作でも重なりが残らない。
 - **実行時の割当解除の後始末（R4）**: 解除した人（E1 remove・E2 移動元・E3 で外れた人・E6 の旧担当）について、`ShiftAssignmentRemovedEvent` を発行し、`AFTER_COMMIT` の Listener（非同期。同じ人が戻されていたら後始末しない）が `ShiftAssignmentRemovalAftermathService` 経由で、PLANNED の予算消化を `ShiftBudgetConsumptionService` 経由で取消（`consumed_amount` 減算・監査ログ・`cancel_reason = USER_UNASSIGNED`）し、紐づく個人 ToDo（OPEN / IN_PROGRESS）を ToDo ドメインの Service 経由で CANCELLED にする。CONFIRMED の予算消化は変えない。
 - FE の確認ダイアログ・恒久警告バッジは、この規則では不要（保存できないため）。FE の対応は別戦役。
-- 自動割当（Greedy・確定）が重なりを作らないようにする改修と、既存の重なり割当の削除（一回きりの Java 処理）は、本戦役の後続の出陣で行う。
+- 自動割当（Greedy・確定）も重なりを作らない（出陣②）。
+- **既存の重なり割当の削除（出陣③）**: 管理用の一回きりバッチ `shift-overlap-assignment-purge-once`（`ShiftOverlapAssignmentPurgeService`。起動時 Runner・定期実行なし。冪等）が、（シフト表, 人）ごとに先に割り当てられた枠を残し後から入った枠を外す（区間の貪欲法。割当時刻は履歴の REVOKED 以外の最小時刻〔CONFIRMED 行は `updated_at` も考慮〕、無ければ枠の作成時刻、同値は slot_id 小）。外すのは未来日（`slot_date >= 実行日 JST`）かつ ARCHIVED 以外だけで、過去日・ARCHIVED は記録のみ（R3）。外した組は履歴 REVOKED・申請者の未決の交代依頼 CANCELLED・OPEN の変更依頼 EXPIRED（いずれも通知なし）、予算消化と ToDo は上の後始末部品で取り消す。結果は記録表 `shift_overlap_assignment_purges` に残し、復元は「いまの JSON に無ければ足す（重なる・満員なら足さない）」だけ。手順は `docs/operations/shift_overlap_assignment_purge.md`。
 
 ### 11.3.6 射程外: 労働基準法の休憩
 

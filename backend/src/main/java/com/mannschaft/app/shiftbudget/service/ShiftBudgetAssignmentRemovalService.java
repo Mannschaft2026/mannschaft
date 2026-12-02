@@ -2,6 +2,7 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason;
+import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import lombok.RequiredArgsConstructor;
@@ -99,5 +100,21 @@ public class ShiftBudgetAssignmentRemovalService {
             }
         }
         return total;
+    }
+
+    /**
+     * 指定の枠・ユーザーの、締め済み（CONFIRMED）で生存している予算消化の件数を返す（読み取りだけ）。
+     *
+     * <p>割当を外しても CONFIRMED は会計に届いているので取り消さない（マスター裁定 R4）。
+     * 既存の重なり割当の一回きり削除が、触らなかった件数を記録表へ残して経理の手動確認に回すために使う。
+     * 一意制約 {@code (slot_id, user_id, status, deleted_at_uq)} により生存行は高々 1 件。</p>
+     *
+     * @param slotId 割当を外された枠
+     * @param userId 割当を外されたユーザー
+     * @return 件数（0 または 1）
+     */
+    public int countConfirmedForUnassignedUser(Long slotId, Long userId) {
+        return consumptionRepository.findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(
+                slotId, userId, ShiftBudgetConsumptionStatus.CONFIRMED).isPresent() ? 1 : 0;
     }
 }

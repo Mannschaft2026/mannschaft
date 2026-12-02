@@ -63,4 +63,16 @@ public class ShiftAssignmentRemovalAftermathService {
                 slotId, userIds.size(), consumptions, todos);
         return new Result(consumptions, todos);
     }
+
+    /**
+     * 外された人の、締め済み（CONFIRMED）で取り消さなかった予算消化の件数を返す（読み取りだけ）。
+     * 既存の重なり割当の一回きり削除が記録表へ件数を残すために使う。
+     *
+     * @param slotId 割当を外された枠
+     * @param userId 割当を外されたユーザー
+     * @return 件数
+     */
+    public int countConfirmedConsumptionsLeft(Long slotId, Long userId) {
+        return budgetRemovalService.countConfirmedForUnassignedUser(slotId, userId);
+    }
 }

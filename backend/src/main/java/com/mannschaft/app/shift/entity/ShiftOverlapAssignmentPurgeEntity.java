@@ -26,7 +26,8 @@ import java.time.LocalTime;
  * <p>1 行 = 重なりで負けた（slot, user）1 組。主キーは UUIDv7（Java 側で採番。原則 6）、
  * {@code UNIQUE(slot_id, user_id)} で再実行しても二重に記録しない（冪等）。クロスドメイン FK は張らない。</p>
  *
- * <p><b>試練（red 先行）用の骨組み。</b>DDL（Flyway）と処理本体は出陣で実装する。</p>
+ * <p>DDL は {@code V277.20261202030245__create_shift_overlap_assignment_purges.sql}。処理本体は
+ * {@code ShiftOverlapAssignmentPurgeService}、運用手順は {@code docs/operations/shift_overlap_assignment_purge.md}。</p>
  */
 @Entity
 @Table(name = "shift_overlap_assignment_purges",
@@ -99,6 +100,13 @@ public class ShiftOverlapAssignmentPurgeEntity extends UuidV7Entity {
     @Column(name = "todos_cancelled", nullable = false)
     private int todosCancelled;
 
+    /**
+     * 予算消化・ToDo の後始末（別ドメインの Service 経由。枠の TX のコミット後に行う）を終えた日時。
+     * PURGED で null の行は、再実行時に続きから後始末する。RECORDED_ONLY は後始末をしないので常に null。
+     */
+    @Column(name = "aftermath_completed_at")
+    private Instant aftermathCompletedAt;
+
     /** 復元した日時。未復元は null。 */
     @Column(name = "restored_at")
     private Instant restoredAt;
@@ -110,4 +118,25 @@ public class ShiftOverlapAssignmentPurgeEntity extends UuidV7Entity {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /**
+     * 後始末（予算消化・ToDo）の結果を記録し、完了にする。
+     *
+     * @param consumptionsCancelledCount     取り消した PLANNED 予算消化の件数
+     * @param consumptionsConfirmedLeftCount 締め済みで触らなかった予算消化の件数
+     * @param todosCancelledCount            取り消した個人 ToDo の件数
+     * @param completedAt                    完了日時
+     */
+    public void completeAftermath(int consumptionsCancelledCount, int consumptionsConfirmedLeftCount,
+                                  int todosCancelledCount, Instant completedAt) {
+        this.consumptionsCancelled += consumptionsCancelledCount;
+        this.consumptionsConfirmedLeft = consumptionsConfirmedLeftCount;
+        this.todosCancelled += todosCancelledCount;
+        this.aftermathCompletedAt = completedAt;
+    }
+
+    /** 復元した（いまの JSON にこの人を足した）ことを記録する。 */
+    public void markRestored(Instant restoredAtValue) {
+        this.restoredAt = restoredAtValue;
+    }
 }
