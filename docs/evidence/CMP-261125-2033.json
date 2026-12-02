@@ -213,10 +213,10 @@
     },
     {
       "id": "AC-19",
-      "description": "書込の門は監査ログを書かない閲覧判定（canView）を使い、ArchUnit 凍結ストアに新たな越境を増やさない（静的確認）",
+      "description": "BlogPostService・BlogPostShareService・BlogPostRevisionService に重複していた checkWriteAccess を除き、書込の門を BlogPostViewAccessGuard の1か所に集約する（静的確認。cms/service に残る checkWriteAccess はメディア ACL の BlogMediaAclService のみで本件対象外）",
       "tests": [
         {
-          "name": "書込の門の3段判定（書込可は通す・書込不可で閲覧不可は 404・書込不可で閲覧可は 403）の単体試練",
+          "name": "集約先の書込の門の3段判定（書込可は通す・書込不可で閲覧不可は 404・書込不可で閲覧可は 403）の単体試練",
           "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostWriteAccessGateTest.java"
         },
         {
