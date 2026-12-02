@@ -210,7 +210,7 @@ test('通知が空なら明示 dry-run は走査なしで終了する', async ()
 test('主キー窓の dry EXPLAIN は limit 付きの range 走査を使う', async () => {
   await seed({ id: '10' }, { id: '11' }, { id: '12' });
   const [plan] = await connection.query(
-    'EXPLAIN SELECT id FROM notifications FORCE INDEX (PRIMARY) WHERE id > ? AND id <= ? ORDER BY id LIMIT ?',
+    'EXPLAIN SELECT id FROM notifications FORCE INDEX (PRIMARY) WHERE id > CAST(? AS UNSIGNED) AND id <= CAST(? AS UNSIGNED) ORDER BY id LIMIT ?',
     ['0', '12', 2],
   );
   assert.equal(plan[0].key, 'PRIMARY');
@@ -312,6 +312,37 @@ test('JSON の大整数・JSON null と SQL NULL、本文の引用符とバッ�
   assert.deepEqual(await binaryBusinessValues('notifications_archive', '10'), before);
   const archived = await rows('notifications_archive');
   assert.equal(archived.find((row) => row.id === '11').channels_sent, null, 'SQL NULL は JSON null と混同しない');
+});
+
+test('2^53 超から signed 上限までの狭い UNSIGNED 窓を誤って丸めない', async () => {
+  await seed(
+    { id: '9007199254740992' },
+    { id: '9007199254740993' },
+    { id: '9223372036854775807' },
+  );
+  const result = apply('9007199254740993', '--after-id', '9007199254740992', '--limit', '1');
+  assert.equal(result.scanned, 1);
+  assert.equal(result.nextAfterId, '9007199254740993');
+  assert.deepEqual((await rows('notifications_archive')).map((row) => row.id), ['9007199254740993']);
+  assert.deepEqual((await rows()).map((row) => row.id), ['9007199254740992', '9223372036854775807']);
+});
+
+test('退避 INSERT をトリガーが改変したら削除前照合で全体をロールバックする', async () => {
+  await seed({ id: '10', body: '原文' });
+  const original = await rows();
+  await connection.query(`
+    CREATE TRIGGER archive_trial_insert_tamper BEFORE INSERT ON notifications_archive
+    FOR EACH ROW SET NEW.body = '改変済み'
+  `);
+  try {
+    const failure = runCli('--apply', '--confirm-database', database, '--through-id', '10');
+    assert.notEqual(failure.status, 0);
+    assert.match(failure.stderr, /退避後の完全一致/);
+    assert.deepEqual(await rows(), original);
+    assert.deepEqual(await rows('notifications_archive'), []);
+  } finally {
+    await connection.query('DROP TRIGGER archive_trial_insert_tamper');
+  }
 });
 
 test('退避先の同一 ID が異なる本文を持つ場合はチャンク全体を保持する', async () => {

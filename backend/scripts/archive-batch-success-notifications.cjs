@@ -71,6 +71,10 @@ const exactBusinessRow = columns.map((column) =>
   `CAST(n.${column} AS BINARY) <=> CAST(a.${column} AS BINARY)`,
 ).join(' AND ');
 
+function unsignedIds(ids) {
+  return `(${ids.map(() => 'CAST(? AS UNSIGNED)').join(', ')})`;
+}
+
 async function selectedDatabase(connection) {
   const [rows] = await connection.query('SELECT DATABASE() AS selected_database');
   return rows[0].selected_database;
@@ -84,7 +88,7 @@ async function maxId(connection) {
 async function countTargets(connection, ids) {
   if (ids.length === 0) return 0;
   const [rows] = await connection.query(
-    `SELECT COUNT(*) AS count FROM notifications WHERE id IN (?) AND ${targetWhere}`, [ids],
+    `SELECT COUNT(*) AS count FROM notifications WHERE id IN ${unsignedIds(ids)} AND ${targetWhere}`, ids,
   );
   return Number(rows[0].count);
 }
@@ -95,7 +99,7 @@ async function scanAndApply(connection, options) {
     // 主キー順の連続窓を先にロックする。対象外も必ず cursor を前進させる。
     const [window] = await connection.query(
       `SELECT id FROM notifications FORCE INDEX (PRIMARY)
-       WHERE id > ? AND id <= ?
+       WHERE id > CAST(? AS UNSIGNED) AND id <= CAST(? AS UNSIGNED)
        ORDER BY id ASC LIMIT ? FOR UPDATE`,
       [options.afterId, options.throughId, options.limit],
     );
@@ -103,23 +107,28 @@ async function scanAndApply(connection, options) {
     let matched = [];
     if (windowIds.length > 0) {
       const [targetRows] = await connection.query(
-        `SELECT id FROM notifications WHERE id IN (?) AND ${targetWhere} FOR UPDATE`, [windowIds],
+        `SELECT id FROM notifications WHERE id IN ${unsignedIds(windowIds)} AND ${targetWhere} FOR UPDATE`, windowIds,
       );
       matched = targetRows.map((row) => row.id);
     }
     if (matched.length > 0) {
       const [mismatched] = await connection.query(
         `SELECT n.id FROM notifications n JOIN notifications_archive a ON a.id = n.id
-         WHERE n.id IN (?) AND NOT (${exactBusinessRow}) FOR UPDATE`, [matched],
+         WHERE n.id IN ${unsignedIds(matched)} AND NOT (${exactBusinessRow}) FOR UPDATE`, matched,
       );
       if (mismatched.length > 0) fail(`退避先に同一 ID の異なる行があります: ${mismatched[0].id}`);
       await connection.query(
         `INSERT INTO notifications_archive (${columns.join(', ')})
          SELECT ${columns.map((column) => `n.${column}`).join(', ')}
          FROM notifications n LEFT JOIN notifications_archive a ON a.id = n.id
-         WHERE n.id IN (?) AND a.id IS NULL`, [matched],
+         WHERE n.id IN ${unsignedIds(matched)} AND a.id IS NULL`, matched,
       );
-      const [deleted] = await connection.query('DELETE FROM notifications WHERE id IN (?)', [matched]);
+      const [postInsertFailure] = await connection.query(
+        `SELECT n.id FROM notifications n LEFT JOIN notifications_archive a ON a.id = n.id
+         WHERE n.id IN ${unsignedIds(matched)} AND (a.id IS NULL OR NOT (${exactBusinessRow})) FOR UPDATE`, matched,
+      );
+      if (postInsertFailure.length > 0) fail(`退避後の完全一致を確認できません: ${postInsertFailure[0].id}`);
+      const [deleted] = await connection.query(`DELETE FROM notifications WHERE id IN ${unsignedIds(matched)}`, matched);
       if (deleted.affectedRows !== matched.length) fail('通知本体の削除件数が退避対象と一致しません');
     }
     await connection.commit();
@@ -140,7 +149,7 @@ async function scanAndApply(connection, options) {
 async function scanDryRun(connection, options) {
   const [window] = await connection.query(
     `SELECT id FROM notifications FORCE INDEX (PRIMARY)
-     WHERE id > ? AND id <= ?
+     WHERE id > CAST(? AS UNSIGNED) AND id <= CAST(? AS UNSIGNED)
      ORDER BY id ASC LIMIT ?`,
     [options.afterId, options.throughId, options.limit],
   );
