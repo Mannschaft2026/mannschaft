@@ -15,6 +15,21 @@ definePageMeta({
 const route = useRoute()
 const auth = useAuthStore()
 const teamSlug = computed(() => String(route.params.slug))
+const { t } = useI18n()
+const flags = useFeatureFlagStore()
+const familyCareEnabled = computed(
+  () => flags.publicLoaded && flags.isEnabled('FEATURE_FAMILY_CARE_ENABLED'),
+)
+const {
+  ready: attendancePermissionsReady,
+  canRecordDaily,
+  canRecordPeriod,
+  loadPermissions: loadAttendancePermissions,
+} = useAttendancePermissions(teamSlug)
+const showSchoolAttendance = computed(
+  () => familyCareEnabled.value && attendancePermissionsReady.value
+    && (canRecordDaily.value || canRecordPeriod.value),
+)
 
 const {
   team,
@@ -30,10 +45,27 @@ const {
 const teamScopeNumericId = computed(() =>
   team.value?.numericId != null ? String(team.value.numericId) : undefined,
 )
+
+watch([teamSlug, () => auth.user?.id, familyCareEnabled], ([, , enabled]) => {
+  if (enabled) void loadAttendancePermissions()
+}, { immediate: true })
 </script>
 
 <template>
   <div class="mt-4">
+    <section v-if="showSchoolAttendance" class="mb-4 rounded-lg border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900" data-testid="school-attendance-links">
+      <h2 class="text-base font-semibold text-surface-800 dark:text-surface-100">
+        {{ t('school.attendance.navigation.title') }}
+      </h2>
+      <div class="mt-3 flex flex-wrap gap-3">
+        <NuxtLink v-if="canRecordDaily" :to="`/teams/${teamSlug}/school-attendance/daily-roll-call`" class="text-primary hover:underline" data-testid="school-attendance-daily-roll-call-link">
+          {{ t('school.attendance.navigation.dailyRollCall') }}
+        </NuxtLink>
+        <NuxtLink v-if="canRecordPeriod" :to="`/teams/${teamSlug}/school-attendance/period-attendance`" class="text-primary hover:underline" data-testid="school-attendance-period-attendance-link">
+          {{ t('school.attendance.navigation.periodAttendance') }}
+        </NuxtLink>
+      </div>
+    </section>
     <ScopeDashboard
       :key="[teamSlug, auth.user?.id].join(':')"
       scope-type="team"
