@@ -37288,6 +37288,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 時限点呼開始候補取得
+         * @description 記録権限を持つ利用者へ通常名簿と保存済み状態を返す。
+         */
+        get: operations["getPeriodStartCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/candidates": {
         parameters: {
             query?: never;
@@ -37377,6 +37397,26 @@ export interface paths {
          * @description 指定日のクラス全員の日次出欠一覧を取得する。担任・教科担任・生徒本人・保護者が参照可能。
          */
         get: operations["getDailyAttendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/attendance/daily/start-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 朝点呼開始候補取得
+         * @description 記録権限を持つ利用者へ通常名簿と保存済み状態を返す。
+         */
+        get: operations["getDailyStartCandidates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -79116,6 +79156,26 @@ export interface components {
             /** Format: int64 */
             teamId?: number;
         };
+        ApiResponsePeriodAttendanceStartCandidatesResponse: {
+            data?: components["schemas"]["PeriodAttendanceStartCandidatesResponse"];
+        };
+        PeriodAttendanceStartCandidatesResponse: {
+            items: components["schemas"]["PeriodStartCandidate"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        PeriodStartCandidate: {
+            dailyStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED") | null;
+            displayName: string | null;
+            previousPeriodStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED") | null;
+            record: components["schemas"]["PeriodAttendanceResponse"] | null;
+            /** Format: int64 */
+            studentUserId: number;
+        };
         ApiResponsePeriodCandidatesResponse: {
             data?: components["schemas"]["PeriodCandidatesResponse"];
         };
@@ -79182,6 +79242,24 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             undecidedCount?: number;
+        };
+        ApiResponseDailyAttendanceStartCandidatesResponse: {
+            data?: components["schemas"]["DailyAttendanceStartCandidatesResponse"];
+        };
+        DailyAttendanceStartCandidatesResponse: {
+            items: components["schemas"]["DailyStartCandidate"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        DailyStartCandidate: {
+            displayName: string | null;
+            record: components["schemas"]["DailyAttendanceResponse"] | null;
+            /** Format: int64 */
+            studentUserId: number;
         };
         ApiResponseListAttendanceStatsResponse: {
             data?: components["schemas"]["AttendanceStatsResponse"][];
@@ -84702,47 +84780,6 @@ export interface components {
             scopeName?: string;
             scopeType?: string;
             status?: string;
-        };
-        MyPaymentListMoney: {
-            amountPaid?: number;
-            currency?: string;
-        };
-        MyPaymentListResponse: {
-            audit?: components["schemas"]["PaymentAuditDto"];
-            /** Format: int64 */
-            id?: number;
-            money?: components["schemas"]["MyPaymentListMoney"];
-            /** @description 項目が物理削除済みの歴史行ではnull */
-            paymentItem?: components["schemas"]["PaymentItemDisplay"];
-            /** Format: int64 */
-            paymentItemId?: number;
-            paymentMethod?: string;
-            refund?: components["schemas"]["PaymentRefundDto"];
-            /** @description 項目文脈が無い歴史行ではnull。削除済みなど名前未取得のスコープはtype/idを保持し、nameだけnullにする */
-            scope?: components["schemas"]["ScopeDisplay"];
-            statusInfo?: components["schemas"]["PaymentStatusDto"];
-            /** Format: int64 */
-            userId?: number;
-            userName?: string;
-        };
-        PagedResponseMyPaymentListResponse: {
-            data?: components["schemas"]["MyPaymentListResponse"][];
-            meta?: components["schemas"]["PageMeta"];
-        };
-        PaymentItemDisplay: {
-            amount?: number;
-            currency?: string;
-            /** Format: int64 */
-            id?: number;
-            name?: string;
-            type?: string;
-        };
-        ScopeDisplay: {
-            /** Format: int64 */
-            id?: number;
-            /** @description 削除済みスコープではnull */
-            name?: string;
-            type?: string;
         };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
@@ -163320,6 +163357,33 @@ export interface operations {
             };
         };
     };
+    getPeriodStartCandidates: {
+        parameters: {
+            query: {
+                date: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+                periodNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePeriodAttendanceStartCandidatesResponse"];
+                };
+            };
+        };
+    };
     getPeriodCandidates: {
         parameters: {
             query: {
@@ -163438,6 +163502,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseDailyAttendanceListResponse"];
+                };
+            };
+        };
+    };
+    getDailyStartCandidates: {
+        parameters: {
+            query: {
+                date: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDailyAttendanceStartCandidatesResponse"];
                 };
             };
         };
@@ -173664,7 +173754,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseMyPaymentListResponse"];
+                    "*/*": components["schemas"]["PagedResponseMemberPaymentResponse"];
                 };
             };
         };

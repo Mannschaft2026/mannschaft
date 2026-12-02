@@ -186,29 +186,63 @@ public class OpenApiConfig {
     }
 
     /**
-     * 本人支払い一覧の履歴欠損文脈を OAS 3.1 の null union で表現する。
+     * 点呼開始候補の null 契約を OpenAPI 3.1 で明示する。
      *
-     * <p>springdoc の {@code nullable=true} は OAS 3.1 の生成物に反映されないため、既存の
-     * announcement preview と同じ {@code anyOf[$ref, {type:null}]} で、このレスポンスの
-     * {@code paymentItem} / {@code scope} にだけ適用する。</p>
+     * <p>候補行は常に同じキーを返し、未記録や氏名未解決を null で表す。{@code nullable=true} は
+     * OAS 3.1 の生成 JSON に反映されないため、この DTO 群だけを anyOf に補正する。</p>
      */
     @Bean
     @SuppressWarnings({"rawtypes", "unchecked"})
+    public OpenApiCustomizer attendanceStartCandidateSchemaCustomizer() {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
+            Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+            requireProperties(schemas.get("DailyAttendanceStartCandidatesResponse"), "items", "page", "size", "total");
+            requireProperties(schemas.get("PeriodAttendanceStartCandidatesResponse"), "items", "page", "size", "total");
+            requireProperties(schemas.get("DailyStartCandidate"), "studentUserId");
+            requireProperties(schemas.get("PeriodStartCandidate"), "studentUserId");
+            nullableRequiredProperties(schemas.get("DailyStartCandidate"), "displayName", "record");
+            nullableRequiredProperties(schemas.get("PeriodStartCandidate"),
+                    "displayName", "record", "dailyStatus", "previousPeriodStatus");
+        };
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void requireProperties(Schema schema, String... fields) {
+        if (schema == null) return;
+        for (String field : fields) schema.addRequiredItem(field);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void nullableRequiredProperties(Schema schema, String... fields) {
+        if (schema == null || schema.getProperties() == null) return;
+        Map<String, Schema> properties = schema.getProperties();
+        for (String field : fields) {
+            Schema value = properties.get(field);
+            if (value == null) continue;
+            schema.addRequiredItem(field);
+            if (hasAnnouncementPreviewNullBranch(value)) continue;
+            Schema nullValue = new Schema();
+            nullValue.setTypes(Set.of("null"));
+            Schema nullable = new Schema();
+            nullable.setAnyOf(List.of(value, nullValue));
+            properties.put(field, nullable);
+        }
+    }
+
+    /**
+     * 本人支払い一覧の履歴欠損文脈を OAS 3.1 の null union で表現する。
+     *
+     * <p>点呼開始候補と同じ {@link #nullableRequiredProperties(Schema, String...)} を使い、
+     * wire 上で常に存在する {@code paymentItem} / {@code scope} だけを
+     * {@code anyOf[$ref, {type:null}]} にする。</p>
+     */
+    @Bean
     public OpenApiCustomizer myPaymentListSchemaCustomizer() {
         return openApi -> {
             if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
-            Schema response = openApi.getComponents().getSchemas().get("MyPaymentListResponse");
-            if (response == null || response.getProperties() == null) return;
-            Map<String, Schema> properties = response.getProperties();
-            for (String field : List.of("paymentItem", "scope")) {
-                Schema value = properties.get(field);
-                if (value == null || hasAnnouncementPreviewNullBranch(value)) continue;
-                Schema nullValue = new Schema();
-                nullValue.setTypes(java.util.Set.of("null"));
-                Schema nullable = new Schema();
-                nullable.setAnyOf(List.of(value, nullValue));
-                properties.put(field, nullable);
-            }
+            nullableRequiredProperties(openApi.getComponents().getSchemas().get("MyPaymentListResponse"),
+                    "paymentItem", "scope");
         };
     }
 
