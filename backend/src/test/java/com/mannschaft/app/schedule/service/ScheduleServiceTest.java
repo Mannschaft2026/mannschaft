@@ -827,10 +827,11 @@ class ScheduleServiceTest {
         void checkScopeViewAccess_SYSTEM_ADMINも門を通す() {
             ScheduleEntity entity = createTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
+            // SYSTEM_ADMIN かどうかは判定に使わない（isSystemAdmin を問い合わせず、門にそのまま渡す）
             scheduleService.checkScopeViewAccess(SCHEDULE_ID, USER_ID);
 
+            verify(accessControlService, never()).isSystemAdmin(any());
             verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, entity.getTeamId(), "TEAM");
         }
 
