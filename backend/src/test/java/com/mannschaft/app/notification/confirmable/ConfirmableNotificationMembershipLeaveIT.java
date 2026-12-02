@@ -27,6 +27,7 @@ import com.mannschaft.app.notification.confirmable.service.ConfirmableTargetsFan
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.fanout.FanoutPageRequest;
 import com.mannschaft.app.notification.fanout.FanoutRecipient;
+import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -70,6 +71,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>上位の組織スコープ（マスター裁定「抜けたら消える」）: 組織の配下のチームにだけいる人がそのチームを抜けると、
  *       上位の組織宛ての確認通知も見えなくなる (a)(c)。配下の別のチームに残っていれば見え続ける (b)。抜けた後に
  *       上位の組織宛てで送った確認通知は届かない (d)。</li>
+ *   <li>上位の組織スコープの境界（検分 中-2・中-3）: 本番と同じく、ADMIN・DEPUTY_ADMIN には {@code user_roles}
+ *       （{@link MembershipTestHelper#insertUserRole}。roles は {@code RoleSeedSupport.ensureCanonical} 経由）と
+ *       memberships の両方を持たせ、脱退は {@link RoleService} の除名・自主退会（{@code user_roles} の削除と leave を
+ *       同じトランザクションで行う）を通す (e)。脱退と関係のない理由で宛先から外れた人は巻き込まない (f)。TEAM ターゲット
+ *       (g)・子の組織 (h)・応援者として残る (i)・最後の未確認者で完了 (j)・再加入とチームの切り離しで再び読める (k)(l)。</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = true)
@@ -85,6 +91,7 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
     @Autowired private ObjectMapper objectMapper;
     @Autowired private AuthTokenService tokens;
     @Autowired private MembershipService membershipService;
+    @Autowired private RoleService roleService;
     @Autowired private InboxAggregationService inboxAggregationService;
     @Autowired private ConfirmableNotificationRepository notificationRepository;
     @Autowired private ConfirmableNotificationTargetRepository targetRepository;
@@ -390,7 +397,9 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         Long stayer = insertUser("upper-stay");
         tx.executeWithoutResult(s -> {
             MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            // 本番と同じく、組織の ADMIN は memberships と user_roles の両方を持つ。
             MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, stayer, "ADMIN", null, tree.rootOrg());
         });
         Delivered d = tx.execute(s -> deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, leaver, stayer));
 
@@ -482,6 +491,11 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         assertThat(after.getResponse().getStatus()).as(body(after)).isEqualTo(404);
         assertThat(json(after).path("error").path("code").asText())
                 .isEqualTo(json(missing).path("error").path("code").asText());
+        MvcResult confirm = perform(leaver, post(BASE + d.parentId() + "/confirm"));
+        assertThat(confirm.getResponse().getStatus()).as("取り消し済みの confirm も 404: " + body(confirm))
+                .isEqualTo(404);
+        assertThat(json(confirm).path("error").path("code").asText())
+                .isEqualTo(ConfirmableNotificationErrorCode.NOT_FOUND.getCode());
         assertThat(countRows(d.leaverRowId())).as("取り消し済みでもベルの通知の行は消える").isZero();
         // 取り消し済みの親の記録（受信者行）は書き換えない。
         assertThat(jdbc.queryForObject(
@@ -515,6 +529,223 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         List<Long> recipients = fanout(afterLeave);
         assertThat(recipients).as("残る人には届く").contains(stayer);
         assertThat(recipients).as("抜けた人には届かない").doesNotContain(leaver);
+    }
+
+    @Test
+    @DisplayName("(e) 本番の除名経路: チームの DEPUTY_ADMIN（user_roles と memberships）を除名すると、上位の組織宛ての通知が消える")
+    void 本番の除名経路で上位組織の通知が消える() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long leaver = insertUser("upper-remove-leave");
+        Long admin = insertUser("upper-remove-admin");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, leaver, "DEPUTY_ADMIN", teamId, null);
+            MembershipTestHelper.insertMembership(em, admin, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
+        });
+        Delivered d = tx.execute(s -> deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, leaver, admin));
+
+        MvcResult before = perform(leaver, get(BASE + d.parentId()));
+        assertThat(before.getResponse().getStatus()).as(body(before)).isEqualTo(200);
+
+        // 本番の除名（user_roles の削除と membership の leave を同じトランザクションで行う）。
+        roleService.removeMember(teamId, "TEAM", leaver, admin);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_roles WHERE user_id = ? AND team_id = ?",
+                Integer.class, leaver, teamId)).as("user_roles は消えている").isZero();
+
+        MvcResult after = perform(leaver, get(BASE + d.parentId()));
+        assertThat(after.getResponse().getStatus()).as(body(after)).isEqualTo(404);
+        assertThat(countRows(d.leaverRowId())).isZero();
+        assertThat(excludedCount(d.parentId(), leaver)).isEqualTo(1);
+        assertThat(unconfirmedCount(d.parentId())).isEqualTo(1);
+        // user_roles（ADMIN）と memberships でチームに残る人は宛先のまま。
+        MvcResult adminView = perform(admin, get(BASE + d.parentId()));
+        assertThat(adminView.getResponse().getStatus()).as(body(adminView)).isEqualTo(200);
+        assertThat(countRows(d.stayerRowId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("(f) チームが組織から外れた後にそのチームを抜けた人は巻き込まない（除外もベルの行の削除もせず、詳細は 200）")
+    void 脱退と関係なく宛先から外れた人は巻き込まない() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long leaver = insertUser("upper-detached-leave");
+        Long stayer = insertUser("upper-detached-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+        });
+        Delivered d = tx.execute(s -> deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, leaver, stayer));
+
+        detachTeam(teamId);
+        roleService.leaveScope(leaver, teamId, "TEAM");
+
+        MvcResult view = perform(leaver, get(BASE + d.parentId()));
+        assertThat(view.getResponse().getStatus()).as("脱退と関係のない理由で外れた: " + body(view)).isEqualTo(200);
+        assertThat(countRows(d.leaverRowId())).as("ベルの通知の行は残る").isEqualTo(1);
+        assertThat(excludedCount(d.parentId(), leaver)).isZero();
+        assertThat(unconfirmedCount(d.parentId())).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("(g) 組織から配下のチームを直接宛先にした通知は、組織に所属したままでもそのチームを抜けると消える")
+    void TEAMターゲットの組織通知はチームを抜けると消える() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long leaver = insertUser("upper-teamtarget-leave");
+        Long stayer = insertUser("upper-teamtarget-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+        });
+        Delivered d = tx.execute(s -> deliverUpper(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE,
+                ConfirmableTargetType.TEAM, teamId, leaver, stayer));
+
+        roleService.leaveScope(leaver, teamId, "TEAM");
+
+        MvcResult after = perform(leaver, get(BASE + d.parentId()));
+        assertThat(after.getResponse().getStatus()).as("組織への所属は経路にならない: " + body(after)).isEqualTo(404);
+        assertThat(countRows(d.leaverRowId())).isZero();
+        assertThat(excludedCount(d.parentId(), leaver)).isEqualTo(1);
+        MvcResult stayerView = perform(stayer, get(BASE + d.parentId()));
+        assertThat(stayerView.getResponse().getStatus()).as(body(stayerView)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("(h) 子の組織だけを抜けると、上位の組織宛ての通知が消える")
+    void 子の組織だけを抜けると上位組織の通知が消える() throws Exception {
+        Tree tree = insertTree(0);
+        Long leaver = insertUser("upper-child-leave");
+        Long stayer = insertUser("upper-child-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.ORG.membershipScope, tree.childOrg(), RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.childOrg(), RoleKind.MEMBER);
+        });
+        Delivered d = tx.execute(s -> deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, leaver, stayer));
+
+        roleService.leaveScope(leaver, tree.childOrg(), "ORGANIZATION");
+
+        MvcResult after = perform(leaver, get(BASE + d.parentId()));
+        assertThat(after.getResponse().getStatus()).as(body(after)).isEqualTo(404);
+        assertThat(countRows(d.leaverRowId())).isZero();
+        assertThat(excludedCount(d.parentId(), leaver)).isEqualTo(1);
+        assertThat(unconfirmedCount(d.parentId())).isEqualTo(1);
+        MvcResult stayerView = perform(stayer, get(BASE + d.parentId()));
+        assertThat(stayerView.getResponse().getStatus()).as(body(stayerView)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("(i) 組織には SUPPORTER として残り、配下のチームだけを抜けると（純 SUPPORTER は宛先外なので）消える")
+    void 応援者として残りチームだけを抜けると消える() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long leaver = insertUser("upper-supporter-leave");
+        Long stayer = insertUser("upper-supporter-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.ORG.membershipScope, tree.rootOrg(),
+                    RoleKind.SUPPORTER);
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+        });
+        Delivered d = tx.execute(s -> deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, leaver, stayer));
+
+        roleService.leaveScope(leaver, teamId, "TEAM");
+
+        MvcResult after = perform(leaver, get(BASE + d.parentId()));
+        assertThat(after.getResponse().getStatus()).as("純 SUPPORTER は宛先外: " + body(after)).isEqualTo(404);
+        assertThat(countRows(d.leaverRowId())).isZero();
+        assertThat(excludedCount(d.parentId(), leaver)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("(j) 上位の組織宛ての通知で最後の未確認者が配下のチームを抜けると、unconfirmed_count が 0 になり COMPLETED へ移る")
+    void 上位組織の通知で最後の未確認者が抜けると完了() {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long leaver = insertUser("upper-last-leave");
+        Long confirmedStayer = insertUser("upper-last-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, confirmedStayer, Kind.ORG.membershipScope, tree.rootOrg(),
+                    RoleKind.MEMBER);
+        });
+        Long id = tx.execute(s -> {
+            ConfirmableNotificationEntity parent = notificationRepository.save(
+                    parent(Kind.ORG, tree.rootOrg(), null).toBuilder().unconfirmedCount(1).build());
+            targetRepository.save(ConfirmableNotificationTargetEntity.builder()
+                    .confirmableNotificationId(parent.getId())
+                    .targetType(ConfirmableTargetType.ORGANIZATION)
+                    .targetId(tree.rootOrg())
+                    .build());
+            recipient(parent, leaver);
+            recipient(parent, confirmedStayer, true);
+            return parent.getId();
+        });
+
+        roleService.leaveScope(leaver, teamId, "TEAM");
+
+        assertThat(jdbc.queryForObject("SELECT status FROM confirmable_notifications WHERE id = ?", String.class, id))
+                .isEqualTo("COMPLETED");
+        assertThat(unconfirmedCount(id)).isZero();
+    }
+
+    @Test
+    @DisplayName("(k) 再加入: 取り消しの上位組織の通知は再び読める（ベルの行は消えたまま）。ACTIVE だった通知は除外済みで 404 のまま")
+    void 再加入すると取り消しの上位組織の通知は再び読める() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long user = insertUser("upper-rejoin");
+        Long stayer = insertUser("upper-rejoin-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, user, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+        });
+        Delivered cancelled = tx.execute(s ->
+                deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.CANCELLED, user, stayer));
+        Delivered active = tx.execute(s ->
+                deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.ACTIVE, user, stayer));
+        ageRecipients(List.of(cancelled.parentId(), active.parentId()), 2);
+
+        roleService.leaveScope(user, teamId, "TEAM");
+        assertThat(perform(user, get(BASE + cancelled.parentId())).getResponse().getStatus()).isEqualTo(404);
+        assertThat(perform(user, get(BASE + active.parentId())).getResponse().getStatus()).isEqualTo(404);
+
+        tx.executeWithoutResult(s ->
+                MembershipTestHelper.insertMembership(em, user, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER));
+
+        MvcResult reread = perform(user, get(BASE + cancelled.parentId()));
+        assertThat(reread.getResponse().getStatus()).as("再加入で再び宛先になれる: " + body(reread)).isEqualTo(200);
+        assertThat(countRows(cancelled.leaverRowId())).as("ベルの行は消えたまま").isZero();
+        MvcResult activeView = perform(user, get(BASE + active.parentId()));
+        assertThat(activeView.getResponse().getStatus()).as("除外した受信者行は戻さない: " + body(activeView))
+                .isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("(l) 抜けたチームが後で組織から外れると、取り消しの上位組織の通知は再び読める（ベルの行は消えたまま）")
+    void 抜けたチームが組織から外れると取り消しの上位組織の通知は再び読める() throws Exception {
+        Tree tree = insertTree(1);
+        Long teamId = tree.teams().get(0);
+        Long user = insertUser("upper-detach-after");
+        Long stayer = insertUser("upper-detach-after-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, user, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, stayer, Kind.ORG.membershipScope, tree.rootOrg(), RoleKind.MEMBER);
+        });
+        Delivered cancelled = tx.execute(s ->
+                deliverOrgWide(tree.rootOrg(), ConfirmableNotificationStatus.CANCELLED, user, stayer));
+        ageRecipients(List.of(cancelled.parentId()), 2);
+
+        roleService.leaveScope(user, teamId, "TEAM");
+        assertThat(perform(user, get(BASE + cancelled.parentId())).getResponse().getStatus()).isEqualTo(404);
+
+        detachTeam(teamId);
+
+        MvcResult reread = perform(user, get(BASE + cancelled.parentId()));
+        assertThat(reread.getResponse().getStatus()).as("抜けたチームが経路でなくなる: " + body(reread)).isEqualTo(200);
+        assertThat(countRows(cancelled.leaverRowId())).isZero();
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -552,18 +783,42 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
 
     /** 組織 root 宛ての親（指定状態）・ターゲット・2 人分の受信者行とベルの通知の行を置く。 */
     private Delivered deliverOrgWide(Long rootOrg, ConfirmableNotificationStatus status, Long leaver, Long stayer) {
+        return deliverUpper(rootOrg, status, ConfirmableTargetType.ORGANIZATION, rootOrg, leaver, stayer);
+    }
+
+    /** 組織 root スコープの親（指定状態）・指定ターゲット・2 人分の受信者行とベルの通知の行を置く。 */
+    private Delivered deliverUpper(Long rootOrg, ConfirmableNotificationStatus status, ConfirmableTargetType targetType,
+            Long targetId, Long leaver, Long stayer) {
         ConfirmableNotificationEntity parent = notificationRepository.save(
                 parent(Kind.ORG, rootOrg, null).toBuilder().status(status).build());
         targetRepository.save(ConfirmableNotificationTargetEntity.builder()
                 .confirmableNotificationId(parent.getId())
-                .targetType(ConfirmableTargetType.ORGANIZATION)
-                .targetId(rootOrg)
+                .targetType(targetType)
+                .targetId(targetId)
                 .build());
         ConfirmableNotificationRecipientEntity leaverRecipient = recipient(parent, leaver);
         recipient(parent, stayer);
         Long leaverRow = bellRow(Kind.ORG, rootOrg, leaver, parent.getId());
         Long stayerRow = bellRow(Kind.ORG, rootOrg, stayer, parent.getId());
         return new Delivered(parent.getId(), leaverRecipient.getId(), leaverRow, stayerRow);
+    }
+
+    /** チームを組織から外す（チーム−組織の所属行を消す。脱退と関係のない、宛先の経路の変化）。 */
+    private void detachTeam(Long teamId) {
+        jdbc.update("DELETE FROM team_org_memberships WHERE team_id = ?", teamId);
+    }
+
+    private int excludedCount(Long parentId, Long user) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM confirmable_notification_recipients "
+                + "WHERE confirmable_notification_id = ? AND user_id = ? AND excluded_at IS NOT NULL",
+                Integer.class, parentId, user);
+        return n == null ? 0 : n;
+    }
+
+    private int unconfirmedCount(Long parentId) {
+        Integer n = jdbc.queryForObject("SELECT unconfirmed_count FROM confirmable_notifications WHERE id = ?",
+                Integer.class, parentId);
+        return n == null ? 0 : n;
     }
 
     private List<Long> fanout(Long parentId) {

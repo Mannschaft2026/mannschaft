@@ -83,13 +83,10 @@ public class ConfirmableRecipientReachService {
         if (orgIds.isEmpty() && teamIds.isEmpty()) {
             return false;
         }
-        long withinReach = targetRepository.countScopesWithinTargetReach(
-                notificationId, orgIds.isEmpty() ? NO_IDS : orgIds, teamIds.isEmpty() ? NO_IDS : teamIds,
-                MAX_ORG_DESCENDANT_DEPTH);
-        if (withinReach == 0) {
-            return false;
-        }
-        return !isCurrentTarget(notificationId, userId);
+        // 経路の判定と宛先の判定を 1 本の SQL（宛先の展開は 1 回）で行う（CMP-261002-1602 検分 中-1）。
+        return targetRepository.countHiddenByLeaving(
+                notificationId, userId, orgIds.isEmpty() ? NO_IDS : orgIds, teamIds.isEmpty() ? NO_IDS : teamIds,
+                INCLUDE_SUPPORTERS, MAX_ORG_DESCENDANT_DEPTH) > 0;
     }
 
     private static List<Long> normalize(Collection<Long> ids) {

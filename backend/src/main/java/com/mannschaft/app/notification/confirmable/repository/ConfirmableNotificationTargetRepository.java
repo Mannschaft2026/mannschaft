@@ -20,7 +20,7 @@ public interface ConfirmableNotificationTargetRepository
      *
      * <p>配信のキーセット展開（{@link #findConfirmableTargetRecipientsKeyset}）・総数（{@link #countConfirmableTargetRecipients}）・
      * 脱退時と受信者本人の読み取り時の「今も宛先になれるか」（{@link #countCurrentTargetRecipient}）・
-     * 「その所属が宛先の展開に含まれるか」（{@link #countScopesWithinTargetReach}）が、同じ 1 つの定義を使う
+     * 「脱退で見せなくするべきか」（{@link #countHiddenByLeaving}）が、同じ 1 つの定義を使う
      * （CMP-261002-1602。配信と脱退の判定がずれないようにするため、展開の定義はここだけに置く）。
      * パラメータは {@code :notificationId} と {@code :maxDepth}。定義する CTE は {@code org_tree}（ORGANIZATION
      * ターゲットを根とする現在の組織ツリー）・{@code team_targets}（採用された TEAM ターゲット）・
@@ -310,24 +310,17 @@ public interface ConfirmableNotificationTargetRepository
             @Param("excludeUserId") Long excludeUserId);
 
     /**
-     * CMP-261002-1602: 指定ユーザーが<b>今も</b>この確認通知の宛先になれるかを返す（なれるなら 1、なれなければ 0）。
+     * CMP-261002-1602: 「{@code users u} の 1 行が、今この確認通知の宛先に入る」ことを表す WHERE 条件
+     * （{@link #TARGET_EXPANSION_CTES} の後に使う。パラメータは {@code :userId}・{@code :notificationId}・
+     * {@code :includeSupporters}）。
      *
-     * <p>{@link #TARGET_EXPANSION_CTES}（配信と同じ展開）を使い、{@link #findConfirmableTargetRecipientsKeyset}
-     * と同じ母集団規則（直属・ツリー内チーム・TEAM ターゲットの在籍、生存ユーザー、送信者本人を除く、純 SUPPORTER の除外）を
-     * 1 人について評価する。脱退時の後始末（{@code ConfirmableNotificationMembershipEndedService}）と、受信者本人の
-     * 詳細 API・確認（{@code MyConfirmableNotificationReader}）が、{@code ConfirmableRecipientReachService}
-     * 経由で使う。宛先ターゲットの行が無い確認通知（受信者を明示した同期送信）は、展開が空なので常に 0。</p>
-     *
-     * @param notificationId    確認通知ID（親）
-     * @param userId            判定するユーザーID
-     * @param includeSupporters 純 SUPPORTER を含めるか（配信ジョブと同じ値。確認通知は false）
-     * @param maxDepth          組織ツリーの深さ上限（配信と同じ値）
-     * @return 宛先になれるなら 1、なれなければ 0
+     * <p>{@link #findConfirmableTargetRecipientsKeyset} と同じ母集団規則（直属・ツリー内チーム・TEAM ターゲットの在籍
+     * （{@code user_roles} と {@code memberships} の両経路）、生存ユーザー、送信者本人を除く、純 SUPPORTER の除外）を
+     * 1 人について評価する。{@link #countCurrentTargetRecipient} と {@link #countHiddenByLeaving} が共有する
+     * （判定の定義をここだけに置くため）。</p>
      */
-    @Query(value =
-            TARGET_EXPANSION_CTES
-            + "SELECT COUNT(*) FROM users u "
-            + "WHERE u.id = :userId AND u.deleted_at IS NULL AND u.status = 'ACTIVE' "
+    String CURRENT_TARGET_USER_CONDITION =
+            "u.id = :userId AND u.deleted_at IS NULL AND u.status = 'ACTIVE' "
             + "  AND u.id <> COALESCE((SELECT n.created_by FROM confirmable_notifications n WHERE n.id = :notificationId), 0) "
             + "  AND ( "
             + "    EXISTS ( SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id "
@@ -350,7 +343,23 @@ public interface ConfirmableNotificationTargetRepository
             + "        (ms2.scope_type = 'ORGANIZATION' AND ms2.scope_id IN (SELECT id FROM org_tree)) "
             + "        OR (ms2.scope_type = 'TEAM' AND ms2.scope_id IN (SELECT team_id FROM active_org_teams)) "
             + "        OR (ms2.scope_type = 'TEAM' AND ms2.scope_id IN (SELECT team_id FROM team_targets)) ) ) "
-            + "  ) )",
+            + "  ) ) ";
+
+    /**
+     * CMP-261002-1602: 指定ユーザーが<b>今も</b>この確認通知の宛先になれるかを返す（なれるなら 1、なれなければ 0）。
+     *
+     * <p>{@link #TARGET_EXPANSION_CTES}（配信と同じ展開）と {@link #CURRENT_TARGET_USER_CONDITION} で 1 人を評価する。
+     * 宛先ターゲットの行が無い確認通知（受信者を明示した同期送信）は、展開が空なので常に 0。</p>
+     *
+     * @param notificationId    確認通知ID（親）
+     * @param userId            判定するユーザーID
+     * @param includeSupporters 純 SUPPORTER を含めるか（配信ジョブと同じ値。確認通知は false）
+     * @param maxDepth          組織ツリーの深さ上限（配信と同じ値）
+     * @return 宛先になれるなら 1、なれなければ 0
+     */
+    @Query(value =
+            TARGET_EXPANSION_CTES
+            + "SELECT COUNT(*) FROM users u WHERE " + CURRENT_TARGET_USER_CONDITION,
             nativeQuery = true)
     long countCurrentTargetRecipient(
             @Param("notificationId") long notificationId,
@@ -359,29 +368,37 @@ public interface ConfirmableNotificationTargetRepository
             @Param("maxDepth") int maxDepth);
 
     /**
-     * CMP-261002-1602: 指定した組織・チームのうち、この確認通知の宛先の展開（{@link #TARGET_EXPANSION_CTES}）に
-     * <b>今</b>含まれるものの数を返す（0 なら、どれもこの確認通知の宛先の経路ではない）。
+     * CMP-261002-1602: 脱退によって、本人にこの確認通知を見せなくするべきかを 1 本の SQL で返す（べきなら 1、でなければ 0）。
      *
-     * <p>組織は {@code org_tree}（ORGANIZATION ターゲットを根とするツリー）、チームは {@code active_org_teams}
-     * （ツリー内の組織に ACTIVE 所属）か {@code team_targets}（採用された TEAM ターゲット）に入っていれば数える。
-     * 脱退したスコープが、その確認通知の宛先の経路だったかを判定するために使う（脱退と関係のない理由で宛先から外れた人を
-     * 巻き込まない）。空の ID 一覧は渡さない（呼び出し側が実在しない ID {@code 0} を詰める）。</p>
+     * <p>条件は「指定した組織・チームのどれかが、この確認通知の宛先の展開（{@link #TARGET_EXPANSION_CTES}）に<b>今</b>
+     * 含まれる」かつ「本人が今は宛先に入らない（{@link #CURRENT_TARGET_USER_CONDITION} を満たさない）」。
+     * 組織は {@code org_tree}（ORGANIZATION ターゲットを根とするツリー）、チームは {@code active_org_teams}
+     * （ツリー内の組織に ACTIVE 所属）か {@code team_targets}（採用された TEAM ターゲット）に入っていれば経路とみなす。
+     * 抜けたスコープが経路に無い（脱退と関係のない理由で宛先から外れた）人は巻き込まない。展開は 1 回だけ行う
+     * （経路の判定と宛先の判定で CTE を共有する）。空の ID 一覧は渡さない（呼び出し側が実在しない ID {@code 0} を詰める）。</p>
      *
-     * @param notificationId  確認通知ID（親）
-     * @param organizationIds 判定する組織ID（空にしない）
-     * @param teamIds         判定するチームID（空にしない）
-     * @param maxDepth        組織ツリーの深さ上限（配信と同じ値）
-     * @return 展開に含まれる組織・チームの数
+     * @param notificationId    確認通知ID（親）
+     * @param userId            本人
+     * @param organizationIds   脱退した組織ID（空にしない）
+     * @param teamIds           脱退したチームID（空にしない）
+     * @param includeSupporters 純 SUPPORTER を含めるか（配信ジョブと同じ値。確認通知は false）
+     * @param maxDepth          組織ツリーの深さ上限（配信と同じ値）
+     * @return 見せなくするべきなら 1、でなければ 0
      */
     @Query(value =
             TARGET_EXPANSION_CTES
-            + "SELECT (SELECT COUNT(*) FROM org_tree WHERE id IN (:organizationIds)) "
-            + "     + (SELECT COUNT(*) FROM active_org_teams WHERE team_id IN (:teamIds)) "
-            + "     + (SELECT COUNT(*) FROM team_targets WHERE team_id IN (:teamIds))",
+            + "SELECT CASE WHEN ( "
+            + "    EXISTS (SELECT 1 FROM org_tree WHERE id IN (:organizationIds)) "
+            + "    OR EXISTS (SELECT 1 FROM active_org_teams WHERE team_id IN (:teamIds)) "
+            + "    OR EXISTS (SELECT 1 FROM team_targets WHERE team_id IN (:teamIds)) "
+            + "  ) AND NOT EXISTS (SELECT 1 FROM users u WHERE " + CURRENT_TARGET_USER_CONDITION + ") "
+            + "THEN 1 ELSE 0 END",
             nativeQuery = true)
-    long countScopesWithinTargetReach(
+    long countHiddenByLeaving(
             @Param("notificationId") long notificationId,
+            @Param("userId") long userId,
             @Param("organizationIds") List<Long> organizationIds,
             @Param("teamIds") List<Long> teamIds,
+            @Param("includeSupporters") boolean includeSupporters,
             @Param("maxDepth") int maxDepth);
 }
