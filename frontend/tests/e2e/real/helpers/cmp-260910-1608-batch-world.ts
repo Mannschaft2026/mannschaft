@@ -179,6 +179,37 @@ export function failureNotificationId(userId: number, logId: number): number {
     ),
   )
 }
+export function completedNotificationCount(logId: number): number {
+  return Number(
+    sql(
+      `SELECT COUNT(*) FROM notifications WHERE notification_type='BATCH_COMPLETED' AND source_type='BATCH_JOB_LOG' AND source_id=${logId}`,
+    ),
+  )
+}
+export function batchFailureErrorReportCount(): number {
+  return Number(
+    sql(
+      "SELECT COUNT(*) FROM error_reports WHERE page_url='batch://reservation-waitlist-cleanup' AND severity='HIGH'",
+    ),
+  )
+}
+export function latestBatchFailureErrorReportId(): number {
+  return Number(
+    sql(
+      "SELECT id FROM error_reports WHERE page_url='batch://reservation-waitlist-cleanup' AND severity='HIGH' ORDER BY id DESC LIMIT 1",
+    ),
+  )
+}
+export function errorReportNotificationId(userId: number, reportId: number): number {
+  return Number(
+    sql(
+      `SELECT id FROM notifications WHERE user_id=${userId} AND notification_type='ERROR_REPORT_CRITICAL' AND source_type='ERROR_REPORT' AND source_id=${reportId} ORDER BY id DESC LIMIT 1`,
+    ),
+  )
+}
+export function notificationUnread(id: number): boolean {
+  return sql(`SELECT is_read FROM notifications WHERE id=${id}`) === '0'
+}
 /** CLI対象外の通常通知。退避前後に無関係な通知を巻き込まないことの画面確認に使う。 */
 export function insertOrdinaryNotificationFixture(userId: number): FixtureNotification {
   const title = `通常通知 CMP-260910-${Date.now().toString(36)}`

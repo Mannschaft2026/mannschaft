@@ -2,18 +2,23 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 import { apiAs, gotoAndHydrate, responseOf } from './helpers/n1p1-world'
 import {
   archiveCompletedThrough,
+  batchFailureErrorReportCount,
   buildBatchWorld,
+  completedNotificationCount,
+  errorReportNotificationId,
   failureNotificationId,
   insertLegacyCompletedFixture,
   insertOrdinaryNotificationFixture,
   installDeterministicFailureFixture,
   notificationExists,
   notificationPriority,
+  notificationUnread,
   openAs,
   removeBatchWorld,
   removeDeterministicFailureFixture,
   requireDedicatedBatchWorld,
   unreadCountFromApi,
+  latestBatchFailureErrorReportId,
   waitlistCleanupLockReleased,
   type BatchWorld,
 } from './helpers/cmp-260910-1608-batch-world'
@@ -29,6 +34,7 @@ let world: BatchWorld
 const sessions: BrowserContext[] = []
 let actualFailureNotificationId = 0
 let actualFailureTitle = ''
+let errorReportCriticalNotificationId = 0
 
 async function pageOf(browser: Browser, actor: BatchWorld['sysAdmin']): Promise<Page> {
   const session = await openAs(browser, actor)
@@ -50,6 +56,27 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   for (const context of sessions) await context.close()
   if (world) await removeBatchWorld(world)
+})
+
+test('ADM-G7-0: 定期 chat-scheduled-message-dispatch の新規 SUCCESS は BATCH_COMPLETED を配送しない', async ({
+  browser,
+}) => {
+  const endpoint = 'chat-scheduled-message-dispatch'
+  const page = await pageOf(browser, world.sysAdmin)
+  await openBatches(page)
+  await expect
+    .poll(
+      async () =>
+        (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${endpoint}/status`)).body
+          .data.lastJobLog?.status,
+      { timeout: 150_000 },
+    )
+    .toBe('SUCCESS')
+  const logId = Number(
+    (await apiAs(world.sysAdmin, 'GET', `/api/v1/system-admin/batch/${endpoint}/status`)).body.data
+      .lastJobLog.id,
+  )
+  expect(completedNotificationCount(logId), '定期成功は BATCH_COMPLETED を配送しない').toBe(0)
 })
 
 test('ADM-G7-1: SYSTEM_ADMIN の成功実行は管理画面の履歴 SUCCESS に残り、成功業務通知は作られない', async ({
@@ -102,7 +129,7 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
   browser,
 }) => {
   const endpoint = 'reservation-waitlist-cleanup'
-  const beforeUnread = await unreadCountFromApi(world.sysAdmin)
+  const beforeReports = batchFailureErrorReportCount()
   const page = await pageOf(browser, world.sysAdmin)
   await openBatches(page)
   await expect.poll(waitlistCleanupLockReleased, { timeout: 60_000 }).toBe(true)
@@ -135,6 +162,14 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
     expect(notificationPriority(actualFailureNotificationId), 'onFailed 実配送の優先度').toBe(
       'HIGH',
     )
+    await expect
+      .poll(batchFailureErrorReportCount, { timeout: 60_000 })
+      .toBeGreaterThan(beforeReports)
+    const reportId = latestBatchFailureErrorReportId()
+    await expect
+      .poll(() => errorReportNotificationId(world.sysAdmin.id, reportId), { timeout: 60_000 })
+      .toBeGreaterThan(0)
+    errorReportCriticalNotificationId = errorReportNotificationId(world.sysAdmin.id, reportId)
     const detail = page.waitForResponse(
       (r) =>
         r.request().method() === 'GET' &&
@@ -145,10 +180,7 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
     await expect(page.getByRole('dialog')).toContainText('失敗')
     await gotoAndHydrate(page, '/notifications')
     await expect(page.getByText(`バッチ失敗: ${endpoint}`)).toBeVisible()
-    expect(
-      await unreadCountFromApi(world.sysAdmin),
-      'onFailed の HIGH 通知は未読として増える',
-    ).toBe(beforeUnread + 1)
+    expect(notificationUnread(actualFailureNotificationId), 'BATCH_FAILED は未読').toBe(true)
   } finally {
     removeDeterministicFailureFixture(fixture)
   }
@@ -165,6 +197,7 @@ test('ADM-G7-3: 成功通知だけを CLI 退避し、画面と未読数から�
   const page = await pageOf(browser, world.sysAdmin)
   const before = await unreadCountFromApi(world.sysAdmin)
   expect(actualFailureNotificationId, '前ケースの実配送失敗通知').toBeGreaterThan(0)
+  expect(errorReportCriticalNotificationId, 'F12.5 HIGH 通知の収束').toBeGreaterThan(0)
   await gotoAndHydrate(page, '/notifications')
   await expect(page.getByText(completed.title)).toBeVisible()
   await expect(page.getByText(actualFailureTitle)).toBeVisible()
@@ -176,6 +209,9 @@ test('ADM-G7-3: 成功通知だけを CLI 退避し、画面と未読数から�
     '実配送された HIGH 失敗通知はCLI対象外',
   ).toBe(true)
   expect(notificationExists(ordinary.id), '通常通知はCLI対象外').toBe(true)
+  expect(notificationExists(errorReportCriticalNotificationId), 'F12.5 HIGH 通知はCLI対象外').toBe(
+    true,
+  )
   await gotoAndHydrate(page, '/notifications')
   await expect(page.getByText(completed.title)).toHaveCount(0)
   await expect(page.getByText(actualFailureTitle)).toBeVisible()
