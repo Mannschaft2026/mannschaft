@@ -58,6 +58,22 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), f"Bearer {TOKEN}")
         self.assertEqual(request.get_header("X-github-api-version"), "2026-03-10")
 
+    def test_accepts_stateless_installation_tokens_without_reformatting(self):
+        token = "ghs_1234_" + "a" * 72 + "." + "b" * 280 + "." + "c" * 180
+        opener = FakeOpener(Response(302, headers=[("Location", SIGNED)]), Response(200, b"step"))
+        transport = GitHubReadTransport(token, opener=opener)
+        self.assertEqual(transport.step_log(REPO, 123, 11), b"step")
+        self.assertEqual(opener.calls[0][0].get_header("Authorization"), f"Bearer {token}")
+        self.assertIsNone(opener.calls[1][0].get_header("Authorization"))
+
+    def test_rejects_missing_tokens_and_invalid_bearer_characters(self):
+        for token in (None, "", "a b", "a\t", "a\r\nb", "ａ", "a=b"):
+            with self.subTest(token=token):
+                opener = FakeOpener()
+                with self.assertRaisesRegex(VerificationError, "GitHub 認証情報が不正"):
+                    GitHubReadTransport(token, opener=opener)
+                self.assertEqual(opener.calls, [])
+
     def test_selected_step_uses_one_redirect_and_storage_get_has_no_api_credentials(self):
         transport, calls = self.transport(Response(302, headers=[("Location", SIGNED)]), Response(200, b"step"))
         self.assertEqual(transport.step_log(REPO, 123, 11), b"step")

@@ -37,6 +37,8 @@ R-aud-10	AUD	findUserIdsByScope	com.mannschaft.app.survey.service.SurveyUniverse
 R-aud-11	AUD	findUserIdsByScope	com.mannschaft.app.survey.service.SurveyUniverseResolver#resolveAllModeUserIds	宛先	PR-N		未移行
 R-aud-12	AUD	findUserIdsByScope	com.mannschaft.app.timetable.personal.listener.TeamSlotNoteNotifyListener#deliver	宛先	PR-N		未移行
 R-aud-13	AUD	findUserIdsByScope	com.mannschaft.app.visibility.service.VisibilityTemplateEvaluator#resolveRuleUserIds	宛先	PR-N		未移行
+R-aud-14	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#assignableSubset	宛先	PR-N		未移行
+R-aud-15	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#listCandidates	宛先	PR-N		未移行
 R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	対象外	PR-Z		未移行
 R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z		未移行
 R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z		未移行
