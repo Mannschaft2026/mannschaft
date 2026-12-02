@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-2320",
+  "scope": "app",
+  "implementation": {
+    "pr": 4988,
+    "sha": "097eeb3d09ac3eb2ba4ba25efa37f001eaf6baf1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-2320-1",
+      "description": "/pricing が未認証で SSR 表示され、リダイレクトされない",
+      "tests": [
+        {
+          "name": "pricing.spec.ts PR-01〜12",
+          "evidence": "frontend/app/pages/pricing.spec.ts"
+        },
+        {
+          "name": "実機E2E pricing-public-page（5件緑）",
+          "evidence": "frontend/tests/e2e/real/pricing-public-page.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2320-2",
+      "description": "TEAM/ORG は確定額を出さず見積り案内にする",
+      "tests": [
+        {
+          "name": "pricing.spec.ts PR-01〜12",
+          "evidence": "frontend/app/pages/pricing.spec.ts"
+        },
+        {
+          "name": "useBillingApi.publicPlans.spec.ts",
+          "evidence": "frontend/app/composables/useBillingApi.publicPlans.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2320-3",
+      "description": "スコープ切替中に旧スコープの価格を出さない",
+      "tests": [
+        {
+          "name": "pricing.spec.ts PR-01〜12",
+          "evidence": "frontend/app/pages/pricing.spec.ts"
+        },
+        {
+          "name": "実機E2E pricing-public-page（5件緑）",
+          "evidence": "frontend/tests/e2e/real/pricing-public-page.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2320-4",
+      "description": "/product と LP の CTA が /pricing へ向く",
+      "tests": [
+        {
+          "name": "pricing.spec.ts PR-01〜12",
+          "evidence": "frontend/app/pages/pricing.spec.ts"
+        },
+        {
+          "name": "実機E2E pricing-public-page（5件緑）",
+          "evidence": "frontend/tests/e2e/real/pricing-public-page.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2320-5",
+      "description": "6言語の i18n キーが揃う",
+      "tests": [
+        {
+          "name": "billing-pricing-locale-parity.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/billing-pricing-locale-parity.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46010249213
+    },
+    {
+      "runId": 46010248966
+    },
+    {
+      "runId": 46010249038
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4988"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2320-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2320-exploratory.md"
+    }
+  },
+  "regressions": []
+}
