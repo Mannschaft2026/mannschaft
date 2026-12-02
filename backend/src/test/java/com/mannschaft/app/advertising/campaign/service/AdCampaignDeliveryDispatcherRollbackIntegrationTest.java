@@ -1,6 +1,7 @@
 package com.mannschaft.app.advertising.campaign.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zaxxer.hikari.HikariDataSource;
 import com.mannschaft.app.advertising.campaign.entity.AdMessagingCampaign;
 import com.mannschaft.app.advertising.campaign.entity.AdMessagingCampaignChannel;
 import com.mannschaft.app.advertising.campaign.entity.UserAdPreference;
@@ -99,6 +100,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     private AdAnnouncementChannelService announcementTripwire;
     private AdEmailChannelService emailTripwire;
     private AdPushChannelService pushTripwire;
+    private String bannerInsertFailureTrigger;
 
     public static boolean isDockerAvailable() {
         try {
@@ -142,6 +144,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     @AfterEach
     void cleanUp() {
         try {
+            removeBannerInsertFailureTrigger();
             if (local != null) local.close();
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
                 if (campaign != null) {
@@ -195,6 +198,51 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
         verify(announcementTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.anyLong());
         verify(emailTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.anyLong());
         verify(pushTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.anyLong());
+    }
+
+    @Test
+    @DisplayName("D3: BANNER予約のcommit失敗はclaimとFreqCapを返却し、別受信者と再試行を阻害しない")
+    void D3_BANNER予約commit失敗は補償して別受信者と再試行を継続する() {
+        assertThat(dataSource).isInstanceOf(HikariDataSource.class);
+        assertThat(((HikariDataSource) dataSource).getMaximumPoolSize())
+                .as("dispatcherとBANNERの入れ子REQUIRES_NEWに必要な接続余裕")
+                .isGreaterThanOrEqualTo(2);
+        LocalDate weekStart = frequencyCapService.currentWeekStart(TOKYO);
+        deniedPreference.setAcceptBannerAds(true);
+        preferenceRepository.saveAndFlush(deniedPreference);
+        installBannerInsertFailureTrigger(deniedUserId);
+
+        assertThat(dispatcher.deliverForUser(campaign, deniedUserId)).isEqualTo(AdDeliveryOutcome.SKIPPED);
+        assertClaimAbsent(deniedUserId, weekStart);
+        assertFrequencyCounters(deniedUserId, weekStart, "0");
+        assertThat(countBannerDeliveries(deniedUserId)).isZero();
+
+        assertThat(dispatcher.deliverForUser(campaign, allowedUserId)).isEqualTo(AdDeliveryOutcome.DELIVERED);
+        assertClaimPresent(allowedUserId, weekStart);
+        assertFrequencyCounters(allowedUserId, weekStart, "1");
+        assertThat(countBannerDeliveries(allowedUserId)).isEqualTo(1);
+
+        removeBannerInsertFailureTrigger();
+        assertThat(dispatcher.deliverForUser(campaign, deniedUserId)).isEqualTo(AdDeliveryOutcome.DELIVERED);
+        assertClaimPresent(deniedUserId, weekStart);
+        assertFrequencyCounters(deniedUserId, weekStart, "1");
+        assertThat(countBannerDeliveries(deniedUserId)).isEqualTo(1);
+        assertThat(countBannerDeliveries(allowedUserId)).isEqualTo(1);
+    }
+
+    private void installBannerInsertFailureTrigger(Long userId) {
+        bannerInsertFailureTrigger = "cmp_d3_banner_fail_" + UUID.randomUUID().toString().replace("-", "");
+        jdbc.execute("CREATE TRIGGER " + bannerInsertFailureTrigger
+                + " BEFORE INSERT ON ad_banner_deliveries FOR EACH ROW "
+                + "SET NEW.month_key = IF(NEW.campaign_id = UUID_TO_BIN('" + campaign.getId()
+                + "') AND NEW.user_id = " + userId + ", NULL, NEW.month_key)");
+    }
+
+    private void removeBannerInsertFailureTrigger() {
+        if (bannerInsertFailureTrigger != null) {
+            jdbc.execute("DROP TRIGGER IF EXISTS " + bannerInsertFailureTrigger);
+            bannerInsertFailureTrigger = null;
+        }
     }
 
     private void createDispatcher() {
