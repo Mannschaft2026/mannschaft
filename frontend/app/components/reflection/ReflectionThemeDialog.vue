@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 /**
  * F06.5 テーマ作成/編集ダイアログ（§7 #2/#4）。
  *
@@ -279,6 +279,7 @@ async function save() {
     saving.value = false
   }
 }
+const reflectionExamDateDescription = datePickerInputDescription('reflection-exam-date-error')
 </script>
 
 <template>
@@ -362,7 +363,7 @@ async function save() {
           show-button-bar
           class="w-full"
           :invalid="examDateInvalid"
-          :aria-describedby="examDateInvalid ? 'reflection-exam-date-error' : undefined"
+          :pt="reflectionExamDateDescription"
           v-on="examDateListeners"
         />
         <small v-if="examDateInvalid" id="reflection-exam-date-error" class="text-sm text-red-600" role="alert">

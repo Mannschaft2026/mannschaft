@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 // TODO: i18n キーへの移行が必要
 import type { ContactResult, MonitoringVisitCreateRequest } from '~/types/residenceStatus'
 
@@ -75,6 +75,8 @@ async function handleSubmit() {
 function handleCancel() {
   navigateTo(`/organizations/${orgSlug.value}/residence-status/dashboard`)
 }
+const monitoringVisitedAtDescription = datePickerInputDescription('monitoring-visited-at-error')
+const monitoringNextVisitDescription = datePickerInputDescription('monitoring-next-visit-error')
 </script>
 
 <template>
@@ -102,7 +104,7 @@ function handleCancel() {
           hour-format="24"
           class="w-full"
           :invalid="visitedAtInvalid || !visitedAt"
-          :aria-describedby="visitedAtInvalid || !visitedAt ? 'monitoring-visited-at-error' : undefined"
+          :pt="monitoringVisitedAtDescription"
           v-on="visitedAtListeners"
         />
         <small v-if="visitedAtInvalid || !visitedAt" id="monitoring-visited-at-error" class="text-sm text-red-600" role="alert">
@@ -157,7 +159,7 @@ function handleCancel() {
           class="w-full"
           show-button-bar
           :invalid="nextVisitInvalid"
-          :aria-describedby="nextVisitInvalid ? 'monitoring-next-visit-error' : undefined"
+          :pt="monitoringNextVisitDescription"
           v-on="nextVisitListeners"
         />
         <small v-if="nextVisitInvalid" id="monitoring-next-visit-error" class="text-sm text-red-600" role="alert">

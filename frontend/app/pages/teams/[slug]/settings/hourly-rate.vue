@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import {
   MEMBER_PAGE_SIZE,
   shouldShowPaginator,
@@ -197,6 +197,7 @@ onMounted(async () => {
   }
   await loadRows()
 })
+const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-rate-effective-from-error')
 </script>
 
 <template>
@@ -295,12 +296,13 @@ onMounted(async () => {
           />
         </div>
         <div class="flex flex-col gap-2">
-          <label for="hourly-rate-effective-from">{{ $t('shift.hourlyRate.column.effectiveFrom') }}</label>
+          <label for="hourly-rate-effective-from-input">{{ $t('shift.hourlyRate.column.effectiveFrom') }}</label>
           <DatePicker
             id="hourly-rate-effective-from"
             v-model="formEffectiveFrom"
+            input-id="hourly-rate-effective-from-input"
             :invalid="effectiveFromInvalid || !formEffectiveFrom"
-            :aria-describedby="effectiveFromInvalid || !formEffectiveFrom ? 'hourly-rate-effective-from-error' : undefined"
+            :pt="hourlyRateEffectiveFromDescription"
             date-format="yy-mm-dd"
             class="w-full"
             data-testid="hourly-rate-effective-from"

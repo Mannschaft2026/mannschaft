@@ -1,4 +1,4 @@
-import type { DatePickerBlurEvent } from 'primevue/datepicker'
+import type { DatePickerBlurEvent, DatePickerPassThroughOptions } from 'primevue/datepicker'
 import {
   isAcceptedDatePickerManualInput,
   keepInvalidDatePickerText,
@@ -46,4 +46,9 @@ export function useDatePickerManualValidation(
   }
 
   return { invalid, listeners, reset }
+}
+
+/** PrimeVue のラッパーではなく実際のテキスト欄にエラーの説明を関連付ける。 */
+export function datePickerInputDescription(errorId: string): DatePickerPassThroughOptions {
+  return { pcInputText: { root: { 'aria-describedby': errorId } } }
 }

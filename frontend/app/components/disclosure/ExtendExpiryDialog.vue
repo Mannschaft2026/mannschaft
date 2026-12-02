@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { DisclosureExport } from '~/types/disclosure'
 
 /**
@@ -146,6 +146,7 @@ async function handleSubmit() {
     submitting.value = false
   }
 }
+const extendExpiryValidationDescription = datePickerInputDescription('extend-expiry-validation-error')
 </script>
 
 <template>
@@ -174,7 +175,7 @@ async function handleSubmit() {
       <!-- 新しい保管期限 -->
       <div>
         <label
-          for="extend-expiry-input"
+          for="extend-expiry-date-field"
           class="mb-1 block text-sm font-medium"
         >
           {{ t('disclosure.extend_expiry_date_label') }}
@@ -182,8 +183,9 @@ async function handleSubmit() {
         <DatePicker
           id="extend-expiry-input"
           v-model="newExpiresAt"
+          input-id="extend-expiry-date-field"
           :invalid="Boolean(validationMessage)"
-          :aria-describedby="validationMessage ? 'extend-expiry-validation-error' : undefined"
+          :pt="extendExpiryValidationDescription"
           show-time
           show-icon
           show-button-bar

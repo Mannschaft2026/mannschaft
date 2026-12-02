@@ -6,7 +6,7 @@
  *  - TEXT / NUMBER / DATE / SELECT / MULTISELECT / CHECKBOX / TEXTAREA: 編集可
  *  - AUTO_TABLE / AUTO_FIELD: 読み取り専用（DisclosureAutoFillBanner で再取得）
  */
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { DisclosureFormField } from '~/types/disclosure'
 
 const props = defineProps<{
@@ -105,13 +105,14 @@ const autoFieldDisplay = computed<string>(() => {
 })
 
 const inputId = computed(() => `disclosure-field-${props.field.id}`)
+const dateInputDescription = computed(() => datePickerInputDescription(`${inputId.value}-error`))
 </script>
 
 <template>
   <div class="disclosure-field" :data-testid="`disclosure-field-${field.id}`">
     <label
       v-if="field.type !== 'CHECKBOX'"
-      :for="inputId"
+      :for="field.type === 'DATE' ? `${inputId}-input` : inputId"
       class="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-200"
     >
       {{ field.label }}
@@ -144,9 +145,10 @@ const inputId = computed(() => `disclosure-field-${props.field.id}`)
       <DatePicker
         :id="inputId"
         v-model="dateValue"
+        :input-id="`${inputId}-input`"
         :disabled="disabled"
         :invalid="dateInvalid"
-        :aria-describedby="dateInvalid ? `${inputId}-error` : undefined"
+        :pt="dateInputDescription"
         date-format="yy-mm-dd"
         show-icon
         show-button-bar

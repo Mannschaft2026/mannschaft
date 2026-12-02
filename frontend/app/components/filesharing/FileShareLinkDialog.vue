@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { SharedFile, PublicFileLink } from '~/types/filesharing'
 import type { components } from '~/types/generated'
 
@@ -183,6 +183,7 @@ watch(visible, (open) => {
     }
   }
 }, { immediate: true })
+const shareLinkExpiryDescription = datePickerInputDescription('share-link-expiry-error')
 </script>
 
 <template>
@@ -223,7 +224,7 @@ watch(visible, (open) => {
               <DatePicker
                 v-model="expiresAt"
                 :invalid="expiryInvalid"
-                :aria-describedby="expiryInvalid ? 'share-link-expiry-error' : undefined"
+                :pt="shareLinkExpiryDescription"
                 class="w-full"
                 show-time
                 hour-format="24"

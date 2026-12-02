@@ -108,6 +108,8 @@ describe('CMP-260910-1557 時給の適用開始日', () => {
       await flushPromises()
       expect(mocks.setHourlyRate).not.toHaveBeenCalled()
       expect(wrapper.find('#hourly-rate-effective-from-error').exists()).toBe(true)
+      expect(input.attributes('aria-describedby')).toBe('hourly-rate-effective-from-error')
+      expect(input.attributes('id')).toBe('hourly-rate-effective-from-input')
 
       await input.setValue('2026-12-30')
       await wrapper.get('form').trigger('submit')

@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { ApiKeyResponse, ApiKeyIssueResult } from '~/types/webhook'
 
 const props = defineProps<{
@@ -152,6 +152,7 @@ async function copyToClipboard(text: string, label = '') {
 onMounted(async () => {
   await loadApiKeys()
 })
+const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expiry-error')
 </script>
 
 <template>
@@ -262,7 +263,7 @@ onMounted(async () => {
             v-model="akExpiresAt"
             v-bind="akExpiresAtAttrs"
             :invalid="expiresAtInvalid || Boolean(apiKeyErrors.expiresAt)"
-            :aria-describedby="expiresAtInvalid ? 'webhook-key-expiry-error' : undefined"
+            :pt="webhookKeyExpiryDescription"
             date-format="yy/mm/dd"
             class="w-full"
             show-icon

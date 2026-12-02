@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { AiQuotaResponse } from '~/types/timeline-digest'
 
 const props = defineProps<{
@@ -124,6 +124,8 @@ function onHide() {
   emit('update:visible', false)
   resetForm()
 }
+const digestPeriodStartDescription = datePickerInputDescription('digest-period-start-error')
+const digestPeriodEndDescription = datePickerInputDescription('digest-period-end-error')
 </script>
 
 <template>
@@ -148,7 +150,7 @@ function onHide() {
           class="w-full"
           show-icon
           :invalid="startDateInvalid"
-          :aria-describedby="startDateInvalid ? 'digest-period-start-error' : undefined"
+          :pt="digestPeriodStartDescription"
           v-on="startDateListeners"
         />
         <small v-if="startDateInvalid" id="digest-period-start-error" class="text-sm text-red-600" role="alert">
@@ -166,7 +168,7 @@ function onHide() {
           class="w-full"
           show-icon
           :invalid="endDateInvalid"
-          :aria-describedby="endDateInvalid ? 'digest-period-end-error' : undefined"
+          :pt="digestPeriodEndDescription"
           v-on="endDateListeners"
         />
         <small v-if="endDateInvalid" id="digest-period-end-error" class="text-sm text-red-600" role="alert">

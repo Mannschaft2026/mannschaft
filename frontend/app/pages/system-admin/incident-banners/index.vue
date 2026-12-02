@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 /**
  * F12.5: システム管理者向け障害告知バナー管理ページ
  *
@@ -334,6 +334,8 @@ function formatPeriod(banner: IncidentBannerResponse): string {
   const to = banner.endsAt ? formatDateTime(banner.endsAt) : t('incident_banner.period_manual')
   return `${from} 〜 ${to}`
 }
+const incidentBannerStartDescription = datePickerInputDescription('incident-banner-start-error')
+const incidentBannerEndDescription = datePickerInputDescription('incident-banner-end-error')
 </script>
 
 <template>
@@ -697,7 +699,7 @@ function formatPeriod(banner: IncidentBannerResponse): string {
               hour-format="24"
               show-button-bar
               :invalid="startsAtInvalid"
-              :aria-describedby="startsAtInvalid ? 'incident-banner-start-error' : undefined"
+              :pt="incidentBannerStartDescription"
               v-on="startsAtListeners"
             />
             <small v-if="startsAtInvalid" id="incident-banner-start-error" class="text-sm text-red-600" role="alert">
@@ -716,7 +718,7 @@ function formatPeriod(banner: IncidentBannerResponse): string {
               hour-format="24"
               show-button-bar
               :invalid="endsAtInvalid"
-              :aria-describedby="endsAtInvalid ? 'incident-banner-end-error' : undefined"
+              :pt="incidentBannerEndDescription"
               v-on="endsAtListeners"
             />
             <small v-if="endsAtInvalid" id="incident-banner-end-error" class="text-sm text-red-600" role="alert">

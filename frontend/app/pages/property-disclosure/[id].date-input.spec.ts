@@ -51,6 +51,8 @@ describe('CMP-260910-1557 重説書の動的日付欄', () => {
       await flushPromises()
       expect(updateDraft).not.toHaveBeenCalled()
       expect(wrapper.get('#disclosure-field-construction_year-error').attributes('role')).toBe('alert')
+      expect(input.attributes('aria-describedby')).toBe('disclosure-field-construction_year-error')
+      expect(input.attributes('id')).toBe('disclosure-field-construction_year-input')
 
       await input.setValue('2026-12-25')
       await save.trigger('click')

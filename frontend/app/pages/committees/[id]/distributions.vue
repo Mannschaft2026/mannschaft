@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import dayjs from 'dayjs'
 import type {
   CommitteeConfirmationMode,
@@ -143,6 +143,7 @@ function logHeading(log: CommitteeDistributionLog): string {
 onMounted(async () => {
   await Promise.all([loadPermission(), loadDistributions()])
 })
+const distributionDeadlineDescription = datePickerInputDescription('distribution-deadline-error')
 </script>
 
 <template>
@@ -264,7 +265,7 @@ onMounted(async () => {
             hour-format="24"
             class="w-full"
             :invalid="deadlineInvalid"
-            :aria-describedby="deadlineInvalid ? 'distribution-deadline-error' : undefined"
+            :pt="distributionDeadlineDescription"
             v-on="deadlineListeners"
           />
           <small v-if="deadlineInvalid" id="distribution-deadline-error" class="text-sm text-red-600" role="alert">
