@@ -15,7 +15,7 @@
         { "name": "PaymentItemGetByIdScopeContractIT（項目GETの404化）", "evidence": "backend/src/test/java/com/mannschaft/app/payment/PaymentItemGetByIdScopeContractIT.java" },
         { "name": "PaymentBeneficiaryEligibilityGateTest", "evidence": "backend/src/test/java/com/mannschaft/app/payment/PaymentBeneficiaryEligibilityGateTest.java" },
         { "name": "PaymentItemAccessFacadeTest", "evidence": "backend/src/test/java/com/mannschaft/app/payment/PaymentItemAccessFacadeTest.java" },
-        { "name": "番人 UserRolesMembershipRoleInsertGuardTest・ContextOverrideCensusGuardTest・archUnit（green）", "evidence": "backend/src/test/java/com/mannschaft/app/UserRolesMembershipRoleInsertGuardTest.java" }
+        { "name": "番人 UserRolesMembershipRoleInsertGuardTest・ContextOverrideCensusGuardTest・archUnit（green）", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/UserRolesMembershipRoleInsertGuardTest.java" }
       ]
     },
     {
