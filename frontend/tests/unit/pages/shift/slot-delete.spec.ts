@@ -227,3 +227,14 @@ describe('シフト枠削除 — 確認文言の件数表示', () => {
     expect(listRequests).not.toHaveBeenCalled()
   })
 })
+
+describe('枠の操作ボタン — アイコンのみのボタンの読み上げ名（ALZ-7）', () => {
+  it('鉛筆とごみ箱のボタンに、日時入りの aria-label が付く', async () => {
+    const wrapper = await mountPage()
+    const buttons = wrapper.findAllComponents(Button)
+    const edit = buttons.find(button => button.props('icon') === 'pi pi-pencil')!
+    const remove = buttons.find(button => button.props('icon') === 'pi pi-trash')!
+    expect(edit.attributes('aria-label')).toMatch(/Edit slot.*09:00/)
+    expect(remove.attributes('aria-label')).toMatch(/Delete slot.*09:00/)
+  })
+})

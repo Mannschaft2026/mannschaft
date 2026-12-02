@@ -64,7 +64,7 @@ function canCancel(swap: SwapRequestResponse): boolean {
  * （盤面・枠編集ダイアログと同じ作法）。それ以外は汎用文言。CMP-261125-2115
  */
 function notifyResolveError(e: unknown): void {
-  notification.error(conflictMessage(e) ?? t('shift.swap.list.actionFailed'))
+  notification.error(conflictMessage(e, { context: 'swap' }) ?? t('shift.swap.list.actionFailed'))
 }
 
 async function load() {

@@ -63,8 +63,9 @@ public class ShiftOverlapAssignmentPurgeBatchService {
      * メソッドをロックできないため（件数はログと例外メッセージに残す）。</p>
      */
     @BatchEndpoint(name = "shift-overlap-assignment-purge-once",
-            description = "CMP-261125-2115 同一シフト表内で時間が重なる既存割当を一回だけ片付ける（未来日かつARCHIVED以外は外し、"
-                    + "過去日・ARCHIVEDは記録のみ。冪等・再実行可。部分失敗はFAILEDで残る。手順は docs/operations/shift_overlap_assignment_purge.md）")
+            description = "同じシフト表の中で、同じメンバーが時間の重なる枠に入っている割当を一回だけ片付けます。"
+                    + "今日以降の枠（アーカイブ済みのシフト表を除く）は割当を外し、過去の枠とアーカイブ済みのシフト表は記録だけ残します。"
+                    + "何度実行しても二重には処理されず、一部が失敗した分は失敗として残ります")
     @SchedulerLock(name = PURGE_LOCK_NAME, lockAtMostFor = "PT1H", lockAtLeastFor = "PT1M")
     public void purge() {
         LocalDate today = todayInJst();
@@ -93,8 +94,9 @@ public class ShiftOverlapAssignmentPurgeBatchService {
      * 何も変えずに失敗にする（{@code sync=true} で起動し直す。Runbook）。ARCHIVED のシフト表・過去日の枠には戻さない。</p>
      */
     @BatchEndpoint(name = "shift-overlap-assignment-restore-once",
-            description = "CMP-261125-2115 重なり割当の削除を戻す（いまの割当に無い人だけを足す。重なる・満員・ARCHIVED・過去日なら足さない。"
-                    + "予算消化・ToDo・依頼は戻さない。sync=true で起動すること。手順は docs/operations/shift_overlap_assignment_purge.md）")
+            description = "重なり割当の削除を元に戻します。いまの割当にいないメンバーだけを足し、時間が重なる場合・定員に達している場合・"
+                    + "アーカイブ済み・過去の枠の場合は足しません。予算の消化・ToDo・依頼は元に戻りません。"
+                    + "『同期実行』で実行してください（非同期の『実行』では操作者を記録できず失敗します）")
     @SchedulerLock(name = RESTORE_LOCK_NAME, lockAtMostFor = "PT1H", lockAtLeastFor = "PT1M")
     public void restore() {
         Long operatorUserId = SecurityUtils.getCurrentUserIdOrNull();

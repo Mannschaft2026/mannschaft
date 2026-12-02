@@ -407,7 +407,7 @@ async function loadMembers(): Promise<void> {
 function notifyAssignmentError(e: unknown, context: string): void {
   // 時間が重なる割当（SHIFT_042）は、重なる枠の日時を含む文言で出す。
   // 枠一覧の取り直しは useShiftBoard が失敗時に行う（addUser / moveUser / removeUser 共通）。
-  const overlapMessage = conflictMessage(e)
+  const overlapMessage = conflictMessage(e, { members: allMembers.value })
   if (overlapMessage) {
     showError(overlapMessage)
     return

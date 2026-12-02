@@ -29,9 +29,15 @@
       "fullReason": "已满员，无法添加",
       "overlapReason": "与{slot}时间重叠，无法选择",
       "overlapSlotLabel": "{date} {time}“{position}”",
-      "overlapConflictMessage": "同一成员已被分配到时间重叠的其他班次：{slots}",
-      "overlapConflictNoDetail": "同一成员已被分配到时间重叠的其他班次",
-      "overlapConflictSlot": "{date} {time}"
+      "overlapConflictMessage": "同一成员已被分配到时间重叠的其他班次：{slots}。请选择其他成员，或修改班次时间。",
+      "overlapConflictNoDetail": "同一成员已被分配到时间重叠的其他班次。请选择其他成员，或修改班次时间。",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names}与班次 {slots} 时间重叠。请选择其他成员，或修改班次时间。",
+      "overlapConflictSwapMessage": "同一成员已被分配到时间重叠的其他班次：{slots}。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictSwapMessageNamed": "{names}与班次 {slots} 时间重叠。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictSwapNoDetail": "同一成员已被分配到时间重叠的其他班次。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": "、"
     },
     "autoAssign": {
       "button": "自动分配",
@@ -221,7 +227,9 @@
       "deleteConfirmBoth": "确定删除此时段吗？为此时段提交的 {requests} 条意愿和 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
       "deleteConfirmRequestsOnly": "确定删除此时段吗？为此时段提交的 {requests} 条意愿也将被删除。此操作无法通过常规操作撤销。",
       "deleteConfirmAssignmentsOnly": "确定删除此时段吗？此时段的 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
-      "deleteConfirmUnknown": "确定删除此时段吗？为此时段提交的意愿和分配（如有）也将被删除。此操作无法通过常规操作撤销。"
+      "deleteConfirmUnknown": "确定删除此时段吗？为此时段提交的意愿和分配（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "editAria": "编辑 {date} {time} 的班次",
+      "deleteAria": "删除 {date} {time} 的班次"
     },
     "requests": {
       "submissionRate": "提交率",

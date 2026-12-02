@@ -43,6 +43,29 @@ const { canManageShift: canManage, isDeputyWithoutManage, loadPermissions } = us
 /** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
 const loadError = ref<unknown>(null)
 
+/** 重なりの相手を名前で示すためのメンバー一覧。取れなくても枠の編集は止めない（名前なしの文言になる） */
+const members = ref<Array<{ userId: number; displayName: string }>>([])
+const teamApi = useTeamApi()
+async function loadMembers(): Promise<void> {
+  const slug = permissionTeamSlug.value
+  if (!slug) return
+  try {
+    const res = await teamApi.getMembers(slug, { size: 200 })
+    members.value = res.data.map((m) => ({ userId: m.userId, displayName: m.displayName || String(m.userId) }))
+  } catch (e) {
+    members.value = []
+    captureQuiet(e, { context: 'shift/[id]/edit: 重なり文言用のメンバー取得' })
+  }
+}
+
+/** 鉛筆・ごみ箱のアイコンだけのボタンに付ける読み上げ名の差し込み値 */
+function slotAriaParams(slot: ShiftSlotResponse) {
+  return {
+    date: formatDate(slot.time.slotDate),
+    time: `${slot.time.startTime.slice(0, 5)}–${slot.time.endTime.slice(0, 5)}`,
+  }
+}
+
 async function load() {
   loading.value = true
   loadError.value = null
@@ -60,6 +83,7 @@ async function load() {
     schedule.value = s
     slots.value = sl
     positions.value = pos
+    void loadMembers()
   } catch (error) {
     schedule.value = null
     slots.value = []
@@ -381,6 +405,7 @@ function formatDate(dateStr: string): string {
           <div v-if="canManage" class="flex gap-1">
             <Button
               icon="pi pi-pencil"
+              :aria-label="t('shift.slot.editAria', slotAriaParams(slot))"
               text
               rounded
               size="small"
@@ -388,6 +413,7 @@ function formatDate(dateStr: string): string {
             />
             <Button
               icon="pi pi-trash"
+              :aria-label="t('shift.slot.deleteAria', slotAriaParams(slot))"
               text
               rounded
               size="small"
@@ -406,6 +432,7 @@ function formatDate(dateStr: string): string {
       :slot-data="editingSlot"
       :schedule-id="scheduleId"
       :positions="positions"
+      :members="members"
       @saved="handleSlotSaved"
       @conflict="reloadSlotsAfterConflict"
     />

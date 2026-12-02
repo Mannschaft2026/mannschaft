@@ -29,9 +29,15 @@
       "fullReason": "정원이 가득 차 추가할 수 없습니다",
       "overlapReason": "{slot}와(과) 시간이 겹쳐 선택할 수 없습니다",
       "overlapSlotLabel": "{date} {time} \"{position}\"",
-      "overlapConflictMessage": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다: {slots}",
-      "overlapConflictNoDetail": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다",
-      "overlapConflictSlot": "{date} {time}"
+      "overlapConflictMessage": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다: {slots}. 다른 멤버를 선택하거나 근무 칸의 시간을 변경해 주세요.",
+      "overlapConflictNoDetail": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다. 다른 멤버를 선택하거나 근무 칸의 시간을 변경해 주세요.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names}님은 {slots} 근무 칸과 시간이 겹칩니다. 다른 멤버를 선택하거나 근무 칸의 시간을 변경해 주세요.",
+      "overlapConflictSwapMessage": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다: {slots}. 거절하거나 겹치는 근무 칸의 배정을 먼저 해제해 주세요.",
+      "overlapConflictSwapMessageNamed": "{names}님은 {slots} 근무 칸과 시간이 겹칩니다. 거절하거나 겹치는 근무 칸의 배정을 먼저 해제해 주세요.",
+      "overlapConflictSwapNoDetail": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다. 거절하거나 겹치는 근무 칸의 배정을 먼저 해제해 주세요.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
     },
     "autoAssign": {
       "button": "자동 배정",
@@ -221,7 +227,9 @@
       "deleteConfirmBoth": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망 {requests}건과 배정 {assignments}건도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
       "deleteConfirmRequestsOnly": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망 {requests}건도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
       "deleteConfirmAssignmentsOnly": "이 시간대를 삭제하시겠습니까? 이 시간대의 배정 {assignments}건도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
-      "deleteConfirmUnknown": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망과 배정이 있다면 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다."
+      "deleteConfirmUnknown": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망과 배정이 있다면 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
+      "editAria": "{date} {time} 근무 칸 편집",
+      "deleteAria": "{date} {time} 근무 칸 삭제"
     },
     "requests": {
       "submissionRate": "제출률",

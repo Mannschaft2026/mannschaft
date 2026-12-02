@@ -11,6 +11,8 @@ const props = defineProps<{
   scheduleId: number
   slotData?: ShiftSlotResponse | null
   positions: ShiftPositionResponse[]
+  /** 重なりの相手を名前で示すためのメンバー一覧（任意。無ければ名前なしの文言） */
+  members?: Array<{ userId: number; displayName: string }>
 }>()
 
 const emit = defineEmits<{
@@ -147,7 +149,7 @@ async function save(moveRequestsConfirmed = false) {
     // 409 は手元の枠一覧が古い可能性が高い（別の人の割当・時刻変更）。親に取り直させ、次の操作を最新の状態で行う。
     if (isConflictStatus(error)) emit('conflict')
     // 時刻の変更で、割当済みメンバーが時間の重なる別の枠と重なる（409 SHIFT_042）
-    const overlapMessage = conflictMessage(error)
+    const overlapMessage = conflictMessage(error, { members: props.members })
     if (overlapMessage) {
       showError(overlapMessage)
       return
