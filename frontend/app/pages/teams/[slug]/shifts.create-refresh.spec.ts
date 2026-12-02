@@ -17,6 +17,7 @@ import type { ShiftScheduleResponse } from '~/types/shift'
  */
 const route = reactive({ params: { slug: 'team-a' }, query: {} as Record<string, unknown> })
 const role = ref('ADMIN')
+const userTimezone = ref('Asia/Tokyo')
 const shellTeam = ref({ numericId: 10 })
 const listSchedules = vi.fn<(teamId: number) => Promise<ShiftScheduleResponse[]>>()
 const createSchedule = vi.fn<(...args: unknown[]) => Promise<ShiftScheduleResponse>>()
@@ -38,7 +39,7 @@ mockNuxtImport('useShiftPermission', () => () => ({
   loadPermissions: vi.fn(async () => ({ ok: true })),
 }))
 mockNuxtImport('useShiftApi', () => () => ({ listSchedules, createSchedule }))
-mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo'), formatDate: (value: string) => value }))
+mockNuxtImport('useDatetime', () => () => ({ userTimezone, formatDate: (value: string) => value }))
 mockNuxtImport('useNotification', () => () => ({ success, error }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
@@ -135,6 +136,7 @@ beforeEach(() => {
   route.params.slug = 'team-a'
   route.query = {}
   role.value = 'ADMIN'
+  userTimezone.value = 'Asia/Tokyo'
   shellTeam.value = { numericId: 10 }
   listSchedules.mockReset()
   createSchedule.mockReset()
@@ -146,6 +148,22 @@ beforeEach(() => {
 })
 
 describe('CMP-260910-1557 シフト表作成の手入力', () => {
+  it('プロフィールと端末のタイムゾーンが異なっても、入力した年月日を送る', async () => {
+    userTimezone.value = 'Etc/GMT+12'
+    const dialog = await openForm(await mountPage())
+    const [start, end] = dialog.findAllComponents(DatePicker)
+    await start!.get('input').setValue('2026/09/30')
+    await end!.get('input').setValue('2026/10/02')
+    await button(dialog, '作成').trigger('click')
+    await settle()
+
+    expect(createSchedule).toHaveBeenCalledExactlyOnceWith(10, {
+      title: '新しいシフト表',
+      startDate: '2026-09-30',
+      endDate: '2026-10-02',
+    })
+  })
+
   it.each([
     ['2026/09/31', false],
     ['2026/09/31', true],

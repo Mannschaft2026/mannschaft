@@ -7,7 +7,7 @@ import ShiftPreferenceRadioCard from './ShiftPreferenceRadioCard.vue'
 const { submitShiftRequest } = vi.hoisted(() => ({ submitShiftRequest: vi.fn() }))
 mockNuxtImport('useShiftApi', () => () => ({ submitShiftRequest }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn() }))
-mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('UTC') }))
+mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Etc/GMT+12') }))
 
 const Dialog = defineComponent({
   setup:

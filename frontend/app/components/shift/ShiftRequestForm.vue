@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { toLocalDateString } from '~/utils/localDate'
 import type { ShiftPreference } from '~/types/shift'
 import ShiftPreferenceRadioCard from './ShiftPreferenceRadioCard.vue'
 const props = defineProps<{
@@ -14,7 +14,6 @@ const emit = defineEmits<{
 
 const shiftApi = useShiftApi()
 const notification = useNotification()
-const { userTimezone } = useDatetime()
 const { t } = useI18n()
 const { invalid: slotDateInvalid, listeners: slotDateListeners, reset: resetSlotDateInput } = useDatePickerManualValidation('yy/mm/dd')
 const slotDatePt = { pcInputText: { root: { 'aria-describedby': 'shift-request-date-error' } } }
@@ -30,7 +29,7 @@ async function submit() {
   if (!form.value.slotDate || submitting.value || slotDateInvalid.value) return
   submitting.value = true
   try {
-    const slotDate = dayjs(form.value.slotDate).tz(userTimezone.value).format('YYYY-MM-DD')
+    const slotDate = toLocalDateString(form.value.slotDate)
     await shiftApi.submitShiftRequest({
       scheduleId: props.scheduleId,
       slotDate,

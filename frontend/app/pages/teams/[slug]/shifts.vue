@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { toLocalDateString } from '~/utils/localDate'
 import ShiftScheduleList from '~/components/shift/ShiftScheduleList.vue'
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -68,7 +68,6 @@ async function resolveTeamNumericId() {
 // 管理操作（作成・公開・ポジション管理・ボード等）は、チーム ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
 // SYSTEM_ADMIN は特別扱いしない（BE の ShiftManageAccessGate と同じ）。UI の出し分けは認可の代替ではない。
 const { canManageShift, isScopeAdmin, isMember, isDeputyWithoutManage, loadPermissions } = useShiftPermission(teamSlug, { autoLoad: false })
-const { userTimezone } = useDatetime()
 
 const activeTab = ref(0)
 watch(
@@ -118,8 +117,8 @@ async function createSchedule() {
   try {
     await shiftApi.createSchedule(teamNumericId.value, {
       title: createForm.value.title.trim(),
-      startDate: dayjs(createForm.value.periodStart).tz(userTimezone.value).format('YYYY-MM-DD'),
-      endDate: dayjs(createForm.value.periodEnd).tz(userTimezone.value).format('YYYY-MM-DD'),
+      startDate: toLocalDateString(createForm.value.periodStart),
+      endDate: toLocalDateString(createForm.value.periodEnd),
     })
     notification.success('シフト表を作成しました')
     showCreateDialog.value = false
