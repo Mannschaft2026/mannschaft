@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
+import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import type { FailedEventResponse, FailedEventStatus } from '~/types/shiftBudget'
 
 /**
@@ -27,12 +28,18 @@ const organizationId = computed(() => {
   return scopeStore.current.id
 })
 
+// 入口ガード（CMP-261121-2127）。BE の閲覧系 API と同じく「組織に在籍し BUDGET_VIEW を持つ」利用者だけを通す
+// （組織の ADMIN / DEPUTY_ADMIN というロールでは判定しない）。判定が通るまで API を呼ばず本文も出さない。
+// 組織スコープ以外は対象外で、ページ自身の「組織を選択」案内に任せる。
+const budgetAccess = useShiftBudgetAdminAccess()
 /**
  * 予算の管理操作（BUDGET_ADMIN）を出してよいかの判定。
  * BE は権限が無ければ 403 を返す（その防御は外していない）。ここでは弾かれる操作を
  * そもそも画面に出さないために使う。CMP-260913-1251。
  */
-const { canManageBudget, ensureLoaded: ensureBudgetAdminAccess } = useShiftBudgetAdminAccess()
+const { canManageBudget } = budgetAccess
+const { ready } = useShiftBudgetViewGuard(budgetAccess)
+
 
 const events = ref<FailedEventResponse[]>([])
 const loading = ref(false)
@@ -55,6 +62,8 @@ const resolveConfirmVisible = ref(false)
 const resolveTarget = ref<FailedEventResponse | null>(null)
 
 async function load() {
+  // 入口ガードの判定が通るまで API を呼ばない。
+  if (!ready.value) return
   if (!organizationId.value) {
     events.value = []
     return
@@ -163,20 +172,16 @@ async function confirmResolve() {
 
 watch(organizationId, () => {
   load()
-  ensureBudgetAdminAccess()
 })
 watch(statusFilter, () => {
   page.value = 0
   load()
 })
-onMounted(() => {
-  load()
-  ensureBudgetAdminAccess()
-})
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl">
+  <div v-if="ready" class="mx-auto max-w-7xl">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('shiftBudget.failedEvent.title')" />
       <Select
