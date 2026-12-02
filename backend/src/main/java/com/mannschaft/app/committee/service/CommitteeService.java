@@ -5,6 +5,8 @@ import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.committee.dto.CommitteeCreateRequest;
 import com.mannschaft.app.committee.dto.CommitteeDetailView;
 import com.mannschaft.app.committee.dto.CommitteeLimitedResponse;
+import com.mannschaft.app.committee.dto.CommitteeListItem;
+import com.mannschaft.app.committee.dto.CommitteeSummaryResponse;
 import com.mannschaft.app.committee.dto.CommitteeResponse;
 import com.mannschaft.app.committee.dto.CommitteeStatusTransitionRequest;
 import com.mannschaft.app.committee.dto.CommitteeViewLevel;
@@ -35,6 +37,8 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -125,35 +129,88 @@ public class CommitteeService {
         return committee;
     }
 
+    /** 非 ADMIN が一覧の並び替えに使ってよい項目。隠した項目（状態・期間・目的・説明）では並べさせない。 */
+    private static final Set<String> NON_ADMIN_SORT_PROPERTIES = Set.of("id", "name", "createdAt");
+
     /**
-     * 委員会一覧を取得する。
-     * 認可: 組織メンバーのみ。HIDDEN委員会は委員会メンバーまたはORG_ADMINのみ表示。
+     * 委員会一覧を閲覧段階に応じた表示（全項目 / 縮小）で取得する。
+     * 認可: 組織メンバーのみ。HIDDEN・草案は現役委員（草案は作成者も）または ADMIN のみ。
+     * 管理者判定は 1 回だけ行い、可視集合の絞り込みと表示段階の決定で共有する。
+     *
+     * <p>全項目を見るのは、現役委員（親組織に在籍）・自分が作成した草案の作成者・組織 ADMIN / DEPUTY_ADMIN。
+     * それ以外の行は縮小表示（LIMITED）。</p>
+     *
+     * @throws BusinessException COMMON_001: 非 ADMIN が、隠した項目（状態・期間・目的・説明など）で並び替えようとした
      */
-    public Page<CommitteeEntity> listCommittees(Long organizationId, CommitteeStatus statusFilter,
-                                                 Long currentUserId, Pageable pageable) {
+    public Page<CommitteeListItem> listCommittees(Long organizationId, CommitteeStatus statusFilter,
+                                                   Long currentUserId, Pageable pageable) {
         // 組織メンバーシップ確認
         accessControlService.checkMembership(currentUserId, organizationId, "ORGANIZATION");
 
         boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, organizationId, "ORGANIZATION");
-        Pageable stablePageable = withStableCommitteeSort(pageable);
+        Page<CommitteeEntity> committees =
+                findListedCommittees(organizationId, statusFilter, currentUserId, pageable, isAdmin);
 
-        // ADMIN は従来どおり、委員会への所属を問わず全件表示する。
+        // ロールと人数はページ内の委員会についてまとめて取得する（委員会ごとに問い合わせない）
+        List<Long> ids = committees.getContent().stream().map(CommitteeEntity::getId).toList();
+        Map<Long, CommitteeRole> roles = findActiveRoles(currentUserId, ids);
+        Map<Long, Integer> memberCounts = countActiveMembers(roles.keySet());
+
+        return committees.map(c -> {
+            CommitteeRole myRole = roles.get(c.getId());
+            if (CommitteeViewLevel.resolve(isAdmin, myRole, isOwnDraft(c, currentUserId))
+                    == CommitteeViewLevel.LIMITED) {
+                return (CommitteeListItem) CommitteeLimitedResponse.of(c);
+            }
+            return (CommitteeListItem) CommitteeSummaryResponse.builder()
+                    .id(c.getId())
+                    .name(c.getName())
+                    .status(c.getStatus())
+                    .visibilityToOrg(c.getVisibilityToOrg())
+                    .purposeTag(c.getPurposeTag())
+                    .startDate(c.getStartDate())
+                    .endDate(c.getEndDate())
+                    // 人数は現役委員にだけ見せる（委員でない管理者・作成者の行は null）
+                    .memberCount(myRole != null ? memberCounts.getOrDefault(c.getId(), 0) : null)
+                    .myRole(myRole)
+                    .createdAt(c.getCreatedAt())
+                    .build();
+        });
+    }
+
+    private Page<CommitteeEntity> findListedCommittees(Long organizationId, CommitteeStatus statusFilter,
+                                                        Long currentUserId, Pageable pageable, boolean isAdmin) {
+        // ADMIN は従来どおり、委員会への所属を問わず全件表示し、並び替えも制限しない。
         if (isAdmin) {
+            Pageable stablePageable = withStableCommitteeSort(pageable);
             return statusFilter != null
                     ? committeeRepository.findByOrganizationIdAndStatus(organizationId, statusFilter, stablePageable)
                     : committeeRepository.findByOrganizationId(organizationId, stablePageable);
         }
 
-        // 非ADMINのHIDDEN・草案の可視性はDB内で絞り、ページ内容と総件数を同じ母集団にする。
+        // 非ADMINは、隠した項目（状態・期間・目的・説明）で並び替えて内容を推測できないようにする。
+        validateNonAdminSort(pageable);
+        Pageable stablePageable = withStableCommitteeSort(pageable);
+
+        // 非ADMINのHIDDEN・草案の可視性と status 絞り込み（現役委員・作成者・状態を開示した委員会にだけ効かせる）は
+        // DB内で絞り、ページ内容と総件数を同じ母集団にする。
         return committeeRepository.findVisibleByOrganizationId(
                 organizationId, statusFilter, currentUserId, CommitteeVisibility.HIDDEN, stablePageable);
+    }
+
+    private static void validateNonAdminSort(Pageable pageable) {
+        for (Sort.Order order : pageable.getSort()) {
+            if (!NON_ADMIN_SORT_PROPERTIES.contains(order.getProperty())) {
+                throw new BusinessException(CommonErrorCode.COMMON_001);
+            }
+        }
     }
 
     /**
      * 指定した委員会のうち、ユーザーが現役委員である委員会のロールを 1 クエリでまとめて取得する（一覧の N+1 回避用）。
      * 現役委員でない委員会は結果に含まれない。
      */
-    public Map<Long, CommitteeRole> findActiveRoles(Long userId, Collection<Long> committeeIds) {
+    private Map<Long, CommitteeRole> findActiveRoles(Long userId, Collection<Long> committeeIds) {
         if (committeeIds.isEmpty()) {
             return Map.of();
         }
@@ -166,7 +223,7 @@ public class CommitteeService {
      * 指定した委員会の現役メンバー数を 1 クエリでまとめて取得する（一覧の N+1 回避用）。
      * 現役メンバーがいない委員会は結果に含まれない。
      */
-    public Map<Long, Integer> countActiveMembers(Collection<Long> committeeIds) {
+    private Map<Long, Integer> countActiveMembers(Collection<Long> committeeIds) {
         if (committeeIds.isEmpty()) {
             return Map.of();
         }
@@ -180,6 +237,11 @@ public class CommitteeService {
     private static boolean isDraft(CommitteeEntity committee) {
         return committee.getStatus() == CommitteeStatus.DRAFT
                 || committee.getStatus() == CommitteeStatus.CANCELLED_DRAFT;
+    }
+
+    /** 草案（DRAFT / CANCELLED_DRAFT）で、かつ閲覧者がその作成者か。 */
+    private static boolean isOwnDraft(CommitteeEntity committee, Long userId) {
+        return isDraft(committee) && userId != null && Objects.equals(committee.getCreatedBy(), userId);
     }
 
     private Pageable withStableCommitteeSort(Pageable pageable) {
@@ -196,10 +258,10 @@ public class CommitteeService {
      * 委員会詳細を閲覧段階に応じた表示（全項目 / 縮小）で取得する。
      *
      * <ul>
-     *   <li>HIDDEN・草案（DRAFT / CANCELLED_DRAFT）は、現役委員でも組織 ADMIN / DEPUTY_ADMIN でもない人には
-     *       不在 ID と同じ 404（存在漏洩防止）。</li>
+     *   <li>HIDDEN・草案（DRAFT / CANCELLED_DRAFT）は、現役委員でも組織 ADMIN / DEPUTY_ADMIN でも
+     *       （草案の）作成者でもない人には不在 ID と同じ 404（存在漏洩防止）。</li>
      *   <li>ADMIN 以外は親組織への在籍が必須（在籍しない委員も拒否する）。</li>
-     *   <li>現役委員または ADMIN は全項目＋myRole、それ以外の組織メンバー（退会済み委員を含む）は縮小表示。</li>
+     *   <li>現役委員・ADMIN・自分が作成した草案の作成者は全項目＋myRole、それ以外の組織メンバー（退会済み委員を含む）は縮小表示。</li>
      * </ul>
      */
     public CommitteeDetailView getCommittee(Long committeeId, Long currentUserId) {
@@ -208,8 +270,9 @@ public class CommitteeService {
         CommitteeRole myRole = getCommitteeRole(committeeId, currentUserId);
         boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, committee.getOrganizationId(), "ORGANIZATION");
 
-        // HIDDEN・草案は、現役委員でも ADMIN でもない人には 404
-        boolean privileged = myRole != null || isAdmin;
+        // HIDDEN・草案は、現役委員でも ADMIN でも（草案の）作成者でもない人には 404
+        boolean ownDraft = isOwnDraft(committee, currentUserId);
+        boolean privileged = myRole != null || isAdmin || ownDraft;
         if (!privileged && (CommitteeVisibility.HIDDEN.equals(committee.getVisibilityToOrg()) || isDraft(committee))) {
             throw new BusinessException(CommitteeErrorCode.NOT_FOUND);
         }
@@ -219,10 +282,18 @@ public class CommitteeService {
             accessControlService.checkMembership(currentUserId, committee.getOrganizationId(), "ORGANIZATION");
         }
 
-        if (CommitteeViewLevel.resolve(isAdmin, myRole) == CommitteeViewLevel.LIMITED) {
+        if (CommitteeViewLevel.resolve(isAdmin, myRole, ownDraft) == CommitteeViewLevel.LIMITED) {
             return CommitteeLimitedResponse.of(committee);
         }
         return CommitteeResponse.of(committee).toBuilder().myRole(myRole).build();
+    }
+
+    /**
+     * 委員会の所属組織 ID を返す（コントローラーが、TX の外で親組織への在籍を確認するために使う）。
+     * 存在しない委員会は NOT_FOUND。
+     */
+    public Long getOrganizationId(Long committeeId) {
+        return getCommitteeOrThrow(committeeId).getOrganizationId();
     }
 
     /**

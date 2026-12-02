@@ -30,13 +30,17 @@ public interface CommitteeRepository extends JpaRepository<CommitteeEntity, Long
 
     /**
      * 組織の非管理者に可視な委員会だけを、ページング前に抽出する。
-     * HIDDEN と草案（DRAFT / CANCELLED_DRAFT）は、本人が現役委員のときだけ含める（非委員には存在を見せない）。
-     * 現役本人の所属をEXISTSで照合し、履歴や重複所属があっても委員会行と総件数を増やさない。
+     *
+     * <p>「全項目を見られる行」は、本人が現役委員の委員会、または本人が作成した草案（DRAFT / CANCELLED_DRAFT）。
+     * HIDDEN と草案は、この行にだけ含める（それ以外の人には存在を見せない）。
+     * 現役本人の所属をEXISTSで照合し、履歴や重複所属があっても委員会行と総件数を増やさない。</p>
+     *
+     * <p>status 指定は、全項目を見られる行か、委員会が状態の開示（disclose_status）を選んだ行にだけ効かせる。
+     * それ以外の行は status 指定時に一致扱いにしない（絞り込み結果の有無から、隠した状態を推測させない）。</p>
      */
     @Query(value = """
             SELECT c FROM CommitteeEntity c
             WHERE c.organizationId = :organizationId
-              AND (:status IS NULL OR c.status = :status)
               AND ((c.visibilityToOrg <> :hidden
                     AND c.status NOT IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
                                          com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT))
@@ -45,11 +49,24 @@ public interface CommitteeRepository extends JpaRepository<CommitteeEntity, Long
                   WHERE m.committeeId = c.id
                     AND m.userId = :userId
                     AND m.leftAt IS NULL
-              ))
+              )
+                   OR (c.createdBy = :userId
+                       AND c.status IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
+                                        com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT)))
+              AND (:status IS NULL OR (c.status = :status
+                   AND (c.discloseStatus = true
+                        OR EXISTS (
+                  SELECT m2.id FROM CommitteeMemberEntity m2
+                  WHERE m2.committeeId = c.id
+                    AND m2.userId = :userId
+                    AND m2.leftAt IS NULL
+              )
+                        OR (c.createdBy = :userId
+                            AND c.status IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
+                                             com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT)))))
             """, countQuery = """
             SELECT COUNT(c) FROM CommitteeEntity c
             WHERE c.organizationId = :organizationId
-              AND (:status IS NULL OR c.status = :status)
               AND ((c.visibilityToOrg <> :hidden
                     AND c.status NOT IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
                                          com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT))
@@ -58,7 +75,21 @@ public interface CommitteeRepository extends JpaRepository<CommitteeEntity, Long
                   WHERE m.committeeId = c.id
                     AND m.userId = :userId
                     AND m.leftAt IS NULL
-              ))
+              )
+                   OR (c.createdBy = :userId
+                       AND c.status IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
+                                        com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT)))
+              AND (:status IS NULL OR (c.status = :status
+                   AND (c.discloseStatus = true
+                        OR EXISTS (
+                  SELECT m2.id FROM CommitteeMemberEntity m2
+                  WHERE m2.committeeId = c.id
+                    AND m2.userId = :userId
+                    AND m2.leftAt IS NULL
+              )
+                        OR (c.createdBy = :userId
+                            AND c.status IN (com.mannschaft.app.committee.entity.CommitteeStatus.DRAFT,
+                                             com.mannschaft.app.committee.entity.CommitteeStatus.CANCELLED_DRAFT)))))
             """)
     Page<CommitteeEntity> findVisibleByOrganizationId(
             @Param("organizationId") Long organizationId,

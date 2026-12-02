@@ -2,14 +2,11 @@ package com.mannschaft.app.committee.controller;
 
 import com.mannschaft.app.committee.dto.CommitteeCreateRequest;
 import com.mannschaft.app.committee.dto.CommitteeDetailView;
-import com.mannschaft.app.committee.dto.CommitteeLimitedResponse;
 import com.mannschaft.app.committee.dto.CommitteeListItem;
 import com.mannschaft.app.committee.dto.CommitteeMemberResponse;
 import com.mannschaft.app.committee.dto.CommitteeResponse;
-import com.mannschaft.app.committee.dto.CommitteeSummaryResponse;
 import com.mannschaft.app.committee.dto.CommitteeStatusTransitionRequest;
 import com.mannschaft.app.committee.dto.CommitteeUpdateRequest;
-import com.mannschaft.app.committee.dto.CommitteeViewLevel;
 import com.mannschaft.app.committee.dto.UpdateMemberRoleRequest;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
@@ -72,34 +69,8 @@ public class CommitteeController {
             @RequestParam(required = false) CommitteeStatus status,
             Pageable pageable) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 組織への在籍確認と可視集合の絞り込み（HIDDEN・草案）はサービス側で行う
-        Page<CommitteeEntity> committees = committeeService.listCommittees(orgId, status, currentUserId, pageable);
-        boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, orgId, "ORGANIZATION");
-
-        // ロールと人数はページ内の委員会についてまとめて取得する（委員会ごとに問い合わせない）
-        List<Long> ids = committees.getContent().stream().map(CommitteeEntity::getId).toList();
-        Map<Long, CommitteeRole> roles = committeeService.findActiveRoles(currentUserId, ids);
-        Map<Long, Integer> memberCounts = committeeService.countActiveMembers(roles.keySet());
-
-        Page<CommitteeListItem> response = committees.map(c -> {
-            CommitteeRole myRole = roles.get(c.getId());
-            if (CommitteeViewLevel.resolve(isAdmin, myRole) == CommitteeViewLevel.LIMITED) {
-                return (CommitteeListItem) CommitteeLimitedResponse.of(c);
-            }
-            return (CommitteeListItem) CommitteeSummaryResponse.builder()
-                    .id(c.getId())
-                    .name(c.getName())
-                    .status(c.getStatus())
-                    .visibilityToOrg(c.getVisibilityToOrg())
-                    .purposeTag(c.getPurposeTag())
-                    .startDate(c.getStartDate())
-                    .endDate(c.getEndDate())
-                    // 人数は現役委員にだけ見せる（委員でない管理者の行は null）
-                    .memberCount(myRole != null ? memberCounts.getOrDefault(c.getId(), 0) : null)
-                    .myRole(myRole)
-                    .createdAt(c.getCreatedAt())
-                    .build();
-        });
+        // 組織への在籍確認・管理者判定（1回）・可視集合の絞り込み・表示段階の決定はサービス側で行う
+        Page<CommitteeListItem> response = committeeService.listCommittees(orgId, status, currentUserId, pageable);
 
         return ApiResponse.of(response);
     }
@@ -144,6 +115,7 @@ public class CommitteeController {
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeUpdateRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        requireParentOrgMembership(committeeId, currentUserId);
         CommitteeEntity committee = committeeService.updateCommittee(committeeId, request, currentUserId);
 
         CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
@@ -163,6 +135,7 @@ public class CommitteeController {
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeStatusTransitionRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        requireParentOrgMembership(committeeId, currentUserId);
         CommitteeEntity committee = committeeService.transitionStatus(committeeId, request, currentUserId);
 
         CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
@@ -232,6 +205,15 @@ public class CommitteeController {
         committeeService.leaveCommittee(committeeId, currentUserId);
 
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 書込みの前に、親組織に在籍していることを確認する（TX の外）。
+     * 組織を離れた委員長・副委員長に、書込みも全項目の応答も許さない（詳細・一覧の閲覧と同じ規則）。
+     */
+    private void requireParentOrgMembership(Long committeeId, Long currentUserId) {
+        Long organizationId = committeeService.getOrganizationId(committeeId);
+        accessControlService.checkMembership(currentUserId, organizationId, "ORGANIZATION");
     }
 
     /**

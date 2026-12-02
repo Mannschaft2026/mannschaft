@@ -26,6 +26,21 @@ public enum CommitteeViewLevel {
      * @param activeRole 現役委員としてのロール。現役委員でなければ null
      */
     public static CommitteeViewLevel resolve(boolean isAdmin, CommitteeRole activeRole) {
-        return isAdmin || activeRole != null ? FULL : LIMITED;
+        return resolve(isAdmin, activeRole, false);
+    }
+
+    /**
+     * 閲覧段階を決める（作成者本人の草案を含む版）。
+     *
+     * <p>組織 ADMIN / DEPUTY_ADMIN、現役委員、または<strong>自分が作成した草案</strong>の作成者は全項目、
+     * それ以外は縮小表示。作成者は初期委員長とは限らないため、草案の段階で本人が自分の委員会を見失わないよう
+     * 作成者本人を許可する。呼び出し側が親組織への在籍を確認済みであること。</p>
+     *
+     * @param isAdmin      組織 ADMIN / DEPUTY_ADMIN か
+     * @param activeRole   現役委員としてのロール。現役委員でなければ null
+     * @param isOwnDraft   この委員会が草案（DRAFT / CANCELLED_DRAFT）で、閲覧者がその作成者か
+     */
+    public static CommitteeViewLevel resolve(boolean isAdmin, CommitteeRole activeRole, boolean isOwnDraft) {
+        return isAdmin || activeRole != null || isOwnDraft ? FULL : LIMITED;
     }
 }

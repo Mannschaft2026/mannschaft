@@ -22,7 +22,7 @@ import java.time.LocalDateTime;
  */
 @Getter
 @Builder(toBuilder = true)
-public final class CommitteeResponse implements CommitteeDetailView, CommitteeListItem {
+public final class CommitteeResponse implements CommitteeDetailView {
 
     private Long id;
     private Long organizationId;

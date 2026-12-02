@@ -8,7 +8,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 @Schema(oneOf = {CommitteeSummaryResponse.class, CommitteeLimitedResponse.class})
 public sealed interface CommitteeListItem
-        permits CommitteeSummaryResponse, CommitteeResponse, CommitteeLimitedResponse {
+        permits CommitteeSummaryResponse, CommitteeLimitedResponse {
 
     /** 表示段階（FULL / LIMITED）。 */
     String getViewLevel();
