@@ -10,12 +10,19 @@ import type { TimelinePostResponse } from '~/types/timeline'
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 120000 })
 
-const post = (content: string, scope: Record<string, unknown> = { scopeType: 'TEAM', scopeId: '7', slug: 'tigers', name: 'タイガース' }) => ({
+const SHARE = {
+  id: 's1', teamId: 7, templateName: '週次報告', recordedOn: '2026-11-20',
+  author: { userId: 3, displayName: '山田' },
+  fields: [{ fieldKey: 'f1', label: '時間', displayValue: '30 分', value: '30', type: 'NUMBER' }],
+}
+
+const post = (content: string, scope: Record<string, unknown> = { scopeType: 'TEAM', scopeId: '7', slug: 'tigers', name: 'タイガース' }, effort = true) => ({
   id: 100,
   scope,
   author: { userId: 3, socialProfileId: null, postedAsType: null, postedAsId: null },
   user: { id: 3, displayName: '山田', avatarUrl: null },
   content: { content, isPinned: false },
+  ...(effort ? { sourceType: 'PERSONAL_EFFORT_SHARE', effortShare: SHARE } : {}),
   stats: { replyCount: 0, repostCount: 0 },
   mitayo: false,
   mitayoCount: 0,
@@ -50,7 +57,22 @@ describe('努力由来のタイムラインカード', () => {
   })
 
   it('通常の投稿は従来どおりの操作を出す（非劣化）', async () => {
-    const w = await mountSuspended(TimelinePostCard, { props: { post: post('こんにちは'), canPin: true }, route: '/teams/tigers/timeline' })
+    const w = await mountSuspended(TimelinePostCard, { props: { post: post('こんにちは', undefined, false), canPin: true }, route: '/teams/tigers/timeline' })
+    await flushPromises()
+    expect(w.find('[data-testid="timeline-effort-card"]').exists()).toBe(false)
+    expect(w.find('[data-testid="team-timeline-reply-btn"]').exists()).toBe(true)
+  })
+
+  it('sourceType・effortShare の値だけを表示する（本文は表示しない）', async () => {
+    const w = await mountSuspended(TimelinePostCard, { props: { post: post('effort.share') }, route: '/teams/tigers/timeline' })
+    await flushPromises()
+    expect(w.find('[data-testid="timeline-effort-meta"]').text()).toContain('週次報告')
+    expect(w.find('[data-testid="timeline-effort-fields"]').text()).toContain('30 分')
+    expect(w.text()).not.toContain('effort.share')
+  })
+
+  it('本文を effort.share にしただけの通常の投稿は努力カードにならない（偽装不可）', async () => {
+    const w = await mountSuspended(TimelinePostCard, { props: { post: post('effort.share', undefined, false) }, route: '/teams/tigers/timeline' })
     await flushPromises()
     expect(w.find('[data-testid="timeline-effort-card"]').exists()).toBe(false)
     expect(w.find('[data-testid="team-timeline-reply-btn"]').exists()).toBe(true)

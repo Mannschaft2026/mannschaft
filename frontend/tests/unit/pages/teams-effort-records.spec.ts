@@ -23,7 +23,7 @@ const m = await vi.hoisted(async () => {
   isAdminOrDeputy: ref(false),
   }
 })
-mockNuxtImport('useEffortTeamId', () => () => ({ resolveTeamId: m.resolveTeamId }))
+mockNuxtImport('useActivityScopeId', () => () => ({ resolveScopeId: (type: string, slug: string) => m.resolveTeamId(slug, type) }))
 mockNuxtImport('useEffortShareApi', () => () => ({
   listTeamRecords: m.listTeamRecords,
   getTeamRecord: m.getTeamRecord,
@@ -61,7 +61,7 @@ describe('/teams/{slug}/effort-records', () => {
 
   it('所属者には共有カードを表示し、反応・コメントなどの操作列は出さない', async () => {
     const w = await mountPage()
-    expect(m.resolveTeamId).toHaveBeenCalledWith('tigers')
+    expect(m.resolveTeamId).toHaveBeenCalledWith('tigers', 'TEAM')
     expect(m.listTeamRecords).toHaveBeenCalledWith(7, expect.objectContaining({ limit: 20 }))
     const card = w.find('[data-testid="effort-team-card-s1"]')
     expect(card.text()).toContain('山田')

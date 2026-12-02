@@ -5,14 +5,15 @@ import type {
 import type { EffortSnapshotField } from '~/utils/effortFields'
 import { getApiErrorCode, getLoadErrorHttpStatus } from '~/utils/loadError'
 
-/** 努力由来のタイムライン投稿の本文に BE が入れる固定の識別子（TimelineEffortSourceService#EFFORT_POST_CONTENT）。 */
-export const EFFORT_POST_CONTENT = 'effort.share'
-
 /** 60 秒を超えて PENDING のままなら明示再試行できる（API 契約 §4.1）。 */
 export const EFFORT_PENDING_RETRY_AFTER_MS = 60_000
 
-export function isEffortTimelinePost(post: { content?: { content?: string | null } | null } | null | undefined): boolean {
-  return post?.content?.content === EFFORT_POST_CONTENT
+/**
+ * 努力由来のタイムライン投稿か。BE が対応表（timeline_effort_sources）の有無だけで付ける `sourceType` で判定する
+ * （API 契約 §4.2）。本文は見ない（通常の投稿に同じ文字列を書いても努力カードにならない＝偽装できない）。
+ */
+export function isEffortTimelinePost(post: { sourceType?: string | null } | null | undefined): boolean {
+  return post?.sourceType === 'PERSONAL_EFFORT_SHARE'
 }
 
 export interface EffortShareLike {

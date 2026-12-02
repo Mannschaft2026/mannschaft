@@ -96,9 +96,10 @@ describe('effortShareErrorKey（E06・E16: EFFORT_003 は取消への誘導）',
 })
 
 describe('isEffortTimelinePost（E06・E12）', () => {
-  it('固定の識別子の本文だけが努力由来', () => {
-    expect(isEffortTimelinePost({ content: { content: 'effort.share' } })).toBe(true)
-    expect(isEffortTimelinePost({ content: { content: 'こんにちは' } })).toBe(false)
+  it('sourceType だけで判定し、本文は見ない', () => {
+    expect(isEffortTimelinePost({ sourceType: 'PERSONAL_EFFORT_SHARE' })).toBe(true)
+    expect(isEffortTimelinePost({ sourceType: null })).toBe(false)
+    expect(isEffortTimelinePost({ content: { content: 'effort.share' } } as never)).toBe(false)
     expect(isEffortTimelinePost(null)).toBe(false)
   })
 })
