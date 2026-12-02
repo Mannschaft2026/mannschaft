@@ -44,6 +44,7 @@ class MembershipBatchQueryServiceSysAdminBypassRemovalTest {
     @Mock private ScopeAncestorResolver scopeAncestorResolver;
     @Mock private OrganizationRepository organizationRepository;
     @Mock private MembershipRepository membershipRepository;
+    @Mock private com.mannschaft.app.common.MembersOnlyTeamQuery membersOnlyTeamQuery;
     @InjectMocks private MembershipBatchQueryService service;
 
     private static final long SYSADMIN = 900L;

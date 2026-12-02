@@ -69,7 +69,6 @@ export function useRecruitmentApi() {
     getPenaltySetting: matching.getPenaltySetting,
     upsertPenaltySetting: matching.upsertPenaltySetting,
     getScopePenalties: matching.getScopePenalties,
-    liftPenalty: matching.liftPenalty,
     getMyPenalties: matching.getMyPenalties,
     // ----- F03.11.1 キャンセル料の免除 (useRecruitmentCancellationFee) -----
     listCancellationRecords: cancellationFee.listCancellationRecords,

@@ -15,6 +15,10 @@ public interface PeriodAttendanceRecordRepository extends JpaRepository<PeriodAt
     List<PeriodAttendanceRecordEntity> findByTeamIdAndAttendanceDateAndPeriodNumber(
             Long teamId, LocalDate attendanceDate, Integer periodNumber);
 
+    /** 開始候補のページに含まれる生徒の指定時限記録を一括取得する。 */
+    List<PeriodAttendanceRecordEntity> findByTeamIdAndAttendanceDateAndPeriodNumberAndStudentUserIdIn(
+            Long teamId, LocalDate attendanceDate, Integer periodNumber, java.util.Collection<Long> studentUserIds);
+
     /** 生徒の特定日の全時限出欠を取得する（タイムライン表示用）。 */
     List<PeriodAttendanceRecordEntity> findByStudentUserIdAndAttendanceDateOrderByPeriodNumberAsc(
             Long studentUserId, LocalDate attendanceDate);

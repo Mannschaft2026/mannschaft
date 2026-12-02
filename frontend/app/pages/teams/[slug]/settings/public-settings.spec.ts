@@ -24,6 +24,12 @@ const state = vi.hoisted(() => ({
   handleApiError: vi.fn(),
 }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'private-scope' } }))
+// happy-dom 環境は Nuxt アプリが無いので、useScopeNotFound が使う useState をキー単位の ref で代替する
+const nuxtStates = vi.hoisted(() => new Map<string, unknown>())
+mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
+  if (!nuxtStates.has(key)) nuxtStates.set(key, ref(init?.()))
+  return nuxtStates.get(key)
+})
 mockNuxtImport('usePublicApi', () => () => state)
 // 通常は模造。realRole を入れたテストだけ本物の useRoleAccess（useApi の応答から roleName を解決）を通す。
 mockNuxtImport('useApi', () => () => async () => ({ data: { roleName: state.realRole, permissions: [] } }))

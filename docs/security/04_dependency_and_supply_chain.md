@@ -108,7 +108,7 @@ updates:
 
 ### 4.3. picomatch の期限付き個別例外（2026-11-18）と、撤去済みの node-forge / braces 例外
 
-現状（2026-11-18〜）: **GHSA-fc5q-39xc-vjpf（picomatch <=4.0.7、extglob の ReDoS、CVSS 7.5）の1件のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2026-12-02T00:00:00Z に失効。2026-12-01 UTC 末日まで有効）に除外している。理由: `first_patched_version` が無く、npm の最新も 4.0.7 のため、更新・overrides では解消できない。picomatch はビルド時のファイル探索（tinyglobby / unplugin / vite / nuxt 等）にだけ使われ、本番で利用者入力の glob を受けない。`@dxup/nuxt` 等の high はすべてこの1件が伝播したもの。除外は GHSA 単位で、別の high/critical advisory が1つでも混ざれば従来どおり拒否する。修正版が出たら更新して本例外を撤去する（追跡: CMP-261118-0628）。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。
+現状（2026-12-02〜）: **tar の high 6 件（GHSA-mhqm-9wj8-w7r4 / jmj2-9c5q-vw73 / hqgx-p3r3-2cfg / gvrf-jx37-rjv5 / 4pf9-5fpx-xmr6 / 3wwj-8j6r-q339、いずれも symlink 展開時のパス脱出、範囲 <8.0.0 系）のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2026-12-16T00:00:00Z に失効。2026-12-15 UTC 末日まで有効）に除外している。マスター承認 2026-12-02、追跡 CMP-261202-1157。理由: 修正版は tar 8.x のみで、`@mapbox/node-pre-gyp` の宣言範囲 `^7.4.0` の外にあり、overrides で 8.x へ上げると宣言範囲を破る。経路は nuxt → @nuxt/nitro-server → nitropack → @vercel/nft → @mapbox/node-pre-gyp → tar のビルド時のみの依存で、実行時には読み込まれない。上流（@vercel/nft / node-pre-gyp）が tar 8.x に対応したら更新して本例外を撤去する。除外は GHSA 単位で、別の high/critical advisory が混ざれば従来どおり拒否する。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。（旧例外の picomatch GHSA-fc5q-39xc-vjpf は 2026-12-02 に失効し、現在は audit に出ないため撤去した。）
 
 （以下は撤去済みの旧例外の記録）
 旧状態: 監査例外の仕組み（`EXEMPTIONS` 表）は畳んだ。個別除外は **ゼロ** で、`npm audit` の high/critical は **無条件で CI を落とす**。除外を再導入する場合は GHSA 単位・期限付き・到達経路限定で定義し、本書に理由を残すこと。`--audit-level` の緩和は引き続き禁止。

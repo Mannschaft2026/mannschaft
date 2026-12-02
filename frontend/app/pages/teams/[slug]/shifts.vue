@@ -64,15 +64,10 @@ async function resolveTeamNumericId() {
     teamLoading.value = false
   }
 }
-const { isAdmin, isAdminOrDeputy, isMember, roleName, loadPermissions } = useRoleAccess('team', teamSlug)
-// シフトボードは当該チームの ADMIN / DEPUTY_ADMIN 限定。
-// 判定手段は board.vue（`shifts/[scheduleId]/board.vue` の isScopeAdmin）に合わせる。
-//
-// 【実ロールの等値比較】(CMP-260909-1509)
-// 実効ロールは対象チームの実ロールのみで、運営ロールは返らない（運営専用アカウントはテナントに所属しない。
-// docs/security/03_role_authority_model.md §3.5・§3.6）。包含判定ではなく ADMIN / DEPUTY_ADMIN の等値比較で
-// 「シフトボード」ボタンを出す。UI の出し分けは認可の代替ではなく、BE の認可は独立している。
-const isScopeAdmin = computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN')
+// CMP-261125-2114: シフトの管理操作・閲覧の出し分けは useShiftPermission に集約する。
+// 管理操作（作成・公開・ポジション管理・ボード等）は、チーム ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
+// SYSTEM_ADMIN は特別扱いしない（BE の ShiftManageAccessGate と同じ）。UI の出し分けは認可の代替ではない。
+const { canManageShift, isScopeAdmin, isMember, isDeputyWithoutManage, loadPermissions } = useShiftPermission(teamSlug, { autoLoad: false })
 const { userTimezone } = useDatetime()
 
 const activeTab = ref(0)
@@ -163,11 +158,16 @@ onMounted(() => {
       <template v-else-if="teamNumericId !== null">
         <PageHeader title="シフト管理" class="mb-4" />
 
+        <!-- 権限の変更を管理者へ告知し、MANAGE_SHIFTS 無しの副管理者には操作できない理由を示す -->
+        <ShiftManageNotice v-if="isScopeAdmin" variant="admin" :team-slug="teamSlug" />
+        <ShiftManageNotice v-else-if="isDeputyWithoutManage" variant="deputy" />
+
         <Tabs v-model:value="activeTab">
           <TabList>
             <Tab :value="0">シフト表</Tab>
             <Tab :value="1">シフト交換</Tab>
-            <Tab :value="2">ポジション管理</Tab>
+            <!-- ポジション管理は管理操作の権限（ADMIN / MANAGE_SHIFTS 付き DEPUTY）だけ。パネルと同じ条件でタブも出す -->
+            <Tab v-if="canManageShift" :value="2">ポジション管理</Tab>
           </TabList>
           <TabPanels>
             <TabPanel :value="0">
@@ -175,8 +175,8 @@ onMounted(() => {
                 ref="scheduleList"
                 :team-id="teamNumericId"
                 :team-slug="teamSlug"
-                :can-manage="isAdminOrDeputy"
-                :can-manage-board="isScopeAdmin"
+                :can-manage="canManageShift"
+                :can-manage-board="canManageShift"
                 :can-request-change="isMember"
                 @select="onScheduleSelect"
                 @create="showCreateDialog = true"
@@ -197,13 +197,13 @@ onMounted(() => {
               <ShiftSwapList
                 v-if="teamNumericId !== null"
                 :team-id="teamNumericId"
-                :can-manage="isAdminOrDeputy"
+                :can-manage="canManageShift"
               />
               <div v-else>
                 <Skeleton v-for="i in 3" :key="i" height="3rem" class="mb-2" />
               </div>
             </TabPanel>
-            <TabPanel v-if="isAdmin" :value="2">
+            <TabPanel v-if="canManageShift" :value="2">
               <ShiftPositionManager :team-id="teamNumericId" />
             </TabPanel>
           </TabPanels>

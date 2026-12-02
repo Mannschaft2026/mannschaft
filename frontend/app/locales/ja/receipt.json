@@ -25,7 +25,7 @@
       "action": {
         "approve": "承認",
         "void": "無効化",
-        "reissue": "再発行",
+        "reissue": "再発行プレビュー",
         "pdf": "PDF",
         "sendEmail": "メール送信"
       },
@@ -44,7 +44,22 @@
         "voidTitle": "領収書を無効化",
         "voidReason": "無効化の理由",
         "voidReasonPlaceholder": "例: 金額誤りのため",
-        "voidSubmit": "無効化する"
+        "voidSubmit": "無効化する",
+        "reissuePreviewTitle": "再発行プレビュー",
+        "close": "閉じる"
+      },
+      "preview": {
+        "sourceReceiptNumber": "元の領収書番号",
+        "receiptNumber": "仮の領収書番号",
+        "recipient": "宛名",
+        "issuer": "発行者",
+        "paymentDate": "支払日",
+        "description": "但し書き",
+        "amount": "金額（税込）",
+        "taxRate": "税率",
+        "taxAmount": "消費税額",
+        "amountExclTax": "税抜金額",
+        "notice": "これは再発行前の確認用プレビューです。発行、送信、採番は行いません。"
       },
       "toast": {
         "loadFailed": "領収書一覧の取得に失敗しました",
@@ -54,7 +69,7 @@
         "voidFailed": "無効化に失敗しました",
         "reissued": "再発行しました",
         "reissueFailed": "再発行に失敗しました",
-        "pdfDownloaded": "PDFをダウンロードしました",
+        "pdfDownloaded": "PDFの保存を開始しました",
         "pdfDownloadFailed": "PDFダウンロードに失敗しました",
         "emailSent": "メールを送信しました",
         "emailSendFailed": "メール送信に失敗しました",
