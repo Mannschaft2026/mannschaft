@@ -1,8 +1,6 @@
 package com.mannschaft.app.shift.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,8 +14,6 @@ import org.mockito.quality.Strictness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,7 +22,7 @@ import static org.mockito.Mockito.verify;
  * 戦役 Z-C 第1陣（試練・CMP-261127-1709）: {@link ShiftAutoAssignFacade#requireRunAdminConcealed} の
  * SYSTEM_ADMIN 直書き素通し（自動割当 run の詳細・目視確認）を除去する受け入れテスト。
  *
- * <p>分類表の A 行（requireRunAdminConcealed:141）に対応する。run の詳細（割当結果＝誰がどの枠に入ったか）は、
+ * <p>分類表の A 行（requireRunAdminConcealed:141）に対応する（main の CMP-261125-2114 追従後は ShiftManageAccessGate.canManage へ集約済み）。run の詳細（割当結果＝誰がどの枠に入ったか）は、
  * 所属の無い運営アカウントに部外者と同じ不在の 404 SHIFT_024 になる。目視確認（書込）も同じ。
  * IT 側は ShiftDeletedParentConcealmentContractIT の「運営アカウント単独で run の詳細が 200」を 404 へ反転する
  * （反転一覧 flip_inventory.tsv）。</p>
@@ -37,8 +33,7 @@ import static org.mockito.Mockito.verify;
 class ShiftAutoAssignFacadeZc1DirectBypassRemovalTest {
 
     @Mock private ShiftAutoAssignService autoAssignService;
-    @Mock private ScopeConcealingAccessGate accessGate;
-    @Mock private AccessControlService accessControlService;
+    @Mock private ShiftManageAccessGate manageGate;
 
     private ShiftAutoAssignFacade facade;
 
@@ -50,12 +45,11 @@ class ShiftAutoAssignFacadeZc1DirectBypassRemovalTest {
 
     @BeforeEach
     void setUp() {
-        facade = new ShiftAutoAssignFacade(autoAssignService, accessGate, accessControlService);
+        facade = new ShiftAutoAssignFacade(autoAssignService, manageGate);
         given(autoAssignService.resolveRunTeamId(RUN_ID, null)).willReturn(TEAM_ID);
-        given(accessControlService.isSystemAdmin(PLATFORM)).willReturn(true);
-        given(accessControlService.isSystemAdmin(OUTSIDER)).willReturn(false);
-        given(accessControlService.isSystemAdmin(TEAM_ADMIN)).willReturn(false);
-        given(accessControlService.isAdminOrAbove(any(), anyLong(), anyString()))
+        // 管理権限の判定は ShiftManageAccessGate.canManage（CMP-261125-2114）。SYSTEM_ADMIN は特別扱いされず、
+        // チームロールの無い運営アカウントは canManage が偽になる（main 追従で判定の入口がここへ集約された）。
+        given(manageGate.canManage(any(), any()))
                 .willAnswer(inv -> TEAM_ADMIN.equals(inv.getArgument(0)));
     }
 

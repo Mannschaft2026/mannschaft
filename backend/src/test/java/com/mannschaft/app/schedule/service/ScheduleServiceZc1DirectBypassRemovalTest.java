@@ -71,6 +71,8 @@ class ScheduleServiceZc1DirectBypassRemovalTest {
     @Mock private TeamOrgMembershipRepository teamOrgMembershipRepository;
     @Mock private ScheduleTargetService scheduleTargetService;
     @Mock private AccessControlService accessControlService;
+    /** 出欠閲覧の所属判定（main の CMP-261124-0159 で ScopeContentAccessGate へ移った）。所属の無い者は 403 COMMON_002。 */
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
     @InjectMocks private ScheduleService scheduleService;
 
@@ -95,6 +97,8 @@ class ScheduleServiceZc1DirectBypassRemovalTest {
         for (Long nonMember : new Long[] {PLATFORM, OUTSIDER}) {
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkMembership(eq(nonMember), anyLong(), anyString());
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(scopeContentAccessGate).checkScopeContentAccess(eq(nonMember), anyLong(), anyString());
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(eq(nonMember), anyLong(), anyString());
         }
