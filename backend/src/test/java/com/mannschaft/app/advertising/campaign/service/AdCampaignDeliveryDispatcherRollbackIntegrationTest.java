@@ -33,6 +33,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
@@ -52,6 +54,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -257,6 +260,39 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
         assertFrequencyCounters(deniedUserId, weekStart, "1");
         verify(announcementTripwire, Mockito.times(1))
                 .deliver(Mockito.any(), Mockito.any(), Mockito.eq(deniedUserId));
+    }
+
+    @Test
+    @DisplayName("D3: BANNER予約確定後に親TXがcommit失敗しても予約・claim・FreqCapを部分確定し重複させない")
+    void D3_BANNER予約確定後の親TXcommit失敗は部分確定を保持する() {
+        LocalDate weekStart = frequencyCapService.currentWeekStart(TOKYO);
+        frequencyCapConfig.setWeeklyPerAdvertiser(2);
+        deniedPreference.setAcceptBannerAds(true);
+        preferenceRepository.saveAndFlush(deniedPreference);
+        channelRepository.saveAndFlush(AdMessagingCampaignChannel.builder()
+                .campaignId(campaign.getId()).channelType(AdChannelType.ANNOUNCEMENT).locale("ja")
+                .bodyMarkdown("D3 outer transaction failure tripwire").build());
+        Mockito.doAnswer(invocation -> {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void beforeCommit(boolean readOnly) {
+                    throw new IllegalStateException("D3 outer transaction commit failure");
+                }
+            });
+            return null;
+        }).when(announcementTripwire).deliver(Mockito.any(), Mockito.any(), Mockito.eq(deniedUserId));
+
+        // BANNER は内側 REQUIRES_NEW で確定済み。親 TX の失敗で claim/FreqCap を返すと同週二重配信になる。
+        assertThatThrownBy(() -> dispatcher.deliverForUser(campaign, deniedUserId))
+                .isInstanceOf(RuntimeException.class);
+        assertClaimPresent(deniedUserId, weekStart);
+        assertFrequencyCounters(deniedUserId, weekStart, "1");
+        assertThat(countBannerDeliveries(deniedUserId)).isEqualTo(1);
+
+        assertThat(dispatcher.deliverForUser(campaign, deniedUserId))
+                .isEqualTo(AdDeliveryOutcome.SKIPPED_ALREADY_CLAIMED);
+        assertFrequencyCounters(deniedUserId, weekStart, "1");
+        assertThat(countBannerDeliveries(deniedUserId)).isEqualTo(1);
     }
 
     @Test
