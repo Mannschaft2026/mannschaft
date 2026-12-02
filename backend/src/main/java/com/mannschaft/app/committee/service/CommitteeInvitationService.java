@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -164,8 +165,15 @@ public class CommitteeInvitationService {
         CommitteeInvitationEntity invitation = committeeInvitationRepository.findById(invitationId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_NOT_FOUND));
 
-        // 認可（招集者本人 または 当該招集状が属する委員会の CHAIR。立てない利用者は招集状不在と同じ 404）は、
-        // 状態判定より前に Controller が tx の外で通している（CMP-261125-2349 X5/X6）。
+        // 不可視の 404（招集状不在と同じ応答）は、状態判定より前に Controller が tx の外で通している
+        // （CMP-261125-2349 X5/X6）。ここでは委員会ドメインだけで、招集者本人かつ現役委員、または CHAIR を再判定する
+        // （多層防御。組織の在籍・ロールは読まない＝D-3T に新規違反を出さない）。
+        boolean inviterAndMember = Objects.equals(invitation.getInvitedBy(), currentUserId)
+                && committeeMemberRepository
+                .findByCommitteeIdAndUserIdAndLeftAtIsNull(invitation.getCommitteeId(), currentUserId).isPresent();
+        if (!inviterAndMember) {
+            committeeAccessGuard.requireCommitteeRole(invitation.getCommitteeId(), currentUserId, CommitteeRole.CHAIR);
+        }
 
         // 未解決チェック
         if (invitation.getResolvedAt() != null) {

@@ -134,7 +134,7 @@ public class CommitteeAccessGuard {
      * 招集状の取り下げ権限（招集者本人 または 当該招集状が属する委員会の CHAIR）を保証する。
      *
      * <p>判定に用いる委員会は<b>招集状エンティティ由来</b>である。招集状 ID は連番のため、委員会に見えない利用者・
-     * 委員会の非メンバーへ 403 を返すと実在を列挙できる。招集者本人の経路を除き、書込の入口
+     * 委員会の非メンバーへ 403 を返すと実在を列挙できる。招集者本人も例外とせず、書込の入口
      * （親組織 ADMIN、または親組織に在籍する委員会の現役メンバー）に立てない利用者には招集状不在と同じ
      * {@code INVITATION_NOT_FOUND}（404）を返す（CMP-261125-2349 X6）。</p>
      *
@@ -146,15 +146,14 @@ public class CommitteeAccessGuard {
     public void requireInvitationCanceller(Long invitationId, Long userId) {
         CommitteeInvitationEntity invitation = committeeInvitationRepository.findById(invitationId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_NOT_FOUND));
-        if (Objects.equals(invitation.getInvitedBy(), userId)) {
-            return;
-        }
         CommitteeEntity committee = findCommittee(invitation.getCommitteeId(), CommitteeErrorCode.INVITATION_NOT_FOUND);
         Viewer viewer = resolveViewer(committee, userId);
         if (!isWriteEntrant(viewer)) {
             throw new BusinessException(CommitteeErrorCode.INVITATION_NOT_FOUND);
         }
-        if (viewer.myRole() != CommitteeRole.CHAIR) {
+        // 招集者本人も、親組織在籍・委員会可視・現役委員の関門を通ったうえで許す（組織を離れた招集者は 404）。
+        boolean inviterAndMember = viewer.myRole() != null && Objects.equals(invitation.getInvitedBy(), userId);
+        if (!inviterAndMember && viewer.myRole() != CommitteeRole.CHAIR) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
