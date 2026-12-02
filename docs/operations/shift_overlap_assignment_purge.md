@@ -179,9 +179,19 @@ curl -H "Authorization: Bearer <SYSTEM_ADMIN のトークン>" \
 
 - 実行日は JST で決まる（`slot_date >= 実行日（JST）` が未来日）。日付が変わる 0 時前後の実行は避ける。
 - 二重に押した場合: ShedLock（`shift_overlap_assignment_purge_once`）で同時には 1 つしか走らない（管理画面は 409 を返す）。終わった後に押し直しても、記録表の `UNIQUE(slot_id, user_id)` により同じ組を二度処理しない（冪等）。
-- シフト表ごとに独立したトランザクションでコミットする（親スケジュールを `FOR UPDATE` → 枠を `FOR SHARE`。実行時の割当操作と同じ順序なので、新しいデッドロックは生まない）。途中で止まったら、もう一度起動すれば続きから進む。
-- 予算消化・ToDo の後始末は、枠のトランザクションがコミットされた後に行う。途中で止まった組は `aftermath_completed_at IS NULL` で残り、次の起動で続きから処理する。
-- ログ: `[ShiftOverlapPurge]` で始まる行（シフト表ごとの件数、完了時の合計）。
+- シフト表ごとに独立したトランザクションでコミットする（親スケジュールを `FOR UPDATE` → 枠を `FOR SHARE`。実行時の割当操作と同じ順序なので、新しいデッドロックは生まない）。
+- **1 つのシフト表で例外が出ても、他のシフト表は処理を続ける**。失敗したシフト表はトランザクションがロールバックされ、記録表にも行が残らない（次の起動で最初からやり直す）。
+- 予算消化・ToDo の後始末は、枠のトランザクションがコミットされた後に、**シフト表の処理が途中で失敗しても必ず**行う（`finally`）。後始末で予算消化か ToDo の取消に失敗した組は、`aftermath_completed_at` を埋めずに `NULL` のまま残し、次の起動で再試行する（取消は冪等なので、成功していた側を二重に減算しない）。
+- **部分失敗があると、バッチは FAILED で終わる**。成功した分はコミット済み。`batch_job_logs.error_message` に「失敗したシフト表の件数と ID」「後始末が未了の組の数」が残る。原因（`[ShiftOverlapPurge]` の ERROR ログ）を直してからもう一度起動すれば、失敗した分だけをやり直す（冪等）。
+
+```sql
+-- 直近の実行結果（FAILED なら error_message に失敗したシフト表の ID と後始末未了の件数）
+SELECT id, status, processed_count, error_message, started_at, finished_at
+FROM batch_job_logs WHERE job_name = 'shift-overlap-assignment-purge-once' ORDER BY id DESC LIMIT 5;
+```
+
+- ログ: `[ShiftOverlapPurge]` で始まる行（シフト表ごとの件数、完了時の合計、失敗したシフト表、後始末が未了の組）。
+- **このバッチが何度失敗しても、予算消化・ToDo の取りこぼしは最終的に収束する**。毎日 03:30（JST）の整合バッチ `shift-budget-consumption-reconcile`（`ShiftBudgetConsumptionReconcileBatchService`）が、「割当 JSON にいない人に残った PLANNED 消化」と「担当していない人の、枠に紐づいた OPEN / IN_PROGRESS の個人 ToDo」を、状態だけを見て Service 経由で取り消す（実行時の割当解除で後始末のリスナーが落ちた・イベントが捨てられた場合も同じ受け皿で拾う）。ただし記録表の `aftermath_completed_at` を埋めるのは本バッチだけなので、記録表を完了にするには本バッチを再実行する。
 
 ---
 
@@ -222,7 +232,7 @@ FROM shift_overlap_assignment_purges
 GROUP BY action, recorded_only_reason;
 ```
 
-- `aftermath_pending` が 0 であること（0 でなければ 4 章をもう一度実行する）。
+- `aftermath_pending` が 0 であること（0 でなければ、ERROR ログの原因を確かめてから 4 章をもう一度実行する。未了の組だけが再試行される）。
 - 予算の後始末は組織の F08.7 フラグが OFF なら取り消さない（実行時の解除と同じ）。PLANNED の残りは次で確かめる。
 
 ```sql
@@ -231,6 +241,38 @@ FROM shift_overlap_assignment_purges p
 JOIN shift_budget_consumptions c ON c.slot_id = p.slot_id AND c.user_id = p.user_id
  AND c.status = 'PLANNED' AND c.deleted_at IS NULL
 WHERE p.action = 'PURGED';   -- 0 件が期待値。残れば組織のフラグとログ（F08.7 割当解除の予算消化取消に失敗）を確認
+```
+
+#### 取りこぼしの検出（記録表に依らない。実行時の割当解除の分も含む）
+
+割当 JSON にいない人に残った PLANNED 消化と、担当していない人の未完了の個人 ToDo を数える。整合バッチ（4 章末尾）が拾う条件と同じ。整合バッチの実行後（翌朝）に 0 件であること。残り続ける場合は、計上先の組織が F08.7 を明示的に OFF にしている（取り消さない）か、整合バッチの ERROR ログ（`割当解除の取りこぼし`）を確認する。
+
+```sql
+-- (1) 割当 JSON にいない人の PLANNED 消化（生存して ARCHIVED でないシフト表・生存している枠）
+SELECT c.id AS consumption_id, c.shift_id, c.slot_id, c.user_id, c.amount, a.organization_id
+FROM shift_budget_consumptions c
+JOIN shift_slots sl ON sl.id = c.slot_id AND sl.deleted_at IS NULL
+JOIN shift_schedules s ON s.id = sl.schedule_id AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED'
+JOIN shift_budget_allocations a ON a.id = c.allocation_id
+WHERE c.status = 'PLANNED' AND c.deleted_at IS NULL
+  AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(c.user_id AS JSON)), 0) = 0
+  AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(c.user_id AS CHAR))), 0) = 0;
+
+-- (2) 担当していない人の、枠に紐づいた未完了の個人 ToDo
+SELECT t.id AS todo_id, t.linked_shift_slot_id AS slot_id, t.scope_id AS user_id, t.status
+FROM todos t
+JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id AND sl.deleted_at IS NULL
+JOIN shift_schedules s ON s.id = sl.schedule_id AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED'
+WHERE t.scope_type = 'PERSONAL' AND t.status IN ('OPEN', 'IN_PROGRESS') AND t.deleted_at IS NULL
+  AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(t.scope_id AS JSON)), 0) = 0
+  AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(t.scope_id AS CHAR))), 0) = 0;
+```
+
+翌朝を待たずに回収するときは、整合バッチを手動で起動する（SYSTEM_ADMIN。Service 経由で取り消す。Flyway・SQL での直接 UPDATE はしない）:
+
+```bash
+curl -X POST -H "Authorization: Bearer <SYSTEM_ADMIN のトークン>" \
+  "https://<host>/api/v1/system-admin/batch/shift-budget-consumption-reconcile/trigger?sync=true"
 ```
 
 ### 5.3 予算の不変条件
@@ -283,6 +325,7 @@ ORDER BY sc.team_id, p.schedule_id, p.user_id, p.slot_date, p.start_time;
 外した割当を戻す必要が出たときに使う。**記録表を消す前に**行うこと。
 
 ```bash
+# 必ず sync=true で起動する（非同期起動では操作者が取れず、何もせずに FAILED になる）
 curl -X POST -H "Authorization: Bearer <SYSTEM_ADMIN のトークン>" \
   "https://<host>/api/v1/system-admin/batch/shift-overlap-assignment-restore-once/trigger?sync=true"
 ```
@@ -290,7 +333,8 @@ curl -X POST -H "Authorization: Bearer <SYSTEM_ADMIN のトークン>" \
 - 復元は「**いまの割当 JSON にその人がいなければ末尾へ足す**」だけ。JSON を丸ごと書き戻さないので、削除の後に加わった人は消えない。
 - 足す前に、同じシフト表の別の枠と重ならないかを判定する。重なるなら足さない（重なりを復活させない）。必要人数に達している枠にも足さない。どちらも、管理者が残した側を外した後にもう一度実行すれば足せる（冪等。復元済みの行は `restored_at` が入り、二度足さない）。
 - すでに手動で戻されている人は足さない。
-- 足したときは割当履歴に CONFIRMED 行（note「重なり削除の復元」）を加える。
+- **ARCHIVED のシフト表・過去日（`slot_date < 実行日 JST`）の枠には戻さない**（削除と同じく R3 の範囲の外には触れない）。数はログの「ARCHIVED・過去日」。これらの行は `restored_at` が NULL のまま残る。
+- 足したときは割当履歴に CONFIRMED 行（note「重なり削除の復元」）を加える。**割当者（`assigned_by`）は復元を起動した SYSTEM_ADMIN**（本人ではない。本人を入れると「本人が自分で入った」と読めて履歴を偽る）。`assigned_by` は NOT NULL のため、操作者が取れない非同期起動（`sync=false`）では何も変えずに FAILED で終わる。
 - **戻らないもの**: 取り消した予算消化・ToDo・交代依頼・変更依頼は戻さない。必要なら管理者が画面から作り直す（予算消化はシフト表の再公開で計上し直される）。
 
 復元の状況:

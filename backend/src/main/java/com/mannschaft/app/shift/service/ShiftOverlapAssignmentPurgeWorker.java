@@ -100,7 +100,7 @@ public class ShiftOverlapAssignmentPurgeWorker {
 
     /** 1 シフト表分の復元結果。 */
     public record ScheduleRestoreResult(int restoredPairs, int skippedAlreadyAssigned, int skippedOverlap,
-                                        int skippedCapacity) {
+                                        int skippedCapacity, int skippedNotRestorable) {
     }
 
     /** 区間の貪欲法で負けた 1 組。 */
@@ -345,17 +345,23 @@ public class ShiftOverlapAssignmentPurgeWorker {
      *   <li>いまの JSON にすでにいる → 足さない（skippedAlreadyAssigned。復元済みにはしない）</li>
      *   <li>同じシフト表の別の枠と重なる → 足さない（skippedOverlap。重なりを復活させない）</li>
      *   <li>必要人数に達している → 足さない（skippedCapacity。SLOT_ASSIGNMENT_EXCEEDED と同じ不変条件）</li>
-     *   <li>それ以外 → 末尾へ足し、履歴へ CONFIRMED 行を足し、{@code restored_at} を記録する</li>
+     *   <li>シフト表が ARCHIVED、または枠が過去日（{@code slot_date < today}）→ 戻さない（skippedNotRestorable。
+     *       削除と同じく R3 の範囲の外には触れない）</li>
+     *   <li>それ以外 → 末尾へ足し、履歴へ CONFIRMED 行（割当者は復元を起動した操作者）を足し、{@code restored_at} を記録する</li>
      * </ul>
+     *
+     * <p>いずれのスキップも {@code restored_at} を埋めない（未復元のまま残し、条件が変われば次の実行で戻せる）。</p>
      *
      * <p>JSON を丸ごと上書きしない（削除の後に加わった人を消さない）。予算消化・ToDo・交代依頼・変更依頼は戻さない
      * （Runbook に明記）。枠・シフト表が論理削除済みなら何もしない。</p>
      */
     @Transactional
-    public ScheduleRestoreResult restoreSchedule(Long scheduleId) {
-        if (scheduleRepository.findByIdForUpdate(scheduleId).isEmpty()) {
-            return new ScheduleRestoreResult(0, 0, 0, 0);
+    public ScheduleRestoreResult restoreSchedule(Long scheduleId, Long operatorUserId, LocalDate today) {
+        Optional<ShiftScheduleEntity> locked = scheduleRepository.findByIdForUpdate(scheduleId);
+        if (locked.isEmpty()) {
+            return new ScheduleRestoreResult(0, 0, 0, 0, 0);
         }
+        boolean archived = locked.get().getStatus() == ShiftScheduleStatus.ARCHIVED;
         List<ShiftSlotEntity> slots = slotRepository.findByScheduleIdForShare(scheduleId);
         Map<Long, ShiftSlotEntity> slotById = new HashMap<>();
         slots.forEach(s -> slotById.put(s.getId(), s));
@@ -365,6 +371,7 @@ public class ShiftOverlapAssignmentPurgeWorker {
         int alreadyAssigned = 0;
         int overlap = 0;
         int capacity = 0;
+        int notRestorable = 0;
         List<ShiftAssignmentEntity> history = new ArrayList<>();
         Set<ShiftSlotEntity> changedSlots = new java.util.LinkedHashSet<>();
         for (ShiftOverlapAssignmentPurgeEntity record : purgeRepository
@@ -374,6 +381,10 @@ public class ShiftOverlapAssignmentPurgeWorker {
             if (slot == null) {
                 log.warn("[ShiftOverlapPurge] 復元先の枠が無い（論理削除済み）: slotId={}, userId={}",
                         record.getSlotId(), record.getUserId());
+                continue;
+            }
+            if (archived || slot.getSlotDate().isBefore(today)) {
+                notRestorable++;
                 continue;
             }
             List<Long> current = new ArrayList<>(ShiftAssignedUserIds.parse(slot.getAssignedUserIds()));
@@ -398,8 +409,9 @@ public class ShiftOverlapAssignmentPurgeWorker {
                     .userId(record.getUserId())
                     .runId(null)
                     .status(ShiftAssignmentStatus.CONFIRMED)
-                    // 復元は運用者の一回きり操作で、画面の操作者がいない。外す前の割当を戻すので本人を割当者とする。
-                    .assignedBy(record.getUserId())
+                    // 割当者は復元バッチを起動した操作者（SYSTEM_ADMIN）。本人を割当者にすると「本人が自分で入った」と
+                    // 読めて履歴を偽るため使わない（入口が操作者の取れない起動を拒否する）。
+                    .assignedBy(operatorUserId)
                     .note("重なり削除の復元")
                     .build());
             record.markRestored(Instant.now(clock));
@@ -408,9 +420,9 @@ public class ShiftOverlapAssignmentPurgeWorker {
         slotRepository.saveAll(changedSlots);
         assignmentRepository.saveAll(history);
         slotRepository.flush();
-        log.info("[ShiftOverlapPurge] 復元: scheduleId={}, 復元={}, すでにいる={}, 重なり={}, 満員={}",
-                scheduleId, restored, alreadyAssigned, overlap, capacity);
-        return new ScheduleRestoreResult(restored, alreadyAssigned, overlap, capacity);
+        log.info("[ShiftOverlapPurge] 復元: scheduleId={}, 復元={}, すでにいる={}, 重なり={}, 満員={}, ARCHIVED・過去日={}",
+                scheduleId, restored, alreadyAssigned, overlap, capacity, notRestorable);
+        return new ScheduleRestoreResult(restored, alreadyAssigned, overlap, capacity, notRestorable);
     }
 
     private static String key(Long slotId, Long userId) {

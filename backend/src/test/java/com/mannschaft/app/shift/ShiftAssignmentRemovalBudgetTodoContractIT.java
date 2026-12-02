@@ -11,6 +11,7 @@ import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
+import com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
@@ -97,6 +98,8 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
     private ShiftBudgetConsumptionRepository consumptionRepository;
     @Autowired
     private FeatureFlagRepository featureFlagRepository;
+    @Autowired
+    private ShiftBudgetConsumptionReconcileBatchService reconcileBatchService;
     @Autowired
     private CacheManager cacheManager;
     @PersistenceContext
@@ -314,6 +317,60 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 検分差し戻し（重大 1）: 取りこぼしの最終的な受け皿（整合バッチ）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("重大1 整合バッチ: リスナーが落ちた・イベントが消えた後でも、割当JSONにいない人のPLANNED消化と個人ToDoを回収する。担当中の人・CONFIRMEDは触らない。冪等")
+    void 整合バッチが外れた人の消化とToDoを回収する() {
+        Long todoXaProgress = transactionTemplate.execute(tx -> {
+            jdbcTemplate.update("UPDATE todos SET status = 'IN_PROGRESS' WHERE id = ?", todoXa);
+            return todoXa;
+        });
+        // 後始末が走らなかった状況を作る: 割当 JSON だけが書き換わり、イベントは届いていない。
+        // a は X から外れ（PLANNED・ToDo が残る）、Z からも外れた（Z の消化は CONFIRMED なので触らない）。
+        jdbcTemplate.update("UPDATE shift_slots SET assigned_user_ids = JSON_ARRAY(?) WHERE id = ?", bId, slotX);
+        jdbcTemplate.update("UPDATE shift_slots SET assigned_user_ids = NULL WHERE id = ?", slotZ);
+        assertThat(consumptionStatus(consumptionXa)).as("前提: 取りこぼしが残っている").isEqualTo("PLANNED");
+
+        int consumptions = reconcileBatchService.reconcileUnassignedPlannedConsumptions();
+        int todos = reconcileBatchService.reconcileUnassignedShiftSlotTodos();
+
+        assertThat(consumptions).isGreaterThanOrEqualTo(1);
+        assertThat(todos).isGreaterThanOrEqualTo(1);
+        assertThat(consumptionStatus(consumptionXa)).as("外れた a の PLANNED は取り消す").isEqualTo("CANCELLED");
+        assertThat(cancelReason(consumptionXa)).isEqualTo("USER_UNASSIGNED");
+        assertThat(consumedAmount()).as("Service 経由で consumed_amount を減算").isEqualByComparingTo("15000.00");
+        assertConsumedAmountInvariant();
+        assertThat(todoStatus(todoXaProgress)).as("外れた a の IN_PROGRESS の ToDo は CANCELLED").isEqualTo("CANCELLED");
+        await().atMost(20, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(reconcileAuditCount()).as("監査ログ（整合バッチ由来）").isGreaterThanOrEqualTo(1));
+
+        assertThat(consumptionStatus(consumptionXb)).as("担当中の b は触らない").isEqualTo("PLANNED");
+        assertThat(todoStatus(todoXb)).as("担当中の b の ToDo は触らない").isEqualTo("OPEN");
+        assertThat(consumptionStatus(consumptionZa)).as("CONFIRMED は触らない").isEqualTo("CONFIRMED");
+
+        // 冪等: もう一度回しても二重に減算しない
+        reconcileBatchService.reconcileUnassignedPlannedConsumptions();
+        reconcileBatchService.reconcileUnassignedShiftSlotTodos();
+        assertThat(consumedAmount()).isEqualByComparingTo("15000.00");
+        assertConsumedAmountInvariant();
+    }
+
+    @Test
+    @DisplayName("重大1 整合バッチ: 割当JSONにいる人（健全な状態）には何もしない")
+    void 整合バッチは担当中の人に触らない() {
+        reconcileBatchService.reconcileUnassignedPlannedConsumptions();
+        reconcileBatchService.reconcileUnassignedShiftSlotTodos();
+
+        assertThat(consumptionStatus(consumptionXa)).isEqualTo("PLANNED");
+        assertThat(consumptionStatus(consumptionXb)).isEqualTo("PLANNED");
+        assertThat(todoStatus(todoXa)).isEqualTo("OPEN");
+        assertThat(todoStatus(todoXb)).isEqualTo("OPEN");
+        assertThat(consumedAmount()).isEqualByComparingTo("25000.00");
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 検査
     // ═════════════════════════════════════════════════════════════════════
 
@@ -384,6 +441,13 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
 
     private String todoStatus(Long id) {
         return jdbcTemplate.queryForObject("SELECT status FROM todos WHERE id = ?", String.class, id);
+    }
+
+    private int reconcileAuditCount() {
+        return jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'SHIFT_BUDGET_CONSUMPTION_CANCELLED' "
+                        + "AND team_id = ? AND user_id IS NULL AND CAST(metadata AS CHAR) LIKE '%RECONCILE_UNASSIGNED%'",
+                Integer.class, teamId);
     }
 
     private Long latestCancelAuditUserId() {

@@ -142,6 +142,73 @@ public interface ShiftBudgetConsumptionRepository
     List<PlannedCancellationRow> findPlannedCancellationRowsBySlotAndUser(
             @Param("slotId") Long slotId, @Param("userId") Long userId);
 
+    /**
+     * CMP-261125-2115 検分差し戻し（重大 1）: 割当 JSON にいない人に残った PLANNED 消化の (slot, user) を列挙する（整合バッチ用）。
+     *
+     * <p>実行時の割当解除の後始末（{@code ShiftAssignmentRemovedListener}・{@code @Async} + {@code AFTER_COMMIT}）が
+     * 失敗した場合、または {@code event-pool} が溢れてイベント自体が捨てられた場合の取りこぼしを、原因系に依らず
+     * 状態だけを見て拾う（{@link #findShiftsWithOrphanPlannedConsumptions} と同じ考え方）。</p>
+     *
+     * <ul>
+     *   <li>対象は<b>生存している枠</b>（{@code deleted_at IS NULL}）と、<b>生存していて ARCHIVED でない</b>シフト表だけ。
+     *       ARCHIVED・論理削除済みのシフト表は {@link #findShiftsWithOrphanPlannedConsumptions} が扱う</li>
+     *   <li>PLANNED だけ（CONFIRMED は月次締め済みで触らない。PLANNED が残るのは締め前の月だけ）</li>
+     *   <li>計上先の組織が F08.7 を明示的に OFF にしているものは除く（取消部品のフラグ判定と同じ。除かないと、
+     *       取り消されない行が上限を埋め続けて他の行が永久に拾われない）</li>
+     *   <li>割当 JSON の要素は数値・文字列のどちらでも「いる」と判定する（安全側。いる人の消化は消さない）</li>
+     * </ul>
+     *
+     * <p><b>ドメイン越境について</b>: {@link #findShiftsWithOrphanPlannedConsumptions} と同じく、整合検出は両ドメインの
+     * 状態のズレそのものを見る処理なので shift ドメインの表を read-only で JOIN する。書き込みは自ドメインの
+     * {@code ShiftBudgetConsumptionService} に閉じている。</p>
+     *
+     * @param limit 1 回の実行で返す組の上限（残りは次回実行が拾う。冪等）
+     */
+    @Query(value =
+            "SELECT c.shift_id AS shiftId, s.team_id AS teamId, c.slot_id AS slotId, c.user_id AS userId "
+                    + "FROM shift_budget_consumptions c "
+                    + "INNER JOIN shift_slots sl ON sl.id = c.slot_id AND sl.deleted_at IS NULL "
+                    + "INNER JOIN shift_schedules s ON s.id = sl.schedule_id "
+                    + "  AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED' "
+                    + "INNER JOIN shift_budget_allocations a ON a.id = c.allocation_id "
+                    + "WHERE c.status = 'PLANNED' AND c.deleted_at IS NULL "
+                    + "  AND NOT EXISTS (SELECT 1 FROM budget_configs bc "
+                    + "      WHERE bc.scope_type = 'ORGANIZATION' AND bc.scope_id = a.organization_id "
+                    + "        AND bc.shift_budget_enabled = FALSE) "
+                    + "  AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(c.user_id AS JSON)), 0) = 0 "
+                    + "  AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(c.user_id AS CHAR))), 0) = 0 "
+                    + "GROUP BY c.shift_id, s.team_id, c.slot_id, c.user_id "
+                    + "ORDER BY c.slot_id, c.user_id "
+                    + "LIMIT :limit",
+            nativeQuery = true)
+    List<UnassignedPlannedRow> findUnassignedPlannedConsumptions(@Param("limit") int limit);
+
+    /**
+     * 枠の行を共有ロック（{@code FOR SHARE}）して、指定ユーザーが割当 JSON にいるかを返す（整合バッチの取消直前の確認用）。
+     *
+     * <p>戻り値は 0 件（枠が無い）または 1 件で、{@code 1} = いる、または枠が論理削除済み（どちらも取り消さない）、
+     * {@code 0} = いない。{@link #findUnassignedPlannedConsumptions} と同じく、数値・文字列のどちらの要素でも「いる」と判定する。
+     * ロック読み取りは REPEATABLE READ のスナップショットではなく最新のコミットを読む。</p>
+     */
+    @Query(value = "SELECT CASE WHEN sl.deleted_at IS NOT NULL "
+            + "  OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(:userId AS JSON)), 0) = 1 "
+            + "  OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(:userId AS CHAR))), 0) = 1 "
+            + "THEN 1 ELSE 0 END AS assigned "
+            + "FROM shift_slots sl WHERE sl.id = :slotId FOR SHARE",
+            nativeQuery = true)
+    List<Long> lockSlotAssignmentOfUser(@Param("slotId") Long slotId, @Param("userId") Long userId);
+
+    /** {@link #findUnassignedPlannedConsumptions(int)} の射影。 */
+    interface UnassignedPlannedRow {
+        Long getShiftId();
+
+        Long getTeamId();
+
+        Long getSlotId();
+
+        Long getUserId();
+    }
+
     /** claim前の不変スナップショット。clearAutomaticallyで失効するEntityを持ち回らない。 */
     interface PlannedCancellationRow {
         Long getConsumptionId();

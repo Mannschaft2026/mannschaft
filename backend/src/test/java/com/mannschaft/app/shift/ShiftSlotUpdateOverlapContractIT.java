@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import com.mannschaft.app.shift.repository.ShiftRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -64,6 +66,8 @@ class ShiftSlotUpdateOverlapContractIT extends AbstractMySqlIntegrationTest {
     private ShiftScheduleRepository scheduleRepository;
     @Autowired
     private ShiftSlotRepository slotRepository;
+    @Autowired
+    private ShiftRequestRepository requestRepository;
     @PersistenceContext
     private EntityManager em;
 
@@ -199,6 +203,10 @@ class ShiftSlotUpdateOverlapContractIT extends AbstractMySqlIntegrationTest {
     void AC_13_日付の変更で重なると409() throws Exception {
         Long s = insertSlot(DAY, 9, 12, false, List.of(workerId));
         insertSlot(NEXT, 10, 13, false, List.of(workerId));
+        // 枠指定の希望（日付の変更が通れば、枠と同じ TX で slot_date が移動先の日へ動く）
+        Long request = requestRepository.saveAndFlush(ShiftRequestEntity.builder()
+                .scheduleId(scheduleId).slotId(s).slotDate(DAY).userId(worker2Id)
+                .preference(ShiftPreference.PREFERRED).note("AC13 移動前の希望").build()).getId();
         Snapshot before = snapshot(s);
 
         MockHttpServletResponse response = update(s, Map.of("slotDate", NEXT.toString()));
@@ -208,6 +216,10 @@ class ShiftSlotUpdateOverlapContractIT extends AbstractMySqlIntegrationTest {
                 .isEqualTo("SHIFT_042");
         assertThat(snapshot(s)).isEqualTo(before);
         assertThat(slotDateOf(s)).isEqualTo(DAY);
+        em.flush();
+        em.clear();
+        assertThat(requestRepository.findById(request).orElseThrow().getSlotDate())
+                .as("拒否したら希望も動かない（何も保存しない）").isEqualTo(DAY);
     }
 
     @Test

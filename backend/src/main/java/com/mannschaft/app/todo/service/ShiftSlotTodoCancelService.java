@@ -51,4 +51,28 @@ public class ShiftSlotTodoCancelService {
         log.info("割当解除に伴う個人 TODO の自動取消: slotId={}, 件数={}", slotId, targets.size());
         return targets.size();
     }
+
+    /**
+     * 整合バッチ用: 担当していない人の、枠に紐づいた未完了の個人 TODO を CANCELLED にする（取りこぼしの最終的な受け皿。
+     * CMP-261125-2115 検分差し戻し 重大 1）。
+     *
+     * <p>実行時の割当解除の後始末（{@code ShiftAssignmentRemovedListener}）が失敗した、またはイベントが捨てられた場合に、
+     * 状態だけを見て収束させる。検出と取消は同じ TX で、ToDo と枠の行をロックして行う
+     * （{@link TodoRepository#lockOpenPersonalShiftSlotTodosOfUnassignedUsers}）。ToDo ドメインに整合バッチの置き場が
+     * 無いため、予算消化の整合バッチ（{@code ShiftBudgetConsumptionReconcileBatchService}）の流れから呼ばれる。</p>
+     *
+     * @param limit 1 回の上限
+     * @return 取り消した件数
+     */
+    public int cancelTodosOfUnassignedUsers(int limit) {
+        List<TodoEntity> targets = todoRepository.lockOpenPersonalShiftSlotTodosOfUnassignedUsers(limit);
+        if (targets.isEmpty()) {
+            return 0;
+        }
+        targets.forEach(todo -> todo.changeStatus(TodoStatus.CANCELLED, null));
+        todoRepository.saveAll(targets);
+        log.warn("割当を外された人の個人 TODO を整合で取消: 件数={}, ids={}", targets.size(),
+                targets.stream().map(TodoEntity::getId).toList());
+        return targets.size();
+    }
 }

@@ -14,6 +14,7 @@ import com.mannschaft.app.shift.service.ShiftOverlapAssignmentPurgeService;
 import com.mannschaft.app.shift.service.ShiftOverlapAssignmentPurgeService.PurgeSummary;
 import com.mannschaft.app.shift.service.ShiftOverlapAssignmentPurgeService.RestoreSummary;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
@@ -27,6 +28,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.mockito.Mockito;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -37,6 +40,9 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 
 /**
  * CMP-261125-2115 AC-21〜26・AC-36・AC-37（マスター裁定 R2〜R4）— 既存の「同一シフト表内で時間が重なる割当」を片付ける
@@ -83,9 +89,14 @@ class ShiftOverlapAssignmentPurgeIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @MockitoSpyBean
+    private ShiftBudgetConsumptionService consumptionServiceSpy;
+
     private long u;
     private long v;
     private long w;
+    /** 復元バッチを起動した操作者（SYSTEM_ADMIN の想定）。 */
+    private long operator;
     private final List<Long> scheduleIds = new ArrayList<>();
     private final List<Long> allocationIds = new ArrayList<>();
 
@@ -95,6 +106,7 @@ class ShiftOverlapAssignmentPurgeIT extends AbstractMySqlIntegrationTest {
         u = base + 1;
         v = base + 2;
         w = base + 3;
+        operator = base + 9;
     }
 
     @AfterEach
@@ -428,20 +440,20 @@ class ShiftOverlapAssignmentPurgeIT extends AbstractMySqlIntegrationTest {
         setAssigned(s2, List.of(v));
 
         // u の重なり（s1）が残る間は、足すと重なりが復活するので足さない
-        RestoreSummary blocked = purgeService.restore();
+        RestoreSummary blocked = purgeService.restore(operator, TODAY);
         assertThat(blocked.skippedOverlap()).isGreaterThanOrEqualTo(1);
         assertThat(assignedOf(s2)).as("重なるなら足さない").containsExactly(v);
 
         // s1 から u が外れた後なら、足せる。v は消えない。
         setAssigned(s1, List.of());
-        RestoreSummary restored = purgeService.restore();
+        RestoreSummary restored = purgeService.restore(operator, TODAY);
         assertThat(restored.restoredPairs()).isGreaterThanOrEqualTo(1);
         assertThat(assignedOf(s2)).as("JSON を丸ごと上書きしない").containsExactlyInAnyOrder(v, u);
         assertThat(purgeRepository.findBySlotIdAndUserId(s2, u).orElseThrow().getRestoredAt())
                 .as("復元した日時を記録").isNotNull();
 
         // 冪等: もう一度復元しても足されず、すでにいる人として扱う
-        RestoreSummary again = purgeService.restore();
+        RestoreSummary again = purgeService.restore(operator, TODAY);
         assertThat(again.restoredPairs()).isZero();
         assertThat(assignedOf(s2)).containsExactlyInAnyOrder(v, u);
     }
@@ -458,10 +470,103 @@ class ShiftOverlapAssignmentPurgeIT extends AbstractMySqlIntegrationTest {
         setAssigned(s1, List.of());
         setAssigned(s2, List.of(u));
 
-        RestoreSummary summary = purgeService.restore();
+        RestoreSummary summary = purgeService.restore(operator, TODAY);
 
         assertThat(summary.skippedAlreadyAssigned()).isGreaterThanOrEqualTo(1);
         assertThat(assignedOf(s2)).containsExactly(u);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 検分差し戻し（重大 1）: 後始末の失敗は完了にせず、再実行で回収する
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("重大1 予算消化の取消が失敗したら aftermath_completed_at を埋めず、Summary に失敗を数える。再実行で回収して完了にする")
+    void 取消失敗は完了にならず再実行で回収される() {
+        Long schedule = schedule(ShiftScheduleStatus.PUBLISHED);
+        Long allocation = allocation(new BigDecimal("10000.00"));
+        Long s1 = slot(schedule, FUTURE, 9, 12, List.of(u), T0);
+        Long s2 = slot(schedule, FUTURE, 11, 14, List.of(u), T0);
+        history(s1, u, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(1));
+        history(s2, u, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(2));
+        Long plannedU = consumption(allocation, schedule, s2, u, new BigDecimal("10000.00"),
+                ShiftBudgetConsumptionStatus.PLANNED);
+        doThrow(new IllegalStateException("予算側の一時障害"))
+                .when(consumptionServiceSpy).cancelSingleConsumption(eq(s2), eq(u), any());
+
+        PurgeSummary first = purgeService.purge(TODAY);
+
+        assertThat(assignedOf(s2)).as("割当は外れる（枠の TX はコミット済み）").isEmpty();
+        assertThat(first.aftermathFailedPairs()).as("失敗を数える").isGreaterThanOrEqualTo(1);
+        assertThat(first.hasFailures()).isTrue();
+        assertThat(purgeRepository.findBySlotIdAndUserId(s2, u).orElseThrow().getAftermathCompletedAt())
+                .as("失敗した組は完了にしない").isNull();
+        assertThat(consumptionStatus(plannedU)).isEqualTo("PLANNED");
+        assertConsumedInvariant(allocation);
+
+        Mockito.reset(consumptionServiceSpy);
+        PurgeSummary second = purgeService.purge(TODAY);
+
+        assertThat(second.aftermathFailedPairs()).isZero();
+        ShiftOverlapAssignmentPurgeEntity record = purgeRepository.findBySlotIdAndUserId(s2, u).orElseThrow();
+        assertThat(record.getAftermathCompletedAt()).as("再実行で完了にする").isNotNull();
+        assertThat(record.getConsumptionsCancelled()).isEqualTo(1);
+        assertThat(consumptionStatus(plannedU)).isEqualTo("CANCELLED");
+        assertThat(consumedAmount(allocation)).isEqualByComparingTo("0.00");
+        assertConsumedInvariant(allocation);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 検分差し戻し（軽微）: 復元は ARCHIVED・過去日に戻さず、割当者はバッチの操作者
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("復元: 履歴の割当者は本人ではなく、復元バッチを起動した操作者")
+    void 復元の割当者は操作者() {
+        Long schedule = schedule(ShiftScheduleStatus.PUBLISHED);
+        Long s1 = slot(schedule, FUTURE, 9, 12, List.of(u), T0);
+        Long s2 = slot(schedule, FUTURE, 11, 14, List.of(u), T0);
+        history(s1, u, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(1));
+        history(s2, u, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(2));
+        purgeService.purge(TODAY);
+        setAssigned(s1, List.of());
+
+        RestoreSummary summary = purgeService.restore(operator, TODAY);
+
+        assertThat(summary.restoredPairs()).isGreaterThanOrEqualTo(1);
+        assertThat(assignedOf(s2)).containsExactly(u);
+        Long assignedBy = jdbcTemplate.queryForObject(
+                "SELECT assigned_by FROM shift_assignments WHERE slot_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1",
+                Long.class, s2, u);
+        assertThat(assignedBy).as("本人ではなく操作者").isEqualTo(operator);
+    }
+
+    @Test
+    @DisplayName("復元: ARCHIVED のシフト表・過去日の枠には戻さず、件数を数える（未復元のまま残す）")
+    void 復元はARCHIVEDと過去日に戻さない() {
+        Long archived = schedule(ShiftScheduleStatus.PUBLISHED);
+        Long a1 = slot(archived, FUTURE, 9, 12, List.of(u), T0);
+        Long a2 = slot(archived, FUTURE, 11, 14, List.of(u), T0);
+        history(a1, u, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(1));
+        history(a2, u, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(2));
+        Long past = schedule(ShiftScheduleStatus.PUBLISHED);
+        Long p1 = slot(past, FUTURE, 9, 12, List.of(v), T0);
+        Long p2 = slot(past, FUTURE, 11, 14, List.of(v), T0);
+        history(p1, v, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(1));
+        history(p2, v, ShiftAssignmentStatus.CONFIRMED, T0.plusHours(2));
+        purgeService.purge(TODAY);
+        // 重なりを解いて「戻せる」状態にしたうえで、片方は ARCHIVED に、もう片方は実行日を過ぎた後に復元する
+        setAssigned(a1, List.of());
+        setAssigned(p1, List.of());
+        jdbcTemplate.update("UPDATE shift_schedules SET status = 'ARCHIVED' WHERE id = ?", archived);
+
+        RestoreSummary summary = purgeService.restore(operator, FUTURE.plusDays(1));
+
+        assertThat(summary.skippedNotRestorable()).as("ARCHIVED と過去日の 2 組").isGreaterThanOrEqualTo(2);
+        assertThat(assignedOf(a2)).as("ARCHIVED には戻さない").isEmpty();
+        assertThat(assignedOf(p2)).as("過去日には戻さない").isEmpty();
+        assertThat(purgeRepository.findBySlotIdAndUserId(a2, u).orElseThrow().getRestoredAt()).isNull();
+        assertThat(purgeRepository.findBySlotIdAndUserId(p2, v).orElseThrow().getRestoredAt()).isNull();
     }
 
     // ═════════════════════════════════════════════════════════════════════

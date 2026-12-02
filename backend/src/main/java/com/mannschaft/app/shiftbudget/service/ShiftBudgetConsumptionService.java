@@ -253,4 +253,25 @@ public class ShiftBudgetConsumptionService {
     public CancellationResult cancelSingleConsumption(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
         return cancelClaimed(consumptionRepository.findPlannedCancellationRowsBySlotAndUser(slotId, userId), reason);
     }
+
+    /**
+     * 整合バッチ用: 単一 (slot, user) の PLANNED 消化を、<b>いまも割当 JSON にいない</b>ときだけ取り消す
+     * （CMP-261125-2115 検分差し戻し 重大 1。取りこぼしの最終的な受け皿）。
+     *
+     * <p>最初に枠の行を共有ロックして割当 JSON を読む（{@link ShiftBudgetConsumptionRepository#lockSlotAssignmentOfUser}）。
+     * 実行時の割当操作は枠の行を更新するので、この TX がコミットするまで同じ人を戻せない。ロック読み取りは最新の
+     * コミットを読むので、検出の後に戻された人の消化は取り消さない。シフト表（親）の行はロックしない
+     * （割当操作の「親 → 枠」の順と循環しない。親のロックは shift ドメインの Repository を通ることにもなる）。
+     * 枠が無い・論理削除済みなら何もしない（枠の削除側・既存の孤児整合 {@link #cancelAllForShift(Long, long)} の対象）。</p>
+     *
+     * @return 実際に取り消した件数と、その組織・割当
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public CancellationResult cancelPlannedIfStillUnassigned(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
+        List<Long> assigned = consumptionRepository.lockSlotAssignmentOfUser(slotId, userId);
+        if (assigned.isEmpty() || assigned.get(0) == null || assigned.get(0) != 0L) {
+            return CancellationResult.empty();
+        }
+        return cancelClaimed(consumptionRepository.findPlannedCancellationRowsBySlotAndUser(slotId, userId), reason);
+    }
 }
