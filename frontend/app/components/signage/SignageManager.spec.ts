@@ -42,6 +42,14 @@ const Input = defineComponent({
     onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value),
   }),
 })
+// textarea の改行を保つため、Textarea は実 textarea で描く（input は改行を落とす）。
+const TextareaStub = defineComponent({
+  props: ['modelValue'], emits: ['update:modelValue'],
+  setup: (props, { emit }) => () => h('textarea', {
+    value: props.modelValue,
+    onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLTextAreaElement).value),
+  }),
+})
 const Select = defineComponent({
   props: ['modelValue', 'options'], emits: ['update:modelValue'],
   setup: (props, { emit }) => () => h('select', {
@@ -51,9 +59,9 @@ const Select = defineComponent({
 })
 function render() {
   return mount(SignageManager, {
-    props: { scopeType: 'TEAM', scopeId: 42 },
+    props: { scopeType: 'TEAM', scopeId: 42, scopeSlug: 'my-team' },
     global: { stubs: {
-      Button, Dialog, Select, InputText: Input, Textarea: Input, InputNumber: true, Message: { template: '<div><slot /></div>' },
+      Button, Dialog, Select, InputText: Input, Textarea: TextareaStub, InputNumber: true, Message: { template: '<div><slot /></div>' },
       PageHeader: true, LoadingBounce: true, DashboardEmptyState: true, SectionCard: { template: '<div><slot /></div>' },
       Tag: true, DataTable: true, Column: true, DashboardErrorState: true, SecretIssuedDialog: true,
     } },
