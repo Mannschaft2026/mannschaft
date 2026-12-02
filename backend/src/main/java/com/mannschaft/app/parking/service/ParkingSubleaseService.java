@@ -2,6 +2,7 @@ package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.parking.ParkingErrorCode;
 import com.mannschaft.app.parking.ParkingMapper;
 import com.mannschaft.app.parking.PaymentMethod;
@@ -22,6 +23,9 @@ import com.mannschaft.app.parking.repository.ParkingAssignmentRepository;
 import com.mannschaft.app.parking.repository.ParkingSubleaseApplicationRepository;
 import com.mannschaft.app.parking.repository.ParkingSubleasePaymentRepository;
 import com.mannschaft.app.parking.repository.ParkingSubleaseRepository;
+import com.mannschaft.app.proxy.ProxyInputContext;
+import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
+import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -50,6 +54,8 @@ public class ParkingSubleaseService {
     private final ParkingSubleasePaymentRepository subleasePaymentRepository;
     private final ParkingAssignmentRepository assignmentRepository;
     private final ParkingMapper parkingMapper;
+    private final ProxyInputContext proxyInputContext;
+    private final ProxyInputRecordRepository proxyInputRecordRepository;
 
     /**
      * サブリース一覧をページング取得する。
@@ -140,6 +146,10 @@ public class ParkingSubleaseService {
 
     /**
      * サブリースに申し込む。
+     *
+     * <p>{@code applicantId} は入口（Controller）が {@code ParkingApplicationAccessPolicy#resolveApplicant} で解決した申込者
+     * （通常は操作者、代理入力時は代理対象者）で、車両の所有照合も入口で済ませてから渡す。
+     * 代理入力時は申込と同一トランザクションで {@code proxy_input_records} を残す（F14.1・監査の原子性）。</p>
      */
     @Transactional
     public SubleaseApplicationResponse apply(List<Long> spaceIds, Long subleaseId,
@@ -157,6 +167,11 @@ public class ParkingSubleaseService {
                 .message(request.getMessage())
                 .build();
         ParkingSubleaseApplicationEntity saved = subleaseApplicationRepository.save(entity);
+
+        if (proxyInputContext.isProxy()) {
+            saveProxyInputRecord(saved.getId());
+        }
+
         log.info("サブリース申込: subleaseId={}, userId={}", subleaseId, userId);
         return parkingMapper.toSubleaseApplicationResponse(saved);
     }
@@ -219,5 +234,26 @@ public class ParkingSubleaseService {
                 .orElseThrow(() -> new BusinessException(ParkingErrorCode.SUBLEASE_NOT_FOUND));
         return subleasePaymentRepository.findBySubleaseId(subleaseId, pageable)
                 .map(parkingMapper::toSubleasePaymentResponse);
+    }
+
+    /**
+     * 代理入力記録を保存する（同意書・対象エンティティの組で冪等。紙運用の二重登録防止）。
+     */
+    private void saveProxyInputRecord(Long applicationId) {
+        final String targetType = "PARKING_SUBLEASE_APPLICATION";
+        proxyInputRecordRepository.findByProxyInputConsentIdAndTargetEntityTypeAndTargetEntityId(
+                        proxyInputContext.getConsentId(), targetType, applicationId)
+                .orElseGet(() -> proxyInputRecordRepository.save(
+                        ProxyInputRecordEntity.builder()
+                                .proxyInputConsentId(proxyInputContext.getConsentId())
+                                .subjectUserId(proxyInputContext.getSubjectUserId())
+                                .proxyUserId(SecurityUtils.getCurrentUserIdOrNull())
+                                .featureScope("PARKING_APPLICATION")
+                                .targetEntityType(targetType)
+                                .targetEntityId(applicationId)
+                                .inputSource(ProxyInputRecordEntity.InputSource.valueOf(
+                                        proxyInputContext.getInputSource()))
+                                .originalStorageLocation(proxyInputContext.getOriginalStorageLocation())
+                                .build()));
     }
 }

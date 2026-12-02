@@ -2,6 +2,8 @@ package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.parking.ParkingMapper;
+import com.mannschaft.app.proxy.ProxyInputContext;
+import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
 import com.mannschaft.app.parking.SubleaseApplicationStatus;
 import com.mannschaft.app.parking.SubleaseStatus;
 import com.mannschaft.app.parking.dto.ApplySubleaseRequest;
@@ -62,6 +64,12 @@ class ParkingSubleaseServiceTest {
 
     @Mock
     private ParkingMapper parkingMapper;
+
+    @Mock
+    private ProxyInputContext proxyInputContext;
+
+    @Mock
+    private ProxyInputRecordRepository proxyInputRecordRepository;
 
     @InjectMocks
     private ParkingSubleaseService parkingSubleaseService;
