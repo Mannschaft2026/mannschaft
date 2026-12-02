@@ -14,6 +14,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -73,6 +74,8 @@ public class CommitteeAccessGuard {
     private final CommitteeRepository committeeRepository;
     private final CommitteeInvitationRepository committeeInvitationRepository;
     private final AccessControlService accessControlService;
+    /** 親組織の中身を読めるか（在籍）の判定は共通の門に寄せる（F00 §20.5.1。isMember の直呼び禁止）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 閲覧者から見た委員会との関係（判定の材料）。
@@ -170,7 +173,7 @@ public class CommitteeAccessGuard {
                 .map(CommitteeMemberEntity::getRole)
                 .orElse(null);
         boolean orgAdmin = accessControlService.isAdminOrAbove(userId, organizationId, ORGANIZATION);
-        boolean orgMember = orgAdmin || accessControlService.isMember(userId, organizationId, ORGANIZATION);
+        boolean orgMember = orgAdmin || scopeContentAccessGate.canAccessScopeContent(userId, organizationId, ORGANIZATION);
         boolean ownDraft = isDraft(committee) && userId != null && Objects.equals(committee.getCreatedBy(), userId);
         return new Viewer(myRole, orgAdmin, orgMember, ownDraft);
     }

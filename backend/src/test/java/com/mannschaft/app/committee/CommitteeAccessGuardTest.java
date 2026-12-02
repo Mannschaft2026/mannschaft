@@ -11,14 +11,16 @@ import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
 import com.mannschaft.app.committee.repository.CommitteeRepository;
 import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.committee.error.CommitteeErrorCode;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -29,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -65,8 +68,14 @@ class CommitteeAccessGuardTest {
     @Mock
     private AccessControlService accessControlService;
 
-    @InjectMocks
     private CommitteeAccessGuard guard;
+
+    @BeforeEach
+    void setUpGuard() {
+        guard = new CommitteeAccessGuard(committeeMemberRepository, committeeRepository,
+                committeeInvitationRepository, accessControlService,
+                new ScopeContentAccessGate(accessControlService, mock(MembersOnlyTeamQuery.class)));
+    }
 
     @Nested
     @DisplayName("requireCommitteeMember / requireCommitteeRole")

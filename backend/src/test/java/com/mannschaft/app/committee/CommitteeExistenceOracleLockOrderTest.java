@@ -28,6 +28,8 @@ import com.mannschaft.app.committee.service.CommitteeInvitationService;
 import com.mannschaft.app.committee.service.CommitteeMinutesService;
 import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
@@ -54,6 +56,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -132,7 +135,8 @@ class CommitteeExistenceOracleLockOrderTest {
     @BeforeEach
     void setUp() {
         CommitteeAccessGuard guard = new CommitteeAccessGuard(committeeMemberRepository, committeeRepository,
-                committeeInvitationRepository, accessControlService);
+                committeeInvitationRepository, accessControlService,
+                new ScopeContentAccessGate(accessControlService, mock(MembersOnlyTeamQuery.class)));
         CommitteeService committeeService = new CommitteeService(committeeRepository, committeeMemberRepository,
                 accessControlService, userRowLockService, guard);
         CommitteeInvitationService invitationService = new CommitteeInvitationService(committeeRepository,

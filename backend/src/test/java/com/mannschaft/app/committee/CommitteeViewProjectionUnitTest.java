@@ -14,6 +14,8 @@ import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
 import com.mannschaft.app.committee.repository.CommitteeRepository;
 import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.committee.dto.CommitteeViewLevel;
 import org.junit.jupiter.api.AfterEach;
@@ -101,6 +103,8 @@ class CommitteeViewProjectionUnitTest {
         provided.put(CommitteeRepository.class, committeeRepository);
         provided.put(CommitteeMemberRepository.class, committeeMemberRepository);
         provided.put(AccessControlService.class, accessControlService);
+        provided.put(ScopeContentAccessGate.class, new ScopeContentAccessGate(
+                accessControlService, Mockito.mock(MembersOnlyTeamQuery.class)));
         CommitteeService service = construct(CommitteeService.class, provided);
         provided.put(CommitteeService.class, service);
         CommitteeController controller = construct(CommitteeController.class, provided);

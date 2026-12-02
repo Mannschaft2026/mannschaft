@@ -10,6 +10,8 @@ import com.mannschaft.app.committee.repository.CommitteeRepository;
 import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeInvitationService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.token.SecretTokenVault;
@@ -26,6 +28,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -62,7 +65,8 @@ class CommitteeInvitationCancelAuthzTest {
     @BeforeEach
     void setUp() {
         CommitteeAccessGuard guard = new CommitteeAccessGuard(committeeMemberRepository, committeeRepository,
-                committeeInvitationRepository, accessControlService);
+                committeeInvitationRepository, accessControlService,
+                new ScopeContentAccessGate(accessControlService, mock(MembersOnlyTeamQuery.class)));
         service = new CommitteeInvitationService(committeeRepository, committeeMemberRepository,
                 committeeInvitationRepository, accessControlService, userRowLockService, new SecretTokenVault(), guard);
         invitation = CommitteeInvitationEntity.builder()
