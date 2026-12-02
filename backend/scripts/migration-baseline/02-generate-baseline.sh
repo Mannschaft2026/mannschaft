@@ -78,3 +78,18 @@ fi
   echo "SET FOREIGN_KEY_CHECKS = 1;"
 } > "$OUT"
 log "baseline: $OUT ($(wc -l < "$OUT") lines, $(du -h "$OUT" | cut -f1))"
+
+# 6) マニフェスト（この B に含めた V の一覧 = 版 ≤ BASELINE_VERSION の V）。
+#    番人 FlywayBaselineVersionGuardTest が「版 ≤ B なのにマニフェストに無い V」（後から入った V）を拒否するために使う。
+#    scripts/migration-baseline/manifests/ へ B と一緒にコミットする（README「再生成手順」）。
+MANIFEST="$OUT_DIR/${BASELINE_FILE_NAME%__baseline.sql}__baseline.v-files.txt"
+python3 -I - "$MIG_DIR" "$BASELINE_VERSION" > "$MANIFEST" <<'PY'
+import os, re, sys
+mig, base = sys.argv[1], sys.argv[2]
+key = lambda v: [int(x) for x in v.split(".")]
+names = [n for n in os.listdir(mig) if re.match(r"^V[0-9.]+__.*\.sql$", n)]
+for n in sorted(names):
+    if key(re.match(r"^V([0-9.]+)__", n).group(1)) <= key(base):
+        print(n)
+PY
+log "manifest: $MANIFEST ($(wc -l < "$MANIFEST") V files)"
