@@ -160,7 +160,11 @@ export async function unreadCountFromApi(actor: Actor): Promise<number> {
 }
 /** ShedLock の DB 時刻で、直前の手動実行が次の起動を拒まないことを確認する。 */
 export function waitlistCleanupLockReleased(): boolean {
-  return sql("SELECT IFNULL((SELECT lock_until <= CURRENT_TIMESTAMP(3) FROM shedlock WHERE name='reservationWaitlistCleanupBatch'), 1)") === '1'
+  return (
+    sql(
+      "SELECT IFNULL((SELECT lock_until <= CURRENT_TIMESTAMP(3) FROM shedlock WHERE name='reservationWaitlistCleanupBatch'), 1)",
+    ) === '1'
+  )
 }
 export function notificationExists(id: number): boolean {
   return Number(sql(`SELECT COUNT(*) FROM notifications WHERE id=${id}`)) === 1
@@ -178,9 +182,11 @@ export function failureNotificationId(userId: number, logId: number): number {
 /** CLI対象外の通常通知。退避前後に無関係な通知を巻き込まないことの画面確認に使う。 */
 export function insertOrdinaryNotificationFixture(userId: number): FixtureNotification {
   const title = `通常通知 CMP-260910-${Date.now().toString(36)}`
-  const id = Number(sql(
-    `INSERT INTO notifications (user_id, organization_id, notification_type, priority, title, body, source_type, source_id, scope_type, scope_id, actor_id, is_read, created_at) VALUES (${userId}, NULL, 'CMP_260910_ORDINARY', 'NORMAL', ${quote(title)}, '退避対象外の通常通知', 'CMP_260910_FIXTURE', NULL, 'SYSTEM', NULL, NULL, FALSE, NOW()); SELECT LAST_INSERT_ID();`,
-  ))
+  const id = Number(
+    sql(
+      `INSERT INTO notifications (user_id, organization_id, notification_type, priority, title, body, source_type, source_id, scope_type, scope_id, actor_id, is_read, created_at) VALUES (${userId}, NULL, 'CMP_260910_ORDINARY', 'NORMAL', ${quote(title)}, '退避対象外の通常通知', 'CMP_260910_FIXTURE', NULL, 'SYSTEM', NULL, NULL, FALSE, NOW()); SELECT LAST_INSERT_ID();`,
+    ),
+  )
   if (!id) throw new Error('通常通知fixture の採番取得に失敗しました')
   return { id, title }
 }

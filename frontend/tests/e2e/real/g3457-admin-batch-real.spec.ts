@@ -13,7 +13,6 @@ import {
   removeBatchWorld,
   removeDeterministicFailureFixture,
   requireDedicatedBatchWorld,
-  unreadCount,
   unreadCountFromApi,
   waitlistCleanupLockReleased,
   type BatchWorld,
@@ -146,9 +145,10 @@ test('ADM-G7-2: 専用 fixture の失敗は管理画面 FAILED と HIGH 業務�
     await expect(page.getByRole('dialog')).toContainText('失敗')
     await gotoAndHydrate(page, '/notifications')
     await expect(page.getByText(`バッチ失敗: ${endpoint}`)).toBeVisible()
-    expect(await unreadCountFromApi(world.sysAdmin), 'onFailed の HIGH 通知は未読として増える').toBe(
-      beforeUnread + 1,
-    )
+    expect(
+      await unreadCountFromApi(world.sysAdmin),
+      'onFailed の HIGH 通知は未読として増える',
+    ).toBe(beforeUnread + 1)
   } finally {
     removeDeterministicFailureFixture(fixture)
   }
