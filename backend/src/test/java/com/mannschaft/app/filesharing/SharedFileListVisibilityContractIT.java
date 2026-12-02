@@ -128,6 +128,8 @@ class SharedFileListVisibilityContractIT extends AbstractMySqlIntegrationTest {
 
     /** hasRoleOrAbove を段階的に許可する（requiredRoleName 単位で満たすか）。 */
     private void grant(long userId, boolean supporter, boolean member, boolean admin) {
+        // 親チーム上限の共通の門（ScopeContentAccessGate）は isMember で在籍を判定する。TEAM_ID のチームは実在せず上限なし（公開側）扱い。
+        given(accessControlService.isMember(eq(userId), eq(TEAM_ID), eq("TEAM"))).willReturn(true);
         given(accessControlService.hasRoleOrAbove(eq(userId), eq(TEAM_ID), eq("TEAM"), eq("SUPPORTER")))
                 .willReturn(supporter);
         given(accessControlService.hasRoleOrAbove(eq(userId), eq(TEAM_ID), eq("TEAM"), eq("MEMBER")))
@@ -197,6 +199,8 @@ class SharedFileListVisibilityContractIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-5: SYSTEM_ADMIN は B を貫通し全ファイル（5 件）が出る")
     void AC5_SYSTEM_ADMIN_全件() throws Exception {
         given(accessControlService.isSystemAdmin(SYS_ADMIN_ID)).willReturn(true);
+        // 共通の門は SYSTEM_ADMIN を特別扱いしない（在籍が必要）。在籍は模擬する。
+        given(accessControlService.isMember(eq(SYS_ADMIN_ID), eq(TEAM_ID), eq("TEAM"))).willReturn(true);
 
         mockMvc.perform(get("/api/v1/files").param("folderId", String.valueOf(folderId))
                         .param("page", "0").param("size", "20"))

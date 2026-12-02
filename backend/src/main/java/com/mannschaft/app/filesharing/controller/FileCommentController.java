@@ -5,6 +5,7 @@ import com.mannschaft.app.filesharing.dto.CommentResponse;
 import com.mannschaft.app.filesharing.dto.CreateCommentRequest;
 import com.mannschaft.app.filesharing.dto.UpdateCommentRequest;
 import com.mannschaft.app.filesharing.service.SharedFileCommentService;
+import com.mannschaft.app.filesharing.service.SharedFileReadAuthorizer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -33,6 +34,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class FileCommentController {
 
     private final SharedFileCommentService commentService;
+    /** ファイル閲覧認可（Controller 前段・tx なし。CMP-261124-0159 PR-D1）。 */
+    private final SharedFileReadAuthorizer readAuthorizer;
 
 
     /**
@@ -43,6 +46,7 @@ public class FileCommentController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<CommentResponse>>> listComments(
             @PathVariable Long fileId) {
+        readAuthorizer.authorizeFileView(fileId, SecurityUtils.getCurrentUserIdOrNull());
         List<CommentResponse> response = commentService.listComments(fileId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -56,6 +60,7 @@ public class FileCommentController {
     public ResponseEntity<ApiResponse<CommentResponse>> createComment(
             @PathVariable Long fileId,
             @Valid @RequestBody CreateCommentRequest request) {
+        readAuthorizer.authorizeFileView(fileId, SecurityUtils.getCurrentUserIdOrNull());
         CommentResponse response = commentService.createComment(fileId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
