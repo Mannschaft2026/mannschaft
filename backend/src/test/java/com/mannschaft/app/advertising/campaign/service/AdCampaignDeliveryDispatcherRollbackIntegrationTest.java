@@ -47,6 +47,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.never;
@@ -228,6 +231,58 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
         assertFrequencyCounters(deniedUserId, weekStart, "1");
         assertThat(countBannerDeliveries(deniedUserId)).isEqualTo(1);
         assertThat(countBannerDeliveries(allowedUserId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D3: 先行ANNOUNCEMENT成功後のBANNER予約commit失敗はclaimと枠を保持し再送しない")
+    void D3_先行成功後のBANNER予約commit失敗は補償対象にしない() {
+        LocalDate weekStart = frequencyCapService.currentWeekStart(TOKYO);
+        deniedPreference.setAcceptBannerAds(true);
+        preferenceRepository.saveAndFlush(deniedPreference);
+        channelRepository.saveAndFlush(AdMessagingCampaignChannel.builder()
+                .campaignId(campaign.getId()).channelType(AdChannelType.ANNOUNCEMENT).locale("ja")
+                .bodyMarkdown("D3 announcement tripwire").build());
+        installBannerInsertFailureTrigger(deniedUserId);
+
+        assertThat(dispatcher.deliverForUser(campaign, deniedUserId)).isEqualTo(AdDeliveryOutcome.DELIVERED);
+        assertClaimPresent(deniedUserId, weekStart);
+        assertFrequencyCounters(deniedUserId, weekStart, "1");
+        assertThat(countBannerDeliveries(deniedUserId)).isZero();
+        verify(announcementTripwire).deliver(Mockito.any(), Mockito.any(), Mockito.eq(deniedUserId));
+
+        assertThat(dispatcher.deliverForUser(campaign, deniedUserId))
+                .isEqualTo(AdDeliveryOutcome.SKIPPED_ALREADY_CLAIMED);
+        assertFrequencyCounters(deniedUserId, weekStart, "1");
+        verify(announcementTripwire, Mockito.times(1))
+                .deliver(Mockito.any(), Mockito.any(), Mockito.eq(deniedUserId));
+    }
+
+    @Test
+    @DisplayName("D3: 同一campaign/userの並行dispatcherはBANNER予約・claim・FreqCapを各1件に保つ")
+    void D3_同一受信者の並行dispatcherは重複予約しない() throws Exception {
+        LocalDate weekStart = frequencyCapService.currentWeekStart(TOKYO);
+        deniedPreference.setAcceptBannerAds(true);
+        preferenceRepository.saveAndFlush(deniedPreference);
+        var start = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return dispatcher.deliverForUser(campaign, deniedUserId);
+            });
+            var second = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return dispatcher.deliverForUser(campaign, deniedUserId);
+            });
+            assertThat(List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)))
+                    .contains(AdDeliveryOutcome.DELIVERED);
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+        assertClaimPresent(deniedUserId, weekStart);
+        assertFrequencyCounters(deniedUserId, weekStart, "1");
+        assertThat(countBannerDeliveries(deniedUserId)).isEqualTo(1);
     }
 
     private void installBannerInsertFailureTrigger(Long userId) {

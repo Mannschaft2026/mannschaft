@@ -39,18 +39,15 @@ public class AdBannerChannelService {
      * <p>正本 §7.4: 予約時は {@code ad_impressions} を記録せず、{@code ad_banner_deliveries} を
      * {@code ad_impression_id = NULL, served_at = NULL} で INSERT する（配信 ≠ 表示）。</p>
      *
+     * <p>BANNER予約のDB commit は dispatcher の補償可能区間内で確定させる。予約は未表示の
+     * {@code ad_banner_deliveries} 行だけで外部送信を発生させないため、親の user 単位 transaction と
+     * 切り離して commit 時の制約違反を呼出元へ返せば、dispatcher が claim と FreqCap を返却して
+     * 安全に再試行できる。EMAIL / PUSH のように外部副作用を伴うチャネルへこの境界を横展開してはならない。</p>
+     *
      * @param campaign キャンペーン本体
      * @param channel  BANNER チャネル設定（banner_creative_id を含む）
      * @param userId   受信者
      * @return 常に true（FreqCap は呼び出し側で消費済み）
-     */
-    /**
-     * BANNER予約のDB commit を dispatcher の補償可能区間内で確定させる。
-     *
-     * <p>予約は未表示の {@code ad_banner_deliveries} 行だけであり、ここで外部送信は発生しない。
-     * そのため、親の user 単位 transaction と切り離して commit 時の制約違反を呼出元へ返せば、
-     * dispatcher が claim と FreqCap を返却して安全に再試行できる。EMAIL / PUSH のように外部副作用を
-     * 伴うチャネルへこの境界を横展開してはならない。</p>
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean deliver(AdMessagingCampaign campaign,
