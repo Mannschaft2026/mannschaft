@@ -422,6 +422,21 @@ public class SharedFolderQueryService {
     }
 
     /**
+     * 公開リンクの access 応答用に、C: 実効ダウンロード禁止（フォルダ OR ファイル）かどうかを返す。
+     *
+     * <p>{@link #checkDownloadDisabledForSharedLink} と同じ判定（{@link SharedFolderAccessGuard#isDownloadDisabled}）を
+     * 例外を投げずに返す。フォルダスコープ認可は通さない（公開リンクはトークンが capability）。</p>
+     *
+     * @param fileId 対象ファイル ID
+     * @return フォルダまたはファイルが DL 禁止なら {@code true}
+     */
+    public boolean isDownloadDisabledForSharedLink(Long fileId) {
+        SharedFileEntity file = findFileOrThrow(fileId);
+        SharedFolderEntity folder = findFolderOrThrow(file.getFolderId());
+        return folderAccessGuard.isDownloadDisabled(folder, file);
+    }
+
+    /**
      * フォルダ実体のスコープに応じて閲覧認可を当てる（漏洩防止の核 ＋ B: フォルダ最低可視ロール）。
      */
     private void authorizeView(SharedFolderEntity folder, Long userId) {
