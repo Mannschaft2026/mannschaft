@@ -310,6 +310,67 @@ class CommitteeNameOnlyProjectionIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(value = CommitteeStatus.class, names = {"DRAFT", "CANCELLED_DRAFT"})
+    void 草案の作成者本人は委員でなくても親組織在籍なら自分の草案を一覧と詳細で全項目で見られる(CommitteeStatus draft)
+            throws Exception {
+        // 作成者（creatorId）は初期委員長とは限らない。委員ではない作成者が自分の草案を見失わない。
+        Long committeeId = committee(CommitteeVisibility.HIDDEN, draft);
+        member(committeeId, activeMemberId, CommitteeRole.CHAIR, false);
+
+        JsonNode detail = detailOk(creatorId, committeeId);
+        assertThat(keys(detail)).containsAll(FULL_DETAIL_KEYS);
+        assertThat(detail.path("viewLevel").asText()).isEqualTo("FULL");
+        assertThat(detail.path("description").asText()).isEqualTo(DESCRIPTION);
+        JsonNode item = listItem(creatorId, committeeId);
+        assertThat(item.path("viewLevel").asText()).isEqualTo("FULL");
+        assertThat(listIds(creatorId, draft)).contains(committeeId);
+        // 他人の草案は、作成者でない非委員には引き続き見えない
+        assertSameAsAbsent(nonMemberId, committeeId);
+        assertThat(listIds(nonMemberId)).doesNotContain(committeeId);
+    }
+
+    @Test
+    void 作成者でも親組織に在籍しなければ草案を見られず作成後の状態では作成者の特例は効かない() throws Exception {
+        Long draftId = committee(CommitteeVisibility.NAME_ONLY, CommitteeStatus.DRAFT);
+        // 親組織に在籍しない作成者
+        em.createNativeQuery("UPDATE committees SET created_by = :u WHERE id = :id")
+                .setParameter("u", nonResidentMemberId).setParameter("id", draftId).executeUpdate();
+        em.clear();
+        assertNoData(detailRaw(nonResidentMemberId, draftId));
+
+        // 草案でなくなった委員会（ACTIVE）では、作成者でも委員でなければ縮小表示（特例は草案のみ）
+        Long activeId = committee(CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        assertThat(detailOk(creatorId, activeId).path("viewLevel").asText()).isEqualTo("LIMITED");
+    }
+
+    // ========================================
+    // 書込み系も親組織在籍を要求する
+    // ========================================
+
+    @Test
+    void 親組織に在籍しない委員長はPATCHとステータス遷移でもデータを受け取れず書き込めない() throws Exception {
+        Long committeeId = committee(CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        member(committeeId, nonResidentMemberId, CommitteeRole.CHAIR, false);
+
+        MockHttpServletResponse patched = mockMvc.perform(patch("/api/v1/committees/{id}", committeeId)
+                        .with(as(nonResidentMemberId)).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("description", "書換え"))))
+                .andReturn().getResponse();
+        assertNoData(patched);
+
+        MockHttpServletResponse transitioned = mockMvc.perform(post("/api/v1/committees/{id}/status", committeeId)
+                        .with(as(nonResidentMemberId)).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("action", "CLOSE"))))
+                .andReturn().getResponse();
+        assertNoData(transitioned);
+
+        em.clear();
+        CommitteeEntity reloaded = em.find(CommitteeEntity.class, committeeId);
+        assertThat(reloaded.getStatus()).isEqualTo(CommitteeStatus.ACTIVE);
+        assertThat(reloaded.getDescription()).isEqualTo(DESCRIPTION);
+    }
+
     // ========================================
     // AC7: URL 直打ちでも一覧と同じ縮小表示
     // ========================================

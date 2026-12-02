@@ -14,11 +14,15 @@ import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
 import com.mannschaft.app.committee.repository.CommitteeRepository;
 import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.GlobalExceptionHandler;
+import com.mannschaft.app.committee.dto.CommitteeViewLevel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
@@ -28,6 +32,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -53,8 +58,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 
 /**
  * 委員会の閲覧段階（非委員向け縮小表示 / 委員・管理者向け全項目）の判定を、DB 無しの単体で固定する（CMP-261126-1101 試練）。
@@ -187,6 +197,89 @@ class CommitteeViewProjectionUnitTest {
         assertThat(list(NON_MEMBER).path("content")).hasSize(6);
         int many = invocationCount();
         assertThat(many).as("委員会 1 件=%s 回、6 件=%s 回（N+1 にしない）", single, many).isEqualTo(single);
+    }
+
+    @Test
+    void 一覧は管理者判定を1回だけ行う() throws Exception {
+        committee(COMMITTEE_ID, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        for (Long actor : List.of(NON_MEMBER, ADMIN)) {
+            Mockito.clearInvocations(accessControlService);
+            list(actor);
+            verify(accessControlService, times(1)).isAdminOrAbove(eq(actor), eq(ORG_ID), anyString());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"status", "startDate", "endDate", "purposeTag", "description"})
+    void 非管理者の一覧は隠した項目での並び替えを400で拒否し管理者は通す(String property) throws Exception {
+        committee(COMMITTEE_ID, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        login(NON_MEMBER);
+        MockHttpServletResponse rejected = mockMvc.perform(get("/api/v1/organizations/{orgId}/committees", ORG_ID)
+                .param("sort", property + ",asc")).andReturn().getResponse();
+        assertThat(rejected.getStatus()).as(rejected.getContentAsString()).isEqualTo(400);
+        assertThat(objectMapper.readTree(rejected.getContentAsString()).path("error").path("code").asText())
+                .isEqualTo("COMMON_001");
+
+        login(ADMIN);
+        MockHttpServletResponse allowed = mockMvc.perform(get("/api/v1/organizations/{orgId}/committees", ORG_ID)
+                .param("sort", property + ",asc")).andReturn().getResponse();
+        assertThat(allowed.getStatus()).as(allowed.getContentAsString()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"id", "name", "createdAt"})
+    void 非管理者の一覧は許可リスト内の項目で並び替えられる(String property) throws Exception {
+        committee(COMMITTEE_ID, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        login(NON_MEMBER);
+        MockHttpServletResponse allowed = mockMvc.perform(get("/api/v1/organizations/{orgId}/committees", ORG_ID)
+                .param("sort", property + ",desc")).andReturn().getResponse();
+        assertThat(allowed.getStatus()).as(allowed.getContentAsString()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CommitteeStatus.class, names = {"DRAFT", "CANCELLED_DRAFT"})
+    void 草案の作成者本人は委員でなくても詳細と一覧で全項目を受け取る(CommitteeStatus draft) throws Exception {
+        CommitteeEntity own = committee(COMMITTEE_ID, CommitteeVisibility.HIDDEN, draft);
+        ReflectionTestUtils.setField(own, "createdBy", NON_MEMBER);
+
+        JsonNode detail = detail(NON_MEMBER, 200);
+        assertThat(keys(detail)).containsAll(CommitteeNameOnlyProjectionIT.FULL_DETAIL_KEYS);
+        assertThat(detail.path("viewLevel").asText()).isEqualTo("FULL");
+        JsonNode item = list(NON_MEMBER).path("content").get(0);
+        assertThat(item.path("viewLevel").asText()).isEqualTo("FULL");
+        assertThat(item.path("description").isMissingNode()).isTrue();
+    }
+
+    @Test
+    void 草案でない委員会では作成者でも委員でなければ縮小表示() throws Exception {
+        CommitteeEntity own = committee(COMMITTEE_ID, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        ReflectionTestUtils.setField(own, "createdBy", NON_MEMBER);
+        assertThat(detail(NON_MEMBER, 200).path("viewLevel").asText()).isEqualTo("LIMITED");
+    }
+
+    @Test
+    void 閲覧段階の判定は草案の作成者だけを追加で全項目にする() {
+        assertThat(CommitteeViewLevel.resolve(false, null)).isEqualTo(CommitteeViewLevel.LIMITED);
+        assertThat(CommitteeViewLevel.resolve(false, null, false)).isEqualTo(CommitteeViewLevel.LIMITED);
+        assertThat(CommitteeViewLevel.resolve(false, null, true)).isEqualTo(CommitteeViewLevel.FULL);
+        assertThat(CommitteeViewLevel.resolve(true, null, false)).isEqualTo(CommitteeViewLevel.FULL);
+        assertThat(CommitteeViewLevel.resolve(false, CommitteeRole.MEMBER, false)).isEqualTo(CommitteeViewLevel.FULL);
+    }
+
+    @Test
+    void 親組織に在籍しない委員長のPATCHは403で何も保存しない() throws Exception {
+        committee(COMMITTEE_ID, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        activeMember(COMMITTEE_ID);
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkMembership(eq(ACTIVE_MEMBER), eq(ORG_ID), anyString());
+
+        login(ACTIVE_MEMBER);
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/committees/{id}", COMMITTEE_ID)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"description\":\"書換え\"}"))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(403);
+        assertThat(objectMapper.readTree(response.getContentAsString()).has("data")).isFalse();
+        verify(committeeRepository, never()).save(any());
     }
 
     // ========================================
