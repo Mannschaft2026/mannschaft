@@ -1,15 +1,29 @@
 import { execFileSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import path from 'node:path'
-import { apiAs, createActor, createOrg, openAs, sql, type Actor } from './n1p1-world'
+import { apiAs, createActor, createOrg, createTeam, openAs, sql, type Actor } from './n1p1-world'
 
 /** この spec は共有DB/WSL を決して対象にしない。 */
 export function requireDedicatedBatchWorld(): void {
   const expected = 'cmp_260910_1608'
+  const api = process.env.API_BASE_URL
+  const frontend = process.env.BASE_URL
+  const dbHost = process.env.CMP_260910_1608_DB_HOST || '127.0.0.1'
+  const loopback = (value: string | undefined): boolean => {
+    if (!value) return false
+    try {
+      return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(value).hostname)
+    } catch {
+      return false
+    }
+  }
   if (
     process.env.CMP_260910_1608_REAL_DB !== expected ||
     process.env.N1P1_MYSQL_DATABASE !== expected ||
-    process.env.N1P1_MYSQL_CONTAINER !== 'cmp-260910-1608-mysql'
+    process.env.N1P1_MYSQL_CONTAINER !== 'cmp-260910-1608-mysql' ||
+    !loopback(api) ||
+    !loopback(frontend) ||
+    !['localhost', '127.0.0.1', '::1'].includes(dbHost)
   ) {
     throw new Error('CMP-260910-1608 専用DB設定がありません（共有DBでの実行は禁止）')
   }
@@ -21,6 +35,8 @@ export interface BatchWorld {
   member: Actor
   otherOrgAdmin: Actor
   otherOrgSlug: string
+  teamSlug: string
+  teamId: number
   sysAdminRoleRowId: number
 }
 
@@ -42,10 +58,27 @@ export async function buildBatchWorld(): Promise<BatchWorld> {
     'PUBLIC',
     LEDGER,
   )
-  return { sysAdmin, member, otherOrgAdmin, otherOrgSlug: otherOrg.slug, sysAdminRoleRowId }
+  const team = await createTeam(
+    otherOrgAdmin,
+    `260910 失敗fixture ${Date.now().toString(36)}`,
+    'PUBLIC',
+    LEDGER,
+  )
+  return {
+    sysAdmin,
+    member,
+    otherOrgAdmin,
+    otherOrgSlug: otherOrg.slug,
+    teamSlug: team.slug,
+    teamId: team.numericId,
+    sysAdminRoleRowId,
+  }
 }
 
 export async function removeBatchWorld(world: BatchWorld): Promise<void> {
+  const team = await apiAs(world.otherOrgAdmin, 'DELETE', `/api/v1/teams/${world.teamSlug}`)
+  if (![200, 204, 404].includes(team.status))
+    throw new Error(`fixture team の後始末失敗: ${team.status}`)
   const result = await apiAs(
     world.otherOrgAdmin,
     'DELETE',
@@ -67,23 +100,53 @@ function quote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
-/** 管理画面の GET status/latest log と業務通知表示を、外部副作用無しで再現する専用 fixture。 */
-export function insertBatchFixture(
-  userId: number,
-  name: string,
-  status: 'SUCCESS' | 'FAILED',
-): FixtureNotification {
-  const title = status === 'FAILED' ? `バッチ失敗: ${name}` : `旧バッチ完了: ${name}`
-  const priority = status === 'FAILED' ? 'HIGH' : 'LOW'
-  const error = status === 'FAILED' ? 'CMP-260910-1608 fixture failure' : null
-  sql(
-    `INSERT INTO batch_job_logs (job_name, status, started_at, finished_at, processed_count, error_message) VALUES (${quote(name)}, '${status}', NOW(), NOW(), 0, ${error ? quote(error) : 'NULL'})`,
+/** CLI 退避の互換対象となる、過去の成功通知だけを専用DBへ入れる。 */
+export function insertLegacyCompletedFixture(userId: number, name: string): FixtureNotification {
+  const title = `旧バッチ完了: ${name}`
+  const id = Number(
+    sql(
+      `INSERT INTO batch_job_logs (job_name, status, started_at, finished_at, processed_count) VALUES (${quote(name)}, 'SUCCESS', NOW(), NOW(), 0);
+     SET @cmp260910_log_id = LAST_INSERT_ID();
+     INSERT INTO notifications (user_id, organization_id, notification_type, priority, title, body, source_type, source_id, scope_type, scope_id, actor_id, is_read, created_at) VALUES (${userId}, NULL, 'BATCH_COMPLETED', 'LOW', ${quote(title)}, '旧配送済み完了通知', 'BATCH_JOB_LOG', @cmp260910_log_id, 'SYSTEM', NULL, NULL, FALSE, NOW());
+     SELECT LAST_INSERT_ID();`,
+    ),
   )
-  const logId = Number(sql('SELECT LAST_INSERT_ID()'))
-  sql(
-    `INSERT INTO notifications (user_id, organization_id, notification_type, priority, title, body, source_type, source_id, scope_type, scope_id, actor_id, is_read, created_at) VALUES (${userId}, NULL, 'BATCH_${status === 'FAILED' ? 'FAILED' : 'COMPLETED'}', '${priority}', ${quote(title)}, ${quote(status === 'FAILED' ? error! : '旧配送済み完了通知')}, 'BATCH_JOB_LOG', ${logId}, 'SYSTEM', NULL, NULL, FALSE, NOW())`,
+  if (!id) throw new Error('成功通知fixture の採番取得に失敗しました')
+  return { id, title }
+}
+
+export interface FailureFixture {
+  triggerName: string
+  triggerDbName: string
+}
+
+/**
+ * cleanup が必ず DELETE する期限切れ WAITING 行と、当該行だけを拒否する DB trigger を用意する。
+ * BatchExecutionAspect が例外を受けて FAILED log/Event を作るため、通知/履歴を直接 seed しない。
+ */
+export function installDeterministicFailureFixture(world: BatchWorld): FailureFixture {
+  const triggerName = `cmp260910_waitlist_delete_fail_${Date.now().toString(36)}`
+  const entryHex = sql(
+    `SET @cmp260910_entry = UNHEX(REPLACE(UUID(), '-', ''));
+     INSERT INTO reservation_slots (team_id, title, slot_date, end_date, start_time, end_time, booked_count, capacity, slot_status, created_by, created_at, updated_at) VALUES (${world.teamId}, 'CMP-260910 failure fixture', '2000-01-01', '2000-01-01', '00:00:00', '01:00:00', 0, 1, 'FULL', ${world.otherOrgAdmin.id}, NOW(), NOW());
+     SET @cmp260910_slot = LAST_INSERT_ID();
+     INSERT INTO reservation_waitlist_entries (id, team_id, slot_id, user_id, status, created_at, updated_at) VALUES (@cmp260910_entry, ${world.teamId}, @cmp260910_slot, ${world.member.id}, 'WAITING', NOW(), NOW());
+     SELECT HEX(@cmp260910_entry);`,
   )
-  return { id: Number(sql('SELECT LAST_INSERT_ID()')), title }
+  if (!/^[0-9A-F]{32}$/.test(entryHex)) throw new Error(`失敗fixture UUID取得失敗: ${entryHex}`)
+  sql(`DELIMITER //
+CREATE TRIGGER ${triggerName} BEFORE DELETE ON reservation_waitlist_entries FOR EACH ROW
+BEGIN
+  IF HEX(OLD.id) = '${entryHex}' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-260910 deterministic cleanup failure';
+  END IF;
+END//
+DELIMITER ;`)
+  return { triggerName, triggerDbName: triggerName }
+}
+
+export function removeDeterministicFailureFixture(fixture: FailureFixture): void {
+  sql(`DROP TRIGGER IF EXISTS ${fixture.triggerDbName}`)
 }
 
 export function unreadCount(userId: number): number {
@@ -94,6 +157,13 @@ export function notificationExists(id: number): boolean {
 }
 export function notificationPriority(id: number): string {
   return sql(`SELECT priority FROM notifications WHERE id=${id}`)
+}
+export function failureNotificationId(userId: number, logId: number): number {
+  return Number(
+    sql(
+      `SELECT id FROM notifications WHERE user_id=${userId} AND notification_type='BATCH_FAILED' AND source_type='BATCH_JOB_LOG' AND source_id=${logId} ORDER BY id DESC LIMIT 1`,
+    ),
+  )
 }
 
 export function archiveCompletedThrough(id: number): void {
