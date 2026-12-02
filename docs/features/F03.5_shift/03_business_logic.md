@@ -195,7 +195,7 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
 
 **手動割当の追加先所属検証（CMP-261123-1821）**: 枠の割当に新たに入る人は、枠のシフト表のチームの現役メンバー（MEMBER 以上・SUPPORTER でない・ACTIVE・論理削除なし。他チーム・非所属・不在は不可）に限る。対象は `PATCH /slots/{id}/assignments` の `addUserIds`、`PATCH /slots/{id}` の `assignedUserIds` 置換（差分のみ）、`POST /slots/{id}/assignments/move` の移動先。違反は 400 `SHIFT_049`（全体拒否・不在と他チームは同一応答）。範囲外: 自動割当の確定時の再検査、検査と書き込みが別トランザクションである窓。ボード画面は URL の slug のチームとシフト表の `teamId` が食い違えば 404 相当の取得失敗表示にし、他チームのメンバーを未割当プールに出さない。未割当プールには SUPPORTER も出さない。
 
-**承認時の担当差替（CMP-261021-0648）**: 実API `POST /swap-requests/{id}/resolve` の `APPROVE` は、ACCEPTEDの申請者Aを現在担当の同じ位置で受諾者Bへ置換し、他担当の順序・人数・枠の日時等を保持する。非PUBLISHEDは409 `SHIFT_012`、不正状態・Bがnull/自己交代は409 `SHIFT_013`、現在担当にAがちょうど1回含まれない場合・Bの脱退/非ACTIVE/論理削除/SUPPORTER化・資格確認後のB変更は409 `SHIFT_018`、Bが既担当または同一表の完全同時刻別枠に担当済みなら409 `SHIFT_042`。部分重なりは許可し、別表を探索しない。
+**承認時の担当差替（CMP-261021-0648）**: 実API `POST /swap-requests/{id}/resolve` の `APPROVE` は、ACCEPTEDの申請者Aを現在担当の同じ位置で受諾者Bへ置換し、他担当の順序・人数・枠の日時等を保持する。非PUBLISHEDは409 `SHIFT_012`、不正状態・Bがnull/自己交代は409 `SHIFT_013`、現在担当にAがちょうど1回含まれない場合・Bの脱退/非ACTIVE/論理削除/SUPPORTER化・資格確認後のB変更は409 `SHIFT_018`、Bが既担当、または同一表の時間が重なる別枠（部分重なり・包含・日またぎを含む）に担当済みなら409 `SHIFT_042`（`error.details.conflicts` に相手の枠。【CMP-261125-2115】旧: 完全同時刻のみ拒否し部分重なりは許可）。別表・他チームは探索しない。
 
 非TXのFacadeで管理者認可とBの現在資格を確認し、業務TXでは親→枠を現在読取してから差替する。swap・担当JSON・割当履歴は同一TXでcommit/rollbackする。Aの全非REVOKED履歴をREVOKEDにし、Bへ手動CONFIRMED（runId=null、割当者=承認管理者）を記録する。Bの既存CONFIRMEDは重複させず、古いPROPOSEDだけなら元行を保持して新CONFIRMEDを作る。Aの脱退/削除は現在担当から外す交代を妨げない。`REJECT`は既存どおりACCEPTEDから状態・処理情報だけを更新し、担当・履歴を変えない。管理者自身がA/Bでも承認可能。membershipの同時変更の厳密直列化と、上記設計の通知/監査イベント新設は本対応に含めない。
 
@@ -782,7 +782,8 @@ public record AssignmentResult(
 - **公開の前提条件**: `ADJUSTING` 状態のみ。全スロットの割り当て完了は推奨だが必須ではない（欠員公開可能）
 - **PUBLISHED 後の変更**: `assigned_user_ids` と `note` のみ変更可能。変更時は該当メンバーに再通知
 - **深夜跨ぎスロット**: `end_time < start_time` の場合は翌日跨ぎとして解釈。表示はフロントエンド側で対応
-- **同一時間帯の重複割り当て防止**: 同一ユーザーが同一日の重複する時間帯に割り当てられた場合は警告表示（エラーにはしない。管理者判断で許可）
+- **同一時間帯の重複割り当て防止（CMP-261125-2115）**: 同一ユーザーを、同じシフト表内で時間が重なる別の枠へ割り当てると 409 `SHIFT_042` で拒否する（保存しない。旧: 警告のみで許可）。判定は `ShiftAssignmentOverlapLedger` に集約し、`patchSlotAssignments`・`moveSlotAssignment`・`updateSlot`（担当置換・時刻変更）・交代承認から呼ぶ。他シフト表・他チームとは突き合わせない。詳細は [06_manual_authoring.md §11.3.5](06_manual_authoring.md)
+- **割当解除の後始末（CMP-261125-2115 R4）**: 実行時の割当解除（`patchSlotAssignments` の remove・`moveSlotAssignment` の移動元・`updateSlot` の置換で外れた人・交代承認の旧担当）は `ShiftAssignmentRemovedEvent`（シフトドメイン）を発行し、`ShiftAssignmentRemovedListener`（`@TransactionalEventListener(AFTER_COMMIT)`・`@Async("event-pool")`）が `ShiftAssignmentRemovalAftermathService` を呼ぶ。同サービスは `ShiftBudgetAssignmentRemovalService`（予算ドメイン。PLANNED の消化を取消し `consumed_amount` を減算・監査ログ・`cancel_reason = USER_UNASSIGNED`）と `ShiftSlotTodoCancelService`（ToDo ドメイン。紐づく個人 ToDo の OPEN / IN_PROGRESS を CANCELLED）を呼ぶ。ドメイン間は Service 経由のみで、トランザクションは各ドメインで閉じる。CONFIRMED の消化は変えない。後始末は既存の重なり割当の一回きり削除処理からも同じ入口で呼べる
 - **`assigned_user_ids` 要素数の上限**: `required_count` を超える人数の割り当ては許可するが、超過時は UI で「過剰割り当て」として警告表示。バリデーションエラーにはしない（ヘルプ人員の追加等、管理者判断に委ねる）
 - **スケジュール一覧の可視範囲**:
   - ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）: 全ステータス表示
@@ -947,7 +948,7 @@ zh / ko / es / de は同一キーで翻訳、未翻訳時は日本語値を暫�
 | リマインドバッチ | ①48h 前 / 24h 前 / 通常時で送信対象が正しく絞り込まれる ②is_reminder_sent_48h が TRUE の場合スキップ ③ABSOLUTE_REST のみ提出も提出済み扱い ④SELECT FOR UPDATE SKIP LOCKED で並列実行時二重送信なし |
 | データ移行 V3.077 | ①UNAVAILABLE → STRONG_REST の変換 ②WEAK_REST / ABSOLUTE_REST は既存データに混入しない ③rollback（STRONG_REST → UNAVAILABLE）で v1 状態に戻る |
 | 監査ログ | 全 SHIFT_AUTO_ASSIGN_* イベントが AuditLog に記録される |
-| 時間帯分割スロット | ①同一 slot_date + position_id + 異なる時間帯で複数 INSERT ②完全時間帯重複で 409 ③部分重複は 200（警告なし） |
+| 時間帯分割スロット | ①同一 slot_date + position_id + 異なる時間帯で複数 INSERT ②完全時間帯重複で 409 ③部分重複は 200（警告なし）。※これは「枠」同士の重なり。**同じ人の割当**が同じシフト表の枠と重なる場合は 409 `SHIFT_042`（CMP-261125-2115） |
 | **【v2.1】変更依頼 (A-1)** | ①MEMBER が自分の割当に SWAP_SELF 作成（201）②MEMBER が他人の割当を指定して作成（403 IDOR）③PUBLISHED 状態に対して作成（409）④同一スケジュール OPEN 6 件目（429）⑤管理者が ACCEPTED / REJECTED レビュー ⑥依頼者が WITHDRAWN 取下 ⑦ADMIN 以外が /review 叩く（403）⑧楽観ロック競合（409）⑨監査ログ CREATED/REVIEWED/WITHDRAWN が記録される |
 | **【v2.1】個別交代 (A-2)** | ①is_open_call=false + target_user_id 必須相手指定で正常作成 ②target_user_id 未指定 + is_open_call=false で 400（排他違反チェック） ③指名相手以外が /accept 試行で 403 |
 | **【v2.1】オープンコール (A-3)** | ①is_open_call=true + target_user_id=null で作成（201）②排他違反で 400 ③月次 4 件目で 429 ④通知オプトアウト設定 ON のユーザーには送信されない ⑤claim 先着 1 名のみ成功（楽観ロック）⑥2 人目の claim で 409 ⑦SUPPORTER の claim で 403 ⑧依頼者自身の claim で 403 ⑨CLAIMED で select-claimer 呼出 → ACCEPTED ⑩管理者が claimed_by 以外を select（許可）⑪依頼者が claimed_by 以外を select（403） |

@@ -652,7 +652,7 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 | 400 | バリデーションエラー / `assigned_user_ids` にチームメンバー以外が含まれる |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | スロットが存在しない |
-| 409 | `PUBLISHED` 状態で時間帯・ポジション・必要人数を変更しようとした / 楽観的ロック競合（version 不一致） |
+| 409 | `PUBLISHED` 状態で時間帯・ポジション・必要人数を変更しようとした / 楽観的ロック競合（version 不一致） / **【CMP-261125-2115】** `assigned_user_ids` の置換で新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と時間が重なる（`SHIFT_042`。`error.details.conflicts` に相手の枠。何も保存しない） |
 
 ---
 
@@ -1261,7 +1261,7 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 |-----------|------|
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | 交代リクエストが存在しない |
-| 409 | `ACCEPTED` 以外のステータス / 楽観的ロック競合 |
+| 409 | `ACCEPTED` 以外のステータス / 楽観的ロック競合 / **【CMP-261125-2115】** 承認時に、受諾者が同じシフト表の時間が重なる別の枠、またはその枠にすでにいる（`SHIFT_042`。`error.details.conflicts` に相手の枠。交代依頼・枠・履歴のどれも変えない）。交代は承認時にだけ判定する |
 
 ---
 
@@ -1855,6 +1855,9 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 | 400 | バリデーションエラー（add/remove 両方空、無効な user_id 等）/ **【CMP-261123-1821】** 新たに入る者に、枠のシフト表のチームの現役メンバーでない者（他チーム所属・非所属・SUPPORTER・存在しない・非 ACTIVE・論理削除済み）が含まれる（`SHIFT_049`。`PATCH /slots/{id}` の `assignedUserIds` 置換と `/move` も同じ） |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | スロットが存在しない |
+| 409 | 楽観ロック（`SHIFT_018`）/ 必要人数超過（`SHIFT_017`）/ **【CMP-261125-2115】** 追加する人が、同じシフト表の時間が重なる別の枠、またはこの枠にすでにいる（`SHIFT_042`）。`error.details.conflicts` に相手の枠（`userId`・`slotId`・`slotDate`・`startTime`・`endTime`・`endsNextDay`、`slotId` 昇順）を返し、何も保存しない。部分重なり・包含・日またぎを含む。端点が接するだけ・別のシフト表は重ならない |
+
+**【CMP-261125-2115】重なりの扱い**: 旧仕様の `warnings[].code = "ASSIGNMENT_OVERLAP"`（200＋警告）は廃止した。規則の詳細は [06_manual_authoring.md §11.3.5](06_manual_authoring.md)。解除した人の予算消化（PLANNED）と個人 ToDo は、コミット後に Listener が取消す（§03）。
 
 **【CMP-261123-1821】追加先の所属検証**: 枠の割当に**新たに入る**ユーザーは、**枠が属するシフト表のチーム**の現役メンバー（`isRegularMemberOrAbove`＝MEMBER 以上・SUPPORTER でない、かつ `users.status = ACTIVE` で論理削除されていない）でなければならない。1人でも満たさなければ全体を 400 `SHIFT_049` で拒否し、何も保存しない。操作者の権限（当該チームの ADMIN/DEPUTY_ADMIN）とは別の検査で、操作者自身のチームに属する者でも、枠のチームに属さなければ拒否する。**存在オラクル防止**: 存在しないユーザーと他チームのユーザーは同一の応答（status・code・message）にする。検査は version 照合・人数超過の判定より前に行う。
 
@@ -1888,7 +1891,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 - パスの `{id}` が移動元の枠。`targetSlotId` は**同じシフト表**の別の枠であること
 - `sourceSlotVersion` / `targetSlotVersion`: 必須。両枠の楽観的ロック（現行値と一致しなければ 409）
 
-**レスポンス（200 OK）**: `{ "source": <ShiftSlotResponse>, "target": <ShiftSlotResponse> }`。両枠とも更新後の `version` を含む。移動先の時間帯が同じメンバーの他の枠と重なる場合は `target.warnings` に警告を入れる（`PATCH /assignments` と同じ規則）
+**レスポンス（200 OK）**: `{ "source": <ShiftSlotResponse>, "target": <ShiftSlotResponse> }`。両枠とも更新後の `version` を含む。移動先の枠が、同じシフト表の別の枠（移動元は除く）と時間が重なる場合は 409 `SHIFT_042` で拒否する（【CMP-261125-2115】旧: `target.warnings` に警告）
 
 **認可・存在秘匿**: `PATCH /slots/{id}/assignments` と同じ（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。SYSTEM_ADMIN は特別扱いしない）。移動先の検査は認可の後に行い、別シフト表（同チーム）・別チームの枠・不在の枠は**いずれも不在と同一の 404 `SHIFT_002`**（status・code・message まで一致）
 
@@ -1898,7 +1901,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 | 400 | バリデーションエラー / 移動元と移動先が同じ枠（`COMMON_001`）/ 移動先が満員（`SHIFT_017`） |
 | 403 | 同チームの一般メンバー・SUPPORTER（`COMMON_002`） |
 | 404 | 移動元・移動先の枠が不在、越境、移動先が別シフト表（`SHIFT_002`） |
-| 409 | version 不一致（`SHIFT_018`）/ 移動元に当該メンバーが割り当てられていない（`SHIFT_046`）/ 移動先に既に割り当て済み・同一時間帯の別枠に割当済み（`SHIFT_042`） |
+| 409 | version 不一致（`SHIFT_018`）/ 移動元に当該メンバーが割り当てられていない（`SHIFT_046`）/ 移動先に既に割り当て済み・同じシフト表の時間が重なる別枠に割当済み（`SHIFT_042`。`error.details.conflicts` に相手の枠。【CMP-261125-2115】部分重なり・包含・日またぎも拒否） |
 | 409 | 楽観的ロック競合 / 追加対象ユーザーが ABSOLUTE_REST を提出している / PUBLISHED 状態で時間帯・必要人数変更に該当する操作 |
 
 ---
