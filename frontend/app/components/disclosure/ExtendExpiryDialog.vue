@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { DisclosureExport } from '~/types/disclosure'
 
 /**
@@ -41,6 +42,11 @@ const MAX_EXTEND_YEARS = 7
 
 /** Calendar v-model 用の Date。 */
 const newExpiresAt = ref<Date | null>(null)
+const {
+  invalid: expiresAtInvalid,
+  listeners: expiryListeners,
+  reset: resetExpiryValidation,
+} = useDatePickerManualValidation('yy-mm-dd', { showTime: true })
 const submitting = ref(false)
 
 /** 「本日から 7 年後」の最大日付。 */
@@ -67,11 +73,12 @@ const isWithin7Years = computed(() => {
 
 /** 入力ありかつ全バリデーション通過。 */
 const canSubmit = computed(() =>
-  newExpiresAt.value !== null && isFuture.value && isWithin7Years.value,
+  !expiresAtInvalid.value && newExpiresAt.value !== null && isFuture.value && isWithin7Years.value,
 )
 
 /** バリデーションエラーメッセージ（フォーム下部表示）。 */
 const validationMessage = computed<string | null>(() => {
+  if (expiresAtInvalid.value) return t('common.dateTimeInputInvalid')
   if (!newExpiresAt.value) return null
   if (!isFuture.value) return t('disclosure.extend_expiry_validation_future')
   if (!isWithin7Years.value) return t('disclosure.extend_expiry_validation_max_7_years')
@@ -86,6 +93,7 @@ watch(
   () => props.open,
   (visible) => {
     if (!visible) return
+    resetExpiryValidation()
     const base = props.export.expiresAt ? new Date(props.export.expiresAt) : new Date()
     base.setDate(base.getDate() + 90)
     // 7 年を超えないよう丸める（既存 expiresAt が既に 7 年近い場合）
@@ -174,6 +182,8 @@ async function handleSubmit() {
         <DatePicker
           id="extend-expiry-input"
           v-model="newExpiresAt"
+          :invalid="Boolean(validationMessage)"
+          :aria-describedby="validationMessage ? 'extend-expiry-validation-error' : undefined"
           show-time
           show-icon
           show-button-bar
@@ -182,12 +192,15 @@ async function handleSubmit() {
           :max-date="maxDate"
           class="w-full"
           data-testid="extend-expiry-date-input"
+          v-on="expiryListeners"
         />
         <p class="mt-1 text-xs text-surface-500">
           {{ t('disclosure.extend_expiry_hint') }}
         </p>
         <p
           v-if="validationMessage"
+          id="extend-expiry-validation-error"
+          role="alert"
           class="mt-1 text-xs text-red-600 dark:text-red-400"
           data-testid="extend-expiry-validation-error"
         >
