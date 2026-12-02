@@ -2,18 +2,19 @@
 
 対象は `notification_type` が `BATCH_COMPLETED`、`source_type` が `BATCH_JOB_LOG`、`scope_type` が `SYSTEM` の**文字単位で完全一致**であり、`organization_id`、`scope_id`、`actor_id` が NULL の通知だけである。`source_id` は NULL を許容する。標準の保持バッチへの組込みや Flyway による自動実行はしない。
 
-この手順は検証専用 DB に限定する。本番データ、実利用者データ、共有開発 DB では実行しない。
+この検証は専用 DB に限定する。稼働 DB での実行には、接続先・対象範囲・停止計画を添えた別途の御裁可が必要である。
 
 ## 実行前の確認
 
 1. 全インスタンスで旧 producer を停止し、進行中の配送を排出し切ったことを確認する。PK 窓が安全なのは、対象の型・ソースが永続後に変わらず、producer 停止後に上限を固定する場合だけである。
-2. 接続先を環境変数で指定する。DB 利用者には `notifications` と `notifications_archive` の SELECT/INSERT/DELETE 権限だけを与える。
+2. 接続先を環境変数で指定する。検証用のローカル公開ポートは他の MySQL と競合しない値を使う。dry-run は `notifications` の SELECT、適用は `notifications` の SELECT/DELETE と `notifications_archive` の SELECT/INSERT を必要とする。
 3. まず既定の dry-run を実行する。接続先、件数、上限候補を JSON で記録する。
 
 ```bash
-export DB_HOST=127.0.0.1 DB_PORT=3306 DB_NAME=batch_success_archive_test
-export DB_USER=archive_trial DB_PASSWORD='...'
-/tmp/cmp-260910-1608-node.JEe9Xp/bin/node backend/scripts/archive-batch-success-notifications.cjs
+export DB_HOST=127.0.0.1 DB_PORT=33316 DB_NAME=batch_success_archive_test
+export DB_USER=archive_trial
+read -rs DB_PASSWORD; export DB_PASSWORD; echo
+node backend/scripts/archive-batch-success-notifications.cjs
 ```
 
 4. 全 dry-run を終えるまで上限 `throughId` を変更しない。最初の出力の `throughId` を控え、接続先と件数が想定どおりであることを別途 SQL でも照合する。
@@ -21,9 +22,9 @@ export DB_USER=archive_trial DB_PASSWORD='...'
 ```sql
 SELECT DATABASE();
 SELECT COUNT(*) FROM notifications
-WHERE BINARY notification_type = BINARY 'BATCH_COMPLETED'
-  AND BINARY source_type = BINARY 'BATCH_JOB_LOG'
-  AND BINARY scope_type = BINARY 'SYSTEM'
+WHERE CAST(notification_type AS BINARY) = CAST('BATCH_COMPLETED' AS BINARY)
+  AND CAST(source_type AS BINARY) = CAST('BATCH_JOB_LOG' AS BINARY)
+  AND CAST(scope_type AS BINARY) = CAST('SYSTEM' AS BINARY)
   AND organization_id IS NULL AND scope_id IS NULL AND actor_id IS NULL
   AND id <= <throughId>;
 ```
@@ -40,8 +41,7 @@ WHERE id > <afterId> AND id <= <throughId> ORDER BY id LIMIT <limit>;
 既定は dry-run である。書込みには `--apply`、固定済みの `--through-id`、さらに `SELECT DATABASE()` と厳密照合する `--confirm-database` が全て必要である。`--after-id` の既定は 0、`--limit` の既定は 1000、最大は 10000。
 
 ```bash
-NODE=/tmp/cmp-260910-1608-node.JEe9Xp/bin/node
-$NODE backend/scripts/archive-batch-success-notifications.cjs \
+node backend/scripts/archive-batch-success-notifications.cjs \
   --apply --confirm-database "$DB_NAME" --through-id 123456 --after-id 0 --limit 1000
 ```
 
@@ -59,7 +59,11 @@ $NODE backend/scripts/archive-batch-success-notifications.cjs \
 cd backend/scripts
 npm ci --ignore-scripts
 cd ../..
-/tmp/cmp-260910-1608-node.JEe9Xp/bin/node --test backend/scripts/archive-batch-success-notifications.test.cjs
+node --test backend/scripts/archive-batch-success-notifications.test.cjs
 ```
 
 試練は dry-run、巨大な BIGINT ID、対象外を含む再開、DB 名確認、既退避の完全一致／不一致、削除途中のロールバックを検証する。さらに MySQL 8 の dry `EXPLAIN` で主キー range 走査と `limit` 上限を確認し、JSON 大整数・JSON null・SQL NULL と引用符／バックスラッシュを含む本文を DB 内コピーでバイト保持することを検証する。終了後、ラベル `io.mannschaft.test=cmp-260910-1608` の試練コンテナが残っていないことを確認する。
+
+## AC5 の専用環境実測（参考）
+
+専用 Docker MySQL 8 に、現行に近い両通知表・主キー・通知索引と固定短文の合成 1,700,000 行（10 行に 1 行が対象）を作成して測定した。対象／非対象が混在する 1,000 行窓では `EXPLAIN` は `PRIMARY` の `range`、dry-run は 0.238 秒（100 件一致）、apply は 0.174 秒（100 件退避）だった。本体は 1,700,000 件から 1,699,900 件、archive は 0 件から 100 件へ変化した。これは専用コンテナ上の一回限りの合成測定であり、稼働DBの容量・負荷・ロック待ちを代表する値ではない。
