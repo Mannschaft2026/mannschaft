@@ -38,6 +38,8 @@ export interface UseConfirmableDraftOptions {
   snapshot: () => ConfirmableNotificationDraftSaveRequest
   /** 下書きの内容をフォームへ反映する。null は空のフォーム（新規状態） */
   apply: (detail: ConfirmableNotificationDraftDetail | null) => void
+  /** 最後の入力が保存可能か。未指定なら従来どおり保存する。 */
+  canSave?: () => boolean
 }
 
 /**
@@ -83,9 +85,11 @@ export function useConfirmableDraft(options: UseConfirmableDraftOptions) {
   /** API を呼ぶ先のスコープ。送信先が変わったときは、前のスコープへ保存を済ませてから切り替える */
   let scopeType = options.scopeType()
   let scopeId = options.scopeId()
+  const isSaveAllowed = () => options.canSave?.() ?? true
 
   /** 保存できていない（失うと困る）入力があるか */
   function hasUnsavedChanges(): boolean {
+    if (!isSaveAllowed()) return true
     const sig = signature.value
     return sig !== baseline && sig !== blankSignature
   }
@@ -176,7 +180,7 @@ export function useConfirmableDraft(options: UseConfirmableDraftOptions) {
   }
 
   async function runSave(force: boolean) {
-    if (suspended) return
+    if (suspended || !isSaveAllowed()) return
     if (conflict.value && !force) return
     const sig = signature.value
     if (!force && sig === baseline) return
@@ -243,7 +247,12 @@ export function useConfirmableDraft(options: UseConfirmableDraftOptions) {
     }, CONFIRMABLE_DRAFT_RETRY_MS)
   }
 
-  watch(signature, (sig) => {
+  watch([signature, isSaveAllowed], ([sig, allowed]) => {
+    if (!allowed) {
+      clearTimer()
+      saveStatus.value = 'idle'
+      return
+    }
     if (conflict.value || suspended) return
     if (sig === baseline) {
       clearTimer()
@@ -390,8 +399,10 @@ export function useConfirmableDraft(options: UseConfirmableDraftOptions) {
 
   /** 送信の直前: 自動保存の待ちを取り消し、実行中の保存が終わるのを待つ（draftId を確定させる） */
   async function settleForSend(): Promise<string | undefined> {
+    if (!isSaveAllowed()) throw new Error(t('common.dateInputInvalid'))
     clearTimer()
     await chain
+    if (!isSaveAllowed()) throw new Error(t('common.dateInputInvalid'))
     suspended = true
     return currentId.value ?? undefined
   }
@@ -416,14 +427,20 @@ export function useConfirmableDraft(options: UseConfirmableDraftOptions) {
   /** 送信先が変わったら、別スコープの下書きとの紐付けを外して一覧を取り直す */
   async function resetScope() {
     // 前のスコープで保存待ちの内容は、前のスコープへ保存し終えてから切り替える
-    await flushPending()
-    generation += 1
-    scopeType = options.scopeType()
-    scopeId = options.scopeId()
-    suspended = false
-    resetToBlank()
-    drafts.value = []
-    await reloadList()
+    const changeScope = async () => {
+      generation += 1
+      scopeType = options.scopeType()
+      scopeId = options.scopeId()
+      suspended = false
+      resetToBlank()
+      drafts.value = []
+      await reloadList()
+    }
+    if (options.canSave) await switchAfterSave(changeScope)
+    else {
+      await flushPending()
+      await changeScope()
+    }
   }
 
   // 画面を離れるときも、保存待ちの内容は取りこぼさず保存する

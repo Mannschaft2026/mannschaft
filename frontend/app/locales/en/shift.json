@@ -163,6 +163,7 @@
       "formEnd": "End date",
       "formDeadline": "Request deadline",
       "formDeadlineInvalid": "Enter a valid date and time for the request deadline, e.g. 2026/12/31 23:59",
+      "formDateInvalid": "Enter a valid date.",
       "formNote": "Note",
       "formNotePlaceholder": "Optional"
     },

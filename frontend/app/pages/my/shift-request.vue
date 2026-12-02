@@ -13,6 +13,7 @@ import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
 import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 import { runWithRequestTimeout } from '~/utils/requestTimeout'
 import { isScopeNotFound } from '~/utils/loadError'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 /**
  * F03.5 シフト希望提出フォームページ
@@ -27,7 +28,7 @@ import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { userTimezone, formatDate: formatIsoDate } = useDatetime()
 const { error: showError, success: showSuccess } = useNotification()
 const { listSchedules } = useShiftApi()
@@ -527,7 +528,7 @@ watch(
                   {{ schedule.content.title }}
                 </h3>
                 <p class="mt-1 text-xs text-surface-500">
-                  {{ formatIsoDate(schedule.period.startDate) }} 〜 {{ formatIsoDate(schedule.period.endDate) }}
+                  {{ formatNumericLocalDate(schedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(schedule.period.endDate, locale) }}
                 </p>
                 <p v-if="schedule.period.requestDeadline" class="mt-0.5 text-xs text-surface-400">
                   {{ t('shift.field.deadline') }}: {{ formatIsoDate(schedule.period.requestDeadline) }}
@@ -570,7 +571,7 @@ watch(
       >
         <h3 class="text-sm font-semibold text-surface-800">{{ selectedSchedule.content.title }}</h3>
         <p class="mt-0.5 text-xs text-surface-500">
-          {{ formatIsoDate(selectedSchedule.period.startDate) }} 〜 {{ formatIsoDate(selectedSchedule.period.endDate) }}
+          {{ formatNumericLocalDate(selectedSchedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(selectedSchedule.period.endDate, locale) }}
         </p>
       </SectionCard>
 
