@@ -123533,6 +123533,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 同じシフト表内で時間が重なる割当（SHIFT_042）。新たに確定する提案（PROPOSED）が、既存の割当または同時に確定する別の提案と重なるとき。重なる相手の枠を error.details.conflicts で返し、提案の状態も枠の割当も変えない（すでに CONFIRMED の提案の再確定は判定せず冪等）。SHIFT_042 以外の 409 では details は conflicts を持たない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
+            };
         };
     };
     listRequests_1: {

@@ -16,6 +16,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:visible': [value: boolean]
   saved: [slot: ShiftSlotResponse]
+  /** 409（重なり SHIFT_042・版競合など）で保存できなかった。親は枠一覧を取り直す（盤面と同じ作法） */
+  conflict: []
 }>()
 
 const { t } = useI18n()
@@ -142,6 +144,8 @@ async function save(moveRequestsConfirmed = false) {
   } catch (error) {
     // 失敗時は再試行できるようボタンを戻す
     saving.value = false
+    // 409 は手元の枠一覧が古い可能性が高い（別の人の割当・時刻変更）。親に取り直させ、次の操作を最新の状態で行う。
+    if (isConflictStatus(error)) emit('conflict')
     // 時刻の変更で、割当済みメンバーが時間の重なる別の枠と重なる（409 SHIFT_042）
     const overlapMessage = conflictMessage(error)
     if (overlapMessage) {
@@ -150,6 +154,11 @@ async function save(moveRequestsConfirmed = false) {
     }
     handleApiError(error)
   }
+}
+
+function isConflictStatus(error: unknown): boolean {
+  const e = error as { statusCode?: number; status?: number; response?: { status?: number } } | null
+  return (e?.statusCode ?? e?.status ?? e?.response?.status) === 409
 }
 
 function close() {

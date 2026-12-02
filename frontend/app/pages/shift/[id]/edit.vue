@@ -20,6 +20,7 @@ const { listPositions } = useShiftPositionApi()
 const { listRequests } = useShiftRequestApi()
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
+const { captureQuiet } = useErrorReport()
 const confirm = useConfirm()
 
 const scheduleId = computed(() => Number(route.params.id))
@@ -98,6 +99,24 @@ function handleSlotSaved(slot: ShiftSlotResponse) {
   }
   // 日付順でソート
   slots.value.sort((a, b) => a.time.slotDate.localeCompare(b.time.slotDate) || a.time.startTime.localeCompare(b.time.startTime))
+}
+
+/**
+ * 枠の編集が 409（重なり SHIFT_042・版競合など）で保存できなかった後は、枠一覧を取り直す
+ * （盤面 useShiftBoard の「失敗後の枠再取得」と同じ作法）。再取得の失敗は元の操作エラーの通知を隠さず、記録だけ残す。
+ */
+async function reloadSlotsAfterConflict(): Promise<void> {
+  try {
+    const fresh = await listSlots(scheduleId.value)
+    slots.value = fresh
+    // 開いたままのダイアログが古い枠を持ち続けないよう、編集中の枠も最新に差し替える（入力中のフォームは消さない）
+    const editingId = editingSlot.value?.id
+    if (editingId != null) {
+      editingSlot.value = fresh.find((s) => s.id === editingId) ?? editingSlot.value
+    }
+  } catch (reloadError) {
+    captureQuiet(reloadError, { context: 'shift/[id]/edit: 枠編集の 409 後の枠再取得' })
+  }
 }
 
 const deletingSlotId = ref<number | null>(null)
@@ -388,6 +407,7 @@ function formatDate(dateStr: string): string {
       :schedule-id="scheduleId"
       :positions="positions"
       @saved="handleSlotSaved"
+      @conflict="reloadSlotsAfterConflict"
     />
 
     <!-- 一括作成ダイアログ -->

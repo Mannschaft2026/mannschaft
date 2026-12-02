@@ -72,4 +72,31 @@ describe('ShiftSlotEditDialog 409 SHIFT_042', () => {
     expect(mocks.handleApiError).toHaveBeenCalledWith(err)
     expect(mocks.showError).not.toHaveBeenCalled()
   })
+
+  it('409 SHIFT_042 のあとは conflict を発火し、親に枠一覧を取り直させる', async () => {
+    mocks.updateSlot.mockRejectedValueOnce({
+      statusCode: 409,
+      data: { error: { code: 'SHIFT_042', details: { conflicts: [
+        { userId: 9, slotId: 11, slotDate: '2027-03-09', startTime: '11:00:00', endTime: '14:00', endsNextDay: false },
+      ] } } },
+    })
+    const w = await mountDialog()
+    await clickSave(w)
+    expect(w.emitted('conflict')).toHaveLength(1)
+  })
+
+  it('ほかの 409（版競合 SHIFT_018）でも conflict を発火する', async () => {
+    mocks.updateSlot.mockRejectedValueOnce({ statusCode: 409, data: { error: { code: 'SHIFT_018' } } })
+    const w = await mountDialog()
+    await clickSave(w)
+    expect(w.emitted('conflict')).toHaveLength(1)
+  })
+
+  it('409 以外（500）では conflict を発火しない', async () => {
+    mocks.updateSlot.mockRejectedValueOnce({ statusCode: 500, data: { error: { code: 'COMMON_500' } } })
+    const w = await mountDialog()
+    await clickSave(w)
+    expect(w.emitted('conflict')).toBeUndefined()
+    expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
+  })
 })
