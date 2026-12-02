@@ -26,8 +26,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * CMP-260920-1040 試練B（殿の訂正指示を反映）: リマインドの記録と送信を同じトランザクションに入れる
@@ -41,6 +45,9 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
 
     @Autowired
     private ConfirmableNotificationReminderBatchService reminderBatchService;
+
+    @Autowired
+    private ConfirmableNotificationReminderRunner reminderRunner;
 
     @Autowired
     private ConfirmableNotificationRepository notificationRepository;
@@ -62,10 +69,13 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
 
     private String emailPrefix;
     private Long notificationId;
+    private Long senderId;
 
     @AfterEach
     void cleanUp() {
         if (notificationId != null) {
+            jdbc.update("DELETE FROM notifications WHERE source_type = 'CONFIRMABLE_NOTIFICATION' AND source_id = ?",
+                    notificationId);
             recipientRepository.deleteAll(recipientRepository.findByConfirmableNotificationId(notificationId));
             notificationRepository.deleteById(notificationId);
         }
@@ -77,6 +87,7 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
     private List<Long> seed(int count, LocalDateTime recipientCreatedAt) {
         emailPrefix = EMAIL_PREFIX_BASE + "-" + UUID.randomUUID();
         List<Long> userIds = ConfirmableFanoutFixture.insertUsers(transactionManager, em, count, emailPrefix);
+        senderId = userIds.get(0);
 
         ConfirmableNotificationEntity notification = notificationRepository.save(ConfirmableNotificationEntity.builder()
                 .scopeType(ScopeType.ORGANIZATION)
@@ -85,6 +96,8 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
                 .priority(ConfirmableNotificationPriority.NORMAL)
                 .status(ConfirmableNotificationStatus.ACTIVE)
                 .deliveryStatus(ConfirmableNotificationDeliveryStatus.DELIVERING)
+                .createdBy(userRepository.getReferenceById(senderId))
+                .senderAlertPending(true)
                 .totalRecipientCount(count)
                 .unconfirmedCount(count)
                 .firstReminderMinutes(0)
@@ -237,6 +250,78 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
     private void deleteReminderNotifications() {
         jdbc.update("DELETE FROM notifications WHERE source_type = 'CONFIRMABLE_NOTIFICATION' AND source_id = ?",
                 notificationId);
+    }
+
+    private ConfirmableNotificationReminderRunner.SenderAlertContext senderAlertContext() {
+        return new ConfirmableNotificationReminderRunner.SenderAlertContext(
+                senderId, notificationId, "AC sender alert", 0, 80,
+                com.mannschaft.app.notification.NotificationScopeType.ORGANIZATION, 1L, null);
+    }
+
+    private int countSenderAlerts() {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM notifications WHERE notification_type = 'CONFIRMABLE_NOTIFICATION_SENDER_ALERT' "
+                        + "AND source_id = ?", Integer.class, notificationId);
+        return n == null ? 0 : n;
+    }
+
+    @Test
+    @DisplayName("送信者アラートは連続 claim で1回だけ受信箱に保存される")
+    void senderAlertIsInsertedOnlyOnceForRepeatedClaims() {
+        seed(1, LocalDateTime.now().minusMinutes(10));
+
+        assertThat(reminderRunner.commitSenderAlert(senderAlertContext(), "alert", "body"))
+                .isPresent();
+        assertThat(reminderRunner.commitSenderAlert(senderAlertContext(), "alert", "body"))
+                .isEmpty();
+        assertThat(countSenderAlerts()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT sender_alert_pending FROM confirmable_notifications WHERE id = ?",
+                Boolean.class, notificationId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("並行 claim でも送信者アラート通知行は1件だけ保存される")
+    void concurrentSenderAlertClaimsInsertOneRow() throws Exception {
+        seed(1, LocalDateTime.now().minusMinutes(10));
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> first = executor.submit(() -> reminderRunner.commitSenderAlert(
+                    senderAlertContext(), "alert", "body"));
+            Future<?> second = executor.submit(() -> reminderRunner.commitSenderAlert(
+                    senderAlertContext(), "alert", "body"));
+            first.get();
+            second.get();
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(countSenderAlerts()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("legacy/default false の確認通知は送信者アラートを作らない")
+    void legacyDefaultFalseDoesNotCreateSenderAlert() {
+        seed(1, LocalDateTime.now().minusMinutes(10));
+        jdbc.update("UPDATE confirmable_notifications SET sender_alert_pending = false WHERE id = ?", notificationId);
+
+        assertThat(reminderRunner.commitSenderAlert(senderAlertContext(), "alert", "body"))
+                .isEmpty();
+        assertThat(countSenderAlerts()).isZero();
+    }
+
+    @Test
+    @DisplayName("送信者アラートINSERT失敗時はclaimもrollbackされ、次回に1回だけ再送できる")
+    void senderAlertInsertFailureRollsBackClaimAndAllowsRetry() {
+        seed(1, LocalDateTime.now().minusMinutes(10));
+
+        assertThatThrownBy(() -> reminderRunner.commitSenderAlert(
+                senderAlertContext(), "alert", "あ".repeat(1001))).isInstanceOf(Exception.class);
+        assertThat(countSenderAlerts()).isZero();
+        assertThat(jdbc.queryForObject("SELECT sender_alert_pending FROM confirmable_notifications WHERE id = ?",
+                Boolean.class, notificationId)).isTrue();
+
+        assertThat(reminderRunner.commitSenderAlert(senderAlertContext(), "alert", "body"))
+                .isPresent();
+        assertThat(countSenderAlerts()).isEqualTo(1);
     }
 
     @Test

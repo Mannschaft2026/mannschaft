@@ -4,7 +4,6 @@ import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
-import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationStatus;
@@ -13,7 +12,6 @@ import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotific
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.ReminderCommit;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.SenderAlertContext;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
-import com.mannschaft.app.notification.service.NotificationHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -55,8 +53,6 @@ public class ConfirmableNotificationReminderBatchService {
     /** 送信者アラート本文の locale 解決（D-5: auth の UserRepository を直接呼ばない）。 */
     private final UserLocaleCache userLocaleCache;
     private final MessageSource messageSource;
-    /** 送信者アラートの作成・配信（非トランザクションのオーケストレータから呼ぶ）。 */
-    private final NotificationHelper notificationHelper;
 
     /** リマインドの1バッチあたりの受信者数上限（軍議第8版確定稿 §9.4: 「受信者500人ごと」）。 */
     static final int REMINDER_BATCH_SIZE = 500;
@@ -114,11 +110,10 @@ public class ConfirmableNotificationReminderBatchService {
             reminderCount += counts[0];
             failedCount += counts[1];
 
-            // STEP2: 送信者アラート（判定は Runner の読み取り TX、文面の組み立てと通知の作成は非トランザクションで行う）。
+            // STEP2: 判定・文面作成は TX 外、claim と通知行作成は Runner の書き込み TX で確定する。
             try {
                 var alert = reminderRunner.evaluateSenderAlert(notificationId);
-                if (alert.isPresent()) {
-                    sendSenderAlert(alert.get());
+                if (alert.isPresent() && commitAndDispatchSenderAlert(alert.get())) {
                     alertCount++;
                 }
             } catch (Exception e) {
@@ -133,8 +128,8 @@ public class ConfirmableNotificationReminderBatchService {
         }
     }
 
-    /** 送信者アラートの文面（送信者のロケール）を組み立てて通知する。 */
-    private void sendSenderAlert(SenderAlertContext ctx) {
+    /** 文面を TX 外で作り、commit 済みの通知行だけをリアルタイム配信する。 */
+    private boolean commitAndDispatchSenderAlert(SenderAlertContext ctx) {
         Locale locale = Locale.forLanguageTag(userLocaleCache.getLocale(ctx.senderId()));
         String title = messageSource.getMessage(
                 "notification.confirmable.senderAlert.title", null, "確認通知のアラート", locale);
@@ -144,12 +139,19 @@ public class ConfirmableNotificationReminderBatchService {
                 "確認率が " + ctx.confirmRate() + "% です（閾値: " + ctx.alertThreshold() + "%）: "
                         + ctx.notificationTitle(),
                 locale);
-        notificationHelper.notify(
-                ctx.senderId(), "CONFIRMABLE_NOTIFICATION_SENDER_ALERT", NotificationPriority.HIGH,
-                title, body, "CONFIRMABLE_NOTIFICATION", ctx.notificationId(),
-                ctx.scopeType(), ctx.scopeId(), ctx.actionUrl(), null);
+        var commit = reminderRunner.commitSenderAlert(ctx, title, body);
+        if (commit.isEmpty()) {
+            return false;
+        }
+        try {
+            dispatchService.dispatch(commit.get().notification());
+        } catch (Exception e) {
+            log.error("送信者アラートのリアルタイム配信の起動に失敗（通知行は作成済み）: notificationId={}",
+                    ctx.notificationId(), e);
+        }
         log.info("送信者アラート送信: notificationId={}, confirmRate={}%, threshold={}%",
                 ctx.notificationId(), ctx.confirmRate(), ctx.alertThreshold());
+        return true;
     }
 
     /**
