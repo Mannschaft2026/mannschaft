@@ -15,6 +15,7 @@ const { mainApi, notifyError, handleApiError } = vi.hoisted(() => ({
   handleApiError: vi.fn(),
 }))
 
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {}, path: '/teams/team-a/annual-plan' }))
 mockNuxtImport('useAnnualPlanApi', () => () => ({ getAnnualView: mainApi, getCopyPreview: vi.fn(), executeCopy: vi.fn() }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: notifyError, warn: vi.fn(), info: vi.fn() }))
