@@ -250,7 +250,7 @@ class ShiftBudgetFailedEventServiceTest {
         ShiftBudgetFailedEventEntity entity = sample(ShiftBudgetFailedEventStatus.EXHAUSTED);
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
+        given(repository.findForUpdate(EVENT_ID, ORG_ID)).willReturn(Optional.of(entity));
         given(repository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
         FailedEventResponse result = service.markManualResolved(ORG_ID, EVENT_ID);

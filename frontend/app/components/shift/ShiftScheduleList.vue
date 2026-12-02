@@ -3,6 +3,7 @@ import ShiftReminderButton from './ShiftReminderButton.vue'
 import ShiftPublishErrorDialog from './ShiftPublishErrorDialog.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 
 const props = defineProps<{
@@ -28,8 +29,7 @@ const emit = defineEmits<{
   create: []
 }>()
 
-const { t } = useI18n()
-const { formatDate } = useDatetime()
+const { t, locale } = useI18n()
 const shiftApi = useShiftApi()
 const notification = useNotification()
 const confirm = useConfirm()
@@ -173,7 +173,7 @@ onMounted(load)
           <div>
             <p class="font-medium">{{ s.content.title }}</p>
             <p class="text-xs text-surface-500">
-              {{ formatDate(s.period.startDate) }} 〜 {{ formatDate(s.period.endDate) }}
+              {{ formatNumericLocalDate(s.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(s.period.endDate, locale) }}
             </p>
           </div>
           <div class="flex items-center gap-2">
