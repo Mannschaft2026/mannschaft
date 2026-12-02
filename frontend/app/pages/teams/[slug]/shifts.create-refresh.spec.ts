@@ -43,7 +43,7 @@ mockNuxtImport('useDatetime', () => () => ({ userTimezone, formatDate: (value: s
 mockNuxtImport('useNotification', () => () => ({ success, error }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, locale: ref('ja') }))
 
 function schedule(id: number, title: string, teamId = 10): ShiftScheduleResponse {
   return {
