@@ -23,7 +23,7 @@
       "description": "FE: 加入・まとめ払い画面が所属スコープ拒否（404）を不在表示として扱い、文言が6言語で揃う",
       "tests": [
         { "name": "subscribe.spec.ts SUB-013〜021", "evidence": "frontend/tests/unit/pages/payments/subscribe.spec.ts" },
-        { "name": "bulk-payment.spec.ts", "evidence": "frontend/tests/unit/pages/payments/bulk-payment.spec.ts" },
+        { "name": "bulk-payment.spec.ts", "evidence": "frontend/tests/unit/pages/me/guardianship/bulk-payment.spec.ts" },
         { "name": "subscribe-scope-locale-parity.spec.ts（FE 500件 green）", "evidence": "frontend/tests/unit/i18n/subscribe-scope-locale-parity.spec.ts" }
       ]
     },
