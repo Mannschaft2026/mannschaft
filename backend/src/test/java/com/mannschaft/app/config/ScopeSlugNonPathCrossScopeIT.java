@@ -44,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  * TEAM として解決する（= X = 組織 B）。許可リスト化後は、これらはすべて数値のみで非数値は 400 COMMON_001。
  * 型変換の段階で落ちるため、業務処理に届かず DB も不変であることを確かめる。</p>
  *
- * <p>数値 ID の対照は「型変換で 400 にならない」ことだけを確かめる（認可・業務結果は本 IT の対象外）。</p>
+ * <p>数値 ID の対照は組織 A（ADMIN の user_roles と MEMBER の memberships を持つ）で 200 を確かめる。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -84,6 +84,10 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
 
         insertUserRole(adminId, adminRoleId, orgAId);
         insertUserRole(adminId, adminRoleId, orgBId);
+        // 活動記録一覧の認可（ActivityScopeAccessGuard.checkMembership → DefaultAccessControlService.isMember）は
+        // user_roles ではなく memberships（left_at IS NULL の在籍行）を見る。数値 ID の正常系を 200 で確かめるため、
+        // 組織 A にだけ在籍を置く（越境の否定ケースは型変換で 400 になり認可まで届かないので影響しない）。
+        insertMembership(adminId, "ORGANIZATION", orgAId);
 
         em.flush();
         em.clear();
@@ -133,11 +137,8 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
     void 活動記録一覧_数値IDは型変換で400にならない() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/v1/activities")
                 .param("scope_type", "ORGANIZATION").param("scope_id", orgAId.toString())).andReturn();
-        // 本 IT の対象は型変換（400 にならないこと）だけ。活動記録一覧は memberships（在籍）で認可するが、
-        // 本 IT の配置は user_roles のみで memberships 行を持たないため、型変換を通過した後の業務結果は 403 COMMON_002 になる
-        // （認可・業務結果は本 IT の対象外。クラス Javadoc 参照）。
-        assertThat(result.getResponse().getStatus()).as("数値 ID は型変換で 400 にならない（業務結果は対象外）")
-                .isNotEqualTo(400).isLessThan(500);
+        assertThat(result.getResponse().getStatus())
+                .as("数値 ID の正常系は 200（組織 A に在籍する利用者。型変換を通り認可も通る）").isEqualTo(200);
     }
 
     @Test
@@ -289,6 +290,17 @@ class ScopeSlugNonPathCrossScopeIT extends AbstractMySqlIntegrationTest {
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
                 .setParameter("slug", slug)
                 .getSingleResult()).longValue();
+    }
+
+    /** 在籍（left_at NULL）を作る。N1SeedSupport.membership と同じ列構成。 */
+    private void insertMembership(Long uid, String scopeType, Long scopeId) {
+        em.createNativeQuery(
+                        "INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, created_at, updated_at) "
+                                + "VALUES (:uid, :st, :sid, 'MEMBER', NOW(), NOW(), NOW())")
+                .setParameter("uid", uid)
+                .setParameter("st", scopeType)
+                .setParameter("sid", scopeId)
+                .executeUpdate();
     }
 
     private void insertUserRole(Long uid, Long roleIdParam, Long orgIdParam) {
