@@ -6,6 +6,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.school.dto.PeriodAttendanceListResponse;
 import com.mannschaft.app.school.dto.PeriodAttendanceRequest;
 import com.mannschaft.app.school.dto.PeriodAttendanceResponse;
+import com.mannschaft.app.school.dto.PeriodAttendanceStartCandidatesResponse;
 import com.mannschaft.app.school.dto.PeriodAttendanceSummary;
 import com.mannschaft.app.school.dto.PeriodAttendanceUpdateRequest;
 import com.mannschaft.app.school.dto.PeriodCandidatesResponse;
@@ -77,6 +78,20 @@ public class PeriodAttendanceController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         return ApiResponse.of(periodAttendanceFacade.getPeriodCandidates(teamId, date, periodNumber, currentUserId));
+    }
+
+    /** 記録がない日にも時限点呼を開始できる通常名簿の候補を取得する。 */
+    @GetMapping("/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates")
+    @Operation(summary = "時限点呼開始候補取得", description = "記録権限を持つ利用者へ通常名簿と保存済み状態を返す。")
+    public ApiResponse<PeriodAttendanceStartCandidatesResponse> getPeriodStartCandidates(
+            @PathVariable Long teamId,
+            @PathVariable @Min(1) @Max(15) Integer periodNumber,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int size) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ApiResponse.of(periodAttendanceFacade.getStartCandidates(
+                teamId, date, periodNumber, page, size, currentUserId));
     }
 
     /**
