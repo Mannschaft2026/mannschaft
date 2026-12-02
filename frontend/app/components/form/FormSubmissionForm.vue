@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { toLocalDateString } from '~/utils/localDate'
 import { z } from 'zod'
 import type { FormFieldResponse, FormTemplateResponse, SubmissionValueRequest } from '~/types/form'
 
@@ -19,7 +19,6 @@ const emit = defineEmits<{
 const formApi = useFormApi()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
-const { userTimezone } = useDatetime()
 const { t } = useI18n()
 const dateValidations = new Map<string, ReturnType<typeof useDatePickerManualValidation>>()
 function dateValidation(key: string) {
@@ -163,7 +162,7 @@ async function submit() {
       fieldType: field.fieldType ?? 'TEXT',
       textValue: val.textValue,
       numberValue: val.numberValue ?? undefined,
-      dateValue: val.dateValue ? dayjs(val.dateValue).tz(userTimezone.value).format('YYYY-MM-DD') : undefined,
+      dateValue: val.dateValue ? toLocalDateString(val.dateValue) : undefined,
     }
   })
 
