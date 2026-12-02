@@ -83,6 +83,13 @@ class BatchNotificationProbe {
         return 1;
     }
 
+    /** 失敗通知で管理者1人への配送失敗が他へ波及しないことの検証用（本体は例外を投げる）。 */
+    @BatchEndpoint(name = "g7b-it-per-admin-fail")
+    public int perAdminFails() {
+        BODY_CALLS.incrementAndGet();
+        throw new IllegalStateException("本体の失敗・管理者別配送（検証用）");
+    }
+
     /** 未シードのゲートキーは isEnabled=false（フェイルクローズ）なので常に停止側になる。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
             gateKeys = {"g7b_it_unseeded_gate_key"}, reason = "G7-b IT: 停止遷移の検証用")

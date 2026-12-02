@@ -10,9 +10,9 @@ import type {
  * F10.X 第三陣（丁組） — システム管理者向けバッチ管理ページ。
  *
  * <p>登録済みバッチの一覧表示・名前検索・ステータス絞り込み・実行/同期実行ボタンと、
- * バッチ詳細（直近 1 件の {@code batch_job_logs}）をモーダルで確認できる。</p>
+ * バッチ詳細（直近 1 件と、成功・失敗を含む実行履歴のページング）をモーダルで確認できる。</p>
  *
- * <p>非同期実行は即座にトーストで通知し、結果は通知タブ / バックエンドの完了イベント経由で受動的に拾える設計。</p>
+ * <p>非同期実行は即座にトーストで通知する。バッチの成功は通知しない（失敗のみ通知タブへ届く）。結果は実行履歴で確認する。</p>
  */
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
@@ -169,7 +169,21 @@ function statusSeverity(status: string | null): 'success' | 'danger' | 'info' | 
 }
 
 
-onMounted(load)
+/**
+ * 失敗通知の遷移先 {@code /system-admin/batches?job=<バッチ名>} を受けて、該当バッチの詳細を開く。
+ * 未登録のバッチ名は何も開かず一覧のまま（遷移先として有効な状態を保つ）。
+ */
+const route = useRoute()
+
+onMounted(async () => {
+  await load()
+  const job = route.query.job
+  const jobName = Array.isArray(job) ? job[0] : job
+  if (typeof jobName === 'string' && jobName.length > 0) {
+    const target = batches.value.find((b) => b.name === jobName)
+    if (target) await openDetail(target)
+  }
+})
 </script>
 
 <template>
@@ -365,6 +379,8 @@ onMounted(load)
             </dd>
           </template>
         </dl>
+        <!-- 成功は通知しないため、成功・失敗を含む履歴はここで遡る（CMP-260910-1608） -->
+        <BatchHistoryPanel v-if="detailTarget" :batch-name="detailTarget.name" />
       </template>
       <template #footer>
         <Button :label="t('systemAdmin.batches.button.close')" text @click="closeDetail" />

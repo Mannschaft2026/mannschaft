@@ -1,6 +1,5 @@
 package com.mannschaft.app.admin.batch;
 
-import com.mannschaft.app.admin.batch.event.BatchCompletedEvent;
 import com.mannschaft.app.admin.batch.event.BatchFailedEvent;
 import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.admin.service.BatchJobLogService;
@@ -27,19 +26,20 @@ import java.time.Instant;
  *   <li>ターゲットメソッドを実行。</li>
  *   <li>正常終了時は {@link BatchJobLogService#completeJob(BatchJobLogEntity, int)} を呼び、
  *       戻り値が {@code int}/{@code long} ならその値を {@code processedCount} に採用する
- *       （それ以外の戻り値型では 0 を使う）。続いて {@link BatchCompletedEvent} を発火する。</li>
+ *       （それ以外の戻り値型では 0 を使う）。成功は通知しない（イベントを発火しない。CMP-260910-1608）。
+ *       履歴は batch_job_logs とバッチ管理画面で確認する。</li>
  *   <li>例外時は {@link BatchJobLogService#failJob(BatchJobLogEntity, String)} を呼び、
  *       {@link BatchFailedEvent} を発火してから例外を再投げする。</li>
  * </ol>
  *
  * <h2>{@code @Order(20)} の理由（Issue #2997 G7-b / CMP-260827-1152）</h2>
  * <p>順序は BackgroundFeaturePolicy(5) → FeatureGate(10) → ShedLock(15) → 本 Aspect(20) → TX（LOWEST）。
- * 本 Aspect が TX の<b>外側</b>に居ることで、完了・失敗イベントは本体 TX の commit / rollback が確定した後に
+ * 本 Aspect が TX の<b>外側</b>に居ることで、失敗イベントは本体 TX の commit / rollback が確定した後に
  * publish される。commit 自体の失敗も {@code proceed()} の例外として失敗側に入る。
  * 未指定（LOWEST）だと TX と並びが登録順次第で、実測では TX の<b>内側</b>に入っていた
- * （TX の確定前に通知が走り、rollback されても成功通知が出る）。ShedLock の外側に出るとロックを取れなかった
+ * （TX の確定前に通知が走る）。ShedLock の外側に出るとロックを取れなかった
  * pod でも完了が記録されるため、ShedLock 側を 15 に寄せてある（{@code ShedLockConfig#ADVISOR_ORDER}）。
- * 保証範囲: エンドポイント自身の TX が確定した後に必ず通知する。外側 TX から呼ばれた場合は対象外。</p>
+ * 保証範囲: エンドポイント自身の TX が確定した後に失敗を通知する。外側 TX から呼ばれた場合は対象外。</p>
  *
  * <p>既存 75 バッチには {@link BatchEndpoint} を付与しないため、本 Aspect は何にも影響しない。
  * 第一陣の責務は基盤の据え付けのみで、既存挙動は完全に不変である。</p>
@@ -84,11 +84,6 @@ public class BatchExecutionAspect {
             batchJobLogService.completeJob(logEntity, processedCount);
         } catch (Exception logEx) {
             log.warn("completeJob 書き込み失敗: name={}, error={}", name, logEx.toString());
-        }
-        try {
-            eventPublisher.publishEvent(new BatchCompletedEvent(name, logEntity, Instant.now()));
-        } catch (Exception pubEx) {
-            log.warn("BatchCompletedEvent 発火失敗: name={}, error={}", name, pubEx.toString());
         }
         return result;
     }

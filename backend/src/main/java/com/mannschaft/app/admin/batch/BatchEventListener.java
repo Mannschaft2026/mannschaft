@@ -1,6 +1,5 @@
 package com.mannschaft.app.admin.batch;
 
-import com.mannschaft.app.admin.batch.event.BatchCompletedEvent;
 import com.mannschaft.app.admin.batch.event.BatchFailedEvent;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
@@ -20,16 +19,24 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * F10.X 第一陣 — バッチ実行イベントの受信側。SYSTEM_ADMIN 通知と F12.5 起票を行う。
+ * F10.X 第一陣 — バッチ失敗イベントの受信側。SYSTEM_ADMIN 通知と F12.5 起票を行う。
  *
- * <p>{@link BatchCompletedEvent} は SYSTEM_ADMIN への通知タブ配信のみ（priority=LOW）。
- * {@link BatchFailedEvent} は F12.5 への error_reports 起票（severity=HIGH）に加えて
- * SYSTEM_ADMIN への通知タブ配信（priority=HIGH）を行う。</p>
+ * <p>通知するのは<b>失敗だけ</b>である（CMP-260910-1608 マスター裁定 2026-12-02）。成功は通知しない。
+ * 成功の完了イベントは廃止した（全バッチの成功ごとに全 SYSTEM_ADMIN へ 1 件ずつ通知が積まれ、
+ * 通知一覧を埋め尽くしたため）。成功・失敗とも実行履歴は {@code batch_job_logs} に残り、
+ * バッチ管理画面（{@code /system-admin/batches}）の詳細から {@code GET /api/v1/system-admin/batch/{name}/history}
+ * 経由でたどれる。</p>
+ *
+ * <p>{@link BatchFailedEvent} は F12.5 への error_reports 起票（severity=HIGH）に加えて
+ * SYSTEM_ADMIN への通知タブ配信（priority=HIGH）を行う。通知の遷移先は FE の実画面
+ * {@code /system-admin/batches?job=<バッチ名>} で、バッチ名が渡る（ログ行が無くても有効）。</p>
  *
  * <h2>トランザクション境界（Issue #2997 G7-b / CMP-260827-1152、番人 NotificationTransactionBoundaryGuardTest）</h2>
  * <p>{@code @Async("event-pool")} + {@code @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)}
@@ -50,14 +57,15 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class BatchEventListener {
 
-    /** バッチ完了通知の type 文字列（既存の汎用 type を流用、systemAdmin 向け固定）。 */
-    static final String NOTIFICATION_TYPE_BATCH_COMPLETED = "BATCH_COMPLETED";
     /** バッチ失敗通知の type 文字列。 */
     static final String NOTIFICATION_TYPE_BATCH_FAILED = "BATCH_FAILED";
     /** 失敗通知本文に載せる原因メッセージの最大長。 */
     static final int CAUSE_MAX_LENGTH = 200;
     /** 原因が無いときの本文。 */
     static final String NO_CAUSE = "(no cause)";
+
+    /** 通知の遷移先（FE ページ frontend/app/pages/system-admin/batches.vue のルート）。 */
+    static final String BATCHES_PAGE_PATH = "/system-admin/batches";
 
     private static final String SOURCE_TYPE = "BATCH_JOB_LOG";
 
@@ -68,52 +76,7 @@ public class BatchEventListener {
     private final UserLocaleCache userLocaleCache;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。バッチ完了・失敗の運用通知であり、閉栓対象の機能ではなく運用基盤に属する。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
-    @Async("event-pool")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void onCompleted(BatchCompletedEvent event) {
-        List<Long> adminIds;
-        try {
-            adminIds = userRoleRepository.findSystemAdminUserIds();
-        } catch (Exception ex) {
-            log.error("BatchCompletedEvent: SYSTEM_ADMIN の取得に失敗（通知なし）: name={}", event.name(), ex);
-            return;
-        }
-        int processedCount = event.log() != null && event.log().getProcessedCount() != null
-                ? event.log().getProcessedCount() : 0;
-        Long sourceId = event.log() != null ? event.log().getId() : null;
-        Map<Long, String> locales = resolveLocales(adminIds, event.name());
-        for (Long adminUserId : adminIds) {
-            try {
-                Locale locale = Locale.forLanguageTag(locales.getOrDefault(adminUserId, "ja"));
-                String title = messageSource.getMessage(
-                        "notification.admin.batchCompleted.title",
-                        new Object[]{event.name()}, "バッチ完了: " + event.name(), locale);
-                String body = messageSource.getMessage(
-                        "notification.admin.batchCompleted.body",
-                        new Object[]{processedCount}, "処理件数: " + processedCount + " 件", locale);
-                notificationDeliveryRunner.sendOne(new NotificationDeliveryRequest(
-                        adminUserId,
-                        NOTIFICATION_TYPE_BATCH_COMPLETED,
-                        NotificationPriority.LOW,
-                        title,
-                        body,
-                        SOURCE_TYPE,
-                        sourceId,
-                        NotificationScopeType.SYSTEM,
-                        null,
-                        actionUrl(sourceId),
-                        null));
-            } catch (Exception ex) {
-                // 1 人の失敗で残りの管理者を諦めない（被害半径の分離）。
-                log.error("BatchCompletedEvent 通知配信失敗（当該管理者のみスキップして継続）: name={}, adminUserId={}",
-                        event.name(), adminUserId, ex);
-            }
-        }
-    }
-
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。バッチ完了・失敗の運用通知であり、閉栓対象の機能ではなく運用基盤に属する。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。バッチ失敗の運用通知であり、閉栓対象の機能ではなく運用基盤に属する。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFailed(BatchFailedEvent event) {
@@ -165,7 +128,7 @@ public class BatchEventListener {
                         sourceId,
                         NotificationScopeType.SYSTEM,
                         null,
-                        actionUrl(sourceId),
+                        actionUrl(event.name()),
                         null));
             } catch (Exception ex) {
                 log.error("BatchFailedEvent 通知配信失敗（当該管理者のみスキップして継続）: name={}, adminUserId={}",
@@ -187,8 +150,15 @@ public class BatchEventListener {
         }
     }
 
-    private static String actionUrl(Long sourceId) {
-        return "/system-admin/batch-jobs" + (sourceId != null ? "/" + sourceId : "");
+    /**
+     * 通知の遷移先。FE の実画面 {@code /system-admin/batches} へ、バッチ名をクエリ {@code job} で渡す
+     * （画面が詳細ダイアログを開く）。ログ行（sourceId）が無くても有効な URL になる。
+     */
+    static String actionUrl(String batchName) {
+        if (batchName == null || batchName.isBlank()) {
+            return BATCHES_PAGE_PATH;
+        }
+        return BATCHES_PAGE_PATH + "?job=" + URLEncoder.encode(batchName, StandardCharsets.UTF_8);
     }
 
     private static String truncate(String s, int max) {

@@ -45,8 +45,8 @@ import static org.mockito.BDDMockito.willThrow;
 /**
  * Issue #2997 / CMP-260827-1152 G7-b（管理バッチ）— バッチ完了・失敗通知の業務TX切り離しの実DB検証。
  *
- * <p>対象: {@link BatchExecutionAspect} が発火する {@code BatchCompletedEvent} / {@code BatchFailedEvent} を受ける
- * {@code BatchEventListener#onCompleted / #onFailed}。{@code @BatchEndpoint} 付きのプローブBeanを本物の Aspect・
+ * <p>対象: {@link BatchExecutionAspect} が発火する {@code BatchFailedEvent} を受ける
+ * {@code BatchEventListener#onFailed}（成功の完了イベントは CMP-260910-1608 で廃止。成功では通知行が作られないことも検証する）。{@code @BatchEndpoint} 付きのプローブBeanを本物の Aspect・
  * TX インタセプタ越しに呼び、SYSTEM_ADMIN への通知行を別接続で観測する。</p>
  *
  * <h2>保証範囲（M7）</h2>
@@ -96,29 +96,29 @@ class BatchNotificationTransactionIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("TXなしの本体が成功したら、SYSTEM_ADMIN に BATCH_COMPLETED の通知行が作られる")
-    void TXなし成功で成功通知() {
+    @DisplayName("AC1: TXなしの本体が成功しても、通知行は作られない（成功は通知しない。CMP-260910-1608）")
+    void TXなし成功で通知は作られない() {
         Long admin = systemAdmin("nt-ok");
 
         probe.noTx();
 
-        awaitNotification(admin, "BATCH_COMPLETED", "g7b-it-no-tx");
+        drainEventPool();
+        assertThat(notificationsOf(admin, "BATCH_COMPLETED", "g7b-it-no-tx")).isEmpty();
         assertThat(notificationsOf(admin, "BATCH_FAILED", "g7b-it-no-tx")).isEmpty();
+        assertThat(latestLog("g7b-it-no-tx").getStatus()).as("成功は履歴（batch_job_logs）で見える").isEqualTo(BatchJobStatus.SUCCESS);
     }
 
     @Test
-    @DisplayName("@Transactional の本体が commit したら、SYSTEM_ADMIN 全員に BATCH_COMPLETED の通知行が1件ずつ作られる")
-    void commit後に成功通知() {
+    @DisplayName("AC1: @Transactional の本体が commit しても、どの SYSTEM_ADMIN にも通知行は作られない")
+    void commit後も成功通知は作られない() {
         Long admin = systemAdmin("tx-ok");
         Long admin2 = systemAdmin("tx-ok2");
 
         probe.txOk();
 
-        awaitNotification(admin, "BATCH_COMPLETED", "g7b-it-tx-ok");
-        awaitNotification(admin2, "BATCH_COMPLETED", "g7b-it-tx-ok");
         drainEventPool();
-        assertThat(notificationsOf(admin, "BATCH_COMPLETED", "g7b-it-tx-ok")).as("ちょうど1件").hasSize(1);
-        assertThat(notificationsOf(admin2, "BATCH_COMPLETED", "g7b-it-tx-ok")).as("2人目もちょうど1件").hasSize(1);
+        assertThat(notificationsOf(admin, "BATCH_COMPLETED", "g7b-it-tx-ok")).isEmpty();
+        assertThat(notificationsOf(admin2, "BATCH_COMPLETED", "g7b-it-tx-ok")).isEmpty();
         assertThat(notificationsOf(admin, "BATCH_FAILED", "g7b-it-tx-ok")).isEmpty();
     }
 
@@ -187,8 +187,8 @@ class BatchNotificationTransactionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("完了ログの書き込みに失敗しても、成功通知は1回だけ作られる")
-    void 完了ログ失敗でも成功通知() {
+    @DisplayName("完了ログの書き込みに失敗しても結果は返り、通知は作られない（成功履歴が欠けるだけで失敗扱いにはしない）")
+    void 完了ログ失敗でも結果は返り通知なし() {
         Long admin = systemAdmin("cl-fail");
         willThrow(new DataIntegrityViolationException("完了ログ失敗（検証用）"))
                 .given(batchJobLogService).completeJob(any(), eq(1));
@@ -196,9 +196,9 @@ class BatchNotificationTransactionIT extends AbstractMySqlIntegrationTest {
         int result = probe.logFails();
 
         assertThat(result).isEqualTo(1);
-        awaitNotification(admin, "BATCH_COMPLETED", "g7b-it-log-fails");
         drainEventPool();
-        assertThat(notificationsOf(admin, "BATCH_COMPLETED", "g7b-it-log-fails")).hasSize(1);
+        assertThat(notificationsOf(admin, "BATCH_COMPLETED", "g7b-it-log-fails")).isEmpty();
+        assertThat(notificationsOf(admin, "BATCH_FAILED", "g7b-it-log-fails")).isEmpty();
     }
 
     @Test
@@ -219,7 +219,7 @@ class BatchNotificationTransactionIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("管理者1人への配送が失敗しても、他の管理者には通知が届く（失敗対象への到達も確認）")
+    @DisplayName("AC2: 失敗通知で管理者1人への配送が失敗しても、他の管理者には届く（失敗対象への到達も確認）")
     void 管理者1人の失敗が他に波及しない() {
         Long bad = systemAdmin("pa-bad");
         Long good = systemAdmin("pa-good");
@@ -227,18 +227,19 @@ class BatchNotificationTransactionIT extends AbstractMySqlIntegrationTest {
                 .given(notificationService).createNotification(
                         eq(bad), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
 
-        probe.perAdmin();
+        assertThatThrownBy(() -> probe.perAdminFails()).isInstanceOf(IllegalStateException.class);
 
-        awaitNotification(good, "BATCH_COMPLETED", "g7b-it-per-admin");
+        awaitNotification(good, "BATCH_FAILED", "g7b-it-per-admin-fail");
         await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(createNotificationCallsFor(bad)).as("失敗対象への配送到達").isPositive());
         drainEventPool();
-        assertThat(notificationsOf(bad, "BATCH_COMPLETED", "g7b-it-per-admin")).isEmpty();
+        assertThat(notificationsOf(bad, "BATCH_FAILED", "g7b-it-per-admin-fail")).isEmpty();
+        assertThat(notificationsOf(good, "BATCH_FAILED", "g7b-it-per-admin-fail")).as("他の管理者にはちょうど1件").hasSize(1);
     }
 
     @Test
-    @DisplayName("TX 付きの本体が業務行を更新し、通知の配送が失敗しても、業務更新はコミットされて残る（他の管理者には届く）")
-    void 通知の配送失敗に業務更新が巻き込まれない() {
+    @DisplayName("TX 付きの本体が業務行を更新して成功したら、業務更新は残り、通知の配送は試みられない")
+    void 成功時は業務更新が残り通知配送は試みられない() {
         Long bad = systemAdmin("bw-bad");
         Long good = systemAdmin("bw-good");
         Long target = transactionTemplate.execute(tx -> insertUser("g7b-bw-target-" + System.nanoTime() + "@example.com"));
@@ -250,19 +251,16 @@ class BatchNotificationTransactionIT extends AbstractMySqlIntegrationTest {
         AtomicInteger result = new AtomicInteger(-1);
         Throwable thrown = catchThrowable(() -> result.set(probe.writeBusinessRow(target, marker)));
 
-        await().atMost(15, TimeUnit.SECONDS).untilAsserted(() ->
-                assertThat(createNotificationCallsFor(bad)).as("失敗を注入した配送への到達").isPositive());
         drainEventPool();
+        assertThat(createNotificationCallsFor(bad)).as("成功では配送自体を試みない").isZero();
         // 業務 TX とは別の接続（JdbcTemplate の自動コミット読み取り）で、業務更新がコミット済みで残っていることを見る。
         // 通知の失敗で業務 TX が rollback される実装では、ここが赤になる。
         assertThat(jdbcTemplate.queryForObject("SELECT display_name FROM users WHERE id = ?", String.class, target))
                 .as("通知の失敗後も業務更新は残る").isEqualTo(marker);
         assertThat(thrown).as("通知の失敗はバッチ呼出に伝播しない").isNull();
         assertThat(result.get()).as("バッチ呼出は正常に返る").isEqualTo(1);
-        awaitNotification(good, "BATCH_COMPLETED", "g7b-it-biz-write");
-        drainEventPool();
-        assertThat(notificationsOf(bad, "BATCH_COMPLETED", "g7b-it-biz-write")).as("失敗させた管理者には無い").isEmpty();
-        assertThat(notificationsOf(good, "BATCH_COMPLETED", "g7b-it-biz-write")).as("他の管理者には1件").hasSize(1);
+        assertThat(notificationsOf(bad, "BATCH_COMPLETED", "g7b-it-biz-write")).isEmpty();
+        assertThat(notificationsOf(good, "BATCH_COMPLETED", "g7b-it-biz-write")).as("成功通知は作られない").isEmpty();
     }
 
     // ═════════════════════════════════════════════════════════════════════

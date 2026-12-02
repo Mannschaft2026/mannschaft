@@ -1,6 +1,5 @@
 package com.mannschaft.app.admin.batch;
 
-import com.mannschaft.app.admin.batch.event.BatchCompletedEvent;
 import com.mannschaft.app.admin.batch.event.BatchFailedEvent;
 import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.admin.service.BatchJobLogService;
@@ -43,7 +42,7 @@ class BatchExecutionAspectTest {
     }
 
     @Test
-    @DisplayName("正常終了時に completeJob と BatchCompletedEvent が発火する")
+    @DisplayName("AC1: 正常終了時は completeJob を呼ぶが、成功イベントは発火しない")
     void shouldCompleteJobAndPublishEventOnSuccess() throws Throwable {
         BatchJobLogEntity logEntity = BatchJobLogEntity.builder().build();
         given(batchJobLogService.startJob("sample-foo")).willReturn(logEntity);
@@ -56,11 +55,7 @@ class BatchExecutionAspectTest {
         assertThat(result).isNull();
         verify(batchJobLogService).completeJob(eq(logEntity), eq(0));
         verify(batchJobLogService, never()).failJob(any(), any());
-
-        ArgumentCaptor<BatchCompletedEvent> evtCaptor = ArgumentCaptor.forClass(BatchCompletedEvent.class);
-        verify(eventPublisher).publishEvent(evtCaptor.capture());
-        assertThat(evtCaptor.getValue().name()).isEqualTo("sample-foo");
-        assertThat(evtCaptor.getValue().log()).isSameAs(logEntity);
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test
@@ -128,7 +123,7 @@ class BatchExecutionAspectTest {
     }
 
     @Test
-    @DisplayName("(G7-b) 完了ログ(completeJob)が失敗しても成功イベントは 1 回だけ発火し、結果は返る")
+    @DisplayName("(G7-b) 完了ログ(completeJob)が失敗しても結果は返り、イベントは発火しない（成功履歴が欠けるだけ）")
     void completeJob失敗でも成功イベントは1回() throws Throwable {
         BatchJobLogEntity logEntity = BatchJobLogEntity.builder().build();
         given(batchJobLogService.startJob("sample-foo")).willReturn(logEntity);
@@ -140,9 +135,7 @@ class BatchExecutionAspectTest {
         Object result = aspect.aroundBatchEndpoint(pjp);
 
         assertThat(result).isEqualTo(3);
-        ArgumentCaptor<Object> evt = ArgumentCaptor.forClass(Object.class);
-        verify(eventPublisher, org.mockito.Mockito.times(1)).publishEvent(evt.capture());
-        assertThat(evt.getValue()).isInstanceOf(BatchCompletedEvent.class);
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test

@@ -21,6 +21,7 @@ vi.mock('~/composables/useSystemAdminBatchApi', () => ({
     listBatches,
     trigger: vi.fn(),
     getStatus: vi.fn(),
+    getHistory: vi.fn(),
   }),
 }))
 

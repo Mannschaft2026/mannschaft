@@ -224,15 +224,15 @@ class BatchAdvisorOrderTest {
     }
 
     @Test
-    @DisplayName("実際の呼出順: policy → gate → lock → batch-start → tx-begin → body → tx-commit → 完了イベント → unlock")
-    void 実際の呼出順で完了イベントはcommit後かつロック内() {
+    @DisplayName("実際の呼出順: policy → gate → lock → batch-start → tx-begin → body → tx-commit → unlock（成功イベントは出さない）")
+    void 実際の呼出順で成功時はイベントを出さない() {
         TRACE.clear();
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(TraceConfig.class)) {
             TRACE.clear();
             ctx.getBean(TraceTarget.class).run();
             System.out.println("ADVISOR_TRACE(success)=" + TRACE);
             assertThat(TRACE).containsExactly("policy", "gate", "lock", "batch-start", "tx-begin", "body",
-                    "tx-commit", "publish:BatchCompletedEvent", "unlock");
+                    "tx-commit", "unlock");
         }
     }
 

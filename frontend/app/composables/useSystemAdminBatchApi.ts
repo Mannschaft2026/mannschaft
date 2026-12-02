@@ -1,5 +1,6 @@
 import type {
   BatchEndpointSummary,
+  BatchHistoryResponse,
   BatchStatusResponse,
   BatchTriggerResponse,
 } from '~/types/system-admin'
@@ -13,6 +14,7 @@ import type {
  * 提供メソッド:
  *  - {@code listBatches()} — 登録済みバッチ一覧
  *  - {@code getStatus(name)} — 指定バッチの直近実行状況
+ *  - {@code getHistory(name, page, size)} — 実行履歴（成功・失敗を含む）のページング取得
  *  - {@code trigger(name, { sync })} — バッチ起動（非同期 / 同期）
  */
 const BASE = '/api/v1/system-admin/batch'
@@ -46,6 +48,17 @@ export function useSystemAdminBatchApi() {
    */
   async function getStatus(name: string) {
     return api<{ data: BatchStatusResponse }>(`${BASE}/${encodeURIComponent(name)}/status`)
+  }
+
+  /**
+   * 指定バッチの実行履歴（成功・失敗・実行中を含む。開始日時の新しい順）をページングで取得する。
+   * page は 0 始まり、size は 1〜100。
+   *
+   * @throws 未登録のバッチ名は 404、範囲外の page / size は 400 の例外。
+   */
+  async function getHistory(name: string, page = 0, size = 20) {
+    const query = new URLSearchParams({ page: String(page), size: String(size) })
+    return api<BatchHistoryResponse>(`${BASE}/${encodeURIComponent(name)}/history?${query.toString()}`)
   }
 
   /**
@@ -91,6 +104,7 @@ export function useSystemAdminBatchApi() {
   return {
     listBatches,
     getStatus,
+    getHistory,
     trigger,
   }
 }
