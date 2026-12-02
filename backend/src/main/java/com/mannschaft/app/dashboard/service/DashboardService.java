@@ -475,8 +475,8 @@ public class DashboardService {
                 bulletinThreadRepository.findVisibleByScope(
                         com.mannschaft.app.bulletin.ScopeType.TEAM, teamId,
                         com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
-                                accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.TEAM, List.of(teamId)),
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIdsOf(
+                                accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.TEAM, teamId),
                         PageRequest.of(0, 100));
         long unreadBulletinCount = 0;
         // dashboard-scope-panel-content 第二陣: 直近スレッド一覧（クエリ順の先頭3件）を件数集計と

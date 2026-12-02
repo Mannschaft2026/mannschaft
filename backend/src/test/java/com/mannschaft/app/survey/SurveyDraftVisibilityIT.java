@@ -501,6 +501,10 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     }
 
     private String summary(MvcResult r) throws Exception {
+        if (r.getResponse().getStatus() < 400) {
+            // 成功応答（CSV など JSON でない本文を含む）は本文を解釈せず、状態だけで比較する
+            return r.getResponse().getStatus() + "||";
+        }
         String body = r.getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonNode node = body.isBlank() ? objectMapper.createObjectNode() : objectMapper.readTree(body);
         return r.getResponse().getStatus() + "|" + node.path("error").path("code").asText()

@@ -54,41 +54,57 @@ public class BulletinSurveyDraftGate {
     }
 
     /**
-     * 閲覧者が、指定スコープ群のうち「アンケートの下書きを見られる管理権限」（ADMIN / {@code MANAGE_SURVEYS} 保有
-     * DEPUTY_ADMIN）を持つスコープ ID を返す。一覧・検索クエリの {@code :manageScopeIds} に渡す。
-     *
-     * <p>該当が無ければ番兵 {@code -1} 1 件（{@code IN ()} を発行しないため）。単一スコープなら権限判定を 1 回、
-     * 複数スコープなら管理系ロールのスコープを 1 回で絞ってから、その分だけ判定する。非認証・
-     * TEAM / ORGANIZATION 以外のスコープ種別は管理権限なし。</p>
+     * 閲覧者が、単一スコープで「アンケートの下書きを見られる管理権限」（ADMIN / {@code MANAGE_SURVEYS} 保有
+     * DEPUTY_ADMIN）を持つかを<b>1 回だけ</b>判定し、一覧クエリの {@code :manageScopeIds} に渡す値を返す。
+     * 持たなければ番兵 {@code -1} 1 件（{@code IN ()} を発行しないため）。
      */
-    public List<Long> manageScopeIds(Long viewerUserId, ScopeType scopeType, Collection<Long> candidateScopeIds) {
-        return manageScopeIds(accessControlService, viewerUserId, scopeType, candidateScopeIds);
+    public List<Long> manageScopeIdsOf(Long viewerUserId, ScopeType scopeType, Long scopeId) {
+        return manageScopeIdsOf(accessControlService, viewerUserId, scopeType, scopeId);
+    }
+
+    /** {@link #manageScopeIdsOf(Long, ScopeType, Long)} の static 版（Gate を DI していない呼び出し元用）。 */
+    public static List<Long> manageScopeIdsOf(AccessControlService accessControlService, Long viewerUserId,
+                                              ScopeType scopeType, Long scopeId) {
+        String type = managedScopeTypeName(scopeType);
+        List<Long> ids = new ArrayList<>();
+        if (accessControlService != null && viewerUserId != null && type != null && scopeId != null
+                && accessControlService.hasAdminOrPermissionInScope(
+                        viewerUserId, scopeId, type, PERMISSION_MANAGE_SURVEYS)) {
+            ids.add(scopeId);
+        }
+        return withSentinel(ids);
     }
 
     /**
-     * {@link #manageScopeIds(Long, ScopeType, Collection)} の static 版。
-     * Gate を DI していない呼び出し元（ダッシュボード・横断検索等）が自身の {@link AccessControlService} を渡して使う
-     * （{@code null} の構成では管理権限なしとして番兵だけを返す）。
+     * 閲覧者が、複数スコープのうち管理権限を持つスコープ ID を返す（ダッシュボードの横断集計・横断検索用）。
+     * 該当が無ければ番兵 {@code -1} 1 件。
+     *
+     * <p>候補の数によらず、まず閲覧者の管理系ロール（ADMIN / DEPUTY_ADMIN）のスコープを一括で 1 回引いて候補と突き合わせ、
+     * 一般メンバーだけの閲覧者では追加の権限照会をしない（SQL 数が所属スコープ数に依存しない）。管理系ロールを持つ
+     * スコープに限り、{@code MANAGE_SURVEYS} の有無を含めてスコープごとに判定する。</p>
      */
     public static List<Long> manageScopeIds(AccessControlService accessControlService, Long viewerUserId,
                                             ScopeType scopeType, Collection<Long> candidateScopeIds) {
+        String type = managedScopeTypeName(scopeType);
         List<Long> ids = new ArrayList<>();
-        String type = scopeType == ScopeType.TEAM ? "TEAM"
-                : scopeType == ScopeType.ORGANIZATION ? "ORGANIZATION" : null;
         if (accessControlService != null && viewerUserId != null && type != null
                 && candidateScopeIds != null && !candidateScopeIds.isEmpty()) {
-            Collection<Long> candidates = candidateScopeIds;
-            if (candidates.size() > 1) {
-                Set<Long> adminOrAbove = accessControlService.findAdminOrAboveScopeIds(viewerUserId, type);
-                candidates = candidates.stream().filter(adminOrAbove::contains).toList();
-            }
-            for (Long scopeId : candidates) {
-                if (scopeId != null && accessControlService.hasAdminOrPermissionInScope(
-                        viewerUserId, scopeId, type, PERMISSION_MANAGE_SURVEYS)) {
+            Set<Long> adminOrAbove = accessControlService.findAdminOrAboveScopeIds(viewerUserId, type);
+            for (Long scopeId : candidateScopeIds) {
+                if (scopeId != null && adminOrAbove.contains(scopeId) && accessControlService
+                        .hasAdminOrPermissionInScope(viewerUserId, scopeId, type, PERMISSION_MANAGE_SURVEYS)) {
                     ids.add(scopeId);
                 }
             }
         }
+        return withSentinel(ids);
+    }
+
+    private static String managedScopeTypeName(ScopeType scopeType) {
+        return scopeType == ScopeType.TEAM ? "TEAM" : scopeType == ScopeType.ORGANIZATION ? "ORGANIZATION" : null;
+    }
+
+    private static List<Long> withSentinel(List<Long> ids) {
         if (ids.isEmpty()) {
             ids.add(NO_SCOPE);
         }

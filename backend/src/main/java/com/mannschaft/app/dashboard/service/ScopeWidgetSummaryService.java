@@ -305,9 +305,9 @@ public class ScopeWidgetSummaryService {
                 .findVisibleByScope(
                         com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgId,
                         com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIdsOf(
                                 accessControlService, userId, com.mannschaft.app.bulletin.ScopeType.ORGANIZATION,
-                                List.of(orgId)),
+                                orgId),
                         PageRequest.of(0, BULLETIN_SCAN_LIMIT));
         // CMP-261103-1225: スレッドごとの既読判定（N+1）を、bulletin ドメインの照会 Service 経由で
         // 既読スレッド ID を 1 クエリで一括取得する形へまとめる。未読数 = 走査スレッド数 − 既読数
@@ -367,8 +367,8 @@ public class ScopeWidgetSummaryService {
         Page<BulletinThreadEntity> threads = bulletinThreadRepository
                 .findVisibleByScope(
                         type, scopeId, com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.viewerParam(userId),
-                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(
-                                accessControlService, userId, type, List.of(scopeId)),
+                        com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIdsOf(
+                                accessControlService, userId, type, scopeId),
                         PageRequest.of(0, RECENT_LIMIT));
         return mapRecentThreads(threads.getContent(), userId);
     }

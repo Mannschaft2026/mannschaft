@@ -104,7 +104,7 @@ public class BulletinThreadService {
         }
         Page<BulletinThreadEntity> page = threadRepository.findVisibleByScope(
                 scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId),
-                surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId)), pageable);
+                surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId), pageable);
         return enrichPage(page, userId);
     }
 
@@ -149,7 +149,7 @@ public class BulletinThreadService {
         Page<BulletinThreadEntity> page =
                 threadRepository.findVisibleByScopeAndCategory(
                         scopeType, scopeId, categoryId, BulletinSurveyDraftGate.viewerParam(userId),
-                        surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId)), pageable);
+                        surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId), pageable);
         return enrichPage(page, userId);
     }
 
@@ -279,7 +279,7 @@ public class BulletinThreadService {
         accessGuard.checkMembership(userId, scopeType, scopeId);
         Page<BulletinThreadEntity> page = threadRepository.searchVisibleByKeyword(
                 scopeType.name(), scopeId, keyword, BulletinSurveyDraftGate.viewerParam(userId),
-                surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId)), pageable);
+                surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId), pageable);
         return enrichPage(page, userId);
     }
 
@@ -827,7 +827,7 @@ public class BulletinThreadService {
                                                    UUID folderId, boolean allFolders, Pageable pageable) {
         accessGuard.checkMembership(userId, scopeType, scopeId);
         Page<BulletinThreadEntity> page;
-        List<Long> manageScopeIds = surveyDraftGate.manageScopeIds(userId, scopeType, List.of(scopeId));
+        List<Long> manageScopeIds = surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId);
         if (allFolders) {
             page = threadRepository.findVisibleArchived(
                     scopeType, scopeId, BulletinSurveyDraftGate.viewerParam(userId), manageScopeIds, pageable);
