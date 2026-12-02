@@ -9,6 +9,10 @@ import com.mannschaft.app.advertising.campaign.repository.AdMessagingCampaignRep
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
+import com.mannschaft.app.config.ShedLockConfig;
+import net.javacrumbs.shedlock.core.LockProvider;
+import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
+import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,11 +21,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import javax.sql.DataSource;
 import java.lang.reflect.Method;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -31,6 +41,13 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -100,12 +117,21 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
     @Autowired
     private CacheManager cacheManager;
 
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     private AdCampaignDeliveryWorker target;
     private Object originalAudienceResolver;
     private Object originalDispatcher;
     private AdAudienceResolver audienceResolver;
     private AdCampaignDeliveryDispatcher dispatcher;
     private final List<UUID> createdCampaignIds = new ArrayList<>();
+    private final List<AnnotationConfigApplicationContext> shedLockContexts = new ArrayList<>();
+    private JdbcTemplate jdbc;
+    private String shedLockTable;
 
     @BeforeEach
     void openFeatureGate() {
@@ -128,17 +154,33 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
         ReflectionTestUtils.setField(target, FIELD_DISPATCHER, dispatcher);
     }
 
+    private void createOwnedShedLockTable() {
+        jdbc = new JdbcTemplate(dataSource);
+        shedLockTable = "ad_delivery_lock_" + UUID.randomUUID().toString().replace("-", "");
+        jdbc.execute("CREATE TABLE " + shedLockTable + " (name VARCHAR(64) NOT NULL PRIMARY KEY, "
+                + "lock_until TIMESTAMP(3) NOT NULL, locked_at TIMESTAMP(3) NOT NULL, "
+                + "locked_by VARCHAR(255) NOT NULL)");
+    }
+
     @AfterEach
     void restoreCollaborators() {
-        ReflectionTestUtils.setField(target, FIELD_AUDIENCE_RESOLVER, originalAudienceResolver);
-        ReflectionTestUtils.setField(target, FIELD_DISPATCHER, originalDispatcher);
-        for (UUID id : createdCampaignIds) {
-            campaignRepository.findById(id).ifPresent(c -> {
-                c.softDelete();
-                campaignRepository.saveAndFlush(c);
-            });
+        try {
+            shedLockContexts.forEach(AnnotationConfigApplicationContext::close);
+            shedLockContexts.clear();
+            if (shedLockTable != null) {
+                jdbc.execute("DROP TABLE " + shedLockTable);
+            }
+        } finally {
+            ReflectionTestUtils.setField(target, FIELD_AUDIENCE_RESOLVER, originalAudienceResolver);
+            ReflectionTestUtils.setField(target, FIELD_DISPATCHER, originalDispatcher);
+            for (UUID id : createdCampaignIds) {
+                campaignRepository.findById(id).ifPresent(c -> {
+                    c.softDelete();
+                    campaignRepository.saveAndFlush(c);
+                });
+            }
+            createdCampaignIds.clear();
         }
-        createdCampaignIds.clear();
     }
 
     private AdMessagingCampaign persistCampaign(String name, AdCampaignStatus status,
@@ -176,6 +218,20 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
         return AdCampaignDeliveryWorker.class.getDeclaredMethod("runDelivery");
     }
 
+    /** test profile の no-op provider を使わず、所有する実DB表を共有する ShedLock proxy を組み立てる。 */
+    private AdCampaignDeliveryWorker shedLockWorker() {
+        LockProvider provider = new JdbcTemplateLockProvider(JdbcTemplateLockProvider.Configuration.builder()
+                .withJdbcTemplate(jdbc).withTableName(shedLockTable).usingDbTime().build());
+        var context = new AnnotationConfigApplicationContext();
+        shedLockContexts.add(context);
+        context.register(ShedLockFixtures.class);
+        context.registerBean(LockProvider.class, () -> provider);
+        context.registerBean(AdCampaignDeliveryWorker.class, () -> new AdCampaignDeliveryWorker(
+                campaignRepository, audienceResolver, dispatcher, claimService, transactionManager));
+        context.refresh();
+        return context.getBean(AdCampaignDeliveryWorker.class);
+    }
+
     // ================================================================== D1
 
     @Test
@@ -191,6 +247,25 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
 
         verify(dispatcher, times(1)).deliverForUser(
                 argThat(c -> c != null && campaign.getId().equals(c.getId())), eq(81001L));
+    }
+
+    @Test
+    @DisplayName("D1: 候補取得TXは候補解決の前に閉じ、配信ループへ持ち越さない")
+    void D1_候補取得直後にTXが閉じる() {
+        AdMessagingCampaign campaign = persistActiveCampaign("D1 候補取得TX終了");
+        AtomicBoolean txActiveWhenResolvingAudience = new AtomicBoolean(true);
+        given(audienceResolver.streamCandidateUserIds(campaign.getId())).willAnswer(invocation -> {
+            txActiveWhenResolvingAudience.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return Stream.of(81003L);
+        });
+
+        worker.runDelivery();
+
+        assertThat(txActiveWhenResolvingAudience.get())
+                .as("SELECT ... FOR UPDATE のTransactionTemplateは候補一覧返却時にcommitし、配信ループへ持ち越さない")
+                .isFalse();
+        verify(dispatcher).deliverForUser(
+                argThat(c -> c != null && campaign.getId().equals(c.getId())), eq(81003L));
     }
 
     @Test
@@ -298,4 +373,44 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
         assertThat(lock.lockAtMostFor()).isEqualTo("5m");
         assertThat(lock.lockAtLeastFor()).isEqualTo("30s");
     }
+
+    @Test
+    @DisplayName("D4: 同一実DBの2 ShedLock proxyが競合すると、実worker本体に到達するのは片方だけ")
+    void D4_実ShedLock競合時に実worker本体は一回だけ動く() throws Exception {
+        AdMessagingCampaign campaign = persistActiveCampaign("D4 実ShedLock競合");
+        createOwnedShedLockTable();
+        CompletableFuture<Void> audienceResolutionEntered = new CompletableFuture<>();
+        CountDownLatch releaseAudienceResolution = new CountDownLatch(1);
+        given(audienceResolver.streamCandidateUserIds(campaign.getId())).willAnswer(invocation -> {
+            audienceResolutionEntered.complete(null);
+            if (!releaseAudienceResolution.await(20, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("D4 所有候補解決ラッチの解放timeout");
+            }
+            return Stream.of(84003L);
+        });
+        AdCampaignDeliveryWorker first = shedLockWorker();
+        AdCampaignDeliveryWorker second = shedLockWorker();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<?> running = executor.submit(first::runDelivery);
+        try {
+            audienceResolutionEntered.get(10, TimeUnit.SECONDS);
+            second.runDelivery();
+
+            verify(audienceResolver, times(1)).streamCandidateUserIds(campaign.getId());
+            assertThat(running).as("ロック保有側は候補解決中であり、まだ終了していない").isNotDone();
+        } finally {
+            releaseAudienceResolution.countDown();
+            try {
+                running.get(20, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+                assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+    }
+
+    /** 自動スケジュールを起動せず、productionと同じ ShedLock advisor を局所 worker にだけ適用する。 */
+    @TestConfiguration(proxyBeanMethods = false)
+    @EnableSchedulerLock(defaultLockAtMostFor = "PT30M", order = ShedLockConfig.ADVISOR_ORDER)
+    private static class ShedLockFixtures { }
 }
