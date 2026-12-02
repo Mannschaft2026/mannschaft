@@ -323,7 +323,6 @@ com.mannschaft.app.payment.controller.TeamContentPaymentGateController#listConte
 com.mannschaft.app.payment.controller.TeamPaymentController#listPayments
 com.mannschaft.app.payment.controller.TeamPaymentItemController#listPaymentItems
 com.mannschaft.app.payment.controller.TeamPaymentSummaryController#getPaymentSummary
-com.mannschaft.app.payment.service.PaymentItemService#getPaymentItemById
 
 ## performance
 com.mannschaft.app.performance.service.PerformanceExportService#countExportRecords

@@ -8,6 +8,7 @@ import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
 import com.mannschaft.app.payment.dto.BulkCheckoutResponse;
 import com.mannschaft.app.payment.dto.PayableDuesResponse;
 import com.mannschaft.app.payment.service.PayableDuesService;
+import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -38,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PayableDuesController {
 
     private final PayableDuesService payableDuesService;
+    private final PaymentItemAccessFacade paymentItemAccessFacade;
 
     /**
      * 払える未払い会費一覧（本人＋後見下の子）を取得する。
@@ -62,7 +64,9 @@ public class PayableDuesController {
      * {@code PaymentAuthorizationService.authorizePayment}
      * （{@code payment/service/PaymentAuthorizationService.java:97}）で毎回実行時評価する
      * （{@code PayableDuesService.processOneItem}・{@code payment/service/PayableDuesService.java:242} 経由）。
-     * 権原が成立しない明細は {@code skipReason="NOT_AUTHORIZED"} として結果に記録するだけで、
+     * 権原が成立しない明細に加え、<b>受益者が項目のスコープに所属していない明細</b>
+     * （CMP-261202-0850・{@code PaymentItemAccessFacade.bulkCheckout}）も
+     * {@code skipReason="NOT_AUTHORIZED"} として結果に記録するだけで、
      * <b>Connect への課金起票も member_payments の INSERT も一切行わない</b>
      * （権原検証は起票・外部課金より前に位置する）。</p>
      */
@@ -72,7 +76,7 @@ public class PayableDuesController {
     public ResponseEntity<ApiResponse<BulkCheckoutResponse>> bulkCheckout(
             @Valid @RequestBody BulkCheckoutRequest req) {
         BulkCheckoutResponse response =
-                payableDuesService.bulkCheckout(SecurityUtils.getCurrentUserId(), req);
+                paymentItemAccessFacade.bulkCheckout(SecurityUtils.getCurrentUserId(), req);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }
