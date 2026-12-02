@@ -27,7 +27,7 @@ const props = defineProps<{
  * BE が他種別の非表示を実装したらここへ追加する。
  */
 const HIDEABLE_TARGET_TYPES: readonly string[] = ['RECRUITMENT_LISTING']
-const supportsHide = computed(() => !!props.report && HIDEABLE_TARGET_TYPES.includes(props.report.targetType))
+const supportsHide = computed(() => HIDEABLE_TARGET_TYPES.includes(props.report?.targetType ?? ''))
 const isResolved = computed(() => props.report?.status === 'RESOLVED')
 const isHidden = computed(() => supportsHide.value && props.report?.contentHidden === true)
 const canHide = computed(
