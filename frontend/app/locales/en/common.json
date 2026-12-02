@@ -1894,6 +1894,8 @@
     }
   },
   "common": {
+    "dateInputInvalid": "Enter a valid date.",
+    "dateTimeInputInvalid": "Enter a valid date and time.",
     "back": "Back",
     "cancel": "Cancel",
     "search": "Search",
