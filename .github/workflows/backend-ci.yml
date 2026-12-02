@@ -248,6 +248,7 @@ jobs:
         run: |
           python3 -m unittest scripts/test_regen_shard_weights.py scripts/test_run_ci_observability_patterns.py
           python3 scripts/test_verify_archunit_execution.py
+          python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'
 
       - name: Set up Java ${{ env.JAVA_VERSION }}
         if: steps.changes.outputs.backend_changed == 'true'
@@ -687,8 +688,8 @@ jobs:
   #       → backend_changed の値に関わらず判定不能。fail（exit 1）。
   #   (1) detect.result == 'success' かつ backend_changed != 'true'（docs-only 等）
   #       → shard 系は正しく skip 済み。テスト不要なので success（exit 0）。
-  #   (2) backend_changed == 'true' で 全 shard + lint + shard-coverage-guard + non-jst-timezone が（+ arch-test）
-  #       success（skipped/failure/cancelled のいずれでもない）→ success（exit 0）。
+  #   (2) backend_changed == 'true' で全必須ジョブ・同居検査が success → 公開診断の検証へ進む。
+  #       全8 shard の公開診断の検証まで成功した場合に gate を成功とする。
   #   (3) それ以外（failure / cancelled / 走るべきなのに skipped 等の異常）
   #       → fail（exit 1）。
   #
@@ -704,6 +705,9 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: 集約結果を判定
         env:
@@ -759,7 +763,7 @@ jobs:
           if [ "${SHARD_RESULT}" = "success" ] && [ "${NON_JST_RESULT}" = "success" ] && [ "${ARCH_TEST_RESULT}" = "success" ] \
              && [ "${D5_LINT_OUTCOME}" = "success" ] && [ "${REGEN_TEST_OUTCOME}" = "success" ] \
              && [ "${BUILD_LOGIC_TEST_OUTCOME}" = "success" ] && [ "${SHARD_COVERAGE_OUTCOME}" = "success" ]; then
-            echo "[OK] 全 shard + non-jst-timezone + arch-test + 同居検査（d5_lint / regen_test / build_logic_test / shard_coverage）が success。Compile & Test は success。"
+            echo "[OK] 全 shard + non-jst-timezone + arch-test + 同居検査（d5_lint / regen_test / build_logic_test / shard_coverage）が success。公開診断の検証へ進む。"
             exit 0
           fi
 
@@ -768,6 +772,29 @@ jobs:
                "d5_lint=${D5_LINT_OUTCOME}, regen_test=${REGEN_TEST_OUTCOME}, build_logic_test=${BUILD_LOGIC_TEST_OUTCOME}," \
                "shard_coverage=${SHARD_COVERAGE_OUTCOME} — いずれかが success ではない。Compile & Test を失敗とする。"
           exit 1
+
+      # merge group の base は先行キューの未マージの合成コミットを含み得る。
+      # このジョブで実行する検証器は main 採用済みコミットの完全 SHA に固定する。
+      - name: 採用済み公開診断検証器を取得
+        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          ref: 'bf3d3a797017a8cc8ef67253e56d6f75768c5b99'
+          path: .trusted-backend-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /backend/scripts/check_published_ci_diagnostics.py
+            /backend/scripts/collect_published_ci_diagnostics.py
+            /backend/scripts/published_ci_diagnostics_transport.py
+            /backend/scripts/verify_published_ci_diagnostics.py
+
+      - name: 公開された全シャードの診断を検証
+        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}
+        timeout-minutes: 3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: timeout --kill-after=5s 130s python3 -Es .trusted-backend-ci/backend/scripts/check_published_ci_diagnostics.py
 
 # =============================================================================
 # 備考: シャード数 N=4 の根拠

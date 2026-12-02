@@ -46,6 +46,9 @@ const TOURNAMENT_ENTRY_I18N_KEYS: Record<string, string> = {
   TOUR_026: 'tournament.entry.template.error.TOUR_026',
   TOUR_027: 'tournament.entry.template.error.TOUR_027',
   TOUR_028: 'tournament.entry.template.error.TOUR_028',
+  // 試合メンバー表（CMP-261201-2239）: 提出内重複 / 相手チームが同試合に登録済みの選手
+  TOUR_063: 'tournament.roster.error.TOUR_063',
+  TOUR_064: 'tournament.roster.error.TOUR_064',
 }
 
 // #2426: BE（CommonErrorCode）が理由入りの具体的な message を返している場合、

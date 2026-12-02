@@ -155,10 +155,17 @@
         "submit_failed": "Failed to submit roster",
         "apply_template_failed": "Failed to apply template",
         "load_all_failed": "Failed to load rosters",
-        "update_deadline_failed": "Failed to update deadline"
+        "update_deadline_failed": "Failed to update deadline",
+        "TOUR_063": "The same player is listed more than once",
+        "TOUR_064": "The roster includes a player already registered for this match"
       },
       "templates_unavailable": "Templates are unavailable because the team's organization could not be determined. Please enter members manually.",
-      "templates_load_failed": "Failed to load templates. You can still enter members manually."
+      "templates_load_failed": "Failed to load templates. You can still enter members manually.",
+      "unknown_user": "Unknown user",
+      "no_candidates": "No members available to add",
+      "candidates_load_failed": "Failed to load player candidates. Please try again later",
+      "skipped_players": "{count} player(s) were not added because they are not regular team members or are already registered by the opposing team",
+      "unknown_rows_notice": "Remove the rows marked \"Unknown user\". You cannot submit until they are removed"
     },
     "communication": {
       "title": "Communication Space",

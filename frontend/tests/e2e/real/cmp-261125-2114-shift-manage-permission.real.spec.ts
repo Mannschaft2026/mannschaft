@@ -345,7 +345,7 @@ test('DEPUTY（権限なし・切替 OFF）: 操作の導線が出ず、案内�
 
   // 変更依頼: 案内が出て、審査（承認・却下）の操作は出ない
   await visit(page, crUrl())
-  await expect(page.getByTestId('shift-manage-notice-deputy')).toBeVisible()
+  await expect(page.getByTestId('shift-manage-notice-deputy-requests')).toBeVisible()
 
   // ボード: 案内が出て、自動割当は出ない。割当は masked（ADMIN・MANAGE_SHIFTS 付き DEPUTY が割り当てた人が見えない）
   await visit(page, boardUrl())
@@ -603,7 +603,7 @@ test('他チーム ADMIN と チームロール無し SYSTEM_ADMIN: URL 直打�
     expect(run.status, `${who} の他チームの自動割当`).toBe(404)
   }
   // 他チームの勤務制約を自チームの権限で作る攻撃（B の ADMIN が A のメンバーの制約を作る）は拒否
-  const cross = await apiAs(W.bAdmin, 'PUT', `/api/v1/shifts/teams/${W.teamB.numericId}/work-constraints/members/${W.member.id}`, { maxHoursPerWeek: 10 })
+  const cross = await apiAs(W.bAdmin, 'PUT', `/api/v1/shifts/teams/${W.teamB.numericId}/work-constraints/members/${W.member.id}`, { maxMonthlyDays: 10 })
   expect([403, 404], 'B の ADMIN が A のメンバーの勤務制約を作れない').toContain(cross.status)
 })
 
