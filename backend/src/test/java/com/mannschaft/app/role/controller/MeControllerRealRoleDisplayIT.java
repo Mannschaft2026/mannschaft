@@ -6,8 +6,8 @@ import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
-import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -87,17 +87,19 @@ class MeControllerRealRoleDisplayIT extends AbstractMySqlIntegrationTest {
         organizationRepository.flush();
         roleRepository.deleteAll();
         roleRepository.flush();
-        systemRoleId = saveRole("SYSTEM_ADMIN", "システム管理者", 1, true);
-        adminRoleId = saveRole("ADMIN", "管理者", 2, false);
-        deputyRoleId = saveRole("DEPUTY_ADMIN", "副管理者", 3, false);
-        saveRole("MEMBER", "メンバー", 4, false);
-        saveRole("SUPPORTER", "サポーター", 5, false);
-        saveRole("GUEST", "ゲスト", 6, false);
+        systemRoleId = saveRole("SYSTEM_ADMIN");
+        adminRoleId = saveRole("ADMIN");
+        deputyRoleId = saveRole("DEPUTY_ADMIN");
+        saveRole("MEMBER");
+        saveRole("SUPPORTER");
+        saveRole("GUEST");
     }
 
-    private Long saveRole(String name, String displayName, int priority, boolean isSystem) {
-        return roleRepository.save(RoleEntity.builder().name(name).displayName(displayName)
-                .priority(priority).isSystem(isSystem).build()).getId();
+    /** roles へは RoleSeedSupport 経由でだけ書く（正準 priority で upsert。CMP-261126-0906 の番人）。 */
+    private Long saveRole(String name) {
+        RoleSeedSupport.ensureCanonical(em, name);
+        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
+                .setParameter("name", name).getSingleResult()).longValue();
     }
 
     private TeamEntity saveTeam(String name) {
