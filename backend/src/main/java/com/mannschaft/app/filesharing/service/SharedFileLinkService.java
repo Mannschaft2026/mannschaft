@@ -148,19 +148,23 @@ public class SharedFileLinkService {
      *
      * @param token   公開リンクトークン
      * @param request アクセスリクエスト（パスワード・任意）
+     * <p>応答の {@code downloadDisabled} は「このリンクで DL できないか」を表し、{@link #presignDownloadForLink}
+     * の判定と一致させる: リンクが閲覧専用（B': download_allowed=false）<b>または</b>ファイル/フォルダが DL 禁止
+     * （C: 実効 download_disabled）なら {@code true}。ファイル側のフラグだけを写すと、閲覧専用リンクで
+     * DL ボタンが出て押下時に 403（LINK_DOWNLOAD_NOT_ALLOWED）になる（CMP-261127-1816 ALIC-5）。</p>
+     *
      * @return 公開用ファイルメタ（fileKey・createdBy 等の内部情報を含まない専用 DTO）
      */
     @Transactional
     public PublicFileLinkResponse accessLinkPublic(String token, AccessLinkRequest request) {
-        return PublicFileLinkResponse.from(accessAndLoadFile(token, request));
-    }
-
-    private FileResponse accessAndLoadFile(String token, AccessLinkRequest request) {
         SharedFileLinkEntity entity = validateLinkForAccess(token, request);
         entity.recordAccess();
         linkRepository.save(entity);
         // 共有リンクはトークン自体が capability。フォルダスコープ認可は通さない専用メソッドを使う。
-        return fileService.getFileForSharedLink(entity.getFileId());
+        FileResponse file = fileService.getFileForSharedLink(entity.getFileId());
+        boolean downloadDisabled = !entity.isDownloadAllowed()
+                || folderQueryService.isDownloadDisabledForSharedLink(entity.getFileId());
+        return PublicFileLinkResponse.from(file, downloadDisabled);
     }
 
     /**

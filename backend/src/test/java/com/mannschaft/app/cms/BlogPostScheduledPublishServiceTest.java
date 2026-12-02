@@ -12,7 +12,6 @@ import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostShareService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.publicview.service.PostAuthorSnapshotService;
@@ -185,9 +184,9 @@ class BlogPostScheduledPublishServiceTest {
         void ac16_他人の記事への予約公開は拒否される() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
-            // 投稿者本人ではないため、スコープ ADMIN 検証で弾かれる
-            org.mockito.BDDMockito.willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(OTHER_USER_ID, TEAM_ID, "TEAM");
+            // 投稿者本人でもスコープ ADMIN でもないため、書込の門で弾かれる
+            // （閲覧判定 canView は既定 false＝閲覧不可なので不存在と同一の 404。CMP-261125-2033）
+            given(accessControlService.isAdminOrAbove(OTHER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             PublishRequest request =
                     new PublishRequest("PUBLISHED", LocalDateTime.now().plusDays(3), null);
 

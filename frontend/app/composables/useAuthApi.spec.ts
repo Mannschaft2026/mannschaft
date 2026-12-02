@@ -17,6 +17,16 @@ describe('useAuthApi OAuth ログインのHTTP契約（CMP-261012-0911 AC-17）'
   })
 })
 
+describe('useAuthApi 確認メール再送のHTTP契約（CMP-261119-0131）', () => {
+  it('email は BE の契約どおり body で送り、クエリには載せない', async () => {
+    await useAuthApi().resendVerificationEmail('a+b@example.com')
+
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/auth/verify-email/resend', {
+      method: 'POST', body: { email: 'a+b@example.com' },
+    })
+  })
+})
+
 describe('useAuthApi パスキー開始のHTTP契約', () => {
   it('POSTのqueryへemailを渡す', async () => {
     await useAuthApi().beginWebAuthnLogin('member+passkey@example.com')

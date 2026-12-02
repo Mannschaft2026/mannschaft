@@ -212,6 +212,12 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - 採用には、試練の前に「EP 別許可主体表」（EP / 許可主体 / 同一スコープの権限不足 / 越境 / 不在 / ID 省略・null の期待値）を作り、契約 IT で実在 ID と不在 ID の応答を並べて比較する（一致だけでは両方壊れたとき偽 green になるので絶対値も固定する）。初出の適用先はシフト希望・ポジション（`ShiftRequestPositionScopeContractIT`）。
 - **親チーム上限（CMP-261124-0159・F00 §20.4・AC-0159-94）**: 所属チームが非公開チーム（`MEMBERS_AND_ABOVE`）で、スコープのロールが MEMBER 未満（在籍サポーター・GUEST・外された元所有者など）なら、所有者一致・`permitted`・在籍メンバーの**成功経路でも** `notFoundCode`（越境と同一）に倒す（`ScopeContentAccessGate#isBeyondTeamContentCap`）。拒否経路でもそうした在籍者は 403 ではなく越境と同じ `notFoundCode`。SYSTEM_ADMIN・ADMIN／DEPUTY_ADMIN の短絡（所有者経路で上限を越える所有者も、管理者資格があれば従来どおり許可）と、公開側のチームでの結果は変えない。
 
+**会費・支払い項目（F08.9）への適用（CMP-261202-0850）**: 会費の加入・単発決済・まとめ払いと項目取得（`GET /payment-items/{itemId}`）は、項目のスコープ（TEAM/ORGANIZATION）に所属する**受益者**に限る（fail-closed）。受益者が非所属（他テナント・会員のみ ON の純 SUPPORTER・退会済みを含む）の場合、`PAYMENT_ITEM_NOT_FOUND`（PAYMENT_001・404）で**不在 ID への応答と完全一致**させる（従来の GET は非所属に 403 を返しており、不在 404 との差が項目の存在オラクルだった）。
+
+- 判定順は「**払い手の権原（`authorizePayment`・403 `MEMBERSHIP_BILLING_001`・項目を参照しない）** → 項目の存在（404）→ 受益者のスコープ所属（404）」。権原を存在確認より先に置くのは、後ろに置くと権原のない者が 404/403 の差（不在=404／実在=403）で項目の存在を探れるため。bulk-checkout は不在・非所属を同一の `ITEM_NOT_FOUND`、権原欠落を全明細 `NOT_AUTHORIZED` とする。所属を権原より先に置くと、任意のユーザー ID を受益者に入れて 403/404 の差から所属者を探れる。権原側へ所属を混ぜない（解約・スキップが同じ権原判定を使うため、子の退会後も保護者が解約できる必要がある）。
+- GET は `requireOrConceal` の `permitted` に「本人が受益者適格、または承認済み保護者の子のいずれかが受益者適格」を渡し、`notFoundCode` と `forbiddenCode` の**両方**に `PAYMENT_ITEM_NOT_FOUND` を渡す（所属者の権限不足も 403 にしない）。
+- 判定は**トランザクションの外**（`PaymentItemAccessFacade`・tx なし）で行ってから、課金・起票を行う `@Transactional` サービスへ委譲する。契約は `PaymentItemPurchaseScopeContractIT` と `PaymentItemGetByIdScopeContractIT` が、実在 ID と不在 ID の応答を並べて固定する。詳細は F08.9 `03_security.md` §2.1。
+
 **操作対象ユーザーの所属検証（CMP-261123-1821）**: 管理者が「ユーザー ID を指定してリソースに紐づける」API は、操作者の権限（上表）とは別に、**紐づけ先ユーザーが当該スコープの現役メンバーであること**（`isRegularMemberOrAbove`、かつ ACTIVE・論理削除なし）を検証する。操作者が自チームの ADMIN であることは、他チームのユーザーを自チームの資源へ割り当ててよい根拠にならない。実例: シフト枠の割当に新たに入る人の検査（`ShiftSlotFacade`。違反は 400 `SHIFT_049`）。塞いだ経路は、`PATCH /shifts/slots/{id}/assignments` の `addUserIds`、`PATCH /shifts/slots/{id}` の `assignedUserIds` 置換（親・枠のロック取得後の現在の割当との差分のみを、同一トランザクション内で検査）、`POST /shifts/slots/{id}/assignments/move` の移動先。範囲外（意図的）: 自動割当の確定時の再検査、検査と書き込みが別トランザクションである窓（受諾者再検査と同じ割り切り）。存在しないユーザーと他スコープのユーザーは同一応答にし、ユーザー ID の存在オラクルにしない。画面側も、URL のスコープ識別子とリソースの所属スコープが食い違うときは 404 相当で描画せず、他スコープのメンバー一覧を取得しない。**新しい「ユーザー ID を受けて紐づける」経路を足すときは、この検査を通すこと。**
 
 **チャット（F04.2）への適用（CMP-261105-1507）**: チャットのスコープはチーム・組織ではなく**チャンネル**（`chat_channel_members`）であり、DM のようにスコープを持たないチャンネルもあるため、`ScopeConcealingAccessGate` をそのまま使わず、同じ判定順の流儀を `ChatChannelAccessGuard`（`concealOrForbid` / `isAwareOfChannel`）に実装している。
@@ -229,6 +235,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - 閲覧権の基準はスペース種別ごと（掲示板・フォルダは掲示板スペース、チャットはチャットスペースの `is_public`）。投稿権を持つ者は閲覧判定を経ずに通す。投稿後に資格を失った本人も、閲覧権がなければ自分の投稿を含め不在扱いとする。
 - 判定は**トランザクションの外**で行い、判定部品は例外の catch で分岐せず、Repository と `AccessControlService` の真偽値で決める（tx 内で例外を握ると rollback-only で 500 になるため）。tx 内の `checkPost` は多層防御として残す。
 - 子リソース ID を直接指定するファイル共有 EP（コメント・タグ・リンク・権限の ID 指定の更新／削除）は未是正で、派生戦役の対象。
+
+**ブログ記事の書込系への適用（CMP-261125-2033）**: ブログ記事の書込系 ID 経路（更新・削除・公開・自動保存・複製・リビジョン復元・プレビュートークン・public-visible・共有・セルフレビュー・一括操作）は、`BlogPostViewAccessGuard#assertWritableOrHide`（書込の門）で「書込可（作者本人・スコープ ADMIN/DEPUTY_ADMIN）→ 通す（閲覧判定はしない。管理者は閲覧できない他人の下書きも編集できる）／書込不可で閲覧不可（F00）→ 不存在と同一の 404 `CMS_001`／書込不可で閲覧可 → 403」の順に判定する（閲覧可は記事の属するチーム・組織と記事自体の両方を F00 で閲覧できること。論理削除されたスコープの記事は閲覧不可）。閲覧判定は監査ログを書かない `ContentVisibilityChecker#canView` を使う（cms の書込トランザクションから auth ドメインの監査 Repository に届かせない・D-3T）。一括操作は閲覧できない ID を不存在 ID と同じく skip する。契約は `BlogPostWriteOracleIT` が固定する。
 
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。

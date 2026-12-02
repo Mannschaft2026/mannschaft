@@ -6,6 +6,7 @@
  *  - TEXT / NUMBER / DATE / SELECT / MULTISELECT / CHECKBOX / TEXTAREA: 編集可
  *  - AUTO_TABLE / AUTO_FIELD: 読み取り専用（DisclosureAutoFillBanner で再取得）
  */
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { DisclosureFormField } from '~/types/disclosure'
 
 const props = defineProps<{
@@ -16,9 +17,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: unknown]
+  'date-invalid': [invalid: boolean]
 }>()
 
 const { t } = useI18n()
+const { invalid: dateInvalid, listeners: dateListeners } = useDatePickerManualValidation('yy-mm-dd')
+watch(dateInvalid, (invalid) => emit('date-invalid', invalid), { flush: 'sync' })
+onBeforeUnmount(() => {
+  if (dateInvalid.value) emit('date-invalid', false)
+})
 
 /** AUTO_TABLE 用の行配列。modelValue が想定外なら空配列を返す。 */
 const autoTableRows = computed<Record<string, unknown>[]>(() => {
@@ -98,13 +105,14 @@ const autoFieldDisplay = computed<string>(() => {
 })
 
 const inputId = computed(() => `disclosure-field-${props.field.id}`)
+const dateInputDescription = computed(() => datePickerInputDescription(`${inputId.value}-error`))
 </script>
 
 <template>
   <div class="disclosure-field" :data-testid="`disclosure-field-${field.id}`">
     <label
       v-if="field.type !== 'CHECKBOX'"
-      :for="inputId"
+      :for="field.type === 'DATE' ? `${inputId}-input` : inputId"
       class="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-200"
     >
       {{ field.label }}
@@ -133,17 +141,25 @@ const inputId = computed(() => `disclosure-field-${props.field.id}`)
     />
 
     <!-- DATE -->
-    <DatePicker
-      v-else-if="field.type === 'DATE'"
-      :id="inputId"
-      v-model="dateValue"
-      :disabled="disabled"
-      date-format="yy-mm-dd"
-      show-icon
-      show-button-bar
-      :placeholder="field.hint"
-      class="w-full"
-    />
+    <template v-else-if="field.type === 'DATE'">
+      <DatePicker
+        :id="inputId"
+        v-model="dateValue"
+        :input-id="`${inputId}-input`"
+        :disabled="disabled"
+        :invalid="dateInvalid"
+        :pt="dateInputDescription"
+        date-format="yy-mm-dd"
+        show-icon
+        show-button-bar
+        :placeholder="field.hint"
+        class="w-full"
+        v-on="dateListeners"
+      />
+      <small v-if="dateInvalid" :id="`${inputId}-error`" class="text-sm text-red-600" role="alert">
+        {{ t('common.dateInputInvalid') }}
+      </small>
+    </template>
 
     <!-- SELECT -->
     <Dropdown
