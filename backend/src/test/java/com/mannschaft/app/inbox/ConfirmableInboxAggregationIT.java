@@ -305,8 +305,9 @@ class ConfirmableInboxAggregationIT extends AbstractMySqlIntegrationTest {
     }
 
     private boolean isRead(Long notificationRowId) {
-        return ((Number) em.createNativeQuery("SELECT is_read FROM notifications WHERE id = :id")
-                .setParameter("id", notificationRowId).getSingleResult()).intValue() == 1;
+        Object value = em.createNativeQuery("SELECT is_read FROM notifications WHERE id = :id")
+                .setParameter("id", notificationRowId).getSingleResult();
+        return value instanceof Boolean b ? b : ((Number) value).intValue() == 1;
     }
 
     private Long insertScope(Kind kind) {

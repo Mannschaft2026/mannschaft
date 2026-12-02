@@ -408,4 +408,30 @@ public interface ConfirmableNotificationRecipientRepository
             @Param("scopeId") Long scopeId,
             @Param("userId") Long userId,
             Pageable pageable);
+
+    /**
+     * CMP-261002-1602 AC1-11: 本人が受信者（状態・除外を問わない）になっている、指定スコープの確認通知の親 ID。
+     * 脱退時に、ベルの通知の行（{@code source_id=親id}）を消す対象を決めるために使う。
+     */
+    @Query("SELECT DISTINCT n.id FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND n.scopeType = :scopeType AND n.scopeId = :scopeId")
+    List<Long> findNotificationIdsForUserInScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId);
+
+    /**
+     * CMP-261002-1602 AC1-11: 本人が未除外の受信者になっている、指定スコープの親 ACTIVE の確認通知の親 ID（昇順）。
+     * 脱退時に受信者の行を除外扱いにする対象。昇順はロック順序を決定的にするため。
+     */
+    @Query("SELECT n.id FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId " +
+           "ORDER BY n.id ASC")
+    List<Long> findActiveNotificationIdsNotExcludedForUserInScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId);
 }

@@ -235,4 +235,22 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      * @return 削除された行数
      */
     int deleteByUserId(Long userId);
+
+    /**
+     * 本人宛ての、指定ソース種別・ソース ID 群・通知種別の通知の行を物理削除する（CMP-261002-1602 AC1-11）。
+     *
+     * <p>チーム・組織を脱退した人に、そのスコープの確認通知のベルの行を見せないために使う。
+     * {@code NotificationEntity} は論理削除カラムを持たないため、利用者から消す手段は物理削除
+     * （{@link #deleteByUserId} と同じ扱い）。</p>
+     *
+     * @return 削除した件数
+     */
+    @Modifying
+    @Query("DELETE FROM NotificationEntity n WHERE n.userId = :userId AND n.sourceType = :sourceType"
+            + " AND n.sourceId IN :sourceIds AND n.notificationType IN :notificationTypes")
+    int deleteByUserIdAndSource(
+            @Param("userId") Long userId,
+            @Param("sourceType") String sourceType,
+            @Param("sourceIds") Collection<Long> sourceIds,
+            @Param("notificationTypes") Collection<String> notificationTypes);
 }

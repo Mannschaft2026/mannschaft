@@ -12,7 +12,6 @@ import com.mannschaft.app.notification.confirmable.event.ConfirmableNotification
 import com.mannschaft.app.notification.confirmable.event.ConfirmableReminderResendEvent;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
-import com.mannschaft.app.notification.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -43,23 +42,6 @@ public class ConfirmableNotificationConfirmService {
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
-    /** CMP-261002-1602 AC1-3: 確認時に本人宛ての通知の行を既読にする（同じ notification ドメイン・同じ TX）。 */
-    private final NotificationRepository appNotificationRepository;
-
-    /** 配信・リマインドで受信者へ作る通知の行のソース種別（ConfirmableFanoutChunkSink 等と同じ値）。 */
-    static final String APP_NOTIFICATION_SOURCE_TYPE = "CONFIRMABLE_NOTIFICATION";
-
-    /**
-     * 確認したら既読にする、受信者宛ての通知の種別（配信・同期送信・ペナルティ適用の同期送信・
-     * 手動リマインド・自動リマインド 1/2 回目）。
-     * 送信者向けの未確認アラート（CONFIRMABLE_NOTIFICATION_SENDER_ALERT）は送信者への別の知らせなので含めない。
-     */
-    static final List<String> RECIPIENT_NOTIFICATION_TYPES = List.of(
-            "CONFIRMABLE_NOTIFICATION",
-            "RECRUITMENT_PENALTY_APPLIED",
-            "CONFIRMABLE_NOTIFICATION_REMINDER",
-            "CONFIRMABLE_NOTIFICATION_REMINDER_1",
-            "CONFIRMABLE_NOTIFICATION_REMINDER_2");
 
     /**
      * 認証済みユーザーがアプリ内から確認通知を確認する。
@@ -190,14 +172,6 @@ public class ConfirmableNotificationConfirmService {
             log.info("確認通知完了（全員確認）: notificationId={}", notification.getId());
         }
         notificationRepository.save(notification);
-
-        // CMP-261002-1602 AC1-3: 配信・リマインドで本人に届いた通知の行を既読にし、インボックスのカードが
-        // 未読のまま残らないようにする。notifications は同じ notification ドメインのため、確認と同じ TX で
-        // 原子的に更新する（確認が巻き戻れば既読化も巻き戻る）。
-        int read = appNotificationRepository.markAsReadByUserIdAndSource(
-                recipient.getUser().getId(), APP_NOTIFICATION_SOURCE_TYPE, notification.getId(),
-                RECIPIENT_NOTIFICATION_TYPES);
-        log.debug("確認通知の通知行を既読化: notificationId={}, count={}", notification.getId(), read);
     }
 
     /**
