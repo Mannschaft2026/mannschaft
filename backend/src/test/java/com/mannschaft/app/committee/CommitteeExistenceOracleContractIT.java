@@ -11,6 +11,8 @@ import com.mannschaft.app.committee.entity.CommitteeVisibility;
 import com.mannschaft.app.committee.repository.CommitteeInvitationRepository;
 import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
 import com.mannschaft.app.committee.repository.CommitteeRepository;
+import com.mannschaft.app.common.token.IssuedToken;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -63,7 +65,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       status・Content-Type・本文（code・message を含む）がバイト等価。絶対値（404・コード・文言）も併せて固定する
  *       （一致だけだと両方壊れたとき偽 green になる）。</li>
  *   <li>X3: 委員会の非メンバーによる書込は、委員会が組織に可視（NAME_ONLY）でも 404。委員会メンバーの役職不足は 403。</li>
- *   <li>X4: 委員会メンバー・組織 ADMIN（user_roles のみを含む）・SYSTEM_ADMIN の許可・403 は表どおり。</li>
+ *   <li>X4: 委員会メンバー・組織 ADMIN（user_roles のみを含む）の許可・403 は表どおり。SYSTEM_ADMIN（組織非所属）は
+ *       戦役Z（docs/security/03 §3.6）により他テナントと同じ不在と等価の 404（殿の追加決定 2026-12-02。試練時の許可期待を反転）。</li>
  *   <li>X6: 伝達ログ ID・招集状 ID を指定する EP も、子の実在によらず不在と等価。</li>
  *   <li>X7: 宛先でない利用者の有効トークンは、無効トークンと等価。</li>
  *   <li>X9: 委員会メンバーでも親組織に在籍しない者（残存所属、PR #4424）は不可視。</li>
@@ -109,7 +112,7 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
         ORG_ADMIN,
         /** 組織 A の ADMIN だが user_roles のみ（memberships 行なし）。委員会 A には非所属。 */
         ORG_ADMIN_ROLE_ONLY,
-        /** SYSTEM_ADMIN（どこにも所属しない）。 */
+        /** SYSTEM_ADMIN（どこにも所属しない）。戦役Z により他テナントと同じ＝不可視（不在と等価の 404）。 */
         SYSTEM_ADMIN,
         /** 組織 A の一般メンバーで委員会 A の非メンバー（招集状の被招集者）。 */
         ORG_NON_MEMBER,
@@ -169,22 +172,26 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
     private static final Map<Ep, String[]> EXPECTATIONS = new EnumMap<>(Ep.class);
 
     static {
+        // CMP-261125-2349 追加決定（殿・2026-12-02）: SYSTEM_ADMIN（組織非所属）の列は、戦役Z
+        // （docs/security/03_role_authority_model.md §3.6）により他テナントと同じ＝不在と等価の 404。
+        // 試練時点では「許可・403（可視の非許可者）」と期待していたものを、全 EP で 404 へ反転した。
+        // SYSTEM_ADMIN であることだけを理由にテナントの業務情報（委員会の存在・内容）へ到達させない。
         //                                    CHAIR  VICE   SEC    MEMBER ADMIN  ADM_RO SYS    ORGNON OTHCHR TENANT RESID
-        EXPECTATIONS.put(Ep.GET_COMMITTEE,     row("200", "200", "200", "200", "200", "200", "200", "200", "200", "404", "404"));
-        EXPECTATIONS.put(Ep.UPDATE_COMMITTEE,  row("200", "200", "403", "403", "403", "403", "403", "404", "404", "404", "404"));
-        EXPECTATIONS.put(Ep.TRANSITION_STATUS, row("200", "403", "403", "403", "200", "200", "403", "404", "404", "404", "404"));
-        EXPECTATIONS.put(Ep.LIST_MEMBERS,      row("200", "200", "200", "200", "403", "403", "403", "403", "403", "404", "404"));
-        EXPECTATIONS.put(Ep.UPDATE_MEMBER_ROLE, row("200", "403", "403", "403", "403", "403", "403", "404", "404", "404", "404"));
-        EXPECTATIONS.put(Ep.REMOVE_MEMBER,     row("204", "403", "403", "403", "403", "403", "403", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.GET_COMMITTEE,     row("200", "200", "200", "200", "200", "200", "404", "200", "200", "404", "404"));
+        EXPECTATIONS.put(Ep.UPDATE_COMMITTEE,  row("200", "200", "403", "403", "403", "403", "404", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.TRANSITION_STATUS, row("200", "403", "403", "403", "200", "200", "404", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.LIST_MEMBERS,      row("200", "200", "200", "200", "403", "403", "404", "403", "403", "404", "404"));
+        EXPECTATIONS.put(Ep.UPDATE_MEMBER_ROLE, row("200", "403", "403", "403", "403", "403", "404", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.REMOVE_MEMBER,     row("204", "403", "403", "403", "403", "403", "404", "404", "404", "404", "404"));
         EXPECTATIONS.put(Ep.LEAVE,             row("400:COMMITTEE_LAST_CHAIR_CANNOT_LEAVE",
-                                                          "204", "204", "204", "403", "403", "403", "404", "404", "404", "404"));
-        EXPECTATIONS.put(Ep.DISTRIBUTE,        row("201", "201", "201", "403", "403", "403", "403", "404", "404", "404", "404"));
-        EXPECTATIONS.put(Ep.LIST_DISTRIBUTIONS, row("200", "200", "200", "200", "403", "403", "403", "403", "403", "404", "404"));
-        EXPECTATIONS.put(Ep.GET_DISTRIBUTION,  row("200", "200", "200", "200", "403", "403", "403", "403", "403", "404", "404"));
-        EXPECTATIONS.put(Ep.SEND_INVITATIONS,  row("201", "201", "403", "403", "403", "403", "403", "404", "404", "404", "404"));
-        EXPECTATIONS.put(Ep.LIST_INVITATIONS,  row("200", "200", "403", "403", "403", "403", "403", "403", "403", "404", "404"));
-        EXPECTATIONS.put(Ep.CONFIRM_MINUTES,   row("200", "200", "403", "403", "403", "403", "403", "404", "404", "404", "404"));
-        EXPECTATIONS.put(Ep.CANCEL_INVITATION, row("204", "204", "403", "403", "403", "403", "403", "404", "404", "404", "404"));
+                                                          "204", "204", "204", "403", "403", "404", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.DISTRIBUTE,        row("201", "201", "201", "403", "403", "403", "404", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.LIST_DISTRIBUTIONS, row("200", "200", "200", "200", "403", "403", "404", "403", "403", "404", "404"));
+        EXPECTATIONS.put(Ep.GET_DISTRIBUTION,  row("200", "200", "200", "200", "403", "403", "404", "403", "403", "404", "404"));
+        EXPECTATIONS.put(Ep.SEND_INVITATIONS,  row("201", "201", "403", "403", "403", "403", "404", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.LIST_INVITATIONS,  row("200", "200", "403", "403", "403", "403", "404", "403", "403", "404", "404"));
+        EXPECTATIONS.put(Ep.CONFIRM_MINUTES,   row("200", "200", "403", "403", "403", "403", "404", "404", "404", "404", "404"));
+        EXPECTATIONS.put(Ep.CANCEL_INVITATION, row("204", "204", "403", "403", "403", "403", "404", "404", "404", "404", "404"));
         EXPECTATIONS.put(Ep.ACCEPT_BY_TOKEN,   row("TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "200", "TOKEN", "TOKEN", "TOKEN"));
         EXPECTATIONS.put(Ep.DECLINE_BY_TOKEN,  row("TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "200", "TOKEN", "TOKEN", "TOKEN"));
     }
@@ -252,13 +259,13 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
         committeeA = new Target(aId, users.get(Subject.MEMBER),
                 insertDistributionLog(aId, users.get(Subject.CHAIR)),
                 insertCommitteeActivityRecord(aId, users.get(Subject.CHAIR)),
-                invitationA.getId(), invitationA.getInviteToken());
+                invitationA.getId(), plaintextByInvitationId.get(invitationA.getId()));
 
         CommitteeInvitationEntity invitationH = insertInvitation(hId, users.get(Subject.MEMBER), chairHiddenId);
         committeeHidden = new Target(hId, chairHiddenId,
                 insertDistributionLog(hId, chairHiddenId),
                 insertCommitteeActivityRecord(hId, chairHiddenId),
-                invitationH.getId(), invitationH.getInviteToken());
+                invitationH.getId(), plaintextByInvitationId.get(invitationH.getId()));
 
         em.flush();
         em.clear();
@@ -301,7 +308,7 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
                 continue;
             }
             for (Subject subject : List.of(Subject.ORG_NON_MEMBER, Subject.OTHER_COMMITTEE_CHAIR,
-                    Subject.OTHER_TENANT, Subject.RESIDUAL)) {
+                    Subject.OTHER_TENANT, Subject.RESIDUAL, Subject.SYSTEM_ADMIN)) {
                 cases.add(Arguments.of(ep, subject));
             }
         }
@@ -326,8 +333,8 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
     }
 
     static Stream<Arguments> hiddenPrivileged() {
-        return Stream.of(Arguments.of(Subject.ORG_ADMIN), Arguments.of(Subject.ORG_ADMIN_ROLE_ONLY),
-                Arguments.of(Subject.SYSTEM_ADMIN));
+        // SYSTEM_ADMIN は含めない（戦役Z: 組織非所属の SYSTEM_ADMIN は HIDDEN も含め不在と等価の 404。上の hiddenMatrix）
+        return Stream.of(Arguments.of(Subject.ORG_ADMIN), Arguments.of(Subject.ORG_ADMIN_ROLE_ONLY));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -525,15 +532,21 @@ class CommitteeExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
                 .build());
     }
 
+    /** 発行時の平文（DB にはハッシュだけを置くため、受諾・辞退の要求で使う平文は招集ごとにここへ控える。#4878）。 */
+    private final Map<Long, String> plaintextByInvitationId = new java.util.concurrent.ConcurrentHashMap<>();
+
     private CommitteeInvitationEntity insertInvitation(Long committeeId, Long inviteeUserId, Long invitedBy) {
-        return committeeInvitationRepository.save(CommitteeInvitationEntity.builder()
+        IssuedToken issued = new SecretTokenVault().issueBase64Url();
+        CommitteeInvitationEntity saved = committeeInvitationRepository.save(CommitteeInvitationEntity.builder()
                 .committeeId(committeeId)
                 .inviteeUserId(inviteeUserId)
                 .proposedRole(CommitteeRole.MEMBER)
-                .inviteToken(UUID.randomUUID().toString())
+                .inviteTokenHash(issued.hash())
                 .invitedBy(invitedBy)
                 .expiresAt(LocalDateTime.now().plusDays(7))
                 .build());
+        plaintextByInvitationId.put(saved.getId(), issued.plaintext());
+        return saved;
     }
 
     private Long insertDistributionLog(Long committeeId, Long createdBy) {
