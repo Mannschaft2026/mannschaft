@@ -552,7 +552,8 @@ export interface ApplyTemplateResponse {
 export interface RosterPlayerResponse {
   id: number
   userId: number
-  displayName: string
+  /** 表示名。BE が解決できないときは null（画面では「不明なユーザー」） */
+  displayName: string | null
   isStarter: boolean | null
   jerseyNumber: number | null
   position: string | null
@@ -575,8 +576,16 @@ export interface FixtureRosterResponse {
   teamId: number
   rosterDeadline: string | null
   locked: boolean
+  /** テンプレ適用で割当不可・相手チーム提出済みのためスキップした選手数（適用以外は 0） */
+  skippedPlayerCount?: number | null
   players: RosterPlayerResponse[]
   staff: RosterStaffResponse[]
+}
+
+/** 選手候補（GET rosters/me/candidates・提出者のチームの割当可能メンバー） */
+export interface RosterCandidate {
+  userId: number
+  displayName: string
 }
 
 /** 主催者ビュー: 参加チーム単位の提出状況・内容 */

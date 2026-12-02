@@ -3420,7 +3420,14 @@
       "revoke_failed": "Failed to revoke the token",
       "name_required": "Enter a device name",
       "token_label": "Token to set on the device",
-      "reissue_revoke_failed": "The new token was issued, but revoking the old token failed. Please revoke the old token manually"
+      "reissue_revoke_failed": "The new token was issued, but revoking the old token failed. Please revoke the old token manually",
+      "allowed_ips_label": "Allowed IP addresses",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "Enter one IP address or CIDR range (IPv4 or IPv6) per line. Leave empty to allow access from any address.",
+      "allowed_ips_invalid": "Enter IP addresses or CIDR ranges (e.g. 192.168.1.10, 10.0.0.0/24)",
+      "allowed_ips_list": "Allowed IPs",
+      "allowed_ips_none": "No restriction",
+      "revoke_action": "Revoke token"
     }
   },
   "signage": {
@@ -3434,7 +3441,109 @@
       "ranking": "Ranking",
       "freeText": "Free text",
       "freeImage": "Free image",
-      "clock": "Clock"
+      "clock": "Clock",
+      "announcement": "Announcements",
+      "schedule": "Schedule",
+      "weather": "Weather"
+    },
+    "title": "Digital signage",
+    "add_screen": "Add screen",
+    "empty": "No signage screens yet",
+    "seconds": "{n}s",
+    "role_load_failed": "Management actions are hidden because your permissions could not be verified.",
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "action": {
+      "manage": "Manage",
+      "detail": "Details",
+      "activate": "Activate",
+      "deactivate": "Deactivate",
+      "emergency": "Emergency",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "detail": {
+      "title": "Screen management",
+      "view_title": "Screen details"
+    },
+    "slots": {
+      "title": "Slots",
+      "add": "Add slot",
+      "empty": "No slots yet",
+      "col_type": "Type",
+      "col_duration": "Duration",
+      "col_content_id": "Content ID",
+      "delete_action": "Delete slot"
+    },
+    "screen_form": {
+      "create_title": "Create signage screen",
+      "edit_title": "Edit signage screen",
+      "name": "Screen name",
+      "name_placeholder_team": "e.g. Entrance monitor",
+      "name_placeholder_org": "e.g. Lobby monitor",
+      "description": "Description",
+      "description_placeholder": "Optional description",
+      "layout": "Layout",
+      "duration": "Default display time (seconds)",
+      "transition": "Transition effect",
+      "cancel": "Cancel",
+      "create": "Create",
+      "update": "Update"
+    },
+    "slot_form": {
+      "title": "Add slot",
+      "type": "Content type",
+      "content_source_id": "Content source ID",
+      "optional_placeholder": "Optional",
+      "duration": "Display time (seconds)",
+      "display_condition": "Display condition",
+      "submit": "Add"
+    },
+    "transition": {
+      "none": "None",
+      "fade": "Fade",
+      "slide": "Slide"
+    },
+    "validation": {
+      "name_required": "Screen name is required",
+      "name_max": "Enter up to 100 characters",
+      "description_max": "Enter up to 500 characters",
+      "number": "Enter a number",
+      "duration_min": "Specify at least 1 second",
+      "duration_max": "Specify 3600 seconds or less"
+    },
+    "toast": {
+      "load_screens_failed": "Failed to load signage screens",
+      "load_slots_failed": "Failed to load slots",
+      "load_tokens_failed": "Failed to load tokens",
+      "screen_created": "Signage screen created",
+      "screen_updated": "Signage screen updated",
+      "screen_create_failed": "Failed to create the screen",
+      "screen_update_failed": "Failed to update the screen",
+      "screen_deleted": "Signage screen deleted",
+      "screen_delete_failed": "Failed to delete the screen",
+      "screen_activated": "Screen activated",
+      "screen_deactivated": "Screen deactivated",
+      "status_failed": "Failed to update the status",
+      "slot_added": "Slot added",
+      "slot_add_failed": "Failed to add the slot",
+      "slot_deleted": "Slot deleted",
+      "slot_delete_failed": "Failed to delete the slot",
+      "emergency_sent": "Emergency message sent",
+      "emergency_failed": "Failed to send the emergency message"
+    },
+    "confirm": {
+      "delete_screen": "Delete \"{name}\"?",
+      "delete_slot": "Delete this slot?"
+    },
+    "emergency": {
+      "title": "Send emergency message",
+      "warning": "The message is shown on the signage screen immediately after sending.",
+      "message": "Message",
+      "placeholder": "Enter the message to show in an emergency",
+      "send": "Send"
     }
   },
   "globalSearch": {
