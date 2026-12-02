@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-2033",
+  "scope": "app",
+  "implementation": {
+    "pr": 5106,
+    "sha": "5a0ad79472ec91405b38af696386ae701755db68"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "存在しない記事 ID への書込系操作は 404 CMS_001",
+      "tests": [
+        {
+          "name": "AC-1: 不存在 ID への E は 404 CMS_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じスコープの一般メンバーが他人の下書きへ書込むと、不存在と同一の 404 になりデータは変わらない",
+      "tests": [
+        {
+          "name": "AC-2/AC-12: 他人の下書きに同スコープ一般メンバーが E → 同一404・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他スコープの管理者・他テナントの一般利用者が他人の下書きへ書込むと、不存在と同一の 404 になりデータは変わらない",
+      "tests": [
+        {
+          "name": "AC-3: 他人の下書きに他スコープ ADMIN・他テナント一般が E → 同一404・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "メンバー限定公開の記事に他テナント一般・他スコープ管理者が書込むと、不存在と同一の 404 になる",
+      "tests": [
+        {
+          "name": "AC-4: PUBLISHED×MEMBERS_ONLY に他テナント一般・他スコープ ADMIN が E → 同一404・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "非公開記事に同スコープ一般メンバーが書込むと、不存在と同一の 404 になる",
+      "tests": [
+        {
+          "name": "AC-5: PUBLISHED×PRIVATE に同スコープ一般メンバーが E → 同一404・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "閲覧できるが書込できない記事（メンバー限定公開×同スコープ一般メンバー）は従来どおり 403 COMMON_002 でデータは変わらない",
+      "tests": [
+        {
+          "name": "AC-6/AC-12: PUBLISHED×MEMBERS_ONLY に同スコープ一般メンバーが E → 403 COMMON_002・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "全体公開の記事に他スコープ管理者・他テナント一般が書込むと従来どおり 403 COMMON_002",
+      "tests": [
+        {
+          "name": "AC-7: PUBLISHED×PUBLIC に他スコープ ADMIN・他テナント一般が E → 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "作者の下書きに対し、スコープ管理者は閲覧判定に関わらず編集・公開・削除できる（回帰防止）",
+      "tests": [
+        {
+          "name": "AC-8/AC-12: 作者の下書き（スコープ管理者は F00 上閲覧不可）にスコープ ADMIN が E → 成功",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "作者本人は自分の記事への書込が成功する",
+      "tests": [
+        {
+          "name": "AC-9: 作者本人は E が成功",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "SYSTEM_ADMIN は他人の下書きを閲覧できるため、書込は 403 COMMON_002",
+      "tests": [
+        {
+          "name": "AC-10: SYSTEM_ADMIN は他人の下書きを閲覧できるため E は 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "未ログインは 401",
+      "tests": [
+        {
+          "name": "AC-11: 未ログインは 401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "チーム・組織の両スコープで AC-2・AC-6・AC-8 が成り立つ",
+      "tests": [
+        {
+          "name": "AC-2/AC-12: 他人の下書きに同スコープ一般メンバーが E → 同一404・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        },
+        {
+          "name": "AC-6/AC-12: PUBLISHED×MEMBERS_ONLY に同スコープ一般メンバーが E → 403 COMMON_002・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "個人ブログでも、他人の下書きへの書込は同一 404、他人の公開記事への書込は 403",
+      "tests": [
+        {
+          "name": "AC-13: 個人の下書きに他人が書込 → 同一404・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        },
+        {
+          "name": "AC-13: 個人の PUBLISHED×PUBLIC に他人が書込 → 403 COMMON_002・DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "public-visible は作者専用で、他人の下書きは同一 404、他人の公開記事は 403 PUBLIC_011、作者は 204",
+      "tests": [
+        {
+          "name": "AC-14: 他人の下書き → 同一404、他人の公開記事 → 403 PUBLIC_011、作者 → 204",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        },
+        {
+          "name": "AC-14: public-visible は作者専用のため、スコープ管理者も一般則に従う（閲覧できない他人の下書きは同一404、閲覧できる公開記事は 403 PUBLIC_011）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "リビジョン復元は記事の門が先に走り、閲覧不可の記事では存在する・しないリビジョン ID とも同一 404",
+      "tests": [
+        {
+          "name": "AC-15: 閲覧不可記事への restore は存在する/しない revisionId とも同一404、書込可で他記事の revisionId は 404 CMS_004",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "共有の取り消しは記事の門が先に走り、閲覧不可の記事では存在する・しない共有 ID とも同一 404",
+      "tests": [
+        {
+          "name": "AC-16: 閲覧不可記事への revokeShare は存在する/しない shareId とも同一404、書込可で他記事の shareId は 404 CMS_019",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "一括操作は、閲覧不可の ID を不存在 ID と同じく skipped（200）にし、閲覧できるが書込できない ID が混ざれば 403 で全体を中断する",
+      "tests": [
+        {
+          "name": "AC-17: 閲覧不可 ID は不存在 ID と同じく skipped（200）、DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        },
+        {
+          "name": "AC-17: 閲覧可・書込不可の ID が混ざれば 403 COMMON_002 で全体中断、DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        },
+        {
+          "name": "AC-17（回帰）: スコープ ADMIN は閲覧不可の他人の下書きも一括処理できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "牧場（ranchNative）経路の publish・self-review でも、他人の下書きは同一 404、閲覧できる公開記事は 403",
+      "tests": [
+        {
+          "name": "AC-18: 牧場経路の publish — 他人の下書きは同一404・DB 不変、閲覧できる公開記事は 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostWriteOracleRanchIT.java"
+        },
+        {
+          "name": "AC-18: 牧場経路の self-review — 他人のセルフレビュー待ちは同一404・DB 不変、閲覧できる公開記事は 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostWriteOracleRanchIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "書込の門は監査ログを書かない閲覧判定（canView）を使い、ArchUnit 凍結ストアに新たな越境を増やさない（静的確認）",
+      "tests": [
+        {
+          "name": "書込の門の3段判定（書込可は通す・書込不可で閲覧不可は 404・書込不可で閲覧可は 403）の単体試練",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostWriteAccessGateTest.java"
+        },
+        {
+          "name": "ArchUnit 凍結ストアの差分は消えた checkWriteAccess 6 行の除去だけ",
+          "evidence": "backend/src/test/resources/archunit_store/296295dd-06cf-4f7b-bf82-315ba12ff501"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "F06.1・F19.1・認可ベースラインの記述を実装に合わせて改定する（静的確認）",
+      "tests": [
+        {
+          "name": "F06.1「上記以外 → 403」の記述を 3 段判定へ改定",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        },
+        {
+          "name": "F19.1 の public-visible の記述の改定",
+          "evidence": "docs/features/F19.1_public_pages_identity_disclosure.md"
+        },
+        {
+          "name": "認可ベースラインへの書込の門の追記",
+          "evidence": "docs/security/01_authorization_baseline.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46819481020,
+      "note": "実装PR head 5a0ad79 に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 46819480956,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 46819480947,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 46819480848,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 46819480933,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 46834150670,
+      "note": "Task-List PR Gate success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5106"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2033-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2033-real.md"
+    }
+  },
+  "regressions": []
+}
