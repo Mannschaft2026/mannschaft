@@ -32,13 +32,15 @@ const bareKeyPattern = /^(?:common|error)\.[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_
 /** 'common.json' 等のファイル名・拡張子はキーではない。 */
 const notKeyTail = /\.(?:json|ts|vue|js|css|scss|md|html|png|svg)$/
 
-function references(source: string, filename: string, commonOnly = true, bare = false): Reference[] {
+function references(
+  source: string, filename: string, commonOnly = true, bare = false, barePattern: RegExp = bareKeyPattern,
+): Reference[] {
   const found: Reference[] = []
   function scan(expression: string, startLine: number): void {
     const parsed = ts.createSourceFile(filename + '.ts', expression, ts.ScriptTarget.Latest, true)
     function visit(node: ts.Node): void {
       if (bare && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
-        && bareKeyPattern.test(node.text) && !notKeyTail.test(node.text)) {
+        && barePattern.test(node.text) && !notKeyTail.test(node.text)) {
         found.push({
           key: node.text,
           line: startLine + parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line,
@@ -278,5 +280,108 @@ describe('CMP-260919-1139 登録ロケールと製品のliteral common.*', () =>
   it.each(languages)('%sで読み込み操作と申し送りパック生成失敗の新訳が解決する', language => {
     expect(unresolved(['tournament.roster.load_match', 'repair_plan.handover.builder.generate_failed'],
       language, dictionaries.get(language)!)).toEqual([])
+  })
+})
+
+/**
+ * CMP-261127-1816 ALIC-1: 全名前空間の literal キー番人。
+ *
+ * 上の番人は common.* / error.* だけを見ていたため、file_sharing.json の最上位にファイル名ラッパ
+ * （file_sharing）が無く t('file_sharing.sharedPage.title') 等が全言語で生キー表示になっていた欠陥を
+ * 検出できなかった（ロケール側の各言語キー一致・日本語残存の番人は「ロケール同士」の整合しか見ず、
+ * 製品コードが引くキーとの突き合わせをしていない）。ここでは製品コードの literal t()/$t() 全キーと、
+ * t() に直接渡さず変数経由で渡す file_sharing.* の文字列リテラル（公開ページの errorKey 等）を、
+ * 各言語自身の登録辞書で解決できることを検査する。
+ *
+ * 基準時点で既に解決できない既存キーは literal-key-unresolved-baseline.json に凍結し（増やさない・
+ * 直ったら外す）、新たな未解決キーだけを失敗にする。
+ */
+describe('CMP-261127-1816 製品の literal キー全名前空間が登録辞書で解決する', () => {
+  interface UnresolvedBaseline { keys: string[] }
+  const baseline = new Set(
+    (JSON.parse(readTextStripBom(resolve(frontend, 'tests/unit/i18n/literal-key-unresolved-baseline.json'))) as UnresolvedBaseline).keys,
+  )
+  /**
+   * 変数経由キーの候補。任意の名前空間に広げると権限名（'member.edit'）や操作ラベル（'billing.admin.load'）等の
+   * キーでない文字列を大量に拾うため、キー以外の用途が無いと確認できた名前空間だけを列挙する。
+   */
+  const bareNamespaces = ['file_sharing']
+  const namespacedBareKeyPattern = new RegExp(`^(?:${bareNamespaces.join('|')})(?:\\.[A-Za-z0-9_]+)+$`)
+  let dictionaries: Map<string, Messages>
+  const calls: Array<Reference & { file: string }> = []
+  const bareCalls: Array<Reference & { file: string }> = []
+
+  beforeAll(async () => {
+    const registered = parseRegisteredLocaleFiles(readTextStripBom(resolve(frontend, 'nuxt.config.ts')))
+    dictionaries = await registeredMessages(registered, file => loadLocaleFile(resolve(app, 'locales', file)))
+    function scan(directory: string): void {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = resolve(directory, entry.name)
+        if (entry.isDirectory()) {
+          if (entry.name !== 'locales') scan(path)
+        }
+        else if (isProductSource(entry.name)) {
+          const source = readFileSync(path, 'utf8')
+          for (const reference of references(source, path, false)) {
+            calls.push({ ...reference, file: relative(frontend, path) })
+          }
+          for (const reference of references(source, path, false, true, namespacedBareKeyPattern)) {
+            bareCalls.push({ ...reference, file: relative(frontend, path) })
+          }
+        }
+      }
+    }
+    scan(app)
+  }, 120_000)
+
+  /**
+   * 変数経由の文字列は tm()/rt() に渡す配列・オブジェクトの接頭辞（例: '...guide.visibility.steps'）でもありうるため、
+   * 葉だけを真とする te() ではなく「登録辞書にその経路のノードがあるか」で判定する。
+   */
+  function missingPaths(keys: string[], language: Language): string[] {
+    const messages = dictionaries.get(language)!
+    return keys.filter((key) => {
+      let node: unknown = messages
+      for (const segment of key.split('.')) {
+        if (!node || typeof node !== 'object' || !(segment in node)) return true
+        node = (node as Record<string, unknown>)[segment]
+      }
+      return false
+    })
+  }
+
+  function violations(found: Array<Reference & { file: string }>, language: Language, bare = false): string[] {
+    const keys = [...new Set(found.map(call => call.key))]
+    const missing = new Set(bare ? missingPaths(keys, language) : unresolved(keys, language, dictionaries.get(language)!))
+    return found.filter(call => missing.has(call.key) && !baseline.has(call.key))
+      .map(call => `${call.file}:${call.line} ${call.key}`)
+  }
+
+  it('file_sharing.* の literal 参照を走査対象に含む（ALIC-1 の対象漏れを再発させない）', () => {
+    expect(calls.some(call => call.file.endsWith('pages/shared/[token].vue') && call.key === 'file_sharing.sharedPage.title')).toBe(true)
+    expect(bareCalls.some(call => call.file.endsWith('pages/shared/[token].vue')
+      && call.key === 'file_sharing.publicLink.errors.expired')).toBe(true)
+  })
+
+  it.each(languages)('%s自身の登録辞書で全名前空間の literal t() キーが解決する（基準時点の既存未解決を除く）', language => {
+    expect(calls.length, '空走査を合格にしない').toBeGreaterThan(0)
+    const found = violations(calls, language)
+    expect(found, `${language}: 未解決\n${found.join('\n')}`).toEqual([])
+  })
+
+  it.each(languages)('%sで変数経由の literal キー（file_sharing.*）も解決する', language => {
+    expect(bareCalls.length, '空走査を合格にしない').toBeGreaterThan(0)
+    const found = violations(bareCalls, language, true)
+    expect(found, `${language}: 未解決\n${found.join('\n')}`).toEqual([])
+  })
+
+  it('基準時点の既存未解決は直ったら基準から外す（基準を増やさない・残骸を残さない）', () => {
+    const callKeys = new Set(calls.map(call => call.key))
+    const bareKeys = new Set(bareCalls.map(call => call.key))
+    const stillUnresolved = (key: string) => languages.some(language =>
+      (callKeys.has(key) && unresolved([key], language, dictionaries.get(language)!).length > 0)
+      || (bareKeys.has(key) && missingPaths([key], language).length > 0))
+    const stale = [...baseline].filter(key => !stillUnresolved(key))
+    expect(stale, '解決済み・参照の無い基準キーは literal-key-unresolved-baseline.json から削除すること').toEqual([])
   })
 })

@@ -3420,7 +3420,14 @@
       "revoke_failed": "토큰 무효화에 실패했습니다",
       "name_required": "단말 이름을 입력하세요",
       "token_label": "단말에 설정할 토큰",
-      "reissue_revoke_failed": "새 토큰은 발급되었지만 이전 토큰의 무효화에 실패했습니다. 이전 토큰을 직접 무효화해 주세요"
+      "reissue_revoke_failed": "새 토큰은 발급되었지만 이전 토큰의 무효화에 실패했습니다. 이전 토큰을 직접 무효화해 주세요",
+      "allowed_ips_label": "허용 IP 주소",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "한 줄에 하나씩 IP 주소 또는 CIDR(IPv4·IPv6)을 입력합니다. 비워 두면 접속 위치를 제한하지 않습니다.",
+      "allowed_ips_invalid": "IP 주소 또는 CIDR 표기(예: 192.168.1.10, 10.0.0.0/24)로 입력해 주세요",
+      "allowed_ips_list": "허용 IP",
+      "allowed_ips_none": "제한 없음",
+      "revoke_action": "토큰 무효화"
     }
   },
   "signage": {
@@ -3434,7 +3441,109 @@
       "ranking": "순위",
       "freeText": "자유 텍스트",
       "freeImage": "자유 이미지",
-      "clock": "시계"
+      "clock": "시계",
+      "announcement": "공지",
+      "schedule": "일정",
+      "weather": "날씨"
+    },
+    "title": "디지털 사이니지",
+    "add_screen": "화면 추가",
+    "empty": "사이니지 화면이 없습니다",
+    "seconds": "{n}초",
+    "role_load_failed": "권한을 확인할 수 없어 관리 작업을 표시하지 않습니다.",
+    "status": {
+      "active": "활성",
+      "inactive": "비활성"
+    },
+    "action": {
+      "manage": "관리",
+      "detail": "상세",
+      "activate": "활성화",
+      "deactivate": "비활성화",
+      "emergency": "긴급",
+      "edit": "편집",
+      "delete": "삭제"
+    },
+    "detail": {
+      "title": "화면 관리",
+      "view_title": "화면 상세"
+    },
+    "slots": {
+      "title": "슬롯",
+      "add": "슬롯 추가",
+      "empty": "슬롯이 없습니다",
+      "col_type": "종류",
+      "col_duration": "표시 시간",
+      "col_content_id": "콘텐츠 ID",
+      "delete_action": "슬롯 삭제"
+    },
+    "screen_form": {
+      "create_title": "사이니지 화면 만들기",
+      "edit_title": "사이니지 화면 편집",
+      "name": "화면 이름",
+      "name_placeholder_team": "예: 입구 모니터",
+      "name_placeholder_org": "예: 로비 모니터",
+      "description": "설명",
+      "description_placeholder": "선택 설명",
+      "layout": "레이아웃",
+      "duration": "기본 표시 시간(초)",
+      "transition": "전환 효과",
+      "cancel": "취소",
+      "create": "만들기",
+      "update": "업데이트"
+    },
+    "slot_form": {
+      "title": "슬롯 추가",
+      "type": "콘텐츠 종류",
+      "content_source_id": "콘텐츠 소스 ID",
+      "optional_placeholder": "선택",
+      "duration": "표시 시간(초)",
+      "display_condition": "표시 조건",
+      "submit": "추가"
+    },
+    "transition": {
+      "none": "없음",
+      "fade": "페이드",
+      "slide": "슬라이드"
+    },
+    "validation": {
+      "name_required": "화면 이름은 필수입니다",
+      "name_max": "100자 이내로 입력해 주세요",
+      "description_max": "500자 이내로 입력해 주세요",
+      "number": "숫자를 입력해 주세요",
+      "duration_min": "1초 이상을 지정해 주세요",
+      "duration_max": "3600초 이내로 지정해 주세요"
+    },
+    "toast": {
+      "load_screens_failed": "사이니지 화면 목록을 불러오지 못했습니다",
+      "load_slots_failed": "슬롯 목록을 불러오지 못했습니다",
+      "load_tokens_failed": "토큰 목록을 불러오지 못했습니다",
+      "screen_created": "사이니지 화면을 만들었습니다",
+      "screen_updated": "사이니지 화면을 업데이트했습니다",
+      "screen_create_failed": "화면을 만들지 못했습니다",
+      "screen_update_failed": "화면을 업데이트하지 못했습니다",
+      "screen_deleted": "사이니지 화면을 삭제했습니다",
+      "screen_delete_failed": "화면을 삭제하지 못했습니다",
+      "screen_activated": "화면을 활성화했습니다",
+      "screen_deactivated": "화면을 비활성화했습니다",
+      "status_failed": "상태를 업데이트하지 못했습니다",
+      "slot_added": "슬롯을 추가했습니다",
+      "slot_add_failed": "슬롯을 추가하지 못했습니다",
+      "slot_deleted": "슬롯을 삭제했습니다",
+      "slot_delete_failed": "슬롯을 삭제하지 못했습니다",
+      "emergency_sent": "긴급 메시지를 보냈습니다",
+      "emergency_failed": "긴급 메시지를 보내지 못했습니다"
+    },
+    "confirm": {
+      "delete_screen": "\"{name}\"을(를) 삭제하시겠습니까?",
+      "delete_slot": "이 슬롯을 삭제하시겠습니까?"
+    },
+    "emergency": {
+      "title": "긴급 메시지 보내기",
+      "warning": "보낸 메시지는 즉시 사이니지 화면에 표시됩니다.",
+      "message": "메시지",
+      "placeholder": "긴급 시 표시할 메시지를 입력해 주세요",
+      "send": "보내기"
     }
   },
   "globalSearch": {
