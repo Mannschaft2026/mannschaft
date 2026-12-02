@@ -31,12 +31,12 @@
     "real": {
       "status": "passed",
       "evidence": "docs/evidence/CMP-261202-0502-real.md",
-      "summary": "lockfile のみの依存更新。画面・API 挙動の変更は無く、npm ls ws の全経路 8.23.1 と registry integrity 一致を確認。"
+      "summary": "2026-12-02、ws 8.23.1 を npm ci で入れた main f90cfea6 の build（FE 3001・BE 8080）上で、CMP-261201-2239 の実機E2E を実施。JS 例外・5xx なし。ws 専用の試験ではなく同一 build 上での実施（限界に明記）。"
     },
     "exploratory": {
       "status": "passed",
-      "evidence": "docs/evidence/CMP-261202-0502-real.md",
-      "summary": "導線・画面の変更が無いため住民探索は行っていない。Frontend E2E（PR Check）緑を代替確認とする（限界に明記）。"
+      "evidence": "docs/evidence/CMP-261202-0502-exploratory.md",
+      "summary": "同一 build 上で住民3体のアリシゼーション。ws 起因の異常の観測なし。"
     }
   },
   "regressions": []
