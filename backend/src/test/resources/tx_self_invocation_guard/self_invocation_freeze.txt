@@ -11,7 +11,6 @@
 # 2026-11-25 初回凍結（CMP-261009-0010 試練時点のスナップショット。24 クラス 41 件）。検分差し戻しで ObjectProvider<Self> / Provider<Self> 経由の self().m()（正規の自己プロキシ）を番人の除外対象に加えたため、誤検知だった 5 クラス 14 件を削除し 19 クラス 27 件に減った（減るのは正当。増やすのは禁止）。
 # RecruitmentCancellationFeeRetryProcessor・ScheduleScheduledTaskBatchService は自型フィールド（自己注入）を持つため番人が除外する（呼び出しの受け手を区別できないため）。
 # AdCampaignDeliveryWorker（1 件）は CMP-261009-0010 で根治する対象のため凍結しない（試練時点で red）。
-com.mannschaft.app.actionmemo.service.ActionMemoWeeklySummaryService|2
 com.mannschaft.app.advertising.campaign.service.AdCampaignStateTransitionScheduler|3
 com.mannschaft.app.advertising.campaign.service.AdFrequencyCapFlushBatch|1
 com.mannschaft.app.advertising.ranking.service.EquipmentRankingBatchService|1
