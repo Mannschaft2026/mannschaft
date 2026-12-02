@@ -281,7 +281,8 @@ class ScopeWidgetSummaryServiceTest {
         /** bulletin ドメインの照会 Service が返すスレッド要約（ピン留めの有無はクエリ順に織り込み済み）。 */
         private com.mannschaft.app.bulletin.service.BulletinUnreadQueryService.ThreadSummary thread(
                 Long id, String title, boolean pinned, LocalDateTime updatedAt) {
-            return new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService.ThreadSummary(id, title, updatedAt);
+            return new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService.ThreadSummary(id, title,
+                    updatedAt.atZone(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant());
         }
     }
 }

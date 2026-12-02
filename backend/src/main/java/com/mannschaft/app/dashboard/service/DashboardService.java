@@ -486,7 +486,9 @@ public class DashboardService {
                 Map<String, Object> threadMap = new HashMap<>();
                 threadMap.put("id", thread.id());
                 threadMap.put("title", thread.title());
-                threadMap.put("updated_at", thread.updatedAt());
+                threadMap.put("updated_at", thread.updatedAt() == null ? null
+                        : java.time.LocalDateTime.ofInstant(thread.updatedAt(),
+                                com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE));
                 threadMap.put("is_read", read);
                 teamBulletinThreads.add(threadMap);
             }

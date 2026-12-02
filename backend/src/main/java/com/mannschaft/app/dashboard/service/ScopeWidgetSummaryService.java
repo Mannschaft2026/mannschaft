@@ -383,7 +383,9 @@ public class ScopeWidgetSummaryService {
             Map<String, Object> map = new HashMap<>();
             map.put("id", threadId);
             map.put("title", thread.title());
-            map.put("updated_at", thread.updatedAt());
+            map.put("updated_at", thread.updatedAt() == null ? null
+                        : java.time.LocalDateTime.ofInstant(thread.updatedAt(),
+                                com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE));
             map.put("is_read", readIds.contains(threadId));
             result.add(map);
         }

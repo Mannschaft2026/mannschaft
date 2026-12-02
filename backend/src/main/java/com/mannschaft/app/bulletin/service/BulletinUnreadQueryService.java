@@ -9,7 +9,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -44,9 +46,10 @@ public class BulletinUnreadQueryService {
      *
      * @param id        スレッド ID
      * @param title     タイトル
-     * @param updatedAt 更新日時
+     * @param updatedAt 更新の瞬間（Entity の壁時計を {@code SERVER_ZONE} で解釈した {@link Instant}。
+     *                  API 応答へ出すときは {@code LocalDateTime.ofInstant(updatedAt, SERVER_ZONE)} で戻し、従来と同じ出力にする）
      */
-    public record ThreadSummary(Long id, String title, LocalDateTime updatedAt) {
+    public record ThreadSummary(Long id, String title, Instant updatedAt) {
     }
 
     /**
@@ -125,7 +128,9 @@ public class BulletinUnreadQueryService {
                                 scopeId),
                         PageRequest.of(0, limit))
                 .getContent().stream()
-                .map(thread -> new ThreadSummary(thread.getId(), thread.getTitle(), thread.getUpdatedAt()))
+                .map(thread -> new ThreadSummary(thread.getId(), thread.getTitle(),
+                        thread.getUpdatedAt() == null ? null
+                                : thread.getUpdatedAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()))
                 .toList();
     }
 }
