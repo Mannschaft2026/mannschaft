@@ -157,7 +157,11 @@ describe('CMP-260910-1557 シフト表作成の手入力', () => {
     const field = dialog.findAllComponents(DatePicker)[1]!.get('input')
     await field.trigger('focus')
     await field.setValue(typed)
-    if (blur) await field.trigger('blur')
+    if (blur) {
+      // Chromium の Tab 離脱では blur が届く前に旧モデルが DOM に戻り得る。
+      field.element.value = '2026/09/03'
+      await field.trigger('blur')
+    }
     await nextTick()
     await button(dialog, '作成').trigger('click')
     await settle()

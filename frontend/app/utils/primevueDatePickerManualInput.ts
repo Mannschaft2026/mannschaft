@@ -38,6 +38,7 @@ const YEAR_MONTH = /[年月]/g
 const DAY_SUFFIX = /日/g
 
 const acceptedManualInputs = new WeakSet<Event>()
+const lastManualInputText = new WeakMap<HTMLInputElement, string>()
 
 /** この input イベントの入力が DatePicker のモデルに受理されたかを返す。 */
 export function isAcceptedDatePickerManualInput(event: Event): boolean {
@@ -49,10 +50,13 @@ export function keepInvalidDatePickerText(event: DatePickerBlurEvent, invalid: b
   const input = event.originalEvent.target
   if (!invalid || !(input instanceof HTMLInputElement)) return
 
-  // PrimeVue は blur を通知したあとにフォーカス状態を更新する。
+  // ブラウザのキー操作では blur が届く前に DOM が旧モデルへ戻ることがある。
+  // 実際の input イベントで見た編集値を、PrimeVue の blur 後に表示する。
+  const text = lastManualInputText.get(input)
+  if (text === undefined) return
   queueMicrotask(() => {
     void nextTick(() => {
-      input.value = event.value
+      if (lastManualInputText.get(input) === text) input.value = text
     })
   })
 }
@@ -179,6 +183,7 @@ export function applyDatePickerManualInputFix(component: unknown): void {
   target.methods.onInput = function (this: DatePickerInternals, event: Event): void {
     const target = event.target as HTMLInputElement
     const typed = target.value
+    lastManualInputText.set(target, typed)
     const caret = target.selectionStart ?? typed.length
 
     try {
