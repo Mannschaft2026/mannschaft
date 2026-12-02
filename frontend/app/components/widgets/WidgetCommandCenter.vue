@@ -7,8 +7,10 @@ import {
   toSurveyActionItem,
   toAttendanceActionItem,
   shouldShowAdminSection,
+  commandCenterItemPath,
   type CommandCenterItem,
 } from '~/composables/useCommandCenter'
+import { ACTION_REQUIRED_KIND_ICON } from '~/utils/confirmableReceiver'
 import type { CirculationActionItem, SurveyActionItem, AttendanceActionItem, ScopeTabType } from '~/types/dashboard-scope'
 import type { PersonalAdminActionItem } from '~/composables/usePersonalAdminActionRequired'
 
@@ -20,7 +22,8 @@ import type { PersonalAdminActionItem } from '~/composables/usePersonalAdminActi
  * （並び替え対象外・KEYS 非登録・設定ダイアログに出ない・AC-1）。
  *
  * データソース:
- * - usePersonalActionRequired: 全チーム/組織横断の回覧板・アンケート・出席確認（既存 API）
+ * - usePersonalActionRequired: 全チーム/組織横断の回覧板・アンケート・出席確認・確認通知（既存 API）
+ *   確認通知は押すと受信者の確認画面 /confirmations/{id} へ移る（CMP-261002-1602）
  * - useDashboardApi().getDashboardTodoSummary: 本人の期限切れTODO（既存 API・BE新設ゼロ）
  * - usePersonalAdminActionRequired: ADMIN/DEPUTY_ADMIN として管理する全スコープ横断の承認待ち
  *   （司令塔第二弾・新設 API）。管理スコープを持たない/承認待ち0件のユーザーには非表示（AC-B1-3）。
@@ -154,6 +157,11 @@ function onItemClick(item: CommandCenterItem) {
   }
   const action = item.actionItem
   if (!action) return
+  const path = commandCenterItemPath(action)
+  if (path) {
+    navigateTo(path)
+    return
+  }
   const scopeId = String(action.scopeId)
 
   if (item.kind === 'CIRCULATION') {
@@ -208,9 +216,7 @@ async function onCompleteTodo(item: CommandCenterItem) {
 }
 
 const KIND_ICON: Record<CommandCenterItem['kind'], string> = {
-  CIRCULATION: 'pi pi-clipboard',
-  SURVEY: 'pi pi-file-edit',
-  ATTENDANCE: 'pi pi-check-square',
+  ...ACTION_REQUIRED_KIND_ICON,
   TODO: 'pi pi-list-check',
 }
 
@@ -278,6 +284,13 @@ function deadlineTextClass(item: CommandCenterItem): string {
               class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
             >
               <i class="pi pi-check-square text-[11px]" />{{ $t('dashboard.commandCenter.chipAttendance') }} {{ counts.attendance }}
+            </span>
+            <span
+              v-if="counts.confirmable > 0"
+              class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
+              data-testid="command-center-chip-confirmable"
+            >
+              <i :class="ACTION_REQUIRED_KIND_ICON.CONFIRMABLE" class="text-[11px]" />{{ $t('dashboard.commandCenter.chipConfirmable') }} {{ counts.confirmable }}
             </span>
             <span
               v-if="counts.overdueTodo > 0"

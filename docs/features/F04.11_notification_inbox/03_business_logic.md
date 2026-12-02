@@ -204,6 +204,7 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 - **ACTIVE で絞る**: 親が `CANCELLED` / `EXPIRED` / `COMPLETED` の確認通知は、もう確認できないため確認必須（CONFIRMABLE ソース）に出さない（`findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(userId, Pageable)` が `n.status = 'ACTIVE'` で絞る）。
 - **確認したあと**: CONFIRMABLE の行は消える（未確認だけを読むため）。あわせて、配信・リマインドで本人に作られた通知テーブルの行（`source_type=CONFIRMABLE_NOTIFICATION`・`source_id=親id`・`user_id=本人`、通知種別 `CONFIRMABLE_NOTIFICATION` / `RECRUITMENT_PENALTY_APPLIED` / `CONFIRMABLE_NOTIFICATION_REMINDER` / `_REMINDER_1` / `_REMINDER_2`）を、確認と同じトランザクションでまとめて既読にする（確認時に発行される `ConfirmableNotificationConfirmedEvent` を素の `@EventListener` の `ConfirmableNotificationConfirmedReadListener` が同期に受け、`NotificationRepository#markAsReadByUserIdAndSource` を呼ぶ。notifications は確認通知と同じ notification ドメインなので越境ではない。確認が巻き戻れば既読化も巻き戻る）。行は消さずに残り、インボックスのカードは既読（READ）として見える（行き先は上の既定の行き先）。アプリ内の確認・トークン URL の確認のどちらでも同じ。送信者向けの未確認アラート（`CONFIRMABLE_NOTIFICATION_SENDER_ALERT`）は送信者への別の知らせなので既読にしない。
 - **脱退した人**: チーム・組織を脱退すると、そのスコープの確認通知について、受信者の行が除外扱いになり（CONFIRMABLE の行が消える）、ベルの通知の行（NOTIFICATION）も削除されるため、インボックスから両方が消える（CMP-261002-1602 AC1-11。詳細は F04.9「脱退した人の扱い」）。
+- **FE（PR2）**: インボックスのカードは BE が返す `actionUrl` へそのまま移る（FE 側で行き先を組み立て直さない）。行き先 `/confirmations/{親id}` の画面は `frontend/app/pages/confirmations/[id].vue`（F04.9「受信者のページ」）。
 - **サマリの種類別件数**: `GET /inbox/summary` の `bySourceType` は、一覧の種類フィルタと同じく、畳んだカードの中に含まれる種類（代表＋構成メンバー）でカードを数える。1 枚のカードが複数の種類に数えられることがある（確認通知のカードは CONFIRMABLE と NOTIFICATION の両方に 1 件ずつ）。
 
 ---

@@ -31,7 +31,8 @@ const featureVisible = (key: string) => props.isFeatureVisible?.(key) ?? true
 const timelineScopeId = computed(() =>
   props.numericScopeId && /^[1-9]\d*$/.test(props.numericScopeId) ? props.numericScopeId : undefined,
 )
-const actionSections = computed(() => ({ circulation: featureVisible('circulation'), survey: featureVisible('surveys'), attendance: featureVisible('schedule') }))
+// 確認通知はモジュールの表示設定に依らない（CMP-261002-1602 AC2-3）ので常に出す。
+const actionSections = computed(() => ({ circulation: featureVisible('circulation'), survey: featureVisible('surveys'), attendance: featureVisible('schedule'), confirmable: true }))
 const showActionRequired = computed(() => Object.values(actionSections.value).some(Boolean))
 const preview = useScopeWidgetPreview(() => ({
   scopeType: props.scopeType,

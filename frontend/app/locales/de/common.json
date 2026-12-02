@@ -785,6 +785,22 @@
         "description": "Für Dokumente mit Stempel oder Umlaufreihenfolge. Für eine kurze Nachricht mit Bestätigung die Schnellbestätigung verwenden.",
         "link": "Schnellbestätigung öffnen"
       }
+    },
+    "receiver": {
+      "page_title": "Bestätigungsmitteilung",
+      "scope": "Absender",
+      "scope_team": "Team",
+      "scope_organization": "Organisation",
+      "deadline_none": "Keine Frist",
+      "confirm_success": "Bestätigt",
+      "confirmed_message": "Bestätigt am {at}",
+      "cancelled_message": "Diese Bestätigungsmitteilung wurde zurückgezogen. Eine Bestätigung ist nicht nötig.",
+      "expired_message": "Die Frist ist abgelaufen, daher kann nicht mehr bestätigt werden.",
+      "completed_message": "Diese Bestätigungsmitteilung ist abgeschlossen.",
+      "related_link": "Zugehörige Seite öffnen",
+      "not_found": "Bestätigungsmitteilung nicht gefunden",
+      "not_found_hint": "Bitte prüfe, ob die URL stimmt. Möglicherweise ist diese Mitteilung für dich nicht verfügbar.",
+      "load_error": "Die Bestätigungsmitteilung konnte nicht geladen werden"
     }
   },
   "timeline": {

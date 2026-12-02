@@ -3,7 +3,8 @@
  * F22.1 統合「要対応」ウィジェット（⑧）。
  *
  * 設計書: docs/features/F22.1_swipe_scope_dashboard/04_widgets.md §5
- * - 回覧板 / アンケート / 出席確認 の 3 区分を 1 枚に集約。
+ * - 回覧板 / アンケート / 出席確認 / 確認通知 の 4 区分を 1 枚に集約。
+ * - 確認通知（CMP-261002-1602）は表示設定に依らず、未確認があるときだけ出す（ScopeActionRequiredConfirmableSection）。
  * - ビューポート進入時に GET /dashboard/{scope}/{id}/action-required を遅延取得（02 §3.3）。
  * - 各ドメインの per-scope 認可は BE 側で必ず通る。FE は集計結果を表示するのみ。
  * - 各アイテムクリックでモーダルを開き、ページ遷移なしで回答・押印できる。
@@ -19,7 +20,7 @@ import type {
 const props = defineProps<{
   scopeType: ScopeTabType
   scopeId: string
-  sections?: { circulation: boolean; survey: boolean; attendance: boolean }
+  sections?: { circulation: boolean; survey: boolean; attendance: boolean; confirmable?: boolean }
 }>()
 
 const { getActionRequired } = useScopeTabApi()
@@ -94,11 +95,12 @@ onBeforeUnmount(() => {
   observer?.disconnect()
 })
 
-const sectionVisible = (key: 'circulation' | 'survey' | 'attendance') => props.sections?.[key] ?? true
+const sectionVisible = (key: 'circulation' | 'survey' | 'attendance' | 'confirmable') => props.sections?.[key] ?? true
 const visibleActionCount = computed(() => !summary.value ? 0 :
   (sectionVisible('circulation') ? summary.value.circulation.unconfirmedCount : 0)
   + (sectionVisible('survey') ? summary.value.survey.unansweredCount : 0)
-  + (sectionVisible('attendance') ? summary.value.attendance.unansweredCount : 0),
+  + (sectionVisible('attendance') ? summary.value.attendance.unansweredCount : 0)
+  + (sectionVisible('confirmable') ? summary.value.confirmable.unconfirmedCount : 0),
 )
 const isEmpty = computed(
   () => loaded.value && visibleActionCount.value === 0,
@@ -262,6 +264,12 @@ function decrementAttendance() {
             </li>
           </ul>
         </div>
+
+        <ScopeActionRequiredConfirmableSection
+          v-if="sectionVisible('confirmable') && summary.confirmable.unconfirmedCount > 0"
+          :unconfirmed-count="summary.confirmable.unconfirmedCount"
+          :items="summary.confirmable.items"
+        />
       </div>
     </SectionCard>
   </div>

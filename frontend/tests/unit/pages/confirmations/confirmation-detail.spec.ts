@@ -27,7 +27,11 @@ const mocks = vi.hoisted(() => ({
   handleApiError: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  route: { params: { id: '42' } as Record<string, string>, query: {}, path: '/confirmations/42', fullPath: '/confirmations/42' },
 }))
+
+// auth middleware（未ログインなら /login）は AC1-4 の静的検査で確かめる。ここではログイン済みの画面として route だけ差し替える。
+mockNuxtImport('useRoute', () => () => mocks.route)
 
 mockNuxtImport('useConfirmableNotificationApi', () => () => ({
   getMyNotification: mocks.getMyNotification,
@@ -59,7 +63,10 @@ function detail(overrides: Partial<MyConfirmableNotification> = {}): MyConfirmab
 
 const wrappers: VueWrapper[] = []
 async function mountPage(id: string | number = 42) {
-  const wrapper = await mountSuspended(ConfirmationPage, { route: `/confirmations/${id}` })
+  mocks.route.params = { id: String(id) }
+  mocks.route.path = `/confirmations/${id}`
+  mocks.route.fullPath = mocks.route.path
+  const wrapper = await mountSuspended(ConfirmationPage)
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
