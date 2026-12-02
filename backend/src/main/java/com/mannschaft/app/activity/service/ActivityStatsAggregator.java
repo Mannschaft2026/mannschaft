@@ -32,6 +32,9 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class ActivityStatsAggregator {
 
+    /** F06.4 §15.2 の集計クエリのタイムアウト（秒）。 */
+    static final int STATS_TIMEOUT_SECONDS = 3;
+
     private final ActivityResultRepository resultRepository;
     private final ActivityTemplateRepository templateRepository;
     private final ActivityParticipantRepository participantRepository;
@@ -53,13 +56,22 @@ public class ActivityStatsAggregator {
      *
      * @param topLimit 上位参加者を読む人数。0 以下なら (4) を実行せず {@code topRows=null}
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    // F06.4 §15.2: 集計は 3 秒でタイムアウト（遅い集計が DB 接続を占有し続けないよう、配下の全クエリに効かせる）
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = STATS_TIMEOUT_SECONDS)
     public Snapshot read(ActivityScopeType scopeType, Long scopeId, LocalDate from, LocalDate to, Long templateId,
                          int topLimit) {
+        List<Object[]> templateRows;
         if (templateId != null) {
-            requireTemplateInScope(scopeType, scopeId, templateId);
+            // 帰属確認とテンプレート別集計を 1 本にまとめる（AC-0159-82: 本数をテンプレート指定の有無で増やさない）。
+            // 0 行＝テンプレートが不在・他スコープ（404 ACTIVITY_002）。有効だが対象記録 0 件なら count=0 の行 → 返却からは除く
+            List<Object[]> scoped = resultRepository.countStatsForScopedTemplate(scopeType, scopeId, from, to, templateId);
+            if (scoped.isEmpty()) {
+                throw new BusinessException(ActivityErrorCode.TEMPLATE_NOT_FOUND);
+            }
+            templateRows = scoped.stream().filter(row -> ((Number) row[2]).longValue() > 0).toList();
+        } else {
+            templateRows = resultRepository.countStatsByTemplate(scopeType, scopeId, from, to, null);
         }
-        List<Object[]> templateRows = resultRepository.countStatsByTemplate(scopeType, scopeId, from, to, templateId);
         List<Object[]> dateRows = resultRepository.countStatsByActivityDate(scopeType, scopeId, from, to, templateId);
         List<Object[]> participantRows = participantRepository.countStatsParticipants(
                 scopeType, scopeId, from, to, templateId);

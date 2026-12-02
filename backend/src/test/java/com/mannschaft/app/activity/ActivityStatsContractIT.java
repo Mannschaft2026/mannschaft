@@ -359,10 +359,11 @@ class ActivityStatsContractIT extends AbstractMySqlIntegrationTest {
         Long other = template(fixture.otherTeamId, "他チームの型");
         Long member = fixture.user(Actor.MEMBER);
         Long admin = fixture.user(Actor.ADMIN);
+        Long other2 = extraUser(7);
         record(FROM.plusDays(1), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, t1, false, member);
         record(FROM.plusDays(2), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, t1, false, member);
         record(TO.plusDays(1), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, t1, false, member);
-        record(FROM.plusDays(3), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, t2, false, admin, admin);
+        record(FROM.plusDays(3), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, t2, false, admin, other2);
 
         JsonNode stats = data(stats(Actor.ADMIN, FROM, TO, t1, null));
         assertThat(stats.path("totalActivities").asLong()).isEqualTo(2);
@@ -377,6 +378,38 @@ class ActivityStatsContractIT extends AbstractMySqlIntegrationTest {
         assertError(missing, 404, "ACTIVITY_002");
         assertError(otherScope, 404, "ACTIVITY_002");
         assertThat(message(otherScope)).isEqualTo(message(missing));
+    }
+
+    @Test
+    @DisplayName("AC-0159-83/82: 有効なテンプレートに対象記録が 0 件なら 200 で 0 件（不在の 404 と区別）。template_id 指定ありでも /stats の集計 SQL は 5 本以内")
+    void テンプレート指定の空とクエリ本数() throws Exception {
+        Long empty = template(fixture.teamId, "空の型");
+        Long used = template(fixture.teamId, "使う型");
+        List<Long> people = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            people.add(extraUser(200 + i));
+        }
+        for (int i = 0; i < 20; i++) {
+            record(FROM.plusDays(1 + i % 10), ActivityStatus.PUBLISHED, ActivityVisibility.PUBLIC, used, false,
+                    people.toArray(new Long[0]));
+        }
+
+        JsonNode none = data(stats(Actor.ADMIN, FROM, TO, empty, null));
+        assertThat(none.path("totalActivities").asLong()).isZero();
+        assertThat(none.path("byTemplate").size()).isZero();
+
+        Statistics statistics = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            statistics.clear();
+            ActivityStatsResponse response = statsService.getStats(ActivityScopeType.TEAM, fixture.teamId, used,
+                    FROM, TO, null, true);
+            assertThat(response.getTotalActivities()).isEqualTo(20);
+            assertThat(statistics.getPrepareStatementCount()).as("template_id 指定あり").isLessThanOrEqualTo(5);
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
     }
 
     // ───────── AC-0159-101・102 具体的な期待値 ─────────

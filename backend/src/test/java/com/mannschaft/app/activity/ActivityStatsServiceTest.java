@@ -261,6 +261,7 @@ class ActivityStatsServiceTest {
             assertThat(tx).isNotNull();
             assertThat(tx.readOnly()).isTrue();
             assertThat(tx.isolation()).isEqualTo(org.springframework.transaction.annotation.Isolation.REPEATABLE_READ);
+            assertThat(tx.timeout()).as("F06.4 §15.2 の 3 秒タイムアウト").isEqualTo(3);
             java.lang.reflect.Method getStats = ActivityStatsService.class.getMethod("getStats", ActivityScopeType.class,
                     Long.class, Long.class, LocalDate.class, LocalDate.class, String.class, boolean.class);
             assertThat(getStats.getAnnotation(org.springframework.transaction.annotation.Transactional.class)).isNull();

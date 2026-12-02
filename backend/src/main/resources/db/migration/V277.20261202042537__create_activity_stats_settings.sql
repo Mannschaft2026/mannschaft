@@ -11,6 +11,7 @@ CREATE TABLE activity_stats_settings (
     created_at                          DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '作成した瞬間（UTC）',
     updated_at                          DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最後に更新した瞬間（UTC）',
     PRIMARY KEY (id),
-    UNIQUE KEY uq_activity_stats_settings_scope (scope_type, scope_id)
+    UNIQUE KEY uq_activity_stats_settings_scope (scope_type, scope_id),
+    KEY idx_activity_stats_settings_updated_by (updated_by)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='F06.4 活動統計のスコープ別設定（上位参加者の公開範囲）';
