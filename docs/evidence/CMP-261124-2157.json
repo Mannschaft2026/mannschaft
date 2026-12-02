@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-2157",
+  "scope": "app",
+  "implementation": {
+    "pr": 4892,
+    "sha": "5867821a4ecb33d2d0436f77379b53eb7b927a18"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "週次まとめ再生成で旧記事の論理削除と新記事の作成が不可分になり、新規作成が失敗しても旧記事は生存する",
+      "tests": [
+        {
+          "name": "再生成の新規 INSERT が失敗しても旧記事は論理削除されず生存し続ける（論理削除と新規作成は不可分）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/actionmemo/service/ActionMemoWeeklySummaryRegenerateIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "差し替えは cms 側の差し替え窓口（BlogPostSystemSummaryReplacer）1 回に委譲し、actionmemo 側はトランザクションを張らない（actionmemo→cms Repository 依存を解消）",
+      "tests": [
+        {
+          "name": "再生成の論理削除と新規作成は cms 側の差し替え窓口 1 回に委譲され、actionmemo 側はトランザクションを張らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/actionmemo/service/ActionMemoWeeklySummaryServiceTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45606236575,
+      "note": "実装PR head 5867821 に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 45606236709,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 45606236558,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 45606236552,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 45606236540,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 45607195842,
+      "note": "Task-List PR Gate success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4892"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2157-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2157-real.md"
+    }
+  },
+  "regressions": []
+}
