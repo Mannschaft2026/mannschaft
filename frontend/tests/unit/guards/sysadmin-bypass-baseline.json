@@ -18,6 +18,10 @@
   "components/public/PublicPostCommentSection.vue": {
     "'SYSTEM_ADMIN'#-": 1
   },
+  "components/recruitment/ScopeWaiverLink.vue": {
+    "isSystemAdmin#-": 6,
+    "isSystemAdmin#resolveScope": 1
+  },
   "composables/useAdminScopeGuard.ts": {
     "SYSTEM_ADMIN:#-": 1
   },
@@ -57,6 +61,15 @@
     "'SYSTEM_ADMIN'#-": 1
   },
   "pages/organizations/[slug]/admin/point-cards/stamp.vue": {
+    "'SYSTEM_ADMIN'#-": 1
+  },
+  "pages/organizations/[slug]/audit-logs.vue": {
+    "'SYSTEM_ADMIN'#-": 1
+  },
+  "pages/parental-consent/pending.vue": {
+    "isSystemAdmin#-": 1
+  },
+  "pages/teams/[slug]/audit-logs.vue": {
     "'SYSTEM_ADMIN'#-": 1
   },
   "stores/featureFlags.ts": {
