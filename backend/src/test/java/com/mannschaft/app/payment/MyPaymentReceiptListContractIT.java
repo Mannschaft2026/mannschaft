@@ -4,6 +4,7 @@ import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
+import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -12,10 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -26,15 +25,15 @@ import java.util.List;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.nullValue;
 
 /**
  * GET /api/v1/me/payments の領収書一覧向け回帰契約（試練 / red 先行）。
  *
  * <p>領収書一覧画面は、既存の {@code MemberPaymentResponse} 9 項目を利用しながら
  * {@code paymentItem.name} と {@code scope.name} を表示する。支払済み履歴を実 MySQL に保存し、
- * 実 Controller・DTO 変換・ページングを MockMvc 経由で観測して、画面側の白画面を防ぐ。</p>
+ * 実 SecurityFilterChain・Controller・DTO 変換・ページングを MockMvc 経由で観測して、画面側の白画面を防ぐ。</p>
  */
-@AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("自分の支払い一覧 領収書表示契約（実MySQL・MockMvc）")
@@ -48,6 +47,9 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private MemberPaymentRepository memberPaymentRepository;
+
+    @Autowired
+    private AuthTokenService authTokenService;
 
     @PersistenceContext
     private EntityManager em;
@@ -85,9 +87,7 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("支払済みの本人履歴だけをページングし、既存9項目と領収書表示名を返す")
     void 支払済み本人履歴をページングして領収書表示名を返す() throws Exception {
-        setAuth(callerUserId);
-
-        mockMvc.perform(get("/api/v1/me/payments").param("page", "1").param("size", "1"))
+        mockMvc.perform(getMyPaymentsAsCaller(1, 1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.meta.total").value(2))
                 .andExpect(jsonPath("$.meta.page").value(1))
@@ -121,9 +121,7 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
     void 組織スコープの支払済み履歴に組織名を付加する() throws Exception {
         savePaidPayment(callerUserId, organizationItemId, LocalDateTime.of(2026, 10, 4, 12, 0));
         em.flush();
-        setAuth(callerUserId);
-
-        mockMvc.perform(get("/api/v1/me/payments").param("page", "0").param("size", "1"))
+        mockMvc.perform(getMyPaymentsAsCaller(0, 1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].paymentItem.id").value(organizationItemId))
                 .andExpect(jsonPath("$.data[0].scope.type").value("ORGANIZATION"))
@@ -135,13 +133,45 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
     void 項目が失われた歴史行も一覧に残す() throws Exception {
         savePaidPayment(callerUserId, 999_999L, LocalDateTime.of(2026, 10, 5, 12, 0));
         em.flush();
-        setAuth(callerUserId);
-
-        mockMvc.perform(get("/api/v1/me/payments").param("page", "0").param("size", "1"))
+        mockMvc.perform(getMyPaymentsAsCaller(0, 1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].paymentItemId").value(999_999L))
                 .andExpect(jsonPath("$.data[0].paymentItem").doesNotExist())
                 .andExpect(jsonPath("$.data[0].scope").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("論理削除済みの支払い項目もnative履歴文脈から名前を返す")
+    void 論理削除済み項目も名前を返す() throws Exception {
+        em.createNativeQuery("UPDATE payment_items SET deleted_at = NOW() WHERE id = :id")
+                .setParameter("id", paymentItemId).executeUpdate();
+        em.flush();
+
+        mockMvc.perform(getMyPaymentsAsCaller(1, 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].paymentItem.name").value("2026年度 会費"));
+    }
+
+    @Test
+    @DisplayName("論理削除済みスコープでは履歴のscope objectを残し、名前だけnullにする")
+    void 論理削除済みスコープでは名前だけnullにする() throws Exception {
+        em.createNativeQuery("UPDATE teams SET deleted_at = NOW() WHERE id = (SELECT team_id FROM payment_items WHERE id = :id)")
+                .setParameter("id", paymentItemId).executeUpdate();
+        em.flush();
+
+        mockMvc.perform(getMyPaymentsAsCaller(1, 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].scope").exists())
+                .andExpect(jsonPath("$.data[0].scope.id").isNumber())
+                .andExpect(jsonPath("$.data[0].scope.name").hasJsonPath())
+                .andExpect(jsonPath("$.data[0].scope.name").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("未認証ではSecurityFilterChainが401で遮断する")
+    void 未認証では401() throws Exception {
+        mockMvc.perform(get("/api/v1/me/payments"))
+                .andExpect(status().isUnauthorized());
     }
 
     private void savePaidPayment(Long userId, Long itemId, LocalDateTime paidAt) {
@@ -157,9 +187,11 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
                 .build());
     }
 
-    private void setAuth(Long userId) {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+    private MockHttpServletRequestBuilder getMyPaymentsAsCaller(int page, int size) {
+        return get("/api/v1/me/payments")
+                .param("page", Integer.toString(page))
+                .param("size", Integer.toString(size))
+                .header("Authorization", "Bearer " + authTokenService.issueAccessToken(callerUserId, List.of("USER")));
     }
 
     private Long insertUser(String email) {

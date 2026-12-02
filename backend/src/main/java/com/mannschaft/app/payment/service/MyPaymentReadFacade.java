@@ -59,12 +59,7 @@ public class MyPaymentReadFacade {
                 .id(payment.getId()).userId(payment.getUserId()).userName(payment.getUserName())
                 .paymentItemId(payment.getPaymentItemId()).paymentMethod(payment.getPaymentMethod())
                 .money(new MyPaymentListResponse.MyPaymentListMoney(payment.getMoney().amountPaid(), payment.getMoney().currency()))
-                .statusInfo(new MyPaymentListResponse.MyPaymentListStatusInfo(payment.getStatusInfo().status(),
-                        payment.getStatusInfo().validFrom(), payment.getStatusInfo().validUntil(), payment.getStatusInfo().paidAt()))
-                .refund(new MyPaymentListResponse.MyPaymentListRefundInfo(payment.getRefund().stripeRefundId(),
-                        payment.getRefund().stripeReceiptUrl(), payment.getRefund().refundedAt()))
-                .audit(new MyPaymentListResponse.MyPaymentListAuditInfo(payment.getAudit().note(), payment.getAudit().createdAt(),
-                        payment.getAudit().updatedAt()))
+                .statusInfo(payment.getStatusInfo()).refund(payment.getRefund()).audit(payment.getAudit())
                 .paymentItem(paymentItem).scope(scope).build();
     }
 }
