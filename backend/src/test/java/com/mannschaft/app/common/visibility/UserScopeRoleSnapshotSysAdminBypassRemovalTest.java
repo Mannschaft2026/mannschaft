@@ -142,7 +142,7 @@ class UserScopeRoleSnapshotSysAdminBypassRemovalTest {
         @DisplayName("resolveVisibleLevels は PUBLIC だけ（SQL 述語で他テナントの行を取れない）")
         void resolveVisibleLevels_publicOnly() {
             MembershipBatchQueryService service = new MembershipBatchQueryService(
-                    null, null, null, null, null);
+                    null, null, null, null, null, null);
             assertThat(service.resolveVisibleLevels(TEAM, platformAccountWithoutAffiliation()))
                     .containsExactly(StandardVisibility.PUBLIC);
         }

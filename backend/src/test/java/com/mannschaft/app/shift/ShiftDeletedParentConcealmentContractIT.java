@@ -135,6 +135,10 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
                     MembershipTestHelper.insertUserRole(em, actor, role,
                             role.equals("SYSTEM_ADMIN") ? null : teamId, null);
                 }
+                if (role.equals("DEPUTY_ADMIN")) {
+                    // CMP-261125-2114: シフト管理は MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。管理者の形で使うので付与する。
+                    MembershipTestHelper.grantTeamDeputyPermission(em, actor, teamId, "MANAGE_SHIFTS");
+                }
             }
             Long outsider = user("OTHER_TEAM_ADMIN");
             actors.put("OTHER_TEAM_ADMIN", outsider);
@@ -282,7 +286,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     void 生存親の許可主体はSYSTEM_ADMIN単独を通さず所属不足403と一覧403を維持する() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long swapId = swap(slotId);
-        for (String role : List.of("ADMIN", "DEPUTY_ADMIN", "GHOST_ADMIN")) {
+        for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {
             Long cancellable = swap(slotId);
             callSwap(role, "cancel", cancellable).andExpect(status().isNoContent());
             Long resolvable = swap(slotId);
@@ -296,17 +300,19 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             assertParentSelectCount("shift_slots", 2);
             assertParentSelectCount("shift_schedules", 2);
         }
-        // SYSTEM_ADMIN 単独（所属なし）は通さない。越境者と同一の404（SHIFT_005）で、依頼は変わらない（戦役 Z-A PR3）。
-        for (String operation : List.of("cancel", "REJECT", "accept")) {
-            Long untouched = swap(slotId);
-            Map<String, String> before = snapshot();
-            callSwap("SYSTEM_ADMIN", operation, untouched).andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
-            assertThat(snapshot()).isEqualTo(before);
+        // CMP-261125-2114: user_roles にだけ ADMIN が残った（在籍の無い）利用者は管理できず、所属者として 403。
+        for (String operation : List.of("cancel", "REJECT")) {
+            callSwap("GHOST_ADMIN", operation, swapId).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
         for (String role : List.of("MEMBER", "SUPPORTER")) {
             callSwap(role, "REJECT", swapId).andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        }
+        // CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN は承認・却下も他人の取消も部外者と同じ 404（短絡しない）。
+        for (String operation : List.of("REJECT", "APPROVE", "cancel", "accept")) {
+            callSwap("SYSTEM_ADMIN", operation, swapId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
         }
         callSwap("GHOST_ADMIN", "accept", swapId).andExpect(status().isForbidden());
         for (Long requestedTeam : List.of(teamId, Long.MAX_VALUE)) {
@@ -319,7 +325,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     void runの生存親と空提案の許可主体はSYSTEM_ADMIN単独を通さず同scopeの既存拒否コードを維持する() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long scheduleId = inTx(() -> slots.findById(slotId).orElseThrow().getScheduleId());
-        for (String role : List.of("ADMIN", "DEPUTY_ADMIN", "GHOST_ADMIN")) {
+        for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {
             Long runId = run(scheduleId);
             callRun(role, "detail", scheduleId, runId).andExpect(status().isOk());
             SqlIntentCounter.reset();
@@ -340,11 +346,21 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             assertThat(snapshot()).isEqualTo(before);
         }
         Long runId = run(scheduleId);
+        // CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN は run の確定・破棄・詳細・目視確認とも部外者と同じ 404。
         for (String operation : List.of("confirm", "revoke", "detail", "visual")) {
             Map<String, String> before = snapshot();
-            boolean concealedDetail = List.of("detail", "visual").contains(operation);
-            callRun("MEMBER", operation, scheduleId, runId).andExpect(status().is(concealedDetail ? 404 : 403))
-                    .andExpect(jsonPath("$.error.code").value(concealedDetail ? "SHIFT_024" : "COMMON_002"));
+            callRun("SYSTEM_ADMIN", operation, scheduleId, runId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
+            assertThat(snapshot()).isEqualTo(before);
+        }
+        for (String operation : List.of("confirm", "revoke", "detail", "visual")) {
+            Map<String, String> before = snapshot();
+            // run の実在を同チームの非管理者にも読ませない（確定・破棄も詳細・目視確認と同じ 404。CMP-261125-2114）
+            callRun("MEMBER", operation, scheduleId, runId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
+            // 在籍の無い user_roles のみの ADMIN も、管理できない者として同じ 404（CMP-261125-2114）。
+            callRun("GHOST_ADMIN", operation, scheduleId, runId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
             assertThat(snapshot()).isEqualTo(before);
         }
     }
@@ -460,8 +476,10 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     }
 
     private Long team(String label) {
+        // CMP-261124-0159: サポーターが在籍するチームは公開側にする（F00 §20.1 不変条件「非公開チームにサポーターは在籍しない」）。
+        // 非公開チームの在籍サポーターへの応答（不在と同一の 404。AC-0159-94）は ScopeConcealingAccessGateMembersOnlyCapTest が固定する。
         Long id = teams.save(TeamEntity.builder().slug("swap-" + UUID.randomUUID().toString().substring(0, 20))
-                .name(label).visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE).supporterEnabled(true).build()).getId();
+                .name(label).visibility(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE).supporterEnabled(true).build()).getId();
         teamIds.add(id);
         return id;
     }

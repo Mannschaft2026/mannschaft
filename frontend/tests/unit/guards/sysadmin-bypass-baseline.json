@@ -3,7 +3,7 @@
     "'SYSTEM_ADMIN'#-": 1
   },
   "composables/useLoginSession.ts": {
-    "isSystemAdmin#armProactiveRefresh": 1
+    "isSystemAdmin#useLoginSession": 1
   },
   "pages/admin/villages/creation-requests.vue": {
     "isSystemAdmin#-": 1

@@ -5,6 +5,7 @@ import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
 import com.mannschaft.app.shift.dto.SwapRequestResponse;
@@ -77,6 +78,9 @@ class ShiftSwapServiceTest {
     @Mock
     private UserStatusLookupService userStatusLookupService;
 
+    @Mock
+    private com.mannschaft.app.team.service.TeamShiftSettingsService teamShiftSettingsService;
+
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
@@ -94,7 +98,11 @@ class ShiftSwapServiceTest {
         shiftSwapService = new ShiftSwapService(swapRepository, slotRepository, scheduleRepository,
                 shiftMapper, objectMapper, entityManager, slotService);
         // 認可は Facade（tx の外）が行う。応答の契約は Facade→tx 本体の合成で検証する。
-        swapFacade = new ShiftSwapFacade(shiftSwapService, new ScopeConcealingAccessGate(accessControlService),
+        swapFacade = new ShiftSwapFacade(shiftSwapService,
+                new com.mannschaft.app.shift.service.ShiftManageAccessGate(accessControlService,
+                        teamShiftSettingsService,
+                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService,
+                                teamIds -> java.util.Set.of())),
                 accessControlService, userStatusLookupService);
     }
 
@@ -137,11 +145,15 @@ class ShiftSwapServiceTest {
         given(accessControlService.isSupporter(userId, TEAM_ID, "TEAM")).willReturn(false);
     }
 
-    /** 当該ユーザーを「当該チームの ADMIN」として認可を通す（Gate は isAdminOrAbove を見る）。 */
+    /**
+     * 当該ユーザーを「当該チームの ADMIN（または MANAGE_SHIFTS 付き DEPUTY_ADMIN）」として認可を通す。
+     * 管理操作の判定は ShiftManageAccessGate が hasAdminOrPermissionInScope を見る（CMP-261125-2114）。
+     */
     private void givenTeamAdmin(Long userId) {
         givenScopeResolvable();
-        org.mockito.Mockito.lenient().when(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM"))
-                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+                userId, TEAM_ID, "TEAM", "MANAGE_SHIFTS")).thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isMember(userId, TEAM_ID, "TEAM")).thenReturn(true);
     }
 
     private ShiftSwapRequestEntity createPendingSwap() {
@@ -194,6 +206,9 @@ class ShiftSwapServiceTest {
     /** 一覧 API の「当該チーム ADMIN」認可をモックする。 */
     private void givenTeamAdminForList(Long userId) {
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(userId, TEAM_ID, "TEAM", "MANAGE_SHIFTS"))
+                .willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isMember(userId, TEAM_ID, "TEAM")).thenReturn(true);
     }
 
     /** 一覧 API の「当該チームの一般メンバー（SUPPORTER でない）」認可をモックする。 */
@@ -639,7 +654,7 @@ class ShiftSwapServiceTest {
             assertThatThrownBy(() -> swapFacade.resolveSwapRequest(SWAP_ID, req, ADMIN_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(ShiftErrorCode.INVALID_SWAP_STATUS));
+                            .isEqualTo(CommonErrorCode.COMMON_001));
         }
 
         @Test
@@ -650,8 +665,8 @@ class ShiftSwapServiceTest {
             ResolveSwapRequestRequest req = new ResolveSwapRequestRequest("APPROVE", "承認します");
             given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
             givenScopeResolvable();
-            // 同一チームの所属者だが ADMIN ではない（Gate は 403 COMMON_002 を返す）
-            given(accessControlService.isAdminOrAbove(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（hasAdminOrPermissionInScope は既定で false。
+            // Gate は所属者として 403 COMMON_002 を返す）
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             // When & Then
@@ -717,8 +732,7 @@ class ShiftSwapServiceTest {
             ShiftSwapRequestEntity entity = createPendingSwap();
             given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
             givenScopeResolvable();
-            // 同一チームの所属者だが ADMIN ではない（Gate は 403 COMMON_002 を返す）
-            given(accessControlService.isAdminOrAbove(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（Gate は 403 COMMON_002 を返す）
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             // When & Then

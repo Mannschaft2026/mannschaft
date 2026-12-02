@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +54,10 @@ class ScopeConcealingAccessGateSysAdminBypassRemovalTest {
 
     @Mock
     private AccessControlService acs;
+
+    /** 親チーム上限の判定（CMP-261124-0159）。既定（false）は「上限を越えない」。 */
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ScopeConcealingAccessGate gate;

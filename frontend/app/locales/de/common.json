@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "Die Berechtigungen konnten nicht geladen werden. Bitte später neu laden",
-      "forbidden": "Nur Mitglieder dieses Teams können Fähigkeiten und Zertifikate nutzen",
       "mineTab": "Meine Fähigkeiten und Zertifikate",
       "categoriesReloadFailed": "Die Kategorien konnten nicht neu geladen werden"
     }
@@ -427,6 +426,7 @@
   "error": {
     "server": "Ein Serverfehler ist aufgetreten",
     "server_retry": "Bitte versuchen Sie es später erneut.",
+    "server_multiple": "Es sind {count} Serverfehler aufgetreten",
     "rate_limited": "Zu viele Anfragen",
     "rate_limited_detail": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "rate_limited_retry_after": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte versuchen Sie es in etwa {seconds} Sekunden erneut.",
@@ -461,6 +461,10 @@
     "AUTH_010": "Das aktuelle Passwort ist nicht korrekt",
     "AUTH_011": "Es wurde noch kein Passwort festgelegt",
     "AUTH_044": "Zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut",
+    "SURVEY_014": "Sie haben keine Berechtigung, Erinnerungen zu senden",
+    "SURVEY_015": "Es wurde kürzlich eine Erinnerung gesendet, daher ist noch keine weitere möglich",
+    "SURVEY_016": "Das Erinnerungslimit wurde erreicht",
+    "INVALID_SURVEY_STATUS": "Im aktuellen Umfragestatus können keine Erinnerungen gesendet werden",
     "SURVEY_023": "Die Team-Aufschlüsselung kann bei anonymen Umfragen nicht aktiviert werden",
     "SCHEDULE_KEEP_001": "Die Vormerkung wurde nicht gefunden",
     "SCHEDULE_KEEP_002": "Bitte gib einen Titel ein",
@@ -629,6 +633,30 @@
     }
   },
   "confirmable": {
+    "draft": {
+      "list_title": "Entwürfe",
+      "count": "{count}/{limit}",
+      "empty": "Noch keine Entwürfe. Ihre Eingaben werden automatisch als Entwurf gespeichert, es bleiben bis zu 10 erhalten.",
+      "new": "Neu schreiben",
+      "untitled": "(Ohne Titel)",
+      "delete": "Löschen",
+      "delete_confirm": "Entwurf „{title}“ löschen? Das lässt sich nicht rückgängig machen.",
+      "delete_header": "Entwurf löschen",
+      "limit_reached": "Es sind höchstens {limit} Entwürfe möglich, daher kann dieser nicht automatisch gespeichert werden. Lösche einen alten Entwurf (deine Eingabe bleibt erhalten).",
+      "conflict": "Dieser Entwurf wurde auf einem anderen Bildschirm geändert. Die automatische Speicherung ist pausiert.",
+      "reload_latest": "Neueste Version laden",
+      "overwrite": "Mit dieser Version überschreiben",
+      "open": "Diesen Entwurf öffnen",
+      "unsaved_header": "Nicht gespeicherte Änderungen",
+      "unsaved_confirm": "Es gibt Änderungen, die nicht gespeichert wurden. Verwerfen und wechseln?",
+      "discard_and_switch": "Verwerfen und wechseln",
+      "unsaved_leave_confirm": "Es gibt Änderungen, die nicht gespeichert wurden. Verwerfen und diese Seite verlassen?",
+      "discard_and_leave": "Verwerfen und verlassen",
+      "status_saving": "Wird gespeichert…",
+      "status_saved": "Gespeichert",
+      "status_error": "Speichern nicht möglich. Es wird automatisch erneut versucht, sobald die Verbindung wieder steht.",
+      "save_failed_notice": "Der Entwurf konnte nicht gespeichert werden. Es wird automatisch erneut versucht, sobald die Verbindung wieder steht"
+    },
     "delivery_stopped": "Zustellung gestoppt",
     "templates": "Vorlagen verwalten",
     "template_name": "Vorlagenname",
@@ -744,7 +772,9 @@
     },
     "help": {
       "title": "Bestätigungsbenachrichtigungen",
-      "body": "Wählen Sie eine Empfängergruppe oder den aktuellen Bereich. Die Zustellung läuft asynchron; verfolgen Sie sie im Verlauf."
+      "body": "Wählen Sie eine Empfängergruppe oder den aktuellen Bereich. Die Zustellung läuft asynchron; verfolgen Sie sie im Verlauf.",
+      "draft_title": "Zu Entwürfen",
+      "draft_body": "Ihre Eingaben werden automatisch als Entwurf gespeichert (bis zu 10). Sie können nach dem Schließen der Seite oder auf einem anderen Gerät weiterschreiben. Entwürfe werden 90 Tage nach der letzten Änderung automatisch gelöscht, und ein Entwurf verschwindet, sobald Sie ihn senden."
     },
     "guide": {
       "quickConfirm": {
@@ -883,6 +913,7 @@
       "selfReviewHelp": "Der konfigurierte Zeitraum wird als Überprüfungsfenster vor der Veröffentlichung behandelt",
       "saveSettings": "Einstellungen speichern",
       "loadFailed": "Artikel konnte nicht geladen werden",
+      "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
       "listHeading": "Beiträge",
       "createButton": "Neu erstellen",
@@ -1473,13 +1504,21 @@
     "load_more": "Mehr laden"
   },
   "teamShiftSettings": {
-    "title": "Schichtplanungseinstellungen",
-    "description": "Erinnerungsbenachrichtigungen vor der Einreichungsfrist konfigurieren",
+    "title": "Schichteinstellungen",
+    "description": "Erinnerungen vor der Einreichungsfrist und die Einsicht für stellvertretende Administratoren konfigurieren",
     "reminder48h": "48-Stunden-Erinnerung",
     "reminder24h": "24-Stunden-Erinnerung",
     "reminder12h": "12-Stunden-Erinnerung (demnächst)",
     "atLeastOneRequired": "Bitte aktiviere mindestens eine Erinnerung",
-    "saved": "Einstellungen gespeichert"
+    "saved": "Einstellungen gespeichert",
+    "deputyViewTitle": "Einsicht für stellvertretende Administratoren",
+    "deputyViewDescription": "Legt fest, ob stellvertretende Administratoren, denen keine Berechtigungsgruppe „Schichten verwalten“ erteilt, Schichtinformationen einsehen dürfen. Erstellen, Bearbeiten, Veröffentlichen, Zuweisen und Genehmigen bleiben weiterhin untersagt.",
+    "deputyShiftView": "Einsicht in Schichtinformationen erlauben",
+    "deputyShiftViewHint": "Sichtbar sind unveröffentlichte Schichtpläne, Zuweisungen, Tausch- und Änderungsanträge anderer, Wunschlisten, der PDF-Export für Administratoren und offene Aufgaben im Dashboard.",
+    "deputyHourlyRateView": "Einsicht in Stundenlöhne anderer Mitglieder erlauben",
+    "deputyHourlyRateViewHint": "Die Stundenlöhne anderer Mitglieder sind auf der Seite für Stundenlöhne sichtbar (Erfassen und Ändern bleibt untersagt).",
+    "deputyHourlyRateAdminOnly": "Diese Einstellung können nur Administratoren ändern.",
+    "readOnlyNotice": "Diese Einstellungen können Administratoren und stellvertretende Administratoren mit der Berechtigung „Schichten verwalten“ ändern. Die Einsicht in Stundenlöhne können nur Administratoren ändern."
   },
   "corkboard": {
     "pin": "Anheften",
@@ -1971,6 +2010,10 @@
       "downloadLabel": "{format} herunterladen ({type})"
     },
     "menu": "Menü",
+    "scopeNotFound": {
+      "title": "Nicht gefunden",
+      "body": "Die gesuchte Seite kann nicht angezeigt werden."
+    },
     "scopeShell": {
       "memberCount": "{count} Mitglied | {count} Mitglieder",
       "supporterCount": "{count} Unterstützer | {count} Unterstützer",
@@ -2357,7 +2400,8 @@
       "action": "Löschen",
       "confirm": "Dieser Aktivitätsbericht wird gelöscht. Der ursprüngliche Termin bleibt erhalten.",
       "success": "Aktivitätsbericht gelöscht"
-    }
+    },
+    "templateLink": "Aktivitätsvorlagen"
   },
   "dashboard": {
     "team_reservation_link": "Reservierungen"
@@ -2963,6 +3007,7 @@
       "empty": "Noch keine Seiten vorhanden",
       "titleLabel": "Titel",
       "slugLabel": "URL-Slug",
+      "slugHint": "Zum Speichern dieser Seite ist ein URL-Slug erforderlich.",
       "yearLabel": "Bezugsjahr",
       "visibilityLabel": "Sichtbarkeit",
       "visibilityPublic": "Öffentlich",
@@ -3331,6 +3376,10 @@
     "save_success": "Sichtbarkeit gespeichert",
     "nav": "Navigation"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Integration mit der LINE Messaging API konfigurieren",
+    "snsSubtitle": "Feed-Integrationen für Instagram und X verwalten"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Link erstellt",
@@ -3352,6 +3401,150 @@
       "created_at": "Erstellt am",
       "expires_at": "Gültig bis",
       "used_count": "Anzahl der Nutzungen"
+    },
+    "signage": {
+      "section": "Anzeigegeräte-Token",
+      "issue": "Token ausstellen",
+      "device_name": "Gerätename",
+      "device_placeholder": "z. B. Eingangsmonitor",
+      "empty": "Keine Token vorhanden",
+      "issued_title": "Geräte-Token ausgestellt",
+      "no_expiry": "Unbefristet",
+      "inactive": "Widerrufen",
+      "reissue_confirm": "Es wird ein neuer Link ausgestellt und dieses Token widerrufen. Fortfahren?",
+      "revoke_confirm": "Dieses Token widerrufen?",
+      "issue_success": "Token ausgestellt",
+      "issue_failed": "Token konnte nicht ausgestellt werden",
+      "reissue_success": "Token neu ausgestellt",
+      "reissue_failed": "Token konnte nicht neu ausgestellt werden",
+      "revoke_success": "Token widerrufen",
+      "revoke_failed": "Token konnte nicht widerrufen werden",
+      "name_required": "Gerätenamen eingeben",
+      "token_label": "Token zur Einrichtung am Gerät",
+      "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell",
+      "allowed_ips_label": "Zulässige IP-Adressen",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "Gib pro Zeile eine IP-Adresse oder einen CIDR-Bereich (IPv4 oder IPv6) ein. Leer lassen, um den Zugriff nicht einzuschränken.",
+      "allowed_ips_invalid": "Bitte IP-Adressen oder CIDR-Bereiche eingeben (z. B. 192.168.1.10, 10.0.0.0/24)",
+      "allowed_ips_list": "Zulässige IPs",
+      "allowed_ips_none": "Keine Einschränkung",
+      "revoke_action": "Token widerrufen"
+    }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Querformat",
+      "portrait": "Hochformat",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Aktivitätshöhepunkte",
+      "ranking": "Rangliste",
+      "freeText": "Freitext",
+      "freeImage": "Freies Bild",
+      "clock": "Uhr",
+      "announcement": "Ankündigungen",
+      "schedule": "Termine",
+      "weather": "Wetter"
+    },
+    "title": "Digitale Beschilderung",
+    "add_screen": "Bildschirm hinzufügen",
+    "empty": "Noch keine Beschilderungsbildschirme",
+    "seconds": "{n} s",
+    "role_load_failed": "Verwaltungsaktionen werden ausgeblendet, da deine Berechtigungen nicht geprüft werden konnten.",
+    "status": {
+      "active": "Aktiv",
+      "inactive": "Inaktiv"
+    },
+    "action": {
+      "manage": "Verwalten",
+      "detail": "Details",
+      "activate": "Aktivieren",
+      "deactivate": "Deaktivieren",
+      "emergency": "Notfall",
+      "edit": "Bearbeiten",
+      "delete": "Löschen"
+    },
+    "detail": {
+      "title": "Bildschirmverwaltung",
+      "view_title": "Bildschirmdetails"
+    },
+    "slots": {
+      "title": "Slots",
+      "add": "Slot hinzufügen",
+      "empty": "Noch keine Slots",
+      "col_type": "Typ",
+      "col_duration": "Anzeigedauer",
+      "col_content_id": "Inhalts-ID",
+      "delete_action": "Slot löschen"
+    },
+    "screen_form": {
+      "create_title": "Beschilderungsbildschirm erstellen",
+      "edit_title": "Beschilderungsbildschirm bearbeiten",
+      "name": "Bildschirmname",
+      "name_placeholder_team": "z. B. Eingangsmonitor",
+      "name_placeholder_org": "z. B. Lobbymonitor",
+      "description": "Beschreibung",
+      "description_placeholder": "Optionale Beschreibung",
+      "layout": "Layout",
+      "duration": "Standard-Anzeigedauer (Sekunden)",
+      "transition": "Übergangseffekt",
+      "cancel": "Abbrechen",
+      "create": "Erstellen",
+      "update": "Aktualisieren"
+    },
+    "slot_form": {
+      "title": "Slot hinzufügen",
+      "type": "Inhaltstyp",
+      "content_source_id": "Inhaltsquellen-ID",
+      "optional_placeholder": "Optional",
+      "duration": "Anzeigedauer (Sekunden)",
+      "display_condition": "Anzeigebedingung",
+      "submit": "Hinzufügen"
+    },
+    "transition": {
+      "none": "Keiner",
+      "fade": "Überblenden",
+      "slide": "Schieben"
+    },
+    "validation": {
+      "name_required": "Bildschirmname ist erforderlich",
+      "name_max": "Bitte höchstens 100 Zeichen eingeben",
+      "description_max": "Bitte höchstens 500 Zeichen eingeben",
+      "number": "Bitte eine Zahl eingeben",
+      "duration_min": "Bitte mindestens 1 Sekunde angeben",
+      "duration_max": "Bitte höchstens 3600 Sekunden angeben"
+    },
+    "toast": {
+      "load_screens_failed": "Beschilderungsbildschirme konnten nicht geladen werden",
+      "load_slots_failed": "Slots konnten nicht geladen werden",
+      "load_tokens_failed": "Token konnten nicht geladen werden",
+      "screen_created": "Beschilderungsbildschirm erstellt",
+      "screen_updated": "Beschilderungsbildschirm aktualisiert",
+      "screen_create_failed": "Bildschirm konnte nicht erstellt werden",
+      "screen_update_failed": "Bildschirm konnte nicht aktualisiert werden",
+      "screen_deleted": "Beschilderungsbildschirm gelöscht",
+      "screen_delete_failed": "Bildschirm konnte nicht gelöscht werden",
+      "screen_activated": "Bildschirm aktiviert",
+      "screen_deactivated": "Bildschirm deaktiviert",
+      "status_failed": "Status konnte nicht aktualisiert werden",
+      "slot_added": "Slot hinzugefügt",
+      "slot_add_failed": "Slot konnte nicht hinzugefügt werden",
+      "slot_deleted": "Slot gelöscht",
+      "slot_delete_failed": "Slot konnte nicht gelöscht werden",
+      "emergency_sent": "Notfallnachricht gesendet",
+      "emergency_failed": "Notfallnachricht konnte nicht gesendet werden"
+    },
+    "confirm": {
+      "delete_screen": "„{name}“ löschen?",
+      "delete_slot": "Diesen Slot löschen?"
+    },
+    "emergency": {
+      "title": "Notfallnachricht senden",
+      "warning": "Die Nachricht wird sofort nach dem Senden auf dem Beschilderungsbildschirm angezeigt.",
+      "message": "Nachricht",
+      "placeholder": "Nachricht für den Notfall eingeben",
+      "send": "Senden"
     }
   },
   "globalSearch": {

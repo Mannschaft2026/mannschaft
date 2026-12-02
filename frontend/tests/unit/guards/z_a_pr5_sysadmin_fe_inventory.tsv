@@ -47,7 +47,7 @@ composables/useFaqApi.ts	27	comment	-	/** チームの FAQ を一括 upsert す�
 composables/useFaqApi.ts	35	comment	-	/** 組織の FAQ 編集ペイロードを取得する（ADMIN / SYSTEM_ADMIN 限定）。 */	i	記述から SYSTEM_ADMIN を外す（運営による FAQ 設定は廃止＝マスター決定）
 composables/useFaqApi.ts	40	comment	-	/** 組織の FAQ を一括 upsert する（ADMIN / SYSTEM_ADMIN 限定。成功 204）。 */	i	記述から SYSTEM_ADMIN を外す（運営による FAQ 設定は廃止＝マスター決定）
 composables/useIncidentBannerAdmin.ts	5	comment	-	* ROLE_SYSTEM_ADMIN ロールでのみアクセス可能（BE側で自動認可）。	ii	運営 API クライアントの記述。残す
-composables/useLoginSession.ts	98	code	isSystemAdmin#armProactiveRefresh	|| (authStore.isSystemAdmin ? '/system-admin' : '/dashboard')	ii	ログイン後の遷移先を /system-admin に振る導線。残す
+composables/useLoginSession.ts	98	code	isSystemAdmin#useLoginSession	|| (authStore.isSystemAdmin ? '/system-admin' : '/dashboard')	ii	ログイン後の遷移先を /system-admin に振る導線。残す
 composables/useLoyaltyStaffAccess.ts	1	comment	-	/** SYSTEM_ADMIN 兼任時だけ、実スコープ権限を検証するカタログ応答を利用する。 */	i	記述を実ロール前提に更新（roleName==="SYSTEM_ADMIN" の catalog 救済分岐を削除（実スコープ権限 can/isScopeAdmin だけで判定）に合わせる）
 composables/useLoyaltyStaffAccess.ts	17	code	'SYSTEM_ADMIN'#useLoyaltyStaffAccess	(roleName.value === 'SYSTEM_ADMIN' && systemAllowed.value),	i	roleName==="SYSTEM_ADMIN" の catalog 救済分岐を削除（実スコープ権限 can/isScopeAdmin だけで判定）
 composables/useLoyaltyStaffAccess.ts	23	code	'SYSTEM_ADMIN'#refresh	if (roleName.value !== 'SYSTEM_ADMIN' || isScopeAdmin.value) return	i	roleName==="SYSTEM_ADMIN" の catalog 救済分岐を削除（実スコープ権限 can/isScopeAdmin だけで判定）
