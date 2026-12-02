@@ -1,11 +1,28 @@
 <script setup lang="ts">
 import type { ReportResponse, InternalNoteResponse } from '~/types/admin-report'
 
-defineProps<{
+const props = defineProps<{
   report: ReportResponse | null
   notes: InternalNoteResponse[]
+  /** メモ取得に失敗したか（0 件との区別用） */
+  notesError?: boolean
+  /** 更新系操作の処理中（連打防止） */
+  busy?: boolean
   statusSeverity: (status: string) => string
 }>()
+
+/**
+ * 状態ごとの操作:
+ * - 解決済み（RESOLVED）: 復元（解決の取り消し。restore-content）
+ * - 対応中・未対応など（非 RESOLVED）: 非表示にする / 非表示中なら解除する（hide-content / unhide-content）
+ * - 却下（DISMISSED）: 新たに非表示にはしないが、非表示のまま残っていれば解除できる
+ */
+const isResolved = computed(() => props.report?.status === 'RESOLVED')
+const isHidden = computed(() => props.report?.contentHidden === true)
+const canHide = computed(
+  () => !!props.report && !isHidden.value && !isResolved.value && props.report.status !== 'DISMISSED',
+)
+const canUnhide = computed(() => !!props.report && isHidden.value && !isResolved.value)
 
 const visible = defineModel<boolean>('visible', { required: true })
 const newNote = defineModel<string>('newNote', { required: true })
@@ -15,6 +32,7 @@ const { formatDateTime } = useDatetime()
 const emit = defineEmits<{
   addNote: []
   hideContent: [id: number]
+  unhideContent: [id: number]
   restoreContent: [id: number]
 }>()
 </script>
@@ -35,6 +53,13 @@ const emit = defineEmits<{
         <div>
           <p class="text-xs text-surface-500">{{ $t('admin_report.detail.status') }}</p>
           <Tag :value="report.status" :severity="statusSeverity(report.status)" />
+          <Tag
+            v-if="isHidden"
+            class="ml-1"
+            :value="$t('admin_report.detail.hidden_badge')"
+            severity="warn"
+            data-testid="admin-report-hidden-badge"
+          />
         </div>
         <div>
           <p class="text-xs text-surface-500">{{ $t('admin_report.detail.reason') }}</p>
@@ -42,7 +67,7 @@ const emit = defineEmits<{
         </div>
         <div>
           <p class="text-xs text-surface-500">{{ $t('admin_report.detail.reported_at') }}</p>
-          <p class="text-sm">{{ formatDateTime(report.createdAt) }}</p>
+          <p class="text-sm">{{ report.createdAt ? formatDateTime(report.createdAt) : '-' }}</p>
         </div>
       </div>
       <div v-if="report.description">
@@ -51,15 +76,33 @@ const emit = defineEmits<{
       </div>
       <div class="flex gap-2">
         <Button
+          v-if="canHide"
           :label="$t('admin_report.detail.hide_content')"
           size="small"
           severity="warn"
+          :loading="busy"
+          :disabled="busy"
+          data-testid="admin-report-hide-content"
           @click="emit('hideContent', report.id)"
         />
         <Button
+          v-if="canUnhide"
+          :label="$t('admin_report.detail.unhide_content')"
+          size="small"
+          severity="info"
+          :loading="busy"
+          :disabled="busy"
+          data-testid="admin-report-unhide-content"
+          @click="emit('unhideContent', report.id)"
+        />
+        <Button
+          v-if="isResolved"
           :label="$t('admin_report.detail.restore_content')"
           size="small"
           severity="info"
+          :loading="busy"
+          :disabled="busy"
+          data-testid="admin-report-restore-content"
           @click="emit('restoreContent', report.id)"
         />
       </div>
@@ -70,14 +113,34 @@ const emit = defineEmits<{
         <div v-for="note in notes" :key="note.id" class="rounded border border-surface-300 p-2">
           <p class="text-sm">{{ note.note }}</p>
           <p class="text-xs text-surface-400">
-            {{ formatDateTime(note.createdAt) }}
+            {{ note.createdAt ? formatDateTime(note.createdAt) : '-' }}
           </p>
         </div>
-        <p v-if="notes.length === 0" class="text-sm text-surface-400">{{ $t('admin_report.detail.no_notes') }}</p>
+        <p
+          v-if="notesError"
+          class="text-sm text-red-600"
+          role="alert"
+          data-testid="admin-report-notes-error"
+        >
+          {{ $t('admin_report.detail.notes_load_failed') }}
+        </p>
+        <p
+          v-else-if="notes.length === 0"
+          class="text-sm text-surface-400"
+          data-testid="admin-report-notes-empty"
+        >
+          {{ $t('admin_report.detail.no_notes') }}
+        </p>
       </div>
       <div class="flex gap-2">
         <InputText v-model="newNote" :placeholder="$t('admin_report.detail.note_placeholder')" class="flex-1" />
-        <Button :label="$t('admin_report.detail.add_note')" size="small" @click="emit('addNote')" />
+        <Button
+          :label="$t('admin_report.detail.add_note')"
+          size="small"
+          :loading="busy"
+          :disabled="busy"
+          @click="emit('addNote')"
+        />
       </div>
     </div>
   </Dialog>

@@ -15,7 +15,19 @@ interface EscalateForm {
   guidelineSection: string
 }
 
-export function useAdminReports() {
+/** 絞り込みに使える通報ステータス（BE の ReportStatus 名）。 */
+export const REPORT_STATUS_VALUES = ['PENDING', 'REVIEWING', 'ESCALATED', 'RESOLVED', 'DISMISSED'] as const
+
+/**
+ * クエリ `?status=` の値を絞り込み初期値へ解釈する。
+ * 配列（`?status=A&status=B`）は先頭を採る。未指定・空・不正値は null（全件）。
+ */
+export function parseStatusQuery(raw: unknown): string | null {
+  const v = Array.isArray(raw) ? raw[0] : raw
+  return typeof v === 'string' && (REPORT_STATUS_VALUES as readonly string[]).includes(v) ? v : null
+}
+
+export function useAdminReports(options: { initialStatus?: unknown } = {}) {
   const adminReportApi = useAdminReportApi()
   const { success, error: showError } = useNotification()
   const { t } = useI18n()
@@ -28,6 +40,10 @@ export function useAdminReports() {
   const selectedReport = ref<ReportResponse | null>(null)
   const showDetailDialog = ref(false)
   const notes = ref<InternalNoteResponse[]>([])
+  // メモ取得に失敗したら true。空配列（メモ 0 件）と取得失敗を画面で区別するために持つ。
+  const notesError = ref(false)
+  // 更新系操作の処理中フラグ。連打・二重送信を防ぐ（ボタンの loading/disabled にも使う）。
+  const acting = ref(false)
   const newNote = ref('')
   const showResolveDialog = ref(false)
   const resolveForm = ref<ResolveForm>({ actionType: 'WARNING', note: '', guidelineSection: '' })
@@ -36,7 +52,7 @@ export function useAdminReports() {
 
   // ステータス絞り込み。BE の `GET /api/v1/system-admin/reports?status=` が解釈する（CMP-260916-0053）。
   // null は全ステータス。
-  const statusFilter = ref<string | null>(null)
+  const statusFilter = ref<string | null>(parseStatusQuery(options.initialStatus))
   const statusOptions = [
     { value: 'PENDING', labelKey: 'admin_report.stats.pending' },
     { value: 'REVIEWING', labelKey: 'admin_report.stats.reviewing' },
@@ -61,9 +77,9 @@ export function useAdminReports() {
         adminReportApi.getReportStats(),
       ])
       if (seq !== requestSeq) return
-      reports.value = reportsRes.data
-      totalRecords.value = reportsRes.meta.total
-      stats.value = statsRes.data
+      reports.value = reportsRes.data ?? []
+      totalRecords.value = reportsRes.meta?.total ?? 0
+      stats.value = statsRes.data ?? null
     } catch {
       if (seq !== requestSeq) return
       showError(t('admin_report.messages.load_failed'))
@@ -72,38 +88,86 @@ export function useAdminReports() {
     }
   }
 
+  /** 更新系操作の共通ガード。処理中は新しい操作を受け付けない。 */
+  async function guarded(fn: () => Promise<void>) {
+    if (acting.value) return
+    acting.value = true
+    try {
+      await fn()
+    } finally {
+      acting.value = false
+    }
+  }
+
+  // 詳細ダイアログのメモ取得の要求番号。別の通報へ素早く切り替えたとき、古い応答で上書きしない。
+  let detailSeq = 0
+
+  async function fetchNotes(reportId: number) {
+    const seq = ++detailSeq
+    try {
+      const res = await adminReportApi.getReportNotes(reportId)
+      if (seq !== detailSeq) return
+      notes.value = res.data ?? []
+      notesError.value = false
+    } catch {
+      if (seq !== detailSeq) return
+      notes.value = []
+      notesError.value = true
+    }
+  }
+
   async function openDetail(report: ReportResponse) {
     selectedReport.value = report
+    notes.value = []
+    notesError.value = false
     showDetailDialog.value = true
-    try {
-      const res = await adminReportApi.getReportNotes(report.id)
-      notes.value = res.data
-    } catch {
-      notes.value = []
-    }
+    await fetchNotes(report.id)
   }
 
-  async function addNote() {
-    if (!selectedReport.value || !newNote.value.trim()) return
-    try {
-      await adminReportApi.createReportNote(selectedReport.value.id, { note: newNote.value })
+  function addNote() {
+    return guarded(async () => {
+      const target = selectedReport.value
+      if (!target || !newNote.value.trim()) return
+      try {
+        await adminReportApi.createReportNote(target.id, { note: newNote.value })
+      } catch {
+        showError(t('admin_report.messages.note_add_failed'))
+        return
+      }
       success(t('admin_report.messages.note_added'))
       newNote.value = ''
-      const res = await adminReportApi.getReportNotes(selectedReport.value.id)
-      notes.value = res.data
-    } catch {
-      showError(t('admin_report.messages.note_add_failed'))
-    }
+      // 追加は成功済み。再取得の失敗は「追加失敗」ではなく「メモ取得失敗」として表に出す。
+      await fetchNotes(target.id)
+    })
   }
 
-  async function review(id: number) {
-    try {
-      await adminReportApi.reviewReport(id)
-      success(t('admin_report.messages.review_started'))
+  /**
+   * 状態を変える API を実行し、成功なら成功トーストと一覧の再取得、失敗ならトーストのみ（状態は不変）。
+   * 再取得（load）は自前で失敗を表示するため、更新自体の失敗とは混ざらない。
+   */
+  function mutate(
+    call: () => Promise<unknown>,
+    messages: { ok: string; ng: string },
+    after?: () => void,
+  ) {
+    return guarded(async () => {
+      try {
+        await call()
+      } catch {
+        showError(t(messages.ng))
+        return
+      }
+      success(t(messages.ok))
+      after?.()
       await load()
-    } catch {
-      showError(t('admin_report.messages.review_failed'))
-    }
+    })
+  }
+
+  function review(id: number) {
+    return mutate(() => adminReportApi.reviewReport(id), {
+      ok: 'admin_report.messages.review_started',
+      ng: 'admin_report.messages.review_failed',
+    })
   }
 
   function openResolve(report: ReportResponse) {
@@ -112,26 +176,23 @@ export function useAdminReports() {
     showResolveDialog.value = true
   }
 
-  async function resolve() {
-    if (!selectedReport.value) return
-    try {
-      await adminReportApi.resolveReport(selectedReport.value.id, resolveForm.value)
-      success(t('admin_report.messages.resolved'))
-      showResolveDialog.value = false
-      await load()
-    } catch {
-      showError(t('admin_report.messages.resolve_failed'))
-    }
+  function resolve() {
+    const target = selectedReport.value
+    if (!target) return Promise.resolve()
+    return mutate(
+      () => adminReportApi.resolveReport(target.id, resolveForm.value),
+      { ok: 'admin_report.messages.resolved', ng: 'admin_report.messages.resolve_failed' },
+      () => {
+        showResolveDialog.value = false
+      },
+    )
   }
 
-  async function dismiss(id: number) {
-    try {
-      await adminReportApi.dismissReport(id)
-      success(t('admin_report.messages.dismissed'))
-      await load()
-    } catch {
-      showError(t('admin_report.messages.dismiss_failed'))
-    }
+  function dismiss(id: number) {
+    return mutate(() => adminReportApi.dismissReport(id), {
+      ok: 'admin_report.messages.dismissed',
+      ng: 'admin_report.messages.dismiss_failed',
+    })
   }
 
   function openEscalate(report: ReportResponse) {
@@ -140,44 +201,70 @@ export function useAdminReports() {
     showEscalateDialog.value = true
   }
 
-  async function escalate() {
-    if (!selectedReport.value) return
-    try {
-      await adminReportApi.escalateReport(selectedReport.value.id, escalateForm.value)
-      success(t('admin_report.messages.escalated'))
-      showEscalateDialog.value = false
-      await load()
-    } catch {
-      showError(t('admin_report.messages.escalate_failed'))
-    }
+  function escalate() {
+    const target = selectedReport.value
+    if (!target) return Promise.resolve()
+    return mutate(
+      () => adminReportApi.escalateReport(target.id, escalateForm.value),
+      { ok: 'admin_report.messages.escalated', ng: 'admin_report.messages.escalate_failed' },
+      () => {
+        showEscalateDialog.value = false
+      },
+    )
   }
 
-  async function reopen(id: number) {
-    try {
-      await adminReportApi.reopenReport(id)
-      success(t('admin_report.messages.reopened'))
-      await load()
-    } catch {
-      showError(t('admin_report.messages.reopen_failed'))
-    }
+  function reopen(id: number) {
+    return mutate(() => adminReportApi.reopenReport(id), {
+      ok: 'admin_report.messages.reopened',
+      ng: 'admin_report.messages.reopen_failed',
+    })
   }
 
-  async function hideContent(id: number) {
-    try {
-      await adminReportApi.hideContent(id)
+  /** 非表示状態を選択中の通報と一覧の該当行へ反映する（BE が返す contentHidden と同じ値）。 */
+  function applyContentHidden(id: number, hidden: boolean) {
+    if (selectedReport.value?.id === id) {
+      selectedReport.value = { ...selectedReport.value, contentHidden: hidden }
+    }
+    reports.value = reports.value.map((r) => (r.id === id ? { ...r, contentHidden: hidden } : r))
+  }
+
+  /** 一時非表示（PATCH hide-content）。解決済みの通報には使わない。 */
+  function hideContent(id: number) {
+    return guarded(async () => {
+      try {
+        await adminReportApi.hideContent(id)
+      } catch {
+        showError(t('admin_report.messages.hide_failed'))
+        return
+      }
       success(t('admin_report.messages.content_hidden'))
-    } catch {
-      showError(t('admin_report.messages.hide_failed'))
-    }
+      applyContentHidden(id, true)
+    })
   }
 
-  async function restoreContent(id: number) {
-    try {
-      await adminReportApi.restoreContent(id)
-      success(t('admin_report.messages.content_restored'))
-    } catch {
-      showError(t('admin_report.messages.restore_failed'))
-    }
+  /** 対応中（非 RESOLVED）の一時非表示の解除（PATCH unhide-content）。通報の状態は変えない。 */
+  function unhideContent(id: number) {
+    return guarded(async () => {
+      try {
+        await adminReportApi.unhideContent(id)
+      } catch {
+        showError(t('admin_report.messages.unhide_failed'))
+        return
+      }
+      success(t('admin_report.messages.content_unhidden'))
+      applyContentHidden(id, false)
+    })
+  }
+
+  /** 解決済み（RESOLVED）の復元（PATCH restore-content）。通報は再オープンされるため一覧を取り直す。 */
+  function restoreContent(id: number) {
+    return mutate(
+      () => adminReportApi.restoreContent(id),
+      { ok: 'admin_report.messages.content_restored', ng: 'admin_report.messages.restore_failed' },
+      () => {
+        showDetailDialog.value = false
+      },
+    )
   }
 
   function statusSeverity(status: string) {
@@ -192,6 +279,14 @@ export function useAdminReports() {
       default:
         return 'secondary'
     }
+  }
+
+  /** クエリ `status` が変わったとき（同一ページ内遷移）に絞り込みへ反映して取り直す。 */
+  function applyStatusQuery(raw: unknown) {
+    const next = parseStatusQuery(raw)
+    if (next === statusFilter.value) return Promise.resolve()
+    statusFilter.value = next
+    return onStatusFilterChange()
   }
 
   function onStatusFilterChange() {
@@ -215,6 +310,8 @@ export function useAdminReports() {
     selectedReport,
     showDetailDialog,
     notes,
+    notesError,
+    acting,
     newNote,
     showResolveDialog,
     resolveForm,
@@ -230,11 +327,13 @@ export function useAdminReports() {
     escalate,
     reopen,
     hideContent,
+    unhideContent,
     restoreContent,
     statusSeverity,
     statusFilter,
     statusOptions,
     onStatusFilterChange,
+    applyStatusQuery,
     onPage,
   }
 }

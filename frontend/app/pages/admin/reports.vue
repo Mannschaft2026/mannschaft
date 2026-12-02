@@ -1,6 +1,9 @@
 <script setup lang="ts">
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+// `?status=` を絞り込みの初期値にする（旧 /admin/moderation からの転送は status=PENDING）。不正値は全件。
+const route = useRoute()
+
 const {
   reports,
   stats,
@@ -10,6 +13,8 @@ const {
   selectedReport,
   showDetailDialog,
   notes,
+  notesError,
+  acting,
   newNote,
   showResolveDialog,
   resolveForm,
@@ -24,14 +29,22 @@ const {
   escalate,
   reopen,
   hideContent,
+  unhideContent,
   restoreContent,
   statusSeverity,
   statusFilter,
   statusOptions,
   onStatusFilterChange,
   onPage,
+  applyStatusQuery,
   resolve,
-} = useAdminReports()
+} = useAdminReports({ initialStatus: route.query.status })
+
+// 同一ページ内でクエリだけが変わった場合（例: 転送後の再訪）も絞り込みへ反映する。
+watch(
+  () => route.query.status,
+  (v) => applyStatusQuery(v),
+)
 const { formatDateTime } = useDatetime()
 </script>
 
@@ -84,7 +97,7 @@ const { formatDateTime } = useDatetime()
       <Column field="reason" :header="$t('admin_report.table.reason')" />
       <Column :header="$t('admin_report.table.reported_at')" style="width: 140px">
         <template #body="{ data }">
-          <span class="text-sm">{{ formatDateTime(data.createdAt) }}</span>
+          <span class="text-sm">{{ data.createdAt ? formatDateTime(data.createdAt) : '-' }}</span>
         </template>
       </Column>
       <Column :header="$t('admin_report.table.actions')" style="width: 300px">
@@ -94,6 +107,7 @@ const { formatDateTime } = useDatetime()
               v-if="data.status === 'PENDING'"
               :label="$t('admin_report.actions.review')"
               size="small"
+              :disabled="acting"
               @click="review(data.id)"
             />
             <Button
@@ -108,6 +122,7 @@ const { formatDateTime } = useDatetime()
               :label="$t('admin_report.actions.dismiss')"
               size="small"
               severity="secondary"
+              :disabled="acting"
               @click="dismiss(data.id)"
             />
             <Button
@@ -122,6 +137,7 @@ const { formatDateTime } = useDatetime()
               :label="$t('admin_report.actions.reopen')"
               size="small"
               severity="info"
+              :disabled="acting"
               @click="reopen(data.id)"
             />
             <Button icon="pi pi-eye" size="small" severity="info" text @click="openDetail(data)" />
@@ -135,9 +151,12 @@ const { formatDateTime } = useDatetime()
       v-model:new-note="newNote"
       :report="selectedReport"
       :notes="notes"
+      :notes-error="notesError"
+      :busy="acting"
       :status-severity="statusSeverity"
       @add-note="addNote"
       @hide-content="hideContent"
+      @unhide-content="unhideContent"
       @restore-content="restoreContent"
     />
 

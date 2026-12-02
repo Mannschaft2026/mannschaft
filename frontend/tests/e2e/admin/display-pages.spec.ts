@@ -77,21 +77,35 @@ test.describe('ADMIN-009〜017: 管理画面表示確認', () => {
     })
   })
 
-  test('ADMIN-014: 通報・モデレーションページが表示される', async ({ page }) => {
-    await page.route('**/api/v1/admin/moderation/reports**', async (route) => {
+  test('ADMIN-014: 旧 /admin/moderation は未対応で絞った /admin/reports へ転送される', async ({ page }) => {
+    // 通報画面は /admin/reports に一本化（CMP-260924-0011）。
+    let listQuery: string | null = null
+    await page.route('**/api/v1/system-admin/reports?**', async (route) => {
+      listQuery = new URL(route.request().url()).search
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
+        body: JSON.stringify({ data: [], meta: { total: 0 } }),
+      })
+    })
+    await page.route('**/api/v1/admin/reports/stats**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: { pendingCount: 0, reviewingCount: 0, escalatedCount: 0, resolvedCount: 0, dismissedCount: 0, totalCount: 0 },
+        }),
       })
     })
 
     await page.goto('/admin/moderation')
     await waitForHydration(page)
 
-    await expect(page.getByRole('heading', { name: '通報・モデレーション' })).toBeVisible({
+    await expect(page).toHaveURL(/\/admin\/reports\?status=PENDING$/, { timeout: 10_000 })
+    await expect(page.getByRole('heading', { name: 'レポート管理' })).toBeVisible({
       timeout: 10_000,
     })
+    expect(listQuery).toContain('status=PENDING')
   })
 
   test('ADMIN-015: 監査ログページが表示される', async ({ page }) => {

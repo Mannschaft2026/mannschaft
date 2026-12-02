@@ -166,6 +166,12 @@ export function useAdminReportApi() {
     return api(`/api/v1/admin/reports/${reportId}/resolve`, { method: 'PATCH', body })
   }
 
+  /** 対応中（非 RESOLVED）の一時非表示を解除する。AdminViolationController#unhideContent。 */
+  async function unhideContent(reportId: number) {
+    return api(`/api/v1/admin/reports/${reportId}/unhide-content`, { method: 'PATCH' })
+  }
+
+  /** 解決済み（RESOLVED）の通報を再オープンして復元する。非 RESOLVED では BE が拒否する。 */
   async function restoreContent(reportId: number) {
     return api(`/api/v1/admin/reports/${reportId}/restore-content`, { method: 'PATCH' })
   }
@@ -238,6 +244,7 @@ export function useAdminReportApi() {
     reopenReport,
     resolveReport,
     restoreContent,
+    unhideContent,
     startReview,
     getReports,
     getReportNotes,

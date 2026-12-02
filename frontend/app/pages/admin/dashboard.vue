@@ -93,7 +93,7 @@ onMounted(loadData)
             </div>
           </TabPanel>
           <TabPanel value="2">
-            <NuxtLink to="/admin/moderation">
+            <NuxtLink to="/admin/reports">
               <Button label="通報・モデレーション管理へ" icon="pi pi-external-link" />
             </NuxtLink>
           </TabPanel>
