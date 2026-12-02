@@ -209,6 +209,12 @@ function ymdToUtcDate(ymd: string | null | undefined): Date | null {
   return d.getUTCFullYear() === y && d.getUTCMonth() === mo - 1 && d.getUTCDate() === day ? d : null
 }
 
+/** LocalDate をロケールの数値日付へ整形する。端末・プロフィールTZには投影しない。 */
+export function formatNumericLocalDate(ymd: string | null | undefined, locale: string): string {
+  const date = ymdToUtcDate(ymd)
+  return date ? formatInstantDate(date, locale, 'UTC') : ''
+}
+
 const CALENDAR_DAY_OPTS: Intl.DateTimeFormatOptions = {
   month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC',
 }

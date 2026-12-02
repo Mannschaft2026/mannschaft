@@ -7,6 +7,7 @@ import ShiftDetailEdit from '~/pages/shift/[id]/edit.vue'
 import ShiftDetailRequests from '~/pages/shift/[id]/requests.vue'
 import ShiftDetailWorkConstraints from '~/pages/shift/[id]/work-constraints.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
+import { useAuthStore } from '~/stores/useAuthStore'
 
 /**
  * CMP-261010-1432 FE-a: /shift/{id} 系4ページの AC。
@@ -116,6 +117,26 @@ beforeEach(() => {
   mocks.listConstraints.mockResolvedValue([])
   mocks.getTeamDefault.mockResolvedValue(null)
   mocks.getAllMembers.mockResolvedValue({ data: [] })
+})
+
+it('詳細ではプロフィールTZにかかわらず月末をまたぐ期間と各行が揃う', async () => {
+  mocks.getSchedule.mockResolvedValue({
+    ...schedule,
+    period: { startDate: '2026-09-30', endDate: '2026-10-02', requestDeadline: null },
+  })
+  const wrapper = await mountPage(ShiftDetailIndex)
+  try {
+    useAuthStore().user = {
+      id: 1, email: 'test@example.com', fullName: 'Test User', profileImageUrl: null, timezone: 'America/Los_Angeles',
+    }
+    await nextTick()
+    expect(wrapper.text()).toContain('09/30/2026 〜 10/02/2026')
+    const rows = wrapper.get('[data-testid="shift-overview-calendar"]').findAll('tbody tr')
+    expect(rows.map(row => row.get('td span').text())).toEqual(['9/30', '10/1', '10/2'])
+  } finally {
+    useAuthStore().user = null
+    wrapper.unmount()
+  }
 })
 
 describe.each(PAGES)('/shift/{id} %s の取得失敗（AC-E1〜E3）', (_name, component, secondary) => {
