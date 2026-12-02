@@ -162,8 +162,22 @@ async function processNext() {
     }
   } catch (error) {
     replaceRunStatus(key, 'FAILED')
+    // PAYMENT_001（受益者非適格・項目不在）はその項目固有の拒否。一括全体は止めず、
+    // その項目だけ失敗（対象外）として残りの項目を続行する。
+    if (errorCodeOf(error) === 'PAYMENT_001') {
+      paymentError.value = t('payment.guardianBulkPayment.itemUnavailable')
+      pendingQueue.value = pendingQueue.value.filter(due => makeKey(due.beneficiaryUserId, due.paymentItemId) !== key)
+      persistBatch()
+      await processNext()
+      return
+    }
+    // それ以外（MEMBERSHIP_BILLING_001 権原なしを含む）は従来どおり一括を停止する。
     await stopRun(mapCheckoutError(error))
   }
+}
+
+function errorCodeOf(error: unknown): string | undefined {
+  return (error as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
 }
 
 /**
@@ -173,7 +187,7 @@ async function processNext() {
  * 上記以外は従来どおり、Error ならそのメッセージ、それ以外は汎用文言を出す（握りつぶさない）。
  */
 function mapCheckoutError(error: unknown): string {
-  const code = (error as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
+  const code = errorCodeOf(error)
   if (code === 'PAYMENT_001') return t('payment.guardianBulkPayment.itemUnavailable')
   if (code === 'MEMBERSHIP_BILLING_001') return t('payment.guardianBulkPayment.payerNotAuthorized')
   return error instanceof Error ? error.message : t('payment.guardianBulkPayment.paymentError')

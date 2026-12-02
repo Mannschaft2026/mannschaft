@@ -61,12 +61,16 @@ const termEndsOnFormatted = computed<string | null>(() => {
 /** 項目取得中フラグ。取得が終わるまで受益者選択・子一覧取得を始めない。 */
 const itemLoading = ref(false)
 /**
- * 加入フローを止めるか（項目を取得できない＝加入対象外）。
- * 項目の取得可否は加入資格と一致する（BE は受益者スコープ所属を fail-closed で検証し、
- * 非適格・不在はどちらも 404 PAYMENT_001 で応答する。保護者が所属の子のために開く場合は取得できる）。
- * そのため取得に失敗したら手順・カード欄を描画せず、フローを停止する。
+ * 加入フローを止めるか（項目を取得できない）。
+ * BE は受益者スコープ所属を fail-closed で検証し、非適格・不在はどちらも 404 PAYMENT_001 で応答する
+ * （保護者が所属の子のために開く場合は取得できる）。したがって GET が 404/403 なら加入対象外として停止する。
+ * ただし GET 可否と購入可否は完全には一致しない: BE の GET は SYSTEM_ADMIN・スコープ ADMIN も通すが、
+ * 非所属の管理者は購入時に 404 になる。その場合は subscribe 応答の PAYMENT_001 を
+ * itemUnavailable で表示する（mapSubscribeError）。
  */
 const itemBlocked = ref(false)
+/** 停止理由が一時失敗（5xx・通信断）で、再試行すれば進める可能性があるか。 */
+const itemRetryable = ref(false)
 
 /** ofetch 由来のエラーから HTTP ステータスを取り出す。 */
 function errorStatus(err: unknown): number | undefined {
@@ -101,6 +105,7 @@ async function loadPaymentItem(): Promise<boolean> {
     } else {
       console.warn('[subscribe] 支払い項目の取得に失敗したため加入フローを停止', { itemId: itemId.value, status, err })
       pageError.value = t('payment.membership.subscribe.genericError')
+      itemRetryable.value = true
     }
     return false
   } finally {
@@ -384,7 +389,8 @@ async function handleRedirectReturn() {
   }
 }
 
-onMounted(async () => {
+/** 初期化（項目取得 → 3DS 復帰 or 子一覧取得）。再試行ボタンからも呼ぶ。 */
+async function initialize() {
   if (itemId.value === null) {
     pageError.value = t('payment.membership.subscribe.invalidItem')
     return
@@ -397,7 +403,17 @@ onMounted(async () => {
     return
   }
   await loadSwitchableChildren()
-})
+}
+
+/** 一時失敗（5xx・通信断）後の再試行。項目取得からやり直す（3DS 復帰クエリは未除去のため復帰も続行できる）。 */
+async function retryInitialize() {
+  itemBlocked.value = false
+  itemRetryable.value = false
+  pageError.value = null
+  await initialize()
+}
+
+onMounted(initialize)
 </script>
 
 <template>
@@ -436,10 +452,17 @@ onMounted(async () => {
     </Message>
 
     <!-- 加入対象外（項目を取得できない）のときは所属団体へ戻る導線のみ出す -->
-    <div v-if="itemBlocked" class="flex justify-start">
+    <div v-if="itemBlocked" class="flex flex-wrap justify-start gap-2">
+      <Button
+        v-if="itemRetryable"
+        :label="$t('payment.membership.subscribe.retry')"
+        icon="pi pi-refresh"
+        data-testid="subscribe-retry"
+        @click="retryInitialize"
+      />
       <NuxtLink to="/dashboard" data-testid="subscribe-back-link">
         <Button
-          :label="$t('payment.membership.subscribe.backToScope')"
+          :label="$t('payment.membership.subscribe.backToDashboard')"
           icon="pi pi-arrow-left"
           severity="secondary"
           outlined
