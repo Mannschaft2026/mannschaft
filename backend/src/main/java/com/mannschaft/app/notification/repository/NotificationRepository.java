@@ -76,6 +76,27 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             @Param("notificationTypes") Collection<String> notificationTypes);
 
     /**
+     * 全ユーザー分の、指定ソース（種別・ID）かつ指定の通知種別の未読通知を既読にする（CMP-261002-1602 マスター裁定）。
+     *
+     * <p>確認通知が取り消し（CANCELLED）・期限切れ（EXPIRED）になったとき、配信・リマインドで全受信者に作られた
+     * 通知の行をまとめて既読にし、もう確認できない通知のカードがインボックスに未読のまま残らないようにする。
+     * 既読の行は触らない（read_at を保つ）。</p>
+     *
+     * <p>{@code idx_notifications_source (source_type, source_id)} で 1 つの確認通知の行だけに絞った 1 文で足りる
+     * （行数は受信者数 × 受信者向け種別の数で頭打ち。チャンクに分けても同じトランザクションの中ではロック量は減らない）。</p>
+     *
+     * @return 既読にした件数
+     */
+    @Modifying
+    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP"
+            + " WHERE n.sourceType = :sourceType AND n.sourceId = :sourceId"
+            + " AND n.notificationType IN :notificationTypes AND n.isRead = false")
+    int markAsReadBySource(
+            @Param("sourceType") String sourceType,
+            @Param("sourceId") Long sourceId,
+            @Param("notificationTypes") Collection<String> notificationTypes);
+
+    /**
      * 全ユーザーの未読通知件数を取得する（管理者統計用）。
      */
     long countByIsReadFalse();

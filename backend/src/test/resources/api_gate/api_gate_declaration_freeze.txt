@@ -595,9 +595,9 @@ HTTP|com.mannschaft.app.school.controller.AttendanceRequirementEvaluationControl
 HTTP|com.mannschaft.app.school.controller.AttendanceStatisticsController|3|3
 HTTP|com.mannschaft.app.school.controller.AttendanceSummaryController|3|3
 HTTP|com.mannschaft.app.school.controller.ClassHomeroomController|3|3
-HTTP|com.mannschaft.app.school.controller.DailyAttendanceController|4|4
+HTTP|com.mannschaft.app.school.controller.DailyAttendanceController|5|5
 HTTP|com.mannschaft.app.school.controller.FamilyAttendanceNoticeController|5|5
-HTTP|com.mannschaft.app.school.controller.PeriodAttendanceController|5|5
+HTTP|com.mannschaft.app.school.controller.PeriodAttendanceController|6|6
 HTTP|com.mannschaft.app.school.controller.TransitionAlertController|2|2
 HTTP|com.mannschaft.app.scopefolder.controller.MyScopeFolderController|10|10
 HTTP|com.mannschaft.app.seal.controller.SealAdminController|2|2
