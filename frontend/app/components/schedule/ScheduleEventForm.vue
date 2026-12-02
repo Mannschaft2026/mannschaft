@@ -274,6 +274,8 @@ function buildScheduleDateTime(date: Date | null, time: string): string | null {
   return buildOffsetDateTimeStr(wallClock)
 }
 
+const ISO_OFFSET_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i
+
 /**
  * ISO 8601 文字列を「ユーザー設定 TZ における壁時計」として解釈し、
  * ピッカーが扱う Date（壁時計値をそのまま持つ Date）を組み立てる（F03.19 §6.6.5・R16）。
@@ -282,17 +284,43 @@ function buildScheduleDateTime(date: Date | null, time: string): string | null {
  * 異なると時刻がずれる（端末 UTC・ユーザー Asia/Tokyo で 9:00 が 18:00 になる）。
  * 端末 TZ（`Intl.DateTimeFormat().resolvedOptions().timeZone`）は参照しない。
  */
-function toUserZonedParts(iso: string): { date: Date; time: string } | null {
+function toUserZonedParts(iso: string): { date: Date; time: string; zoned: dayjs.Dayjs } | null {
   const parsed = dayjs(iso)
   if (!parsed.isValid()) return null
   // オフセット無しの旧API値はユーザーTZの壁時計。端末TZで解釈してから変換しない。
-  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso)
+  const hasOffset = ISO_OFFSET_SUFFIX.test(iso)
   const z = hasOffset ? parsed.tz(userTimezone.value) : parseWallClockInTz(iso, userTimezone.value)
   const date = new Date(z.year(), z.month(), z.date(), z.hour(), z.minute(), z.second(), z.millisecond())
   return {
     date,
     time: savedTimeString(date),
+    zoned: z,
   }
+}
+
+// 既存の日時を編集しない場合は、DSTの重複時刻でもAPIが返した瞬間を保持する。
+const restoredScheduledTimes = new WeakMap<Date, { wallClockStamp: number; instant: string }>()
+
+function restoreScheduledDateTime(value: unknown): Date | null {
+  if (typeof value !== 'string') return null
+  const restored = toUserZonedParts(value)
+  if (!restored) return null
+  const { date, zoned } = restored
+  const instant = ISO_OFFSET_SUFFIX.test(value)
+    ? value
+    : zoned.format(zoned.millisecond() ? 'YYYY-MM-DDTHH:mm:ss.SSSZ' : undefined)
+  restoredScheduledTimes.set(date, { wallClockStamp: date.getTime(), instant })
+  return date
+}
+
+function buildScheduledDateTime(date: Date | null): string | null {
+  if (!date) return null
+  const restored = restoredScheduledTimes.get(date)
+  return restored?.wallClockStamp === date.getTime() ? restored.instant : buildOffsetDateTimeStr(date)
+}
+
+function isFutureScheduledDateTime(date: Date, now: number): boolean {
+  return Date.parse(buildScheduledDateTime(date) ?? '') > now
 }
 
 /**
@@ -363,7 +391,7 @@ function reminderResponseToFormEntry(r: Record<string, unknown>): ReminderFormEn
       kind: 'ABSOLUTE',
       relativeValue: 30,
       relativeUnit: 'MINUTES',
-      absoluteAt: r.remindAt ? new Date(r.remindAt as string) : null,
+      absoluteAt: restoreScheduledDateTime(r.remindAt),
     }
   }
   // RELATIVE: remindBeforeMinutes → 値と単位に逆算
@@ -398,7 +426,7 @@ function relativeReminderToMinutes(value: number, unit: 'MINUTES' | 'HOURS' | 'D
 function buildSharedReminders(): Array<Record<string, unknown>> {
   return form.value.reminders.map((r) => {
     if (r.kind === 'ABSOLUTE') {
-      return { reminderKind: 'ABSOLUTE', remindAt: buildOffsetDateTimeStr(r.absoluteAt) }
+      return { reminderKind: 'ABSOLUTE', remindAt: buildScheduledDateTime(r.absoluteAt) }
     }
     return {
       reminderKind: 'RELATIVE',
@@ -415,7 +443,7 @@ function validateScheduledInputs(): string | null {
   for (const r of form.value.reminders) {
     if (r.kind === 'ABSOLUTE') {
       if (!r.absoluteAt) return t('schedule.reminder.error_absolute_required')
-      if (r.absoluteAt.getTime() <= now) return t('schedule.reminder.error_past')
+      if (!isFutureScheduledDateTime(r.absoluteAt, now)) return t('schedule.reminder.error_past')
     }
   }
   // 共有スコープのみ予約アンケート・予約出欠を検証
@@ -424,7 +452,7 @@ function validateScheduledInputs(): string | null {
       if (!form.value.scheduledSurvey.scheduledAt) {
         return t('schedule.scheduled_survey.error_scheduled_at_required')
       }
-      if (form.value.scheduledSurvey.scheduledAt.getTime() <= now) {
+      if (!isFutureScheduledDateTime(form.value.scheduledSurvey.scheduledAt, now)) {
         return t('schedule.scheduled_survey.error_past')
       }
     }
@@ -432,7 +460,7 @@ function validateScheduledInputs(): string | null {
       if (!form.value.scheduledAttendance.scheduledAt) {
         return t('schedule.scheduled_attendance.error_scheduled_at_required')
       }
-      if (form.value.scheduledAttendance.scheduledAt.getTime() <= now) {
+      if (!isFutureScheduledDateTime(form.value.scheduledAttendance.scheduledAt, now)) {
         return t('schedule.scheduled_attendance.error_past')
       }
     }
@@ -533,7 +561,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     // 絶対リマインダーは OffsetDateTime 形式（TZオフセット付き）で送信する
     const absolute = form.value.reminders
       .filter(r => r.kind === 'ABSOLUTE')
-      .map(r => buildOffsetDateTimeStr(r.absoluteAt))
+      .map(r => buildScheduledDateTime(r.absoluteAt))
       .filter((s): s is string => s !== null)
     body.reminders = relativeMinutes
     if (absolute.length > 0) body.absoluteReminders = absolute
@@ -548,7 +576,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
       const s = form.value.scheduledSurvey
       body.scheduledSurveys = [
         {
-          scheduledAt: buildOffsetDateTimeStr(s.scheduledAt),
+          scheduledAt: buildScheduledDateTime(s.scheduledAt),
           survey: {
             title: s.title.trim() || undefined,
             isAnonymous: s.isAnonymous,
@@ -571,7 +599,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     if (form.value.scheduledAttendance.enabled) {
       const a = form.value.scheduledAttendance
       body.scheduledAttendance = {
-        scheduledAt: buildOffsetDateTimeStr(a.scheduledAt),
+        scheduledAt: buildScheduledDateTime(a.scheduledAt),
         attendanceDeadline: buildOffsetDateTimeStr(a.attendanceDeadline) ?? undefined,
         commentOption: a.commentOption,
         minResponseRole: a.minResponseRole.trim() || undefined,
@@ -808,13 +836,13 @@ watch(
               form.value.scheduledSurvey = {
                 ...form.value.scheduledSurvey,
                 enabled: true,
-                scheduledAt: task.scheduledAt ? new Date(task.scheduledAt as string) : null,
+                scheduledAt: restoreScheduledDateTime(task.scheduledAt),
               }
             } else if (task.taskType === 'ATTENDANCE') {
               form.value.scheduledAttendance = {
                 ...form.value.scheduledAttendance,
                 enabled: true,
-                scheduledAt: task.scheduledAt ? new Date(task.scheduledAt as string) : null,
+                scheduledAt: restoreScheduledDateTime(task.scheduledAt),
               }
             }
           }

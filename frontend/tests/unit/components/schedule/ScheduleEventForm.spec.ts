@@ -173,6 +173,107 @@ describe('CMP-260910-1557 統合予定の日付の手入力', () => {
     return { wrapper, form, fields, save: wrapper.get('[data-testid="schedule-submit"]') }
   }
 
+  it.each([[3, '絶対リマインダー'], [4, 'アンケート'], [5, '出欠']] as const)(
+    '%s: %s の過去判定はプロフィールTZで送る瞬間を使う',
+    async (index) => {
+      const { wrapper, fields, save } = await openDateFields()
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-09-01T17:45:00Z'))
+      try {
+        const input = fields[index]!.get('input')
+        // JST の 18:00 は、UTC の現在 17:45 より前。
+        await input.setValue('2099/09/01 18:00')
+        await save.trigger('click')
+        expect(scheduleApiMock.createSchedule).not.toHaveBeenCalled()
+        await input.setValue('2099/09/02 18:00')
+        await save.trigger('click')
+        expect(scheduleApiMock.createSchedule).toHaveBeenCalledOnce()
+      } finally {
+        now.mockRestore()
+        wrapper.unmount()
+      }
+    },
+  )
+
+  it('共有予定の予約と絶対リマインダーは表示と同期プレビューで元の瞬間を保つ', async () => {
+    scheduleApiMock.getSchedule.mockReset().mockResolvedValue({
+      data: {
+        content: { title: '日時を保持する予定' },
+        reminders: [{ reminderKind: 'ABSOLUTE', remindAt: '2099-09-21T07:15:00.123456Z' }],
+        scheduledTasks: [
+          { taskType: 'SURVEY', status: 'PENDING', scheduledAt: '2099-09-21T08:30:00Z' },
+          { taskType: 'ATTENDANCE', status: 'PENDING', scheduledAt: '2099-09-21T18:30:00+09:00' },
+        ],
+      },
+    })
+    scheduleApiMock.updateSchedule.mockReset().mockResolvedValue({ data: {} })
+    previewApiMock.mockReset().mockResolvedValue({ data: { expectedScheduleState, activities: [] } })
+    const wrapper = await mountSuspended(ScheduleEventForm, {
+      props: { visible: true, scopeType: 'team', scopeId: 's1', scheduleId: 42 },
+      global: { stubs: { Dialog: DialogStub, ScheduleTargetPicker: true, Select: true } },
+    })
+    try {
+      await flushPromises()
+      const timed = wrapper.findAllComponents(DatePicker).filter(field => field.props('showTime'))
+      expect(timed.map(field => field.get('input').element.value)).toEqual([
+        '2099/09/21 16:15', '2099/09/21 17:30', '2099/09/21 18:30', '',
+      ])
+      await timed[3]!.get('input').setValue('2099/09/21 22:45')
+      await wrapper.get('[data-testid="schedule-submit"]').trigger('click')
+      await flushPromises()
+      const saved = {
+        reminders: [{ reminderKind: 'ABSOLUTE', remindAt: '2099-09-21T07:15:00.123456Z' }],
+        scheduledSurveys: [expect.objectContaining({ scheduledAt: '2099-09-21T08:30:00Z' })],
+        scheduledAttendance: expect.objectContaining({
+          scheduledAt: '2099-09-21T18:30:00+09:00',
+          attendanceDeadline: '2099-09-21T22:45:00+09:00',
+        }),
+      }
+      expect(previewApiMock.mock.calls[0]![1].body.scheduleUpdate).toMatchObject(saved)
+      expect(scheduleApiMock.updateSchedule).toHaveBeenCalledExactlyOnceWith(
+        'team', 's1', 42, expect.objectContaining(saved), undefined,
+      )
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([false, true])('DST重複時刻の絶対リマインダーを保存する（時刻を編集: %s）', async (edited) => {
+    scheduleApiMock.getMyScheduleDetail.mockReset().mockResolvedValue({
+      data: {
+        content: { title: 'DST境界の予定' },
+        detailedReminders: [{ reminderKind: 'ABSOLUTE', remindAt: '2099-11-01T01:30:00-05:00' }],
+      },
+    })
+    scheduleApiMock.updatePersonalSchedule.mockReset().mockResolvedValue({ data: {} })
+    const wrapper = await mountSuspended(ScheduleEventForm, {
+      props: { visible: false, scopeType: 'team', scopeId: '', isPersonal: true, scheduleId: 42 },
+      global: { stubs: { Dialog: DialogStub, Select: true } },
+    })
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-11-01T06:00:00Z'))
+    try {
+      useAuthStore().user = {
+        id: 1, email: 'user@example.com', fullName: 'Test User', profileImageUrl: null, timezone: 'America/New_York',
+      }
+      await wrapper.setProps({ visible: true })
+      await flushPromises()
+      const reminder = wrapper.findAllComponents(DatePicker).find(field => field.props('showTime'))
+      const input = reminder!.get('input')
+      expect(input.element.value).toBe('2099/11/01 01:30')
+      if (edited) await input.setValue('2099/11/01 02:30')
+      await wrapper.get('[data-testid="schedule-submit"]').trigger('click')
+      await flushPromises()
+      expect(scheduleApiMock.updatePersonalSchedule).toHaveBeenCalledExactlyOnceWith(
+        42, expect.objectContaining({
+          absoluteReminders: [edited ? '2099-11-01T02:30:00-05:00' : '2099-11-01T01:30:00-05:00'],
+        }),
+      )
+    } finally {
+      now.mockRestore()
+      useAuthStore().user = null
+      wrapper.unmount()
+    }
+  })
+
   it('繰り返し終了日は端末とプロフィールTZが異なっても指定日で保存する', async () => {
     const { wrapper, save } = await openDateFields()
     try {
