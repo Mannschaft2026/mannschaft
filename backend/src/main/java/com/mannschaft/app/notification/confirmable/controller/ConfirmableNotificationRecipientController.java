@@ -62,6 +62,26 @@ public class ConfirmableNotificationRecipientController {
     }
 
     /**
+     * CMP-261002-1602: ログインユーザーが自分宛ての確認通知 1 件を読む。
+     *
+     * <p><b>認可（{@link AuthorizedInService} 付与の根拠）</b>: 対象ユーザーはリクエストから受け取らず、
+     * サーバ側で確定した {@link SecurityUtils#getCurrentUserId()} を
+     * {@code ConfirmableNotificationQueryService#getForRecipient} に渡し、受信者の行（user 一致・未除外）で
+     * 認可する。受信者でない人・除外・不在 ID は同じ 404。未ログインは 401。</p>
+     *
+     * <p><b>試練</b>: 本体（QueryService）は未実装。</p>
+     */
+    @GetMapping("/{notificationId}")
+    @Operation(summary = "自分宛ての確認通知を1件取得")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @AuthorizedInService
+    public ResponseEntity<ApiResponse<com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse>>
+            getMine(@PathVariable Long notificationId) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.of(notificationService.getForRecipient(notificationId, currentUserId)));
+    }
+
+    /**
      * ログインユーザーが自分宛ての確認通知を確認済みにする。
      *
      * <p>スコープ別 URL を持たない個人・プラットフォーム通知でも利用できる自己スコープ EP。

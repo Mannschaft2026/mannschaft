@@ -336,4 +336,70 @@ public class ConfirmableNotificationQueryService {
     public List<ConfirmableNotificationRecipientEntity> listPending(Long userId) {
         return recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNull(userId);
     }
+
+    // -------------------------------------------------------------------------
+    // CMP-261002-1602: 受信者本人の 1 件取得・要対応の未確認集計（試練 / red 先行のスタブ）
+    // -------------------------------------------------------------------------
+
+    /**
+     * 受信者本人が 1 件の確認通知を読む（{@code GET /api/v1/me/confirmable-notifications/{id}}）。
+     *
+     * <p>受信者の行（user 一致・{@code excluded_at IS NULL}）で認可する。受信者でない人・除外・不在 ID は
+     * すべて同じ 404 {@code CONFIRMABLE_NOTIFICATION_NOT_FOUND}。CANCELLED / EXPIRED は 200 で返す。</p>
+     *
+     * <p><b>試練</b>: 未実装。</p>
+     */
+    public com.mannschaft.app.notification.confirmable.dto.MyConfirmableNotificationResponse getForRecipient(
+            Long notificationId, Long userId) {
+        throw new UnsupportedOperationException(
+                "未実装: ConfirmableNotificationQueryService.getForRecipient（CMP-261002-1602 試練）");
+    }
+
+    /**
+     * 個人横断「要対応」の候補投影: 指定スコープ群のうち、本人に ACTIVE・未確認・未除外の確認通知がある
+     * スコープ ID を返す（候補の絞り込み専用。最終取得の認可を代替しない）。
+     *
+     * <p><b>試練</b>: 未実装。</p>
+     *
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeIds  候補スコープ ID
+     * @param userId    本人
+     * @return 該当スコープ ID
+     */
+    public List<Long> findUnconfirmedScopeIds(String scopeType, List<Long> scopeIds, Long userId) {
+        throw new UnsupportedOperationException(
+                "未実装: ConfirmableNotificationQueryService.findUnconfirmedScopeIds（CMP-261002-1602 試練）");
+    }
+
+    /**
+     * スコープ内で本人に宛てた ACTIVE・未確認・未除外の確認通知を、件数（COUNT）と直近 {@code limit} 件
+     * （締切の近い順・締切なしは最後）の投影で返す。
+     *
+     * <p><b>試練</b>: 未実装。</p>
+     */
+    public UnconfirmedConfirmables getUnconfirmedForUserInScope(
+            String scopeType, Long scopeId, Long userId, int limit) {
+        throw new UnsupportedOperationException(
+                "未実装: ConfirmableNotificationQueryService.getUnconfirmedForUserInScope（CMP-261002-1602 試練）");
+    }
+
+    /**
+     * 未確認の確認通知の集計結果（件数 + 直近アイテム）。
+     *
+     * @param unconfirmedCount 未確認の総件数
+     * @param items            直近アイテム（limit 件まで）
+     */
+    public record UnconfirmedConfirmables(long unconfirmedCount, List<UnconfirmedConfirmableItem> items) {
+    }
+
+    /**
+     * 未確認の確認通知 1 件の投影。
+     */
+    public record UnconfirmedConfirmableItem(
+            Long id,
+            String title,
+            com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority priority,
+            java.time.OffsetDateTime deadlineAt,
+            java.time.OffsetDateTime createdAt) {
+    }
 }

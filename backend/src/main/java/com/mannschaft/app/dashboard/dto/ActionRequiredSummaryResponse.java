@@ -31,6 +31,13 @@ public record ActionRequiredSummaryResponse(
         /** 出席確認（未回答）区分。 */
         @JsonProperty("attendance") AttendanceSection attendance,
 
+        /**
+         * 確認通知（未確認）区分（CMP-261002-1602）。
+         *
+         * <p><b>試練</b>: DTO の形だけ先に置く。ファサードの集計は未実装。</p>
+         */
+        @JsonProperty("confirmable") ConfirmableSection confirmable,
+
         /** 3 区分の未対応合計（タグバッジにも反映）。 */
         @JsonProperty("total_action_count") long totalActionCount
 ) {
@@ -62,6 +69,29 @@ public record ActionRequiredSummaryResponse(
     public record AttendanceSection(
             @JsonProperty("unanswered_count") long unansweredCount,
             @JsonProperty("items") List<AttendanceItem> items
+    ) {
+    }
+
+    /**
+     * 確認通知区分（CMP-261002-1602）。
+     */
+    @Builder
+    public record ConfirmableSection(
+            @JsonProperty("unconfirmed_count") long unconfirmedCount,
+            @JsonProperty("items") List<ConfirmableItem> items
+    ) {
+    }
+
+    /**
+     * 確認通知の未確認アイテム（締切の近い順・締切なしは最後・最大 3 件）。
+     */
+    @Builder
+    public record ConfirmableItem(
+            @JsonProperty("id") Long id,
+            @JsonProperty("title") String title,
+            @JsonProperty("priority") String priority,
+            @JsonProperty("deadline_at") java.time.OffsetDateTime deadlineAt,
+            @JsonProperty("created_at") java.time.OffsetDateTime createdAt
     ) {
     }
 
