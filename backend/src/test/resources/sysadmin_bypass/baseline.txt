@@ -150,6 +150,7 @@ com/mannschaft/app/publicview/service/SupporterNameDisclosureService.java	isSyst
 com/mannschaft/app/publicview/visibility/IdentityVisibilityResolver.java	SYSTEM_ADMIN(bare) @ resolveIdentityForViewer	1
 com/mannschaft/app/publicview/visibility/ViewerStatus.java	SYSTEM_ADMIN(bare) @ -	1
 com/mannschaft/app/ranch/service/RanchAdminAdmission.java	checkSystemAdmin( @ checked	1
+com/mannschaft/app/recruitment/event/RecruitmentNoShowWaiverNotificationListener.java	getSystemAdminUserIds( @ sendRepeatAlert	1
 com/mannschaft/app/recruitment/repository/RecruitmentCancellationRecordRepository.java	findChunkForSystemAdmin( @ -	1
 com/mannschaft/app/recruitment/service/RecruitmentCancellationFeeWaiveService.java	"SYSTEM_ADMIN" @ waive	1
 com/mannschaft/app/recruitment/service/RecruitmentCancellationRecordQueryService.java	findChunkForSystemAdmin( @ list	1
@@ -160,6 +161,9 @@ com/mannschaft/app/recruitment/service/RecruitmentListingFacade.java	isSystemAdm
 com/mannschaft/app/recruitment/service/RecruitmentListingFacade.java	isSystemAdmin( @ requireTemplateAdmin	1
 com/mannschaft/app/recruitment/service/RecruitmentMoneyFacade.java	isSystemAdmin( @ requireScopeAdmin	1
 com/mannschaft/app/recruitment/service/RecruitmentMoneyFacade.java	isSystemAdmin( @ waive	1
+com/mannschaft/app/recruitment/service/RecruitmentNoShowWaiverDetailFacade.java	checkSystemAdmin( @ forSystem	1
+com/mannschaft/app/recruitment/service/RecruitmentNoShowWaiverFacade.java	isSystemAdmin( @ authorizeScope	1
+com/mannschaft/app/recruitment/visibility/RecruitmentNoShowWaiverRepeatAlertVisibilityResolver.java	isSystemAdmin( @ isEligibleViewer	1
 com/mannschaft/app/repairplan/controller/RepairPlanQuoteKanbanController.java	isSystemAdmin( @ checkReadAccess	1
 com/mannschaft/app/repairplan/service/RepairPlanQuoteKanbanService.java	isSystemAdmin( @ resolveIsAdmin	1
 com/mannschaft/app/reservation/service/ReservationDetailFacade.java	isSystemAdmin( @ denyDetailView	1
@@ -217,6 +221,7 @@ com/mannschaft/app/shiftbudget/controller/ShiftBudgetSummaryController.java	isSy
 com/mannschaft/app/shiftbudget/service/BudgetThresholdAlertService.java	isSystemAdmin( @ requireBudgetAdmin	1
 com/mannschaft/app/shiftbudget/service/BudgetThresholdAlertService.java	isSystemAdmin( @ requireBudgetView	1
 com/mannschaft/app/shiftbudget/service/MonthlyShiftBudgetCloseService.java	isSystemAdmin( @ requireBudgetAdmin	1
+com/mannschaft/app/shiftbudget/service/ShiftBudgetAllocationService.java	isSystemAdmin( @ requireAllocationCreationAccess	1
 com/mannschaft/app/shiftbudget/service/ShiftBudgetAllocationService.java	isSystemAdmin( @ requireBudgetView	1
 com/mannschaft/app/shiftbudget/service/ShiftBudgetFailedEventService.java	isSystemAdmin( @ requireBudgetAdmin	1
 com/mannschaft/app/shiftbudget/service/ShiftBudgetFailedEventService.java	isSystemAdmin( @ requireBudgetView	1
