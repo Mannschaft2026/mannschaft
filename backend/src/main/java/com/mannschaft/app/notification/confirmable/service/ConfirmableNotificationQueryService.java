@@ -23,9 +23,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -383,6 +385,37 @@ public class ConfirmableNotificationQueryService {
                 .confirmedAt(toOffset(recipient.getConfirmedAt()))
                 .createdAt(toOffset(notification.getCreatedAt()))
                 .build();
+    }
+
+    /**
+     * CMP-261002-1602 AC1-11: 受信者本人（未除外）の行が届いた瞬間と、親のスコープを返す。
+     *
+     * <p>受信者本人向けの取得・確認の前に、tx を持たない {@code MyConfirmableNotificationReader} が
+     * 「脱退より前に届いた通知か」を判定するために使う。受信者でない・除外・不在は空（呼び出し側が 404 に畳む）。
+     * 受信者行の {@code created_at} はサーバの壁時計なので、その瞬間（{@link Instant}）で返す。</p>
+     *
+     * @param notificationId 確認通知ID（親）
+     * @param userId         サーバ側で確定したログインユーザーID
+     * @return 届いた瞬間と親のスコープ（受信者でなければ空）
+     */
+    public Optional<RecipientDelivery> findRecipientDelivery(Long notificationId, Long userId) {
+        return recipientRepository.findByConfirmableNotificationIdAndUserId(notificationId, userId)
+                .filter(r -> !r.isExcluded())
+                .map(r -> new RecipientDelivery(
+                        r.getConfirmableNotification().getScopeType(),
+                        r.getConfirmableNotification().getScopeId(),
+                        r.getCreatedAt() == null ? null
+                                : r.getCreatedAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
+    }
+
+    /**
+     * 受信者行が届いた瞬間と親のスコープ（{@link #findRecipientDelivery} の結果）。
+     *
+     * @param scopeType   親のスコープ種別
+     * @param scopeId     親のスコープID
+     * @param deliveredAt 受信者行が届いた瞬間（不明なら null）
+     */
+    public record RecipientDelivery(ScopeType scopeType, Long scopeId, Instant deliveredAt) {
     }
 
     /**

@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -205,6 +206,37 @@ class NotificationInboxAdapterTest {
                     assertThat(dto.actionUrl()).isNull();
                     assertThat(dto.canonicalRef()).isEqualTo("SURVEY:5");
                 });
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602: 送信者向けの未確認アラートは actionUrl が空でも確認画面を補わない（送信者は受信者ではない）")
+    void fetch_senderAlertIsNotFilledWithReceiverPath() {
+        NotificationEntity alert = NotificationEntity.builder()
+                .id(904L).userId(USER_ID).notificationType("CONFIRMABLE_NOTIFICATION_SENDER_ALERT")
+                .priority(NotificationPriority.HIGH).title("t").body("b")
+                .sourceType("CONFIRMABLE_NOTIFICATION").sourceId(80L).actionUrl(null)
+                .isRead(false).createdAt(LocalDateTime.now()).build();
+        given(notificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
+                eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), any(Pageable.class)))
+                .willReturn(List.of(alert));
+
+        assertThat(adapter.fetch(USER_ID, 50)).singleElement()
+                .extracting(InboxItemDto::actionUrl).isNull();
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602: 受信者向けの 5 種類は確認画面を補い、送信者アラート・不明な種別・null は補わない")
+    void resolveActionUrl_onlyRecipientTypesAreFilled() {
+        for (String type : List.of("CONFIRMABLE_NOTIFICATION", "RECRUITMENT_PENALTY_APPLIED",
+                "CONFIRMABLE_NOTIFICATION_REMINDER", "CONFIRMABLE_NOTIFICATION_REMINDER_1",
+                "CONFIRMABLE_NOTIFICATION_REMINDER_2")) {
+            assertThat(NotificationInboxAdapter.resolveActionUrl(null, "CONFIRMABLE_NOTIFICATION", 5L, type))
+                    .as(type).isEqualTo("/confirmations/5");
+        }
+        for (String type : Arrays.asList("CONFIRMABLE_NOTIFICATION_SENDER_ALERT", "GENERIC", null)) {
+            assertThat(NotificationInboxAdapter.resolveActionUrl(null, "CONFIRMABLE_NOTIFICATION", 5L, type))
+                    .as(String.valueOf(type)).isNull();
+        }
     }
 
     @Test

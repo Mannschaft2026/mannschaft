@@ -45296,7 +45296,7 @@ export interface paths {
             cookie?: never;
         };
         /** 自分宛ての確認通知を1件取得 */
-        get: operations["getMine"];
+        get: operations["getMyConfirmableNotification"];
         put?: never;
         post?: never;
         delete?: never;
@@ -174462,7 +174462,7 @@ export interface operations {
             };
         };
     };
-    getMine: {
+    getMyConfirmableNotification: {
         parameters: {
             query?: never;
             header?: never;
@@ -174475,6 +174475,15 @@ export interface operations {
         responses: {
             /** @description 取得成功 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyConfirmableNotificationResponse"];
+                };
+            };
+            /** @description 受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND） */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

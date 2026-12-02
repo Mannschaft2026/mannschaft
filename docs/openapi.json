@@ -147330,7 +147330,7 @@
           "確認通知（個人）"
         ],
         "summary": "自分宛ての確認通知を1件取得",
-        "operationId": "getMine",
+        "operationId": "getMyConfirmableNotification",
         "parameters": [
           {
             "name": "notificationId",
@@ -147345,6 +147345,16 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyConfirmableNotificationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND）",
             "content": {
               "*/*": {
                 "schema": {

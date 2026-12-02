@@ -32,6 +32,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -204,8 +205,8 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Kind.class)
-    @DisplayName("AC1-11: 取り消し・期限切れの確認通知も、脱退前は 200、脱退後は不在と同じ 404。所属し続ける人は 200 のまま")
-    void 取り消しと期限切れも脱退後は404(Kind kind) throws Exception {
+    @DisplayName("AC1-11: 取り消し・期限切れ・完了の確認通知も、脱退前は 200、脱退後は不在と同じ 404。所属し続ける人は 200 のまま")
+    void 取り消しと期限切れと完了も脱退後は404(Kind kind) throws Exception {
         Long scopeId = insertScope(kind);
         Long leaver = insertUser("leave-past-" + kind.name().toLowerCase());
         Long stayer = insertUser("stay-past-" + kind.name().toLowerCase());
@@ -216,7 +217,8 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         List<Long> past = tx.execute(s -> {
             Long cancelled = deliverWithStatus(kind, scopeId, leaver, stayer, ConfirmableNotificationStatus.CANCELLED);
             Long expired = deliverWithStatus(kind, scopeId, leaver, stayer, ConfirmableNotificationStatus.EXPIRED);
-            return List.of(cancelled, expired);
+            Long completed = deliverWithStatus(kind, scopeId, leaver, stayer, ConfirmableNotificationStatus.COMPLETED);
+            return List.of(cancelled, expired, completed);
         });
 
         for (Long id : past) {
@@ -246,6 +248,128 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
                             + "WHERE confirmable_notification_id = ? AND user_id = ? AND excluded_at IS NULL",
                     Integer.class, id, leaver)).isEqualTo(1);
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Kind.class)
+    @DisplayName("AC1-11 再加入: 脱退前に届いた取り消し・完了の通知は再加入後も 404、再加入後に届いた通知は 200・確認できる")
+    void 再加入後も脱退前の通知は404で再加入後の通知は200(Kind kind) throws Exception {
+        Long scopeId = insertScope(kind);
+        Long user = insertUser("rejoin-" + kind.name().toLowerCase());
+        tx.executeWithoutResult(s ->
+                MembershipTestHelper.insertMembership(em, user, kind.membershipScope, scopeId, RoleKind.MEMBER));
+        List<Long> before = tx.execute(s -> List.of(
+                deliverTo(kind, scopeId, ConfirmableNotificationStatus.CANCELLED, user),
+                deliverTo(kind, scopeId, ConfirmableNotificationStatus.COMPLETED, user)));
+        ageRecipients(before, 2);
+
+        assertThat(membershipService.leaveByUserAndScope(
+                user, kind.membershipScope, scopeId, LeaveReason.SELF, null)).isTrue();
+        ageLeave(user, kind, scopeId, 1);
+        tx.executeWithoutResult(s ->
+                MembershipTestHelper.insertMembership(em, user, kind.membershipScope, scopeId, RoleKind.MEMBER));
+        Long after = tx.execute(s -> deliverTo(kind, scopeId, ConfirmableNotificationStatus.ACTIVE, user));
+
+        MvcResult missing = perform(user, get(BASE + MISSING_ID));
+        for (Long id : before) {
+            MvcResult res = perform(user, get(BASE + id));
+            assertThat(res.getResponse().getStatus()).as("脱退前の通知は再加入後も 404: " + body(res)).isEqualTo(404);
+            assertThat(json(res).path("error").path("code").asText())
+                    .isEqualTo(json(missing).path("error").path("code").asText());
+        }
+        MvcResult fresh = perform(user, get(BASE + after));
+        assertThat(fresh.getResponse().getStatus()).as("再加入後の通知は 200: " + body(fresh)).isEqualTo(200);
+        MvcResult confirm = perform(user, post(BASE + after + "/confirm"));
+        assertThat(confirm.getResponse().getStatus()).as(body(confirm)).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("AC1-11: 組織を抜けて配下チームに残った人に、その後組織から送った確認通知は 200・確認すると 204。脱退前の組織の通知は 404")
+    void 組織を抜けて配下チームに残った人は脱退後の組織の通知を読める() throws Exception {
+        Long orgId = insertScope(Kind.ORG);
+        Long teamId = insertScope(Kind.TEAM);
+        Long user = insertUser("org-leave-team-stay");
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, user, Kind.ORG.membershipScope, orgId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, user, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER);
+        });
+        Long beforeLeave = tx.execute(s -> deliverTo(Kind.ORG, orgId, ConfirmableNotificationStatus.CANCELLED, user));
+        ageRecipients(List.of(beforeLeave), 2);
+
+        assertThat(membershipService.leaveByUserAndScope(
+                user, Kind.ORG.membershipScope, orgId, LeaveReason.SELF, null)).isTrue();
+        ageLeave(user, Kind.ORG, orgId, 1);
+        // 組織から配下全体へ送られ、配下チームの所属で届いた受信者行（脱退の後に作られた行）。
+        Long afterLeave = tx.execute(s -> deliverTo(Kind.ORG, orgId, ConfirmableNotificationStatus.ACTIVE, user));
+
+        MvcResult old = perform(user, get(BASE + beforeLeave));
+        assertThat(old.getResponse().getStatus()).as("脱退前の組織の通知は 404: " + body(old)).isEqualTo(404);
+        MvcResult fresh = perform(user, get(BASE + afterLeave));
+        assertThat(fresh.getResponse().getStatus()).as("脱退後に届いた通知は 200: " + body(fresh)).isEqualTo(200);
+        MvcResult confirm = perform(user, post(BASE + afterLeave + "/confirm"));
+        assertThat(confirm.getResponse().getStatus()).as("確認できる: " + body(confirm)).isEqualTo(204);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Kind.class)
+    @DisplayName("脱退時の除外: 最後の未確認者が抜けたら確認通知は COMPLETED に移る")
+    void 最後の未確認者が抜けたら完了(Kind kind) {
+        Long scopeId = insertScope(kind);
+        Long leaver = insertUser("last-unconfirmed-" + kind.name().toLowerCase());
+        Long confirmedStayer = insertUser("confirmed-stayer-" + kind.name().toLowerCase());
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, leaver, kind.membershipScope, scopeId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, confirmedStayer, kind.membershipScope, scopeId, RoleKind.MEMBER);
+        });
+        Long id = tx.execute(s -> {
+            ConfirmableNotificationEntity parent = notificationRepository.save(
+                    parent(kind, scopeId, null).toBuilder().unconfirmedCount(1).build());
+            recipient(parent, leaver);
+            recipient(parent, confirmedStayer, true);
+            return parent.getId();
+        });
+
+        assertThat(membershipService.leaveByUserAndScope(
+                leaver, kind.membershipScope, scopeId, LeaveReason.SELF, null)).isTrue();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM confirmable_notifications WHERE id = ?", String.class, id))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject(
+                "SELECT unconfirmed_count FROM confirmable_notifications WHERE id = ?", Integer.class, id)).isZero();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Kind.class)
+    @DisplayName("脱退時の除外: 確認済みの人が抜けても未確認数は減らず、ACTIVE のまま")
+    void 確認済みの人が抜けても未確認数は減らない(Kind kind) {
+        Long scopeId = insertScope(kind);
+        Long confirmedLeaver = insertUser("confirmed-leaver-" + kind.name().toLowerCase());
+        Long unconfirmedStayer = insertUser("unconfirmed-stayer-" + kind.name().toLowerCase());
+        tx.executeWithoutResult(s -> {
+            MembershipTestHelper.insertMembership(em, confirmedLeaver, kind.membershipScope, scopeId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, unconfirmedStayer, kind.membershipScope, scopeId,
+                    RoleKind.MEMBER);
+        });
+        Long id = tx.execute(s -> {
+            ConfirmableNotificationEntity parent = notificationRepository.save(
+                    parent(kind, scopeId, null).toBuilder().unconfirmedCount(1).build());
+            recipient(parent, confirmedLeaver, true);
+            recipient(parent, unconfirmedStayer);
+            return parent.getId();
+        });
+
+        assertThat(membershipService.leaveByUserAndScope(
+                confirmedLeaver, kind.membershipScope, scopeId, LeaveReason.SELF, null)).isTrue();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM confirmable_notifications WHERE id = ?", String.class, id))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject(
+                "SELECT unconfirmed_count FROM confirmable_notifications WHERE id = ?", Integer.class, id))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM confirmable_notification_recipients "
+                        + "WHERE confirmable_notification_id = ? AND user_id = ? AND excluded_at IS NOT NULL",
+                Integer.class, id, confirmedLeaver)).as("確認済みでも脱退者の行は除外扱い").isEqualTo(1);
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -299,12 +423,43 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         return parent.getId();
     }
 
+    /** 指定状態の親と、指定ユーザー 1 人分の受信者行を置く。 */
+    private Long deliverTo(Kind kind, Long scopeId, ConfirmableNotificationStatus status, Long user) {
+        ConfirmableNotificationEntity parent = notificationRepository.save(parent(kind, scopeId, null).toBuilder()
+                .status(status).totalRecipientCount(1).unconfirmedCount(1).build());
+        recipient(parent, user);
+        return parent.getId();
+    }
+
+    /**
+     * 受信者行の届いた時刻を {@code minutes} 分前へずらす（脱退より前に届いたことを、秒精度の DATETIME でも
+     * 決定的に表すため）。
+     */
+    private void ageRecipients(List<Long> parentIds, int minutes) {
+        for (Long id : parentIds) {
+            jdbc.update("UPDATE confirmable_notification_recipients SET created_at = created_at - INTERVAL ? MINUTE "
+                    + "WHERE confirmable_notification_id = ?", minutes, id);
+        }
+    }
+
+    /** 最後の脱退時刻を {@code minutes} 分前へずらす（脱退の後に届く行と秒単位で重ならないようにする）。 */
+    private void ageLeave(Long user, Kind kind, Long scopeId, int minutes) {
+        jdbc.update("UPDATE memberships SET left_at = left_at - INTERVAL ? MINUTE "
+                        + "WHERE user_id = ? AND scope_type = ? AND scope_id = ? AND left_at IS NOT NULL",
+                minutes, user, kind.membershipScope.name(), scopeId);
+    }
+
     private ConfirmableNotificationRecipientEntity recipient(ConfirmableNotificationEntity parent, Long user) {
+        return recipient(parent, user, false);
+    }
+
+    private ConfirmableNotificationRecipientEntity recipient(ConfirmableNotificationEntity parent, Long user,
+            boolean confirmed) {
         ConfirmableNotificationRecipientEntity r = ConfirmableNotificationRecipientEntity.builder()
                 .confirmableNotification(parent)
                 .user(em.getReference(UserEntity.class, user))
                 .confirmToken(UUID.randomUUID().toString())
-                .isConfirmed(false)
+                .isConfirmed(confirmed)
                 .build();
         em.persist(r);
         em.flush();

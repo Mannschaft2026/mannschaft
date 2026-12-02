@@ -9,7 +9,9 @@ import com.mannschaft.app.notification.confirmable.error.ConfirmableNotification
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * F04.9 受信者本人が確認通知 1 件を読む（{@code GET /api/v1/me/confirmable-notifications/{id}}・CMP-261002-1602）。
@@ -19,11 +21,13 @@ import java.util.List;
  * その結果にスコープの表示名を足すだけである。表示名の解決はチーム・組織ドメインのリポジトリへ届くため、
  * 確認通知ドメインの {@code @Transactional} の中では行わない（CLAUDE.md アーキテクチャ思想 5・D-3T）。</p>
  *
- * <p><b>脱退した人（CMP-261002-1602 AC1-11）</b>: スコープが TEAM / ORGANIZATION の通知で、本人がそのスコープを
- * 脱退して今は所属していない（membership ドメインの {@link MembershipService#hasLeftScope}）なら、通知の状態
- * （ACTIVE・取り消し・期限切れ・完了）を問わず、不在 ID と同じ 404 にする。受信者行・確認の記録は書き換えない。
- * ACTIVE の通知は脱退時のリスナーが受信者行を除外するが、その取りこぼしに対する二重の守りも兼ねる。
- * 所属の確認も他ドメインへ届くため、tx を持たない本クラスで行う。</p>
+ * <p><b>脱退した人（CMP-261002-1602 AC1-11）</b>: 親のスコープが TEAM / ORGANIZATION のとき、受信者行が届いた
+ * 瞬間が、本人がそのスコープを最後に脱退した時刻（membership ドメインの {@link MembershipService#findLastLeftAt}）
+ * 以前なら、通知の状態（ACTIVE・取り消し・期限切れ・完了）を問わず不在 ID と同じ 404 にする
+ * （{@link #assertNotDeliveredBeforeLeaving}）。脱退した後に正当に届いた受信者行（配下チーム経由の配信・
+ * 再加入後の配信）は読める。再加入しても、脱退前に届いた通知は見えないまま。受信者行・確認の記録は書き換えない。
+ * 受信者本人の確認（{@code POST .../confirm}）も同じ判定を通す。所属の確認は他ドメインへ届くため、
+ * tx を持たない本クラスで行う（D-3T）。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -41,27 +45,48 @@ public class MyConfirmableNotificationReader {
      * @return 受信者向けの応答（スコープ表示名つき。解決できなければ NULL）
      */
     public MyConfirmableNotificationResponse read(Long notificationId, Long userId) {
+        assertNotDeliveredBeforeLeaving(notificationId, userId);
         MyConfirmableNotificationResponse response = queryService.getForRecipient(notificationId, userId);
-        if (hasLeftScope(userId, response.getScopeType(), response.getScopeId())) {
-            // 受信者でない場合と同じ 404（同じコード・同じメッセージ）。実在も状態も漏らさない。
-            throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
-        }
         return response.toBuilder()
                 .scopeName(resolveScopeName(response.getScopeType(), response.getScopeId()))
                 .build();
     }
 
-    /** TEAM / ORGANIZATION のスコープを脱退し、今は所属していないか（それ以外のスコープは対象外）。 */
-    private boolean hasLeftScope(Long userId, ScopeType scopeType, Long scopeId) {
-        if (scopeType == null || scopeId == null) {
-            return false;
+    /**
+     * 受信者本人が、脱退より前に届いた確認通知を読む・確認するのを拒む（CMP-261002-1602 AC1-11）。
+     *
+     * <p>受信者行が届いた瞬間が、親のスコープ（TEAM / ORGANIZATION）を最後に脱退した時刻以前なら、受信者でない場合と
+     * 同じ 404（同じコード・同じメッセージ）を投げる。受信者でない・除外・不在も同じ 404。それ以外のスコープ
+     * （PLATFORM・COMMITTEE 等）は判定しない。</p>
+     *
+     * @param notificationId 確認通知ID（親）
+     * @param userId         サーバ側で確定したログインユーザーID
+     */
+    public void assertNotDeliveredBeforeLeaving(Long notificationId, Long userId) {
+        ConfirmableNotificationQueryService.RecipientDelivery delivery = queryService
+                .findRecipientDelivery(notificationId, userId)
+                .orElseThrow(() -> new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND));
+        com.mannschaft.app.membership.domain.ScopeType membershipScope = toMembershipScope(delivery.scopeType());
+        if (membershipScope == null || delivery.scopeId() == null) {
+            return;
+        }
+        Optional<Instant> lastLeftAt = membershipService.findLastLeftAt(userId, membershipScope, delivery.scopeId());
+        if (lastLeftAt.isPresent()
+                && (delivery.deliveredAt() == null || !delivery.deliveredAt().isAfter(lastLeftAt.get()))) {
+            // 受信者でない場合と同じ 404（同じコード・同じメッセージ）。実在も状態も漏らさない。
+            throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
+        }
+    }
+
+    /** 所属の概念があるスコープ（TEAM / ORGANIZATION）だけを membership のスコープ種別へ写す。 */
+    private static com.mannschaft.app.membership.domain.ScopeType toMembershipScope(ScopeType scopeType) {
+        if (scopeType == null) {
+            return null;
         }
         return switch (scopeType) {
-            case TEAM -> membershipService.hasLeftScope(
-                    userId, com.mannschaft.app.membership.domain.ScopeType.TEAM, scopeId);
-            case ORGANIZATION -> membershipService.hasLeftScope(
-                    userId, com.mannschaft.app.membership.domain.ScopeType.ORGANIZATION, scopeId);
-            default -> false;
+            case TEAM -> com.mannschaft.app.membership.domain.ScopeType.TEAM;
+            case ORGANIZATION -> com.mannschaft.app.membership.domain.ScopeType.ORGANIZATION;
+            default -> null;
         };
     }
 

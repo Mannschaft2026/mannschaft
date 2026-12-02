@@ -71,12 +71,14 @@ public class ConfirmableNotificationRecipientController {
      * <p><b>認可（{@link AuthorizedInService} 付与の根拠）</b>: 対象ユーザーはリクエストから受け取らず、
      * サーバ側で確定した {@link SecurityUtils#getCurrentUserId()} を
      * {@code ConfirmableNotificationQueryService#getForRecipient} に渡し、受信者の行（user 一致・未除外）で
-     * 認可する。受信者でない人・除外・不在 ID は同じ 404。未ログインは 401。CANCELLED / EXPIRED も 200 で返し、
-     * 状態は {@code status} に載せる。</p>
+     * 認可する。受信者でない人・除外・不在 ID、脱退より前に届いた通知（脱退後・再加入後）は同じ 404。
+     * 未ログインは 401。CANCELLED / EXPIRED も 200 で返し、状態は {@code status} に載せる。</p>
      */
     @GetMapping("/{notificationId}")
-    @Operation(summary = "自分宛ての確認通知を1件取得")
+    @Operation(summary = "自分宛ての確認通知を1件取得", operationId = "getMyConfirmableNotification")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            description = "受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND）")
     @AuthorizedInService
     public ResponseEntity<ApiResponse<MyConfirmableNotificationResponse>>
             getMine(@PathVariable Long notificationId) {
@@ -89,7 +91,8 @@ public class ConfirmableNotificationRecipientController {
      *
      * <p>スコープ別 URL を持たない個人・プラットフォーム通知でも利用できる自己スコープ EP。
      * 認可は {@code ConfirmableNotificationConfirmService} が通知の受信者行を現在ユーザー ID で
-     * 照合するため、他人宛ての通知を確認することはできない。</p>
+     * 照合するため、他人宛ての通知を確認することはできない。脱退より前に届いた通知も同じ 404
+     * （{@code MyConfirmableNotificationReader#assertNotDeliveredBeforeLeaving}）。</p>
      */
     @PostMapping("/{notificationId}/confirm")
     @Operation(summary = "自分宛ての確認通知を確認済みにする")
@@ -97,6 +100,9 @@ public class ConfirmableNotificationRecipientController {
     @AuthorizedInService
     public ResponseEntity<Void> confirm(@PathVariable Long notificationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        // CMP-261002-1602 AC1-11: 脱退より前に届いた通知は、受信者でない場合と同じ 404（所属の確認は他ドメインへ
+        // 届くため、確認の tx の外・tx を持たない Reader で行う）。
+        myConfirmableNotificationReader.assertNotDeliveredBeforeLeaving(notificationId, currentUserId);
         notificationService.confirm(notificationId, currentUserId);
         return ResponseEntity.noContent().build();
     }

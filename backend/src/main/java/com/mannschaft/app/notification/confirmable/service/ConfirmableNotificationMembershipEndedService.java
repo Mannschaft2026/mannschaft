@@ -3,7 +3,6 @@ package com.mannschaft.app.notification.confirmable.service;
 import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
-import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationConfirmedReadListener;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
 import com.mannschaft.app.notification.repository.NotificationRepository;
@@ -40,6 +39,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ConfirmableNotificationMembershipEndedService {
 
+    /** ベルの通知の行を消すときに、IN 句へ一度に渡す親 ID の上限（通知基盤の他のチャンクと同じ 500）。 */
+    static final int DELETE_ID_CHUNK_SIZE = 500;
+
     private final ConfirmableNotificationRepository notificationRepository;
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final NotificationRepository appNotificationRepository;
@@ -62,9 +64,14 @@ public class ConfirmableNotificationMembershipEndedService {
         }
 
         List<Long> allIds = recipientRepository.findNotificationIdsForUserInScope(scopeType, scopeId, userId);
-        int deleted = allIds.isEmpty() ? 0 : appNotificationRepository.deleteByUserIdAndSource(
-                userId, ConfirmableNotificationConfirmedReadListener.SOURCE_TYPE, allIds,
-                ConfirmableNotificationConfirmedReadListener.RECIPIENT_NOTIFICATION_TYPES);
+        int deleted = 0;
+        // IN 句へ無制限に渡さない（同じスコープの確認通知が多い人でも、引数の数を一定に保つ）。
+        for (int from = 0; from < allIds.size(); from += DELETE_ID_CHUNK_SIZE) {
+            List<Long> chunk = allIds.subList(from, Math.min(from + DELETE_ID_CHUNK_SIZE, allIds.size()));
+            deleted += appNotificationRepository.deleteByUserIdAndSource(
+                    userId, ConfirmableNotificationLinks.APP_NOTIFICATION_SOURCE_TYPE, chunk,
+                    ConfirmableNotificationLinks.RECIPIENT_NOTIFICATION_TYPES);
+        }
 
         log.info("脱退に伴う確認通知の後始末: userId={}, scopeType={}, scopeId={}, excluded={}, deletedBellRows={}",
                 userId, scopeType, scopeId, excluded, deleted);

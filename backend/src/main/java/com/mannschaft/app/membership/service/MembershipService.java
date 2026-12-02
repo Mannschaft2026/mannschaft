@@ -2,6 +2,7 @@ package com.mannschaft.app.membership.service;
 
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.membership.domain.EffortShareDisposition;
 import com.mannschaft.app.membership.domain.LeaveReason;
@@ -41,8 +42,10 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -553,21 +556,24 @@ public class MembershipService {
     }
 
     /**
-     * CMP-261002-1602: 指定スコープを脱退し、今は所属していないか（脱退した履歴があり、現役の所属が無い）。
+     * CMP-261002-1602: 指定ユーザーが指定スコープを最後に脱退した時刻（{@code left_at} の最大値）を返す。
      *
-     * <p>確認通知の受信者本人向け 1 件取得（notification ドメインの {@code MyConfirmableNotificationReader}）が、
-     * 脱退した人に旧所属スコープの確認通知を見せないために使う。一度も所属していない人（例: 組織から配下全体へ
-     * 送られた通知を、配下チームの所属で受け取った人）は false（脱退者ではない）。{@code boolean} のみを返し、
+     * <p>確認通知の受信者本人向けの取得・確認（notification ドメイン）が、「脱退より前に届いた確認通知は、
+     * 脱退後（再加入後も）見せない」を判定するために使う。一度も脱退していなければ空。{@code left_at} は
+     * サーバの壁時計（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）なので、その瞬間（{@link Instant}）で返す。
      * Entity を漏らさない（D-3/D-5 準拠の公開窓口）。</p>
      *
      * @param userId    対象ユーザー ID
      * @param scopeType スコープ種別（TEAM / ORGANIZATION）
      * @param scopeId   スコープ ID
-     * @return 脱退済みで現役の所属が無ければ true
+     * @return 最後の脱退時刻（脱退履歴が無ければ空）
      */
-    public boolean hasLeftScope(Long userId, ScopeType scopeType, Long scopeId) {
-        List<MembershipEntity> history = membershipRepository.findHistoryByUserAndScope(userId, scopeType, scopeId);
-        return !history.isEmpty() && history.stream().noneMatch(MembershipEntity::isActive);
+    public Optional<Instant> findLastLeftAt(Long userId, ScopeType scopeType, Long scopeId) {
+        return membershipRepository.findHistoryByUserAndScope(userId, scopeType, scopeId).stream()
+                .map(MembershipEntity::getLeftAt)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .map(leftAt -> leftAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant());
     }
 
     /**

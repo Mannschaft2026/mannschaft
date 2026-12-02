@@ -1,12 +1,11 @@
 package com.mannschaft.app.notification.confirmable.event;
 
+import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationLinks;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
 
 /**
  * F04.9 確認通知: 確認したとき、本人宛ての通知テーブルの行を既読にするリスナー（CMP-261002-1602 AC1-3）。
@@ -30,20 +29,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ConfirmableNotificationConfirmedReadListener {
 
-    /** 配信・リマインドで受信者へ作る通知の行のソース種別（ConfirmableFanoutChunkSink 等と同じ値）。 */
-    public static final String SOURCE_TYPE = "CONFIRMABLE_NOTIFICATION";
-
-    /**
-     * 確認したら既読にする、受信者宛ての通知の種別（配信・同期送信・ペナルティ適用の同期送信・
-     * 手動リマインド・自動リマインド 1/2 回目）。
-     */
-    public static final List<String> RECIPIENT_NOTIFICATION_TYPES = List.of(
-            "CONFIRMABLE_NOTIFICATION",
-            "RECRUITMENT_PENALTY_APPLIED",
-            "CONFIRMABLE_NOTIFICATION_REMINDER",
-            "CONFIRMABLE_NOTIFICATION_REMINDER_1",
-            "CONFIRMABLE_NOTIFICATION_REMINDER_2");
-
     private final NotificationRepository notificationRepository;
 
     /**
@@ -54,8 +39,8 @@ public class ConfirmableNotificationConfirmedReadListener {
     @EventListener
     public void onConfirmed(ConfirmableNotificationConfirmedEvent event) {
         int read = notificationRepository.markAsReadByUserIdAndSource(
-                event.getUserId(), SOURCE_TYPE, event.getConfirmableNotificationId(),
-                RECIPIENT_NOTIFICATION_TYPES);
+                event.getUserId(), ConfirmableNotificationLinks.APP_NOTIFICATION_SOURCE_TYPE,
+                event.getConfirmableNotificationId(), ConfirmableNotificationLinks.RECIPIENT_NOTIFICATION_TYPES);
         log.debug("確認通知の通知行を既読化: notificationId={}, userId={}, count={}",
                 event.getConfirmableNotificationId(), event.getUserId(), read);
     }
