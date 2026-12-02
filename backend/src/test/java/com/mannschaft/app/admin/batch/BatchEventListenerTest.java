@@ -68,8 +68,8 @@ class BatchEventListenerTest {
     }
 
     @Test
-    @DisplayName("onCompleted で SYSTEM_ADMIN 全員に LOW 通知が sendOne で送られる")
-    void shouldNotifySystemAdminsOnCompleted() {
+    @DisplayName("onCompleted は SYSTEM_ADMIN を検索せず通知を送らない")
+    void shouldNotNotifyOnCompleted() {
         given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of(10L, 20L));
 
         BatchJobLogEntity log = BatchJobLogEntity.builder().build();
@@ -78,20 +78,7 @@ class BatchEventListenerTest {
 
         listener.onCompleted(event);
 
-        ArgumentCaptor<NotificationDeliveryRequest> captor = ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
-        verify(notificationDeliveryRunner, times(2)).sendOne(captor.capture());
-        assertThat(captor.getAllValues()).extracting(NotificationDeliveryRequest::recipientUserId)
-                .containsExactly(10L, 20L);
-        NotificationDeliveryRequest first = captor.getAllValues().get(0);
-        assertThat(first.notificationType()).isEqualTo(BatchEventListener.NOTIFICATION_TYPE_BATCH_COMPLETED);
-        assertThat(first.priority()).isEqualTo(NotificationPriority.LOW);
-        assertThat(first.title()).contains("sample-foo");
-        assertThat(first.body()).contains("7");
-        assertThat(first.sourceType()).isEqualTo("BATCH_JOB_LOG");
-        assertThat(first.scopeType()).isEqualTo(NotificationScopeType.SYSTEM);
-        assertThat(first.scopeId()).isNull();
-        assertThat(first.actionUrl()).startsWith("/system-admin/batch-jobs");
-        assertThat(first.actorId()).isNull();
+        verifyNoInteractions(notificationDeliveryRunner, userRoleRepository);
         verifyNoInteractions(errorReportAsyncExecutor);
     }
 
@@ -135,19 +122,18 @@ class BatchEventListenerTest {
     }
 
     @Test
-    @DisplayName("管理者1人への配送が失敗しても、残りの管理者への配送を続ける（完了・失敗とも）")
-    void shouldIsolateFailurePerAdmin() {
+    @DisplayName("失敗通知で管理者1人への配送が失敗しても、残りの管理者への配送を続ける")
+    void shouldIsolateFailurePerAdminOnFailed() {
         given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of(10L, 20L, 30L));
         willThrow(new IllegalStateException("配送失敗（検証用）"))
                 .given(notificationDeliveryRunner).sendOne(
                         org.mockito.ArgumentMatchers.argThat(r -> r != null && Long.valueOf(10L).equals(r.recipientUserId())));
         BatchJobLogEntity log = BatchJobLogEntity.builder().build();
 
-        listener.onCompleted(new BatchCompletedEvent("sample-foo", log, Instant.now()));
         listener.onFailed(new BatchFailedEvent("sample-foo", log, new RuntimeException("x"), Instant.now()));
 
-        // 失敗対象(10)への到達も含めて、完了・失敗それぞれ 3 人分すべてに試行している。
-        verify(notificationDeliveryRunner, times(6)).sendOne(any());
+        // 失敗対象(10)への到達も含めて、失敗通知は 3 人分すべてに試行している。
+        verify(notificationDeliveryRunner, times(3)).sendOne(any());
     }
 
     @Test
