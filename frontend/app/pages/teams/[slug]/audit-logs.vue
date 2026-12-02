@@ -8,7 +8,7 @@ const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const waiverAuditAccess = useRoleAccess('team', teamSlug)
 const canViewWaiverAudit = computed(() => waiverAuditAccess.roleResolved.value && !waiverAuditAccess.roleLoadFailed.value &&
-  (waiverAuditAccess.roleName.value === 'SYSTEM_ADMIN' || waiverAuditAccess.isScopeAdmin.value ||
+  (waiverAuditAccess.isScopeAdmin.value ||
     (waiverAuditAccess.roleName.value === 'DEPUTY_ADMIN' && waiverAuditAccess.can('MANAGE_RECRUITMENT_PENALTIES'))))
 onMounted(() => { void waiverAuditAccess.loadPermissions() })
 const auditLogApi = useAuditLogApi()

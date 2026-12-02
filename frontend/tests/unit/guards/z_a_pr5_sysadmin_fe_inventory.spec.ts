@@ -143,10 +143,10 @@ describe('戦役Z-A PR5: FE の SYSTEM_ADMIN 判定の分類表', () => {
     }
   })
 
-  it('INV-02: code 行の分類件数（i=31 / ii=29 / iii=8）。付け替えは PR 差分で検分する', () => {
+  it('INV-02: code 行の分類件数（i=33 / ii=29 / iii=6）。付け替えは PR 差分で検分する', () => {
     const rows = loadInventory().filter((r) => r.kind === 'code')
     const n = (c: string) => rows.filter((r) => r.cls === c).length
-    expect({ i: n('i'), ii: n('ii'), iii: n('iii') }).toEqual({ i: 31, ii: 29, iii: 8 })
+    expect({ i: n('i'), ii: n('ii'), iii: n('iii') }).toEqual({ i: 33, ii: 29, iii: 6 })
   })
 
   it('INV-03: 実コードに分類表に無い SYSTEM_ADMIN 判定が無い（未分類の新規混入は赤）', () => {
