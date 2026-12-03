@@ -55,7 +55,9 @@
       "slotsFilled": "{filled}/{total} 슬롯 충족",
       "warnings": "{count}건의 경고",
       "disabledBadge": "중지 중",
-      "disabledReason": "자동 배정은 현재 중지되어 있습니다. 수동으로 편성해 주세요."
+      "disabledReason": "자동 배정은 현재 중지되어 있습니다. 수동으로 편성해 주세요.",
+      "cspV1": "CSP(제약 프로그래밍)",
+      "comingSoon": "(준비 중)"
     },
     "visualReview": {
       "title": "목시 확인",
@@ -130,7 +132,14 @@
       "edit": "편집",
       "requests": "신청 목록",
       "workConstraints": "근무 제약",
-      "teamLoadFailed": "팀 정보를 불러오지 못했습니다"
+      "teamLoadFailed": "팀 정보를 불러오지 못했습니다",
+      "tabSchedules": "근무표",
+      "tabSwaps": "근무 교환",
+      "tabPositions": "포지션 관리",
+      "createDialogTitle": "근무표 만들기",
+      "createSuccess": "근무표를 만들었습니다",
+      "createFailed": "만들지 못했습니다",
+      "titlePlaceholder": "예: 2026년 4월 첫째 주"
     },
     "status": {
       "all": "전체",
@@ -514,6 +523,37 @@
       "noManageRequestsPermission": "\"근무 시프트 관리\" 권한이 없어 변경 요청의 승인·반려 등 관리는 할 수 없습니다. 변경 요청을 제출하는 것은 가능합니다. 관리하려면 관리자에게 권한 그룹으로 \"근무 시프트 관리\"를 부여해 달라고 요청해 주세요.",
       "adminNotice": "부관리자는 권한 그룹으로 \"근무 시프트 관리\"를 부여받지 않으면 시프트를 관리할 수 없으며, 시프트 설정에서 허용한 경우에만 열람할 수 있습니다. \"대상 역할\"을 \"부관리자\"로 한 권한 그룹을 만들어 \"근무 시프트 관리\"를 추가하고, 필요한 부관리자에게 할당해 주세요.",
       "adminNoticeLink": "권한 그룹 열기"
+    },
+    "positionManager": {
+      "add": "추가",
+      "displayOrder": "표시 순서: {order}",
+      "displayOrderLabel": "표시 순서",
+      "namePlaceholder": "예: 계산 담당",
+      "empty": "아직 포지션이 없습니다",
+      "editTitle": "포지션 편집",
+      "addTitle": "포지션 추가",
+      "saved": "포지션을 저장했습니다",
+      "saveFailed": "저장하지 못했습니다",
+      "deleteConfirm": "이 포지션을 삭제하시겠습니까?"
+    },
+    "scheduleList": {
+      "fetchContext": "근무표 불러오기",
+      "publishContext": "근무 공개",
+      "publishConfirmMessage": "이 근무표를 공개하시겠습니까? 멤버에게 알림이 전송됩니다.",
+      "publishConfirmHeader": "근무 공개 확인",
+      "publishAccept": "공개하기",
+      "archived": "보관했습니다",
+      "tooltipPublish": "공개"
+    },
+    "runHistory": {
+      "strategy": "전략",
+      "startedAt": "실행 일시",
+      "fillRate": "충족률",
+      "detailTitle": "실행 상세",
+      "assignmentsTitle": "배정 목록 ({count}건)",
+      "slotId": "슬롯 ID",
+      "userId": "사용자 ID",
+      "score": "점수"
     }
   },
   "my_shift_guide": {

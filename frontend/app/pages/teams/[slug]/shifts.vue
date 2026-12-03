@@ -120,12 +120,12 @@ async function createSchedule() {
       startDate: toLocalDateString(createForm.value.periodStart),
       endDate: toLocalDateString(createForm.value.periodEnd),
     })
-    notification.success('シフト表を作成しました')
+    notification.success(t('shift.page.createSuccess'))
     showCreateDialog.value = false
     createForm.value = { title: '', periodStart: null, periodEnd: null }
     await scheduleList.value?.refresh()
   } catch {
-    notification.error('作成に失敗しました')
+    notification.error(t('shift.page.createFailed'))
   } finally {
     creating.value = false
   }
@@ -170,7 +170,7 @@ onMounted(() => {
       </div>
 
       <template v-else-if="teamNumericId !== null">
-        <PageHeader title="シフト管理" class="mb-4" />
+        <PageHeader :title="t('shift.index.title')" class="mb-4" />
 
         <!-- 権限の変更を管理者へ告知し、MANAGE_SHIFTS 無しの副管理者には操作できない理由を示す -->
         <ShiftManageNotice v-if="isScopeAdmin" variant="admin" :team-slug="teamSlug" />
@@ -178,10 +178,10 @@ onMounted(() => {
 
         <Tabs v-model:value="activeTab">
           <TabList>
-            <Tab :value="0">シフト表</Tab>
-            <Tab :value="1">シフト交換</Tab>
+            <Tab :value="0">{{ t('shift.page.tabSchedules') }}</Tab>
+            <Tab :value="1">{{ t('shift.page.tabSwaps') }}</Tab>
             <!-- ポジション管理は管理操作の権限（ADMIN / MANAGE_SHIFTS 付き DEPUTY）だけ。パネルと同じ条件でタブも出す -->
-            <Tab v-if="canManageShift" :value="2">ポジション管理</Tab>
+            <Tab v-if="canManageShift" :value="2">{{ t('shift.page.tabPositions') }}</Tab>
           </TabList>
           <TabPanels>
             <TabPanel :value="0">
@@ -226,22 +226,22 @@ onMounted(() => {
         <!-- シフト表作成ダイアログ -->
         <Dialog
           v-model:visible="showCreateDialog"
-          header="シフト表を作成"
+          :header="t('shift.page.createDialogTitle')"
           :style="{ width: '420px' }"
           modal
         >
           <div class="flex flex-col gap-4">
             <div>
-              <label class="mb-1 block text-sm font-medium">タイトル</label>
+              <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formTitle') }}</label>
               <InputText
                 v-model="createForm.title"
                 class="w-full"
-                placeholder="例: 2026年4月第1週"
+                :placeholder="t('shift.page.titlePlaceholder')"
               />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="mb-1 block text-sm font-medium">開始日</label>
+                <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formStart') }}</label>
                 <DatePicker
                   v-model="createForm.periodStart"
                   date-format="yy/mm/dd"
@@ -255,7 +255,7 @@ onMounted(() => {
                 }}</small>
               </div>
               <div>
-                <label class="mb-1 block text-sm font-medium">終了日</label>
+                <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formEnd') }}</label>
                 <DatePicker
                   v-model="createForm.periodEnd"
                   date-format="yy/mm/dd"
@@ -271,8 +271,8 @@ onMounted(() => {
             </div>
           </div>
           <template #footer>
-            <Button label="キャンセル" text @click="showCreateDialog = false" />
-            <Button label="作成" icon="pi pi-check" :loading="creating" @click="createSchedule" />
+            <Button :label="t('common.cancel')" text @click="showCreateDialog = false" />
+            <Button :label="t('button.create')" icon="pi pi-check" :loading="creating" @click="createSchedule" />
           </template>
         </Dialog>
 
