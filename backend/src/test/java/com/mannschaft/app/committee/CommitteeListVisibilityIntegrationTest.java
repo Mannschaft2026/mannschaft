@@ -164,7 +164,8 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
         // 状態を開示していない ACTIVE 委員会でも、現役委員には絞り込みが効く
         CommitteeEntity own = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
         member(own.getId(), userId, false);
-        committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
+        // 非委員の NAME_ONLY・状態非開示の ACTIVE: status 無指定なら見えるが、status 指定では一致扱いにしない
+        Long notMemberNameOnly = committee(organizationId, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE).getId();
         // 作成者本人の草案（委員ではない）
         CommitteeEntity draft = CommitteeEntity.builder().organizationId(organizationId).name("自作の草案")
                 .visibilityToOrg(CommitteeVisibility.HIDDEN).status(CommitteeStatus.DRAFT).createdBy(userId).build();
@@ -176,7 +177,7 @@ class CommitteeListVisibilityIntegrationTest extends AbstractMySqlIntegrationTes
 
         assertPage(page(userId, organizationId, 0, CommitteeStatus.ACTIVE), List.of(own.getId()), 1);
         assertPage(page(userId, organizationId, 0, CommitteeStatus.DRAFT), List.of(draft.getId()), 1);
-        assertPage(page(userId, organizationId, 0, null), List.of(own.getId(), draft.getId()), 2);
+        assertPage(page(userId, organizationId, 0, null), List.of(own.getId(), notMemberNameOnly, draft.getId()), 3);
     }
 
     @ParameterizedTest
