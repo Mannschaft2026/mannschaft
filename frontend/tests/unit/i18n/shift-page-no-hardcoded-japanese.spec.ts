@@ -58,10 +58,16 @@ describe('シフト管理画面 新設ロケールキー', () => {
   for (const lang of LANGS.filter((l) => l !== 'ja')) {
     it(`${lang}: 新設グループにかなが残っていない`, () => {
       const s = load(lang)
+      // グループ欠落は検査対象が静かに消えることになるため、空にせず明示的に失敗させる
+      const group = (g: string): Record<string, string> => {
+        const grp = s[g]
+        if (!grp) throw new Error(`${lang}: shift.${g} グループが存在しない`)
+        return grp
+      }
       const hits = ['positionManager', 'scheduleList', 'runHistory']
-        .flatMap((g) => Object.entries(s[g]).map(([k, v]) => [`${g}.${k}`, v] as const))
+        .flatMap((g) => Object.entries(group(g)).map(([k, v]) => [`${g}.${k}`, v] as const))
         .concat(['createDialogTitle', 'createSuccess', 'createFailed', 'titlePlaceholder', 'tabSchedules', 'tabSwaps', 'tabPositions']
-          .map((k) => [`page.${k}`, s.page[k]] as const))
+          .map((k) => [`page.${k}`, group('page')[k] ?? ''] as const))
         .filter(([, v]) => KANA.test(v))
       expect(hits).toEqual([])
     })
