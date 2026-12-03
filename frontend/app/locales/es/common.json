@@ -916,6 +916,7 @@
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
       "versionConflict": "La entrada se actualizó en otro lugar, por lo que no se pudieron guardar sus cambios. Lo que escribió sigue en esta pantalla. El guardado automático se ha detenido.",
       "versionConflictReload": "Recargar la última versión",
+      "versionConflictReloadConfirm": "Lo que está escribiendo se reemplazará por la última versión. ¿Recargar?",
       "listHeading": "Artículos",
       "createButton": "Crear nuevo",
       "createDialogTitle": "Crear nuevo artículo",

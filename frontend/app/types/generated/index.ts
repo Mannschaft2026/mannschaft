@@ -75366,6 +75366,14 @@ export interface components {
         UpdatePublicVisibleRequest: {
             publicVisible: boolean;
         };
+        ApiResponseUpdatePublicVisibleResponse: {
+            data?: components["schemas"]["UpdatePublicVisibleResponse"];
+        };
+        UpdatePublicVisibleResponse: {
+            publicVisible?: boolean;
+            /** Format: int32 */
+            version?: number;
+        };
         AutoSaveRequest: {
             body?: string;
             excerpt?: string;
@@ -156054,12 +156062,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 更新成功 */
-            204: {
+            /** @description 更新成功（加算後の version を返す） */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "*/*": components["schemas"]["ApiResponseUpdatePublicVisibleResponse"];
+                };
             };
         };
     };

@@ -916,6 +916,7 @@
       "scheduledPublishUnavailable": "予約公開は現在ご利用いただけません。公開すると記事はすぐに公開されます。",
       "versionConflict": "他のところで記事が更新されたため、保存できませんでした。入力中の内容はこの画面に残っています。自動保存は停止しました。",
       "versionConflictReload": "最新の内容を読み込み直す",
+      "versionConflictReloadConfirm": "入力中の内容は、最新の内容で置き換わります。読み込み直しますか？",
       "listHeading": "記事",
       "createButton": "新規作成",
       "createDialogTitle": "新規記事作成",

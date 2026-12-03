@@ -262,8 +262,9 @@ export function useBlogApi() {
   }
 
   /** 投稿者本人が公開ページへの表示可否を切り替える。 */
-  async function patchPublicVisible(postId: number, publicVisible: boolean): Promise<void> {
-    await api(`/api/v1/blog/posts/${postId}/public-visible`, {
+  async function patchPublicVisible(postId: number, publicVisible: boolean) {
+    // 応答は加算後の記事 version（編集画面が次の保存へ送る version）
+    return api<{ data: { publicVisible: boolean, version: number } }>(`/api/v1/blog/posts/${postId}/public-visible`, {
       method: 'PATCH',
       body: { publicVisible },
     })
@@ -278,11 +279,11 @@ export function useBlogApi() {
    * （ボディ省略・snake_case キーは 400 になる）。ボディは {@link buildBlogPublishBody} で組み立てる。
    */
   async function publishMyPost(postId: number, body: BlogPublishRequest) {
-    return api(`/api/v1/users/me/blog/posts/${postId}/publish`, { method: 'PATCH', body })
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}/publish`, { method: 'PATCH', body })
   }
 
   async function selfReviewPost(postId: number, body: Record<string, unknown>) {
-    return api(`/api/v1/users/me/blog/posts/${postId}/self-review`, { method: 'PATCH', body })
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}/self-review`, { method: 'PATCH', body })
   }
 
   async function sharePost(postId: number, body: Record<string, unknown>) {

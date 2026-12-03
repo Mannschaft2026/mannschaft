@@ -6,7 +6,7 @@ const route = useRoute()
 const router = useRouter()
 const postId = Number(route.params.id)
 
-const { getMyPost, updateMyPost, publishMyPost, selfReviewPost, autoSave } = useBlogApi()
+const { getMyPost, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
 const { success, info, error: showError } = useNotification()
 const authStore = useAuthStore()
 const api = useApi()
@@ -129,13 +129,17 @@ async function load() {
   }
 }
 
-/** 公開・セルフレビュー・公開表示の切替などで version が進んだ後、入力中の内容は触らず version だけ取り直す。 */
-async function refreshVersion() {
-  try {
-    editVersion.adopt(await getMyPost(postId))
-  } catch {
-    console.warn('[blog] version の再取得に失敗しました')
-  }
+/** 競合中は公開系の操作を止める（他で更新された記事を、古い内容のまま公開してしまわないため）。 */
+function blockedByConflict(): boolean {
+  if (!conflict.value) return false
+  showError($t('blog.post.versionConflict'))
+  return true
+}
+
+/** 「最新の内容を読み込み直す」: 入力中の内容が消えるので、確認してから読み込む。 */
+async function reloadLatest() {
+  if (!confirm($t('blog.post.versionConflictReloadConfirm'))) return
+  await load()
 }
 
 async function save(): Promise<boolean> {
@@ -157,13 +161,14 @@ async function save(): Promise<boolean> {
 
 // 今すぐ公開 / 予約公開
 async function publish() {
+  if (blockedByConflict()) return
   // 競合・保存失敗のまま公開すると、保存されていない内容で公開してしまう
   if (!(await save())) return
   publishing.value = true
   try {
     // status は BE 側 @NotBlank。ボディ無しで呼ぶと 400 になる。
     // 予約公開は BE 未実装のため即時公開のみ（UI からも導線を外している）。
-    await publishMyPost(postId, buildBlogPublishBody(null, (d) => buildOffsetDateTimeStr(d)))
+    await editVersion.patch(() => publishMyPost(postId, buildBlogPublishBody(null, (d) => buildOffsetDateTimeStr(d))))
     status.value = 'PUBLISHED'
 
     // お知らせウィジェットに表示する場合、公開後に登録
@@ -190,11 +195,11 @@ async function publish() {
 
 // セルフレビュー: 公開申請
 async function selfReviewPublish() {
+  if (blockedByConflict()) return
   selfReviewing.value = true
   try {
-    await selfReviewPost(postId, { action: 'PUBLISH' })
+    await editVersion.patch(() => selfReviewPost(postId, { action: 'PUBLISH' }))
     status.value = 'PENDING_REVIEW'
-    await refreshVersion()
     success('公開申請しました')
   } catch {
     showError('公開申請に失敗しました')
@@ -207,9 +212,8 @@ async function selfReviewPublish() {
 async function selfReviewDraft() {
   selfReviewing.value = true
   try {
-    await selfReviewPost(postId, { action: 'DRAFT' })
+    await editVersion.patch(() => selfReviewPost(postId, { action: 'DRAFT' }))
     status.value = 'DRAFT'
-    await refreshVersion()
     success('下書きに戻しました')
   } catch {
     showError('操作に失敗しました')
@@ -223,7 +227,7 @@ async function selfReviewDelete() {
   if (!confirm('この投稿を削除してよろしいですか？この操作は取り消せません。')) return
   selfReviewing.value = true
   try {
-    await selfReviewPost(postId, { action: 'DELETE' })
+    await editVersion.patch(() => selfReviewPost(postId, { action: 'DELETE' }))
     success('投稿を削除しました')
     await navigateTo(publishRedirectPath())
   } catch {
@@ -235,13 +239,14 @@ async function selfReviewDelete() {
 
 // 管理者承認: 承認して公開
 async function adminApprove() {
+  if (blockedByConflict()) return
   adminReviewing.value = true
   try {
     // TODO: adminPublishPost が useBlogApi に追加されたら差し替えること
-    await api(`/api/v1/blog/posts/${postId}/publish`, {
+    await editVersion.patch(() => api<{ data: { audit?: { version?: number | null } } }>(`/api/v1/blog/posts/${postId}/publish`, {
       method: 'PATCH',
       body: { status: 'PUBLISHED' },
-    })
+    }))
     status.value = 'PUBLISHED'
     success('記事を承認・公開しました')
     await navigateTo(publishRedirectPath())
@@ -261,15 +266,14 @@ async function adminReject() {
   adminReviewing.value = true
   try {
     // TODO: adminPublishPost が useBlogApi に追加されたら差し替えること
-    await api(`/api/v1/blog/posts/${postId}/publish`, {
+    await editVersion.patch(() => api<{ data: { audit?: { version?: number | null } } }>(`/api/v1/blog/posts/${postId}/publish`, {
       method: 'PATCH',
       body: { status: 'REJECTED', rejection_reason: rejectionReasonInput.value.trim() },
-    })
+    }))
     status.value = 'REJECTED'
     rejectionReason.value = rejectionReasonInput.value.trim()
     showRejectionInput.value = false
     rejectionReasonInput.value = ''
-    await refreshVersion()
     success('却下しました')
   } catch {
     showError('却下処理に失敗しました')
@@ -387,7 +391,7 @@ onUnmounted(() => {
             size="small"
             outlined
             class="self-start"
-            @click="load"
+            @click="reloadLatest"
           />
         </div>
       </Message>
@@ -542,7 +546,7 @@ onUnmounted(() => {
         <PublicVisibleToggle
           v-model:public-visible="publicVisible"
           :post-id="postId"
-          @update:public-visible="refreshVersion"
+          :submit="(value: boolean) => editVersion.patch(() => patchPublicVisible(postId, value))"
           @error="showError"
         />
       </div>
