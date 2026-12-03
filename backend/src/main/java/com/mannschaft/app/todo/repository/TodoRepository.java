@@ -439,4 +439,52 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
             FOR UPDATE OF t, sl
             """, nativeQuery = true)
     List<TodoEntity> lockOpenPersonalShiftSlotTodosOfUnassignedUsers(@Param("limit") int limit);
+
+    /**
+     * CMP-261202-1548: 自動完了バッチ用。勤務日が {@code toDate} 以前の、枠連動の個人 TODO のうち未完了
+     * （OPEN / IN_PROGRESS）・論理削除されていないものを、ID の昇順（{@code id > afterId}）で返す。
+     *
+     * <p>列: todo_id, slot_date, end_time, ends_next_day。<b>終了の判定は SQL でしない</b>（{@code hibernate.jdbc.time_zone=UTC}
+     * のため生の {@code end_time} は 9 時間ずれる）。SQL は勤務日（DATE・ずれない）の粗い絞り込みと状態・削除の条件だけで、
+     * 精密な判定は呼び出し側が {@code ShiftSlotWorkTime#hasEnded}（Hibernate 経由の {@code LocalTime}）で行う。</p>
+     *
+     * <p><b>ドメイン越境について</b>: 勤務の終了時刻は shift の枠にあるので、shift_slots を読み取りだけで JOIN する
+     * （書き込みは自ドメインの TODO のみ）。</p>
+     */
+    @Query(value = """
+            SELECT t.id, sl.slot_date, sl.end_time, sl.ends_next_day
+            FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id
+            WHERE t.id > :afterId
+              AND t.scope_type = 'PERSONAL'
+              AND t.deleted_at IS NULL
+              AND t.status IN ('OPEN', 'IN_PROGRESS')
+              AND sl.slot_date <= :toDate
+            ORDER BY t.id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Object[]> findShiftSlotTodoCompletionCandidates(@Param("afterId") long afterId,
+                                                         @Param("toDate") LocalDate toDate,
+                                                         @Param("limit") int limit);
+
+    /**
+     * CMP-261202-1548: 補正バッチ用。担当者行（{@code todo_assignees}）の無い、枠連動の個人 TODO
+     * （取消済み・論理削除済みを除く）を、ID の昇順（{@code id > afterId}）で返す。
+     *
+     * <p>列: todo_id, scope_id（本人）, created_by, status, slot_date, end_time, ends_next_day。時刻の扱いは
+     * {@link #findShiftSlotTodoCompletionCandidates} と同じ（SQL で終了判定しない）。越境も同じ（shift_slots の読み取りのみ）。</p>
+     */
+    @Query(value = """
+            SELECT t.id, t.scope_id, t.created_by, t.status, sl.slot_date, sl.end_time, sl.ends_next_day
+            FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id
+            WHERE t.id > :afterId
+              AND t.scope_type = 'PERSONAL'
+              AND t.deleted_at IS NULL
+              AND t.status <> 'CANCELLED'
+              AND NOT EXISTS (SELECT 1 FROM todo_assignees ta WHERE ta.todo_id = t.id)
+            ORDER BY t.id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Object[]> findShiftSlotTodosWithoutAssignee(@Param("afterId") long afterId, @Param("limit") int limit);
 }
