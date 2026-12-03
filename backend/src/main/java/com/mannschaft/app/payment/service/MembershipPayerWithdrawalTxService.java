@@ -429,6 +429,15 @@ public class MembershipPayerWithdrawalTxService {
         record.markRestoring();
         cancellationRepository.saveAndFlush(record);
 
+        // 【MF2(b)】適格喪失の期末解約が Stripe へ発行中（意図が残っている）なら、意図を消さずに新しく振り直す。
+        // 復旧は Stripe を false にして DB を外す。適格喪失側の確定は渡された意図が契約の現在の意図と一致するときだけ
+        // 通るため、振り直しで「true のあとに復旧の false が届いたのに、古い世代の確定が DB を予約中にする」窓を塞ぐ。
+        // 振り直しの後は次回の再判定が新しい意図で Stripe へ発行し直す。
+        if (subscription.getEligibilityCancelIntentId() != null) {
+            subscription.recordEligibilityCancelIntent(com.mannschaft.app.common.UuidV7.generate());
+            membershipSubscriptionRepository.saveAndFlush(subscription);
+        }
+
         return Optional.of(new PreparedTarget(subscriptionId, subscription.getStripeSubscriptionId(),
                 record.getWithdrawalAttemptId(), record.getWithdrawalAttemptToken()));
     }
@@ -523,6 +532,19 @@ public class MembershipPayerWithdrawalTxService {
         return cancellationRepository.findBySubscriptionIdForUpdate(subscriptionId)
                 .map(record -> record.getStatus() == MembershipPayerWithdrawalCancellationStatus.RESTORING)
                 .orElse(false);
+    }
+
+    /**
+     * 復旧の確定（{@link #applyRestore}）が DB を戻さなかったあと、Stripe は既に false にされているのに DB は
+     * 退会処理以外の由来（本人の明示解約・適格喪失）で予約中のままか、を調べる（再検分 SF4）。該当すれば
+     * Stripe Subscription ID を返す。呼び出し側はそれへ {@code cancel_at_period_end=true} を送り直して揃える。
+     */
+    @Transactional(readOnly = true)
+    public Optional<String> findStripeIdToReassertAfterRestore(UUID subscriptionId) {
+        return membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(subscriptionId)
+                .filter(s -> CANCELLABLE_STATUSES.contains(s.getStatus()))
+                .filter(s -> Boolean.TRUE.equals(s.getCancelAtPeriodEnd()) && isForeignReservation(s))
+                .map(MembershipSubscriptionEntity::getStripeSubscriptionId);
     }
 
     /** {@link #isRestoreInProgress} のロックなし版（判定前の読み取り用。確定側は必ずロック版で再検証する）。 */

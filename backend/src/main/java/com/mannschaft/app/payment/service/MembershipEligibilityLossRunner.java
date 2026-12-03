@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.service;
 
+import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.MembershipSubscriptionCancelReason;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -80,10 +81,21 @@ public class MembershipEligibilityLossRunner {
         }
     }
 
-    /** 契約 1 件を再判定し、適格を失っていれば期末解約を予約する。 */
+    /** 契約 1 件を再判定し、適格を失っていれば期末解約を予約する（イベント経路。Stripe の実状態の突き合わせはしない）。 */
     public Outcome process(UUID subscriptionId, EvaluationContext context) {
+        return process(subscriptionId, context, false);
+    }
+
+    /**
+     * 契約 1 件を再判定する。
+     *
+     * @param verifyStripe true（日次整合バッチ）なら、DB が予約中の契約について Stripe の実状態を取得して突き合わせ、
+     *                     Stripe が予約なしなら新しい冪等キーで true を送り直す（再検分の安全網。どの窓が漏れても
+     *                     翌日には揃う）。イベント経路は false（Stripe の取得を増やさない）。
+     */
+    public Outcome process(UUID subscriptionId, EvaluationContext context, boolean verifyStripe) {
         try {
-            return doProcess(subscriptionId, context);
+            return doProcess(subscriptionId, context, verifyStripe);
         } catch (Exception e) {
             log.error("適格喪失の期末解約: 処理に失敗しました（次回の再判定が拾い直します） subscriptionId={}",
                     subscriptionId, e);
@@ -91,12 +103,18 @@ public class MembershipEligibilityLossRunner {
         }
     }
 
-    private Outcome doProcess(UUID subscriptionId, EvaluationContext context) {
+    private Outcome doProcess(UUID subscriptionId, EvaluationContext context, boolean verifyStripe) {
         Optional<Snapshot> found = txService.snapshot(subscriptionId);
         if (found.isEmpty()) {
             return Outcome.NOT_APPLICABLE;
         }
         Snapshot snapshot = found.get();
+
+        // 安全網: DB が予約中（由来を問わない）なら Stripe の実状態と突き合わせる。払い手退会の復旧の最中は、
+        // Stripe が false なのが意図した途中状態なので対象外。
+        if (verifyStripe && snapshot.cancelAtPeriodEnd() && !snapshot.restoreInProgress()) {
+            resyncStripeWhenBehind(snapshot);
+        }
 
         // 本人の明示解約・適格喪失で予約済みなら、判定も Stripe も不要（冪等・Stripe を呼ばない）。
         // 残っていた発行の意図は、その予約が Stripe にも入っている（本人の解約・先行の確定）ので不要になる。
@@ -130,15 +148,19 @@ public class MembershipEligibilityLossRunner {
         // 適格に戻った場合に Stripe を揃えられる・冪等キーの世代にもなる）。
         Optional<UUID> intent = txService.prepareIntent(subscriptionId);
         if (intent.isEmpty()) {
-            return Outcome.NOT_APPLICABLE;
+            // 対象外になった、または復旧が着手した（MF2(a)）。どちらも発行してはならないので見送り、次回に拾い直す。
+            return Outcome.DEFERRED;
         }
+        // 冪等キーは<b>試行ごとに新しい</b>（MF1）。Stripe の冪等キーは同じ操作の再送を重複排除して前回の応答を返すだけなので、
+        // 固定すると「応答消失のあと Stripe 側が別経路で false に戻された」状態での再送が実際には届かない。
+        // true/false の送信はどちらも状態として冪等のため、キーが違っても二重の副作用はない。
         // Stripe へは未予約かどうかによらず発行する。払い手退会由来で予約済みの契約も、復旧の途中で Stripe だけが
         // false になっている可能性があるため、由来を上書きするときに Stripe を確実に true にして揃える（M1(b)）。
         // 既に true への再発行は Stripe 側で変化なし。
         Long periodEndEpoch = null;
         if (snapshot.stripeSubscriptionId() != null) {
             StripePaymentProvider.SubscriptionInfo info = stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
-                    snapshot.stripeSubscriptionId(), "sub-elig-cancel-" + intent.get());
+                    snapshot.stripeSubscriptionId(), "sub-elig-cancel-" + intent.get() + "-" + UuidV7.generate());
             periodEndEpoch = info != null ? info.currentPeriodEnd() : null;
         } else {
             log.warn("適格喪失の期末解約: stripe_subscription_id 未連結のため DB のみ予約します subscriptionId={}",
@@ -158,6 +180,10 @@ public class MembershipEligibilityLossRunner {
      * 前回の試行が発行の意図を残したまま終わり（Stripe 成功後の DB 確定の失敗など）、いま適格に戻っているとき、
      * Stripe 側の予約を取り消して意図を消す（予告なしの期末解約の防止）。DB が払い手退会由来で予約済みなら
      * Stripe の予約は退会処理のものなので戻さず、意図だけを消す。
+     *
+     * <p>取り消し（false）の<b>あと</b>に契約を読み直し、DB が予約中（本人の明示解約・別経路の適格喪失・払い手退会の
+     * どれでも）になっていたら、新しい冪等キーで true を送り直して補償する（SF1・SF2）。それでも漏れる極狭い窓は、
+     * 日次整合バッチの Stripe 実状態との突き合わせが翌日に収束させる。</p>
      */
     private void alignStripeWhenIntentRemains(Snapshot snapshot) {
         UUID intent = snapshot.eligibilityCancelIntentId();
@@ -166,11 +192,38 @@ public class MembershipEligibilityLossRunner {
         }
         if (!snapshot.cancelAtPeriodEnd() && snapshot.stripeSubscriptionId() != null) {
             stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(
-                    snapshot.stripeSubscriptionId(), "sub-elig-revert-" + intent);
+                    snapshot.stripeSubscriptionId(), "sub-elig-revert-" + intent + "-" + UuidV7.generate());
             log.info("適格喪失の期末解約: 適格に戻ったため Stripe の予約を取り消しました subscriptionId={}",
                     snapshot.id());
+            boolean reservedMeanwhile = txService.snapshot(snapshot.id())
+                    .map(Snapshot::cancelAtPeriodEnd).orElse(false);
+            if (reservedMeanwhile) {
+                stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
+                        snapshot.stripeSubscriptionId(), "sub-elig-reassert-" + snapshot.id() + "-" + UuidV7.generate());
+                log.warn("適格喪失の期末解約: 取り消しの間に DB が予約中になったため Stripe へ true を送り直しました "
+                        + "subscriptionId={}", snapshot.id());
+            }
         }
         txService.clearIntent(snapshot.id(), intent);
+    }
+
+    /**
+     * DB が予約中なのに Stripe が予約なしのずれを、新しい冪等キーの true で収束させる（日次整合の安全網）。
+     * Stripe の状態を取得できない（null）・解約済みのときは何もしない。
+     */
+    private void resyncStripeWhenBehind(Snapshot snapshot) {
+        if (snapshot.stripeSubscriptionId() == null) {
+            return;
+        }
+        StripePaymentProvider.SubscriptionDetail detail =
+                stripePaymentProvider.retrieveSubscriptionDetail(snapshot.stripeSubscriptionId());
+        if (detail == null || "canceled".equals(detail.status()) || detail.cancelAtPeriodEnd()) {
+            return;
+        }
+        stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
+                snapshot.stripeSubscriptionId(), "sub-elig-resync-" + snapshot.id() + "-" + UuidV7.generate());
+        log.warn("適格喪失の日次整合: DB は期末解約の予約中（由来={}）だが Stripe は予約なしだったため、true を送り直しました "
+                + "subscriptionId={}", snapshot.cancelReason(), snapshot.id());
     }
 
     /**

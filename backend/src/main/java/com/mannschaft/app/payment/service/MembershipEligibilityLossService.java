@@ -1,8 +1,9 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
-import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.payment.connect.ScopeKind;
+import com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity;
+import com.mannschaft.app.payment.repository.MembershipEligibilityReconcileCursorRepository;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossRunner.EvaluationContext;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossRunner.Outcome;
@@ -47,6 +48,7 @@ public class MembershipEligibilityLossService {
     private final MembershipSubscriptionRepository membershipSubscriptionRepository;
     private final MembershipEligibilityLossRunner runner;
     private final WithdrawalStateQueryService withdrawalStateQueryService;
+    private final MembershipEligibilityReconcileCursorRepository cursorRepository;
 
     /**
      * スコープ単位の再判定（削除・アーカイブ・設定切替のイベント）をその場（event-pool）で処理する件数の上限。
@@ -56,11 +58,13 @@ public class MembershipEligibilityLossService {
     private int scopeInlineLimit = 200;
 
     /**
-     * 日次バッチが 1 回に評価する契約数の上限（S4）。超えた分は次回へ回す。開始位置を毎回ランダムにして循環させる
-     * （先頭固定だと、末尾側の契約がいつまでも評価されない）。
+     * 日次バッチが 1 回に評価する契約数の上限（S4）。超えた分は次回へ回す。前回の終了位置はカーソル
+     * （{@code membership_eligibility_reconcile_cursors}・SF3）に永続化し、翌回はその次から始める
+     * （先頭固定だと末尾側の契約がいつまでも評価されない）。DB=予約中の契約は Stripe の実状態を 1 件ずつ取得して
+     * 突き合わせるため、1 件あたり最大 300ms 程度（Stripe の往復）として、上限 5,000 件は約 25 分（ロック最大保持 40 分に収まる）。
      */
-    @Value("${mannschaft.payment.eligibility-reconcile.max-per-run:20000}")
-    private int reconcileMaxPerRun = 20_000;
+    @Value("${mannschaft.payment.eligibility-reconcile.max-per-run:5000}")
+    private int reconcileMaxPerRun = 5_000;
 
     /** 受益者の ACTIVE/PAST_DUE 契約をすべて再判定する（所属の変更・終了のきっかけ）。 */
     public List<UUID> reevaluateBeneficiary(Long beneficiaryUserId) {
@@ -89,86 +93,69 @@ public class MembershipEligibilityLossService {
     }
 
     /**
-     * 期末解約が未予約（または払い手退会由来）の契約を再判定する（日次整合バッチ）。
-     * 処理で候補から外れていくため、オフセットではなく ID のキーセットで進める。
+     * 日次整合バッチ: ACTIVE/PAST_DUE の契約を、前回の終了位置の次から上限件数まで評価する（再検分の安全網）。
      *
-     * <p>1 回に評価する件数は {@code reconcileMaxPerRun} が上限。ランダムな位置から始めて末尾で先頭へ折り返し、
-     * 上限に達したら止める（残りは翌回。位置が毎回変わるので、長期的には全契約が評価される）。
-     * 上限に達したことは WARN で残す。</p>
+     * <ul>
+     *   <li>DB が未予約: 適格を再判定し、非適格なら期末解約を予約する（残っていた発行の意図があれば Stripe を揃える）。</li>
+     *   <li>DB が予約中: Stripe の実状態を取得して突き合わせ、Stripe が予約なしなら新しい冪等キーで true を送り直す
+     *       （どの窓が漏れても翌日には揃う）。払い手退会の復旧の最中は対象外。</li>
+     * </ul>
+     * 処理で候補から外れることはないため、オフセットではなく ID のキーセットで進める。上限に達したらその位置を
+     * カーソルに永続化して止め（WARN）、末尾まで読み切ったらカーソルを先頭へ戻す。
      */
     public List<UUID> reconcileAll() {
         EvaluationContext context = newContext();
+        MembershipEligibilityReconcileCursorEntity cursor = cursorRepository
+                .findById(MembershipEligibilityReconcileCursorEntity.SINGLETON_ID)
+                .orElseGet(() -> MembershipEligibilityReconcileCursorEntity.at(null));
+        UUID after = cursor.getLastId() != null ? cursor.getLastId() : MIN_UUID;
         List<UUID> scheduled = new ArrayList<>();
-        int[] counters = new int[2]; // [0]=評価, [1]=失敗
-        List<UUID> first = membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
-                MIN_UUID, MembershipEligibilityLossTxService.TARGET_STATUSES, PageRequest.of(0, 1));
-        if (first.isEmpty()) {
-            log.info("適格喪失の日次整合: 評価={}, 予約={}, 失敗={}", 0, 0, 0);
-            return List.of();
-        }
-        UUID start = randomStartWithin(first.get(0));
-        boolean capped = scan(start, null, context, scheduled, counters);
-        if (!capped) {
-            // 末尾まで読み切った。開始位置より前（先頭から開始位置まで）を読む。
-            capped = scan(MIN_UUID, start, context, scheduled, counters);
-        }
-        if (capped) {
-            log.warn("適格喪失の日次整合: 1 回あたりの上限に達したため残りは翌回へ回します 評価={}, 上限={}",
-                    counters[0], reconcileMaxPerRun);
-        }
-        log.info("適格喪失の日次整合: 評価={}, 予約={}, 失敗={}", counters[0], scheduled.size(), counters[1]);
-        return List.copyOf(scheduled);
-    }
-
-    /**
-     * 開始位置。UUIDv7 は時刻順なので、最小の候補 ID から現在時刻までの間でランダムに選ぶ
-     * （契約は時間にほぼ一様に分布するため、毎回違う位置から始まり、上限で打ち切られても全契約が順に巡る）。
-     */
-    private static UUID randomStartWithin(UUID minId) {
-        long minMsb = minId.getMostSignificantBits();
-        long span = UuidV7.generate().getMostSignificantBits() - minMsb;
-        long startMsb = span > 0 ? minMsb + java.util.concurrent.ThreadLocalRandom.current().nextLong(span) : minMsb;
-        return new UUID(startMsb, 0L);
-    }
-
-    /** MySQL の BINARY(16) 比較（符号なしのバイト順）と同じ順序で比べる。 */
-    private static int compareAsStored(UUID a, UUID b) {
-        int msb = Long.compareUnsigned(a.getMostSignificantBits(), b.getMostSignificantBits());
-        return msb != 0 ? msb : Long.compareUnsigned(a.getLeastSignificantBits(), b.getLeastSignificantBits());
-    }
-
-    /** {@code (afterId, untilId]} の範囲を上限件数まで評価する。上限に達したら true。 */
-    private boolean scan(UUID afterId, UUID untilIdInclusive, EvaluationContext context, List<UUID> scheduled,
-                         int[] counters) {
-        UUID after = afterId;
+        int evaluated = 0;
+        int failed = 0;
+        UUID lastEvaluated = null;
+        boolean capped = false;
+        outer:
         while (true) {
-            int remaining = reconcileMaxPerRun - counters[0];
+            int remaining = reconcileMaxPerRun - evaluated;
             if (remaining <= 0) {
-                return true;
+                capped = true;
+                break;
             }
             List<UUID> page = membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
                     after, MembershipEligibilityLossTxService.TARGET_STATUSES,
                     PageRequest.of(0, Math.min(RECONCILE_PAGE_SIZE, remaining)));
             if (page.isEmpty()) {
-                return false;
+                break;
             }
             for (UUID id : page) {
-                if (untilIdInclusive != null && compareAsStored(id, untilIdInclusive) > 0) {
-                    return false;
+                if (evaluated >= reconcileMaxPerRun) {
+                    capped = true;
+                    break outer;
                 }
-                if (counters[0] >= reconcileMaxPerRun) {
-                    return true;
-                }
-                counters[0]++;
-                Outcome outcome = runner.process(id, context);
+                evaluated++;
+                lastEvaluated = id;
+                Outcome outcome = runner.process(id, context, true);
                 if (outcome == Outcome.SCHEDULED) {
                     scheduled.add(id);
                 } else if (outcome == Outcome.FAILED) {
-                    counters[1]++;
+                    failed++;
                 }
             }
             after = page.get(page.size() - 1);
         }
+        if (capped) {
+            log.warn("適格喪失の日次整合: 1 回あたりの上限に達したため残りは翌回（カーソルの次）から評価します 評価={}, 上限={}",
+                    evaluated, reconcileMaxPerRun);
+        }
+        try {
+            cursor.advanceTo(capped ? lastEvaluated : null);
+            cursorRepository.save(cursor);
+        } catch (Exception e) {
+            // カーソルを残せなくても評価自体は済んでいる。次回は前回の位置（または先頭）から再評価するだけ。
+            log.error("適格喪失の日次整合: カーソルの保存に失敗しました（次回は前回の位置から評価し直します）", e);
+        }
+        log.info("適格喪失の日次整合: 評価={}, 予約={}, 失敗={}", evaluated, scheduled.size(), failed);
+        return List.copyOf(scheduled);
     }
 
     private List<UUID> process(List<UUID> candidateIds) {
@@ -179,7 +166,7 @@ public class MembershipEligibilityLossService {
         List<UUID> scheduled = new ArrayList<>();
         int failed = 0;
         for (UUID id : candidateIds) {
-            Outcome outcome = runner.process(id, context);
+            Outcome outcome = runner.process(id, context, false);
             if (outcome == Outcome.SCHEDULED) {
                 scheduled.add(id);
             } else if (outcome == Outcome.FAILED) {

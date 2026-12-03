@@ -32,12 +32,12 @@ public class MembershipEligibilityReconcileBatchService {
     private final MembershipEligibilityLossService eligibilityLossService;
 
     /**
-     * 契約を再判定する。毎日 03:40 JST（払い手退会の再試行バッチ 03:20 の後）。
+     * ACTIVE/PAST_DUE の契約を再判定し、DB=予約中の契約は Stripe の実状態と突き合わせる（安全網）。
+     * 毎日 03:40 JST（払い手退会の再試行バッチ 03:20 の後）。
      *
-     * <p>1 回に評価する件数には上限がある（{@code mannschaft.payment.eligibility-reconcile.max-per-run}・既定 20,000。
-     * 超えた分は翌回。開始位置は毎回ランダムで、長期的には全契約が巡る）。ロックの最大保持（40 分）は、上限件数を
-     * 契約 1 件あたり約 100ms（スコープ単位のキャッシュ込み。非適格で Stripe を呼ぶ件が多い場合でも）で処理しても
-     * 収まる見積り。</p>
+     * <p>1 回に評価する件数には上限があり（{@code mannschaft.payment.eligibility-reconcile.max-per-run}・既定 5,000）、
+     * 超えた分は翌回へ回す。前回の終了位置は永続化したカーソルで引き継ぐため、繰り返せば全契約が順に巡る。
+     * ロックの最大保持（40 分）は、上限件数のすべてが Stripe の取得を伴っても（1 件 300ms 程度で約 25 分）収まる見積り。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、"

@@ -102,6 +102,12 @@ public class MembershipEligibilityLossTxService {
             return Optional.empty();
         }
         MembershipSubscriptionEntity subscription = locked.get();
+        // 【MF2(a)】払い手退会の復旧（RESTORING）の最中は意図を作らない。復旧は Stripe を false にして DB を外す途中で、
+        // この窓で Stripe へ true を発行すると、復旧の false と到着順が入れ替わったときにずれが残る。
+        // 契約行ロックの下で作業行を読む（行ロック順 subscriptions → cancellations）。
+        if (payerWithdrawalTxService.isRestoreInProgress(subscriptionId)) {
+            return Optional.empty();
+        }
         if (subscription.getEligibilityCancelIntentId() == null) {
             subscription.recordEligibilityCancelIntent(UuidV7.generate());
             membershipSubscriptionRepository.saveAndFlush(subscription);
@@ -126,8 +132,9 @@ public class MembershipEligibilityLossTxService {
      * @param subscriptionId           契約 ID
      * @param expectedBeneficiaryUserId 判定時の受益者（変わっていたら対象外）
      * @param currentPeriodEndEpochSec Stripe が返した期末の unix 秒（Stripe が返さなかった／不明なら null）
-     * @param intentId                 Stripe へ発行した（発行を要しなかった）ときの意図。{@code null} は
-     *                                 「Stripe へ発行していない」を意味し、DB が未予約なら確定しない（{@link ApplyOutcome#RETRY_LATER}）
+     * @param intentId                 Stripe へ発行したときの意図。契約の現在の意図と一致しなければ確定しない
+     *                                 （{@link ApplyOutcome#RETRY_LATER}）。{@code null} は「Stripe へ発行していない」を
+     *                                 意味し、DB が未予約なら確定しない
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ApplyOutcome apply(UUID subscriptionId, Long expectedBeneficiaryUserId, Long currentPeriodEndEpochSec,
@@ -150,9 +157,17 @@ public class MembershipEligibilityLossTxService {
         // せず再試行に回す。復旧が終われば DB=false になり、次の判定で通常どおり予約される。
         // 同じ理由で、Stripe へ発行していない（intentId=null）のに DB が未予約（復旧で外れた）なら、
         // DB だけを予約すると Stripe とずれるため確定しない。
-        if (payerWithdrawalTxService.isRestoreInProgress(subscriptionId) || (intentId == null && !wasScheduled)) {
-            log.info("適格喪失の期末解約: 復旧の進行中または Stripe 未発行のため確定を見送ります（次回の再判定が拾い直します） "
-                    + "subscriptionId={}", subscriptionId);
+        // 【MF2(c)】渡された意図が契約の現在の意図と一致しなければ確定しない。復旧の着手（prepareRestore）が意図を
+        // 振り直すため、Stripe の true を発行したあとに復旧の false が届いて DB が外れた場合などに、古い世代の
+        // 確定が「DB だけ予約中・Stripe は予約なし」を作るのを防ぐ。見送ったあとは次回の再判定（イベント・日次バッチ）が
+        // 現在の意図で Stripe へ発行し直して揃える。
+        boolean intentMismatch = intentId != null && !intentId.equals(subscription.getEligibilityCancelIntentId());
+        // intentId==null は「Stripe へ発行していない」を意味する。本クラスの唯一の呼び出し元（Runner）は常に意図を渡す
+        // ため通常は到達しないが、将来の呼び出し元が発行せずに DB だけ予約して Stripe とずれるのを防ぐ防御として残す。
+        boolean notIssued = intentId == null && !wasScheduled;
+        if (payerWithdrawalTxService.isRestoreInProgress(subscriptionId) || intentMismatch || notIssued) {
+            log.info("適格喪失の期末解約: 復旧の進行中・意図の不一致または Stripe 未発行のため確定を見送ります"
+                    + "（次回の再判定が拾い直します） subscriptionId={}", subscriptionId);
             return ApplyOutcome.RETRY_LATER;
         }
 
