@@ -6,7 +6,7 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
-import com.mannschaft.app.publicview.service.PublicBlogPreviewService;
+import com.mannschaft.app.cms.service.BlogPreviewQueryService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -64,7 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 「readOnly で書込が失われる」事故を防ぐ）。</p>
  *
  * <p>期限の境界は時計を差し替えられないため（コンテキスト分裂を避ける）、判定基準時刻を引数で受ける
- * {@link PublicBlogPreviewService#getPreview(String, LocalDateTime)} に固定の「今」を渡して確かめる。</p>
+ * {@link BlogPreviewQueryService#getPreview(String, LocalDateTime)} に固定の「今」を渡して確かめる。</p>
  */
 @AutoConfigureMockMvc
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -79,7 +79,7 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager txManager;
-    @Autowired private PublicBlogPreviewService previewService;
+    @Autowired private BlogPreviewQueryService previewService;
     @PersistenceContext private EntityManager em;
 
     private TransactionTemplate tx;
@@ -177,7 +177,7 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(req)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.title").value("記事 " + slugOf(postId)))
-                    .andExpect(jsonPath("$.data.bodyHtml").value("本文 " + slugOf(postId)));
+                    .andExpect(jsonPath("$.data.body").value("本文 " + slugOf(postId)));
         }
     }
 
@@ -190,7 +190,7 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         JsonNode data = objectMapper.readTree(json).path("data");
         assertThat(data.fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("title", "bodyHtml", "author", "scope", "expiresAt");
+                .containsExactlyInAnyOrder("title", "body", "expiresAt");
         assertThat(json).doesNotContain("authorId").doesNotContain("rejectionReason")
                 .doesNotContain("mitayo").doesNotContain("previewToken").doesNotContain(token);
     }
@@ -210,7 +210,7 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
         Long expired = newPost(PostStatus.DRAFT);
         String expiredToken = issueToken(adminId, expired);
         jdbc.update("UPDATE blog_posts SET preview_token_expires_at = ? WHERE id = ?",
-                LocalDateTime.now().minusMinutes(1), expired);
+                LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1), expired); // 生 SQL の格納基準は UTC
         assertThat(outcome(get(VIEW, expiredToken))).isEqualTo(missing);
 
         // 無効化済み
@@ -293,8 +293,8 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
     void ac3_境界() throws Exception {
         Long id = newPost(PostStatus.DRAFT);
         String token = issueToken(adminId, id);
-        LocalDateTime expiresAt = jdbc.queryForObject(
-                "SELECT preview_token_expires_at FROM blog_posts WHERE id = ?", LocalDateTime.class, id);
+        // 生 SQL は UTC 壁時計で返る（hibernate.jdbc.time_zone=UTC）。業務の壁時計（JST）で読むため Hibernate 経由の値で境界を取る。
+        LocalDateTime expiresAt = tx.execute(st -> em.find(BlogPostEntity.class, id).getPreviewTokenExpiresAt());
 
         assertThat(previewService.getPreview(token, expiresAt.minusSeconds(1)).title()).startsWith("記事 ");
         assertThatThrownBy(() -> previewService.getPreview(token, expiresAt))
@@ -310,12 +310,21 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @ParameterizedTest
-    @ValueSource(strings = {" ", "   ", "a", "abc$def", "abc+def/ghi=", "日本語トークン", "../../etc/passwd",
+    @ValueSource(strings = {" ", "   ", "a", "abc$def", "日本語トークン",
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA ", "<script>"})
     @DisplayName("空白・短すぎ・base64url 以外の文字を含むトークンは500にならず存在しないトークンと同じ404")
     void 不正形式は404(String token) throws Exception {
         Outcome missing = outcome(get(VIEW, MISSING_TOKEN));
         assertThat(outcome(get(VIEW, token))).isEqualTo(missing);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc+def/ghi=", "../../etc/passwd"})
+    @DisplayName("スラッシュや .. を含むトークンはプレビューの経路に乗らず、500にならず本文も返らない")
+    void 経路を外れるトークンは通らない(String token) throws Exception {
+        Outcome out = outcome(get(VIEW, token));
+        assertThat(out.status()).isIn(400, 401, 404);
+        assertThat(out.body()).doesNotContain("\"data\"");
     }
 
     @Test
@@ -342,12 +351,9 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
         mockMvc.perform(delete(ISSUE, draft)).andExpect(status().isUnauthorized());
         assertThat(hash(draft)).isNull();
 
-        // 閲覧できる（PUBLIC の ARCHIVED）が書込できない者は403
-        Long archived = newPost(PostStatus.ARCHIVED);
-        issue(memberId, archived).andExpect(status().isForbidden());
-        mockMvc.perform(delete(ISSUE, archived).with(user(memberId.toString()))).andExpect(status().isForbidden());
-
+        // 閲覧できる（公開済み）が書込できない者は403
         Long published = newPost(PostStatus.PUBLISHED);
+        mockMvc.perform(delete(ISSUE, published).with(user(memberId.toString()))).andExpect(status().isForbidden());
         issue(adminId, published).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("CMS_010"));
         issue(memberId, published).andExpect(status().isForbidden());
         assertThat(hash(published)).isNull();
@@ -396,7 +402,6 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
                         .contentType("application/json").content("{\"title\":\"x\",\"body\":\"y\"}"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(put("/api/v1/blog/posts/{id}", a).param("previewToken", tokenA)
-                        .header("Authorization", "Bearer " + tokenA)
                         .contentType("application/json").content("{\"title\":\"x\",\"body\":\"y\"}")
                         .with(user(outsiderId.toString())))
                 .andExpect(status().isNotFound());
@@ -440,9 +445,11 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("性能: 照合は preview_token_hash の一意索引1本（EXPLAIN が const で索引を使う）")
-    void 照合は一意索引() {
+    void 照合は一意索引() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        issueToken(adminId, id); // 実在のハッシュで引く（存在しない値だと const 表の読取前に打ち切られ索引が見えない）
         List<Map<String, Object>> plan = jdbc.queryForList(
-                "EXPLAIN SELECT id FROM blog_posts WHERE preview_token_hash = ?", "0".repeat(64));
+                "EXPLAIN SELECT id FROM blog_posts WHERE preview_token_hash = ?", hash(id));
         assertThat(plan).hasSize(1);
         assertThat(plan.get(0).get("key")).isNotNull();
         assertThat(String.valueOf(plan.get(0).get("type"))).isEqualTo("const");

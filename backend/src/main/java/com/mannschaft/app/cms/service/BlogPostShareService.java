@@ -3,7 +3,7 @@ package com.mannschaft.app.cms.service;
 import com.mannschaft.app.cms.CmsErrorCode;
 import com.mannschaft.app.cms.CmsMapper;
 import com.mannschaft.app.cms.PostStatus;
-import com.mannschaft.app.cms.dto.BlogPostResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
 import com.mannschaft.app.cms.dto.SharePostRequest;
 import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
@@ -15,13 +15,15 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import com.mannschaft.app.common.token.PlaintextTokenDebt;
+import com.mannschaft.app.common.token.IssuedToken;
+import com.mannschaft.app.common.token.SecretTokenVault;
 
 /**
  * ブログ記事の共有・プレビュートークンサービス。
@@ -35,6 +37,11 @@ import com.mannschaft.app.common.token.PlaintextTokenDebt;
 @Transactional(readOnly = true)
 public class BlogPostShareService {
 
+    /** プレビューリンクの有効時間（時間）。 */
+    static final long PREVIEW_TOKEN_TTL_HOURS = 24;
+    /** プレビュー閲覧ページ（FE）のパス。末尾にトークンを連結する。 */
+    static final String PREVIEW_PAGE_PATH = "/blog/preview/";
+
     private final BlogPostRepository postRepository;
     private final BlogPostShareRepository shareRepository;
     private final CmsMapper cmsMapper;
@@ -44,6 +51,12 @@ public class BlogPostShareService {
     /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。published_at と同一の時間基準。 */
     @Qualifier("wallClock")
     private final Clock wallClock;
+    /** 秘密トークンの金庫（乱数生成とハッシュ）。平文トークンを自前で作らない。 */
+    private final SecretTokenVault secretTokenVault;
+
+    /** プレビューリンクの起点（正準プロパティ app.base-url）。 */
+    @Value("${app.base-url}")
+    private String appBaseUrl;
 
     /**
      * 個人ブログ記事をチーム/組織に共有する。
@@ -126,21 +139,26 @@ public class BlogPostShareService {
      * 投稿者本人（または記事のスコープADMIN）のみに制限する。それ以外は記事を閲覧できるなら 403、
      * 閲覧できないなら不存在と同一の 404 CMS_001（CMP-261125-2033 存在オラクル対策）。</p>
      */
-    @PlaintextTokenDebt(cmp = "CMP-261125-0945")
     @Transactional
-    public BlogPostResponse issuePreviewToken(Long id, Long userId) {
+    public BlogPreviewTokenResponse issuePreviewToken(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         if (entity.getStatus() == PostStatus.PUBLISHED) {
             throw new BusinessException(CmsErrorCode.ALREADY_PUBLISHED);
         }
 
-        String token = java.util.UUID.randomUUID().toString().replace("-", "") +
-                java.util.UUID.randomUUID().toString().replace("-", "");
-        entity.setPreviewToken(token, LocalDateTime.now().plusHours(24));
-        BlogPostEntity saved = postRepository.save(entity);
+        // 平文は金庫で発行し、保存するのはハッシュだけ。平文は応答の1回だけ返す（ログにも出さない）。
+        // 再発行はハッシュの上書きなので、旧トークンは同じ保存で失効する（1記事に1本）。
+        IssuedToken issued = secretTokenVault.issueBase64Url();
+        LocalDateTime expiresAt = LocalDateTime.now(wallClock).plusHours(PREVIEW_TOKEN_TTL_HOURS);
+        entity.issuePreviewToken(issued.hash(), expiresAt);
+        postRepository.save(entity);
         log.info("プレビュートークン発行: postId={}", id);
-        return cmsMapper.toBlogPostResponse(saved);
+        return new BlogPreviewTokenResponse(
+                id,
+                issued.plaintext(),
+                appBaseUrl + PREVIEW_PAGE_PATH + issued.plaintext(),
+                expiresAt.atZone(wallClock.getZone()).toOffsetDateTime());
     }
 
     /**
@@ -150,7 +168,7 @@ public class BlogPostShareService {
     public void revokePreviewToken(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
-        entity.setPreviewToken(null, null);
+        entity.clearPreviewToken();
         postRepository.save(entity);
         log.info("プレビュートークン無効化: postId={}", id);
     }

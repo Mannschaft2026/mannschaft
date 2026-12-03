@@ -52,6 +52,11 @@ class BlogPostShareServiceTest {
     @Spy
     private java.time.Clock clock = java.time.Clock.systemUTC();
 
+    /** 秘密トークンの金庫は本物（乱数とハッシュの実挙動で検証する）。 */
+    @Spy
+    private com.mannschaft.app.common.token.SecretTokenVault secretTokenVault =
+            new com.mannschaft.app.common.token.SecretTokenVault();
+
     @InjectMocks
     private BlogPostShareService service;
 
@@ -286,12 +291,15 @@ class BlogPostShareServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             given(postRepository.save(entity)).willReturn(entity);
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
-            BlogPostResponse result = service.issuePreviewToken(POST_ID, USER_ID);
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse result = service.issuePreviewToken(POST_ID, USER_ID);
 
-            assertThat(result).isNotNull();
-            assertThat(entity.getPreviewToken()).isNotNull();
+            assertThat(result.previewToken()).matches("^[A-Za-z0-9_-]{43}$");
+            // 保存されるのはハッシュだけ。平文は応答の1回だけ。
+            assertThat(entity.getPreviewTokenHash()).isEqualTo(secretTokenVault.hash(result.previewToken()));
+            assertThat(entity.getPreviewTokenHash()).isNotEqualTo(result.previewToken());
+            assertThat(entity.getPreviewTokenExpiresAt()).isNotNull();
+            assertThat(result.toString()).doesNotContain(result.previewToken());
         }
 
         @Test
@@ -322,9 +330,13 @@ class BlogPostShareServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
 
+            entity.issuePreviewToken("h".repeat(64), java.time.LocalDateTime.now().plusHours(1));
+
             service.revokePreviewToken(POST_ID, USER_ID);
 
             verify(postRepository).save(entity);
+            assertThat(entity.getPreviewTokenHash()).isNull();
+            assertThat(entity.getPreviewTokenExpiresAt()).isNull();
         }
     }
 }

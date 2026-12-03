@@ -157,6 +157,13 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern PUBLIC_BLOG_COMMENTS_PATH =
             Pattern.compile("^/api/v1/public/blog-posts/([^/]+)/comments$");
 
+    /**
+     * CMP-261202-1736: ブログ記事のプレビュー閲覧（{@code GET /api/v1/public/blog-posts/preview/{token}}）。
+     * 未認証でトークンを総当りできる経路のため PUBLIC_API バケット（60/min/IP・200/min/user）を共有する。
+     */
+    private static final Pattern PUBLIC_BLOG_PREVIEW_PATH =
+            Pattern.compile("^/api/v1/public/blog-posts/preview/([^/]+)$");
+
     /** F20.1: 未認証で公開する価格カタログは exact GET のみを PUBLIC_API zone で保護する。 */
     private static final Pattern PUBLIC_BILLING_PLANS_PATH =
             Pattern.compile("^/api/v1/public/billing/plans$");
@@ -406,7 +413,8 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
                 || MARKET_API_PATH.matcher(path).matches()
                 || PUBLIC_FILE_LINKS_PATH.matcher(path).matches()
                 || PUBLIC_USER_PATH.matcher(path).matches()
-                || PUBLIC_BLOG_COMMENTS_PATH.matcher(path).matches()) {
+                || PUBLIC_BLOG_COMMENTS_PATH.matcher(path).matches()
+                || PUBLIC_BLOG_PREVIEW_PATH.matcher(path).matches()) {
             return Target.PUBLIC_API;
         }
         if (TOURNAMENT_LIST_PATH.matcher(path).matches()
@@ -521,6 +529,10 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
         String normalized = path.replaceAll(
                 "/api/v1/public/file-links/[^/]+/(access|download-url)",
                 "/api/v1/public/file-links/*/$1");
+        // CMP-261202-1736: プレビュートークンはメトリクスの tag に載せない（平文を残さない・cardinality 爆発防止）。
+        normalized = normalized.replaceAll(
+                "/api/v1/public/blog-posts/preview/[^/]+",
+                "/api/v1/public/blog-posts/preview/*");
         // 数値（Long range）を * に置換
         return normalized.replaceAll("/[0-9]+", "/*");
     }

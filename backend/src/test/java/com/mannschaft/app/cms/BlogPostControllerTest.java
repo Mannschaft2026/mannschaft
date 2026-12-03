@@ -164,7 +164,7 @@ class BlogPostControllerTest {
     class GetPostBySlug {
 
         @Test
-        @DisplayName("正常系: previewTokenなしでslug取得")
+        @DisplayName("正常系: slug取得")
         void slug取得_プレビューなし_正常() {
             given(scopeAccessGuard.resolveVisibleScopeForDetail(eq(TEAM_ID_STR), eq(null), any()))
                     .willReturn(new BlogScopeAccessGuard.ResolvedScope(TEAM_ID, null));
@@ -175,28 +175,10 @@ class BlogPostControllerTest {
                     .willReturn(new BlogReactionResponse(POST_ID, false, 0));
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result =
-                    controller.getPostBySlug("my-post", TEAM_ID.toString(), null, null, null);
+                    controller.getPostBySlug("my-post", TEAM_ID.toString(), null, null);
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(result.getBody().getData().getContent().title()).isEqualTo("テスト記事");
-        }
-
-        @Test
-        @DisplayName("正常系: previewTokenありでslug取得")
-        void slug取得_プレビューあり_正常() {
-            given(scopeAccessGuard.resolveVisibleScopeForDetail(eq(TEAM_ID_STR), eq(null), any()))
-                    .willReturn(new BlogScopeAccessGuard.ResolvedScope(TEAM_ID, null));
-            // userId 未指定は個人記事経路を使わない（null）。Long の既定値 0 を渡させない
-            given(scopeAccessGuard.parsePersonalUserId(null)).willReturn(null);
-            given(postService.getBySlugWithPreviewToken(TEAM_ID, null, null, "my-post", "token123"))
-                    .willReturn(mockResponse());
-            given(reactionService.getReactionStatus(eq(POST_ID), any()))
-                    .willReturn(new BlogReactionResponse(POST_ID, false, 0));
-
-            ResponseEntity<ApiResponse<BlogPostResponse>> result =
-                    controller.getPostBySlug("my-post", TEAM_ID.toString(), null, null, "token123");
-
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
         }
     }
 
@@ -429,11 +411,17 @@ class BlogPostControllerTest {
         @Test
         @DisplayName("正常系: プレビュートークンが発行される")
         void プレビュートークン発行_正常() {
-            given(postService.issuePreviewToken(POST_ID, USER_ID)).willReturn(mockResponse());
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse issued = new com.mannschaft.app.cms.dto.BlogPreviewTokenResponse(
+                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now());
+            given(postService.issuePreviewToken(POST_ID, USER_ID)).willReturn(issued);
 
-            ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.issuePreviewToken(POST_ID);
+            ResponseEntity<ApiResponse<com.mannschaft.app.cms.dto.BlogPreviewTokenResponse>> result =
+                    controller.issuePreviewToken(POST_ID);
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(result.getBody().getData().previewToken()).isEqualTo("tok");
+            // 平文を含む応答はキャッシュさせない
+            assertThat(result.getHeaders().getCacheControl()).contains("no-store");
         }
     }
 

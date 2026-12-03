@@ -41,8 +41,7 @@ public enum CmsErrorCode implements ErrorCode {
     /** 記事が既に公開済み（プレビュー不要） */
     ALREADY_PUBLISHED("CMS_010", "記事は既に公開されています", Severity.WARN),
 
-    /** プレビュートークン無効 */
-    PREVIEW_TOKEN_EXPIRED("CMS_011", "プレビュートークンが無効または期限切れです", Severity.WARN),
+    // CMS_011（プレビュートークン無効）は欠番。無効なトークンは存在秘匿のため POST_NOT_FOUND(CMS_001) に統一した（CMP-261202-1736）。
 
     /** ソーシャルプロフィール記事の共有不可 */
     SOCIAL_PROFILE_SHARE_NOT_ALLOWED("CMS_012", "ソーシャルプロフィール名義の記事は共有できません", Severity.WARN),

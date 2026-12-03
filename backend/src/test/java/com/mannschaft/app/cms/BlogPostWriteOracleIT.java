@@ -643,7 +643,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
         em.flush();
         Object row = em.createNativeQuery(
                         "SELECT CONCAT_WS('|', p.title, p.body, p.status, IFNULL(p.deleted_at, '-'), "
-                                + "IFNULL(p.preview_token, '-'), p.public_visible, "
+                                + "IFNULL(p.preview_token_hash, '-'), p.public_visible, "
                                 + "(SELECT COUNT(*) FROM blog_post_revisions r WHERE r.blog_post_id = p.id), "
                                 + "(SELECT COUNT(*) FROM blog_post_shares s WHERE s.blog_post_id = p.id), "
                                 + "(SELECT COUNT(*) FROM blog_posts)) "

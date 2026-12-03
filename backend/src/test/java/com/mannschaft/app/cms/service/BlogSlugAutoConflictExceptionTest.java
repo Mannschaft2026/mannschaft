@@ -57,7 +57,7 @@ class BlogSlugAutoConflictExceptionTest {
     @DisplayName("制約名が null でメッセージが別の一意キーなら slug 違反としない")
     void 制約名nullで別キー() {
         assertThat(BlogSlugAutoConflictException.isSlugUniqueViolation(
-                hibernate(null, duplicate("blog_posts.uq_bp_preview_token")))).isFalse();
+                hibernate(null, duplicate("blog_posts.uk_blog_posts_preview_token_hash")))).isFalse();
     }
 
     @Test

@@ -353,6 +353,11 @@ public class SecurityConfig {
                 // F20.1: 公開価格はこの exact GET だけを未認証公開する。その他のmethodはdeny-by-defaultで認証必須。
                 // PublicApiRateLimitFilter の PUBLIC_BILLING zone（認証状態によらず60/min/IP）で総当りを抑止する。
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/billing/plans").permitAll()
+                // CMP-261202-1736: ブログ記事のプレビュー閲覧（外部レビュワー向け・未認証可）。トークンが capability。
+                // このパスに限って permitAll（`*` は 1 階層厳格、`/**` は使わない）。ハッシュ照合・期限・状態・スコープの検証は
+                // BlogPreviewQueryService で必ず通し、外れたら一律 404 CMS_001。総当りは PublicApiRateLimitFilter の
+                // PUBLIC_API zone（60/min/IP・200/min/user）で抑止する。
+                .requestMatchers(HttpMethod.GET, "/api/v1/public/blog-posts/preview/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts/*").permitAll()

@@ -222,7 +222,7 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
-            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNull();
+            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewTokenHash()).isNull();
         }
 
         @Test
@@ -232,7 +232,7 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(post("/api/v1/blog/posts/{id}/preview-token", draftPostId))
                     .andExpect(status().isOk());
 
-            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNotNull();
+            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewTokenHash()).isNotNull();
         }
     }
 
@@ -262,7 +262,7 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
-            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNotNull();
+            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewTokenHash()).isNotNull();
         }
 
         @Test
@@ -274,7 +274,7 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(delete("/api/v1/blog/posts/{id}/preview-token", draftPostId))
                     .andExpect(status().isNoContent());
 
-            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNull();
+            assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewTokenHash()).isNull();
         }
 
         private void issueTokenAsAuthor() throws Exception {
