@@ -288,4 +288,62 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
               AND t.deletedAt IS NULL
             """)
     List<TodoEntity> findOpenShiftLinkedTodosByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 指定の枠に紐づく、指定ユーザーの個人 TODO のうち未完了（OPEN / IN_PROGRESS）のものを取得する。
+     *
+     * <p>CMP-261125-2115: シフト枠から割当を外された人の、公開時に自動作成された個人 TODO を取り消すために使う。
+     * 完了済み・取消済み・論理削除済みは含めない。</p>
+     *
+     * @param slotId  シフト枠ID（{@code linked_shift_slot_id}）
+     * @param userIds 割当を外されたユーザーID（個人 TODO の {@code scope_id}）
+     */
+    @Query("""
+            SELECT t FROM TodoEntity t
+            WHERE t.linkedShiftSlotId = :slotId
+              AND t.scopeType = com.mannschaft.app.todo.TodoScopeType.PERSONAL
+              AND t.scopeId IN :userIds
+              AND t.status IN (com.mannschaft.app.todo.TodoStatus.OPEN,
+                               com.mannschaft.app.todo.TodoStatus.IN_PROGRESS)
+              AND t.deletedAt IS NULL
+            """)
+    List<TodoEntity> findOpenPersonalShiftSlotTodos(
+            @Param("slotId") Long slotId, @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * CMP-261125-2115 検分差し戻し（重大 1）: 担当していない人の、枠に紐づいた未完了（OPEN / IN_PROGRESS）の個人 TODO を、
+     * 行ロックを取って取得する（整合バッチ用。取りこぼしの最終的な受け皿）。
+     *
+     * <ul>
+     *   <li>対象はシフト公開時に自動作成された個人 TODO（{@code linked_shift_slot_id}・{@code scope_type=PERSONAL}・
+     *       {@code scope_id} が本人）で、本人が<b>いまの割当 JSON にいない</b>もの</li>
+     *   <li>枠は生存しているもの、シフト表は生存していて ARCHIVED でないものだけ（ARCHIVED は
+     *       {@code ShiftArchivedTodoCancelService} が扱う）</li>
+     *   <li>割当 JSON の要素は数値・文字列のどちらでも「いる」と判定する（安全側）</li>
+     *   <li>{@code FOR UPDATE OF t, sl}: ToDo と枠の行をロックする。実行時の割当操作は枠の行を更新するので、
+     *       検出と取消の間に同じ人が戻されることはない（戻す操作はこの TX のコミットを待ち、待ったときはこちらが
+     *       最新の割当 JSON を読む）。シフト表の行はロックしない（割当操作の「親 → 枠」の順と循環しない）</li>
+     * </ul>
+     *
+     * <p><b>ドメイン越境について</b>: 整合検出は ToDo と割当のズレそのものを見る処理なので、shift ドメインの表を
+     * JOIN する（書き込みは自ドメインの TODO だけ）。</p>
+     *
+     * @param limit 1 回の上限（残りは次回が拾う。冪等）
+     */
+    @Query(value = """
+            SELECT t.* FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id AND sl.deleted_at IS NULL
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+              AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED'
+            WHERE t.linked_shift_slot_id IS NOT NULL
+              AND t.scope_type = 'PERSONAL'
+              AND t.status IN ('OPEN', 'IN_PROGRESS')
+              AND t.deleted_at IS NULL
+              AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(t.scope_id AS JSON)), 0) = 0
+              AND COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(t.scope_id AS CHAR))), 0) = 0
+            ORDER BY t.id
+            LIMIT :limit
+            FOR UPDATE OF t, sl
+            """, nativeQuery = true)
+    List<TodoEntity> lockOpenPersonalShiftSlotTodosOfUnassignedUsers(@Param("limit") int limit);
 }

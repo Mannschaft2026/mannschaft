@@ -80,6 +80,7 @@ public class SurveyResultService {
      */
     public SurveyResultResponse getResults(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
+        requireNotHiddenDraft(survey, userId);
 
         validateResultAccess(survey, userId);
 
@@ -132,6 +133,7 @@ public class SurveyResultService {
      */
     public List<RespondentResponse> getRespondents(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
+        requireNotHiddenDraft(survey, userId);
 
         boolean isCreator = survey.getCreatedBy() != null && survey.getCreatedBy().equals(userId);
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任（CMP-041）
@@ -207,6 +209,8 @@ public class SurveyResultService {
     public byte[] exportResultsCsv(String scopeType, Long scopeId, Long surveyId, Long currentUserId) {
         SurveyEntity survey = surveyRepository.findByIdAndScopeTypeAndScopeId(surveyId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
+        requireNotHiddenDraft(survey, currentUserId);
 
         // 認可（MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
         boolean isCreator = survey.getCreatedBy() != null && survey.getCreatedBy().equals(currentUserId);
@@ -424,6 +428,7 @@ public class SurveyResultService {
      */
     public SurveyTeamBreakdownResponse getTeamBreakdown(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
+        requireNotHiddenDraft(survey, userId);
 
         // 認可: 組織の管理ビューゆえ ADMIN/DEPUTY_ADMIN を強制（ResultsVisibility より厳格）。
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任（CMP-041）。COMMON_002 は従来どおり維持。
@@ -588,5 +593,16 @@ public class SurveyResultService {
      */
     private boolean isUserInUniverse(SurveyEntity survey, Long userId) {
         return universeResolver.isUserInUniverse(survey, userId);
+    }
+
+    /**
+     * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
+     * 不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を、認可判定より前に投げる。
+     */
+    private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
+        // 管理権限の照会は SurveyService が持つ共通の門を経由する（番人 D-3T）
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, surveyService.draftAccessGate())) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
     }
 }

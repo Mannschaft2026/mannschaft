@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
@@ -14,18 +14,21 @@ const emit = defineEmits<{
 
 const todoApi = useTodoApi()
 const notification = useNotification()
-const { userTimezone } = useDatetime()
 const { handleApiError, getFieldErrors } = useErrorHandler()
 
 const submitting = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
 const isEdit = computed(() => !!props.todoId)
+const dueDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const editLoaded = ref(false)
 
 const form = ref({
   title: '',
   description: '',
   priority: 'MEDIUM' as string,
   dueDate: null as Date | null,
+  startDate: null as string | null,
+  dueTime: null as string | null,
   assigneeIds: [] as number[],
 })
 
@@ -38,26 +41,34 @@ const priorityOptions = [
 
 // 編集時にデータ読み込み
 watch(
-  () => [props.visible, props.todoId],
-  async ([visible, todoId]) => {
+  () => [props.visible, props.todoId, props.scopeType, props.scopeId] as const,
+  async ([visible, todoId, scopeType, scopeId], _, onCleanup) => {
+    editLoaded.value = false
+    resetForm()
     if (visible && todoId) {
+      let current = true
+      onCleanup(() => { current = false })
       try {
-        const res = await todoApi.getTodo(props.scopeType, props.scopeId, todoId as number)
+        const res = await todoApi.getTodo(scopeType, scopeId, todoId)
+        if (!current) return
         form.value.title = res.data.content?.title ?? ''
         form.value.description = res.data.content?.description ?? ''
         form.value.priority = res.data.priority ?? 'MEDIUM'
-        form.value.dueDate = res.data.schedule?.dueDate ? new Date(res.data.schedule.dueDate) : null
+        form.value.dueDate = parseDatePickerDate(res.data.schedule?.dueDate)
+        form.value.startDate = res.data.content?.startDate ?? null
+        form.value.dueTime = res.data.schedule?.dueTime ?? null
         form.value.assigneeIds = res.data.assignees.map((a: { userId: number }) => a.userId)
+        editLoaded.value = true
       } catch {
-        notification.error('TODO情報の取得に失敗しました')
+        if (current) notification.error('TODO情報の取得に失敗しました')
       }
-    } else if (visible && !todoId) {
-      resetForm()
     }
   },
+  { immediate: true },
 )
 
 async function submit() {
+  if (submitting.value || dueDateValidation.invalid.value || (isEdit.value && !editLoaded.value)) return
   if (!form.value.title.trim()) {
     fieldErrors.value = { title: 'タイトルは必須です' }
     return
@@ -70,13 +81,17 @@ async function submit() {
     title: form.value.title.trim(),
     description: form.value.description.trim() || undefined,
     priority: form.value.priority,
-    dueDate: form.value.dueDate ? dayjs(form.value.dueDate).tz(userTimezone.value).format('YYYY-MM-DD') : undefined,
+    dueDate: form.value.dueDate ? toLocalDateString(form.value.dueDate) : undefined,
     assigneeIds: form.value.assigneeIds.length > 0 ? form.value.assigneeIds : undefined,
   }
 
   try {
     if (isEdit.value && props.todoId) {
-      await todoApi.updateTodo(props.scopeType, props.scopeId, props.todoId, body)
+      await todoApi.updateTodo(props.scopeType, props.scopeId, props.todoId, {
+        ...body,
+        startDate: form.value.startDate,
+        dueTime: form.value.dueTime,
+      })
       notification.success('TODOを更新しました')
     } else {
       await todoApi.createTodo(props.scopeType, props.scopeId, body)
@@ -95,7 +110,8 @@ async function submit() {
 }
 
 function resetForm() {
-  form.value = { title: '', description: '', priority: 'MEDIUM', dueDate: null, assigneeIds: [] }
+  form.value = { title: '', description: '', priority: 'MEDIUM', dueDate: null, startDate: null, dueTime: null, assigneeIds: [] }
+  dueDateValidation.reset()
   fieldErrors.value = {}
 }
 
@@ -156,7 +172,12 @@ function close() {
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
+            :invalid="dueDateValidation.invalid.value"
+            v-on="dueDateValidation.listeners"
           />
+          <small v-if="dueDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+            {{ $t('common.dateInputInvalid') }}
+          </small>
         </div>
       </div>
     </div>
@@ -167,6 +188,7 @@ function close() {
         :label="isEdit ? '更新' : '作成'"
         icon="pi pi-check"
         :loading="submitting"
+        :disabled="isEdit && !editLoaded"
         data-testid="team-todo-form-submit"
         @click="submit"
       />

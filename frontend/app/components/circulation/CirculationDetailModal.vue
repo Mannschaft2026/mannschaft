@@ -61,6 +61,11 @@ const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 const loading = ref(false)
 /** 非あて先（非作成者）が開いたときの 403 を友好的に表示するためのフラグ。 */
 const forbidden = ref(false)
+/**
+ * 他人の下書き・他テナントの回覧は、BE が不在と同一の 404 を返す（CMP-261126-2258）。
+ * 「読み込みに失敗しました」ではなく、見つからない／閲覧できない旨を友好的に表示するためのフラグ。
+ */
+const notFound = ref(false)
 
 const document = ref<CirculationDocumentDetail | null>(null)
 const recipients = ref<CirculationRecipient[]>([])
@@ -80,10 +85,16 @@ const stamping = ref(false)
 const commentBody = ref('')
 const postingComment = ref(false)
 
-/** 403 でない FetchError かどうかを判定する型ガード。 */
+/** 403（非あて先）かどうかを判定する型ガード。 */
 function isForbiddenError(err: unknown): boolean {
   const status = (err as { response?: { status?: number }, statusCode?: number })
   return status?.response?.status === 403 || status?.statusCode === 403
+}
+
+/** 404（不在・他人の下書き・他テナントと同一応答）かどうかを判定する型ガード。 */
+function isNotFoundError(err: unknown): boolean {
+  const status = (err as { response?: { status?: number }, statusCode?: number })
+  return status?.response?.status === 404 || status?.statusCode === 404
 }
 
 /** 現在のユーザーが「PENDING のあて先」かどうか（押印ボタンの表示条件）。 */
@@ -163,6 +174,7 @@ async function loadAll() {
   if (props.documentId === null) return
   loading.value = true
   forbidden.value = false
+  notFound.value = false
   document.value = null
   recipients.value = []
   comments.value = []
@@ -178,6 +190,11 @@ async function loadAll() {
   } catch (err) {
     if (isForbiddenError(err)) {
       forbidden.value = true
+      loading.value = false
+      return
+    }
+    if (isNotFoundError(err)) {
+      notFound.value = true
       loading.value = false
       return
     }
@@ -327,6 +344,18 @@ watch(
     <div v-if="forbidden" class="py-10 text-center">
       <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
       <p class="text-surface-500">{{ t('circulation.detail.forbidden') }}</p>
+      <Button
+        :label="t('circulation.detail.close')"
+        text
+        class="mt-4"
+        @click="close"
+      />
+    </div>
+
+    <!-- 404: 不在・他人の下書き（BE は同一応答）。 -->
+    <div v-else-if="notFound" class="py-10 text-center" data-testid="circulation-detail-not-found">
+      <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
+      <p class="text-surface-500">{{ t('circulation.detail.not_found') }}</p>
       <Button
         :label="t('circulation.detail.close')"
         text

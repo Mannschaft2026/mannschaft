@@ -119,6 +119,11 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         beneficiaryId = insertUser("money-beneficiary@example.com");
         outsiderId = insertUser("money-outsider@example.com");
 
+        // CMP-261202-0850: 会費の購入は受益者がスコープ所属であることが要件。本人払いの正常系の受益者（payerId）を所属させる。
+        com.mannschaft.app.support.test.MembershipTestHelper.insertMembership(
+                em, payerId, com.mannschaft.app.membership.domain.ScopeType.TEAM, teamId,
+                com.mannschaft.app.membership.domain.RoleKind.MEMBER);
+
         oneTimeItemId = insertPaymentItem("年会費（金銭認可テスト）", teamId, "ANNUAL_FEE", false);
         recurringItemId = insertPaymentItem("月会費（金銭認可テスト）", teamId, "MONTHLY_FEE", true);
 
