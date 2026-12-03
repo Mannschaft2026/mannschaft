@@ -55,7 +55,9 @@
       "slotsFilled": "{filled}/{total} Schichten besetzt",
       "warnings": "{count} Warnungen",
       "disabledBadge": "Ausgesetzt",
-      "disabledReason": "Die automatische Zuweisung ist derzeit ausgesetzt. Bitte manuell planen."
+      "disabledReason": "Die automatische Zuweisung ist derzeit ausgesetzt. Bitte manuell planen.",
+      "cspV1": "CSP (Constraint Programming)",
+      "comingSoon": "(in Vorbereitung)"
     },
     "visualReview": {
       "title": "Sichtprüfung",
@@ -130,7 +132,14 @@
       "edit": "Bearbeiten",
       "requests": "Anfragen",
       "workConstraints": "Arbeitsbeschränkungen",
-      "teamLoadFailed": "Teaminformationen konnten nicht geladen werden"
+      "teamLoadFailed": "Teaminformationen konnten nicht geladen werden",
+      "tabSchedules": "Schichtpläne",
+      "tabSwaps": "Schichttausch",
+      "tabPositions": "Positionsverwaltung",
+      "createDialogTitle": "Schichtplan erstellen",
+      "createSuccess": "Schichtplan wurde erstellt",
+      "createFailed": "Erstellen fehlgeschlagen",
+      "titlePlaceholder": "z. B. Woche 1, April 2026"
     },
     "status": {
       "all": "Alle",
@@ -514,6 +523,37 @@
       "noManageRequestsPermission": "Ihnen fehlt die Berechtigung „Schichten verwalten“, daher können Sie Änderungsanträge nicht verwalten (genehmigen, ablehnen usw.). Einen Änderungsantrag stellen können Sie weiterhin. Zum Verwalten bitten Sie eine Administratorin oder einen Administrator, sie Ihnen über eine Berechtigungsgruppe zu erteilen.",
       "adminNotice": "Stellvertretende Administratoren können Schichten nicht verwalten, wenn ihnen keine Berechtigungsgruppe „Schichten verwalten“ erteilt, und können sie nur einsehen, wenn die Schichteinstellungen es erlauben. Erstellen Sie eine Berechtigungsgruppe mit der „Zielrolle“ „Stellvertretende Leitung“, fügen Sie „Schichten verwalten“ hinzu und weisen Sie sie den benötigten Stellvertretern zu.",
       "adminNoticeLink": "Berechtigungsgruppen öffnen"
+    },
+    "positionManager": {
+      "add": "Hinzufügen",
+      "displayOrder": "Anzeigereihenfolge: {order}",
+      "displayOrderLabel": "Anzeigereihenfolge",
+      "namePlaceholder": "z. B. Kasse",
+      "empty": "Noch keine Positionen",
+      "editTitle": "Position bearbeiten",
+      "addTitle": "Position hinzufügen",
+      "saved": "Position gespeichert",
+      "saveFailed": "Speichern fehlgeschlagen",
+      "deleteConfirm": "Diese Position löschen?"
+    },
+    "scheduleList": {
+      "fetchContext": "Schichtpläne laden",
+      "publishContext": "Schichten veröffentlichen",
+      "publishConfirmMessage": "Diesen Schichtplan veröffentlichen? Die Mitglieder werden benachrichtigt.",
+      "publishConfirmHeader": "Veröffentlichung bestätigen",
+      "publishAccept": "Veröffentlichen",
+      "archived": "Archiviert",
+      "tooltipPublish": "Veröffentlichen"
+    },
+    "runHistory": {
+      "strategy": "Strategie",
+      "startedAt": "Ausführungszeitpunkt",
+      "fillRate": "Besetzungsquote",
+      "detailTitle": "Ausführungsdetails",
+      "assignmentsTitle": "Zuweisungen ({count})",
+      "slotId": "Slot-ID",
+      "userId": "Benutzer-ID",
+      "score": "Punktzahl"
     }
   },
   "my_shift_guide": {

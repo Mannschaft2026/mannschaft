@@ -55,7 +55,9 @@
       "slotsFilled": "{filled}/{total} turnos cubiertos",
       "warnings": "{count} advertencias",
       "disabledBadge": "Suspendido",
-      "disabledReason": "La asignación automática está suspendida. Cree el turno manualmente."
+      "disabledReason": "La asignación automática está suspendida. Cree el turno manualmente.",
+      "cspV1": "CSP (programación con restricciones)",
+      "comingSoon": "(próximamente)"
     },
     "visualReview": {
       "title": "Revisión visual",
@@ -130,7 +132,14 @@
       "edit": "Editar",
       "requests": "Solicitudes",
       "workConstraints": "Restricciones de Trabajo",
-      "teamLoadFailed": "No se pudo obtener la información del equipo"
+      "teamLoadFailed": "No se pudo obtener la información del equipo",
+      "tabSchedules": "Planes de turnos",
+      "tabSwaps": "Cambios de turno",
+      "tabPositions": "Gestión de puestos",
+      "createDialogTitle": "Crear plan de turnos",
+      "createSuccess": "Plan de turnos creado",
+      "createFailed": "No se pudo crear",
+      "titlePlaceholder": "p. ej., Semana 1 de abril de 2026"
     },
     "status": {
       "all": "Todos",
@@ -514,6 +523,37 @@
       "noManageRequestsPermission": "No tienes el permiso \"Gestionar turnos\", así que no puedes gestionar las solicitudes de cambio (aprobar, rechazar, etc.). Sí puedes enviar una solicitud de cambio. Para gestionarlas, pide a un administrador que te conceda \"Gestionar turnos\" mediante un grupo de permisos.",
       "adminNotice": "Los administradores adjuntos no pueden gestionar los turnos si ningún grupo de permisos les concede \"Gestionar turnos\", y solo pueden verlos cuando la configuración de turnos lo permite. Crea un grupo de permisos con \"Rol de destino\" establecido en \"Administrador adjunto\", añádele \"Gestionar turnos\" y asígnalo a los adjuntos que lo necesiten.",
       "adminNoticeLink": "Abrir grupos de permisos"
+    },
+    "positionManager": {
+      "add": "Añadir",
+      "displayOrder": "Orden de visualización: {order}",
+      "displayOrderLabel": "Orden de visualización",
+      "namePlaceholder": "p. ej., Cajero",
+      "empty": "Aún no hay puestos",
+      "editTitle": "Editar puesto",
+      "addTitle": "Añadir puesto",
+      "saved": "Puesto guardado",
+      "saveFailed": "No se pudo guardar",
+      "deleteConfirm": "¿Eliminar este puesto?"
+    },
+    "scheduleList": {
+      "fetchContext": "Carga de planes de turnos",
+      "publishContext": "Publicación de turnos",
+      "publishConfirmMessage": "¿Publicar este plan de turnos? Se notificará a los miembros.",
+      "publishConfirmHeader": "Confirmar publicación",
+      "publishAccept": "Publicar",
+      "archived": "Archivado",
+      "tooltipPublish": "Publicar"
+    },
+    "runHistory": {
+      "strategy": "Estrategia",
+      "startedAt": "Fecha y hora de ejecución",
+      "fillRate": "Tasa de cobertura",
+      "detailTitle": "Detalles de la ejecución",
+      "assignmentsTitle": "Asignaciones ({count})",
+      "slotId": "ID de turno",
+      "userId": "ID de usuario",
+      "score": "Puntuación"
     }
   },
   "my_shift_guide": {
