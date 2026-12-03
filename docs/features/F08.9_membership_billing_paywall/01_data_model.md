@@ -5,7 +5,7 @@
 
 ---
 
-## 0. 設計原則（CLAUDE.md 準拠）
+V 0. 設計原則（CLAUDE.md 準拠）
 
 - **新規テーブルは `UuidV7Entity` 継承（`BINARY(16)` 主キー・UUIDv7）**。既存テーブル（`member_payments` 等の BIGINT）は主キーを変えず列追加のみ。
 - **クロスドメイン FK は作らない**。`user_id`/`team_id`/`organization_id` 等は**論理参照（インデックスのみ）**。整合性はアプリ層で保証。
@@ -16,11 +16,11 @@
 
 ---
 
-## 1. 既存テーブルの最小拡張
+V 1. 既存テーブルの最小拡張
 
 > ⚠️ **本章の「追加列」は origin/main 時点では未実装**。すべて V74.xxx Flyway（§5）で新規追加する設計上の目標スキーマである。既存（origin/main）の `member_payments` は V8.012 のカラムのみを持つ。
 
-### 1.1 `member_payments`（払い手分離・money rail 連結）
+V# 1.1 `member_payments`（払い手分離・money rail 連結）
 
 既存（V8.012・BIGINT）へ**新規列を追加**（V74.001）。**主キー・既存列は不変**。`grace_period_days` は本テーブルでなく既存 `payment_items.grace_period_days`（V8.010・実在）を引き続き用いる。
 
@@ -35,7 +35,7 @@
 - `existsValidPaidPayment(beneficiaryUserId, paymentItemId)` は不変（`user_id` で引く）。**払い手では引かない**。
 - 追加インデックス：`idx_mp_payer (payer_user_id, status)`、`idx_mp_escrow (escrow_transaction_id)`、`idx_mp_subscription (membership_subscription_id)`。
 
-#### `payment_method`（手動入金管理の実用化・V124.001）
+VV `payment_method`（手動入金管理の実用化・V124.001）
 
 会費の手動入金を実用化するため、`payment_method` ENUM に **`CASH`（現金）・`BANK_TRANSFER`（銀行振込）** を追加する（V124.001）。`MANUAL` は「その他／不明」として温存（既存データ互換のため削除しない）。
 
@@ -50,7 +50,7 @@
 - 返金可否・再同期可否は「`paymentMethod == STRIPE` か」で判定する（`!= STRIPE` は `MANUAL_PAYMENT_NOT_REFUNDABLE` / `STRIPE_PAYMENT_ONLY`）。`MemberPaymentEntity.paymentMethod` 列長は `length=16`（`BANK_TRANSFER`=13文字対応）。
 - **クロスドメイン FK は追加しない**（既存 `user_id` の FK は legacy。`payer_user_id` は論理参照のみ）。
 
-### 1.2 `payment_items`（継続/期別・税からくり）
+V# 1.2 `payment_items`（継続/期別・税からくり）
 
 | 追加列 | 型 | NULL | 説明 |
 |---|---|---|---|
@@ -67,7 +67,7 @@
 - **後方互換（既存クエリ非破壊）**：`tax_*` が NULL の間、`face_amount = amount`（税考慮なし）で**現挙動と完全一致**。`PaymentFeeCalculator` の額面導出は `price_includes_tax==true` のときのみ税抜換算を行い、NULL/未設定では既存どおり `amount` をそのまま額面とする。既存 `PaymentSummaryService` 等の集計は税列を参照しないため影響なし。`tax_*` を実際に埋めるのは将来の国別 `TaxPolicy` 導入時のみ。
 - `is_recurring=true` の項目は本機能 P5 で Stripe Subscription を作成する対象。
 
-### 1.3 `connect_accounts`（受領者の税属性・からくり）
+V# 1.3 `connect_accounts`（受領者の税属性・からくり）
 
 F22.1 のテーブル（V72.004）へ列追加。
 
@@ -80,9 +80,9 @@ F22.1 のテーブル（V72.004）へ列追加。
 
 ---
 
-## 2. 新規テーブル（UuidV7・BINARY(16)）
+V 2. 新規テーブル（UuidV7・BINARY(16)）
 
-### 2.1 `membership_subscriptions`（継続課金）
+V# 2.1 `membership_subscriptions`（継続課金）
 
 ガワだけの `team_subscriptions`(V9.055) とは別に、**会員（受益者）単位の継続課金**を表す新規テーブル。
 
@@ -105,8 +105,8 @@ CREATE TABLE membership_subscriptions (
     current_period_start DATE NULL,
     current_period_end DATE NULL,                    -- = 受益者の valid_until 同期
     cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
-    cancel_reason VARCHAR(32) NULL,                  -- 期末解約の由来 USER/PAYER_WITHDRAWAL/ELIGIBILITY_LOST。cancel_at_period_end=false のときは NULL（V278・CMP-261203-1520）
-    eligibility_cancel_intent_id BINARY(16) NULL,    -- 適格喪失の期末解約を Stripe へ発行する意図（試行ごとの UUID。発行の前に永続化し DB 確定で NULL。冪等キーの世代）（V280・CMP-261203-1520 検分指摘 S1/S2）
+    cancel_reason VARCHAR(32) NULL,                  -- 期末解約の由来 USER/PAYER_WITHDRAWAL/ELIGIBILITY_LOST。cancel_at_period_end=false のときは NULL（V279・CMP-261203-1520）
+    eligibility_cancel_intent_id BINARY(16) NULL,    -- 適格喪失の期末解約を Stripe へ発行する意図（試行ごとの UUID。発行の前に永続化し DB 確定で NULL。冪等キーの世代）（V281・CMP-261203-1520 検分指摘 S1/S2）
     cancelled_at DATETIME NULL,
     skip_until DATE NULL,                            -- 今月スキップ（pause_collection resumes_at）。NULL=スキップなし。READMEのスキップ機構（§4.5）
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -126,11 +126,11 @@ CREATE TABLE membership_subscriptions (
 - `Repository` は `AbstractTenantAwareRepository<MembershipSubscriptionEntity, UUID>`。
 - **`fee_policy_key`**: 加入時に `FeePolicyResolver(source_kind=MEMBERSHIP)` で解決した手数料パターンを焼き付け。各サイクルの invoice 固定手数料上書き（README §4.2）はこの値で算出し、料率改定は**新規加入のみに反映**（既存サブスクは固定＝遡及防止・F22.1 README §3.4.2）。
 - **`skip_until`（今月スキップ・README §4.5）**: Stripe `pause_collection[behavior=void, resumes_at]` を設定した際の再開予定日を保持。NULL=スキップなし。スキップ月は invoice が **void** されるため `invoice.paid` が発火せず `valid_until` を延ばさない（閲覧も延びない＝ペイウォール無改修で整合）。`status` に専用値は設けず（`ACTIVE` のまま `skip_until` の有無で表現）、解約 `cancel_at_period_end` と独立。再開時は `pause_collection` 解除＋`skip_until` クリア。
-- **`cancel_reason`（CMP-261203-1520・V278/V279）**: 期末解約の由来。`USER`＝払い手本人（後見保護者を含む）の明示解約（他の由来で上書きしない）、`PAYER_WITHDRAWAL`＝払い手の退会に伴う予約（退会取消で解除される）、`ELIGIBILITY_LOST`＝受益者がスコープの適格（所属・会員区分・スコープの存続）を失ったための予約（再加入は新規加入。退会取消では戻らない）。CHECK 制約 `chk_ms_cancel_reason`。V279 が既存の予約済み行を埋める（払い手退会の作業行が復旧対象なら `PAYER_WITHDRAWAL`、それ以外は `USER`）。
-- **`eligibility_cancel_intent_id`（CMP-261203-1520 検分指摘 S1/S2・V280）**: 適格喪失の期末解約を Stripe へ発行する<b>前</b>に永続化する意図（試行ごとの UUID）。Stripe 成功後に DB 確定が失敗しても意図が残るため、受益者が適格を取り戻したときに Stripe へ `cancel_at_period_end=false` を発行して揃えられる（予告なしの期末解約を防ぐ）。DB 確定（予約の反映）または適格に戻って Stripe を揃えたときに NULL へ戻す。Stripe の冪等キー（`sub-elig-cancel-{意図}`・取り消しは `sub-elig-revert-{意図}`）の世代にもなる。Stripe 失敗後の再試行は同じ意図・同じキーで再送する。追加列のみ（NULL 許容）で旧バイナリは読み書きしない。
+- **`cancel_reason`（CMP-261203-1520・V279/V280）**: 期末解約の由来。`USER`＝払い手本人（後見保護者を含む）の明示解約（他の由来で上書きしない）、`PAYER_WITHDRAWAL`＝払い手の退会に伴う予約（退会取消で解除される）、`ELIGIBILITY_LOST`＝受益者がスコープの適格（所属・会員区分・スコープの存続）を失ったための予約（再加入は新規加入。退会取消では戻らない）。CHECK 制約 `chk_ms_cancel_reason`。V280 が既存の予約済み行を埋める（払い手退会の作業行が復旧対象なら `PAYER_WITHDRAWAL`、それ以外は `USER`）。
+- **`eligibility_cancel_intent_id`（CMP-261203-1520 検分指摘 S1/S2・V281）**: 適格喪失の期末解約を Stripe へ発行する<b>前</b>に永続化する意図（試行ごとの UUID）。Stripe 成功後に DB 確定が失敗しても意図が残るため、受益者が適格を取り戻したときに Stripe へ `cancel_at_period_end=false` を発行して揃えられる（予告なしの期末解約を防ぐ）。DB 確定（予約の反映）または適格に戻って Stripe を揃えたときに NULL へ戻す。Stripe の冪等キー（`sub-elig-cancel-{意図}`・取り消しは `sub-elig-revert-{意図}`）の世代にもなる。Stripe 失敗後の再試行は同じ意図・同じキーで再送する。追加列のみ（NULL 許容）で旧バイナリは読み書きしない。
 - **状態と skip/cancel の独立**: `status`（PENDING/ACTIVE/PAST_DUE/CANCELLED/EXPIRED）はライフサイクル、`cancel_at_period_end`/`skip_until` は ACTIVE 内の利用者操作。期末解約は期末で `CANCELLED` 遷移、スキップは ACTIVE のまま次サイクル再開（02 §4.3）。
 
-### 2.2 `payment_requests`（協会→加盟チーム請求）
+V# 2.2 `payment_requests`（協会→加盟チーム請求）
 
 ```sql
 CREATE TABLE payment_requests (
@@ -172,17 +172,17 @@ CREATE TABLE payment_requests (
 - **1請求＝1チームの全額支払い**を原則とする（部分支払いは扱わない＝単一 destination charge で全額）。協会側の「回収率」は**加盟チーム数に対する PAID 件数**で集計（請求ごとに status を数える）。
 - **再請求**：誤キャンセル後は**新しい `payment_requests` 行を発行**し、旧 CANCELLED 行の `superseded_by_id` に新行を指す。チーム側 UI は superseded 済みの旧請求を「無効（新請求あり）」と表示し二重支払いを防ぐ。
 
-### 2.2a `payment_request_payment_attempts`（協会請求の決済試行）
+V# 2.2a `payment_request_payment_attempts`（協会請求の決済試行）
 
 `payment_requests.current_payment_attempt_id` は実行中の試行だけを参照する。`payment_request_payment_attempts` は UUIDv7 を主キーとして、request、organization、payer、client key hash、Stripe idempotency key、PaymentIntent、escrow、開始前 status、試行 status を保存する。生の Idempotency-Key と client secret は永続化しない。request/key hash、Stripe key、PaymentIntent、escrow はそれぞれ UNIQUE とし、webhook と再送を一意に収束させる。
 
 試行 status は `CREATING`、`REQUIRES_ACTION`、`SUCCEEDED`、`FAILED`。request status の `PROCESSING` は未収だが overdue バッチの対象外である。
 
-### 2.3 非後見第三者への直接代理払い
+V# 2.3 非後見第三者への直接代理払い
 
 第三者への直接grant・招待は、金銭的圧力、いじめ、招待スパム、関係性の露出を避けるため提供しない。支払者権原は本人、承認済み保護者・後見人、管理者手動記録に限定する。援助制度は将来、組織管理の補助・免除・クレジットとして別モデルで設計する。
 
-### 2.5 `team_payment_advances`（協会請求の立替/精算記録・payer=TEAM 案3）
+V# 2.5 `team_payment_advances`（協会請求の立替/精算記録・payer=TEAM 案3）
 
 協会→チーム請求（§6）を**チーム ADMIN 個人の Stripe Customer で立替課金**（案3・README §6.3）した事実と、後にチームから精算された事実を記録する。新規・UUIDv7・テナント表。
 
@@ -219,14 +219,14 @@ CREATE TABLE team_payment_advances (
 - `Repository` は `AbstractTenantAwareRepository<TeamPaymentAdvanceEntity, UUID>`。
 - チーム ADMIN 閲覧/確認画面は 04 §1。チーム残高直接払い（案2）は将来候補ゆえ本テーブルは案3（立替）前提（README §6.4）。
 
-### 2.4 後見切替の年齢ポリシーは新規テーブル不要（からくりは code 解決）
+V# 2.4 後見切替の年齢ポリシーは新規テーブル不要（からくりは code 解決）
 
 後見切替のしきい値（国別）は **`GuardianshipAgePolicy`（code・戦略）** で `users.country_code`＋`birthDate` から解決し、**新規テーブルを要しない**（税 `TaxPolicy` と同型）。既定 `JapanGuardianshipAgePolicy` を bundle、未対応国は満13歳フォールバック。
 - **将来拡張（任意）**：運用で国別しきい値を外部調整したくなった場合のみ、マスタ表 `guardianship_age_policies`（`country_code` 自然キー＝CLAUDE.md「マスタテーブル例外」・UUIDv7 不要）を追加し code 既定を上書きする。初期スコープでは作らない。
 
 ---
 
-## 3. F22.1 escrow 側の前提（本機能の依存・別PRで F22.1 に実装）
+V 3. F22.1 escrow 側の前提（本機能の依存・別PRで F22.1 に実装）
 
 本機能は以下が F22.1 P2-b/P2-e で整うことを前提とする（**本書では定義せず、依存として明記**）。
 
@@ -243,7 +243,7 @@ CREATE TABLE team_payment_advances (
 > F22.1 P2-b/c は **main 済**（V73.003 でスキーマ・enum、`ConnectChargeService.authorize/capture/refund`・`PaymentFeeCalculator` 実装済）。会費が要する即時 `charge()` メソッドのみが欠けていたため、**F08.9 P1 Wave0 で escrow ドメインに追加**した（既存 authorize/capture は無改変・差分最小化で F22.1 並行作業との衝突を回避）。
 > **手数料ランク化（F22.1 P2-f）は本軍議で正典化・実装未着手**: `PaymentFeeCalculator` は定数（0.025/0.05）撤廃→policy 注入へ改修予定（DEFAULT で既存挙動不変）。本機能の `membership_subscriptions.fee_policy_key`・各 invoice の固定手数料上書きはこの policy 値で算出する（README §4.2・F22.1 README §3.4）。
 
-### 3.1 source_kind × scope の許可マッピング（整合性保証）
+V# 3.1 source_kind × scope の許可マッピング（整合性保証）
 
 escrow の payer/payee 組み合わせは source_kind ごとに意味が決まる。DB の per-column CHECK は値域のみを縛るため、**source_kind に応じた組み合わせはアプリ層で検証**し、加えて防御的な複合 CHECK を V74 で追加する。
 
@@ -275,7 +275,7 @@ CONSTRAINT chk_et_membership_payee
 
 ---
 
-## 4. ER 図（論理）
+V 4. ER 図（論理）
 
 ```
 users(既存)
@@ -311,7 +311,7 @@ connect_accounts(F22.1・拡張: tax_registration_number/tax_status)
 
 ---
 
-## 5. Flyway 計画
+V 5. Flyway 計画
 
 > **採番注意**（[[feedback_migration_version_collision]]）：origin/main 最大は **V73.003**（2026-06-03）。新規は **V74.xxx 系**を予定するが、**番号はマージ直前に origin/main 最大の次へ確定**する（並行PRと衝突するため）。from-scratch 番人テストで検知させる。
 
@@ -338,7 +338,7 @@ connect_accounts(F22.1・拡張: tax_registration_number/tax_status)
 
 ---
 
-## 6. GDPR・退会・暗号化
+V 6. GDPR・退会・暗号化
 
 - **payer_user_id／beneficiary_user_id** は退会時、`user_id` の匿名化方針に従う（投稿・履歴・統計は残し PII のみ消去）。`member_payments`・`membership_subscriptions`・`team_payment_advances` は**金銭記録**ゆえ物理削除せず、ユーザー参照を NULL 化せずに匿名化（会計・税務保持義務）。`team_payment_advances`（立替/精算）は退会後も保持し、PENDING のまま残る立替は退会者の表示名のみ匿名化（精算確認の対象＝チームに帰属する金銭事実は消さない）。保持期間は F12.3／F09.18 の方針に整合（決済 payload 30日・to_address 13ヶ月・メタ7年相当を踏襲・§税務確定で再調整）。
 - **後見切替セッション**の代理操作は `proxy_input_records`（F14.1）に記録。退会・年齢到達（中学進学）で切替権原は自動失効（`users.status` 連動・F14.1 の DECEASED/RELOCATED 失効と同型）。
@@ -353,7 +353,7 @@ connect_accounts(F22.1・拡張: tax_registration_number/tax_status)
 
 ---
 
-## 6.5 受益者制限設定 `payment_beneficiary_settings`（会員のみ／応援者可）
+V 6.5 受益者制限設定 `payment_beneficiary_settings`（会員のみ／応援者可）
 
 会費の**受益者を会員(MEMBER)のみに限定するか**をチーム/組織ごとに保持する（1スコープ1行・`V130.001`）。
 
@@ -374,7 +374,7 @@ connect_accounts(F22.1・拡張: tax_registration_number/tax_status)
 
 ---
 
-## 7. 整合性・アプリ層保証（クロスドメイン FK の代替）
+V 7. 整合性・アプリ層保証（クロスドメイン FK の代替）
 
 物理 FK を張らない代わりにアプリ層で保証する不変条件：
 

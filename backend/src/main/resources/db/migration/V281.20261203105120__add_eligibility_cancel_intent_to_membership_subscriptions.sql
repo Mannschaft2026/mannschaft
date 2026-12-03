@@ -9,7 +9,7 @@
 -- DB の確定（予約の反映）と同じトランザクションで NULL に戻す。NULL=意図なし。
 -- 追加列のみ（NULL 許容・既定なし）で、旧バイナリは読み書きしないため Expand のみで可逆。
 -- 本 migration は DDL だけで、DML を含めない。
--- 手動ロールバック手順: db/rollback/V280.20261203100000_rollback.sql
+-- 手動ロールバック手順: db/rollback/V281.20261203105120_rollback.sql
 
 ALTER TABLE membership_subscriptions
     ADD COLUMN eligibility_cancel_intent_id BINARY(16) NULL

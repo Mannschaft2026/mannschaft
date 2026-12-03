@@ -6,10 +6,10 @@
 --   USER             … 払い手本人（または後見保護者）の明示解約。上書きしない
 --   PAYER_WITHDRAWAL … 払い手の退会に伴う予約。退会取消で解除される
 --   ELIGIBILITY_LOST … 受益者がスコープの適格（所属・会員区分・スコープの存続）を失った。再加入は新規加入
--- cancel_at_period_end=false のときは NULL。既存行の由来は次の migration（V279）が埋める。
+-- cancel_at_period_end=false のときは NULL。既存行の由来は次の migration（V280）が埋める。
 -- 本 migration は DDL だけで、DML を含めない（DDL は暗黙コミットされるため、DML を同じ migration に入れると
 -- 途中で失敗したときに半端な状態が残る）。
--- 手動ロールバック手順: db/rollback/V278.20261203063900_rollback.sql
+-- 手動ロールバック手順: db/rollback/V279.20261203105100_rollback.sql
 
 ALTER TABLE membership_subscriptions
     ADD COLUMN cancel_reason VARCHAR(32) NULL
