@@ -9,6 +9,7 @@ import com.mannschaft.app.inbox.dto.InboxItemRef;
 import com.mannschaft.app.inbox.service.InboxDedupeKeyResolver;
 import com.mannschaft.app.inbox.service.InboxSourceAdapter;
 import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
+import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationLinks;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
@@ -67,6 +68,18 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
         return notificationRepository.findByIdAndUserId(sourceId, userId).isPresent();
     }
 
+    /**
+     * 行き先 URL。確認通知の配信で作られる行（{@code source_type=CONFIRMABLE_NOTIFICATION}）で actionUrl が空なら、
+     * 受信者本人の確認画面（{@link ConfirmableNotificationLinks#receiverPath}）で補う（CMP-261002-1602。
+     * 行き先の無いカードにしない）。補うのは受信者向けの通知種別
+     * （{@link ConfirmableNotificationLinks#RECIPIENT_NOTIFICATION_TYPES}）だけで、送信者向けの未確認アラート
+     * （{@code CONFIRMABLE_NOTIFICATION_SENDER_ALERT}）は補わない（送信者は受信者ではないため確認画面が 404 になる）。
+     * それ以外の通知は手を加えない。
+     */
+    static String resolveActionUrl(String actionUrl, String sourceType, Long sourceId, String notificationType) {
+        return ConfirmableNotificationLinks.inboxActionUrl(actionUrl, sourceType, sourceId, notificationType);
+    }
+
     private InboxItemDto toDto(NotificationEntity n) {
         InboxPriority priority = priorityNormalizer.normalize(
                 InboxSourceType.NOTIFICATION,
@@ -81,8 +94,11 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
 
         // 名寄せ（Phase 3 ①）：通知の終端 sourceType + sourceId を正規化。不能なら自分自身キーで畳まない。
         String selfKey = InboxSourceType.NOTIFICATION.name() + ":" + n.getId();
-        String canonicalRef = dedupeKeyResolver.canonicalRefOrSelf(
-                n.getSourceType(), n.getSourceId(), selfKey);
+        String sourceType = n.getSourceType();
+        Long sourceId = n.getSourceId();
+        String canonicalRef = dedupeKeyResolver.canonicalRefOrSelf(sourceType, sourceId, selfKey);
+        // 行き先の補完は通知の種別を見るため、通知エンティティの読み取りは notification ドメイン側で行う（D-1）。
+        String actionUrl = ConfirmableNotificationLinks.inboxActionUrl(n);
 
         return new InboxItemDto(
                 selfKey,
@@ -92,7 +108,7 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
                 n.getBody(),
                 priority,
                 scope,
-                n.getActionUrl(),
+                actionUrl,
                 n.getCreatedAt(),
                 sourceState,
                 null,

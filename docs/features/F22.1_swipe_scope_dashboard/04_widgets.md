@@ -106,7 +106,7 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 
 ## 5. 統合「要対応」ウィジェット（⑧）詳細集計仕様
 
-3 ドメイン（回覧板・アンケート・出席確認）を 1 枚に集約する本機能の中核ウィジェット。
+4 ドメイン（回覧板・アンケート・出席確認・確認通知）を 1 枚に集約する本機能の中核ウィジェット（確認通知は CMP-261002-1602 で追加。対象はチームと組織だけ）。
 
 ### 5.1 集計定義
 
@@ -115,8 +115,11 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 | 回覧板 | 当該スコープで当該ユーザーが**未確認（未スタンプ）**の回覧件数 | 直近 3 件（title / circulatedAt / deadline）| circulation（`circulation_documents` / `circulation_recipients`）|
 | アンケート | 当該スコープで当該ユーザーが**未回答**のアンケート件数 | 直近 3 件（title / deadline）| survey（surveys / survey_responses）|
 | 出席確認 | 当該スコープの直近イベントで当該ユーザーが**未回答（PENDING）**の出欠件数 | 直近 3 件（eventTitle / startsAt）| schedule（`schedules` / `schedule_attendances`）|
+| 確認通知 | 当該スコープで当該ユーザー宛ての**未確認**の確認通知件数（親 `status = ACTIVE`・`is_confirmed = false`・`excluded_at IS NULL`。COUNT で数える。CMP-261002-1602） | 締切の近い順に 3 件（締切なしは最後。id / title / priority / deadlineAt / createdAt）| notification.confirmable（`confirmable_notifications` / `confirmable_notification_recipients`）|
 
-`total_action_count = 回覧板未確認 + アンケート未回答 + 出欠未回答`。タグバッジ（§02 §3.1 `unread_count`）にも反映。
+`total_action_count = 回覧板未確認 + アンケート未回答 + 出欠未回答 + 確認通知未確認`。タグバッジ（§02 §3.1 `unread_count`）にも反映。
+
+確認通知の各アイテムを押すと、受信者のページ `/confirmations/{id}`（F04.9）へ移る。確認すると次の集計から消え、件数も減る。個人横断「要対応」（`GET /api/v1/dashboard/action-required`）には `item_type = CONFIRMABLE`（`item_id` = 確認通知 ID）で載る。
 
 ### 5.2 表示仕様（UI）
 
@@ -139,7 +142,8 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 ### 5.3 認可・集約の原則（再掲・厳守）
 
 - 集約は `ScopeActionRequiredFacade`（dashboard ドメイン）が各ドメイン Service を呼ぶ。**各ドメインの per-scope 認可を必ず通す**（02 §3.4）。回覧板の閲覧権がないユーザーには当該区分を 0 件 / 非表示にする（集計バイパス禁止）。
-- 3 区分を `CompletableFuture` で並行集計。N+1 回避のため各ドメイン Service は IN 句バッチ取得。
+- 4 区分を `CompletableFuture` で並行集計し、1 区分の失敗は当該区分だけ 0 件に縮退する。N+1 回避のため各ドメイン Service は IN 句バッチ取得。
+- 確認通知区分は受信者行（本人宛て・未除外）そのものが ACL のため、確認通知の側（`ConfirmableNotificationQueryService`）は認可クラスに依存せず、所属の検証はファサードの入口が担う。並行実行の中で遅延読み込みをしないよう、確認通知の側は COUNT とスカラー投影だけを返す。個人横断の候補絞り込み（`findCandidateScopes`）にも確認通知の候補（`findUnconfirmedScopeIds`）を足し、確認通知しかないスコープも落とさない（候補取得の失敗時は全所属を候補にする縮退）。
 - `@Transactional` をドメイン跨ぎにしない（原則 5）。読み取り集計のためトランザクション境界は各ドメイン Service 内に閉じる。
 
 ### 5.4 F02.2 との関係

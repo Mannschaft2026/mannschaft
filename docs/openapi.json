@@ -147932,6 +147932,48 @@
         }
       }
     },
+    "/api/v1/me/confirmable-notifications/{notificationId}": {
+      "get": {
+        "tags": [
+          "確認通知（個人）"
+        ],
+        "summary": "自分宛ての確認通知を1件取得",
+        "operationId": "getMyConfirmableNotification",
+        "parameters": [
+          {
+            "name": "notificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyConfirmableNotificationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyConfirmableNotificationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/confirmable-notifications/pending": {
       "get": {
         "tags": [
@@ -254065,6 +254107,80 @@
           }
         }
       },
+      "ApiResponseMyConfirmableNotificationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MyConfirmableNotificationResponse"
+          }
+        }
+      },
+      "MyConfirmableNotificationResponse": {
+        "type": "object",
+        "properties": {
+          "actionUrl": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "confirmedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isConfirmed": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "HIGH",
+              "URGENT"
+            ]
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "PLATFORM",
+              "TEAM",
+              "ORGANIZATION",
+              "COMMITTEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "COMPLETED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseListCareLinkResponse": {
         "type": "object",
         "properties": {
@@ -256542,6 +256658,9 @@
           "circulation": {
             "$ref": "#/components/schemas/CirculationSection"
           },
+          "confirmable": {
+            "$ref": "#/components/schemas/ConfirmableSection"
+          },
           "survey": {
             "$ref": "#/components/schemas/SurveySection"
           },
@@ -256617,6 +256736,44 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CirculationItem"
+            }
+          },
+          "unconfirmed_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ConfirmableItem": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ConfirmableSection": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmableItem"
             }
           },
           "unconfirmed_count": {
