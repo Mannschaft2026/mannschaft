@@ -107,6 +107,41 @@ test('CMP-261203-1110: 受付 workflow は pull_request（main・従来と同じ
   assert.doesNotMatch(triggerWorkflow, /pull_request_target:|\$\{\{ github\.event\.pull_request\.(title|body|head)/, 'PR 由来の文字列を run に埋め込まない');
 });
 
+// 引用符なしのスカラー値の「 #」以降は YAML のコメントとして切り捨てられる（PR #5193 の受付 run が
+// `... for PR #${PR_NUMBER}.` の途中で切れ、bash が unexpected EOF で落ちた）。ブロックスカラー（| >）の中身は対象外。
+function truncatedPlainScalars(workflow) {
+  const found = [];
+  let blockIndent = null;
+  workflow.split('\n').forEach((line, index) => {
+    const indent = line.match(/^ */)[0].length;
+    if (blockIndent !== null) {
+      if (line.trim() === '' || indent > blockIndent) return;
+      blockIndent = null;
+    }
+    if (/^\s*#/.test(line) || line.trim() === '') return;
+    const m = line.match(/^(\s*)(?:- )?[A-Za-z0-9_.-]+:(?: (.*))?$/);
+    if (!m || m[2] === undefined) return;
+    const value = m[2];
+    if (/^[|>][-+0-9]*\s*(?:#.*)?$/.test(value)) { blockIndent = indent; return; }
+    if (/^["'[{]/.test(value)) return;
+    if (/ #/.test(value)) found.push(`${index + 1}: ${line.trim()}`);
+  });
+  return found;
+}
+
+test('PR #5193: Task-List PR Gate の workflow は、引用符なしの値に「 #」を含めない（コメントとして切り捨てられる）', () => {
+  for (const [name, workflow] of [['task-list-pr-gate-trigger.yml', triggerWorkflow], ['task-list-pr-gate.yml', prWorkflow], ['task-list-pr-gate-merge-group.yml', mergeGroupWorkflow]]) {
+    assert.deepEqual(truncatedPlainScalars(workflow), [], name);
+  }
+  // 検出器自体の確認: 切れる形を検出し、ブロック形式・引用符付きは検出しない
+  assert.equal(truncatedPlainScalars('    steps:\n      - run: echo "PR #${N}."\n').length, 1);
+  assert.deepEqual(truncatedPlainScalars('        run: |\n          echo "PR #${N}."\n        env: x\n'), []);
+  assert.deepEqual(truncatedPlainScalars('        name: "PR #1"\n'), []);
+  // 受付の run は echo の文字列が閉じた形で最後まで残っている
+  const run = triggerWorkflow.split('\n').slice(triggerWorkflow.split('\n').findIndex((l) => /^        run: \|$/.test(l)) + 1);
+  assert.match(run[0], /^          echo "[^"]*PR #\$\{PR_NUMBER\}\."$/);
+});
+
 test('CMP-261203-1110: PR 側ゲートは workflow_run（受付の completed）と workflow_dispatch だけで起動し、pull_request_target と merge_group を持たない', () => {
   const on = topLevelBlock(prWorkflow, 'on');
   assert.doesNotMatch(prWorkflow, /merge_group/);

@@ -25,4 +25,6 @@ jobs:
       - name: Signal the Task-List PR Gate
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: echo "Task-List PR Gate is evaluated by the workflow_run workflow on main for PR #${PR_NUMBER}."
+        # run はブロック形式にする（引用符なしのスカラーだと「 #」以降が YAML のコメントとして切り捨てられる）。
+        run: |
+          echo "Task-List PR Gate is evaluated by the workflow_run workflow on main for PR #${PR_NUMBER}."
