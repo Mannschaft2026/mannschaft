@@ -6,9 +6,6 @@
  * `ENDING_AT_PERIOD_END_CODES` に追記する。
  */
 
-/** 解約理由（BE: membership_subscriptions.cancel_reason）。 */
-export type SubscriptionCancelReason = 'USER' | 'PAYER_WITHDRAWAL' | 'ELIGIBILITY_LOST'
-
 /** 継続課金が ACTIVE でない（409）。 */
 export const SUBSCRIPTION_NOT_ACTIVE_CODES: readonly string[] = [
   'MEMBERSHIP_BILLING_016',

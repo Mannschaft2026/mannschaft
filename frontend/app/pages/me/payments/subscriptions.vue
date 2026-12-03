@@ -3,6 +3,12 @@ import type {
   MembershipSubscriptionListItem,
   MembershipSubscriptionStatus,
 } from '~/types/membershipSubscription'
+import {
+  isSubscriptionNotActiveError,
+  PAYMENT_ITEM_UNAVAILABLE_CODE,
+  subscriptionErrorCode,
+  subscriptionErrorStatus,
+} from '~/utils/membershipSubscriptionErrors'
 
 /**
  * F08.9 P5 継続課金管理画面（払い手向け・設計書 04 §2）。
@@ -106,6 +112,25 @@ const dialogMessage = computed(() => {
   }
 })
 
+/**
+ * 操作失敗をユーザー向け文言に写像する（汎用 actionError に潰さない）。
+ * resume ゲート（CMP-261203-1520）: 404 PAYMENT_001=対象外 / 409 ACTIVE でない / その他 409=期末解約予約中。
+ */
+function actionErrorMessage(action: DialogAction, err: unknown): string {
+  if (action === 'resume') {
+    const status = subscriptionErrorStatus(err)
+    if (status === 404 && subscriptionErrorCode(err) === PAYMENT_ITEM_UNAVAILABLE_CODE) {
+      return t('payment.membership.subscription.resumeIneligible')
+    }
+    if (status === 409) {
+      return isSubscriptionNotActiveError(err)
+        ? t('payment.membership.subscription.resumeNotActive')
+        : t('payment.membership.subscription.resumeEnding')
+    }
+  }
+  return t('payment.membership.subscription.actionError')
+}
+
 async function confirmAction() {
   const sub = target.value
   const action = dialogAction.value
@@ -124,8 +149,8 @@ async function confirmAction() {
     }
     dialogVisible.value = false
     await load()
-  } catch {
-    notification.error(t('payment.membership.subscription.actionError'))
+  } catch (err) {
+    notification.error(actionErrorMessage(action, err))
   } finally {
     processing.value = false
   }
@@ -205,12 +230,31 @@ onMounted(() => load())
             {{ $t('payment.membership.subscription.skipped', { date: formatDate(sub.skipUntil) }) }}
           </Message>
 
-          <!-- 解約予約中の案内（○月○日まで利用可） -->
+          <!-- 期末解約予約中の案内（○月○日まで利用可）。理由ごとに文言を分ける -->
+          <Message
+            v-if="sub.cancelAtPeriodEnd && sub.cancelReason === 'ELIGIBILITY_LOST'"
+            severity="warn"
+            :closable="false"
+            class="mt-3"
+            data-testid="subscription-ending-eligibility-lost"
+          >
+            {{ $t('payment.membership.subscription.cancelScheduledEligibilityLost', { date: formatDate(sub.validUntil) || '-' }) }}
+          </Message>
+          <Message
+            v-else-if="sub.cancelAtPeriodEnd && sub.cancelReason === 'PAYER_WITHDRAWAL'"
+            severity="warn"
+            :closable="false"
+            class="mt-3"
+            data-testid="subscription-ending-payer-withdrawal"
+          >
+            {{ $t('payment.membership.subscription.cancelScheduledPayerWithdrawal', { date: formatDate(sub.validUntil) || '-' }) }}
+          </Message>
           <Message
             v-else-if="sub.cancelAtPeriodEnd"
             severity="warn"
             :closable="false"
             class="mt-3"
+            data-testid="subscription-ending-user"
           >
             {{ $t('payment.membership.subscription.cancelScheduled', { date: formatDate(sub.validUntil) || '-' }) }}
           </Message>
@@ -230,9 +274,10 @@ onMounted(() => load())
 
           <!-- 操作ボタン -->
           <div class="mt-3 flex flex-wrap gap-2">
-            <!-- 再開（スキップ中のみ） -->
+            <!-- 再開（スキップ中のみ・期末解約予約中は出さない: BE も 409 で拒否） -->
             <Button
-              v-if="sub.skipUntil"
+              v-if="sub.skipUntil && !sub.cancelAtPeriodEnd"
+              data-testid="subscription-resume"
               :label="$t('payment.membership.subscription.resume')"
               icon="pi pi-play"
               size="small"

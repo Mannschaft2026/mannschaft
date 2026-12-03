@@ -16,6 +16,12 @@ export type MembershipSubscriptionStatus =
   | 'CANCELLED'
   | 'EXPIRED'
 
+/**
+ * 期末解約の理由（CMP-261203-1520）。cancelAtPeriodEnd=true のときに意味を持つ。
+ * 仮置き: BE の生成型（types/generated）が揃ったら置き換える。
+ */
+export type SubscriptionCancelReason = 'USER' | 'PAYER_WITHDRAWAL' | 'ELIGIBILITY_LOST'
+
 /** 受領主体の種別。 */
 export type SubscriptionScopeKind = 'TEAM' | 'ORG'
 
@@ -57,6 +63,8 @@ export interface MembershipSubscriptionListItem {
   validUntil: string | null
   /** 期末解約予約フラグ。 */
   cancelAtPeriodEnd: boolean | null
+  /** 期末解約の理由（予約なしは null）。 */
+  cancelReason?: SubscriptionCancelReason | null
   /** スキップ中の再開予定日（null=スキップなし・LocalDate "YYYY-MM-DD"）。 */
   skipUntil: string | null
 }
@@ -82,6 +90,8 @@ export interface MembershipSubscriptionResponse {
   currentPeriodStart: string | null
   currentPeriodEnd: string | null
   cancelAtPeriodEnd: boolean | null
+  /** 期末解約の理由（予約なしは null）。 */
+  cancelReason?: SubscriptionCancelReason | null
   cancelledAt: string | null
   skipUntil: string | null
   createdAt: string | null

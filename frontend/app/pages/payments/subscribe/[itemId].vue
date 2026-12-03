@@ -3,6 +3,7 @@ import type { SwitchableChild } from '~/types/guardianship'
 import type { SubscribeRequest } from '~/types/membershipSubscription'
 import type { PaymentItemResponse } from '~/types/payment'
 import { formatLocalDateOnly } from '~/utils/localDate'
+import { endingPeriodEndFromError, isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
 
 /**
  * F08.9 P5/P6 継続課金・期別課金 加入ページ（専用ページ方式・殿裁定 / 設計書 04 §2）。
@@ -30,6 +31,7 @@ import { formatLocalDateOnly } from '~/utils/localDate'
 definePageMeta({ middleware: 'auth' })
 
 const { t, locale } = useI18n()
+const { formatDate } = useDatetime()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
@@ -71,6 +73,8 @@ const itemLoading = ref(false)
 const itemBlocked = ref(false)
 /** 停止理由が一時失敗（5xx・通信断）で、再試行すれば進める可能性があるか。 */
 const itemRetryable = ref(false)
+/** 期末解約予約中の契約があり再加入できない（CMP-261203-1520）。契約一覧への導線を出す。 */
+const endingAtPeriodEnd = ref(false)
 
 /** ofetch 由来のエラーから HTTP ステータスを取り出す。 */
 function errorStatus(err: unknown): number | undefined {
@@ -164,6 +168,13 @@ const returnUrl = computed(() => {
  * 未知コードは genericError にフォールバックする（症状を隠さず一般文言で表示）。
  */
 function mapSubscribeError(err: unknown): string {
+  if (isEndingAtPeriodEndError(err)) {
+    // 期末日（details.currentPeriodEnd）が取れれば日付入りで案内する。
+    const date = formatDate(endingPeriodEndFromError(err))
+    return date
+      ? t('payment.membership.subscribe.errorEndingAtPeriodEnd', { date })
+      : t('payment.membership.subscribe.errorEndingAtPeriodEndNoDate')
+  }
   const code = errorCode(err)
   switch (code) {
     case 'PAYMENT_001':
@@ -259,6 +270,14 @@ async function finalizeSubscription(paymentMethodId: string) {
     step.value = 'done'
   } catch (err) {
     pageError.value = mapSubscribeError(err)
+    if (isEndingAtPeriodEndError(err)) {
+      // 期末解約予約中の契約がある（CMP-261203-1520）。今は加入できないので、カード入力に戻さず導線のみ出す。
+      clientSecret.value = null
+      itemBlocked.value = true
+      itemRetryable.value = false
+      endingAtPeriodEnd.value = true
+      return
+    }
     // カード入力からやり直せるよう card ステップへ戻す（SetupIntent は再作成）。
     clientSecret.value = null
     step.value = 'card'
@@ -460,6 +479,13 @@ onMounted(initialize)
         data-testid="subscribe-retry"
         @click="retryInitialize"
       />
+      <NuxtLink v-if="endingAtPeriodEnd" to="/me/payments/subscriptions" data-testid="subscribe-subscriptions-link">
+        <Button
+          :label="$t('payment.membership.subscribe.toSubscriptionsList')"
+          icon="pi pi-list"
+          severity="secondary"
+        />
+      </NuxtLink>
       <NuxtLink to="/dashboard" data-testid="subscribe-back-link">
         <Button
           :label="$t('payment.membership.subscribe.backToDashboard')"
