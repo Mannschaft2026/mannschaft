@@ -59,7 +59,7 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
 }
 ```
 
-- `timeout` は 15 秒のまま（症状を隠すための延長はしない）。
+- `timeout` は 15 秒のまま（症状を隠すための延長はしない）。`harness-doctor` は両 matcher の `timeout` が 15 であることも検査し、欠落・異値は `incomplete` と診断する。
 - シェルを介さない exec 形式（`"command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/block-honjin-git.mjs"]`）でもよい。Git Bash の起動を省けるぶん速い。`harness-doctor` はどちらの形式も正しい登録と診断する。
 
 ### ⚠️ `matcher` は Bash と PowerShell の両方を必ず登録すること

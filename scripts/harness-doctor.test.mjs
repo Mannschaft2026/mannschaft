@@ -151,7 +151,7 @@ test('AC-6: node 版の登録（Bash は if 付き・PowerShell は if なし・
 
 test('AC-6: exec 形式（command: node ＋ args）の node 版登録も configured と診断する', async () => {
   const { diagnoseClaudeHook } = await import('./harness-doctor.mjs');
-  const exec = { command: 'node', args: ['$' + '{CLAUDE_PROJECT_DIR}/.claude/hooks/block-honjin-git.mjs'], onFailure: 'block' };
+  const exec = { command: 'node', args: ['$' + '{CLAUDE_PROJECT_DIR}/.claude/hooks/block-honjin-git.mjs'], timeout: 15, onFailure: 'block' };
   assert.equal(diagnoseClaudeHook(settingsWith({ bash: { ...exec, if: 'Bash(git *)' }, powershell: exec })).status, 'configured');
 });
 
@@ -174,9 +174,9 @@ test('AC-6: onFailure 欠落・PowerShell の if・Bash の if 欠落・ps1 と�
   const noFailure = diagnoseClaudeHook(settingsWith({ powershell: { command: NODE_CMD, timeout: 15 } }));
   assert.equal(noFailure.status, 'incomplete');
   assert.match(noFailure.issues.join('\n'), /PowerShell.*onFailure/);
-  const psIf = diagnoseClaudeHook(settingsWith({ powershell: { command: NODE_CMD, if: 'PowerShell(git *)', onFailure: 'block' } }));
+  const psIf = diagnoseClaudeHook(settingsWith({ powershell: { command: NODE_CMD, if: 'PowerShell(git *)', timeout: 15, onFailure: 'block' } }));
   assert.match(psIf.issues.join('\n'), /if を付けない/);
-  const bashNoIf = diagnoseClaudeHook(settingsWith({ bash: { command: NODE_CMD, onFailure: 'block' } }));
+  const bashNoIf = diagnoseClaudeHook(settingsWith({ bash: { command: NODE_CMD, timeout: 15, onFailure: 'block' } }));
   assert.match(bashNoIf.issues.join('\n'), /Bash\(git \*\)/);
   const mixed = diagnoseClaudeHook(settingsWith({ extra: [{ matcher: 'Bash', hooks: [{ command: PS1_CMD, if: 'Bash(git *)' }] }] }));
   assert.equal(mixed.status, 'incomplete');
@@ -184,4 +184,18 @@ test('AC-6: onFailure 欠落・PowerShell の if・Bash の if 欠落・ps1 と�
   const onlyBash = diagnoseClaudeHook(settingsWith({ powershell: null }));
   assert.match(onlyBash.issues.join('\n'), /PowerShell matcher に node 版の登録がありません/);
   assert.equal(diagnoseClaudeHook({}).status, 'not-configured');
+});
+
+test('AC-6: timeout が 15 でない登録（欠落・短すぎ・長すぎ・文字列）は incomplete（#5230 Codex 検分 P2 の回帰）', async () => {
+  const { diagnoseClaudeHook } = await import('./harness-doctor.mjs');
+  for (const [label, timeout] of [['欠落', undefined], ['1', 1], ['600', 600], ['文字列 "15"', '15']]) {
+    const hook = { command: NODE_CMD, onFailure: 'block', ...(timeout === undefined ? {} : { timeout }) };
+    const bashCase = diagnoseClaudeHook(settingsWith({ bash: { ...hook, if: 'Bash(git *)' } }));
+    assert.equal(bashCase.status, 'incomplete', 'Bash の timeout ' + label);
+    assert.match(bashCase.issues.join('\n'), /Bash matcher の node 版の timeout は 15/);
+    const psCase = diagnoseClaudeHook(settingsWith({ powershell: hook }));
+    assert.equal(psCase.status, 'incomplete', 'PowerShell の timeout ' + label);
+    assert.match(psCase.issues.join('\n'), /PowerShell matcher の node 版の timeout は 15/);
+  }
+  assert.equal(diagnoseClaudeHook(settingsWith()).status, 'configured', '両方 15 なら configured');
 });

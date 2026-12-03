@@ -282,9 +282,18 @@ pair('git -c key=value は -C と取り違えない',
 pair('改行区切り: cd の後の改行で後段が飲み込まれない',
   { cwd: worktree, cmd: 'cd ' + q(honjin) + '\ngit commit -m x' },
   { cwd: honjin, cmd: 'cd ' + q(worktree) + '\ngit commit -m x' });
-pair('パイプ隣接の cd は旧 cwd も候補に残す',
+pair('パイプ内の cd で後段の commit の cwd は変わらない',
   { cwd: honjin, cmd: 'cd ' + q(worktree) + ' | git commit -m x' },
   { cwd: worktree, cmd: 'cd ' + q(worktree) + ' | git commit -m x' });
+// Bash: パイプ内の cd はサブシェルに閉じ、パイプ外の後続文へ漏れない（#5230 Codex 検分 P2 の回帰）
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ内の cd 本陣は後続文へ漏れない（worktree の commit を拒否しない）', cwd: worktree, expect: 'allow', cmd: 'cd ' + q(honjin) + ' | true; git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ内の cd 本陣は && の後続へも漏れない', cwd: worktree, expect: 'allow', cmd: 'cd ' + q(honjin) + ' | cat && git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ内の cd worktree で本陣 cwd の後続 commit は拒否のまま', cwd: honjin, expect: 'deny', cmd: 'cd ' + q(worktree) + ' | true; git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ外の cd 本陣は従来どおり後続へ効く', cwd: worktree, expect: 'deny', cmd: 'cd ' + q(honjin) + ' && echo a | true; git commit -m x' });
+// PowerShell: Set-Location はパイプライン内でも場所を変えうるため、旧・新の両方を候補に残す（現行の安全側を固定）
+ac3.push({ tool: 'PowerShell', name: 'PS: パイプ内の Set-Location 本陣は後続文で本陣として扱う', cwd: worktree, expect: 'deny', cmd: 'Set-Location ' + q(honjin) + ' | Out-Null; git commit -m x' });
+ac3.push({ tool: 'PowerShell', name: 'PS: パイプ内の Set-Location worktree でも旧 cwd 本陣を候補に残す', cwd: honjin, expect: 'deny', cmd: 'Set-Location ' + q(worktree) + ' | Out-Null; git commit -m x' });
+ac3.push({ tool: 'PowerShell', name: 'PS: worktree 同士のパイプ内 Set-Location は許可', cwd: worktree, expect: 'allow', cmd: 'Set-Location ' + q(worktree) + ' | Out-Null; git commit -m x' });
 ac3.push({ name: 'Git Bash 形式 /c/... の本陣へ cd して commit', cwd: worktree, expect: 'deny', winOnly: true, cmd: 'cd ' + toMsys(honjin) + ' && git commit -m x' });
 ac3.push({ name: 'Git Bash 形式 /c/... の worktree へ cd して commit', cwd: honjin, expect: 'allow', winOnly: true, cmd: 'cd ' + toMsys(worktree) + ' && git commit -m x' });
 runCases('AC-3 追加保護（仕様変更）', ac3);
@@ -325,6 +334,14 @@ test('部品: isHonjinDir は Windows で WSL ネイティブパスを本陣と�
   assert.equal(isHonjinDir('x', { platform: 'win32', revParse: () => ['C:/r/.git/worktrees/x', 'C:/r/.git'] }), false);
   assert.equal(isHonjinDir('x', { platform: 'win32', revParse: () => null }), false, '判定不能は許可');
   assert.equal(isHonjinDir('', { revParse }), false);
+});
+
+test('部品: decide のパイプ内 cd は Bash では閉じ、PowerShell と不明ツールでは旧・新の両方を候補に残す', () => {
+  const honjinOnly = (dir) => (dir === '/H' ? ['/H/.git', '/H/.git'] : null);
+  const cmd = 'cd /H | true; git commit -m x';
+  assert.equal(decide(cmd, '/W', { platform: 'linux', revParse: honjinOnly, toolName: 'Bash' }), null);
+  assert.equal(decide(cmd, '/W', { platform: 'linux', revParse: honjinOnly, toolName: 'PowerShell' }), ' git commit -m x');
+  assert.equal(decide(cmd, '/W', { platform: 'linux', revParse: honjinOnly }), ' git commit -m x');
 });
 
 test('部品: decide は git 管理外・判定不能を許可し、evaluatePayload は deny JSON を返す', () => {

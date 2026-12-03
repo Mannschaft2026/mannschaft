@@ -55,6 +55,8 @@ async function exists(path) {
 
 const NODE_HOOK = 'block-honjin-git.mjs';
 const LEGACY_HOOK = 'block-honjin-git.ps1';
+/** 登録の timeout（秒）。手順書 honjin_protection_setup.md の正本と同じ値。 */
+const GUARD_TIMEOUT_SECONDS = 15;
 
 /** フック1件の起動内容（shell 形式の command と exec 形式の args の両方）を1つの文字列にする。 */
 function hookLine(hook) {
@@ -64,7 +66,7 @@ function hookLine(hook) {
 
 /**
  * settings.local.json の PreToolUse 登録から本陣 git ガードの状態を判定する（CMP-261202-0404）。
- * configured: Bash（if: Bash(git *)）と PowerShell（if なし）の両 matcher が node 版を onFailure: "block" で呼ぶ。
+ * configured: Bash（if: Bash(git *)）と PowerShell（if なし）の両 matcher が node 版を onFailure: "block"・timeout: 15 で呼ぶ。
  * legacy-ps1: 両 matcher とも旧版の ps1 を呼んでいる（node 版へ切替えるべき旧版登録）。
  * incomplete: 上記以外（片方だけ・混在・if の誤り・onFailure 欠落など）。issues に理由を並べる。
  */
@@ -89,6 +91,7 @@ export function diagnoseClaudeHook(settings) {
     if (guard.legacy.length > 0) issues.push(name + ' matcher に旧版の ps1 登録が残っています（二重起動になります）');
     if (guard.node.length > 1) issues.push(name + ' matcher に node 版が重複登録されています');
     if (guard.node.some((hook) => hook.onFailure !== 'block')) issues.push(name + ' matcher の node 版に onFailure: "block" がありません');
+    if (guard.node.some((hook) => hook.timeout !== GUARD_TIMEOUT_SECONDS)) issues.push(name + ' matcher の node 版の timeout は ' + GUARD_TIMEOUT_SECONDS + ' にしてください（欠落すると既定 600 秒、短すぎると高負荷時に拒否されます）');
   }
   if (bash.node.length > 0 && !bash.node.every((hook) => hook.if === 'Bash(git *)')) issues.push('Bash matcher の node 版は if: "Bash(git *)" で絞り込んでください');
   if (powershell.node.some((hook) => Object.hasOwn(hook, 'if'))) issues.push('PowerShell matcher の node 版に if を付けないでください（素通りの穴になります）');

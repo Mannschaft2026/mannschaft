@@ -22,7 +22,8 @@
  *   - 実行名 git.exe、引用された実行名（"git" / 'git' / & "git.exe"）を変更系 git として拾う。
  *   - 引用外の単独 | と改行でもセグメントを分ける（先頭の git -C だけを見て後段の
  *     git commit を見逃す形、改行を挟んだ cd が後段まで飲み込む形を塞ぐ）。
- *     パイプに隣接する cd は「効くかどうかがシェル次第」なので、旧 cwd と新 cwd の
+ *     Bash（tool_name が Bash）のパイプに隣接する cd はサブシェル内で閉じるので cwd を変えない。
+ *     PowerShell の Set-Location はパイプライン内でも場所を変えうるため、旧 cwd と新 cwd の
  *     両方を候補に残し、どれか一つでも本陣なら deny する（緩む側に倒さない）。
  *   - -C / --git-dir の値が引用されていれば空白を含めて取り出す。--git-dir <path>（空白区切り）も拾う。
  *   - -C は大文字だけを拾う（ps1 は大小文字を区別せず git -c key=value を -C と取り違え、
@@ -181,14 +182,18 @@ const firstGroup = (m) => (m ? (m[1] ?? m[2] ?? m[3] ?? null) : null);
 
 /**
  * コマンド行を判定する。deny すべきならそのセグメント文字列を、許可なら null を返す。
- * options: { platform, revParse }（試験用の差し替え口）
+ * options: { platform, revParse }（試験用の差し替え口）, toolName（ペイロードの tool_name）
  */
 export function decide(command, cwd, options = {}) {
   const platform = options.platform ?? process.platform;
+  // Bash のパイプラインは各段が別のサブシェルで走るため、段の中の cd は親シェルにも
+  // 他の段にも効かない。PowerShell の Set-Location はパイプライン内でも同じランスペースの
+  // 場所を変えるため、旧・新の両方を候補に残す（どちらか分からないツールも安全側でこちら）。
+  const pipeCdIsolated = options.toolName === 'Bash';
   const revParse = options.revParse ?? defaultRevParse;
   const baseCwd = cwd || undefined;
   const segments = splitSegments(command);
-  // 実効 cwd の候補。通常は1つ。パイプに隣接する cd の後は旧・新の両方を残す。
+  // 実効 cwd の候補。通常は1つ。PowerShell 等でパイプに隣接する cd の後は旧・新の両方を残す。
   let cwdCandidates = cwd ? [cwd] : [];
   let prevSep = null;
   for (const { text: segment, sep } of segments) {
@@ -204,6 +209,8 @@ export function decide(command, cwd, options = {}) {
     if (!viaWsl) {
       const cd = CD_RE.exec(inner);
       if (cd) {
+        // Bash のパイプ内の cd はそのパイプに閉じる（後続文の cwd を変えない）。
+        if (pipeAdjacent && pipeCdIsolated) continue;
         const target = cd[1].trim();
         const next = ABSOLUTE_RE.test(target)
           ? [target]
@@ -258,7 +265,8 @@ export function evaluatePayload(raw, options = {}) {
   const command = rawCommand === undefined || rawCommand === null ? '' : String(rawCommand);
   const cwd = payload.cwd === undefined || payload.cwd === null ? '' : String(payload.cwd);
   if (!command.trim()) return '';
-  const denied = decide(command, cwd, options);
+  const toolName = typeof payload.tool_name === 'string' ? payload.tool_name : undefined;
+  const denied = decide(command, cwd, { toolName, ...options });
   if (!denied) return '';
   return JSON.stringify({
     hookSpecificOutput: {
