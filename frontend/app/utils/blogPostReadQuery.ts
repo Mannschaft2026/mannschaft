@@ -2,7 +2,6 @@ export interface BlogPostReadQuery {
  teamId?: string
  organizationId?: string
  userId?: string
- previewToken?: string
 }
 
 const BLOG_READ_QUERY_INVALID = 'BLOG_READ_QUERY_INVALID'
@@ -19,7 +18,7 @@ export function isBlogPostReadQueryInvalid(error: unknown): boolean {
  return error instanceof Error && error.message === BLOG_READ_QUERY_INVALID
 }
 
-/** 既slug閲覧のquery境界。IDはLong正準文字列のまま送り、権限はBEが再判定する。 */
+/** 既slug閲覧のquery境界。旧 `previewToken` は廃止（下書きの共有は /blog/preview/{token}。CMP-261202-1736）。IDはLong正準文字列のまま送り、権限はBEが再判定する。 */
 export function parseBlogPostReadQuery(query: Readonly<Record<string, unknown>>): BlogPostReadQuery {
  const result: BlogPostReadQuery = {}
  let selected = 0
@@ -30,11 +29,6 @@ export function parseBlogPostReadQuery(query: Readonly<Record<string, unknown>>)
   if (selected > 1 || typeof value !== 'string' || !/^[1-9][0-9]{0,18}$/.test(value)
       || BigInt(value) > LONG_MAX) throw new Error(BLOG_READ_QUERY_INVALID)
   result[field] = value
- }
- const previewToken = query.previewToken
- if (previewToken !== undefined) {
-  if (typeof previewToken !== 'string' || previewToken.length === 0) throw new Error(BLOG_READ_QUERY_INVALID)
-  result.previewToken = previewToken
  }
  // tracking等の未知queryをAPIのactor/scope指定へ転送しない。
  return result

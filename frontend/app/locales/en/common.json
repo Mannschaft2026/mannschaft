@@ -942,6 +942,23 @@
       "enabled": "Auto-save enabled",
       "disabled": "Auto-save disabled"
     },
+    "preview": {
+      "pageTitle": "Preview",
+      "invalid": "This link is invalid or has expired.",
+      "notice": "This is a preview of an unpublished draft.",
+      "expiresAt": "Link expires: {time}",
+      "title": "Preview link",
+      "description": "Create a link that lets people without an account view this draft. The link expires after 24 hours, and creating a new one disables the previous link.",
+      "issue": "Create preview link",
+      "copy": "Copy link",
+      "revoke": "Disable",
+      "copied": "Link copied",
+      "copyFailed": "Could not copy the link",
+      "issueFailed": "Failed to create the preview link",
+      "revokeFailed": "Failed to disable the preview link",
+      "revoked": "Preview link disabled",
+      "onceNotice": "This link is shown only now. It cannot be shown again after you leave this screen, so create a new one when needed."
+    },
     "tag": {
       "heading": "Tags",
       "addButton": "Add tag",

@@ -942,6 +942,23 @@
       "enabled": "已启用自动保存",
       "disabled": "已禁用自动保存"
     },
+    "preview": {
+      "pageTitle": "预览",
+      "invalid": "链接无效或已过期。",
+      "notice": "这是尚未发布的草稿预览。",
+      "expiresAt": "链接有效期至：{time}",
+      "title": "预览链接",
+      "description": "生成一个链接，让没有账号的人也能查看此草稿。链接 24 小时后失效，重新生成后旧链接将不可用。",
+      "issue": "生成预览链接",
+      "copy": "复制链接",
+      "revoke": "停用",
+      "copied": "已复制链接",
+      "copyFailed": "无法复制链接",
+      "issueFailed": "生成预览链接失败",
+      "revokeFailed": "停用预览链接失败",
+      "revoked": "已停用预览链接",
+      "onceNotice": "此链接仅在此刻显示。离开此页面后将无法再次显示，需要时请重新生成。"
+    },
     "tag": {
       "heading": "标签",
       "addButton": "添加标签",

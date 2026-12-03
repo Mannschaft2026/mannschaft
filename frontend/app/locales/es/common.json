@@ -942,6 +942,23 @@
       "enabled": "Guardado automático activado",
       "disabled": "Guardado automático desactivado"
     },
+    "preview": {
+      "pageTitle": "Vista previa",
+      "invalid": "El enlace no es válido o ha caducado.",
+      "notice": "Esta es la vista previa de un borrador sin publicar.",
+      "expiresAt": "El enlace caduca: {time}",
+      "title": "Enlace de vista previa",
+      "description": "Crea un enlace para que personas sin cuenta puedan ver este borrador. El enlace caduca a las 24 horas y, al crear uno nuevo, el anterior deja de funcionar.",
+      "issue": "Crear enlace de vista previa",
+      "copy": "Copiar enlace",
+      "revoke": "Desactivar",
+      "copied": "Enlace copiado",
+      "copyFailed": "No se pudo copiar el enlace",
+      "issueFailed": "No se pudo crear el enlace de vista previa",
+      "revokeFailed": "No se pudo desactivar el enlace de vista previa",
+      "revoked": "Enlace de vista previa desactivado",
+      "onceNotice": "Este enlace solo se muestra ahora. No se podrá volver a mostrar al salir de esta pantalla, así que crea uno nuevo cuando lo necesites."
+    },
     "tag": {
       "heading": "Etiquetas",
       "addButton": "Añadir etiqueta",

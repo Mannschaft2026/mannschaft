@@ -493,6 +493,9 @@ onUnmounted(() => {
       <!-- Markdownエディタ（ツールバー + 編集/プレビュー） -->
       <MarkdownEditor v-model="body" />
 
+      <!-- プレビュー用リンク（下書きのときだけ。外部レビュワーに下書きを見せる） -->
+      <BlogPreviewLinkPanel :post-id="postId" :status="status" />
+
       <div class="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
         <p class="mb-2 text-sm font-medium">
           {{ $t('public.admin.publicVisible.toggleAriaLabel') }}
