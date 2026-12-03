@@ -117,7 +117,9 @@
       "deleteConfirmBoth": "この枠を削除しますか？この枠に出された希望 {requests} 件・割当 {assignments} 件も削除されます。通常の操作では元に戻せません。",
       "deleteConfirmRequestsOnly": "この枠を削除しますか？この枠に出された希望 {requests} 件も削除されます。通常の操作では元に戻せません。",
       "deleteConfirmAssignmentsOnly": "この枠を削除しますか？この枠の割当 {assignments} 件も削除されます。通常の操作では元に戻せません。",
-      "deleteConfirmUnknown": "この枠を削除しますか？この枠に出された希望と割当があれば、それも削除されます。通常の操作では元に戻せません。"
+      "deleteConfirmUnknown": "この枠を削除しますか？この枠に出された希望と割当があれば、それも削除されます。通常の操作では元に戻せません。",
+      "editAria": "{date} {time}の枠を編集",
+      "deleteAria": "{date} {time}の枠を削除"
     },
     "requests": {
       "submissionRate": "提出率",
@@ -353,7 +355,16 @@
       "removeAssignment": "{name}の割当を外す",
       "fullReason": "満員のため追加できません",
       "overlapReason": "{slot}と時間が重なるため選べません",
-      "overlapSlotLabel": "{date} {time}「{position}」"
+      "overlapSlotLabel": "{date} {time}「{position}」",
+      "overlapConflictMessage": "同じメンバーが時間の重なる別の枠に既に割り当てられています: {slots}。別のメンバーを選ぶか、枠の時間を変えてください",
+      "overlapConflictNoDetail": "同じメンバーが時間の重なる別の枠に既に割り当てられています。別のメンバーを選ぶか、枠の時間を変えてください",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names}は {slots} の枠と時間が重なります。別のメンバーを選ぶか、枠の時間を変えてください",
+      "overlapConflictSwapMessage": "同じメンバーが時間の重なる別の枠に既に割り当てられています: {slots}。却下するか、重なる枠の割当を先に外してください",
+      "overlapConflictSwapMessageNamed": "{names}は {slots} の枠と時間が重なります。却下するか、重なる枠の割当を先に外してください",
+      "overlapConflictSwapNoDetail": "同じメンバーが時間の重なる別の枠に既に割り当てられています。却下するか、重なる枠の割当を先に外してください",
+      "overlapConflictName": "{name}さん",
+      "overlapConflictNameSeparator": "、"
     },
     "autoAssign": {
       "button": "自動割当",

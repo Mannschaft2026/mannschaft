@@ -106,6 +106,19 @@ class DashboardScheduleAggregationTest {
     @InjectMocks
     private DashboardService dashboardService;
 
+    /**
+     * CMP-261126-2258: DashboardService は掲示板の一覧・未読集計の対象スレッドを bulletin ドメインの照会 Service
+     * 経由で引く（番人 D-5）。既存の {@code BulletinThreadRepository} のスタブをそのまま効かせるため、照会 Service は
+     * 実物をモックの Repository で組み立てて差し込む（下書きを見せる管理権限の照会は {@code null} = 管理権限なし）。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void wireBulletinUnreadQueryService() {
+        org.springframework.test.util.ReflectionTestUtils.setField(dashboardService, "bulletinUnreadQueryService",
+                new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService(
+                        bulletinThreadRepository, bulletinReadStatusRepository, null));
+    }
+
+
     private static final Long USER_ID = 1L;
     private static final Long TEAM_A = 10L;
     private static final Long TEAM_B = 11L;
@@ -268,10 +281,9 @@ class DashboardScheduleAggregationTest {
         given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
                 .willReturn(List.of());
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
-        given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                any(), anyLong(), any()))
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new PageImpl<>(List.of()));
-        given(bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(any(), anyCollection()))
+        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .willReturn(List.of());
         given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), anyLong()))
                 .willReturn(List.of());

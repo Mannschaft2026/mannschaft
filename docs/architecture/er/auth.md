@@ -645,6 +645,7 @@ erDiagram
 | [shift](shift.md) | `shift_assignments` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_change_requests` | `requested_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_hourly_rates` | `user_id` | ID参照 | `users` |
+| [shift](shift.md) | `shift_overlap_assignment_purges` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_requests` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `created_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `published_by` | ID参照 | `users` |
