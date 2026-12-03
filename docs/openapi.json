@@ -162853,7 +162853,10 @@
           "visibility": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "ApiResponseBlogPostResponse": {
         "type": "object",
@@ -227195,7 +227198,10 @@
             "type": "integer",
             "format": "int32"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "BulkActionRequest": {
         "type": "object",
