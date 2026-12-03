@@ -76,10 +76,17 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
 
     /**
      * ユーザーに割り当てられた全TODOを取得する（全スコープ横断）。
+     *
+     * <p>取り消し済み（{@code CANCELLED}）は返さない（CMP-261202-1548 ALZ-1）。CANCELLED はシフト側の都合
+     * （割当解除の後始末・シフト表のアーカイブ）でシステムが付ける状態で、ステータスラベルのバケットにも FE の
+     * ステータス選択にも無いため、利用者がマイ TODO で扱う対象ではない。ダッシュボード（{@code OPEN}/
+     * {@code IN_PROGRESS} に絞る）・マイカレンダー（{@link #findMyCalendarTodos}）が取り消し済みを出さないのとそろえる。
+     * 完了済み（{@code COMPLETED}）は従来どおり返す。</p>
      */
     @Query("""
             SELECT t FROM TodoEntity t
             WHERE t.deletedAt IS NULL
+              AND t.status <> com.mannschaft.app.todo.TodoStatus.CANCELLED
               AND t.id IN (SELECT ta.todoId FROM TodoAssigneeEntity ta WHERE ta.userId = :userId)
             ORDER BY t.dueDate ASC NULLS LAST, t.priority DESC
             """)

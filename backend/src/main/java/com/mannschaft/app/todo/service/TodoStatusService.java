@@ -62,6 +62,8 @@ public class TodoStatusService {
     public ApiResponse<TodoStatusChangeResponse> changeStatus(Long todoId,
                                                                TodoStatusChangeRequest request, Long userId) {
         TodoEntity todo = todoService.findTodoOrThrow(todoId);
+        // CMP-261202-1548 ALZ-1: シフト側で取り消されたシフト ToDo の状態変更は 409（status / toggle / ラベル指定の共通入口）
+        todoService.assertNotCancelledShiftTodo(todo);
         // F02.7: ロック中 TODO のステータス変更は 423 Locked
         todoService.assertNotMilestoneLocked(todo);
 

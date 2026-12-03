@@ -437,6 +437,7 @@
     "notFound": "No se ha encontrado",
     "TEAM_001": "No se ha encontrado el equipo.",
     "TEAM_006": "Este equipo no se puede restaurar porque no se ha eliminado.",
+    "TODO_090": "Esta tarea fue cancelada desde el turno, por lo que no se puede cambiar su estado ni restaurarla.",
     "COMMON_001": "Hay errores en los datos ingresados",
     "COMMON_002": "No tiene permiso para realizar esta acción",
     "COMMON_003": "Actualizado por otro usuario. Por favor, actualice la página",
@@ -1049,6 +1050,7 @@
         "IN_PROGRESS": "En progreso",
         "COMPLETED": "Completado"
       },
+      "cancelled": "Cancelada",
       "error": {
         "duplicate": "Ya existe una etiqueta con el mismo nombre",
         "limitExceeded": "Puedes crear hasta 20 etiquetas",
@@ -1066,7 +1068,8 @@
       "confirmBody": "Cambiar estado de \"{from}\" a \"{to}\". ¿Continuar?",
       "confirmButton": "Aplicar",
       "cancelButton": "Cancelar",
-      "success": "Estado cambiado a \"{name}\""
+      "success": "Estado cambiado a \"{name}\"",
+      "cancelledNote": "Esta tarea ha sido cancelada, por lo que no se puede cambiar su estado."
     },
     "enhancement": {
       "gantt": {
