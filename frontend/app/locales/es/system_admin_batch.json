@@ -59,7 +59,12 @@
         "errorMessage": "Mensaje de error"
       },
       "empty": "No hay lotes registrados",
-      "noResults": "No hay lotes que coincidan con los criterios"
+      "noResults": "No hay lotes que coincidan con los criterios",
+      "confirm": {
+        "title": "Confirmar ejecución del lote",
+        "run": "¿Ejecutar «{name}»? Se iniciará de inmediato.",
+        "runSync": "¿Ejecutar «{name}» de forma sincrónica? Puede tardar en terminar."
+      }
     }
   }
 }

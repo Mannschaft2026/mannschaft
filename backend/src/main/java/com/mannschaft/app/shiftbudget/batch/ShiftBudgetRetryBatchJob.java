@@ -4,6 +4,8 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
@@ -68,30 +70,31 @@ public class ShiftBudgetRetryBatchJob {
         int successCount = 0;
         int failedCount = 0;
         int exhaustedCount = 0;
-        int skippedAlreadyMaxedCount = 0;
+        int skippedCount = 0;
         for (ShiftBudgetFailedEventEntity entity : targets) {
-            // 既に retry_count が上限を超えていれば EXHAUSTED 化のみ（execute 内では更に retry_count が
-            // インクリメントされてしまうため事前にスキップ）
-            if (entity.getRetryCount() != null && entity.getRetryCount() >= ShiftBudgetRetryExecutor.MAX_RETRY) {
-                entity.markFailed(entity.getErrorMessage(), 0);  // maxRetry=0 → 即 EXHAUSTED へ
-                repository.save(entity);
-                exhaustedCount++;
-                skippedAlreadyMaxedCount++;
-                continue;
-            }
             try {
-                boolean success = executor.execute(entity);
-                if (success) {
-                    successCount++;
-                } else {
-                    if (entity.getRetryCount() != null
-                            && entity.getRetryCount() >= ShiftBudgetRetryExecutor.MAX_RETRY) {
+                if (ShiftBudgetRetryExecutor.mustRetireFromBatch(entity)) {
+                    if (executor.retireBatchCandidate(entity)) {
                         exhaustedCount++;
                     } else {
-                        failedCount++;
+                        skippedCount++;
                     }
+                } else if (executor.execute(entity)) {
+                    successCount++;
+                } else if (entity.getRetryCount() != null
+                        && entity.getRetryCount() >= ShiftBudgetRetryExecutor.MAX_RETRY - 1) {
+                    // executorは同じ世代であることを確認してから1回だけ試行する。
+                    exhaustedCount++;
+                } else {
+                    failedCount++;
                 }
             } catch (Exception e) {
+                if (e instanceof BusinessException business
+                        && (business.getErrorCode() == ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE
+                            || business.getErrorCode() == ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND)) {
+                    skippedCount++;
+                    continue;
+                }
                 // executor 自体の例外（DB 接続喪失など）— 1 件失敗で全体を止めない
                 log.error("F08.7 リトライバッチ: executor 例外（処理継続）: id={}",
                         entity.getId(), e);
@@ -99,7 +102,7 @@ public class ShiftBudgetRetryBatchJob {
             }
         }
 
-        log.info("F08.7 リトライバッチ完了: 対象={}, 成功={}, 失敗={}, EXHAUSTED={} (うち事前スキップ={})",
-                targets.size(), successCount, failedCount, exhaustedCount, skippedAlreadyMaxedCount);
+        log.info("F08.7 リトライバッチ完了: 対象={}, 成功={}, 失敗={}, EXHAUSTED={}, スキップ={}",
+                targets.size(), successCount, failedCount, exhaustedCount, skippedCount);
     }
 }
