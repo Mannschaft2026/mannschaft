@@ -167,16 +167,31 @@ public interface MembershipSubscriptionRepository
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
 
     /**
-     * 日次整合バッチの候補 ID をキーセットページングで引く（CMP-261203-1520）。
+     * 日次整合バッチの<b>予約中</b>の契約（期末解約が予約済み、または発行の意図が残っている）の ID を、
+     * {@code afterId < id <= upToId} のキーセットで引く（CMP-261203-1520 再検分 SF-A）。
      *
-     * <p>対象は ACTIVE/PAST_DUE の全契約。予約の有無・由来で絞らない（再検分の安全網）。未予約は適格を再判定し、
-     * 予約中（USER／PAYER_WITHDRAWAL／ELIGIBILITY_LOST）は Stripe の実状態と突き合わせて、DB=予約中・Stripe=予約なしの
-     * ずれを収束させる。{@code id > :afterId} のキーセットで進め、{@code afterId} に最小値（全ゼロ UUID）を渡すと先頭から読む。</p>
+     * <p>予約中の契約は件数の上限と無関係に毎回すべて Stripe の実状態と突き合わせる（翌日までに収束させる）ため、
+     * 未予約の走査（{@link #findUnreservedReconcileCandidateIdsAfter}）とは別に引く。</p>
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.id > :afterId AND s.id <= :upToId AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "AND (s.cancelAtPeriodEnd = true OR s.eligibilityCancelIntentId IS NOT NULL) "
+            + "ORDER BY s.id ASC")
+    List<UUID> findReservedReconcileCandidateIds(@Param("afterId") UUID afterId, @Param("upToId") UUID upToId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,
+            org.springframework.data.domain.Pageable pageable);
+
+    /**
+     * 日次整合バッチの<b>未予約</b>の契約（期末解約が未予約で、発行の意図も無い）の ID を {@code id > :afterId} の
+     * キーセットで引く（CMP-261203-1520）。適格を再判定する対象で、件数の上限とカーソルはこの走査にだけ使う。
+     * {@code afterId} に最小値（全ゼロ UUID）を渡すと先頭から読む。
      */
     @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
             + "WHERE s.id > :afterId AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "AND (s.cancelAtPeriodEnd IS NULL OR s.cancelAtPeriodEnd = false) "
+            + "AND s.eligibilityCancelIntentId IS NULL "
             + "ORDER BY s.id ASC")
-    List<UUID> findReconcileCandidateIdsAfter(@Param("afterId") UUID afterId,
+    List<UUID> findUnreservedReconcileCandidateIdsAfter(@Param("afterId") UUID afterId,
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,
             org.springframework.data.domain.Pageable pageable);
 
