@@ -110,7 +110,12 @@ spring:
   # Flyway
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    # db/migration-baseline の B ファイル（baseline migration）は、空 DB のとき旧 V（B の版以下）を飛ばして
+    # スキーマ＋seed を一括で作る。履歴のある DB では無視される（backend/.claudecode.md §18 / CMP-261201-2347）。
+    # B を db/migration と別ディレクトリにしている理由: Flyway 11.7.2 は空 DB で .target(旧版) を指定しても
+    # B を適用してしまう（実測）ため、旧版スキーマを target で作る既存テスト（locations=classpath:db/migration）を
+    # 巻き込まない。あわせて V ファイルを走査する番人テストの対象にも入らない。
+    locations: classpath:db/migration,classpath:db/migration-baseline
     out-of-order: true
 
   # spring-cloud-aws（F09.6 Phase 8a: SES 通知 SQS リスナー）

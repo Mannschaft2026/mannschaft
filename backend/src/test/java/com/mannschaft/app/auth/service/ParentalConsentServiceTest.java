@@ -55,6 +55,15 @@ class ParentalConsentServiceTest {
     @Mock
     private com.mannschaft.app.auth.service.PendingInviteStore pendingInviteStore;
 
+    /** 承認者の年齢判定の現在時刻（境界は ParentalConsentApproverAgeZoneTest で固定）。 */
+    @Mock
+    private java.time.Clock clock;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubClock() {
+        lenient().when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
+    }
+
     // ========================================
     // テストヘルパー
     // ========================================
