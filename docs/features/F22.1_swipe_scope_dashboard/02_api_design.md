@@ -206,7 +206,7 @@ F02.2 §4 の 2 段階ロード戦略（軽量サマリ + ビューポート遅�
 | ④ブログ | `teamLatestBlogPosts` / `orgLatestBlogPosts`: 直近 3 件（id/title/author/publishedAt）| blog ドメイン Service |
 | ⑤チャット | `teamChatSummary` / `orgChatSummary`: `{ total_unread, channels:[{id,name,unread_count,last_message_preview}]（直近3）}` | chat ドメイン Service（既存 unread 集計流用） |
 | ⑥カレンダー | `teamCalendarSummary` / `orgCalendarSummary`: `{ events_today, events_this_week, next_event, days_with_events }` | schedule ドメイン Service（F02.2 `/dashboard/calendar` と同形） |
-| ⑧要対応 | `teamActionRequired` / `orgActionRequired`: §3.4 の集計 JSON | circulation / survey / attendance ドメイン Service（ファサード集約）|
+| ⑧要対応 | `teamActionRequired` / `orgActionRequired`: §3.4 の集計 JSON | circulation / survey / attendance / confirmable ドメイン Service（ファサード集約）|
 | ①②③（組織のみ）| `orgUpcomingEvents` / `orgLatestPosts` / `orgUnreadThreads`: チームと同形を組織スコープで新設 | schedule / timeline / bulletin Service |
 
 > いずれも `is_visible = FALSE`（F02.2.1 のロール不可視 / ユーザー非表示）のウィジェットはサーバー側でスキップし、レスポンスにキーを含めない（F02.2 の最適化と同じ）。
@@ -224,7 +224,7 @@ F02.2 §4 の 2 段階ロード戦略（軽量サマリ + ビューポート遅�
 
 ### 3.4 統合「要対応」集計（中核）
 
-回覧板（circulation）・アンケート（survey）・出席確認（attendance）の 3 ドメインを跨ぐ**読み取り集計**。各ドメインの既存認可を必ず通す（集計バイパス禁止）。
+回覧板（circulation）・アンケート（survey）・出席確認（attendance）・確認通知（confirmable。CMP-261002-1602・チームと組織だけ）の 4 ドメインを跨ぐ**読み取り集計**。各ドメインの既存認可を必ず通す（集計バイパス禁止）。
 
 #### 集計内容（スコープ単位）
 
@@ -233,6 +233,7 @@ F02.2 §4 の 2 段階ロード戦略（軽量サマリ + ビューポート遅�
 | 回覧板 | 当該ユーザーの**未確認**回覧件数 | 直近 3 件（title / circulatedAt / deadline）| circulation |
 | アンケート | 当該ユーザーの**未回答**アンケート件数 | 直近 3 件（title / deadline）| survey |
 | 出席確認 | 当該ユーザーの**未回答出欠**件数（直近イベント）| 直近 3 件（eventTitle / startsAt）| schedule（schedule_attendances）|
+| 確認通知 | 当該ユーザー宛ての**未確認**確認通知件数（親 ACTIVE・未除外。CMP-261002-1602）| 締切の近い順に 3 件（締切なしは最後。id / title / priority / deadline_at / created_at）| notification.confirmable |
 
 #### レスポンス例（`teamActionRequired` / action-required EP 共通形）
 
@@ -257,7 +258,13 @@ F02.2 §4 の 2 段階ロード戦略（軽量サマリ + ビューポート遅�
         { "schedule_id": 201, "event_title": "定例ミーティング", "starts_at": "2026-06-03T10:00:00+09:00" }
       ]
     },
-    "total_action_count": 6
+    "confirmable": {
+      "unconfirmed_count": 1,
+      "items": [
+        { "id": 101, "title": "臨時休業のお知らせ", "priority": "HIGH", "deadline_at": "2026-06-02T18:00:00+09:00", "created_at": "2026-05-30T09:00:00+09:00" }
+      ]
+    },
+    "total_action_count": 7
   }
 }
 ```
@@ -266,7 +273,8 @@ F02.2 §4 の 2 段階ロード戦略（軽量サマリ + ビューポート遅�
 
 - **集約はダッシュボードのファサード**（`ScopeActionRequiredFacade` 等）で行い、各ドメインの既存 Service メソッドを呼ぶ（原則 5：`@Transactional` をドメイン跨ぎにしない。集計は読み取りのみで原則トランザクション不要）。
 - 各ドメイン Service は**自身の認可（per-scope 認可）を内部で適用**する。ファサードは認可をバイパスしない。回覧板の閲覧権がないユーザーには 0 件（または当該区分を非表示）を返す。
-- パフォーマンス: 3 ドメインの集計を `CompletableFuture`（Virtual Threads）で並行取得（F02.2 と同方式）。`unread_count`（§3.1 タグバッジ）は Valkey にキャッシュ（`scope:action:{userId}:{scopeType}:{scopeId}`、短 TTL）。
+- 確認通知区分は受信者行（本人宛て・未除外）が ACL。確認通知の側は認可クラスに依存せず（W3b の tx 本体）、所属の検証はファサードの入口（`checkMembershipOrDescendant`）が担う。1 区分の失敗は当該区分だけ 0 件に縮退する。
+- パフォーマンス: 4 ドメインの集計を `CompletableFuture`（Virtual Threads）で並行取得（F02.2 と同方式）。`unread_count`（§3.1 タグバッジ）は Valkey にキャッシュ（`scope:action:{userId}:{scopeType}:{scopeId}`、短 TTL）。
 
 ---
 

@@ -79,6 +79,26 @@ public class CommitteeEntity extends BaseEntity {
     @Builder.Default
     private DistributionScope defaultDistributionScope = DistributionScope.COMMITTEE_ONLY;
 
+    /** 非委員の組織メンバーに状態を見せるか（既定は見せない） */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean discloseStatus = false;
+
+    /** 非委員の組織メンバーに活動期間（開始日・終了日）を見せるか（既定は見せない） */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean disclosePeriod = false;
+
+    /** 非委員の組織メンバーに目的タグを見せるか（NAME_AND_PURPOSE では値に関係なく常に見せる） */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean disclosePurposeTag = false;
+
+    /** 非委員の組織メンバーに説明文を見せるか（NAME_AND_PURPOSE では値に関係なく常に見せる） */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean discloseDescription = false;
+
     /** アーカイブ日時 */
     private LocalDateTime archivedAt;
 
@@ -122,6 +142,17 @@ public class CommitteeEntity extends BaseEntity {
         this.defaultConfirmationMode = defaultConfirmationMode;
         this.defaultAnnouncementEnabled = defaultAnnouncementEnabled;
         this.defaultDistributionScope = defaultDistributionScope;
+    }
+
+    /**
+     * 非委員への開示項目を更新する。managed エンティティを直接ミューテートする。
+     */
+    public void applyDisclosure(boolean discloseStatus, boolean disclosePeriod,
+                                boolean disclosePurposeTag, boolean discloseDescription) {
+        this.discloseStatus = discloseStatus;
+        this.disclosePeriod = disclosePeriod;
+        this.disclosePurposeTag = disclosePurposeTag;
+        this.discloseDescription = discloseDescription;
     }
 
     /**
