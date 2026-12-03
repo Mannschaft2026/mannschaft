@@ -4,6 +4,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.event.MembershipEndedEvent;
+import com.mannschaft.app.organization.event.OrganizationArchivedEvent;
 import com.mannschaft.app.organization.event.OrganizationDeletedEvent;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.event.MembershipEligibilityLossListener;
@@ -76,10 +77,12 @@ class MembershipEligibilityLossListenerTest {
         listener.onTeamDeleted(new TeamDeletedEvent(1L, 50L));
         listener.onTeamArchived(new TeamArchivedEvent(51L));
         listener.onOrganizationDeleted(new OrganizationDeletedEvent(1L, 7L));
+        listener.onOrganizationArchived(new OrganizationArchivedEvent(null, 8L));
 
         verify(eligibilityLossService).reevaluateScope(ScopeKind.TEAM, 50L);
         verify(eligibilityLossService).reevaluateScope(ScopeKind.TEAM, 51L);
         verify(eligibilityLossService).reevaluateScope(ScopeKind.ORG, 7L);
+        verify(eligibilityLossService).reevaluateScope(ScopeKind.ORG, 8L);
     }
 
     @Test
@@ -113,7 +116,7 @@ class MembershipEligibilityLossListenerTest {
     void 全ハンドラがコミット後に非同期で発火する() {
         List<Class<?>> eventTypes = List.of(
                 MembershipEndedEvent.class, MembershipChangedEvent.class, TeamDeletedEvent.class,
-                OrganizationDeletedEvent.class, TeamArchivedEvent.class,
+                OrganizationDeletedEvent.class, OrganizationArchivedEvent.class, TeamArchivedEvent.class,
                 MembershipEligibilityScopeChangedEvent.class);
         long handlers = 0;
         for (Method method : MembershipEligibilityLossListener.class.getDeclaredMethods()) {
@@ -132,6 +135,6 @@ class MembershipEligibilityLossListenerTest {
             // 課金を止める方向の処理は、決済の閉栓中でも実行する（取りこぼすと退会者への課金が続く）。
             assertThat(policy.mode()).isEqualTo(BackgroundFeatureMode.ALWAYS);
         }
-        assertThat(handlers).as("購読するイベントの種類").isEqualTo(6);
+        assertThat(handlers).as("購読するイベントの種類").isEqualTo(7);
     }
 }

@@ -31,14 +31,21 @@ public class MembershipEligibilityReconcileBatchService {
 
     private final MembershipEligibilityLossService eligibilityLossService;
 
-    /** 全契約を再判定する。毎日 03:40 JST（払い手退会の再試行バッチ 03:20 の後）。 */
+    /**
+     * ACTIVE/PAST_DUE の契約を再判定し、DB=予約中の契約は Stripe の実状態と突き合わせる（安全網）。
+     * 毎日 03:40 JST（払い手退会の再試行バッチ 03:20 の後）。
+     *
+     * <p>1 回に評価する件数には上限があり（{@code mannschaft.payment.eligibility-reconcile.max-per-run}・既定 5,000）、
+     * 超えた分は翌回へ回す。前回の終了位置は永続化したカーソルで引き継ぐため、繰り返せば全契約が順に巡る。
+     * ロックの最大保持（40 分）は、上限件数のすべてが Stripe の取得を伴っても（1 件 300ms 程度で約 25 分）収まる見積り。</p>
+     */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、"
                     + "決済の閉栓中に止めても得るものがなく、再判定は毎回状態から導出するため冪等")
     @BatchEndpoint(name = "membership-eligibility-reconcile",
             description = "受益者の適格喪失に伴う会費契約の期末解約を全件再判定する（CMP-261203-1520・日次）")
     @Scheduled(cron = "${mannschaft.payment.eligibility-reconcile.cron:0 40 3 * * *}", zone = "Asia/Tokyo")
-    @SchedulerLock(name = "membership_eligibility_reconcile", lockAtMostFor = "PT60M", lockAtLeastFor = "PT1M")
+    @SchedulerLock(name = "membership_eligibility_reconcile", lockAtMostFor = "PT40M", lockAtLeastFor = "PT1M")
     public void reconcile() {
         List<UUID> scheduled = eligibilityLossService.reconcileAll();
         log.info("適格喪失の日次整合バッチ完了: 新たに期末解約を予約={}件", scheduled.size());

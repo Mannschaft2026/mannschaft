@@ -13,6 +13,7 @@ import com.mannschaft.app.payment.event.MembershipEligibilityLossNotificationEve
 import com.mannschaft.app.payment.repository.MembershipPayerWithdrawalCancellationRepository;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossService;
+import com.mannschaft.app.payment.service.MembershipEligibilityLossTxService;
 import com.mannschaft.app.payment.service.MembershipEligibilityReconcileBatchService;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
 import com.mannschaft.app.payment.service.PaymentBeneficiarySettingService;
@@ -44,6 +45,7 @@ import java.util.function.BooleanSupplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -70,6 +72,8 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private MembershipEligibilityLossService eligibilityLossService;
     @Autowired private MembershipEligibilityReconcileBatchService reconcileBatchService;
+    @Autowired private MembershipEligibilityLossTxService eligibilityLossTxService;
+    @Autowired private com.mannschaft.app.payment.service.MembershipPayerWithdrawalTxService payerWithdrawalTxService;
     @Autowired private MembershipSubscriptionService membershipSubscriptionService;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private MembershipPayerWithdrawalCancellationRepository cancellationRepository;
@@ -171,7 +175,7 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
                 Instant.ofEpochSecond(PERIOD_END_EPOCH),
                 com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE));
         verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
-                eq("sub_el_ac1"), eq("sub-elig-cancel-" + sub));
+                eq("sub_el_ac1"), startsWith("sub-elig-cancel-"));
         assertThat(lossNotifications()).singleElement().satisfies(event -> {
             assertThat(event.subscriptionId()).isEqualTo(sub);
             assertThat(event.beneficiaryUserId()).isEqualTo(bene);
@@ -415,7 +419,7 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
         assertThat(reload(subUser).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.USER);
         assertThat(reload(subPending).getCancelAtPeriodEnd()).isFalse();
         verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
-                eq("sub_el_ac5_gone"), eq("sub-elig-cancel-" + subGone));
+                eq("sub_el_ac5_gone"), startsWith("sub-elig-cancel-"));
         verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_ac5_stay"), anyString());
         verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_ac5_user"), anyString());
         verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_ac5_pending"), anyString());
@@ -507,6 +511,417 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
         verify(stripePaymentProvider, never()).revertSubscriptionCancelAtPeriodEnd(anyString(), anyString());
     }
 
+    @Test
+    @DisplayName("AC7(b): 払い手退会由来の予約を上書きするときも、Stripe へ cancel_at_period_end=true を発行し直す")
+    void AC7_由来の上書きでもStripeへ発行し直す() {
+        Long payer = newUser("ac7b-payer");
+        Long bene = newUser("ac7b-bene");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_ac7b");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_ac7b");
+        leaveScope(bene, teamId);
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).containsExactly(sub);
+
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq("sub_el_ac7b"), startsWith("sub-elig-cancel-"));
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 検分指摘 M1: 払い手退会の復旧（RESTORING）の最中は由来を上書きしない
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("M1: 復旧（RESTORING）の最中は由来を上書きも作業行の無効化もせず、次回の再判定へ回す（Stripe も呼ばない）")
+    void M1_復旧中は上書きせず次回へ回す() {
+        Long payer = newUser("m1-payer");
+        Long bene = newUser("m1-bene");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_m1");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_m1", MembershipPayerWithdrawalCancellationStatus.RESTORING);
+        leaveScope(bene, teamId);
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).isEmpty();
+
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        assertThat(cancellationRepository.findBySubscriptionId(sub)).isPresent().get().satisfies(record ->
+                assertThat(record.getStatus()).isEqualTo(MembershipPayerWithdrawalCancellationStatus.RESTORING));
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+
+        // 復旧が完了して DB の予約が解除されたあとの再判定では、通常どおり予約される。
+        transactionTemplate.executeWithoutResult(tx -> {
+            em.createNativeQuery("UPDATE membership_subscriptions SET cancel_at_period_end = 0, cancel_reason = NULL "
+                    + "WHERE id = :id").setParameter("id", sub).executeUpdate();
+            em.createNativeQuery("UPDATE membership_payer_withdrawal_cancellations SET status = 'RESTORED' "
+                    + "WHERE subscription_id = :id").setParameter("id", sub).executeUpdate();
+        });
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).containsExactly(sub);
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+    }
+
+    @Test
+    @DisplayName("M1: 判定から確定までの間に復旧が始まっても、行ロックの下で再検証して再試行（RETRY_LATER）を返し、何も変えない")
+    void M1_確定時に復旧が始まっていたら再試行を返す() {
+        Long payer = newUser("m1r-payer");
+        Long bene = newUser("m1r-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_m1r");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_m1r", MembershipPayerWithdrawalCancellationStatus.RESTORING);
+
+        MembershipEligibilityLossTxService.ApplyOutcome outcome =
+                eligibilityLossTxService.apply(sub, bene, PERIOD_END_EPOCH, UUID.randomUUID());
+
+        assertThat(outcome).isEqualTo(MembershipEligibilityLossTxService.ApplyOutcome.RETRY_LATER);
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        assertThat(cancellationRepository.findBySubscriptionId(sub)).isPresent().get().satisfies(record ->
+                assertThat(record.getStatus()).isEqualTo(MembershipPayerWithdrawalCancellationStatus.RESTORING));
+        assertThat(lossNotifications()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("M1: Stripe へ発行せずに判定した契約の予約が確定までに外れていたら、DB だけを予約せず再試行を返す")
+    void M1_Stripe未発行で予約が外れていたら再試行を返す() {
+        Long bene = newUser("m1s-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_m1s");
+
+        // Stripe へ発行していない（intentId=null）のに DB だけ予約すると、Stripe と DB がずれる。
+        MembershipEligibilityLossTxService.ApplyOutcome outcome =
+                eligibilityLossTxService.apply(sub, bene, null, null);
+
+        assertThat(outcome).isEqualTo(MembershipEligibilityLossTxService.ApplyOutcome.RETRY_LATER);
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isFalse();
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 検分指摘 S1/S2: Stripe 発行前に意図を永続化し、世代付きの冪等キーを使う
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("S1: Stripe 成功後に DB 確定が失敗して意図が残り、そのあと適格を取り戻したら、Stripe へ false を発行して揃える")
+    void S1_意図が残ったまま適格を取り戻したらStripeを戻す() {
+        Long bene = newUser("s1-bene");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_s1");
+        // Stripe 呼び出し前に意図が永続化された直後、DB 確定に至らなかった状態を作る。
+        UUID intent = eligibilityLossTxService.prepareIntent(sub).orElseThrow();
+        assertThat(eligibilityLossTxService.snapshot(sub).orElseThrow().eligibilityCancelIntentId())
+                .isEqualTo(intent);
+        when(stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(anyString(), anyString()))
+                .thenAnswer(inv -> new StripePaymentProvider.SubscriptionInfo(
+                        inv.getArgument(0), "active", PERIOD_END_EPOCH));
+
+        // 受益者は適格のまま（所属が残っている）。再判定で Stripe 側の予約を取り消して意図を消す。
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).isEmpty();
+
+        verify(stripePaymentProvider, times(1)).revertSubscriptionCancelAtPeriodEnd(
+                eq("sub_el_s1"), anyString());
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+        assertThat(eligibilityLossTxService.snapshot(sub).orElseThrow().eligibilityCancelIntentId()).isNull();
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isFalse();
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 検分指摘 S3: 組織のアーカイブも非適格
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("S3: 組織のアーカイブで ORG スコープの全契約が期末解約になる（チームのアーカイブと対称）")
+    void S3_組織のアーカイブで全契約が予約される() {
+        Long a = newUser("s3-org-a");
+        member(a, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        UUID subA = newContract(ScopeKind.ORG, orgId, a, a, MembershipSubscriptionStatus.ACTIVE, "sub_el_s3");
+        assertThat(eligibilityLossService.reevaluateScope(ScopeKind.ORG, orgId)).isEmpty();
+
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE organizations SET archived_at = NOW() WHERE id = :id")
+                        .setParameter("id", orgId).executeUpdate());
+
+        assertThat(eligibilityLossService.reevaluateScope(ScopeKind.ORG, orgId)).containsExactly(subA);
+        assertThat(reload(subA).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 再検分 MF1: 冪等キーは試行ごとに新しい（Stripe 側で戻されたあとの再送が実際に届く）
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("MF1: 試行ごとに新しい冪等キー。応答消失のあと Stripe 側が false に戻されても、再送の true が実際に届く（同じキーなら Stripe は前回の応答を返すだけ）")
+    void MF1_間にStripeを戻されても再送のtrueが届く() {
+        Long bene = newUser("mf1-bene");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_mf1");
+        leaveScope(bene, teamId);
+        java.util.concurrent.atomic.AtomicBoolean stripeFlag = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.Set<String> seenKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        // 本物の Stripe と同じく、同じ冪等キーは副作用を再実行せず前回の応答を返す。1 回目は応答が失われる。
+        when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq("sub_el_mf1"), anyString()))
+                .thenAnswer(inv -> {
+                    if (seenKeys.add(inv.getArgument(1))) {
+                        stripeFlag.set(true);
+                    }
+                    if (calls.incrementAndGet() == 1) {
+                        throw new IllegalStateException("応答の消失");
+                    }
+                    return new StripePaymentProvider.SubscriptionInfo("sub_el_mf1", "active", PERIOD_END_EPOCH);
+                });
+
+        eligibilityLossService.reevaluateBeneficiary(bene);
+        UUID intent = eligibilityLossTxService.snapshot(sub).orElseThrow().eligibilityCancelIntentId();
+        assertThat(intent).isNotNull();
+        assertThat(stripeFlag).isTrue();
+        stripeFlag.set(false); // 間に、別経路（復旧など）が Stripe 側を false に戻した。
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).containsExactly(sub);
+
+        org.mockito.ArgumentCaptor<String> keys = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(stripePaymentProvider, times(2)).cancelSubscriptionAtPeriodEnd(eq("sub_el_mf1"), keys.capture());
+        assertThat(keys.getAllValues()).allSatisfy(key -> assertThat(key).startsWith("sub-elig-cancel-" + intent));
+        assertThat(keys.getAllValues()).doesNotHaveDuplicates();
+        assertThat(stripeFlag).as("2 回目の true が実際に届いた").isTrue();
+        assertThat(eligibilityLossTxService.snapshot(sub).orElseThrow().eligibilityCancelIntentId()).isNull();
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 再検分 MF2: 意図の世代検査（(a) 復旧中は意図を作らない (b) 復旧着手で意図を振り直す (c) 確定時に意図の一致を検査）
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("MF2(a): 復旧（RESTORING）の最中は、行ロックの下で意図を作らず空を返す")
+    void MF2a_復旧中は意図を作らない() {
+        Long payer = newUser("mf2a-payer");
+        Long bene = newUser("mf2a-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_mf2a");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_mf2a", MembershipPayerWithdrawalCancellationStatus.RESTORING);
+
+        assertThat(eligibilityLossTxService.prepareIntent(sub)).isEmpty();
+        assertThat(eligibilityLossTxService.snapshot(sub).orElseThrow().eligibilityCancelIntentId()).isNull();
+    }
+
+    @Test
+    @DisplayName("MF2(b): 復旧の着手は、残っている意図を消さずに新しく振り直す")
+    void MF2b_復旧の着手は意図を振り直す() {
+        Long payer = newUser("mf2b-payer");
+        Long bene = newUser("mf2b-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_mf2b");
+        UUID before = eligibilityLossTxService.prepareIntent(sub).orElseThrow();
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_mf2b");
+
+        assertThat(payerWithdrawalTxService.prepareRestore(sub, payer)).isPresent();
+
+        UUID after = eligibilityLossTxService.snapshot(sub).orElseThrow().eligibilityCancelIntentId();
+        assertThat(after).isNotNull().isNotEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("MF2(c): 確定時に、渡された意図が契約の現在の意図と一致しなければ再試行を返し、何も変えない")
+    void MF2c_意図が一致しなければ再試行() {
+        Long bene = newUser("mf2c-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_mf2c");
+        eligibilityLossTxService.prepareIntent(sub).orElseThrow();
+
+        MembershipEligibilityLossTxService.ApplyOutcome outcome =
+                eligibilityLossTxService.apply(sub, bene, PERIOD_END_EPOCH, UUID.randomUUID());
+
+        assertThat(outcome).isEqualTo(MembershipEligibilityLossTxService.ApplyOutcome.RETRY_LATER);
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isFalse();
+    }
+
+    @Test
+    @DisplayName("MF2 到着順: Stripe の true のあとに復旧の false が届き、確定が復旧の DB 解除のあとに来ても、DB だけ予約中にならず、次回の再判定で揃う")
+    void MF2_Stripeの到着順の窓() {
+        Long payer = newUser("mf2o-payer");
+        Long bene = newUser("mf2o-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_mf2o");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_mf2o");
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq("sub_el_mf2o"), anyString()))
+                .thenAnswer(inv -> {
+                    if (calls.incrementAndGet() == 1) {
+                        // Stripe の true が返ったあと、確定（apply）の前に、復旧が着手して Stripe を false にし DB まで戻す。
+                        var prepared = payerWithdrawalTxService.prepareRestore(sub, payer).orElseThrow();
+                        payerWithdrawalTxService.applyRestore(sub, payer, prepared.withdrawalAttemptId());
+                    }
+                    return new StripePaymentProvider.SubscriptionInfo("sub_el_mf2o", "active", PERIOD_END_EPOCH);
+                });
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).isEmpty();
+        assertThat(reload(sub).getCancelAtPeriodEnd()).as("確定は意図の不一致で見送られ、復旧の結果（予約なし）が残る").isFalse();
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).containsExactly(sub);
+
+        org.mockito.ArgumentCaptor<String> keys = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(stripePaymentProvider, times(2)).cancelSubscriptionAtPeriodEnd(eq("sub_el_mf2o"), keys.capture());
+        assertThat(keys.getAllValues()).doesNotHaveDuplicates();
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 再検分 SF1/SF2: revert の後に読み直し、予約中なら true を送り直して補償する
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("SF1: Stripe を false に戻している間に、別経路が適格喪失で予約を確定させたら、true を送り直して揃える")
+    void SF1_revertの間に適格喪失が確定したらtrueを送り直す() {
+        reassertAfterRevert(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST, "sub_el_sf1");
+    }
+
+    @Test
+    @DisplayName("SF2: Stripe を false に戻している間に、本人が明示解約したら、true を送り直して本人の意思を守る")
+    void SF2_revertの間に本人が解約したらtrueを送り直す() {
+        reassertAfterRevert(MembershipSubscriptionCancelReason.USER, "sub_el_sf2");
+    }
+
+    private void reassertAfterRevert(MembershipSubscriptionCancelReason concurrentReason, String stripeSubId) {
+        Long bene = newUser("sf-" + stripeSubId);
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, stripeSubId);
+        eligibilityLossTxService.prepareIntent(sub).orElseThrow();
+        when(stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(eq(stripeSubId), anyString()))
+                .thenAnswer(inv -> {
+                    markScheduled(sub, concurrentReason); // revert の最中に DB が予約中になった
+                    return new StripePaymentProvider.SubscriptionInfo(stripeSubId, "active", PERIOD_END_EPOCH);
+                });
+
+        eligibilityLossService.reevaluateBeneficiary(bene);
+
+        verify(stripePaymentProvider, times(1)).revertSubscriptionCancelAtPeriodEnd(eq(stripeSubId), anyString());
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq(stripeSubId), startsWith("sub-elig-reassert-"));
+        assertThat(reload(sub).getCancelReason()).isEqualTo(concurrentReason);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 再検分 安全網: 日次バッチが DB 予約中の契約の Stripe 実状態と突き合わせ、ずれを収束させる
+    // ════════════════════════════════════════════════════════════════
+
+    private void stubStripeDetail(String stripeSubId, boolean cancelAtPeriodEnd) {
+        when(stripePaymentProvider.retrieveSubscriptionDetail(stripeSubId)).thenReturn(
+                new StripePaymentProvider.SubscriptionDetail(stripeSubId, "active", cancelAtPeriodEnd, null,
+                        PERIOD_END_EPOCH, null, java.util.Map.of()));
+    }
+
+    @Test
+    @DisplayName("安全網: DB=予約中（ELIGIBILITY_LOST）・Stripe=予約なしのずれを、日次バッチが新しいキーの true で収束させる。揃ったあとは何もしない")
+    void 安全網_適格喪失のずれを収束させる() {
+        Long bene = newUser("net-el");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_net1");
+        markScheduled(sub, MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        stubStripeDetail("sub_el_net1", false);
+
+        reconcileBatchService.reconcile();
+
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq("sub_el_net1"), startsWith("sub-elig-resync-"));
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+
+        stubStripeDetail("sub_el_net1", true);
+        reconcileBatchService.reconcile();
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(eq("sub_el_net1"), anyString());
+    }
+
+    @Test
+    @DisplayName("安全網: DB=予約中（USER）・Stripe=予約なしでも、本人の意思として Stripe を true に揃える")
+    void 安全網_本人解約のずれも収束させる() {
+        Long bene = newUser("net-user");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_net2");
+        markScheduled(sub, MembershipSubscriptionCancelReason.USER);
+        stubStripeDetail("sub_el_net2", false);
+
+        reconcileBatchService.reconcile();
+
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq("sub_el_net2"), startsWith("sub-elig-resync-"));
+    }
+
+    @Test
+    @DisplayName("安全網: 払い手退会の復旧（RESTORING）の最中は、Stripe が false でも突き合わせない（復旧の意図した状態）")
+    void 安全網_復旧中は突き合わせない() {
+        Long payer = newUser("net-rest-payer");
+        Long bene = newUser("net-rest-bene");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_net3");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_net3", MembershipPayerWithdrawalCancellationStatus.RESTORING);
+        stubStripeDetail("sub_el_net3", false);
+
+        reconcileBatchService.reconcile();
+
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_net3"), anyString());
+    }
+
+    @Test
+    @DisplayName("安全網: Stripe の状態を取得できない（null）ときは何もしない。DB=予約中で Stripe=予約中なら何もしない")
+    void 安全網_取得できないか揃っていれば何もしない() {
+        Long a = newUser("net-null");
+        newContract(ScopeKind.TEAM, teamId, a, a, MembershipSubscriptionStatus.ACTIVE, "sub_el_net4");
+        markScheduledByStripeId("sub_el_net4", MembershipSubscriptionCancelReason.USER);
+        Long b = newUser("net-same");
+        newContract(ScopeKind.TEAM, teamId, b, b, MembershipSubscriptionStatus.ACTIVE, "sub_el_net5");
+        markScheduledByStripeId("sub_el_net5", MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        stubStripeDetail("sub_el_net5", true);
+
+        reconcileBatchService.reconcile();
+
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_net4"), anyString());
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_net5"), anyString());
+    }
+
+    @Test
+    @DisplayName("SF3: 日次バッチの開始位置は前回の終了位置（永続化したカーソル）。上限で打ち切られても繰り返せば全契約が巡る")
+    void SF3_カーソルで全契約が巡る() {
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("DELETE FROM membership_eligibility_reconcile_cursors").executeUpdate());
+        List<String> stripeIds = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Long u = newUser("cur" + i);
+            String stripeId = "sub_el_cur" + i;
+            newContract(ScopeKind.TEAM, teamId, u, u, MembershipSubscriptionStatus.ACTIVE, stripeId);
+            markScheduledByStripeId(stripeId, MembershipSubscriptionCancelReason.USER);
+            stubStripeDetail(stripeId, true);
+            stripeIds.add(stripeId);
+        }
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(eligibilityLossService);
+        Object original = org.springframework.test.util.ReflectionTestUtils.getField(target, "reconcileMaxPerRun");
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "reconcileMaxPerRun", 2);
+        try {
+            for (int run = 0; run < 400 && !allRetrieved(stripeIds); run++) {
+                reconcileBatchService.reconcile();
+            }
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "reconcileMaxPerRun", original);
+        }
+
+        assertThat(allRetrieved(stripeIds)).as("上限 2 件で繰り返しても、カーソルが進んで全契約が評価された").isTrue();
+        Number cursorRows = (Number) transactionTemplate.execute(tx ->
+                em.createNativeQuery("SELECT COUNT(*) FROM membership_eligibility_reconcile_cursors")
+                        .getSingleResult());
+        assertThat(cursorRows.longValue()).isEqualTo(1L);
+    }
+
+    private boolean allRetrieved(List<String> stripeIds) {
+        for (String id : stripeIds) {
+            try {
+                verify(stripePaymentProvider, Mockito.atLeastOnce()).retrieveSubscriptionDetail(id);
+            } catch (AssertionError e) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void markScheduledByStripeId(String stripeSubId, MembershipSubscriptionCancelReason reason) {
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE membership_subscriptions SET cancel_at_period_end = 1, "
+                                + "cancel_reason = :r WHERE stripe_subscription_id = :s")
+                        .setParameter("r", reason.name()).setParameter("s", stripeSubId).executeUpdate());
+    }
+
     // ════════════════════════════════════════════════════════════════
     // 配線（イベント → リスナー → 再判定）
     // ════════════════════════════════════════════════════════════════
@@ -585,6 +1000,12 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
     }
 
     private void insertPayerWithdrawalRecord(UUID subscriptionId, Long payer, String stripeSubId) {
+        insertPayerWithdrawalRecord(subscriptionId, payer, stripeSubId,
+                MembershipPayerWithdrawalCancellationStatus.SUCCEEDED);
+    }
+
+    private void insertPayerWithdrawalRecord(UUID subscriptionId, Long payer, String stripeSubId,
+                                             MembershipPayerWithdrawalCancellationStatus status) {
         transactionTemplate.executeWithoutResult(tx ->
                 cancellationRepository.saveAndFlush(MembershipPayerWithdrawalCancellationEntity.builder()
                         .subscriptionId(subscriptionId)
@@ -593,7 +1014,7 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
                         .withdrawalAttemptId(UUID.randomUUID())
                         .withdrawalAttemptToken(UUID.randomUUID())
                         .stripeSubscriptionId(stripeSubId)
-                        .status(MembershipPayerWithdrawalCancellationStatus.SUCCEEDED)
+                        .status(status)
                         .attemptCount(1)
                         .scheduledAt(Instant.now())
                         .createdAt(Instant.now())

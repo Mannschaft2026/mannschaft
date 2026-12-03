@@ -169,14 +169,12 @@ public interface MembershipSubscriptionRepository
     /**
      * 日次整合バッチの候補 ID をキーセットページングで引く（CMP-261203-1520）。
      *
-     * <p>対象は ACTIVE/PAST_DUE のうち、期末解約が未予約、または払い手退会由来で予約済み（由来の上書き対象）の契約。
-     * 処理で対象から外れていく（予約が立つ）ためオフセットではなく {@code id > :afterId} で進める。
-     * {@code afterId} に最小値（全ゼロ UUID）を渡すと先頭から読む。</p>
+     * <p>対象は ACTIVE/PAST_DUE の全契約。予約の有無・由来で絞らない（再検分の安全網）。未予約は適格を再判定し、
+     * 予約中（USER／PAYER_WITHDRAWAL／ELIGIBILITY_LOST）は Stripe の実状態と突き合わせて、DB=予約中・Stripe=予約なしの
+     * ずれを収束させる。{@code id > :afterId} のキーセットで進め、{@code afterId} に最小値（全ゼロ UUID）を渡すと先頭から読む。</p>
      */
     @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
             + "WHERE s.id > :afterId AND s.status IN :statuses AND s.deletedAt IS NULL "
-            + "AND (s.cancelAtPeriodEnd = false "
-            + "OR s.cancelReason = com.mannschaft.app.payment.MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL) "
             + "ORDER BY s.id ASC")
     List<UUID> findReconcileCandidateIdsAfter(@Param("afterId") UUID afterId,
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,
