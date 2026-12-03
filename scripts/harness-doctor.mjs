@@ -53,6 +53,49 @@ async function exists(path) {
   try { await access(path); return true; } catch { return false; }
 }
 
+const NODE_HOOK = 'block-honjin-git.mjs';
+const LEGACY_HOOK = 'block-honjin-git.ps1';
+
+/** フック1件の起動内容（shell 形式の command と exec 形式の args の両方）を1つの文字列にする。 */
+function hookLine(hook) {
+  const args = Array.isArray(hook?.args) ? hook.args.filter((arg) => typeof arg === 'string') : [];
+  return [typeof hook?.command === 'string' ? hook.command : '', ...args].join(' ');
+}
+
+/**
+ * settings.local.json の PreToolUse 登録から本陣 git ガードの状態を判定する（CMP-261202-0404）。
+ * configured: Bash（if: Bash(git *)）と PowerShell（if なし）の両 matcher が node 版を onFailure: "block" で呼ぶ。
+ * legacy-ps1: 両 matcher とも旧版の ps1 を呼んでいる（node 版へ切替えるべき旧版登録）。
+ * incomplete: 上記以外（片方だけ・混在・if の誤り・onFailure 欠落など）。issues に理由を並べる。
+ */
+export function diagnoseClaudeHook(settings) {
+  const entries = Array.isArray(settings?.hooks?.PreToolUse) ? settings.hooks.PreToolUse : [];
+  const guardOf = (matcher) => {
+    const hooks = entries.filter((entry) => entry?.matcher === matcher).flatMap((entry) => (Array.isArray(entry.hooks) ? entry.hooks : []));
+    const node = hooks.filter((hook) => hookLine(hook).includes(NODE_HOOK));
+    const legacy = hooks.filter((hook) => hookLine(hook).includes(LEGACY_HOOK));
+    return { node, legacy };
+  };
+  const bash = guardOf('Bash');
+  const powershell = guardOf('PowerShell');
+  const issues = [];
+  const bothLegacyOnly = bash.node.length === 0 && powershell.node.length === 0 && bash.legacy.length > 0 && powershell.legacy.length > 0;
+  if (bothLegacyOnly) {
+    issues.push('旧版の ps1 登録です。node 版（.claude/hooks/block-honjin-git.mjs）へ切替えてください');
+    return { status: 'legacy-ps1', issues };
+  }
+  for (const [name, guard] of [['Bash', bash], ['PowerShell', powershell]]) {
+    if (guard.node.length === 0) issues.push(name + ' matcher に node 版の登録がありません');
+    if (guard.legacy.length > 0) issues.push(name + ' matcher に旧版の ps1 登録が残っています（二重起動になります）');
+    if (guard.node.length > 1) issues.push(name + ' matcher に node 版が重複登録されています');
+    if (guard.node.some((hook) => hook.onFailure !== 'block')) issues.push(name + ' matcher の node 版に onFailure: "block" がありません');
+  }
+  if (bash.node.length > 0 && !bash.node.every((hook) => hook.if === 'Bash(git *)')) issues.push('Bash matcher の node 版は if: "Bash(git *)" で絞り込んでください');
+  if (powershell.node.some((hook) => Object.hasOwn(hook, 'if'))) issues.push('PowerShell matcher の node 版に if を付けないでください（素通りの穴になります）');
+  if (entries.length === 0) return { status: 'not-configured', issues: [] };
+  return { status: issues.length === 0 ? 'configured' : 'incomplete', issues };
+}
+
 async function inspectHooks(repo, install, platform = process.platform, statFile = stat, chmodFile = chmod) {
   const commonDir = resolve(repo, await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
   const gitDir = resolve(repo, await git(repo, ['rev-parse', '--absolute-git-dir']));
@@ -71,17 +114,13 @@ async function inspectHooks(repo, install, platform = process.platform, statFile
   const localSettingsPath = join(repo, '.claude', 'settings.local.json');
   const localSettingsExists = await exists(localSettingsPath);
   let claudeHook = 'not-configured';
+  let claudeIssues = [];
   if (localSettingsExists) {
     try {
       const settings = JSON.parse(await readFile(localSettingsPath, 'utf8'));
-      const hooks = settings.hooks?.PreToolUse ?? [];
-      const hasCommand = (entry) => Array.isArray(entry?.hooks)
-        && entry.hooks.some((hook) => typeof hook.command === 'string' && hook.command.includes('block-honjin-git.ps1'));
-      const bash = hooks.find((entry) => entry.matcher === 'Bash');
-      const powershell = hooks.find((entry) => entry.matcher === 'PowerShell');
-      const bashConfigured = hasCommand(bash) && bash.hooks.some((hook) => hook.if === 'Bash(git *)');
-      const powershellConfigured = hasCommand(powershell) && powershell.hooks.every((hook) => !Object.hasOwn(hook, 'if'));
-      claudeHook = bashConfigured && powershellConfigured ? 'configured' : 'incomplete';
+      const diagnosis = diagnoseClaudeHook(settings);
+      claudeHook = diagnosis.status;
+      claudeIssues = diagnosis.issues;
     } catch {
       claudeHook = 'invalid-settings';
     }
@@ -117,7 +156,7 @@ async function inspectHooks(repo, install, platform = process.platform, statFile
           const insideCommon = resolve(hooksDir).startsWith(`${resolve(commonDir)}${platform === 'win32' ? '\\' : '/'}`);
           if (hooksPathConfig !== 'unset' && !insideCommon) {
             installResult = { status: 'custom-hooks-path', message: '設定済みの外部hooksPathを自動作成しません' };
-            return { git: { commonDir, worktreeGitDir: gitDir, hooksPath: hooksDir, hooksPathConfig, hooksPathOrigin, source: sourceExists ? 'available' : 'missing', preCommit: gitHook }, claude: { settings: localSettingsExists ? 'available' : 'missing', localHook: claudeHook, guidance: 'docs/development/honjin_protection_setup.md を参照。Claude設定は自動変更しません' }, installResult };
+            return { git: { commonDir, worktreeGitDir: gitDir, hooksPath: hooksDir, hooksPathConfig, hooksPathOrigin, source: sourceExists ? 'available' : 'missing', preCommit: gitHook }, claude: { settings: localSettingsExists ? 'available' : 'missing', localHook: claudeHook, issues: claudeIssues, guidance: 'docs/development/honjin_protection_setup.md を参照。Claude設定は自動変更しません' }, installResult };
           }
           await mkdir(hooksDir, { recursive: true });
         }
@@ -136,14 +175,14 @@ async function inspectHooks(repo, install, platform = process.platform, statFile
 
   return {
     git: { commonDir, worktreeGitDir: gitDir, hooksPath: hooksDir, hooksPathConfig, hooksPathOrigin, source: sourceExists ? 'available' : 'missing', preCommit: gitHook },
-    claude: { settings: localSettingsExists ? 'available' : 'missing', localHook: claudeHook, guidance: 'docs/development/honjin_protection_setup.md を参照。Claude設定は自動変更しません' },
+    claude: { settings: localSettingsExists ? 'available' : 'missing', localHook: claudeHook, issues: claudeIssues, guidance: 'docs/development/honjin_protection_setup.md を参照。Claude設定は自動変更しません' },
     installResult,
   };
 }
 
 export async function diagnose(repo, { installHooks = false, platform = process.platform, spawn, statFile = stat, chmodFile = chmod } = {}) {
   const requiredFiles = [
-    '.githooks/pre-commit', '.claude/hooks/block-honjin-git.ps1', 'frontend/package.json', 'backend/gradlew',
+    '.githooks/pre-commit', '.claude/hooks/block-honjin-git.mjs', '.claude/hooks/block-honjin-git-core.mjs', 'frontend/package.json', 'backend/gradlew',
   ];
   const files = {};
   for (const file of requiredFiles) files[file] = await exists(join(repo, file)) ? 'available' : 'missing';
@@ -185,7 +224,8 @@ function render(result) {
     lines.push(`tool ${name}: ${value.status}${value.version ? ` (actual ${value.version}${expected ? ` / expected ${expected}` : ''})` : ''}`);
   }
   for (const [name, value] of Object.entries(result.requiredFiles)) lines.push(`file ${name}: ${value}`);
-  lines.push(`git hook: ${result.hooks.preCommit} (${result.hooks.hooksPathOrigin})`, `Claude local hook: ${result.claude.localHook}`);
+  lines.push(`git hook: ${result.hooks.preCommit} (${result.hooks.hooksPathOrigin})`, `Claude local hook: ${result.claude.localHook}${result.claude.localHook === 'legacy-ps1' ? '（旧版。node 版へ切替えてください）' : ''}`);
+  for (const issue of result.claude.issues ?? []) lines.push(`  - ${issue}`);
   for (const [name, present] of Object.entries(result.environment)) lines.push(`env ${name}: ${present ? 'set' : 'unset'}`);
   for (const [name, present] of Object.entries(result.secretEnvironment)) lines.push(`env ${name}: ${present ? 'set' : 'unset'}`);
   if (result.hookInstall) lines.push(`hook install: ${result.hookInstall.status} — ${result.hookInstall.message}`);
