@@ -37,14 +37,16 @@ type ConfirmOptions = { accept?: () => unknown, reject?: () => unknown, onHide?:
 const lastConfirm = () => mocks.confirmRequire.mock.calls.at(-1)?.[0] as ConfirmOptions | undefined
 
 const title = ref('')
+const inputValid = ref(true)
 const wrappers: VueWrapper[] = []
 
-async function mountHarness(): Promise<Router> {
+async function mountHarness(withValidation = false): Promise<Router> {
   const draftPage = defineComponent({
     setup() {
       useConfirmableDraft({
         scopeType: () => 'TEAM',
         scopeId: () => '5',
+        canSave: withValidation ? () => inputValid.value : undefined,
         snapshot: () => ({ title: title.value }),
         apply: (detail) => { title.value = detail?.title ?? '' },
       })
@@ -69,6 +71,7 @@ async function mountHarness(): Promise<Router> {
 describe('useConfirmableDraft ルート離脱（FE-AC11）', () => {
   beforeEach(() => {
     title.value = ''
+    inputValid.value = true
     for (const fn of Object.values(mocks)) fn.mockReset()
     mocks.listDrafts.mockResolvedValue({ data: [] })
     mocks.createDraft.mockResolvedValue({ data: { id: 'n-1', version: 0 } })
@@ -92,6 +95,26 @@ describe('useConfirmableDraft ルート離脱（FE-AC11）', () => {
     await router.push('/other')
     expect(mocks.createDraft).toHaveBeenCalledTimes(1)
     expect(mocks.confirmRequire).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/other')
+  })
+
+  it('CMP-260910-1557 無効入力中は保存も離脱も進めず、訂正後に予約内容を保存して離れる', async () => {
+    const router = await mountHarness(true)
+    title.value = '保存待ちの入力'
+    await nextTick()
+    inputValid.value = false
+    await nextTick()
+    const navigation = router.push('/other')
+    await vi.waitFor(() => expect(mocks.confirmRequire).toHaveBeenCalledTimes(1))
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+    lastConfirm()?.reject?.()
+    await navigation
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(title.value).toBe('保存待ちの入力')
+    inputValid.value = true
+    await nextTick()
+    await router.push('/other')
+    expect(mocks.createDraft).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.path).toBe('/other')
   })
 

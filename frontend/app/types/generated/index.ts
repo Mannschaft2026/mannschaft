@@ -5292,6 +5292,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/effort-records/me/{id}/team-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** チーム共有（202 PENDING） */
+        put: operations["shareEffortRecordToTeam"];
+        post?: never;
+        /** チーム共有の本人取消（200 REVOKED） */
+        delete: operations["revokeEffortTeamShare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard/widgets": {
         parameters: {
             query?: never;
@@ -23312,6 +23330,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/effort-records/me/{id}/team-share/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チーム共有の再試行（202。FAILED または 60 秒超の PENDING だけ） */
+        post: operations["retryEffortTeamShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me/{id}/team-share/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チーム共有の preview（DB を変えない・10 分有効 token） */
+        post: operations["previewEffortTeamShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/effort-records/me/definition-snapshots": {
         parameters: {
             query?: never;
@@ -36858,6 +36910,58 @@ export interface paths {
         };
         /** 臨時休業プレビュー */
         get: operations["previewClosure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/effort-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームに共有された記録の一覧（カーソルページング） */
+        get: operations["listEffortTeamRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/effort-records/{shareId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームに共有された記録の詳細 */
+        get: operations["getEffortTeamRecord"];
+        put?: never;
+        post?: never;
+        /** チームに共有された記録の管理者非表示（200 MODERATED） */
+        delete: operations["moderateEffortTeamRecord"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/effort-records/definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チーム履歴の定義候補（VISIBLE の履歴がある定義だけ） */
+        get: operations["listEffortTeamDefinitions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -57974,6 +58078,18 @@ export interface components {
             /** Format: int64 */
             version?: number;
         };
+        EffortShareMapping: {
+            sourceFieldKey?: string;
+            targetFieldKey?: string;
+            valueOverride?: string;
+        };
+        EffortShareRequest: {
+            mappings: components["schemas"]["EffortShareMapping"][];
+            previewToken?: string;
+            selectedFieldKeys: string[];
+            /** Format: int64 */
+            version: number;
+        };
         UpdateWidgetSettingsRequest: {
             scopeId?: string;
             scopeType?: string;
@@ -60515,6 +60631,51 @@ export interface components {
             /** Format: int32 */
             videoWidth?: number;
         };
+        Author: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
+        EffortSharedRecord: {
+            author?: components["schemas"]["Author"];
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            definitionUuid?: string;
+            fields?: components["schemas"]["Field"][];
+            /** Format: uuid */
+            id?: string;
+            interactions?: components["schemas"]["Interactions"];
+            recordTimezone?: string;
+            /** Format: date */
+            recordedOn?: string;
+            /** Format: int64 */
+            teamId?: number;
+            templateName?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int64 */
+            version?: number;
+        };
+        Field: {
+            displayValue?: string;
+            fieldKey?: string;
+            label?: string;
+            semantic?: string;
+            /** @enum {string} */
+            type?: "NUMBER" | "TEXT" | "SELECT" | "DATE" | "DATETIME" | "CHECKBOX";
+            unit?: string;
+            value?: string;
+        };
+        Interactions: {
+            canComment?: boolean;
+            canLike?: boolean;
+            canMitayo?: boolean;
+            canQuote?: boolean;
+            canReply?: boolean;
+            canRepost?: boolean;
+        };
         PostAuditDto: {
             /** Format: date-time */
             createdAt?: string;
@@ -60556,6 +60717,8 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
+            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
+            effortShare?: components["schemas"]["EffortSharedRecord"];
             /** Format: int64 */
             id?: number;
             /** @description 閲覧者がみたよ済みか */
@@ -60567,6 +60730,11 @@ export interface components {
             mitayoCount: number;
             postedAs?: components["schemas"]["PostPostedAsDto"];
             scope?: components["schemas"]["PostScopeDto"];
+            /**
+             * @description 投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null
+             * @enum {string}
+             */
+            sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
             /**
              * @description システム自動投稿の種別（村行事の還流）。非nullなら村の行事案内名義のシステム投稿。通常投稿はnull。
@@ -66649,6 +66817,34 @@ export interface components {
             action: string;
             adminNote?: string;
         };
+        /** @description 重なる相手の枠（同じシフト表の枠）。userId は重なっているメンバー */
+        ShiftAssignmentOverlapConflict: {
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
+            /** Format: date */
+            slotDate?: string;
+            /** Format: int64 */
+            slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
+        ShiftAssignmentOverlapErrorDetail: {
+            code?: string;
+            details?: components["schemas"]["ShiftAssignmentOverlapErrorDetails"];
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ShiftAssignmentOverlapErrorDetails: {
+            /** @description 重なる相手の枠（同じシフト表の枠だけ。slotId 昇順） */
+            conflicts?: components["schemas"]["ShiftAssignmentOverlapConflict"][];
+        };
+        /** @description 同じシフト表内で時間が重なる割当の 409 応答（SHIFT_042） */
+        ShiftAssignmentOverlapErrorResponse: {
+            error?: components["schemas"]["ShiftAssignmentOverlapErrorDetail"];
+        };
         SlotAssignmentMoveRequest: {
             /** Format: int64 */
             sourceSlotVersion: number;
@@ -71159,6 +71355,36 @@ export interface components {
             /** Format: date */
             recordedOn: string;
             values: components["schemas"]["EffortFieldValue"][];
+        };
+        EffortShareRetryRequest: {
+            /** Format: int64 */
+            shareVersion: number;
+            /** Format: int64 */
+            version: number;
+        };
+        EffortSharePreviewRequest: {
+            definitionToken?: string;
+            mappings: components["schemas"]["EffortShareMapping"][];
+            selectedFieldKeys: string[];
+            /** Format: int64 */
+            teamId: number;
+            /** Format: int64 */
+            version: number;
+        };
+        ApiResponseEffortSharePreviewResponse: {
+            data?: components["schemas"]["EffortSharePreviewResponse"];
+        };
+        EffortSharePreviewResponse: {
+            /** Format: int64 */
+            contentRevision?: number;
+            /** Format: int32 */
+            definitionRevision?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+            previewToken?: string;
+            projection?: components["schemas"]["EffortSharedRecord"];
+            /** Format: int64 */
+            recordVersion?: number;
         };
         CreateDefinitionSnapshotRequest: {
             /** Format: int64 */
@@ -76637,11 +76863,18 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
+            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
+            effortShare?: components["schemas"]["EffortSharedRecord"];
             /** Format: int64 */
             id?: number;
             poll?: components["schemas"]["PollResponse"];
             recentReplies?: components["schemas"]["PostResponse"][];
             scope?: components["schemas"]["PostScopeDto"];
+            /**
+             * @description 投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null
+             * @enum {string}
+             */
+            sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
         };
         FeedData: {
@@ -78649,6 +78882,22 @@ export interface components {
             startDate?: string;
             /** @example 14:30:00 */
             startTime?: string;
+        };
+        CursorPagedResponseEffortSharedRecord: {
+            data?: components["schemas"]["EffortSharedRecord"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        ApiResponseEffortSharedRecord: {
+            data?: components["schemas"]["EffortSharedRecord"];
+        };
+        ApiResponseListEffortTeamDefinitionCandidate: {
+            data?: components["schemas"]["EffortTeamDefinitionCandidate"][];
+        };
+        EffortTeamDefinitionCandidate: {
+            /** Format: uuid */
+            definitionUuid?: string;
+            isRetired?: boolean;
+            templateName?: string;
         };
         PagedResponseDwellingUnitResponse: {
             data?: components["schemas"]["DwellingUnitResponse"][];
@@ -87691,6 +87940,16 @@ export interface components {
         };
         CancelBookingRequest: {
             cancellationReason?: string;
+        };
+        ApiResponseEffortModerateResponse: {
+            data?: components["schemas"]["EffortModerateResponse"];
+        };
+        EffortModerateResponse: {
+            /** Format: uuid */
+            id?: string;
+            state?: string;
+            /** Format: int64 */
+            version?: number;
         };
         ApiResponseDeleteLocationResponse: {
             data?: components["schemas"]["DeleteLocationResponse"];
@@ -102923,6 +103182,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEffortDeleteResponse"];
+                };
+            };
+        };
+    };
+    shareEffortRecordToTeam: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortShareRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    revokeEffortTeamShare: {
+        parameters: {
+            query: {
+                version: number;
+                share_version: number;
+            };
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
                 };
             };
         };
@@ -123165,6 +123479,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseSwapRequestResponse"];
                 };
             };
+            /** @description 承認時に、受諾者が同じシフト表の時間が重なる別の枠にいる、またはその枠にすでにいる（SHIFT_042）。重なる相手の枠を error.details.conflicts で返し、交代依頼・枠・履歴のどれも変えない。ほかに状態競合の 409 もある（その場合 details は conflicts を持たない） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
+            };
         };
     };
     acceptSwapRequest: {
@@ -123213,13 +123536,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseSlotAssignmentMoveResponse"];
                 };
             };
-            /** @description 競合（楽観ロック・移動元に不在・重複） */
+            /** @description 競合。移動先の枠が同じシフト表の別の枠（移動元以外）と時間が重なる、または移動先にすでにいる（SHIFT_042）ときは、重なる相手の枠を error.details.conflicts で返し、どちらの枠も変えない。ほかに楽観ロック・移動元に不在の 409 もある（その場合 details は conflicts を持たない） */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSlotAssignmentMoveResponse"];
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
                 };
             };
         };
@@ -123496,6 +123819,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 同じシフト表内で時間が重なる割当（SHIFT_042）。新たに確定する提案（PROPOSED）が、既存の割当または同時に確定する別の提案と重なるとき。重なる相手の枠を error.details.conflicts で返し、提案の状態も枠の割当も変えない（すでに CONFIRMED の提案の再確定は判定せず冪等）。SHIFT_042 以外の 409 では details は conflicts を持たない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
             };
         };
     };
@@ -138583,6 +138915,60 @@ export interface operations {
             };
         };
     };
+    retryEffortTeamShare: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortShareRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    previewEffortTeamShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortSharePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortSharePreviewResponse"];
+                };
+            };
+        };
+    };
     registerDefinitionSnapshot: {
         parameters: {
             query?: never;
@@ -150150,6 +150536,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
                 };
             };
+            /** @description 同じシフト表内で時間が重なる割当（SHIFT_042）。割当を置換して新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と重なるとき。重なる相手の枠を error.details.conflicts で返し、何も保存しない。ほかに変更依頼の確認要求（SHIFT_048）などの 409 もある（その場合 details は conflicts を持たない） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
+            };
         };
     };
     patchSlotAssignments: {
@@ -150176,13 +150571,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
                 };
             };
-            /** @description 競合（楽観ロック） */
+            /** @description 競合。同じシフト表内で時間が重なる割当（SHIFT_042）は、重なる相手の枠を error.details.conflicts で返し何も保存しない（部分重なり・包含・日またぎを含む。端点が接するだけは重ならない）。ほかに楽観ロック（SHIFT_018）・必要人数超過（SHIFT_017）の 409 もある（その場合 details は conflicts を持たない） */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
                 };
             };
         };
@@ -162769,6 +163164,107 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseEmergencyClosurePreviewResponse"];
+                };
+            };
+        };
+    };
+    listEffortTeamRecords: {
+        parameters: {
+            query?: {
+                date_from?: string;
+                date_to?: string;
+                definition_uuid?: string;
+                user_id?: number;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CursorPagedResponseEffortSharedRecord"];
+                };
+            };
+        };
+    };
+    getEffortTeamRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                shareId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortSharedRecord"];
+                };
+            };
+        };
+    };
+    moderateEffortTeamRecord: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                teamId: number;
+                shareId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortModerateResponse"];
+                };
+            };
+        };
+    };
+    listEffortTeamDefinitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListEffortTeamDefinitionCandidate"];
                 };
             };
         };

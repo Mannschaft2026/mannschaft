@@ -161,8 +161,8 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_ステータスフィルタなし_正常() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any())).willReturn(page);
+            given(documentRepository.findVisibleByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
 
             Page<DocumentResponse> result = service.listDocuments(
@@ -176,8 +176,8 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_ステータスフィルタあり_正常() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(CirculationStatus.DRAFT), any())).willReturn(page);
+            given(documentRepository.findVisibleByScopeAndStatus(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(CirculationStatus.DRAFT), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
 
             Page<DocumentResponse> result = service.listDocuments(
@@ -191,8 +191,8 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_createdByName充填_正常() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any())).willReturn(page);
+            given(documentRepository.findVisibleByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
             MemberSummary summary = memberSummary(USER_ID, "山田太郎");
             given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.of(summary));
@@ -209,8 +209,8 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_createdByName未解決_null() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any())).willReturn(page);
+            given(documentRepository.findVisibleByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
             given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
 
@@ -508,7 +508,7 @@ class CirculationServiceAdditionalTest {
                     .willReturn(Optional.of(attachment));
             given(documentRepository.save(document)).willReturn(document);
 
-            service.removeAttachment(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID);
+            service.removeAttachment(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID, USER_ID);
 
             verify(attachmentRepository).delete(attachment);
             assertThat(document.getAttachmentCount()).isEqualTo(0);
@@ -524,7 +524,7 @@ class CirculationServiceAdditionalTest {
                     .willReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.removeAttachment(
-                    SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID))
+                    SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.ATTACHMENT_NOT_FOUND));

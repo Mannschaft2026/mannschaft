@@ -28,9 +28,11 @@ const emit = defineEmits<{
 const teamIdRef = computed(() => props.teamId)
 const eventIdRef = computed(() => props.eventId)
 const { send, loading, error } = useDismissal(teamIdRef, eventIdRef)
+const { invalid: actualEndInvalid, listeners: actualEndListeners, reset: resetActualEndInput } = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+const actualEndPt = { pcInputText: { root: { 'aria-describedby': 'dismissal-actual-end-error' } } }
 
 const message = ref<string>(props.defaultMessage ?? '')
-const actualEndAt = ref<Date>(new Date())
+const actualEndAt = ref<Date | null>(new Date())
 const notifyGuardians = ref<boolean>(true)
 
 // open が再度開かれるたびにフォームを初期化
@@ -40,6 +42,7 @@ watch(
     if (next) {
       message.value = props.defaultMessage ?? ''
       actualEndAt.value = new Date()
+      resetActualEndInput()
       notifyGuardians.value = true
     }
   },
@@ -59,7 +62,7 @@ function toIsoString(d: Date): string {
 
 async function onSubmit() {
   if (loading.value) return
-  if (messageTooLong.value) return
+  if (messageTooLong.value || actualEndInvalid.value) return
 
   const body: DismissalRequest = {
     message: message.value?.length > 0 ? message.value : undefined,
@@ -123,13 +126,19 @@ function onCancel() {
           {{ $t('event.dismissal.actual_end_at_label') }}
         </label>
         <DatePicker
-          id="dismissal-actual-end"
           v-model="actualEndAt"
+          input-id="dismissal-actual-end"
           show-time
           date-format="yy/mm/dd"
           class="w-full"
           show-icon
+          :invalid="actualEndInvalid"
+          :pt="actualEndPt"
+          v-on="actualEndListeners"
         />
+        <small v-if="actualEndInvalid" id="dismissal-actual-end-error" class="text-red-600" role="alert">
+          {{ $t('common.dateTimeInputInvalid') }}
+        </small>
       </div>
 
       <!-- 保護者にも通知 -->

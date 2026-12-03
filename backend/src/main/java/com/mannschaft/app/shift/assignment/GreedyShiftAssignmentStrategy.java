@@ -7,6 +7,7 @@ import com.mannschaft.app.shift.dto.AssignmentWarningDto;
 import com.mannschaft.app.shift.entity.MemberWorkConstraintEntity;
 import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import com.mannschaft.app.shift.service.ShiftAssignmentOverlapLedger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -62,6 +63,10 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
         // 割当済み日数を追跡（ユーザーID → 割当済み日付リスト）
         Map<Long, List<LocalDate>> assignedDatesMap = new HashMap<>();
 
+        // 重なり判定の台帳（CMP-261125-2115 E5'）。既存の割当（枠の JSON）から作り、自分の提案も積んでいく。
+        // 提案の段階なので通常の読み取りの枠でよい（確定時に FOR SHARE で再判定される）。
+        ShiftAssignmentOverlapLedger overlapLedger = ShiftAssignmentOverlapLedger.of(context.slots());
+
         for (ShiftSlotEntity slot : sortedSlots) {
             // このスロットで対象となる全ユーザー（希望を出しているユーザー）を取得
             List<Long> candidateUserIds = getCandidateUserIds(slot, context.requests());
@@ -104,6 +109,17 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
                 List<LocalDate> assignedDates = assignedDatesMap
                         .computeIfAbsent(userId, k -> new ArrayList<>());
 
+                // 同じシフト表の時間の重なる枠（既存の割当・自分の提案）に既にいる人は提案しない
+                if (!overlapLedger.conflicts(slot, List.of(userId), List.of()).isEmpty()) {
+                    warnings.add(new AssignmentWarningDto(
+                            "ASSIGNMENT_OVERLAP",
+                            String.format("ユーザー %d は時間の重なる別の枠に割り当て済みのため、スロット %d へは提案しません",
+                                    userId, slot.getId()),
+                            slot.getId(),
+                            userId));
+                    continue;
+                }
+
                 // 勤務制約チェック
                 MemberWorkConstraintEntity constraint =
                         constraintMap.getOrDefault(userId, teamDefault);
@@ -142,6 +158,7 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
                         userId,
                         BigDecimal.valueOf(candidate.score()).setScale(4, RoundingMode.HALF_UP)));
                 assignedDates.add(slot.getSlotDate());
+                overlapLedger.assign(slot, userId);
                 filled++;
 
                 log.debug("割当: slotId={}, userId={}, score={}", slot.getId(), userId, candidate.score());
