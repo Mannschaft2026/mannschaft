@@ -93,15 +93,53 @@ test('CMP-261124-1222 ④: merge_group 経路は構造検査に加え、base_sha
   assert.ok(run.block.includes('node scripts/task-list-structure-check.mjs .merge-group-head/docs/task-list.md --base .merge-group-base'), run.block);
 });
 
-test('AC-10: PR 側の task-list-pr-gate.yml は merge_group を持たず、pull_request_target 経路は従来どおり', () => {
+// CMP-261203-1110: GitHub が public リポジトリでの pull_request_target を既定で止めたため、PR 側は
+// 受付（on: pull_request・権限なし・コード実行なし）と、workflow_run で main の検査器を動かすゲートの2段構成にした。
+const triggerWorkflow = read('task-list-pr-gate-trigger.yml');
+
+test('CMP-261203-1110: 受付 workflow は pull_request（main・従来と同じ types）で起動し、権限なし・checkout もコード実行もしない', () => {
+  assert.match(triggerWorkflow, /^name: Task-List PR Gate \(trigger\)$/m);
+  assert.equal(topLevelBlock(triggerWorkflow, 'on'), '  pull_request:\n    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review, edited]\n');
+  assert.match(triggerWorkflow, /^permissions: \{\}$/m);
+  const jobs = topLevelBlock(triggerWorkflow, 'jobs');
+  assert.doesNotMatch(jobs, /uses:/, 'action（checkout を含む）を使わない');
+  assert.doesNotMatch(jobs, /^    name: Task-List PR Gate$/m, 'ジョブ名を必須チェック名と重ねない（合図だけの成功で必須チェックを満たさない）');
+  assert.doesNotMatch(triggerWorkflow, /pull_request_target:|\$\{\{ github\.event\.pull_request\.(title|body|head)/, 'PR 由来の文字列を run に埋め込まない');
+});
+
+test('CMP-261203-1110: PR 側ゲートは workflow_run（受付の completed）と workflow_dispatch だけで起動し、pull_request_target と merge_group を持たない', () => {
   const on = topLevelBlock(prWorkflow, 'on');
   assert.doesNotMatch(prWorkflow, /merge_group/);
-  assert.match(on, /^  pull_request_target:\n    branches: \[main\]\n    types: \[opened, synchronize, reopened, ready_for_review, edited\]$/m);
-  assert.match(on, /^  workflow_dispatch:$/m);
+  assert.doesNotMatch(prWorkflow, /pull_request_target:/);
+  assert.equal(on, '  workflow_run:\n    workflows: ["Task-List PR Gate (trigger)"]\n    types: [completed]\n  workflow_dispatch:\n');
   assert.equal(topLevelBlock(prWorkflow, 'permissions'), '  contents: read\n  actions: read\n  checks: write\n  pull-requests: read\n');
-  const checkout = steps(prWorkflow).find((step) => step.name === 'Checkout trusted base');
-  assert.match(checkout.ref, /^\$\{\{ steps\.latest\.outputs\.base_sha \|\| github\.sha \}\}$/);
-  assert.match(topLevelBlock(prWorkflow, 'jobs'), /^    name: Task-List PR Gate$/m);
+  const concurrency = topLevelBlock(prWorkflow, 'concurrency');
+  assert.match(concurrency, /^  group: task-list-pr-gate-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| github\.event\.workflow_run\.head_sha \|\| github\.ref \}\}$/m);
+  assert.match(concurrency, /^  cancel-in-progress: true$/m);
+});
+
+test('CMP-261203-1110: 検査器は main（github.sha）だけから checkout し、ジョブ名は必須チェック名と重ねない', () => {
+  const checkouts = steps(prWorkflow).filter((step) => /^actions\/checkout@/.test(step.uses ?? ''));
+  assert.equal(checkouts.length, 1);
+  assert.equal(checkouts[0].ref, '${{ github.sha }}');
+  assert.match(checkouts[0].block, /persist-credentials: false/);
+  const jobs = topLevelBlock(prWorkflow, 'jobs');
+  assert.doesNotMatch(jobs, /^    name: Task-List PR Gate$/m, 'workflow_run のジョブのチェックランは main の SHA に付く。必須チェック名と重ねない');
+  assert.match(jobs, /^    name: Task-List PR Gate \(evaluate\)$/m);
+  assert.doesNotMatch(prWorkflow, /ref: \$\{\{ (steps\.|github\.event\.)/, 'PR の head も PR の base も checkout しない（main の github.sha だけ）');
+});
+
+test('CMP-261203-1110: 必須チェック "Task-List PR Gate" は checks API で PR の head に立て（in_progress）、always() で結果を報告する', () => {
+  const all = steps(prWorkflow);
+  const names = all.map((step) => step.name);
+  assert.deepEqual(names, ['Fetch latest pull request', 'Start check run', 'Checkout trusted base', 'Validate registration and completion evidence', 'Report check run']);
+  const start = all.find((step) => step.name === 'Start check run');
+  assert.match(start.block, /name: 'Task-List PR Gate', head_sha: process\.env\.HEAD_SHA, status: 'in_progress'/);
+  assert.match(start.block, /HEAD_SHA: \$\{\{ steps\.latest\.outputs\.head_sha \}\}/);
+  const report = all.find((step) => step.name === 'Report check run');
+  assert.equal(report.if, "always() && github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'");
+  assert.match(report.block, /VALIDATE_OUTCOME: \$\{\{ steps\.validate\.outcome \}\}/);
+  assert.match(all.find((step) => step.name === 'Validate registration and completion evidence').block, /^        id: validate$/m);
 });
 
 // ---------------------------------------------------------------------------
@@ -129,7 +167,7 @@ const headerRow = '| ID | 戦役 | 状態 | 依存 | 完了条件 | 証拠(PR/�
 const ledgerOf = (...rows) => '# 台帳\n\n' + headerRow + '\n' + rows.map(([id, state]) => '| ' + id + ' | 戦役 | ' + state + ' | — | 条件 | 証拠 | ledger |').join('\n') + '\n';
 
 // 台帳の取得は GraphQL（Tree entries を1参照1回）。refs の各キー（base・head・ancestor・main）ごとに台帳の files を差し替えられる。
-const SHA = { base: 'b'.repeat(40), head: 'h'.repeat(40), ancestor: 'c'.repeat(40), main: 'main' };
+const SHA = { base: 'b'.repeat(40), head: 'e'.repeat(40), ancestor: 'c'.repeat(40), main: 'main' };
 const LEDGER_PATH = /^docs\/task-list(?:\.md$|\/)/;
 
 function treeEntriesOf(files, dir) {
@@ -155,7 +193,7 @@ function graphqlTreeResponse(files) {
   };
 }
 
-async function runGate({ files, refs = {}, title = '実装 CMP-261201-0000', failGraphql = false, latest = {}, latestSequence = null, refSha = 'h'.repeat(40), base = {}, author = { login: 'someone', type: 'User' }, prFiles = [{ filename: 'scripts/x.mjs', status: 'modified' }], headContents = {} }) {
+async function runGate({ files, refs = {}, title = '実装 CMP-261201-0000', failGraphql = false, latest = {}, latestSequence = null, refSha = SHA.head, base = {}, author = { login: 'someone', type: 'User' }, prFiles = [{ filename: 'scripts/x.mjs', status: 'modified' }], headContents = {}, pullRequests = [{ number: 1, base: { ref: 'main', repo: { name: 'r', url: 'https://api.github.com/repos/o/r' } } }], associated = [], byBranch = [], runEvent = 'pull_request', runHeadSha = SHA.head }) {
   const repoRoot = fileURLToPath(new URL('../', import.meta.url));
   const previous = process.cwd();
   process.chdir(repoRoot);
@@ -165,13 +203,14 @@ async function runGate({ files, refs = {}, title = '実装 CMP-261201-0000', fai
   const calls = { graphql: 0, ledgerContents: 0, getBlob: 0 };
   let listFilesCalled = 0;
   let getCalls = 0;
+  const lookups = { associated: 0, byBranch: 0 };
   const filesAt = (ref) => {
     const key = Object.keys(SHA).find((k) => SHA[k] === ref);
     if (!key) throw new Error('mock: 未知の ref ' + ref);
     return refs[key] ?? files;
   };
   const notFound = () => Object.assign(new Error('Not Found'), { status: 404 });
-  const latestOf = (overrides) => ({ number: 1, title, body: '', created_at: '2026-11-25T00:00:00Z', changed_files: prFiles.length, user: author, base: { sha: SHA.base, ref: 'main', repo: { full_name: 'o/r' }, ...base }, head: { sha: SHA.head }, ...overrides });
+  const latestOf = (overrides) => ({ number: 1, title, body: '', created_at: '2026-11-25T00:00:00Z', changed_files: prFiles.length, user: author, base: { sha: SHA.base, ref: 'main', repo: { full_name: 'o/r' }, ...base }, ...overrides, head: { sha: SHA.head, ref: 'feature/x', repo: { name: 'r', owner: { login: 'o' } }, ...overrides?.head } });
   const github = {
     paginate: async (fn, params) => (await fn(params)).data,
     graphql: async (query, variables) => {
@@ -193,8 +232,10 @@ async function runGate({ files, refs = {}, title = '実装 CMP-261201-0000', fai
           getCalls++;
           return { data: latestOf(overrides) };
         },
-        listFiles: async () => { listFilesCalled++; return { data: prFiles }; } },
+        listFiles: async () => { listFilesCalled++; return { data: prFiles }; },
+        list: async (params) => { lookups.byBranch++; assert.equal(params.head, 'o:feature/x'); return { data: byBranch }; } },
       repos: {
+        listPullRequestsAssociatedWithCommit: async (params) => { lookups.associated++; assert.equal(params.commit_sha, runHeadSha); return { data: associated }; },
         compareCommitsWithBasehead: async () => ({ data: { merge_base_commit: { sha: SHA.ancestor } } }),
         getContent: async ({ path, ref }) => {
           if (LEDGER_PATH.test(path)) calls.ledgerContents++;
@@ -208,10 +249,11 @@ async function runGate({ files, refs = {}, title = '実装 CMP-261201-0000', fai
     },
   };
   const context = {
-    eventName: 'pull_request_target',
-    ref: 'refs/pull/1/merge',
+    eventName: 'workflow_run',
+    ref: 'refs/heads/main',
     repo: { owner: 'o', repo: 'r' },
-    payload: { pull_request: { number: 1, title: 'ペイロードの古い題名', body: '古い本文', created_at: '2026-11-25T00:00:00Z', changed_files: 1, base: { sha: SHA.base, ref: 'main' }, head: { sha: SHA.head, ref: 'feature/x', repo: { name: 'r', owner: { login: 'o' } } } } },
+    // workflow_run のペイロードは PR の本文を持たない（題名・本文は pulls.get で取り直す）。fork の PR では pull_requests が空になる。
+    payload: { workflow_run: { event: runEvent, head_sha: runHeadSha, head_branch: 'feature/x', head_repository: { name: 'r', owner: { login: 'o' } }, pull_requests: pullRequests } },
   };
   const core = { info: (m) => infos.push(m), notice: (m) => infos.push(m), warning: (m) => infos.push(m), error: (m) => failed.push(m), setFailed: (m) => failed.push(m), setOutput: (k, v) => { outputs[k] = v; } };
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
@@ -219,10 +261,10 @@ async function runGate({ files, refs = {}, title = '実装 CMP-261201-0000', fai
   globalThis.setTimeout = (fn) => realSetTimeout(fn, 0); // 反映待ちの 10 秒は実時間で待たない
   try {
     await new AsyncFunction('github', 'context', 'core', 'require', fetchScript())(github, context, core, createRequire(import.meta.url));
-    if (outputs.stale === 'true') return { failed, infos, listFilesCalled, outputs, getCalls, calls };
+    if (outputs.stale === 'true') return { failed, infos, listFilesCalled, outputs, getCalls, calls, lookups };
     process.env.LATEST_PULL = outputs.pull;
     await new AsyncFunction('github', 'context', 'core', 'require', gateScript())(github, context, core, createRequire(import.meta.url));
-    return { failed, infos, listFilesCalled, outputs, getCalls, calls };
+    return { failed, infos, listFilesCalled, outputs, getCalls, calls, lookups };
   } finally {
     delete process.env.LATEST_PULL;
     globalThis.setTimeout = realSetTimeout;
@@ -313,15 +355,158 @@ test('AC-10: 最新の PR の base がこの repo の main でなければ、検
   assert.match(all.find((step) => step.name === 'Validate registration and completion evidence').block, /if: steps\.latest\.outputs\.stale != 'true'/);
 });
 
-test('AC-10: 最初のステップで pulls.get し、その最新 base.sha を checkout する。ペイロードの base.sha で checkout しない', () => {
+test('AC-10: 最初のステップで pulls.get して最新の PR を取る。checkout は main（github.sha）で、ペイロードの値で checkout しない', () => {
   const all = steps(prWorkflow);
   const names = all.map((step) => step.name);
   assert.ok(names.indexOf('Fetch latest pull request') < names.indexOf('Checkout trusted base'));
   assert.match(all[0].block, /pulls\.get/);
   assert.match(all[0].block, /git\.getRef/);
-  assert.doesNotMatch(prWorkflow, /uses: actions\/checkout@[^\n]*\n\s+with:\n\s+ref: \$\{\{ github\.event\.pull_request\.base\.sha/);
   assert.doesNotMatch(prWorkflow, /pull_request\.base\.sha/);
   assert.match(gateScript(), /process\.env\.LATEST_PULL/);
+  assert.doesNotMatch(gateScript(), /context\.payload\.pull_request/, '判定はペイロードではなく取り直した PR で行う');
+});
+
+// CMP-261203-1110: workflow_run からの対象 PR の特定・古い起動の扱い・結果の報告。
+test('CMP-261203-1110: workflow_run.pull_requests の PR 番号で pulls.get し、ペイロード以外の照会はしない', async () => {
+  const files = oldLayout(['CMP-261201-0000', 'P4 実装中']);
+  const { failed, outputs, lookups } = await runGate({ files });
+  assert.deepEqual(failed, []);
+  assert.equal(outputs.number, '1');
+  assert.equal(outputs.head_sha, SHA.head);
+  assert.deepEqual(lookups, { associated: 0, byBranch: 0 });
+});
+
+test('CMP-261203-1110: pull_requests が空（fork の PR）なら head_sha に関連付いた PR を API で引く', async () => {
+  const files = oldLayout(['CMP-261201-0000', 'P4 実装中']);
+  const associated = [
+    { number: 9, state: 'closed', head: { sha: SHA.head }, base: { ref: 'main', repo: { full_name: 'o/r' } } },
+    { number: 1, state: 'open', head: { sha: SHA.head }, base: { ref: 'main', repo: { full_name: 'o/r' } } },
+  ];
+  const { failed, infos, outputs, lookups } = await runGate({ files, pullRequests: [], associated });
+  assert.deepEqual(failed, []);
+  assert.equal(outputs.number, '1');
+  assert.deepEqual(lookups, { associated: 1, byBranch: 0 });
+  assert.ok(infos.some((m) => /CMP-261201-0000 is registered as 実装中/.test(m)), infos.join('\n'));
+});
+
+test('CMP-261203-1110: 関連付けでも見つからなければ head ブランチの open PR を引き、head_sha が一致するものだけを対象にする', async () => {
+  const files = oldLayout(['CMP-261201-0000', 'P4 実装中']);
+  const byBranch = [{ number: 1, head: { sha: SHA.head }, base: { ref: 'main', repo: { full_name: 'o/r' } } }];
+  const { failed, outputs, lookups } = await runGate({ files, pullRequests: [], byBranch });
+  assert.deepEqual(failed, []);
+  assert.equal(outputs.number, '1');
+  assert.deepEqual(lookups, { associated: 1, byBranch: 1 });
+  const moved = await runGate({ files, pullRequests: [], byBranch: [{ number: 1, head: { sha: 'f'.repeat(40) }, base: { ref: 'main', repo: { full_name: 'o/r' } } }] });
+  assert.equal(moved.outputs.stale, 'true', 'head_sha が一致しない PR は対象にしない');
+});
+
+test('CMP-261203-1110: 別 repo（fork 側）の PR 番号はペイロードにあっても使わない', async () => {
+  const files = oldLayout(['CMP-261201-0000', 'P4 実装中']);
+  const pullRequests = [{ number: 7, base: { ref: 'main', repo: { name: 'r', url: 'https://api.github.com/repos/fork/r' } } }];
+  const { outputs, lookups, getCalls } = await runGate({ files, pullRequests });
+  assert.equal(outputs.stale, 'true');
+  assert.equal(getCalls, 0);
+  assert.deepEqual(lookups, { associated: 1, byBranch: 1 });
+});
+
+test('CMP-261203-1110: 対象 PR が無い（閉じた・head が進んだ）起動は何もせず終える（チェックランを作らない）', async () => {
+  const files = oldLayout(['CMP-261201-0000', 'P4 未着手']);
+  const { failed, infos, outputs, listFilesCalled } = await runGate({ files, pullRequests: [] });
+  assert.deepEqual(failed, []);
+  assert.equal(outputs.stale, 'true');
+  assert.equal(listFilesCalled, 0);
+  assert.ok(infos.some((m) => /nothing to check/.test(m)), infos.join('\n'));
+  assert.equal(steps(prWorkflow).find((step) => step.name === 'Start check run').if, "github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'");
+});
+
+test('CMP-261203-1110: pull_request 以外から来た起動・PR が複数に当たる起動は失敗させ、理由を出力 error に残す', async () => {
+  const files = oldLayout(['CMP-261201-0000', 'P4 実装中']);
+  await assert.rejects(runGate({ files, runEvent: 'push' }), /must come from a pull_request event/);
+  const both = [1, 2].map((number) => ({ number, base: { ref: 'main', repo: { name: 'r', url: 'https://api.github.com/repos/o/r' } } }));
+  await assert.rejects(runGate({ files, pullRequests: both }), /ambiguous/);
+});
+
+test('CMP-261203-1110: 検査の不合格と例外は出力 failure に理由を残す（報告ステップが要約に載せる）', async () => {
+  const outputsOf = async (options) => {
+    const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+    const previous = process.cwd();
+    process.chdir(repoRoot);
+    const outputs = {};
+    const core = { info() {}, notice() {}, warning() {}, error() {}, setFailed() {}, setOutput: (k, v) => { outputs[k] = v; } };
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    process.env.LATEST_PULL = JSON.stringify(options.pull);
+    try {
+      await new AsyncFunction('github', 'context', 'core', 'require', gateScript())(options.github, { eventName: 'workflow_run', ref: 'refs/heads/main', repo: { owner: 'o', repo: 'r' }, payload: {} }, core, createRequire(import.meta.url));
+      return { outputs, error: null };
+    } catch (error) {
+      return { outputs, error };
+    } finally {
+      delete process.env.LATEST_PULL;
+      process.chdir(previous);
+    }
+  };
+  const pull = { number: 1, title: 't', body: '', created_at: '2026-11-25T00:00:00Z', changed_files: 1, user: null, base: { sha: SHA.base, ref: 'main' }, head: { sha: SHA.head } };
+  const broken = await outputsOf({ pull, github: { graphql: async () => ({}), paginate: async () => { throw new Error('listFiles unavailable'); }, rest: { pulls: { listFiles() {} } } } });
+  assert.match(broken.error?.message ?? '', /listFiles unavailable/, '例外は握りつぶさず再送出する');
+  assert.match(broken.outputs.failure, /検査中に例外が起きた: listFiles unavailable/);
+});
+
+function reportScript() {
+  return stepScript('Report check run');
+}
+
+async function runReport(env) {
+  const calls = [];
+  const github = { rest: { checks: {
+    create: async (params) => { calls.push(['create', params]); return { data: { id: 1 } }; },
+    update: async (params) => { calls.push(['update', params]); return { data: {} }; },
+  } } };
+  const context = { serverUrl: 'https://github.com', runId: 42, repo: { owner: 'o', repo: 'r' } };
+  const core = { info() {}, setFailed() {} };
+  const keys = ['CHECK_RUN_ID', 'HEAD_SHA', 'PULL_NUMBER', 'VALIDATE_OUTCOME', 'FAILURE', 'JOB_STATUS'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  for (const k of keys) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+  try {
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    await new AsyncFunction('github', 'context', 'core', reportScript())(github, context, core);
+    return calls;
+  } finally {
+    for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  }
+}
+
+test('CMP-261203-1110: 報告ステップは検査の成否を "Task-List PR Gate" のチェックランへ success / failure と要約で書く', async () => {
+  const ok = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'success', JOB_STATUS: 'success' });
+  assert.equal(ok.length, 1);
+  assert.equal(ok[0][0], 'update');
+  assert.equal(ok[0][1].check_run_id, 77);
+  assert.equal(ok[0][1].status, 'completed');
+  assert.equal(ok[0][1].conclusion, 'success');
+  assert.match(ok[0][1].output.summary, /PR #1.*合格[\s\S]*actions\/runs\/42/);
+
+  const ng = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'failure', FAILURE: 'Code PR must contain exactly one CMP-ID', JOB_STATUS: 'failure' });
+  assert.equal(ng[0][1].conclusion, 'failure');
+  assert.match(ng[0][1].output.summary, /Code PR must contain exactly one CMP-ID/);
+});
+
+test('CMP-261203-1110: 検査ステップが走らなかった（PR の特定・checkout の失敗）場合も成功にせず failure を報告する', async () => {
+  const skipped = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'skipped', JOB_STATUS: 'failure' });
+  assert.equal(skipped[0][1].conclusion, 'failure');
+  assert.match(skipped[0][1].output.summary, /outcome: skipped/);
+  // チェックランを立てる前に PR の特定で失敗した場合は、起動時の head_sha に failure のチェックランを新しく作る。
+  const early = await runReport({ HEAD_SHA: SHA.head, VALIDATE_OUTCOME: '', FAILURE: '対象 PR を確定できなかった: ambiguous', JOB_STATUS: 'failure' });
+  assert.equal(early.length, 1);
+  assert.equal(early[0][0], 'create');
+  assert.equal(early[0][1].name, 'Task-List PR Gate');
+  assert.equal(early[0][1].head_sha, SHA.head);
+  assert.equal(early[0][1].conclusion, 'failure');
+  assert.match(early[0][1].output.summary, /ambiguous/);
+});
+
+test('CMP-261203-1110: 取り消された起動は立てたチェックランを cancelled で閉じ、立てる前なら何も作らない（成功扱いにしない）', async () => {
+  const cancelled = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'cancelled', JOB_STATUS: 'cancelled' });
+  assert.equal(cancelled[0][1].conclusion, 'cancelled');
+  assert.deepEqual(await runReport({ HEAD_SHA: SHA.head, VALIDATE_OUTCOME: '', JOB_STATUS: 'cancelled' }), []);
 });
 
 // ---------------------------------------------------------------------------
