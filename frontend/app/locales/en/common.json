@@ -437,6 +437,7 @@
     "notFound": "Not found",
     "TEAM_001": "Team not found.",
     "TEAM_006": "This team cannot be restored because it has not been deleted.",
+    "TODO_090": "This to-do was cancelled on the shift side, so its status cannot be changed and it cannot be restored.",
     "COMMON_001": "There are errors in the input",
     "COMMON_002": "You do not have permission to perform this action",
     "COMMON_003": "Updated by another user. Please refresh the page",
@@ -1065,6 +1066,7 @@
         "IN_PROGRESS": "In Progress",
         "COMPLETED": "Completed"
       },
+      "cancelled": "Cancelled",
       "error": {
         "duplicate": "A label with the same name already exists",
         "limitExceeded": "You can create at most 20 labels",
@@ -1082,7 +1084,8 @@
       "confirmBody": "Change status from \"{from}\" to \"{to}\". Continue?",
       "confirmButton": "Apply",
       "cancelButton": "Cancel",
-      "success": "Status changed to \"{name}\""
+      "success": "Status changed to \"{name}\"",
+      "cancelledNote": "This to-do has been cancelled, so its status cannot be changed."
     },
     "enhancement": {
       "gantt": {
