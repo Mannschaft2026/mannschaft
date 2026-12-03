@@ -558,6 +558,42 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     warnSpy.mockRestore()
   })
 
+  // ── CMP-261203-1520 AC8（FE）: 期末解約予約中の再加入 ──
+  it('SUB-022: subscribe 409 SUBSCRIPTION_ENDING_AT_PERIOD_END → endingAtPeriodEnd 文言・カード入力に戻さない', async () => {
+    mockSubscribe.mockRejectedValue({
+      statusCode: 409,
+      data: { error: { code: 'SUBSCRIPTION_ENDING_AT_PERIOD_END', details: { currentPeriodEnd: '2026-12-31' } } },
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_card_end')
+    await flush(10)
+
+    expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
+    // カード入力に進ませない（フォーム非表示・SetupIntent 再作成なし・導線のみ）。
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
+  })
+
+  it('SUB-023: 期末日が details に無い 409 でも専用文言（日付なし版）を出す', async () => {
+    mockSubscribe.mockRejectedValue({
+      statusCode: 409,
+      data: { error: { code: 'SUBSCRIPTION_ENDING_AT_PERIOD_END' } },
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_card_end2')
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('end of the billing period')
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+  })
+
   it('SUB-021: 3DS 復帰時の GET 一時失敗（500）→ 再試行で復帰処理が続行し加入が完了する', async () => {
     mockGetPaymentItemById.mockRejectedValueOnce(apiError(500, 'COMMON_999'))
     mockRetrieveSetupIntent.mockResolvedValue({
