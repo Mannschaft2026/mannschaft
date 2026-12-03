@@ -1,10 +1,9 @@
 package com.mannschaft.app.landing.service;
 
-import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.interceptor.SimpleKey;
@@ -12,9 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @Transactional(readOnly = true)
-class PublicStatsServiceMySqlIntegrationTest extends AbstractMySqlIntegrationTest {
+class PublicStatsServiceMySqlIntegrationTest extends AbstractFlywaySchemaIntegrationTest {
 
     @PersistenceContext
     private EntityManager entityManager;
