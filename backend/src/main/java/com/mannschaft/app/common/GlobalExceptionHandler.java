@@ -44,7 +44,6 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * グローバル例外ハンドラー。
@@ -2957,10 +2956,10 @@ public class GlobalExceptionHandler {
         ResponseStatusException rse = findResponseStatusExceptionCause(ex);
         boolean notFound = rse != null && rse.getStatusCode().value() == HttpStatus.NOT_FOUND.value();
 
-        // (2) team/organization のスコープ識別子パス変数に非数値 slug が渡り、解決に失敗したケース。
+        // (2) team/organization の slug 解決を許す @PathVariable に非数値 slug が渡り、解決に失敗したケース。
         //     {@link ScopeSlugIdConverter} は不在 slug で 404 を投げるが、Spring の型変換フォールバック
         //     （既定 Long エディタ）が例外を握り潰して NumberFormatException 化するため、原因連鎖からは
-        //     404 意図が失われる。ここでパス変数名と値から補完し、400 でなく 404 を返す。
+        //     404 意図が失われる。ここでパターン上の位置（許可リスト）と値から補完し、400 でなく 404 を返す。
         if (!notFound && isUnresolvedScopeSlug(ex)) {
             notFound = true;
         }
@@ -2977,22 +2976,22 @@ public class GlobalExceptionHandler {
                 .body(localized(CommonErrorCode.COMMON_001));
     }
 
-    /** team / organization のスラッグ解決に使うパス変数名。 */
-    private static final Set<String> SCOPE_ID_PATH_VARS = Set.of("organizationId", "orgId", "teamId");
-
     /**
-     * スコープ識別子（team/organization）のパス変数に非数値 slug が渡り、解決不能だったかを判定する。
+     * スコープ識別子（team/organization）の slug を解決できる入口に非数値が渡り、解決不能だったかを判定する。
+     * 入口の判定は {@link com.mannschaft.app.config.ScopeSlugIdConverter#isSlugResolvable} と同じ規則
+     * （パターン上の直前リテラルが teams / organizations の {@code @PathVariable}）。
+     * クエリ・ヘッダ・許可外の非数値は slug 解決の対象外（数値のみ）なので false（400 のまま）。
      * 数値であれば本来変換可能（＝別要因の 400）なので false。
      */
     private boolean isUnresolvedScopeSlug(MethodArgumentTypeMismatchException ex) {
-        if (!SCOPE_ID_PATH_VARS.contains(ex.getName())) {
-            return false;
-        }
         Class<?> required = ex.getRequiredType();
         if (required != Long.class && required != long.class) {
             return false;
         }
         if (!(ex.getValue() instanceof String s)) {
+            return false;
+        }
+        if (!com.mannschaft.app.config.ScopeSlugIdConverter.isSlugResolvable(ex.getParameter())) {
             return false;
         }
         try {

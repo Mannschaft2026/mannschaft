@@ -187,6 +187,14 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **機能別 Composable への分散**: 具体的・機能的なAPI呼び出し（例：`fetchOrders`, `updateProfile` 等）は、各機能ごとの `composables/use[Feature].ts` に定義する。
 - **理由**: `useApi.ts` が巨大な一枚岩（モノリス）になるのを防ぎ、機能単位でのテストやメンテナンスを容易にするため。
 
+### API へ渡すスコープ ID は数値 **【必須】**（CMP-261126-1100）
+- BE は slug（URL 識別子）を解決するのを、パスの **`/teams/{x}` `/organizations/{x}` 直後**だけに限る。クエリ（`?scopeId=` `?teamId=` `?organizationId=` `?scope_id=`）・ヘッダ（`X-Organization-Id`）・種類が変数のパス（`/scopes/${scopeType}/${scopeId}`、`/${scope}/${scopeId}`）に slug を送ると 400 になる（別テナントの同名スコープへ誤解決する越境を防ぐため）。
+- API 関数のスコープ ID 引数は `number` にし、呼び出し側が画面の slug を数値 ID へ解決して渡す。解決は `useScopeNumericId()`（`resolveTeamNumericId` / `resolveOrgNumericId`。同一 slug は 1 回だけ解決。数値はそのまま返す）か、ページが既に持つ数値 ID を使う。解決失敗は握りつぶさずエラー表示にする。
+- 画面のアドレス欄（`/teams/{slug}/...`）の slug は変えない。`/teams/${slug}/...` `/organizations/${slug}/...` のパスで API を呼ぶのは従来どおり可。
+- 画面遷移用のクエリでも ID でない値（slug）を `scopeId` という名で運ばない（例: `?scopeSlug=`）。
+- 静的番人 `tests/unit/guards/api-scope-id-numeric-guard.spec.ts` が、クエリ・ヘッダ・種類が変数のパスへ string 型の ID を送る箇所を検出する。BE が `String` で受けて自前で解決する API（ファイル共有・掲示板・タイムライン・ダッシュボード・ブログ）は範囲外（同 spec の `OUT_OF_SCOPE` に理由付きで列挙）。
+- 番人の限界（静的・名前と型だけで判定するため素通りするもの）: ①型検査は noLib のため Nuxt の自動 import や外部型は unresolved になり、unresolved の値は式に `slug` を含むときだけ検出する（slug と名前に出ない string は見逃す）。②クエリ文字列を返すヘルパーの戻り値に入る ID は追わない（ヘルパーへ渡すオブジェクトだけ検査）。③`Number(x)` は x が `slug` 名・`route.params` 由来のときだけ「数値化したつもりの slug（NaN）」として違反にし、それ以外は数値化済みとみなす。限界の外は `useScopeNumericId` の単体テストとレビューで担保する。
+
 ## 6. コンポーネント設計 (Component Design)
 - **SFC セクション順序**: `<script setup>` → `<template>` → `<style>` の順で記述する。`<script setup>` を先頭に置くことで、テンプレートで参照される変数・関数の定義を先に読める。
 - **Template**: HTML構造は意味論的（Semantic HTML）に記述する。

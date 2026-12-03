@@ -11,6 +11,7 @@ const props = defineProps<{
 }>()
 
 const webhookApi = useWebhookApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
 
@@ -65,7 +66,7 @@ const {
 async function loadApiKeys() {
   apiKeysLoading.value = true
   try {
-    const res = await webhookApi.getApiKeys(props.scopeType, props.scopeId)
+    const res = await webhookApi.getApiKeys(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     apiKeys.value = res.data
   } catch {
     showError('APIキーの取得に失敗しました')
