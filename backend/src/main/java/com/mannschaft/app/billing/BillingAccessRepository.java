@@ -8,7 +8,8 @@ import org.springframework.stereotype.Repository;
  * 利用者向け課金 API 専用の認可 query。
  *
  * <p>ロール権限のキャッシュや {@code role_permissions} を経由せず、毎要求で現在の
- * scope ロールと permission group の明示付与を読み取る。</p>
+ * scope ロールと permission group の明示付与を読み取る。403/404 の撃ち分けに使う在籍判定
+ * （{@link #existsScopeMember}）は正準の {@code memberships} を読む。</p>
  */
 @Repository
 @RequiredArgsConstructor
@@ -87,30 +88,58 @@ public class BillingAccessRepository {
             """;
 
     /**
-     * 当該 TEAM に何らかのロールを持つ（＝そのスコープの構成員である）か。
-     * ロール名は問わない。403（権限不足）と 404（存在秘匿）を撃ち分けるためだけに使う。
+     * 当該 TEAM の「内側」に居る（＝存在を明かしてよい）か。403（権限不足）と 404（存在秘匿）を
+     * 撃ち分けるためだけに使う（CMP-260919-1504）。
+     *
+     * <ul>
+     *   <li>所属: 正準の {@code memberships}（{@code left_at IS NULL}）。MEMBER / SUPPORTER とも在籍者。
+     *       所属ロールは V60.010 で memberships へ完全移行済みで、user_roles の MEMBER/SUPPORTER は見ない。</li>
+     *   <li>権限ロール: {@code user_roles} の ADMIN / DEPUTY_ADMIN。権限ロールの正本は user_roles であり、
+     *       memberships 行を持たない管理者を越境と誤判定しない（docs/security/01 §3.3.2 判定順 3 と同じ扱い）。</li>
+     * </ul>
+     * GUEST・SYSTEM_ADMIN の権限文字列は在籍の根拠にしない（共通の {@code ScopeConcealingAccessGate} と同じ）。
      */
-    private static final String ANY_ROLE_TEAM_SQL = """
+    private static final String SCOPE_MEMBER_TEAM_SQL = """
             SELECT COUNT(*)
-              FROM user_roles ur
-              JOIN users u ON u.id = ur.user_id
-             WHERE ur.user_id = ?
-               AND ur.team_id = ?
-               AND ur.organization_id IS NULL
+              FROM users u
+             WHERE u.id = ?
                AND u.deleted_at IS NULL
                AND u.status = 'ACTIVE'
+               AND (EXISTS (SELECT 1
+                              FROM memberships m
+                             WHERE m.user_id = u.id
+                               AND m.scope_type = 'TEAM'
+                               AND m.scope_id = ?
+                               AND m.left_at IS NULL)
+                    OR EXISTS (SELECT 1
+                                 FROM user_roles ur
+                                 JOIN roles r ON r.id = ur.role_id
+                                WHERE ur.user_id = u.id
+                                  AND ur.team_id = ?
+                                  AND ur.organization_id IS NULL
+                                  AND r.name IN ('ADMIN', 'DEPUTY_ADMIN')))
             """;
 
-    /** {@link #ANY_ROLE_TEAM_SQL} の ORG 版。 */
-    private static final String ANY_ROLE_ORG_SQL = """
+    /** {@link #SCOPE_MEMBER_TEAM_SQL} の ORG 版（memberships.scope_type は {@code ORGANIZATION}）。 */
+    private static final String SCOPE_MEMBER_ORG_SQL = """
             SELECT COUNT(*)
-              FROM user_roles ur
-              JOIN users u ON u.id = ur.user_id
-             WHERE ur.user_id = ?
-               AND ur.organization_id = ?
-               AND ur.team_id IS NULL
+              FROM users u
+             WHERE u.id = ?
                AND u.deleted_at IS NULL
                AND u.status = 'ACTIVE'
+               AND (EXISTS (SELECT 1
+                              FROM memberships m
+                             WHERE m.user_id = u.id
+                               AND m.scope_type = 'ORGANIZATION'
+                               AND m.scope_id = ?
+                               AND m.left_at IS NULL)
+                    OR EXISTS (SELECT 1
+                                 FROM user_roles ur
+                                 JOIN roles r ON r.id = ur.role_id
+                                WHERE ur.user_id = u.id
+                                  AND ur.organization_id = ?
+                                  AND ur.team_id IS NULL
+                                  AND r.name IN ('ADMIN', 'DEPUTY_ADMIN')))
             """;
 
     private static final String LOCK_TEAM_PERMISSION_GROUPS_SQL = """
@@ -166,26 +195,30 @@ public class BillingAccessRepository {
     }
 
     /**
-     * 操作者が当該 scope に何らかのロールを持つ構成員かどうか（ロール名は問わない）。
+     * 操作者が当該 scope の構成員（在籍者又は scope の管理者）かどうか。
      *
      * <p><b>用途は 403 と 404 の撃ち分けだけ</b>である（PR6a AC-51 / AC-52）。スコープの外の
      * 利用者には契約 ID の存在を悟らせない（404 で畳む）が、スコープの内側にいて権限だけが
      * 足りない利用者へ 404 を返すと「無い」と誤解させるため 403 を返す。許可判定そのものは
      * {@link #existsAdmin} / {@link #existsDeputyPermissionGroup} が行い、本メソッドは
-     * <b>許可を一切与えない</b>。
+     * <b>許可を一切与えない</b>。</p>
+     *
+     * <p>所属は正準の {@code memberships} で判定する（CMP-260919-1504。以前は user_roles だけを見ており、
+     * memberships だけで所属する本番の一般メンバーを「スコープ外」として 404 に化けさせていた）。
+     * 判定対象は {@link #SCOPE_MEMBER_TEAM_SQL} を参照。</p>
      *
      * @param userId    操作者
      * @param scopeKind scope 種別（USER は呼び出し元が本人判定するため常に false）
      * @param scopeId   scope ID
      * @return 当該 scope の構成員なら true
      */
-    public boolean existsScopeRole(Long userId, EntitlementScopeKind scopeKind, Long scopeId) {
+    public boolean existsScopeMember(Long userId, EntitlementScopeKind scopeKind, Long scopeId) {
         if (userId == null || scopeKind == null || scopeId == null) {
             return false;
         }
         return switch (scopeKind) {
-            case TEAM -> count(ANY_ROLE_TEAM_SQL, userId, scopeId) > 0;
-            case ORG -> count(ANY_ROLE_ORG_SQL, userId, scopeId) > 0;
+            case TEAM -> count(SCOPE_MEMBER_TEAM_SQL, userId, scopeId, scopeId) > 0;
+            case ORG -> count(SCOPE_MEMBER_ORG_SQL, userId, scopeId, scopeId) > 0;
             case USER -> false;
         };
     }

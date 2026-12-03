@@ -2,6 +2,8 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.visibility.RolePriority;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.entity.PermissionGroupEntity;
 import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
@@ -9,6 +11,7 @@ import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.RolePermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +24,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -61,6 +66,9 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
     @MockitoSpyBean
     private com.mannschaft.app.billing.api.BillingDurableIdempotencyService idempotencyServiceSpy;
 
+    /** 本クラスが memberships へ入れた利用者（固定 TEAM_ID の在籍数を後続 IT へ持ち越さないよう後始末する）。 */
+    private final List<Long> joinedMemberIds = new ArrayList<>();
+
     @BeforeEach
     void setUp() {
         seedUpgradableContract("authz");
@@ -69,6 +77,10 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
     @AfterEach
     void tearDown() {
         cleanupScope();
+        // 役割横断テストが assertion 失敗で途中終了しても、固定 TEAM_ID の契約（固定 pspSubscriptionRef）を
+        // 次のテストへ持ち越さない（持ち越すと uk_bc_psp_subscription 違反で無関係なテストまで連鎖失敗する）。
+        cleanupScopeOf(TEAM_ID);
+        leaveJoinedMemberships();
     }
 
     // ================================================================
@@ -249,13 +261,13 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
 
     private RoleFixture teamContractWithRole(String roleName) throws Exception {
         Long actor = insertUser("authz-role-" + roleName.toLowerCase() + "-" + SEQ.incrementAndGet());
-        // 【付随是正は見送り】MEMBER を memberships へ寄せる案は実測で却下した: BillingAccessGuard
-        // .isScopeMember（実体は BillingAccessRepository.existsScopeRole）は TEAM/ORG のスコープ内
-        // 構成員判定を user_roles のみで行っており memberships-only の所属を見ない（billing 側が
-        // F00.5 の memberships 移行に未追従）。ここを insertMembership に差し替えると、AC-123 が期待する
-        // 「scope 内・権限不足 → 403」が「scope 外扱い → 404」に化けて回帰する（実測で確認済み）。
-        // billing 側の isScopeMember を直すのは cms 汚染の根治とは無関係で本タスクの射程外。
-        grantRole(actor, roleName, TEAM_ID);
+        // 所属（MEMBER）は正準の memberships 一本、権限ロール（ADMIN/DEPUTY_ADMIN）は user_roles で表現する
+        // （CMP-260919-1504。課金の 403/404 撃ち分けが memberships を見るようになったため本番と同じ形で固定する）。
+        if ("MEMBER".equals(roleName)) {
+            joinTeamAsMember(actor, TEAM_ID);
+        } else {
+            grantRole(actor, roleName, TEAM_ID);
+        }
         // 【根治】以前はここで insertBand(TO_STRIPE_PRICE_REF) をもう一本作っていたが、
         // 戻り値の teamBand はどこからも参照されず（下の契約は fromBandId を使う）完全な死コードで、
         // かつ seedUpgradableContract（@BeforeEach）が既に同じ TO_STRIPE_PRICE_REF で toBandId を
@@ -287,6 +299,24 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
         return new RoleFixture(actor, teamContractId);
     }
 
+    private void joinTeamAsMember(Long userId, long teamId) {
+        transactionTemplate.executeWithoutResult(tx -> MembershipTestHelper.insertMembership(
+                entityManager, userId, ScopeType.TEAM, teamId, RoleKind.MEMBER));
+        joinedMemberIds.add(userId);
+    }
+
+    private void leaveJoinedMemberships() {
+        if (joinedMemberIds.isEmpty()) {
+            return;
+        }
+        transactionTemplate.executeWithoutResult(tx -> entityManager
+                .createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)")
+                .setParameter("ids", joinedMemberIds)
+                .executeUpdate());
+        joinedMemberIds.clear();
+    }
+
+    /** 権限ロール（ADMIN / DEPUTY_ADMIN）を user_roles へ付与する。所属は {@link #joinTeamAsMember}。 */
     private void grantRole(Long userId, String roleName, long teamId) {
         transactionTemplate.executeWithoutResult(tx -> {
             entityManager.persist(UserRoleEntity.builder().userId(userId).roleId(role(roleName)).teamId(teamId).build());
