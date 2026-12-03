@@ -272,22 +272,90 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
     List<TodoEntity> findOverdueForReminder(@Param("today") LocalDate today);
 
     /**
-     * 指定スケジュールの、シフト自動作成 Todo（linked_shift_slot_id IS NOT NULL）
-     * かつ未完了（OPEN または IN_PROGRESS）のものを一括取得。
-     * Phase 4-γ: ARCHIVED 遷移時の自動キャンセル用。
+     * 指定シフト表の、シフト枠連動の Todo（linked_shift_slot_id IS NOT NULL）かつ未完了（OPEN または IN_PROGRESS）の
+     * ものを一括取得。Phase 4-γ: ARCHIVED 遷移時の自動キャンセル用。
+     *
+     * <p>CMP-261202-1521: 旧実装は {@code linked_schedule_id = :scheduleId} で絞っていたが、その列は予定
+     * {@code schedules} との連携専用で、シフト表の ID は入れない（入れていたのが欠陥で、補正 migration で NULL に戻す）。
+     * 枠 {@code shift_slots.schedule_id} を JOIN して絞る。論理削除済みの枠の ToDo も取り消す対象なので、枠の
+     * {@code deleted_at} は見ない。</p>
+     *
+     * <p><b>ドメイン越境について</b>: ToDo はシフト表の ID を持たず枠 ID だけを持つため、shift ドメインの
+     * {@code shift_slots} を読み取りで JOIN する（書き込みは自ドメインの TODO だけ）。移設は別台帳課題（R4）。</p>
      *
      * @param scheduleId 対象シフトスケジュールID
      * @return シフト連携かつ未完了の TODO 一覧
      */
-    @Query("""
-            SELECT t FROM TodoEntity t
-            WHERE t.linkedScheduleId = :scheduleId
-              AND t.linkedShiftSlotId IS NOT NULL
-              AND t.status IN (com.mannschaft.app.todo.TodoStatus.OPEN,
-                               com.mannschaft.app.todo.TodoStatus.IN_PROGRESS)
-              AND t.deletedAt IS NULL
-            """)
+    @Query(value = """
+            SELECT t.* FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id
+            WHERE sl.schedule_id = :scheduleId
+              AND t.status IN ('OPEN', 'IN_PROGRESS')
+              AND t.deleted_at IS NULL
+            """, nativeQuery = true)
     List<TodoEntity> findOpenShiftLinkedTodosByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * CMP-261202-1521: 指定の枠・担当者のうち、枠連動の個人 TODO が既に在る組（slot_id, user_id）を返す。
+     * 取消済み・論理削除済みも含める（UNIQUE の対象であり、取り消した ToDo を作り直さないため）。
+     */
+    @Query("""
+            SELECT t.linkedShiftSlotId, t.scopeId FROM TodoEntity t
+            WHERE t.scopeType = com.mannschaft.app.todo.TodoScopeType.PERSONAL
+              AND t.linkedShiftSlotId IN :slotIds
+              AND t.scopeId IN :userIds
+            """)
+    List<Object[]> findExistingShiftSlotPersonalPairs(
+            @Param("slotIds") java.util.Collection<Long> slotIds,
+            @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * CMP-261202-1521: 枠が生存していて、シフト表が生存かつ ARCHIVED でないときだけ枠 ID を返し、シフト表の行を
+     * 共有ロック（{@code FOR SHARE}）する。公開と ARCHIVED の競合で OPEN の ToDo を残さないため
+     * （ARCHIVED への遷移はこの TX のコミットを待つ）。
+     *
+     * <p><b>ドメイン越境について</b>: 状態の確認だけのため shift ドメインの表を読み取りで JOIN する。</p>
+     */
+    @Query(value = """
+            SELECT sl.id FROM shift_slots sl
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+            WHERE sl.id = :slotId AND sl.deleted_at IS NULL
+              AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED'
+            FOR SHARE OF s
+            """, nativeQuery = true)
+    List<Long> lockSlotOfNonArchivedSchedule(@Param("slotId") Long slotId);
+
+    /**
+     * CMP-261202-1521: 整合バッチ用。公開済み（PUBLISHED）・生存シフト表の生存枠の担当者で、枠連動の個人 TODO が
+     * 無い（取消済み・論理削除済みも「在る」扱い）組を返す。
+     *
+     * <p>列: slot_id, user_id, slot_date, start_time, end_time, created_by（公開者。無ければ作成者）。
+     * 割当 JSON の要素は数値・文字列のどちらでも読む（{@code JSON_TABLE}。数値でない要素は除く）。</p>
+     *
+     * <p><b>ドメイン越境について</b>: 作り漏れの検出は shift の割当と ToDo のズレそのものを見る処理なので、
+     * shift ドメインの表を読み取りで JOIN する。</p>
+     *
+     * @param limit 1 回の上限（残りは次回が拾う。冪等）
+     */
+    @Query(value = """
+            SELECT sl.id, jt.user_id, sl.slot_date, sl.start_time, sl.end_time,
+                   COALESCE(s.published_by, s.created_by) AS created_by
+            FROM shift_slots sl
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+              AND s.deleted_at IS NULL AND s.status = 'PUBLISHED'
+            INNER JOIN JSON_TABLE(sl.assigned_user_ids, '$[*]'
+                COLUMNS (user_id BIGINT PATH '$' NULL ON ERROR NULL ON EMPTY)) jt
+            WHERE sl.deleted_at IS NULL
+              AND jt.user_id IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM todos t
+                WHERE t.linked_shift_slot_id = sl.id
+                  AND t.scope_type = 'PERSONAL'
+                  AND t.scope_id = jt.user_id)
+            ORDER BY sl.id, jt.user_id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Object[]> findMissingShiftSlotPersonalTodos(@Param("limit") int limit);
 
     /**
      * 指定の枠に紐づく、指定ユーザーの個人 TODO のうち未完了（OPEN / IN_PROGRESS）のものを取得する。

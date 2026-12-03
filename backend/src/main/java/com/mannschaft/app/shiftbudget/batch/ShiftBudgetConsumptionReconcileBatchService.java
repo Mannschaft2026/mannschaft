@@ -8,6 +8,7 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepositor
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAssignmentRemovalService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCancelService;
+import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -88,6 +89,7 @@ public class ShiftBudgetConsumptionReconcileBatchService {
     private final AuditLogService auditLogService;
     private final ShiftBudgetAssignmentRemovalService assignmentRemovalService;
     private final ShiftSlotTodoCancelService shiftSlotTodoCancelService;
+    private final ShiftSlotTodoCreateService shiftSlotTodoCreateService;
 
     /**
      * 毎日 AM 3:30（JST）に実行。自動アーカイブバッチ（03:00）の直後に置き、
@@ -103,7 +105,7 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
     public void runReconcile() {
         // 戻り値は void のまま（ShedLock は primitive を返すメソッドをロックできない）。件数は各メソッドのログに残す。
-        // 3 つは独立。1 つが例外で止まっても残りは走らせ、最後に失敗として batch_job_logs へ残す。
+        // 4 つは独立。1 つが例外で止まっても残りは走らせ、最後に失敗として batch_job_logs へ残す。
         int total = 0;
         RuntimeException failure = null;
         try {
@@ -123,6 +125,13 @@ public class ShiftBudgetConsumptionReconcileBatchService {
         } catch (RuntimeException e) {
             failure = failure != null ? failure : e;
             log.error("シフト予算消化 整合バッチ: 割当解除の取りこぼし（ToDo）の整合が失敗（次回実行で再試行）", e);
+        }
+        try {
+            // 取消ではなく作成（作り漏れ）なので、取消件数の合計には足さない
+            reconcileMissingShiftSlotTodos();
+        } catch (RuntimeException e) {
+            failure = failure != null ? failure : e;
+            log.error("シフト予算消化 整合バッチ: 作り漏れ（ToDo）の整合が失敗（次回実行で再試行）", e);
         }
         log.info("シフト予算消化 整合バッチ: 全体の取消件数={}", total);
         if (failure != null) {
@@ -239,5 +248,22 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             log.warn("シフト予算消化 整合バッチ: 割当を外された人の個人 ToDo を取消: 件数={}", cancelled);
         }
         return cancelled;
+    }
+
+    /**
+     * 公開済みなのに、担当者の枠連動の個人 ToDo が無い組を作る（取りこぼしの最終的な受け皿。CMP-261202-1521）。
+     *
+     * <p>公開時の作成（{@code ShiftToTaskListener}）は {@code @Async("event-pool")} + {@code AFTER_COMMIT} で、
+     * 1 組の失敗・イベントの脱落が起きうる。状態だけを見て作る。取消済み・論理削除済みの ToDo が在る組は作らない
+     * （取消を OPEN に戻さない）。上の取消側の整合とは独立（片方が失敗してももう片方は走る）。</p>
+     *
+     * @return 作成した ToDo の件数
+     */
+    public int reconcileMissingShiftSlotTodos() {
+        var result = shiftSlotTodoCreateService.createMissingForPublishedSchedules(UNASSIGNED_BATCH_SIZE);
+        if (result.created() > 0) {
+            log.warn("シフト予算消化 整合バッチ: 作り漏れの個人 ToDo を作成: 件数={}", result.created());
+        }
+        return result.created();
     }
 }

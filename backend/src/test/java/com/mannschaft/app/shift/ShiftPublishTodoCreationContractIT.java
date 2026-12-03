@@ -90,6 +90,8 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
     private ShiftBudgetConsumptionReconcileBatchService reconcileBatchService;
     @Autowired
     private ShiftSlotTodoCreateService todoCreateService;
+    @Autowired
+    private com.mannschaft.app.todo.repository.TodoRepository todoRepository;
     @PersistenceContext
     private EntityManager em;
 
@@ -206,8 +208,12 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
             assertThat(slot == x || slot == y).isTrue();
             assertThat(pairs(scheduleId)).contains(pair(slot, user));
         }
-        assertThat(rows).extracting(r -> r.get("due_time").toString())
-                .containsExactlyInAnyOrder("09:00:00", "09:00:00", "13:00:00");
+        // due_time は Entity 経由で保存される（Hibernate は LocalTime を jdbc.time_zone=UTC の壁時計で書く）ので、生 SQL では
+        // JST の 9 時間前に見える。往復で勤務開始時刻に戻ることを Entity 経由で確かめる。
+        List<Long> todoIds = rows.stream().map(r -> ((Number) r.get("id")).longValue()).toList();
+        assertThat(transactionTemplate.execute(tx -> todoRepository.findAllById(todoIds).stream()
+                .map(t -> t.getDueTime().toString()).toList()))
+                .containsExactlyInAnyOrder("09:00", "09:00", "13:00");
     }
 
     // ═════════════════════════════════════════════════════════════════════
