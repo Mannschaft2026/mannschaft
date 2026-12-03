@@ -134348,7 +134348,7 @@
           "シフト予算 締め日設定 (F08.7)"
         ],
         "summary": "締め日設定を取得（設定なしは末日・revision 0）",
-        "operationId": "get_41",
+        "operationId": "getClosingSetting",
         "parameters": [
           {
             "name": "X-Organization-Id",
@@ -146327,7 +146327,7 @@
         "tags": [
           "recall-session-controller"
         ],
-        "operationId": "get_42",
+        "operationId": "get_41",
         "parameters": [
           {
             "name": "sessionId",
@@ -146991,7 +146991,7 @@
         ],
         "summary": "自分の参加待ち招待を取得",
         "description": "招待付きで新規登録した参加待ちの招待を返す。無ければ data は null",
-        "operationId": "get_43",
+        "operationId": "get_42",
         "responses": {
           "200": {
             "description": "OK",
@@ -150651,7 +150651,7 @@
         "tags": [
           "disclosure-form-template-controller"
         ],
-        "operationId": "get_44",
+        "operationId": "get_43",
         "parameters": [
           {
             "name": "templateId",

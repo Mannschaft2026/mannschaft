@@ -39993,7 +39993,7 @@ export interface paths {
             cookie?: never;
         };
         /** 締め日設定を取得（設定なしは末日・revision 0） */
-        get: operations["get_41"];
+        get: operations["getClosingSetting"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44675,7 +44675,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_42"];
+        get: operations["get_41"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44967,7 +44967,7 @@ export interface paths {
          * 自分の参加待ち招待を取得
          * @description 招待付きで新規登録した参加待ちの招待を返す。無ければ data は null
          */
-        get: operations["get_43"];
+        get: operations["get_42"];
         put?: never;
         post?: never;
         delete?: never;
@@ -46586,7 +46586,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_44"];
+        get: operations["get_43"];
         put?: never;
         post?: never;
         delete?: never;
@@ -167655,7 +167655,7 @@ export interface operations {
             };
         };
     };
-    get_41: {
+    getClosingSetting: {
         parameters: {
             query?: never;
             header: {
@@ -174207,7 +174207,7 @@ export interface operations {
             };
         };
     };
-    get_42: {
+    get_41: {
         parameters: {
             query?: never;
             header?: never;
@@ -174607,7 +174607,7 @@ export interface operations {
             };
         };
     };
-    get_43: {
+    get_42: {
         parameters: {
             query?: never;
             header?: never;
@@ -176947,7 +176947,7 @@ export interface operations {
             };
         };
     };
-    get_44: {
+    get_43: {
         parameters: {
             query: {
                 organizationId: number;
