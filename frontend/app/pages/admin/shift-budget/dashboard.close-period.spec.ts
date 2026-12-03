@@ -476,6 +476,31 @@ describe('CMP-260909-2152 r18 P2-2 確認した境界の照合と再確認', () 
 })
 
 /**
+ * CMP-260909-2152 r19 P3: 034 を受けた後の期間の読み直しに失敗したら、古い期間のまま再送させない。
+ * 実行ボタンは無効のままにし、再読込を案内する。
+ */
+describe('CMP-260909-2152 r19 P3 034 後の期間読み直しの失敗', () => {
+  it('読み直しに失敗したら実行ボタンを無効にして再読込を案内し、再送させない', async () => {
+    executeMonthlyClose.mockRejectedValueOnce(
+      Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_034' } } }),
+    )
+    const wrapper = await openDialog()
+    listClosePeriods.mockRejectedValue(new Error('network'))
+    await executeButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(listClosePeriods).toHaveBeenCalledTimes(2)
+    const exec = executeButton(wrapper)
+    expect(exec!.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="monthly-close-reload-failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="monthly-close-confirm"]').exists()).toBe(false)
+    await exec!.trigger('click')
+    await flushPromises()
+    expect(executeMonthlyClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
  * CMP-260909-2152 Codex 検分 r18 P2-4: 手動締めは、選んだ期間より前に未締めの期間があれば、それも古い順に先に確定する。
  * 確認文でそれを明示し、取得済みの期間一覧から選んだ期間より前の終了済みの期間を古い順に列挙する（締め済みかどうかは
  * 既存 API では分からないので「このうち未締めのもの」と断る）。

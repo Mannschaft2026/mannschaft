@@ -131,6 +131,12 @@ const boundaryChangedKey = ref<string | null>(null)
 const notEndedRejectedKey = ref<string | null>(null)
 
 /**
+ * 034 を受けた後の期間の読み直しに失敗した（CMP-260909-2152 r19 P3）。古い期間のまま再送させないため、
+ * 実行ボタンを無効にして再読込を案内する。ダイアログを開き直す・組織を切り替えると解除する。
+ */
+const boundaryReloadFailed = ref(false)
+
+/**
  * 選択中の期間が未終了か（BE の ended=false、または BE が 409 SHIFT_BUDGET_032 で拒否した期間）。
  * 未終了の間は実行ボタンを無効にして理由を出し、確認文は出さない（CMP-261021-0657 AC-3）。
  */
@@ -142,7 +148,7 @@ const selectedPeriodNotEnded = computed(() => {
 
 /** 選択中の期間が終了済みのときだけ実行できる（未終了は 409 を待たずに止める） */
 const canExecuteMonthlyClose = computed(() =>
-  selectedClosePeriod.value !== null && !selectedPeriodNotEnded.value,
+  selectedClosePeriod.value !== null && !selectedPeriodNotEnded.value && !boundaryReloadFailed.value,
 )
 
 async function load() {
@@ -212,6 +218,7 @@ function resetMonthlyClose() {
   monthlyCloseForm.value = { periodKey: null }
   notEndedRejectedKey.value = null
   boundaryChangedKey.value = null
+  boundaryReloadFailed.value = false
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
   monthlyCloseExecuting.value = false
@@ -223,6 +230,7 @@ async function openMonthlyClose() {
   monthlyCloseForm.value = { periodKey: null }
   notEndedRejectedKey.value = null
   boundaryChangedKey.value = null
+  boundaryReloadFailed.value = false
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
   monthlyCloseVisible.value = true
@@ -233,7 +241,7 @@ async function openMonthlyClose() {
  * 期間一覧を取得してダイアログへ反映する。keepKey を渡すとその期間キーの選択を保ち（境界の変更後の読み直し）、
  * 無ければ終了済みの最新期間を既定にする。取得元組織とリクエスト世代が現在と一致する応答だけを反映する。
  */
-async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>, keepKey: string | null) {
+async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>, keepKey: string | null): Promise<'ok' | 'failed' | 'stale'> {
   const generation = ++closePeriodsGeneration
   const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
   const today = dayjs().tz(userTimezone.value)
@@ -243,17 +251,19 @@ async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>
       today.subtract(CLOSE_PERIOD_LOOKBACK_MONTHS, 'month').format('YYYY-MM'),
       today.add(1, 'month').format('YYYY-MM'),
     )
-    if (!isCurrent()) return
+    if (!isCurrent()) return 'stale'
     closePeriods.value = [...res.items].sort((a, b) => a.period_key.localeCompare(b.period_key))
     closePeriodsOrganizationId.value = orgId
     const kept = keepKey === null ? undefined : closePeriods.value.find(p => p.period_key === keepKey)
     // 既定は終了済みの最新期間
     const latestEnded = [...closePeriods.value].reverse().find(isEnded)
     monthlyCloseForm.value = { periodKey: kept?.period_key ?? latestEnded?.period_key ?? null }
+    return 'ok'
   }
   catch {
-    if (!isCurrent()) return
+    if (!isCurrent()) return 'stale'
     notification.error(t('shiftBudget.monthlyClose.periodLoadError'))
+    return 'failed'
   }
 }
 
@@ -325,7 +335,8 @@ async function executeMonthlyClose() {
       notification.warn(t('shiftBudget.monthlyClose.boundaryChanged'))
       if (isCurrentScope()) {
         boundaryChangedKey.value = yearMonth
-        await fetchClosePeriods(orgId, yearMonth)
+        // 読み直しに失敗したら古い期間のまま再送させない（実行を無効にして再読込を案内する）
+        boundaryReloadFailed.value = (await fetchClosePeriods(orgId, yearMonth)) === 'failed'
       }
     }
     else if (code === 'SHIFT_BUDGET_032') {
@@ -539,6 +550,14 @@ whenAdminGuardReady(ready, load)
           data-testid="monthly-close-invalid-format"
         >
           {{ t('shiftBudget.monthlyClose.invalidFormat') }}
+        </Message>
+        <Message
+          v-else-if="boundaryReloadFailed"
+          severity="error"
+          :closable="false"
+          data-testid="monthly-close-reload-failed"
+        >
+          {{ t('shiftBudget.monthlyClose.reloadFailed') }}
         </Message>
         <Message
           v-else-if="selectedClosePeriod && selectedPeriodNotEnded"

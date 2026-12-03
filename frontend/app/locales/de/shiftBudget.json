@@ -135,6 +135,7 @@
       "notEnded": "Der Abschlusszeitraum {period} ist noch nicht beendet und kann daher nicht abgeschlossen werden. Er kann ab seinem Enddatum abgeschlossen werden.",
       "invalidFormat": "Bitte den Zeitraum im Format YYYY-MM angeben (z. B. 2026-10)",
       "boundaryChanged": "Der Abrechnungszeitraum wurde nach Ihrer Bestätigung geändert, daher wurde nichts abgeschlossen. Der aktuelle Zeitraum wird jetzt angezeigt. Bitte prüfen Sie ihn und führen Sie den Abschluss erneut aus",
+      "reloadFailed": "Der Abschlusszeitraum wurde nach Ihrer Bestätigung geändert, der aktuelle Zeitraum konnte jedoch nicht geladen werden. Ein Abschluss mit dem veralteten Zeitraum ist nicht möglich. Schließen Sie den Dialog, laden Sie die Seite neu und versuchen Sie es erneut.",
       "catchUp": "Noch nicht abgeschlossene Zeiträume vor {period} werden ebenfalls zuerst abgeschlossen, beginnend mit dem ältesten (bereits abgeschlossene Zeiträume bleiben unverändert)",
       "catchUpCandidates": "Beendete Zeiträume vor {period} (im angezeigten Bereich; betroffen sind nur die noch nicht abgeschlossenen):"
     },

@@ -135,6 +135,7 @@
       "notEnded": "El período de cierre {period} aún no ha terminado, por lo que no se puede cerrar. Se puede cerrar a partir de su fecha de finalización.",
       "invalidFormat": "Indica el período en formato YYYY-MM (p. ej., 2026-10)",
       "boundaryChanged": "El período de cierre cambió después de confirmarlo, por lo que no se cerró nada. Se muestra el período más reciente. Revíselo y vuelva a ejecutar el cierre",
+      "reloadFailed": "El período de cierre cambió después de confirmarlo, pero no se pudo cargar el período más reciente. No se puede cerrar con el período desactualizado. Cierre este cuadro de diálogo, recargue la página y vuelva a intentarlo.",
       "catchUp": "Si hay períodos anteriores a {period} sin cerrar, también se confirmarán primero, del más antiguo al más reciente (los períodos ya cerrados no cambian)",
       "catchUpCandidates": "Períodos finalizados anteriores a {period} (dentro del rango mostrado; solo se incluyen los que aún no están cerrados):"
     },
