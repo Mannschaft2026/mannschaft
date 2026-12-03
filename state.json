@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "095298a2-941a-4bde-ad56-c61f8686e8d8",
+  "operation": "5e5c1c7e-0a05-4d87-806a-5b3bc0a02ea1",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1280,7 +1280,7 @@
     "wave-knowledgebase": "第1波=CMP-261023-2301、対象L2-knowledgebaseのみ。固定宣言 https://github.com/kenta-0420/mannschaft/issues/4022#issuecomment-6366747770 。登録PR https://github.com/kenta-0420/mannschaft/pull/4072 は検分指摘0、head9c21d668全CI11success/6予定skip、main2a2ecd9c45b8675076ff7777bae2469f75e20b99へ通常merge、origin/mainの登録行を読戻し。波固定はL1-F/G/pattern未充足の解除ではない。",
     "pattern-knowledgebase": "",
     "wave-landing": "CMP-261023-2301 第1波へ L2-landing を追加裁可・固定。親Issue https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7313947582 / 登録PR https://github.com/Mannschaft2026/mannschaft/pull/5060 / main 80b4354d249c59fe92b28da569f262c5cd0fcf29 の実効行・合成CI合格を確認。",
-    "pattern-landing": "",
+    "pattern-landing": "マスターの明示裁可でMARKER-01共有検出設定/Gradle依存とSNAPSHOT-01の新規3ビューmigrationを限定代理提供。L1-G0/F/G/K済み。既定Modulith検出に監査マーカー1型だけを追加する実クラス一時検証と、領域ごとの公開集計SQLビューを単一SELECTで合成する隔離MySQL実証に基づき着手。HTTP/認可/キャッシュ/REPEATABLE READ/replica routing維持。契約案 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7363568332 と https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7363692128 。供給とlandingを同一PRで統合検証。",
     "wave-line": "",
     "pattern-line": "",
     "wave-loyalty": "",
