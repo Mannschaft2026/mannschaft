@@ -82,6 +82,9 @@ public class ShiftBudgetCloseStageService {
         Map<Long, LocalDate> slotDates = slotDates(unmarked);
         List<ShiftBudgetConsumptionEntity> targets = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO;
+        // 割当の CLOSED 期間（移動先の締め済み判定用）。日付が変わった行が初めて現れたときに1回だけ一括で取り、以後はメモリ上で判定する
+        // （消化行ごとに照会しない。CMP-260909-2152 r16 P3-5）
+        List<ShiftBudgetMonthlyCloseEventRepository.PeriodRange> closedRanges = null;
         for (ShiftBudgetConsumptionEntity row : unmarked) {
             LocalDate current = slotDates.get(row.getSlotId());
             if (current == null) {
@@ -93,8 +96,10 @@ public class ShiftBudgetCloseStageService {
                     cancelMoved(allocation, row, ShiftBudgetCancelReason.SLOT_MOVED_OUT_OF_ALLOCATION, periodKey, current, true);
                     continue;
                 }
-                if (!eventRepository.findCoveringDate(allocationId, current,
-                        List.of(ShiftBudgetCloseEventState.CLOSED)).isEmpty()) {
+                if (closedRanges == null) {
+                    closedRanges = eventRepository.findClosedPeriodRanges(allocationId);
+                }
+                if (covers(closedRanges, current)) {
                     cancelMoved(allocation, row, ShiftBudgetCancelReason.SLOT_MOVED_TO_CLOSED_PERIOD, periodKey, current, false);
                     continue;
                 }
@@ -202,6 +207,16 @@ public class ShiftBudgetCloseStageService {
         log.info("F08.7 期間締め Abort: eventId={}, reason={}", closeEventId, reason);
     }
 
+    /** いずれかの期間が date を含むか。 */
+    private static boolean covers(List<ShiftBudgetMonthlyCloseEventRepository.PeriodRange> ranges, LocalDate date) {
+        for (ShiftBudgetMonthlyCloseEventRepository.PeriodRange r : ranges) {
+            if (!date.isBefore(r.getPeriodStart()) && !date.isAfter(r.getPeriodEnd())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Map<Long, LocalDate> slotDates(List<ShiftBudgetConsumptionEntity> rows) {
         List<Long> slotIds = rows.stream().map(ShiftBudgetConsumptionEntity::getSlotId).distinct().toList();
         Map<Long, LocalDate> dates = new HashMap<>();
@@ -225,7 +240,11 @@ public class ShiftBudgetCloseStageService {
         return LocalDate.parse(String.valueOf(value));
     }
 
-    /** 勤務枠の移動で取消す（キャッシュを減算し、必要なら失敗イベントを残す）。 */
+    /**
+     * 勤務枠の移動で取消す（キャッシュを減算し、必要なら失敗イベントを残す）。失敗イベントは Prepare と同じ TX で保存する。
+     * Prepare がロールバックしたら取消とともに消え、実際には取り消されていない勤務を取消済みとして通知しない。再試行でも
+     * 確定した取消1件につき1件だけ残る（CMP-260909-2152 r16 P3-4）。
+     */
     private void cancelMoved(ShiftBudgetAllocationEntity allocation, ShiftBudgetConsumptionEntity row,
                              ShiftBudgetCancelReason reason, YearMonth periodKey, LocalDate movedTo, boolean recordFailure) {
         row.cancel(reason);
@@ -241,7 +260,8 @@ public class ShiftBudgetCloseStageService {
             payload.put("slot_id", row.getSlotId());
             payload.put("user_id", row.getUserId());
             payload.put("moved_to", movedTo.toString());
-            failedEventService.recordFailure(allocation.getOrganizationId(), ShiftBudgetFailedEventType.MONTHLY_CLOSE,
+            failedEventService.recordFailureInCurrentTransaction(allocation.getOrganizationId(),
+                    ShiftBudgetFailedEventType.MONTHLY_CLOSE,
                     allocation.getId(), payload, reason.name() + ": slot=" + row.getSlotId() + ", user=" + row.getUserId());
         }
     }

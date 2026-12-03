@@ -358,11 +358,15 @@ SELECT e.allocation_id, e.target_month, e.state, e.line_count, e.planned_total, 
 - **Commit の件数・合計不一致（失敗イベント `COMMIT_MISMATCH`）**: Commit TX はロールバック済みでイベントは PREPARED・投稿判定は POSTED のまま残る（自動再試行の対象外）。
   印付き PLANNED の金額・件数を手作業で Prepare 時（`line_count`／`planned_total`）へ戻してから、手動締めを再実行して Commit をやり直す。
 - **年度 CLOSED（`POST_FY_CLOSED`）**: 判定 ABORTED・イベント ABORTED・印外れ。年度を reopen したあとの再締めが新しい試行として CLOSED に収束する（ABORTED は履歴に残る）。
-- **仕訳衝突（`JOURNAL_CONFLICT`）**: 同じ割当・同じ仕訳日の生存仕訳が既にある。日次バッチはこの割当×期間を自動で締め直さない。
-  既存仕訳を確認・解消してから**手動で**再締めする。
+- **仕訳衝突（`JOURNAL_CONFLICT`）**: 同じ割当・同じ仕訳日の生存仕訳が既にある。日次バッチはこの割当×期間の新しい締めを自動では始めない。
+  既存仕訳を確認・解消してから**手動で**再締めする。手動の再締めが Commit 前に止まって PREPARED が残った場合は、衝突の履歴があっても日次バッチ（または同じ手動締めの再実行）が再開して収束させる。
 - **締め後の取消（`CANCEL_AFTER_CLOSE`）**: 締め済みの CONFIRMED は取消さない。訂正（β）の CANCEL で対応する。
 - **勤務枠の移動（`SLOT_MOVED_OUT_OF_ALLOCATION`／取消理由 `SLOT_MOVED_TO_CLOSED_PERIOD`）**: 移動先が割当範囲外・締め済み期間の PLANNED は取消される。
   締め済み期間への移動は未計上候補（`GET /allocations/{id}/monthly-closes/{期間キー}/uncounted-shifts`）に出る。
+  割当範囲外への移動の失敗イベント `SLOT_MOVED_OUT_OF_ALLOCATION` は取消と同じ Prepare TX で保存する。Prepare がロールバックした場合は取消も失敗イベントも残らず、
+  失敗イベントがある勤務は実際に取り消されている（再試行で通知が重複しない）。
+- **旧締めの取り込みで生じた期間の抜け**: 旧締め（LEGACY_IMPORT）が割当の後ろの期間だけを CLOSED にしていた場合（例: 4〜5月の割当で5月だけ旧締め）、
+  前の期間の PLANNED は日次バッチが候補に含めて古い順に回収する（取り込み済みの最終期間だけで割当を完了扱いにしない）。
 
 ### 9.2 遅延記録（`shift_budget_record_deferrals`）の回収
 

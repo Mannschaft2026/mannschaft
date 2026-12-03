@@ -102,6 +102,23 @@ public class ShiftBudgetFailedEventService {
                                                      Long sourceId,
                                                      Map<String, Object> payload,
                                                      String errorMessage) {
+        return save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    /**
+     * 失敗イベントを呼び出し側の業務 TX の中で記録する（{@link Propagation#MANDATORY}。TX が無ければ例外）。
+     *
+     * <p>業務の変更（例: 締めの Prepare での勤務枠移動による取消）と同時に確定させたい記録に使う。業務 TX がロールバックすれば
+     * 記録も残らない（実際には起きていない変更を通知しない。CMP-260909-2152 r16 P3-4）。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordFailureInCurrentTransaction(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                                  Map<String, Object> payload, String errorMessage) {
+        save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    private ShiftBudgetFailedEventEntity save(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                              Map<String, Object> payload, String errorMessage) {
         String payloadJson;
         try {
             payloadJson = objectMapper.writeValueAsString(payload != null ? payload : Map.of());

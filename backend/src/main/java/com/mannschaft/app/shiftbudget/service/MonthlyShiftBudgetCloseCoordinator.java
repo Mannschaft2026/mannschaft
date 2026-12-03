@@ -179,6 +179,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
 
     private CloseResult process(Long organizationId, YearMonth periodKey, boolean catchUp) {
         LocalDate today = dateProvider.today();
+        boolean targetFixed = false;
         int closed = 0;
         int failed = 0;
         int consumptions = 0;
@@ -192,6 +193,14 @@ public class MonthlyShiftBudgetCloseCoordinator {
         for (int attempt = 1; attempt <= MAX_SELECTION_ATTEMPTS; attempt++) {
             Selection selection = select(organizationId, periodKey, catchUp, today);
             alreadyAtSelection = selection.alreadyClosed();
+            if (!targetFixed && !selection.byKey().isEmpty()) {
+                // 締める対象がある実行は、最初の書き込み（追いつきの前の期間を含む）より前に指定期間 M の期間行を確定する。
+                // 確定は締め日変更と直列化し（先頭行 FOR UPDATE の下で終了日を再検証）、未終了なら 409 SHIFT_BUDGET_032 で中断して
+                // M より前の期間も締めない（副作用なし。CMP-260909-2152 r16 P2-3）。対象0件の実行は期間行を作らない（AC40）。
+                // M の確定後は締め日変更が M より後のキーにしか効かないため、M 以前の境界は以後変わらない
+                ensureFixed(organizationId, periodKey, today);
+                targetFixed = true;
+            }
             boolean reselect = false;
             for (Map.Entry<YearMonth, List<ShiftBudgetAllocationEntity>> entry : selection.byKey().entrySet()) {
                 List<ShiftBudgetAllocationEntity> targets = continuing(entry.getValue(), interrupted);
@@ -257,7 +266,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
                              Function<YearMonth, Integer> closingDay) {
     }
 
-    /** 締め日履歴を読み直して対象を選ぶ。指定期間 M が未終了なら 409 SHIFT_BUDGET_032。 */
+    /** 締め日履歴を読み直して対象を選ぶ（書き込みなし）。指定期間 M が未終了なら 409 SHIFT_BUDGET_032。 */
     private Selection select(Long organizationId, YearMonth periodKey, boolean catchUp, LocalDate today) {
         ShiftBudgetClosePeriodResolver.ResolvedPeriod target = periodResolver.resolve(organizationId, periodKey);
         if (target.end().isAfter(today)) {
@@ -378,9 +387,11 @@ public class MonthlyShiftBudgetCloseCoordinator {
             YearMonth lastOfAllocation = ShiftBudgetClosePeriodCalculator.periodKeyOf(a.getPeriodEnd(), closingDay);
             YearMonth last = lastOfAllocation.isAfter(lastEnded) ? lastEnded : lastOfAllocation;
             for (YearMonth k = first; !k.isAfter(last); k = k.plusMonths(1)) {
-                if (conflicts.contains(a.getId() + ":" + k)
-                        && events.getOrDefault(a.getId(), Map.of()).get(k.toString()) != ShiftBudgetCloseEventState.CLOSED) {
-                    // 仕訳衝突の期間は自動で締め直さない。締めは先頭から途切れないので、後続の期間へも進まない（手動で解消後に再開）
+                ShiftBudgetCloseEventState state = events.getOrDefault(a.getId(), Map.of()).get(k.toString());
+                if (state == null && conflicts.contains(a.getId() + ":" + k)) {
+                    // 仕訳衝突の履歴がある期間は、新しい締めの試行を自動では始めない。締めは先頭から途切れないので、後続の期間へも
+                    // 進まない（手動で解消後に再開）。衝突の解消後に手動の再締めが作った PREPARED（Commit 前に停止した分）は、
+                    // 履歴があっても再開する（CMP-260909-2152 r16 P2-1。復旧手順 §9.1）。CLOSED は addIfOpen が除く
                     break;
                 }
                 addIfOpen(byKey, events, a, k);
