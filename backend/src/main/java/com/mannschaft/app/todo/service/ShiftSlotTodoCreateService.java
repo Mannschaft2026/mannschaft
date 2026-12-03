@@ -75,7 +75,7 @@ public class ShiftSlotTodoCreateService {
      * 生 SQL の列値は {@code hibernate.jdbc.time_zone=UTC} のため 9 時間前にずれている（終了判定に使えない）。</p>
      *
      * @param slotId      シフト枠ID（{@code linked_shift_slot_id}）
-     * @param userId      担当者のユーザーID（個人 TODO の {@code scope_id}）
+     * @param userId      担当者のユーザーID（個人の ToDo の {@code scope_id}）
      * @param slotDate    勤務日（期限日）
      * @param startTime   勤務開始時刻（期限時刻）
      * @param endTime     勤務終了時刻
