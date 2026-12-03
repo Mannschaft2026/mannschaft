@@ -18,8 +18,13 @@ const KEYS_WITH_DATE = [
   `${S}cancelScheduledEligibilityLost`,
   `${S}cancelScheduledPayerWithdrawal`,
   `${B}errorEndingAtPeriodEnd`,
-  `${B}endingAtPeriodEndBeforeCard`,
-  `${S}cancelScheduledEligibilityListedFor`,
+  `${S}cancelScheduledEligibilityLostFor`,
+] as const
+
+/** 注記に項目名 {item} を含むキー（アリシゼーション ALC-3）。 */
+const KEYS_WITH_ITEM = [
+  `${S}cancelScheduledEligibilityLost`,
+  `${S}cancelScheduledEligibilityLostFor`,
 ] as const
 
 const KEYS_PLAIN = [
@@ -58,6 +63,17 @@ describe('CMP-261203-1520 新キーの 6 言語揃い', () => {
         expect(lookup(load(lang), key) as string).toContain('{date}')
       })
     }
+  }
+
+  for (const lang of LANGS) {
+    for (const key of KEYS_WITH_ITEM) {
+      it(`${lang}: ${key} は {item} を含む`, () => {
+        expect(lookup(load(lang), key) as string).toContain('{item}')
+      })
+    }
+    it(`${lang}: cancelScheduledEligibilityLostFor は {name} を含む`, () => {
+      expect(lookup(load(lang), `${S}cancelScheduledEligibilityLostFor`) as string).toContain('{name}')
+    })
   }
 
   it('ja 以外の言語にひらがな・カタカナを置かない', () => {

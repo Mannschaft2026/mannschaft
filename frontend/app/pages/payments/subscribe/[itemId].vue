@@ -73,8 +73,6 @@ const itemLoading = ref(false)
 const itemBlocked = ref(false)
 /** 停止理由が一時失敗（5xx・通信断）で、再試行すれば進める可能性があるか。 */
 const itemRetryable = ref(false)
-/** 期末解約予約中の契約があり再加入できない（CMP-261203-1520）。契約一覧への導線を出す。 */
-const endingAtPeriodEnd = ref(false)
 
 /** ofetch 由来のエラーから HTTP ステータスを取り出す。 */
 function errorStatus(err: unknown): number | undefined {
@@ -164,25 +162,44 @@ const returnUrl = computed(() => {
 })
 
 /**
- * 期末解約予約中の契約の期末日を契約一覧（validUntil）から取り、案内文言を返す。
- * 期末日はエラー応答に構造化して載らないため。取れなければ日付なし文言にする。
+ * 受益者・項目が同じで期末解約予約中の契約を契約一覧から探す。取得失敗は null（BE の 409 が最後の砦）。
+ * 期末日はエラー応答に構造化して載らないため、ここ（一覧の validUntil）から取る。
  */
-async function endingAtPeriodEndMessage(): Promise<string> {
+async function findEndingContract(): Promise<{ validUntil: string | null } | null> {
   try {
     const res = await subscriptionApi.listMySubscriptions()
     const found = res.data.find(
       (s) =>
         s.paymentItemId === itemId.value
         && s.beneficiaryUserId === beneficiaryUserId.value
-        && s.cancelAtPeriodEnd === true
-        && !!s.validUntil,
+        && s.cancelAtPeriodEnd === true,
     )
-    const date = found ? formatDate(found.validUntil) : ''
-    if (date) return t('payment.membership.subscribe.errorEndingAtPeriodEnd', { date })
+    return found ? { validUntil: found.validUntil } : null
   } catch (listErr) {
-    console.warn('[subscribe] 期末日の取得に失敗したため日付なしで案内', listErr)
+    console.warn('[subscribe] 契約一覧の取得に失敗したため事前検知をスキップ', listErr)
+    return null
   }
-  return t('payment.membership.subscribe.errorEndingAtPeriodEndNoDate')
+}
+
+/** 期末解約予約中の案内文言（期末日が取れなければ日付なし）。 */
+function endingMessage(validUntil: string | null | undefined): string {
+  const date = formatDate(validUntil)
+  return date
+    ? t('payment.membership.subscribe.errorEndingAtPeriodEnd', { date })
+    : t('payment.membership.subscribe.errorEndingAtPeriodEndNoDate')
+}
+
+/** 期末解約予約中のため加入できない状態にし、契約一覧への導線のみ出す。 */
+function blockForEnding(message: string) {
+  clientSecret.value = null
+  pageError.value = message
+  itemBlocked.value = true
+  itemRetryable.value = false
+}
+
+async function endingAtPeriodEndMessage(): Promise<string> {
+  const found = await findEndingContract()
+  return endingMessage(found?.validUntil)
 }
 
 /**
@@ -247,6 +264,12 @@ async function startCardStep() {
   processing.value = true
   pageError.value = null
   try {
+    // カード入力・SetupIntent 作成の前に、期末解約予約中の契約を検知する（ALC-5）。
+    const ending = await findEndingContract()
+    if (ending) {
+      blockForEnding(endingMessage(ending.validUntil))
+      return
+    }
     const res = await subscriptionApi.createSetupIntent()
     const secret = res.data.clientSecret
     if (!secret) {
@@ -285,12 +308,8 @@ async function finalizeSubscription(paymentMethodId: string) {
     step.value = 'done'
   } catch (err) {
     if (isEndingAtPeriodEndError(err)) {
-      pageError.value = await endingAtPeriodEndMessage()
-      // 期末解約予約中の契約がある（CMP-261203-1520）。今は加入できないので、カード入力に戻さず導線のみ出す。
-      clientSecret.value = null
-      itemBlocked.value = true
-      itemRetryable.value = false
-      endingAtPeriodEnd.value = true
+      // 最後の砦（BE の 409）。今は加入できないので、カード入力に戻さず導線のみ出す。
+      blockForEnding(await endingAtPeriodEndMessage())
       return
     }
     pageError.value = mapSubscribeError(err)
@@ -495,7 +514,7 @@ onMounted(initialize)
         data-testid="subscribe-retry"
         @click="retryInitialize"
       />
-      <NuxtLink v-if="endingAtPeriodEnd" to="/me/payments/subscriptions" data-testid="subscribe-subscriptions-link">
+      <NuxtLink v-if="!itemRetryable" to="/me/payments/subscriptions" data-testid="subscribe-subscriptions-link">
         <Button
           :label="$t('payment.membership.subscribe.toSubscriptionsList')"
           icon="pi pi-list"

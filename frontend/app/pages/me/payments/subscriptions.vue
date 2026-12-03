@@ -60,6 +60,23 @@ function statusSeverity(
   return status ? map[status] : 'secondary'
 }
 
+/**
+ * 所属終了（ELIGIBILITY_LOST）の注記。項目名を含め、保護者が見る場合（受益者≠払い手）は受益者名も含める。
+ * 団体名はレスポンスに無い（scopeKind/scopeId のみ）ため、項目名（団体の会費項目名）で特定する。
+ */
+function eligibilityLostMessage(sub: MembershipSubscriptionListItem): string {
+  const date = formatDate(sub.validUntil) || '-'
+  const item = sub.itemName || t('payment.membership.subscription.unnamedItem')
+  if (sub.beneficiaryDisplayName && sub.beneficiaryUserId !== sub.payerUserId) {
+    return t('payment.membership.subscription.cancelScheduledEligibilityLostFor', {
+      name: sub.beneficiaryDisplayName,
+      item,
+      date,
+    })
+  }
+  return t('payment.membership.subscription.cancelScheduledEligibilityLost', { item, date })
+}
+
 /** 課金周期ラベル。 */
 function intervalLabel(sub: MembershipSubscriptionListItem): string {
   if (sub.billingInterval === 'YEARLY') return t('payment.membership.subscription.yearly')
@@ -208,7 +225,7 @@ onMounted(() => load())
 
           <!-- 次回課金日・利用期限（常時表示） -->
           <div class="mt-3 grid grid-cols-1 gap-1 text-sm text-surface-600 dark:text-surface-300 sm:grid-cols-2">
-            <div v-if="sub.nextBillingDate">
+            <div v-if="sub.nextBillingDate && !sub.cancelAtPeriodEnd">
               <i class="pi pi-calendar mr-1" aria-hidden="true" />
               {{ $t('payment.membership.subscription.nextBilling') }}:
               {{ formatDate(sub.nextBillingDate) }}
@@ -222,7 +239,7 @@ onMounted(() => load())
 
           <!-- スキップ中の案内（再開予定日） -->
           <Message
-            v-if="sub.skipUntil"
+            v-if="sub.skipUntil && !sub.cancelAtPeriodEnd"
             severity="info"
             :closable="false"
             class="mt-3"
@@ -238,7 +255,7 @@ onMounted(() => load())
             class="mt-3"
             data-testid="subscription-ending-eligibility-lost"
           >
-            {{ $t('payment.membership.subscription.cancelScheduledEligibilityLost', { date: formatDate(sub.validUntil) || '-' }) }}
+            {{ eligibilityLostMessage(sub) }}
           </Message>
           <Message
             v-else-if="sub.cancelAtPeriodEnd && sub.cancelReason === 'PAYER_WITHDRAWAL'"

@@ -561,11 +561,13 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
   })
 
   // ── CMP-261203-1520 AC8（FE）: 期末解約予約中の再加入 ──
-  it('SUB-022: subscribe 409 MEMBERSHIP_BILLING_026 → 一覧の validUntil で期末日入り文言・カード入力に戻さない', async () => {
+  it('SUB-022: （最後の砦）subscribe 409 MEMBERSHIP_BILLING_026 → 一覧の validUntil で期末日入り文言・カード入力に戻さない', async () => {
     mockSubscribe.mockRejectedValue({
       statusCode: 409,
       data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
     })
+    // 事前検知は通過（競合で直後に予約された想定）→ 409 の最後の砦で一覧から期末日を取る。
+    mockListMySubscriptions.mockResolvedValueOnce({ data: [] })
     mockListMySubscriptions.mockResolvedValue({
       data: [
         { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
@@ -591,6 +593,7 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
       statusCode: 409,
       data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
     })
+    mockListMySubscriptions.mockResolvedValueOnce({ data: [] })
     mockListMySubscriptions.mockRejectedValue({ statusCode: 500 })
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const wrapper = await mountWith()
