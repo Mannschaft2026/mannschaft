@@ -240,6 +240,7 @@ erDiagram
 | `membership_payer_withdrawal_cancellations` | `stripe_subscription_id` | 参照先テーブルを特定できない |
 | `membership_payer_withdrawal_cancellations` | `subscription_id` | 参照先テーブルを特定できない |
 | `membership_payer_withdrawal_cancellations` | `withdrawal_attempt_id` | 参照先テーブルを特定できない |
+| `membership_subscriptions` | `eligibility_cancel_intent_id` | 参照先テーブルを特定できない |
 | `membership_subscriptions` | `scope_id` | 参照先テーブルを特定できない |
 | `membership_subscriptions` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
 | `membership_subscriptions` | `stripe_price_id` | 参照先テーブルを特定できない |
@@ -466,6 +467,7 @@ erDiagram
 | `current_period_end` | `date` | YES | NULL | 現サイクル終了日（= 受益者の valid_until 同期） |
 | `cancel_at_period_end` | `tinyint(1)` | NO | `0` | 期末解約フラグ（ACTIVE 内の利用者操作・status と独立） |
 | `cancel_reason` | `varchar(32)` | YES | NULL | 期末解約の由来（USER/PAYER_WITHDRAWAL/ELIGIBILITY_LOST）。cancel_at_period_end=false のときは NULL |
+| `eligibility_cancel_intent_id` | `binary(16)` | YES | NULL | 適格喪失の期末解約を Stripe へ発行する意図（試行ごとの UUID）。発行の前に永続化し、DB 確定で NULL に戻す。Stripe 冪等キーの世代 |
 | `cancelled_at` | `datetime` | YES | NULL | CANCELLED 遷移日時 |
 | `skip_until` | `date` | YES | NULL | 今月スキップ（pause_collection resumes_at）。NULL=スキップなし（README §4.5） |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |

@@ -206401,7 +206401,12 @@
             "type": "boolean"
           },
           "cancelReason": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
           },
           "cancelledAt": {
             "type": "string",
@@ -234337,7 +234342,12 @@
             "type": "boolean"
           },
           "cancelReason": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
           },
           "currency": {
             "type": "string"

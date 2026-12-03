@@ -106,6 +106,7 @@ CREATE TABLE membership_subscriptions (
     current_period_end DATE NULL,                    -- = 受益者の valid_until 同期
     cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
     cancel_reason VARCHAR(32) NULL,                  -- 期末解約の由来 USER/PAYER_WITHDRAWAL/ELIGIBILITY_LOST。cancel_at_period_end=false のときは NULL（V278・CMP-261203-1520）
+    eligibility_cancel_intent_id BINARY(16) NULL,    -- 適格喪失の期末解約を Stripe へ発行する意図（試行ごとの UUID。発行の前に永続化し DB 確定で NULL。冪等キーの世代）（V280・CMP-261203-1520 検分指摘 S1/S2）
     cancelled_at DATETIME NULL,
     skip_until DATE NULL,                            -- 今月スキップ（pause_collection resumes_at）。NULL=スキップなし。READMEのスキップ機構（§4.5）
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -126,6 +127,7 @@ CREATE TABLE membership_subscriptions (
 - **`fee_policy_key`**: 加入時に `FeePolicyResolver(source_kind=MEMBERSHIP)` で解決した手数料パターンを焼き付け。各サイクルの invoice 固定手数料上書き（README §4.2）はこの値で算出し、料率改定は**新規加入のみに反映**（既存サブスクは固定＝遡及防止・F22.1 README §3.4.2）。
 - **`skip_until`（今月スキップ・README §4.5）**: Stripe `pause_collection[behavior=void, resumes_at]` を設定した際の再開予定日を保持。NULL=スキップなし。スキップ月は invoice が **void** されるため `invoice.paid` が発火せず `valid_until` を延ばさない（閲覧も延びない＝ペイウォール無改修で整合）。`status` に専用値は設けず（`ACTIVE` のまま `skip_until` の有無で表現）、解約 `cancel_at_period_end` と独立。再開時は `pause_collection` 解除＋`skip_until` クリア。
 - **`cancel_reason`（CMP-261203-1520・V278/V279）**: 期末解約の由来。`USER`＝払い手本人（後見保護者を含む）の明示解約（他の由来で上書きしない）、`PAYER_WITHDRAWAL`＝払い手の退会に伴う予約（退会取消で解除される）、`ELIGIBILITY_LOST`＝受益者がスコープの適格（所属・会員区分・スコープの存続）を失ったための予約（再加入は新規加入。退会取消では戻らない）。CHECK 制約 `chk_ms_cancel_reason`。V279 が既存の予約済み行を埋める（払い手退会の作業行が復旧対象なら `PAYER_WITHDRAWAL`、それ以外は `USER`）。
+- **`eligibility_cancel_intent_id`（CMP-261203-1520 検分指摘 S1/S2・V280）**: 適格喪失の期末解約を Stripe へ発行する<b>前</b>に永続化する意図（試行ごとの UUID）。Stripe 成功後に DB 確定が失敗しても意図が残るため、受益者が適格を取り戻したときに Stripe へ `cancel_at_period_end=false` を発行して揃えられる（予告なしの期末解約を防ぐ）。DB 確定（予約の反映）または適格に戻って Stripe を揃えたときに NULL へ戻す。Stripe の冪等キー（`sub-elig-cancel-{意図}`・取り消しは `sub-elig-revert-{意図}`）の世代にもなる。Stripe 失敗後の再試行は同じ意図・同じキーで再送する。追加列のみ（NULL 許容）で旧バイナリは読み書きしない。
 - **状態と skip/cancel の独立**: `status`（PENDING/ACTIVE/PAST_DUE/CANCELLED/EXPIRED）はライフサイクル、`cancel_at_period_end`/`skip_until` は ACTIVE 内の利用者操作。期末解約は期末で `CANCELLED` 遷移、スキップは ACTIVE のまま次サイクル再開（02 §4.3）。
 
 ### 2.2 `payment_requests`（協会→加盟チーム請求）
