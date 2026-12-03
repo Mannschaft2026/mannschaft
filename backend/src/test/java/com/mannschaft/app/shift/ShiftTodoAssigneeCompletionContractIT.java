@@ -13,7 +13,6 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.todo.batch.ShiftSlotTodoCompletionBatchService;
-import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService.CreateResult;
@@ -40,6 +39,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -53,6 +54,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -71,6 +75,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * CMP-261202-1548 AC-1〜AC-5 — シフト ToDo の担当者行（{@code todo_assignees}）と、勤務終了後の自動完了・既存データ補正の
  * 契約テスト（試練 / red 先行）。
+ *
+ * <p>検分の是正（中1・中3・軽微1）: シフト ToDo は期限超過通知（TODO_OVERDUE）の対象から外し、AC-4 の既存データ補正は
+ * 常駐バッチから一回きりの Flyway（V279）へ移した（検証は
+ * {@code FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest}）。自動完了は条件付き UPDATE で行う。</p>
  *
  * <h2>是正前の欠陥</h2>
  * <p>{@code ShiftSlotTodoCreateService} はシフト ToDo（PERSONAL / 本人 / {@code linked_shift_slot_id}=枠）を作るが、
@@ -132,8 +140,6 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
     private ShiftSlotTodoCreateService todoCreateService;
     @Autowired
     private TodoRepository todoRepository;
-    @Autowired
-    private TodoAssigneeRepository todoAssigneeRepository;
     @Autowired
     private PlatformTransactionManager transactionManager;
     @PersistenceContext
@@ -431,22 +437,71 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-3 自動完了の結果、TodoDueReminderBatch の期限超過の対象（findOverdueForReminder）から外れる")
-    void AC_3_自動完了で期限超過通知の対象から外れる() {
+    @DisplayName("AC-3 自動完了の結果、TodoDueReminderBatch の明日期限の事前通知（findDueTomorrowForReminder）の対象から外れる")
+    void AC_3_自動完了で期限通知の対象から外れる() {
+        // 検分 中1 の是正で、シフト ToDo は完了の前でも期限超過（TODO_OVERDUE）の対象にならない（下の
+        // 中1_期限超過通知の対象からシフトToDoを外す で固定）。ここでは残した「明日が期限」の事前通知が、
+        // 自動完了で止まることを見る。
         Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED, adminId, adminId);
         Long ended = newSlotOn(scheduleId, DAY, 3, 8, false, List.of(aId));
         Long tEnded = insertShiftTodo(ended, aId, DAY, "OPEN");
-        LocalDate nextDay = DAY.plusDays(1);
-        assertThat(overdueIds(nextDay)).as("前提: 未完了のままなら翌朝の期限超過通知の対象").contains(tEnded);
+        assertThat(dueTomorrowIds(DAY)).as("前提: 未完了のままなら前日朝の『明日が期限』通知の対象").contains(tEnded);
 
         ShiftSlotTodoCompletionBatchService batch = completionBatch(NOW);
         runUntil(() -> batch.completeEndedShiftTodos(500), () -> "COMPLETED".equals(todoStatus(tEnded)));
 
-        assertThat(overdueIds(nextDay)).as("自動完了したので期限超過通知（TODO_OVERDUE）の対象にならない")
-                .doesNotContain(tEnded);
-        List<Long> dueTomorrow = transactionTemplate.execute(tx -> todoRepository.findDueTomorrowForReminder(DAY)
-                .stream().map(t -> t.getId()).toList());
-        assertThat(dueTomorrow).doesNotContain(tEnded);
+        assertThat(dueTomorrowIds(DAY)).as("自動完了したので明日期限の通知の対象にならない").doesNotContain(tEnded);
+        assertThat(overdueIds(DAY.plusDays(1))).doesNotContain(tEnded);
+    }
+
+    @Test
+    @DisplayName("検分 中1: 日跨ぎ枠（D 22:00〜D+1 11:00、due_date=D）の OPEN シフト ToDo（担当者行あり）は、勤務中の D+1 朝に期限超過（TODO_OVERDUE）の対象にならない。通常の個人 ToDo は従来どおり対象。明日期限の事前通知は残す")
+    void 中1_期限超過通知の対象からシフトToDoを外す() {
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED, adminId, adminId);
+        Long overnight = newSlotOn(scheduleId, DAY, 22, 11, true, List.of(aId));
+        Long tShift = insertShiftTodo(overnight, aId, DAY, "OPEN");
+        insertAssignee(tShift, aId, adminId);
+        Long tShiftInProgress = insertShiftTodo(newSlotOn(scheduleId, DAY, 22, 11, true, List.of(bId)), bId, DAY,
+                "IN_PROGRESS");
+        insertAssignee(tShiftInProgress, bId, adminId);
+        Long nonShift = insertNonShiftPersonalTodo(aId, DAY);
+        insertAssignee(nonShift, aId, aId);
+        LocalDate nextDay = DAY.plusDays(1);
+
+        assertThat(overdueIds(nextDay)).as("勤務中（D+1 08 時）のシフト ToDo に期限超過を出さない（勤務終了で自動完了する設計）")
+                .doesNotContain(tShift, tShiftInProgress);
+        assertThat(overdueIds(nextDay)).as("通常の個人 ToDo は従来どおり期限超過の対象").contains(nonShift);
+        assertThat(dueTomorrowIds(DAY)).as("明日が期限の事前通知はシフト ToDo にも残す").contains(tShift, tShiftInProgress, nonShift);
+    }
+
+    @Test
+    @DisplayName("検分 軽微1: 自動完了は条件付き UPDATE。候補を読んだあとに本人が取り消した（行ロック中→コミット）ToDo を COMPLETED で上書きせず、本人の変更も失わない")
+    void 軽微1_自動完了は本人の同時操作を上書きしない() throws Exception {
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED, adminId, adminId);
+        Long ended = newSlotOn(scheduleId, DAY, 3, 8, false, List.of(aId));
+        Long t = insertShiftTodo(ended, aId, DAY, "OPEN");
+        ShiftSlotTodoCompletionBatchService batch = completionBatch(NOW);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (Connection user = jdbcTemplate.getDataSource().getConnection()) {
+            user.setAutoCommit(false);
+            try (Statement st = user.createStatement()) {
+                // 本人の操作（未コミット）。バッチの候補の読み取り（一貫性読み取り）からは OPEN に見える
+                st.executeUpdate("UPDATE todos SET status = 'CANCELLED', title = '1548 本人が変更' WHERE id = " + t);
+            }
+            Future<Integer> running = executor.submit(() -> batch.completeEndedShiftTodos(500));
+            // バッチの書き込みが本人の行ロックを待つところまで進めてから、本人の操作をコミットする
+            await().atMost(30, TimeUnit.SECONDS).until(() -> lockWaits() > 0 || running.isDone());
+            user.commit();
+            running.get(60, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(todoStatus(t)).as("本人の取消を COMPLETED で上書きしない").isEqualTo("CANCELLED");
+        assertThat(jdbcTemplate.queryForObject("SELECT title FROM todos WHERE id = ?", String.class, t))
+                .as("読んだ時点の値で他の列を書き戻さない（lost update）").isEqualTo("1548 本人が変更");
+        assertThat(completedAt(t)).isNull();
     }
 
     @Test
@@ -469,95 +524,8 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
         assertThat(run.getAnnotation(BatchEndpoint.class)).as("@BatchEndpoint（単発実行）").isNotNull();
     }
 
-    // ═════════════════════════════════════════════════════════════════════
-    // AC-4: 既存データの補正（担当者行の無いシフト ToDo）
-    // ═════════════════════════════════════════════════════════════════════
-
-    @Test
-    @DisplayName("AC-4 補正: 終了済みの OPEN / IN_PROGRESS は完了にし、担当者行（本人・assigned_by=作成者）を補う。未終了は OPEN のまま担当者行だけ補う。冪等")
-    void AC_4_補正は終了済みを完了にし担当者行を補う_冪等() {
-        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED, adminId, publisherId);
-        LocalDate prev = DAY.minusDays(1);
-        Long endedSlot = newSlotOn(scheduleId, DAY, 3, 8, false, List.of(aId, bId, cId));
-        Long liveSlot = newSlotOn(scheduleId, DAY, 11, 15, false, List.of(aId, bId));
-        Long overnightEnded = newSlotOn(scheduleId, prev, 22, 7, true, List.of(aId));
-        Long overnightLive = newSlotOn(scheduleId, prev, 22, 11, true, List.of(bId));
-        Long endedOpen = insertShiftTodo(endedSlot, aId, DAY, "OPEN");
-        Long endedInProgress = insertShiftTodo(endedSlot, bId, DAY, "IN_PROGRESS");
-        Long cancelled = insertShiftTodo(endedSlot, cId, DAY, "CANCELLED");
-        Long liveOpen = insertShiftTodo(liveSlot, aId, DAY, "OPEN");
-        Long alreadyAssigned = insertShiftTodo(liveSlot, bId, DAY, "OPEN");
-        insertAssignee(alreadyAssigned, bId, adminId);
-        Long overnightEndedTodo = insertShiftTodo(overnightEnded, aId, prev, "OPEN");
-        Long overnightLiveTodo = insertShiftTodo(overnightLive, bId, prev, "OPEN");
-        Long nonShift = insertNonShiftPersonalTodo(aId, prev);
-        assertThat(overdueIds(DAY)).as("前提: 補正前は前日期限の終了済み枠が期限超過の対象").contains(overnightEndedTodo);
-
-        ShiftSlotTodoCompletionBatchService batch = completionBatch(NOW);
-        runUntil(() -> batch.repairShiftTodosWithoutAssignee(500),
-                () -> !assigneeRows(liveOpen).isEmpty() && !assigneeRows(overnightLiveTodo).isEmpty()
-                        && !assigneeRows(endedOpen).isEmpty());
-
-        // 終了済みは完了
-        assertThat(todoStatus(endedOpen)).isEqualTo("COMPLETED");
-        assertThat(todoStatus(endedInProgress)).isEqualTo("COMPLETED");
-        assertThat(todoStatus(overnightEndedTodo)).isEqualTo("COMPLETED");
-        // 未終了（生 SQL だと終了済みに見える 11:00〜15:00、翌日 11:00 終了の日跨ぎ）は OPEN のまま
-        assertThat(todoStatus(liveOpen)).isEqualTo("OPEN");
-        assertThat(todoStatus(overnightLiveTodo)).isEqualTo("OPEN");
-        assertThat(todoStatus(cancelled)).as("取消済みは変えない").isEqualTo("CANCELLED");
-        // 担当者行は本人・assigned_by は ToDo の作成者（＝作成時の公開者）
-        assertThat(assigneeRows(endedOpen)).containsExactly(List.of(aId, publisherId));
-        assertThat(assigneeRows(endedInProgress)).containsExactly(List.of(bId, publisherId));
-        assertThat(assigneeRows(liveOpen)).containsExactly(List.of(aId, publisherId));
-        assertThat(assigneeRows(overnightEndedTodo)).containsExactly(List.of(aId, publisherId));
-        assertThat(assigneeRows(overnightLiveTodo)).containsExactly(List.of(bId, publisherId));
-        assertThat(assigneeRows(alreadyAssigned)).as("既にある担当者行は増やさず変えない")
-                .containsExactly(List.of(bId, adminId));
-        // シフト以外の個人 ToDo は対象外
-        assertThat(assigneeRows(nonShift)).as("シフト ToDo 以外には補わない").isEmpty();
-        assertThat(todoStatus(nonShift)).isEqualTo("OPEN");
-        // 補正直後に期限超過通知が一斉に出ない（終了済みは完了済み）
-        assertThat(overdueIds(DAY)).doesNotContain(endedOpen, endedInProgress, overnightEndedTodo);
-
-        // 冪等: もう一度流しても状態・担当者行は変わらない
-        List<Long> ours = List.of(endedOpen, endedInProgress, cancelled, liveOpen, alreadyAssigned,
-                overnightEndedTodo, overnightLiveTodo, nonShift);
-        List<String> before = snapshot(ours);
-        batch.repairShiftTodosWithoutAssignee(500);
-        batch.repairShiftTodosWithoutAssignee(500);
-        assertThat(snapshot(ours)).isEqualTo(before);
-    }
-
-    @Test
-    @DisplayName("AC-4 補正の順序: 担当者行を補えなかった ToDo も、終了済みなら完了にはなっている（完了が先）。他の ToDo へ波及せず、原因が除かれれば次回補う")
-    void AC_4_補正は完了が先_担当者行の失敗は波及しない() {
-        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED, adminId, adminId);
-        Long endedSlot = newSlotOn(scheduleId, DAY, 3, 8, false, List.of(aId, bId));
-        Long liveSlot = newSlotOn(scheduleId, DAY, 11, 15, false, List.of(aId));
-        Long endedA = insertShiftTodo(endedSlot, aId, DAY, "OPEN");
-        Long endedB = insertShiftTodo(endedSlot, bId, DAY, "OPEN");
-        Long liveA = insertShiftTodo(liveSlot, aId, DAY, "OPEN");
-        createAssigneeFailTriggerForTodo(endedA);
-
-        ShiftSlotTodoCompletionBatchService batch = completionBatch(NOW);
-        runUntil(() -> batch.repairShiftTodosWithoutAssignee(500),
-                () -> !assigneeRows(liveA).isEmpty() && !assigneeRows(endedB).isEmpty());
-
-        assertThat(todoStatus(endedA)).as("担当者行は補えなくても、終了済みなので完了にはなっている").isEqualTo("COMPLETED");
-        assertThat(assigneeRows(endedA)).isEmpty();
-        assertThat(todoStatus(endedB)).isEqualTo("COMPLETED");
-        assertThat(assigneeRows(endedB)).containsExactly(List.of(bId, adminId));
-        assertThat(todoStatus(liveA)).isEqualTo("OPEN");
-        assertThat(assigneeRows(liveA)).containsExactly(List.of(aId, adminId));
-        LocalDateTime completedAtBefore = completedAt(endedA);
-
-        dropFailTrigger();
-        runUntil(() -> batch.repairShiftTodosWithoutAssignee(500), () -> !assigneeRows(endedA).isEmpty());
-        assertThat(assigneeRows(endedA)).containsExactly(List.of(aId, adminId));
-        assertThat(todoStatus(endedA)).isEqualTo("COMPLETED");
-        assertThat(completedAt(endedA)).as("完了日時は再補正で変えない").isEqualTo(completedAtBefore);
-    }
+    // AC-4（既存データの補正）は検分 中3 の是正で常駐バッチから一回きりの Flyway（V279）へ移した。
+    // 検証は FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest（順序・冪等性・失敗時に担当者行を足さないことを含む）。
 
     // ═════════════════════════════════════════════════════════════════════
     // AC-5: マイカレンダー（GET /api/v1/todos/my/calendar）
@@ -604,7 +572,7 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
 
     /** 現在時刻（JST）を固定した自動完了・補正バッチ。Bean の差し替え（構成キー）を増やさず、同じ依存で組み立てる。 */
     private ShiftSlotTodoCompletionBatchService completionBatch(LocalDateTime nowJst) {
-        return new ShiftSlotTodoCompletionBatchService(todoRepository, todoAssigneeRepository, transactionManager,
+        return new ShiftSlotTodoCompletionBatchService(todoRepository, transactionManager,
                 Clock.fixed(nowJst.atZone(JST).toInstant(), ZoneOffset.UTC));
     }
 
@@ -708,14 +676,16 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
                 .map(t -> t.getId()).toList());
     }
 
-    /** ToDo の状態と担当者行の写し（冪等性の比較用）。 */
-    private List<String> snapshot(List<Long> todoIds) {
-        List<String> result = new ArrayList<>();
-        for (Long id : todoIds) {
-            result.add(id + ":" + todoStatus(id) + ":" + completedAt(id) + ":" + jdbcTemplate.queryForList(
-                    "SELECT id, user_id, assigned_by FROM todo_assignees WHERE todo_id = ? ORDER BY id", id));
-        }
-        return result;
+    private List<Long> dueTomorrowIds(LocalDate dueDate) {
+        return transactionTemplate.execute(tx -> todoRepository.findDueTomorrowForReminder(dueDate).stream()
+                .map(t -> t.getId()).toList());
+    }
+
+    /** 行ロック待ちの TX の数（軽微1 の同時操作の再現で、バッチが本人の行ロックを待っていることを確かめる）。 */
+    private int lockWaits() {
+        Integer n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'", Integer.class);
+        return n == null ? 0 : n;
     }
 
     private Long insertShiftTodo(Long slotId, Long userId, LocalDate dueDate, String status) {
@@ -752,11 +722,6 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
     /** 指定ユーザーの担当者行の INSERT を実際に失敗させる（モックでなく DB で再現する）。 */
     private void createAssigneeFailTriggerForUser(Long userId) {
         createAssigneeFailTrigger("NEW.user_id = " + userId);
-    }
-
-    /** 指定 ToDo の担当者行の INSERT を実際に失敗させる。 */
-    private void createAssigneeFailTriggerForTodo(Long todoId) {
-        createAssigneeFailTrigger("NEW.todo_id = " + todoId);
     }
 
     private void createAssigneeFailTrigger(String condition) {
