@@ -28,6 +28,33 @@ public interface ConfirmableNotificationRecipientRepository
     Optional<ConfirmableNotificationRecipientEntity> findByConfirmToken(String confirmToken);
 
     /**
+     * 確認トークンの宛先を、ロック前の認可用に「スカラー投影」だけで引く（CMP-261124-0159）。
+     *
+     * <p>親の通知エンティティも受信者エンティティも永続化コンテキストへ載せない。ロック前に載せると、
+     * その後 {@code findByIdForUpdate} が行をロックしても読み込み済みのエンティティは更新されず、
+     * 古い未確認件数で減算したり取消済みを確認済みにしたりする（親行のロック規約）。</p>
+     *
+     * @param confirmToken 確認トークン
+     * @return 宛先の ID・スコープ（存在しなければ empty）
+     */
+    @Query("SELECT r.confirmableNotification.id AS notificationId, r.user.id AS recipientUserId, "
+            + "n.scopeType AS scopeType, n.scopeId AS scopeId "
+            + "FROM ConfirmableNotificationRecipientEntity r JOIN r.confirmableNotification n "
+            + "WHERE r.confirmToken = :confirmToken")
+    Optional<ConfirmTokenGateView> findGateViewByConfirmToken(@Param("confirmToken") String confirmToken);
+
+    /** {@link #findGateViewByConfirmToken} の投影（ID とスコープのみ）。 */
+    interface ConfirmTokenGateView {
+        Long getNotificationId();
+
+        Long getRecipientUserId();
+
+        com.mannschaft.app.membership.ScopeType getScopeType();
+
+        Long getScopeId();
+    }
+
+    /**
      * 通知IDで受信者一覧を取得する（通知詳細・確認率計算用）。
      *
      * @param notificationId 確認通知ID

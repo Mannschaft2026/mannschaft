@@ -184,6 +184,24 @@ class SignageMembersOnlyTeamCeilingIT extends AbstractMySqlIntegrationTest {
         assertThat(perform(get("/signage/{token}", token), viewer).status()).isEqualTo(200);
     }
 
+    @Test
+    @DisplayName("非公開チームの論理削除済み画面に失効漏れのトークンが残っていても、表示 API は無効トークンと同一応答（SIGNAGE_002）")
+    void 削除済み画面のトークンも無効と同一応答() throws Exception {
+        Long viewer = fixture.user(Actor.OUTSIDER);
+        setVisibility("PUBLIC");
+        String token = issueToken("期限なし", null);
+        setVisibility("MEMBERS_AND_ABOVE");
+        // 画面を論理削除する（トークンは失効漏れで有効のまま）
+        em.createNativeQuery("UPDATE signage_screens SET deleted_at = NOW() WHERE id = :id")
+                .setParameter("id", screenId).executeUpdate();
+        em.flush();
+        em.clear();
+
+        Resp absent = perform(get("/signage/{token}", UUID.randomUUID().toString()), viewer);
+        Resp actual = perform(get("/signage/{token}", token), viewer);
+        assertThat(actual.sameAs(absent)).as("actual=%s absent=%s", actual, absent).isTrue();
+    }
+
     // ─── 一括無効化 ───────────────────────────────────────
 
     @Test

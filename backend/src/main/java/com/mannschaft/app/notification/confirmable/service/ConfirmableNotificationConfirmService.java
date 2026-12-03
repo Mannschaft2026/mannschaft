@@ -117,18 +117,19 @@ public class ConfirmableNotificationConfirmService {
     @Transactional
     public void confirmByToken(String confirmToken) {
         // 手順1: トークンから notification_id を引く（不変列のみ）。
-        ConfirmableNotificationRecipientEntity unlockedRecipient =
-                recipientRepository.findByConfirmToken(confirmToken)
+        // ロック前はスカラー投影だけを読み、親・受信者のエンティティは永続化コンテキストへ載せない
+        // （載せると findByIdForUpdate が古い状態を返し、古い未確認件数での減算や取消済みの確認を許す）。
+        ConfirmableNotificationRecipientRepository.ConfirmTokenGateView gate =
+                recipientRepository.findGateViewByConfirmToken(confirmToken)
                         .orElseThrow(() -> new BusinessException(ConfirmableNotificationErrorCode.INVALID_TOKEN));
-        Long notificationId = unlockedRecipient.getConfirmableNotification().getId();
+        Long notificationId = gate.getNotificationId();
 
         // CMP-261124-0159: 送り元が非公開チームで、トークンの宛先がそのチームで MEMBER 未満（外されたサポーター等）なら
         // 不在トークンと同一応答にする（MEMBER 以上の宛先は従来どおり。F00 §20.5.3）。ロック取得前に判定する。
-        ConfirmableNotificationEntity unlockedNotification = unlockedRecipient.getConfirmableNotification();
-        if (unlockedNotification.getScopeType() == com.mannschaft.app.membership.ScopeType.TEAM
-                && unlockedRecipient.getRecipientUserId() != null
-                && scopeContentAccessGate.isBeyondTeamContentCap(unlockedRecipient.getRecipientUserId(),
-                        unlockedNotification.getScopeId(), unlockedNotification.getScopeType().name())) {
+        if (gate.getScopeType() == com.mannschaft.app.membership.ScopeType.TEAM
+                && gate.getRecipientUserId() != null
+                && scopeContentAccessGate.isBeyondTeamContentCap(gate.getRecipientUserId(),
+                        gate.getScopeId(), gate.getScopeType().name())) {
             throw new BusinessException(ConfirmableNotificationErrorCode.INVALID_TOKEN);
         }
 

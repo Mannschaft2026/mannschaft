@@ -255,11 +255,11 @@ R-public-6	HTTP	GET /api/v1/public/billing/plans	com.mannschaft.app.billing.api.
 R-public-7	HTTP	GET /api/v1/public/organizations/{slug}/faqs	com.mannschaft.app.faq.controller.PublicFaqController#getOrganizationFaqs	未分類	PR-P		未移行
 R-public-8	HTTP	GET /api/v1/public/teams/{teamId}/faqs	com.mannschaft.app.faq.controller.PublicFaqController#getTeamFaqs	未分類	PR-P		未移行
 R-public-9	HTTP	GET /api/v1/public/stats	com.mannschaft.app.landing.controller.PublicStatsController#getPublicStats	未分類	PR-P		未移行
-R-public-10	HTTP	GET /api/v1/public/market/categories	com.mannschaft.app.market.controller.MarketController#getCategories	未分類	PR-P		未移行
-R-public-11	HTTP	GET /api/v1/public/market/listings/{id}	com.mannschaft.app.market.controller.MarketController#getListing	未分類	PR-P		未移行
-R-public-12	HTTP	GET /api/v1/public/market/regions	com.mannschaft.app.market.controller.MarketController#getRegions	未分類	PR-P		未移行
-R-public-13	HTTP	GET /api/v1/public/market/summary	com.mannschaft.app.market.controller.MarketController#getSummary	未分類	PR-P		未移行
-R-public-14	HTTP	GET /api/v1/public/market/listings	com.mannschaft.app.market.controller.MarketController#listListings	未分類	PR-P		未移行
+R-public-10	HTTP	GET /api/v1/public/market/categories	com.mannschaft.app.market.controller.MarketController#getCategories	対象外	PR-P	MarketMembersOnlyTeamCeilingIT#summaryとregions	移行済み
+R-public-11	HTTP	GET /api/v1/public/market/listings/{id}	com.mannschaft.app.market.controller.MarketController#getListing	対象外	PR-P	MarketMembersOnlyTeamCeilingIT#詳細は不在と同一応答	移行済み
+R-public-12	HTTP	GET /api/v1/public/market/regions	com.mannschaft.app.market.controller.MarketController#getRegions	対象外	PR-P	MarketMembersOnlyTeamCeilingIT#summaryとregions	移行済み
+R-public-13	HTTP	GET /api/v1/public/market/summary	com.mannschaft.app.market.controller.MarketController#getSummary	対象外	PR-P	MarketMembersOnlyTeamCeilingIT#summaryとregions	移行済み
+R-public-14	HTTP	GET /api/v1/public/market/listings	com.mannschaft.app.market.controller.MarketController#listListings	対象外	PR-P	MarketMembersOnlyTeamCeilingIT#一覧とtotal	移行済み
 R-public-15	HTTP	GET /api/v1/public/organizations/search	com.mannschaft.app.publicview.controller.PublicDiscoverController#searchOrganizations	未分類	PR-P		未移行
 R-public-16	HTTP	GET /api/v1/public/teams/search	com.mannschaft.app.publicview.controller.PublicDiscoverController#searchTeams	未分類	PR-P		未移行
 R-public-17	HTTP	GET /api/v1/public/organizations/{slug}/events	com.mannschaft.app.publicview.controller.PublicEventController#listOrganizationEvents	未分類	PR-P		未移行
@@ -267,16 +267,16 @@ R-public-18	HTTP	GET /api/v1/public/teams/{teamId}/events	com.mannschaft.app.pub
 R-public-19	HTTP	GET /api/v1/public/organizations/{slug}	com.mannschaft.app.publicview.controller.PublicOrganizationController#getPublicOrganization	未分類	PR-P		未移行
 R-public-20	HTTP	GET /api/v1/public/organizations/{slug}/posts/{postId}	com.mannschaft.app.publicview.controller.PublicOrganizationPostController#getPublicPostDetail	未分類	PR-P		未移行
 R-public-21	HTTP	GET /api/v1/public/organizations/{slug}/posts	com.mannschaft.app.publicview.controller.PublicOrganizationPostController#listPublicPosts	未分類	PR-P		未移行
-R-public-22	HTTP	GET /api/v1/public/blog-posts/{postId}/comments	com.mannschaft.app.publicview.controller.PublicPostCommentController#getComments	未分類	PR-P		未移行
+R-public-22	HTTP	GET /api/v1/public/blog-posts/{postId}/comments	com.mannschaft.app.publicview.controller.PublicPostCommentController#getComments	対象外	PR-P	PublicRoutesMembersOnlyTeamIT#公開記事コメント	移行済み
 R-public-23	HTTP	GET /api/v1/public/organizations/slug-resolve	com.mannschaft.app.publicview.controller.PublicSlugResolveController#resolveOrganizationSlug	未分類	PR-P		未移行
 R-public-24	HTTP	GET /api/v1/public/teams/slug-resolve	com.mannschaft.app.publicview.controller.PublicSlugResolveController#resolveTeamSlug	未分類	PR-P		未移行
 R-public-25	HTTP	GET /api/v1/public/teams/{teamId}/posts/{postId}	com.mannschaft.app.publicview.controller.PublicTeamPostController#getPublicPostDetail	未分類	PR-P		未移行
 R-public-26	HTTP	GET /api/v1/public/teams/{teamId}/posts	com.mannschaft.app.publicview.controller.PublicTeamPostController#listPublicPosts	未分類	PR-P		未移行
 R-public-27	HTTP	GET /api/v1/public/organizations/{slug}/timeline-posts	com.mannschaft.app.publicview.controller.PublicTimelinePostController#listOrganizationTimelinePosts	未分類	PR-P		未移行
 R-public-28	HTTP	GET /api/v1/public/teams/{teamId}/timeline-posts	com.mannschaft.app.publicview.controller.PublicTimelinePostController#listTeamTimelinePosts	未分類	PR-P		未移行
-R-public-29	HTTP	GET /api/v1/public/users/{userId}/posts	com.mannschaft.app.publicview.controller.PublicUserProfileController#getPosts	未分類	PR-P		未移行
+R-public-29	HTTP	GET /api/v1/public/users/{userId}/posts	com.mannschaft.app.publicview.controller.PublicUserProfileController#getPosts	対象外	PR-P	PublicRoutesMembersOnlyTeamIT#ユーザーの公開投稿一覧	移行済み
 R-public-30	HTTP	GET /api/v1/public/users/{userId}	com.mannschaft.app.publicview.controller.PublicUserProfileController#getProfile	未分類	PR-P		未移行
-R-public-31	HTTP	GET /signage/{token}	com.mannschaft.app.signage.controller.SignageDisplayController#getDisplayConfig	未分類	PR-P		未移行
+R-public-31	HTTP	GET /signage/{token}	com.mannschaft.app.signage.controller.SignageDisplayController#getDisplayConfig	対象外	PR-P	SignageMembersOnlyTeamCeilingIT#非公開チームのトークンは表示で無効と同一応答	移行済み
 R-public-32	HTTP	GET /api/v1/public/teams/{slug}	com.mannschaft.app.team.controller.PublicTeamController#getPublicTeam	未分類	PR-P		未移行
 R-public-33	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments/{tId}/bracket	com.mannschaft.app.tournament.controller.PublicTournamentController#getPublicBracket	未分類	PR-P		未移行
 R-public-34	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matrix	com.mannschaft.app.tournament.controller.PublicTournamentController#getPublicMatrix	未分類	PR-P		未移行

@@ -547,6 +547,74 @@ class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlInteg
     }
 
     // =====================================================================
+    // CMP-261124-0159 P1: confirmByToken はロック前に親エンティティを読み込まない
+    // =====================================================================
+
+    @Test
+    @DisplayName("confirmByToken（真の競合・2スレッド実測）: 親のロック待ちの間に取消がコミットされたら、"
+            + "取消済みの通知を確認済みにせず、未確認件数も減らさない（ロック前に親を永続化コンテキストへ載せない）")
+    void confirmByTokenRacesWithCancelAndMustNotConfirmCancelled() throws Exception {
+        emailPrefix = EMAIL_PREFIX_BASE + "-tok-" + UUID.randomUUID();
+        List<Long> userIds = ConfirmableFanoutFixture.insertUsers(transactionManager, em, 1, emailPrefix);
+        notificationId = createNotification(ConfirmableNotificationStatus.ACTIVE,
+                ConfirmableNotificationDeliveryStatus.DELIVERED, 1, 1);
+        seedRecipients(userIds);
+        String token = recipientRepository.findByConfirmableNotificationId(notificationId).get(0).getConfirmToken();
+
+        TransactionTemplate cancelTx = new TransactionTemplate(transactionManager);
+        CountDownLatch cancelHasLock = new CountDownLatch(1);
+        CountDownLatch cancelMayCommit = new CountDownLatch(1);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> futureCancel = executor.submit(() -> cancelTx.executeWithoutResult(status -> {
+                ConfirmableNotificationEntity locked =
+                        notificationRepository.findByIdForUpdate(notificationId).orElseThrow();
+                cancelHasLock.countDown();
+                try {
+                    if (!cancelMayCommit.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("取消へのコミット許可が時間内に来なかった");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                locked.cancel(userRepository.getReferenceById(userIds.get(0)));
+                notificationRepository.save(locked);
+            }));
+            assertThat(cancelHasLock.await(10, TimeUnit.SECONDS)).as("取消スレッドが親ロックを取得した").isTrue();
+
+            Future<Void> futureConfirm = executor.submit(() -> {
+                confirmService.confirmByToken(token);
+                return null;
+            });
+            await("confirmByToken は取消が親ロックを保持している間は完了しないはず")
+                    .pollDelay(Duration.ofMillis(150))
+                    .pollInterval(Duration.ofMillis(150))
+                    .during(Duration.ofMillis(700))
+                    .atMost(Duration.ofMillis(1500))
+                    .until(() -> !futureConfirm.isDone());
+
+            cancelMayCommit.countDown();
+            futureCancel.get(10, TimeUnit.SECONDS);
+
+            assertThatThrownBy(() -> futureConfirm.get(10, TimeUnit.SECONDS))
+                    .as("取消コミット後の確認は ALREADY_CANCELLED（古い ACTIVE を読んで確認済みにしない）")
+                    .hasRootCauseInstanceOf(com.mannschaft.app.common.BusinessException.class)
+                    .rootCause()
+                    .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo(com.mannschaft.app.notification.confirmable.error.ConfirmableNotificationErrorCode
+                            .ALREADY_CANCELLED.getCode());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        ConfirmableNotificationEntity after = notificationRepository.findById(notificationId).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(ConfirmableNotificationStatus.CANCELLED);
+        assertThat(after.getUnconfirmedCount()).as("未確認件数は減らさない").isEqualTo(1);
+    }
+
+    // =====================================================================
     // ヘルパー
     // =====================================================================
 

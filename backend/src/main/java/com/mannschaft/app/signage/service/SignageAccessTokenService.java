@@ -196,7 +196,7 @@ public class SignageAccessTokenService {
         // CMP-261124-0159: 利用時にも画面の所属チームの公開範囲を確かめる（多層防御・F00 §20.5.3）。
         // 非公開化・是正 migration の取りこぼしで有効のまま残ったトークンでも、無効トークンと同一の SIGNAGE_002 にし、
         // 画面情報・スロット・緊急メッセージを返さない（拒否理由から公開範囲の段を推測させない）。
-        boolean cappedScreen = screenRepository.findByIdAndDeletedAtIsNull(entity.getScreenId())
+        boolean cappedScreen = screenRepository.findScopeIncludingDeletedById(entity.getScreenId())
                 .map(this::isMembersOnlyTeamScreen)
                 .orElse(false);
         if (cappedScreen) {
@@ -245,8 +245,16 @@ public class SignageAccessTokenService {
      * @param actor    操作者ユーザーID
      */
     private boolean isMembersOnlyTeamScreen(SignageScreenEntity screen) {
-        return SCOPE_TEAM.equals(screen.getScopeType())
-                && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(screen.getScopeId())).contains(screen.getScopeId());
+        return isMembersOnlyTeamScope(screen.getScopeType(), screen.getScopeId());
+    }
+
+    private boolean isMembersOnlyTeamScreen(SignageScreenRepository.ScreenScopeView screen) {
+        return isMembersOnlyTeamScope(screen.getScopeType(), screen.getScopeId());
+    }
+
+    private boolean isMembersOnlyTeamScope(String scopeType, Long scopeId) {
+        return SCOPE_TEAM.equals(scopeType)
+                && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId);
     }
 
     private void checkScreenAdmin(Long screenId, Long actor) {
