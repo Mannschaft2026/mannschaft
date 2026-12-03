@@ -3,7 +3,6 @@ package com.mannschaft.app.supporter.service;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
@@ -80,17 +79,9 @@ class SupporterServiceTest {
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
-    /** ロック順の検証用（users 行のロック。F01.2 03「ロック順の規則」）。フィールド注入。 */
-    @Mock private UserRowLockService userRowLockService;
-
     @InjectMocks
     private SupporterService service;
 
-    /** コンストラクタ注入の @InjectMocks はフィールド注入を行わないので、フィールド注入の依存はここで差し込む。 */
-    @org.junit.jupiter.api.BeforeEach
-    void injectFieldDependencies() {
-        ReflectionTestUtils.setField(service, "userRowLockService", userRowLockService);
-    }
 
     // ============================================================
     // follow()
@@ -291,7 +282,7 @@ class SupporterServiceTest {
         @DisplayName("AC-0159-42: 非公開チームでは申請行に触れる前に 403 TEAM_073（申請は PENDING のまま・入会しない）")
         void 非公開チームは承認しない() {
             org.mockito.BDDMockito.willThrow(new BusinessException(com.mannschaft.app.team.TeamErrorCode.TEAM_073))
-                    .given(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(20L);
+                    .given(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L);
 
             assertThatThrownBy(() -> service.approve(1L, "TEAM", 20L))
                     .isInstanceOf(BusinessException.class)
@@ -308,9 +299,8 @@ class SupporterServiceTest {
 
             service.approve(1L, "TEAM", 20L);
 
-            org.mockito.InOrder order = org.mockito.Mockito.inOrder(userRowLockService, membersOnlyTeamEntryGuard, membershipService);
-            order.verify(userRowLockService).lock(10L);
-            order.verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(20L);
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
+            order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 10L);
             order.verify(membershipService).join(any(MembershipCreateRequest.class));
         }
 
@@ -353,7 +343,7 @@ class SupporterServiceTest {
 
             service.bulkApprove(req, "TEAM", 20L);
 
-            verify(membersOnlyTeamEntryGuard, org.mockito.Mockito.times(1)).assertSupporterEntryAllowed(20L);
+            verify(membersOnlyTeamEntryGuard, org.mockito.Mockito.times(1)).lockUsersThenAssertSupporterEntryAllowed(20L, 10L, 11L);
             ArgumentCaptor<MembershipCreateRequest> captor =
                     ArgumentCaptor.forClass(MembershipCreateRequest.class);
             verify(membershipService, org.mockito.Mockito.times(2)).join(captor.capture());
@@ -369,7 +359,7 @@ class SupporterServiceTest {
     class LockOrderTest {
 
         @Test
-        @DisplayName("bulkApprove(): 対象ユーザー全員を lockAll で先にロック（ID 昇順・重複排除は UserRowLockService.lockAll 側）してからチーム行の関所、その後に join")
+        @DisplayName("bulkApprove(): 対象ユーザー全員の users 行を関所に渡す（関所が ID 昇順でロックしてからチーム行を取る）、その後に join")
         void 一括承認は全ユーザーをロックしてからチーム行() {
             SupporterApplicationEntity app1 = pendingApp(11L, "TEAM", 20L);
             SupporterApplicationEntity app2 = pendingApp(10L, "TEAM", 20L);
@@ -384,9 +374,8 @@ class SupporterServiceTest {
 
             service.bulkApprove(req, "TEAM", 20L);
 
-            org.mockito.InOrder order = org.mockito.Mockito.inOrder(userRowLockService, membersOnlyTeamEntryGuard, membershipService);
-            order.verify(userRowLockService).lockAll(11L, 10L);
-            order.verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(20L);
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
+            order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 11L, 10L);
             order.verify(membershipService, org.mockito.Mockito.times(2)).join(any(MembershipCreateRequest.class));
         }
 
@@ -399,9 +388,8 @@ class SupporterServiceTest {
 
             service.follow(10L, "TEAM", 20L);
 
-            org.mockito.InOrder order = org.mockito.Mockito.inOrder(userRowLockService, membersOnlyTeamEntryGuard, membershipService);
-            order.verify(userRowLockService).lock(10L);
-            order.verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(20L);
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
+            order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 10L);
             order.verify(membershipService).join(any(MembershipCreateRequest.class));
         }
     }

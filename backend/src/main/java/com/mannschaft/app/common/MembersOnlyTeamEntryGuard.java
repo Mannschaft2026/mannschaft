@@ -78,6 +78,32 @@ public class MembersOnlyTeamEntryGuard {
         }
     }
 
+    /**
+     * 対象ユーザーの users 行を ID 昇順で {@code FOR UPDATE} ロックしてから、チーム行を {@code FOR SHARE} で読み、
+     * 非公開チームなら 403 {@code TEAM_073} を投げる（ロック順 users → teams）。
+     *
+     * <p>{@code MembershipGrantService#grantRole} は users 行を先にロックしてからチーム行を読む。承認側が
+     * チーム行の共有ロックを持ったまま users 行を待つと、アーカイブ（teams 排他）を挟んで循環するため、承認側も
+     * 同じ順にそろえる。退会済み（論理削除）の行も含めて同じ SQL でロックする（不在の判定は各経路の既存処理に任せる）。&lt;/p&gt;
+     *
+     * @param teamId  チーム ID
+     * @param userIds 入会させる対象ユーザー ID（null・重複は無視。空ならユーザー行はロックしない）
+     * @throws BusinessException 非公開チームのとき（TEAM_073）
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUsersThenAssertSupporterEntryAllowed(Long teamId, Long... userIds) {
+        List<Long> sorted = userIds == null ? List.of()
+                : java.util.Arrays.stream(userIds).filter(java.util.Objects::nonNull).distinct().sorted().toList();
+        if (!sorted.isEmpty()) {
+            entityManager.createNativeQuery("SELECT id FROM users WHERE id IN (:ids) ORDER BY id FOR UPDATE")
+                    .setParameter("ids", sorted)
+                    .unwrap(NativeQuery.class)
+                    .addSynchronizedQuerySpace("users")
+                    .getResultList();
+        }
+        assertSupporterEntryAllowed(teamId);
+    }
+
     /** 非公開チームへのサポーター・ゲストの追加の拒否（403 {@code TEAM_073}）。 */
     public static BusinessException rejection() {
         return new BusinessException(TeamErrorCode.TEAM_073);
