@@ -106,7 +106,7 @@ public class MembershipEligibilityLossService {
     public List<UUID> reconcileAll() {
         EvaluationContext context = newContext();
         MembershipEligibilityReconcileCursorEntity cursor = cursorRepository
-                .findById(MembershipEligibilityReconcileCursorEntity.SINGLETON_ID)
+                .findByCursorKey(MembershipEligibilityReconcileCursorEntity.SINGLETON_KEY)
                 .orElseGet(() -> MembershipEligibilityReconcileCursorEntity.at(null));
         UUID after = cursor.getLastId() != null ? cursor.getLastId() : MIN_UUID;
         List<UUID> scheduled = new ArrayList<>();

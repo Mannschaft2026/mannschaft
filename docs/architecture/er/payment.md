@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 22
+- テーブル数: 23
 - ビュー数: 0
 
 ## ER 図
@@ -60,6 +60,10 @@ erDiagram
         binary id PK
         binary subscription_id UK
         bigint beneficiary_user_id "ID参照"
+    }
+    membership_eligibility_reconcile_cursors {
+        binary id PK
+        varchar cursor_key UK
     }
     membership_payer_withdrawal_cancellations {
         binary id PK
@@ -237,6 +241,7 @@ erDiagram
 | `membership_beneficiary_withdrawal_cancellations` | `stripe_subscription_id` | 参照先テーブルを特定できない |
 | `membership_beneficiary_withdrawal_cancellations` | `subscription_id` | 参照先テーブルを特定できない |
 | `membership_beneficiary_withdrawal_cancellations` | `withdrawal_attempt_id` | 参照先テーブルを特定できない |
+| `membership_eligibility_reconcile_cursors` | `last_id` | 参照先テーブルを特定できない |
 | `membership_payer_withdrawal_cancellations` | `stripe_subscription_id` | 参照先テーブルを特定できない |
 | `membership_payer_withdrawal_cancellations` | `subscription_id` | 参照先テーブルを特定できない |
 | `membership_payer_withdrawal_cancellations` | `withdrawal_attempt_id` | 参照先テーブルを特定できない |
@@ -420,6 +425,15 @@ erDiagram
 | `last_error` | `varchar(1000)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+
+### `membership_eligibility_reconcile_cursors`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） | UUIDv7 |
+| `cursor_key` | `varchar(50)` | NO | （なし） | シングルトンの固有キー |
+| `last_id` | `binary(16)` | YES | NULL | 前回の日次整合で最後に評価した membership_subscriptions.id。NULL は先頭から |
+| `updated_at` | `datetime(6)` | NO | （なし） | 最終更新（カーソルを進めた日時） |
 
 ### `membership_payer_withdrawal_cancellations`
 

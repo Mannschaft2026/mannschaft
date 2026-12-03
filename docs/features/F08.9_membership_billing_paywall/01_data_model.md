@@ -130,7 +130,7 @@ CREATE TABLE membership_subscriptions (
 - **`eligibility_cancel_intent_id`（CMP-261203-1520 検分指摘 S1/S2・V281）**: 適格喪失の期末解約を Stripe へ発行する<b>前</b>に永続化する意図（試行ごとの UUID）。Stripe 成功後に DB 確定が失敗しても意図が残るため、受益者が適格を取り戻したときに Stripe へ `cancel_at_period_end=false` を発行して揃えられる（予告なしの期末解約を防ぐ）。DB 確定（予約の反映）または適格に戻って Stripe を揃えたときに NULL へ戻す。Stripe の冪等キー（`sub-elig-cancel-{意図}`・取り消しは `sub-elig-revert-{意図}`）の世代にもなる。Stripe 失敗後の再試行は同じ意図・同じキーで再送する。追加列のみ（NULL 許容）で旧バイナリは読み書きしない。
 - **状態と skip/cancel の独立**: `status`（PENDING/ACTIVE/PAST_DUE/CANCELLED/EXPIRED）はライフサイクル、`cancel_at_period_end`/`skip_until` は ACTIVE 内の利用者操作。期末解約は期末で `CANCELLED` 遷移、スキップは ACTIVE のまま次サイクル再開（02 §4.3）。
 
-- **`membership_eligibility_reconcile_cursors`（CMP-261203-1520 再検分 SF3・V282）**: 適格喪失の日次整合バッチのカーソル（シングルトン・`id=1`・`last_id BINARY(16) NULL`・`updated_at`）。1 回あたりの上限で打ち切った位置（最後に評価した契約 ID）を残し、翌回はその次から評価する。末尾まで読み切ったら NULL（先頭から）に戻す。既存の設定表・ShedLock 表は値を保持できないため専用の最小表を足した。再計算可能で、落としてもデータ喪失の影響はない。
+- **`membership_eligibility_reconcile_cursors`（CMP-261203-1520 再検分 SF3・V282）**: 適格喪失の日次整合バッチのカーソル（シングルトン・`id` は UUIDv7・固有キー `cursor_key` の UNIQUE で 1 行・`last_id BINARY(16) NULL`・`updated_at`）。1 回あたりの上限で打ち切った位置（最後に評価した契約 ID）を残し、翌回はその次から評価する。末尾まで読み切ったら NULL（先頭から）に戻す。既存の設定表・ShedLock 表は値を保持できないため専用の最小表を足した。再計算可能で、落としてもデータ喪失の影響はない。
 
 ### 2.2 `payment_requests`（協会→加盟チーム請求）
 

@@ -2,8 +2,8 @@ package com.mannschaft.app.payment.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import com.mannschaft.app.common.entity.UuidV7Entity;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -12,24 +12,23 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * 適格喪失の日次整合バッチのカーソル（シングルトン・{@code id=1}）。CMP-261203-1520 再検分 SF3。
+ * 適格喪失の日次整合バッチのカーソル（シングルトン）。CMP-261203-1520 再検分 SF3。
  *
  * <p>前回の最後に評価した契約 ID を残し、翌回はその次から評価する（1 回あたりの上限で打ち切っても全契約が順に巡る）。
  * 末尾まで読み切ったら {@code lastId} を {@code null} に戻して先頭から始め直す。シングルトン表のため
- * 主キーは固定値（UuidV7 を使わない・ドメイン設計原則 6 の例外）。</p>
+ * 主キーは UuidV7、シングルトンは固有キー {@code cursor_key}（UNIQUE）で保証する。</p>
  */
 @Entity
 @Table(name = "membership_eligibility_reconcile_cursors")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class MembershipEligibilityReconcileCursorEntity {
+public class MembershipEligibilityReconcileCursorEntity extends UuidV7Entity {
 
-    /** シングルトンの固定 ID。 */
-    public static final int SINGLETON_ID = 1;
+    /** シングルトンの固有キー。 */
+    public static final String SINGLETON_KEY = "ELIGIBILITY_RECONCILE";
 
-    @Id
-    @Column(name = "id", nullable = false)
-    private Integer id = SINGLETON_ID;
+    @Column(name = "cursor_key", nullable = false, length = 50, updatable = false)
+    private String cursorKey = SINGLETON_KEY;
 
     @Column(name = "last_id", columnDefinition = "BINARY(16)")
     private UUID lastId;

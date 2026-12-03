@@ -79,7 +79,7 @@ class MembershipEligibilityLossServiceTest {
     void 日次バッチは上限件数で止まりカーソルを残す() {
         ReflectionTestUtils.setField(service, "reconcileMaxPerRun", 3);
         when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
-        when(cursorRepository.findById(1)).thenReturn(java.util.Optional.empty());
+        when(cursorRepository.findByCursorKey(com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.SINGLETON_KEY)).thenReturn(java.util.Optional.empty());
         List<UUID> page = ids(5);
         when(membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
                 any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
@@ -102,7 +102,7 @@ class MembershipEligibilityLossServiceTest {
         when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
         com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity cursor =
                 com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.at(UUID.randomUUID());
-        when(cursorRepository.findById(1)).thenReturn(java.util.Optional.of(cursor));
+        when(cursorRepository.findByCursorKey(com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.SINGLETON_KEY)).thenReturn(java.util.Optional.of(cursor));
         when(membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
                 any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
                 .thenReturn(List.of());
