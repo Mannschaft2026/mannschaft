@@ -8,7 +8,7 @@
 
 固定main `7d6f90fdefd0591f1cc1b020fbd909cf1497bb7b` で、postalが発生元の凍結違反は D-1・D-3・D-3T・D-5・ServiceAPI が各0件。公開GET契約を抽出済み。準備時に既存JUnitが22件成功した。Controllerの結合試験はフィルターを無効にしたMockMvcを使うため、未ログイン公開範囲は実機試験で確認する。
 
-[#5199](https://github.com/Mannschaft2026/mannschaft/pull/5199) の検証候補 `e067c7af4db18870ea2188e47ea6ffa04d720c4a` では、同一のコンパイル済みモデルを既定のSpring Modulith検出で起動すると `IntentionallyPublic` の非公開型診断が1件、同PRの検出設定で起動すると0件だった。候補版の実Modulithレポートでもpostal発の違反、非公開型の被参照、循環は各0件。比較したコミット間でpostalの製品・既存郵便番号試験・公開API定義に差分はなかった。これらは起点の観測であり、採用済みmain上での出口証拠は着手後に取得する。
+[#5199](https://github.com/Mannschaft2026/mannschaft/pull/5199) の検証候補 `e067c7af4db18870ea2188e47ea6ffa04d720c4a` では、同一のコンパイル済みモデルを既定のSpring Modulith検出で起動すると `IntentionallyPublic` の非公開型診断が1件、同PRの検出設定で起動すると0件だった。候補版の実Modulithレポートではpostal発の違反と非公開型の被参照は各0件。完全directGraphの循環参加一覧にはpostalが含まれるため、循環の出口条件は未達。採用済みmainで経路と所有境界を照合し、解消後に共有の必須化リストへ追加する。比較したコミット間でpostalの製品・既存郵便番号試験・公開API定義に差分はなかった。これらは起点の観測であり、採用済みmain上での出口証拠は着手後に取得する。
 
 ## 正式着手と受け入れ条件
 
