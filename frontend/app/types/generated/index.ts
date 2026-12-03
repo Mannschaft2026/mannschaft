@@ -39045,6 +39045,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/batch/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** バッチ実行履歴取得 */
+        get: operations["getSystemAdminBatchHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/batch-logs": {
         parameters: {
             query?: never;
@@ -81231,6 +81248,10 @@ export interface components {
         BatchStatusResponse: {
             lastJobLog?: components["schemas"]["BatchJobLogResponse"];
             name?: string;
+        };
+        PagedResponseBatchJobLogResponse: {
+            data?: components["schemas"]["BatchJobLogResponse"][];
+            meta?: components["schemas"]["PageMeta"];
         };
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
@@ -166064,6 +166085,47 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseBatchStatusResponse"];
                 };
+            };
+        };
+    };
+    getSystemAdminBatchHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（履歴が無ければ空配列） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseBatchJobLogResponse"];
+                };
+            };
+            /** @description page / size が範囲外 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登録のバッチ（本文なし） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
