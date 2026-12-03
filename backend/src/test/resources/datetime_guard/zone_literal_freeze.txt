@@ -22,7 +22,6 @@ ZONE_LITERAL|com.mannschaft.app.analytics.service.MonthlyKpiSnapshotBatchService
 ZONE_LITERAL|com.mannschaft.app.analytics.service.PageViewDailyAggregationBatchService|1
 ZONE_LITERAL|com.mannschaft.app.analytics.service.PageViewRecordingService|1
 ZONE_LITERAL|com.mannschaft.app.auth.guardianship.JapanGuardianshipAgePolicy|1
-ZONE_LITERAL|com.mannschaft.app.auth.service.ParentalConsentReleaseBatchService|1
 ZONE_LITERAL|com.mannschaft.app.billing.beta.LoginActivityQueryService|1
 ZONE_LITERAL|com.mannschaft.app.budget.service.BudgetAdminSummaryQueryService|1
 ZONE_LITERAL|com.mannschaft.app.cms.service.BlogFeedService|1

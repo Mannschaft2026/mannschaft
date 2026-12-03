@@ -9,6 +9,7 @@ import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
@@ -107,7 +108,7 @@ public class GuardianshipSwitchService {
             }
 
             GuardianshipAgePolicy policy = agePolicyRegistry.forCountry(child.getCountryCode());
-            AgeStageResolution resolution = policy.resolve(birthDate, clock);
+            AgeStageResolution resolution = policy.resolve(birthDate, userZoneClock(child));
 
             if (resolution.switchAllowed()) {
                 switchable.add(new SwitchableChildDto(
@@ -167,7 +168,7 @@ public class GuardianshipSwitchService {
             return SwitchVerdict.AGE_LOCKED;
         }
         GuardianshipAgePolicy policy = agePolicyRegistry.forCountry(child.getCountryCode());
-        AgeStageResolution resolution = policy.resolve(birthDate, clock);
+        AgeStageResolution resolution = policy.resolve(birthDate, userZoneClock(child));
         return resolution.switchAllowed() ? SwitchVerdict.ALLOWED : SwitchVerdict.AGE_LOCKED;
     }
 
@@ -217,8 +218,8 @@ public class GuardianshipSwitchService {
         }
 
         GuardianshipAgePolicy policy = agePolicyRegistry.forCountry(child.getCountryCode());
-        AgeStageResolution resolution = policy.resolve(birthDate, clock);
-        LocalDate sealDate = policy.sealDate(birthDate, clock);
+        AgeStageResolution resolution = policy.resolve(birthDate, userZoneClock(child));
+        LocalDate sealDate = policy.sealDate(birthDate, userZoneClock(child));
         return new com.mannschaft.app.auth.dto.IndependenceStatusResponse(
                 childUserId, resolution.stageKey(), resolution.switchAllowed(), sealDate, passwordSet);
     }
@@ -364,5 +365,14 @@ public class GuardianshipSwitchService {
             log.warn("後見切替: 子 userId={} の birthDate パースに失敗（不正フォーマット）", child.getId());
             return null;
         }
+    }
+
+    /**
+     * 年齢判定用の Clock を、判定対象の子本人の users.timezone のゾーンに載せ替えて返す。
+     * 未設定・不正は Asia/Tokyo（{@link UserZoneLocalDateTimeParser#userZoneOrDefault}）。
+     * 「満13歳の誕生日」等の暦日は子本人の暦日で評価する（UTC の暦日では最大14時間ずれる）。
+     */
+    private Clock userZoneClock(UserEntity child) {
+        return clock.withZone(UserZoneLocalDateTimeParser.userZoneOrDefault(child.getTimezone()));
     }
 }

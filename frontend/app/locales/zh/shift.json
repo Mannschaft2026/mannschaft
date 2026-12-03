@@ -55,7 +55,9 @@
       "slotsFilled": "{filled}/{total}个班次已填充",
       "warnings": "{count}个警告",
       "disabledBadge": "已停用",
-      "disabledReason": "自动排班目前已停用。请手动编排班次。"
+      "disabledReason": "自动排班目前已停用。请手动编排班次。",
+      "cspV1": "CSP（约束规划）",
+      "comingSoon": "（筹备中）"
     },
     "visualReview": {
       "title": "目视确认",
@@ -130,7 +132,14 @@
       "edit": "编辑",
       "requests": "申请列表",
       "workConstraints": "工作限制",
-      "teamLoadFailed": "获取团队信息失败"
+      "teamLoadFailed": "获取团队信息失败",
+      "tabSchedules": "班次表",
+      "tabSwaps": "班次交换",
+      "tabPositions": "岗位管理",
+      "createDialogTitle": "创建班次表",
+      "createSuccess": "已创建班次表",
+      "createFailed": "创建失败",
+      "titlePlaceholder": "例如：2026年4月第1周"
     },
     "status": {
       "all": "全部",
@@ -224,10 +233,10 @@
       "assignmentHidden": "分配未公开",
       "assignmentMaskedHint": "公开前不显示排班分配",
       "deleteTitle": "删除排班时段",
-      "deleteConfirmPlain": "确定删除此时段吗？",
-      "deleteConfirmBoth": "确定删除此时段吗？为此时段提交的 {requests} 条意愿和 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
-      "deleteConfirmRequestsOnly": "确定删除此时段吗？为此时段提交的 {requests} 条意愿也将被删除。此操作无法通过常规操作撤销。",
-      "deleteConfirmAssignmentsOnly": "确定删除此时段吗？此时段的 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmPlain": "确定删除此时段吗？在删除前为此时段提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmBoth": "确定删除此时段吗？为此时段提交的 {requests} 条意愿、在删除前为此时段额外提交的意愿（如有）和 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmRequestsOnly": "确定删除此时段吗？为此时段提交的 {requests} 条意愿以及在删除前为此时段额外提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmAssignmentsOnly": "确定删除此时段吗？此时段的 {assignments} 条分配以及在删除前为此时段提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
       "deleteConfirmUnknown": "确定删除此时段吗？为此时段提交的意愿和分配（如有）也将被删除。此操作无法通过常规操作撤销。",
       "editAria": "编辑 {date} {time} 的班次",
       "deleteAria": "删除 {date} {time} 的班次"
@@ -514,6 +523,37 @@
       "noManageRequestsPermission": "由于没有“管理排班”权限，您无法管理变更申请（批准、驳回等），但仍可提交变更申请。如需管理，请联系管理员通过权限组为您授予“管理排班”。",
       "adminNotice": "副管理员如果没有通过权限组获得“管理排班”权限，就无法管理排班，且仅在排班设置允许时才能查看。请创建“对象角色”为“副管理员”的权限组并加入“管理排班”，再分配给需要的副管理员。",
       "adminNoticeLink": "打开权限组"
+    },
+    "positionManager": {
+      "add": "添加",
+      "displayOrder": "显示顺序：{order}",
+      "displayOrderLabel": "显示顺序",
+      "namePlaceholder": "例如：收银员",
+      "empty": "暂无岗位",
+      "editTitle": "编辑岗位",
+      "addTitle": "添加岗位",
+      "saved": "已保存岗位",
+      "saveFailed": "保存失败",
+      "deleteConfirm": "要删除此岗位吗？"
+    },
+    "scheduleList": {
+      "fetchContext": "获取班次表",
+      "publishContext": "发布班次",
+      "publishConfirmMessage": "要发布此班次吗？将通知成员。",
+      "publishConfirmHeader": "确认发布班次",
+      "publishAccept": "发布",
+      "archived": "已归档",
+      "tooltipPublish": "发布"
+    },
+    "runHistory": {
+      "strategy": "策略",
+      "startedAt": "执行时间",
+      "fillRate": "满足率",
+      "detailTitle": "执行详情",
+      "assignmentsTitle": "分配列表（{count}项）",
+      "slotId": "班次时段ID",
+      "userId": "用户ID",
+      "score": "得分"
     }
   },
   "my_shift_guide": {

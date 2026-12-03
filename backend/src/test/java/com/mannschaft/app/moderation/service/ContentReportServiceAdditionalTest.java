@@ -176,7 +176,7 @@ class ContentReportServiceAdditionalTest {
             // given
             ContentReportEntity report = createReport();
             ReportResponse response = new ReportResponse(REPORT_ID, "TIMELINE_POST", TARGET_ID, USER_ID,
-                    "TEAM", 10L, null, "SPAM", null, null, "PENDING", null, null, null, null);
+                    "TEAM", 10L, null, "SPAM", null, null, false, "PENDING", null, null, null, null);
 
             given(reportRepository.findByStatusOrderByCreatedAtAsc(
                     any(ReportStatus.class), any(PageRequest.class)))
@@ -222,7 +222,7 @@ class ContentReportServiceAdditionalTest {
             Pageable pageable = PageRequest.of(0, 10);
             ContentReportEntity report = createReport();
             ReportResponse response = new ReportResponse(REPORT_ID, "TIMELINE_POST", TARGET_ID, USER_ID,
-                    "TEAM", 10L, null, "SPAM", null, null, "PENDING", null, null, null, null);
+                    "TEAM", 10L, null, "SPAM", null, null, false, "PENDING", null, null, null, null);
             Page<ContentReportEntity> page = new PageImpl<>(List.of(report), pageable, 1);
 
             given(reportRepository.findByScopeTypeAndScopeId("TEAM", 10L, pageable)).willReturn(page);
