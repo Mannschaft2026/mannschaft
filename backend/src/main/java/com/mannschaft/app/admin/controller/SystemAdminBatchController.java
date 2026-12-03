@@ -146,7 +146,7 @@ public class SystemAdminBatchController {
      * page は 0 始まりで 0〜100000、size は 1〜100（既定 20）。範囲外は 400。履歴が無ければ空配列で 200。</p>
      */
     @GetMapping("/{name}/history")
-    @Operation(summary = "バッチ実行履歴取得")
+    @Operation(operationId = "getSystemAdminBatchHistory", summary = "バッチ実行履歴取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功（履歴が無ければ空配列）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "page / size が範囲外",
             content = @io.swagger.v3.oas.annotations.media.Content(
