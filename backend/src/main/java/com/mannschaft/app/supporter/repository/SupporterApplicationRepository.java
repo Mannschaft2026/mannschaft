@@ -25,6 +25,14 @@ public interface SupporterApplicationRepository extends JpaRepository<SupporterA
     Optional<SupporterApplicationEntity> findByScopeTypeAndScopeIdAndUserId(
             String scopeType, Long scopeId, Long userId);
 
+    /** 申請ID・スコープ種別・スコープIDで絞って取得（対象スコープ外の申請者をロック対象にしないため） */
+    Optional<SupporterApplicationEntity> findByIdAndScopeTypeAndScopeId(
+            Long id, String scopeType, Long scopeId);
+
+    /** 申請ID群をスコープ種別・スコープIDで絞って取得 */
+    java.util.List<SupporterApplicationEntity> findAllByIdInAndScopeTypeAndScopeId(
+            java.util.Collection<Long> ids, String scopeType, Long scopeId);
+
     /** ユーザーがPEND申請中かどうか確認 */
     boolean existsByScopeTypeAndScopeIdAndUserIdAndStatus(
             String scopeType, Long scopeId, Long userId, SupporterApplicationStatus status);

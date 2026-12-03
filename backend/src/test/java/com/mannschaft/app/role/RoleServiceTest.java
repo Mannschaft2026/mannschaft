@@ -1073,6 +1073,14 @@ class RoleServiceTest {
         private static final Long GUEST_ROLE_ID = 103L;
 
         private void stubDeputyActorAndAdminTarget() {
+            stubDeputyActor();
+            given(roleRepository.findById(ADMIN_ROLE_ID)).willReturn(Optional.of(createAdminRole()));
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(ADMIN_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+        }
+
+        private void stubDeputyActor() {
             given(userRoleRepository.isActiveUser(USER_ID)).willReturn(true);
             given(userRoleRepository.findByUserIdAndTeamId(USER_ID, SCOPE_ID)).willReturn(Optional.of(
                     UserRoleEntity.builder().id(98L).userId(USER_ID).roleId(DEPUTY_ROLE_ID).teamId(SCOPE_ID).build()));
@@ -1082,16 +1090,31 @@ class RoleServiceTest {
             given(roleRepository.findById(GUEST_ROLE_ID)).willReturn(Optional.of(
                     RoleEntity.builder().id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6)
                             .isSystem(true).build()));
-            given(roleRepository.findById(ADMIN_ROLE_ID)).willReturn(Optional.of(createAdminRole()));
-            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
-                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(ADMIN_ROLE_ID).teamId(SCOPE_ID)
-                            .build()));
         }
 
         @Test
         @DisplayName("changeRole: DEPUTY_ADMIN が現職 ADMIN を GUEST へ降格しようとすると、公開範囲より先に COMMON_002")
         void changeRoleは降格権限が先() {
             stubDeputyActorAndAdminTarget();
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("COMMON_002");
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @Test
+        @DisplayName("changeRole: ADMIN 専用権限グループを持つ非 ADMIN メンバーを GUEST へ変更しようとする DEPUTY_ADMIN は、公開範囲より先に COMMON_002")
+        void changeRoleは管理者専用の剥奪権限が先() {
+            stubDeputyActor();
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(MEMBER_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+            given(roleRepository.findById(MEMBER_ROLE_ID)).willReturn(Optional.of(createMemberRole()));
+            given(rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
+                    TARGET_USER_ID, SCOPE_ID, "TEAM", "GUEST")).willReturn(true);
 
             assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
                     new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))

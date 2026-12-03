@@ -283,8 +283,8 @@ public class SupporterService {
      */
     @Transactional
     public void approve(Long applicationId, String scopeType, Long scopeId) {
-        // 申請行は非ロックで読んで申請者を知るだけ（存在・帰属・状態の検証は関所の後。不在でも関所の拒否を先に返す優先順位を保つ）。
-        Long[] applicantIds = applicationRepository.findById(applicationId)
+        // 申請行は非ロックで読んで申請者を知るだけ。対象スコープの申請に限る（スコープ外の申請者の users 行はロックしない）（存在・帰属・状態の検証は関所の後。不在でも関所の拒否を先に返す優先順位を保つ）。
+        Long[] applicantIds = applicationRepository.findByIdAndScopeTypeAndScopeId(applicationId, scopeType, scopeId)
                 .map(a -> new Long[] {a.getUserId()}).orElseGet(() -> new Long[0]);
         // 入口の関所（CMP-261124-0159）: 申請者の users 行を先にロックしてから、チーム行を FOR SHARE で読み、
         // 非公開なら 403 TEAM_073（ロック順 users → teams → 申請・在籍）。
@@ -325,7 +325,7 @@ public class SupporterService {
      */
     @Transactional
     public void bulkApprove(BulkApproveRequest request, String scopeType, Long scopeId) {
-        Long[] applicantIds = applicationRepository.findAllById(request.getApplicationIds()).stream()
+        Long[] applicantIds = applicationRepository.findAllByIdInAndScopeTypeAndScopeId(request.getApplicationIds(), scopeType, scopeId).stream()
                 .map(SupporterApplicationEntity::getUserId).toArray(Long[]::new);
         // 入口の関所（CMP-261124-0159）: 対象ユーザーを ID 昇順で全員ロックしてからチーム行を取る（users → teams）。
         // 非公開チームでは全体を拒否する（1 件も承認しない）。

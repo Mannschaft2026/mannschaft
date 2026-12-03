@@ -264,6 +264,8 @@ class SupporterServiceTest {
             SupporterApplicationEntity app = pendingApp(10L, "TEAM", 20L);
             ReflectionTestUtils.setField(app, "id", 1L);
             given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
+            given(applicationRepository.findByIdAndScopeTypeAndScopeId(1L, app.getScopeType(), app.getScopeId()))
+                    .willReturn(Optional.of(app));
             given(membershipService.join(any(MembershipCreateRequest.class))).willReturn(null);
 
             service.approve(1L, "TEAM", 20L);
@@ -296,6 +298,8 @@ class SupporterServiceTest {
             SupporterApplicationEntity app = pendingApp(10L, "TEAM", 20L);
             ReflectionTestUtils.setField(app, "id", 1L);
             given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
+            given(applicationRepository.findByIdAndScopeTypeAndScopeId(1L, app.getScopeType(), app.getScopeId()))
+                    .willReturn(Optional.of(app));
 
             service.approve(1L, "TEAM", 20L);
 
@@ -305,11 +309,26 @@ class SupporterServiceTest {
         }
 
         @Test
+        @DisplayName("他スコープの申請 ID を指定しても、その申請者の users 行はロックしない（SUPPORTER_003）")
+        void スコープ外の申請者はロックしない() {
+            SupporterApplicationEntity other = pendingApp(77L, "TEAM", 999L);
+            ReflectionTestUtils.setField(other, "id", 1L);
+            given(applicationRepository.findById(1L)).willReturn(Optional.of(other));
+
+            assertThatThrownBy(() -> service.approve(1L, "TEAM", 20L))
+                    .isInstanceOf(BusinessException.class);
+            verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L);
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+        }
+
+        @Test
         @DisplayName("AC-0159-42: 組織の申請承認はチーム行を判定しない")
         void 組織は判定しない() {
             SupporterApplicationEntity app = pendingApp(10L, "ORGANIZATION", 30L);
             ReflectionTestUtils.setField(app, "id", 1L);
             given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
+            given(applicationRepository.findByIdAndScopeTypeAndScopeId(1L, app.getScopeType(), app.getScopeId()))
+                    .willReturn(Optional.of(app));
 
             service.approve(1L, "ORGANIZATION", 30L);
 
@@ -335,7 +354,7 @@ class SupporterServiceTest {
 
             given(applicationRepository.findById(1L)).willReturn(Optional.of(app1));
             given(applicationRepository.findById(2L)).willReturn(Optional.of(app2));
-            given(applicationRepository.findAllById(List.of(1L, 2L))).willReturn(List.of(app1, app2));
+            given(applicationRepository.findAllByIdInAndScopeTypeAndScopeId(List.of(1L, 2L), "TEAM", 20L)).willReturn(List.of(app1, app2));
             given(membershipService.join(any(MembershipCreateRequest.class))).willReturn(null);
 
             BulkApproveRequest req = new BulkApproveRequest();
@@ -355,6 +374,28 @@ class SupporterServiceTest {
     }
 
     @Nested
+    @DisplayName("一括承認のロック対象はスコープで絞る")
+    class BulkApproveScopeTest {
+
+        @Test
+        @DisplayName("他スコープの申請 ID が混ざっても、対象スコープの申請者だけをロックする")
+        void 一括承認はスコープ内の申請者だけロック() {
+            SupporterApplicationEntity mine = pendingApp(10L, "TEAM", 20L);
+            ReflectionTestUtils.setField(mine, "id", 1L);
+            given(applicationRepository.findAllByIdInAndScopeTypeAndScopeId(List.of(1L, 2L), "TEAM", 20L))
+                    .willReturn(List.of(mine));
+            given(applicationRepository.findById(1L)).willReturn(Optional.of(mine));
+
+            BulkApproveRequest req = new BulkApproveRequest();
+            ReflectionTestUtils.setField(req, "applicationIds", List.of(1L, 2L));
+
+            assertThatThrownBy(() -> service.bulkApprove(req, "TEAM", 20L))
+                    .isInstanceOf(BusinessException.class);
+            verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 10L);
+        }
+    }
+
+    @Nested
     @DisplayName("ロック順（users → teams → 申請・在籍）")
     class LockOrderTest {
 
@@ -367,7 +408,7 @@ class SupporterServiceTest {
             ReflectionTestUtils.setField(app2, "id", 2L);
             given(applicationRepository.findById(1L)).willReturn(Optional.of(app1));
             given(applicationRepository.findById(2L)).willReturn(Optional.of(app2));
-            given(applicationRepository.findAllById(List.of(1L, 2L))).willReturn(List.of(app1, app2));
+            given(applicationRepository.findAllByIdInAndScopeTypeAndScopeId(List.of(1L, 2L), "TEAM", 20L)).willReturn(List.of(app1, app2));
 
             BulkApproveRequest req = new BulkApproveRequest();
             ReflectionTestUtils.setField(req, "applicationIds", List.of(1L, 2L));
