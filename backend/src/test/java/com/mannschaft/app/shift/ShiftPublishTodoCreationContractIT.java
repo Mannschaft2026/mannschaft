@@ -211,9 +211,9 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
         // due_time は Entity 経由で保存される（Hibernate は LocalTime を jdbc.time_zone=UTC の壁時計で書く）ので、生 SQL では
         // JST の 9 時間前に見える。往復で勤務開始時刻に戻ることを Entity 経由で確かめる。
         List<Long> todoIds = rows.stream().map(r -> ((Number) r.get("id")).longValue()).toList();
-        assertThat(transactionTemplate.execute(tx -> todoRepository.findAllById(todoIds).stream()
-                .map(t -> t.getDueTime().toString()).toList()))
-                .containsExactlyInAnyOrder("09:00", "09:00", "13:00");
+        List<String> dueTimes = transactionTemplate.execute(tx -> todoRepository.findAllById(todoIds).stream()
+                .map(t -> t.getDueTime().toString()).toList());
+        assertThat(dueTimes).containsExactlyInAnyOrder("09:00", "09:00", "13:00");
     }
 
     // ═════════════════════════════════════════════════════════════════════
