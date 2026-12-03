@@ -52,8 +52,13 @@ class MembersOnlyTeamEntryChokePointTest {
     static final String MEMBERSHIP_ENTITY = "com.mannschaft.app.membership.entity.MembershipEntity";
     static final String USER_ROLE_ENTITY = "com.mannschaft.app.role.entity.UserRoleEntity";
     static final String GUARD = "com.mannschaft.app.common.MembersOnlyTeamEntryGuard";
-    /** ロック付きの公開範囲判定。静的なロール分類（isSupporterOrGuestRole）や rejection() は判定に数えない。 */
-    static final Set<String> GUARD_DECISION_METHODS = Set.of("assertSupporterEntryAllowed", "lockAndCheckMembersOnly");
+    /**
+     * ロック付きの公開範囲判定。静的なロール分類（isSupporterOrGuestRole）や rejection() は判定に数えない。
+     * {@code lockUsersThenAssertSupporterEntryAllowed} は申請者の users 行を先にロックしてから
+     * {@code assertSupporterEntryAllowed} を呼ぶ正規の関所（ロック順 users → teams。SupporterService の入口が使う）。
+     */
+    static final Set<String> GUARD_DECISION_METHODS = Set.of("assertSupporterEntryAllowed", "lockAndCheckMembersOnly",
+            "lockUsersThenAssertSupporterEntryAllowed");
     static final String TEAM_SERVICE = "com.mannschaft.app.team.service.TeamService";
 
     /** {@code memberships} の在籍行を作れる関所（{@code FQCN#method} → 理由）。 */
@@ -136,6 +141,15 @@ class MembersOnlyTeamEntryChokePointTest {
         Set<String> callers = callersOf(ProductionClasses.get(), GUARD, GUARD_DECISION_METHODS);
         assertThat(callers).as("MembersOnlyTeamEntryGuard を呼ぶメソッド（入口表の全経路）")
                 .containsAll(GUARDED_ENTRIES);
+    }
+
+    @Test
+    @DisplayName("AC-0159-48: 新しい関所 lockUsersThenAssertSupporterEntryAllowed は非公開判定（assertSupporterEntryAllowed）を実際に呼ぶ"
+            + "（users 行ロックだけで判定を呼ばない形に退行すると赤）")
+    void ユーザーロック付きの関所も非公開判定を呼ぶ() {
+        Set<String> callers = callersOf(ProductionClasses.get(), GUARD, Set.of("assertSupporterEntryAllowed"));
+        assertThat(callers).as("assertSupporterEntryAllowed を呼ぶメソッド（同じクラスの関所メソッドを含む）")
+                .contains(GUARD + "#lockUsersThenAssertSupporterEntryAllowed");
     }
 
     @Test
