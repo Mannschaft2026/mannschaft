@@ -8,6 +8,10 @@
  * 設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §4 / 04_ui_i18n.md §2
  */
 
+import type { components } from '~/types/generated'
+
+type GeneratedSchemas = components['schemas']
+
 /** 継続課金の状態。 */
 export type MembershipSubscriptionStatus =
   | 'PENDING'
@@ -18,9 +22,11 @@ export type MembershipSubscriptionStatus =
 
 /**
  * 期末解約の理由（CMP-261203-1520）。cancelAtPeriodEnd=true のときに意味を持つ。
- * 生成型の cancelReason は optional string のため、画面で使う union へ絞った手動型を残す。
+ * 生成型（MembershipSubscriptionListItemResponse.cancelReason の enum）から導出する。
  */
-export type SubscriptionCancelReason = 'USER' | 'PAYER_WITHDRAWAL' | 'ELIGIBILITY_LOST'
+export type SubscriptionCancelReason = NonNullable<
+  GeneratedSchemas['MembershipSubscriptionListItemResponse']['cancelReason']
+>
 
 /** 受領主体の種別。 */
 export type SubscriptionScopeKind = 'TEAM' | 'ORG'
