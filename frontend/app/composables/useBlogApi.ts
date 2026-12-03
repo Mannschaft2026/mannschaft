@@ -178,7 +178,7 @@ export function useBlogApi() {
   }
 
   async function autoSave(postId: number, body: Record<string, unknown>) {
-    return api(`/api/v1/blog/posts/${postId}/auto-save`, { method: 'PATCH', body })
+    return api<{ data: BlogPostResponse }>(`/api/v1/blog/posts/${postId}/auto-save`, { method: 'PATCH', body })
   }
 
   // === Tags ===

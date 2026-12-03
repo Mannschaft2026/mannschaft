@@ -51947,7 +51947,7 @@ export interface components {
             tagIds?: number[];
             title?: string;
             /** Format: int32 */
-            version?: number;
+            version: number;
             visibility?: string;
         };
         ApiResponseBlogPostResponse: {
@@ -75371,7 +75371,7 @@ export interface components {
             excerpt?: string;
             title?: string;
             /** Format: int32 */
-            version?: number;
+            version: number;
         };
         BulkActionRequest: {
             action?: string;

@@ -12,6 +12,14 @@ const authStore = useAuthStore()
 const api = useApi()
 const { buildOffsetDateTimeStr } = useDatetime()
 
+// 楽観ロック（CMP-261202-1739）: PUT・自動保存は version 必須。409 は競合として通知し、自動保存を止める
+const editVersion = useBlogEditVersion({
+  update: updateMyPost,
+  autoSave,
+  onConflict: () => showError($t('blog.post.versionConflict')),
+})
+const conflict = editVersion.conflict
+
 const title = ref(route.query.title ? String(route.query.title) : '')
 const body = ref('')
 const status = ref('DRAFT')
@@ -57,9 +65,13 @@ async function runAutoSave() {
   if (loadError.value || !autoSaveEnabled.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   try {
-    await autoSave(postId, { title: title.value, body: body.value || '.', excerpt: null, version: null })
-    lastAutoSavedAt.value = new Date()
-    info($t('blog.autoSave.saved'))
+    const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: null })
+    if (result === 'ok') {
+      lastAutoSavedAt.value = new Date()
+      info($t('blog.autoSave.saved'))
+    } else if (result === 'error') {
+      console.warn('[blog] 自動保存に失敗しました')
+    }
   } catch {
     console.warn('[blog] 自動保存に失敗しました')
   }
@@ -106,6 +118,8 @@ async function load() {
     teamSlug.value = post.scope?.teamSlug ?? null
     organizationSlug.value = post.scope?.organizationSlug ?? null
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
+    editVersion.adopt(res)
+    editVersion.clearConflict()
   } catch (err) {
     console.error('[blog] 記事読み込みに失敗しました:', err)
     loadError.value = true
@@ -115,18 +129,27 @@ async function load() {
   }
 }
 
-async function save() {
-  if (loading.value || loadError.value) return
-  if (!title.value.trim()) return
+/** 公開・セルフレビュー・公開表示の切替などで version が進んだ後、入力中の内容は触らず version だけ取り直す。 */
+async function refreshVersion() {
+  try {
+    editVersion.adopt(await getMyPost(postId))
+  } catch {
+    console.warn('[blog] version の再取得に失敗しました')
+  }
+}
+
+async function save(): Promise<boolean> {
+  if (loading.value || loadError.value) return false
+  if (!title.value.trim()) return false
   saving.value = true
   try {
-    await updateMyPost(postId, {
+    const result = await editVersion.save(postId, {
       title: title.value,
       body: body.value || '.',
     })
-    success('保存しました')
-  } catch {
-    showError('保存に失敗しました')
+    if (result === 'ok') success('保存しました')
+    else if (result === 'error') showError('保存に失敗しました')
+    return result === 'ok'
   } finally {
     saving.value = false
   }
@@ -134,7 +157,8 @@ async function save() {
 
 // 今すぐ公開 / 予約公開
 async function publish() {
-  await save()
+  // 競合・保存失敗のまま公開すると、保存されていない内容で公開してしまう
+  if (!(await save())) return
   publishing.value = true
   try {
     // status は BE 側 @NotBlank。ボディ無しで呼ぶと 400 になる。
@@ -170,6 +194,7 @@ async function selfReviewPublish() {
   try {
     await selfReviewPost(postId, { action: 'PUBLISH' })
     status.value = 'PENDING_REVIEW'
+    await refreshVersion()
     success('公開申請しました')
   } catch {
     showError('公開申請に失敗しました')
@@ -184,6 +209,7 @@ async function selfReviewDraft() {
   try {
     await selfReviewPost(postId, { action: 'DRAFT' })
     status.value = 'DRAFT'
+    await refreshVersion()
     success('下書きに戻しました')
   } catch {
     showError('操作に失敗しました')
@@ -243,6 +269,7 @@ async function adminReject() {
     rejectionReason.value = rejectionReasonInput.value.trim()
     showRejectionInput.value = false
     rejectionReasonInput.value = ''
+    await refreshVersion()
     success('却下しました')
   } catch {
     showError('却下処理に失敗しました')
@@ -350,6 +377,21 @@ onUnmounted(() => {
     </Message>
 
     <div v-else class="flex flex-col gap-4">
+      <!-- 競合（他で更新済み）: 再読込は自動ではせず、入力中の内容を残したままユーザー操作に委ねる -->
+      <Message v-if="conflict" data-testid="blog-version-conflict" severity="warn" :closable="false">
+        <div class="flex flex-col gap-2">
+          <span>{{ $t('blog.post.versionConflict') }}</span>
+          <Button
+            :label="$t('blog.post.versionConflictReload')"
+            icon="pi pi-refresh"
+            size="small"
+            outlined
+            class="self-start"
+            @click="load"
+          />
+        </div>
+      </Message>
+
       <!-- 却下理由表示 (REJECTED ステータス時) -->
       <div v-if="status === 'REJECTED' && rejectionReason" class="rounded-lg border border-red-200 bg-red-50 p-4">
         <p class="mb-1 font-semibold text-red-700">■ 却下理由</p>
@@ -472,7 +514,7 @@ onUnmounted(() => {
           type="checkbox"
           class="h-4 w-4 cursor-pointer rounded"
           @change="onAutoSaveToggle"
-        />
+        >
         <label for="autosave-toggle" class="cursor-pointer select-none">
           {{ $t('blog.autoSave.label') }}
         </label>
@@ -498,8 +540,9 @@ onUnmounted(() => {
           {{ $t('public.admin.publicVisible.toggleAriaLabel') }}
         </p>
         <PublicVisibleToggle
-          :post-id="postId"
           v-model:public-visible="publicVisible"
+          :post-id="postId"
+          @update:public-visible="refreshVersion"
           @error="showError"
         />
       </div>
