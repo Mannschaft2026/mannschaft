@@ -3210,6 +3210,9 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `Set<Long> filterAccessibleTeamIds(Long userId, Collection<Long> teamIds)` | 複数チームの一括版。在籍・管理者の一括取得（既存 `getTeamMembershipStates` の 2 本）＋在籍はあるが正式メンバー以上でないチームがあるときだけ非公開チーム判定 1 本。チーム数・件数に比例しない。在籍は archive 済みを除く投影で判定するため単体版より閲覧不可側に倒れる |
 | `boolean isBeyondTeamContentCap(Long userId, Long scopeId, String scopeType)` | TEAM の非公開チームで正式メンバー以上でなければ true（在籍の有無は問わない）。`ScopeConcealingAccessGate` が所有者・`permitted`・在籍メンバーの成功経路に AND する（AC-0159-94）。TEAM 以外・公開側は false |
 | `void checkMembershipForWrite(Long userId, Long scopeId, String scopeType)` | 中身を返さない書き込み用の別名。判定は `checkMembership` と同一（§20.5.1。呼び出し箇所の意図を明示し ArchUnit で分類するため） |
+| `boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType)` | CMP-261126-2258。`AccessControlService#isAdminOrAbove` への委譲（判定は同一。SYSTEM_ADMIN を特別扱いしない）。回覧板の下書きを見せる管理権限の照会に使い、読み取りの `@Transactional` 入口から role の Repository へ推移的に届かせない（D-3T の境界） |
+| `boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName)` | CMP-261126-2258。`AccessControlService#hasAdminOrPermissionInScope` への委譲（判定は同一）。アンケート・掲示板の下書き（`MANAGE_SURVEYS`）の管理権限の照会に使う |
+| `Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType)` | CMP-261126-2258。`AccessControlService#findAdminOrAboveScopeIds` への委譲（判定は同一）。複数スコープ横断（ダッシュボード・横断検索）で管理権限の候補を一括で絞る |
 
 - `checkMembership` の意味は変えない（書き込み・在籍確認の用途があるため）。**読み取り経路**の `checkMembership` / `isMember` 呼び出しを §20.5 の表に従ってこの門へ置き換える。
 - GUEST（user_roles の権限ロール）は在籍（memberships）を持たないため `isMember` で落ちる。

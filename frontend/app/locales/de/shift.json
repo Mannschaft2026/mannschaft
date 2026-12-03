@@ -28,7 +28,16 @@
       "removeAssignment": "{name} aus dieser Schicht entfernen",
       "fullReason": "Voll: Hinzufügen nicht möglich",
       "overlapReason": "Überschneidet sich mit {slot}, daher nicht wählbar",
-      "overlapSlotLabel": "{date} {time} „{position}“"
+      "overlapSlotLabel": "{date} {time} „{position}“",
+      "overlapConflictMessage": "Dasselbe Mitglied ist bereits einer anderen, zeitlich überlappenden Schicht zugewiesen: {slots}. Wählen Sie ein anderes Mitglied oder ändern Sie die Schichtzeit.",
+      "overlapConflictNoDetail": "Dasselbe Mitglied ist bereits einer anderen, zeitlich überlappenden Schicht zugewiesen. Wählen Sie ein anderes Mitglied oder ändern Sie die Schichtzeit.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names} überschneidet sich mit der Schicht {slots}. Wählen Sie ein anderes Mitglied oder ändern Sie die Schichtzeit.",
+      "overlapConflictSwapMessage": "Dasselbe Mitglied ist bereits einer anderen, zeitlich überlappenden Schicht zugewiesen: {slots}. Lehnen Sie die Anfrage ab oder entfernen Sie zuerst die Zuweisung der überlappenden Schicht.",
+      "overlapConflictSwapMessageNamed": "{names} überschneidet sich mit der Schicht {slots}. Lehnen Sie die Anfrage ab oder entfernen Sie zuerst die Zuweisung der überlappenden Schicht.",
+      "overlapConflictSwapNoDetail": "Dasselbe Mitglied ist bereits einer anderen, zeitlich überlappenden Schicht zugewiesen. Lehnen Sie die Anfrage ab oder entfernen Sie zuerst die Zuweisung der überlappenden Schicht.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
     },
     "autoAssign": {
       "button": "Automatisch zuweisen",
@@ -219,7 +228,9 @@
       "deleteConfirmBoth": "Diese Schichtzeit löschen? Die dafür eingereichten {requests} Wünsche und {assignments} Zuweisungen werden ebenfalls gelöscht. Dies lässt sich mit normalen Mitteln nicht rückgängig machen.",
       "deleteConfirmRequestsOnly": "Diese Schichtzeit löschen? Die dafür eingereichten {requests} Wünsche werden ebenfalls gelöscht. Dies lässt sich mit normalen Mitteln nicht rückgängig machen.",
       "deleteConfirmAssignmentsOnly": "Diese Schichtzeit löschen? Die {assignments} Zuweisungen werden ebenfalls gelöscht. Dies lässt sich mit normalen Mitteln nicht rückgängig machen.",
-      "deleteConfirmUnknown": "Diese Schichtzeit löschen? Eingereichte Wünsche und Zuweisungen dafür, falls vorhanden, werden ebenfalls gelöscht. Dies lässt sich mit normalen Mitteln nicht rückgängig machen."
+      "deleteConfirmUnknown": "Diese Schichtzeit löschen? Eingereichte Wünsche und Zuweisungen dafür, falls vorhanden, werden ebenfalls gelöscht. Dies lässt sich mit normalen Mitteln nicht rückgängig machen.",
+      "editAria": "Schicht am {date} {time} bearbeiten",
+      "deleteAria": "Schicht am {date} {time} löschen"
     },
     "requests": {
       "submissionRate": "Einreichungsquote",

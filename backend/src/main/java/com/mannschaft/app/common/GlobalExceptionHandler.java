@@ -2778,6 +2778,19 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * CMP-261125-2115: 同じシフト表内で時間が重なる割当（SHIFT_042・409）。重なる相手の枠を
+     * {@code error.details.conflicts} で返す。4xx のため error_reports への記録はしない。
+     */
+    @ExceptionHandler(com.mannschaft.app.shift.ShiftAssignmentOverlapException.class)
+    public ResponseEntity<com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse> handleShiftAssignmentOverlap(
+            com.mannschaft.app.shift.ShiftAssignmentOverlapException ex) {
+        log.warn("ShiftAssignmentOverlapException: conflictCount={}", ex.getConflicts().size());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()), ex.getConflicts()));
+    }
+
+    /**
      * CMP-260910-1607 ③: 確認済みの予算警告への再確認（SHIFT_BUDGET_033・409）。既存の確認者・確認時刻を details で返す。
      * 4xx のため error_reports への記録はしない。
      */

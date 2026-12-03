@@ -94,6 +94,19 @@ class DashboardBulletinUnreadN1Test {
     @InjectMocks
     private DashboardService dashboardService;
 
+    /**
+     * CMP-261126-2258: DashboardService は掲示板の一覧・未読集計の対象スレッドを bulletin ドメインの照会 Service
+     * 経由で引く（番人 D-5）。既存の {@code BulletinThreadRepository} のスタブをそのまま効かせるため、照会 Service は
+     * 実物をモックの Repository で組み立てて差し込む（下書きを見せる管理権限の照会は {@code null} = 管理権限なし）。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void wireBulletinUnreadQueryService() {
+        org.springframework.test.util.ReflectionTestUtils.setField(dashboardService, "bulletinUnreadQueryService",
+                new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService(
+                        bulletinThreadRepository, bulletinReadStatusRepository, null));
+    }
+
+
     private static final Long USER_ID = 1L;
     private static final Long TEAM_A = 10L;
     private static final Long TEAM_B = 11L;
@@ -128,8 +141,7 @@ class DashboardBulletinUnreadN1Test {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A, TEAM_B));
             // チーム横断のスレッド ID を 1 クエリで取得（TEAM スコープ × teamIds IN）。
-            given(bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(
-                    eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(100L, 101L, 102L, 103L));
             // 既読スレッド ID を 1 クエリで取得。
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
@@ -141,10 +153,10 @@ class DashboardBulletinUnreadN1Test {
             verify(bulletinReadStatusRepository, never()).existsByThreadIdAndUserId(anyLong(), anyLong());
             // 旧 N+1 のチームごとスレッド取得も呼ばれない。
             verify(bulletinThreadRepository, never())
-                    .findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(any(), anyLong(), any());
+                    .findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any());
             // スレッド ID 一括取得は 1 クエリ、既読 ID 一括取得は高々 1 クエリ。
             verify(bulletinThreadRepository)
-                    .findIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection());
+                    .findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
             verify(bulletinReadStatusRepository, atMost(1)).findReadThreadIds(anyCollection(), eq(USER_ID));
         }
     }
@@ -162,8 +174,7 @@ class DashboardBulletinUnreadN1Test {
         void 未読カウント_一部既読() {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A, TEAM_B));
-            given(bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(
-                    eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(100L, 101L, 102L, 103L));
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                     .willReturn(List.of(100L, 102L));
@@ -178,8 +189,7 @@ class DashboardBulletinUnreadN1Test {
         void 未読カウント_全件未読() {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A));
-            given(bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(
-                    eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(200L, 201L, 202L));
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                     .willReturn(List.of());
@@ -194,8 +204,7 @@ class DashboardBulletinUnreadN1Test {
         void 未読カウント_全件既読() {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_A));
-            given(bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(
-                    eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection()))
+            given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(300L, 301L));
             given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                     .willReturn(List.of(300L, 301L));
@@ -248,11 +257,10 @@ class DashboardBulletinUnreadN1Test {
                 .willReturn(List.of());
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
         // 旧 N+1 経路（チームごとのスレッド取得）— 移行後は呼ばれないが、念のため空ページを返す。
-        given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                any(), anyLong(), any()))
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new PageImpl<>(List.of()));
         // 新バッチ経路のデフォルト（個別テストで上書き）。
-        given(bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(any(), anyCollection()))
+        given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .willReturn(List.of());
         given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), anyLong()))
                 .willReturn(List.of());
