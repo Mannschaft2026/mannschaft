@@ -11,6 +11,7 @@ import com.mannschaft.app.payment.dto.MembershipSubscriptionResponse;
 import com.mannschaft.app.payment.dto.SubscribeRequest;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
+import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -51,21 +52,22 @@ import java.util.UUID;
 public class MembershipSubscriptionController {
 
     private final MembershipSubscriptionService membershipSubscriptionService;
+    private final PaymentItemAccessFacade paymentItemAccessFacade;
 
     /**
      * 継続課金に加入する（案b・初回単発 charge＋次サイクル Subscription・設計書 02 §4.1）。
      *
      * <p>冪等性：{@code Idempotency-Key} ヘッダ > ボディ {@code idempotencyKey} > 自動生成（UUID）。</p>
      *
-     * <p><b>認可の所在</b>: 払い手は {@code SecurityUtils.getCurrentUserId()} 固定。ボディの
-     * {@code beneficiaryUserId} に対する権原は {@code MembershipSubscriptionService.subscribe}
-     * （{@code payment/service/MembershipSubscriptionService.java:231}）が
-     * {@code PaymentAuthorizationService.authorizePayment}
-     * （{@code payment/service/PaymentAuthorizationService.java:97}）で毎回実行時評価する。
+     * <p><b>認可の所在（2 段・CMP-261202-0850）</b>: 払い手は {@code SecurityUtils.getCurrentUserId()} 固定。
+     * ① ボディの {@code beneficiaryUserId} に対する払い手の権原は {@code PaymentItemAccessFacade.subscribe} と
+     * 委譲先の {@code MembershipSubscriptionService.subscribe} が
+     * {@code PaymentAuthorizationService.authorizePayment} で毎回実行時評価する。
      * SELF / 承認済み保護者 / 有効な代理払い grant のいずれも成立しなければ
-     * {@code MEMBERSHIP_PAYER_NOT_AUTHORIZED}（403）で拒否する。<b>この権原検証は初回 charge
-     * （同 {@code :272}）・Stripe Subscription 作成・DB 起票のすべてより前に位置する</b>ため、
-     * 権原なき要求では課金も起票も一切発生しない。</p>
+     * {@code MEMBERSHIP_PAYER_NOT_AUTHORIZED}（403）。② 権原の成立後、受益者が<b>項目のスコープに所属している</b>こと
+     * （{@code PaymentBeneficiaryEligibilityGate}）を検証し、非所属・他テナント・純 SUPPORTER（会員のみ ON）・退会済みは
+     * 不在と同一の 404 {@code PAYMENT_001}。<b>①②とも二重加入判定・初回 charge・Stripe Subscription 作成・DB 起票の
+     * すべてより前に位置する</b>ため、拒否された要求では課金も起票も一切発生しない。</p>
      *
      * @param itemId               継続課金項目 ID（{@code is_recurring=true}）
      * @param idempotencyKeyHeader {@code Idempotency-Key} ヘッダ（省略可）
@@ -85,11 +87,10 @@ public class MembershipSubscriptionController {
                 : request.getIdempotencyKey() != null ? request.getIdempotencyKey()
                 : UUID.randomUUID().toString();
 
-        MembershipSubscriptionEntity subscription = membershipSubscriptionService.subscribe(
+        MembershipSubscriptionResponse response = paymentItemAccessFacade.subscribe(
                 itemId, payerUserId, request.getBeneficiaryUserId(), request.getBillingAnchorDay(), idempotencyKey);
 
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.of(MembershipSubscriptionResponse.from(subscription)));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
     /**
