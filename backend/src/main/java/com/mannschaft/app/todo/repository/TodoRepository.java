@@ -310,20 +310,38 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
             @Param("userIds") java.util.Collection<Long> userIds);
 
     /**
-     * CMP-261202-1521: 枠が生存していて、シフト表が生存かつ ARCHIVED でないときだけ枠 ID を返し、シフト表の行を
-     * 共有ロック（{@code FOR SHARE}）する。公開と ARCHIVED の競合で OPEN の ToDo を残さないため
-     * （ARCHIVED への遷移はこの TX のコミットを待つ）。
+     * CMP-261202-1521: 枠が生存・未終了で、その人がまだ割り当てられていて、シフト表が生存かつ ARCHIVED でないときだけ
+     * 枠 ID を返し、枠とシフト表の行を共有ロック（{@code FOR SHARE}）する。
+     *
+     * <ul>
+     *   <li>シフト表の共有ロック: 公開と ARCHIVED の競合で OPEN の ToDo を残さないため（ARCHIVED への遷移はこの TX の
+     *       コミットを待つ）</li>
+     *   <li>枠の共有ロック＋{@code JSON_CONTAINS}: 取消側（{@link #lockOpenPersonalShiftSlotTodosOfUnassignedUsers}）と対称。
+     *       作成の直前に割当から外された人の ToDo を作らない（割当解除はこの TX のコミットを待つ）。割当 JSON の要素は
+     *       数値・文字列のどちらでも読む</li>
+     *   <li>終わった勤務枠には作らない: 勤務の終了時刻（{@code ends_next_day} なら翌日）が {@code now} 以前の枠は対象外
+     *       （担当者行が無く、期限超過通知が公開者へ毎日届くため）</li>
+     * </ul>
      *
      * <p><b>ドメイン越境について</b>: 状態の確認だけのため shift ドメインの表を読み取りで JOIN する。</p>
+     *
+     * @param slotId  シフト枠ID
+     * @param userId  担当者のユーザーID
+     * @param nowText 現在時刻（JST）の {@code yyyy-MM-dd HH:mm:ss}。文字列で渡す（JDBC ゾーン変換の影響を受けない）
      */
     @Query(value = """
             SELECT sl.id FROM shift_slots sl
             INNER JOIN shift_schedules s ON s.id = sl.schedule_id
             WHERE sl.id = :slotId AND sl.deleted_at IS NULL
               AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED'
-            FOR SHARE OF s
+              AND (COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(:userId AS JSON)), 0) = 1
+                   OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(:userId AS CHAR))), 0) = 1)
+              AND DATE_ADD(TIMESTAMP(sl.slot_date, sl.end_time),
+                           INTERVAL IF(sl.ends_next_day, 1, 0) DAY) > CAST(:nowText AS DATETIME)
+            FOR SHARE OF sl, s
             """, nativeQuery = true)
-    List<Long> lockSlotOfNonArchivedSchedule(@Param("slotId") Long slotId);
+    List<Long> lockAssignedLiveSlotOfNonArchivedSchedule(
+            @Param("slotId") Long slotId, @Param("userId") Long userId, @Param("nowText") String nowText);
 
     /**
      * CMP-261202-1521: 整合バッチ用。公開済み（PUBLISHED）・生存シフト表の生存枠の担当者で、枠連動の個人 TODO が
@@ -335,7 +353,10 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      * <p><b>ドメイン越境について</b>: 作り漏れの検出は shift の割当と ToDo のズレそのものを見る処理なので、
      * shift ドメインの表を読み取りで JOIN する。</p>
      *
-     * @param limit 1 回の上限（残りは次回が拾う。冪等）
+     * <p>終わった勤務枠（終了時刻が {@code now} 以前。{@code ends_next_day} なら翌日の終了時刻）は対象外。</p>
+     *
+     * @param limit   1 回の上限（残りは次回が拾う。冪等）
+     * @param nowText 現在時刻（JST）の {@code yyyy-MM-dd HH:mm:ss}（文字列で渡す）
      */
     @Query(value = """
             SELECT sl.id, jt.user_id, sl.slot_date, sl.start_time, sl.end_time,
@@ -347,6 +368,8 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
                 COLUMNS (user_id BIGINT PATH '$' NULL ON ERROR NULL ON EMPTY)) jt
             WHERE sl.deleted_at IS NULL
               AND jt.user_id IS NOT NULL
+              AND DATE_ADD(TIMESTAMP(sl.slot_date, sl.end_time),
+                           INTERVAL IF(sl.ends_next_day, 1, 0) DAY) > CAST(:nowText AS DATETIME)
               AND NOT EXISTS (
                 SELECT 1 FROM todos t
                 WHERE t.linked_shift_slot_id = sl.id
@@ -355,7 +378,7 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
             ORDER BY sl.id, jt.user_id
             LIMIT :limit
             """, nativeQuery = true)
-    List<Object[]> findMissingShiftSlotPersonalTodos(@Param("limit") int limit);
+    List<Object[]> findMissingShiftSlotPersonalTodos(@Param("limit") int limit, @Param("nowText") String nowText);
 
     /**
      * 指定の枠に紐づく、指定ユーザーの個人 TODO のうち未完了（OPEN / IN_PROGRESS）のものを取得する。

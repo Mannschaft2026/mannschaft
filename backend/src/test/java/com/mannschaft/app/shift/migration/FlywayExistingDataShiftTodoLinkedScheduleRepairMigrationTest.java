@@ -73,7 +73,8 @@ class FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest {
                     VALUES (910001, 910001, 'シフト1', 'WEEKLY', '2026-01-01', '2026-01-07', 'PUBLISHED'),
                            (910002, 910001, 'シフト2', 'WEEKLY', '2026-01-01', '2026-01-07', 'ARCHIVED'),
                            (910003, 910001, 'シフト3', 'WEEKLY', '2026-01-01', '2026-01-07', 'PUBLISHED'),
-                           (910004, 910001, 'シフト4', 'WEEKLY', '2026-01-01', '2026-01-07', 'PUBLISHED')
+                           (910004, 910001, 'シフト4', 'WEEKLY', '2026-01-01', '2026-01-07', 'PUBLISHED'),
+                           (910005, 910001, 'シフト5', 'WEEKLY', '2026-01-01', '2026-01-07', 'PUBLISHED')
                     """);
             // 枠 910011 は論理削除済み（補正は枠の生死を問わない）
             statement.executeUpdate("""
@@ -83,7 +84,7 @@ class FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest {
                            (910012, 910002, '2026-01-02', '09:00:00', '17:00:00', '[910021]', NULL),
                            (910013, 910003, '2026-01-02', '09:00:00', '17:00:00', '[910021]', NULL),
                            (910014, 910004, '2026-01-02', '09:00:00', '17:00:00', '[910021]', '2026-02-03 04:05:06'),
-                           (910015, 910001, '2026-01-03', '09:00:00', '17:00:00', '[910022]', NULL)
+                           (910015, 910005, '2026-01-03', '09:00:00', '17:00:00', '[910022]', NULL)
                     """);
             // id=1..: 補正対象（枠の schedule_id と一致）
             //   T1: OPEN                    枠910011(schedule 910001) linked_schedule_id=910001
@@ -93,6 +94,8 @@ class FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest {
             //   T4: シフト枠連動だが、本物の予定連携（枠の schedule_id と不一致）linked_schedule_id=555001
             //   T5: シフト枠連動でない予定連携 ToDo                              linked_schedule_id=910003（シフト表 910003 と偶然同じ番号）
             //   T6: どちらの連携もない通常の個人 ToDo
+            //   T7: シフト枠連動で linked_schedule_id が枠の schedule_id と偶然一致するが、予定（schedules）側が
+            //       linked_todo_id でこの ToDo を指している＝正当な予算連携（予定との 1:1 連携）。補正してはならない
             statement.executeUpdate("""
                     INSERT INTO todos
                       (id, scope_type, scope_id, title, status, priority, linked_schedule_id, linked_shift_slot_id,
@@ -103,9 +106,14 @@ class FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest {
                             '2026-03-04 05:06:07'),
                            (920004, 'PERSONAL', 910021, 'T4 シフト枠連動＋予定連携', 'OPEN', 'MEDIUM', 555001, 910013, 910099, NULL),
                            (920005, 'PERSONAL', 910021, 'T5 予定連携', 'OPEN', 'MEDIUM', 910003, NULL, 910021, NULL),
-                           (920006, 'PERSONAL', 910021, 'T6 通常', 'OPEN', 'MEDIUM', NULL, NULL, 910021, NULL)
+                           (920006, 'PERSONAL', 910021, 'T6 通常', 'OPEN', 'MEDIUM', NULL, NULL, 910021, NULL),
+                           (920007, 'PERSONAL', 910022, 'T7 正当な予定連携', 'OPEN', 'MEDIUM', 910005, 910015, 910099, NULL)
                     """);
-            for (long id = 920001; id <= 920006; id++) {
+            statement.executeUpdate("""
+                    INSERT INTO schedules (id, team_id, title, start_at, linked_todo_id)
+                    VALUES (910005, 910001, 'T7 の予定', '2026-01-03 09:00:00', 920007)
+                    """);
+            for (long id = 920001; id <= 920007; id++) {
                 before.put(id, snapshotBusinessColumns(statement, id));
             }
             assertThat(count(statement, "SELECT COUNT(*) FROM todo_assignees")).as("前提: 担当者行は無い").isZero();
@@ -139,14 +147,17 @@ class FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest {
         assertThat(linkedScheduleId(statement, 920005)).as("T5 シフト枠連動でない予定連携は触らない")
                 .isEqualTo(910003L);
         assertThat(linkedScheduleId(statement, 920006)).as("T6 通常の ToDo は NULL のまま").isNull();
+        assertThat(linkedScheduleId(statement, 920007))
+                .as("T7 予定側の linked_todo_id が指している正当な連携は、番号が枠の schedule_id と一致しても触らない")
+                .isEqualTo(910005L);
 
-        for (long id = 920001; id <= 920006; id++) {
+        for (long id = 920001; id <= 920007; id++) {
             assertThat(snapshotBusinessColumns(statement, id))
                     .as("T%d: linked_schedule_id と updated_at 以外は不変（status・linked_shift_slot_id・deleted_at 含む）", id - 920000)
                     .isEqualTo(before.get(id));
         }
-        assertThat(count(statement, "SELECT COUNT(*) FROM todos WHERE id BETWEEN 920001 AND 920006"))
-                .as("行数は不変（削除しない）").isEqualTo(6);
+        assertThat(count(statement, "SELECT COUNT(*) FROM todos WHERE id BETWEEN 920001 AND 920007"))
+                .as("行数は不変（削除しない）").isEqualTo(7);
         assertThat(count(statement, "SELECT COUNT(*) FROM todo_assignees"))
                 .as("本補正は担当者行を作らない（1548 の補正の仕事）").isZero();
     }

@@ -1,5 +1,6 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
@@ -11,8 +12,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -36,6 +40,10 @@ import java.util.Set;
  *       本番の UNIQUE {@code uq_shift_slot_user} の対象で、取り消した ToDo を作り直さない）</li>
  *   <li>1 組ごとに {@code REQUIRES_NEW} で作る。1 組の失敗（UNIQUE 違反の競合・DB 障害）で他の組と呼び出し元の TX を
  *       壊さず、失敗は件数で返す。失敗した組は整合バッチ（{@link #createMissingForPublishedSchedules}）が後で作る</li>
+ *   <li>終わった勤務枠（勤務の終了時刻が現在以前。{@code ends_next_day} なら翌日の終了時刻。JST）には作らない
+ *       （担当者行が無く、期限超過通知が公開者へ毎日届くため）。公開時も整合バッチも同じ判定</li>
+ *   <li>作る直前に枠を共有ロックして、その人がまだ割り当てられていることを確かめる（外されていたら作らずスキップ。
+ *       割当解除の取消側と対称）</li>
  *   <li>ARCHIVED のシフト表には OPEN の ToDo を作らない（AC-5）。シフト表の行を共有ロックして状態を確かめるので、
  *       作成中に ARCHIVED へ遷移する操作はこの TX のコミットを待つ（遷移後の取消が作った ToDo を拾う）</li>
  * </ul>
@@ -47,11 +55,16 @@ import java.util.Set;
 @Service
 public class ShiftSlotTodoCreateService {
 
+    private static final DateTimeFormatter NOW_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private final TodoRepository todoRepository;
+    private final Clock clock;
     private final TransactionTemplate requiresNewTx;
 
-    public ShiftSlotTodoCreateService(TodoRepository todoRepository, PlatformTransactionManager txManager) {
+    public ShiftSlotTodoCreateService(TodoRepository todoRepository, PlatformTransactionManager txManager,
+                                      Clock clock) {
         this.todoRepository = todoRepository;
+        this.clock = clock;
         this.requiresNewTx = new TransactionTemplate(txManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -142,8 +155,9 @@ public class ShiftSlotTodoCreateService {
     }
 
     private PairOutcome createOne(SlotAssignee a, Long createdBy) {
-        // シフト表の行を共有ロックして、ARCHIVED でない生存枠のときだけ作る（AC-5）
-        if (todoRepository.lockSlotOfNonArchivedSchedule(a.slotId()).isEmpty()) {
+        // シフト表・枠の行を共有ロックして、ARCHIVED でないシフト表の生存・未終了の枠に、その人がまだ割り当てられている
+        // ときだけ作る（AC-5。割当解除の取消側と対称）
+        if (todoRepository.lockAssignedLiveSlotOfNonArchivedSchedule(a.slotId(), a.userId(), nowText()).isEmpty()) {
             return PairOutcome.SKIPPED;
         }
         todoRepository.saveAndFlush(TodoEntity.builder()
@@ -158,6 +172,11 @@ public class ShiftSlotTodoCreateService {
                 .createdBy(createdBy)
                 .build());
         return PairOutcome.CREATED;
+    }
+
+    /** 現在時刻（JST）の文字列。DB の勤務日・時刻（JST の壁時計）と比べる。JDBC のゾーン変換を避けるため文字列で渡す。 */
+    private String nowText() {
+        return LocalDateTime.now(clock.withZone(UserZoneLocalDateTimeParser.SERVER_ZONE)).format(NOW_FORMAT);
     }
 
     private Set<String> existingPairs(Set<Long> slotIds, Set<Long> userIds) {
@@ -181,7 +200,7 @@ public class ShiftSlotTodoCreateService {
      * @return 作成・スキップ・失敗の件数
      */
     public CreateResult createMissingForPublishedSchedules(int limit) {
-        List<Object[]> rows = todoRepository.findMissingShiftSlotPersonalTodos(limit);
+        List<Object[]> rows = todoRepository.findMissingShiftSlotPersonalTodos(limit, nowText());
         int created = 0;
         int skipped = 0;
         int failed = 0;

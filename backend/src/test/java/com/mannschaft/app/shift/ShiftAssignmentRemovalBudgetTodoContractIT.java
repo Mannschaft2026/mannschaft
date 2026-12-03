@@ -75,7 +75,7 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
 
     private static final BigDecimal AMOUNT = new BigDecimal("10000.00");
     private static final BigDecimal CONFIRMED_AMOUNT = new BigDecimal("5000.00");
-    private static final LocalDate DAY = LocalDate.of(2026, 6, 1);
+    private static final LocalDate DAY = LocalDate.now(java.time.ZoneId.of("Asia/Tokyo")).plusDays(30);
 
     @Autowired
     private TransactionTemplate transactionTemplate;

@@ -67,7 +67,9 @@ import static org.awaitility.Awaitility.await;
 @DisplayName("CMP-261202-1521: シフト公開時の個人ToDo作成・ARCHIVED取消（実DB・非同期）")
 class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
 
-    private static final LocalDate DAY = LocalDate.of(2026, 6, 1);
+    private static final java.time.ZoneId JST = java.time.ZoneId.of("Asia/Tokyo");
+    /** 勤務日。終わった勤務枠には ToDo を作らない（CMP-261202-1521 是正）ので、実行日に依らず常に未来にする。 */
+    private static final LocalDate DAY = LocalDate.now(JST).plusDays(30);
     private static final String UQ_SHIFT_SLOT_USER = "uq_shift_slot_user";
     private static final String UQ_LINKED_SCHEDULE = "uq_todos_linked_schedule";
     private static final String FAIL_TRIGGER = "trg_cmp_261202_1521_fail";
@@ -364,6 +366,75 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 検分是正: Feature ゲート・終わった勤務枠・割当解除済みの組
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("是正1 整合バッチの作り漏れ作成は FEATURE_SHIFT_ENABLED が無効ならスキップし、有効に戻れば作る")
+    void 是正1_Feature無効なら整合バッチは作らない() {
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED);
+        Long x = newSlot(scheduleId, 9, 12, List.of(aId));
+        setShiftFeature(false);
+
+        reconcileBatchService.runReconcile();
+        assertThat(pairs(scheduleId)).as("機能が無効の間は作らない").isEmpty();
+        assertThat(reconcileBatchService.reconcileMissingShiftSlotTodos()).isZero();
+
+        setShiftFeature(true);
+        runReconcileUntil(() -> pairs(scheduleId).size() == 1);
+        assertThat(pairs(scheduleId)).containsExactly(pair(x, aId));
+    }
+
+    @Test
+    @DisplayName("是正2 終わった勤務枠（終了が現在より前）には、公開時の作成でも整合バッチでも ToDo を作らない")
+    void 是正2_終わった枠には作らない() {
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED);
+        LocalDate yesterday = LocalDate.now(JST).minusDays(1);
+        Long past = newSlotOn(scheduleId, yesterday, 9, 12, false, List.of(aId));
+        Long future = newSlot(scheduleId, 9, 12, List.of(aId));
+
+        CreateResult result = todoCreateService.createMissingPersonalTodos(List.of(
+                new SlotAssignee(past, aId, yesterday, LocalTime.of(9, 0), LocalTime.of(12, 0)),
+                assignee(future, aId)), adminId);
+        assertThat(result).isEqualTo(new CreateResult(1, 1, 0));
+        assertThat(pairs(scheduleId)).containsExactly(pair(future, aId));
+
+        // 整合バッチ: 過去枠の組は作り漏れに見えても作らない
+        jdbcTemplate.update("DELETE FROM todos WHERE linked_shift_slot_id = ?", future);
+        runReconcileUntil(() -> pairs(scheduleId).contains(pair(future, aId)));
+        assertThat(pairs(scheduleId)).as("過去枠は作らない").containsExactly(pair(future, aId));
+    }
+
+    @Test
+    @DisplayName("是正2 日跨ぎ（ends_next_day）の枠は翌日の終了時刻で判定する。昨日開始で今日の深夜に終わる枠は作る")
+    void 是正2_日跨ぎ枠は翌日の終了で判定する() {
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED);
+        LocalDate yesterday = LocalDate.now(JST).minusDays(1);
+        // 昨日 22:00 〜 翌日（=今日）23:59。終了は今日の 23:59 で、まだ終わっていない
+        Long overnight = newSlotOn(scheduleId, yesterday, 22, 23, true, List.of(aId));
+        // 同じ時刻でも日跨ぎでなければ昨日 23:00 に終わっている
+        Long notOvernight = newSlotOn(scheduleId, yesterday, 22, 23, false, List.of(bId));
+
+        runReconcileUntil(() -> pairs(scheduleId).contains(pair(overnight, aId)));
+
+        assertThat(pairs(scheduleId)).containsExactly(pair(overnight, aId));
+        assertThat(slotTodoCount(notOvernight)).isZero();
+    }
+
+    @Test
+    @DisplayName("是正3 公開時の作成は、その人がもう割り当てられていなければ作らず、スキップとして数える")
+    void 是正3_割当を外された人には作らない() {
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED);
+        Long x = newSlot(scheduleId, 9, 12, List.of(aId));
+
+        CreateResult result = todoCreateService.createMissingPersonalTodos(
+                List.of(assignee(x, aId), assignee(x, bId)), adminId);
+
+        assertThat(result).as("b は割当に居ないので作らない").isEqualTo(new CreateResult(1, 1, 0));
+        assertThat(pairs(scheduleId)).containsExactly(pair(x, aId));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // AC-4: ARCHIVED で全員分が CANCELLED（削除済みの枠も含む）
     // ═════════════════════════════════════════════════════════════════════
 
@@ -470,12 +541,23 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long newSlot(Long scheduleId, int startHour, int endHour, List<Long> assigned) {
+        return newSlotOn(scheduleId, DAY, startHour, endHour, false, assigned);
+    }
+
+    private Long newSlotOn(Long scheduleId, LocalDate date, int startHour, int endHour, boolean endsNextDay,
+                           List<Long> assigned) {
         return transactionTemplate.execute(tx -> slotRepository.save(ShiftSlotEntity.builder()
-                .scheduleId(scheduleId).slotDate(DAY)
+                .scheduleId(scheduleId).slotDate(date)
                 .startTime(LocalTime.of(startHour, 0)).endTime(LocalTime.of(endHour, 0))
+                .endsNextDay(endsNextDay)
                 .requiredCount(5)
                 .assignedUserIds(assigned.isEmpty() ? null : ShiftAssignedUserIds.serialize(assigned))
                 .build()).getId());
+    }
+
+    private void setShiftFeature(boolean enabled) {
+        jdbcTemplate.update("UPDATE feature_flags SET is_enabled = ? WHERE flag_key = 'FEATURE_SHIFT_ENABLED'", enabled);
+        FeatureFlagTestSupport.clearFlagCaches(cacheManager);
     }
 
     private void softDeleteSlot(Long slotId) {
