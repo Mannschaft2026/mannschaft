@@ -41,20 +41,16 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @RequiredArgsConstructor
 public class MembershipEligibilityLossListener {
 
-    private static final String POLICY_REASON =
-            "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理であり、"
-                    + "取りこぼしは日次整合バッチが拾うが、閉栓中に止めても得るものがない";
-
     private final MembershipEligibilityLossService eligibilityLossService;
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = POLICY_REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onMembershipEnded(MembershipEndedEvent event) {
         run("所属終了", event.userId(), () -> eligibilityLossService.reevaluateBeneficiary(event.userId()));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = POLICY_REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onMembershipChanged(MembershipChangedEvent event) {
@@ -65,14 +61,14 @@ public class MembershipEligibilityLossListener {
         run("所属変更", event.userId(), () -> eligibilityLossService.reevaluateBeneficiary(event.userId()));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = POLICY_REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onTeamDeleted(TeamDeletedEvent event) {
         run("チーム削除", event.getTeamId(), () -> eligibilityLossService.reevaluateScope(ScopeKind.TEAM, event.getTeamId()));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = POLICY_REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onOrganizationDeleted(OrganizationDeletedEvent event) {
@@ -80,7 +76,7 @@ public class MembershipEligibilityLossListener {
                 () -> eligibilityLossService.reevaluateScope(ScopeKind.ORG, event.getOrganizationId()));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = POLICY_REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onTeamArchived(TeamArchivedEvent event) {
@@ -88,7 +84,7 @@ public class MembershipEligibilityLossListener {
                 () -> eligibilityLossService.reevaluateScope(ScopeKind.TEAM, event.getTeamId()));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = POLICY_REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onScopeChanged(MembershipEligibilityScopeChangedEvent event) {
