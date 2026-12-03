@@ -431,7 +431,7 @@ erDiagram
 | 列名 | 型 | NULL | 既定値 | コメント |
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） | UUIDv7 |
-| `cursor_key` | `varchar(50)` | NO | （なし） | シングルトンの固有キー |
+| `cursor_key` | `varchar(50)` | NO | （なし） | 走査の種類を表す固有キー（キーごとに 1 行） |
 | `last_id` | `binary(16)` | YES | NULL | 前回の日次整合で最後に評価した membership_subscriptions.id。NULL は先頭から |
 | `updated_at` | `datetime(6)` | NO | （なし） | 最終更新（カーソルを進めた日時） |
 

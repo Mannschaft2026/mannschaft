@@ -236,7 +236,8 @@ class MembershipEligibilityLossServiceTest {
         ReflectionTestUtils.setField(service, "reconcileMaxDuration", Duration.ofMinutes(30));
         List<UUID> reserved = sortedIds(5);
         stubReserved(reserved);
-        stubUnreserved(sortedIds(3));
+        List<UUID> unreserved = IntStream.range(0, 3).mapToObj(i -> new UUID(1L, i + 1L)).toList();
+        stubUnreserved(unreserved);
         // 予約中の 2 件目の処理で 21 分が経過する（予約中の期限は 20 分）
         java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
         when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenAnswer(inv -> {
@@ -250,7 +251,7 @@ class MembershipEligibilityLossServiceTest {
 
         // 予約中は 2 件で打ち切り、未予約の 3 件は残り時間（全体の期限 30 分まで）で評価される
         verify(runner, times(5)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
-        for (UUID id : sortedIds(3)) {
+        for (UUID id : unreserved) {
             verify(runner, times(1)).process(eq(id), any(), org.mockito.ArgumentMatchers.eq(true));
         }
         assertThat(lastSavedFor(captureSaves(), RESERVED)).isEqualTo(reserved.get(1));
