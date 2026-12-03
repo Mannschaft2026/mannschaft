@@ -19,7 +19,14 @@
       "edit": "編集",
       "requests": "希望一覧",
       "workConstraints": "勤務制約",
-      "teamLoadFailed": "チーム情報の取得に失敗しました"
+      "teamLoadFailed": "チーム情報の取得に失敗しました",
+      "tabSchedules": "シフト表",
+      "tabSwaps": "シフト交換",
+      "tabPositions": "ポジション管理",
+      "createDialogTitle": "シフト表を作成",
+      "createSuccess": "シフト表を作成しました",
+      "createFailed": "作成に失敗しました",
+      "titlePlaceholder": "例: 2026年4月第1週"
     },
     "status": {
       "all": "すべて",
@@ -113,10 +120,10 @@
       "assignmentHidden": "割当は非公開",
       "assignmentMaskedHint": "公開前のため割当は表示されません",
       "deleteTitle": "シフト枠を削除",
-      "deleteConfirmPlain": "この枠を削除しますか？",
-      "deleteConfirmBoth": "この枠を削除しますか？この枠に出された希望 {requests} 件・割当 {assignments} 件も削除されます。通常の操作では元に戻せません。",
-      "deleteConfirmRequestsOnly": "この枠を削除しますか？この枠に出された希望 {requests} 件も削除されます。通常の操作では元に戻せません。",
-      "deleteConfirmAssignmentsOnly": "この枠を削除しますか？この枠の割当 {assignments} 件も削除されます。通常の操作では元に戻せません。",
+      "deleteConfirmPlain": "この枠を削除しますか？削除するまでにこの枠に出された希望があれば、それも削除されます。通常の操作では元に戻せません。",
+      "deleteConfirmBoth": "この枠を削除しますか？この枠に出された希望 {requests} 件・割当 {assignments} 件に加え、削除するまでにこの枠に追加で出された希望があれば、それも削除されます。通常の操作では元に戻せません。",
+      "deleteConfirmRequestsOnly": "この枠を削除しますか？この枠に出された希望 {requests} 件と、削除するまでにこの枠に追加で出された希望があれば、それも削除されます。通常の操作では元に戻せません。",
+      "deleteConfirmAssignmentsOnly": "この枠を削除しますか？この枠の割当 {assignments} 件に加え、削除するまでにこの枠に出された希望があれば、それも削除されます。通常の操作では元に戻せません。",
       "deleteConfirmUnknown": "この枠を削除しますか？この枠に出された希望と割当があれば、それも削除されます。通常の操作では元に戻せません。",
       "editAria": "{date} {time}の枠を編集",
       "deleteAria": "{date} {time}の枠を削除"
@@ -382,7 +389,9 @@
       "slotsFilled": "{filled}/{total}スロット充足",
       "warnings": "{count}件の警告",
       "disabledBadge": "停止中",
-      "disabledReason": "自動割当は現在停止しています。手動で組んでください。"
+      "disabledReason": "自動割当は現在停止しています。手動で組んでください。",
+      "cspV1": "CSP（制約プログラミング）",
+      "comingSoon": "(準備中)"
     },
     "visualReview": {
       "title": "目視確認",
@@ -514,6 +523,37 @@
       "noManageRequestsPermission": "シフトの管理権限がないため、変更依頼の承認・却下などの管理はできません。変更依頼を出すことはできます。管理するには、管理者に、権限グループで「シフトの管理」を付けてもらってください。",
       "adminNotice": "副管理者は、権限グループで「シフトの管理」を付与されていないとシフトを管理できません。シフト設定で許可したときだけ閲覧できます。「対象ロール」を「副管理者」にした権限グループを作って「シフトの管理」を付け、必要な副管理者に割り当ててください。",
       "adminNoticeLink": "権限グループを開く"
+    },
+    "positionManager": {
+      "add": "追加",
+      "displayOrder": "表示順: {order}",
+      "displayOrderLabel": "表示順",
+      "namePlaceholder": "例: レジ担当",
+      "empty": "ポジションはまだありません",
+      "editTitle": "ポジション編集",
+      "addTitle": "ポジション追加",
+      "saved": "ポジションを保存しました",
+      "saveFailed": "保存に失敗しました",
+      "deleteConfirm": "このポジションを削除しますか？"
+    },
+    "scheduleList": {
+      "fetchContext": "シフト表取得",
+      "publishContext": "シフト公開",
+      "publishConfirmMessage": "このシフトを公開しますか？メンバーに通知されます。",
+      "publishConfirmHeader": "シフト公開の確認",
+      "publishAccept": "公開する",
+      "archived": "アーカイブしました",
+      "tooltipPublish": "公開"
+    },
+    "runHistory": {
+      "strategy": "戦略",
+      "startedAt": "実行日時",
+      "fillRate": "充足率",
+      "detailTitle": "実行詳細",
+      "assignmentsTitle": "割当一覧 ({count}件)",
+      "slotId": "スロットID",
+      "userId": "ユーザーID",
+      "score": "スコア"
     }
   },
   "my_shift_guide": {
