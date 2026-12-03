@@ -40,8 +40,8 @@ public class MembershipPayerWithdrawalNotificationListener {
     /** sourceType（F00 visibility マッパー未登録＝fail-soft で素通り。{@code sourceId} も null）。 */
     private static final String SOURCE_TYPE = "MEMBERSHIP_SUBSCRIPTION";
 
-    /** 遷移先（受益者は払い手ではないため、自分が払い手の一覧ではなく共通の継続課金一覧へ導く）。 */
-    private static final String ACTION_URL = "/me/membership-subscriptions";
+    /** 遷移先（FE に実在するページ。{@link MembershipNotificationLinks} が唯一の定義）。 */
+    private static final String ACTION_URL = MembershipNotificationLinks.MY_SUBSCRIPTIONS;
 
     private final NotificationDeliveryRunner notificationDeliveryRunner;
     private final UserLocaleCache userLocaleCache;

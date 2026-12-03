@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
@@ -8,7 +9,9 @@ import com.mannschaft.app.notification.service.NotificationDeliveryRunner;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.event.MembershipEligibilityLossNotificationEvent;
 import com.mannschaft.app.payment.event.MembershipEligibilityLossNotificationListener;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.role.service.RoleService;
+import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,6 +31,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,6 +68,9 @@ class MembershipEligibilityLossNotificationListenerTest {
     @Mock private RoleService roleService;
     @Mock private UserLocaleCache userLocaleCache;
     @Mock private MessageSource messageSource;
+    @Mock private TeamService teamService;
+    @Mock private OrganizationService organizationService;
+    @Mock private NameResolverService nameResolverService;
 
     @InjectMocks
     private MembershipEligibilityLossNotificationListener listener;
@@ -79,6 +86,21 @@ class MembershipEligibilityLossNotificationListenerTest {
         given(messageSource.getMessage(anyString(), any(), anyString(), any(Locale.class)))
                 .willAnswer(inv -> inv.getArgument(2));
         given(notificationDeliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
+        // 既定: 存続中のチーム／組織。名前・slug・受益者の表示名を引ける。
+        given(teamService.findTeamSummary(SCOPE_ID)).willReturn(Optional.of(new TeamService.TeamSummary("桜FC", false)));
+        given(teamService.getSlugsByIds(any())).willReturn(Map.of(SCOPE_ID, "sakura-fc"));
+        given(organizationService.findOrganizationSummary(SCOPE_ID))
+                .willReturn(Optional.of(new OrganizationService.OrganizationSummary("北区協会", false)));
+        given(organizationService.getSlugsByIds(any())).willReturn(Map.of(SCOPE_ID, "kita-assoc"));
+        given(nameResolverService.resolveUserDisplayNames(any())).willReturn(Map.of(BENEFICIARY, "太郎"));
+    }
+
+    private String keyOf(String role, String cause, String part) {
+        return "notification.membership.eligibility_lost." + role + "." + cause + "." + part;
+    }
+
+    private void verifyKeyUsed(String key, int times) {
+        verify(messageSource, times(times)).getMessage(eq(key), any(), anyString(), any(Locale.class));
     }
 
     private List<NotificationDeliveryRequest> delivered() {
@@ -108,26 +130,115 @@ class MembershipEligibilityLossNotificationListenerTest {
     }
 
     @Test
-    @DisplayName("AC10: 個人向け（払い手・受益者）と管理者向けは別の訳キーで文面を引く")
+    @DisplayName("AC10/ALC-3: 受益者・払い手・管理者は役ごとの別キーで文面を引く（所属の終了がきっかけ）")
     void 宛先ごとに訳キーを分ける() {
         givenInfrastructure();
         given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
 
         listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
 
-        verify(messageSource, atLeastOnce()).getMessage(
-                eq("notification.membership.eligibility_lost.title"), any(), anyString(), any(Locale.class));
-        verify(messageSource, atLeastOnce()).getMessage(
-                eq("notification.membership.eligibility_lost.body"), any(), anyString(), any(Locale.class));
-        verify(messageSource, atLeastOnce()).getMessage(
-                eq("notification.membership.eligibility_lost.admin.title"), any(), anyString(), any(Locale.class));
-        verify(messageSource, atLeastOnce()).getMessage(
-                eq("notification.membership.eligibility_lost.admin.body"), any(), anyString(), any(Locale.class));
-        // 管理者 1 名ぶんの管理者向け文面が 1 回、個人向けが払い手・受益者の 2 回。
-        verify(messageSource, times(2)).getMessage(
-                eq("notification.membership.eligibility_lost.title"), any(), anyString(), any(Locale.class));
-        verify(messageSource, times(1)).getMessage(
-                eq("notification.membership.eligibility_lost.admin.title"), any(), anyString(), any(Locale.class));
+        for (String part : List.of("title", "body")) {
+            verifyKeyUsed(keyOf("beneficiary", "membership_ended", part), 1);
+            verifyKeyUsed(keyOf("payer", "membership_ended", part), 1);
+            verifyKeyUsed(keyOf("admin", "membership_ended", part), 1);
+            verifyKeyUsed(keyOf("payer", "scope_ended", part), 0);
+        }
+    }
+
+    @Test
+    @DisplayName("ALC-3: 団体がアーカイブ済みなら scope_ended の文面（団体のアーカイブ・削除に伴い）を引く")
+    void アーカイブ済みなら団体終了の文面() {
+        givenInfrastructure();
+        given(teamService.findTeamSummary(SCOPE_ID)).willReturn(Optional.of(new TeamService.TeamSummary("桜FC", true)));
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
+
+        for (String role : List.of("beneficiary", "payer", "admin")) {
+            verifyKeyUsed(keyOf(role, "scope_ended", "body"), 1);
+            verifyKeyUsed(keyOf(role, "membership_ended", "body"), 0);
+        }
+        // 既定本文（訳が無いときの退避）も「所属の終了」と書かない。
+        assertThat(delivered()).allSatisfy(r -> assertThat(r.body())
+                .contains("団体のアーカイブ・削除に伴い").doesNotContain("所属の終了"));
+    }
+
+    @Test
+    @DisplayName("ALC-3: 団体が削除済み（サマリが空）でも scope_ended。名前は既定語、管理者の遷移先は通知一覧へ退避する")
+    void 削除済みなら団体終了の文面で通知一覧へ() {
+        givenInfrastructure();
+        given(teamService.findTeamSummary(SCOPE_ID)).willReturn(Optional.empty());
+        given(teamService.getSlugsByIds(any())).willReturn(Map.of());
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
+
+        verifyKeyUsed(keyOf("admin", "scope_ended", "body"), 1);
+        verifyKeyUsed("notification.membership.eligibility_lost.scope_unknown", 3);
+        NotificationDeliveryRequest admin = delivered().stream()
+                .filter(r -> ADMIN_1.equals(r.recipientUserId())).findFirst().orElseThrow();
+        assertThat(admin.actionUrl()).isEqualTo("/notifications");
+    }
+
+    @Test
+    @DisplayName("ALC-3: 払い手向けの引数は {受益者名, 団体名, 期末}、受益者向けは {団体名, 期末}、管理者向けは {会員名, 団体名, 期末}")
+    void 文面の引数に名前と団体名を入れる() {
+        givenInfrastructure();
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
+
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(messageSource).getMessage(eq(keyOf("payer", "membership_ended", "body")), args.capture(),
+                anyString(), any(Locale.class));
+        assertThat(args.getValue()).containsExactly("太郎", "桜FC", "2026-12-31");
+        verify(messageSource).getMessage(eq(keyOf("admin", "membership_ended", "body")), args.capture(),
+                anyString(), any(Locale.class));
+        assertThat(args.getValue()).containsExactly("太郎", "桜FC", "2026-12-31");
+        verify(messageSource).getMessage(eq(keyOf("beneficiary", "membership_ended", "body")), args.capture(),
+                anyString(), any(Locale.class));
+        assertThat(args.getValue()).containsExactly("桜FC", "2026-12-31");
+    }
+
+    @Test
+    @DisplayName("ALC-1: 遷移先は FE に実在するページ。払い手・受益者は自分の継続課金一覧、管理者はスコープのメンバー管理（slug 付き）")
+    void 遷移先はFEの実在ページ() {
+        givenInfrastructure();
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
+
+        List<NotificationDeliveryRequest> requests = delivered();
+        assertThat(requests).filteredOn(r -> !ADMIN_1.equals(r.recipientUserId()))
+                .allSatisfy(r -> assertThat(r.actionUrl()).isEqualTo("/me/payments/subscriptions"));
+        assertThat(requests).filteredOn(r -> ADMIN_1.equals(r.recipientUserId()))
+                .allSatisfy(r -> assertThat(r.actionUrl()).isEqualTo("/teams/sakura-fc/members"));
+    }
+
+    @Test
+    @DisplayName("ALC-1: ORG スコープの管理者の遷移先は組織のメンバー管理（slug 付き）")
+    void ORG管理者の遷移先は組織メンバー管理() {
+        givenInfrastructure();
+        given(roleService.getAdminUserIdsByOrganizationId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.ORG, PAYER, BENEFICIARY));
+
+        assertThat(delivered()).filteredOn(r -> ADMIN_1.equals(r.recipientUserId()))
+                .allSatisfy(r -> assertThat(r.actionUrl()).isEqualTo("/organizations/kita-assoc/members"));
+    }
+
+    @Test
+    @DisplayName("スコープ・受益者名の解決に失敗しても配送は止めない（既定語・通知一覧で継続）")
+    void 名前解決の失敗は配送を止めない() {
+        givenInfrastructure();
+        given(teamService.findTeamSummary(SCOPE_ID)).willThrow(new IllegalStateException("team 障害"));
+        given(nameResolverService.resolveUserDisplayNames(any())).willThrow(new IllegalStateException("name 障害"));
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
+
+        assertThat(delivered()).hasSize(3);
+        verifyKeyUsed("notification.membership.eligibility_lost.member_unknown", 3);
     }
 
     @Test

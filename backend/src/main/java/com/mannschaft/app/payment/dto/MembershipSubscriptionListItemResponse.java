@@ -75,7 +75,8 @@ public class MembershipSubscriptionListItemResponse {
      *
      * <p>通常（スキップなし）は {@code current_period_end}（サイクル終了=次回課金日）。
      * スキップ中（{@code skip_until} セット済）は {@code skip_until}（スキップ解除後の次サイクル開始日）。
-     * {@code current_period_end} が null（PENDING 等）の場合は null。</p>
+     * {@code current_period_end} が null（PENDING 等）の場合は null。<b>期末解約の予約中（{@code cancelAtPeriodEnd=true}）は
+     * 次回課金が無いため null</b>（利用できる期限は {@code validUntil}。CMP-261203-1520）。</p>
      */
     private final LocalDate nextBillingDate;
 
@@ -109,7 +110,10 @@ public class MembershipSubscriptionListItemResponse {
             MembershipSubscriptionEntity e, String itemName, String beneficiaryDisplayName) {
 
         // nextBillingDate: スキップ中=skip_until、通常=current_period_end（02 §4.3 UX）。
-        LocalDate nextBillingDate = (e.getSkipUntil() != null) ? e.getSkipUntil() : e.getCurrentPeriodEnd();
+        // 期末解約の予約中は次回課金が無いため null（「次回課金日」を出すと、終わる契約に請求があるように見える）。
+        LocalDate nextBillingDate = Boolean.TRUE.equals(e.getCancelAtPeriodEnd())
+                ? null
+                : (e.getSkipUntil() != null) ? e.getSkipUntil() : e.getCurrentPeriodEnd();
 
         return MembershipSubscriptionListItemResponse.builder()
                 .id(e.getId())

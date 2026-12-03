@@ -850,6 +850,7 @@ public class MembershipSubscriptionService {
      *   <li>404 確認: 見つからなければ {@code SUBSCRIPTION_NOT_FOUND}（404）。</li>
      *   <li>認可: 払い手本人 or 後見保護者（{@link #isOwnerOrGuardian}）。無権原は 403。</li>
      *   <li>状態検証: ACTIVE のみ（他→{@code SUBSCRIPTION_NOT_ACTIVE} 409）。</li>
+     *   <li>期末解約の予約中→{@code SUBSCRIPTION_ENDING_AT_PERIOD_END} 409（MEMBERSHIP_BILLING_026）。</li>
      *   <li>二重スキップ防止: skip_until 設定済→{@code SUBSCRIPTION_ALREADY_SKIPPED} 409。</li>
      *   <li>resumes_at 算出: {@code current_period_end + 1 billing_interval}（period_end 起点・Clock 不要）。</li>
      *   <li>Stripe 先（{@code pause_collection={behavior:void, resumes_at}}）・DB 後。</li>
@@ -879,6 +880,12 @@ public class MembershipSubscriptionService {
         // 状態検証: ACTIVE のみスキップ可（02_api §4.3）。
         if (subscription.getStatus() != MembershipSubscriptionStatus.ACTIVE) {
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+
+        // 期末解約の予約中はスキップできない（resume と同じく 409 MEMBERSHIP_BILLING_026・CMP-261203-1520 ALC-6）。
+        // 期末で終わる契約の「今月スキップ」は課金の停止と終了予約が重なり、利用者の意図が曖昧になる。
+        if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
+            throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
         }
 
         // 二重スキップ防止（Entity 側でも検証済みだが Service 層で先に 409 を返す）。
