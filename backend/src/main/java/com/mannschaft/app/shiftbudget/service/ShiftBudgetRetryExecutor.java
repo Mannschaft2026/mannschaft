@@ -2,6 +2,8 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetThresholdAlertMessages;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
@@ -43,20 +45,16 @@ public class ShiftBudgetRetryExecutor {
     private final ObjectMapper objectMapper;
 
     /**
-     * 1 件の失敗イベントを再実行する。
+     * 呼び出し元が選んだ世代の失敗イベントを再実行する。
      *
      * @return 成功 true / 失敗（再試行待ち or EXHAUSTED）false
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean execute(ShiftBudgetFailedEventEntity entity) {
-        if (entity.getEventType() == null || !entity.getEventType().supportsRetry()) {
-            // 非対応イベントもキューから退避し、後続イベントの処理枠を塞がない。
-            // 元処理を実行していないので診断・試行情報は保持する。
-            entity.markExhausted();
-            repository.saveAndFlush(entity);
-            log.warn("F08.7 再実行非対応イベントを手動補正待ちへ移行: id={}, eventType={}",
-                    entity.getId(), entity.getEventType());
-            return false;
+    public boolean execute(ShiftBudgetFailedEventEntity snapshot) {
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(snapshot.getId(), snapshot.getOrganizationId())
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
+        if (!sameGeneration(snapshot, entity) || !canRetryManually(entity)) {
+            throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
         }
         // 着手マーク（PENDING → RETRYING + retry_count++ + last_retried_at セット）
         entity.markRetrying();
@@ -81,6 +79,41 @@ public class ShiftBudgetRetryExecutor {
             repository.save(entity);
             return false;
         }
+    }
+
+    /** 上限到達・非対応の自動候補を、同じ世代の行が残っている場合に限り退避する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean retireBatchCandidate(ShiftBudgetFailedEventEntity snapshot) {
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(snapshot.getId(), snapshot.getOrganizationId())
+                .orElse(null);
+        if (entity == null || !sameGeneration(snapshot, entity)
+                || (entity.getStatus() != ShiftBudgetFailedEventStatus.PENDING
+                    && entity.getStatus() != ShiftBudgetFailedEventStatus.RETRYING)
+                || !mustRetireFromBatch(entity)) {
+            return false;
+        }
+        // 元処理が未実行の行は試行情報と初回診断を保持してキューから退避する。
+        entity.markExhausted();
+        repository.save(entity);
+        return true;
+    }
+
+    public static boolean mustRetireFromBatch(ShiftBudgetFailedEventEntity entity) {
+        return entity.getEventType() == null || !entity.getEventType().supportsRetry()
+                || (entity.getRetryCount() != null && entity.getRetryCount() >= MAX_RETRY);
+    }
+
+    static boolean canRetryManually(ShiftBudgetFailedEventEntity entity) {
+        return entity.getEventType() != null && entity.getEventType().supportsRetry()
+                && entity.getStatus() != ShiftBudgetFailedEventStatus.SUCCEEDED
+                && entity.getStatus() != ShiftBudgetFailedEventStatus.MANUAL_RESOLVED;
+    }
+
+    /** バッチが取得時に適用した状態・試行回数・待機間隔の条件も、同じ世代なら変わっていない。 */
+    private static boolean sameGeneration(ShiftBudgetFailedEventEntity snapshot, ShiftBudgetFailedEventEntity entity) {
+        return snapshot.getStatus() == entity.getStatus()
+                && Objects.equals(snapshot.getRetryCount(), entity.getRetryCount())
+                && Objects.equals(snapshot.getLastRetriedAt(), entity.getLastRetriedAt());
     }
 
     private void retryThresholdAlert(ShiftBudgetFailedEventEntity entity) {

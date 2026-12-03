@@ -38,6 +38,8 @@ public class BulletinReactionService {
 
     private final BulletinReactionRepository reactionRepository;
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinReplyRepository replyRepository;
     private final BulletinMapper bulletinMapper;
     private final BulletinAccessGuard accessGuard;
@@ -151,6 +153,8 @@ public class BulletinReactionService {
             thread = threadRepository.findById(reply.getThreadId())
                     .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
         }
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
+        surveyDraftGate.requireVisible(thread, userId, BulletinErrorCode.THREAD_NOT_FOUND);
         // F08.7.1: 大会/ディビジョン連絡はリアクション付与/削除/閲覧とも閲覧権で足りる
         // （設計書 §4.1 で閲覧は参加チーム全メンバーに開放）。閲覧判定は Controller が tx 外で認可済み
         // （BulletinTournamentScopeAccessGuard#checkReactionTarget・存在秘匿つき・D-3T。CMP-261116-0726）。

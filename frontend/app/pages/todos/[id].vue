@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { formatLocalDateOnly, parseDatePickerDate, parseInstantStrict, toLocalDateString } from '~/utils/localDate'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const todoId = Number(route.params.id)
@@ -14,8 +14,13 @@ const todoApi = useTodoApi()
 const notification = useNotification()
 const errorHandler = useErrorHandler()
 const authStore = useAuthStore()
-const { userTimezone } = useDatetime()
 const { formatDate, formatDateTime } = useDatetime()
+
+function formatTodoDate(value?: string | null): string {
+  if (!value) return ''
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value)
+  return parseInstantStrict(value) ? formatLocalDateOnly(value, locale.value) : ''
+}
 
 /** Wave 1 DTO刷新: ネスト構造 */
 interface PersonalTodoDetail {
@@ -69,6 +74,10 @@ const changing = ref(false)
 // 編集モード（main 由来 — 個人 TODO の項目編集）
 const editing = ref(false)
 const saving = ref(false)
+const startDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const dueDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const inlineStartDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const inlineDueDateValidation = useDatePickerManualValidation('yy/mm/dd')
 const editForm = ref({
   title: '',
   description: '',
@@ -126,7 +135,9 @@ async function applyStatusChange() {
 }
 
 function startEdit() {
-  if (!todo.value) return
+  if (!todo.value || saving.value || fieldSaving.value) return
+  startDateValidation.reset()
+  dueDateValidation.reset()
   editForm.value = {
     title: todo.value.content?.title ?? '',
     description: todo.value.content?.description ?? '',
@@ -134,22 +145,22 @@ function startEdit() {
     progressRate: todo.value.content?.progressRate ?? 0,
     projectId: todo.value.scope?.projectId ?? null,
     milestoneId: todo.value.scope?.milestoneId ?? null,
-    startDate: todo.value.content?.startDate ? new Date(todo.value.content.startDate) : null,
-    dueDate: todo.value.schedule?.dueDate ? new Date(todo.value.schedule.dueDate) : null,
+    startDate: parseDatePickerDate(todo.value.content?.startDate),
+    dueDate: parseDatePickerDate(todo.value.schedule?.dueDate),
   }
   editing.value = true
 }
 
 function cancelEdit() {
+  if (saving.value) return
   editing.value = false
 }
 
-function toLocalDateStr(d: Date): string {
-  return dayjs(d).tz(userTimezone.value).format('YYYY-MM-DD')
-}
-
 async function saveEdit() {
-  if (!editForm.value.title.trim()) return
+  if (
+    saving.value || fieldSaving.value || !editForm.value.title.trim() ||
+    startDateValidation.invalid.value || dueDateValidation.invalid.value
+  ) return
   saving.value = true
   try {
     await todoApi.updatePersonalTodo(todoId, {
@@ -159,8 +170,9 @@ async function saveEdit() {
       progressRate: editForm.value.progressRate,
       projectId: editForm.value.projectId,
       milestoneId: editForm.value.milestoneId,
-      startDate: editForm.value.startDate ? toLocalDateStr(editForm.value.startDate) : null,
-      dueDate: editForm.value.dueDate ? toLocalDateStr(editForm.value.dueDate) : null,
+      startDate: editForm.value.startDate ? toLocalDateString(editForm.value.startDate) : null,
+      dueDate: editForm.value.dueDate ? toLocalDateString(editForm.value.dueDate) : null,
+      dueTime: todo.value?.schedule?.dueTime ?? null,
     })
     notification.success(t('todo.action.updated'))
     // 楽観的更新: API再取得を待たずに即時反映
@@ -199,22 +211,33 @@ const inlineProgressRate = ref<number>(0)
 const inlineStatusLabelId = ref<number | null>(null)
 
 function startFieldEdit(field: EditableField) {
-  if (editing.value) return // 一括編集中は個別編集不可
+  if (editing.value || saving.value || fieldSaving.value) return
   editingField.value = field
   if (!todo.value) return
   if (field === 'priority') inlinePriority.value = todo.value.priority ?? 'MEDIUM'
-  if (field === 'startDate') inlineStartDate.value = todo.value.content?.startDate ? new Date(todo.value.content.startDate) : null
-  if (field === 'dueDate') inlineDueDate.value = todo.value.schedule?.dueDate ? new Date(todo.value.schedule.dueDate) : null
+  if (field === 'startDate') {
+    inlineStartDateValidation.reset()
+    inlineStartDate.value = parseDatePickerDate(todo.value.content?.startDate)
+  }
+  if (field === 'dueDate') {
+    inlineDueDateValidation.reset()
+    inlineDueDate.value = parseDatePickerDate(todo.value.schedule?.dueDate)
+  }
   if (field === 'progressRate') inlineProgressRate.value = todo.value.content?.progressRate ?? 0
   if (field === 'status') inlineStatusLabelId.value = todo.value.statusLabel?.id ?? null
 }
 
 function cancelFieldEdit() {
+  if (fieldSaving.value) return
   editingField.value = null
 }
 
 async function saveFieldEdit() {
-  if (!editingField.value) return
+  if (!editingField.value || fieldSaving.value || saving.value) return
+  if (
+    (editingField.value === 'startDate' && inlineStartDateValidation.invalid.value) ||
+    (editingField.value === 'dueDate' && inlineDueDateValidation.invalid.value)
+  ) return
   fieldSaving.value = true
   try {
     if (editingField.value === 'status') {
@@ -243,8 +266,8 @@ async function saveFieldEdit() {
         progressRate: todo.value?.content?.progressRate ?? null,
       }
       if (editingField.value === 'priority') payload.priority = inlinePriority.value
-      if (editingField.value === 'startDate') payload.startDate = inlineStartDate.value ? toLocalDateStr(inlineStartDate.value) : null
-      if (editingField.value === 'dueDate') payload.dueDate = inlineDueDate.value ? toLocalDateStr(inlineDueDate.value) : null
+      if (editingField.value === 'startDate') payload.startDate = inlineStartDate.value ? toLocalDateString(inlineStartDate.value) : null
+      if (editingField.value === 'dueDate') payload.dueDate = inlineDueDate.value ? toLocalDateString(inlineDueDate.value) : null
       if (editingField.value === 'progressRate') payload.progressRate = inlineProgressRate.value
       await todoApi.updatePersonalTodo(todoId, payload)
     }
@@ -370,14 +393,24 @@ onUnmounted(() => {
           <p class="text-xs text-surface-500">{{ t('todo.field.startDate') }}</p>
           <template v-if="editingField === 'startDate'">
             <div class="mt-1 space-y-2" @click.stop>
-              <DatePicker v-model="inlineStartDate" class="w-full" date-format="yy/mm/dd" show-icon />
+              <DatePicker
+                v-model="inlineStartDate"
+                class="w-full"
+                date-format="yy/mm/dd"
+                show-icon
+                :invalid="inlineStartDateValidation.invalid.value"
+                v-on="inlineStartDateValidation.listeners"
+              />
+              <small v-if="inlineStartDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+                {{ t('common.dateInputInvalid') }}
+              </small>
               <div class="flex justify-end gap-1">
                 <Button icon="pi pi-times" text rounded size="small" severity="secondary" :disabled="fieldSaving" @click="cancelFieldEdit" />
                 <Button icon="pi pi-check" text rounded size="small" :loading="fieldSaving" @click="saveFieldEdit" />
               </div>
             </div>
           </template>
-          <p v-else class="mt-1 text-sm font-medium">{{ formatDate(todo.content?.startDate ?? null) }}</p>
+          <p v-else class="mt-1 text-sm font-medium">{{ formatTodoDate(todo.content?.startDate) }}</p>
         </div>
 
         <!-- 期限カード -->
@@ -391,7 +424,17 @@ onUnmounted(() => {
           <p class="text-xs text-surface-500">{{ t('todo.field.dueDate') }}</p>
           <template v-if="editingField === 'dueDate'">
             <div class="mt-1 space-y-2" @click.stop>
-              <DatePicker v-model="inlineDueDate" class="w-full" date-format="yy/mm/dd" show-icon />
+              <DatePicker
+                v-model="inlineDueDate"
+                class="w-full"
+                date-format="yy/mm/dd"
+                show-icon
+                :invalid="inlineDueDateValidation.invalid.value"
+                v-on="inlineDueDateValidation.listeners"
+              />
+              <small v-if="inlineDueDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+                {{ t('common.dateInputInvalid') }}
+              </small>
               <div class="flex justify-end gap-1">
                 <Button icon="pi pi-times" text rounded size="small" severity="secondary" :disabled="fieldSaving" @click="cancelFieldEdit" />
                 <Button icon="pi pi-check" text rounded size="small" :loading="fieldSaving" @click="saveFieldEdit" />
@@ -408,7 +451,7 @@ onUnmounted(() => {
                 todo.status !== 'COMPLETED',
             }"
           >
-            {{ formatDate(todo.schedule?.dueDate ?? null) }}
+            {{ formatTodoDate(todo.schedule?.dueDate) }}
           </p>
         </div>
 
@@ -509,7 +552,12 @@ onUnmounted(() => {
               class="w-full"
               date-format="yy/mm/dd"
               show-icon
+              :invalid="startDateValidation.invalid.value"
+              v-on="startDateValidation.listeners"
             />
+            <small v-if="startDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+              {{ t('common.dateInputInvalid') }}
+            </small>
           </div>
           <div>
             <label class="mb-1 block text-sm font-medium">{{ t('todo.field.dueDateOptional') }}</label>
@@ -518,7 +566,12 @@ onUnmounted(() => {
               class="w-full"
               date-format="yy/mm/dd"
               show-icon
+              :invalid="dueDateValidation.invalid.value"
+              v-on="dueDateValidation.listeners"
             />
+            <small v-if="dueDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+              {{ t('common.dateInputInvalid') }}
+            </small>
           </div>
         </div>
 
@@ -531,7 +584,7 @@ onUnmounted(() => {
         </div>
 
         <div class="flex justify-end gap-2">
-          <Button :label="t('todo.action.cancel')" text severity="secondary" @click="cancelEdit" />
+          <Button :label="t('todo.action.cancel')" text severity="secondary" :disabled="saving" @click="cancelEdit" />
           <Button
             :label="t('todo.action.save')"
             icon="pi pi-check"

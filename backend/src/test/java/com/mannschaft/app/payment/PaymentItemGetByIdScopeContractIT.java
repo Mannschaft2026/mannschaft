@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>金型: {@code PaymentB1bScopeContractIT}（同一パッケージ）。{@code @AutoConfigureMockMvc(addFilters=false)} +
  * 実 MySQL + 手動 SecurityContext + {@code MembershipTestHelper}。</p>
  *
- * <p>観点: チーム所属項目/組織所属項目それぞれについて、非メンバーは403・当該スコープの
+ * <p>観点: チーム所属項目/組織所属項目それぞれについて、非メンバーは404（PAYMENT_001・不在と同一・CMP-261202-0850）・当該スコープの
  * 非ADMINメンバーは200（閲覧系は {@code checkMembership} のため ADMIN 権限は不要）。
  * さらに TERM 型項目は {@code term} フィールドに有効期間が camelCase で返ることを確認する
  * （FE {@code usePaymentApi.getPaymentItemById} の契約）。</p>
@@ -101,16 +101,37 @@ class PaymentItemGetByIdScopeContractIT extends AbstractMySqlIntegrationTest {
     class TeamScopedTermItem {
 
         @Test
-        @DisplayName("非メンバーは403")
-        void 非メンバーは403() throws Exception {
+        @DisplayName("非メンバーは404（PAYMENT_001・不在と同一）")
+        void 非メンバーは404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(get("/api/v1/payment-items/{itemId}", termItemInTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_001"));
         }
 
         @Test
-        @DisplayName("別チームのメンバーは403（越境）")
-        void 別チームメンバーは403() throws Exception {
+        @DisplayName("[AC8] 非メンバーへの応答は不在IDへの応答と status・code・message が完全一致する")
+        void 非メンバーの応答は不在IDと完全一致() throws Exception {
+            setAuth(outsiderId);
+            var concealed = mockMvc.perform(get("/api/v1/payment-items/{itemId}", termItemInTeamAId))
+                    .andReturn().getResponse();
+            var absent = mockMvc.perform(get("/api/v1/payment-items/{itemId}", 999_999_999L))
+                    .andReturn().getResponse();
+
+            assertThat(concealed.getStatus()).isEqualTo(404);
+            assertThat(concealed.getStatus()).isEqualTo(absent.getStatus());
+            com.fasterxml.jackson.databind.JsonNode c = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(concealed.getContentAsString());
+            com.fasterxml.jackson.databind.JsonNode a = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(absent.getContentAsString());
+            assertThat(c.at("/error/code").asText()).isEqualTo(a.at("/error/code").asText());
+            assertThat(c.at("/error/message").asText()).isEqualTo(a.at("/error/message").asText());
+            assertThat(c.at("/error/code").asText()).isEqualTo("PAYMENT_001");
+        }
+
+        @Test
+        @DisplayName("別チームのメンバーは404（越境・PAYMENT_001）")
+        void 別チームメンバーは404() throws Exception {
             Long memberTeamBId = insertUser("pigbi-member-team-b@example.com");
             MembershipTestHelper.insertMembership(em, memberTeamBId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
             em.flush();
@@ -118,7 +139,8 @@ class PaymentItemGetByIdScopeContractIT extends AbstractMySqlIntegrationTest {
 
             setAuth(memberTeamBId);
             mockMvc.perform(get("/api/v1/payment-items/{itemId}", termItemInTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_001"));
         }
 
         @Test
@@ -138,11 +160,12 @@ class PaymentItemGetByIdScopeContractIT extends AbstractMySqlIntegrationTest {
     class OrgScopedItem {
 
         @Test
-        @DisplayName("非メンバーは403")
-        void 非メンバーは403() throws Exception {
+        @DisplayName("非メンバーは404（PAYMENT_001）")
+        void 非メンバーは404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(get("/api/v1/payment-items/{itemId}", itemInOrgAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_001"));
         }
 
         @Test

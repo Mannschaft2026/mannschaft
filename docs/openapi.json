@@ -1727,6 +1727,14 @@
       "description": "F04.9 チーム確認通知の下書き（DB 保存・複数件）"
     },
     {
+      "name": "個人の頑張り記録（チーム履歴）",
+      "description": "F06.4.1 チームに共有された頑張り記録"
+    },
+    {
+      "name": "個人の頑張り記録（チーム共有）",
+      "description": "F06.4.1 本人の記録をチームへ共有する"
+    },
+    {
       "name": "チーム譲渡希望",
       "description": "F09.3 チーム譲渡希望管理"
     },
@@ -26793,6 +26801,112 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseEffortDeleteResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/effort-records/me/{id}/team-share": {
+      "put": {
+        "tags": [
+          "個人の頑張り記録（チーム共有）"
+        ],
+        "summary": "チーム共有（202 PENDING）",
+        "operationId": "shareEffortRecordToTeam",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffortShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEffortOwnerRecordResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "個人の頑張り記録（チーム共有）"
+        ],
+        "summary": "チーム共有の本人取消（200 REVOKED）",
+        "operationId": "revokeEffortTeamShare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "share_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEffortOwnerRecordResponse"
                 }
               }
             }
@@ -60871,6 +60985,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "承認時に、受諾者が同じシフト表の時間が重なる別の枠にいる、またはその枠にすでにいる（SHIFT_042）。重なる相手の枠を error.details.conflicts で返し、交代依頼・枠・履歴のどれも変えない。ほかに状態競合の 409 もある（その場合 details は conflicts を持たない）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -60947,11 +61071,11 @@
             }
           },
           "409": {
-            "description": "競合（楽観ロック・移動元に不在・重複）",
+            "description": "競合。移動先の枠が同じシフト表の別の枠（移動元以外）と時間が重なる、または移動先にすでにいる（SHIFT_042）ときは、重なる相手の枠を error.details.conflicts で返し、どちらの枠も変えない。ほかに楽観ロック・移動元に不在の 409 もある（その場合 details は conflicts を持たない）",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSlotAssignmentMoveResponse"
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
                 }
               }
             }
@@ -61384,6 +61508,16 @@
         "responses": {
           "200": {
             "description": "確定成功"
+          },
+          "409": {
+            "description": "同じシフト表内で時間が重なる割当（SHIFT_042）。新たに確定する提案（PROPOSED）が、既存の割当または同時に確定する別の提案と重なるとき。重なる相手の枠を error.details.conflicts で返し、提案の状態も枠の割当も変えない（すでに CONFIRMED の提案の再確定は判定せず冪等）。SHIFT_042 以外の 409 では details は conflicts を持たない",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -86271,6 +86405,98 @@
         }
       }
     },
+    "/api/v1/effort-records/me/{id}/team-share/retry": {
+      "post": {
+        "tags": [
+          "個人の頑張り記録（チーム共有）"
+        ],
+        "summary": "チーム共有の再試行（202。FAILED または 60 秒超の PENDING だけ）",
+        "operationId": "retryEffortTeamShare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffortShareRetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEffortOwnerRecordResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/effort-records/me/{id}/team-share/preview": {
+      "post": {
+        "tags": [
+          "個人の頑張り記録（チーム共有）"
+        ],
+        "summary": "チーム共有の preview（DB を変えない・10 分有効 token）",
+        "operationId": "previewEffortTeamShare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffortSharePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEffortSharePreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/effort-records/me/definition-snapshots": {
       "post": {
         "tags": [
@@ -104926,6 +105152,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "同じシフト表内で時間が重なる割当（SHIFT_042）。割当を置換して新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と重なるとき。重なる相手の枠を error.details.conflicts で返し、何も保存しない。ほかに変更依頼の確認要求（SHIFT_048）などの 409 もある（その場合 details は conflicts を持たない）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -104970,11 +105206,11 @@
             }
           },
           "409": {
-            "description": "競合（楽観ロック）",
+            "description": "競合。同じシフト表内で時間が重なる割当（SHIFT_042）は、重なる相手の枠を error.details.conflicts で返し何も保存しない（部分重なり・包含・日またぎを含む。端点が接するだけは重ならない）。ほかに楽観ロック（SHIFT_018）・必要人数超過（SHIFT_017）の 409 もある（その場合 details は conflicts を持たない）",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseShiftSlotResponse"
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
                 }
               }
             }
@@ -126432,6 +126668,219 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseEmergencyClosurePreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/effort-records": {
+      "get": {
+        "tags": [
+          "個人の頑張り記録（チーム履歴）"
+        ],
+        "summary": "チームに共有された記録の一覧（カーソルページング）",
+        "operationId": "listEffortTeamRecords",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "definition_uuid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseEffortSharedRecord"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/effort-records/{shareId}": {
+      "get": {
+        "tags": [
+          "個人の頑張り記録（チーム履歴）"
+        ],
+        "summary": "チームに共有された記録の詳細",
+        "operationId": "getEffortTeamRecord",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "shareId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEffortSharedRecord"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "個人の頑張り記録（チーム履歴）"
+        ],
+        "summary": "チームに共有された記録の管理者非表示（200 MODERATED）",
+        "operationId": "moderateEffortTeamRecord",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "shareId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEffortModerateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/effort-records/definitions": {
+      "get": {
+        "tags": [
+          "個人の頑張り記録（チーム履歴）"
+        ],
+        "summary": "チーム履歴の定義候補（VISIBLE の履歴がある定義だけ）",
+        "operationId": "listEffortTeamDefinitions",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListEffortTeamDefinitionCandidate"
                 }
               }
             }
@@ -178722,6 +179171,63 @@
           }
         }
       },
+      "EffortShareMapping": {
+        "type": "object",
+        "properties": {
+          "sourceFieldKey": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 0
+          },
+          "targetFieldKey": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 0
+          },
+          "valueOverride": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
+          }
+        }
+      },
+      "EffortShareRequest": {
+        "type": "object",
+        "properties": {
+          "mappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffortShareMapping"
+            },
+            "maxItems": 15,
+            "minItems": 0
+          },
+          "previewToken": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 0
+          },
+          "selectedFieldKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 0
+            },
+            "maxItems": 15,
+            "minItems": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "mappings",
+          "selectedFieldKeys",
+          "version"
+        ]
+      },
       "UpdateWidgetSettingsRequest": {
         "type": "object",
         "properties": {
@@ -185768,6 +186274,129 @@
           }
         }
       },
+      "Author": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EffortSharedRecord": {
+        "type": "object",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/Author"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "definitionUuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "interactions": {
+            "$ref": "#/components/schemas/Interactions"
+          },
+          "recordTimezone": {
+            "type": "string"
+          },
+          "recordedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "templateName": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Field": {
+        "type": "object",
+        "properties": {
+          "displayValue": {
+            "type": "string"
+          },
+          "fieldKey": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "semantic": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "NUMBER",
+              "TEXT",
+              "SELECT",
+              "DATE",
+              "DATETIME",
+              "CHECKBOX"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "Interactions": {
+        "type": "object",
+        "properties": {
+          "canComment": {
+            "type": "boolean"
+          },
+          "canLike": {
+            "type": "boolean"
+          },
+          "canMitayo": {
+            "type": "boolean"
+          },
+          "canQuote": {
+            "type": "boolean"
+          },
+          "canReply": {
+            "type": "boolean"
+          },
+          "canRepost": {
+            "type": "boolean"
+          }
+        }
+      },
       "PostAuditDto": {
         "type": "object",
         "properties": {
@@ -185872,6 +186501,10 @@
           "content": {
             "$ref": "#/components/schemas/PostContentDto"
           },
+          "effortShare": {
+            "$ref": "#/components/schemas/EffortSharedRecord",
+            "description": "努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -185890,6 +186523,13 @@
           },
           "scope": {
             "$ref": "#/components/schemas/PostScopeDto"
+          },
+          "sourceType": {
+            "type": "string",
+            "description": "投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null",
+            "enum": [
+              "PERSONAL_EFFORT_SHARE"
+            ]
           },
           "stats": {
             "$ref": "#/components/schemas/PostStatsDto"
@@ -202553,6 +203193,76 @@
           "action"
         ]
       },
+      "ShiftAssignmentOverlapConflict": {
+        "type": "object",
+        "description": "重なる相手の枠（同じシフト表の枠）。userId は重なっているメンバー",
+        "properties": {
+          "endTime": {
+            "type": "string",
+            "example": "14:30:00"
+          },
+          "endsNextDay": {
+            "type": "boolean"
+          },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "slotId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "14:30:00"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShiftAssignmentOverlapErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorDetails"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ShiftAssignmentOverlapErrorDetails": {
+        "type": "object",
+        "properties": {
+          "conflicts": {
+            "type": "array",
+            "description": "重なる相手の枠（同じシフト表の枠だけ。slotId 昇順）",
+            "items": {
+              "$ref": "#/components/schemas/ShiftAssignmentOverlapConflict"
+            }
+          }
+        }
+      },
+      "ShiftAssignmentOverlapErrorResponse": {
+        "type": "object",
+        "description": "同じシフト表内で時間が重なる割当の 409 応答（SHIFT_042）",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorDetail"
+          }
+        }
+      },
       "SlotAssignmentMoveRequest": {
         "type": "object",
         "properties": {
@@ -215167,6 +215877,100 @@
           "recordedOn",
           "values"
         ]
+      },
+      "EffortShareRetryRequest": {
+        "type": "object",
+        "properties": {
+          "shareVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "shareVersion",
+          "version"
+        ]
+      },
+      "EffortSharePreviewRequest": {
+        "type": "object",
+        "properties": {
+          "definitionToken": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 0
+          },
+          "mappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffortShareMapping"
+            },
+            "maxItems": 15,
+            "minItems": 0
+          },
+          "selectedFieldKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 0
+            },
+            "maxItems": 15,
+            "minItems": 0
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "mappings",
+          "selectedFieldKeys",
+          "teamId",
+          "version"
+        ]
+      },
+      "ApiResponseEffortSharePreviewResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EffortSharePreviewResponse"
+          }
+        }
+      },
+      "EffortSharePreviewResponse": {
+        "type": "object",
+        "properties": {
+          "contentRevision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "definitionRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "projection": {
+            "$ref": "#/components/schemas/EffortSharedRecord"
+          },
+          "recordVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "CreateDefinitionSnapshotRequest": {
         "type": "object",
@@ -230424,6 +231228,10 @@
           "content": {
             "$ref": "#/components/schemas/PostContentDto"
           },
+          "effortShare": {
+            "$ref": "#/components/schemas/EffortSharedRecord",
+            "description": "努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -230439,6 +231247,13 @@
           },
           "scope": {
             "$ref": "#/components/schemas/PostScopeDto"
+          },
+          "sourceType": {
+            "type": "string",
+            "description": "投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null",
+            "enum": [
+              "PERSONAL_EFFORT_SHARE"
+            ]
           },
           "stats": {
             "$ref": "#/components/schemas/PostStatsDto"
@@ -235710,6 +236525,54 @@
           "startTime": {
             "type": "string",
             "example": "14:30:00"
+          }
+        }
+      },
+      "CursorPagedResponseEffortSharedRecord": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffortSharedRecord"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
+      "ApiResponseEffortSharedRecord": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EffortSharedRecord"
+          }
+        }
+      },
+      "ApiResponseListEffortTeamDefinitionCandidate": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffortTeamDefinitionCandidate"
+            }
+          }
+        }
+      },
+      "EffortTeamDefinitionCandidate": {
+        "type": "object",
+        "properties": {
+          "definitionUuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isRetired": {
+            "type": "boolean"
+          },
+          "templateName": {
+            "type": "string"
           }
         }
       },
@@ -259252,6 +260115,30 @@
             "type": "string",
             "maxLength": 500,
             "minLength": 0
+          }
+        }
+      },
+      "ApiResponseEffortModerateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EffortModerateResponse"
+          }
+        }
+      },
+      "EffortModerateResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
