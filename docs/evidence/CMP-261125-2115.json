@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-2115",
+  "scope": "app",
+  "implementation": {
+    "pr": 5116,
+    "sha": "e337d37bb0d2a6104984c1c56bd3f8b6988051d1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "【元 AC-1〜13, 19, 20, 31〜33】同一シフト表内で時間が重なる枠に同じ人を割り当てる操作（手動追加・置換・枠の日時変更・枠間移動）は 409 SHIFT_042 で拒否し、重なる相手枠を error.details.conflicts で返す。他シフト表・他チームとは突き合わせず、論理削除済みの枠は対象外、既存の重なりが残っていても解除・note のみ更新・別人の追加は通る。エラー順序は 404/403→在籍→楽観ロック→人数超過→SHIFT_042 で、拒否時は何も保存しない。受け持つテスト: ShiftAssignmentOverlapContractIT.java, ShiftAssignmentOverlapLedgerTest.java, ShiftSlotUpdateOverlapContractIT.java, ShiftSlotMoveOverlapContractIT.java, ShiftSlotServiceTest.java",
+      "tests": [
+        {
+          "name": "ShiftAssignmentOverlapContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentOverlapContractIT.java"
+        },
+        {
+          "name": "ShiftAssignmentOverlapLedgerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentOverlapLedgerTest.java"
+        },
+        {
+          "name": "ShiftSlotUpdateOverlapContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotUpdateOverlapContractIT.java"
+        },
+        {
+          "name": "ShiftSlotMoveOverlapContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotMoveOverlapContractIT.java"
+        },
+        {
+          "name": "ShiftSlotServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【元 AC-14〜16, 34】交代の承認と自動割当（実行・確定）でも重なりを判定する。自動割当は重なる枠へ同じ人を提案せず、確定後も重なりが残らない。交代は承認時だけ判定する。受け持つテスト: ShiftSwapApprovalAssignmentContractIT.java, ShiftAutoAssignOverlapContractIT.java",
+      "tests": [
+        {
+          "name": "ShiftSwapApprovalAssignmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapApprovalAssignmentContractIT.java"
+        },
+        {
+          "name": "ShiftAutoAssignOverlapContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignOverlapContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "【元 AC-17, 18, 35】確定と手動追加などの同時実行でも重なりが残らない。受け持つテスト: ShiftSlotAssignOverlapConcurrencyIT.java",
+      "tests": [
+        {
+          "name": "ShiftSlotAssignOverlapConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotAssignOverlapConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "【元 AC-24, 36, 38】実行時の割当解除（削除・移動元・置換で外れた人・交代の旧担当）で PLANNED の予算消化が取り消され（consumed_amount と整合）、個人 ToDo が CANCELLED になる。CONFIRMED は触らない。受け持つテスト: ShiftAssignmentRemovalBudgetTodoContractIT.java, ShiftBudgetAssignmentRemovalServiceTest.java",
+      "tests": [
+        {
+          "name": "ShiftAssignmentRemovalBudgetTodoContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentRemovalBudgetTodoContractIT.java"
+        },
+        {
+          "name": "ShiftBudgetAssignmentRemovalServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetAssignmentRemovalServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "【元 AC-21〜23, 25, 26, 37（24 の移行側の後始末を含む）】既存の重なり割当を一回きりの Java 処理で削除する（未来日かつ ARCHIVED 以外のシフト表だけ。過去日と ARCHIVED は記録のみ）。冪等で結果を記録表に残し、復元は今の割当に無ければ足す（重なり判定あり）。実行時の解除と同じ処理を通す。受け持つテスト: ShiftOverlapAssignmentPurgeIT.java, ShiftOverlapAssignmentPurgeServiceTest.java, ShiftOverlapAssignmentPurgeBatchServiceTest.java",
+      "tests": [
+        {
+          "name": "ShiftOverlapAssignmentPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftOverlapAssignmentPurgeIT.java"
+        },
+        {
+          "name": "ShiftOverlapAssignmentPurgeServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftOverlapAssignmentPurgeServiceTest.java"
+        },
+        {
+          "name": "ShiftOverlapAssignmentPurgeBatchServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftOverlapAssignmentPurgeBatchServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "【元 AC-27〜30】FE は SHIFT_042 の conflicts から重なる枠の日時入りの理由を、追加ダイアログ・ドラッグ事前判定・枠編集・交代の承認・自動割当の確定で表示する。409 後は一覧を取り直す。受け持つテスト: shiftOverlap.spec.ts, useShiftOverlapMessage.spec.ts, ShiftSlotEditDialog.spec.ts, ShiftSwapList.spec.ts, slot-edit-conflict-reload.spec.ts, board.spec.ts, useShiftBoard.spec.ts",
+      "tests": [
+        {
+          "name": "shiftOverlap.spec.ts",
+          "evidence": "frontend/tests/unit/utils/shiftOverlap.spec.ts"
+        },
+        {
+          "name": "useShiftOverlapMessage.spec.ts",
+          "evidence": "frontend/tests/unit/composables/shift/useShiftOverlapMessage.spec.ts"
+        },
+        {
+          "name": "ShiftSlotEditDialog.spec.ts",
+          "evidence": "frontend/tests/unit/components/shift/ShiftSlotEditDialog.spec.ts"
+        },
+        {
+          "name": "ShiftSwapList.spec.ts",
+          "evidence": "frontend/tests/unit/components/shift/ShiftSwapList.spec.ts"
+        },
+        {
+          "name": "slot-edit-conflict-reload.spec.ts",
+          "evidence": "frontend/tests/unit/pages/shift/slot-edit-conflict-reload.spec.ts"
+        },
+        {
+          "name": "board.spec.ts",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.spec.ts"
+        },
+        {
+          "name": "useShiftBoard.spec.ts",
+          "evidence": "frontend/tests/unit/composables/useShiftBoard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "【アリシゼーション指摘の追加分（元 AC 外）】アリシゼーションの指摘（ALZ-2・4・5・7）を単体テストで固定する。重なり理由に名前と次の一手を出す、バッチの実行に確認を挟む、枠編集の鉛筆・削除に aria-label を付ける。受け持つテスト: useShiftOverlapMessage-guidance.spec.ts, batches-run-confirm.spec.ts, slot-delete.spec.ts",
+      "tests": [
+        {
+          "name": "useShiftOverlapMessage-guidance.spec.ts",
+          "evidence": "frontend/tests/unit/composables/shift/useShiftOverlapMessage-guidance.spec.ts"
+        },
+        {
+          "name": "batches-run-confirm.spec.ts",
+          "evidence": "frontend/tests/unit/pages/system-admin/batches-run-confirm.spec.ts"
+        },
+        {
+          "name": "slot-delete.spec.ts",
+          "evidence": "frontend/tests/unit/pages/shift/slot-delete.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "【実機E2E（元 AC 外）】実機（実BE・実FE・実Chromium、モックなし）で、ADMIN・MANAGE_SHIFTS 付き副管理者・権限なし副管理者・MEMBER・他チーム ADMIN・SYSTEM_ADMIN の各ロールで、画面操作・URL 直打ち・API 直叩きの結果が仕様どおりになる（交代承認の理由表示の欠陥は是正済み。是正後の再実機は限定的。実機の記録を参照）。受け持つテスト: CMP-261125-2115-real.md",
+      "tests": [
+        {
+          "name": "実機E2E 7 spec の合否記録",
+          "evidence": "docs/evidence/CMP-261125-2115-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46866352187
+    },
+    {
+      "runId": 46866352198
+    },
+    {
+      "runId": 46866352298
+    },
+    {
+      "runId": 46866352149
+    },
+    {
+      "runId": 46866352213
+    },
+    {
+      "runId": 46866352096
+    },
+    {
+      "runId": 46866352176
+    },
+    {
+      "runId": 46866352529
+    },
+    {
+      "runId": 46866352140
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5116"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2115-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2115-exploratory.md"
+    }
+  },
+  "regressions": []
+}

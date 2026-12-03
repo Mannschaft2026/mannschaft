@@ -9,6 +9,8 @@ import InputText from 'primevue/inputtext'
 import ShiftsPage from './shifts.vue'
 import ShiftScheduleList from '~/components/shift/ShiftScheduleList.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 /**
  * CMP-260910-1600: 親の作成UIから実一覧の表示までを検査する。
@@ -43,7 +45,24 @@ mockNuxtImport('useDatetime', () => () => ({ userTimezone, formatDate: (value: s
 mockNuxtImport('useNotification', () => () => ({ success, error }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, locale: ref('ja') }))
+// i18n のビルド変換を通さない素の JSON を読む（import だと翻訳 AST に変換されて引けない）。
+const readLocale = (file: string): unknown =>
+  JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales/ja', file), 'utf-8'))
+const jaCommon = readLocale('common.json')
+const jaShift = readLocale('shift.json')
+// UI 文字列は ja ロケールの実体で解決する（直書き解消後も、日本語のボタン名で操作を検索できるようにする）。
+function lookupJa(root: unknown, key: string): string | undefined {
+  const found = key
+    .split('.')
+    .reduce<unknown>((node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined), root)
+  return typeof found === 'string' ? found : undefined
+}
+function jaText(key: string, params?: Record<string, unknown>): string {
+  const found = lookupJa(jaShift, key) ?? lookupJa(jaCommon, key)
+  if (found === undefined) return key
+  return found.replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ''))
+}
+mockNuxtImport('useI18n', () => () => ({ t: jaText, locale: ref('ja') }))
 
 function schedule(id: number, title: string, teamId = 10): ShiftScheduleResponse {
   return {
@@ -187,7 +206,7 @@ describe('CMP-260910-1557 シフト表作成の手入力', () => {
     expect(createSchedule).not.toHaveBeenCalled()
     expect(field.element.value).toBe(typed)
     const alert = field.element.closest('[role="dialog"]')?.querySelector('[role="alert"]')
-    expect(alert?.textContent?.trim()).toBe('shift.index.formDateInvalid')
+    expect(alert?.textContent?.trim()).toBe(jaText('shift.index.formDateInvalid'))
     expect(dialog.props('visible')).toBe(true)
   })
 
@@ -268,18 +287,18 @@ describe('CMP-260910-1600 作成後の実一覧更新', () => {
     await settle()
 
     const list = wrapper.findComponent(ShiftScheduleList)
-    expect(list.text()).toContain('common.scopeShell.load_error_body')
-    expect(list.text()).not.toContain('shift.empty.noSchedules')
+    expect(list.text()).toContain(jaText('common.scopeShell.load_error_body'))
+    expect(list.text()).not.toContain(jaText('shift.empty.noSchedules'))
     expect(handleApiError).toHaveBeenCalledWith(failure, 'シフト表取得')
     expect(success).toHaveBeenCalledTimes(1)
     expect(error).not.toHaveBeenCalled()
     expect(dialog.props('visible')).toBe(false)
 
-    await button(list, 'common.scopeShell.retry').trigger('click')
+    await button(list, jaText('common.scopeShell.retry')).trigger('click')
     await settle()
 
     expect(list.text()).toContain('新しいシフト表')
-    expect(list.text()).not.toContain('common.scopeShell.load_error_body')
+    expect(list.text()).not.toContain(jaText('common.scopeShell.load_error_body'))
     expect(listSchedules).toHaveBeenCalledTimes(3)
     expect(createSchedule).toHaveBeenCalledTimes(1)
   })
