@@ -175,8 +175,10 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
             Object[] args = invocation.getArguments();
             if (method.equals("recordSingleConsumption") && scheduleId.equals(args[1])) {
                 recordInvocations.incrementAndGet();
-            } else if (method.equals("cancelAllForShift") && args.length == 2 && scheduleId.equals(args[0])
+            } else if (method.equals("cancelOrphansForShift") && args.length == 2 && scheduleId.equals(args[0])
                     && holdNextBatchCancellation.compareAndSet(true, false)) {
+                // 孤児整合バッチの取消入口（CMP-260909-2152 r18 P2-1 で cancelAllForShift から切替）。候補 SELECT の後・
+                // 取消 TX（親の FOR UPDATE と取消 SQL）の前で止め、候補選択時の公開世代を上限として渡していることを観測する
                 batchGeneration.set((Long) args[1]);
                 batchCandidateSelected.countDown();
                 assertThat(releaseBatchCancellation.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
