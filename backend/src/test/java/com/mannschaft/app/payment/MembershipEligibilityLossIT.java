@@ -801,9 +801,10 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
     // ════════════════════════════════════════════════════════════════
 
     private void stubStripeDetail(String stripeSubId, boolean cancelAtPeriodEnd) {
-        when(stripePaymentProvider.retrieveSubscriptionDetail(stripeSubId)).thenReturn(
-                new StripePaymentProvider.SubscriptionDetail(stripeSubId, "active", cancelAtPeriodEnd, null,
-                        PERIOD_END_EPOCH, null, java.util.Map.of()));
+        // 前のスタブ（窓を再現する Answer など）を呼ばずに上書きできるよう doReturn で差し替える。
+        Mockito.doReturn(new StripePaymentProvider.SubscriptionDetail(stripeSubId, "active", cancelAtPeriodEnd, null,
+                        PERIOD_END_EPOCH, null, java.util.Map.of()))
+                .when(stripePaymentProvider).retrieveSubscriptionDetail(stripeSubId);
     }
 
     @Test
@@ -873,46 +874,173 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("SF3: 日次バッチの開始位置は前回の終了位置（永続化したカーソル）。上限で打ち切られても繰り返せば全契約が巡る")
+    @DisplayName("SF3: 未予約の走査の開始位置は前回の終了位置（永続化したカーソル）。上限 2 件でも ceil(4/2)+1 回以内に全契約が評価される")
     void SF3_カーソルで全契約が巡る() {
         transactionTemplate.executeWithoutResult(tx ->
                 em.createNativeQuery("DELETE FROM membership_eligibility_reconcile_cursors").executeUpdate());
-        List<String> stripeIds = new ArrayList<>();
+        List<UUID> contracts = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            Long u = newUser("cur" + i);
-            String stripeId = "sub_el_cur" + i;
-            newContract(ScopeKind.TEAM, teamId, u, u, MembershipSubscriptionStatus.ACTIVE, stripeId);
-            markScheduledByStripeId(stripeId, MembershipSubscriptionCancelReason.USER);
-            stubStripeDetail(stripeId, true);
-            stripeIds.add(stripeId);
+            Long u = newUser("cur" + i); // どのスコープにも所属しない＝非適格（未予約のまま残る）
+            contracts.add(newContract(ScopeKind.TEAM, teamId, u, u, MembershipSubscriptionStatus.ACTIVE, "sub_el_cur" + i));
         }
+        int cap = 2;
         Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(eligibilityLossService);
         Object original = org.springframework.test.util.ReflectionTestUtils.getField(target, "reconcileMaxPerRun");
-        org.springframework.test.util.ReflectionTestUtils.setField(target, "reconcileMaxPerRun", 2);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "reconcileMaxPerRun", cap);
+        int runs = (int) Math.ceil(contracts.size() / (double) cap) + 1;
         try {
-            for (int run = 0; run < 400 && !allRetrieved(stripeIds); run++) {
+            for (int run = 0; run < runs; run++) {
                 reconcileBatchService.reconcile();
             }
         } finally {
             org.springframework.test.util.ReflectionTestUtils.setField(target, "reconcileMaxPerRun", original);
         }
 
-        assertThat(allRetrieved(stripeIds)).as("上限 2 件で繰り返しても、カーソルが進んで全契約が評価された").isTrue();
+        for (UUID id : contracts) {
+            assertThat(reload(id).getCancelReason()).as("上限 2 件でも %d 回以内に全契約が評価され予約された", runs)
+                    .isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        }
         Number cursorRows = (Number) transactionTemplate.execute(tx ->
-                em.createNativeQuery("SELECT COUNT(*) FROM membership_eligibility_reconcile_cursors")
+                em.createNativeQuery("SELECT COUNT(*) FROM membership_eligibility_reconcile_cursors "
+                        + "WHERE cursor_key IN ('ELIGIBILITY_RECONCILE', 'ELIGIBILITY_RECONCILE_RESERVED')")
                         .getSingleResult());
-        assertThat(cursorRows.longValue()).isEqualTo(1L);
+        assertThat(cursorRows.longValue()).as("カーソルはキーごとに 1 行（UNIQUE）").isEqualTo(2L);
+        Number unreservedPosition = (Number) transactionTemplate.execute(tx ->
+                em.createNativeQuery("SELECT COUNT(*) FROM membership_eligibility_reconcile_cursors "
+                        + "WHERE cursor_key = 'ELIGIBILITY_RECONCILE' AND last_id IS NULL").getSingleResult());
+        assertThat(unreservedPosition.longValue()).as("末尾まで読み切ったので先頭へ戻っている").isEqualTo(1L);
     }
 
-    private boolean allRetrieved(List<String> stripeIds) {
-        for (String id : stripeIds) {
-            try {
-                verify(stripePaymentProvider, Mockito.atLeastOnce()).retrieveSubscriptionDetail(id);
-            } catch (AssertionError e) {
-                return false;
-            }
+    @Test
+    @DisplayName("SF-A: 予約中の契約は未予約の上限（1 件）と無関係に、1 回のバッチですべて Stripe と突き合わせて収束させる")
+    void SFA_予約中の契約は上限と無関係に毎回すべて突き合わせる() {
+        List<String> stripeIds = List.of("sub_el_sfa0", "sub_el_sfa1", "sub_el_sfa2");
+        for (String stripeId : stripeIds) {
+            Long u = newUser(stripeId);
+            newContract(ScopeKind.TEAM, teamId, u, u, MembershipSubscriptionStatus.ACTIVE, stripeId);
+            markScheduledByStripeId(stripeId, MembershipSubscriptionCancelReason.USER);
+            stubStripeDetail(stripeId, false);
         }
-        return true;
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(eligibilityLossService);
+        Object original = org.springframework.test.util.ReflectionTestUtils.getField(target, "reconcileMaxPerRun");
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "reconcileMaxPerRun", 1);
+        try {
+            reconcileBatchService.reconcile();
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "reconcileMaxPerRun", original);
+        }
+
+        for (String stripeId : stripeIds) {
+            verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                    eq(stripeId), startsWith("sub-elig-resync-"));
+        }
+    }
+
+    @Test
+    @DisplayName("MF-A: 突き合わせの最中に払い手退会の復旧が着手して Stripe=false・DB=解除になっても、DB=解除・Stripe=true・意図なしを永続させず、次回に収束する（適格）")
+    void MFA_突き合わせの最中に復旧が着手しても次回に収束する_適格() {
+        Long payer = newUser("mfa-payer");
+        Long bene = newUser("mfa-bene");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = windowedResync(payer, bene, "sub_el_mfa1");
+
+        MembershipSubscriptionEntity afterWindow = reload(sub);
+        assertThat(afterWindow.getCancelAtPeriodEnd()).as("復旧が DB の予約を外した").isFalse();
+        assertThat(afterWindow.getEligibilityCancelIntentId())
+                .as("復旧の着手が意図を振り直した＝遅れて届く true の痕跡が残る").isNotNull();
+
+        stubStripeDetail("sub_el_mfa1", true); // 窓なしの 2 回目
+        reconcileBatchService.reconcile();
+
+        verify(stripePaymentProvider, times(1)).revertSubscriptionCancelAtPeriodEnd(
+                eq("sub_el_mfa1"), startsWith("sub-elig-revert-"));
+        MembershipSubscriptionEntity converged = reload(sub);
+        assertThat(converged.getEligibilityCancelIntentId()).isNull();
+        assertThat(converged.getCancelAtPeriodEnd()).isFalse();
+    }
+
+    @Test
+    @DisplayName("MF-A: 同じ窓で受益者が非適格なら、次回に新しい意図で true を発行して DB も予約する（Stripe=true・DB=予約が揃う）")
+    void MFA_突き合わせの最中に復旧が着手しても次回に収束する_非適格() {
+        Long payer = newUser("mfa2-payer");
+        Long bene = newUser("mfa2-bene"); // どのスコープにも所属しない＝非適格
+        UUID sub = windowedResync(payer, bene, "sub_el_mfa2");
+
+        // 同じ回の残りの判定（非適格）が、振り直された意図を引き継いで true を発行し DB も予約する場合もある。
+        // どちらでも、次回までに「DB=予約・Stripe=予約中」で揃い、意図は残らない。
+        stubStripeDetail("sub_el_mfa2", true);
+        reconcileBatchService.reconcile();
+
+        MembershipSubscriptionEntity converged = reload(sub);
+        assertThat(converged.getCancelAtPeriodEnd()).isTrue();
+        assertThat(converged.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(converged.getEligibilityCancelIntentId()).isNull();
+    }
+
+    /**
+     * 払い手退会由来で予約中の契約に対して日次バッチを 1 回走らせる。Stripe の取得（retrieveSubscriptionDetail）の最中に
+     * 払い手退会の復旧が着手・確定する窓を、モックの中で復旧の 2 段（prepareRestore・applyRestore）を実行して再現する。
+     * Stripe は復旧が false にした後なので、取得は「予約なし」を返す。
+     */
+    private UUID windowedResync(Long payer, Long bene, String stripeSubId) {
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, stripeSubId);
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, stripeSubId);
+        when(stripePaymentProvider.retrieveSubscriptionDetail(stripeSubId)).thenAnswer(inv -> {
+            var prepared = payerWithdrawalTxService.prepareRestore(sub, payer).orElseThrow();
+            payerWithdrawalTxService.applyRestore(sub, payer, prepared.withdrawalAttemptId());
+            return new StripePaymentProvider.SubscriptionDetail(stripeSubId, "active", false, null,
+                    PERIOD_END_EPOCH, null, java.util.Map.of());
+        });
+
+        reconcileBatchService.reconcile();
+
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq(stripeSubId), startsWith("sub-elig-resync-"));
+        return sub;
+    }
+
+    @Test
+    @DisplayName("SF-E: 突き合わせで Stripe が incomplete_expired なら true を送らず、404 でも送らない。どちらも意図は残さない")
+    void SFE_終端のStripeには送らない() {
+        Long a = newUser("sfe-a");
+        UUID subA = newContract(ScopeKind.TEAM, teamId, a, a, MembershipSubscriptionStatus.ACTIVE, "sub_el_sfe1");
+        markScheduled(subA, MembershipSubscriptionCancelReason.USER);
+        when(stripePaymentProvider.retrieveSubscriptionDetail("sub_el_sfe1")).thenReturn(
+                new StripePaymentProvider.SubscriptionDetail("sub_el_sfe1", "incomplete_expired", false, null,
+                        PERIOD_END_EPOCH, null, java.util.Map.of()));
+        Long b = newUser("sfe-b");
+        UUID subB = newContract(ScopeKind.TEAM, teamId, b, b, MembershipSubscriptionStatus.ACTIVE, "sub_el_sfe2");
+        markScheduled(subB, MembershipSubscriptionCancelReason.USER);
+        when(stripePaymentProvider.retrieveSubscriptionDetail("sub_el_sfe2")).thenThrow(
+                new com.mannschaft.app.common.BusinessException(
+                        com.mannschaft.app.payment.PaymentErrorCode.STRIPE_API_ERROR,
+                        new com.stripe.exception.InvalidRequestException("No such subscription", null, "req_1",
+                                "resource_missing", 404, null)));
+
+        reconcileBatchService.reconcile();
+
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_sfe1"), anyString());
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_sfe2"), anyString());
+        assertThat(reload(subA).getEligibilityCancelIntentId()).isNull();
+        assertThat(reload(subB).getEligibilityCancelIntentId()).isNull();
+    }
+
+    @Test
+    @DisplayName("SF-D: 突き合わせの Stripe 取得が失敗しても、払い手退会由来の予約の ELIGIBILITY_LOST への上書き（適格の判定）は続く")
+    void SFD_突き合わせの失敗は適格の判定を止めない() {
+        Long payer = newUser("sfd-payer");
+        Long bene = newUser("sfd-bene"); // 非適格
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_sfd");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_sfd");
+        when(stripePaymentProvider.retrieveSubscriptionDetail("sub_el_sfd")).thenThrow(
+                new com.mannschaft.app.common.BusinessException(
+                        com.mannschaft.app.payment.PaymentErrorCode.STRIPE_API_ERROR));
+
+        reconcileBatchService.reconcile();
+
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
     }
 
     private void markScheduledByStripeId(String stripeSubId, MembershipSubscriptionCancelReason reason) {

@@ -547,6 +547,17 @@ public class MembershipPayerWithdrawalTxService {
                 .map(MembershipSubscriptionEntity::getStripeSubscriptionId);
     }
 
+    /**
+     * 復旧（{@code RESTORING}）が進行中なら、その作業行を最後に更新した時刻を返す（長く残っていないかの監視用・読み取りのみ）。
+     * 復旧が進行中でなければ空。
+     */
+    @Transactional(readOnly = true)
+    public Optional<Instant> findRestoringSinceReadOnly(UUID subscriptionId) {
+        return cancellationRepository.findBySubscriptionId(subscriptionId)
+                .filter(record -> record.getStatus() == MembershipPayerWithdrawalCancellationStatus.RESTORING)
+                .map(MembershipPayerWithdrawalCancellationEntity::getUpdatedAt);
+    }
+
     /** {@link #isRestoreInProgress} のロックなし版（判定前の読み取り用。確定側は必ずロック版で再検証する）。 */
     @Transactional(readOnly = true)
     public boolean isRestoreInProgressReadOnly(UUID subscriptionId) {

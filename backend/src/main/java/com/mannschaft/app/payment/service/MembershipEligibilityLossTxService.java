@@ -25,7 +25,8 @@ import java.util.UUID;
  * 受益者の適格喪失による期末解約の<b>DB 区間</b>（CMP-261203-1520）。{@link MembershipEligibilityLossRunner} が
  * Stripe 呼び出しをこの区間の外に置くため、別 Bean（プロキシ経由）に分けている。
  *
- * <p>対象行の読み取り（{@link #snapshot}）と確定（{@link #apply}、{@code REQUIRES_NEW}）の 2 つだけを持つ。
+ * <p>対象行の読み取り（{@link #snapshot}）、発行の意図の永続化・消去（{@link #prepareIntent}・{@link #prepareResync}・
+ * {@link #clearIntent}）、確定（{@link #apply}）を持つ（書き込みはすべて {@code REQUIRES_NEW}）。
  * 確定は {@code findByIdForUpdate} で行ロックを取り、状態・受益者を取り直して再検証する
  * （webhook の終端化・本人の解約・払い手退会の処理と直列化する。{@link MembershipPayerWithdrawalTxService} と同型）。</p>
  */
@@ -89,11 +90,12 @@ public class MembershipEligibilityLossTxService {
     }
 
     /**
-     * Stripe へ発行する<b>前</b>に、発行の意図（試行ごとの UUID）を永続化する（検分指摘 S1/S2）。
+     * Stripe へ発行する<b>前</b>に、発行の意図（世代を表す UUID）を永続化する（検分指摘 S1/S2）。
      *
-     * <p>既に意図が残っていれば同じ ID を返す（Stripe 失敗後の再試行は同じ冪等キーで再送でき、DB 確定の失敗後の
-     * 再試行も同じ世代で重複排除される）。対象外になっていたら空（発行してはならない）。意図は DB 確定
-     * （{@link #apply}）または適格に戻って Stripe を揃えたとき（{@link #clearIntent}）に消える。</p>
+     * <p>既に意図が残っていれば同じ ID を返す（世代を引き継ぐ。Stripe の冪等キーは試行ごとに新しく作るため、
+     * 意図は冪等キーではなく「発行中の操作が残っている」印と、確定時の世代照合（{@link #apply}）に使う）。
+     * 対象外になっていた、または払い手退会の復旧（{@code RESTORING}）の最中なら空（発行してはならない）。
+     * 意図は DB 確定（{@link #apply}）または適格に戻って Stripe を揃えたとき（{@link #clearIntent}）に消える。</p>
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<UUID> prepareIntent(UUID subscriptionId) {
@@ -101,18 +103,53 @@ public class MembershipEligibilityLossTxService {
         if (locked.isEmpty() || !TARGET_STATUSES.contains(locked.get().getStatus())) {
             return Optional.empty();
         }
-        MembershipSubscriptionEntity subscription = locked.get();
         // 【MF2(a)】払い手退会の復旧（RESTORING）の最中は意図を作らない。復旧は Stripe を false にして DB を外す途中で、
         // この窓で Stripe へ true を発行すると、復旧の false と到着順が入れ替わったときにずれが残る。
         // 契約行ロックの下で作業行を読む（行ロック順 subscriptions → cancellations）。
         if (payerWithdrawalTxService.isRestoreInProgress(subscriptionId)) {
             return Optional.empty();
         }
+        return Optional.of(ensureIntent(locked.get()));
+    }
+
+    /**
+     * 日次整合の突き合わせ（Stripe が予約なしなら true を送り直す）の<b>前</b>に、意図を永続化する（再検分 MF-A）。
+     *
+     * <p>突き合わせは「Stripe の状態を読む → true を送る」の間にロックを持たないため、その間に払い手退会の復旧が
+     * 着手して Stripe を false・DB を外すと、遅れて届く true が「DB=予約なし・Stripe=予約中」を作りうる。
+     * 意図を残しておけば、復旧の着手（{@code prepareRestore}）が意図を振り直すため痕跡が残り、次回の再判定
+     * （適格なら Stripe を false へ揃え、非適格なら新しい意図で true を発行して DB も予約する）が収束させる。</p>
+     *
+     * <p>行ロックの下で「対象で、DB が予約中で、復旧の最中でない」ことを確かめたときだけ意図を返す。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<UUID> prepareResync(UUID subscriptionId) {
+        Optional<MembershipSubscriptionEntity> locked = membershipSubscriptionRepository.findByIdForUpdate(subscriptionId);
+        if (locked.isEmpty() || !TARGET_STATUSES.contains(locked.get().getStatus())
+                || !Boolean.TRUE.equals(locked.get().getCancelAtPeriodEnd())) {
+            return Optional.empty();
+        }
+        if (payerWithdrawalTxService.isRestoreInProgress(subscriptionId)) {
+            return Optional.empty();
+        }
+        return Optional.of(ensureIntent(locked.get()));
+    }
+
+    private UUID ensureIntent(MembershipSubscriptionEntity subscription) {
         if (subscription.getEligibilityCancelIntentId() == null) {
             subscription.recordEligibilityCancelIntent(UuidV7.generate());
             membershipSubscriptionRepository.saveAndFlush(subscription);
         }
-        return Optional.of(subscription.getEligibilityCancelIntentId());
+        return subscription.getEligibilityCancelIntentId();
+    }
+
+    /**
+     * 払い手退会の復旧（{@code RESTORING}）が進行中なら、その作業行を最後に更新した時刻（長く残っていないかの監視用）。
+     * 進行中でなければ空。
+     */
+    @Transactional(readOnly = true)
+    public Optional<Instant> findRestoringSince(UUID subscriptionId) {
+        return payerWithdrawalTxService.findRestoringSinceReadOnly(subscriptionId);
     }
 
     /** 意図を消す（適格に戻って Stripe 側の予約を取り消した、または別の由来の予約で不要になった）。指定の意図と一致するときだけ。 */

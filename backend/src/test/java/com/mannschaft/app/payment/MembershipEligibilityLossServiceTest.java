@@ -6,14 +6,19 @@ import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossRunner;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossRunner.Outcome;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -22,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -33,6 +39,7 @@ import static org.mockito.Mockito.when;
  * 日次バッチの 1 回あたりの件数に上限があることの単体テスト。
  */
 @ExtendWith(MockitoExtension.class)
+@org.mockito.junit.jupiter.MockitoSettings(strictness = org.mockito.quality.Strictness.LENIENT)
 @DisplayName("MembershipEligibilityLossService 単体テスト（CMP-261203-1520・S4/S5）")
 class MembershipEligibilityLossServiceTest {
 
@@ -41,8 +48,41 @@ class MembershipEligibilityLossServiceTest {
     @Mock private WithdrawalStateQueryService withdrawalStateQueryService;
     @Mock private com.mannschaft.app.payment.repository.MembershipEligibilityReconcileCursorRepository cursorRepository;
 
-    @InjectMocks
     private MembershipEligibilityLossService service;
+
+    /** 時刻を手で進められる Clock（期限の打ち切りの検証用）。 */
+    private static final class MutableClock extends Clock {
+        private Instant now = Instant.parse("2026-12-03T18:40:00Z");
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    private MutableClock clock;
+
+    @BeforeEach
+    void setUp() {
+        clock = new MutableClock();
+        service = new MembershipEligibilityLossService(membershipSubscriptionRepository, runner,
+                withdrawalStateQueryService, cursorRepository, clock);
+        when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
+    }
 
     private static List<UUID> ids(int count) {
         return IntStream.range(0, count).mapToObj(i -> UUID.randomUUID()).toList();
@@ -74,43 +114,187 @@ class MembershipEligibilityLossServiceTest {
         verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
+    private static final String UNRESERVED = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.KEY_UNRESERVED;
+    private static final String RESERVED = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.KEY_RESERVED;
+
+    private void stubUnreserved(List<UUID> page) {
+        when(membershipSubscriptionRepository.findUnreservedReconcileCandidateIdsAfter(
+                any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
+                .thenAnswer(inv -> {
+                    UUID after = inv.getArgument(0);
+                    int size = ((org.springframework.data.domain.Pageable) inv.getArgument(2)).getPageSize();
+                    return page.stream().filter(id -> unsignedCompare(id, after) > 0).limit(size).toList();
+                });
+    }
+
+    private void stubReserved(List<UUID> page) {
+        when(membershipSubscriptionRepository.findReservedReconcileCandidateIds(
+                any(UUID.class), any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
+                .thenAnswer(inv -> {
+                    UUID after = inv.getArgument(0);
+                    UUID upTo = inv.getArgument(1);
+                    int size = ((org.springframework.data.domain.Pageable) inv.getArgument(3)).getPageSize();
+                    return page.stream().filter(id -> unsignedCompare(id, after) > 0 && unsignedCompare(id, upTo) <= 0)
+                            .limit(size).toList();
+                });
+    }
+
+    /** DB（BINARY(16)）のバイト順と同じ符号なし比較（{@link UUID#compareTo} は符号付きで全 1 の UUID が最小になる）。 */
+    private static int unsignedCompare(UUID a, UUID b) {
+        int c = Long.compareUnsigned(a.getMostSignificantBits(), b.getMostSignificantBits());
+        return c != 0 ? c : Long.compareUnsigned(a.getLeastSignificantBits(), b.getLeastSignificantBits());
+    }
+
+    private static List<UUID> sortedIds(int count) {
+        return IntStream.range(0, count).mapToObj(i -> new UUID(0L, i + 1L)).toList();
+    }
+
+    private org.mockito.ArgumentCaptor<com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity>
+            captureSaves() {
+        org.mockito.ArgumentCaptor<com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity> saved =
+                org.mockito.ArgumentCaptor.forClass(
+                        com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.class);
+        verify(cursorRepository, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+        return saved;
+    }
+
+    private UUID lastSavedFor(org.mockito.ArgumentCaptor<
+            com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity> saved, String key) {
+        UUID last = null;
+        for (var cursor : saved.getAllValues()) {
+            if (key.equals(cursor.getCursorKey())) {
+                last = cursor.getLastId();
+            }
+        }
+        return last;
+    }
+
     @Test
-    @DisplayName("S4/SF3: 日次バッチは 1 回に評価する件数に上限を持ち、打ち切った位置（最後に評価した ID）をカーソルとして永続化する")
+    @DisplayName("S4/SF3: 未予約の走査は 1 回の上限で止まり、打ち切った位置（最後に評価した ID）をカーソルとして永続化する")
     void 日次バッチは上限件数で止まりカーソルを残す() {
         ReflectionTestUtils.setField(service, "reconcileMaxPerRun", 3);
-        when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
-        when(cursorRepository.findByCursorKey(com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.SINGLETON_KEY)).thenReturn(java.util.Optional.empty());
-        List<UUID> page = ids(5);
-        when(membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
-                any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
-                .thenReturn(page);
+        List<UUID> page = sortedIds(5);
+        stubReserved(List.of());
+        stubUnreserved(page);
         when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenReturn(Outcome.ELIGIBLE);
 
         service.reconcileAll();
 
         verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
-        org.mockito.ArgumentCaptor<com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity> saved =
-                org.mockito.ArgumentCaptor.forClass(
-                        com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.class);
-        verify(cursorRepository).save(saved.capture());
-        assertThat(saved.getValue().getLastId()).isEqualTo(page.get(2));
+        assertThat(lastSavedFor(captureSaves(), UNRESERVED)).isEqualTo(page.get(2));
     }
 
     @Test
-    @DisplayName("SF3: 末尾まで読み切ったらカーソルを先頭へ戻す（null）")
+    @DisplayName("S4/SF3: 末尾まで読み切ったらカーソルを先頭へ戻す（null）")
     void 読み切ったらカーソルを先頭へ戻す() {
-        when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
-        com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity cursor =
-                com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.at(UUID.randomUUID());
-        when(cursorRepository.findByCursorKey(com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.SINGLETON_KEY)).thenReturn(java.util.Optional.of(cursor));
-        when(membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
-                any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
-                .thenReturn(List.of());
+        var cursor = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.at(
+                UNRESERVED, new UUID(0L, 3L), Instant.now(clock));
+        when(cursorRepository.findByCursorKey(UNRESERVED)).thenReturn(java.util.Optional.of(cursor));
+        stubReserved(List.of());
+        stubUnreserved(sortedIds(3));
 
         service.reconcileAll();
 
         verify(runner, never()).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
         assertThat(cursor.getLastId()).isNull();
-        verify(cursorRepository).save(cursor);
+    }
+
+    @Test
+    @DisplayName("nit: 上限ちょうどで末尾に達したときは、残りが無いことを確かめてカーソルを先頭へ戻す（次回が空振りしない）")
+    void 上限ちょうどで末尾なら先頭へ戻す() {
+        ReflectionTestUtils.setField(service, "reconcileMaxPerRun", 3);
+        stubReserved(List.of());
+        stubUnreserved(sortedIds(3));
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenReturn(Outcome.ELIGIBLE);
+
+        service.reconcileAll();
+
+        verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
+        assertThat(lastSavedFor(captureSaves(), UNRESERVED)).as("末尾に達したのでカーソルは先頭（null）へ戻る").isNull();
+    }
+
+    @Test
+    @DisplayName("SF-A: 予約中の契約は未予約の上限とカーソルと無関係に毎回すべて評価する")
+    void 予約中の契約は上限と無関係に全件評価する() {
+        ReflectionTestUtils.setField(service, "reconcileMaxPerRun", 2);
+        List<UUID> reserved = sortedIds(5);
+        stubReserved(reserved);
+        stubUnreserved(List.of());
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenReturn(Outcome.ELIGIBLE);
+
+        service.reconcileAll();
+
+        for (UUID id : reserved) {
+            verify(runner).process(eq(id), any(), org.mockito.ArgumentMatchers.eq(true));
+        }
+        assertThat(lastSavedFor(captureSaves(), RESERVED)).as("読み切ったので予約中のカーソルは先頭へ戻る").isNull();
+    }
+
+    @Test
+    @DisplayName("SF-C: 経過時間の期限に達したら打ち切り、予約中のカーソルへ位置を残して未予約の走査へは進まない")
+    void 期限で打ち切りカーソルへ位置を残す() {
+        ReflectionTestUtils.setField(service, "reconcileMaxDuration", Duration.ofMinutes(30));
+        List<UUID> reserved = sortedIds(5);
+        stubReserved(reserved);
+        stubUnreserved(sortedIds(5));
+        // 2 件目の処理で 31 分が経過する
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenAnswer(inv -> {
+            if (calls.incrementAndGet() == 2) {
+                clock.advance(Duration.ofMinutes(31));
+            }
+            return Outcome.ELIGIBLE;
+        });
+
+        service.reconcileAll();
+
+        verify(runner, times(2)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
+        assertThat(lastSavedFor(captureSaves(), RESERVED)).isEqualTo(reserved.get(1));
+        verify(membershipSubscriptionRepository, never()).findUnreservedReconcileCandidateIdsAfter(
+                any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    @DisplayName("SF-C: 打ち切りの翌回は残した位置の次から末尾まで、続けて先頭から位置までを読む（全契約へ届く）")
+    void 打ち切りの翌回は位置から巡回する() {
+        List<UUID> reserved = sortedIds(5);
+        var cursor = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.at(
+                RESERVED, reserved.get(2), Instant.now(clock));
+        when(cursorRepository.findByCursorKey(RESERVED)).thenReturn(java.util.Optional.of(cursor));
+        stubReserved(reserved);
+        stubUnreserved(List.of());
+        List<UUID> order = new java.util.ArrayList<>();
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenAnswer(inv -> {
+            order.add(inv.getArgument(0));
+            return Outcome.ELIGIBLE;
+        });
+
+        service.reconcileAll();
+
+        assertThat(order).containsExactly(reserved.get(3), reserved.get(4), reserved.get(0), reserved.get(1),
+                reserved.get(2));
+        assertThat(cursor.getLastId()).isNull();
+    }
+
+    @Test
+    @DisplayName("SF-C: Stripe 呼び出しが閾値を超えて連続で失敗したら、その回の突き合わせを打ち切る（位置はカーソルに残る）")
+    void 連続失敗で打ち切る() {
+        ReflectionTestUtils.setField(service, "maxConsecutiveStripeFailures", 2);
+        List<UUID> reserved = sortedIds(10);
+        stubReserved(reserved);
+        stubUnreserved(sortedIds(3));
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenAnswer(inv -> {
+            MembershipEligibilityLossRunner.EvaluationContext context = inv.getArgument(1);
+            context.recordStripeFailure();
+            return Outcome.ELIGIBLE;
+        });
+
+        service.reconcileAll();
+
+        // 失敗 3 回目（> 2）の次の判定の前で止まる＝3 件評価
+        verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
+        assertThat(lastSavedFor(captureSaves(), RESERVED)).isEqualTo(reserved.get(2));
+        verify(membershipSubscriptionRepository, never()).findUnreservedReconcileCandidateIdsAfter(
+                any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class));
     }
 }

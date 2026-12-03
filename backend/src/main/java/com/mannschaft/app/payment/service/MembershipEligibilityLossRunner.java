@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.common.UuidV7;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.MembershipSubscriptionCancelReason;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -8,15 +9,20 @@ import com.mannschaft.app.payment.service.MembershipEligibilityLossTxService.App
 import com.mannschaft.app.payment.service.MembershipEligibilityLossTxService.Snapshot;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.team.service.TeamService;
+import com.stripe.exception.StripeException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * 受益者の適格喪失による期末解約を<b>契約 1 件ぶん</b>処理するオーケストレータ（CMP-261203-1520）。
@@ -26,12 +32,17 @@ import java.util.UUID;
  * 任せる。手順は Stripe 先・DB 後（{@code MembershipSubscriptionService#cancel} と同じ）:</p>
  * <pre>
  *   snapshot（読み取り）→ 適格判定（tx 外）→ 意図の永続化（prepareIntent）→ Stripe cancel_at_period_end=true
- *   （冪等キーは意図の UUID）→ apply（行ロック・再検証・反映・意図の消去）
+ *   （冪等キーは試行ごとに新しい）→ apply（行ロック・意図の世代照合・再検証・反映・意図の消去）
  * </pre>
- * <p>Stripe が失敗したら DB の予約は変えない（意図だけが残る）。次回の再判定（イベント・日次バッチ）が同じ意図・同じ
- * 冪等キーで拾い直す。Stripe 成功後に DB が失敗しても意図が残るので、同じキーの再実行は Stripe 側で重複排除され
- * DB だけが追いつく。その間に受益者が適格を取り戻した場合は、意図が残っていれば Stripe へ false を発行して揃える
+ * <p>Stripe が失敗したら DB の予約は変えない（意図だけが残る）。次回の再判定（イベント・日次バッチ）が同じ意図を引き継いで
+ * 拾い直す。Stripe 成功後に DB が失敗しても意図が残るので、次回は DB だけが追いつく（Stripe の true は状態として冪等）。
+ * その間に受益者が適格を取り戻した場合は、意図が残っていれば Stripe へ false を発行して揃える
  * （予告なしの期末解約を防ぐ・CMP-261203-1520 S1）。払い手退会の復旧（RESTORING）の最中は触らず次回へ回す（M1）。</p>
+ *
+ * <p>日次整合バッチ（{@code verifyStripe=true}）は、DB が予約中の契約の Stripe 実状態も突き合わせる（再検分の安全網）。
+ * 突き合わせも意図に載せる（行ロックの下で「DB=予約中・復旧中でない」を確かめて意図を記録 → Stripe → 意図を消す）ため、
+ * 払い手退会の復旧と競合しても次回に収束する（MF-A）。Stripe 側が終端・不在（404・{@code incomplete_expired}）の契約は
+ * true を送らず再試行もしない（WARN のみ・SF-E）。</p>
  *
  * <p>例外は外へ投げない（1 件の失敗で他契約の処理を止めない）。失敗は必ず ERROR ログに残す。</p>
  */
@@ -46,6 +57,13 @@ public class MembershipEligibilityLossRunner {
     private final StripePaymentProvider stripePaymentProvider;
     private final TeamService teamService;
     private final OrganizationService organizationService;
+
+    /**
+     * 払い手退会の復旧（RESTORING）がこの時間を超えて残っているとき ERROR を出す（監視用）。復旧は数秒で終わる処理のため、
+     * 長く残るのは Stripe 失敗・プロセス停止で作業行が取り残された徴候（払い手退会の再試行バッチが拾い直す前提）。
+     */
+    @Value("${mannschaft.payment.eligibility.restoring-warn-after:PT1H}")
+    private Duration restoringWarnAfter = Duration.ofHours(1);
 
     /** 1 件ぶんの処理結果。 */
     public enum Outcome {
@@ -71,9 +89,24 @@ public class MembershipEligibilityLossRunner {
         private final Set<Long> pendingWithdrawalUserIds;
         private final Map<String, Boolean> scopeActive = new HashMap<>();
         private final Map<String, Boolean> memberOnly = new HashMap<>();
+        private int consecutiveStripeFailures;
 
         public EvaluationContext(Set<Long> pendingWithdrawalUserIds) {
             this.pendingWithdrawalUserIds = pendingWithdrawalUserIds;
+        }
+
+        /** Stripe 呼び出しが（終端・不在の 4xx を除いて）連続で失敗した回数。成功で 0 に戻る。日次バッチが打ち切りの判断に使う。 */
+        public int consecutiveStripeFailures() {
+            return consecutiveStripeFailures;
+        }
+
+        /** Stripe 呼び出しの失敗を数える（日次バッチの打ち切り判断用。単体テストが障害を再現するためにも使う）。 */
+        public void recordStripeFailure() {
+            consecutiveStripeFailures++;
+        }
+
+        void recordStripeSuccess() {
+            consecutiveStripeFailures = 0;
         }
 
         boolean isWithdrawalPending(Long userId) {
@@ -111,9 +144,14 @@ public class MembershipEligibilityLossRunner {
         Snapshot snapshot = found.get();
 
         // 安全網: DB が予約中（由来を問わない）なら Stripe の実状態と突き合わせる。払い手退会の復旧の最中は、
-        // Stripe が false なのが意図した途中状態なので対象外。
-        if (verifyStripe && snapshot.cancelAtPeriodEnd() && !snapshot.restoreInProgress()) {
-            resyncStripeWhenBehind(snapshot);
+        // Stripe が false なのが意図した途中状態なので対象外。突き合わせの失敗は適格の判定を止めない（SF-D。
+        // PAYER_WITHDRAWAL から ELIGIBILITY_LOST への上書きなど、DB だけで済む判定は続ける）。
+        if (verifyStripe && snapshot.cancelAtPeriodEnd()) {
+            if (snapshot.restoreInProgress()) {
+                warnWhenRestoreStuck(subscriptionId);
+            } else {
+                resyncStripeWhenBehind(snapshot, context);
+            }
         }
 
         // 本人の明示解約・適格喪失で予約済みなら、判定も Stripe も不要（冪等・Stripe を呼ばない）。
@@ -132,7 +170,7 @@ public class MembershipEligibilityLossRunner {
             return Outcome.SKIPPED;
         }
         if (isEligible(snapshot, context)) {
-            alignStripeWhenIntentRemains(snapshot);
+            alignStripeWhenIntentRemains(snapshot, context);
             return Outcome.ELIGIBLE;
         }
 
@@ -141,11 +179,14 @@ public class MembershipEligibilityLossRunner {
         if (snapshot.restoreInProgress()) {
             log.info("適格喪失の期末解約: 払い手退会の復旧が進行中のため見送ります（次回の再判定が拾い直します） "
                     + "subscriptionId={}", subscriptionId);
+            if (!verifyStripe || !snapshot.cancelAtPeriodEnd()) {
+                warnWhenRestoreStuck(subscriptionId);
+            }
             return Outcome.DEFERRED;
         }
 
         // 適格を失っている。Stripe へ発行する前に意図を永続化する（Stripe 成功後に DB 確定が失敗しても、
-        // 適格に戻った場合に Stripe を揃えられる・冪等キーの世代にもなる）。
+        // 適格に戻った場合に Stripe を揃えられる・確定時の世代照合にも使う）。
         Optional<UUID> intent = txService.prepareIntent(subscriptionId);
         if (intent.isEmpty()) {
             // 対象外になった、または復旧が着手した（MF2(a)）。どちらも発行してはならないので見送り、次回に拾い直す。
@@ -159,9 +200,22 @@ public class MembershipEligibilityLossRunner {
         // 既に true への再発行は Stripe 側で変化なし。
         Long periodEndEpoch = null;
         if (snapshot.stripeSubscriptionId() != null) {
-            StripePaymentProvider.SubscriptionInfo info = stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
-                    snapshot.stripeSubscriptionId(), "sub-elig-cancel-" + intent.get() + "-" + UuidV7.generate());
-            periodEndEpoch = info != null ? info.currentPeriodEnd() : null;
+            try {
+                StripePaymentProvider.SubscriptionInfo info = callStripe(context, () ->
+                        stripePaymentProvider.cancelSubscriptionAtPeriodEnd(snapshot.stripeSubscriptionId(),
+                                "sub-elig-cancel-" + intent.get() + "-" + UuidV7.generate()));
+                periodEndEpoch = info != null ? info.currentPeriodEnd() : null;
+            } catch (BusinessException e) {
+                if (!isTerminalStripeError(e)) {
+                    throw e;
+                }
+                // Stripe 側にこのサブスクが無い・終端している（SF-E）。true を送れないので DB も予約せず、再試行もしない。
+                log.warn("適格喪失の期末解約: Stripe 側のサブスクが存在しない（または終端済み）ため予約しません"
+                        + "（再試行しません） subscriptionId={}, stripeSub={}",
+                        subscriptionId, snapshot.stripeSubscriptionId());
+                txService.clearIntent(subscriptionId, intent.get());
+                return Outcome.NOT_APPLICABLE;
+            }
         } else {
             log.warn("適格喪失の期末解約: stripe_subscription_id 未連結のため DB のみ予約します subscriptionId={}",
                     subscriptionId);
@@ -183,47 +237,165 @@ public class MembershipEligibilityLossRunner {
      *
      * <p>取り消し（false）の<b>あと</b>に契約を読み直し、DB が予約中（本人の明示解約・別経路の適格喪失・払い手退会の
      * どれでも）になっていたら、新しい冪等キーで true を送り直して補償する（SF1・SF2）。それでも漏れる極狭い窓は、
-     * 日次整合バッチの Stripe 実状態との突き合わせが翌日に収束させる。</p>
+     * 日次整合バッチの Stripe 実状態との突き合わせが翌日に収束させる。Stripe 側が終端・不在なら取り消しも補償も
+     * できないので意図だけを消す（SF-E）。</p>
      */
-    private void alignStripeWhenIntentRemains(Snapshot snapshot) {
+    private void alignStripeWhenIntentRemains(Snapshot snapshot, EvaluationContext context) {
         UUID intent = snapshot.eligibilityCancelIntentId();
         if (intent == null) {
             return;
         }
         if (!snapshot.cancelAtPeriodEnd() && snapshot.stripeSubscriptionId() != null) {
-            stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(
-                    snapshot.stripeSubscriptionId(), "sub-elig-revert-" + intent + "-" + UuidV7.generate());
-            log.info("適格喪失の期末解約: 適格に戻ったため Stripe の予約を取り消しました subscriptionId={}",
-                    snapshot.id());
-            boolean reservedMeanwhile = txService.snapshot(snapshot.id())
-                    .map(Snapshot::cancelAtPeriodEnd).orElse(false);
-            if (reservedMeanwhile) {
-                stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
-                        snapshot.stripeSubscriptionId(), "sub-elig-reassert-" + snapshot.id() + "-" + UuidV7.generate());
-                log.warn("適格喪失の期末解約: 取り消しの間に DB が予約中になったため Stripe へ true を送り直しました "
-                        + "subscriptionId={}", snapshot.id());
+            try {
+                callStripe(context, () -> stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(
+                        snapshot.stripeSubscriptionId(), "sub-elig-revert-" + intent + "-" + UuidV7.generate()));
+                log.info("適格喪失の期末解約: 適格に戻ったため Stripe の予約を取り消しました subscriptionId={}",
+                        snapshot.id());
+                boolean reservedMeanwhile = txService.snapshot(snapshot.id())
+                        .map(Snapshot::cancelAtPeriodEnd).orElse(false);
+                if (reservedMeanwhile) {
+                    callStripe(context, () -> stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
+                            snapshot.stripeSubscriptionId(),
+                            "sub-elig-reassert-" + snapshot.id() + "-" + UuidV7.generate()));
+                    log.warn("適格喪失の期末解約: 取り消しの間に DB が予約中になったため Stripe へ true を送り直しました "
+                            + "subscriptionId={}", snapshot.id());
+                }
+            } catch (BusinessException e) {
+                if (!isTerminalStripeError(e)) {
+                    throw e;
+                }
+                log.warn("適格喪失の期末解約: Stripe 側のサブスクが存在しない（または終端済み）ため取り消しません"
+                        + "（再試行しません） subscriptionId={}, stripeSub={}",
+                        snapshot.id(), snapshot.stripeSubscriptionId());
             }
         }
         txService.clearIntent(snapshot.id(), intent);
     }
 
     /**
-     * DB が予約中なのに Stripe が予約なしのずれを、新しい冪等キーの true で収束させる（日次整合の安全網）。
-     * Stripe の状態を取得できない（null）・解約済みのときは何もしない。
+     * DB が予約中なのに Stripe が予約なしのずれを、新しい冪等キーの true で収束させる（日次整合の安全網・MF-A）。
+     *
+     * <ol>
+     *   <li>行ロックの下で「DB=予約中・復旧中でない」を確かめて意図を記録する（{@code prepareResync}）</li>
+     *   <li>Stripe の実状態を取得し、予約なしなら true を送る</li>
+     *   <li>同じ意図を消す。この間に払い手退会の復旧が着手していれば意図は振り直されていて消えず、その痕跡を
+     *       次回の再判定が見て収束させる</li>
+     * </ol>
+     *
+     * <p>Stripe の状態を取得できない（null）・解約済み（{@code canceled}）なら何もしない。{@code incomplete_expired} と
+     * Stripe 側に存在しない（404）は終端のため true を送らず再試行もしない（WARN のみ・SF-E）。ここでの失敗は呼び出し元へ
+     * 投げない（SF-D・適格の判定を続ける）。</p>
      */
-    private void resyncStripeWhenBehind(Snapshot snapshot) {
+    private void resyncStripeWhenBehind(Snapshot snapshot, EvaluationContext context) {
         if (snapshot.stripeSubscriptionId() == null) {
             return;
         }
-        StripePaymentProvider.SubscriptionDetail detail =
-                stripePaymentProvider.retrieveSubscriptionDetail(snapshot.stripeSubscriptionId());
-        if (detail == null || "canceled".equals(detail.status()) || detail.cancelAtPeriodEnd()) {
+        Optional<UUID> intent;
+        try {
+            intent = txService.prepareResync(snapshot.id());
+        } catch (Exception e) {
+            log.error("適格喪失の日次整合: Stripe 突き合わせの準備に失敗しました（次回に拾い直します） subscriptionId={}",
+                    snapshot.id(), e);
             return;
         }
-        stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
-                snapshot.stripeSubscriptionId(), "sub-elig-resync-" + snapshot.id() + "-" + UuidV7.generate());
-        log.warn("適格喪失の日次整合: DB は期末解約の予約中（由来={}）だが Stripe は予約なしだったため、true を送り直しました "
-                + "subscriptionId={}", snapshot.cancelReason(), snapshot.id());
+        if (intent.isEmpty()) {
+            return;
+        }
+        try {
+            StripePaymentProvider.SubscriptionDetail detail = callStripe(context, () ->
+                    stripePaymentProvider.retrieveSubscriptionDetail(snapshot.stripeSubscriptionId()));
+            if (detail == null || "canceled".equals(detail.status()) || detail.cancelAtPeriodEnd()) {
+                return;
+            }
+            if ("incomplete_expired".equals(detail.status())) {
+                log.warn("適格喪失の日次整合: Stripe のサブスクが incomplete_expired（終端）のため突き合わせません"
+                        + "（再試行しません） subscriptionId={}, stripeSub={}", snapshot.id(), snapshot.stripeSubscriptionId());
+                return;
+            }
+            callStripe(context, () -> stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
+                    snapshot.stripeSubscriptionId(), "sub-elig-resync-" + snapshot.id() + "-" + UuidV7.generate()));
+            log.warn("適格喪失の日次整合: DB は期末解約の予約中（由来={}）だが Stripe は予約なしだったため、true を送り直しました "
+                    + "subscriptionId={}", snapshot.cancelReason(), snapshot.id());
+        } catch (Exception e) {
+            if (isTerminalStripeError(e)) {
+                log.warn("適格喪失の日次整合: Stripe 側のサブスクが存在しない（または終端済み）ため突き合わせません"
+                        + "（再試行しません） subscriptionId={}, stripeSub={}", snapshot.id(), snapshot.stripeSubscriptionId());
+            } else {
+                log.error("適格喪失の日次整合: Stripe の突き合わせに失敗しました（次回に拾い直します） subscriptionId={}",
+                        snapshot.id(), e);
+            }
+        } finally {
+            clearIntentQuietly(snapshot.id(), intent.get());
+        }
+    }
+
+    private void clearIntentQuietly(UUID subscriptionId, UUID intent) {
+        try {
+            txService.clearIntent(subscriptionId, intent);
+        } catch (Exception e) {
+            log.error("適格喪失の日次整合: 意図の消去に失敗しました（次回の再判定が拾い直します） subscriptionId={}",
+                    subscriptionId, e);
+        }
+    }
+
+    /** 払い手退会の復旧（RESTORING）が閾値を超えて残っていれば ERROR を出す（取り残しの監視）。 */
+    private void warnWhenRestoreStuck(UUID subscriptionId) {
+        try {
+            txService.findRestoringSince(subscriptionId).ifPresent(since -> {
+                Duration elapsed = Duration.between(since, Instant.now());
+                if (elapsed.compareTo(restoringWarnAfter) > 0) {
+                    log.error("適格喪失の期末解約: 払い手退会の復旧（RESTORING）が {} 分続いています（閾値 {} 分）。"
+                            + "取り残しの疑い。払い手退会の再試行バッチ・Stripe の状態を確認してください subscriptionId={}",
+                            elapsed.toMinutes(), restoringWarnAfter.toMinutes(), subscriptionId);
+                }
+            });
+        } catch (Exception e) {
+            log.warn("適格喪失の期末解約: 復旧の経過時間を読めませんでした subscriptionId={}", subscriptionId, e);
+        }
+    }
+
+    /**
+     * Stripe 呼び出しを実行し、成否を文脈へ記録する（日次バッチが連続失敗で打ち切る判断に使う）。
+     * 終端・不在の 4xx は障害ではないので失敗として数えない。
+     */
+    private <T> T callStripe(EvaluationContext context, Supplier<T> call) {
+        try {
+            T result = call.get();
+            context.recordStripeSuccess();
+            return result;
+        } catch (RuntimeException e) {
+            if (!isTerminalStripeError(e)) {
+                context.recordStripeFailure();
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Stripe 側にサブスクが存在しない・終端している（再試行しても回復しない）エラーか。例外の原因連鎖の
+     * {@link StripeException} が 404／410／{@code resource_missing}、または {@code incomplete_expired} を示すもの。
+     * 5xx・接続断・429・認証エラー（401/403）は一時的または設定の問題なので終端として扱わない（ERROR で残して再試行する）。
+     */
+    static boolean isTerminalStripeError(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof StripeException stripe) {
+                Integer status = stripe.getStatusCode();
+                if (status != null && (status == 404 || status == 410)) {
+                    return true;
+                }
+                if ("resource_missing".equals(stripe.getCode())) {
+                    return true;
+                }
+                String message = stripe.getMessage();
+                if (message != null && message.contains("incomplete_expired")) {
+                    return true;
+                }
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
     }
 
     /**
