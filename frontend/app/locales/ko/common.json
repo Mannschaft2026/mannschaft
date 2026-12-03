@@ -1910,6 +1910,9 @@
     }
   },
   "common": {
+    "timeInputInvalid": "올바른 시간을 입력해 주세요.",
+    "dateInputInvalid": "유효한 날짜를 입력하세요.",
+    "dateTimeInputInvalid": "유효한 날짜와 시간을 입력하세요.",
     "back": "뒤로",
     "cancel": "취소",
     "search": "검색",

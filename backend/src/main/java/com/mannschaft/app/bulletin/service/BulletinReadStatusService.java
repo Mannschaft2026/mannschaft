@@ -32,6 +32,8 @@ public class BulletinReadStatusService {
 
     private final BulletinReadStatusRepository readStatusRepository;
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinThreadService threadService;
     private final BulletinMapper bulletinMapper;
     private final BulletinAccessGuard accessGuard;
@@ -148,6 +150,18 @@ public class BulletinReadStatusService {
     }
 
     /**
+     * 一括既読の対象となる、閲覧者に見えるスレッド ID（CMP-261126-2258）。
+     *
+     * <p>親アンケートが閲覧者から隠れる下書きのスレッドは、一覧と同じ述語で除く（既読化もせず件数にも入れない。
+     * 入れると隠しスレッドの存在が件数差で漏れる）。</p>
+     */
+    private List<Long> visibleThreadIds(ScopeType scopeType, Long scopeId, Long userId) {
+        return threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(scopeType, List.of(scopeId),
+                BulletinSurveyDraftGate.viewerParam(userId),
+                surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId));
+    }
+
+    /**
      * グローバル方式でスコープ内の全スレッドを一括既読にする（F17.1 村掲示板グローバル方式）。
      *
      * <p>FE は {@code POST /api/v1/bulletin/threads/read-all} に {@code scopeType / scopeId / scopeVillageId}
@@ -172,10 +186,10 @@ public class BulletinReadStatusService {
         } else if (isTournamentScope(scopeType)) {
             // F08.7.1: 一括既読も閲覧可能なら可。閲覧は Controller が tx 外で認可済み
             // （BulletinTournamentScopeAccessGuard#checkListView・存在秘匿つき・D-3T。CMP-261116-0726）。
-            threadIds = threadRepository.findIdsByScopeTypeAndScopeId(scopeType, scopeId);
+            threadIds = visibleThreadIds(scopeType, scopeId, userId);
         } else {
             accessGuard.checkMembership(userId, scopeType, scopeId);
-            threadIds = threadRepository.findIdsByScopeTypeAndScopeId(scopeType, scopeId);
+            threadIds = visibleThreadIds(scopeType, scopeId, userId);
         }
         if (threadIds.isEmpty()) {
             return 0;
@@ -308,9 +322,12 @@ public class BulletinReadStatusService {
      * スレッドを ID のみで取得する（グローバル方式の逆引き）。存在しなければ 404。
      */
     private BulletinThreadEntity findThreadByIdOrThrow(Long threadId) {
-        return threadRepository.findById(threadId)
+        BulletinThreadEntity thread = threadRepository.findById(threadId)
                 .orElseThrow(() -> new BusinessException(
                         com.mannschaft.app.bulletin.BulletinErrorCode.THREAD_NOT_FOUND));
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
+        surveyDraftGate.requireVisible(thread, com.mannschaft.app.bulletin.BulletinErrorCode.THREAD_NOT_FOUND);
+        return thread;
     }
 
     /** スレッドが大会/ディビジョン連絡スペースか。 */

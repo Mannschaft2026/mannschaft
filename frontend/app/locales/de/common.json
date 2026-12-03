@@ -1910,6 +1910,9 @@
     }
   },
   "common": {
+    "timeInputInvalid": "Gib eine gültige Uhrzeit ein.",
+    "dateInputInvalid": "Geben Sie ein gültiges Datum ein.",
+    "dateTimeInputInvalid": "Geben Sie ein gültiges Datum und eine gültige Uhrzeit ein.",
     "back": "Zurück",
     "cancel": "Abbrechen",
     "search": "Suchen",
