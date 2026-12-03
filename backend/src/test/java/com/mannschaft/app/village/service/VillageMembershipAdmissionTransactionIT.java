@@ -25,6 +25,7 @@ import com.mannschaft.app.village.repository.VillageInvitationRepository;
 import com.mannschaft.app.village.repository.VillageJoinRequestRepository;
 import com.mannschaft.app.village.repository.VillageRepository;
 import jakarta.persistence.Converter;
+import org.flywaydb.core.api.MigrationVersion;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManagerFactory;
@@ -236,9 +237,26 @@ class VillageMembershipAdmissionTransactionIT {
         String lockDdl = jdbc.queryForObject("SHOW CREATE TABLE village_user_admission_locks",
                 (rs, row) -> rs.getString(2));
         assertThat(lockDdl).as("入村ロック行の表と USER 一意").contains("uk_vual_user");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history "
+        assertThat(slotMigrationApplied())
+                .as("V255.20261031062322 が V 行、またはそれを取り込んだ B ベースライン行として適用済み").isTrue();
+    }
+
+    /**
+     * 入村枠 migration（V255.20261031062322）が適用済みか。B ベースライン導入後は、B の版以下の V は
+     * 履歴に行が残らず B の SQL_BASELINE 行へ取り込まれるため、V 行が無ければ「その版以上の B 行が
+     * success=1」で適用済みとみなす。スキーマの実在は上の DDL 検査（制約名）が担保する。
+     */
+    private boolean slotMigrationApplied() {
+        Integer vRows = jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history "
                 + "WHERE success=1 AND script='V255.20261031062322__enforce_village_membership_slots.sql'",
-                Integer.class)).isEqualTo(1);
+                Integer.class);
+        if (vRows != null && vRows == 1) {
+            return true;
+        }
+        MigrationVersion required = MigrationVersion.fromVersion("255.20261031062322");
+        return jdbc.queryForList("SELECT version FROM flyway_schema_history "
+                        + "WHERE success=1 AND type='SQL_BASELINE'", String.class).stream()
+                .anyMatch(v -> MigrationVersion.fromVersion(v).compareTo(required) >= 0);
     }
 
     static Stream<Arguments> availableSlots() {
