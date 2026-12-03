@@ -172,3 +172,9 @@ export type ConfirmableNotificationDraftSaveRequest = components['schemas']['Con
 export type ConfirmableNotificationDraftUpdateRequest = components['schemas']['ConfirmableNotificationDraftUpdateRequest']
 /** スコープ×作成者ごとの下書き上限（BE と同じ値） */
 export const CONFIRMABLE_DRAFT_LIMIT = 10
+
+/**
+ * 受信者本人が 1 件の確認通知を読む応答（GET /api/v1/me/confirmable-notifications/{id}・CMP-261002-1602）。
+ * CANCELLED / EXPIRED も 200 で返り、状態は status に載る。受信者でない・除外・不存在はすべて 404。
+ */
+export type MyConfirmableNotification = components['schemas']['MyConfirmableNotificationResponse']

@@ -785,6 +785,22 @@
         "description": "文書への押印や回覧順序を管理する機能です。短い連絡への確認だけを集める場合はクイック確認を使います。",
         "link": "クイック確認を開く"
       }
+    },
+    "receiver": {
+      "page_title": "確認通知",
+      "scope": "送信元",
+      "scope_team": "チーム",
+      "scope_organization": "組織",
+      "deadline_none": "期限なし",
+      "confirm_success": "確認しました",
+      "confirmed_message": "{at} に確認済みです",
+      "cancelled_message": "この確認通知は取り消されました。確認は不要です。",
+      "expired_message": "確認期限を過ぎたため、確認できません。",
+      "completed_message": "この確認通知は締め切られました。",
+      "related_link": "関連ページを開く",
+      "not_found": "確認通知が見つかりません",
+      "not_found_hint": "URL が正しいかご確認ください。表示できる確認通知ではない可能性もあります。",
+      "load_error": "確認通知を読み込めませんでした"
     }
   },
   "timeline": {

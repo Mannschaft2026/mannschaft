@@ -785,6 +785,22 @@
         "description": "用于管理文件盖章和传阅顺序。如只需收集简短消息的确认，请使用快速确认。",
         "link": "打开快速确认"
       }
+    },
+    "receiver": {
+      "page_title": "确认通知",
+      "scope": "发送方",
+      "scope_team": "团队",
+      "scope_organization": "组织",
+      "deadline_none": "无期限",
+      "confirm_success": "已确认",
+      "confirmed_message": "已于 {at} 确认",
+      "cancelled_message": "此确认通知已被取消，无需确认。",
+      "expired_message": "已超过确认期限，无法确认。",
+      "completed_message": "此确认通知已截止。",
+      "related_link": "打开相关页面",
+      "not_found": "找不到确认通知",
+      "not_found_hint": "请检查网址是否正确。该通知也可能无法向您显示。",
+      "load_error": "无法加载确认通知"
     }
   },
   "timeline": {
