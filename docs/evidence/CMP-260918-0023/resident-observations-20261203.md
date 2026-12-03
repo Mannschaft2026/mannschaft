@@ -7,7 +7,7 @@
   "schemaVersion": 1,
   "runId": "cmp-260918-0023-alicization-20261203",
   "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-  "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+  "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
   "trusted": false,
   "status": "observed-unverified",
   "coveragePassed": false,
@@ -41,7 +41,7 @@
       "originalContextId": "resident-a",
       "runId": "cmp-260918-0023-alicization-20261203",
       "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
@@ -53,7 +53,7 @@
       "originalContextId": "resident-b",
       "runId": "cmp-260918-0023-alicization-20261203",
       "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
@@ -65,7 +65,7 @@
       "originalContextId": "resident-c",
       "runId": "cmp-260918-0023-alicization-20261203",
       "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
@@ -83,7 +83,7 @@
       "originalContextId": "resident-a",
       "runId": "cmp-260918-0023-alicization-20261203",
       "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
@@ -99,7 +99,7 @@
       "originalContextId": "resident-b",
       "runId": "cmp-260918-0023-alicization-20261203",
       "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
@@ -115,7 +115,7 @@
       "originalContextId": "resident-c",
       "runId": "cmp-260918-0023-alicization-20261203",
       "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
@@ -131,8 +131,8 @@
       "personaArchetype": "組織管理者×初回導線",
       "originalRunId": "cmp-260918-0023-alicization-20261203",
       "sourceHead": "d0fdbc68ff4f2d9e485e246c4f901962e0937c1d",
-      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
-      "sourceEvidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.json",
+      "evidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
+      "sourceEvidencePath": "docs/evidence/CMP-260918-0023/resident-observations-20261203.md",
       "originalObservationId": "resident-a-desktop-entry",
       "title": "機能有効化後もデスクトップで委員会一覧を見つけられなかった",
       "detail": "住民Aは有効な委員会設定を確認したが一覧に未到達。別の制御試験では組織シェルが読み込み中だった。BとCは通常メニューから一覧に到達したため、リンクの欠落や再現条件は未確定。",
