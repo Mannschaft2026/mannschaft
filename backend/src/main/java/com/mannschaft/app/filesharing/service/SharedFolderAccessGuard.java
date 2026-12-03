@@ -131,7 +131,22 @@ public class SharedFolderAccessGuard {
         switch (folder.getScopeType()) {
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFileId(file.getId(), userId);
-            default -> authorizeBaseView(folder, userId);
+            // 越境（所属なし）・親チーム上限を越える在籍者は、ファイル不在と完全同一の FILE_SHARING_002（404）にする
+            // （403 COMMON_002 や FOLDER_NOT_FOUND を返すとファイル ID の存在オラクルになる。認可基盤規約 §3.3.2）。
+            // 所属はあるが最低可視ロールが足りない場合は後段の applyMinVisibleRole が従来どおり 403 を返す。
+            case PERSONAL -> {
+                if (folder.getUserId() == null || !folder.getUserId().equals(userId)) {
+                    throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
+                }
+            }
+            case TEAM -> concealUnlessScopeContentAccess(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION -> concealUnlessScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
+        }
+    }
+
+    private void concealUnlessScopeContentAccess(Long userId, Long scopeId, String scopeType) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
+            throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
         }
     }
 

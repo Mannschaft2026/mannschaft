@@ -65,6 +65,15 @@ class SharedFolderAccessGuardTest {
     private static final Long ORG_ID = 7L;
     private static final Long TOURNAMENT_REF_ID = 42L;
 
+    /** ファイル ID 経路のテストは、既定ではスコープ内容の閲覧が許可される状態から始める（拒否は個別テストで上書き）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void allowScopeContentByDefault() {
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION"))
+                .thenReturn(true);
+    }
+
     private SharedFolderEntity personalFolder(Long ownerId) {
         return SharedFolderEntity.builder()
                 .id(FOLDER_ID).scopeType(FileScopeType.PERSONAL).userId(ownerId)
@@ -336,6 +345,49 @@ class SharedFolderAccessGuardTest {
     @Nested
     @DisplayName("B: 最低可視ロール — ファイル経路（authorizeFileView・ファイル値優先→フォルダ継承）")
     class MinVisibleRoleFile {
+
+        @Test
+        @DisplayName("越境（TEAM 所属なし・親チーム上限超過を含む）はファイル不在と同一の FILE_NOT_FOUND（FILE_SHARING_002）")
+        void 越境はファイル不在と同一() {
+            SharedFolderEntity folder = teamFolder(null);
+            SharedFileEntity file = fileIn(folder, null, false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+            assertThatThrownBy(() -> guard.authorizeFileView(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+            // DL 認可も同じ入口を通るため同一応答
+            assertThatThrownBy(() -> guard.authorizeDownload(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("越境（ORGANIZATION 所属なし）もファイル不在と同一の FILE_NOT_FOUND")
+        void 組織越境はファイル不在と同一() {
+            SharedFolderEntity folder = orgFolder();
+            SharedFileEntity file = fileIn(folder, null, false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+
+            assertThatThrownBy(() -> guard.authorizeFileView(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("他人の PERSONAL フォルダのファイルはファイル不在と同一の FILE_NOT_FOUND（FOLDER_NOT_FOUND にしない）")
+        void 他人のPERSONALはファイル不在と同一() {
+            SharedFolderEntity folder = personalFolder(OTHER_USER_ID);
+            SharedFileEntity file = fileIn(folder, null, false);
+
+            assertThatThrownBy(() -> guard.authorizeFileView(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+        }
 
         @Test
         @DisplayName("AC-B4: フォルダ=MEMBERS_AND_ABOVE・ファイル=NULL→フォルダ継承で MEMBER 可視")

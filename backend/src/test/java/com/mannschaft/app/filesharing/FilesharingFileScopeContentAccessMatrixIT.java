@@ -103,6 +103,9 @@ class FilesharingFileScopeContentAccessMatrixIT extends AbstractFilesharingScope
     @Test
     @DisplayName("V-0159-11-3: 権限なしにはダウンロード URL が返らず、部外者と同一応答（本文に downloadUrl を含まない）")
     void 権限なしにはダウンロードURLが返らない() throws Exception {
+        // 署名可能（現行バージョン・ACL あり）にしてから拒否を確かめる。そうしないと認可が抜けても全員が
+        // 「バージョン不在 404」で同じ応答になり、拒否の同一性検査を素通りしてしまう。
+        prepareDownloadable();
         Route route = new Route("R-filesharing-dl", "GET", "/api/v1/files/{fileId}/download-url",
                 Map.of("fileId", "@file"), Map.of());
         Response outsider = perform(route, Actor.OUTSIDER);
@@ -113,6 +116,53 @@ class FilesharingFileScopeContentAccessMatrixIT extends AbstractFilesharingScope
                     actor, actual, outsider).isTrue();
             assertThat(actual.body()).as("%s の応答本文に URL が含まれない", actor)
                     .doesNotContain("downloadUrl").doesNotContain("http://").doesNotContain("https://");        }
+    }
+
+    private static final String ABSENT_FILE_ID = "999999999";
+
+    @TestFactory
+    @DisplayName("V-0159-11-6: 越境（所属なし・親チーム上限超過）の拒否は、ファイル不在と status・error.code・message が同一（存在秘匿）")
+    Stream<DynamicTest> 越境の拒否は不在ファイルと同一応答() {
+        prepareDownloadable();
+        List<DynamicTest> tests = new java.util.ArrayList<>();
+        for (String path : List.of("/api/v1/files/{fileId}", "/api/v1/files/{fileId}/versions",
+                "/api/v1/files/{fileId}/comments", "/api/v1/files/{fileId}/download-url")) {
+            Route real = new Route("R-real", "GET", path, Map.of("fileId", "@file"), Map.of());
+            Route absent = new Route("R-absent", "GET", path, Map.of("fileId", ABSENT_FILE_ID), Map.of());
+            for (Actor actor : List.of(Actor.OUTSIDER, Actor.OTHER_TEAM_MEMBER, Actor.OTHER_ORG_MEMBER,
+                    Actor.GUEST, Actor.SUPPORTER)) {
+                tests.add(DynamicTest.dynamicTest(path + " " + actor, () -> {
+                    Response expected = perform(absent, actor);
+                    assertThat(expected.status()).as("不在ファイルは 404: %s", expected).isEqualTo(404);
+                    assertThat(expected.code()).isEqualTo("FILE_SHARING_002");
+                    Response actual = perform(real, actor);
+                    assertThat(sameAsOutsider(actual, expected))
+                            .as("%s は不在ファイルと同一応答: actual=%s absent=%s", actor, actual, expected).isTrue();
+                }));
+            }
+        }
+        return tests.stream();
+    }
+
+    @TestFactory
+    @DisplayName("V-0159-11-7: 同一スコープ内の権限不足（実効最低可視ロール不足）は従来どおり 403 COMMON_002（不在応答とは分かれる）")
+    Stream<DynamicTest> 同一スコープ内の権限不足は403のまま() {
+        new TransactionTemplate(downloadTxManager).executeWithoutResult(t -> em
+                .createNativeQuery("UPDATE shared_files SET min_visible_role = 'ADMINS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", fileId).executeUpdate());
+        prepareDownloadable();
+        List<DynamicTest> tests = new java.util.ArrayList<>();
+        for (String path : List.of("/api/v1/files/{fileId}", "/api/v1/files/{fileId}/versions",
+                "/api/v1/files/{fileId}/comments", "/api/v1/files/{fileId}/download-url")) {
+            Route real = new Route("R-real", "GET", path, Map.of("fileId", "@file"), Map.of());
+            tests.add(DynamicTest.dynamicTest(path + " MEMBER", () -> {
+                Response actual = perform(real, Actor.MEMBER);
+                assertThat(actual.status()).as("所属者の権限不足は 403: %s", actual).isEqualTo(403);
+                assertThat(actual.code()).isEqualTo("COMMON_002");
+                assertThat(actual.body()).doesNotContain("downloadUrl");
+            }));
+        }
+        return tests.stream();
     }
 
     @TestFactory

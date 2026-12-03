@@ -26,3 +26,5 @@ V-0159-10-3	AC-0159-10	掲示板の認可ガードが TEAM / ORGANIZATION の在
 V-0159-11-3	AC-0159-11	権限なしにはダウンロード URL が返らず、部外者と同一応答	PR-D1	FilesharingFileScopeContentAccessMatrixIT#権限なしにはダウンロードURLが返らない	実装済み
 V-0159-11-4	AC-0159-11	許可側（正規メンバー・管理者）にはダウンロード URL が返る（回帰）	PR-D1	FilesharingFileScopeContentAccessMatrixIT#正規メンバーにはダウンロードURLが返る	実装済み
 V-0159-11-5	AC-0159-11	公開チームの在籍サポーターにはダウンロード URL が返る（回帰）	PR-D1	FilesharingFileScopeContentAccessMatrixIT#公開チームのサポーターにはダウンロードURLが返る	実装済み
+V-0159-11-6	AC-0159-11	越境（所属なし・親チーム上限超過）の拒否はファイル不在と同一応答（ファイル詳細・版一覧・コメント一覧・DL URL。存在秘匿）	PR-D1	FilesharingFileScopeContentAccessMatrixIT#越境の拒否は不在ファイルと同一応答	実装済み
+V-0159-11-7	AC-0159-11	同一スコープ内の権限不足（実効最低可視ロール不足）は従来の 403 COMMON_002 のまま	PR-D1	FilesharingFileScopeContentAccessMatrixIT#同一スコープ内の権限不足は403のまま	実装済み
