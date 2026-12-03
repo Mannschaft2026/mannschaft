@@ -22,7 +22,9 @@
  *   - 実行名 git.exe、引用された実行名（"git" / 'git' / & "git.exe"）を変更系 git として拾う。
  *   - 引用外の単独 | と改行でもセグメントを分ける（先頭の git -C だけを見て後段の
  *     git commit を見逃す形、改行を挟んだ cd が後段まで飲み込む形を塞ぐ）。
- *     Bash（tool_name が Bash）のパイプに隣接する cd はサブシェル内で閉じるので cwd を変えない。
+ *     Bash（tool_name が Bash）のパイプの末尾以外の段の cd はサブシェル内で閉じるので cwd を変えない
+ *     （末尾の段は lastpipe で親シェルに効きうるので、下の PowerShell と同じく両方を候補に残す）。
+ *     | / && / || の直後の改行はコマンドの継続として扱い、区切りにしない。
  *     PowerShell の Set-Location はパイプライン内でも場所を変えうるため、旧 cwd と新 cwd の
  *     両方を候補に残し、どれか一つでも本陣なら deny する（緩む側に倒さない）。
  *   - -C / --git-dir の値が引用されていれば空白を含めて取り出す。--git-dir <path>（空白区切り）も拾う。
@@ -110,6 +112,10 @@ export function splitSegments(command) {
     }
     if ((ch === '&' || ch === '|') && command[i + 1] === ch) { push(ch + ch); i += 2; continue; }
     if (ch === '|') { push('|'); i += 1; continue; }
+    // | / && / || の直後の改行（空白のみを挟む場合を含む）は Bash ではコマンドの継続であり、
+    // 区切りではない。ここで改行として区切ると直前のパイプ区切りが上書きされる。
+    if ((ch === '\n' || ch === '\r') && current.trim() === '' && segments.length > 0
+      && ['|', '&&', '||'].includes(segments[segments.length - 1].sep)) { i += 1; continue; }
     if (ch === ';' || ch === '\n' || ch === '\r') { push(ch === ';' ? ';' : '\n'); i += 1; continue; }
     current += ch; i += 1;
   }
@@ -186,9 +192,10 @@ const firstGroup = (m) => (m ? (m[1] ?? m[2] ?? m[3] ?? null) : null);
  */
 export function decide(command, cwd, options = {}) {
   const platform = options.platform ?? process.platform;
-  // Bash のパイプラインは各段が別のサブシェルで走るため、段の中の cd は親シェルにも
-  // 他の段にも効かない。PowerShell の Set-Location はパイプライン内でも同じランスペースの
-  // 場所を変えるため、旧・新の両方を候補に残す（どちらか分からないツールも安全側でこちら）。
+  // Bash のパイプラインは各段が別のサブシェルで走るため、末尾以外の段の cd は親シェルにも
+  // 他の段にも効かない（末尾の段は lastpipe で親シェルに効きうる）。PowerShell の Set-Location は
+  // パイプライン内でも同じランスペースの場所を変えるため、旧・新の両方を候補に残す
+  // （どちらか分からないツールも安全側でこちら）。
   const pipeCdIsolated = options.toolName === 'Bash';
   const revParse = options.revParse ?? defaultRevParse;
   const baseCwd = cwd || undefined;
@@ -209,8 +216,10 @@ export function decide(command, cwd, options = {}) {
     if (!viaWsl) {
       const cd = CD_RE.exec(inner);
       if (cd) {
-        // Bash のパイプ内の cd はそのパイプに閉じる（後続文の cwd を変えない）。
-        if (pipeAdjacent && pipeCdIsolated) continue;
+        // Bash のパイプの末尾以外の段の cd はそのパイプに閉じる（後続文の cwd を変えない）。
+        // 末尾の段は lastpipe（shopt -s lastpipe かつジョブ制御無効）で親シェルに効きうるため、
+        // PowerShell と同じく旧・新の両方を候補に残す（安全側）。
+        if (pipeCdIsolated && sep === '|') continue;
         const target = cd[1].trim();
         const next = ABSOLUTE_RE.test(target)
           ? [target]

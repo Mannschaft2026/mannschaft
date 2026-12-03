@@ -290,6 +290,15 @@ ac3.push({ tool: 'Bash', name: 'Bash: パイプ内の cd 本陣は後続文へ�
 ac3.push({ tool: 'Bash', name: 'Bash: パイプ内の cd 本陣は && の後続へも漏れない', cwd: worktree, expect: 'allow', cmd: 'cd ' + q(honjin) + ' | cat && git commit -m x' });
 ac3.push({ tool: 'Bash', name: 'Bash: パイプ内の cd worktree で本陣 cwd の後続 commit は拒否のまま', cwd: honjin, expect: 'deny', cmd: 'cd ' + q(worktree) + ' | true; git commit -m x' });
 ac3.push({ tool: 'Bash', name: 'Bash: パイプ外の cd 本陣は従来どおり後続へ効く', cwd: worktree, expect: 'deny', cmd: 'cd ' + q(honjin) + ' && echo a | true; git commit -m x' });
+// Bash: パイプ末尾の cd は lastpipe で親シェルに効きうるため旧・新の両方を候補に残す（#5230 再検分 P2 の回帰）
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ末尾の cd 本陣の後の git commit は拒否（lastpipe）', cwd: worktree, expect: 'deny', cmd: 'echo a | cd ' + q(honjin) + '; git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ末尾の cd worktree でも旧 cwd 本陣を候補に残す', cwd: honjin, expect: 'deny', cmd: 'echo a | cd ' + q(worktree) + '; git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ末尾の cd が worktree 同士なら許可', cwd: worktree, expect: 'allow', cmd: 'echo a | cd ' + q(worktree) + '; git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: パイプ中間の cd 本陣は後続へ漏れない', cwd: worktree, expect: 'allow', cmd: 'echo a | cd ' + q(honjin) + ' | cat; git commit -m x' });
+// パイプ直後の継続改行（#5230 再検分 P2 の回帰）
+ac3.push({ tool: 'Bash', name: 'Bash: | の直後の改行はパイプ継続（中間 cd 本陣は漏れない）', cwd: worktree, expect: 'allow', cmd: 'cd ' + q(honjin) + ' |\ncat; git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: | と空白の後の改行もパイプ継続（末尾 cd 本陣は候補に残す）', cwd: worktree, expect: 'deny', cmd: 'echo a |  \ncd ' + q(honjin) + '; git commit -m x' });
+ac3.push({ tool: 'Bash', name: 'Bash: | の直後の改行の後の git commit も判定する', cwd: honjin, expect: 'deny', cmd: 'echo a |\ngit commit -m x' });
 // PowerShell: Set-Location はパイプライン内でも場所を変えうるため、旧・新の両方を候補に残す（現行の安全側を固定）
 ac3.push({ tool: 'PowerShell', name: 'PS: パイプ内の Set-Location 本陣は後続文で本陣として扱う', cwd: worktree, expect: 'deny', cmd: 'Set-Location ' + q(honjin) + ' | Out-Null; git commit -m x' });
 ac3.push({ tool: 'PowerShell', name: 'PS: パイプ内の Set-Location worktree でも旧 cwd 本陣を候補に残す', cwd: honjin, expect: 'deny', cmd: 'Set-Location ' + q(worktree) + ' | Out-Null; git commit -m x' });
@@ -311,6 +320,10 @@ test('部品: splitSegments はクォート内の区切りで分けず、; && ||
     ['a', 'b', 'c', 'd', 'e', "f 'g && h' \"i | j\""]);
   assert.deepEqual(splitSegments('x | y').map((s) => s.sep), ['|', null]);
   assert.deepEqual(splitSegments("echo 'unterminated && git commit").length, 1);
+  // | / && / || の直後の改行は継続であり区切りではない（直前の区切りを保持する）
+  assert.deepEqual(splitSegments('a |\nb').map((s) => [s.text.trim(), s.sep]), [['a', '|'], ['b', null]]);
+  assert.deepEqual(splitSegments('a | \r\n  b').map((s) => [s.text.trim(), s.sep]), [['a', '|'], ['b', null]]);
+  assert.deepEqual(splitSegments('a &&\nb\nc').map((s) => [s.text.trim(), s.sep]), [['a', '&&'], ['b', '\n'], ['c', null]]);
 });
 
 test('部品: /mnt 読み替え（大小文字・末尾スラッシュ不問）と Git Bash 形式', () => {
@@ -342,6 +355,9 @@ test('部品: decide のパイプ内 cd は Bash では閉じ、PowerShell と�
   assert.equal(decide(cmd, '/W', { platform: 'linux', revParse: honjinOnly, toolName: 'Bash' }), null);
   assert.equal(decide(cmd, '/W', { platform: 'linux', revParse: honjinOnly, toolName: 'PowerShell' }), ' git commit -m x');
   assert.equal(decide(cmd, '/W', { platform: 'linux', revParse: honjinOnly }), ' git commit -m x');
+  // Bash でもパイプ末尾の cd は lastpipe を考えて旧・新の両方を候補に残す
+  assert.equal(decide('true | cd /H; git commit -m x', '/W', { platform: 'linux', revParse: honjinOnly, toolName: 'Bash' }), ' git commit -m x');
+  assert.equal(decide('true | cd /H | cat; git commit -m x', '/W', { platform: 'linux', revParse: honjinOnly, toolName: 'Bash' }), null);
 });
 
 test('部品: decide は git 管理外・判定不能を許可し、evaluatePayload は deny JSON を返す', () => {
