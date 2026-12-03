@@ -212,7 +212,7 @@ class FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest {
         assertThat(assignees(statement, 940008)).as("論理削除済みには足さない").isEmpty();
         assertThat(assignees(statement, 940011)).as("シフト以外には足さない").isEmpty();
         assertThat(assignees(statement, 940012)).as("TEAM スコープには足さない").isEmpty();
-        assertThat(count(statement, "SELECT COUNT(*) FROM todo_assignees")).isEqualTo(9);
+        assertThat(count(statement, "SELECT COUNT(*) FROM todo_assignees")).as("足すのは 7 行（T1〜T6・T9）＋既存 1 行").isEqualTo(8);
 
         for (long id = 940001; id <= 940012; id++) {
             assertThat(snapshotUntouchedColumns(statement, id))
