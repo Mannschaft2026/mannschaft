@@ -32,6 +32,11 @@ class MembershipEligibilityLossMessagesTest {
     /** エラー文言（SUBSCRIPTION_ENDING_AT_PERIOD_END）。ja は enum 文言が正本なので訳 5 言語に必要。 */
     private static final String ERROR_KEY = "error.membership.billing.026";
 
+    /** 期末日が未確定のときに {0} へ差し込む語（N2: 日本語の「期末」を引数へ直書きしない）。7 ファイルすべてに必要。 */
+    private static final List<String> PERIOD_END_UNSET_KEYS = List.of(
+            "error.membership.billing.026.period_end_unset",
+            "notification.membership.eligibility_lost.period_end_unset");
+
     /** 日本語（ひらがな・カタカナ）。中国語の漢字は誤検出するため対象にしない（zh は漢字のみで書かれる）。 */
     private static final Pattern JAPANESE = Pattern.compile("[\\u3040-\\u30ff]");
 
@@ -87,6 +92,22 @@ class MembershipEligibilityLossMessagesTest {
             String value = load(suffix).getProperty(ERROR_KEY);
             assertThat(value).as("messages%s.properties の %s", suffix, ERROR_KEY).isNotBlank().contains("{0}");
             assertThat(JAPANESE.matcher(value).find()).as("%s に日本語", suffix).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("N2: 期末日が未確定のときの語が 7 ファイルすべてに存在し、ja 以外に日本語を置かない")
+    void 期末日未確定の語が7ファイルに揃う() throws IOException {
+        for (String suffix : SUFFIXES) {
+            Properties properties = load(suffix);
+            for (String key : PERIOD_END_UNSET_KEYS) {
+                String value = properties.getProperty(key);
+                assertThat(value).as("messages%s.properties の %s", suffix, key).isNotBlank();
+                if (!suffix.isEmpty() && !suffix.equals("_ja")) {
+                    assertThat(JAPANESE.matcher(value).find())
+                            .as("messages%s.properties の %s に日本語がある", suffix, key).isFalse();
+                }
+            }
         }
     }
 }
