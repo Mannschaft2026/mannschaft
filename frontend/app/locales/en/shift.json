@@ -28,7 +28,16 @@
       "removeAssignment": "Remove {name} from this slot",
       "fullReason": "Full: cannot add more",
       "overlapReason": "Overlaps with {slot}, so unavailable",
-      "overlapSlotLabel": "{date} {time} \"{position}\""
+      "overlapSlotLabel": "{date} {time} \"{position}\"",
+      "overlapConflictMessage": "The same member is already assigned to another slot that overlaps in time: {slots}. Choose a different member or change the slot time.",
+      "overlapConflictNoDetail": "The same member is already assigned to another slot that overlaps in time. Choose a different member or change the slot time.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names} overlaps with the slot(s) {slots}. Choose a different member or change the slot time.",
+      "overlapConflictSwapMessage": "The same member is already assigned to another slot that overlaps in time: {slots}. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictSwapMessageNamed": "{names} overlaps with the slot(s) {slots}. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictSwapNoDetail": "The same member is already assigned to another slot that overlaps in time. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
     },
     "autoAssign": {
       "button": "Auto Assign",
@@ -46,7 +55,9 @@
       "slotsFilled": "{filled}/{total} slots filled",
       "warnings": "{count} warnings",
       "disabledBadge": "Suspended",
-      "disabledReason": "Auto-assignment is currently suspended. Please build the shift manually."
+      "disabledReason": "Auto-assignment is currently suspended. Please build the shift manually.",
+      "cspV1": "CSP (constraint programming)",
+      "comingSoon": "(coming soon)"
     },
     "visualReview": {
       "title": "Visual Review",
@@ -135,7 +146,14 @@
       "edit": "Edit",
       "requests": "Requests",
       "workConstraints": "Work Constraints",
-      "teamLoadFailed": "Failed to load team information"
+      "teamLoadFailed": "Failed to load team information",
+      "tabSchedules": "Schedules",
+      "tabSwaps": "Shift swaps",
+      "tabPositions": "Position management",
+      "createDialogTitle": "Create schedule",
+      "createSuccess": "Schedule created",
+      "createFailed": "Failed to create",
+      "titlePlaceholder": "e.g. Week 1 of April 2026"
     },
     "status": {
       "all": "All",
@@ -163,6 +181,7 @@
       "formEnd": "End date",
       "formDeadline": "Request deadline",
       "formDeadlineInvalid": "Enter a valid date and time for the request deadline, e.g. 2026/12/31 23:59",
+      "formDateInvalid": "Enter a valid date.",
       "formNote": "Note",
       "formNotePlaceholder": "Optional"
     },
@@ -228,11 +247,13 @@
       "assignmentHidden": "Assignments hidden",
       "assignmentMaskedHint": "Assignments are hidden until the shift is published",
       "deleteTitle": "Delete shift slot",
-      "deleteConfirmPlain": "Delete this slot?",
-      "deleteConfirmBoth": "Delete this slot? The {requests} request(s) submitted for it and its {assignments} assignment(s) will also be deleted. This cannot be undone through normal operations.",
-      "deleteConfirmRequestsOnly": "Delete this slot? The {requests} request(s) submitted for it will also be deleted. This cannot be undone through normal operations.",
-      "deleteConfirmAssignmentsOnly": "Delete this slot? Its {assignments} assignment(s) will also be deleted. This cannot be undone through normal operations.",
-      "deleteConfirmUnknown": "Delete this slot? Any requests submitted for it and any assignments will also be deleted. This cannot be undone through normal operations."
+      "deleteConfirmPlain": "Delete this slot? Any request(s) submitted for it before it is deleted will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmBoth": "Delete this slot? The {requests} request(s) submitted for it, any subsequently submitted request(s) for it before it is deleted, and its {assignments} assignment(s) will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmRequestsOnly": "Delete this slot? The {requests} request(s) submitted for it and any subsequently submitted request(s) for it before it is deleted will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmAssignmentsOnly": "Delete this slot? Its {assignments} assignment(s), and any request(s) submitted for it before it is deleted, will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmUnknown": "Delete this slot? Any requests submitted for it and any assignments will also be deleted. This cannot be undone through normal operations.",
+      "editAria": "Edit slot on {date} {time}",
+      "deleteAria": "Delete slot on {date} {time}"
     },
     "requests": {
       "submissionRate": "Submission rate",
@@ -502,6 +523,37 @@
       "noManageRequestsPermission": "You do not have the \"Manage shifts\" permission, so you cannot manage change requests (approve, reject, and so on). You can still submit a change request. To manage them, ask an administrator to add \"Manage shifts\" to you through a permission group.",
       "adminNotice": "Deputy administrators cannot manage shifts unless a permission group grants them \"Manage shifts\", and can view them only when the shift settings allow it. Create a permission group with \"Target role\" set to \"Deputy admin\", add \"Manage shifts\" to it, and assign it to the deputies who need it.",
       "adminNoticeLink": "Open permission groups"
+    },
+    "positionManager": {
+      "add": "Add",
+      "displayOrder": "Display order: {order}",
+      "displayOrderLabel": "Display order",
+      "namePlaceholder": "e.g. Cashier",
+      "empty": "No positions yet",
+      "editTitle": "Edit position",
+      "addTitle": "Add position",
+      "saved": "Position saved",
+      "saveFailed": "Failed to save",
+      "deleteConfirm": "Delete this position?"
+    },
+    "scheduleList": {
+      "fetchContext": "Loading schedules",
+      "publishContext": "Publishing shifts",
+      "publishConfirmMessage": "Publish this schedule? Members will be notified.",
+      "publishConfirmHeader": "Confirm publishing",
+      "publishAccept": "Publish",
+      "archived": "Archived",
+      "tooltipPublish": "Publish"
+    },
+    "runHistory": {
+      "strategy": "Strategy",
+      "startedAt": "Run date/time",
+      "fillRate": "Fill rate",
+      "detailTitle": "Run details",
+      "assignmentsTitle": "Assignments ({count})",
+      "slotId": "Slot ID",
+      "userId": "User ID",
+      "score": "Score"
     }
   },
   "my_shift_guide": {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { parseWallClockInTz } from '~/utils/wallClock'
+import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 import dayjs from 'dayjs'
 import type { RecurrenceEndType, RecurrenceType, ReminderFormEntry, ScheduleEventFormState, TimeHistoryEntry } from './event-form/types'
 import type { ScheduleTargetMode } from '~/types/schedule'
@@ -90,6 +91,11 @@ const { googleSyncEnabled, fetchPersonalSyncStatus } = useGoogleCalendarApi()
 const activitySync = useActivityScheduleSync()
 const submitting = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
+type DateInputSection = { hasInvalidDateInput(): boolean }
+const basicFields = useTemplateRef<DateInputSection>('basicFields')
+const recurrenceInput = useTemplateRef<DateInputSection>('recurrenceInput')
+const reminderInput = useTemplateRef<DateInputSection>('reminderInput')
+const scheduledAttachmentInput = useTemplateRef<DateInputSection>('scheduledAttachmentInput')
 const isEdit = computed(() => !!props.scheduleId)
 const editLoading = ref(false)
 const editLoaded = ref(false)
@@ -183,6 +189,13 @@ const form = ref<ScheduleEventFormState>({
   },
 })
 
+let formRevision = 0
+watch(
+  [form, effectiveScope, targetMode, targetUserIds, () => props.scheduleId, () => props.visible],
+  () => { formRevision++ },
+  { deep: true, flush: 'sync' },
+)
+
 /**
  * 初期日時の一括適用（{@link applyInitialDateTime}）の間だけ、下の「開始時刻→終了時刻を1時間後」
  * 自動補正を抑止するフラグ。明示的に渡された終了時刻（`initialEndAt`）を自動補正が
@@ -261,6 +274,8 @@ function buildScheduleDateTime(date: Date | null, time: string): string | null {
   return buildOffsetDateTimeStr(wallClock)
 }
 
+const ISO_OFFSET_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i
+
 /**
  * ISO 8601 文字列を「ユーザー設定 TZ における壁時計」として解釈し、
  * ピッカーが扱う Date（壁時計値をそのまま持つ Date）を組み立てる（F03.19 §6.6.5・R16）。
@@ -269,17 +284,43 @@ function buildScheduleDateTime(date: Date | null, time: string): string | null {
  * 異なると時刻がずれる（端末 UTC・ユーザー Asia/Tokyo で 9:00 が 18:00 になる）。
  * 端末 TZ（`Intl.DateTimeFormat().resolvedOptions().timeZone`）は参照しない。
  */
-function toUserZonedParts(iso: string): { date: Date; time: string } | null {
+function toUserZonedParts(iso: string): { date: Date; time: string; zoned: dayjs.Dayjs } | null {
   const parsed = dayjs(iso)
   if (!parsed.isValid()) return null
   // オフセット無しの旧API値はユーザーTZの壁時計。端末TZで解釈してから変換しない。
-  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso)
+  const hasOffset = ISO_OFFSET_SUFFIX.test(iso)
   const z = hasOffset ? parsed.tz(userTimezone.value) : parseWallClockInTz(iso, userTimezone.value)
   const date = new Date(z.year(), z.month(), z.date(), z.hour(), z.minute(), z.second(), z.millisecond())
   return {
     date,
     time: savedTimeString(date),
+    zoned: z,
   }
+}
+
+// 既存の日時を編集しない場合は、DSTの重複時刻でもAPIが返した瞬間を保持する。
+const restoredScheduledTimes = new WeakMap<Date, { wallClockStamp: number; instant: string }>()
+
+function restoreScheduledDateTime(value: unknown): Date | null {
+  if (typeof value !== 'string') return null
+  const restored = toUserZonedParts(value)
+  if (!restored) return null
+  const { date, zoned } = restored
+  const instant = ISO_OFFSET_SUFFIX.test(value)
+    ? value
+    : zoned.format(zoned.millisecond() ? 'YYYY-MM-DDTHH:mm:ss.SSSZ' : undefined)
+  restoredScheduledTimes.set(date, { wallClockStamp: date.getTime(), instant })
+  return date
+}
+
+function buildScheduledDateTime(date: Date | null): string | null {
+  if (!date) return null
+  const restored = restoredScheduledTimes.get(date)
+  return restored?.wallClockStamp === date.getTime() ? restored.instant : buildOffsetDateTimeStr(date)
+}
+
+function isFutureScheduledDateTime(date: Date, now: number): boolean {
+  return Date.parse(buildScheduledDateTime(date) ?? '') > now
 }
 
 /**
@@ -340,12 +381,6 @@ function applyInitialDateTime() {
   }
 }
 
-// ユーザーのタイムゾーン設定に基づいてDateをYYYY-MM-DD文字列に変換する。
-// recurrenceRule.endDate など「日付のみ」フィールドに使用する。
-function toLocalDateStr(date: Date): string {
-  return dayjs(date).tz(userTimezone.value).format('YYYY-MM-DD')
-}
-
 // ReminderResponse（BE）を ReminderFormEntry（フォーム状態）に変換する。
 // reminderKind が RELATIVE の場合は remindBeforeMinutes から relativeValue/relativeUnit を逆算する。
 function reminderResponseToFormEntry(r: Record<string, unknown>): ReminderFormEntry {
@@ -356,7 +391,7 @@ function reminderResponseToFormEntry(r: Record<string, unknown>): ReminderFormEn
       kind: 'ABSOLUTE',
       relativeValue: 30,
       relativeUnit: 'MINUTES',
-      absoluteAt: r.remindAt ? new Date(r.remindAt as string) : null,
+      absoluteAt: restoreScheduledDateTime(r.remindAt),
     }
   }
   // RELATIVE: remindBeforeMinutes → 値と単位に逆算
@@ -391,7 +426,7 @@ function relativeReminderToMinutes(value: number, unit: 'MINUTES' | 'HOURS' | 'D
 function buildSharedReminders(): Array<Record<string, unknown>> {
   return form.value.reminders.map((r) => {
     if (r.kind === 'ABSOLUTE') {
-      return { reminderKind: 'ABSOLUTE', remindAt: buildOffsetDateTimeStr(r.absoluteAt) }
+      return { reminderKind: 'ABSOLUTE', remindAt: buildScheduledDateTime(r.absoluteAt) }
     }
     return {
       reminderKind: 'RELATIVE',
@@ -408,7 +443,7 @@ function validateScheduledInputs(): string | null {
   for (const r of form.value.reminders) {
     if (r.kind === 'ABSOLUTE') {
       if (!r.absoluteAt) return t('schedule.reminder.error_absolute_required')
-      if (r.absoluteAt.getTime() <= now) return t('schedule.reminder.error_past')
+      if (!isFutureScheduledDateTime(r.absoluteAt, now)) return t('schedule.reminder.error_past')
     }
   }
   // 共有スコープのみ予約アンケート・予約出欠を検証
@@ -417,7 +452,7 @@ function validateScheduledInputs(): string | null {
       if (!form.value.scheduledSurvey.scheduledAt) {
         return t('schedule.scheduled_survey.error_scheduled_at_required')
       }
-      if (form.value.scheduledSurvey.scheduledAt.getTime() <= now) {
+      if (!isFutureScheduledDateTime(form.value.scheduledSurvey.scheduledAt, now)) {
         return t('schedule.scheduled_survey.error_past')
       }
     }
@@ -425,12 +460,21 @@ function validateScheduledInputs(): string | null {
       if (!form.value.scheduledAttendance.scheduledAt) {
         return t('schedule.scheduled_attendance.error_scheduled_at_required')
       }
-      if (form.value.scheduledAttendance.scheduledAt.getTime() <= now) {
+      if (!isFutureScheduledDateTime(form.value.scheduledAttendance.scheduledAt, now)) {
         return t('schedule.scheduled_attendance.error_past')
       }
     }
   }
   return null
+}
+
+function hasInvalidDateInput(isPersonal: boolean) {
+  return (
+    basicFields.value?.hasInvalidDateInput?.() ||
+    recurrenceInput.value?.hasInvalidDateInput?.() ||
+    reminderInput.value?.hasInvalidDateInput?.() ||
+    (!isPersonal && scheduledAttachmentInput.value?.hasInvalidDateInput?.())
+  )
 }
 
 async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
@@ -439,6 +483,8 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     fieldErrors.value = { title: t('schedule.error_title_required') }
     return
   }
+  if (hasInvalidDateInput(effectiveScope.value.isPersonal)) return
+
   if (!effectiveScope.value.isPersonal && targetValidationError.value) {
     notification.error(targetValidationError.value)
     return
@@ -494,7 +540,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
         : undefined,
       endType: form.value.recurrenceEndType,
       endDate: form.value.recurrenceEndType === 'DATE' && form.value.recurrenceEndDate
-        ? toLocalDateStr(form.value.recurrenceEndDate)
+        ? toLocalDateString(form.value.recurrenceEndDate)
         : undefined,
       count: form.value.recurrenceEndType === 'COUNT'
         ? form.value.recurrenceCount
@@ -515,7 +561,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     // 絶対リマインダーは OffsetDateTime 形式（TZオフセット付き）で送信する
     const absolute = form.value.reminders
       .filter(r => r.kind === 'ABSOLUTE')
-      .map(r => buildOffsetDateTimeStr(r.absoluteAt))
+      .map(r => buildScheduledDateTime(r.absoluteAt))
       .filter((s): s is string => s !== null)
     body.reminders = relativeMinutes
     if (absolute.length > 0) body.absoluteReminders = absolute
@@ -530,7 +576,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
       const s = form.value.scheduledSurvey
       body.scheduledSurveys = [
         {
-          scheduledAt: buildOffsetDateTimeStr(s.scheduledAt),
+          scheduledAt: buildScheduledDateTime(s.scheduledAt),
           survey: {
             title: s.title.trim() || undefined,
             isAnonymous: s.isAnonymous,
@@ -553,7 +599,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     if (form.value.scheduledAttendance.enabled) {
       const a = form.value.scheduledAttendance
       body.scheduledAttendance = {
-        scheduledAt: buildOffsetDateTimeStr(a.scheduledAt),
+        scheduledAt: buildScheduledDateTime(a.scheduledAt),
         attendanceDeadline: buildOffsetDateTimeStr(a.attendanceDeadline) ?? undefined,
         commentOption: a.commentOption,
         minResponseRole: a.minResponseRole.trim() || undefined,
@@ -581,8 +627,14 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
       }
     } else {
       if (isEdit.value && props.scheduleId) {
+        // 活動同期の確認は、この時点で組み立てた body に対するもの。
+        const confirmedRevision = formRevision
         const confirmation = await activitySync.confirm(savedScope.scopeType, savedScope.scopeId, props.scheduleId, body, updateScope)
-        if (confirmation === null) return
+        if (confirmation === null || hasInvalidDateInput(savedScope.isPersonal)) return
+        if (formRevision !== confirmedRevision) {
+          if (props.visible) notification.warn(t('common.unsavedChanges.title'))
+          return
+        }
         await scheduleApi.updateSchedule(savedScope.scopeType, savedScope.scopeId, props.scheduleId, { ...body, syncConfirmation: confirmation }, updateScope)
       } else {
         await scheduleApi.createSchedule(savedScope.scopeType, savedScope.scopeId, body)
@@ -725,7 +777,7 @@ watch(
             form.value.recurrenceDaysOfWeek = (recurrenceRule.daysOfWeek as string[]) ?? []
             form.value.recurrenceEndType = ((recurrenceRule.endType as string) ?? 'NEVER') as RecurrenceEndType
             if (recurrenceRule.endDate) {
-              form.value.recurrenceEndDate = new Date(recurrenceRule.endDate as string)
+              form.value.recurrenceEndDate = parseDatePickerDate(recurrenceRule.endDate as string)
             }
             if (recurrenceRule.count != null) {
               form.value.recurrenceCount = recurrenceRule.count as number
@@ -775,7 +827,7 @@ watch(
             form.value.recurrenceInterval = (recurrenceRule.interval as number) ?? 1
             form.value.recurrenceDaysOfWeek = (recurrenceRule.daysOfWeek as string[]) ?? []
             form.value.recurrenceEndType = ((recurrenceRule.endType as string) ?? 'NEVER') as RecurrenceEndType
-            if (recurrenceRule.endDate) form.value.recurrenceEndDate = new Date(recurrenceRule.endDate as string)
+            if (recurrenceRule.endDate) form.value.recurrenceEndDate = parseDatePickerDate(recurrenceRule.endDate as string)
             if (recurrenceRule.count != null) form.value.recurrenceCount = recurrenceRule.count as number
           }
           for (const task of scheduledTasks) {
@@ -784,13 +836,13 @@ watch(
               form.value.scheduledSurvey = {
                 ...form.value.scheduledSurvey,
                 enabled: true,
-                scheduledAt: task.scheduledAt ? new Date(task.scheduledAt as string) : null,
+                scheduledAt: restoreScheduledDateTime(task.scheduledAt),
               }
             } else if (task.taskType === 'ATTENDANCE') {
               form.value.scheduledAttendance = {
                 ...form.value.scheduledAttendance,
                 enabled: true,
-                scheduledAt: task.scheduledAt ? new Date(task.scheduledAt as string) : null,
+                scheduledAt: restoreScheduledDateTime(task.scheduledAt),
               }
             }
           }
@@ -850,6 +902,7 @@ watch(
         :scope-options="props.scopeOptions"
       />
       <ScheduleEventBasicFields
+        ref="basicFields"
         v-model:form="form"
         :field-errors="fieldErrors"
         :is-personal-scope="effectiveScope.isPersonal"
@@ -914,14 +967,15 @@ watch(
         </div>
       </div>
 
-      <ScheduleEventRecurrenceInput v-model:form="form" />
+      <ScheduleEventRecurrenceInput ref="recurrenceInput" v-model:form="form" />
 
       <!-- 機能55: リマインダー入力（全スコープ） -->
-      <ScheduleEventReminderInput v-model:form="form" />
+      <ScheduleEventReminderInput ref="reminderInput" v-model:form="form" />
 
       <!-- 機能55: 予約アンケート・予約出欠（team/org のみ。編集時も表示） -->
       <ScheduleEventScheduledAttachmentInput
-        v-if="!effectiveScope.isPersonal"
+        v-show="!effectiveScope.isPersonal"
+        ref="scheduledAttachmentInput"
         v-model:form="form"
       />
 

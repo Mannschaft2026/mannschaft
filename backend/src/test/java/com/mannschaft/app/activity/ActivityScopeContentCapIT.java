@@ -3,6 +3,7 @@ package com.mannschaft.app.activity;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.activity.entity.ActivityCommentEntity;
+import com.mannschaft.app.activity.entity.ActivityParticipantEntity;
 import com.mannschaft.app.activity.entity.ActivityResultEntity;
 import com.mannschaft.app.activity.entity.ActivityTemplateEntity;
 import com.mannschaft.app.activity.entity.ActivityTemplateFieldEntity;
@@ -171,6 +172,46 @@ class ActivityScopeContentCapIT extends AbstractMySqlIntegrationTest {
         Response admin = perform(post("/api/v1/activities/" + activityId + "/duplicate")
                 .contentType(MediaType.APPLICATION_JSON).content("{}"), Actor.ADMIN);
         assertThat(admin.status()).as("ADMIN の複製は本戦役前どおり成功").isBetween(200, 299);
+    }
+
+    @Test
+    @DisplayName("AC-0159-13 参加者の追加・削除（中身を返す書き込み）: 是正前データの在籍サポーターが作成した PUBLIC 記録でも、権限なしは部外者と同一の 403 COMMON_002 で参加者・DB が変わらない")
+    void 参加者の追加と削除() throws Exception {
+        Long supporterActivityId = tx.execute(t -> {
+            ActivityResultEntity activity = ActivityResultEntity.builder().scopeType(ActivityScopeType.TEAM)
+                    .scopeId(fixture.teamId).createdBy(fixture.user(Actor.SUPPORTER)).title("サポーター作成の記録-" + suffix)
+                    .activityDate(LocalDate.of(2026, 10, 15)).visibility(ActivityVisibility.PUBLIC)
+                    .status(ActivityStatus.PUBLISHED).build();
+            em.persist(activity);
+            em.flush();
+            em.persist(ActivityParticipantEntity.builder().activityResultId(activity.getId())
+                    .userId(fixture.user(Actor.MEMBER)).roleLabel("既存の参加者-" + suffix).build());
+            em.flush();
+            return activity.getId();
+        });
+        String path = "/api/v1/activities/" + supporterActivityId + "/participants";
+        String addBody = json.writeValueAsString(Map.of("userIds", List.of(fixture.user(Actor.DEPUTY_ADMIN))));
+        String removeBody = json.writeValueAsString(Map.of("userIds", List.of(fixture.user(Actor.MEMBER))));
+        Response outsiderAdd = perform(post(path).contentType(MediaType.APPLICATION_JSON).content(addBody), Actor.OUTSIDER);
+        Response outsiderRemove = perform(delete(path).contentType(MediaType.APPLICATION_JSON).content(removeBody),
+                Actor.OUTSIDER);
+        assertThat(outsiderAdd.status()).isEqualTo(403);
+        assertThat(outsiderAdd.code()).isEqualTo("COMMON_002");
+        assertThat(outsiderRemove.status()).isEqualTo(403);
+        assertThat(outsiderRemove.code()).isEqualTo("COMMON_002");
+        for (Actor actor : DENIED) {
+            Response add = perform(post(path).contentType(MediaType.APPLICATION_JSON).content(addBody), actor);
+            assertSameAsOutsider(actor, add, outsiderAdd);
+            assertThat(add.body()).as("%s の追加応答に参加者情報を含まない", actor).doesNotContain("既存の参加者-" + suffix);
+            Response remove = perform(delete(path).contentType(MediaType.APPLICATION_JSON).content(removeBody), actor);
+            assertSameAsOutsider(actor, remove, outsiderRemove);
+            assertThat(remove.body()).as("%s の削除応答に参加者情報を含まない", actor).doesNotContain("既存の参加者-" + suffix);
+        }
+        List<?> rows = tx.execute(t -> em.createNativeQuery(
+                        "SELECT user_id FROM activity_participants WHERE activity_result_id = :id")
+                .setParameter("id", supporterActivityId).getResultList());
+        assertThat(rows).as("権限なしの操作後も参加者は既存の 1 件のまま").hasSize(1);
+        assertThat(((Number) rows.get(0)).longValue()).isEqualTo(fixture.user(Actor.MEMBER));
     }
 
     @Test

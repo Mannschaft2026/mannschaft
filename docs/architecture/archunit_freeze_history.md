@@ -1051,3 +1051,18 @@ CMP-261124-0159 の第1波では、各ドメインの読み取り経路を F00 �
 - 本 PR の凍結ストアの変更: 本 PR では D-3T のストア（`296295dd-…`）と `EXPECTED_LINES_CROSS_DOMAIN_TX_D3T` を変更していない。現時点で門を呼ぶのは PR-01 の分だけで、境界によって消えうるのはその入口の行だけ（減る向きのみ。上限超過は起きない）。ローカルの絞り込み無し `archUnitTest` による実測は、計測時にマシンの `gradle-turnstile` ロックが他作業に約 5 時間占有されていたため未実施で、CI の診断原本で確かめる。
 
 **返済として数えない**: 以後、各ドメインを門へ移す PR で、旧 `checkMembership` / `isMember` 経由で D-3T に載っていた行（入口 → `role.repository.*` / `membership.repository.*`）が chip-away で消える。これは越境の解消（負債の返済）ではなく、境界の定義による付け替えである。締めレーンは、これらの減少を返済件数に数えず、「門への移行による付け替え」として本節を参照して分類すること。門を経由しない越境（同じ入口から別の経路で他ドメインの Repository へ届くもの）は従来どおり残り、その解消だけが返済である。
+
+## CMP-261126-2258（下書きは作成者と管理権限者のみ）による凍結ストアの変更（コンストラクタ署名の付け替えは要オーナー裁可）
+
+下書きの可視性判定（作成者でもスコープ管理権限者でもない閲覧者には不在扱い）の追加に伴う凍結ストアの変更。新しい越境（クラス対）は 0、D-3T・D-2b・Wave4 のストアと `stored.rules`・上限定数は変更していない。
+
+**構造の是正（D-3T・D-5 の新規違反をストアに載せずに解消）**
+- D-3T: 下書きを見せる管理権限の照会（`isAdminOrAbove` / `hasAdminOrPermissionInScope` / `findAdminOrAboveScopeIds`）を、アンケート・回覧板・掲示板・お知らせ化の読み取りの `@Transactional` 入口から `AccessControlService` で直接呼ぶと、入口が role ドメインの Repository へ推移的に届く（CI で 104〜115 件）。照会を共通の門 `ScopeContentAccessGate`（越境読み取り専用の認可境界。`ScopeContentAccessGateReadOnlyArchTest` が読み取り専用を保証）へ同一判定の委譲メソッド（`isScopeAdminOrAbove` / `hasScopeAdminOrPermission` / `findScopeAdminOrAboveScopeIds`）として置き、`SurveyDraftVisibility` / `CirculationDraftVisibility` / `BulletinSurveyDraftGate` はここを経由する。コンストラクタ署名が凍結されている `SurveyResultService` / `SurveyResponseService` は注入済みの `SurveyService` から門を受け取る。回覧板の読取 ACL（監査ログを書く可視性基盤）は新設の private 補助に入れず各入口に置く（補助が監査ログの Repository へ届く新しい入口にならないように）。
+- D-5: ダッシュボード（`DashboardService` / `ScopeWidgetSummaryService`）は掲示板スレッドの一覧・未読集計を bulletin の Repository から直接引かず、bulletin ドメインの照会 Service `BulletinUnreadQueryService`（`findVisibleThreadIds` / `findVisibleRecentThreads`。Entity を返さない要約 record）経由にした。下書きの判定も bulletin 側に閉じる。
+
+**ストアの変更（main 比）**
+- D-5（`427c445d-…`）: 削除 8（`DashboardService` / `ScopeWidgetSummaryService` → `BulletinThreadRepository` のコンストラクタ・フィールド・メソッド各行。返済）。コンストラクタ署名の付け替え 20（依存先 Repository は不変。`DashboardService` 8・`ScopeWidgetSummaryService` 4 は上記の注入差し替え、`AnnouncementSourceResolver` 6 は門の注入、`CirculationService` 1・`CirculationStampService` 1 は門の注入による）。`AnnouncementSourceResolver` のメソッド署名の付け替え 2（`resolveSurvey` / `resolveCirculationDocument` に依頼者 ID を追加）。
+- D-3（`f14374b1-…`）: コンストラクタ署名の付け替え 2（`CirculationService` → `UserRepository`、`CirculationStampService` → `ProxyInputRecordRepository`。門の注入による）。
+- D-1（`584c3a46-…`）: 削除 10（`DashboardService` 4・`ScopeWidgetSummaryService` 6 の `BulletinThreadEntity` 参照。返済）。`AnnouncementSourceResolver` のメソッド署名の付け替え 14（上記 2 メソッドの引数追加。同じ越境の言い換え）。
+- D-1 サービス API 境界（`93124b52-…`）: 削除 1（`CirculationService.findDocumentById(Long)`（Entity を返す公開メソッド）を、Entity を返さない `resolveDocumentScope(Long, Long)` に置き換えた。返済）。
+- 付け替えはいずれも行数・依存先が不変（2026-11-04 節・2026-11-10 節と同じ型）。PR の検分でオーナーの裁可を得ること。裁可が無い場合は、コンストラクタへの門の注入をやめる代替（呼び出し側で判定して真偽値を渡す等）へ差し戻す。

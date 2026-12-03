@@ -534,9 +534,10 @@ public class AuthOAuthService {
      * Google OAuth ログインフロー用の認証 URL を生成する。
      * フロントエンドのログイン画面から「Googleでログイン」ボタンがクリックされたとき呼び出す。
      *
+     * @param state ログイン CSRF 対策の state（{@link OAuthLoginStateService#issue()} で発行したもの）
      * @return Google OAuth 認証エンドポイント URL
      */
-    public String generateGoogleLoginAuthUrl() {
+    public String generateGoogleLoginAuthUrl(String state) {
         String clientId = oAuthProperties.getGoogleClientId();
         String redirectUri = oAuthProperties.getGoogleRedirectUri();
         String scope = "openid email profile";
@@ -545,7 +546,8 @@ public class AuthOAuthService {
                 + "?client_id=" + URLEncoder.encode(clientId, StandardCharsets.UTF_8)
                 + "&redirect_uri=" + URLEncoder.encode(redirectUri, StandardCharsets.UTF_8)
                 + "&response_type=code"
-                + "&scope=" + URLEncoder.encode(scope, StandardCharsets.UTF_8);
+                + "&scope=" + URLEncoder.encode(scope, StandardCharsets.UTF_8)
+                + "&state=" + URLEncoder.encode(state, StandardCharsets.UTF_8);
     }
 
     /**
