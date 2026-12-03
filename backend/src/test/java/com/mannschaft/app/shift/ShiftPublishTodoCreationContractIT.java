@@ -7,6 +7,7 @@ import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
+import com.mannschaft.app.shift.service.ShiftToTaskService;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
@@ -94,6 +95,10 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
     private ShiftSlotTodoCreateService todoCreateService;
     @Autowired
     private com.mannschaft.app.todo.repository.TodoRepository todoRepository;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired
+    private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     @PersistenceContext
     private EntityManager em;
 
@@ -394,7 +399,7 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
         Long future = newSlot(scheduleId, 9, 12, List.of(aId));
 
         CreateResult result = todoCreateService.createMissingPersonalTodos(List.of(
-                new SlotAssignee(past, aId, yesterday, LocalTime.of(9, 0), LocalTime.of(12, 0)),
+                new SlotAssignee(past, aId, yesterday, LocalTime.of(9, 0), LocalTime.of(12, 0), false),
                 assignee(future, aId)), adminId);
         assertThat(result).isEqualTo(new CreateResult(1, 1, 0));
         assertThat(pairs(scheduleId)).containsExactly(pair(future, aId));
@@ -507,6 +512,66 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
                         .as("ARCHIVED のシフト表に、未完了の ToDo を作らない（作るなら取消済みで）").isZero());
     }
 
+
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 是正4: 終了判定を JDBC のゾーン変換に左右させない（本番経路の枠で判定する）
+    // ═════════════════════════════════════════════════════════════════════
+
+    /**
+     * 本番経路（Entity / Repository 経由）で保存した枠は、{@code hibernate.jdbc.time_zone=UTC} のため
+     * {@code shift_slots.start_time / end_time} の生の列値が 9 時間前になる（18:00 → 生値 09:00:00。実測）。
+     * 生 SQL で JST の現在時刻と比べると終了判定が 9 時間ずれる。現在 10:00 JST に固定し、9 時間のずれで判定が
+     * 反転する枠を選ぶ:
+     * <ul>
+     *   <li>今日 11:00〜15:00（未終了。生値は 02:00〜06:00 で、生 SQL だと「終了済み」に誤判定）→ 作る</li>
+     *   <li>今日 03:00〜08:00（終了済み。生値の終了は 23:00 で、生 SQL だと「未終了」に誤判定）→ 作らない</li>
+     *   <li>昨日 22:00〜翌 07:00（日跨ぎ・終了済み。生値の終了は今日 22:00 で、生 SQL だと「未終了」）→ 作らない</li>
+     * </ul>
+     */
+    @Test
+    @DisplayName("是正4 公開時の作成: 本番経路で作った今日の枠を、JST の壁時計の終了時刻で判定する（9 時間ずれない）")
+    void 是正4_公開時の作成は本番経路の枠の終了時刻で判定する() {
+        LocalDate today = LocalDate.now(JST);
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED);
+        Long live = newSlotOn(scheduleId, today, 11, 15, false, List.of(aId));
+        Long endedToday = newSlotOn(scheduleId, today, 3, 8, false, List.of(aId));
+        Long endedOvernight = newSlotOn(scheduleId, today.minusDays(1), 22, 7, true, List.of(aId));
+
+        new ShiftToTaskService(slotRepository, fixedClockCreateService(today.atTime(10, 0)), objectMapper)
+                .createTodosForSchedule(scheduleId, teamId, adminId);
+
+        assertThat(pairs(scheduleId)).as("未終了の枠だけ作る").containsExactly(pair(live, aId));
+        assertThat(slotTodoCount(endedToday)).as("今日 08:00 に終わった枠").isZero();
+        assertThat(slotTodoCount(endedOvernight)).as("今日 07:00 に終わった日跨ぎ枠").isZero();
+    }
+
+    @Test
+    @DisplayName("是正4 整合バッチ: 本番経路で作った今日の枠を、JST の壁時計の終了時刻で判定する（9 時間ずれない）")
+    void 是正4_整合バッチは本番経路の枠の終了時刻で判定する() {
+        LocalDate today = LocalDate.now(JST);
+        Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED);
+        Long live = newSlotOn(scheduleId, today, 11, 15, false, List.of(aId));
+        Long endedToday = newSlotOn(scheduleId, today, 3, 8, false, List.of(aId));
+        Long endedOvernight = newSlotOn(scheduleId, today.minusDays(1), 22, 7, true, List.of(aId));
+        ShiftSlotTodoCreateService fixed = fixedClockCreateService(today.atTime(10, 0));
+
+        // 1 回の上限があり、共有 DB の他テストの残骸を先に処理することがあるので繰り返す（冪等）
+        for (int i = 0; i < 8 && !pairs(scheduleId).contains(pair(live, aId)); i++) {
+            fixed.createMissingForPublishedSchedules(500);
+        }
+
+        assertThat(pairs(scheduleId)).as("未終了の枠だけ作る").containsExactly(pair(live, aId));
+        assertThat(slotTodoCount(endedToday)).as("今日 08:00 に終わった枠").isZero();
+        assertThat(slotTodoCount(endedOvernight)).as("今日 07:00 に終わった日跨ぎ枠").isZero();
+    }
+
+    /** 現在時刻（JST）を固定した作成 Service。Bean の差し替え（構成キー）を増やさず、同じ依存で組み立てる。 */
+    private ShiftSlotTodoCreateService fixedClockCreateService(LocalDateTime nowJst) {
+        return new ShiftSlotTodoCreateService(todoRepository, transactionManager,
+                java.time.Clock.fixed(nowJst.atZone(JST).toInstant(), java.time.ZoneOffset.UTC));
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
@@ -569,7 +634,7 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private SlotAssignee assignee(Long slotId, Long userId) {
-        return new SlotAssignee(slotId, userId, DAY, LocalTime.of(9, 0), LocalTime.of(12, 0));
+        return new SlotAssignee(slotId, userId, DAY, LocalTime.of(9, 0), LocalTime.of(12, 0), false);
     }
 
     private static String pair(Long slotId, Long userId) {

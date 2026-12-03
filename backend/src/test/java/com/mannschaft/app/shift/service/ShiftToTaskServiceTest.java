@@ -73,9 +73,35 @@ class ShiftToTaskServiceTest {
             ArgumentCaptor<List<SlotAssignee>> captor = ArgumentCaptor.forClass(List.class);
             verify(todoCreateService).createMissingPersonalTodos(captor.capture(), eq(999L));
             assertThat(captor.getValue()).containsExactly(
-                    new SlotAssignee(1L, 10L, LocalDate.of(2026, 6, 1), LocalTime.of(9, 0), LocalTime.of(18, 0)),
-                    new SlotAssignee(1L, 20L, LocalDate.of(2026, 6, 1), LocalTime.of(9, 0), LocalTime.of(18, 0)));
+                    new SlotAssignee(1L, 10L, LocalDate.of(2026, 6, 1), LocalTime.of(9, 0), LocalTime.of(18, 0), false),
+                    new SlotAssignee(1L, 20L, LocalDate.of(2026, 6, 1), LocalTime.of(9, 0), LocalTime.of(18, 0), false));
             verifyNoInteractions(todoRepository);
+        }
+
+        @Test
+        @DisplayName("日跨ぎの枠 → endsNextDay=true を渡す（終了判定は翌日の終了時刻で行うため）")
+        void 日跨ぎ_endsNextDayを渡す() {
+            ShiftSlotEntity slot = ShiftSlotEntity.builder()
+                    .scheduleId(100L)
+                    .slotDate(LocalDate.of(2026, 6, 1))
+                    .startTime(LocalTime.of(22, 0))
+                    .endTime(LocalTime.of(7, 0))
+                    .endsNextDay(true)
+                    .assignedUserIds("[10]")
+                    .build();
+            ReflectionTestUtils.setField(slot, "id", 3L);
+            given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
+                    .willReturn(List.of(slot));
+            given(todoCreateService.createMissingPersonalTodos(anyList(), eq(999L)))
+                    .willReturn(new CreateResult(1, 0, 0));
+
+            shiftToTaskService.createTodosForSchedule(100L, 1L, 999L);
+
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<SlotAssignee>> captor = ArgumentCaptor.forClass(List.class);
+            verify(todoCreateService).createMissingPersonalTodos(captor.capture(), eq(999L));
+            assertThat(captor.getValue()).containsExactly(
+                    new SlotAssignee(3L, 10L, LocalDate.of(2026, 6, 1), LocalTime.of(22, 0), LocalTime.of(7, 0), true));
         }
 
         @Test

@@ -310,7 +310,7 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
             @Param("userIds") java.util.Collection<Long> userIds);
 
     /**
-     * CMP-261202-1521: 枠が生存・未終了で、その人がまだ割り当てられていて、シフト表が生存かつ ARCHIVED でないときだけ
+     * CMP-261202-1521: 枠が生存で、その人がまだ割り当てられていて、シフト表が生存かつ ARCHIVED でないときだけ
      * 枠 ID を返し、枠とシフト表の行を共有ロック（{@code FOR SHARE}）する。
      *
      * <ul>
@@ -319,15 +319,17 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      *   <li>枠の共有ロック＋{@code JSON_CONTAINS}: 取消側（{@link #lockOpenPersonalShiftSlotTodosOfUnassignedUsers}）と対称。
      *       作成の直前に割当から外された人の ToDo を作らない（割当解除はこの TX のコミットを待つ）。割当 JSON の要素は
      *       数値・文字列のどちらでも読む</li>
-     *   <li>終わった勤務枠には作らない: 勤務の終了時刻（{@code ends_next_day} なら翌日）が {@code now} 以前の枠は対象外
-     *       （担当者行が無く、期限超過通知が公開者へ毎日届くため）</li>
      * </ul>
+     *
+     * <p>勤務の終了時刻はここでは見ない（ロックの目的はシフト表の状態と割当の継続の確認）。終わった枠の判定は
+     * {@code ShiftSlotTodoCreateService#hasEnded} が Hibernate を通した {@code LocalTime} で行う。生 SQL で
+     * {@code end_time} と JST の現在時刻を比べてはならない（{@code hibernate.jdbc.time_zone=UTC} のため、Entity 経由で
+     * 保存した生の列値は 9 時間前にずれている）。</p>
      *
      * <p><b>ドメイン越境について</b>: 状態の確認だけのため shift ドメインの表を読み取りで JOIN する。</p>
      *
      * @param slotId  シフト枠ID
      * @param userId  担当者のユーザーID
-     * @param nowText 現在時刻（JST）の {@code yyyy-MM-dd HH:mm:ss}。文字列で渡す（JDBC ゾーン変換の影響を受けない）
      */
     @Query(value = """
             SELECT sl.id FROM shift_slots sl
@@ -336,30 +338,31 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
               AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED'
               AND (COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(:userId AS JSON)), 0) = 1
                    OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(:userId AS CHAR))), 0) = 1)
-              AND DATE_ADD(TIMESTAMP(sl.slot_date, sl.end_time),
-                           INTERVAL IF(sl.ends_next_day, 1, 0) DAY) > CAST(:nowText AS DATETIME)
             FOR SHARE OF sl, s
             """, nativeQuery = true)
-    List<Long> lockAssignedLiveSlotOfNonArchivedSchedule(
-            @Param("slotId") Long slotId, @Param("userId") Long userId, @Param("nowText") String nowText);
+    List<Long> lockAssignedLiveSlotOfNonArchivedSchedule(@Param("slotId") Long slotId, @Param("userId") Long userId);
 
     /**
      * CMP-261202-1521: 整合バッチ用。公開済み（PUBLISHED）・生存シフト表の生存枠の担当者で、枠連動の個人 TODO が
      * 無い（取消済み・論理削除済みも「在る」扱い）組を返す。
      *
-     * <p>列: slot_id, user_id, slot_date, start_time, end_time, created_by（公開者。無ければ作成者）。
+     * <p>列: slot_id, user_id, slot_date, start_time, end_time, ends_next_day, created_by（公開者。無ければ作成者）。
      * 割当 JSON の要素は数値・文字列のどちらでも読む（{@code JSON_TABLE}。数値でない要素は除く）。</p>
      *
      * <p><b>ドメイン越境について</b>: 作り漏れの検出は shift の割当と ToDo のズレそのものを見る処理なので、
      * shift ドメインの表を読み取りで JOIN する。</p>
      *
-     * <p>終わった勤務枠（終了時刻が {@code now} 以前。{@code ends_next_day} なら翌日の終了時刻）は対象外。</p>
+     * <p>勤務日が {@code fromDate} 以降の枠だけを返す（日付だけの粗い絞り込み。{@code slot_date} は DATE なので JDBC の
+     * ゾーン変換でずれない）。終わった勤務枠の精密な除外は呼び出し側（{@code ShiftSlotTodoCreateService#hasEnded}）が、
+     * Hibernate を通して得た時刻で行う。生 SQL で {@code end_time} と JST の現在時刻を比べてはならない
+     * （{@code hibernate.jdbc.time_zone=UTC} のため、Entity 経由で保存した生の列値は 9 時間前にずれている）。
+     * 勤務日の新しい順に返し、粗い絞り込みに残る終わった枠（前日・当日）で上限が埋まりにくくする。</p>
      *
-     * @param limit   1 回の上限（残りは次回が拾う。冪等）
-     * @param nowText 現在時刻（JST）の {@code yyyy-MM-dd HH:mm:ss}（文字列で渡す）
+     * @param limit    1 回の上限（残りは次回が拾う。冪等）
+     * @param fromDate 勤務日の下限（JST の今日の前日。日跨ぎ枠を拾うため）
      */
     @Query(value = """
-            SELECT sl.id, jt.user_id, sl.slot_date, sl.start_time, sl.end_time,
+            SELECT sl.id, jt.user_id, sl.slot_date, sl.start_time, sl.end_time, sl.ends_next_day,
                    COALESCE(s.published_by, s.created_by) AS created_by
             FROM shift_slots sl
             INNER JOIN shift_schedules s ON s.id = sl.schedule_id
@@ -368,17 +371,16 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
                 COLUMNS (user_id BIGINT PATH '$' NULL ON ERROR NULL ON EMPTY)) jt
             WHERE sl.deleted_at IS NULL
               AND jt.user_id IS NOT NULL
-              AND DATE_ADD(TIMESTAMP(sl.slot_date, sl.end_time),
-                           INTERVAL IF(sl.ends_next_day, 1, 0) DAY) > CAST(:nowText AS DATETIME)
+              AND sl.slot_date >= :fromDate
               AND NOT EXISTS (
                 SELECT 1 FROM todos t
                 WHERE t.linked_shift_slot_id = sl.id
                   AND t.scope_type = 'PERSONAL'
                   AND t.scope_id = jt.user_id)
-            ORDER BY sl.id, jt.user_id
+            ORDER BY sl.slot_date DESC, sl.id, jt.user_id
             LIMIT :limit
             """, nativeQuery = true)
-    List<Object[]> findMissingShiftSlotPersonalTodos(@Param("limit") int limit, @Param("nowText") String nowText);
+    List<Object[]> findMissingShiftSlotPersonalTodos(@Param("limit") int limit, @Param("fromDate") LocalDate fromDate);
 
     /**
      * 指定の枠に紐づく、指定ユーザーの個人 TODO のうち未完了（OPEN / IN_PROGRESS）のものを取得する。

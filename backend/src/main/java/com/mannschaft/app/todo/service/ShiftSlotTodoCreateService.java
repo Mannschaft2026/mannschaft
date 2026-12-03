@@ -16,7 +16,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -41,7 +40,9 @@ import java.util.Set;
  *   <li>1 組ごとに {@code REQUIRES_NEW} で作る。1 組の失敗（UNIQUE 違反の競合・DB 障害）で他の組と呼び出し元の TX を
  *       壊さず、失敗は件数で返す。失敗した組は整合バッチ（{@link #createMissingForPublishedSchedules}）が後で作る</li>
  *   <li>終わった勤務枠（勤務の終了時刻が現在以前。{@code ends_next_day} なら翌日の終了時刻。JST）には作らない
- *       （担当者行が無く、期限超過通知が公開者へ毎日届くため）。公開時も整合バッチも同じ判定</li>
+ *       （担当者行が無く、期限超過通知が公開者へ毎日届くため）。公開時も整合バッチも同じ判定（{@link #hasEnded}）。
+ *       判定は Hibernate を通した {@code LocalTime} で行い、生 SQL では比べない（{@code hibernate.jdbc.time_zone=UTC}
+ *       のため生の列値は 9 時間ずれている）</li>
  *   <li>作る直前に枠を共有ロックして、その人がまだ割り当てられていることを確かめる（外されていたら作らずスキップ。
  *       割当解除の取消側と対称）</li>
  *   <li>ARCHIVED のシフト表には OPEN の ToDo を作らない（AC-5）。シフト表の行を共有ロックして状態を確かめるので、
@@ -54,8 +55,6 @@ import java.util.Set;
 @Slf4j
 @Service
 public class ShiftSlotTodoCreateService {
-
-    private static final DateTimeFormatter NOW_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final TodoRepository todoRepository;
     private final Clock clock;
@@ -72,13 +71,23 @@ public class ShiftSlotTodoCreateService {
     /**
      * 作成対象の 1 組（枠 × 担当者）。値だけを運ぶ（シフトの Entity を渡さない）。
      *
-     * @param slotId    シフト枠ID（{@code linked_shift_slot_id}）
-     * @param userId    担当者のユーザーID（個人 TODO の {@code scope_id}）
-     * @param slotDate  勤務日（期限日）
-     * @param startTime 勤務開始時刻（期限時刻）
-     * @param endTime   勤務終了時刻
+     * <p>時刻は Hibernate を通して得た値（Entity、または Hibernate 経由で読んだ native クエリの結果）を渡すこと。
+     * 生 SQL の列値は {@code hibernate.jdbc.time_zone=UTC} のため 9 時間前にずれている（終了判定に使えない）。</p>
+     *
+     * @param slotId      シフト枠ID（{@code linked_shift_slot_id}）
+     * @param userId      担当者のユーザーID（個人 TODO の {@code scope_id}）
+     * @param slotDate    勤務日（期限日）
+     * @param startTime   勤務開始時刻（期限時刻）
+     * @param endTime     勤務終了時刻
+     * @param endsNextDay 終了が勤務日の翌日か（日跨ぎ）
      */
-    public record SlotAssignee(Long slotId, Long userId, LocalDate slotDate, LocalTime startTime, LocalTime endTime) {
+    public record SlotAssignee(Long slotId, Long userId, LocalDate slotDate, LocalTime startTime, LocalTime endTime,
+                               boolean endsNextDay) {
+
+        /** 勤務の終了日時（JST の壁時計）。日跨ぎなら勤務日の翌日の終了時刻。 */
+        public LocalDateTime shiftEndAt() {
+            return slotDate.plusDays(endsNextDay ? 1 : 0).atTime(endTime);
+        }
     }
 
     /**
@@ -120,12 +129,13 @@ public class ShiftSlotTodoCreateService {
             userIds.add(a.userId());
         });
         Set<String> existing = existingPairs(slotIds, userIds);
+        LocalDateTime now = nowJst();
 
         int created = 0;
         int skipped = 0;
         int failed = 0;
         for (SlotAssignee a : unique) {
-            if (existing.contains(key(a.slotId(), a.userId()))) {
+            if (existing.contains(key(a.slotId(), a.userId())) || hasEnded(a, now)) {
                 skipped++;
                 continue;
             }
@@ -155,9 +165,9 @@ public class ShiftSlotTodoCreateService {
     }
 
     private PairOutcome createOne(SlotAssignee a, Long createdBy) {
-        // シフト表・枠の行を共有ロックして、ARCHIVED でないシフト表の生存・未終了の枠に、その人がまだ割り当てられている
-        // ときだけ作る（AC-5。割当解除の取消側と対称）
-        if (todoRepository.lockAssignedLiveSlotOfNonArchivedSchedule(a.slotId(), a.userId(), nowText()).isEmpty()) {
+        // シフト表・枠の行を共有ロックして、ARCHIVED でないシフト表の生存枠に、その人がまだ割り当てられている
+        // ときだけ作る（AC-5。割当解除の取消側と対称）。終わった枠の判定は呼び出し元で済ませている
+        if (todoRepository.lockAssignedLiveSlotOfNonArchivedSchedule(a.slotId(), a.userId()).isEmpty()) {
             return PairOutcome.SKIPPED;
         }
         todoRepository.saveAndFlush(TodoEntity.builder()
@@ -174,9 +184,20 @@ public class ShiftSlotTodoCreateService {
         return PairOutcome.CREATED;
     }
 
-    /** 現在時刻（JST）の文字列。DB の勤務日・時刻（JST の壁時計）と比べる。JDBC のゾーン変換を避けるため文字列で渡す。 */
-    private String nowText() {
-        return LocalDateTime.now(clock.withZone(UserZoneLocalDateTimeParser.SERVER_ZONE)).format(NOW_FORMAT);
+    /** 現在時刻（JST の壁時計）。 */
+    private LocalDateTime nowJst() {
+        return LocalDateTime.now(clock.withZone(UserZoneLocalDateTimeParser.SERVER_ZONE));
+    }
+
+    /**
+     * 勤務が終わった枠か（終了日時が現在以前）。終了判定はここだけで行う（公開時の作成・整合バッチで共通）。
+     *
+     * <p>生 SQL で比べない理由: {@code hibernate.jdbc.time_zone=UTC} のため、Entity 経由で保存した
+     * {@code shift_slots.start_time / end_time} の生の列値は 9 時間前にずれている（18:00 → 生値 09:00:00。実測）。
+     * Hibernate を通して得た {@link LocalTime}（JST の壁時計）で判定する。</p>
+     */
+    static boolean hasEnded(SlotAssignee a, LocalDateTime nowJst) {
+        return !a.shiftEndAt().isAfter(nowJst);
     }
 
     private Set<String> existingPairs(Set<Long> slotIds, Set<Long> userIds) {
@@ -200,16 +221,19 @@ public class ShiftSlotTodoCreateService {
      * @return 作成・スキップ・失敗の件数
      */
     public CreateResult createMissingForPublishedSchedules(int limit) {
-        List<Object[]> rows = todoRepository.findMissingShiftSlotPersonalTodos(limit, nowText());
+        // SQL 側は勤務日だけの粗い絞り込み（DATE は JDBC のゾーン変換でずれない。日跨ぎ枠のため前日から）。
+        // 終了時刻の精密な判定は createMissingPersonalTodos の hasEnded（Hibernate 経由の LocalTime）で行う
+        LocalDate fromDate = nowJst().toLocalDate().minusDays(1);
+        List<Object[]> rows = todoRepository.findMissingShiftSlotPersonalTodos(limit, fromDate);
         int created = 0;
         int skipped = 0;
         int failed = 0;
-        // 作成者ごとにまとめて渡す（列: slot_id, user_id, slot_date, start_time, end_time, created_by）
+        // 作成者ごとにまとめて渡す（列: slot_id, user_id, slot_date, start_time, end_time, ends_next_day, created_by）
         Map<Long, List<SlotAssignee>> byCreator = new LinkedHashMap<>();
         for (Object[] r : rows) {
-            byCreator.computeIfAbsent(((Number) r[5]).longValue(), k -> new ArrayList<>()).add(new SlotAssignee(
+            byCreator.computeIfAbsent(((Number) r[6]).longValue(), k -> new ArrayList<>()).add(new SlotAssignee(
                     ((Number) r[0]).longValue(), ((Number) r[1]).longValue(),
-                    toLocalDate(r[2]), toLocalTime(r[3]), toLocalTime(r[4])));
+                    toLocalDate(r[2]), toLocalTime(r[3]), toLocalTime(r[4]), toBoolean(r[5])));
         }
         for (Map.Entry<Long, List<SlotAssignee>> entry : byCreator.entrySet()) {
             CreateResult result = createMissingPersonalTodos(entry.getValue(), entry.getKey());
@@ -230,7 +254,15 @@ public class ShiftSlotTodoCreateService {
         return ((java.sql.Date) v).toLocalDate();
     }
 
+    private static boolean toBoolean(Object v) {
+        if (v instanceof Boolean b) {
+            return b;
+        }
+        return ((Number) v).intValue() != 0;
+    }
+
     private static LocalTime toLocalTime(Object v) {
+        // Hibernate を通した値（ゾーン変換で JST の壁時計に戻っている）を使う。生の列値はずれている
         if (v instanceof LocalTime t) {
             return t;
         }

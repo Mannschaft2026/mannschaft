@@ -48,7 +48,7 @@ public class ShiftToTaskService {
         for (ShiftSlotEntity slot : slots) {
             for (Long userId : parseUserIds(slot.getAssignedUserIds())) {
                 assignees.add(new SlotAssignee(slot.getId(), userId,
-                        slot.getSlotDate(), slot.getStartTime(), slot.getEndTime()));
+                        slot.getSlotDate(), slot.getStartTime(), slot.getEndTime(), slot.isEndsNextDay()));
             }
         }
 
