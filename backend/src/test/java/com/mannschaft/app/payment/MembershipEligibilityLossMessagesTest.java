@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.regex.Pattern;
@@ -22,12 +24,25 @@ class MembershipEligibilityLossMessagesTest {
 
     private static final List<String> SUFFIXES = List.of("", "_ja", "_en", "_de", "_es", "_ko", "_zh");
 
-    /** 通知（個人向け・管理者向け）。無印・ja を含む 7 ファイルすべてに必要。 */
-    private static final List<String> NOTIFICATION_KEYS = List.of(
-            "notification.membership.eligibility_lost.title",
-            "notification.membership.eligibility_lost.body",
-            "notification.membership.eligibility_lost.admin.title",
-            "notification.membership.eligibility_lost.admin.body");
+    private static final String P = "notification.membership.eligibility_lost.";
+    private static final List<String> ROLES = List.of("beneficiary", "payer", "admin");
+    private static final List<String> CAUSES = List.of("membership_ended", "scope_ended");
+
+    /** 通知（役 3 × きっかけ 2 × 件名・本文）と既定語 2 本。無印・ja を含む 7 ファイルすべてに必要。 */
+    private static final List<String> NOTIFICATION_KEYS = notificationKeys();
+
+    private static List<String> notificationKeys() {
+        List<String> keys = new ArrayList<>();
+        for (String role : ROLES) {
+            for (String cause : CAUSES) {
+                keys.add(P + role + "." + cause + ".title");
+                keys.add(P + role + "." + cause + ".body");
+            }
+        }
+        keys.add(P + "scope_unknown");
+        keys.add(P + "member_unknown");
+        return keys;
+    }
 
     /** エラー文言（SUBSCRIPTION_ENDING_AT_PERIOD_END）。ja は enum 文言が正本なので訳 5 言語に必要。 */
     private static final String ERROR_KEY = "error.membership.billing.026";
@@ -51,7 +66,7 @@ class MembershipEligibilityLossMessagesTest {
     }
 
     @Test
-    @DisplayName("通知キー 4 本が 7 ファイルすべてに存在し、本文は期末日の引数 {0} を持つ")
+    @DisplayName("通知キーが 7 ファイルすべてに存在し、本文は役ごとの引数（受益者 {0}{1}・払い手/管理者 {0}{1}{2}）を持つ")
     void 通知キーが7ファイルに揃う() throws IOException {
         for (String suffix : SUFFIXES) {
             Properties properties = load(suffix);
@@ -59,15 +74,70 @@ class MembershipEligibilityLossMessagesTest {
                 assertThat(properties.getProperty(key)).as("messages%s.properties の %s", suffix, key)
                         .isNotBlank();
             }
-            assertThat(properties.getProperty("notification.membership.eligibility_lost.body"))
-                    .as("messages%s.properties の個人向け本文は期末日 {0} を含む", suffix).contains("{0}");
-            assertThat(properties.getProperty("notification.membership.eligibility_lost.admin.body"))
-                    .as("messages%s.properties の管理者向け本文は期末日 {0} を含む", suffix).contains("{0}");
+            for (String cause : CAUSES) {
+                assertThat(properties.getProperty(P + "beneficiary." + cause + ".body"))
+                        .as("messages%s.properties の受益者向け本文（%s）", suffix, cause)
+                        .contains("{0}").contains("{1}").doesNotContain("{2}");
+                for (String role : List.of("payer", "admin")) {
+                    assertThat(properties.getProperty(P + role + "." + cause + ".body"))
+                            .as("messages%s.properties の %s 本文（%s）は会員名・団体名・期末", suffix, role, cause)
+                            .contains("{0}").contains("{1}").contains("{2}");
+                    assertThat(properties.getProperty(P + role + "." + cause + ".title"))
+                            .as("messages%s.properties の %s 件名（%s）は会員名・団体名", suffix, role, cause)
+                            .contains("{0}").contains("{1}");
+                }
+                assertThat(properties.getProperty(P + "beneficiary." + cause + ".title"))
+                        .as("messages%s.properties の受益者向け件名（%s）は団体名", suffix, cause).contains("{0}");
+            }
         }
     }
 
     @Test
-    @DisplayName("ja 以外の 4 言語（en/de/es/ko/zh）の文言に日本語を置かない。個人向けと管理者向けは別の文面")
+    @DisplayName("ALC-3: MessageFormat で整形でき（アポストロフィ事故なし）、引数が全て本文へ入る")
+    void 引数が本文に入る() throws IOException {
+        for (String suffix : SUFFIXES) {
+            Properties properties = load(suffix);
+            for (String role : List.of("payer", "admin")) {
+                for (String cause : CAUSES) {
+                    String body = new MessageFormat(properties.getProperty(P + role + "." + cause + ".body"))
+                            .format(new Object[] {"MEMBERNAME", "SCOPENAME", "PERIODEND"});
+                    assertThat(body).as("messages%s.properties %s.%s", suffix, role, cause)
+                            .contains("MEMBERNAME").contains("SCOPENAME").contains("PERIODEND");
+                }
+            }
+            for (String cause : CAUSES) {
+                String body = new MessageFormat(properties.getProperty(P + "beneficiary." + cause + ".body"))
+                        .format(new Object[] {"SCOPENAME", "PERIODEND"});
+                assertThat(body).as("messages%s.properties beneficiary.%s", suffix, cause)
+                        .contains("SCOPENAME").contains("PERIODEND");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ALC-3: 日本語の団体終了文は「アーカイブ・削除に伴い」、所属終了文は「所属の終了に伴い」。取り違えない")
+    void きっかけごとに文言が違う() throws IOException {
+        for (String suffix : List.of("", "_ja")) {
+            Properties properties = load(suffix);
+            for (String role : ROLES) {
+                assertThat(properties.getProperty(P + role + ".scope_ended.body"))
+                        .contains("団体のアーカイブ・削除に伴い").doesNotContain("所属の終了");
+                assertThat(properties.getProperty(P + role + ".membership_ended.body"))
+                        .contains("所属の終了に伴い").doesNotContain("アーカイブ");
+            }
+        }
+        for (String suffix : SUFFIXES) {
+            Properties properties = load(suffix);
+            for (String role : ROLES) {
+                assertThat(properties.getProperty(P + role + ".scope_ended.body"))
+                        .as("messages%s.properties %s", suffix, role)
+                        .isNotEqualTo(properties.getProperty(P + role + ".membership_ended.body"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ja 以外の 5 言語（en/de/es/ko/zh）の通知文言に日本語を置かない")
     void 訳に日本語を置かない() throws IOException {
         for (String suffix : List.of("_en", "_de", "_es", "_ko", "_zh")) {
             Properties properties = load(suffix);
@@ -75,13 +145,6 @@ class MembershipEligibilityLossMessagesTest {
                 assertThat(JAPANESE.matcher(properties.getProperty(key, "")).find())
                         .as("messages%s.properties の %s に日本語がある", suffix, key).isFalse();
             }
-            assertThat(properties.getProperty("notification.membership.eligibility_lost.body"))
-                    .isNotEqualTo(properties.getProperty("notification.membership.eligibility_lost.admin.body"));
-        }
-        for (String suffix : List.of("", "_ja")) {
-            Properties properties = load(suffix);
-            assertThat(properties.getProperty("notification.membership.eligibility_lost.body"))
-                    .isNotEqualTo(properties.getProperty("notification.membership.eligibility_lost.admin.body"));
         }
     }
 

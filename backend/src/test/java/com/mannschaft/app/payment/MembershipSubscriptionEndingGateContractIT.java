@@ -195,7 +195,25 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
         verify(stripePaymentProvider).resumeSubscriptionCollection(anyString(), anyString());
     }
 
+    @Test
+    @DisplayName("ALC-6: 期末解約の予約中の skip は resume と同じく 409 MEMBERSHIP_BILLING_026。Stripe には触れない")
+    void ALC6_予約中のskipは409_026() throws Exception {
+        UUID sub = newContract(member, member, recurringItemId, MembershipSubscriptionStatus.ACTIVE, true, false);
+
+        MockHttpServletResponse response = skip(member, sub);
+
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(code(response)).isEqualTo(ENDING_AT_PERIOD_END);
+        verifyNoInteractions(stripePaymentProvider);
+    }
+
     // ─── 補助 ───
+
+    private MockHttpServletResponse skip(Long actor, UUID subscriptionId) throws Exception {
+        setAuthentication(actor);
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", subscriptionId))
+                .andReturn().getResponse();
+    }
 
     private MockHttpServletResponse subscribe(Long payer, Long itemId, Long beneficiary) throws Exception {
         setAuthentication(payer);
