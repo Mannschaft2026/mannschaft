@@ -277,6 +277,7 @@
       "titlePlaceholder": "例如：暑期集训",
       "memoLabel": "备注（可选）",
       "candidateDatesLabel": "候选日期（可选）",
+      "candidateDatesInvalid": "请输入有效的候选日期。",
       "submit": "暂存"
     },
     "action": {
@@ -284,6 +285,7 @@
       "convertFromCandidate": "定在这一天",
       "pickDate": "选择日期",
       "specifyTime": "指定时间",
+      "invalidTime": "请输入有效的时间。",
       "archive": "搁置",
       "restore": "恢复",
       "revert": "撤销日程",

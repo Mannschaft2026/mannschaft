@@ -20,6 +20,7 @@ definePageMeta({ middleware: ['auth', 'system-admin'] })
 const { t } = useI18n()
 const notification = useNotification()
 const batchApi = useSystemAdminBatchApi()
+const { confirmAction } = useConfirmDialog()
 const { formatDateTime } = useDatetime()
 
 const batches = ref<BatchEndpointSummary[]>([])
@@ -83,6 +84,16 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+/** 実行・同期実行は 1 クリックでバッチが走るため、バッチ名を示した確認を挟む（ALZ-4）。 */
+function requestRun(batch: BatchEndpointSummary, sync: boolean) {
+  if (triggeringName.value !== null) return
+  confirmAction({
+    header: t('systemAdmin.batches.confirm.title'),
+    message: t(sync ? 'systemAdmin.batches.confirm.runSync' : 'systemAdmin.batches.confirm.run', { name: batch.name }),
+    onAccept: () => runBatch(batch, sync),
+  })
 }
 
 async function runBatch(batch: BatchEndpointSummary, sync: boolean) {
@@ -306,7 +317,7 @@ onMounted(async () => {
                 :loading="triggeringName === row.name"
                 :disabled="triggeringName !== null && triggeringName !== row.name"
                 :data-test="`run-${row.name}`"
-                @click="runBatch(row, false)"
+                @click="requestRun(row, false)"
               />
               <Button
                 :label="t('systemAdmin.batches.button.runSync')"
@@ -316,7 +327,7 @@ onMounted(async () => {
                 :loading="triggeringName === row.name"
                 :disabled="triggeringName !== null && triggeringName !== row.name"
                 :data-test="`run-sync-${row.name}`"
-                @click="runBatch(row, true)"
+                @click="requestRun(row, true)"
               />
               <Button
                 :label="t('systemAdmin.batches.button.viewDetail')"

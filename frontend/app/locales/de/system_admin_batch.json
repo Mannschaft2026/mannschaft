@@ -74,6 +74,11 @@
         "status": "Status",
         "processedCount": "Verarbeitet",
         "errorMessage": "Fehlermeldung"
+      },
+      "confirm": {
+        "title": "Batch-Ausführung bestätigen",
+        "run": "„{name}“ ausführen? Der Batch startet sofort.",
+        "runSync": "„{name}“ synchron ausführen? Das kann eine Weile dauern."
       }
     }
   }

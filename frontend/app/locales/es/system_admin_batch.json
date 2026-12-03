@@ -74,6 +74,11 @@
         "status": "Estado",
         "processedCount": "Procesados",
         "errorMessage": "Mensaje de error"
+      },
+      "confirm": {
+        "title": "Confirmar ejecución del lote",
+        "run": "¿Ejecutar «{name}»? Se iniciará de inmediato.",
+        "runSync": "¿Ejecutar «{name}» de forma sincrónica? Puede tardar en terminar."
       }
     }
   }

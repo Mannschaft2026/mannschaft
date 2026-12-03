@@ -74,6 +74,11 @@
         "status": "状态",
         "processedCount": "处理数量",
         "errorMessage": "错误信息"
+      },
+      "confirm": {
+        "title": "确认执行批处理",
+        "run": "要执行“{name}”吗？将立即开始执行。",
+        "runSync": "要同步执行“{name}”吗？完成可能需要一些时间。"
       }
     }
   }

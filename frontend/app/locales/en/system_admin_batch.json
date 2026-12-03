@@ -74,6 +74,11 @@
         "status": "Status",
         "processedCount": "Processed",
         "errorMessage": "Error message"
+      },
+      "confirm": {
+        "title": "Confirm batch run",
+        "run": "Run \"{name}\"? This starts the batch immediately.",
+        "runSync": "Run \"{name}\" synchronously? It may take a while to finish."
       }
     }
   }
