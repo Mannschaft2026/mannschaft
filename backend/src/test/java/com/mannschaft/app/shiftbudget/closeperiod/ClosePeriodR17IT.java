@@ -83,8 +83,9 @@ class ClosePeriodR17IT extends ClosePeriodTestBase {
                 .singleElement()
                 .satisfies(row -> {
                     assertThat(row.get("key")).isEqualTo("uq_sbmce_allocation_active_month");
-                    // allocation_id（BIGINT 8）＋ active_month（CHAR(7) utf8mb4 28＋NULL 可 1）の2列とも使う＝割当の先頭一致だけで走査しない
-                    assertThat(String.valueOf(row.get("key_len"))).isEqualTo("37");
+                    // allocation_id と active_month の2列とも使い1件に絞る（eq_ref）。割当の先頭一致（ref・key_len=8）だけで履歴を走査しない
+                    assertThat(row.get("type")).isEqualTo("eq_ref");
+                    assertThat(Integer.parseInt(String.valueOf(row.get("key_len")))).isGreaterThan(8);
                 });
         assertThat(closeEventRepository.findDailyCandidateAllocationIds(d("2026-05-01")))
                 .as("未締めの後続期間が残るので候補に入る").contains(allocationId);
