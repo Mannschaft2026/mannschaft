@@ -34,6 +34,8 @@ public class MembershipSubscriptionResponse {
     private final LocalDate currentPeriodStart;
     private final LocalDate currentPeriodEnd;
     private final Boolean cancelAtPeriodEnd;
+    /** 期末解約の由来（USER/PAYER_WITHDRAWAL/ELIGIBILITY_LOST・予約なしは null）。 */
+    private final String cancelReason;
     private final LocalDateTime cancelledAt;
     private final LocalDate skipUntil;
     private final LocalDateTime createdAt;
@@ -59,6 +61,7 @@ public class MembershipSubscriptionResponse {
                 .currentPeriodStart(e.getCurrentPeriodStart())
                 .currentPeriodEnd(e.getCurrentPeriodEnd())
                 .cancelAtPeriodEnd(e.getCancelAtPeriodEnd())
+                .cancelReason(e.getCancelReason() != null ? e.getCancelReason().name() : null)
                 .cancelledAt(e.getCancelledAt())
                 .skipUntil(e.getSkipUntil())
                 .createdAt(e.getCreatedAt())

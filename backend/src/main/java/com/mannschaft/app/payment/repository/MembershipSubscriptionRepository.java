@@ -146,4 +146,44 @@ public interface MembershipSubscriptionRepository
      */
     List<MembershipSubscriptionEntity> findByScopeKindAndScopeIdAndDeletedAtIsNullOrderByCreatedAtDesc(
             com.mannschaft.app.payment.connect.ScopeKind scopeKind, Long scopeId);
+
+    /**
+     * 受益者の ACTIVE/PAST_DUE 契約の ID（適格喪失の再判定・CMP-261203-1520）。期末解約の予約済みも含める
+     * （払い手退会由来の予約は由来の上書き対象になるため、予約の有無で絞らず Runner が判定する）。
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.beneficiaryUserId = :beneficiaryUserId AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "ORDER BY s.id ASC")
+    List<UUID> findEligibilityCandidateIdsByBeneficiary(@Param("beneficiaryUserId") Long beneficiaryUserId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
+
+    /** スコープ（TEAM/ORG）の ACTIVE/PAST_DUE 契約の ID（適格喪失の再判定・CMP-261203-1520）。 */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.scopeKind = :scopeKind AND s.scopeId = :scopeId AND s.status IN :statuses "
+            + "AND s.deletedAt IS NULL ORDER BY s.id ASC")
+    List<UUID> findEligibilityCandidateIdsByScope(
+            @Param("scopeKind") com.mannschaft.app.payment.connect.ScopeKind scopeKind,
+            @Param("scopeId") Long scopeId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
+
+    /**
+     * 日次整合バッチの候補 ID をキーセットページングで引く（CMP-261203-1520）。
+     *
+     * <p>対象は ACTIVE/PAST_DUE のうち、期末解約が未予約、または払い手退会由来で予約済み（由来の上書き対象）の契約。
+     * 処理で対象から外れていく（予約が立つ）ためオフセットではなく {@code id > :afterId} で進める。
+     * {@code afterId} に最小値（全ゼロ UUID）を渡すと先頭から読む。</p>
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.id > :afterId AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "AND (s.cancelAtPeriodEnd = false "
+            + "OR s.cancelReason = com.mannschaft.app.payment.MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL) "
+            + "ORDER BY s.id ASC")
+    List<UUID> findReconcileCandidateIdsAfter(@Param("afterId") UUID afterId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,
+            org.springframework.data.domain.Pageable pageable);
+
+    /** 受益者×項目の期末解約予約済み契約（期末日を 409 の文言へ載せるため。複数あれば最新）。 */
+    List<MembershipSubscriptionEntity>
+            findByBeneficiaryUserIdAndPaymentItemIdAndStatusInAndCancelAtPeriodEndTrueAndDeletedAtIsNullOrderByCreatedAtDesc(
+            Long beneficiaryUserId, Long paymentItemId, Collection<MembershipSubscriptionStatus> statuses);
 }

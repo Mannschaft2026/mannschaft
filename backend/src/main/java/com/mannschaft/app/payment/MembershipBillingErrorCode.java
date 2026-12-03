@@ -313,6 +313,19 @@ public enum MembershipBillingErrorCode implements ErrorCode {
     MEMBERSHIP_CHECKOUT_NOT_FOUND(
             "MEMBERSHIP_BILLING_025",
             "支払い状況が見つかりません",
+            Severity.WARN),
+
+    /**
+     * 継続課金が期末解約の予約中（所属終了などで {@code cancel_at_period_end=true}）のため、加入し直し・再開ができない。409。
+     *
+     * <p>CMP-261203-1520: 受益者が適格を失うと会費契約は「今の請求期間の終わり」で解約され、期末までは ACTIVE のまま残る。
+     * その間の新規加入（subscribe）は二重加入判定に当たるため、{@code SUBSCRIPTION_ALREADY_EXISTS} とは別の本コードで
+     * 返し、期末日（{@code {0}}）を文言に含めて「○月○日の終了後にあらためて加入してください」と案内する。
+     * スキップ解除（resume）も予約中の契約には行えず、同じコードで拒否する。</p>
+     */
+    SUBSCRIPTION_ENDING_AT_PERIOD_END(
+            "MEMBERSHIP_BILLING_026",
+            "この継続課金は{0}で終了する予定のため、現在は新たに加入・再開できません。終了後にあらためてお申し込みください",
             Severity.WARN);
 
     private final String code;
