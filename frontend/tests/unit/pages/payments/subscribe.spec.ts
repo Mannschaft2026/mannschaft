@@ -33,12 +33,13 @@ import { defineComponent, nextTick } from 'vue'
 const mockCreateSetupIntent = vi.fn()
 const mockConfirmPaymentMethod = vi.fn()
 const mockSubscribe = vi.fn()
+const mockListMySubscriptions = vi.fn()
 vi.mock('~/composables/useMembershipSubscriptionApi', () => ({
   useMembershipSubscriptionApi: () => ({
     createSetupIntent: mockCreateSetupIntent,
     confirmPaymentMethod: mockConfirmPaymentMethod,
     subscribe: mockSubscribe,
-    listMySubscriptions: vi.fn(),
+    listMySubscriptions: mockListMySubscriptions,
     cancelSubscription: vi.fn(),
     skipSubscription: vi.fn(),
     resumeSubscription: vi.fn(),
@@ -137,6 +138,7 @@ beforeEach(() => {
   mockCreateSetupIntent.mockReset()
   mockConfirmPaymentMethod.mockReset()
   mockSubscribe.mockReset()
+  mockListMySubscriptions.mockReset()
   mockListSwitchableChildren.mockReset()
   mockRetrieveSetupIntent.mockReset()
   mockRouterReplace.mockReset().mockResolvedValue(undefined)
@@ -559,10 +561,16 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
   })
 
   // ── CMP-261203-1520 AC8（FE）: 期末解約予約中の再加入 ──
-  it('SUB-022: subscribe 409 SUBSCRIPTION_ENDING_AT_PERIOD_END → endingAtPeriodEnd 文言・カード入力に戻さない', async () => {
+  it('SUB-022: subscribe 409 MEMBERSHIP_BILLING_026 → 一覧の validUntil で期末日入り文言・カード入力に戻さない', async () => {
     mockSubscribe.mockRejectedValue({
       statusCode: 409,
-      data: { error: { code: 'SUBSCRIPTION_ENDING_AT_PERIOD_END', details: { currentPeriodEnd: '2026-12-31' } } },
+      data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
+    })
+    mockListMySubscriptions.mockResolvedValue({
+      data: [
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+      ],
     })
     const wrapper = await mountWith()
     await flush()
@@ -571,7 +579,6 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     await flush(10)
 
     expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
-    // カード入力に進ませない（フォーム非表示・SetupIntent 再作成なし・導線のみ）。
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
     expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
@@ -579,11 +586,13 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
   })
 
-  it('SUB-023: 期末日が details に無い 409 でも専用文言（日付なし版）を出す', async () => {
+  it('SUB-023: 一覧から期末日を取れない（空・失敗）場合は日付なしの専用文言を出す', async () => {
     mockSubscribe.mockRejectedValue({
       statusCode: 409,
-      data: { error: { code: 'SUBSCRIPTION_ENDING_AT_PERIOD_END' } },
+      data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
     })
+    mockListMySubscriptions.mockRejectedValue({ statusCode: 500 })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const wrapper = await mountWith()
     await flush()
     await clickNext(wrapper)
@@ -592,6 +601,7 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
 
     expect(errorText(wrapper)).toContain('end of the billing period')
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    warnSpy.mockRestore()
   })
 
   it('SUB-021: 3DS 復帰時の GET 一時失敗（500）→ 再試行で復帰処理が続行し加入が完了する', async () => {

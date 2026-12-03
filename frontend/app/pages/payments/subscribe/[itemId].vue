@@ -3,7 +3,7 @@ import type { SwitchableChild } from '~/types/guardianship'
 import type { SubscribeRequest } from '~/types/membershipSubscription'
 import type { PaymentItemResponse } from '~/types/payment'
 import { formatLocalDateOnly } from '~/utils/localDate'
-import { endingPeriodEndFromError, isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
+import { isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
 
 /**
  * F08.9 P5/P6 継続課金・期別課金 加入ページ（専用ページ方式・殿裁定 / 設計書 04 §2）。
@@ -164,17 +164,32 @@ const returnUrl = computed(() => {
 })
 
 /**
+ * 期末解約予約中の契約の期末日を契約一覧（validUntil）から取り、案内文言を返す。
+ * 期末日はエラー応答に構造化して載らないため。取れなければ日付なし文言にする。
+ */
+async function endingAtPeriodEndMessage(): Promise<string> {
+  try {
+    const res = await subscriptionApi.listMySubscriptions()
+    const found = res.data.find(
+      (s) =>
+        s.paymentItemId === itemId.value
+        && s.beneficiaryUserId === beneficiaryUserId.value
+        && s.cancelAtPeriodEnd === true
+        && !!s.validUntil,
+    )
+    const date = found ? formatDate(found.validUntil) : ''
+    if (date) return t('payment.membership.subscribe.errorEndingAtPeriodEnd', { date })
+  } catch (listErr) {
+    console.warn('[subscribe] 期末日の取得に失敗したため日付なしで案内', listErr)
+  }
+  return t('payment.membership.subscribe.errorEndingAtPeriodEndNoDate')
+}
+
+/**
  * BE の継続課金 409 エラーコードをユーザー向け文言にマップする。
  * 未知コードは genericError にフォールバックする（症状を隠さず一般文言で表示）。
  */
 function mapSubscribeError(err: unknown): string {
-  if (isEndingAtPeriodEndError(err)) {
-    // 期末日（details.currentPeriodEnd）が取れれば日付入りで案内する。
-    const date = formatDate(endingPeriodEndFromError(err))
-    return date
-      ? t('payment.membership.subscribe.errorEndingAtPeriodEnd', { date })
-      : t('payment.membership.subscribe.errorEndingAtPeriodEndNoDate')
-  }
   const code = errorCode(err)
   switch (code) {
     case 'PAYMENT_001':
@@ -269,8 +284,8 @@ async function finalizeSubscription(paymentMethodId: string) {
     await subscriptionApi.subscribe(itemId.value, body)
     step.value = 'done'
   } catch (err) {
-    pageError.value = mapSubscribeError(err)
     if (isEndingAtPeriodEndError(err)) {
+      pageError.value = await endingAtPeriodEndMessage()
       // 期末解約予約中の契約がある（CMP-261203-1520）。今は加入できないので、カード入力に戻さず導線のみ出す。
       clientSecret.value = null
       itemBlocked.value = true
@@ -278,6 +293,7 @@ async function finalizeSubscription(paymentMethodId: string) {
       endingAtPeriodEnd.value = true
       return
     }
+    pageError.value = mapSubscribeError(err)
     // カード入力からやり直せるよう card ステップへ戻す（SetupIntent は再作成）。
     clientSecret.value = null
     step.value = 'card'

@@ -13,7 +13,7 @@ import { defineComponent, h, nextTick } from 'vue'
  *   ELG-005: スキップ中かつ予約なしなら再開ボタンを出す（従来動作）
  *   ELG-006: resume が 404 PAYMENT_001 → resumeIneligible（汎用 actionError に潰さない）
  *   ELG-007: resume が 409 SUBSCRIPTION_NOT_ACTIVE（MEMBERSHIP_BILLING_016）→ resumeNotActive
- *   ELG-008: resume が予約中を理由とする 409（その他コード）→ resumeEnding
+ *   ELG-008: resume が予約中を理由とする 409（その他コード）→ resumeEnding（026）
  *   ELG-009: resume のその他の失敗は actionError のまま
  */
 
@@ -149,12 +149,20 @@ describe('pages/me/payments/subscriptions.vue（適格喪失・resume ゲート�
     expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('not active'))
   })
 
-  it('ELG-008: resume 409（予約中・その他コード）→ resumeEnding', async () => {
+  it('ELG-008: resume 409 MEMBERSHIP_BILLING_026（予約中）→ resumeEnding', async () => {
+    const sub = item({ skipUntil: '2027-01-25' })
+    const wrapper = await mountPage([sub])
+    mockResume.mockRejectedValue({ statusCode: 409, data: { error: { code: 'MEMBERSHIP_BILLING_026' } } })
+    await doResume(wrapper, sub)
+    expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('scheduled to end'))
+  })
+
+  it('ELG-008b: resume のその他の 409 は actionError（予約中と断定しない）', async () => {
     const sub = item({ skipUntil: '2027-01-25' })
     const wrapper = await mountPage([sub])
     mockResume.mockRejectedValue({ statusCode: 409, data: { error: { code: 'MEMBERSHIP_BILLING_999' } } })
     await doResume(wrapper, sub)
-    expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('scheduled to end'))
+    expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('Operation failed'))
   })
 
   it('ELG-009: resume のその他の失敗（500）は actionError', async () => {

@@ -18,7 +18,7 @@ export type MembershipSubscriptionStatus =
 
 /**
  * 期末解約の理由（CMP-261203-1520）。cancelAtPeriodEnd=true のときに意味を持つ。
- * 仮置き: BE の生成型（types/generated）が揃ったら置き換える。
+ * 生成型の cancelReason は optional string のため、画面で使う union へ絞った手動型を残す。
  */
 export type SubscriptionCancelReason = 'USER' | 'PAYER_WITHDRAWAL' | 'ELIGIBILITY_LOST'
 

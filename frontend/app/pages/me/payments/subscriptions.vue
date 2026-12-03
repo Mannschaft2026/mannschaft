@@ -4,6 +4,7 @@ import type {
   MembershipSubscriptionStatus,
 } from '~/types/membershipSubscription'
 import {
+  isEndingAtPeriodEndError,
   isSubscriptionNotActiveError,
   PAYMENT_ITEM_UNAVAILABLE_CODE,
   subscriptionErrorCode,
@@ -114,7 +115,7 @@ const dialogMessage = computed(() => {
 
 /**
  * 操作失敗をユーザー向け文言に写像する（汎用 actionError に潰さない）。
- * resume ゲート（CMP-261203-1520）: 404 PAYMENT_001=対象外 / 409 ACTIVE でない / その他 409=期末解約予約中。
+ * resume ゲート（CMP-261203-1520）: 404 PAYMENT_001=対象外 / 409 MEMBERSHIP_BILLING_016=ACTIVE でない / 409 MEMBERSHIP_BILLING_026=期末解約予約中。
  */
 function actionErrorMessage(action: DialogAction, err: unknown): string {
   if (action === 'resume') {
@@ -123,9 +124,8 @@ function actionErrorMessage(action: DialogAction, err: unknown): string {
       return t('payment.membership.subscription.resumeIneligible')
     }
     if (status === 409) {
-      return isSubscriptionNotActiveError(err)
-        ? t('payment.membership.subscription.resumeNotActive')
-        : t('payment.membership.subscription.resumeEnding')
+      if (isSubscriptionNotActiveError(err)) return t('payment.membership.subscription.resumeNotActive')
+      if (isEndingAtPeriodEndError(err)) return t('payment.membership.subscription.resumeEnding')
     }
   }
   return t('payment.membership.subscription.actionError')
