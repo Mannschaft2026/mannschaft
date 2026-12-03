@@ -91,6 +91,8 @@ class PermissionGroupServiceTest {
                     return states;
                 });
         lenient().when(accessControlService.isMember(anyLong(), anyLong(), anyString())).thenReturn(true);
+        // 既定は対象スコープの管理者（by-id 操作の存在秘匿判定 concealUnlessScopeAdmin を通す）。
+        lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).thenReturn(true);
         lenient().when(accessControlService.resolveEffectiveRoleName(anyLong(), anyLong(), anyString()))
                 .thenReturn("DEPUTY_ADMIN");
         lenient().when(permissionGroupRepository.findByIdInForUpdateOrderByIdAsc(anyList()))
@@ -375,6 +377,37 @@ class PermissionGroupServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ROLE_006"));
+        }
+    }
+
+    @Nested
+    @DisplayName("by-id 操作の存在秘匿（update/delete/duplicate）")
+    class ByIdConcealment {
+
+        private void stubGroup() {
+            given(permissionGroupRepository.findByIdForUpdate(GROUP_ID))
+                    .willReturn(Optional.of(createGroupEntity(GROUP_ID, "g")));
+        }
+
+        private void assertCode(Runnable call, String code) {
+            assertThatThrownBy(call::run)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo(code));
+        }
+
+        @Test
+        @DisplayName("管理者でない者（他テナント・一般メンバー）には実在 ID でも不在と同じ ROLE_006。課金ガード・保存より前に拒否する")
+        void nonMember_concealedAsNotFound() {
+            stubGroup();
+            given(accessControlService.isAdminOrAbove(CREATED_BY, SCOPE_ID, "TEAM")).willReturn(false);
+            PermissionGroupRequest req = createRequest();
+
+            assertCode(() -> permissionGroupService.updatePermissionGroup(GROUP_ID, req, CREATED_BY), "ROLE_006");
+            assertCode(() -> permissionGroupService.deletePermissionGroup(GROUP_ID, CREATED_BY), "ROLE_006");
+            assertCode(() -> permissionGroupService.duplicatePermissionGroup(GROUP_ID, CREATED_BY), "ROLE_006");
+            verifyNoInteractions(billingPermissionGroupGuard);
+            verify(permissionGroupRepository, never()).delete(any());
+            verify(permissionGroupRepository, never()).save(any());
         }
     }
 

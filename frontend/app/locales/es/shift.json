@@ -28,7 +28,16 @@
       "removeAssignment": "Quitar a {name} de este turno",
       "fullReason": "Completo: no se puede añadir",
       "overlapReason": "Se solapa con {slot}; no se puede elegir",
-      "overlapSlotLabel": "{date} {time} «{position}»"
+      "overlapSlotLabel": "{date} {time} «{position}»",
+      "overlapConflictMessage": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo: {slots}. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictNoDetail": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names} se solapa con el turno {slots}. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictSwapMessage": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo: {slots}. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictSwapMessageNamed": "{names} se solapa con el turno {slots}. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictSwapNoDetail": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
     },
     "autoAssign": {
       "button": "Asignación automática",
@@ -149,6 +158,7 @@
       "formEnd": "Fecha de fin",
       "formDeadline": "Plazo de solicitud",
       "formDeadlineInvalid": "Introduzca una fecha y hora válidas para el plazo de solicitud, p. ej. 2026/12/31 23:59",
+      "formDateInvalid": "Introduce una fecha válida.",
       "formNote": "Nota",
       "formNotePlaceholder": "Opcional"
     },
@@ -218,7 +228,9 @@
       "deleteConfirmBoth": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno y sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
       "deleteConfirmRequestsOnly": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno. No se puede deshacer con las operaciones habituales.",
       "deleteConfirmAssignmentsOnly": "¿Eliminar este turno? También se eliminarán sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
-      "deleteConfirmUnknown": "¿Eliminar este turno? Si hay solicitudes enviadas para este turno o asignaciones, también se eliminarán. No se puede deshacer con las operaciones habituales."
+      "deleteConfirmUnknown": "¿Eliminar este turno? Si hay solicitudes enviadas para este turno o asignaciones, también se eliminarán. No se puede deshacer con las operaciones habituales.",
+      "editAria": "Editar el turno del {date} {time}",
+      "deleteAria": "Eliminar el turno del {date} {time}"
     },
     "requests": {
       "submissionRate": "Tasa de envío",

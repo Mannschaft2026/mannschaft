@@ -4,11 +4,12 @@ import type { FeedbackResponse } from '~/types/admin-report'
 definePageMeta({ middleware: 'auth' })
 
 const adminReportApi = useAdminReportApi()
+const scopeStore = useScopeStore()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
 
 const feedbacks = ref<FeedbackResponse[]>([])
-const loading = ref(true)
+const loading = ref(false)
 const statusFilter = ref<string | undefined>(undefined)
 const showRespondDialog = ref(false)
 const selectedFeedback = ref<FeedbackResponse | null>(null)
@@ -24,10 +25,31 @@ const statusOptions = [
   { label: 'クローズ', value: 'CLOSED' },
 ]
 
+// admin API は scopeType・scopeId が必須（欠落は 400）。チーム／組織スコープのときだけ呼ぶ。
+const apiScopeType = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
+  if (scopeStore.current.type === 'team') return 'TEAM'
+  if (scopeStore.current.type === 'organization') return 'ORGANIZATION'
+  return null
+})
+const apiScopeId = computed(() => {
+  const value = Number(scopeStore.current.id)
+  return Number.isSafeInteger(value) && value > 0 ? value : null
+})
+const hasValidScope = computed(() => apiScopeType.value !== null && apiScopeId.value !== null)
+
+// 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
+const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
+
 async function load() {
+  // 入口ガードの判定が通るまで admin API を呼ばない。
+  if (!ready.value || !hasValidScope.value) return
   loading.value = true
   try {
-    const res = await adminReportApi.getFeedbacks({ status: statusFilter.value })
+    const res = await adminReportApi.getFeedbacks({
+      scopeType: apiScopeType.value,
+      scopeId: apiScopeId.value,
+      status: statusFilter.value,
+    })
     feedbacks.value = res.data
   } catch {
     showError('フィードバック一覧の取得に失敗しました')
@@ -92,12 +114,12 @@ function statusSeverity(status: string) {
   }
 }
 
-watch(statusFilter, () => load())
-onMounted(load)
+watch([statusFilter, apiScopeType, apiScopeId], () => load())
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
+  <div v-if="ready" class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader title="フィードバック管理" />
       <Select
@@ -110,7 +132,9 @@ onMounted(load)
       />
     </div>
 
-    <PageLoading v-if="loading" />
+    <PersonalScopeUnsupportedNotice v-if="!hasValidScope" />
+
+    <PageLoading v-else-if="loading" />
 
     <DataTable v-else :value="feedbacks" striped-rows data-key="id">
       <template #empty>

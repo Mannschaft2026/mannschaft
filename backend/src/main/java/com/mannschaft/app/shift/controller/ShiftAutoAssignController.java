@@ -71,6 +71,13 @@ public class ShiftAutoAssignController {
     @PostMapping("/schedules/{scheduleId}/auto-assign/confirm")
     @Operation(summary = "自動割当提案確定")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "確定成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "同じシフト表内で時間が重なる割当（SHIFT_042）。新たに確定する提案（PROPOSED）が、既存の割当または"
+                    + "同時に確定する別の提案と重なるとき。重なる相手の枠を error.details.conflicts で返し、提案の状態も枠の割当も"
+                    + "変えない（すでに CONFIRMED の提案の再確定は判定せず冪等）。SHIFT_042 以外の 409 では"
+                    + " details は conflicts を持たない",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse.class)))
     public ResponseEntity<Void> confirmAutoAssign(
             @PathVariable Long scheduleId,
             @Valid @RequestBody ConfirmAutoAssignRequest request) {

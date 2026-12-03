@@ -49,6 +49,17 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { invalid: startInvalid, listeners: startListeners, reset: resetStart }
+  = useDatePickerManualValidation('yy-mm-dd', { showTime: true })
+const { invalid: endInvalid, listeners: endListeners, reset: resetEnd }
+  = useDatePickerManualValidation('yy-mm-dd', { showTime: true })
+const { invalid: deadlineInvalid, listeners: deadlineListeners, reset: resetDeadline }
+  = useDatePickerManualValidation('yy-mm-dd', { showTime: true })
+function hasInvalidDateInput() {
+  return startInvalid.value || endInvalid.value || deadlineInvalid.value
+}
+watch(() => props.modelValue, () => { resetStart(); resetEnd(); resetDeadline() })
+defineExpose({ hasInvalidDateInput })
 
 // v-model の糖衣
 const form = computed<JobPostingFormState>({
@@ -182,7 +193,10 @@ const showWorkAddress = computed(
           hour-format="24"
           date-format="yy-mm-dd"
           class="w-full"
+          :invalid="startInvalid"
+          v-on="startListeners"
         />
+        <small v-if="startInvalid" class="text-sm text-red-600" role="alert">{{ t('common.dateTimeInputInvalid') }}</small>
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium">
@@ -195,7 +209,10 @@ const showWorkAddress = computed(
           hour-format="24"
           date-format="yy-mm-dd"
           class="w-full"
+          :invalid="endInvalid"
+          v-on="endListeners"
         />
+        <small v-if="endInvalid" class="text-sm text-red-600" role="alert">{{ t('common.dateTimeInputInvalid') }}</small>
       </div>
     </div>
 
@@ -211,7 +228,10 @@ const showWorkAddress = computed(
         hour-format="24"
         date-format="yy-mm-dd"
         class="w-full"
+        :invalid="deadlineInvalid"
+        v-on="deadlineListeners"
       />
+      <small v-if="deadlineInvalid" class="text-sm text-red-600" role="alert">{{ t('common.dateTimeInputInvalid') }}</small>
     </div>
 
     <!-- 報酬タイプ -->

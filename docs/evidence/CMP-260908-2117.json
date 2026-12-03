@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260908-2117",
+  "scope": "app",
+  "implementation": {
+    "pr": 3175,
+    "sha": "151d5e1f450ba298305b4e2b66077d56261d1e93"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "手動割当したユーザーが自分の確定シフト一覧（マイシフト）に現れる。他人の枠は返さない",
+      "tests": [{ "name": "ShiftManualAssignmentSourceContractIT#手動割当が自分のシフトに現れる", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManualAssignmentSourceContractIT.java" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "手動割当したユーザーの個人ダッシュボードの今後の予定にシフトが現れる",
+      "tests": [{ "name": "ShiftManualAssignmentSourceContractIT#手動割当が今後の予定に現れる", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManualAssignmentSourceContractIT.java" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理者の充足サマリーが手動割当を充足数に数える",
+      "tests": [{ "name": "ShiftManualAssignmentSourceContractIT#手動割当が充足数に数えられる", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManualAssignmentSourceContractIT.java" }]
+    },
+    {
+      "id": "AC-4",
+      "description": "未公開（DRAFT）・調整中（ADJUSTING）のシフト表の割当は本人にも現れない",
+      "tests": [{ "name": "ShiftManualAssignmentSourceContractIT#未公開シフトは本人にも漏れない / 調整中シフトは本人に返さない", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManualAssignmentSourceContractIT.java" }]
+    },
+    {
+      "id": "AC-5",
+      "description": "自動割当経路の確定結果も従来どおり読める（回帰）",
+      "tests": [{ "name": "ShiftManualAssignmentSourceContractIT#自動割当の同期結果も読める", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManualAssignmentSourceContractIT.java" }]
+    },
+    {
+      "id": "AC-6",
+      "description": "手動割当で操作者と時刻を伴う履歴行が記録される",
+      "tests": [{ "name": "ShiftManualAssignmentSourceContractIT#手動割当で履歴が残る", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManualAssignmentSourceContractIT.java" }]
+    },
+    {
+      "id": "AC-7",
+      "description": "手動解除も履歴から追える（REVOKED へ遷移し、正本の JSON からも消える）",
+      "tests": [{ "name": "ShiftManualAssignmentSourceContractIT#手動解除も履歴から追える", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManualAssignmentSourceContractIT.java" }]
+    }
+  ],
+  "ci": [
+    { "runId": 34261784894 },
+    { "runId": 34261784912 },
+    { "runId": 34261784961 },
+    { "runId": 34261784919 },
+    { "runId": 34261784898 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3175" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260908-2117-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260908-2117-exploratory.md" }
+  },
+  "regressions": []
+}

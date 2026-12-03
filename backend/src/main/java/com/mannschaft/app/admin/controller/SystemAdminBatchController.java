@@ -194,7 +194,7 @@ public class SystemAdminBatchController {
      * 同期実行: 呼び出しスレッドでそのまま invoke。
      *
      * <p>{@link BatchEndpointRegistry#invoke(String)} は {@link com.mannschaft.app.admin.batch.BatchExecutionAspect}
-     * を介して batch_job_logs を書き、完了/失敗イベントを発火する。
+     * を介して batch_job_logs を書き、失敗時だけ失敗イベントを発火する。
      * 同期成功時は更新された直近 log を引き直して jobLogId を返す。</p>
      */
     private ResponseEntity<ApiResponse<BatchTriggerResponse>> invokeSync(String name) {

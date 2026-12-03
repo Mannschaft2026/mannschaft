@@ -166,6 +166,7 @@
       "resolveConfirm": "Mark failed event (ID: {id}) as manually resolved. This action cannot be undone.",
       "retrySuccess": "Failed event retried",
       "retryError": "Failed to retry event",
+      "retryConflict": "This retry no longer applies. Check the refreshed list.",
       "resolveSuccess": "Failed event marked as resolved",
       "resolveError": "Failed to mark event",
       "loadError": "Failed to load failed events",

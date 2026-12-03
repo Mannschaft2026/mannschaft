@@ -30,7 +30,8 @@ Headers: Idempotency-Key（必須）
 - レスポンス：`ConnectCheckoutResponse { clientSecret, memberPaymentId, escrowTransactionId }`
 - **再送契約**：同じ `Idempotency-Key` の再送は同じ PaymentIntent・`memberPayment` を返し、新しい決済を起票しない。Stripe confirm 前の通信断から再開できるよう、未確定の PaymentIntent では `clientSecret` も再取得して返す。`PAID` の確定は同期レスポンスではなく署名検証済み Webhook のみが行う。
 - 状態照会：`GET /api/v1/payment-items/{itemId}/checkout/{memberPaymentId}` は、払い手本人または受益者本人に限り `{ memberPaymentId, status }` を返す。不在・権限外は同じ 404 とし、他人の決済有無を秘匿する。
-- エラー：`MEMBERSHIP_PAYER_NOT_AUTHORIZED`(403)／`MEMBERSHIP_ALREADY_PAID`(409)／`CONNECT_ACCOUNT_NOT_READY`(409)／`PAYMENT_ITEM_INACTIVE`(422)。
+- **受益者スコープ適格（CMP-261202-0850）**：`beneficiaryUserId` が**項目のスコープ（TEAM/ORGANIZATION）の所属者**でなければ購入できない（非所属本人・他テナント・会員のみ ON の純 SUPPORTER・退会済み・保護者の子が非所属）。判定は払い手の権原の**後**・支払い済み判定/課金/起票の**前**（支払い済みかどうかも非所属者に漏らさない）。詳細は 03_security §2.1。
+- エラー：`MEMBERSHIP_PAYER_NOT_AUTHORIZED`(403・払い手の権原欠落)／`PAYMENT_ITEM_NOT_FOUND`(**404・`PAYMENT_001`**・項目の不在、または受益者がスコープ非所属。不在 ID と status・code・message が完全一致)／`MEMBERSHIP_ALREADY_PAID`(409)／`CONNECT_ACCOUNT_NOT_READY`(409)／`PAYMENT_ITEM_INACTIVE`(422)。
 - **受領者 Connect 口座が READY でない場合**：払い手へは「このチーム/組織は現在お支払いの受け取り準備中です。しばらくお待ちください」と返し（払い手向け文言・04 §3）、受領者へは onboarding 督促通知（恒久/一時の別は `onboarding_status` で判定し、`DISABLED`=恒久、`PENDING/ONBOARDING/RESTRICTED`=一時）。定期監視で `is_active` な会費項目の受領口座が非 READY なものをアラート。
 
 ### 1.2 後見まとめ支払い（複数の子の会費を一括）
@@ -46,6 +47,7 @@ POST /api/v1/payment-items/{itemId}/checkout
 Body: { beneficiaryUserId: number }
 Headers: Idempotency-Key（選択明細ごとに安定したキー）
 ```
+- **まとめ払いの受益者スコープ適格（CMP-261202-0850）**：選択明細のうち、項目が不在、または受益者が項目のスコープ非所属のものは起票せず `skipped`（`skipReason=ITEM_NOT_FOUND`・**不在と非所属は同一**＝項目の存在オラクルを作らない）として結果に返す（`POST /api/v1/me/payable-dues/bulk-checkout`。結果はリクエストの項目順・`paymentItemId` キーで対応づけ）。払い手の権原欠落は項目の存否を問わず**全明細** `skipReason=NOT_AUTHORIZED`（権原は項目に依存しないため）。
 - 「まとめて決済」は **1回の利用者選択・確認フロー**を意味し、Stripe上の単一 PaymentIntent を意味しない。複数受領者へ destination charge で直接着金するため、選択明細ごとに上記個別 checkout を順次起票・confirm する。1つの platform PaymentIntent を後から複数受領者へ振り分ける方式は採用しない。
 - **開始前の明示同意**：確認モーダルで、決済件数・受益者/受領先・明細・合計額に加え、カード明細が複数になる可能性、順次処理であること、途中失敗時は一部だけ成功し得ること、成功済み明細は再課金せず未完了分のみ再試行することを表示する。利用者が同意するまで checkout を1件も起票しない。
 - **各起票直前に再認可**（一覧取得後に権原が失効/支払い済みに変わる可能性があるため）：明細ごとに `authorizePayment(payer, beneficiary, item)` と `existsValidPaidPayment` を**都度評価**する。権原喪失/支払い済みは当該明細だけ失敗として表示し、後続を自動課金しない。
@@ -138,8 +140,11 @@ Body: { beneficiaryUserId, billingAnchorDay?, idempotencyKey? }   # PM は事前
 DELETE /api/v1/membership-subscriptions/{id}        # 期末解約（cancel_at_period_end=true）
 GET    /api/v1/me/membership-subscriptions           # 自分が払い手の継続課金一覧
 GET    /api/v1/teams/{id}/membership-subscriptions    # 管理者：チームの継続課金一覧
+GET    /api/v1/payment-items/{itemId}               # 項目取得（加入ページの表示用・Issue #2657）
 ```
+- **項目取得 `GET /api/v1/payment-items/{itemId}`（CMP-261202-0850）**：閲覧可否＝加入の資格。許可は SYSTEM_ADMIN・当該スコープの ADMIN/DEPUTY_ADMIN、または本人が受益者適格、あるいは承認済み保護者として子のいずれかが受益者適格。それ以外（非所属・他テナント・会員のみ ON の純 SUPPORTER・退会済み）は 404 `PAYMENT_ITEM_NOT_FOUND`（`PAYMENT_001`）で、不在 ID と status・code・message が完全一致する（従来の 403 `COMMON_002` は廃止＝項目の存在オラクルの解消）。FE は 404 を「この会費は見つからないか、加入対象外です」として扱い、手順・カード欄を描画しない（04 §）。
 - **支払い方法保存（SetupIntent 基盤・P5 第二波で新設）**：継続課金（案b）は次サイクル以降を off_session で課金するため、加入の前に PM を保存しておく必要がある。`POST /me/payment-methods/setup-intent`（`PaymentMethodService.createSetupIntent`）が認証ユーザーの Stripe Customer を get-or-create し `usage=off_session` の SetupIntent の `client_secret` を返す。FE が Stripe.js で confirm（カード直送・PCI SAQ-A・03 §1）した `payment_method_id` を `POST /me/payment-methods/confirm`（`PaymentMethodService.confirmPaymentMethod`）へ送り、PM を Customer に attach＋`invoice_settings.default_payment_method` へ設定し、`stripe_customers.default_payment_method`（V74.20260605130030 で追加）へ焼き付ける。設計書の `subscribe` ボディにあった `paymentMethodSetup: <SetupIntent結果>` は「事前に PM を Customer 既定へ保存しておく」意であり、本実装では subscribe ボディには含めず（保存済み default PM を Service 層が参照）、未保存なら `SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED`（409）で SetupIntent 導線へ誘導する。
+- **`subscribe` の受益者スコープ適格（CMP-261202-0850）**：権原評価（`authorizePayment`）の後・二重加入判定/Connect 口座解決/課金/起票の前に、受益者が項目のスコープの所属者であることを検証する（`PaymentItemAccessFacade` が `@Transactional` の外で評価してから `MembershipSubscriptionService.subscribe` へ委譲）。非所属は 404 `PAYMENT_ITEM_NOT_FOUND`（`PAYMENT_001`・不在 ID と完全一致）。払い手の権原欠落は従来どおり 403 `MEMBERSHIP_PAYER_NOT_AUTHORIZED`。解約・スキップ・再開は所属を要件にしない（子の退会後も保護者が解約できる）。
 - `subscribe`：`is_recurring=true` 項目のみ。`MembershipSubscriptionService.subscribe(...)` が払い手→受益者の代理払い権原を `PaymentAuthorizationService.authorizePayment`（SELF/GUARDIAN/GUARDIAN_PROXY）で実評価し、SetupIntent で保存した default PM・受領者 Connect 口座・`billing_anchor_day` で Stripe Subscription を作成し、`membership_subscriptions(status=PENDING)` を起票。加入時に `FeePolicyResolver(MEMBERSHIP)` で解決した `fee_policy_key` を焼き付け（遡及防止・README §4.2）。二重加入（受益者×項目に終端でないサブスク既存）は `SUBSCRIPTION_ALREADY_EXISTS`（409）。
 - **charge 後 DB 失敗の補償（§11.1 同型・P5 第二波）**：初回単発 charge（`ConnectChargeService.charge`）成功後の DB 処理（`membership_subscriptions` INSERT・`member_payments` PENDING 起票・Stripe Subscription 作成）が失敗した場合、PaymentIntent / escrow は既に作成済みのため、ERROR ログ（PaymentIntent ID・idempotencyKey）を残して**例外を握りつぶさず再 throw** する。トランザクションロールバックで `member_payments` は未起票となり、escrow succeeded webhook による PAID 反映（`applyMembershipPaidByEscrow`）は突合先なしで no-op に倒れる（escrow_transaction_id で後追い調査可能）。冪等キーにより再実行時の二重 charge は Stripe 側で拒否される。
 - **初回課金は単発 destination charge、Subscription は次サイクル開始（案 b・PoC 実証 2026-06-05）**：初回 invoice（`billing_reason=subscription_create`）は即 finalize されて `application_fee_amount` の固定上書き窓が無いことを PoC で実証（HTTP 400 拒否）。よって**初回会費は P1 同型の単発 destination charge（固定 `application_fee_amount`）で徴収**し、Stripe Subscription は `billing_cycle_anchor`（または `trial_end`）で**次サイクルから起動**する。これで以降の全 invoice が更新型（`subscription_cycle`）となり、全サイクルで draft 窓の固定手数料上書きが正確に通る（初回含め誤差ゼロ・escrow AUTHORIZED→CAPTURED の複式記帳を P1 流儀で全サイクル延長）。詳細＝`scripts/poc/README_f089_p5_poc.md` §0。
