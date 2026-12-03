@@ -514,6 +514,7 @@ public class BlogPostService {
     /**
      * リビジョンから復元する（{@link BlogPostRevisionService} へ委譲）。
      */
+    @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
         return revisionService.restoreRevision(postId, revisionId, userId);
     }
@@ -521,6 +522,7 @@ public class BlogPostService {
     /**
      * プレビュートークンを発行する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public BlogPostResponse issuePreviewToken(Long id, Long userId) {
         return shareService.issuePreviewToken(id, userId);
     }
@@ -528,6 +530,7 @@ public class BlogPostService {
     /**
      * プレビュートークンを無効化する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public void revokePreviewToken(Long id, Long userId) {
         shareService.revokePreviewToken(id, userId);
     }
@@ -668,6 +671,7 @@ public class BlogPostService {
     /**
      * 個人ブログ記事をチーム/組織に共有する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
         return shareService.sharePost(postId, userId, request);
     }
@@ -675,6 +679,7 @@ public class BlogPostService {
     /**
      * 共有を取り消す（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public void revokeShare(Long postId, Long shareId, Long userId) {
         shareService.revokeShare(postId, shareId, userId);
     }
