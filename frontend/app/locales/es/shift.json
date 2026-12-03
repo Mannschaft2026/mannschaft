@@ -224,10 +224,10 @@
       "assignmentHidden": "Asignaciones ocultas",
       "assignmentMaskedHint": "Las asignaciones se ocultan hasta que se publique el turno",
       "deleteTitle": "Eliminar turno",
-      "deleteConfirmPlain": "¿Eliminar este turno?",
+      "deleteConfirmPlain": "¿Eliminar este turno? Las solicitudes enviadas para este turno antes de eliminarlo también se eliminarán. No se puede deshacer con las operaciones habituales.",
       "deleteConfirmBoth": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno y sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
       "deleteConfirmRequestsOnly": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno. No se puede deshacer con las operaciones habituales.",
-      "deleteConfirmAssignmentsOnly": "¿Eliminar este turno? También se eliminarán sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmAssignmentsOnly": "¿Eliminar este turno? También se eliminarán sus {assignments} asignación(es) y las solicitudes enviadas para este turno antes de eliminarlo. No se puede deshacer con las operaciones habituales.",
       "deleteConfirmUnknown": "¿Eliminar este turno? Si hay solicitudes enviadas para este turno o asignaciones, también se eliminarán. No se puede deshacer con las operaciones habituales.",
       "editAria": "Editar el turno del {date} {time}",
       "deleteAria": "Eliminar el turno del {date} {time}"
