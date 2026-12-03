@@ -250,7 +250,7 @@ public class MembershipPayerWithdrawalTxService {
         boolean applied = false;
         if (CANCELLABLE_STATUSES.contains(subscription.getStatus())
                 && !Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
-            subscription.scheduleCancelAtPeriodEnd();
+            subscription.scheduleCancelAtPeriodEnd(com.mannschaft.app.payment.MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
             if (currentPeriodEndEpochSec != null) {
                 LocalDate periodEnd = Instant.ofEpochSecond(currentPeriodEndEpochSec)
                         .atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDate();

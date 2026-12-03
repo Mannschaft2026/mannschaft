@@ -1,0 +1,681 @@
+package com.mannschaft.app.payment;
+
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.event.MembershipEndedEvent;
+import com.mannschaft.app.payment.connect.ScopeKind;
+import com.mannschaft.app.payment.entity.MembershipPayerWithdrawalCancellationEntity;
+import com.mannschaft.app.payment.entity.MembershipPayerWithdrawalCancellationStatus;
+import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
+import com.mannschaft.app.payment.event.MembershipEligibilityLossNotificationEvent;
+import com.mannschaft.app.payment.repository.MembershipPayerWithdrawalCancellationRepository;
+import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
+import com.mannschaft.app.payment.service.MembershipEligibilityLossService;
+import com.mannschaft.app.payment.service.MembershipEligibilityReconcileBatchService;
+import com.mannschaft.app.payment.service.MembershipSubscriptionService;
+import com.mannschaft.app.payment.service.PaymentBeneficiarySettingService;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * CMP-261203-1520（P1）: 受益者が項目スコープの適格を失ったら会費契約を「今の請求期間の終わり」で期末解約する
+ * ことを<b>実 MySQL・実 Spring プロキシ</b>で検証する統合テスト（AC1〜AC7・AC10 の発行側）。
+ *
+ * <p>所属は {@code memberships}（{@link MembershipTestHelper#insertMembership}）で表現し、判定は本番の
+ * {@code PaymentBeneficiaryEligibilityGate} をそのまま通す（モックにしない）。Stripe だけをモックし、
+ * 呼び出し回数と冪等キーを検証する。</p>
+ *
+ * <p>クラスに {@code @Transactional} を付けない。契約ごとの独立トランザクション（{@code REQUIRES_NEW}）と
+ * Stripe 呼び出しの境界こそが検証対象だからである（金型: {@link MembershipPayerWithdrawalCancelIT}）。</p>
+ */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@RecordApplicationEvents
+@DisplayName("CMP-261203-1520 受益者の適格喪失による会費契約の期末解約（実 MySQL）")
+class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
+
+    /** Stripe が返す期末（2027-01-31T00:00:00Z 相当の unix 秒）。 */
+    private static final long PERIOD_END_EPOCH = 1_801_440_000L;
+
+    @Autowired private MembershipEligibilityLossService eligibilityLossService;
+    @Autowired private MembershipEligibilityReconcileBatchService reconcileBatchService;
+    @Autowired private MembershipSubscriptionService membershipSubscriptionService;
+    @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
+    @Autowired private MembershipPayerWithdrawalCancellationRepository cancellationRepository;
+    @Autowired private PaymentBeneficiarySettingService beneficiarySettingService;
+    @Autowired private UserRepository userRepository;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private ApplicationEventPublisher eventPublisher;
+    @Autowired private ApplicationEvents applicationEvents;
+    @PersistenceContext private EntityManager em;
+
+    @MockitoBean private StripePaymentProvider stripePaymentProvider;
+    /** 退会イベントの非同期ハンドラが本 IT の検証と競合しないよう無効化する（金型 IT と同じ構成）。 */
+    @MockitoBean private com.mannschaft.app.gdpr.service.WithdrawalStripeHandler withdrawalStripeHandler;
+
+    private Long teamId;
+    private Long otherTeamId;
+    private Long orgId;
+    private Long descendantTeamId;
+    private final List<UUID> createdContracts = new ArrayList<>();
+    private final List<Long> createdUsers = new ArrayList<>();
+    private final List<Long> createdTeams = new ArrayList<>();
+    private final List<Long> createdOrgs = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        Mockito.reset(stripePaymentProvider);
+        when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(anyString(), anyString()))
+                .thenAnswer(inv -> new StripePaymentProvider.SubscriptionInfo(
+                        inv.getArgument(0), "active", PERIOD_END_EPOCH));
+        transactionTemplate.executeWithoutResult(tx -> {
+            teamId = insertTeam("EL チームA");
+            otherTeamId = insertTeam("EL チームB");
+            descendantTeamId = insertTeam("EL 配下チーム");
+            orgId = insertOrganization("EL 組織");
+            em.createNativeQuery("INSERT INTO team_org_memberships (team_id, organization_id, status, invited_at, "
+                            + "created_at) VALUES (:tid, :oid, 'ACTIVE', NOW(), NOW())")
+                    .setParameter("tid", descendantTeamId).setParameter("oid", orgId).executeUpdate();
+        });
+        applicationEvents.clear();
+    }
+
+    @AfterEach
+    void tearDown() {
+        transactionTemplate.executeWithoutResult(tx -> {
+            for (UUID id : createdContracts) {
+                em.createNativeQuery("DELETE FROM membership_payer_withdrawal_cancellations "
+                                + "WHERE subscription_id = :id")
+                        .setParameter("id", id).executeUpdate();
+                em.createNativeQuery("DELETE FROM membership_subscriptions WHERE id = :id")
+                        .setParameter("id", id).executeUpdate();
+            }
+            for (Long id : createdUsers) {
+                em.createNativeQuery("DELETE FROM memberships WHERE user_id = :id").setParameter("id", id)
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id = :id").setParameter("id", id).executeUpdate();
+            }
+            for (Long id : createdTeams) {
+                em.createNativeQuery("DELETE FROM payment_beneficiary_settings WHERE team_id = :id")
+                        .setParameter("id", id).executeUpdate();
+                em.createNativeQuery("DELETE FROM team_org_memberships WHERE team_id = :id")
+                        .setParameter("id", id).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", id).executeUpdate();
+            }
+            for (Long id : createdOrgs) {
+                em.createNativeQuery("DELETE FROM payment_beneficiary_settings WHERE organization_id = :id")
+                        .setParameter("id", id).executeUpdate();
+                em.createNativeQuery("DELETE FROM organizations WHERE id = :id").setParameter("id", id)
+                        .executeUpdate();
+            }
+        });
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AC1: 退会・除名
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC1: 退会で ACTIVE 契約が期末解約（ELIGIBILITY_LOST）になり、Stripe は 1 回だけ・再判定しても増えない")
+    void AC1_退会で期末解約_Stripeは1回() {
+        Long bene = newUser("ac1");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_ac1");
+
+        // 所属が残っている間は何も起きない（適格のまま）。
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).isEmpty();
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isFalse();
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+
+        leaveScope(bene, teamId);
+
+        List<UUID> scheduled = eligibilityLossService.reevaluateBeneficiary(bene);
+
+        assertThat(scheduled).containsExactly(sub);
+        MembershipSubscriptionEntity reloaded = reload(sub);
+        assertThat(reloaded.getCancelAtPeriodEnd()).isTrue();
+        assertThat(reloaded.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(reloaded.getStatus()).isEqualTo(MembershipSubscriptionStatus.ACTIVE);
+        assertThat(reloaded.getCurrentPeriodEnd()).isEqualTo(LocalDate.ofInstant(
+                Instant.ofEpochSecond(PERIOD_END_EPOCH),
+                com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE));
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq("sub_el_ac1"), eq("sub-elig-cancel-" + sub));
+        assertThat(lossNotifications()).singleElement().satisfies(event -> {
+            assertThat(event.subscriptionId()).isEqualTo(sub);
+            assertThat(event.beneficiaryUserId()).isEqualTo(bene);
+            assertThat(event.payerUserId()).isEqualTo(bene);
+            assertThat(event.scopeKind()).isEqualTo(ScopeKind.TEAM);
+            assertThat(event.scopeId()).isEqualTo(teamId);
+            assertThat(event.currentPeriodEnd()).isEqualTo(reloaded.getCurrentPeriodEnd());
+        });
+
+        // 冪等: 再判定しても Stripe は呼ばれず、通知も増えない。
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).isEmpty();
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+        assertThat(lossNotifications()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("AC1: 本人の明示解約（USER）は適格を失っても上書きせず、Stripe も通知もしない")
+    void AC1_本人の明示解約は上書きしない() {
+        Long bene = newUser("ac1-user");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_user");
+        markScheduled(sub, MembershipSubscriptionCancelReason.USER);
+        leaveScope(bene, teamId);
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).isEmpty();
+
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.USER);
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+        assertThat(lossNotifications()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC1: 受益者本人に GDPR 退会が保留中なら処理しない（即時解約が優先される）")
+    void AC1_受益者の退会保留中は処理しない() {
+        Long bene = newUser("ac1-gdpr");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_gdpr");
+        leaveScope(bene, teamId);
+        transactionTemplate.executeWithoutResult(tx -> {
+            UserEntity user = userRepository.findById(bene).orElseThrow();
+            user.requestDeletion();
+            userRepository.saveAndFlush(user);
+        });
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).isEmpty();
+
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isFalse();
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AC2: 降格（会員のみ設定）
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC2: MEMBER→SUPPORTER は「会員のみ」ON（既定）なら予約、OFF なら予約しない")
+    void AC2_降格は会員のみ設定で分岐する() {
+        Long demotedOn = newUser("ac2-on");
+        member(demotedOn, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID subOn = newContract(ScopeKind.TEAM, teamId, demotedOn, demotedOn,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac2_on");
+        // 別チーム（会員のみ OFF）。同じく MEMBER→SUPPORTER に降格する。
+        Long demotedOff = newUser("ac2-off");
+        member(demotedOff, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+        UUID subOff = newContract(ScopeKind.TEAM, otherTeamId, demotedOff, demotedOff,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac2_off");
+        setMemberOnly(otherTeamId, null, false);
+
+        demoteToSupporter(demotedOn, teamId);
+        demoteToSupporter(demotedOff, otherTeamId);
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(demotedOn)).containsExactly(subOn);
+        assertThat(eligibilityLossService.reevaluateBeneficiary(demotedOff)).isEmpty();
+
+        assertThat(reload(subOn).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(subOn).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(reload(subOff).getCancelAtPeriodEnd()).isFalse();
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_ac2_off"), anyString());
+    }
+
+    @Test
+    @DisplayName("AC2(d): 「会員のみ」を ON に切り替えると、純 SUPPORTER の受益者の契約がスコープ全体の再判定で予約される（イベント経由）")
+    void AC2_設定ONへの切替でスコープ全体を再判定する() throws Exception {
+        Long supporter = newUser("ac2-switch-s");
+        member(supporter, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        UUID subSupporter = newContract(ScopeKind.TEAM, teamId, supporter, supporter,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_switch_s");
+        Long member = newUser("ac2-switch-m");
+        member(member, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID subMember = newContract(ScopeKind.TEAM, teamId, member, member,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_switch_m");
+        // 会員のみ OFF の間は応援者も加入できた（既存契約が生まれた状況）。
+        setMemberOnly(teamId, null, false);
+        assertThat(eligibilityLossService.reevaluateScope(ScopeKind.TEAM, teamId)).isEmpty();
+
+        // 本番の更新経路（Service）を通す。commit 後に MembershipEligibilityScopeChangedEvent が非同期で処理される。
+        transactionTemplate.executeWithoutResult(tx ->
+                beneficiarySettingService.updateSetting(teamId, null, true));
+
+        awaitUntil(() -> reload(subSupporter).getCancelAtPeriodEnd());
+        assertThat(reload(subSupporter).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(reload(subMember).getCancelAtPeriodEnd()).isFalse();
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AC3: ORG 項目は配下チーム MEMBER でも適格
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC3: チームを抜けても、ORG 直接 MEMBER／他の配下チーム MEMBER で適格が残る ORG 契約は予約しない。何も残らなければ予約する")
+    void AC3_ORG契約は他の経路で適格が残れば予約しない() {
+        Long direct = newUser("ac3-direct");
+        member(direct, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        member(direct, ScopeType.TEAM, descendantTeamId, RoleKind.MEMBER);
+        UUID subDirect = newContract(ScopeKind.ORG, orgId, direct, direct,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac3_direct");
+
+        Long viaTeam = newUser("ac3-via-team");
+        member(viaTeam, ScopeType.TEAM, descendantTeamId, RoleKind.MEMBER);
+        UUID subViaTeam = newContract(ScopeKind.ORG, orgId, viaTeam, viaTeam,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac3_team");
+
+        Long nothingLeft = newUser("ac3-none");
+        member(nothingLeft, ScopeType.TEAM, descendantTeamId, RoleKind.MEMBER);
+        UUID subNone = newContract(ScopeKind.ORG, orgId, nothingLeft, nothingLeft,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac3_none");
+
+        // direct: 配下チームを抜けても ORG 直接 MEMBER が残る。
+        leaveScope(direct, descendantTeamId);
+        assertThat(eligibilityLossService.reevaluateBeneficiary(direct)).isEmpty();
+        // viaTeam: 配下チーム MEMBER のまま（無関係なチームの所属が増減しても）適格が残る。
+        member(viaTeam, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+        leaveScope(viaTeam, otherTeamId);
+        assertThat(eligibilityLossService.reevaluateBeneficiary(viaTeam)).isEmpty();
+        // nothingLeft: 配下チームを抜けると ORG 内の所属が無くなる。
+        leaveScope(nothingLeft, descendantTeamId);
+        assertThat(eligibilityLossService.reevaluateBeneficiary(nothingLeft)).containsExactly(subNone);
+
+        assertThat(reload(subDirect).getCancelAtPeriodEnd()).isFalse();
+        assertThat(reload(subViaTeam).getCancelAtPeriodEnd()).isFalse();
+        assertThat(reload(subNone).getCancelAtPeriodEnd()).isTrue();
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AC4: スコープの削除・アーカイブ
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC4: チーム削除でそのスコープの全契約が期末解約になり、他チームの契約には触れない")
+    void AC4_チーム削除で全契約が予約される() {
+        Long a = newUser("ac4-del-a");
+        Long b = newUser("ac4-del-b");
+        Long other = newUser("ac4-del-other");
+        member(a, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        member(b, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        member(other, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+        UUID subA = newContract(ScopeKind.TEAM, teamId, a, a, MembershipSubscriptionStatus.ACTIVE, "sub_el_del_a");
+        UUID subB = newContract(ScopeKind.TEAM, teamId, b, b, MembershipSubscriptionStatus.PAST_DUE, "sub_el_del_b");
+        UUID subOther = newContract(ScopeKind.TEAM, otherTeamId, other, other,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_del_other");
+
+        // 所属（memberships）は残ったまま、チームが論理削除される。
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE teams SET deleted_at = NOW() WHERE id = :id")
+                        .setParameter("id", teamId).executeUpdate());
+
+        assertThat(eligibilityLossService.reevaluateScope(ScopeKind.TEAM, teamId))
+                .containsExactlyInAnyOrder(subA, subB);
+
+        assertThat(reload(subA).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(subB).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(subA).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(reload(subOther).getCancelAtPeriodEnd()).isFalse();
+        assertThat(lossNotifications()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("AC4: チームのアーカイブでもそのスコープの全契約が期末解約になる（アーカイブ中は非適格）")
+    void AC4_チームのアーカイブで全契約が予約される() {
+        Long a = newUser("ac4-arc-a");
+        member(a, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID subA = newContract(ScopeKind.TEAM, teamId, a, a, MembershipSubscriptionStatus.ACTIVE, "sub_el_arc_a");
+        assertThat(eligibilityLossService.reevaluateScope(ScopeKind.TEAM, teamId)).isEmpty();
+
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE teams SET archived_at = NOW() WHERE id = :id")
+                        .setParameter("id", teamId).executeUpdate());
+
+        assertThat(eligibilityLossService.reevaluateScope(ScopeKind.TEAM, teamId)).containsExactly(subA);
+        assertThat(reload(subA).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(subA).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+    }
+
+    @Test
+    @DisplayName("AC4: 組織削除で ORG スコープの全契約が期末解約になる")
+    void AC4_組織削除で全契約が予約される() {
+        Long a = newUser("ac4-org-a");
+        member(a, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        UUID subA = newContract(ScopeKind.ORG, orgId, a, a, MembershipSubscriptionStatus.ACTIVE, "sub_el_org_a");
+
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE organizations SET deleted_at = NOW() WHERE id = :id")
+                        .setParameter("id", orgId).executeUpdate());
+
+        assertThat(eligibilityLossService.reevaluateScope(ScopeKind.ORG, orgId)).containsExactly(subA);
+        assertThat(reload(subA).getCancelAtPeriodEnd()).isTrue();
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AC5: 日次整合バッチ
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC5: イベントの出ない直接 UPDATE（所属の消失）は日次バッチが予約し、再実行しても Stripe を呼ばない")
+    void AC5_日次バッチが取りこぼしを予約し再実行は冪等() {
+        Long gone = newUser("ac5-gone");
+        member(gone, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID subGone = newContract(ScopeKind.TEAM, teamId, gone, gone,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac5_gone");
+        Long stay = newUser("ac5-stay");
+        member(stay, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID subStay = newContract(ScopeKind.TEAM, teamId, stay, stay,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac5_stay");
+        Long userCancelled = newUser("ac5-user");
+        UUID subUser = newContract(ScopeKind.TEAM, teamId, userCancelled, userCancelled,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac5_user");
+        markScheduled(subUser, MembershipSubscriptionCancelReason.USER);
+        Long pendingOnly = newUser("ac5-pending");
+        UUID subPending = newContract(ScopeKind.TEAM, teamId, pendingOnly, pendingOnly,
+                MembershipSubscriptionStatus.PENDING, "sub_el_ac5_pending");
+
+        // イベントを一切発行せず、所属だけを DB 上で消す。
+        leaveScope(gone, teamId);
+
+        reconcileBatchService.reconcile();
+
+        assertThat(reload(subGone).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(subGone).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(reload(subStay).getCancelAtPeriodEnd()).isFalse();
+        assertThat(reload(subUser).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.USER);
+        assertThat(reload(subPending).getCancelAtPeriodEnd()).isFalse();
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq("sub_el_ac5_gone"), eq("sub-elig-cancel-" + subGone));
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_ac5_stay"), anyString());
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_ac5_user"), anyString());
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_ac5_pending"), anyString());
+
+        // 再実行: 予約済みは対象外で、Stripe の呼び出しは増えない。
+        reconcileBatchService.reconcile();
+        verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
+                eq("sub_el_ac5_gone"), anyString());
+    }
+
+    @Test
+    @DisplayName("AC5: Stripe 失敗では DB を変えず（予約なし）、次回のバッチが拾い直して予約できる")
+    void AC5_Stripe失敗は次回バッチで回復する() {
+        Long gone = newUser("ac5-retry");
+        member(gone, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, gone, gone,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac5_retry");
+        leaveScope(gone, teamId);
+        when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq("sub_el_ac5_retry"), anyString()))
+                .thenThrow(new IllegalStateException("stripe down"))
+                .thenAnswer(inv -> new StripePaymentProvider.SubscriptionInfo(
+                        "sub_el_ac5_retry", "active", PERIOD_END_EPOCH));
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(gone)).isEmpty();
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isFalse();
+        assertThat(lossNotifications()).isEmpty();
+
+        reconcileBatchService.reconcile();
+
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isTrue();
+        assertThat(lossNotifications()).hasSize(1);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AC6: PAST_DUE・スキップ中
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC6: PAST_DUE とスキップ中の契約も期末解約になり、スキップ（pause_collection）には触れない")
+    void AC6_PAST_DUEとスキップ中も予約される() {
+        Long pastDue = newUser("ac6-pd");
+        UUID subPastDue = newContract(ScopeKind.TEAM, teamId, pastDue, pastDue,
+                MembershipSubscriptionStatus.PAST_DUE, "sub_el_ac6_pd");
+        Long skipping = newUser("ac6-skip");
+        UUID subSkip = newContract(ScopeKind.TEAM, teamId, skipping, skipping,
+                MembershipSubscriptionStatus.ACTIVE, "sub_el_ac6_skip");
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE membership_subscriptions SET skip_until = :d WHERE id = :id")
+                        .setParameter("d", LocalDate.of(2027, 3, 1)).setParameter("id", subSkip).executeUpdate());
+
+        eligibilityLossService.reevaluateBeneficiary(pastDue);
+        eligibilityLossService.reevaluateBeneficiary(skipping);
+
+        assertThat(reload(subPastDue).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(subPastDue).getStatus()).isEqualTo(MembershipSubscriptionStatus.PAST_DUE);
+        assertThat(reload(subSkip).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(subSkip).getSkipUntil()).isEqualTo(LocalDate.of(2027, 3, 1));
+        verify(stripePaymentProvider, never()).pauseSubscriptionCollection(anyString(), Mockito.anyLong(), anyString());
+        verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AC7: 払い手退会の予約との相互作用
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC7: 払い手退会の予約後に受益者が適格を失うと由来が ELIGIBILITY_LOST に上書きされ、退会取消で予約が復活（解除）しない")
+    void AC7_払い手退会の予約は退会取消で解除されない() {
+        Long payer = newUser("ac7-payer");
+        Long bene = newUser("ac7-bene");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_ac7");
+        markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(sub, payer, "sub_el_ac7");
+        leaveScope(bene, teamId);
+
+        assertThat(eligibilityLossService.reevaluateBeneficiary(bene)).containsExactly(sub);
+
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isTrue();
+        assertThat(cancellationRepository.findBySubscriptionId(sub)).isPresent().get().satisfies(record ->
+                assertThat(record.getStatus()).isEqualTo(MembershipPayerWithdrawalCancellationStatus.SUPERSEDED));
+
+        // 払い手が退会を取り消した（復旧処理）。予約は解除されない。
+        membershipSubscriptionService.restoreAllForPayerOnWithdrawalCancelled(payer);
+
+        assertThat(reload(sub).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        verify(stripePaymentProvider, never()).revertSubscriptionCancelAtPeriodEnd(anyString(), anyString());
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // 配線（イベント → リスナー → 再判定）
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("配線: 所属終了イベント（MembershipEndedEvent）の commit 後に、非同期リスナーが契約を期末解約する")
+    void 配線_所属終了イベントで予約される() throws Exception {
+        Long bene = newUser("wire-ended");
+        member(bene, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_wire");
+        leaveScope(bene, teamId);
+
+        transactionTemplate.executeWithoutResult(tx ->
+                eventPublisher.publishEvent(new MembershipEndedEvent(bene, ScopeType.TEAM, teamId)));
+
+        awaitUntil(() -> reload(sub).getCancelAtPeriodEnd());
+        assertThat(reload(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // フィクスチャ
+    // ════════════════════════════════════════════════════════════════
+
+    private List<MembershipEligibilityLossNotificationEvent> lossNotifications() {
+        return applicationEvents.stream(MembershipEligibilityLossNotificationEvent.class).toList();
+    }
+
+    private void awaitUntil(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 20_000L;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return;
+            }
+            Thread.sleep(200L);
+        }
+        assertThat(condition.getAsBoolean()).as("非同期リスナーの処理が 20 秒以内に完了しなかった").isTrue();
+    }
+
+    private void member(Long userId, ScopeType scopeType, Long scopeId, RoleKind roleKind) {
+        transactionTemplate.executeWithoutResult(tx ->
+                MembershipTestHelper.insertMembership(em, userId, scopeType, scopeId, roleKind));
+    }
+
+    private void leaveScope(Long userId, Long scopeId) {
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE memberships SET left_at = NOW() WHERE user_id = :uid "
+                                + "AND scope_id = :sid AND left_at IS NULL")
+                        .setParameter("uid", userId).setParameter("sid", scopeId).executeUpdate());
+    }
+
+    private void demoteToSupporter(Long userId, Long scopeId) {
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE memberships SET role_kind = 'SUPPORTER' WHERE user_id = :uid "
+                                + "AND scope_id = :sid AND left_at IS NULL")
+                        .setParameter("uid", userId).setParameter("sid", scopeId).executeUpdate());
+    }
+
+    private void setMemberOnly(Long team, Long org, boolean memberOnly) {
+        transactionTemplate.executeWithoutResult(tx -> {
+            em.createNativeQuery("DELETE FROM payment_beneficiary_settings WHERE "
+                            + (team != null ? "team_id" : "organization_id") + " = :id")
+                    .setParameter("id", team != null ? team : org).executeUpdate();
+            em.createNativeQuery("INSERT INTO payment_beneficiary_settings "
+                            + "(id, team_id, organization_id, beneficiary_member_only, created_at, updated_at) "
+                            + "VALUES (UNHEX(REPLACE(UUID(),'-','')), :t, :o, :m, NOW(), NOW())")
+                    .setParameter("t", team).setParameter("o", org).setParameter("m", memberOnly ? 1 : 0)
+                    .executeUpdate();
+        });
+    }
+
+    private void markScheduled(UUID subscriptionId, MembershipSubscriptionCancelReason reason) {
+        transactionTemplate.executeWithoutResult(tx ->
+                em.createNativeQuery("UPDATE membership_subscriptions SET cancel_at_period_end = 1, "
+                                + "cancel_reason = :r WHERE id = :id")
+                        .setParameter("r", reason.name()).setParameter("id", subscriptionId).executeUpdate());
+    }
+
+    private void insertPayerWithdrawalRecord(UUID subscriptionId, Long payer, String stripeSubId) {
+        transactionTemplate.executeWithoutResult(tx ->
+                cancellationRepository.saveAndFlush(MembershipPayerWithdrawalCancellationEntity.builder()
+                        .subscriptionId(subscriptionId)
+                        .payerUserId(payer)
+                        .withdrawalAttemptAt(Instant.now())
+                        .withdrawalAttemptId(UUID.randomUUID())
+                        .withdrawalAttemptToken(UUID.randomUUID())
+                        .stripeSubscriptionId(stripeSubId)
+                        .status(MembershipPayerWithdrawalCancellationStatus.SUCCEEDED)
+                        .attemptCount(1)
+                        .scheduledAt(Instant.now())
+                        .createdAt(Instant.now())
+                        .updatedAt(Instant.now())
+                        .build()));
+    }
+
+    private UUID newContract(ScopeKind kind, Long scopeId, Long beneficiary, Long payer,
+                             MembershipSubscriptionStatus status, String stripeSubId) {
+        UUID id = transactionTemplate.execute(tx -> membershipSubscriptionRepository.saveAndFlush(
+                MembershipSubscriptionEntity.builder()
+                        .paymentItemId(900_520L)
+                        .beneficiaryUserId(beneficiary)
+                        .payerUserId(payer)
+                        .scopeKind(kind)
+                        .scopeId(scopeId)
+                        .payeeConnectAccountId(UUID.randomUUID())
+                        .billingInterval(BillingInterval.MONTHLY)
+                        .status(status)
+                        .feePolicyKey("DEFAULT")
+                        .faceAmount(3_000)
+                        .currency("JPY")
+                        .stripeSubscriptionId(stripeSubId)
+                        .currentPeriodStart(LocalDate.of(2026, 12, 1))
+                        .currentPeriodEnd(LocalDate.of(2026, 12, 31))
+                        .cancelAtPeriodEnd(false)
+                        .build()).getId());
+        createdContracts.add(id);
+        return id;
+    }
+
+    private MembershipSubscriptionEntity reload(UUID id) {
+        return transactionTemplate.execute(tx -> {
+            em.clear();
+            return membershipSubscriptionRepository.findById(id).orElseThrow();
+        });
+    }
+
+    private Long newUser(String tag) {
+        Long id = transactionTemplate.execute(tx -> {
+            String email = "elig-loss-" + tag + "-" + System.nanoTime() + "@example.com";
+            em.createNativeQuery(
+                            "INSERT INTO users ("
+                                    + "email, last_name, first_name, display_name, status, "
+                                    + "is_searchable, handle_searchable, contact_approval_required, "
+                                    + "online_visibility, dm_receive_from, encryption_key_version, "
+                                    + "locale, timezone, reporting_restricted, follow_list_visibility, "
+                                    + "care_notification_enabled, offline_only, "
+                                    + "created_at, updated_at) "
+                                    + "VALUES (:email, 'EL', 'テスト', 'EL テスト', 'ACTIVE', "
+                                    + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                                    + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
+                    .setParameter("email", email).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
+                    .setParameter("email", email).getSingleResult()).longValue();
+        });
+        createdUsers.add(id);
+        return id;
+    }
+
+    private Long insertTeam(String name) {
+        String unique = name + "-" + System.nanoTime();
+        em.createNativeQuery("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
+                        + "created_at, updated_at) VALUES (:name, 'PUBLIC', 1, 0, 0, "
+                        + "CONCAT('t-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                .setParameter("name", unique).executeUpdate();
+        Long id = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
+                .setParameter("name", unique).getSingleResult()).longValue();
+        createdTeams.add(id);
+        return id;
+    }
+
+    private Long insertOrganization(String name) {
+        String unique = name + "-" + System.nanoTime();
+        em.createNativeQuery("INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
+                        + "supporter_enabled, version, slug, created_at, updated_at) "
+                        + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
+                        + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                .setParameter("name", unique).executeUpdate();
+        Long id = ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
+                .setParameter("name", unique).getSingleResult()).longValue();
+        createdOrgs.add(id);
+        return id;
+    }
+}

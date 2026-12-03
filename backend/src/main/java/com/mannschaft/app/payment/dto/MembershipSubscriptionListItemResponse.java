@@ -89,6 +89,12 @@ public class MembershipSubscriptionListItemResponse {
     /** 期末解約予約フラグ（true の場合 UI に「○月○日まで利用可」と解約予告を表示）。 */
     private final Boolean cancelAtPeriodEnd;
 
+    /**
+     * 期末解約の由来（USER / PAYER_WITHDRAWAL / ELIGIBILITY_LOST・予約なしは null）。
+     * ELIGIBILITY_LOST のとき UI は「所属終了により○月○日で終了」と表示し、期末後の再加入へ導く（CMP-261203-1520）。
+     */
+    private final String cancelReason;
+
     /** スキップ中の再開予定日（null=スキップなし）。 */
     private final LocalDate skipUntil;
 
@@ -121,6 +127,7 @@ public class MembershipSubscriptionListItemResponse {
                 .nextBillingDate(nextBillingDate)
                 .validUntil(e.getCurrentPeriodEnd())
                 .cancelAtPeriodEnd(e.getCancelAtPeriodEnd())
+                .cancelReason(e.getCancelReason() != null ? e.getCancelReason().name() : null)
                 .skipUntil(e.getSkipUntil())
                 .build();
     }

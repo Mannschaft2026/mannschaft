@@ -214,6 +214,7 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 **会費・支払い項目（F08.9）への適用（CMP-261202-0850）**: 会費の加入・単発決済・まとめ払いと項目取得（`GET /payment-items/{itemId}`）は、項目のスコープ（TEAM/ORGANIZATION）に所属する**受益者**に限る（fail-closed）。受益者が非所属（他テナント・会員のみ ON の純 SUPPORTER・退会済みを含む）の場合、`PAYMENT_ITEM_NOT_FOUND`（PAYMENT_001・404）で**不在 ID への応答と完全一致**させる（従来の GET は非所属に 403 を返しており、不在 404 との差が項目の存在オラクルだった）。
 
+- **契約の操作（CMP-261203-1520）**: 解約（DELETE）・今月スキップは所属を要件にしない（払い手本人または後見保護者。子の退会後も保護者が解約できる）。**再開（resume）は受益者適格が必要**で、判定順は 404（契約不在）→ 403（所有者でない）→ 404 `PAYMENT_ITEM_NOT_FOUND`（受益者が非適格。不在 ID と status・code・message が完全一致）→ 409 → 409（期末解約の予約中）。受益者が適格を失った契約は期末解約（`cancel_reason=ELIGIBILITY_LOST`）になり、期末前の再加入は 409 `MEMBERSHIP_BILLING_026`。
 - 判定順は「**払い手の権原（`authorizePayment`・403 `MEMBERSHIP_BILLING_001`・項目を参照しない）** → 項目の存在（404）→ 受益者のスコープ所属（404）」。権原を存在確認より先に置くのは、後ろに置くと権原のない者が 404/403 の差（不在=404／実在=403）で項目の存在を探れるため。bulk-checkout は不在・非所属を同一の `ITEM_NOT_FOUND`、権原欠落を全明細 `NOT_AUTHORIZED` とする。所属を権原より先に置くと、任意のユーザー ID を受益者に入れて 403/404 の差から所属者を探れる。権原側へ所属を混ぜない（解約・スキップが同じ権原判定を使うため、子の退会後も保護者が解約できる必要がある）。
 - GET は `requireOrConceal` の `permitted` に「本人が受益者適格、または承認済み保護者の子のいずれかが受益者適格」を渡し、`notFoundCode` と `forbiddenCode` の**両方**に `PAYMENT_ITEM_NOT_FOUND` を渡す（所属者の権限不足も 403 にしない）。
 - 判定は**トランザクションの外**（`PaymentItemAccessFacade`・tx なし）で行ってから、課金・起票を行う `@Transactional` サービスへ委譲する。契約は `PaymentItemPurchaseScopeContractIT` と `PaymentItemGetByIdScopeContractIT` が、実在 ID と不在 ID の応答を並べて固定する。詳細は F08.9 `03_security.md` §2.1。

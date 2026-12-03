@@ -206400,6 +206400,9 @@
           "cancelAtPeriodEnd": {
             "type": "boolean"
           },
+          "cancelReason": {
+            "type": "string"
+          },
           "cancelledAt": {
             "type": "string",
             "format": "date-time"
@@ -234332,6 +234335,9 @@
           },
           "cancelAtPeriodEnd": {
             "type": "boolean"
+          },
+          "cancelReason": {
+            "type": "string"
           },
           "currency": {
             "type": "string"

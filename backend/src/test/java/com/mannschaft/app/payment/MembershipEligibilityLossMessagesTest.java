@@ -1,0 +1,92 @@
+package com.mannschaft.app.payment;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Properties;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * CMP-261203-1520 AC10（i18n）: 適格喪失の通知文言と新しいエラーコードの訳が 7 つの messages*.properties
+ * （無印・ja・en・de・es・ko・zh）に揃っていること。ja 以外に日本語を置かない。
+ */
+@DisplayName("適格喪失の通知文言・エラー文言の 7 言語キー（CMP-261203-1520・AC10）")
+class MembershipEligibilityLossMessagesTest {
+
+    private static final List<String> SUFFIXES = List.of("", "_ja", "_en", "_de", "_es", "_ko", "_zh");
+
+    /** 通知（個人向け・管理者向け）。無印・ja を含む 7 ファイルすべてに必要。 */
+    private static final List<String> NOTIFICATION_KEYS = List.of(
+            "notification.membership.eligibility_lost.title",
+            "notification.membership.eligibility_lost.body",
+            "notification.membership.eligibility_lost.admin.title",
+            "notification.membership.eligibility_lost.admin.body");
+
+    /** エラー文言（SUBSCRIPTION_ENDING_AT_PERIOD_END）。ja は enum 文言が正本なので訳 5 言語に必要。 */
+    private static final String ERROR_KEY = "error.membership.billing.026";
+
+    /** 日本語（ひらがな・カタカナ）。中国語の漢字は誤検出するため対象にしない（zh は漢字のみで書かれる）。 */
+    private static final Pattern JAPANESE = Pattern.compile("[\\u3040-\\u30ff]");
+
+    private static Properties load(String suffix) throws IOException {
+        String path = "/messages" + suffix + ".properties";
+        try (InputStream in = MembershipEligibilityLossMessagesTest.class.getResourceAsStream(path)) {
+            assertThat(in).as(path).isNotNull();
+            Properties properties = new Properties();
+            properties.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+            return properties;
+        }
+    }
+
+    @Test
+    @DisplayName("通知キー 4 本が 7 ファイルすべてに存在し、本文は期末日の引数 {0} を持つ")
+    void 通知キーが7ファイルに揃う() throws IOException {
+        for (String suffix : SUFFIXES) {
+            Properties properties = load(suffix);
+            for (String key : NOTIFICATION_KEYS) {
+                assertThat(properties.getProperty(key)).as("messages%s.properties の %s", suffix, key)
+                        .isNotBlank();
+            }
+            assertThat(properties.getProperty("notification.membership.eligibility_lost.body"))
+                    .as("messages%s.properties の個人向け本文は期末日 {0} を含む", suffix).contains("{0}");
+            assertThat(properties.getProperty("notification.membership.eligibility_lost.admin.body"))
+                    .as("messages%s.properties の管理者向け本文は期末日 {0} を含む", suffix).contains("{0}");
+        }
+    }
+
+    @Test
+    @DisplayName("ja 以外の 4 言語（en/de/es/ko/zh）の文言に日本語を置かない。個人向けと管理者向けは別の文面")
+    void 訳に日本語を置かない() throws IOException {
+        for (String suffix : List.of("_en", "_de", "_es", "_ko", "_zh")) {
+            Properties properties = load(suffix);
+            for (String key : NOTIFICATION_KEYS) {
+                assertThat(JAPANESE.matcher(properties.getProperty(key, "")).find())
+                        .as("messages%s.properties の %s に日本語がある", suffix, key).isFalse();
+            }
+            assertThat(properties.getProperty("notification.membership.eligibility_lost.body"))
+                    .isNotEqualTo(properties.getProperty("notification.membership.eligibility_lost.admin.body"));
+        }
+        for (String suffix : List.of("", "_ja")) {
+            Properties properties = load(suffix);
+            assertThat(properties.getProperty("notification.membership.eligibility_lost.body"))
+                    .isNotEqualTo(properties.getProperty("notification.membership.eligibility_lost.admin.body"));
+        }
+    }
+
+    @Test
+    @DisplayName("エラー MEMBERSHIP_BILLING_026 の訳が 5 言語（en/de/es/ko/zh）に存在し、期末日 {0} を持ち日本語を含まない")
+    void エラー文言が5言語に揃う() throws IOException {
+        for (String suffix : List.of("_en", "_de", "_es", "_ko", "_zh")) {
+            String value = load(suffix).getProperty(ERROR_KEY);
+            assertThat(value).as("messages%s.properties の %s", suffix, ERROR_KEY).isNotBlank().contains("{0}");
+            assertThat(JAPANESE.matcher(value).find()).as("%s に日本語", suffix).isFalse();
+        }
+    }
+}
