@@ -40,9 +40,6 @@ public class MembershipPayerWithdrawalNotificationListener {
     /** sourceType（F00 visibility マッパー未登録＝fail-soft で素通り。{@code sourceId} も null）。 */
     private static final String SOURCE_TYPE = "MEMBERSHIP_SUBSCRIPTION";
 
-    /** 遷移先（FE に実在するページ。{@link MembershipNotificationLinks} が唯一の定義）。 */
-    private static final String ACTION_URL = MembershipNotificationLinks.MY_SUBSCRIPTIONS;
-
     private final NotificationDeliveryRunner notificationDeliveryRunner;
     private final UserLocaleCache userLocaleCache;
     private final MessageSource messageSource;
@@ -107,7 +104,8 @@ public class MembershipPayerWithdrawalNotificationListener {
                 null,
                 toNotificationScopeType(event.scopeKind()),
                 event.scopeId(),
-                ACTION_URL,
+                // 受益者（払い手でないことが通常）の遷移先。継続課金一覧は払い手の契約だけなので通知一覧へ（S1）。
+                MembershipNotificationLinks.forContractParty(recipientUserId, event.payerUserId()),
                 event.payerUserId());
     }
 

@@ -149,6 +149,31 @@ class MembershipEligibilityLossMessagesTest {
     }
 
     @Test
+    @DisplayName("N4: es の通知文はアクセント記号を省かない（terminará・finalizará・deberá）")
+    void esのアクセント() throws IOException {
+        Properties es = load("_es");
+        for (String key : NOTIFICATION_KEYS) {
+            String value = es.getProperty(key);
+            assertThat(value).as(key).doesNotContain("terminara").doesNotContain("finalizara")
+                    .doesNotContain("debera");
+        }
+        assertThat(es.getProperty(P + "payer.membership_ended.body")).contains("finalizará");
+        assertThat(es.getProperty(P + "admin.membership_ended.body")).contains("deberá");
+    }
+
+    @Test
+    @DisplayName("N3: MEMBERSHIP_BILLING_026 の文言はスキップにも触れる（7 言語）")
+    void エラー文言はスキップに触れる() throws IOException {
+        assertThat(com.mannschaft.app.payment.MembershipBillingErrorCode.SUBSCRIPTION_ENDING_AT_PERIOD_END
+                .getMessage()).contains("スキップ");
+        assertThat(load("_en").getProperty(ERROR_KEY)).contains("skip");
+        assertThat(load("_de").getProperty(ERROR_KEY)).contains("Aussetzung");
+        assertThat(load("_es").getProperty(ERROR_KEY)).contains("omitir");
+        assertThat(load("_ko").getProperty(ERROR_KEY)).contains("건너뛸");
+        assertThat(load("_zh").getProperty(ERROR_KEY)).contains("跳过");
+    }
+
+    @Test
     @DisplayName("エラー MEMBERSHIP_BILLING_026 の訳が 5 言語（en/de/es/ko/zh）に存在し、期末日 {0} を持ち日本語を含まない")
     void エラー文言が5言語に揃う() throws IOException {
         for (String suffix : List.of("_en", "_de", "_es", "_ko", "_zh")) {

@@ -325,7 +325,7 @@ public enum MembershipBillingErrorCode implements ErrorCode {
      */
     SUBSCRIPTION_ENDING_AT_PERIOD_END(
             "MEMBERSHIP_BILLING_026",
-            "この継続課金は{0}で終了する予定のため、現在は新たに加入・再開できません。終了後にあらためてお申し込みください",
+            "この継続課金は{0}で終了する予定のため、現在は新たに加入・再開・スキップできません。終了後にあらためてお申し込みください",
             Severity.WARN);
 
     private final String code;

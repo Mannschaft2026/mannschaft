@@ -87,10 +87,11 @@ class MembershipEligibilityLossNotificationListenerTest {
                 .willAnswer(inv -> inv.getArgument(2));
         given(notificationDeliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
         // 既定: 存続中のチーム／組織。名前・slug・受益者の表示名を引ける。
-        given(teamService.findTeamSummary(SCOPE_ID)).willReturn(Optional.of(new TeamService.TeamSummary("桜FC", false)));
+        given(teamService.findTeamClosureSummaryIncludingDeleted(SCOPE_ID))
+                .willReturn(Optional.of(new TeamService.TeamClosureSummary("桜FC", false)));
         given(teamService.getSlugsByIds(any())).willReturn(Map.of(SCOPE_ID, "sakura-fc"));
-        given(organizationService.findOrganizationSummary(SCOPE_ID))
-                .willReturn(Optional.of(new OrganizationService.OrganizationSummary("北区協会", false)));
+        given(organizationService.findOrganizationClosureSummaryIncludingDeleted(SCOPE_ID))
+                .willReturn(Optional.of(new OrganizationService.OrganizationClosureSummary("北区協会", false)));
         given(organizationService.getSlugsByIds(any())).willReturn(Map.of(SCOPE_ID, "kita-assoc"));
         given(nameResolverService.resolveUserDisplayNames(any())).willReturn(Map.of(BENEFICIARY, "太郎"));
     }
@@ -149,7 +150,8 @@ class MembershipEligibilityLossNotificationListenerTest {
     @DisplayName("ALC-3: 団体がアーカイブ済みなら scope_ended の文面（団体のアーカイブ・削除に伴い）を引く")
     void アーカイブ済みなら団体終了の文面() {
         givenInfrastructure();
-        given(teamService.findTeamSummary(SCOPE_ID)).willReturn(Optional.of(new TeamService.TeamSummary("桜FC", true)));
+        given(teamService.findTeamClosureSummaryIncludingDeleted(SCOPE_ID))
+                .willReturn(Optional.of(new TeamService.TeamClosureSummary("桜FC", true)));
         given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
 
         listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
@@ -158,16 +160,57 @@ class MembershipEligibilityLossNotificationListenerTest {
             verifyKeyUsed(keyOf(role, "scope_ended", "body"), 1);
             verifyKeyUsed(keyOf(role, "membership_ended", "body"), 0);
         }
+        // D1: アーカイブ済みのチームは管理者でもメンバー管理が 403 になるため、管理者の遷移先は通知一覧（slug は引けても使わない）。
+        assertThat(delivered()).filteredOn(r -> ADMIN_1.equals(r.recipientUserId()))
+                .singleElement().satisfies(r -> assertThat(r.actionUrl()).isEqualTo("/notifications"));
         // 既定本文（訳が無いときの退避）も「所属の終了」と書かない。
         assertThat(delivered()).allSatisfy(r -> assertThat(r.body())
                 .contains("団体のアーカイブ・削除に伴い").doesNotContain("所属の終了"));
     }
 
     @Test
-    @DisplayName("ALC-3: 団体が削除済み（サマリが空）でも scope_ended。名前は既定語、管理者の遷移先は通知一覧へ退避する")
-    void 削除済みなら団体終了の文面で通知一覧へ() {
+    @DisplayName("D1: アーカイブ済みの組織でも、管理者の遷移先は通知一覧（組織のメンバー管理へ導かない）")
+    void アーカイブ済み組織の管理者は通知一覧へ() {
         givenInfrastructure();
-        given(teamService.findTeamSummary(SCOPE_ID)).willReturn(Optional.empty());
+        given(organizationService.findOrganizationClosureSummaryIncludingDeleted(SCOPE_ID))
+                .willReturn(Optional.of(new OrganizationService.OrganizationClosureSummary("北区協会", true)));
+        given(roleService.getAdminUserIdsByOrganizationId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.ORG, PAYER, BENEFICIARY));
+
+        assertThat(delivered()).filteredOn(r -> ADMIN_1.equals(r.recipientUserId()))
+                .singleElement().satisfies(r -> assertThat(r.actionUrl()).isEqualTo("/notifications"));
+    }
+
+    @Test
+    @DisplayName("S2: チーム削除（論理削除）がきっかけでも団体名が出る。scope_ended の文面で、管理者の遷移先は通知一覧へ退避する")
+    void 削除済みでも団体名が出る() {
+        givenInfrastructure();
+        // 論理削除済み: 名前は引け、終了扱い。存続中の slug だけの getSlugsByIds は空。
+        given(teamService.findTeamClosureSummaryIncludingDeleted(SCOPE_ID))
+                .willReturn(Optional.of(new TeamService.TeamClosureSummary("桜FC", true)));
+        given(teamService.getSlugsByIds(any())).willReturn(Map.of());
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
+
+        verifyKeyUsed(keyOf("admin", "scope_ended", "body"), 1);
+        // 団体名は既定語（所属先）に落ちない。
+        verifyKeyUsed("notification.membership.eligibility_lost.scope_unknown", 0);
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(messageSource).getMessage(eq(keyOf("payer", "scope_ended", "body")), args.capture(),
+                anyString(), any(Locale.class));
+        assertThat(args.getValue()).containsExactly("太郎", "桜FC", "2026-12-31");
+        NotificationDeliveryRequest admin = delivered().stream()
+                .filter(r -> ADMIN_1.equals(r.recipientUserId())).findFirst().orElseThrow();
+        assertThat(admin.actionUrl()).isEqualTo("/notifications");
+    }
+
+    @Test
+    @DisplayName("S2: 行そのものが無い（物理削除）ときだけ団体名は既定語。scope_ended")
+    void 行が無ければ既定語() {
+        givenInfrastructure();
+        given(teamService.findTeamClosureSummaryIncludingDeleted(SCOPE_ID)).willReturn(Optional.empty());
         given(teamService.getSlugsByIds(any())).willReturn(Map.of());
         given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
 
@@ -175,9 +218,33 @@ class MembershipEligibilityLossNotificationListenerTest {
 
         verifyKeyUsed(keyOf("admin", "scope_ended", "body"), 1);
         verifyKeyUsed("notification.membership.eligibility_lost.scope_unknown", 3);
-        NotificationDeliveryRequest admin = delivered().stream()
-                .filter(r -> ADMIN_1.equals(r.recipientUserId())).findFirst().orElseThrow();
-        assertThat(admin.actionUrl()).isEqualTo("/notifications");
+    }
+
+    @Test
+    @DisplayName("S1: 払い手でない受益者（保護者払いの子）の遷移先は通知一覧。払い手は継続課金一覧")
+    void 払い手でない受益者は通知一覧へ() {
+        givenInfrastructure();
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of());
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
+
+        List<NotificationDeliveryRequest> requests = delivered();
+        assertThat(requests).filteredOn(r -> BENEFICIARY.equals(r.recipientUserId()))
+                .allSatisfy(r -> assertThat(r.actionUrl()).isEqualTo("/notifications"));
+        assertThat(requests).filteredOn(r -> PAYER.equals(r.recipientUserId()))
+                .allSatisfy(r -> assertThat(r.actionUrl()).isEqualTo("/me/payments/subscriptions"));
+    }
+
+    @Test
+    @DisplayName("S1: 払い手＝受益者（本人払い）なら継続課金一覧")
+    void 本人払いは継続課金一覧() {
+        givenInfrastructure();
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of());
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, BENEFICIARY, BENEFICIARY));
+
+        assertThat(delivered()).singleElement()
+                .satisfies(r -> assertThat(r.actionUrl()).isEqualTo("/me/payments/subscriptions"));
     }
 
     @Test
@@ -209,7 +276,7 @@ class MembershipEligibilityLossNotificationListenerTest {
         listener.onMembershipEligibilityLossNotification(event(ScopeKind.TEAM, PAYER, BENEFICIARY));
 
         List<NotificationDeliveryRequest> requests = delivered();
-        assertThat(requests).filteredOn(r -> !ADMIN_1.equals(r.recipientUserId()))
+        assertThat(requests).filteredOn(r -> PAYER.equals(r.recipientUserId()))
                 .allSatisfy(r -> assertThat(r.actionUrl()).isEqualTo("/me/payments/subscriptions"));
         assertThat(requests).filteredOn(r -> ADMIN_1.equals(r.recipientUserId()))
                 .allSatisfy(r -> assertThat(r.actionUrl()).isEqualTo("/teams/sakura-fc/members"));
@@ -231,7 +298,8 @@ class MembershipEligibilityLossNotificationListenerTest {
     @DisplayName("スコープ・受益者名の解決に失敗しても配送は止めない（既定語・通知一覧で継続）")
     void 名前解決の失敗は配送を止めない() {
         givenInfrastructure();
-        given(teamService.findTeamSummary(SCOPE_ID)).willThrow(new IllegalStateException("team 障害"));
+        given(teamService.findTeamClosureSummaryIncludingDeleted(SCOPE_ID))
+                .willThrow(new IllegalStateException("team 障害"));
         given(nameResolverService.resolveUserDisplayNames(any())).willThrow(new IllegalStateException("name 障害"));
         given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
 

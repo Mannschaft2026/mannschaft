@@ -25,6 +25,9 @@ import java.util.UUID;
  *
  * <p>PCI 禁則（client_secret 等）は含めない（設計書 03 §1）。</p>
  *
+ * <p>期末解約の予約中（{@code cancelAtPeriodEnd=true}）は次回課金が無いため {@code nextBillingDate} は null
+ * （利用できる期限は {@code validUntil}。CMP-261203-1520）。</p>
+ *
  * <p>設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §4.1 / 04_ui_i18n.md §2</p>
  */
 @Getter
