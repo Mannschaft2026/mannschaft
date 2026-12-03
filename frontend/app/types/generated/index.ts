@@ -142138,12 +142138,15 @@ export interface operations {
         parameters: {
             query: {
                 code: string;
+                state?: string;
             };
             header?: never;
             path: {
                 provider: string;
             };
-            cookie?: never;
+            cookie?: {
+                oauth_login_state?: string;
+            };
         };
         requestBody?: never;
         responses: {
