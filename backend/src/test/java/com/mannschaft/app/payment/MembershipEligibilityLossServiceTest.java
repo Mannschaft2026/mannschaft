@@ -188,7 +188,7 @@ class MembershipEligibilityLossServiceTest {
     @DisplayName("S4/SF3: 末尾まで読み切ったらカーソルを先頭へ戻す（null）")
     void 読み切ったらカーソルを先頭へ戻す() {
         var cursor = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.at(
-                UNRESERVED, new UUID(0L, 3L), java.time.LocalDateTime.now(clock));
+                UNRESERVED, new UUID(0L, 3L), Instant.now(clock));
         when(cursorRepository.findByCursorKey(UNRESERVED)).thenReturn(java.util.Optional.of(cursor));
         stubReserved(List.of());
         stubUnreserved(sortedIds(3));
@@ -259,7 +259,7 @@ class MembershipEligibilityLossServiceTest {
     void 打ち切りの翌回は位置から巡回する() {
         List<UUID> reserved = sortedIds(5);
         var cursor = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.at(
-                RESERVED, reserved.get(2), java.time.LocalDateTime.now(clock));
+                RESERVED, reserved.get(2), Instant.now(clock));
         when(cursorRepository.findByCursorKey(RESERVED)).thenReturn(java.util.Optional.of(cursor));
         stubReserved(reserved);
         stubUnreserved(List.of());

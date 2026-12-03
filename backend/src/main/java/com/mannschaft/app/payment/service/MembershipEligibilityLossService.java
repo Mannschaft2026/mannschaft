@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -281,7 +280,7 @@ public class MembershipEligibilityLossService {
 
     private void saveCursor(String key, UUID lastId) {
         try {
-            LocalDateTime now = LocalDateTime.now(wallClock);
+            Instant now = Instant.now(wallClock);
             MembershipEligibilityReconcileCursorEntity cursor = cursorRepository.findByCursorKey(key)
                     .orElseGet(() -> MembershipEligibilityReconcileCursorEntity.at(key, null, now));
             cursor.advanceTo(lastId, now);

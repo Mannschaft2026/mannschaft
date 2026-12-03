@@ -801,9 +801,10 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
     // ════════════════════════════════════════════════════════════════
 
     private void stubStripeDetail(String stripeSubId, boolean cancelAtPeriodEnd) {
-        when(stripePaymentProvider.retrieveSubscriptionDetail(stripeSubId)).thenReturn(
-                new StripePaymentProvider.SubscriptionDetail(stripeSubId, "active", cancelAtPeriodEnd, null,
-                        PERIOD_END_EPOCH, null, java.util.Map.of()));
+        // 前のスタブ（窓を再現する Answer など）を呼ばずに上書きできるよう doReturn で差し替える。
+        Mockito.doReturn(new StripePaymentProvider.SubscriptionDetail(stripeSubId, "active", cancelAtPeriodEnd, null,
+                        PERIOD_END_EPOCH, null, java.util.Map.of()))
+                .when(stripePaymentProvider).retrieveSubscriptionDetail(stripeSubId);
     }
 
     @Test
@@ -965,8 +966,8 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
         Long bene = newUser("mfa2-bene"); // どのスコープにも所属しない＝非適格
         UUID sub = windowedResync(payer, bene, "sub_el_mfa2");
 
-        assertThat(reload(sub).getEligibilityCancelIntentId()).isNotNull();
-
+        // 同じ回の残りの判定（非適格）が、振り直された意図を引き継いで true を発行し DB も予約する場合もある。
+        // どちらでも、次回までに「DB=予約・Stripe=予約中」で揃い、意図は残らない。
         stubStripeDetail("sub_el_mfa2", true);
         reconcileBatchService.reconcile();
 

@@ -8,7 +8,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -39,10 +39,10 @@ public class MembershipEligibilityReconcileCursorEntity extends UuidV7Entity {
     private UUID lastId;
 
     @Column(name = "updated_at", nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     /** 指定の位置を指すカーソル（新規）。{@code now} は呼び出し側が Clock から渡す。 */
-    public static MembershipEligibilityReconcileCursorEntity at(String cursorKey, UUID lastId, LocalDateTime now) {
+    public static MembershipEligibilityReconcileCursorEntity at(String cursorKey, UUID lastId, Instant now) {
         MembershipEligibilityReconcileCursorEntity cursor = new MembershipEligibilityReconcileCursorEntity();
         cursor.cursorKey = cursorKey;
         cursor.advanceTo(lastId, now);
@@ -50,7 +50,7 @@ public class MembershipEligibilityReconcileCursorEntity extends UuidV7Entity {
     }
 
     /** カーソルを進める（{@code null} は先頭へ戻す）。 */
-    public void advanceTo(UUID lastId, LocalDateTime now) {
+    public void advanceTo(UUID lastId, Instant now) {
         this.lastId = lastId;
         this.updatedAt = now;
     }
