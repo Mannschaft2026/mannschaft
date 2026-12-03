@@ -58,6 +58,14 @@ class MembershipNotificationLinksTest {
     }
 
     @Test
+    @DisplayName("S1: 継続課金一覧は払い手の契約だけなので、払い手でない当事者（保護者払いの子）は通知一覧へ")
+    void 契約当事者の遷移先() {
+        assertThat(MembershipNotificationLinks.forContractParty(1L, 1L)).isEqualTo("/me/payments/subscriptions");
+        assertThat(MembershipNotificationLinks.forContractParty(2L, 1L)).isEqualTo("/notifications");
+        assertThat(MembershipNotificationLinks.forContractParty(null, 1L)).isEqualTo("/notifications");
+    }
+
+    @Test
     @DisplayName("管理者の遷移先は slug を埋め、slug が無ければ通知一覧へ退避する")
     void 管理者の遷移先() {
         assertThat(MembershipNotificationLinks.adminMembers(ScopeKind.TEAM, "sakura-fc"))

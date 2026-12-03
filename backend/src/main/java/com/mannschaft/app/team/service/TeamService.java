@@ -350,6 +350,32 @@ public class TeamService {
     }
 
     /**
+     * 論理削除済みを含めて、チーム名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
+     *
+     * <p>会費の通知（CMP-261203-1520）が、チーム削除をきっかけにした通知でも団体名を出すために使う
+     * （{@link #findTeamSummary(Long)} は {@code @SQLRestriction} で削除済みを返さない）。
+     * 通常の存在確認・認可には使わない。行が無ければ空。</p>
+     *
+     * @param teamId チーム ID
+     * @return 名前と終了状態。行が無ければ空
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<TeamClosureSummary> findTeamClosureSummaryIncludingDeleted(Long teamId) {
+        return teamRepository.findByIdIncludingDeleted(teamId)
+                .map(team -> new TeamClosureSummary(
+                        team.getName(), team.getArchivedAt() != null || team.getDeletedAt() != null));
+    }
+
+    /**
+     * チームの名前と終了状態（他ドメイン公開用）。
+     *
+     * @param name   チーム表示名
+     * @param closed アーカイブ済みまたは論理削除済みか
+     */
+    public record TeamClosureSummary(String name, boolean closed) {
+    }
+
+    /**
      * チームの軽量サマリ（他ドメイン公開用）。
      *
      * @param name     チーム表示名

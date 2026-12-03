@@ -30,6 +30,14 @@ public final class MembershipNotificationLinks {
     private MembershipNotificationLinks() {
     }
 
+    /**
+     * 払い手・受益者の遷移先（S1）。自分の継続課金一覧は<b>払い手の契約しか出さない</b>ため、払い手でない受益者
+     * （保護者払いの子）には空の一覧が開いてしまう。払い手には継続課金一覧、そうでなければ通知一覧。
+     */
+    public static String forContractParty(Long recipientUserId, Long payerUserId) {
+        return recipientUserId != null && recipientUserId.equals(payerUserId) ? MY_SUBSCRIPTIONS : NOTIFICATIONS;
+    }
+
     /** 管理者の遷移先。slug が解決できなければ通知一覧。 */
     public static String adminMembers(ScopeKind scopeKind, String slug) {
         if (slug == null || slug.isBlank() || scopeKind == null) {

@@ -166,19 +166,21 @@ public class MembershipEligibilityLossNotificationListener {
             return new ScopeInfo(null, false, null);
         }
         try {
+            // 削除済みも含めて名前と終了状態を引く（論理削除をきっかけにした通知でも団体名を出すため・S2）。
             if (event.scopeKind() == ScopeKind.ORG) {
-                var summary = organizationService.findOrganizationSummary(event.scopeId());
+                var summary = organizationService.findOrganizationClosureSummaryIncludingDeleted(event.scopeId());
+                // URL 用の slug は存続中の組織だけ。削除済みは引けず、管理者は通知一覧へ退避する。
                 String slug = organizationService.getSlugsByIds(List.of(event.scopeId())).get(event.scopeId());
-                return new ScopeInfo(summary.map(OrganizationService.OrganizationSummary::name).orElse(null),
-                        summary.isEmpty() || summary.get().archived(), slug);
+                return new ScopeInfo(summary.map(OrganizationService.OrganizationClosureSummary::name).orElse(null),
+                        summary.isEmpty() || summary.get().closed(), slug);
             }
-            var summary = teamService.findTeamSummary(event.scopeId());
+            var summary = teamService.findTeamClosureSummaryIncludingDeleted(event.scopeId());
             String slug = teamService.getSlugsByIds(List.of(event.scopeId())).get(event.scopeId());
-            return new ScopeInfo(summary.map(TeamService.TeamSummary::name).orElse(null),
-                    summary.isEmpty() || summary.get().archived(), slug);
+            return new ScopeInfo(summary.map(TeamService.TeamClosureSummary::name).orElse(null),
+                    summary.isEmpty() || summary.get().closed(), slug);
         } catch (Exception e) {
-            log.warn("適格喪失の期末解約通知: スコープの情報を引けませんでした（既定語・通知一覧で継続） subscriptionId={}, error={}",
-                    event.subscriptionId(), e.getMessage());
+            log.warn("適格喪失の期末解約通知: スコープの情報を引けませんでした（既定語・通知一覧で継続） subscriptionId={}",
+                    event.subscriptionId(), e);
             return new ScopeInfo(null, false, null);
         }
     }
@@ -192,8 +194,8 @@ public class MembershipEligibilityLossNotificationListener {
             return nameResolverService.resolveUserDisplayNames(List.of(event.beneficiaryUserId()))
                     .get(event.beneficiaryUserId());
         } catch (Exception e) {
-            log.warn("適格喪失の期末解約通知: 受益者の表示名を引けませんでした（既定語で継続） subscriptionId={}, error={}",
-                    event.subscriptionId(), e.getMessage());
+            log.warn("適格喪失の期末解約通知: 受益者の表示名を引けませんでした（既定語で継続） subscriptionId={}",
+                    event.subscriptionId(), e);
             return null;
         }
     }
@@ -216,9 +218,10 @@ public class MembershipEligibilityLossNotificationListener {
                 ? new Object[] {scopeName, periodEndText}
                 : new Object[] {memberName, scopeName, periodEndText};
         String keyPrefix = KEY_BASE + audience.keySegment + "." + (scope.ended() ? "scope_ended" : "membership_ended");
+        // 管理者はメンバー管理。受益者は払い手でなければ継続課金一覧が空になるため通知一覧（S1）。払い手は継続課金一覧。
         String actionUrl = audience == Audience.ADMIN
                 ? MembershipNotificationLinks.adminMembers(event.scopeKind(), scope.slug())
-                : MembershipNotificationLinks.MY_SUBSCRIPTIONS;
+                : MembershipNotificationLinks.forContractParty(recipientUserId, event.payerUserId());
         return new NotificationDeliveryRequest(
                 recipientUserId,
                 NOTIFICATION_TYPE,
