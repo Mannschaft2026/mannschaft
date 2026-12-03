@@ -18,6 +18,8 @@ const KEYS_WITH_DATE = [
   `${S}cancelScheduledEligibilityLost`,
   `${S}cancelScheduledPayerWithdrawal`,
   `${B}errorEndingAtPeriodEnd`,
+  `${B}endingAtPeriodEndBeforeCard`,
+  `${S}cancelScheduledEligibilityListedFor`,
 ] as const
 
 const KEYS_PLAIN = [

@@ -165,6 +165,43 @@ describe('pages/me/payments/subscriptions.vue（適格喪失・resume ゲート�
     expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('Operation failed'))
   })
 
+  it('ELG-010: 期末解約予約中は「次回お支払い日」を出さず、利用期限は出す', async () => {
+    const wrapper = await mountPage([item({ cancelAtPeriodEnd: true, cancelReason: 'ELIGIBILITY_LOST' })])
+    expect(wrapper.text()).not.toContain('Next billing date')
+    expect(wrapper.text()).toContain('Valid until')
+  })
+
+  it('ELG-011: 予約なしなら従来どおり「次回お支払い日」を出す', async () => {
+    const wrapper = await mountPage([item()])
+    expect(wrapper.text()).toContain('Next billing date')
+  })
+
+  it('ELG-012: 予約中はスキップ中の表示を出さず、終了予告だけを出す', async () => {
+    const wrapper = await mountPage([
+      item({ cancelAtPeriodEnd: true, cancelReason: 'ELIGIBILITY_LOST', skipUntil: '2027-01-25' }),
+    ])
+    expect(wrapper.text()).not.toContain('Paused this month')
+    expect(wrapper.find('[data-testid="subscription-ending-eligibility-lost"]').exists()).toBe(true)
+  })
+
+  it('ELG-013: 保護者が見る（受益者≠払い手）ときは受益者名と項目名を所属終了の注記に含める', async () => {
+    const wrapper = await mountPage([
+      item({ cancelAtPeriodEnd: true, cancelReason: 'ELIGIBILITY_LOST', beneficiaryUserId: 99, beneficiaryDisplayName: '花子' }),
+    ])
+    const text = wrapper.find('[data-testid="subscription-ending-eligibility-lost"]').text()
+    expect(text).toContain('花子')
+    expect(text).toContain('年会費')
+  })
+
+  it('ELG-014: 本人（受益者=払い手）の注記は項目名を含み、受益者名は含まない', async () => {
+    const wrapper = await mountPage([
+      item({ cancelAtPeriodEnd: true, cancelReason: 'ELIGIBILITY_LOST', beneficiaryDisplayName: '太郎' }),
+    ])
+    const text = wrapper.find('[data-testid="subscription-ending-eligibility-lost"]').text()
+    expect(text).toContain('年会費')
+    expect(text).not.toContain('太郎')
+  })
+
   it('ELG-009: resume のその他の失敗（500）は actionError', async () => {
     const sub = item({ skipUntil: '2027-01-25' })
     const wrapper = await mountPage([sub])

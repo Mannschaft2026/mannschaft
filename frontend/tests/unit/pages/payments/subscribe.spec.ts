@@ -138,7 +138,7 @@ beforeEach(() => {
   mockCreateSetupIntent.mockReset()
   mockConfirmPaymentMethod.mockReset()
   mockSubscribe.mockReset()
-  mockListMySubscriptions.mockReset()
+  mockListMySubscriptions.mockReset().mockResolvedValue({ data: [] })
   mockListSwitchableChildren.mockReset()
   mockRetrieveSetupIntent.mockReset()
   mockRouterReplace.mockReset().mockResolvedValue(undefined)
@@ -602,6 +602,58 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     expect(errorText(wrapper)).toContain('end of the billing period')
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
     warnSpy.mockRestore()
+  })
+
+  // ── アリシゼーション ALC-5/ALC-7: カード欄の前に期末解約予約を検知・導線 ──
+  it('SUB-024: 受益者を選んで次へ → 同じ項目・受益者の予約中契約があればカード欄の前に案内（SetupIntent を作らない）', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's2', paymentItemId: 7, beneficiaryUserId: 77, cancelAtPeriodEnd: true, validUntil: '2027-06-30' },
+        { id: 's3', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: false, validUntil: '2027-07-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+      ],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    await flush(5)
+
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+  })
+
+  it('SUB-025: 一覧に予約中契約が無ければ従来どおりカード欄へ進む', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's3', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: false, validUntil: '2027-07-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+  })
+
+  it('SUB-026: 一覧の取得に失敗してもカード欄へ進める（BE の 409 が最後の砦）', async () => {
+    mockListMySubscriptions.mockRejectedValue({ statusCode: 500 })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+    warnSpy.mockRestore()
+  })
+
+  it('SUB-027: itemUnavailable（404）でもダッシュボードに加えて契約一覧へのリンクを出す', async () => {
+    mockGetPaymentItemById.mockRejectedValue({ statusCode: 404, status: 404, data: { error: { code: 'PAYMENT_001' } } })
+    const wrapper = await mountWith()
+    await flush(10)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
   })
 
   it('SUB-021: 3DS 復帰時の GET 一時失敗（500）→ 再試行で復帰処理が続行し加入が完了する', async () => {
