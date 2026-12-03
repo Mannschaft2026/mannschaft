@@ -3,11 +3,10 @@ package com.mannschaft.app.shift.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
-import com.mannschaft.app.todo.TodoPriority;
-import com.mannschaft.app.todo.TodoScopeType;
-import com.mannschaft.app.todo.TodoStatus;
-import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.repository.TodoRepository;
+import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService;
+import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService.CreateResult;
+import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService.SlotAssignee;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -17,7 +16,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
@@ -26,18 +24,31 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * {@link ShiftToTaskService} のユニットテスト。F03.5 Phase 4-β。
+ * {@link ShiftToTaskService} のユニットテスト。F03.5 Phase 4-β / CMP-261202-1521。
+ *
+ * <p>CMP-261202-1521 で設計を改めた: シフト側は枠の担当者を値（{@link SlotAssignee}）に組み立てて、ToDo ドメインの
+ * {@link ShiftSlotTodoCreateService} を呼ぶだけにする。ToDo の組み立て・重複判定（事前の存在確認）・TX・衝突耐性は
+ * ToDo 側の責務で、実 MySQL での検証は {@code ShiftPublishTodoCreationContractIT}。
+ * 旧設計の「Repository が DataIntegrityViolation を投げたらスキップ」は Repository が mock のため制約違反に届かない空振りの
+ * テストだったので、「作成 Service が結果を返せば例外にしない」に差し替えた。</p>
  */
 @ExtendWith(MockitoExtension.class)
 class ShiftToTaskServiceTest {
 
     @Mock private ShiftSlotRepository slotRepository;
+    /** シフト側が TodoRepository を直接引かないことの確認用（出陣後は ShiftToTaskService の依存から消える）。 */
     @Mock private TodoRepository todoRepository;
+    @Mock private ShiftSlotTodoCreateService todoCreateService;
     @Spy  private ObjectMapper objectMapper = new ObjectMapper();
 
     @InjectMocks
@@ -48,19 +59,49 @@ class ShiftToTaskServiceTest {
     class CreateTodosForSchedule {
 
         @Test
-        @DisplayName("割り当てユーザーありスロット → Todo が save される")
-        void 割り当てあり_Todo作成される() {
+        @DisplayName("割り当てユーザーありスロット → 枠×担当者の値を作成 Service へ渡す（TodoRepository は触らない）")
+        void 割り当てあり_作成Serviceへ値を渡す() {
             ShiftSlotEntity slot = buildSlot(1L, "[10, 20]");
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
                     .willReturn(List.of(slot));
+            given(todoCreateService.createMissingPersonalTodos(anyList(), eq(999L)))
+                    .willReturn(new CreateResult(2, 0, 0));
 
             shiftToTaskService.createTodosForSchedule(100L, 1L, 999L);
 
-            verify(todoRepository, times(2)).save(any(TodoEntity.class));
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<SlotAssignee>> captor = ArgumentCaptor.forClass(List.class);
+            verify(todoCreateService).createMissingPersonalTodos(captor.capture(), eq(999L));
+            assertThat(captor.getValue()).containsExactly(
+                    new SlotAssignee(1L, 10L, LocalDate.of(2026, 6, 1), LocalTime.of(9, 0), LocalTime.of(18, 0)),
+                    new SlotAssignee(1L, 20L, LocalDate.of(2026, 6, 1), LocalTime.of(9, 0), LocalTime.of(18, 0)));
+            verifyNoInteractions(todoRepository);
         }
 
         @Test
-        @DisplayName("assignedUserIds が空のスロット → Todo が作成されない")
+        @DisplayName("複数スロット → 全スロットの全担当者を 1 回の呼び出しで渡す")
+        void 複数スロット_まとめて渡す() {
+            ShiftSlotEntity slot1 = buildSlot(1L, "[10, 20]");
+            ShiftSlotEntity slot2 = buildSlot(2L, "[10]");
+            given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
+                    .willReturn(List.of(slot1, slot2));
+            given(todoCreateService.createMissingPersonalTodos(anyList(), eq(999L)))
+                    .willReturn(new CreateResult(3, 0, 0));
+
+            shiftToTaskService.createTodosForSchedule(100L, 1L, 999L);
+
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<SlotAssignee>> captor = ArgumentCaptor.forClass(List.class);
+            verify(todoCreateService).createMissingPersonalTodos(captor.capture(), eq(999L));
+            assertThat(captor.getValue()).extracting(SlotAssignee::slotId, SlotAssignee::userId)
+                    .containsExactly(
+                            tuple(1L, 10L),
+                            tuple(1L, 20L),
+                            tuple(2L, 10L));
+        }
+
+        @Test
+        @DisplayName("assignedUserIds が空のスロット → 作成 Service を呼ばない")
         void 割り当てなし_スキップされる() {
             ShiftSlotEntity slot = buildSlot(1L, "[]");
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
@@ -68,58 +109,37 @@ class ShiftToTaskServiceTest {
 
             shiftToTaskService.createTodosForSchedule(100L, 1L, 999L);
 
-            verify(todoRepository, never()).save(any());
+            verify(todoCreateService, never()).createMissingPersonalTodos(any(), any());
         }
 
         @Test
-        @DisplayName("スロットが 0 件 → save が呼ばれない")
-        void スロットなし_saveAll不要() {
+        @DisplayName("スロットが 0 件 → 作成 Service を呼ばない")
+        void スロットなし_呼ばない() {
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
                     .willReturn(List.of());
 
             shiftToTaskService.createTodosForSchedule(100L, 1L, 999L);
 
-            verify(todoRepository, never()).save(any());
+            verify(todoCreateService, never()).createMissingPersonalTodos(any(), any());
         }
 
         @Test
-        @DisplayName("DataIntegrityViolationException → スキップして処理継続")
-        void 重複例外時_スキップ() {
-            ShiftSlotEntity slot = buildSlot(1L, "[10]");
+        @DisplayName("作成 Service が失敗件数つきの結果を返しても例外にしない（1 組の失敗で公開後処理を落とさない）")
+        void 失敗件数が返っても例外にしない() {
+            ShiftSlotEntity slot = buildSlot(1L, "[10, 20]");
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
                     .willReturn(List.of(slot));
-            given(todoRepository.save(any())).willThrow(new DataIntegrityViolationException("duplicate"));
+            given(todoCreateService.createMissingPersonalTodos(anyList(), eq(999L)))
+                    .willReturn(new CreateResult(1, 0, 1));
 
             assertThatCode(() -> shiftToTaskService.createTodosForSchedule(100L, 1L, 999L))
                     .doesNotThrowAnyException();
+
+            verify(todoCreateService).createMissingPersonalTodos(anyList(), eq(999L));
         }
 
         @Test
-        @DisplayName("作成される Todo の title / dueDate / scopeType / linkedShiftSlotId を検証")
-        void Todo内容が正しい() {
-            ShiftSlotEntity slot = buildSlot(1L, "[10]");
-            given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
-                    .willReturn(List.of(slot));
-            ArgumentCaptor<TodoEntity> captor = ArgumentCaptor.forClass(TodoEntity.class);
-            given(todoRepository.save(captor.capture())).willReturn(null);
-
-            shiftToTaskService.createTodosForSchedule(100L, 1L, 999L);
-
-            TodoEntity created = captor.getValue();
-            assertThat(created.getScopeType()).isEqualTo(TodoScopeType.PERSONAL);
-            assertThat(created.getScopeId()).isEqualTo(10L);
-            assertThat(created.getTitle()).contains("シフト勤務:");
-            assertThat(created.getDueDate()).isEqualTo(LocalDate.of(2026, 6, 1));
-            assertThat(created.getDueTime()).isEqualTo(LocalTime.of(9, 0));
-            assertThat(created.getPriority()).isEqualTo(TodoPriority.MEDIUM);
-            assertThat(created.getStatus()).isEqualTo(TodoStatus.OPEN);
-            assertThat(created.getLinkedScheduleId()).isEqualTo(100L);
-            assertThat(created.getLinkedShiftSlotId()).isEqualTo(1L);
-            assertThat(created.getCreatedBy()).isEqualTo(999L);
-        }
-
-        @Test
-        @DisplayName("assignedUserIds が null のスロット → スキップされる")
+        @DisplayName("assignedUserIds が null のスロット → 作成 Service を呼ばない")
         void assignedUserIdsがnull_スキップ() {
             ShiftSlotEntity slot = buildSlot(1L, null);
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(100L))
@@ -127,7 +147,7 @@ class ShiftToTaskServiceTest {
 
             shiftToTaskService.createTodosForSchedule(100L, 1L, 999L);
 
-            verify(todoRepository, never()).save(any());
+            verify(todoCreateService, never()).createMissingPersonalTodos(any(), any());
         }
     }
 
