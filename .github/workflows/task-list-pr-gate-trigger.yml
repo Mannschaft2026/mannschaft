@@ -1,0 +1,30 @@
+# Task-List PR Gate の受付（CMP-261203-1110）
+#
+# GitHub が public リポジトリでの pull_request_target を既定で止める方針に変えたため、PR 側の
+# Task-List PR Gate を2段構成にした。本 workflow はその1段目で、PR のイベントを受けて「合図」を出すだけ。
+# - permissions: {}（トークンに権限を持たせない）。checkout もコード実行もしない。
+# - 本 workflow の完了を、2段目 .github/workflows/task-list-pr-gate.yml が on: workflow_run で受け、
+#   既定ブランチ（main）の検査器で PR を判定し、checks API で PR の head に "Task-List PR Gate" を報告する。
+# - ジョブ名は必須チェック名 "Task-List PR Gate" と重ならない名前にする（同名だと、合図だけの成功が必須チェックを満たしてしまう）。
+# - 2段目の workflows: には本 workflow の name を書いている。name を変えるときは両方を同時に直すこと。
+name: Task-List PR Gate (trigger)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: Task-List PR Gate trigger
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Signal the Task-List PR Gate
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # run はブロック形式にする（引用符なしのスカラーだと「 #」以降が YAML のコメントとして切り捨てられる）。
+        run: |
+          echo "Task-List PR Gate is evaluated by the workflow_run workflow on main for PR #${PR_NUMBER}."

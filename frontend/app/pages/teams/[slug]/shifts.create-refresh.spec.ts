@@ -17,6 +17,7 @@ import type { ShiftScheduleResponse } from '~/types/shift'
  */
 const route = reactive({ params: { slug: 'team-a' }, query: {} as Record<string, unknown> })
 const role = ref('ADMIN')
+const userTimezone = ref('Asia/Tokyo')
 const shellTeam = ref({ numericId: 10 })
 const listSchedules = vi.fn<(teamId: number) => Promise<ShiftScheduleResponse[]>>()
 const createSchedule = vi.fn<(...args: unknown[]) => Promise<ShiftScheduleResponse>>()
@@ -38,11 +39,11 @@ mockNuxtImport('useShiftPermission', () => () => ({
   loadPermissions: vi.fn(async () => ({ ok: true })),
 }))
 mockNuxtImport('useShiftApi', () => () => ({ listSchedules, createSchedule }))
-mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo'), formatDate: (value: string) => value }))
+mockNuxtImport('useDatetime', () => () => ({ userTimezone, formatDate: (value: string) => value }))
 mockNuxtImport('useNotification', () => () => ({ success, error }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, locale: ref('ja') }))
 
 function schedule(id: number, title: string, teamId = 10): ShiftScheduleResponse {
   return {
@@ -110,12 +111,17 @@ function button(wrapper: VueWrapper, label: string) {
   return found
 }
 
-async function openForm(wrapper: VueWrapper) {
+async function openDialog(wrapper: VueWrapper) {
   await button(wrapper, '新規作成').trigger('click')
   await settle()
   const dialog = wrapper.findAllComponents(Dialog).find(candidate => candidate.props('header') === 'シフト表を作成')
   if (!dialog) throw new Error('作成ダイアログがありません')
   expect(dialog.props('visible')).toBe(true)
+  return dialog
+}
+
+async function openForm(wrapper: VueWrapper) {
+  const dialog = await openDialog(wrapper)
   await dialog.findComponent(InputText).setValue('新しいシフト表')
   const dates = dialog.findAllComponents(DatePicker)
   expect(dates).toHaveLength(2)
@@ -130,6 +136,7 @@ beforeEach(() => {
   route.params.slug = 'team-a'
   route.query = {}
   role.value = 'ADMIN'
+  userTimezone.value = 'Asia/Tokyo'
   shellTeam.value = { numericId: 10 }
   listSchedules.mockReset()
   createSchedule.mockReset()
@@ -138,6 +145,65 @@ beforeEach(() => {
   handleApiError.mockReset()
   listSchedules.mockResolvedValue([])
   createSchedule.mockResolvedValue(schedule(2, '新しいシフト表'))
+})
+
+describe('CMP-260910-1557 シフト表作成の手入力', () => {
+  it('プロフィールと端末のタイムゾーンが異なっても、入力した年月日を送る', async () => {
+    userTimezone.value = 'Etc/GMT+12'
+    const dialog = await openForm(await mountPage())
+    const [start, end] = dialog.findAllComponents(DatePicker)
+    await start!.get('input').setValue('2026/09/30')
+    await end!.get('input').setValue('2026/10/02')
+    await button(dialog, '作成').trigger('click')
+    await settle()
+
+    expect(createSchedule).toHaveBeenCalledExactlyOnceWith(10, {
+      title: '新しいシフト表',
+      startDate: '2026-09-30',
+      endDate: '2026-10-02',
+    })
+  })
+
+  it.each([
+    ['2026/09/31', false],
+    ['2026/09/31', true],
+    ['2026/09/', true],
+    ['2026/09/29 extra', true],
+  ])('無効または途中の入力 %s では保存しない（離脱: %s）', async (typed, blur) => {
+    const wrapper = await mountPage()
+    const dialog = await openForm(wrapper)
+    const field = dialog.findAllComponents(DatePicker)[1]!.get('input')
+    await field.trigger('focus')
+    await field.setValue(typed)
+    if (blur) {
+      // Chromium の Tab 離脱では blur が届く前に旧モデルが DOM に戻り得る。
+      field.element.value = '2026/09/03'
+      await field.trigger('blur')
+    }
+    await nextTick()
+    await button(dialog, '作成').trigger('click')
+    await settle()
+
+    expect(createSchedule).not.toHaveBeenCalled()
+    expect(field.element.value).toBe(typed)
+    const alert = field.element.closest('[role="dialog"]')?.querySelector('[role="alert"]')
+    expect(alert?.textContent?.trim()).toBe('shift.index.formDateInvalid')
+    expect(dialog.props('visible')).toBe(true)
+  })
+
+  it('無効な必須日付を残してキャンセルしたとき、再表示で以前の日付を保存しない', async () => {
+    const wrapper = await mountPage()
+    const dialog = await openForm(wrapper)
+    await dialog.findAllComponents(DatePicker)[1]!.get('input').setValue('2026/09/')
+    await button(dialog, 'キャンセル').trigger('click')
+    await settle()
+
+    const reopened = await openDialog(wrapper)
+    const field = reopened.findAllComponents(DatePicker)[1]!.get('input')
+    expect(field.element.value).toBe('')
+    await button(reopened, '作成').trigger('click')
+    expect(createSchedule).not.toHaveBeenCalled()
+  })
 })
 
 describe('CMP-260910-1600 作成後の実一覧更新', () => {

@@ -307,14 +307,16 @@ public class BlogPostService {
      * <p>slug の同時作成競合（事前確認後に別リクエストが同じ slug を確定させた一意制約違反）は、
      * 自動採番なら {@link BlogSlugConflictRetryAspect} がトランザクションの外側から採番し直し、
      * 明示指定なら 409（CMS_005）にする。</p>
+     *
+     * <p>個人スコープの新規投稿だけは、visibility 未指定時に {@link Visibility#PRIVATE} を既定にする。
+     * チーム・組織スコープ、および明示された visibility は従来どおりである。これは作成サービスの既定であり、
+     * 既存行と DB スキーマの既定値は変更しない。</p>
      */
     @Transactional
     @RetryOnAutoSlugConflict
     public BlogPostResponse createPost(Long userId, CreateBlogPostRequest request) {
         PostType postType = request.getPostType() != null
                 ? EnumInputParser.parse(PostType.class, request.getPostType(), "postType") : PostType.BLOG;
-        Visibility visibility = request.getVisibility() != null
-                ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : Visibility.MEMBERS_ONLY;
         PostPriority priority = request.getPriority() != null
                 ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : PostPriority.NORMAL;
 
@@ -324,6 +326,9 @@ public class BlogPostService {
         Long resolvedTeamId = request.getTeamId() != null ? resolveTeamId(request.getTeamId()) : null;
         Long resolvedOrgId = request.getOrganizationId() != null ? resolveOrganizationId(request.getOrganizationId()) : null;
         Long slugUserId = resolvedTeamId == null && resolvedOrgId == null ? userId : null;
+        Visibility visibility = request.getVisibility() != null
+                ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility")
+                : slugUserId != null ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY;
 
         // メンバーシップチェック: チームまたは組織への帰属確認（非メンバーは403）
         if (resolvedTeamId != null) {
@@ -509,6 +514,7 @@ public class BlogPostService {
     /**
      * リビジョンから復元する（{@link BlogPostRevisionService} へ委譲）。
      */
+    @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
         return revisionService.restoreRevision(postId, revisionId, userId);
     }
@@ -516,6 +522,7 @@ public class BlogPostService {
     /**
      * プレビュートークンを発行する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public BlogPostResponse issuePreviewToken(Long id, Long userId) {
         return shareService.issuePreviewToken(id, userId);
     }
@@ -523,6 +530,7 @@ public class BlogPostService {
     /**
      * プレビュートークンを無効化する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public void revokePreviewToken(Long id, Long userId) {
         shareService.revokePreviewToken(id, userId);
     }
@@ -663,6 +671,7 @@ public class BlogPostService {
     /**
      * 個人ブログ記事をチーム/組織に共有する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
         return shareService.sharePost(postId, userId, request);
     }
@@ -670,6 +679,7 @@ public class BlogPostService {
     /**
      * 共有を取り消す（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public void revokeShare(Long postId, Long shareId, Long userId) {
         shareService.revokeShare(postId, shareId, userId);
     }

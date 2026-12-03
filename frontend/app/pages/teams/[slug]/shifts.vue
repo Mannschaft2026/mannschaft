@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { toLocalDateString } from '~/utils/localDate'
 import ShiftScheduleList from '~/components/shift/ShiftScheduleList.vue'
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -68,7 +68,6 @@ async function resolveTeamNumericId() {
 // 管理操作（作成・公開・ポジション管理・ボード等）は、チーム ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
 // SYSTEM_ADMIN は特別扱いしない（BE の ShiftManageAccessGate と同じ）。UI の出し分けは認可の代替ではない。
 const { canManageShift, isScopeAdmin, isMember, isDeputyWithoutManage, loadPermissions } = useShiftPermission(teamSlug, { autoLoad: false })
-const { userTimezone } = useDatetime()
 
 const activeTab = ref(0)
 watch(
@@ -90,9 +89,24 @@ const createForm = ref({
   periodEnd: null as Date | null,
 })
 const creating = ref(false)
+const { invalid: periodStartInvalid, listeners: periodStartListeners, reset: resetPeriodStart } =
+  useDatePickerManualValidation('yy/mm/dd')
+const { invalid: periodEndInvalid, listeners: periodEndListeners, reset: resetPeriodEnd } =
+  useDatePickerManualValidation('yy/mm/dd')
+
+watch(showCreateDialog, (visible) => {
+  if (visible) return
+
+  if (periodStartInvalid.value) createForm.value.periodStart = null
+  if (periodEndInvalid.value) createForm.value.periodEnd = null
+  resetPeriodStart()
+  resetPeriodEnd()
+})
 
 async function createSchedule() {
   if (
+    periodStartInvalid.value ||
+    periodEndInvalid.value ||
     !createForm.value.title.trim() ||
     !createForm.value.periodStart ||
     !createForm.value.periodEnd ||
@@ -103,8 +117,8 @@ async function createSchedule() {
   try {
     await shiftApi.createSchedule(teamNumericId.value, {
       title: createForm.value.title.trim(),
-      startDate: dayjs(createForm.value.periodStart).tz(userTimezone.value).format('YYYY-MM-DD'),
-      endDate: dayjs(createForm.value.periodEnd).tz(userTimezone.value).format('YYYY-MM-DD'),
+      startDate: toLocalDateString(createForm.value.periodStart),
+      endDate: toLocalDateString(createForm.value.periodEnd),
     })
     notification.success('シフト表を作成しました')
     showCreateDialog.value = false
@@ -233,7 +247,12 @@ onMounted(() => {
                   date-format="yy/mm/dd"
                   class="w-full"
                   show-icon
+                  :invalid="periodStartInvalid"
+                  v-on="periodStartListeners"
                 />
+                <small v-if="periodStartInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
+                  t('shift.index.formDateInvalid')
+                }}</small>
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">終了日</label>
@@ -242,7 +261,12 @@ onMounted(() => {
                   date-format="yy/mm/dd"
                   class="w-full"
                   show-icon
+                  :invalid="periodEndInvalid"
+                  v-on="periodEndListeners"
                 />
+                <small v-if="periodEndInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
+                  t('shift.index.formDateInvalid')
+                }}</small>
               </div>
             </div>
           </div>
