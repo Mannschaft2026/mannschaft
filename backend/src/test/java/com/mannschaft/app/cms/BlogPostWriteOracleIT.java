@@ -555,10 +555,10 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
 
     private MvcResult perform(Op op, long postId, Long revisionId, Long viewer) throws Exception {
         MockHttpServletRequestBuilder request = switch (op) {
-            case PUT -> json(put(POSTS + "/{id}", postId), Map.of("title", "乗っ取り題", "body", "乗っ取り本文"));
+            case PUT -> json(put(POSTS + "/{id}", postId), updateBody(postId));
             case DELETE -> delete(POSTS + "/{id}", postId);
             case PUBLISH -> json(patch(POSTS + "/{id}/publish", postId), Map.of("status", "PUBLISHED"));
-            case AUTO_SAVE -> json(patch(POSTS + "/{id}/auto-save", postId), Map.of("body", "乗っ取り自動保存"));
+            case AUTO_SAVE -> json(patch(POSTS + "/{id}/auto-save", postId), autoSaveBody(postId));
             case DUPLICATE -> post(POSTS + "/{id}/duplicate", postId);
             case RESTORE -> post(POSTS + "/{id}/revisions/{revisionId}/restore", postId, revisionId);
             case PREVIEW_TOKEN_ISSUE -> post(POSTS + "/{id}/preview-token", postId);
@@ -569,7 +569,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
 
     private MvcResult performPersonal(PersonalOp op, long postId, Long shareId, Long viewer) throws Exception {
         MockHttpServletRequestBuilder request = switch (op) {
-            case PUT -> json(put(MY_POSTS + "/{id}", postId), Map.of("title", "乗っ取り題", "body", "乗っ取り本文"));
+            case PUT -> json(put(MY_POSTS + "/{id}", postId), updateBody(postId));
             case DELETE -> delete(MY_POSTS + "/{id}", postId);
             case PUBLISH -> json(patch(MY_POSTS + "/{id}/publish", postId), Map.of("status", "PUBLISHED"));
             case SHARE -> json(post(MY_POSTS + "/{id}/share", postId), Map.of("teamId", otherTeamId));
@@ -577,6 +577,29 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             case SELF_REVIEW -> json(patch(MY_POSTS + "/{id}/self-review", postId), Map.of("action", "PUBLISH"));
         };
         return mockMvc.perform(request.with(user(viewer.toString()))).andReturn();
+    }
+
+    /** PUT の本文。version は必須（CMP-261202-1739）なので、記事があれば保存済みの値、無ければ 1 を送る。 */
+    private Map<String, Object> updateBody(long postId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("title", "乗っ取り題");
+        body.put("body", "乗っ取り本文");
+        body.put("version", versionOf(postId));
+        return body;
+    }
+
+    private Map<String, Object> autoSaveBody(long postId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("body", "乗っ取り自動保存");
+        body.put("version", versionOf(postId));
+        return body;
+    }
+
+    private int versionOf(long postId) {
+        em.flush();
+        List<?> rows = em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getResultList();
+        return rows.isEmpty() ? 1 : ((Number) rows.get(0)).intValue();
     }
 
     private MvcResult publicVisible(long postId, Long viewer) throws Exception {

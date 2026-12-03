@@ -47,6 +47,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -397,6 +398,8 @@ public class BlogPostService {
     public BlogPostResponse updatePost(Long id, Long userId, UpdateBlogPostRequest request) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        // 認可の門の後・書込（リビジョン保存・更新・タグ再紐付け）の前に、読み込んだ entity との比較だけで照合する
+        assertVersionMatches(entity, request.getVersion());
 
         Visibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
@@ -426,7 +429,7 @@ public class BlogPostService {
             }
         }
 
-        BlogPostEntity saved = saveAndFlushSlug(entity, false);
+        BlogPostEntity saved = saveAndFlushSlug(entity, false, true);
         log.info("記事更新: postId={}", id);
         mediaAclService.bindBodyMedia(saved, userId);
         return cmsMapper.toBlogPostResponse(saved);
@@ -542,6 +545,7 @@ public class BlogPostService {
     public BlogPostResponse autoSave(Long id, Long userId, AutoSaveRequest request) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        assertVersionMatches(entity, request.getVersion());
 
         if (request.getTitle() != null) {
             entity.update(request.getTitle(), entity.getSlug(),
@@ -556,7 +560,8 @@ public class BlogPostService {
                     calculateReadingTime(request.getBody()));
         }
 
-        BlogPostEntity saved = postRepository.save(entity);
+        // flush して、並行更新による楽観ロック失敗をここで CMS_009 に確定させる（応答の audit.version も更新後の値になる）
+        BlogPostEntity saved = saveAndFlushSlug(entity, false, true);
         log.info("自動保存: postId={}", id);
         mediaAclService.bindBodyMedia(saved, userId);
         return cmsMapper.toBlogPostResponse(saved);
@@ -920,8 +925,30 @@ public class BlogPostService {
      * トランザクションの外側で採番からやり直す。明示指定なら 409（CMS_005）。slug 以外の制約違反はそのまま投げる。</p>
      */
     private BlogPostEntity saveAndFlushSlug(BlogPostEntity entity, boolean autoSlug) {
+        return saveAndFlushSlug(entity, autoSlug, false);
+    }
+
+    /**
+     * 保存済みの version と request の version が一致しなければ 409 CMS_009。
+     * 比較は読み込んだ entity との間だけで行い、追加のクエリは発行しない。
+     */
+    private static void assertVersionMatches(BlogPostEntity entity, Integer requestVersion) {
+        if (!java.util.Objects.equals(entity.getVersion(), requestVersion)) {
+            throw new BusinessException(CmsErrorCode.VERSION_CONFLICT);
+        }
+    }
+
+    /**
+     * @param versionChecked true なら楽観ロック失敗（読み取りから flush までの間の並行更新）を CMS_009 に写像する
+     */
+    private BlogPostEntity saveAndFlushSlug(BlogPostEntity entity, boolean autoSlug, boolean versionChecked) {
         try {
             return postRepository.saveAndFlush(entity);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            if (!versionChecked) {
+                throw e;
+            }
+            throw new BusinessException(CmsErrorCode.VERSION_CONFLICT, e);
         } catch (DataIntegrityViolationException e) {
             if (!BlogSlugAutoConflictException.isSlugUniqueViolation(e)) {
                 throw e;
