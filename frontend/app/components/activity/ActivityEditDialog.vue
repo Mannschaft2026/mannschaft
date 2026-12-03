@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { toTypedSchema } from '~/utils/toTypedSchema'
 import { useForm } from 'vee-validate'
+import ActivityFieldInputs from './ActivityFieldInputs.vue'
 import type { ActivityDetailResponse, ActivityTemplate } from '~/types/activity'
 import {
   activityFieldValues,
@@ -34,6 +35,12 @@ const activityDate = ref<Date | null>(null)
 const endDate = ref<Date | null>(null)
 const startTime = ref<Date | null>(null)
 const endTime = ref<Date | null>(null)
+const dateValidation = useDatePickerManualValidation('yy/mm/dd')
+const endDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const startTimeValidation = useDatePickerManualValidation('yy/mm/dd', { timeOnly: true })
+const endTimeValidation = useDatePickerManualValidation('yy/mm/dd', { timeOnly: true })
+const dateValidations = [dateValidation, endDateValidation, startTimeValidation, endTimeValidation]
+const activityFields = useTemplateRef<InstanceType<typeof ActivityFieldInputs>>('activityFields')
 const templateId = ref<number | null>(null)
 const templates = ref<ActivityTemplate[]>([])
 const visibility = ref<'PUBLIC' | 'MEMBERS_ONLY'>('MEMBERS_ONLY')
@@ -102,6 +109,7 @@ watch(visible, async (open) => {
   members.value = []
   void loadMembers()
   resetForm({ values: { title: record.title, description: record.description ?? '' } })
+  dateValidations.forEach(({ reset }) => reset())
   activityDate.value = new Date(`${record.activityDate}T00:00:00`)
   endDate.value = record.activityEndDate ? new Date(`${record.activityEndDate}T00:00:00`) : null
   startTime.value = timeDate(record.activityTimeStart)
@@ -131,8 +139,19 @@ watch(visible, async (open) => {
     handleApiError(error, '活動テンプレート取得')
   }
 })
-const save = handleSubmit(async (values) => {
-  if (!props.record.canEdit || props.record.metadataOnly || !activityDate.value || saving.value)
+function hasInvalidDateInput() {
+  return dateValidations.some(({ invalid }) => invalid.value) ||
+    activityFields.value?.hasInvalidDateInput()
+}
+
+const saveValidated = handleSubmit(async (values) => {
+  if (
+    !props.record.canEdit ||
+    props.record.metadataOnly ||
+    !activityDate.value ||
+    saving.value ||
+    hasInvalidDateInput()
+  )
     return
   saving.value = true
   try {
@@ -166,6 +185,14 @@ const save = handleSubmit(async (values) => {
     saving.value = false
   }
 })
+
+function save(event: Event) {
+  if (!activityDate.value || hasInvalidDateInput()) {
+    event.preventDefault()
+    return
+  }
+  return saveValidated(event)
+}
 </script>
 
 <template>
@@ -195,7 +222,12 @@ const save = handleSubmit(async (values) => {
           date-format="yy/mm/dd"
           show-icon
           class="w-full"
+          :invalid="dateValidation.invalid.value"
+          v-on="dateValidation.listeners"
         />
+        <small v-if="dateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+          {{ t('common.dateInputInvalid') }}
+        </small>
       </div>
       <div>
         <label for="activity-edit-end-date">{{ t('activity.detail.endDate') }}</label
@@ -207,7 +239,12 @@ const save = handleSubmit(async (values) => {
           show-icon
           class="w-full"
           show-clear
+          :invalid="endDateValidation.invalid.value"
+          v-on="endDateValidation.listeners"
         />
+        <small v-if="endDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+          {{ t('common.dateInputInvalid') }}
+        </small>
       </div>
       <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
         <div>
@@ -219,7 +256,12 @@ const save = handleSubmit(async (values) => {
             time-only
             hour-format="24"
             class="w-full"
+            :invalid="startTimeValidation.invalid.value"
+            v-on="startTimeValidation.listeners"
           />
+          <small v-if="startTimeValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+            {{ t('common.timeInputInvalid') }}
+          </small>
         </div>
         <div>
           <label for="activity-edit-end">{{ t('activity.detail.endTime') }}</label
@@ -230,7 +272,12 @@ const save = handleSubmit(async (values) => {
             time-only
             hour-format="24"
             class="w-full"
+            :invalid="endTimeValidation.invalid.value"
+            v-on="endTimeValidation.listeners"
           />
+          <small v-if="endTimeValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+            {{ t('common.timeInputInvalid') }}
+          </small>
         </div>
       </div>
       <div>
@@ -267,7 +314,7 @@ const save = handleSubmit(async (values) => {
         />
         <p v-if="errors.description" class="text-red-600">{{ errors.description }}</p>
       </div>
-      <ActivityFieldInputs v-model="inputs" :fields="fields" />
+      <ActivityFieldInputs ref="activityFields" v-model="inputs" :fields="fields" />
       <div>
         <label for="activity-edit-participants">{{ t('activity.detail.participants') }}</label>
         <p class="mb-2 text-sm text-surface-500">{{ t('activity.detail.participantsHint') }}</p>

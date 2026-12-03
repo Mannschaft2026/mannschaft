@@ -14,6 +14,11 @@ const RAW = `InvalidDataAccessResourceUsageException: JDBC exception executing S
 
 const listFailedEvents = vi.fn<(...args: unknown[]) => Promise<FailedEventResponse[]>>()
 
+// 入口ガードは別の番人（admin-pages-guard.spec.ts / useShiftBudgetViewGuard.spec.ts）で検査する。ここでは通した状態にする。
+vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
+  const { ref } = await import('vue')
+  return { useShiftBudgetViewGuard: () => ({ ready: ref(true) }) }
+})
 mockNuxtImport('useShiftBudgetApi', () => () => ({
   listFailedEvents,
   retryFailedEvent: vi.fn(),

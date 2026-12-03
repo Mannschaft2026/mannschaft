@@ -57,23 +57,30 @@ function canEdit(keep: ScheduleKeepResponse): boolean {
 // === 作成（タイトル1項目のみ必須・AC-01） ===
 const newTitle = ref('')
 const newMemo = ref('')
-const newCandidateDates = ref<Date[]>([])
+const newCandidateDates = ref<Date[] | null>(null)
+const { invalid: candidateDatesInvalid, listeners: candidateDatesListeners } =
+  useDatePickerManualValidation('yy/mm/dd', { multiple: true })
 const showCreateDetails = ref(false)
 const creating = ref(false)
 
 async function onCreate() {
   const title = newTitle.value.trim()
   if (!title) return
+  if (candidateDatesInvalid.value) {
+    showCreateDetails.value = true
+    return
+  }
+
   creating.value = true
   try {
     await api.createScheduleKeep('team', teamSlug, {
       title,
       memo: newMemo.value.trim() || undefined,
-      candidateDates: newCandidateDates.value.map(toLocalDateString),
+      candidateDates: newCandidateDates.value?.map(toLocalDateString) ?? [],
     })
     newTitle.value = ''
     newMemo.value = ''
-    newCandidateDates.value = []
+    newCandidateDates.value = null
     showCreateDetails.value = false
     if (statusFilter.value === 'KEPT' || statusFilter.value === 'ALL') {
       await fetchKeeps()
@@ -244,7 +251,7 @@ onMounted(async () => {
         >
           {{ showCreateDetails ? t('button.close') : t('scheduleKeep.form.memoLabel') }}
         </button>
-        <div v-if="showCreateDetails" class="flex flex-col gap-2">
+        <div v-show="showCreateDetails" class="flex flex-col gap-2">
           <Textarea
             v-model="newMemo"
             :placeholder="t('scheduleKeep.form.memoLabel')"
@@ -253,15 +260,23 @@ onMounted(async () => {
             data-testid="schedule-keep-memo-input"
           />
           <div>
-            <label class="mb-1 block text-xs text-surface-500">{{ t('scheduleKeep.form.candidateDatesLabel') }}</label>
+            <label for="schedule-keep-candidate-dates" class="mb-1 block text-xs text-surface-500">
+              {{ t('scheduleKeep.form.candidateDatesLabel') }}
+            </label>
             <DatePicker
               v-model="newCandidateDates"
+              input-id="schedule-keep-candidate-dates"
               selection-mode="multiple"
               show-icon
+              :invalid="candidateDatesInvalid"
               class="w-full"
               date-format="yy/mm/dd"
               data-testid="schedule-keep-candidate-dates-input"
+              v-on="candidateDatesListeners"
             />
+            <small v-if="candidateDatesInvalid" class="mt-1 block text-sm text-red-600" role="alert">
+              {{ t('scheduleKeep.form.candidateDatesInvalid') }}
+            </small>
           </div>
         </div>
       </form>

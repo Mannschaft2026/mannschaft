@@ -189,8 +189,14 @@ export function parseInstantStrict(iso: string | null | undefined): Date | null 
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** 日付ピッカー用の暦日をローカル午前0時へ戻す。従来の時刻付きISOはそのまま解釈する。 */
+export function parseDatePickerDate(value: string | null | undefined): Date | null {
+  if (!value) return null
+  return parseInstantStrict(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value)
+}
+
 /** `yyyy-MM-dd` を UTC 暦日の Date にする（TZ 変換を経由しない。表示は必ず timeZone:'UTC' で行う）。空・不正は null。 */
-function ymdToUtcDate(ymd: string | null | undefined): Date | null {
+export function ymdToUtcDate(ymd: string | null | undefined): Date | null {
   if (!ymd) return null
   // 入力全体の完全一致 + 往復確認（Date.UTC は 2月30日 を 3月2日 へ自動補正するため、補正された値は不正として弾く）
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
@@ -201,6 +207,12 @@ function ymdToUtcDate(ymd: string | null | undefined): Date | null {
   const d = new Date(Date.UTC(y, mo - 1, day))
   if (Number.isNaN(d.getTime())) return null
   return d.getUTCFullYear() === y && d.getUTCMonth() === mo - 1 && d.getUTCDate() === day ? d : null
+}
+
+/** LocalDate をロケールの数値日付へ整形する。端末・プロフィールTZには投影しない。 */
+export function formatNumericLocalDate(ymd: string | null | undefined, locale: string): string {
+  const date = ymdToUtcDate(ymd)
+  return date ? formatInstantDate(date, locale, 'UTC') : ''
 }
 
 const CALENDAR_DAY_OPTS: Intl.DateTimeFormatOptions = {
