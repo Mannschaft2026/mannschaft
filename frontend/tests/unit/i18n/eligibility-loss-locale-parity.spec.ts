@@ -18,7 +18,6 @@ const KEYS_WITH_DATE = [
   `${S}cancelScheduledEligibilityLost`,
   `${S}cancelScheduledPayerWithdrawal`,
   `${B}errorEndingAtPeriodEnd`,
-  `${S}cancelScheduledEligibilityLostMember`,
   `${S}cancelScheduledEligibilityLostFor`,
   `${S}cancelScheduledEligibilityLostMember`,
 ] as const

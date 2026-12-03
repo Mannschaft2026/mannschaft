@@ -67,14 +67,28 @@ function statusSeverity(
 function eligibilityLostMessage(sub: MembershipSubscriptionListItem): string {
   const date = formatDate(sub.validUntil) || '-'
   const item = sub.itemName || t('payment.membership.subscription.unnamedItem')
-  if (sub.beneficiaryDisplayName && sub.beneficiaryUserId !== sub.payerUserId) {
-    return t('payment.membership.subscription.cancelScheduledEligibilityLostFor', {
-      name: sub.beneficiaryDisplayName,
-      item,
-      date,
-    })
+  if (sub.beneficiaryUserId !== sub.payerUserId) {
+    // 受益者が払い手と別人（保護者が見る場合）。名前が無ければ汎用の受益者向け文言（自分向けにしない）。
+    if (sub.beneficiaryDisplayName) {
+      return t('payment.membership.subscription.cancelScheduledEligibilityLostFor', {
+        name: sub.beneficiaryDisplayName,
+        item,
+        date,
+      })
+    }
+    return t('payment.membership.subscription.cancelScheduledEligibilityLostMember', { item, date })
   }
   return t('payment.membership.subscription.cancelScheduledEligibilityLost', { item, date })
+}
+
+/** 契約が有効（PENDING/ACTIVE/PAST_DUE。BE の ACTIVE_LIKE と同じ）。 */
+function isActiveLike(sub: MembershipSubscriptionListItem): boolean {
+  return sub.status === 'PENDING' || sub.status === 'ACTIVE' || sub.status === 'PAST_DUE'
+}
+
+/** 期末解約予約中の予告を出すか（終了済み＝CANCELLED/EXPIRED に未来形を出し続けない）。 */
+function isEndingScheduled(sub: MembershipSubscriptionListItem): boolean {
+  return sub.cancelAtPeriodEnd === true && isActiveLike(sub)
 }
 
 /** 課金周期ラベル。 */
@@ -249,7 +263,7 @@ onMounted(() => load())
 
           <!-- 期末解約予約中の案内（○月○日まで利用可）。理由ごとに文言を分ける -->
           <Message
-            v-if="sub.cancelAtPeriodEnd && sub.cancelReason === 'ELIGIBILITY_LOST'"
+            v-if="isEndingScheduled(sub) && sub.cancelReason === 'ELIGIBILITY_LOST'"
             severity="warn"
             :closable="false"
             class="mt-3"
@@ -258,7 +272,7 @@ onMounted(() => load())
             {{ eligibilityLostMessage(sub) }}
           </Message>
           <Message
-            v-else-if="sub.cancelAtPeriodEnd && sub.cancelReason === 'PAYER_WITHDRAWAL'"
+            v-else-if="isEndingScheduled(sub) && sub.cancelReason === 'PAYER_WITHDRAWAL'"
             severity="warn"
             :closable="false"
             class="mt-3"
@@ -267,7 +281,7 @@ onMounted(() => load())
             {{ $t('payment.membership.subscription.cancelScheduledPayerWithdrawal', { date: formatDate(sub.validUntil) || '-' }) }}
           </Message>
           <Message
-            v-else-if="sub.cancelAtPeriodEnd"
+            v-else-if="isEndingScheduled(sub)"
             severity="warn"
             :closable="false"
             class="mt-3"

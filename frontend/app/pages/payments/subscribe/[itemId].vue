@@ -73,6 +73,8 @@ const itemLoading = ref(false)
 const itemBlocked = ref(false)
 /** 停止理由が一時失敗（5xx・通信断）で、再試行すれば進める可能性があるか。 */
 const itemRetryable = ref(false)
+/** 期末解約予約中の契約があるため止めている状態（受益者を選び直せる）。 */
+const endingBlocked = ref(false)
 
 /** ofetch 由来のエラーから HTTP ステータスを取り出す。 */
 function errorStatus(err: unknown): number | undefined {
@@ -172,7 +174,9 @@ async function findEndingContract(): Promise<{ validUntil: string | null } | nul
       (s) =>
         s.paymentItemId === itemId.value
         && s.beneficiaryUserId === beneficiaryUserId.value
-        && s.cancelAtPeriodEnd === true,
+        && s.cancelAtPeriodEnd === true
+        // 期末を過ぎた CANCELLED にも cancelAtPeriodEnd=true が残るため、有効な契約（BE の ACTIVE_LIKE）だけを対象にする。
+        && (s.status === 'PENDING' || s.status === 'ACTIVE' || s.status === 'PAST_DUE'),
     )
     return found ? { validUntil: found.validUntil } : null
   } catch (listErr) {
@@ -191,6 +195,7 @@ function endingMessage(validUntil: string | null | undefined): string {
 
 /** 期末解約予約中のため加入できない状態にし、契約一覧への導線のみ出す。 */
 function blockForEnding(message: string) {
+  endingBlocked.value = true
   clientSecret.value = null
   pageError.value = message
   itemBlocked.value = true
@@ -460,6 +465,15 @@ async function initialize() {
 }
 
 /** 一時失敗（5xx・通信断）後の再試行。項目取得からやり直す（3DS 復帰クエリは未除去のため復帰も続行できる）。 */
+/** 期末解約予約中で止まったとき、受益者の選択に戻る（別の子を選び直せる）。 */
+function reselectBeneficiary() {
+  endingBlocked.value = false
+  itemBlocked.value = false
+  pageError.value = null
+  clientSecret.value = null
+  step.value = 'beneficiary'
+}
+
 async function retryInitialize() {
   itemBlocked.value = false
   itemRetryable.value = false
@@ -513,6 +527,14 @@ onMounted(initialize)
         icon="pi pi-refresh"
         data-testid="subscribe-retry"
         @click="retryInitialize"
+      />
+      <Button
+        v-if="endingBlocked"
+        :label="$t('payment.membership.subscribe.reselectBeneficiary')"
+        icon="pi pi-users"
+        severity="secondary"
+        data-testid="subscribe-reselect"
+        @click="reselectBeneficiary"
       />
       <NuxtLink v-if="!itemRetryable" to="/me/payments/subscriptions" data-testid="subscribe-subscriptions-link">
         <Button
