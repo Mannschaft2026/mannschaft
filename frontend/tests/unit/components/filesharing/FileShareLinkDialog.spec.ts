@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { useNuxtApp } from '#imports'
+import DatePicker from 'primevue/datepicker'
+import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '~/stores/useAuthStore'
 import FileShareLinkDialog from '~/components/filesharing/FileShareLinkDialog.vue'
@@ -79,6 +81,38 @@ beforeEach(async () => {
 })
 
 describe('FileShareLinkDialog.vue', () => {
+  it('手入力の有効期限が途中なら、旧期限で発行しない', async () => {
+    applyDatePickerManualInputFix(DatePicker)
+    mockCreateFileLink.mockResolvedValue({ data: {} })
+    const wrapper = await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    try {
+      const vm = wrapper.vm as unknown as { expiresAt: Date | null; onCreate: () => Promise<void> }
+      const expires = new Date()
+      expires.setDate(expires.getDate() + 4)
+      expires.setHours(17, 30, 0, 0)
+      vm.expiresAt = expires
+      await flushPromises()
+      const date = expires.toLocaleDateString('sv-SE').replaceAll('-', '/')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue(`${date} 17:`)
+      await input.trigger('blur')
+      await vm.onCreate()
+      expect(mockCreateFileLink).not.toHaveBeenCalled()
+      expect(input.element.closest('[role="dialog"]')?.querySelector('[role="alert"]')).not.toBeNull()
+
+      await input.setValue(`${date} 18:45`)
+      await input.trigger('blur')
+      await vm.onCreate()
+      expect(mockCreateFileLink).toHaveBeenCalledTimes(1)
+      expect(mockCreateFileLink.mock.calls[0]?.[1].expiresAt).toContain('T18:45:00')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+
   it('FSL-001: onCreate は expiresAt にユーザーTZ（既定 Asia/Tokyo）のオフセット付き文字列を送る', async () => {
     await withSystemTz('Asia/Tokyo', async () => {
       mockCreateFileLink.mockResolvedValueOnce({ data: {} })

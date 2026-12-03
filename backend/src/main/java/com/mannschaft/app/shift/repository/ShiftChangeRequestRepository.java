@@ -97,4 +97,28 @@ public interface ShiftChangeRequestRepository extends JpaRepository<ShiftChangeR
     List<ShiftChangeRequestEntity> findPendingByTeam(@Param("teamId") Long teamId,
                                                      @Param("status") ChangeRequestStatus status,
                                                      Pageable pageable);
+
+    /**
+     * 指定の枠で、指定の人が出した OPEN の変更依頼を EXPIRED にする（CMP-261125-2115・マスター裁定 M6）。
+     *
+     * <p>既存の重なり割当の一回きり削除で、その人を枠から外したときに使う。本人の操作ではないので
+     * WITHDRAWN にはしない。一括 UPDATE なので通知のイベントは出ない（周知は Runbook で管理者へ行う）。
+     * 版を進め、古い画面からの操作を楽観ロックで弾けるようにする。</p>
+     *
+     * @return EXPIRED にした件数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            UPDATE ShiftChangeRequestEntity cr
+            SET cr.status = com.mannschaft.app.shift.ChangeRequestStatus.EXPIRED,
+                cr.updatedAt = :now,
+                cr.version = cr.version + 1
+            WHERE cr.slotId = :slotId
+              AND cr.requestedBy = :requestedBy
+              AND cr.status = com.mannschaft.app.shift.ChangeRequestStatus.OPEN
+            """)
+    int expireOpenRequestsBySlotAndRequester(
+            @Param("slotId") Long slotId,
+            @Param("requestedBy") Long requestedBy,
+            @Param("now") LocalDateTime now);
 }
