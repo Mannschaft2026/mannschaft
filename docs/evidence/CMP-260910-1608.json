@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1608",
+  "scope": "app",
+  "implementation": {
+    "pr": 5144,
+    "sha": "07a09c1bca8374996a2cdb91404b0ac2ccfb4d3d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "定期・手動バッチの正常終了は batch_job_logs に SUCCESS と処理数を記録し、新たな BATCH_COMPLETED 通知を永続化しない。処理数0も同じ契約に含む。",
+      "tests": [
+        {
+          "name": "BatchNotificationTransactionIT（実MySQL: TXなし、TX commit、処理数0の成功ログと成功通知0件）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/BatchNotificationTransactionIT.java"
+        },
+        {
+          "name": "g3457-admin-batch-real.spec.ts（定期成功と管理画面からの同期実行）",
+          "evidence": "frontend/tests/e2e/real/g3457-admin-batch-real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "バッチ異常時は既存の SYSTEM_ADMIN 向け BATCH_FAILED/HIGH 通知と F12.5 HIGH 起票を維持し、非管理者へは配送しない。",
+      "tests": [
+        {
+          "name": "BatchEventListenerTest（F12.5 HIGH、HIGH通知、受信者分離とTX境界）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/BatchEventListenerTest.java"
+        },
+        {
+          "name": "BatchNotificationTransactionIT（実MySQL: 失敗通知、非管理者非配送、rollback/commit失敗）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/BatchNotificationTransactionIT.java"
+        },
+        {
+          "name": "g3457-admin-batch-real.spec.ts（実ジョブ失敗、FAILED表示、HIGH通知、F12.5）",
+          "evidence": "frontend/tests/e2e/real/g3457-admin-batch-real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "成功通知の元データと読取状態を保持し、専用CLIが BATCH_COMPLETED/BATCH_JOB_LOG/SYSTEM の限定条件だけを全ユーザー対象でチャンク退避する。",
+      "tests": [
+        {
+          "name": "archive-batch-success-notifications.test.cjs（実MySQL: 限定条件、全業務列、既読・未読読取状態）",
+          "evidence": "backend/scripts/archive-batch-success-notifications.test.cjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "空集合・境界・中断・同一ID衝突・再試行でも、対象の欠落・二重退避・目的外通知の変更がない。",
+      "tests": [
+        {
+          "name": "archive-batch-success-notifications.test.cjs（実MySQL: 空窓、UNSIGNED境界、挿入/削除故障、同一ID一致・不一致、再試行）",
+          "evidence": "backend/scripts/archive-batch-success-notifications.test.cjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "dry-run が対象DBと件数を示し、一度の主キー走査・トランザクションを固定上限で制御する。",
+      "tests": [
+        {
+          "name": "archive-batch-success-notifications.test.cjs（実MySQL: dry-run、DB名確認、EXPLAIN、limit上限）",
+          "evidence": "backend/scripts/archive-batch-success-notifications.test.cjs"
+        },
+        {
+          "name": "CMP-260910-1608 規模試験（170万合成行・PRIMARY range・1000行窓）",
+          "evidence": "docs/evidence/CMP-260910-1608-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "管理者は画面から実行結果と業務通知に到達し、退避後の通知一覧と未読数が一致する。一般メンバー・別組織の管理者には管理導線を見せない。",
+      "tests": [
+        {
+          "name": "g3457-admin-batch-real.spec.ts（実ブラウザー: 実行履歴、失敗通知、退避後の未読、権限境界）",
+          "evidence": "frontend/tests/e2e/real/g3457-admin-batch-real.spec.ts"
+        },
+        {
+          "name": "別ログイン探索（管理者・一般メンバー・別組織管理者）",
+          "evidence": "docs/evidence/CMP-260910-1608-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46831914029
+    },
+    {
+      "runId": 46831913668
+    },
+    {
+      "runId": 46831913814
+    },
+    {
+      "runId": 46831916363
+    },
+    {
+      "runId": 46831914266
+    },
+    {
+      "runId": 46831913989
+    },
+    {
+      "runId": 46831913513
+    },
+    {
+      "runId": 46831913788
+    },
+    {
+      "runId": 46831913564
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5144"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1608-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1608-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧実装は成功バッチごとに BATCH_COMPLETED を永続化し、管理者の未読通知へ積み増していた。",
+      "test": "BatchNotificationTransactionIT（旧版19件中5件の期待red、処理数0の追加試験も期待red）",
+      "redEvidence": "backend/src/test/java/com/mannschaft/app/admin/batch/BatchNotificationTransactionIT.java",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/admin/batch/BatchNotificationTransactionIT.java"
+    }
+  ],
+  "comparison": {
+    "previousSource": "5b19f3ad6e2ddd952b67d6d7144e73222781e9b8",
+    "realRunSource": "99086945ace177a74b0c7d5abd2b8e542eb5ea65",
+    "candidateSource": "07a09c1bca8374996a2cdb91404b0ac2ccfb4d3d",
+    "record": "旧版では成功通知が残り、Java試練は19件中5件が期待redだった。処理数0の追加試験も旧版で別途期待redを確認した。候補では実MySQLを含むJava対象34件、ArchUnit 38件、凍結ストア整合2件、退避CLI実MySQL11件、実機5件が全成功した。実機実行元99086945には管理者権限付与後のtoken再取得が既に含まれる。99086945から候補07a09c1bまでの製品側差分はJava Javadocだけで、実機側は N1P1_VALKEY_CONTAINER の明示と入力検査、他は運用文書およびmain由来の依存監査・台帳である。成功通知抑制・退避・画面契約の製品動作は変更していない。"
+  }
+}
