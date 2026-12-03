@@ -62,12 +62,18 @@ const confirmationOptions = computed(() =>
 async function loadPermission() {
   try {
     const res = await committeeApi.getCommittee(committeeId)
-    const role = res.data.myRole
+    const committee = res.data
+    // 縮小表示（委員でない組織メンバー）には myRole も既定値も無い。伝達の操作は出さない
+    if (committee.viewLevel === 'LIMITED') {
+      canDistribute.value = false
+      return
+    }
+    const role = committee.myRole
     canDistribute.value = role != null && DISTRIBUTOR_ROLES.includes(role)
     // 委員会の既定値をプリセット（設計書: 変更が必要な選択のみ触ればよい）
-    form.targetScope = res.data.defaultDistributionScope ?? form.targetScope
-    form.announcementEnabled = res.data.defaultAnnouncementEnabled ?? form.announcementEnabled
-    form.confirmationMode = res.data.defaultConfirmationMode ?? form.confirmationMode
+    form.targetScope = committee.defaultDistributionScope ?? form.targetScope
+    form.announcementEnabled = committee.defaultAnnouncementEnabled ?? form.announcementEnabled
+    form.confirmationMode = committee.defaultConfirmationMode ?? form.confirmationMode
   } catch (err) {
     handleApiError(err, 'getCommittee')
     canDistribute.value = false

@@ -23,7 +23,9 @@
       "content_hidden": "콘텐츠를 숨겼습니다",
       "hide_failed": "숨기기에 실패했습니다",
       "content_restored": "콘텐츠를 복원했습니다",
-      "restore_failed": "복원에 실패했습니다"
+      "restore_failed": "복원에 실패했습니다",
+      "content_unhidden": "콘텐츠 숨김을 해제했습니다",
+      "unhide_failed": "숨김 해제에 실패했습니다"
     },
     "stats": {
       "pending": "미처리",
@@ -55,11 +57,14 @@
       "reported_at": "신고일",
       "description": "상세",
       "hide_content": "콘텐츠 숨기기",
-      "restore_content": "콘텐츠 복원",
+      "restore_content": "해결을 취소하고 복원",
       "internal_notes": "내부 메모",
       "no_notes": "메모가 없습니다",
       "note_placeholder": "메모를 입력하세요...",
-      "add_note": "추가"
+      "add_note": "추가",
+      "unhide_content": "숨김 해제",
+      "notes_load_failed": "내부 메모를 가져오지 못했습니다. 잠시 후 다시 열어 주세요.",
+      "hidden_badge": "숨김 중"
     },
     "resolve": {
       "header": "신고 해결",
