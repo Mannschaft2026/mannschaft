@@ -215,11 +215,12 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非著者の発行は403（トークンは発行されない）")
-        void 非著者の発行は403() throws Exception {
+        @DisplayName("非著者が閲覧できない下書きへの発行は不存在と同一の404 CMS_001（トークンは発行されない・CMP-261125-2033）")
+        void 非著者の発行は404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/blog/posts/{id}/preview-token", draftPostId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
             assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNull();
         }
@@ -252,13 +253,14 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非著者の無効化は403（既存トークンは残る）")
-        void 非著者の無効化は403() throws Exception {
+        @DisplayName("非著者が閲覧できない下書きの無効化は不存在と同一の404 CMS_001（既存トークンは残る・CMP-261125-2033）")
+        void 非著者の無効化は404() throws Exception {
             issueTokenAsAuthor();
 
             setAuth(outsiderId);
             mockMvc.perform(delete("/api/v1/blog/posts/{id}/preview-token", draftPostId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
             assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNotNull();
         }
@@ -411,15 +413,29 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非著者の共有は403（共有行は作られない）")
-        void 非著者の共有は403() throws Exception {
+        @DisplayName("非著者が閲覧できない下書きの共有は不存在と同一の404 CMS_001（共有行は作られない・CMP-261125-2033）")
+        void 非著者の共有は404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", draftPostId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("teamId", 555555L))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
             assertThat(shareRepository.findByBlogPostIdAndTeamId(draftPostId, 555555L)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("非著者が閲覧できる公開記事の共有は403（共有行は作られない）")
+        void 非著者の公開記事共有は403() throws Exception {
+            setAuth(outsiderId);
+            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", publishedPostId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("teamId", 555555L))))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+
+            assertThat(shareRepository.findByBlogPostIdAndTeamId(publishedPostId, 555555L)).isEmpty();
         }
 
         @Test

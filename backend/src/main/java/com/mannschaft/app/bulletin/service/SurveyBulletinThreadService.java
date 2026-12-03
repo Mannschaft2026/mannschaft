@@ -33,6 +33,8 @@ public class SurveyBulletinThreadService {
     private final BulletinThreadService bulletinThreadService;
     /** per-scope 所属認可ガード（掲示板ドメインのスレッド読取と同一・非所属は COMMON_002）。 */
     private final BulletinAccessGuard accessGuard;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
 
     /**
      * アンケートに対応する掲示板スレッドを作成する。
@@ -128,6 +130,10 @@ public class SurveyBulletinThreadService {
      */
     @Transactional(readOnly = true)
     public Optional<ThreadResponse> findThreadResponseBySurveyId(long surveyId, Long currentUserId) {
+        // CMP-261126-2258: 親アンケートが他人の下書きなら、スレッド未存在と同一（empty → 404）。
+        if (surveyDraftGate.isSurveyDraftHidden(surveyId, currentUserId)) {
+            return Optional.empty();
+        }
         return findBySurveyId(surveyId)
                 .map(thread -> {
                     // 軍議④ F00漏洩根治: アンケート専用スレッドも per-scope 所属者のみ閲覧可。

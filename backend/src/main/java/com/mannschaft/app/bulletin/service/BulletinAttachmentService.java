@@ -109,6 +109,8 @@ public class BulletinAttachmentService {
 
     private final BulletinAttachmentRepository attachmentRepository;
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinReplyRepository replyRepository;
     private final BulletinMapper bulletinMapper;
     private final BulletinAccessGuard accessGuard;
@@ -417,9 +419,12 @@ public class BulletinAttachmentService {
     }
 
     private BulletinThreadEntity findThreadOrThrow(Long threadId, ErrorCode notFound) {
-        return threadRepository.findById(threadId)
+        BulletinThreadEntity thread = threadRepository.findById(threadId)
                 .filter(t -> t.getDeletedAt() == null)
                 .orElseThrow(() -> new BusinessException(notFound));
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
+        surveyDraftGate.requireVisible(thread, notFound);
+        return thread;
     }
 
     // ─────────────────────────────────────────────

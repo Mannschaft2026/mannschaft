@@ -45,6 +45,9 @@ class BulletinReadStatusServiceTest {
     private BulletinThreadRepository threadRepository;
 
     @Mock
+    private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
+
+    @Mock
     private BulletinThreadService threadService;
 
     @Mock
@@ -319,14 +322,14 @@ class BulletinReadStatusServiceTest {
             assertThatThrownBy(() -> bulletinReadStatusService.markAllAsReadGlobal(SCOPE_TYPE, SCOPE_ID, null, USER_ID))
                     .isInstanceOf(BusinessException.class);
 
-            verify(threadRepository, never()).findIdsByScopeTypeAndScopeId(any(), any());
+            verify(threadRepository, never()).findVisibleIdsByScopeTypeAndScopeIdIn(any(), any(), any(), any());
             verify(readStatusRepository, never()).save(any());
         }
 
         @Test
         @DisplayName("閲覧できるスコープは未読だった件数を返す")
         void 閲覧可スコープは件数を返す() {
-            given(threadRepository.findIdsByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(List.of(1L, 2L));
+            given(threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), any(), any(), any())).willReturn(List.of(1L, 2L));
             given(readStatusRepository.findReadThreadIds(List.of(1L, 2L), USER_ID)).willReturn(List.of(1L));
 
             int marked = bulletinReadStatusService.markAllAsReadGlobal(SCOPE_TYPE, SCOPE_ID, null, USER_ID);

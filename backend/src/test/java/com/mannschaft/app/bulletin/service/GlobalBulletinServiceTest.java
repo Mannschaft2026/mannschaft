@@ -104,6 +104,9 @@ class GlobalBulletinServiceTest {
         private BulletinCategoryRepository categoryRepository;
         @Mock
         private BulletinThreadRepository threadRepository;
+
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock
         private BulletinMapper bulletinMapper;
         @Mock
@@ -236,6 +239,9 @@ class GlobalBulletinServiceTest {
         private BulletinReplyRepository replyRepository;
         @Mock
         private BulletinThreadRepository threadRepository;
+
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock
         private BulletinThreadService threadService;
         @Mock
@@ -396,6 +402,9 @@ class GlobalBulletinServiceTest {
         private BulletinReadStatusRepository readStatusRepository;
         @Mock
         private BulletinThreadRepository threadRepository;
+
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock
         private BulletinThreadService threadService;
         @Mock

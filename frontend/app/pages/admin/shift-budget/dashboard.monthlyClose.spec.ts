@@ -29,6 +29,11 @@ vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
 }))
 mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: '10' } }))
 mockNuxtImport('useNotification', () => () => notify)
+// 入口ガードは別の番人（admin-pages-guard.spec.ts / useShiftBudgetViewGuard.spec.ts）で検査する。ここでは通した状態にする。
+vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
+  const { ref } = await import('vue')
+  return { useShiftBudgetViewGuard: () => ({ ready: ref(true) }) }
+})
 mockNuxtImport('useShiftBudgetApi', () => () => api)
 // ユーザー TZ が JST 以外でも既定月・判定は JST 基準であることを確認するため、あえて UTC にする
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('UTC') }))

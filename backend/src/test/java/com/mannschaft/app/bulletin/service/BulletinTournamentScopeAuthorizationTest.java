@@ -82,6 +82,7 @@ class BulletinTournamentScopeAuthorizationTest {
 
         @Mock private BulletinReplyRepository replyRepository;
         @Mock private BulletinThreadRepository threadRepository;
+        @Mock private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock private BulletinThreadService threadService;
         @Mock private BulletinMapper bulletinMapper;
         @Mock private BulletinAccessGuard accessGuard;
@@ -167,6 +168,7 @@ class BulletinTournamentScopeAuthorizationTest {
 
         @Mock private BulletinReactionRepository reactionRepository;
         @Mock private BulletinThreadRepository threadRepository;
+        @Mock private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock private BulletinReplyRepository replyRepository;
         @Mock private BulletinMapper bulletinMapper;
         @Mock private BulletinAccessGuard accessGuard;

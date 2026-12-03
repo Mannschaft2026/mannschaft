@@ -4,6 +4,7 @@
  * 導線（メニュー・ダッシュボード）は PR-4 まで出さない。URL 直打ちでのみ到達する。
  */
 import type { ActivityFieldValue } from '~/utils/activityFields'
+import ActivityFieldInputs from '~/components/activity/ActivityFieldInputs.vue'
 import { toYmd } from '~/utils/activityFields'
 import { extractApiFieldErrors } from '~/utils/apiFieldErrors'
 import {
@@ -97,6 +98,7 @@ async function loadPresets() {
 const editing = ref<EffortRecordResponse | null>(null)
 const recordedOn = ref<Date>(new Date())
 const inputs = ref<Record<string, ActivityFieldValue>>({})
+const activityFields = useTemplateRef<InstanceType<typeof ActivityFieldInputs>>('activityFields')
 const privateNote = ref('')
 const saving = ref(false)
 const formError = ref('')
@@ -213,7 +215,7 @@ function adopt(record: EffortRecordResponse) {
 async function save() {
   clearNotices()
   const def = activeDefinition.value
-  if (!validate() || !def?.definitionUuid) return
+  if (activityFields.value?.hasInvalidDateInput() || !validate() || !def?.definitionUuid) return
   saving.value = true
   try {
     const body = currentBody()
@@ -463,7 +465,7 @@ onMounted(async () => {
             />
           </div>
 
-          <ActivityFieldInputs v-model="inputs" :fields="formFields" />
+          <ActivityFieldInputs ref="activityFields" v-model="inputs" :fields="formFields" />
 
           <div>
             <label for="effort-private-note" class="mb-1 inline-flex min-h-11 items-center text-sm font-medium">{{ t('effort.privateNote') }}</label>
