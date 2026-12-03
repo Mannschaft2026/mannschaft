@@ -570,8 +570,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     mockListMySubscriptions.mockResolvedValueOnce({ data: [] })
     mockListMySubscriptions.mockResolvedValue({
       data: [
-        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
-        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
       ],
     })
     const wrapper = await mountWith()
@@ -611,10 +611,10 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
   it('SUB-024: 受益者を選んで次へ → 同じ項目・受益者の予約中契約があればカード欄の前に案内（SetupIntent を作らない）', async () => {
     mockListMySubscriptions.mockResolvedValue({
       data: [
-        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
-        { id: 's2', paymentItemId: 7, beneficiaryUserId: 77, cancelAtPeriodEnd: true, validUntil: '2027-06-30' },
-        { id: 's3', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: false, validUntil: '2027-07-31' },
-        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's2', paymentItemId: 7, beneficiaryUserId: 77, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-06-30' },
+        { id: 's3', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: false, validUntil: '2027-07-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
       ],
     })
     const wrapper = await mountWith()
@@ -629,9 +629,47 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
   })
 
+  it('SUB-028: 期末を過ぎて CANCELLED になった契約（cancelAtPeriodEnd=true が残る）は予約中と見なさず加入へ進める', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's9', paymentItemId: 7, beneficiaryUserId: 42, status: 'CANCELLED', cancelAtPeriodEnd: true, validUntil: '2026-10-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+  })
+
+  it.each(['PENDING', 'PAST_DUE'])('SUB-028b: status=%s の予約中契約も予約中と見なして止める', async (status) => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's8', paymentItemId: 7, beneficiaryUserId: 42, status, cancelAtPeriodEnd: true, validUntil: '2026-12-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(true)
+  })
+
+  it('SUB-029: 予約中で止められても受益者の選択に戻れる（別の受益者を選び直せる）', async () => {
+    mockListMySubscriptions.mockResolvedValueOnce({
+      data: [{ id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    const reselect = wrapper.find('[data-testid="subscribe-reselect"]')
+    expect(reselect.exists()).toBe(true)
+    await reselect.trigger('click')
+    await flush(5)
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(true)
+  })
+
   it('SUB-025: 一覧に予約中契約が無ければ従来どおりカード欄へ進む', async () => {
     mockListMySubscriptions.mockResolvedValue({
-      data: [{ id: 's3', paymentItemId: 7, beneficiaryUserId: 42, cancelAtPeriodEnd: false, validUntil: '2027-07-31' }],
+      data: [{ id: 's3', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: false, validUntil: '2027-07-31' }],
     })
     const wrapper = await mountWith()
     await flush()

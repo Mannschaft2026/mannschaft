@@ -18,13 +18,16 @@ const KEYS_WITH_DATE = [
   `${S}cancelScheduledEligibilityLost`,
   `${S}cancelScheduledPayerWithdrawal`,
   `${B}errorEndingAtPeriodEnd`,
+  `${S}cancelScheduledEligibilityLostMember`,
   `${S}cancelScheduledEligibilityLostFor`,
+  `${S}cancelScheduledEligibilityLostMember`,
 ] as const
 
 /** 注記に項目名 {item} を含むキー（アリシゼーション ALC-3）。 */
 const KEYS_WITH_ITEM = [
   `${S}cancelScheduledEligibilityLost`,
   `${S}cancelScheduledEligibilityLostFor`,
+  `${S}cancelScheduledEligibilityLostMember`,
 ] as const
 
 const KEYS_PLAIN = [
@@ -33,6 +36,7 @@ const KEYS_PLAIN = [
   `${S}resumeEnding`,
   `${B}errorEndingAtPeriodEndNoDate`,
   `${B}toSubscriptionsList`,
+  `${B}reselectBeneficiary`,
 ] as const
 
 const NEW_KEYS = [...KEYS_WITH_DATE, ...KEYS_PLAIN]

@@ -202,6 +202,26 @@ describe('pages/me/payments/subscriptions.vue（適格喪失・resume ゲート�
     expect(text).not.toContain('太郎')
   })
 
+  it('ELG-015: CANCELLED の契約には期末解約の予告（未来形）を出さない', async () => {
+    const wrapper = await mountPage([
+      item({ status: 'CANCELLED', cancelAtPeriodEnd: true, cancelReason: 'ELIGIBILITY_LOST' }),
+      item({ id: 'sub-2', status: 'CANCELLED', cancelAtPeriodEnd: true, cancelReason: 'USER' }),
+      item({ id: 'sub-3', status: 'EXPIRED', cancelAtPeriodEnd: true, cancelReason: 'PAYER_WITHDRAWAL' }),
+    ])
+    expect(wrapper.find('[data-testid="subscription-ending-eligibility-lost"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscription-ending-user"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscription-ending-payer-withdrawal"]').exists()).toBe(false)
+  })
+
+  it('ELG-016: 受益者名が無く受益者≠払い手のときは、受益者向けの汎用文言（自分向けにしない）', async () => {
+    const wrapper = await mountPage([
+      item({ cancelAtPeriodEnd: true, cancelReason: 'ELIGIBILITY_LOST', beneficiaryUserId: 99, beneficiaryDisplayName: null }),
+    ])
+    const text = wrapper.find('[data-testid="subscription-ending-eligibility-lost"]').text()
+    expect(text).toContain("member's membership has ended")
+    expect(text).not.toContain('Your membership')
+  })
+
   it('ELG-009: resume のその他の失敗（500）は actionError', async () => {
     const sub = item({ skipUntil: '2027-01-25' })
     const wrapper = await mountPage([sub])
