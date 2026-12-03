@@ -82,9 +82,15 @@ Authorization: Bearer <BUDGET_ADMIN token>
 
 {
   "organization_id": 42,
-  "year_month": "2026-04"
+  "year_month": "2026-04",
+  "expected_period_start": "2026-04-01",
+  "expected_period_end": "2026-04-30"
 }
 ```
+
+`expected_period_start`／`expected_period_end` は**必須**（CMP-260909-2152 r18）。締める期間の現在の境界を `GET /api/v1/shift-budget/close-periods?from=YYYY-MM&to=YYYY-MM`
+（`X-Organization-Id`）で確認し、その `period_start`／`period_end` をそのまま送る。境界が食い違う（確認後に締め日が変わった）と HTTP 409 `SHIFT_BUDGET_034` で
+何も書き込まずに拒否されるので、期間を取り直して送り直す。手動締めは指定期間より前の未締め期間も古い順に先に締める。
 
 **期待レスポンス**:
 - 成功: `{ "closed_allocations": >0, "processed_organization_ids": [42] }`
@@ -383,6 +389,8 @@ SELECT shift_id, state, attempt_count, last_error, next_attempt_at, claimed_by, 
 原因を除去すれば `next_attempt_at` の後の回収で REPLAYED になる。待たずに回収させたいときは、原因を除去したうえで対象行の `next_attempt_at` を NULL に戻す
 （`UPDATE shift_budget_record_deferrals SET next_attempt_at = NULL WHERE id = UUID_TO_BIN('<id>') AND state = 'PENDING'`）。
 
+- 孤児消化の整合バッチ（`shift-budget-consumption-reconcile`）は、締めが PREPARED のまま止まって遅延行（PENDING）が既にある印付きの孤児を候補に選び直さない（r18）。
+  そうした孤児は締めの再開（Commit／Abort）後の再実行か、この回収で処理される。公開中のシフトでは整合バッチは削除された勤務枠の消化だけを取り消す。
 - 公開中のシフトの回収は、整合取消を**機能有効組織の行に限る**（機能 OFF 組織の旧世代 PLANNED と消化額は残る）。
 - 回収で実際に取り消した消化は、通常の取消と同じ監査 `SHIFT_BUDGET_CONSUMPTION_CANCELLED`（`source`=`DEFERRAL_REPLAY`）を組織ごとに残す。監査の投入失敗は組織ごとに隔離して ERROR ログのみとし、他の組織の監査と閾値の再判定は続ける。回収結果（取消は確定済み）は変えない。
 

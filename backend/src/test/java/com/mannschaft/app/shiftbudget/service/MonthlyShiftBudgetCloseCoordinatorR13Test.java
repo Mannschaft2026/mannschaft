@@ -86,7 +86,7 @@ class MonthlyShiftBudgetCloseCoordinatorR13Test {
         for (Long org : List.of(ORG_A, ORG_B)) {
             lenient().when(periodResolver.closingDayFunction(org)).thenReturn(k -> 0);
             lenient().when(periodResolver.resolve(org, OCT)).thenReturn(OCT_PERIOD);
-            lenient().when(periodResolver.ensureFixed(eq(org), eq(OCT), any())).thenReturn(OCT_PERIOD);
+            lenient().when(periodResolver.ensureFixed(eq(org), eq(OCT), any(), any())).thenReturn(OCT_PERIOD);
         }
         lenient().when(allocationRepository.findLiveByOrgStartingOnOrBefore(ORG_A, OCT_PERIOD.end()))
                 .thenReturn(List.of(allocationA));
@@ -121,7 +121,7 @@ class MonthlyShiftBudgetCloseCoordinatorR13Test {
         when(stage.prepare(1L, OCT)).thenReturn(prepared());
         when(stage.commit(any(), any())).thenReturn(false);
 
-        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_A, OCT);
+        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_A, OCT, new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)));
 
         assertThat(result.closedAllocations()).isZero();
         assertThat(result.alreadyClosedAllocations()).isEqualTo(1);
@@ -181,13 +181,13 @@ class MonthlyShiftBudgetCloseCoordinatorR13Test {
         ShiftBudgetAllocationEntity spanning = allocation(3L, ORG_A);
         when(spanning.getPeriodStart()).thenReturn(LocalDate.of(2026, 9, 1));
         when(allocationRepository.findLiveByOrgStartingOnOrBefore(ORG_A, OCT_PERIOD.end())).thenReturn(List.of(spanning));
-        when(periodResolver.ensureFixed(eq(ORG_A), eq(sep), any())).thenReturn(sepPeriod);
+        when(periodResolver.ensureFixed(eq(ORG_A), eq(sep), any(), any())).thenReturn(sepPeriod);
         when(stage.prepare(3L, sep)).thenReturn(prepared());
         when(stage.prepare(3L, OCT)).thenReturn(prepared());
         // 9月は並行実行が先に確定（既締め）、10月はこの実行が確定
         when(stage.commit(any(), any())).thenReturn(false, true);
 
-        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_A, OCT);
+        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_A, OCT, new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)));
 
         assertThat(result.closedAllocations()).isEqualTo(1);
         assertThat(result.alreadyClosedAllocations()).as("指定期間（10月）は既締めでない").isZero();

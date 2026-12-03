@@ -16,6 +16,7 @@ import {
   formatInstantDateTime,
   formatInstantDateTimeSeconds,
   formatInstantTime,
+  formatNumericLocalDateRange,
   parseInstantStrict,
   formatTimeRange as fmtTimeRange,
   toLocalDateString,
@@ -92,6 +93,11 @@ export function useDatetime() {
   /** 暦日の範囲を曜日付きで整形する（同日なら単日）。 */
   function formatCalendarDayRange(startYmd: string | null | undefined, endYmd: string | null | undefined): string {
     return fmtCalendarDayRange(startYmd, endYmd, currentLocale())
+  }
+
+  /** 暦日（'YYYY-MM-DD'）の範囲を年付きの数値日付で整形する（ja は YYYY/MM/DD〜YYYY/MM/DD）。TZ に投影しない。 */
+  function formatLocalDateRange(startYmd: string | null | undefined, endYmd: string | null | undefined): string {
+    return formatNumericLocalDateRange(startYmd, endYmd, currentLocale())
   }
 
   /** 時刻（'HH:mm' / 'H:mm'）を 24 時間表記で整形する。空・不正は ''。 */
@@ -302,6 +308,7 @@ export function useDatetime() {
     formatTime,
     formatCalendarDay,
     formatCalendarDayRange,
+    formatLocalDateRange,
     formatTimeRange,
     formatClockTime,
     fromNow,

@@ -109,6 +109,24 @@ const selectedClosePeriod = computed(() => {
   return closePeriods.value.find(p => p.period_key === selectedPeriodKey.value) ?? null
 })
 
+/**
+ * 選んだ期間より前の終了済みの期間（古い順）。手動締めは、選んだ期間より前に未締めの期間があれば、それも古い順に先に確定する
+ * （CMP-260909-2152 r18 P2-4）。締め済みかどうかは既存 API では分からないので、取得済みの一覧の範囲で候補として列挙する。
+ */
+const catchUpPeriods = computed(() => {
+  const selected = selectedClosePeriod.value
+  if (!selected) return []
+  return closePeriods.value
+    .filter(p => p.period_key < selected.period_key && isEnded(p))
+    .sort((a, b) => a.period_key.localeCompare(b.period_key))
+})
+
+/**
+ * BE が 409 SHIFT_BUDGET_034（確認後に締め期間の境界が変わった）で拒否した期間キー（CMP-260909-2152 r18 P2-2）。
+ * 期間を読み直し、ダイアログ内に理由を出して、新しい境界で改めて確認を求める（自動で再送しない）。
+ */
+const boundaryChangedKey = ref<string | null>(null)
+
 /** BE が 409 SHIFT_BUDGET_032（期間が未終了）で拒否した期間キー。ダイアログ内に理由を出し、同じ期間を再送しない。 */
 const notEndedRejectedKey = ref<string | null>(null)
 
@@ -193,6 +211,7 @@ function resetMonthlyClose() {
   monthlyCloseVisible.value = false
   monthlyCloseForm.value = { periodKey: null }
   notEndedRejectedKey.value = null
+  boundaryChangedKey.value = null
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
   monthlyCloseExecuting.value = false
@@ -201,13 +220,22 @@ function resetMonthlyClose() {
 async function openMonthlyClose() {
   const orgId = organizationId.value
   if (!orgId) return
-  const generation = ++closePeriodsGeneration
-  const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
   monthlyCloseForm.value = { periodKey: null }
   notEndedRejectedKey.value = null
+  boundaryChangedKey.value = null
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
   monthlyCloseVisible.value = true
+  await fetchClosePeriods(orgId, null)
+}
+
+/**
+ * 期間一覧を取得してダイアログへ反映する。keepKey を渡すとその期間キーの選択を保ち（境界の変更後の読み直し）、
+ * 無ければ終了済みの最新期間を既定にする。取得元組織とリクエスト世代が現在と一致する応答だけを反映する。
+ */
+async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>, keepKey: string | null) {
+  const generation = ++closePeriodsGeneration
+  const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
   const today = dayjs().tz(userTimezone.value)
   try {
     const res = await api.listClosePeriods(
@@ -218,9 +246,10 @@ async function openMonthlyClose() {
     if (!isCurrent()) return
     closePeriods.value = [...res.items].sort((a, b) => a.period_key.localeCompare(b.period_key))
     closePeriodsOrganizationId.value = orgId
+    const kept = keepKey === null ? undefined : closePeriods.value.find(p => p.period_key === keepKey)
     // 既定は終了済みの最新期間
     const latestEnded = [...closePeriods.value].reverse().find(isEnded)
-    monthlyCloseForm.value = { periodKey: latestEnded?.period_key ?? null }
+    monthlyCloseForm.value = { periodKey: kept?.period_key ?? latestEnded?.period_key ?? null }
   }
   catch {
     if (!isCurrent()) return
@@ -245,9 +274,13 @@ async function executeMonthlyClose() {
   const isCurrentScope = () => generation === scopeGeneration && orgId === organizationId.value
   monthlyCloseExecuting.value = true
   try {
+    // 確認ダイアログが表示している境界を送る。BE は締め日変更と直列化する期間の確定でこれと照合し、
+    // 食い違えば何も書き込まずに 409 SHIFT_BUDGET_034 を返す（CMP-260909-2152 r18 P2-2）
     const request: MonthlyCloseRequest = {
       organization_id: Number(orgId),
       year_month: yearMonth,
+      expected_period_start: period.period_start,
+      expected_period_end: period.period_end,
     }
     const res = await api.executeMonthlyClose(request)
     // 締めの結果は送信時の組織について知らせる（組織を切り替えていても結果は通知する）。
@@ -281,11 +314,21 @@ async function executeMonthlyClose() {
       )
     }
     if (!isCurrentScope()) return
+    boundaryChangedKey.value = null
     monthlyCloseVisible.value = false
     await load()
   }
   catch (error) {
-    if (parseApiError(error).code === 'SHIFT_BUDGET_032') {
+    const code = parseApiError(error).code
+    if (code === 'SHIFT_BUDGET_034') {
+      // 確認後に締め期間の境界が変わった（何も締めていない）。期間を読み直し、新しい境界でもう一度確認してもらう
+      notification.warn(t('shiftBudget.monthlyClose.boundaryChanged'))
+      if (isCurrentScope()) {
+        boundaryChangedKey.value = yearMonth
+        await fetchClosePeriods(orgId, yearMonth)
+      }
+    }
+    else if (code === 'SHIFT_BUDGET_032') {
       // 期間が未終了（BE の業務日で判定）。ダイアログを閉じずに理由を出し、同じ期間を再送させない
       if (isCurrentScope()) notEndedRejectedKey.value = yearMonth
       notification.error(t('shiftBudget.monthlyClose.notEnded', { period: periodLabel(period) }))
@@ -505,9 +548,34 @@ whenAdminGuardReady(ready, load)
         >
           {{ t('shiftBudget.monthlyClose.notEnded', { period: periodLabel(selectedClosePeriod) }) }}
         </Message>
-        <Message v-else-if="selectedClosePeriod" severity="info" :closable="false" data-testid="monthly-close-confirm">
-          {{ t('shiftBudget.monthlyClose.confirm', { period: periodLabel(selectedClosePeriod) }) }}
-        </Message>
+        <template v-else-if="selectedClosePeriod">
+          <Message
+            v-if="boundaryChangedKey === selectedClosePeriod.period_key"
+            severity="warn"
+            :closable="false"
+            data-testid="monthly-close-boundary-changed"
+          >
+            {{ t('shiftBudget.monthlyClose.boundaryChanged') }}
+          </Message>
+          <Message severity="info" :closable="false" data-testid="monthly-close-confirm">
+            {{ t('shiftBudget.monthlyClose.confirm', { period: periodLabel(selectedClosePeriod) }) }}
+          </Message>
+          <Message severity="secondary" :closable="false" data-testid="monthly-close-catch-up">
+            <p>{{ t('shiftBudget.monthlyClose.catchUp', { period: periodLabel(selectedClosePeriod) }) }}</p>
+            <template v-if="catchUpPeriods.length > 0">
+              <p class="mt-2">{{ t('shiftBudget.monthlyClose.catchUpCandidates', { period: periodLabel(selectedClosePeriod) }) }}</p>
+              <ul class="mt-1 list-disc pl-5">
+                <li
+                  v-for="p in catchUpPeriods"
+                  :key="p.period_key"
+                  data-testid="monthly-close-catch-up-period"
+                >
+                  {{ periodLabel(p) }}
+                </li>
+              </ul>
+            </template>
+          </Message>
+        </template>
         <Message v-else severity="warn" :closable="false">
           {{ t('shiftBudget.closePeriod.empty') }}
         </Message>

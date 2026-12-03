@@ -6,6 +6,7 @@ import com.mannschaft.app.shiftbudget.dto.MonthlyCloseRequest;
 import com.mannschaft.app.shiftbudget.dto.MonthlyCloseResponse;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseCoordinator;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseFacade;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -29,7 +30,9 @@ import java.util.List;
  * </ul>
  *
  * <p>{@code year_month} の形式は不変で、意味は「期間キー（締め日が属する月）」。応答に {@code period_start}・{@code period_end}・
- * {@code closing_day} を追加した。未終了の期間は 409 SHIFT_BUDGET_032（終了日当日以降は可）。</p>
+ * {@code closing_day} を追加した。未終了の期間は 409 SHIFT_BUDGET_032（終了日当日以降は可）。要求の
+ * {@code expected_period_start}／{@code expected_period_end}（確認した境界・必須）が確定する境界と食い違えば 409 SHIFT_BUDGET_034
+ * （書き込み0。r18 P2-2）。</p>
  *
  * <p>cron 自動起動は {@link com.mannschaft.app.shiftbudget.batch.MonthlyShiftBudgetCloseBatchJob}
  * （application.yml の {@code feature.shift-budget.monthly-close-cron-enabled=true} で有効化。既定は無効）。</p>
@@ -52,7 +55,9 @@ public class MonthlyShiftBudgetCloseController {
         // バリデーション通過済 (Pattern で形式チェック済) のため例外発生しない
         YearMonth periodKey = YearMonth.parse(request.yearMonth());
 
-        MonthlyShiftBudgetCloseFacade.CloseOutcome outcome = closeFacade.close(request.organizationId(), periodKey);
+        MonthlyShiftBudgetCloseFacade.CloseOutcome outcome = closeFacade.close(request.organizationId(), periodKey,
+                new ShiftBudgetClosePeriodResolver.ExpectedBoundary(request.expectedPeriodStart(),
+                        request.expectedPeriodEnd()));
         MonthlyShiftBudgetCloseCoordinator.CloseResult result = outcome.result();
 
         return ApiResponse.of(MonthlyCloseResponse.builder()

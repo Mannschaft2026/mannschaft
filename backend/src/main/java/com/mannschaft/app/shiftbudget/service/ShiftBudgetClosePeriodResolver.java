@@ -52,6 +52,33 @@ public class ShiftBudgetClosePeriodResolver {
     public record ResolvedPeriod(YearMonth periodKey, LocalDate start, LocalDate end, int closingDay, boolean fixed) {
     }
 
+    /**
+     * 手動締めで利用者が確認した期間の境界（確認ダイアログが表示した開始日・終了日。CMP-260909-2152 r18 P2-2）。
+     *
+     * @param start 確認した開始日
+     * @param end   確認した終了日
+     */
+    public record ExpectedBoundary(LocalDate start, LocalDate end) {
+
+        public ExpectedBoundary {
+            java.util.Objects.requireNonNull(start, "start");
+            java.util.Objects.requireNonNull(end, "end");
+        }
+
+        /** 解決した期間の境界が確認した境界と一致するか。 */
+        public boolean matches(ResolvedPeriod period) {
+            return start.equals(period.start()) && end.equals(period.end());
+        }
+    }
+
+    /** 確認した境界が null でなく、解決した期間と食い違えば 409 SHIFT_BUDGET_034（書き込みの前に呼ぶ）。 */
+    public static ResolvedPeriod requireBoundary(ResolvedPeriod period, ExpectedBoundary expected) {
+        if (expected != null && !expected.matches(period)) {
+            throw new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_BOUNDARY_CHANGED);
+        }
+        return period;
+    }
+
     /** 組織の締め日履歴から、期間キー M に有効な締め日を返す関数（effective_period_key &lt;= M のうち revision 最大、無ければ0）。 */
     @Transactional(readOnly = true)
     public Function<YearMonth, Integer> closingDayFunction(Long organizationId) {
@@ -115,11 +142,16 @@ public class ShiftBudgetClosePeriodResolver {
      * 呼び出し側の終了判定の後に締め日変更が割り込んで期間が未終了になっていた場合は、この TX をロールバックして
      * 409 SHIFT_BUDGET_032 で中断する（期間行も作らない）。</p>
      *
+     * <p>{@code expected}（手動締めの指定期間 M だけが渡す）があれば、同じロックの下で確定する（または確定済みの）境界と照合し、
+     * 食い違えば TX をロールバックして 409 SHIFT_BUDGET_034 で中断する（期間行も作らない。r18 P2-2）。終了の判定を先に行う。</p>
+     *
      * @param latestEnd 期間の終了日として許す最新日（手動締めは今日、日次バッチは昨日）
-     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）
+     * @param expected  利用者が確認した境界（照合しないときは null）
+     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）、確認した境界と食い違う（SHIFT_BUDGET_034）
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public ResolvedPeriod ensureFixed(Long organizationId, YearMonth periodKey, LocalDate latestEnd) {
+    public ResolvedPeriod ensureFixed(Long organizationId, YearMonth periodKey, LocalDate latestEnd,
+                                      ExpectedBoundary expected) {
         // 先頭行は FOR UPDATE を先に取る（既にあれば INSERT IGNORE の共有ロックを経由しないので、並行する確定同士が
         // 共有ロック→排他ロックの昇格でデッドロックしない）。無ければ作ってからロックし直す
         if (settingRepository.findByOrganizationIdForUpdate(organizationId).isEmpty()) {
@@ -128,9 +160,10 @@ public class ShiftBudgetClosePeriodResolver {
         }
         var existing = periodRepository.findByOrganizationIdAndPeriodKey(organizationId, periodKey.toString());
         if (existing.isPresent()) {
-            return requireEnded(fromRow(existing.get()), latestEnd);
+            return requireBoundary(requireEnded(fromRow(existing.get()), latestEnd), expected);
         }
-        ResolvedPeriod computed = requireEnded(compute(periodKey, closingDayFunction(organizationId)), latestEnd);
+        ResolvedPeriod computed = requireBoundary(
+                requireEnded(compute(periodKey, closingDayFunction(organizationId)), latestEnd), expected);
         ShiftBudgetClosePeriodEntity saved = periodRepository.saveAndFlush(ShiftBudgetClosePeriodEntity.builder()
                 .organizationId(organizationId)
                 .periodKey(periodKey.toString())

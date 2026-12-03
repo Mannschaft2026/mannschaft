@@ -146,7 +146,9 @@ describe('CMP-261021-0657 AC-3 月次締めダイアログ: 未終了の期間',
     await executeButton(wrapper).trigger('click')
     await flushPromises()
     expect(executeMonthlyClose).toHaveBeenCalledTimes(1)
-    expect(executeMonthlyClose).toHaveBeenCalledWith({ organization_id: 10, year_month: '2026-10' })
+    expect(executeMonthlyClose).toHaveBeenCalledWith({
+      organization_id: 10, year_month: '2026-10', expected_period_start: '2026-09-18', expected_period_end: '2026-10-17',
+    })
     expect(notifySuccess).toHaveBeenCalledTimes(1)
   })
 })
@@ -180,7 +182,9 @@ describe('CMP-261021-0657 AC-3 月次締めダイアログ: 期間キーの形�
     expect(wrapper.text()).not.toContain(INVALID_FORMAT)
     await executeButton(wrapper).trigger('click')
     await flushPromises()
-    expect(executeMonthlyClose).toHaveBeenCalledWith({ organization_id: 10, year_month: '2026-10' })
+    expect(executeMonthlyClose).toHaveBeenCalledWith({
+      organization_id: 10, year_month: '2026-10', expected_period_start: '2026-09-18', expected_period_end: '2026-10-17',
+    })
   })
 })
 

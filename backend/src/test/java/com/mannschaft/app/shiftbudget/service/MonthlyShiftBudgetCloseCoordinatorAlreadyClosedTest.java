@@ -83,7 +83,7 @@ class MonthlyShiftBudgetCloseCoordinatorAlreadyClosedTest {
     @Test
     @DisplayName("手動締め: 指定期間が全割当で締め済みなら closed=0・already=割当数（2）・failed=0、Prepare/Post を呼ばない")
     void 手動締めの再実行は締め済みを集計する() {
-        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_ID, OCT);
+        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_ID, OCT, new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)));
 
         assertThat(result.closedAllocations()).isZero();
         assertThat(result.alreadyClosedAllocations()).isEqualTo(2);

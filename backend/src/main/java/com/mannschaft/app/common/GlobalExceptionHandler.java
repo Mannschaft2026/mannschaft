@@ -713,6 +713,7 @@ public class GlobalExceptionHandler {
             // CMP-261021-0657 → CMP-260909-2152: 締め期間が未終了（036 は欠番）
             Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // CLOSE_PERIOD_NOT_ENDED
             Map.entry("SHIFT_BUDGET_033", HttpStatus.CONFLICT),             // ALERT_ALREADY_ACKNOWLEDGED (CMP-260910-1607)
+            Map.entry("SHIFT_BUDGET_034", HttpStatus.CONFLICT),             // CLOSE_PERIOD_BOUNDARY_CHANGED (CMP-260909-2152 r18)
             // CMP-260909-2152: 組織の締め日と締め期間
             Map.entry("SHIFT_BUDGET_037", HttpStatus.BAD_REQUEST),          // CLOSING_DAY_INVALID
             Map.entry("SHIFT_BUDGET_038", HttpStatus.CONFLICT),             // CLOSING_DAY_CHANGE_CONFLICT

@@ -13,7 +13,7 @@ import type { ClosingSettingsResponse } from '~/types/shiftBudget'
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
-const { userTimezone } = useDatetime()
+const { userTimezone, formatLocalDateRange } = useDatetime()
 const scopeStore = useScopeStore()
 const notification = useNotification()
 const api = useShiftBudgetApi()
@@ -80,12 +80,15 @@ function closingDate(monthKey: string, day: number): dayjs.Dayjs {
   return day === END_OF_MONTH ? month.endOf('month') : month.date(day)
 }
 
-/** 期間キー M の期間（M-1 の締め日の翌日〜M の締め日）。 */
+/**
+ * 期間キー M の期間（M-1 の締め日の翌日〜M の締め日）の表示。境界は暦日（yyyy-MM-dd）として求め、表示の整形は
+ * useDatetime()／localDate.ts の共通の整形（UI ロケールの数値日付）に任せる（CMP-260909-2152 r18 P3）。
+ */
 function periodText(monthKey: string, previousDay: number, day: number): string {
   const previousMonth = dayjs(`${monthKey}-01`).subtract(1, 'month').format('YYYY-MM')
   const start = closingDate(previousMonth, previousDay).add(1, 'day')
   const end = closingDate(monthKey, day)
-  return `${start.format('YYYY-MM-DD')} – ${end.format('YYYY-MM-DD')}`
+  return formatLocalDateRange(start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'))
 }
 
 /**

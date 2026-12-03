@@ -28,6 +28,7 @@ import com.mannschaft.app.shiftbudget.listener.ShiftBudgetConsumptionRecordListe
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetBusinessDateProvider;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetCloseStageService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodResolver;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetLockStepHooks;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRecordDeferralService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -131,6 +132,7 @@ abstract class ClosePeriodTestBase extends AbstractMySqlIntegrationTest {
     @Autowired protected ShiftBudgetConsumptionCancelListener cancelListener;
     @Autowired protected MonthlyShiftBudgetCloseCoordinator coordinator;
     @Autowired protected ShiftBudgetRecordDeferralService deferralService;
+    @Autowired protected ShiftBudgetClosePeriodResolver periodResolver;
     @Autowired @Qualifier("event-pool") protected Executor eventPool;
     @MockitoSpyBean protected ShiftBudgetCloseStageService stage;
     @MockitoSpyBean protected ShiftBudgetMonthlyJournalService journal;
@@ -455,11 +457,27 @@ abstract class ClosePeriodTestBase extends AbstractMySqlIntegrationTest {
                 .with(authentication(new UsernamePasswordAuthenticationToken(actorId.toString(), null, List.of())));
     }
 
-    /** 手動締め（期間キー）。 */
+    /**
+     * 手動締め（期間キー）。画面と同じく、送信の直前に見えている期間の境界（確認ダイアログが表示する開始日・終了日）を
+     * {@code expected_period_start}／{@code expected_period_end} で送る（CMP-260909-2152 r18 P2-2）。
+     */
     protected ResultActions close(Long actorId, Long org, String periodKey) throws Exception {
+        ShiftBudgetClosePeriodResolver.ResolvedPeriod shown = periodResolver.resolve(org, YearMonth.parse(periodKey));
+        return closeExpecting(actorId, org, periodKey, shown.start(), shown.end());
+    }
+
+    /** 手動締め（確認済みの境界を明示する。null の項目は送らない）。 */
+    protected ResultActions closeExpecting(Long actorId, Long org, String periodKey, LocalDate expectedStart,
+                                           LocalDate expectedEnd) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("organization_id", org);
         body.put("year_month", periodKey);
+        if (expectedStart != null) {
+            body.put("expected_period_start", expectedStart.toString());
+        }
+        if (expectedEnd != null) {
+            body.put("expected_period_end", expectedEnd.toString());
+        }
         return mvc.perform(as(post("/api/v1/shift-budget/monthly-close"), actorId, org)
                 .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)));
     }

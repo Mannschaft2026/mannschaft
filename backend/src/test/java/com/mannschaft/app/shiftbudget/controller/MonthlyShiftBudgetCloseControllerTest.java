@@ -91,7 +91,8 @@ class MonthlyShiftBudgetCloseControllerTest {
     @Test
     @DisplayName("POST /monthly-close 正常系 → 200 + closed_allocations 1, closed_consumptions 5")
     void close_200() throws Exception {
-        given(closeFacade.close(eq(ORG_ID), eq(YearMonth.of(2026, 6))))
+        given(closeFacade.close(eq(ORG_ID), eq(YearMonth.of(2026, 6)), eq(new ShiftBudgetClosePeriodResolver.ExpectedBoundary(
+                LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30)))))
                 .willReturn(new MonthlyShiftBudgetCloseFacade.CloseOutcome(
                         new MonthlyShiftBudgetCloseCoordinator.CloseResult(1, 0, 0, 5),
                         new ShiftBudgetClosePeriodResolver.ResolvedPeriod(YearMonth.of(2026, 6),
@@ -99,7 +100,9 @@ class MonthlyShiftBudgetCloseControllerTest {
 
         String body = objectMapper.writeValueAsString(java.util.Map.of(
                 "organization_id", ORG_ID,
-                "year_month", "2026-06"));
+                "year_month", "2026-06",
+                "expected_period_start", "2026-06-01",
+                "expected_period_end", "2026-06-30"));
 
         mockMvc.perform(post("/api/v1/shift-budget/monthly-close")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -132,11 +135,13 @@ class MonthlyShiftBudgetCloseControllerTest {
     @DisplayName("権限なし → 403 (BUDGET_ADMIN_REQUIRED)")
     void close_権限なし_403() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED))
-                .given(closeFacade).close(any(), any());
+                .given(closeFacade).close(any(), any(), any());
 
         String body = objectMapper.writeValueAsString(java.util.Map.of(
                 "organization_id", ORG_ID,
-                "year_month", "2026-06"));
+                "year_month", "2026-06",
+                "expected_period_start", "2026-06-01",
+                "expected_period_end", "2026-06-30"));
 
         mockMvc.perform(post("/api/v1/shift-budget/monthly-close")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -148,11 +153,13 @@ class MonthlyShiftBudgetCloseControllerTest {
     @DisplayName("重複実行 → 409 (MONTHLY_ALREADY_CLOSED) — 例外シナリオ")
     void close_重複_409() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.MONTHLY_ALREADY_CLOSED))
-                .given(closeFacade).close(any(), any());
+                .given(closeFacade).close(any(), any(), any());
 
         String body = objectMapper.writeValueAsString(java.util.Map.of(
                 "organization_id", ORG_ID,
-                "year_month", "2026-06"));
+                "year_month", "2026-06",
+                "expected_period_start", "2026-06-01",
+                "expected_period_end", "2026-06-30"));
 
         mockMvc.perform(post("/api/v1/shift-budget/monthly-close")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -164,17 +171,50 @@ class MonthlyShiftBudgetCloseControllerTest {
     @DisplayName("CMP-261021-0657 未終了の期間 → 409 (CLOSE_PERIOD_NOT_ENDED, SHIFT_BUDGET_032)")
     void close_期間未終了_409() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_NOT_ENDED))
-                .given(closeFacade).close(any(), any());
+                .given(closeFacade).close(any(), any(), any());
 
         String body = objectMapper.writeValueAsString(java.util.Map.of(
                 "organization_id", ORG_ID,
-                "year_month", "2026-11"));
+                "year_month", "2026-11",
+                "expected_period_start", "2026-11-01",
+                "expected_period_end", "2026-11-30"));
 
         mockMvc.perform(post("/api/v1/shift-budget/monthly-close")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_032"));
+    }
+
+    @Test
+    @DisplayName("CMP-260909-2152 r18 P2-2 確認した境界が無い → 400 (Bean Validation)・締めを呼ばない")
+    void close_確認した境界なし_400() throws Exception {
+        String body = "{\"organization_id\":1,\"year_month\":\"2026-06\",\"expected_period_start\":\"2026-06-01\"}";
+
+        mockMvc.perform(post("/api/v1/shift-budget/monthly-close")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(closeFacade);
+    }
+
+    @Test
+    @DisplayName("CMP-260909-2152 r18 P2-2 確認後に境界が変わった → 409 (CLOSE_PERIOD_BOUNDARY_CHANGED, SHIFT_BUDGET_034)")
+    void close_境界変更_409() throws Exception {
+        willThrow(new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_BOUNDARY_CHANGED))
+                .given(closeFacade).close(any(), any(), any());
+
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "organization_id", ORG_ID,
+                "year_month", "2026-06",
+                "expected_period_start", "2026-06-01",
+                "expected_period_end", "2026-06-15"));
+
+        mockMvc.perform(post("/api/v1/shift-budget/monthly-close")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_034"));
     }
 
     @Test

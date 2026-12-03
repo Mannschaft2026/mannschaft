@@ -83,7 +83,7 @@ class MonthlyShiftBudgetCloseCoordinatorAuditTest {
         lenient().when(featureService.isEnabled(ORG_ID)).thenReturn(true);
         lenient().when(periodResolver.closingDayFunction(ORG_ID)).thenReturn(k -> 0);
         lenient().when(periodResolver.resolve(ORG_ID, OCT)).thenReturn(OCT_PERIOD);
-        lenient().when(periodResolver.ensureFixed(eq(ORG_ID), eq(OCT), any())).thenReturn(OCT_PERIOD);
+        lenient().when(periodResolver.ensureFixed(eq(ORG_ID), eq(OCT), any(), any())).thenReturn(OCT_PERIOD);
         lenient().when(allocationRepository.findLiveByOrgStartingOnOrBefore(ORG_ID, OCT_PERIOD.end()))
                 .thenReturn(List.of(allocation));
         lenient().when(eventRepository.findDailyCandidateAllocationIds(TODAY.minusDays(1))).thenReturn(List.of(1L));
@@ -128,7 +128,7 @@ class MonthlyShiftBudgetCloseCoordinatorAuditTest {
     void 手動入口は段取り役で記録しない() {
         stubSuccessfulClose();
 
-        coordinator.close(ORG_ID, OCT);
+        coordinator.close(ORG_ID, OCT, new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)));
 
         verify(auditLogService, never()).record(anyString(), any(), any(), any(), any(), any(), any(), any(), any());
     }

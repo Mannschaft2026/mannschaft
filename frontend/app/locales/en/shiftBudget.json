@@ -133,7 +133,10 @@
       "periodLoadError": "Failed to load closing periods",
       "organizationMismatch": "The organization was switched, so the close was not executed. Please review the period for the current organization",
       "notEnded": "The closing period {period} has not ended yet, so it cannot be closed. It can be closed on or after its end date.",
-      "invalidFormat": "Specify the period in YYYY-MM format (e.g. 2026-10)"
+      "invalidFormat": "Specify the period in YYYY-MM format (e.g. 2026-10)",
+      "boundaryChanged": "The closing period changed after you confirmed it, so nothing was closed. The latest period is now shown. Please review it and run the close again",
+      "catchUp": "Any earlier periods before {period} that have not been closed will also be finalized first, oldest first (periods already closed are not changed)",
+      "catchUpCandidates": "Ended periods before {period} (within the displayed range; only those not yet closed are included):"
     },
     "nav": {
       "menuLabel": "Shift Budget",

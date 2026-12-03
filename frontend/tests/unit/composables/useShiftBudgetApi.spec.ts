@@ -233,13 +233,17 @@ describe('useShiftBudgetApi', () => {
         },
       })
       const api = useShiftBudgetApi()
-      await api.executeMonthlyClose({ organization_id: 42, year_month: '2026-04' })
+      await api.executeMonthlyClose({
+        organization_id: 42, year_month: '2026-04', expected_period_start: '2026-04-01', expected_period_end: '2026-04-30',
+      })
 
       expect(mockFetch).toHaveBeenCalledWith(
         '/api/v1/shift-budget/monthly-close',
         expect.objectContaining({
           method: 'POST',
-          body: { organization_id: 42, year_month: '2026-04' },
+          body: {
+            organization_id: 42, year_month: '2026-04', expected_period_start: '2026-04-01', expected_period_end: '2026-04-30',
+          },
         }),
       )
       // monthly-close は X-Organization-Id ヘッダを使わないため、headers が無いか {} のいずれか

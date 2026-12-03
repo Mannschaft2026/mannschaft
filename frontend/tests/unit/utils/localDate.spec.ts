@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate } from '~/utils/localDate'
+import { toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange } from '~/utils/localDate'
 
 /**
  * localDate ユニットテスト（BE の LocalDate へ送る yyyy-MM-dd の組み立て）
@@ -149,5 +149,21 @@ describe('formatInstantDateTimeSeconds', () => {
 
   it('不正な Date は空文字', () => {
     expect(formatInstantDateTimeSeconds(new Date('x'), 'ja', 'Asia/Tokyo')).toBe('')
+  })
+})
+
+describe('formatNumericLocalDateRange（暦日の範囲を年付きの数値日付で整形する。CMP-260909-2152 r18 P3）', () => {
+  it('ja は YYYY/MM/DD〜YYYY/MM/DD', () => {
+    expect(formatNumericLocalDateRange('2026-12-16', '2027-01-15', 'ja')).toBe('2026/12/16〜2027/01/15')
+  })
+
+  it('ja 以外は各言語の数値日付を「 – 」で繋ぐ', () => {
+    expect(formatNumericLocalDateRange('2026-12-01', '2026-12-15', 'en')).toBe('12/01/2026 – 12/15/2026')
+    expect(formatNumericLocalDateRange('2026-12-01', '2026-12-15', 'de')).toBe('01.12.2026 – 15.12.2026')
+  })
+
+  it('どちらかが空・不正なら空文字', () => {
+    expect(formatNumericLocalDateRange('2026-02-30', '2026-03-01', 'ja')).toBe('')
+    expect(formatNumericLocalDateRange(null, '2026-03-01', 'ja')).toBe('')
   })
 })

@@ -198,7 +198,9 @@ describe('試練108 AC31α 月次締めダイアログ: 確認文言・実行・
     await executeButton(wrapper)!.trigger('click')
     await flushPromises()
     expect(executeMonthlyClose).toHaveBeenCalledTimes(1)
-    expect(executeMonthlyClose).toHaveBeenCalledWith({ organization_id: 10, year_month: '2026-11' })
+    expect(executeMonthlyClose).toHaveBeenCalledWith({
+      organization_id: 10, year_month: '2026-11', expected_period_start: '2026-10-18', expected_period_end: '2026-11-17',
+    })
     expect(notifySuccess).toHaveBeenCalledTimes(1)
     const message = String(notifySuccess.mock.calls[0]![0])
     expect(message).toContain('2026-10-18')
@@ -211,7 +213,9 @@ describe('試練108 AC31α 月次締めダイアログ: 確認文言・実行・
     await flushPromises()
     await executeButton(wrapper)!.trigger('click')
     await flushPromises()
-    expect(executeMonthlyClose).toHaveBeenCalledWith({ organization_id: 10, year_month: '2026-10' })
+    expect(executeMonthlyClose).toHaveBeenCalledWith({
+      organization_id: 10, year_month: '2026-10', expected_period_start: '2026-09-18', expected_period_end: '2026-10-17',
+    })
   })
 
   it('試練108 AC31α 未終了期間を選んでも実行しない（409 を待たずに止める）', async () => {
@@ -423,5 +427,77 @@ describe('CMP-260909-2152 α Codex 検分 P2 組織切替で締めダイアロ�
     await flushPromises()
     expect(wrapper.text()).toContain('2026-11-30')
     expect(wrapper.text()).not.toContain('2026-11-17')
+  })
+})
+
+/**
+ * CMP-260909-2152 Codex 検分 r18 P2-2: 確認ダイアログで表示した期間の境界を締め API へ送り、BE が確認後の境界変更を
+ * 409 SHIFT_BUDGET_034 で拒否したら、期間を読み直してダイアログで改めて確認を求める（自動で再送しない）。
+ */
+describe('CMP-260909-2152 r18 P2-2 確認した境界の照合と再確認', () => {
+  function boundaryChanged() {
+    return Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_034' } } })
+  }
+
+  it('409 SHIFT_BUDGET_034 を受けたら期間を読み直し、ダイアログを閉じずに新しい境界で改めて確認を求める（自動で再送しない）', async () => {
+    executeMonthlyClose.mockRejectedValueOnce(boundaryChanged())
+    const wrapper = await openDialog()
+    // 確認後に別の管理者が 2026-11 から16日締めへ変更した
+    listClosePeriods.mockResolvedValue({
+      items: [
+        { period_key: '2026-10', period_start: '2026-09-18', period_end: '2026-10-17', closing_day: 17, ended: true },
+        { period_key: '2026-11', period_start: '2026-10-18', period_end: '2026-11-16', closing_day: 16, ended: true },
+      ],
+    })
+    await executeButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(listClosePeriods).toHaveBeenCalledTimes(2)
+    expect(executeMonthlyClose).toHaveBeenCalledTimes(1)
+    expect(notifySuccess).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="monthly-close-boundary-changed"]').text()).toContain('締め期間が変更')
+    expect(periodSelect(wrapper).props('modelValue')).toBe('2026-11')
+    const confirm = wrapper.get('[data-testid="monthly-close-confirm"]').text()
+    expect(confirm).toContain('2026-11-16')
+    expect(confirm).not.toContain('2026-11-17')
+
+    // 改めて確認して実行すると、読み直した境界を送る
+    executeMonthlyClose.mockResolvedValueOnce({
+      year_month: '2026-11', closed_allocations: 1, already_closed_allocations: 0, failed_allocations: 0, closed_consumptions: 5,
+      processed_organization_ids: [10], failed_organization_ids: [], already_closed_organization_ids: [],
+    })
+    await executeButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(executeMonthlyClose).toHaveBeenLastCalledWith({
+      organization_id: 10, year_month: '2026-11', expected_period_start: '2026-10-18', expected_period_end: '2026-11-16',
+    })
+    expect(notifySuccess).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * CMP-260909-2152 Codex 検分 r18 P2-4: 手動締めは、選んだ期間より前に未締めの期間があれば、それも古い順に先に確定する。
+ * 確認文でそれを明示し、取得済みの期間一覧から選んだ期間より前の終了済みの期間を古い順に列挙する（締め済みかどうかは
+ * 既存 API では分からないので「このうち未締めのもの」と断る）。
+ */
+describe('CMP-260909-2152 r18 P2-4 手動締めの確認文に過去期間の追いつきを明示する', () => {
+  it('選んだ期間より前の未締め期間も古い順に確定することを示し、候補の期間を古い順に列挙する', async () => {
+    const wrapper = await openDialog()
+    const notice = wrapper.get('[data-testid="monthly-close-catch-up"]').text()
+    expect(notice).toContain('古い順')
+    const items = wrapper.findAll('[data-testid="monthly-close-catch-up-period"]').map(i => i.text())
+    expect(items).toHaveLength(2)
+    expect(items[0]).toContain('2026-08-18')
+    expect(items[0]).toContain('2026-09-17')
+    expect(items[1]).toContain('2026-09-18')
+    expect(items[1]).toContain('2026-10-17')
+  })
+
+  it('選んだ期間より前の期間が一覧に無ければ列挙はしないが、追いつきの説明は出す', async () => {
+    const wrapper = await openDialog()
+    periodSelect(wrapper).vm.$emit('update:modelValue', '2026-09')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="monthly-close-catch-up"]').text()).toContain('古い順')
+    expect(wrapper.findAll('[data-testid="monthly-close-catch-up-period"]')).toHaveLength(0)
   })
 })

@@ -89,6 +89,11 @@ public interface ShiftBudgetConsumptionRepository
      * 「両ドメインの状態のズレ」そのものを見る処理であり、片側だけを見る実装では表現できない。
      * 参照は read-only で、書き込みは自ドメインの {@code cancelAllForShift} に閉じている。</p>
      *
+     * <p><b>締め待ちの行</b>（CMP-260909-2152 r18 P2-3）: 締めイベントが PREPARED の印付き行は、取消を遅延行（PENDING）へ回すだけで
+     * PLANNED のまま残る。遅延行が既にある行は除く（Commit／Abort 後の再実行・回収バッチが扱う）。除かないと、止まった締めの
+     * 孤児だけを抱えるシフトが毎回先頭から上限を埋め、後続のすぐ取り消せる孤児が対象外になり続ける。遅延行がまだ無い行は
+     * 候補に残し、初回の取消で遅延登録する。締めが PREPARED でなくなれば再び候補に戻る。</p>
+     *
      * @param limit 1 回の実行で返すシフト件数の上限
      */
     @Query(value =
@@ -98,11 +103,24 @@ public interface ShiftBudgetConsumptionRepository
                     + "WHERE c.status = 'PLANNED' AND c.deleted_at IS NULL "
                     + "  AND (s.status = 'ARCHIVED' OR s.deleted_at IS NOT NULL "
                     + "       OR EXISTS (SELECT 1 FROM shift_slots sl WHERE sl.id = c.slot_id AND sl.deleted_at IS NOT NULL)) "
+                    + "  AND NOT (c.close_event_id IS NOT NULL "
+                    + "       AND EXISTS (SELECT 1 FROM shift_budget_monthly_close_events e "
+                    + "                   WHERE e.id = c.close_event_id AND e.state = 'PREPARED') "
+                    + "       AND EXISTS (SELECT 1 FROM shift_budget_record_deferrals d "
+                    + "                   WHERE d.shift_id = c.shift_id AND d.pending_key = c.close_event_id)) "
                     + "GROUP BY s.id, s.team_id, s.publication_generation "
                     + "ORDER BY s.id "
                     + "LIMIT :limit",
             nativeQuery = true)
     List<OrphanConsumptionShiftRow> findShiftsWithOrphanPlannedConsumptions(@Param("limit") int limit);
+
+    /**
+     * 指定スケジュールの論理削除済み勤務枠の ID（孤児整合で取消の対象を削除された枠に限るため。CMP-260909-2152 r18 P2-1）。
+     * shift ドメインの表を read-only で読む（{@link #findShiftsWithOrphanPlannedConsumptions} と同じ越境の扱い）。
+     */
+    @Query(value = "SELECT sl.id FROM shift_slots sl WHERE sl.schedule_id = :scheduleId AND sl.deleted_at IS NOT NULL",
+            nativeQuery = true)
+    List<Number> findDeletedSlotIdsBySchedule(@Param("scheduleId") Long scheduleId);
 
     /**
      * 指定シフトの、取消の対象になる PLANNED 消化を、計上先の割当・組織ごとに集計して返す。

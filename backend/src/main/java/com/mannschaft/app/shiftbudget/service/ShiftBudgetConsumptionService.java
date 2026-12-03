@@ -175,7 +175,12 @@ public class ShiftBudgetConsumptionService {
      * 取消の範囲（公開世代の上限と、再公開の掃除なら掃除対象の世代）。{@code organizationFilter} が null でなければ、
      * その組織（機能有効組織）の割当の行だけを対象にする（再公開の掃除と、公開中のシフトの遅延回収の整合取消。CMP-260909-2152 r13 P1）。
      */
-    private record CancelScope(long generationUpperBound, Long publicationGeneration, Set<Long> organizationFilter) {
+    private record CancelScope(long generationUpperBound, Long publicationGeneration, Set<Long> organizationFilter,
+                               boolean deletedSlotsOnly) {
+        CancelScope(long generationUpperBound, Long publicationGeneration, Set<Long> organizationFilter) {
+            this(generationUpperBound, publicationGeneration, organizationFilter, false);
+        }
+
         boolean publicationCleanup() {
             return publicationGeneration != null;
         }
@@ -406,6 +411,18 @@ public class ShiftBudgetConsumptionService {
     }
 
     /**
+     * 孤児消化の整合バッチの入口（CMP-260909-2152 r18 P2-1）。シフトが公開中なら、<b>論理削除された勤務枠</b>の消化だけを取り消す
+     * （有効な枠の消化には触れない。機能 OFF 組織の旧世代 PLANNED は再公開の掃除が意図的に残しており、再計上もされないため、
+     * 無関係な枠の削除で取り消すと残高だけが減る。担当を外された人の消化は割当解除の整合が扱う）。
+     * 公開中でない（アーカイブ・論理削除・公開取消）シフトは {@link #cancelForShift} と同じく生存 PLANNED を取り消す。
+     *
+     * @param generationUpperBound 取消対象の公開世代の上限（候補選択時の公開世代）
+     */
+    public CancelOutcome cancelOrphansForShift(Long shiftScheduleId, long generationUpperBound) {
+        return runCancel(shiftScheduleId, new CancelScope(generationUpperBound, null, null, true));
+    }
+
+    /**
      * {@link #cancelForShift} と同じ取消・整合取消を、指定組織（呼出側が組織別の機能フラグで絞った機能有効組織）の割当の行だけに行う。
      * 公開中のシフトの遅延回収が使う（CMP-260909-2152 r13 P1）。再公開の掃除（{@link #cancelOldPlannedForPublication}）と同じく、
      * 機能 OFF 組織の旧世代 PLANNED と実額は残す（後続の公開リスナーも OFF 組織には再計上しないため、取り消すと残高だけが減る）。
@@ -480,6 +497,11 @@ public class ShiftBudgetConsumptionService {
         rows.sort(Comparator.comparing(ShiftBudgetConsumptionEntity::getAllocationId)
                 .thenComparing(ShiftBudgetConsumptionEntity::getId));
         Set<String> currentPairs = published ? currentPairs(shiftId) : Set.of();
+        // 公開中のシフトの孤児整合は、論理削除された勤務枠の行だけを対象にする（r18 P2-1）
+        Set<Long> deletedSlots = scope.deletedSlotsOnly() && published
+                ? consumptionRepository.findDeletedSlotIdsBySchedule(shiftId).stream().map(Number::longValue)
+                        .collect(java.util.stream.Collectors.toSet())
+                : null;
 
         int cancelled = 0;
         int deferred = 0;
@@ -488,6 +510,9 @@ public class ShiftBudgetConsumptionService {
         Map<Long, Long> cancelledAllocationOrganizations = new java.util.LinkedHashMap<>();
         for (ShiftBudgetConsumptionEntity row : rows) {
             if (row.getPublicationGeneration() > scope.generationUpperBound()) {
+                continue;
+            }
+            if (deletedSlots != null && !deletedSlots.contains(row.getSlotId())) {
                 continue;
             }
             ShiftBudgetAllocationEntity allocation = locked.get(row.getAllocationId());

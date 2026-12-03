@@ -57,6 +57,10 @@ import static org.mockito.BDDMockito.willThrow;
 @DisplayName("CMP-261021-0657 月次締めの締め可否ゲート（α の締め期間で引き継ぎ）")
 class MonthlyShiftBudgetCloseGateTest {
 
+    /** 画面が確認した 2026-11 の境界（月末締め）。 */
+    private static final ShiftBudgetClosePeriodResolver.ExpectedBoundary NOV_SHOWN =
+            new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
+
     private static final Long ORG_ID = 10L;
     private static final Long USER_ID = 7L;
     private static final YearMonth NOV = YearMonth.of(2026, 11);
@@ -102,7 +106,7 @@ class MonthlyShiftBudgetCloseGateTest {
             willThrow(new BusinessException(ShiftBudgetErrorCode.FEATURE_DISABLED))
                     .given(featureService).requireEnabled(ORG_ID);
 
-            assertThatThrownBy(() -> facade.close(ORG_ID, NOV)).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> facade.close(ORG_ID, NOV, NOV_SHOWN)).isInstanceOf(BusinessException.class);
 
             verifyNoInteractions(policy, coordinator, auditLogService);
         }
@@ -113,7 +117,7 @@ class MonthlyShiftBudgetCloseGateTest {
             willThrow(new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED))
                     .given(policy).requireBudgetAdmin(USER_ID, ORG_ID);
 
-            assertThatThrownBy(() -> facade.close(ORG_ID, NOV))
+            assertThatThrownBy(() -> facade.close(ORG_ID, NOV, NOV_SHOWN))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                             .isEqualTo("SHIFT_BUDGET_027"));
@@ -127,10 +131,10 @@ class MonthlyShiftBudgetCloseGateTest {
         @Test
         @DisplayName("期間が未終了（段取り役が 032）なら監査ログを残さない")
         void 未終了は監査を残さない() {
-            when(coordinator.close(ORG_ID, NOV))
+            when(coordinator.close(ORG_ID, NOV, NOV_SHOWN))
                     .thenThrow(new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_NOT_ENDED));
 
-            assertThatThrownBy(() -> facade.close(ORG_ID, NOV))
+            assertThatThrownBy(() -> facade.close(ORG_ID, NOV, NOV_SHOWN))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                             .isEqualTo("SHIFT_BUDGET_032"));
@@ -138,7 +142,7 @@ class MonthlyShiftBudgetCloseGateTest {
             InOrder order = inOrder(featureService, policy, coordinator);
             order.verify(featureService).requireEnabled(ORG_ID);
             order.verify(policy).requireBudgetAdmin(USER_ID, ORG_ID);
-            order.verify(coordinator).close(ORG_ID, NOV);
+            order.verify(coordinator).close(ORG_ID, NOV, NOV_SHOWN);
             verifyNoInteractions(auditLogService);
         }
     }
@@ -181,12 +185,12 @@ class MonthlyShiftBudgetCloseGateTest {
             when(dateProvider.today()).thenReturn(LocalDate.of(2026, 11, 15));
             periodOf(NOV, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
 
-            assertThatThrownBy(() -> coordinator.close(ORG_ID, NOV))
+            assertThatThrownBy(() -> coordinator.close(ORG_ID, NOV, NOV_SHOWN))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                             .isEqualTo("SHIFT_BUDGET_032"));
 
-            verify(periodResolver, never()).ensureFixed(any(), any(), any());
+            verify(periodResolver, never()).ensureFixed(any(), any(), any(), any());
             verifyNoInteractions(stage, journalService, failedEventService, auditLogService, deferralService,
                     eventRepository);
         }
@@ -198,12 +202,13 @@ class MonthlyShiftBudgetCloseGateTest {
             when(dateProvider.today()).thenReturn(LocalDate.of(2026, 11, 15));
             periodOf(mar, LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 31));
 
-            assertThatThrownBy(() -> coordinator.close(ORG_ID, mar))
+            assertThatThrownBy(() -> coordinator.close(ORG_ID, mar,
+                    new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 31))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                             .isEqualTo("SHIFT_BUDGET_032"));
 
-            verify(periodResolver, never()).ensureFixed(any(), any(), any());
+            verify(periodResolver, never()).ensureFixed(any(), any(), any(), any());
             verifyNoInteractions(stage, journalService, failedEventService, auditLogService);
         }
 
@@ -215,10 +220,27 @@ class MonthlyShiftBudgetCloseGateTest {
             when(periodResolver.closingDayFunction(ORG_ID)).thenReturn(k -> 15);
             when(allocationRepository.findLiveByOrgStartingOnOrBefore(eq(ORG_ID), any())).thenReturn(List.of());
 
-            MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_ID, NOV);
+            MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(ORG_ID, NOV,
+                    new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 10, 16), LocalDate.of(2026, 11, 15)));
 
             assertThat(result.closedAllocations()).isZero();
             verifyNoInteractions(failedEventService);
+        }
+
+        @Test
+        @DisplayName("r18 P2-2 確認した境界（10/16〜11/16）が現在の期間（10/16〜11/15）と食い違えば 409 SHIFT_BUDGET_034 で、期間行の確定も締めもしない")
+        void 確認した境界と食い違えば034() {
+            when(dateProvider.today()).thenReturn(LocalDate.of(2026, 11, 16));
+            periodOf(NOV, LocalDate.of(2026, 10, 16), LocalDate.of(2026, 11, 15));
+
+            assertThatThrownBy(() -> coordinator.close(ORG_ID, NOV,
+                    new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 10, 16), LocalDate.of(2026, 11, 16))))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
+                            .isEqualTo("SHIFT_BUDGET_034"));
+
+            verify(periodResolver, never()).ensureFixed(any(), any(), any(), any());
+            verifyNoInteractions(stage, journalService, failedEventService, auditLogService, deferralService);
         }
 
         @Test
@@ -236,7 +258,7 @@ class MonthlyShiftBudgetCloseGateTest {
 
             assertThat(result.closedAllocations()).isZero();
             verify(eventRepository).findDailyCandidateAllocationIds(today.minusDays(1));
-            verify(periodResolver, never()).ensureFixed(any(), any(), any());
+            verify(periodResolver, never()).ensureFixed(any(), any(), any(), any());
             verifyNoInteractions(stage, journalService, auditLogService, failedEventService);
         }
     }

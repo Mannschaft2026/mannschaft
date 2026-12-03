@@ -4,6 +4,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import Select from 'primevue/select'
 import Settings from './settings.vue'
+import { formatNumericLocalDateRange } from '~/utils/localDate'
 
 /**
  * CMP-260909-2152 PR-α 試練108 AC31α（FE・締め日設定画面）。
@@ -12,7 +13,8 @@ import Settings from './settings.vue'
  * - 締め日は 1〜28 と「末日」（値 0）のセレクト。29〜31 は選べない（data-testid=closing-day-select）。
  * - 適用開始は期間キー（YYYY-MM）のセレクト。選べる最も早い期間はサーバーが返す min_effective_period_key（画面で計算しない。closing-effective-select）。
  * - 理由は必須（closing-reason）。空・空白のみは送信できない（closing-submit）。
- * - 変更前後の期間プレビュー（closing-preview-before / closing-preview-after）に YYYY-MM-DD で期間を出す。
+ * - 変更前後の期間プレビュー（closing-preview-before / closing-preview-after）に期間を出す。日付は useDatetime()／localDate.ts の
+ *   共通の整形（UI ロケールの数値日付。ja は YYYY/MM/DD〜YYYY/MM/DD）で出す（CMP-260909-2152 r18 P3）。
  * - 履歴表（closing-history-row-{revision}、空は closing-history-empty）。
  * - 編集できるのは BUDGET_ADMIN のみ。持たない利用者は参照のみ（セレクト・送信が無効、closing-readonly-notice）。
  * - API は useShiftBudgetApi の getClosingSettings(orgId) / changeClosingSetting(orgId, request)
@@ -33,7 +35,12 @@ const notifySuccess = vi.fn()
 const notifyError = vi.fn()
 
 mockNuxtImport('useScopeStore', () => () => scope)
-mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
+// 期間プレビューは共通の整形（useDatetime().formatLocalDateRange → localDate.ts）を使う。現在の UI ロケールで整形する
+mockNuxtImport('useDatetime', () => () => ({
+  userTimezone: ref('Asia/Tokyo'),
+  formatLocalDateRange: (start: string, end: string) =>
+    formatNumericLocalDateRange(start, end, useNuxtApp().$i18n.locale.value),
+}))
 mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess, info: vi.fn() }))
 mockNuxtImport('useShiftBudgetApi', () => () => ({
   getClosingSettings,
@@ -185,12 +192,21 @@ describe('試練108 AC31α 締め日設定画面: 入力', () => {
     await fillForm(wrapper, 15, '2026-12', '給与計算に合わせる')
     const before = wrapper.get('[data-testid="closing-preview-before"]').text()
     const after = wrapper.get('[data-testid="closing-preview-after"]').text()
-    expect(before).toContain('2026-12-01')
-    expect(before).toContain('2026-12-31')
-    expect(before).not.toContain('2026-12-15')
-    expect(after).toContain('2026-12-01')
-    expect(after).toContain('2026-12-15')
-    expect(after).not.toContain('2026-12-31')
+    expect(before).toBe('2026/12/01〜2026/12/31')
+    expect(after).toBe('2026/12/01〜2026/12/15')
+  })
+
+  it('r18 P3 期間プレビューは UI ロケールの共通の日付書式で出す（en は MM/DD/YYYY – MM/DD/YYYY）', async () => {
+    await useNuxtApp().$i18n.setLocale('en')
+    try {
+      const wrapper = await mountPage()
+      await fillForm(wrapper, 15, '2026-12', 'payroll')
+      expect(wrapper.get('[data-testid="closing-preview-before"]').text()).toBe('12/01/2026 – 12/31/2026')
+      expect(wrapper.get('[data-testid="closing-preview-after"]').text()).toBe('12/01/2026 – 12/15/2026')
+    }
+    finally {
+      await useNuxtApp().$i18n.setLocale('ja')
+    }
   })
 })
 
@@ -209,11 +225,8 @@ describe('試練108 AC31α 締め日設定画面: 予約済みの将来変更が
     await fillForm(wrapper, 20, '2027-01', '20日締めへ')
     const before = wrapper.get('[data-testid="closing-preview-before"]').text()
     const after = wrapper.get('[data-testid="closing-preview-after"]').text()
-    expect(before).toContain('2026-12-16')
-    expect(before).toContain('2027-01-15')
-    expect(after).toContain('2026-12-16')
-    expect(after).toContain('2027-01-20')
-    expect(after).not.toContain('2027-01-15')
+    expect(before).toBe('2026/12/16〜2027/01/15')
+    expect(after).toBe('2026/12/16〜2027/01/20')
   })
 })
 

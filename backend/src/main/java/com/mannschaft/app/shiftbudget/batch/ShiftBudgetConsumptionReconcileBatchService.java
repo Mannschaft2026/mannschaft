@@ -26,8 +26,10 @@ import java.util.Map;
  *
  * <h2>何を直すバッチか</h2>
  * <p>「シフトが ARCHIVED もしくは論理削除済みなのに PLANNED 消化が残っている」行を孤児とみなし、
- * {@code ShiftBudgetConsumptionService#cancelAllForShift} と<b>同じ経路</b>で CANCELLED 化して
- * {@code allocation.consumed_amount} を減算する。</p>
+ * {@code ShiftBudgetConsumptionService#cancelOrphansForShift}（取消の共通経路）で CANCELLED 化して
+ * {@code allocation.consumed_amount} を減算する。公開中のシフトでは論理削除された勤務枠の消化だけを取り消し、有効な枠の消化
+ * （機能 OFF 組織の旧世代 PLANNED を含む）には触れない。締め待ち（PREPARED）で遅延登録済みの孤児は候補に選び直さない
+ * （CMP-260909-2152 r18）。</p>
  *
  * <p><b>原因系に依らず状態が収束することが眼目である</b>（殿の御裁可）。この一本で以下がすべて救われる:</p>
  * <ul>
@@ -172,7 +174,7 @@ public class ShiftBudgetConsumptionReconcileBatchService {
                 // 割当の組織（計上時の組織）を使い、組織ごとに実際の取消件数を出す。取消前の PLANNED 全件で数えると、
                 // 公開中シフトの整合取消（削除済み枠の行だけ取り消し、有効枠の行は残す）で件数・組織を過大に記録する。
                 // 候補選択時の公開世代を上限に固定する。待機中に再公開された新世代は取り消さない（CMP-261021-0718）。
-                ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelAllForShift(shiftId, orphan.getPublicationGeneration());
+                ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelOrphansForShift(shiftId, orphan.getPublicationGeneration());
                 int cancelled = outcome.cancelled();
                 Map<Long, Long> plannedByOrg = outcome.cancelledByOrganization();
                 if (cancelled == 0) {

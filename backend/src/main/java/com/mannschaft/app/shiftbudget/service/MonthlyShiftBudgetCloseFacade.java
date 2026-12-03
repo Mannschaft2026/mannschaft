@@ -30,14 +30,19 @@ public class MonthlyShiftBudgetCloseFacade {
                                ShiftBudgetClosePeriodResolver.ResolvedPeriod period) {
     }
 
-    /** 指定組織×期間キーを締める（各割当の未締め終了済みの過去期間を古い順に先に締める）。 */
-    public CloseOutcome close(Long organizationId, YearMonth periodKey) {
+    /**
+     * 指定組織×期間キーを締める（各割当の未締め終了済みの過去期間を古い順に先に締める）。
+     *
+     * @param expected 利用者が確認した期間の境界（食い違えば 409 SHIFT_BUDGET_034・書き込み0）
+     */
+    public CloseOutcome close(Long organizationId, YearMonth periodKey,
+                              ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         Long userId = SecurityUtils.getCurrentUserId();
         featureService.requireEnabled(organizationId);
         policy.requireBudgetAdmin(userId, organizationId);
 
-        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(organizationId, periodKey);
+        MonthlyShiftBudgetCloseCoordinator.CloseResult result = coordinator.close(organizationId, periodKey, expected);
         ShiftBudgetClosePeriodResolver.ResolvedPeriod period = periodResolver.resolve(organizationId, periodKey);
         auditLogService.record("SHIFT_BUDGET_MONTHLY_CLOSED", userId, null, null, organizationId, null, null, null,
                 String.format("{\"trigger\":\"MANUAL\",\"period_key\":\"%s\",\"period_start\":\"%s\",\"period_end\":\"%s\","

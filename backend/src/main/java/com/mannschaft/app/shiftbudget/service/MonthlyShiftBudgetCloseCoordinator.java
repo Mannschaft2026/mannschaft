@@ -72,13 +72,18 @@ public class MonthlyShiftBudgetCloseCoordinator {
     /**
      * 手動締めの本体（認可済み前提）。指定の期間キー M を締め、各割当の M 以前の未締め終了済み期間を古い順に先に締める（追いつき）。
      *
-     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）
+     * <p>{@code expected} は利用者が確認ダイアログで見た期間 M の境界（必須）。選定時と、締め日変更と直列化する M の期間行の確定時の
+     * 両方で照合し、食い違えば何も書き込まずに 409 SHIFT_BUDGET_034 で中断する（CMP-260909-2152 r18 P2-2）。</p>
+     *
+     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）、確認した境界と食い違う（SHIFT_BUDGET_034）
      */
-    public CloseResult close(Long organizationId, YearMonth periodKey) {
+    public CloseResult close(Long organizationId, YearMonth periodKey,
+                             ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
+        java.util.Objects.requireNonNull(expected, "手動締めは確認した期間の境界が必須");
         ShiftBudgetCloseActorContext.set(ShiftBudgetCloseActorKind.MANUAL, SecurityUtils.getCurrentUserIdOrNull());
         try {
-            return process(organizationId, periodKey, true);
+            return process(organizationId, periodKey, true, expected);
         } finally {
             ShiftBudgetCloseActorContext.clear();
         }
@@ -94,7 +99,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
         ShiftBudgetCloseActorContext.set(ShiftBudgetCloseActorKind.BATCH, null);
         CloseResult result;
         try {
-            result = process(organizationId, periodKey, false);
+            result = process(organizationId, periodKey, false, null);
         } finally {
             ShiftBudgetCloseActorContext.clear();
         }
@@ -177,7 +182,8 @@ public class MonthlyShiftBudgetCloseCoordinator {
 
     // ───────────────────────── 手動・単一期間 ─────────────────────────
 
-    private CloseResult process(Long organizationId, YearMonth periodKey, boolean catchUp) {
+    private CloseResult process(Long organizationId, YearMonth periodKey, boolean catchUp,
+                                ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {
         LocalDate today = dateProvider.today();
         boolean targetFixed = false;
         int closed = 0;
@@ -194,14 +200,14 @@ public class MonthlyShiftBudgetCloseCoordinator {
         // （同じ M を再度 ensureFixed して独立 TX と締め日設定行の FOR UPDATE を2回取らない。CMP-260909-2152 r17 P3）
         ShiftBudgetClosePeriodResolver.ResolvedPeriod targetPeriod = null;
         for (int attempt = 1; attempt <= MAX_SELECTION_ATTEMPTS; attempt++) {
-            Selection selection = select(organizationId, periodKey, catchUp, today);
+            Selection selection = select(organizationId, periodKey, catchUp, today, expected);
             alreadyAtSelection = selection.alreadyClosed();
             if (!targetFixed && !selection.byKey().isEmpty()) {
                 // 締める対象がある実行は、最初の書き込み（追いつきの前の期間を含む）より前に指定期間 M の期間行を確定する。
                 // 確定は締め日変更と直列化し（先頭行 FOR UPDATE の下で終了日を再検証）、未終了なら 409 SHIFT_BUDGET_032 で中断して
                 // M より前の期間も締めない（副作用なし。CMP-260909-2152 r16 P2-3）。対象0件の実行は期間行を作らない（AC40）。
                 // M の確定後は締め日変更が M より後のキーにしか効かないため、M 以前の境界は以後変わらない
-                targetPeriod = ensureFixed(organizationId, periodKey, today);
+                targetPeriod = ensureFixed(organizationId, periodKey, today, expected);
                 targetFixed = true;
             }
             boolean reselect = false;
@@ -212,7 +218,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
                 }
                 ShiftBudgetClosePeriodResolver.ResolvedPeriod period = entry.getKey().equals(periodKey) && targetPeriod != null
                         ? targetPeriod
-                        : ensureFixed(organizationId, entry.getKey(), today);
+                        : ensureFixed(organizationId, entry.getKey(), today, null);
                 if (boundaryChanged(entry.getKey(), selection.closingDay(), period)) {
                     if (attempt < MAX_SELECTION_ATTEMPTS) {
                         // 選定の後・確定の前に締め日変更が受理された。確定済みの期間（以後は不変）で対象を選び直す
@@ -271,12 +277,17 @@ public class MonthlyShiftBudgetCloseCoordinator {
                              Function<YearMonth, Integer> closingDay) {
     }
 
-    /** 締め日履歴を読み直して対象を選ぶ（書き込みなし）。指定期間 M が未終了なら 409 SHIFT_BUDGET_032。 */
-    private Selection select(Long organizationId, YearMonth periodKey, boolean catchUp, LocalDate today) {
+    /**
+     * 締め日履歴を読み直して対象を選ぶ（書き込みなし）。指定期間 M が未終了なら 409 SHIFT_BUDGET_032、確認した境界と食い違えば
+     * 409 SHIFT_BUDGET_034（書き込みの前に止める。確定時にもロックの下で照合し直す）。
+     */
+    private Selection select(Long organizationId, YearMonth periodKey, boolean catchUp, LocalDate today,
+                             ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {
         ShiftBudgetClosePeriodResolver.ResolvedPeriod target = periodResolver.resolve(organizationId, periodKey);
         if (target.end().isAfter(today)) {
             throw new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_NOT_ENDED);
         }
+        ShiftBudgetClosePeriodResolver.requireBoundary(target, expected);
         Function<YearMonth, Integer> closingDay = periodResolver.closingDayFunction(organizationId);
         TreeMap<YearMonth, List<ShiftBudgetAllocationEntity>> byKey = new TreeMap<>();
         Set<Long> already = new LinkedHashSet<>();
@@ -415,7 +426,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
                 continue;
             }
             keys++;
-            ShiftBudgetClosePeriodResolver.ResolvedPeriod period = ensureFixed(organizationId, entry.getKey(), yesterday);
+            ShiftBudgetClosePeriodResolver.ResolvedPeriod period = ensureFixed(organizationId, entry.getKey(), yesterday, null);
             if (boundaryChanged(entry.getKey(), closingDay, period)) {
                 // 選定の後に締め日変更が受理され、旧境界で選んだ割当が確定期間とずれた。確定期間と重なる割当だけを締め、
                 // 重ならない割当はこの実行では後続の期間へも進めない（翌日の実行が新しい境界で選び直す）
@@ -535,11 +546,12 @@ public class MonthlyShiftBudgetCloseCoordinator {
 
     /** 期間行の確定（独立 TX）。デッドロックの犠牲は TX の外で再実行する。 */
     private ShiftBudgetClosePeriodResolver.ResolvedPeriod ensureFixed(Long organizationId, YearMonth key,
-                                                                      LocalDate latestEnd) {
+                                                                      LocalDate latestEnd,
+                                                                      ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {
         hooks.beforeEnsureFixed(organizationId, key);
         // 終了判定の後に締め日変更が割り込みうるので、確定 TX の先頭行ロックの下で終了日を再検証する（未終了なら 032）
         return ShiftBudgetDeadlockRetry.run("ensureFixed",
-                () -> periodResolver.ensureFixed(organizationId, key, latestEnd));
+                () -> periodResolver.ensureFixed(organizationId, key, latestEnd, expected));
     }
 
     private ShiftBudgetMonthlyPostCommand postCommand(ShiftBudgetAllocationEntity allocation,

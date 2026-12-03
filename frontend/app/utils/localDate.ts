@@ -293,3 +293,19 @@ export function formatTimeRange(
   const sep = TIME_RANGE_SEP[locale.split('-')[0]!.toLowerCase()] ?? ' – '
   return `${s0}${sep}${e0}`
 }
+
+/**
+ * 暦日（`yyyy-MM-dd`）の範囲を、年付きの数値日付で整形する（締め期間など年をまたぐ期間の表示用）。
+ * 端点は {@link formatNumericLocalDate}（TZ に投影しない）で整形し、区切りは時刻範囲と同じ（ja は「〜」、他言語は「 – 」）。
+ * どちらかが空・不正なら ''。
+ * @example formatNumericLocalDateRange('2026-12-16', '2027-01-15', 'ja') // "2026/12/16〜2027/01/15"
+ */
+export function formatNumericLocalDateRange(
+  startYmd: string | null | undefined, endYmd: string | null | undefined, locale: string,
+): string {
+  const s = formatNumericLocalDate(startYmd, locale)
+  const e = formatNumericLocalDate(endYmd, locale)
+  if (!s || !e) return ''
+  const sep = TIME_RANGE_SEP[locale.split('-')[0]!.toLowerCase()] ?? ' – '
+  return `${s}${sep}${e}`
+}

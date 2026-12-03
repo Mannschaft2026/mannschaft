@@ -209,6 +209,10 @@ export interface MonthlyCloseRequest {
   organization_id: number
   /** YYYY-MM 形式 */
   year_month: string
+  /** 確認ダイアログが表示した期間の開始日（YYYY-MM-DD）。BE が確定する境界と照合し、食い違えば 409 SHIFT_BUDGET_034 */
+  expected_period_start: string
+  /** 確認ダイアログが表示した期間の終了日（YYYY-MM-DD） */
+  expected_period_end: string
 }
 
 export interface MonthlyCloseResponse {
