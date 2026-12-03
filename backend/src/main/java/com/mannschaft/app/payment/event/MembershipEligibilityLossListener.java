@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.event;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.membership.event.MembershipEndedEvent;
+import com.mannschaft.app.organization.event.OrganizationArchivedEvent;
 import com.mannschaft.app.organization.event.OrganizationDeletedEvent;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossService;
@@ -27,7 +28,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * <ul>
  *   <li>{@link MembershipEndedEvent}（退会・除名・unfollow）・{@link MembershipChangedEvent}（CHANGED/REMOVED。
  *       MEMBER→SUPPORTER 等）→ 受益者の全契約</li>
- *   <li>{@link TeamDeletedEvent}・{@link OrganizationDeletedEvent}・{@link TeamArchivedEvent}
+ *   <li>{@link TeamDeletedEvent}・{@link OrganizationDeletedEvent}・{@link TeamArchivedEvent}・{@link OrganizationArchivedEvent}
  *       → そのスコープの全契約（スコープが失われたので所属が残っていても非適格）</li>
  *   <li>{@link MembershipEligibilityScopeChangedEvent}（「会員のみ」ON の切替）→ スコープ全体</li>
  * </ul>
@@ -73,6 +74,14 @@ public class MembershipEligibilityLossListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onOrganizationDeleted(OrganizationDeletedEvent event) {
         run("組織削除", event.getOrganizationId(),
+                () -> eligibilityLossService.reevaluateScope(ScopeKind.ORG, event.getOrganizationId()));
+    }
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrganizationArchived(OrganizationArchivedEvent event) {
+        run("組織のアーカイブ", event.getOrganizationId(),
                 () -> eligibilityLossService.reevaluateScope(ScopeKind.ORG, event.getOrganizationId()));
     }
 

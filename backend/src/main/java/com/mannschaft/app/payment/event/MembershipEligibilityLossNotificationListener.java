@@ -132,7 +132,11 @@ public class MembershipEligibilityLossNotificationListener {
     private NotificationDeliveryRequest buildRequest(Long recipientUserId, boolean admin,
                                                     MembershipEligibilityLossNotificationEvent event,
                                                     Locale locale) {
-        String periodEndText = event.currentPeriodEnd() != null ? event.currentPeriodEnd().toString() : "";
+        // 期末日が未確定のときは、受信者のロケールの語（messages の ...period_end_unset）を差し込む。
+        String periodEndText = event.currentPeriodEnd() != null
+                ? event.currentPeriodEnd().toString()
+                : messageSource.getMessage("notification.membership.eligibility_lost.period_end_unset", null,
+                        "期末", locale);
         Object[] args = {periodEndText};
         String keyPrefix = admin
                 ? "notification.membership.eligibility_lost.admin"

@@ -180,6 +180,14 @@ public class MembershipSubscriptionEntity extends UuidV7Entity {
     @Column(name = "cancel_reason", length = 32)
     private MembershipSubscriptionCancelReason cancelReason;
 
+    /**
+     * 適格喪失の期末解約を Stripe へ発行する意図（{@code eligibility_cancel_intent_id}・CMP-261203-1520 S1/S2）。
+     * 発行の<b>前</b>に永続化し、DB 確定（または適格に戻って Stripe を揃えたとき）に NULL へ戻す。
+     * Stripe の冪等キーの世代にもなる。
+     */
+    @Column(name = "eligibility_cancel_intent_id", columnDefinition = "BINARY(16)")
+    private UUID eligibilityCancelIntentId;
+
     /** CANCELLED 遷移日時。 */
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
@@ -329,6 +337,19 @@ public class MembershipSubscriptionEntity extends UuidV7Entity {
         }
         this.cancelReason = MembershipSubscriptionCancelReason.ELIGIBILITY_LOST;
         return true;
+    }
+
+    /** 適格喪失の期末解約を Stripe へ発行する意図を記録する（発行の前に永続化する）。 */
+    public void recordEligibilityCancelIntent(UUID intentId) {
+        if (intentId == null) {
+            throw new IllegalArgumentException("意図の ID は必須です");
+        }
+        this.eligibilityCancelIntentId = intentId;
+    }
+
+    /** 発行の意図を消す（DB 確定、または適格に戻って Stripe を揃えたあと）。 */
+    public void clearEligibilityCancelIntent() {
+        this.eligibilityCancelIntentId = null;
     }
 
     /**

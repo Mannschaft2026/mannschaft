@@ -175,6 +175,13 @@ public class MembershipPayerWithdrawalTxService {
         // 作業行が【非終端】＝自分たちの処理が途中である間は、DB が true でも Stripe へ発行して揃える。
         boolean workInFlight = record.getId() != null
                 && MembershipPayerWithdrawalCancellationStatus.NON_TERMINAL.contains(record.getStatus());
+        if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()) && workInFlight
+                && isForeignReservation(subscription)) {
+            // 作業の途中で、本人の明示解約・受益者の適格喪失が先に予約を確定させた（CMP-261203-1520 M2）。
+            // その予約は退会取消で解除してはならないため、作業行を無効化して終える（Stripe も呼ばない）。
+            terminateAsSuperseded(record, "別の由来（" + subscription.getCancelReason() + "）で期末解約が予約済みです");
+            return Optional.empty();
+        }
         if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()) && !workInFlight) {
             // 本人の明示解約など、自分たち以外が予約したもの。触らない。
             log.info("払い手退会に伴う期末解約: 既に予約済み（自分たちの処理ではない）のためスキップ subscriptionId={}",
@@ -292,6 +299,11 @@ public class MembershipPayerWithdrawalTxService {
                 // 解除に着手済みの行を解約側が上書きしてはならない（処理の向きが逆）。
                 log.warn("払い手退会に伴う期末解約: 解除処理が進行中の作業行のため状態を変更しません "
                         + "subscriptionId={}, 退会試行={}", subscriptionId, withdrawalAttemptId);
+            } else if (!scheduledByUs && Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                    && isForeignReservation(subscription)) {
+                // 既に予約されているが、それは退会処理由来ではない（本人の明示解約・受益者の適格喪失・不明）。
+                // SUCCEEDED にすると退会取消の復旧がその予約を解除してしまう（CMP-261203-1520 M2）。
+                record.markSuperseded();
             } else if (scheduledByUs
                     || recordStatus == MembershipPayerWithdrawalCancellationStatus.PENDING) {
                 // DB 列が既に true でも、それを立てたのが自分たちなら SUCCEEDED が正しい
@@ -398,6 +410,13 @@ public class MembershipPayerWithdrawalTxService {
             terminateAsSuperseded(record, "本人の操作で期末解約の予約が既に解除されています");
             return Optional.empty();
         }
+        if (dbScheduled && isForeignReservation(subscription)) {
+            // 予約の由来が退会処理ではない（本人の明示解約・受益者の適格喪失）。退会取消で解除してはならない
+            // （CMP-261203-1520 M2）。Stripe にも触れない。
+            terminateAsSuperseded(record, "期末解約の由来が退会処理ではありません（"
+                    + subscription.getCancelReason() + "）");
+            return Optional.empty();
+        }
         if (!dbScheduled && subscription.getStripeSubscriptionId() == null) {
             // Stripe 未連結かつ DB も予約なし＝取り消すものが何も無い。
             terminateAsSuperseded(record, "取り消すべき予約がありません");
@@ -456,6 +475,19 @@ public class MembershipPayerWithdrawalTxService {
         }
 
         boolean applied = false;
+        MembershipPayerWithdrawalCancellationEntity record = recordOpt.get();
+        if (payerUserId.equals(subscription.getPayerUserId())
+                && CANCELLABLE_STATUSES.contains(subscription.getStatus())
+                && Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                && isForeignReservation(subscription)) {
+            // 予約の由来が退会処理ではない（CMP-261203-1520 M2）。解除せず、作業行を無効化して終える。
+            log.warn("払い手退会取消: 期末解約の由来が退会処理ではないため DB を戻しません subscriptionId={}, 由来={}",
+                    subscriptionId, subscription.getCancelReason());
+            record.markSuperseded();
+            record.setLastError("期末解約の由来が退会処理ではありません（" + subscription.getCancelReason() + "）");
+            cancellationRepository.saveAndFlush(record);
+            return false;
+        }
         if (payerUserId.equals(subscription.getPayerUserId())
                 && CANCELLABLE_STATUSES.contains(subscription.getStatus())
                 && Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
@@ -464,10 +496,41 @@ public class MembershipPayerWithdrawalTxService {
             applied = true;
         }
 
-        MembershipPayerWithdrawalCancellationEntity record = recordOpt.get();
         record.markRestored(Instant.now());
         cancellationRepository.saveAndFlush(record);
         return applied;
+    }
+
+    /**
+     * 予約の由来が退会処理（{@code PAYER_WITHDRAWAL}）<b>ではない</b>か（本人の明示解約・受益者の適格喪失・不明）。
+     * 退会取消の復旧は、由来が {@code PAYER_WITHDRAWAL} の予約だけを解除する（CMP-261203-1520 M2）。
+     */
+    private static boolean isForeignReservation(MembershipSubscriptionEntity subscription) {
+        return subscription.getCancelReason()
+                != com.mannschaft.app.payment.MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL;
+    }
+
+    /**
+     * この契約の退会取消による復旧（{@code RESTORING}）が進行中か（CMP-261203-1520 M1）。
+     *
+     * <p>復旧は「Stripe の予約を外す → DB の予約を外す」の 2 段で、間に Stripe は false・DB は true の窓がある。
+     * 適格喪失の確定がその窓に入ると、由来の上書きで作業行が無効化され、復旧の DB 解除だけが空振りして
+     * 「DB は予約中・Stripe は予約なし」のずれが永続する。確定側はこの窓を見たら何も変えず再試行に回す。
+     * 呼び出し元の契約行ロックの下で呼ぶこと（行ロック順 subscriptions → cancellations）。</p>
+     */
+    @Transactional
+    public boolean isRestoreInProgress(UUID subscriptionId) {
+        return cancellationRepository.findBySubscriptionIdForUpdate(subscriptionId)
+                .map(record -> record.getStatus() == MembershipPayerWithdrawalCancellationStatus.RESTORING)
+                .orElse(false);
+    }
+
+    /** {@link #isRestoreInProgress} のロックなし版（判定前の読み取り用。確定側は必ずロック版で再検証する）。 */
+    @Transactional(readOnly = true)
+    public boolean isRestoreInProgressReadOnly(UUID subscriptionId) {
+        return cancellationRepository.findBySubscriptionId(subscriptionId)
+                .map(record -> record.getStatus() == MembershipPayerWithdrawalCancellationStatus.RESTORING)
+                .orElse(false);
     }
 
     /**

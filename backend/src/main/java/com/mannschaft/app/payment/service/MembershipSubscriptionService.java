@@ -979,10 +979,15 @@ public class MembershipSubscriptionService {
 
     /**
      * 期末解約の予約中（{@code SUBSCRIPTION_ENDING_AT_PERIOD_END}・409）の例外を作る。期末日は文言の {@code {0}} に入る
-     * （エラー応答の形は変えない）。期末日が未確定なら「期末」と表記する。
+     * （エラー応答の形は変えない）。期末日が未確定なら、ロケールに合わせた「期末」の語（messages の
+     * {@code error.membership.billing.026.period_end_unset}）を差し込む。
      */
     public static BusinessException endingAtPeriodEnd(LocalDate currentPeriodEnd) {
-        String text = currentPeriodEnd != null ? currentPeriodEnd.toString() : "期末";
+        // 期末日が未確定のときの語は、応答時のロケールで解決する（ErrorMessageResolver が MessageSourceResolvable を解く）。
+        // 日本語を引数へ直書きすると ja 以外の応答に日本語が混ざる。
+        Object text = currentPeriodEnd != null ? (Object) currentPeriodEnd.toString()
+                : new org.springframework.context.support.DefaultMessageSourceResolvable(
+                        new String[]{"error.membership.billing.026.period_end_unset"}, "期末");
         return BusinessException.withMessageArgs(
                 MembershipBillingErrorCode.SUBSCRIPTION_ENDING_AT_PERIOD_END, null, text);
     }
