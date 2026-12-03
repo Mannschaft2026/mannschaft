@@ -465,6 +465,7 @@ erDiagram
 | `current_period_start` | `date` | YES | NULL | 現サイクル開始日 |
 | `current_period_end` | `date` | YES | NULL | 現サイクル終了日（= 受益者の valid_until 同期） |
 | `cancel_at_period_end` | `tinyint(1)` | NO | `0` | 期末解約フラグ（ACTIVE 内の利用者操作・status と独立） |
+| `cancel_reason` | `varchar(32)` | YES | NULL | 期末解約の由来（USER/PAYER_WITHDRAWAL/ELIGIBILITY_LOST）。cancel_at_period_end=false のときは NULL |
 | `cancelled_at` | `datetime` | YES | NULL | CANCELLED 遷移日時 |
 | `skip_until` | `date` | YES | NULL | 今月スキップ（pause_collection resumes_at）。NULL=スキップなし（README §4.5） |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |

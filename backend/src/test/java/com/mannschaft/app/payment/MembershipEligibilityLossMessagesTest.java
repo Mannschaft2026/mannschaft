@@ -32,7 +32,8 @@ class MembershipEligibilityLossMessagesTest {
     /** エラー文言（SUBSCRIPTION_ENDING_AT_PERIOD_END）。ja は enum 文言が正本なので訳 5 言語に必要。 */
     private static final String ERROR_KEY = "error.membership.billing.026";
 
-    private static final Pattern JAPANESE = Pattern.compile("[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff]");
+    /** 日本語（ひらがな・カタカナ）。中国語の漢字は誤検出するため対象にしない（zh は漢字のみで書かれる）。 */
+    private static final Pattern JAPANESE = Pattern.compile("[\\u3040-\\u30ff]");
 
     private static Properties load(String suffix) throws IOException {
         String path = "/messages" + suffix + ".properties";

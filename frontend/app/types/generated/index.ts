@@ -67987,6 +67987,7 @@ export interface components {
             billingAnchorDay?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            cancelReason?: string;
             /** Format: date-time */
             cancelledAt?: string;
             /** Format: date-time */
@@ -78010,6 +78011,7 @@ export interface components {
             beneficiaryUserId?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            cancelReason?: string;
             currency?: string;
             /** Format: int32 */
             faceAmount?: number;

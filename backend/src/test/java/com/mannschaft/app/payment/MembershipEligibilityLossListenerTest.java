@@ -117,7 +117,7 @@ class MembershipEligibilityLossListenerTest {
                 MembershipEligibilityScopeChangedEvent.class);
         long handlers = 0;
         for (Method method : MembershipEligibilityLossListener.class.getDeclaredMethods()) {
-            if (method.getParameterCount() != 1 || !eventTypes.contains(method.getParameterTypes()[0])) {
+            if (method.isSynthetic() || method.getParameterCount() != 1 || !eventTypes.contains(method.getParameterTypes()[0])) {
                 continue;
             }
             handlers++;
