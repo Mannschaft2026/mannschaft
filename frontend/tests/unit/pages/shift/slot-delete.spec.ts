@@ -169,6 +169,7 @@ describe('シフト枠削除 — 確認文言の件数表示', () => {
     listRequests.mockResolvedValue([req(1, 301), req(2, 301), req(3, 999), req(4, null)])
     await openConfirm()
     expect(confirmation?.message).toContain('2 request(s)')
+    expect(confirmation?.message).toContain('any subsequently submitted request(s)')
     expect(confirmation?.message).not.toContain('assignment')
     expect(confirmation?.message).toContain('cannot be undone')
   })
@@ -193,6 +194,7 @@ describe('シフト枠削除 — 確認文言の件数表示', () => {
     await openConfirm()
     expect(confirmation?.message).toContain('1 request(s)')
     expect(confirmation?.message).toContain('2 assignment(s)')
+    expect(confirmation?.message).toContain('any subsequently submitted request(s)')
   })
 
   it('assignmentMasked のときは割当件数を出さない', async () => {
