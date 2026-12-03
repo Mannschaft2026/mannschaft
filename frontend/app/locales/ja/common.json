@@ -3037,6 +3037,7 @@
       "title": "メンバー一覧",
       "add": "メンバー追加",
       "edit": "メンバー編集",
+      "showInIntroduction": "メンバー紹介に表示する",
       "empty": "メンバーが登録されていません",
       "bulkRegister": "一括登録",
       "bulkRegisterHelp": "1行に1名、「表示名,番号」の形式で入力してください（番号は省略可）",

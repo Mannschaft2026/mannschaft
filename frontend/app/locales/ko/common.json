@@ -3037,6 +3037,7 @@
       "title": "멤버 목록",
       "add": "멤버 추가",
       "edit": "멤버 편집",
+      "showInIntroduction": "멤버 소개에 표시",
       "empty": "등록된 멤버가 없습니다",
       "bulkRegister": "일괄 등록",
       "bulkRegisterHelp": "한 줄에 한 명씩 ‘표시 이름,번호’ 형식으로 입력해 주세요(번호는 생략 가능)",

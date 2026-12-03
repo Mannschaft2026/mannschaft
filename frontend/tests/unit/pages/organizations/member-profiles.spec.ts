@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref } from 'vue'
-import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils'
 import MemberProfilesPage from '~/pages/organizations/[slug]/member-profiles.vue'
-import type { MemberProfile, TeamPage } from '~/types/member-profile'
+import type { MemberProfile, TeamPage, UpdateMemberProfileRequest } from '~/types/member-profile'
 
 /**
  * CMP-261002-1342 の根治テスト。
@@ -45,6 +45,13 @@ import type { MemberProfile, TeamPage } from '~/types/member-profile'
 const notificationSuccessMock = vi.fn()
 const notificationErrorMock = vi.fn()
 const captureQuietMock = vi.fn()
+const admin = ref(true)
+const canManageScope = ref(true)
+
+beforeEach(() => {
+  admin.value = true
+  canManageScope.value = true
+})
 
 const deleteMember = vi.fn(async (_id: number) => {})
 const listMembers = vi.fn(async () => ({
@@ -96,7 +103,8 @@ vi.mock('~/composables/useOrganizationApi', () => ({
 vi.mock('~/composables/useRoleAccess', () => ({
   useRoleAccess: () => ({
     loadPermissions: vi.fn(async () => undefined),
-    isAdmin: ref(true),
+    isAdmin: admin,
+    canManageScope,
   }),
 }))
 
@@ -128,6 +136,7 @@ function makeMember(overrides: Partial<MemberProfile> = {}): MemberProfile {
     userId: null,
     customFieldValues: null,
     sortOrder: 0,
+    isVisible: true,
     ...overrides,
   } as unknown as MemberProfile
 }
@@ -374,5 +383,156 @@ describe('pages/organizations/[slug]/member-profiles.vue — メンバー削除�
     expect(vm.showDeleteMemberDialog).toBe(false)
     expect(vm.deleteTargetMember).toBeNull()
     expect(vm.deletingMemberId).toBeNull()
+  })
+})
+
+describe('pages/organizations/[slug]/member-profiles.vue — プロフィールの表示設定', () => {
+  beforeEach(() => {
+    memberProfileApiMock.createMember.mockReset()
+    memberProfileApiMock.updateMember.mockReset()
+    listPages.mockResolvedValue({ data: [PAGE], meta: { total: 1, page: 0, size: 100, totalPages: 1 } })
+    listMembers.mockReset()
+    listMembers.mockResolvedValue({
+      data: [MEMBER_A],
+      meta: { total: 1, page: 0, size: 100, totalPages: 1 },
+    })
+  })
+
+  async function openMembersView() {
+    const wrapper = await mountSuspended(MemberProfilesPage)
+    await flushPromises()
+    await wrapper.get('button .pi-users').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  async function openMemberEditor(wrapper: VueWrapper) {
+    await wrapper.get('button .pi-pencil').trigger('click')
+    return new DOMWrapper(document.body).get('[role="dialog"]')
+  }
+
+  it.each(['ADMIN', 'DEPUTY_ADMIN'])('組織の %s はプロフィールを非表示にし、一覧から再表示に戻せる', async (role) => {
+    admin.value = role === 'ADMIN'
+    let member = makeMember({
+      photoS3Key: 'profiles/yamada.jpg',
+      customFieldValues: '{"1":"選手"}',
+    })
+    listMembers.mockImplementation(async () => ({
+      data: [member],
+      meta: { total: 1, page: 0, size: 100, totalPages: 1 },
+    }))
+    memberProfileApiMock.updateMember.mockImplementation(async (_id: number, body: UpdateMemberProfileRequest) => {
+      member = { ...member, isVisible: body.isVisible ?? member.isVisible }
+    })
+    const wrapper = await openMembersView()
+
+    const editDialog = await openMemberEditor(wrapper)
+    const visibility = editDialog.get<HTMLInputElement>('input[role="switch"]')
+    expect(visibility.element.labels?.[0]?.textContent?.trim()).toBe('Show in the member introduction')
+    expect(visibility.element.checked).toBe(true)
+    await visibility.setValue(false)
+    await editDialog.get('button .pi-check').trigger('click')
+    await flushPromises()
+
+    expect(memberProfileApiMock.updateMember).toHaveBeenCalledExactlyOnceWith(
+      MEMBER_A.id,
+      {
+        displayName: MEMBER_A.displayName,
+        memberNumber: MEMBER_A.memberNumber,
+        bio: undefined,
+        position: undefined,
+        photoS3Key: 'profiles/yamada.jpg',
+        customFieldValues: '{"1":"選手"}',
+        isVisible: false,
+      },
+    )
+    expect(listMembers).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain(MEMBER_A.displayName)
+
+    const reopenDialog = await openMemberEditor(wrapper)
+    const hiddenVisibility = reopenDialog.get<HTMLInputElement>('input[role="switch"]')
+    expect(hiddenVisibility.element.checked).toBe(false)
+    await hiddenVisibility.setValue(true)
+    await reopenDialog.get('button .pi-check').trigger('click')
+    await flushPromises()
+
+    expect(memberProfileApiMock.updateMember).toHaveBeenCalledTimes(2)
+    expect(memberProfileApiMock.updateMember).toHaveBeenLastCalledWith(
+      MEMBER_A.id,
+      expect.objectContaining({ isVisible: true }),
+    )
+    expect(listMembers).toHaveBeenCalledTimes(3)
+  })
+
+  it('名前だけを保存しても、編集中に別の管理者が設定した非表示を上書きしない', async () => {
+    let savedVisibility = true
+    memberProfileApiMock.updateMember.mockImplementation(async (_id: number, body: UpdateMemberProfileRequest) => {
+      savedVisibility = body.isVisible ?? savedVisibility
+    })
+    const wrapper = await openMembersView()
+    const dialog = await openMemberEditor(wrapper)
+    expect(dialog.get<HTMLInputElement>('input[role="switch"]').element.checked).toBe(true)
+
+    savedVisibility = false
+    await dialog.get('input[type="text"]').setValue('名前を変更')
+    await dialog.get('button .pi-check').trigger('click')
+    await flushPromises()
+
+    expect(memberProfileApiMock.updateMember).toHaveBeenCalledExactlyOnceWith(
+      MEMBER_A.id,
+      expect.objectContaining({ displayName: '名前を変更' }),
+    )
+    expect(memberProfileApiMock.updateMember.mock.calls[0]?.[1]?.isVisible).toBeUndefined()
+    expect(savedVisibility).toBe(false)
+  })
+
+  it('表示設定を変更してキャンセルすると送信せず、編集を開き直すと保存済みの設定に戻る', async () => {
+    listMembers.mockResolvedValue({
+      data: [makeMember({ isVisible: false })],
+      meta: { total: 1, page: 0, size: 100, totalPages: 1 },
+    })
+    const wrapper = await openMembersView()
+    const dialog = await openMemberEditor(wrapper)
+
+    await dialog.get('input[role="switch"]').setValue(true)
+    await dialog.get('.p-dialog-footer button').trigger('click')
+
+    expect(memberProfileApiMock.updateMember).not.toHaveBeenCalled()
+    expect(listMembers).toHaveBeenCalledTimes(1)
+    const reopenDialog = await openMemberEditor(wrapper)
+    expect(reopenDialog.get<HTMLInputElement>('input[role="switch"]').element.checked).toBe(false)
+  })
+
+  it('プロフィールの新規作成は表示設定を送信せず、既存の作成時既定を使う', async () => {
+    const wrapper = await openMembersView()
+
+    await wrapper.get('button .pi-plus').trigger('click')
+    const dialog = new DOMWrapper(document.body).get('[role="dialog"]')
+    expect(dialog.find('input[role="switch"]').exists()).toBe(false)
+    await dialog.get('input[type="text"]').setValue('新しいメンバー')
+    await dialog.get('button .pi-check').trigger('click')
+    await flushPromises()
+
+    expect(memberProfileApiMock.createMember).toHaveBeenCalledExactlyOnceWith({
+      teamPageId: PAGE.id,
+      displayName: '新しいメンバー',
+      memberNumber: undefined,
+      bio: undefined,
+      position: undefined,
+    })
+    expect(memberProfileApiMock.updateMember).not.toHaveBeenCalled()
+  })
+
+  it.each(['MEMBER', 'SYSTEM_ADMIN'])('組織管理ロールのない %s にはプロフィールの編集入口を表示しない', async (role) => {
+    admin.value = role === 'SYSTEM_ADMIN'
+    canManageScope.value = false
+
+    const wrapper = await openMembersView()
+
+    expect(wrapper.text()).toContain(MEMBER_A.displayName)
+    expect(wrapper.find('button .pi-pencil').exists()).toBe(false)
+    expect(wrapper.find('button .pi-plus').exists()).toBe(false)
+    expect(wrapper.find('button .pi-trash').exists()).toBe(false)
+    expect(memberProfileApiMock.updateMember).not.toHaveBeenCalled()
   })
 })

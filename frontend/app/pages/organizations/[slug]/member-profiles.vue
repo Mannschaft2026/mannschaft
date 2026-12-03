@@ -13,7 +13,7 @@ const memberProfileApi = useMemberProfileApi()
 const orgApi = useOrganizationApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
-const { isAdmin, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdmin, canManageScope, loadPermissions } = useRoleAccess('organization', orgSlug)
 const { t } = useI18n()
 const { handleApiError } = useErrorHandler()
 
@@ -168,11 +168,12 @@ const memberForm = ref({
   memberNumber: '',
   bio: '',
   position: '',
+  isVisible: true,
 })
 
 function openCreateMember() {
   editingMember.value = null
-  memberForm.value = { displayName: '', memberNumber: '', bio: '', position: '' }
+  memberForm.value = { displayName: '', memberNumber: '', bio: '', position: '', isVisible: true }
   showMemberDialog.value = true
 }
 
@@ -183,6 +184,7 @@ function openEditMember(profile: MemberProfile) {
     memberNumber: profile.memberNumber ?? '',
     bio: profile.bio ?? '',
     position: profile.position ?? '',
+    isVisible: profile.isVisible,
   }
   showMemberDialog.value = true
 }
@@ -196,6 +198,11 @@ async function saveMember() {
         memberNumber: memberForm.value.memberNumber || undefined,
         bio: memberForm.value.bio || undefined,
         position: memberForm.value.position || undefined,
+        photoS3Key: editingMember.value.photoS3Key ?? undefined,
+        customFieldValues: editingMember.value.customFieldValues ?? undefined,
+        isVisible: memberForm.value.isVisible !== editingMember.value.isVisible
+          ? memberForm.value.isVisible
+          : undefined,
       })
       notification.success('メンバーを更新しました')
     } else {
@@ -455,7 +462,7 @@ onMounted(loadData)
       <MemberProfileList
         v-else
         :profiles="members"
-        :editable="isAdmin"
+        :editable="canManageScope"
         @create="openCreateMember"
         @edit="openEditMember"
         @delete="handleDeleteMember"
@@ -579,6 +586,12 @@ onMounted(loadData)
         <div>
           <label class="mb-1 block text-sm font-medium">自己紹介</label>
           <Textarea v-model="memberForm.bio" class="w-full" rows="3" />
+        </div>
+        <div v-if="canManageScope && editingMember" class="flex items-center gap-3">
+          <ToggleSwitch v-model="memberForm.isVisible" input-id="org-member-profile-visible" />
+          <label for="org-member-profile-visible" class="flex min-h-11 items-center text-sm font-medium">
+            {{ t('memberProfile.members.showInIntroduction') }}
+          </label>
         </div>
       </div>
       <template #footer>

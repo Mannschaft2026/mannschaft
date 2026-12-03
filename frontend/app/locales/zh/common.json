@@ -3037,6 +3037,7 @@
       "title": "成员列表",
       "add": "添加成员",
       "edit": "编辑成员",
+      "showInIntroduction": "在成员介绍中显示",
       "empty": "尚未登记成员",
       "bulkRegister": "批量登记",
       "bulkRegisterHelp": "每行输入一名成员，格式为“显示名称,编号”（编号可省略）",

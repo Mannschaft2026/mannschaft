@@ -3037,6 +3037,7 @@
       "title": "Members",
       "add": "Add member",
       "edit": "Edit member",
+      "showInIntroduction": "Show in the member introduction",
       "empty": "No members registered",
       "bulkRegister": "Bulk register",
       "bulkRegisterHelp": "One member per line, formatted as \"Display name,Number\" (number is optional)",

@@ -409,7 +409,7 @@ test('② MEMBERにはページ作成ボタンが見えない（操作ボタン�
   await expect(page.getByRole('button', { name: '新規ページ作成' })).toHaveCount(0)
 })
 
-test('③ ADMIN: ページ作成→メンバー追加→編集→削除→ページ削除（画面操作）', async ({
+test('③ ADMIN: ページ作成→メンバー追加→編集・表示切替→削除→ページ削除（画面操作）', async ({
   browser,
 }, info) => {
   test.setTimeout(240_000)
@@ -501,7 +501,7 @@ test('③ ADMIN: ページ作成→メンバー追加→編集→削除→ペー
   await expect(memberCard.first()).toBeVisible({ timeout: 30_000 })
 
   // --- 編集 ---
-  const editButton = page.locator('[aria-label="編集"], button:has(.pi-pencil)').first()
+  const editButton = page.getByRole('button', { name: 'メンバー編集', exact: true })
   await editButton.click()
   const editDialog = page.getByRole('dialog')
   const nameInput = editDialog.locator('input').first()
@@ -513,6 +513,50 @@ test('③ ADMIN: ページ作成→メンバー追加→編集→削除→ペー
   await expect(page.getByText(MEMBER_NAME_EDITED, { exact: false }).first()).toBeVisible({
     timeout: 30_000,
   })
+
+  // --- 非表示・再表示と永続化 ---
+  // MEMBER も閲覧できるよう、作成した検証ページを公開する。
+  const published = await adminApi().patch(`/api/v1/team/pages/${createdPageId}/publish`, {
+    data: { status: 'PUBLISHED' },
+  })
+  expect(published.status()).toBe(200)
+
+  const profilePath = `/api/v1/team/members/${createdProfileId}`
+  const visibility = editDialog.getByRole('switch', { name: 'メンバー紹介に表示する' })
+  for (const isVisible of [false, true]) {
+    await editButton.click()
+    await expect(visibility).toBeChecked({ checked: !isVisible })
+    await visibility.press('Space')
+    await expect(visibility).toBeChecked({ checked: isVisible })
+    await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(editDialog).toBeHidden()
+    await expect(page.getByText(MEMBER_NAME_EDITED, { exact: true })).toBeVisible()
+
+    const detail = await adminApi().get(profilePath)
+    expect(detail.status()).toBe(200)
+    expect((await detail.json()).data).toMatchObject({
+      id: createdProfileId,
+      teamPageId: createdPageId,
+      displayName: MEMBER_NAME_EDITED,
+      isVisible,
+    })
+
+    const memberList = await actors.member!.get('/api/v1/team/members', {
+      params: { teamPageId: createdPageId },
+    })
+    expect(memberList.status()).toBe(200)
+    const profiles = (await memberList.json()).data as { id: number }[]
+    expect(profiles.some(({ id }) => id === createdProfileId)).toBe(isVisible)
+    const memberDetail = await actors.member!.get(profilePath)
+    expect(memberDetail.status()).toBe(isVisible ? 200 : 404)
+  }
+
+  for (const role of ['member', 'outsider'] as const) {
+    const denied = await actors[role]!.put(profilePath, {
+      data: { displayName: MEMBER_NAME_EDITED, isVisible: false },
+    })
+    expect(denied.status(), `${role} の表示変更は拒否する`).toBe(404)
+  }
 
   // --- 削除 ---
   const deleteButton = page.locator('button:has(.pi-trash)').first()

@@ -3037,6 +3037,7 @@
       "title": "Mitgliederliste",
       "add": "Mitglied hinzufügen",
       "edit": "Mitglied bearbeiten",
+      "showInIntroduction": "In der Mitgliedervorstellung anzeigen",
       "empty": "Es sind keine Mitglieder eingetragen",
       "bulkRegister": "Sammelregistrierung",
       "bulkRegisterHelp": "Gib pro Zeile eine Person im Format „Anzeigename,Nummer“ ein (die Nummer ist optional)",

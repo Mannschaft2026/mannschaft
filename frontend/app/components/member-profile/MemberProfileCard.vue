@@ -74,7 +74,14 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
             <Button icon="pi pi-chart-bar" size="small" text severity="secondary" />
           </NuxtLink>
           <template v-if="editable">
-            <Button icon="pi pi-pencil" size="small" text severity="secondary" @click="emit('edit', profile)" />
+            <Button
+              icon="pi pi-pencil"
+              size="small"
+              text
+              severity="secondary"
+              :aria-label="t('memberProfile.members.edit')"
+              @click="emit('edit', profile)"
+            />
             <Button
               icon="pi pi-trash"
               size="small"
