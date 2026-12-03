@@ -1,6 +1,6 @@
 package com.mannschaft.app.tournament.entry;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -58,7 +58,7 @@ public class TournamentEntryMemberService {
     private final TournamentParticipantRepository participantRepository;
     private final TournamentDivisionRepository divisionRepository;
     private final MemberQueryDispatcher memberQueryDispatcher;
-    private final UserRepository userRepository;
+    private final UserStatusLookupService userStatusLookupService;
     private final PdfGeneratorService pdfGeneratorService;
     private final AccessControlService accessControlService;
 
@@ -198,23 +198,6 @@ public class TournamentEntryMemberService {
     }
 
     // =========================================================
-    // ユーザー名解決ヘルパー
-    // =========================================================
-
-    /**
-     * userIdのリストから displayName を一括解決する。
-     */
-    private Map<Long, String> resolveDisplayNames(List<Long> userIds) {
-        if (userIds.isEmpty()) {
-            return Map.of();
-        }
-        List<Long> distinctUserIds = userIds.stream().distinct().toList();
-        return userRepository.findMemberSummariesByIds(distinctUserIds).stream()
-                .filter(summary -> summary.getDisplayName() != null)
-                .collect(Collectors.toMap(UserRepository.MemberSummary::getId, UserRepository.MemberSummary::getDisplayName));
-    }
-
-    // =========================================================
     // エントリーメンバー → DTO 変換
     // =========================================================
 
@@ -261,7 +244,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> entities =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> userIds = entities.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         List<EntryMemberResponse> entryMemberResponses = entities.stream()
                 .map(e -> toResponse(e, displayNames))
@@ -386,7 +369,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> allEntries =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> allUserIds = allEntries.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(allUserIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(allUserIds);
 
         return EntryLoadResponse.builder()
                 .added(added)
@@ -442,7 +425,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> savedEntries =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> userIds = savedEntries.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         List<EntryMemberResponse> entryMemberResponses = savedEntries.stream()
                 .map(e -> toResponse(e, displayNames))
@@ -508,7 +491,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> entities =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> userIds = entities.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         List<EntryMemberResponse> entryMembers = entities.stream()
                 .map(e -> toResponse(e, displayNames))

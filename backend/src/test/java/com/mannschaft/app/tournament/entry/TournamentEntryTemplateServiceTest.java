@@ -1,6 +1,6 @@
 package com.mannschaft.app.tournament.entry;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -31,6 +31,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -71,7 +72,7 @@ class TournamentEntryTemplateServiceTest {
     @Mock
     private TeamOrgMembershipRepository teamOrgMembershipRepository;
     @Mock
-    private UserRepository userRepository;
+    private UserStatusLookupService userStatusLookupService;
     @Mock
     private AccessControlService accessControlService;
 
@@ -210,7 +211,7 @@ class TournamentEntryTemplateServiceTest {
                     .build();
             given(templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(templateId))
                     .willReturn(List.of(member));
-            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(Map.of());
 
             // when
             EntryTemplateDetailResponse result = service.getTemplate(ORG_ID, TEAM_ID, templateId, USER_ID);

@@ -1,6 +1,6 @@
 package com.mannschaft.app.tournament.entry;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
@@ -30,6 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -69,7 +70,7 @@ class TournamentEntryMemberServiceTest {
     @Mock
     private MemberQueryDispatcher memberQueryDispatcher;
     @Mock
-    private UserRepository userRepository;
+    private UserStatusLookupService userStatusLookupService;
     @Mock
     private PdfGeneratorService pdfGeneratorService;
     @Mock
@@ -163,7 +164,7 @@ class TournamentEntryMemberServiceTest {
             TournamentEntryMemberEntity member = buildEntryMember(USER_ID);
             given(entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(PARTICIPANT_ID))
                     .willReturn(List.of(member));
-            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(Map.of());
 
             // when
             EntryMemberListResponse result = service.getEntryMembers(
@@ -189,7 +190,7 @@ class TournamentEntryMemberServiceTest {
             TournamentEntryMemberEntity enteredMember = buildEntryMember(USER_ID);
             given(entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(PARTICIPANT_ID))
                     .willReturn(List.of(enteredMember));
-            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(Map.of());
 
             Long notEnteredUserId = 99L;
             List<MemberDto> teamMembers = List.of(
@@ -440,7 +441,7 @@ class TournamentEntryMemberServiceTest {
             TournamentEntryMemberEntity saved = buildEntryMember(USER_ID);
             given(entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(PARTICIPANT_ID))
                     .willReturn(List.of(saved));
-            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(Map.of());
 
             // when
             EntryMemberListResponse result = service.upsertEntryMembers(
