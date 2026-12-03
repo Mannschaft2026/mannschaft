@@ -115,7 +115,7 @@ public class ShiftSlotTodoCompletionBatchService {
     private boolean completeOne(long todoId) {
         try {
             Integer updated = requiresNewTx.execute(
-                    tx -> todoRepository.completeShiftSlotTodoIfOpen(todoId, LocalDateTime.now()));
+                    tx -> todoRepository.completeShiftSlotTodoIfOpen(todoId, nowJst()));
             return updated != null && updated > 0;
         } catch (RuntimeException e) {
             log.warn("シフト ToDo 自動完了に失敗（次回再試行）: todoId={}", todoId, e);
