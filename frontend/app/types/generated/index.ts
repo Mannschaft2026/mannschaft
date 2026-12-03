@@ -20259,7 +20259,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 委員会一覧取得 */
+        /**
+         * 委員会一覧取得
+         * @description 現役委員・組織 ADMIN/DEPUTY_ADMIN の行は全項目（viewLevel=FULL）、それ以外の組織メンバーの行は名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）。
+         */
         get: operations["listCommittees"];
         put?: never;
         /** 委員会設立 */
@@ -31884,7 +31887,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 委員会詳細取得 */
+        /**
+         * 委員会詳細取得
+         * @description 現役委員・組織 ADMIN/DEPUTY_ADMIN には全項目（viewLevel=FULL）、それ以外の組織メンバーには名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）を返す。
+         */
         get: operations["getCommittee"];
         put?: never;
         post?: never;
@@ -69276,6 +69282,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             endDateAfterStartDate?: boolean;
@@ -69305,6 +69315,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             /** Format: int64 */
@@ -69322,6 +69336,8 @@ export interface components {
             status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
             /** Format: date-time */
             updatedAt?: string;
+            /** @enum {string} */
+            viewLevel: "FULL";
             /** @enum {string} */
             visibilityToOrg?: "HIDDEN" | "NAME_ONLY" | "NAME_AND_PURPOSE";
         };
@@ -75287,6 +75303,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             name?: string;
@@ -84182,9 +84202,30 @@ export interface components {
             /** @enum {string} */
             teamSide?: "HOME" | "AWAY";
         };
-        ApiResponsePageCommitteeSummaryResponse: {
-            data?: components["schemas"]["PageCommitteeSummaryResponse"];
+        ApiResponsePageCommitteeListItem: {
+            data?: components["schemas"]["PageCommitteeListItem"];
         };
+        CommitteeLimitedResponse: {
+            description?: string;
+            /** Format: date */
+            endDate?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            /** @enum {string} */
+            purposeTag?: "TOURNAMENT" | "GOVERNANCE" | "ELECTION" | "PROJECT" | "OTHER";
+            /** Format: date */
+            startDate?: string;
+            /** @enum {string} */
+            status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
+            /** @enum {string} */
+            viewLevel: "LIMITED";
+        };
+        CommitteeListItem: {
+            viewLevel?: string;
+        } & (components["schemas"]["CommitteeSummaryResponse"] | components["schemas"]["CommitteeLimitedResponse"]);
         CommitteeSummaryResponse: {
             /** Format: date-time */
             createdAt?: string;
@@ -84204,10 +84245,12 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
             /** @enum {string} */
+            viewLevel: "FULL";
+            /** @enum {string} */
             visibilityToOrg?: "HIDDEN" | "NAME_ONLY" | "NAME_AND_PURPOSE";
         };
-        PageCommitteeSummaryResponse: {
-            content?: components["schemas"]["CommitteeSummaryResponse"][];
+        PageCommitteeListItem: {
+            content?: components["schemas"]["CommitteeListItem"][];
             empty?: boolean;
             first?: boolean;
             last?: boolean;
@@ -86949,6 +86992,12 @@ export interface components {
             /** Format: int32 */
             usedCount?: number;
         };
+        ApiResponseCommitteeDetailView: {
+            data?: components["schemas"]["CommitteeDetailView"];
+        };
+        CommitteeDetailView: {
+            viewLevel?: string;
+        } & (components["schemas"]["CommitteeResponse"] | components["schemas"]["CommitteeLimitedResponse"]);
         ApiResponseListCommitteeMemberResponse: {
             data?: components["schemas"]["CommitteeMemberResponse"][];
         };
@@ -133506,7 +133555,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponsePageCommitteeSummaryResponse"];
+                    "*/*": components["schemas"]["ApiResponsePageCommitteeListItem"];
                 };
             };
         };
@@ -155403,7 +155452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseCommitteeResponse"];
+                    "*/*": components["schemas"]["ApiResponseCommitteeDetailView"];
                 };
             };
         };
