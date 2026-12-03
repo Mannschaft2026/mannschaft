@@ -1,4 +1,4 @@
-^backend/src/main/resources/db/migration/
+^backend/src/main/resources/db/migration(-baseline)?/
 ^backend/src/test/java/.*/migration/
 ^backend/build\.gradle\.kts$
 ^backend/build-logic/
