@@ -3,8 +3,8 @@
   "cmpId": "CMP-260908-2118",
   "scope": "app",
   "implementation": {
-    "pr": 5188,
-    "sha": "7b169d24c4c2d357359240c80e82fabcf6fd1016"
+    "pr": 5221,
+    "sha": "1dcab5bc49d2a6d85074552fac5cebed48c36c5a"
   },
   "acceptanceCriteria": [
     {
@@ -30,22 +30,22 @@
   ],
   "ci": [
     {
-      "runId": 47050667275,
-      "note": "Backend — CI (PR Check) success"
+      "runId": 47083566308,
+      "note": "Frontend — CI (PR Check) success（#5221 head）"
     },
     {
-      "runId": 47050667207,
-      "note": "Frontend — E2E (PR Check) success"
+      "runId": 47083566733,
+      "note": "Frontend — E2E (PR Check) success（#5221 head）"
     },
     {
-      "runId": 47050667315,
-      "note": "PR 軽量検査 success"
+      "runId": 47083566327,
+      "note": "PR 軽量検査 success（#5221 head）"
     }
   ],
   "stages": {
     "review": {
       "status": "passed",
-      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5188"
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5221"
     },
     "real": {
       "status": "passed",
@@ -59,5 +59,5 @@
     }
   },
   "regressions": [],
-  "notes": "PR #5188 で FE の型エラーが main に入り、PR #5221（1dcab5bc）で事後修正した。merge queue で型検査が走らない点は別行で起票。"
+  "notes": "画面・ロケールの変更本体は PR #5188（7b169d24）でマージしたが、その head は FE CI の型検査が赤のままで、マージ時点の check に失敗が残る。型エラーを PR #5221（1dcab5bc）で解消した時点で完了条件がそろったため、実装 PR には #5221 を記録する（scope は #5188 の変更を含む app として申告）。実機・アリシゼーションは #5221 マージ後の main で実施。merge queue で型検査が走らない点は別行で起票。"
 }
