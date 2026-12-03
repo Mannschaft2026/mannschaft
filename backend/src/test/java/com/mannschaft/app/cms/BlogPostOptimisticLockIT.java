@@ -360,6 +360,100 @@ class BlogPostOptimisticLockIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 検分指摘: PATCH 系の応答の version と、タグだけの PUT の version 加算
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("PATCH 系の応答の audit.version と PUT の version 加算")
+    class VersionAdvance {
+
+        @Test
+        @DisplayName("検分1: 公開ステータス変更（changeStatus）の応答の audit.version は加算後（元の値 +1）")
+        void changeStatusの応答は加算後のversion() throws Exception {
+            BlogPostEntity post = newPost(Scope.TEAM, PostStatus.DRAFT);
+            int current = post.getVersion();
+
+            MvcResult result = mockMvc.perform(json(patch(POSTS + "/{id}/publish", post.getId()),
+                    Map.of("status", "PUBLISHED")).with(user(authorId.toString()))).andReturn();
+
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                    .path("data").path("audit").path("version").asInt()).isEqualTo(current + 1);
+            assertThat(versionInDb(post.getId())).isEqualTo(current + 1);
+        }
+
+        @Test
+        @DisplayName("検分1: セルフレビュー（selfReview）の応答の audit.version は加算後（元の値 +1）")
+        void selfReviewの応答は加算後のversion() throws Exception {
+            BlogPostEntity post = newPost(Scope.PERSONAL, PostStatus.PENDING_SELF_REVIEW);
+            int current = post.getVersion();
+
+            MvcResult result = mockMvc.perform(json(patch(MY_POSTS + "/{id}/self-review", post.getId()),
+                    Map.of("action", "DRAFT")).with(user(authorId.toString()))).andReturn();
+
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                    .path("data").path("audit").path("version").asInt()).isEqualTo(current + 1);
+        }
+
+        @Test
+        @DisplayName("検分1: public-visible の応答は 200 で、加算後の version を返す")
+        void publicVisibleの応答は加算後のversion() throws Exception {
+            BlogPostEntity post = newPost(Scope.TEAM, PostStatus.PUBLISHED);
+            int current = post.getVersion();
+
+            MvcResult result = mockMvc.perform(json(patch(POSTS + "/{id}/public-visible", post.getId()),
+                    Map.of("publicVisible", false)).with(user(authorId.toString()))).andReturn();
+
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+            assertThat(data.path("version").asInt()).isEqualTo(current + 1);
+            assertThat(data.path("publicVisible").asBoolean()).isFalse();
+            assertThat(versionInDb(post.getId())).isEqualTo(current + 1);
+        }
+
+        @Test
+        @DisplayName("検分4: タグだけを変える PUT でも version は +1 される")
+        void タグだけのPUTでもversionが進む() throws Exception {
+            BlogPostEntity post = newPost(Scope.TEAM, PostStatus.DRAFT);
+            Long tagA = newTag("A");
+            Long tagB = newTag("B");
+            em.persist(new BlogPostTagEntity(post.getId(), tagA));
+            em.flush();
+            int current = post.getVersion();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("title", post.getTitle());
+            body.put("body", post.getBody());
+            body.put("version", current);
+            body.put("tagIds", List.of(tagB));
+
+            MvcResult result = putPost(Scope.TEAM, post.getId(), body, authorId);
+
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                    .path("data").path("audit").path("version").asInt()).isEqualTo(current + 1);
+            assertThat(versionInDb(post.getId())).isEqualTo(current + 1);
+            assertThat(tagIds(post.getId())).containsExactly(tagB);
+        }
+
+        @Test
+        @DisplayName("検分4: 内容が同じ PUT でも version は +1 される（1回の PUT で +1 のみ）")
+        void 同一内容のPUTでもversionが進む() throws Exception {
+            BlogPostEntity post = newPost(Scope.TEAM, PostStatus.DRAFT);
+            int current = post.getVersion();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("title", post.getTitle());
+            body.put("body", post.getBody());
+            body.put("version", current);
+
+            MvcResult result = putPost(Scope.TEAM, post.getId(), body, authorId);
+
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            assertThat(versionInDb(post.getId())).isEqualTo(current + 1);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
@@ -437,6 +531,12 @@ class BlogPostOptimisticLockIT extends AbstractMySqlIntegrationTest {
                 .setParameter("id", postId)
                 .getSingleResult();
         return String.valueOf(row);
+    }
+
+    private int versionInDb(Long postId) {
+        em.flush();
+        return ((Number) em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getSingleResult()).intValue();
     }
 
     private long revisionCount(Long postId) {

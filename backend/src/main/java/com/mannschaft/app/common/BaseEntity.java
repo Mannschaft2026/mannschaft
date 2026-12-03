@@ -30,6 +30,14 @@ public abstract class BaseEntity {
 
     private LocalDateTime updatedAt;
 
+    /**
+     * 更新日時を現在時刻にして、エンティティを確実に dirty にする（{@code @Version} を加算させたいが、
+     * 他に変更する列が無い更新で使う）。
+     */
+    protected void markUpdated() {
+        this.updatedAt = LocalDateTime.now();
+    }
+
     @PrePersist
     protected void onCreate() {
         LocalDateTime now = LocalDateTime.now();

@@ -324,7 +324,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     class PublicVisible {
 
         @Test
-        @DisplayName("AC-14: 他人の下書き → 同一404、他人の公開記事 → 403 PUBLIC_011、作者 → 204")
+        @DisplayName("AC-14: 他人の下書き → 同一404、他人の公開記事 → 403 PUBLIC_011、作者 → 200")
         void ac14_公開表示切替() throws Exception {
             BlogPostEntity draft = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
             BlogPostEntity published = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
@@ -335,7 +335,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             assertThat(snapshot(draft.getId())).isEqualTo(before);
 
             assertThat(outcome(publicVisible(published.getId(), memberId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
-            assertThat(outcome(publicVisible(published.getId(), authorId)).status()).isEqualTo(204);
+            assertThat(outcome(publicVisible(published.getId(), authorId)).status()).isEqualTo(200);
         }
 
         @Test

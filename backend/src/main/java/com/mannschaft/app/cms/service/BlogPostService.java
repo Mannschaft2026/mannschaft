@@ -19,6 +19,7 @@ import com.mannschaft.app.cms.dto.SelfReviewRequest;
 import com.mannschaft.app.cms.dto.SharePostRequest;
 import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
+import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostTagEntity;
 import com.mannschaft.app.cms.media.BlogBodyMediaResolver;
@@ -420,6 +421,8 @@ public class BlogPostService {
 
         entity.update(request.getTitle(), slug, request.getBody(), request.getExcerpt(),
                 request.getCoverImageUrl(), visibility, priority, readingTime);
+        // タグだけの変更や同一内容の PUT でも version を必ず進める（entity が dirty にならないと @Version が加算されない）
+        entity.forceVersionIncrement();
 
         // タグの再紐付け
         if (request.getTagIds() != null) {
@@ -450,6 +453,8 @@ public class BlogPostService {
                 java.util.Objects.equals(entity.getAuthorId(),userId) ? com.mannschaft.app.ranch.reward.api.RanchRewardEnvelope.PublicationKind.MANUAL : com.mannschaft.app.ranch.reward.api.RanchRewardEnvelope.PublicationKind.EDITOR_APPROVAL);
 
         BlogPostEntity saved = postRepository.save(entity);
+        // flush して、応答の audit.version を加算後の値にする（編集画面が次の保存へ送る version になる）
+        postRepository.flush();
         log.info("記事ステータス変更: postId={}, status={}", id, newStatus);
         return cmsMapper.toBlogPostResponse(saved);
     }
@@ -705,6 +710,8 @@ public class BlogPostService {
                 com.mannschaft.app.ranch.reward.api.RanchRewardEnvelope.PublicationKind.SELF_APPROVAL);
 
         BlogPostEntity saved = postRepository.save(entity);
+        // flush して、応答の audit.version を加算後の値にする
+        postRepository.flush();
         log.info("セルフレビュー: postId={}, action={}", postId, request.getAction());
         return cmsMapper.toBlogPostResponse(saved);
     }
@@ -738,15 +745,18 @@ public class BlogPostService {
      * @throws BusinessException 投稿者本人以外が閲覧できる記事を操作した場合（PUBLIC_011、403）
      */
     @Transactional
-    public void patchPublicVisible(Long postId, Long requestUserId, boolean publicVisible) {
+    public UpdatePublicVisibleResponse patchPublicVisible(Long postId, Long requestUserId, boolean publicVisible) {
         BlogPostEntity post = findPostOrThrow(postId);
         // CMP-261125-2033: 書込可は作者本人のみ。それ以外（スコープ管理者を含む）は、閲覧できれば 403 PUBLIC_011、
         // 閲覧できなければ存在オラクル対策として不存在と同一の 404 CMS_001。
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, requestUserId,
                 post.getAuthorId().equals(requestUserId), PublicViewErrorCode.PUBLIC_011);
         post.updatePublicVisible(publicVisible);
-        postRepository.save(post);
+        BlogPostEntity saved = postRepository.save(post);
+        // flush して、加算後の version を返す（編集画面が次の保存へ送る version になる）
+        postRepository.flush();
         log.info("public_visible 更新: postId={}, publicVisible={}, userId={}", postId, publicVisible, requestUserId);
+        return new UpdatePublicVisibleResponse(publicVisible, saved != null ? saved.getVersion() : post.getVersion());
     }
 
     /**
