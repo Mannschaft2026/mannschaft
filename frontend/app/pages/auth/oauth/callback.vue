@@ -18,16 +18,18 @@ const loading = ref(true)
 
 onMounted(async () => {
   const code = route.query.code as string | undefined
+  const state = route.query.state as string | undefined
   const errorParam = route.query.error as string | undefined
 
-  if (errorParam || !code) {
+  // state が無いコールバックは正規の開始経路を経ていない（ログイン CSRF の疑い）。BE を呼ばずに拒否する
+  if (errorParam || !code || !state) {
     error.value = t('auth.oauth.callback_error')
     loading.value = false
     return
   }
 
   try {
-    const res = await loginWithOAuth('google', { code })
+    const res = await loginWithOAuth('google', { code, state })
     const result = res.data
     // 応答は三択: MFA 要求（2FA 有効。トークンは未発行） / 連携競合（メール一致の既存アカウント） / トークン発行。
     // 2FA 有効ユーザーにトークンは返らないため、setTokens せず 2FA 検証画面へ進む（2FA を迂回させない）。
