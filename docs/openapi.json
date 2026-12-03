@@ -61967,7 +61967,7 @@
           "シフト予算 締め日設定 (F08.7)"
         ],
         "summary": "締め日を変更（適用開始は今日を含む期間・最後の締めより後。移行期間を許す）",
-        "operationId": "change",
+        "operationId": "changeClosingDay",
         "parameters": [
           {
             "name": "X-Organization-Id",
@@ -82860,7 +82860,7 @@
         ],
         "summary": "PLAN 変更（upgrade）の実行",
         "description": "事前見積りを一回だけ消費して upgrade を予約する。Idempotency-Key 必須。 clientSecret は返さない。",
-        "operationId": "change_1",
+        "operationId": "change",
         "parameters": [
           {
             "name": "contractId",
@@ -134380,7 +134380,7 @@
           "シフト予算 締め期間 (F08.7)"
         ],
         "summary": "組織の締め期間一覧（期間キー from〜to。from\u003eto または36か月超は 400）",
-        "operationId": "listByOrganization_1",
+        "operationId": "listClosePeriodsByOrganization",
         "parameters": [
           {
             "name": "X-Organization-Id",

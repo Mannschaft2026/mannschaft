@@ -191,9 +191,9 @@ class ShiftBudgetClosePeriodArchTest {
         assertThat(alpha).contains(
                 "MonthlyShiftBudgetCloseController#close->MonthlyShiftBudgetCloseFacade",
                 "ShiftBudgetClosingSettingController#getClosingSetting->ShiftBudgetClosingSettingFacade",
-                "ShiftBudgetClosingSettingController#change->ShiftBudgetClosingSettingFacade",
+                "ShiftBudgetClosingSettingController#changeClosingDay->ShiftBudgetClosingSettingFacade",
                 "ShiftBudgetClosePeriodController#listByAllocation->ShiftBudgetClosePeriodFacade",
-                "ShiftBudgetClosePeriodController#listByOrganization->ShiftBudgetClosePeriodFacade");
+                "ShiftBudgetClosePeriodController#listClosePeriodsByOrganization->ShiftBudgetClosePeriodFacade");
         assertThat(AuthzTxFacadeRegistryArchTest.RULES.authzClasses())
                 .as("R3／R4 の認可シグナルに Policy（本体から Policy を呼べば R4 が赤になる前提）").contains(POLICY);
         assertThat(AuthzTxFacadeRegistryArchTest.TX_BODIES.get(SB + "service.MonthlyShiftBudgetCloseFacade"))

@@ -212,9 +212,9 @@ class AuthzTxFacadeRegistryArchTest {
         add(list, "CMP2152", SBUDGET + "controller.MonthlyShiftBudgetCloseController",
                 SBUDGET + "service.MonthlyShiftBudgetCloseFacade", "close");
         add(list, "CMP2152", SBUDGET + "controller.ShiftBudgetClosingSettingController",
-                SBUDGET + "service.ShiftBudgetClosingSettingFacade", "getClosingSetting", "change");
+                SBUDGET + "service.ShiftBudgetClosingSettingFacade", "getClosingSetting", "changeClosingDay");
         add(list, "CMP2152", SBUDGET + "controller.ShiftBudgetClosePeriodController",
-                SBUDGET + "service.ShiftBudgetClosePeriodFacade", "listByAllocation", "listByOrganization", "uncountedShifts");
+                SBUDGET + "service.ShiftBudgetClosePeriodFacade", "listByAllocation", "listClosePeriodsByOrganization", "uncountedShifts");
         return List.copyOf(list);
     }
 

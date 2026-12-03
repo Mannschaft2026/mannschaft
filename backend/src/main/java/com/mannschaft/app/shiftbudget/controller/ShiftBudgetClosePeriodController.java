@@ -42,7 +42,7 @@ public class ShiftBudgetClosePeriodController {
 
     @GetMapping("/close-periods")
     @Operation(summary = "組織の締め期間一覧（期間キー from〜to。from>to または36か月超は 400）")
-    public ApiResponse<ClosePeriodListResponse> listByOrganization(
+    public ApiResponse<ClosePeriodListResponse> listClosePeriodsByOrganization(
             @RequestHeader("X-Organization-Id") Long organizationId,
             @RequestParam("from") String from,
             @RequestParam("to") String to) {

@@ -15559,7 +15559,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 締め日を変更（適用開始は今日を含む期間・最後の締めより後。移行期間を許す） */
-        post: operations["change"];
+        post: operations["changeClosingDay"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22147,7 +22147,7 @@ export interface paths {
          * PLAN 変更（upgrade）の実行
          * @description 事前見積りを一回だけ消費して upgrade を予約する。Idempotency-Key 必須。 clientSecret は返さない。
          */
-        post: operations["change_1"];
+        post: operations["change"];
         delete?: never;
         options?: never;
         head?: never;
@@ -40010,7 +40010,7 @@ export interface paths {
             cookie?: never;
         };
         /** 組織の締め期間一覧（期間キー from〜to。from>to または36か月超は 400） */
-        get: operations["listByOrganization_1"];
+        get: operations["listClosePeriodsByOrganization"];
         put?: never;
         post?: never;
         delete?: never;
@@ -124386,7 +124386,7 @@ export interface operations {
             };
         };
     };
-    change: {
+    changeClosingDay: {
         parameters: {
             query?: never;
             header: {
@@ -136882,7 +136882,7 @@ export interface operations {
             };
         };
     };
-    change_1: {
+    change: {
         parameters: {
             query?: never;
             header: {
@@ -167677,7 +167677,7 @@ export interface operations {
             };
         };
     };
-    listByOrganization_1: {
+    listClosePeriodsByOrganization: {
         parameters: {
             query: {
                 from: string;

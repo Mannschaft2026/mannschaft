@@ -45,7 +45,7 @@ public class ShiftBudgetClosingSettingController {
 
     @PostMapping("/changes")
     @Operation(summary = "締め日を変更（適用開始は今日を含む期間・最後の締めより後。移行期間を許す）")
-    public ApiResponse<ClosingSettingResponse> change(@RequestHeader("X-Organization-Id") Long organizationId,
+    public ApiResponse<ClosingSettingResponse> changeClosingDay(@RequestHeader("X-Organization-Id") Long organizationId,
                                                       @Valid @RequestBody ClosingDayChangeRequest request) {
         int closingDay = request.requireClosingDay();
         return ApiResponse.of(ClosingSettingResponse.from(facade.change(organizationId, request.expectedRevision(),
