@@ -204506,6 +204506,14 @@
       "MonthlyCloseRequest": {
         "type": "object",
         "properties": {
+          "expected_period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "expected_period_start": {
+            "type": "string",
+            "format": "date"
+          },
           "organization_id": {
             "type": "integer",
             "format": "int64"
@@ -204516,6 +204524,8 @@
           }
         },
         "required": [
+          "expected_period_end",
+          "expected_period_start",
           "organization_id",
           "year_month"
         ]

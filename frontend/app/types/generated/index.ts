@@ -67309,6 +67309,10 @@ export interface components {
             note?: string;
         };
         MonthlyCloseRequest: {
+            /** Format: date */
+            expected_period_end: string;
+            /** Format: date */
+            expected_period_start: string;
             /** Format: int64 */
             organization_id: number;
             year_month: string;
