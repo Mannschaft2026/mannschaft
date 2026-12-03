@@ -37,7 +37,6 @@ import org.springframework.aop.framework.Advised;
 import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -107,12 +106,12 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private ShiftBudgetConsumptionRecordListener recordListener;
     @Autowired private ShiftBudgetConsumptionCancelListener cancelListener;
-    /**
-     * 消化サービスは記録・取消の TX を {@code TransactionTemplate}（REQUIRES_NEW・名前付き・ロック集合不一致の再試行）で持ち、
-     * {@code @Transactional} を付けないため Spring AOP proxy にならない（CMP-260909-2152 α の統合）。呼出の観測は proxy への
-     * advisor 追加ではなく、実処理へ委譲する spy で行う（リスナー・整合バッチには spy が注入される）。
+/**
+     * 消化サービスは記録・取消の TX を {@code TransactionTemplate} で持ち {@code @Transactional} を付けないため、本来は
+     * Spring AOP proxy にならない（CMP-260909-2152 α の統合）。試験では共通 customizer {@code ObservableBeanProxies} が
+     * 委譲だけの proxy で包む（構成キーを増やさない）ので、他の実 Bean と同じく advisor を一時追加して観測する。
      */
-    @MockitoSpyBean private ShiftBudgetConsumptionService consumptionService;
+    @Autowired private ShiftBudgetConsumptionService consumptionService;
     private final AtomicInteger recordInvocations = new AtomicInteger();
     private final List<Runnable> removeObservers = new ArrayList<>();
 
@@ -171,25 +170,20 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
 
     /** 実proxyの内側に一時advisorを追加し、実処理と非同期配送を維持する。 */
     private void observeRealDeliveries() {
-        org.mockito.Mockito.doAnswer(invocation -> {
-            if (scheduleId.equals(invocation.getArgument(1))) {
+        addObserver(consumptionService, invocation -> {
+            String method = invocation.getMethod().getName();
+            Object[] args = invocation.getArguments();
+            if (method.equals("recordSingleConsumption") && scheduleId.equals(args[1])) {
                 recordInvocations.incrementAndGet();
-            }
-            return invocation.callRealMethod();
-        }).when(consumptionService).recordSingleConsumption(org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyLong());
-        org.mockito.Mockito.doAnswer(invocation -> {
-            if (scheduleId.equals(invocation.getArgument(0)) && holdNextBatchCancellation.compareAndSet(true, false)) {
-                batchGeneration.set(invocation.getArgument(1));
+            } else if (method.equals("cancelAllForShift") && args.length == 2 && scheduleId.equals(args[0])
+                    && holdNextBatchCancellation.compareAndSet(true, false)) {
+                batchGeneration.set((Long) args[1]);
                 batchCandidateSelected.countDown();
                 assertThat(releaseBatchCancellation.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
                         .as("候補選択済み・DB取消前のbatch解放待ち").isTrue();
             }
-            return invocation.callRealMethod();
-        }).when(consumptionService).cancelAllForShift(org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyLong());
+            return invocation.proceed();
+        });
         addObserver(recordListener, invocation -> {
             // 非同期の配送入口は handleShiftPublished（同期本体 onShiftPublished を自己呼出しするため proxy を通らない。
             // CMP-260909-2152 α で遅延再実行が同期本体を呼べるよう分離）。直接呼出しは onShiftPublished で観測する
