@@ -140,6 +140,7 @@ class MembershipEligibilityLossRunnerTest {
 
         assertThat(runner.process(id, context)).isEqualTo(Outcome.SCHEDULED);
 
-        verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd("sub_" + id, "sub-elig-cancel-" + intent);
+        verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq("sub_" + id),
+                org.mockito.ArgumentMatchers.startsWith("sub-elig-cancel-" + intent + "-"));
     }
 }

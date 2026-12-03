@@ -39,6 +39,7 @@ class MembershipEligibilityLossServiceTest {
     @Mock private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Mock private MembershipEligibilityLossRunner runner;
     @Mock private WithdrawalStateQueryService withdrawalStateQueryService;
+    @Mock private com.mannschaft.app.payment.repository.MembershipEligibilityReconcileCursorRepository cursorRepository;
 
     @InjectMocks
     private MembershipEligibilityLossService service;
@@ -66,26 +67,50 @@ class MembershipEligibilityLossServiceTest {
         List<UUID> candidates = ids(3);
         when(membershipSubscriptionRepository.findEligibilityCandidateIdsByScope(
                 any(ScopeKind.class), anyLong(), anyCollection())).thenReturn(candidates);
-        when(runner.process(any(UUID.class), any())).thenReturn(Outcome.SCHEDULED);
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(Outcome.SCHEDULED);
 
         assertThat(service.reevaluateScope(ScopeKind.TEAM, 50L)).containsExactlyElementsOf(candidates);
 
-        verify(runner, times(3)).process(any(UUID.class), any());
+        verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test
-    @DisplayName("S4: 日次バッチは 1 回に評価する件数に上限を持ち、超えた分は翌回へ回す")
-    void 日次バッチは上限件数で止まる() {
+    @DisplayName("S4/SF3: 日次バッチは 1 回に評価する件数に上限を持ち、打ち切った位置（最後に評価した ID）をカーソルとして永続化する")
+    void 日次バッチは上限件数で止まりカーソルを残す() {
         ReflectionTestUtils.setField(service, "reconcileMaxPerRun", 3);
         when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
+        when(cursorRepository.findById(1)).thenReturn(java.util.Optional.empty());
+        List<UUID> page = ids(5);
         when(membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
                 any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
-                .thenReturn(ids(5));
-        when(runner.process(any(UUID.class), any())).thenReturn(Outcome.ELIGIBLE);
+                .thenReturn(page);
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenReturn(Outcome.ELIGIBLE);
 
         service.reconcileAll();
 
-        verify(runner, times(3)).process(any(UUID.class), any());
-        verify(runner, never()).process(any(UUID.class), org.mockito.ArgumentMatchers.isNull());
+        verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
+        org.mockito.ArgumentCaptor<com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity> saved =
+                org.mockito.ArgumentCaptor.forClass(
+                        com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.class);
+        verify(cursorRepository).save(saved.capture());
+        assertThat(saved.getValue().getLastId()).isEqualTo(page.get(2));
+    }
+
+    @Test
+    @DisplayName("SF3: 末尾まで読み切ったらカーソルを先頭へ戻す（null）")
+    void 読み切ったらカーソルを先頭へ戻す() {
+        when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
+        com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity cursor =
+                com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.at(UUID.randomUUID());
+        when(cursorRepository.findById(1)).thenReturn(java.util.Optional.of(cursor));
+        when(membershipSubscriptionRepository.findReconcileCandidateIdsAfter(
+                any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(List.of());
+
+        service.reconcileAll();
+
+        verify(runner, never()).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        assertThat(cursor.getLastId()).isNull();
+        verify(cursorRepository).save(cursor);
     }
 }

@@ -633,6 +633,26 @@ class MembershipPayerWithdrawalCancelIT extends AbstractMySqlIntegrationTest {
                 assertThat(r.getStatus()).isEqualTo(MembershipPayerWithdrawalCancellationStatus.SUPERSEDED));
     }
 
+    @Test
+    @DisplayName("SF4: 復旧の Stripe 解除の最中に適格喪失の予約が入っていたら、DB を戻さないだけでなく Stripe へ true を送り直して揃える")
+    void SF4_復旧確定で由来が違えばStripeへtrueを送り直す() {
+        UUID target = insertSubscription(payerUserId, MembershipSubscriptionStatus.ACTIVE, "sub_it_sf4");
+        membershipSubscriptionService.cancelAllForPayerOnWithdrawal(payerUserId);
+        markNotWithdrawing(payerUserId);
+        when(stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(eq("sub_it_sf4"), anyString()))
+                .thenAnswer(inv -> {
+                    markEligibilityLost(target); // Stripe を false にしている間に、適格喪失の予約が確定した
+                    return new StripePaymentProvider.SubscriptionInfo("sub_it_sf4", "active", PERIOD_END_EPOCH);
+                });
+
+        assertThat(membershipSubscriptionService.restoreAllForPayerOnWithdrawalCancelled(payerUserId)).isEmpty();
+
+        assertThat(reload(target).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        verify(stripePaymentProvider, Mockito.times(2)).cancelSubscriptionAtPeriodEnd(eq("sub_it_sf4"), anyString());
+        verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq("sub_it_sf4"),
+                org.mockito.ArgumentMatchers.startsWith("withdrawal-restore-reassert-"));
+    }
+
     private void markEligibilityLost(UUID subscriptionId) {
         transactionTemplate.executeWithoutResult(tx ->
                 entityManager.createNativeQuery(
