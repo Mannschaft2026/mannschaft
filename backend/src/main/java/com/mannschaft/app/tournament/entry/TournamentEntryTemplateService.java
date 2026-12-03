@@ -7,8 +7,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MemberDto;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
-import com.mannschaft.app.team.repository.TeamOrgMembershipRepository;
-import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
+import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.TournamentStatus;
 import com.mannschaft.app.tournament.entry.dto.ApplyTemplateRequest;
@@ -57,7 +56,7 @@ public class TournamentEntryTemplateService {
     private final TournamentRepository tournamentRepository;
     private final TournamentDivisionRepository divisionRepository;
     private final MemberQueryDispatcher memberQueryDispatcher;
-    private final TeamOrgMembershipRepository teamOrgMembershipRepository;
+    private final TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     private final UserStatusLookupService userStatusLookupService;
     private final AccessControlService accessControlService;
 
@@ -70,9 +69,10 @@ public class TournamentEntryTemplateService {
      * チームが指定組織に所属していない場合は TEAM_NOT_IN_ORGANIZATION で 404。
      */
     private void validateTeamBelongsToOrg(Long orgId, Long teamId) {
-        teamOrgMembershipRepository.findByTeamIdAndOrganizationId(teamId, orgId)
-                .filter(m -> m.getStatus() == TeamOrgMembershipEntity.Status.ACTIVE)
-                .orElseThrow(() -> new BusinessException(TournamentErrorCode.TEAM_NOT_IN_ORGANIZATION));
+        if (teamId == null || teamOrgMembershipQueryService.findActiveMembershipsInOrganization(
+                orgId, List.of(teamId)).isEmpty()) {
+            throw new BusinessException(TournamentErrorCode.TEAM_NOT_IN_ORGANIZATION);
+        }
     }
 
     /**

@@ -6,8 +6,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MemberDto;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
-import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
-import com.mannschaft.app.team.repository.TeamOrgMembershipRepository;
+import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.TournamentStatus;
 import com.mannschaft.app.tournament.entry.dto.ApplyTemplateRequest;
@@ -70,7 +69,7 @@ class TournamentEntryTemplateServiceTest {
     @Mock
     private MemberQueryDispatcher memberQueryDispatcher;
     @Mock
-    private TeamOrgMembershipRepository teamOrgMembershipRepository;
+    private TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     @Mock
     private UserStatusLookupService userStatusLookupService;
     @Mock
@@ -96,15 +95,6 @@ class TournamentEntryTemplateServiceTest {
     // =========================================================
     // テストフィクスチャ生成ヘルパー
     // =========================================================
-
-    private TeamOrgMembershipEntity buildActiveMembership() {
-        return TeamOrgMembershipEntity.builder()
-                .teamId(TEAM_ID)
-                .organizationId(ORG_ID)
-                .status(TeamOrgMembershipEntity.Status.ACTIVE)
-                .invitedAt(java.time.LocalDateTime.now())
-                .build();
-    }
 
     private TournamentEntryTemplateEntity buildTemplate(Long teamId, String name) {
         return TournamentEntryTemplateEntity.builder()
@@ -146,8 +136,8 @@ class TournamentEntryTemplateServiceTest {
     }
 
     private void setupTeamOrgMocks() {
-        given(teamOrgMembershipRepository.findByTeamIdAndOrganizationId(TEAM_ID, ORG_ID))
-                .willReturn(Optional.of(buildActiveMembership()));
+        given(teamOrgMembershipQueryService.findActiveMembershipsInOrganization(ORG_ID, List.of(TEAM_ID)))
+                .willReturn(List.of(new TeamOrgMembershipQueryService.ActiveGroupMembership(TEAM_ID, null)));
     }
 
     // =========================================================
