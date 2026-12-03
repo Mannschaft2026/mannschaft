@@ -258,7 +258,9 @@ class ClosePeriodStageIT extends ClosePeriodTestBase {
     @DisplayName("試練142a AC69 段取り役の公開入口を TX 内から呼ぶと IllegalStateException で拒否され、副作用0")
     void 試練142a_TX内からの呼出は拒否() throws Exception {
         seedApril();
-        assertThatThrownBy(() -> tx.executeWithoutResult(s -> coordinator.close(orgId, ym("2026-04"))))
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> coordinator.close(orgId, ym("2026-04"),
+                new com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodResolver.ExpectedBoundary(
+                        d("2026-04-01"), d("2026-04-30")))))
                 .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> tx.executeWithoutResult(s -> coordinator.closeFromBatch(orgId, ym("2026-04"))))
                 .isInstanceOf(IllegalStateException.class);

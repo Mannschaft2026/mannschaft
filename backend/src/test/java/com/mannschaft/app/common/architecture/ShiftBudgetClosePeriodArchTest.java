@@ -190,7 +190,7 @@ class ShiftBudgetClosePeriodArchTest {
                 .toList();
         assertThat(alpha).contains(
                 "MonthlyShiftBudgetCloseController#close->MonthlyShiftBudgetCloseFacade",
-                "ShiftBudgetClosingSettingController#get->ShiftBudgetClosingSettingFacade",
+                "ShiftBudgetClosingSettingController#getClosingSetting->ShiftBudgetClosingSettingFacade",
                 "ShiftBudgetClosingSettingController#change->ShiftBudgetClosingSettingFacade",
                 "ShiftBudgetClosePeriodController#listByAllocation->ShiftBudgetClosePeriodFacade",
                 "ShiftBudgetClosePeriodController#listByOrganization->ShiftBudgetClosePeriodFacade");

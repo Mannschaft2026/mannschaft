@@ -39,7 +39,7 @@ public class ShiftBudgetClosingSettingController {
 
     @GetMapping
     @Operation(summary = "締め日設定を取得（設定なしは末日・revision 0）")
-    public ApiResponse<ClosingSettingResponse> get(@RequestHeader("X-Organization-Id") Long organizationId) {
+    public ApiResponse<ClosingSettingResponse> getClosingSetting(@RequestHeader("X-Organization-Id") Long organizationId) {
         return ApiResponse.of(ClosingSettingResponse.from(facade.get(organizationId)));
     }
 
