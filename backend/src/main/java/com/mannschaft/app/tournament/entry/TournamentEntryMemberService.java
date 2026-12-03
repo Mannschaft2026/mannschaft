@@ -203,17 +203,15 @@ public class TournamentEntryMemberService {
 
     /**
      * userIdのリストから displayName を一括解決する。
-     * TODO: UserRepository に findMemberSummaryByIdIn を追加して N+1 を解消すること
      */
     private Map<Long, String> resolveDisplayNames(List<Long> userIds) {
-        Map<Long, String> result = new HashMap<>();
-        for (Long userId : userIds) {
-            String displayName = userRepository.findMemberSummaryById(userId)
-                    .map(UserRepository.MemberSummary::getDisplayName)
-                    .orElse("userId=" + userId); // TODO: UserQueryService で解決するまでのプレースホルダー
-            result.put(userId, displayName);
+        if (userIds.isEmpty()) {
+            return Map.of();
         }
-        return result;
+        List<Long> distinctUserIds = userIds.stream().distinct().toList();
+        return userRepository.findMemberSummariesByIds(distinctUserIds).stream()
+                .filter(summary -> summary.getDisplayName() != null)
+                .collect(Collectors.toMap(UserRepository.MemberSummary::getId, UserRepository.MemberSummary::getDisplayName));
     }
 
     // =========================================================
@@ -279,10 +277,10 @@ public class TournamentEntryMemberService {
             // TODO: memberQueryDispatcher はチームスコープのメンバーを返すが、
             //  memberNumber/position はチームメンバーのみ保持する情報のため、
             //  将来的に TeamMemberRepository 経由で解決すること
-            List<MemberDto> teamMembers = memberQueryDispatcher.queryMembers(
+            List<MemberDto> teamMemberIdentities = memberQueryDispatcher.queryMemberIdentities(
                     participant.getTeamId(), ScopeType.TEAM, null);
 
-            candidates = teamMembers.stream()
+            candidates = memberQueryDispatcher.hydrate(teamMemberIdentities).stream()
                     .map(m -> TeamMemberCandidateResponse.builder()
                             .userId(m.userId())
                             .displayName(m.displayName())

@@ -31,7 +31,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -163,17 +162,15 @@ public class TournamentEntryTemplateService {
 
     /**
      * userIdのリストから displayName を一括解決する。
-     * TODO: UserRepository に findMemberSummaryByIdIn を追加して N+1 を解消すること
      */
     private Map<Long, String> resolveDisplayNames(List<Long> userIds) {
-        Map<Long, String> result = new HashMap<>();
-        for (Long userId : userIds) {
-            String displayName = userRepository.findMemberSummaryById(userId)
-                    .map(UserRepository.MemberSummary::getDisplayName)
-                    .orElse("userId=" + userId); // TODO: UserQueryService で解決するまでのプレースホルダー
-            result.put(userId, displayName);
+        if (userIds.isEmpty()) {
+            return Map.of();
         }
-        return result;
+        List<Long> distinctUserIds = userIds.stream().distinct().toList();
+        return userRepository.findMemberSummariesByIds(distinctUserIds).stream()
+                .filter(summary -> summary.getDisplayName() != null)
+                .collect(Collectors.toMap(UserRepository.MemberSummary::getId, UserRepository.MemberSummary::getDisplayName));
     }
 
     // =========================================================
@@ -221,6 +218,14 @@ public class TournamentEntryTemplateService {
         checkTemplateViewable(currentUserId, orgId, teamId);
         List<TournamentEntryTemplateEntity> templates =
                 templateRepository.findByTeamIdAndDeletedAtIsNullOrderBySortOrderAsc(teamId);
+        if (templates.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> templateIds = templates.stream().map(TournamentEntryTemplateEntity::getId).toList();
+        Map<UUID, Long> memberCounts = templateMemberRepository.findMemberCountsByTemplateIds(templateIds).stream()
+                .collect(Collectors.toMap(
+                        TournamentEntryTemplateMemberRepository.TemplateMemberCount::getTemplateId,
+                        TournamentEntryTemplateMemberRepository.TemplateMemberCount::getMemberCount));
 
         return templates.stream()
                 .map(t -> EntryTemplateResponse.builder()
@@ -228,7 +233,7 @@ public class TournamentEntryTemplateService {
                         .name(t.getName())
                         .description(t.getDescription())
                         .sortOrder(t.getSortOrder())
-                        .memberCount(templateMemberRepository.countByTemplateId(t.getId()))
+                        .memberCount(memberCounts.getOrDefault(t.getId(), 0L))
                         .updatedAt(t.getUpdatedAt())
                         .build())
                 .toList();

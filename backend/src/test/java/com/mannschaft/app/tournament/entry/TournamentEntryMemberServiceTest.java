@@ -163,7 +163,7 @@ class TournamentEntryMemberServiceTest {
             TournamentEntryMemberEntity member = buildEntryMember(USER_ID);
             given(entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(PARTICIPANT_ID))
                     .willReturn(List.of(member));
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
+            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
 
             // when
             EntryMemberListResponse result = service.getEntryMembers(
@@ -171,6 +171,8 @@ class TournamentEntryMemberServiceTest {
 
             // then
             assertThat(result.getEntryMembers()).hasSize(1);
+            // 一括取得に存在しないユーザー（削除済み等）も従来の代替表示を保つ。
+            assertThat(result.getEntryMembers().get(0).getDisplayName()).isEqualTo("userId=" + USER_ID);
             assertThat(result.getTeamMemberCandidates()).isNull();
             assertThat(result.getEntryCount()).isEqualTo(1);
         }
@@ -187,15 +189,16 @@ class TournamentEntryMemberServiceTest {
             TournamentEntryMemberEntity enteredMember = buildEntryMember(USER_ID);
             given(entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(PARTICIPANT_ID))
                     .willReturn(List.of(enteredMember));
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
+            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
 
             Long notEnteredUserId = 99L;
             List<MemberDto> teamMembers = List.of(
                     new MemberDto(USER_ID, "エントリー済みユーザー", null, null, null),
                     new MemberDto(notEnteredUserId, "未エントリーユーザー", null, null, null)
             );
-            given(memberQueryDispatcher.queryMembers(eq(TEAM_ID), eq(ScopeType.TEAM), any()))
+            given(memberQueryDispatcher.queryMemberIdentities(TEAM_ID, ScopeType.TEAM, null))
                     .willReturn(teamMembers);
+            given(memberQueryDispatcher.hydrate(teamMembers)).willReturn(teamMembers);
 
             // when
             EntryMemberListResponse result = service.getEntryMembers(
@@ -437,7 +440,7 @@ class TournamentEntryMemberServiceTest {
             TournamentEntryMemberEntity saved = buildEntryMember(USER_ID);
             given(entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(PARTICIPANT_ID))
                     .willReturn(List.of(saved));
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
+            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
 
             // when
             EntryMemberListResponse result = service.upsertEntryMembers(

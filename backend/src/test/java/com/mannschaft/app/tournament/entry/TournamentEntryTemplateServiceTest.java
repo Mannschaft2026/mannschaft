@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -168,14 +169,19 @@ class TournamentEntryTemplateServiceTest {
             );
             given(templateRepository.findByTeamIdAndDeletedAtIsNullOrderBySortOrderAsc(TEAM_ID))
                     .willReturn(templates);
-            given(templateMemberRepository.countByTemplateId(any())).willReturn(5L);
+            templates.forEach(template -> template.setId(UUID.randomUUID()));
+            var count = mock(TournamentEntryTemplateMemberRepository.TemplateMemberCount.class);
+            given(count.getTemplateId()).willReturn(templates.get(0).getId());
+            given(count.getMemberCount()).willReturn(5L);
+            given(templateMemberRepository.findMemberCountsByTemplateIds(any())).willReturn(List.of(count));
 
             // when
             List<EntryTemplateResponse> result = service.getTemplates(ORG_ID, TEAM_ID, USER_ID);
 
             // then
             assertThat(result).hasSize(3);
-            assertThat(result.get(0).getMemberCount()).isEqualTo(5L);
+            assertThat(result).extracting(EntryTemplateResponse::getMemberCount)
+                    .containsExactly(5L, 0L, 0L);
         }
     }
 
@@ -204,7 +210,7 @@ class TournamentEntryTemplateServiceTest {
                     .build();
             given(templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(templateId))
                     .willReturn(List.of(member));
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
+            given(userRepository.findMemberSummariesByIds(List.of(USER_ID))).willReturn(List.of());
 
             // when
             EntryTemplateDetailResponse result = service.getTemplate(ORG_ID, TEAM_ID, templateId, USER_ID);
