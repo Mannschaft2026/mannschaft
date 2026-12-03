@@ -90504,7 +90504,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseBlogPostResponse"
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewTokenResponse"
                 }
               }
             }
@@ -137562,6 +137562,38 @@
         }
       }
     },
+    "/api/v1/public/blog-posts/preview/{token}": {
+      "get": {
+        "tags": [
+          "ブログ プレビュー閲覧 API（ログイン不要）"
+        ],
+        "summary": "ブログ記事プレビュー取得（ログイン不要）",
+        "description": "プレビュートークンを知る者だけが下書きを読める。無効・期限切れ・公開済み・削除済みはすべて 404 CMS_001。",
+        "operationId": "getPreview",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/billing/plans": {
       "get": {
         "tags": [
@@ -151756,7 +151788,7 @@
           "Contact Invite"
         ],
         "summary": "招待プレビュー取得（認証不要）",
-        "operationId": "getPreview",
+        "operationId": "getPreview_1",
         "parameters": [
           {
             "name": "token",
@@ -152675,14 +152707,6 @@
           },
           {
             "name": "userId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "previewToken",
             "in": "query",
             "required": false,
             "schema": {
@@ -218210,6 +218234,33 @@
           }
         }
       },
+      "ApiResponseBlogPreviewTokenResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewTokenResponse"
+          }
+        }
+      },
+      "BlogPreviewTokenResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "postId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "previewUrl": {
+            "type": "string"
+          }
+        }
+      },
       "BlogMediaUploadUrlRequest": {
         "type": "object",
         "properties": {
@@ -247512,6 +247563,29 @@
           "totalPages": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ApiResponseBlogPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewResponse"
+          }
+        }
+      },
+      "BlogPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
