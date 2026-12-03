@@ -937,7 +937,7 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("MF-A: 突き合わせの最中に払い手退会の復旧が着手して Stripe=false・DB=解除になっても、DB=解除・Stripe=true・意図なしを永続させず、次回に収束する（適格）")
+    @DisplayName("MF-A: 突き合わせの true 送信の最中に払い手退会の復旧が着手して Stripe=false・DB=解除になっても、DB=解除・Stripe=true・意図なしを永続させず、次回に収束する（適格）")
     void MFA_突き合わせの最中に復旧が着手しても次回に収束する_適格() {
         Long payer = newUser("mfa-payer");
         Long bene = newUser("mfa-bene");
@@ -978,26 +978,82 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
     }
 
     /**
-     * 払い手退会由来で予約中の契約に対して日次バッチを 1 回走らせる。Stripe の取得（retrieveSubscriptionDetail）の最中に
-     * 払い手退会の復旧が着手・確定する窓を、モックの中で復旧の 2 段（prepareRestore・applyRestore）を実行して再現する。
-     * Stripe は復旧が false にした後なので、取得は「予約なし」を返す。
+     * 払い手退会由来で予約中の契約に対して日次バッチを 1 回走らせる。突き合わせは Stripe を先に読み（予約なしのずれ）、
+     * 意図を記録して true を送る。その送信の最中（Stripe の true が届く前後）に払い手退会の復旧が着手・確定する窓を、
+     * モックの中で復旧の 2 段（prepareRestore・applyRestore）を実行して再現する（復旧は Stripe を false にして DB を外す）。
      */
     private UUID windowedResync(Long payer, Long bene, String stripeSubId) {
         UUID sub = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, stripeSubId);
         markScheduled(sub, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
         insertPayerWithdrawalRecord(sub, payer, stripeSubId);
-        when(stripePaymentProvider.retrieveSubscriptionDetail(stripeSubId)).thenAnswer(inv -> {
-            var prepared = payerWithdrawalTxService.prepareRestore(sub, payer).orElseThrow();
-            payerWithdrawalTxService.applyRestore(sub, payer, prepared.withdrawalAttemptId());
-            return new StripePaymentProvider.SubscriptionDetail(stripeSubId, "active", false, null,
-                    PERIOD_END_EPOCH, null, java.util.Map.of());
-        });
+        stubStripeDetail(stripeSubId, false);
+        when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq(stripeSubId), startsWith("sub-elig-resync-")))
+                .thenAnswer(inv -> {
+                    var prepared = payerWithdrawalTxService.prepareRestore(sub, payer).orElseThrow();
+                    payerWithdrawalTxService.applyRestore(sub, payer, prepared.withdrawalAttemptId());
+                    return new StripePaymentProvider.SubscriptionInfo(stripeSubId, "active", PERIOD_END_EPOCH);
+                });
 
         reconcileBatchService.reconcile();
 
         verify(stripePaymentProvider, times(1)).cancelSubscriptionAtPeriodEnd(
                 eq(stripeSubId), startsWith("sub-elig-resync-"));
         return sub;
+    }
+
+    @Test
+    @DisplayName("4 回目 SF: 突き合わせの意図は、自分で作ったときだけ created=true。既存の意図を使い回したときは created=false で、契約の意図は変わらない")
+    void SF_突き合わせは既存の意図を使い回したら自分のものとして扱わない() {
+        Long bene = newUser("tkt-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_tkt");
+        markScheduled(sub, MembershipSubscriptionCancelReason.USER);
+
+        var first = eligibilityLossTxService.prepareResync(sub).orElseThrow();
+        var second = eligibilityLossTxService.prepareResync(sub).orElseThrow();
+
+        assertThat(first.created()).isTrue();
+        assertThat(second.created()).as("既存の意図（別の発行が使っている可能性がある）は自分で作ったものではない").isFalse();
+        assertThat(second.intentId()).isEqualTo(first.intentId());
+        assertThat(reload(sub).getEligibilityCancelIntentId()).isEqualTo(first.intentId());
+    }
+
+    @Test
+    @DisplayName("4 回目 SF: 突き合わせの準備は、DB が未予約のとき・復旧（RESTORING）の最中は空を返し、意図を作らない")
+    void SF_突き合わせの準備は予約が外れていたら空() {
+        Long payer = newUser("tkt2-payer");
+        Long bene = newUser("tkt2-bene");
+        UUID unscheduled = newContract(ScopeKind.TEAM, teamId, bene, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_tkt2");
+        assertThat(eligibilityLossTxService.prepareResync(unscheduled)).isEmpty();
+        assertThat(reload(unscheduled).getEligibilityCancelIntentId()).isNull();
+
+        Long bene3 = newUser("tkt3-bene");
+        UUID restoring = newContract(ScopeKind.TEAM, teamId, bene3, payer, MembershipSubscriptionStatus.ACTIVE, "sub_el_tkt3");
+        markScheduled(restoring, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        insertPayerWithdrawalRecord(restoring, payer, "sub_el_tkt3", MembershipPayerWithdrawalCancellationStatus.RESTORING);
+        assertThat(eligibilityLossTxService.prepareResync(restoring)).isEmpty();
+        assertThat(reload(restoring).getEligibilityCancelIntentId()).isNull();
+    }
+
+    @Test
+    @DisplayName("4 回目 SF: Stripe と揃っている予約中の契約には、意図を記録しない（書き込みもロックも掛けない）")
+    void SF_揃っている契約には意図を記録しない() {
+        Long bene = newUser("same-bene");
+        UUID sub = newContract(ScopeKind.TEAM, teamId, bene, bene, MembershipSubscriptionStatus.ACTIVE, "sub_el_same");
+        markScheduled(sub, MembershipSubscriptionCancelReason.USER);
+        stubStripeDetail("sub_el_same", true);
+        // 記録されたかを見るため、突き合わせの最中の契約の意図を観測する
+        java.util.concurrent.atomic.AtomicReference<UUID> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        Mockito.doAnswer(inv -> {
+            seen.set(reload(sub).getEligibilityCancelIntentId());
+            return new StripePaymentProvider.SubscriptionDetail("sub_el_same", "active", true, null,
+                    PERIOD_END_EPOCH, null, java.util.Map.of());
+        }).when(stripePaymentProvider).retrieveSubscriptionDetail("sub_el_same");
+
+        reconcileBatchService.reconcile();
+
+        assertThat(seen.get()).isNull();
+        assertThat(reload(sub).getEligibilityCancelIntentId()).isNull();
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(eq("sub_el_same"), anyString());
     }
 
     @Test

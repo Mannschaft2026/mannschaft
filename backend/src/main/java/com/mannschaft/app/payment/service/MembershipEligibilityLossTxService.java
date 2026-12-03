@@ -113,17 +113,31 @@ public class MembershipEligibilityLossTxService {
     }
 
     /**
-     * 日次整合の突き合わせ（Stripe が予約なしなら true を送り直す）の<b>前</b>に、意図を永続化する（再検分 MF-A）。
+     * 突き合わせの意図の記録結果。
+     *
+     * @param intentId 契約に記録されている意図
+     * @param created  この呼び出しが<b>新しく作った</b>意図か。既存の意図（別の発行が使っている）を使い回しただけなら
+     *                 {@code false}。呼び出し側が消してよいのは、自分で作ったときだけ
+     */
+    public record ResyncTicket(UUID intentId, boolean created) {
+    }
+
+    /**
+     * 日次整合の突き合わせ（Stripe が予約なしなら true を送り直す）で、<b>ずれを見つけたあと</b>に意図を永続化する
+     * （再検分 MF-A・4 回目 SF）。
      *
      * <p>突き合わせは「Stripe の状態を読む → true を送る」の間にロックを持たないため、その間に払い手退会の復旧が
      * 着手して Stripe を false・DB を外すと、遅れて届く true が「DB=予約なし・Stripe=予約中」を作りうる。
-     * 意図を残しておけば、復旧の着手（{@code prepareRestore}）が意図を振り直すため痕跡が残り、次回の再判定
-     * （適格なら Stripe を false へ揃え、非適格なら新しい意図で true を発行して DB も予約する）が収束させる。</p>
+     * true を送る前に意図を残しておけば、復旧の着手（{@code prepareRestore}）が意図を振り直すため痕跡が残り、次回の
+     * 再判定（適格なら Stripe を false へ、非適格なら新しい意図で true を発行し DB も予約する）が収束させる。
+     * Stripe を読んだあと・意図を記録する前に復旧が確定していれば、ここで DB の予約が外れているのを見て空を返す
+     * （true を送らない）。</p>
      *
-     * <p>行ロックの下で「対象で、DB が予約中で、復旧の最中でない」ことを確かめたときだけ意図を返す。</p>
+     * <p>行ロックの下で「対象で、DB が予約中で、復旧の最中でない」ことを<b>再確認</b>したときだけ意図を返す。
+     * ずれの無い契約には呼ばない（書き込みもロックも掛けない）。</p>
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Optional<UUID> prepareResync(UUID subscriptionId) {
+    public Optional<ResyncTicket> prepareResync(UUID subscriptionId) {
         Optional<MembershipSubscriptionEntity> locked = membershipSubscriptionRepository.findByIdForUpdate(subscriptionId);
         if (locked.isEmpty() || !TARGET_STATUSES.contains(locked.get().getStatus())
                 || !Boolean.TRUE.equals(locked.get().getCancelAtPeriodEnd())) {
@@ -132,7 +146,9 @@ public class MembershipEligibilityLossTxService {
         if (payerWithdrawalTxService.isRestoreInProgress(subscriptionId)) {
             return Optional.empty();
         }
-        return Optional.of(ensureIntent(locked.get()));
+        MembershipSubscriptionEntity subscription = locked.get();
+        boolean created = subscription.getEligibilityCancelIntentId() == null;
+        return Optional.of(new ResyncTicket(ensureIntent(subscription), created));
     }
 
     private UUID ensureIntent(MembershipSubscriptionEntity subscription) {

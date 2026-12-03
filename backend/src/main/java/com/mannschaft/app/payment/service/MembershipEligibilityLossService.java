@@ -77,8 +77,17 @@ public class MembershipEligibilityLossService {
 
     /**
      * 日次バッチ 1 回の経過時間の期限（SF-C）。超えたらその場で打ち切り、位置をカーソルへ残して翌回に続ける。
-     * Stripe の取得は 1 件 300ms 程度の見積りで、期限 30 分は約 6,000 件ぶん。{@code @SchedulerLock} の最大保持
-     * （{@code lockAtMostFor}・40 分）は、この期限に実行中の 1 件の完了を足した値より長く取る。
+     * {@code @SchedulerLock} の最大保持（{@code lockAtMostFor}・40 分）は、この期限に実行中の 1 件の完了を足した値より
+     * 長く取る。
+     *
+     * <p><b>期限は 2 つの走査で分ける</b>: 予約中の走査は期限の 2/3（既定 20 分）まで。超えて打ち切っても、未予約の走査は
+     * 残り時間（全体の期限まで）で走らせる（予約中の件数が多くても、未予約＝所属を失った契約の予約が飢えない）。
+     * Stripe の連続失敗で打ち切ったときは、未予約の走査も止める（Stripe の障害中は未予約の非適格の予約も失敗するため）。</p>
+     *
+     * <p><b>件数の限界</b>: Stripe の取得を 1 件 300ms 程度と見積もると、予約中の走査は 1 回あたり約 4,000 件
+     * （ずれの無い契約は取得だけ・書き込みもロックも無い）。予約中の契約がこれを超える規模になると、1 回では全件に
+     * 届かず、カーソルで日をまたいで巡回する（収束の遅れが「翌日」から「数日」になる）。その規模に近づいたら、取得を
+     * 並列化するか期限を延ばすこと。</p>
      */
     @Value("${mannschaft.payment.eligibility-reconcile.max-duration:PT30M}")
     private Duration reconcileMaxDuration = Duration.ofMinutes(30);
@@ -134,9 +143,12 @@ public class MembershipEligibilityLossService {
      */
     public List<UUID> reconcileAll() {
         EvaluationContext context = newContext();
-        Sweep sweep = new Sweep(Instant.now(wallClock).plus(reconcileMaxDuration));
-        boolean completed = sweepReserved(context, sweep);
-        if (completed) {
+        Instant startedAt = Instant.now(wallClock);
+        Sweep sweep = new Sweep(startedAt.plus(reconcileMaxDuration.multipliedBy(2).dividedBy(3)),
+                startedAt.plus(reconcileMaxDuration));
+        Stop stop = sweepReserved(context, sweep);
+        // 予約中の走査が期限で打ち切られても、未予約の走査は残り時間で走らせる。Stripe の連続失敗なら止める。
+        if (stop != Stop.STRIPE_FAILURES) {
             sweepUnreserved(context, sweep);
         }
         log.info("適格喪失の日次整合: 評価={}, 予約={}, 失敗={}", sweep.evaluated, sweep.scheduled.size(), sweep.failed);
@@ -145,12 +157,16 @@ public class MembershipEligibilityLossService {
 
     /** 1 回の日次整合の集計と期限。 */
     private static final class Sweep {
+        /** 予約中の走査の期限（全体の期限の 2/3）。 */
+        private final Instant reservedDeadline;
+        /** 全体の期限（未予約の走査はこれまで走る）。 */
         private final Instant deadline;
         private final List<UUID> scheduled = new ArrayList<>();
         private int evaluated;
         private int failed;
 
-        private Sweep(Instant deadline) {
+        private Sweep(Instant reservedDeadline, Instant deadline) {
+            this.reservedDeadline = reservedDeadline;
             this.deadline = deadline;
         }
     }
@@ -166,27 +182,37 @@ public class MembershipEligibilityLossService {
         }
     }
 
+    /** 走査の打ち切り理由。 */
+    private enum Stop {
+        /** 打ち切らない（最後まで読み切った）。 */
+        NONE,
+        /** 経過時間の期限。 */
+        DEADLINE,
+        /** Stripe 呼び出しの連続失敗。 */
+        STRIPE_FAILURES
+    }
+
     /** 期限超過、または Stripe 呼び出しの連続失敗が閾値を超えたら打ち切る（SF-C）。 */
-    private boolean shouldAbort(EvaluationContext context, Sweep sweep) {
-        if (!Instant.now(wallClock).isBefore(sweep.deadline)) {
+    private Stop checkStop(EvaluationContext context, Sweep sweep, Instant deadline) {
+        if (!Instant.now(wallClock).isBefore(deadline)) {
             log.warn("適格喪失の日次整合: 経過時間の期限（{}）に達したため打ち切ります（位置はカーソルに残し翌回に続けます） 評価={}",
-                    reconcileMaxDuration, sweep.evaluated);
-            return true;
+                    deadline, sweep.evaluated);
+            return Stop.DEADLINE;
         }
         if (context.consecutiveStripeFailures() > maxConsecutiveStripeFailures) {
             log.error("適格喪失の日次整合: Stripe 呼び出しが {} 回を超えて連続で失敗したため打ち切ります"
                     + "（位置はカーソルに残し翌回に続けます） 評価={}", maxConsecutiveStripeFailures, sweep.evaluated);
-            return true;
+            return Stop.STRIPE_FAILURES;
         }
-        return false;
+        return Stop.NONE;
     }
 
     /**
-     * 予約中の契約をすべて評価する。最後まで読み切ったら true。期限・連続失敗で打ち切ったら、最後に評価した位置を
-     * カーソル（{@code KEY_RESERVED}）へ残して false。再開時は残した位置の次から末尾まで、続けて先頭からその位置までを読む
+     * 予約中の契約をすべて評価する。最後まで読み切ったら {@link Stop#NONE}。期限（予約中の期限）・連続失敗で打ち切ったら、
+     * 最後に評価した位置をカーソル（{@code KEY_RESERVED}）へ残してその理由を返す。再開時は残した位置の次から末尾まで、続けて先頭からその位置までを読む
      * （打ち切りが続いても全契約へ届く）。
      */
-    private boolean sweepReserved(EvaluationContext context, Sweep sweep) {
+    private Stop sweepReserved(EvaluationContext context, Sweep sweep) {
         UUID start = loadCursor(MembershipEligibilityReconcileCursorEntity.KEY_RESERVED);
         List<UUID[]> ranges = new ArrayList<>();
         if (start == null) {
@@ -206,9 +232,10 @@ public class MembershipEligibilityLossService {
                     break;
                 }
                 for (UUID id : page) {
-                    if (shouldAbort(context, sweep)) {
+                    Stop stop = checkStop(context, sweep, sweep.reservedDeadline);
+                    if (stop != Stop.NONE) {
                         saveCursor(MembershipEligibilityReconcileCursorEntity.KEY_RESERVED, lastEvaluated);
-                        return false;
+                        return stop;
                     }
                     lastEvaluated = id;
                     evaluate(id, context, sweep);
@@ -219,7 +246,7 @@ public class MembershipEligibilityLossService {
             }
         }
         saveCursor(MembershipEligibilityReconcileCursorEntity.KEY_RESERVED, null);
-        return true;
+        return Stop.NONE;
     }
 
     /**
@@ -253,7 +280,7 @@ public class MembershipEligibilityLossService {
                 break;
             }
             for (UUID id : page) {
-                if (shouldAbort(context, sweep)) {
+                if (checkStop(context, sweep, sweep.deadline) != Stop.NONE) {
                     unfinished = true;
                     break outer;
                 }

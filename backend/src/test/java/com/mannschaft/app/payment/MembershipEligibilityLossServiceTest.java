@@ -231,13 +231,40 @@ class MembershipEligibilityLossServiceTest {
     }
 
     @Test
-    @DisplayName("SF-C: 経過時間の期限に達したら打ち切り、予約中のカーソルへ位置を残して未予約の走査へは進まない")
-    void 期限で打ち切りカーソルへ位置を残す() {
+    @DisplayName("SF-C/4 回目 SF: 予約中の走査は期限の 2/3 で打ち切って位置を残すが、未予約の走査は残り時間で走る（飢えない）")
+    void 予約中の期限で打ち切っても未予約の走査は走る() {
         ReflectionTestUtils.setField(service, "reconcileMaxDuration", Duration.ofMinutes(30));
         List<UUID> reserved = sortedIds(5);
         stubReserved(reserved);
-        stubUnreserved(sortedIds(5));
-        // 2 件目の処理で 31 分が経過する
+        List<UUID> unreserved = IntStream.range(0, 3).mapToObj(i -> new UUID(1L, i + 1L)).toList();
+        stubUnreserved(unreserved);
+        // 予約中の 2 件目の処理で 21 分が経過する（予約中の期限は 20 分）
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenAnswer(inv -> {
+            if (calls.incrementAndGet() == 2) {
+                clock.advance(Duration.ofMinutes(21));
+            }
+            return Outcome.ELIGIBLE;
+        });
+
+        service.reconcileAll();
+
+        // 予約中は 2 件で打ち切り、未予約の 3 件は残り時間（全体の期限 30 分まで）で評価される
+        verify(runner, times(5)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
+        for (UUID id : unreserved) {
+            verify(runner, times(1)).process(eq(id), any(), org.mockito.ArgumentMatchers.eq(true));
+        }
+        assertThat(lastSavedFor(captureSaves(), RESERVED)).isEqualTo(reserved.get(1));
+        assertThat(lastSavedFor(captureSaves(), UNRESERVED)).as("未予約は読み切ったので先頭へ戻る").isNull();
+    }
+
+    @Test
+    @DisplayName("SF-C: 全体の期限（30 分）に達したら未予約の走査も打ち切り、位置をカーソルへ残す")
+    void 全体の期限で未予約の走査も打ち切る() {
+        ReflectionTestUtils.setField(service, "reconcileMaxDuration", Duration.ofMinutes(30));
+        stubReserved(List.of());
+        List<UUID> unreserved = sortedIds(5);
+        stubUnreserved(unreserved);
         java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
         when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true))).thenAnswer(inv -> {
             if (calls.incrementAndGet() == 2) {
@@ -249,9 +276,7 @@ class MembershipEligibilityLossServiceTest {
         service.reconcileAll();
 
         verify(runner, times(2)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.eq(true));
-        assertThat(lastSavedFor(captureSaves(), RESERVED)).isEqualTo(reserved.get(1));
-        verify(membershipSubscriptionRepository, never()).findUnreservedReconcileCandidateIdsAfter(
-                any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class));
+        assertThat(lastSavedFor(captureSaves(), UNRESERVED)).isEqualTo(unreserved.get(1));
     }
 
     @Test

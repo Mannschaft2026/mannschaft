@@ -15,7 +15,6 @@ import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -49,8 +48,13 @@ class MembershipEligibilityLossRunnerTest {
     @Mock private TeamService teamService;
     @Mock private OrganizationService organizationService;
 
-    @InjectMocks
     private MembershipEligibilityLossRunner runner;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        runner = new MembershipEligibilityLossRunner(txService, eligibilityGate, settingService, stripePaymentProvider,
+                teamService, organizationService, java.time.Clock.systemUTC());
+    }
 
     private static Snapshot snapshot(UUID id, Long beneficiary, boolean scheduled,
                                      MembershipSubscriptionCancelReason reason, UUID intent, boolean restoring) {
@@ -169,90 +173,123 @@ class MembershipEligibilityLossRunnerTest {
         when(eligibilityGate.isBeneficiaryEligible(anyLong(), eq(50L), isNull(), eq(true))).thenReturn(true);
     }
 
+    private static MembershipEligibilityLossTxService.ResyncTicket ticket(UUID intent, boolean created) {
+        return new MembershipEligibilityLossTxService.ResyncTicket(intent, created);
+    }
+
+    private Snapshot reservedByUser(UUID id) {
+        return snapshot(id, 1L, true, MembershipSubscriptionCancelReason.USER, null, false);
+    }
+
     @Test
-    @DisplayName("MF-A: 日次の突き合わせは意図を記録してから Stripe を読み、予約なしなら新しいキーで true を送り、同じ意図を消す")
-    void 突き合わせは意図に載せる() {
+    @DisplayName("MF-A: 日次の突き合わせは Stripe を先に読み、ずれのときだけ意図を記録して新しいキーで true を送り、自分で作った意図を消す")
+    void 突き合わせはずれのときだけ意図に載せる() {
         EvaluationContext context = new EvaluationContext(Set.of());
         UUID id = UUID.randomUUID();
         UUID intent = UUID.randomUUID();
-        when(txService.snapshot(id)).thenReturn(Optional.of(snapshot(id, 1L,
-                true, MembershipSubscriptionCancelReason.USER, null, false)));
-        when(txService.prepareResync(id)).thenReturn(Optional.of(intent));
+        when(txService.snapshot(id)).thenReturn(Optional.of(reservedByUser(id)));
+        when(txService.prepareResync(id)).thenReturn(Optional.of(ticket(intent, true)));
         when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id))
                 .thenReturn(detail("sub_" + id, "active", false));
 
         runner.process(id, context, true);
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(txService, stripePaymentProvider);
-        order.verify(txService).prepareResync(id);
         order.verify(stripePaymentProvider).retrieveSubscriptionDetail("sub_" + id);
+        order.verify(txService).prepareResync(id);
         order.verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq("sub_" + id),
                 org.mockito.ArgumentMatchers.startsWith("sub-elig-resync-" + id + "-"));
         order.verify(txService).clearIntent(id, intent);
     }
 
     @Test
-    @DisplayName("MF-A: 突き合わせの準備が空（復旧中・予約が外れた）なら Stripe を読まない")
-    void 準備が空なら突き合わせない() {
+    @DisplayName("4 回目 SF: Stripe と揃っている契約には、意図の記録（書き込み・ロック）も true の送信もしない")
+    void 揃っていれば書き込みもロックもしない() {
         EvaluationContext context = new EvaluationContext(Set.of());
         UUID id = UUID.randomUUID();
-        when(txService.snapshot(id)).thenReturn(Optional.of(snapshot(id, 1L,
-                true, MembershipSubscriptionCancelReason.USER, null, false)));
+        when(txService.snapshot(id)).thenReturn(Optional.of(reservedByUser(id)));
+        when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id))
+                .thenReturn(detail("sub_" + id, "active", true));
+
+        runner.process(id, context, true);
+
+        verify(txService, never()).prepareResync(any());
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("MF-A: ずれを見つけたあと、ロック下の再確認で空（復旧が確定した・予約が外れた）なら true を送らない")
+    void 再確認で空なら送らない() {
+        EvaluationContext context = new EvaluationContext(Set.of());
+        UUID id = UUID.randomUUID();
+        when(txService.snapshot(id)).thenReturn(Optional.of(reservedByUser(id)));
+        when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id))
+                .thenReturn(detail("sub_" + id, "active", false));
         when(txService.prepareResync(id)).thenReturn(Optional.empty());
 
         runner.process(id, context, true);
 
-        verify(stripePaymentProvider, never()).retrieveSubscriptionDetail(anyString());
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
         verify(txService, never()).clearIntent(any(), any());
     }
 
     @Test
-    @DisplayName("SF-E: Stripe が incomplete_expired なら true を送らず、再試行もせず、意図だけを消す")
+    @DisplayName("4 回目 SF: 既存の意図（別の発行が使っている）を使い回しただけなら、突き合わせは消さない")
+    void 既存の意図は消さない() {
+        EvaluationContext context = new EvaluationContext(Set.of());
+        UUID id = UUID.randomUUID();
+        UUID existing = UUID.randomUUID();
+        when(txService.snapshot(id)).thenReturn(Optional.of(reservedByUser(id)));
+        when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id))
+                .thenReturn(detail("sub_" + id, "active", false));
+        when(txService.prepareResync(id)).thenReturn(Optional.of(ticket(existing, false)));
+
+        runner.process(id, context, true);
+
+        verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq("sub_" + id),
+                org.mockito.ArgumentMatchers.startsWith("sub-elig-resync-"));
+        verify(txService, never()).clearIntent(eq(id), eq(existing));
+    }
+
+    @Test
+    @DisplayName("SF-E: Stripe が incomplete_expired なら true を送らず、意図も作らない（WARN のみ）")
     void incomplete_expiredには送らない() {
         EvaluationContext context = new EvaluationContext(Set.of());
         UUID id = UUID.randomUUID();
-        UUID intent = UUID.randomUUID();
-        when(txService.snapshot(id)).thenReturn(Optional.of(snapshot(id, 1L,
-                true, MembershipSubscriptionCancelReason.USER, null, false)));
-        when(txService.prepareResync(id)).thenReturn(Optional.of(intent));
+        when(txService.snapshot(id)).thenReturn(Optional.of(reservedByUser(id)));
         when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id))
                 .thenReturn(detail("sub_" + id, "incomplete_expired", false));
 
         runner.process(id, context, true);
 
         verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
-        verify(txService).clearIntent(id, intent);
+        verify(txService, never()).prepareResync(any());
         assertThat(context.consecutiveStripeFailures()).isZero();
     }
 
     @Test
-    @DisplayName("SF-E: 突き合わせで Stripe が 404（不在）なら true を送らず、障害として数えず、意図を消す")
+    @DisplayName("SF-E: 突き合わせで Stripe が 404（不在）なら true を送らず、障害として数えない")
     void 取得が404なら障害として数えない() {
         EvaluationContext context = new EvaluationContext(Set.of());
         UUID id = UUID.randomUUID();
-        UUID intent = UUID.randomUUID();
-        when(txService.snapshot(id)).thenReturn(Optional.of(snapshot(id, 1L,
-                true, MembershipSubscriptionCancelReason.USER, null, false)));
-        when(txService.prepareResync(id)).thenReturn(Optional.of(intent));
+        when(txService.snapshot(id)).thenReturn(Optional.of(reservedByUser(id)));
         when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id)).thenThrow(stripeError(404, "resource_missing"));
 
         runner.process(id, context, true);
 
         verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
-        verify(txService).clearIntent(id, intent);
+        verify(txService, never()).prepareResync(any());
         assertThat(context.consecutiveStripeFailures()).isZero();
     }
 
     @Test
-    @DisplayName("SF-D: 突き合わせが失敗しても適格の判定は続き、払い手退会由来の予約を ELIGIBILITY_LOST へ上書きできる。失敗は数える")
+    @DisplayName("SF-D: 突き合わせが失敗しても適格の判定は続き、払い手退会由来の予約を ELIGIBILITY_LOST へ上書きできる")
     void 突き合わせの失敗は判定を止めない() {
         EvaluationContext context = new EvaluationContext(Set.of());
         UUID id = UUID.randomUUID();
-        UUID resyncIntent = UUID.randomUUID();
         UUID cancelIntent = UUID.randomUUID();
         when(txService.snapshot(id)).thenReturn(Optional.of(snapshot(id, 1L,
                 true, MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL, null, false)));
-        when(txService.prepareResync(id)).thenReturn(Optional.of(resyncIntent));
         when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id)).thenThrow(stripeError(500, null));
         stubIneligibleTeam();
         when(txService.prepareIntent(id)).thenReturn(Optional.of(cancelIntent));
@@ -260,7 +297,6 @@ class MembershipEligibilityLossRunnerTest {
 
         assertThat(runner.process(id, context, true)).isEqualTo(Outcome.SCHEDULED);
 
-        verify(txService).clearIntent(id, resyncIntent);
         verify(txService).apply(id, 1L, null, cancelIntent);
     }
 
@@ -269,9 +305,7 @@ class MembershipEligibilityLossRunnerTest {
     void 失敗を数え成功で戻る() {
         EvaluationContext context = new EvaluationContext(Set.of());
         UUID id = UUID.randomUUID();
-        when(txService.snapshot(id)).thenReturn(Optional.of(snapshot(id, 1L,
-                true, MembershipSubscriptionCancelReason.USER, null, false)));
-        when(txService.prepareResync(id)).thenReturn(Optional.of(UUID.randomUUID()));
+        when(txService.snapshot(id)).thenReturn(Optional.of(reservedByUser(id)));
         when(stripePaymentProvider.retrieveSubscriptionDetail("sub_" + id)).thenThrow(stripeError(500, null));
 
         runner.process(id, context, true);
