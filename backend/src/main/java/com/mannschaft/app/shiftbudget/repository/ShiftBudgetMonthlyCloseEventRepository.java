@@ -78,7 +78,9 @@ public interface ShiftBudgetMonthlyCloseEventRepository extends JpaRepository<Sh
      *   <li>期間終了を覆う CLOSED イベントが無い</li>
      *   <li>期間開始を覆う CLOSED イベントが無い、または CLOSED の期間の直後（終了日の翌日に始まる期間）が CLOSED でないまま
      *       割当終了日より前で途切れている（未締めの期間が残る）。旧締めの取り込み（LEGACY_IMPORT）は先頭から連続している保証が無く、
-     *       終了日の期間だけが CLOSED のことがある（CMP-260909-2152 r16 P2-2）。期間行は組織内で連続する（次の期間は前の期間の翌日に始まる）</li>
+     *       終了日の期間だけが CLOSED のことがある（CMP-260909-2152 r16 P2-2）。期間行は組織内で連続する（次の期間は前の期間の翌日に始まる）。
+     *       直後の期間は期間キー＋1か月のキーで (allocation_id, active_month) 一意索引から1件だけ引き、日付の連続性も確かめる
+     *       （期間テーブルとの結合後の日付比較では索引で後続1件に絞れず、締め済みの長期割当の履歴を毎日反復走査する。CMP-260909-2152 r17 P2）</li>
      *   <li>PREPARED がある（再開対象）</li>
      * </ul>
      */
@@ -97,7 +99,10 @@ public interface ShiftBudgetMonthlyCloseEventRepository extends JpaRepository<Sh
             + "                  AND p4.period_end >= a.period_start AND p4.period_end < a.period_end "
             + "                  AND NOT EXISTS (SELECT 1 FROM shift_budget_monthly_close_events e5 "
             + "                                  JOIN shift_budget_close_periods p5 ON p5.id = e5.close_period_id "
-            + "                                  WHERE e5.allocation_id = a.id AND e5.state = 'CLOSED' "
+            + "                                  WHERE e5.allocation_id = a.id "
+            + "                                    AND e5.active_month = DATE_FORMAT(DATE_ADD(STR_TO_DATE(CONCAT(e4.target_month, '-01'), "
+            + "                                        '%Y-%m-%d'), INTERVAL 1 MONTH), '%Y-%m') "
+            + "                                    AND e5.state = 'CLOSED' "
             + "                                    AND p5.period_start = DATE_ADD(p4.period_end, INTERVAL 1 DAY))) "
             + "     OR EXISTS (SELECT 1 FROM shift_budget_monthly_close_events e2 "
             + "                WHERE e2.allocation_id = a.id AND e2.state = 'PREPARED')) "

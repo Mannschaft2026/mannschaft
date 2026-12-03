@@ -101,11 +101,7 @@ class ClosePeriodBatchIT extends ClosePeriodTestBase {
     void 試練106e_JOURNAL_CONFLICTは自動再試行しない() {
         Long allocationId = allocation(d("2026-04-01"), d("2026-04-30"));
         worked(d("2026-04-10"), workerId);
-        jdbc.update("INSERT INTO budget_transactions (fiscal_year_id, category_id, scope_type, scope_id, transaction_type, "
-                + "amount, transaction_date, title, is_auto_recorded, source_type, source_id, approval_status, recorded_by, "
-                + "version, created_at, updated_at) VALUES (?, ?, 'TEAM', ?, 'EXPENSE', 1, '2026-04-30', '手作業の仕訳', 1, "
-                + "'SHIFT_BUDGET_MONTHLY', ?, 'APPROVED', ?, 0, NOW(), NOW())",
-                fiscalYearId, categoryId, teamId, allocationId, adminId);
+        manualJournal(allocationId, d("2026-04-30"), "1", "手作業の仕訳");
 
         coordinator.closeAll(d("2026-05-01"));
         assertThat(postings(allocationId)).extracting(p -> p.get("reason")).containsExactly("JOURNAL_CONFLICT");

@@ -3,6 +3,9 @@ package com.mannschaft.app.shiftbudget.closeperiod;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.budget.BudgetTransactionType;
+import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
+import com.mannschaft.app.budget.repository.BudgetTransactionRepository;
 import com.mannschaft.app.budget.service.ShiftBudgetMonthlyJournalService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -122,6 +125,7 @@ abstract class ClosePeriodTestBase extends AbstractMySqlIntegrationTest {
     @Autowired protected TransactionTemplate tx;
     @Autowired protected JdbcTemplate jdbc;
     @Autowired protected FeatureFlagRepository featureFlags;
+    @Autowired protected BudgetTransactionRepository budgetTransactions;
     @Autowired protected CacheManager caches;
     @Autowired protected ShiftBudgetConsumptionRecordListener recordListener;
     @Autowired protected ShiftBudgetConsumptionCancelListener cancelListener;
@@ -313,6 +317,23 @@ abstract class ClosePeriodTestBase extends AbstractMySqlIntegrationTest {
 
     protected void setFiscalYearStatus(Long fy, String status) {
         jdbc.update("UPDATE budget_fiscal_years SET status = ? WHERE id = ?", status, fy);
+    }
+
+    /**
+     * 手作業の仕訳（同割当・同仕訳日の生存仕訳＝JOURNAL_CONFLICT の原因）を Repository 経由で保存し、採番済み ID を返す
+     * （仕訳エンティティの必須項目・保存時の初期化に追従する。移行時の状態を再現する SQL とは分ける。CMP-260909-2152 r17 P3）。
+     */
+    protected Long manualJournal(Long allocationId, LocalDate date, String amount, String title) {
+        return tx.execute(s -> budgetTransactions.save(BudgetTransactionEntity.builder()
+                .fiscalYearId(fiscalYearId).categoryId(categoryId).scopeType("TEAM").scopeId(teamId)
+                .transactionType(BudgetTransactionType.EXPENSE).amount(new BigDecimal(amount)).transactionDate(date)
+                .title(title).isAutoRecorded(true).sourceType(SOURCE_MONTHLY).sourceId(allocationId)
+                .recordedBy(adminId).build()).getId());
+    }
+
+    /** 仕訳を Repository 経由で論理削除する（運用者による取り消し）。 */
+    protected void softDeleteJournal(Long journalId) {
+        tx.executeWithoutResult(s -> budgetTransactions.findById(journalId).orElseThrow().softDelete());
     }
 
     // ───────────────────────── 割当・勤務 ─────────────────────────

@@ -4,7 +4,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
-import java.math.BigDecimal;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,28 +25,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("CMP-260909-2152 α Codex 検分 r16（実DB）")
 class ClosePeriodR16IT extends ClosePeriodTestBase {
 
-    /** 手作業の仕訳（同割当・同仕訳日の生存仕訳＝JOURNAL_CONFLICT の原因）を入れ、その ID を返す。 */
-    private Long manualJournal(Long allocationId, String date, String amount) {
-        jdbc.update("INSERT INTO budget_transactions (fiscal_year_id, category_id, scope_type, scope_id, transaction_type, "
-                + "amount, transaction_date, title, is_auto_recorded, source_type, source_id, approval_status, recorded_by, "
-                + "version, created_at, updated_at) VALUES (?, ?, 'TEAM', ?, 'EXPENSE', ?, ?, '2152α r16 手作業の仕訳', 1, "
-                + "'SHIFT_BUDGET_MONTHLY', ?, 'APPROVED', ?, 0, NOW(), NOW())",
-                fiscalYearId, categoryId, teamId, new BigDecimal(amount), date, allocationId, adminId);
-        return jdbc.queryForObject("SELECT MAX(id) FROM budget_transactions WHERE source_type = 'SHIFT_BUDGET_MONTHLY' "
-                + "AND source_id = ? AND transaction_date = ?", Long.class, allocationId, date);
-    }
+    private static final String MANUAL_TITLE = "2152α r16 手作業の仕訳";
 
     @Test
     @DisplayName("r16 P2-1 仕訳衝突の解消後に手動で再締めし、Commit 前に止まって残った PREPARED は、衝突の履歴があっても日次バッチが再開して締める")
     void 仕訳衝突の履歴があっても既存のPREPAREDは日次バッチで再開する() throws Exception {
         Long allocationId = allocation(d("2026-04-01"), d("2026-04-30"));
         long[] s = worked(d("2026-04-10"), workerId);
-        Long conflicting = manualJournal(allocationId, "2026-04-30", "1");
+        Long conflicting = manualJournal(allocationId, d("2026-04-30"), "1", MANUAL_TITLE);
         coordinator.closeAll(d("2026-05-01"));
         assertThat(failedEvents(orgId, "JOURNAL_CONFLICT")).isEqualTo(1);
 
         // 運用者が衝突仕訳を取り消して手動で再締めしたが、Commit の直前で止まった（PREPARED と POSTED 判定が残る）
-        jdbc.update("UPDATE budget_transactions SET deleted_at = NOW() WHERE id = ?", conflicting);
+        softDeleteJournal(conflicting);
         doThrow(new IllegalStateException("2152α r16: Commit 前の停止を模す")).doCallRealMethod()
                 .when(stage).commit(any(), any());
         close("2026-04");
@@ -66,8 +56,9 @@ class ClosePeriodR16IT extends ClosePeriodTestBase {
     void 旧締めの取り込みで生じた期間の抜けを日次バッチで回収する() {
         Long allocationId = allocation(d("2026-04-01"), d("2026-05-31"));
         long[] april = worked(d("2026-04-10"), workerId);
-        // 移行前に 5 月だけを旧締めしていた（取り込み migration と同じ形の暦月の期間行・CLOSED／LEGACY_IMPORT）
-        Long legacyJournal = manualJournal(allocationId, "2026-05-31", "0");
+        // 移行前に 5 月だけを旧締めしていた。旧締めの仕訳は通常の仕訳なので Repository 経由で作り、
+        // 移行時の状態（取り込み migration と同じ形の暦月の期間行・CLOSED／LEGACY_IMPORT）だけを SQL で再現する
+        Long legacyJournal = manualJournal(allocationId, d("2026-05-31"), "0", MANUAL_TITLE);
         jdbc.update("INSERT INTO shift_budget_close_periods (id, organization_id, period_key, period_start, period_end, "
                 + "closing_day, created_at) VALUES (UUID_TO_BIN(UUID(), 1), ?, '2026-05', '2026-05-01', '2026-05-31', 0, "
                 + "UTC_TIMESTAMP(6))", orgId);

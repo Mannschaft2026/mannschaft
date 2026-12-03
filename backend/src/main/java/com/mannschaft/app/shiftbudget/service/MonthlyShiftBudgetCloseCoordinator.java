@@ -190,6 +190,9 @@ public class MonthlyShiftBudgetCloseCoordinator {
         // この実行で指定期間 M を締めた割当（選び直し後の選定で「締め済み」に数え直さない）
         Set<Long> closedForTarget = new HashSet<>();
         Set<Long> alreadyAtSelection = Set.of();
+        // 指定期間 M の確定結果。確定した期間行は以後変わらないので、M の境界照合と締め処理で使い回す
+        // （同じ M を再度 ensureFixed して独立 TX と締め日設定行の FOR UPDATE を2回取らない。CMP-260909-2152 r17 P3）
+        ShiftBudgetClosePeriodResolver.ResolvedPeriod targetPeriod = null;
         for (int attempt = 1; attempt <= MAX_SELECTION_ATTEMPTS; attempt++) {
             Selection selection = select(organizationId, periodKey, catchUp, today);
             alreadyAtSelection = selection.alreadyClosed();
@@ -198,7 +201,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
                 // 確定は締め日変更と直列化し（先頭行 FOR UPDATE の下で終了日を再検証）、未終了なら 409 SHIFT_BUDGET_032 で中断して
                 // M より前の期間も締めない（副作用なし。CMP-260909-2152 r16 P2-3）。対象0件の実行は期間行を作らない（AC40）。
                 // M の確定後は締め日変更が M より後のキーにしか効かないため、M 以前の境界は以後変わらない
-                ensureFixed(organizationId, periodKey, today);
+                targetPeriod = ensureFixed(organizationId, periodKey, today);
                 targetFixed = true;
             }
             boolean reselect = false;
@@ -207,7 +210,9 @@ public class MonthlyShiftBudgetCloseCoordinator {
                 if (targets.isEmpty()) {
                     continue;
                 }
-                ShiftBudgetClosePeriodResolver.ResolvedPeriod period = ensureFixed(organizationId, entry.getKey(), today);
+                ShiftBudgetClosePeriodResolver.ResolvedPeriod period = entry.getKey().equals(periodKey) && targetPeriod != null
+                        ? targetPeriod
+                        : ensureFixed(organizationId, entry.getKey(), today);
                 if (boundaryChanged(entry.getKey(), selection.closingDay(), period)) {
                     if (attempt < MAX_SELECTION_ATTEMPTS) {
                         // 選定の後・確定の前に締め日変更が受理された。確定済みの期間（以後は不変）で対象を選び直す
