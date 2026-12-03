@@ -172,6 +172,7 @@
       "resolveConfirm": "Fehlgeschlagenes Ereignis (ID: {id}) als manuell gelöst markieren. Nicht rückgängig machbar.",
       "retrySuccess": "Fehlgeschlagenes Ereignis wiederholt",
       "retryError": "Wiederholung des Ereignisses fehlgeschlagen",
+      "retryConflict": "Dieser Wiederholungsversuch ist im aktuellen Zustand nicht möglich. Prüfen Sie die aktualisierte Liste.",
       "resolveSuccess": "Fehlgeschlagenes Ereignis als gelöst markiert",
       "resolveError": "Ereignis konnte nicht markiert werden",
       "loadError": "Fehlgeschlagene Ereignisse konnten nicht geladen werden",

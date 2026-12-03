@@ -172,6 +172,7 @@
       "resolveConfirm": "Marcar el evento fallido (ID: {id}) como resuelto manualmente. Esta acción no se puede deshacer.",
       "retrySuccess": "Evento fallido reintentado",
       "retryError": "Error al reintentar el evento",
+      "retryConflict": "Este reintento ya no se puede aplicar. Consulta la lista actualizada.",
       "resolveSuccess": "Evento fallido marcado como resuelto",
       "resolveError": "Error al marcar el evento",
       "loadError": "Error al cargar los eventos fallidos",

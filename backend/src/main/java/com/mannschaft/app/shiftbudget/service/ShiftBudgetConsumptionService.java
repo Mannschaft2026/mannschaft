@@ -615,10 +615,144 @@ public class ShiftBudgetConsumptionService {
                 .isPresent();
     }
 
-    /** 単一 (slot, user) を CANCELLED 遷移する（必要時に外部から呼べる API）。 */
-    public void cancelSingleConsumption(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
-        requiresNewTx.executeWithoutResult(status -> consumptionRepository
-                .findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(slotId, userId, ShiftBudgetConsumptionStatus.PLANNED)
-                .ifPresent(c -> claimCancel(c.getId(), c.getAllocationId(), c.getAmount(), reason)));
+    /**
+     * 単一 (slot, user) の取消の結果（CMP-261125-2115 の割当解除の取消部品 {@code ShiftBudgetAssignmentRemovalService} へ返す）。
+     *
+     * <p>監査ログと閾値の再評価は、実際に claim した行の組織・割当だけで行う（締め中の印で遅延した行は数えない）。</p>
+     *
+     * @param cancelledCount            実際に取り消した PLANNED 消化の件数
+     * @param countsByOrganization      組織 ID → 取消件数
+     * @param organizationsByAllocation 割当 ID → 組織 ID
+     */
+    public record CancellationResult(int cancelledCount, Map<Long, Long> countsByOrganization,
+                                     Map<Long, Long> organizationsByAllocation) {
+
+        public CancellationResult {
+            countsByOrganization = Map.copyOf(countsByOrganization);
+            organizationsByAllocation = Map.copyOf(organizationsByAllocation);
+        }
+
+        /** 変更なしを表す。 */
+        public static CancellationResult empty() {
+            return new CancellationResult(0, Map.of(), Map.of());
+        }
+    }
+
+    /**
+     * 単一 (slot, user) の PLANNED 消化を CANCELLED 遷移し、{@code allocation.consumed_amount} を減算する。
+     *
+     * <p>消化行の状態遷移と割当の減算は同一 TX で対にする（片方だけ SQL で行うと残高が壊れる）。
+     * claim できた行だけ減算するので、同じ (slot, user) を繰り返し取り消しても二重に減らない（冪等）。
+     * CONFIRMED（月次締め済み）は対象にしない。締め中（PREPARED）の印が付いた行は取り消さずに遅延行へ回す
+     * （F08.7 の締めの印の遅延。遅延回収の整合取消が、割当から外れた (slot, user) として後で取り消す）。</p>
+     *
+     * <p>ロック順は F08.7 の共通順（スケジュール行 → 割当 → 消化 → 締め）に従う（{@link #cancelSingleOnce}）。</p>
+     *
+     * <p>CMP-261125-2115: 実行時の割当解除（{@link ShiftBudgetCancelReason#USER_UNASSIGNED}）から、割当解除の TX の
+     * コミット後に呼ばれる。監査ログと閾値の再評価は呼び出し側（{@code ShiftBudgetAssignmentRemovalService}）が、
+     * 返す結果の組織・割当で行う。</p>
+     *
+     * @return 実際に取り消した件数と、その組織・割当（取り消すものが無ければ {@link CancellationResult#empty()}）
+     */
+    public CancellationResult cancelSingleConsumption(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
+        return runSingleCancel(slotId, userId, reason, false);
+    }
+
+    /**
+     * 整合バッチ用: 単一 (slot, user) の PLANNED 消化を、<b>いまも割当 JSON にいない</b>ときだけ取り消す
+     * （CMP-261125-2115 検分差し戻し 重大 1。取りこぼしの最終的な受け皿）。
+     *
+     * <p>スケジュール行の次に枠の行を共有ロックして割当 JSON を読む（{@link ShiftBudgetConsumptionRepository#lockSlotAssignmentOfUser}）。
+     * 実行時の割当操作は枠の行を更新するので、この TX がコミットするまで同じ人を戻せない。ロック読み取りは最新の
+     * コミットを読むので、検出の後に戻された人の消化は取り消さない。ロックは「親（スケジュール）→ 枠」の順で取り、
+     * 割当操作の「親 → 枠」の順と循環しない。枠が無い・論理削除済みなら何もしない
+     * （枠の削除側・既存の孤児整合 {@link #cancelAllForShift(Long, long)} の対象）。</p>
+     *
+     * @return 実際に取り消した件数と、その組織・割当
+     */
+    public CancellationResult cancelPlannedIfStillUnassigned(Long slotId, Long userId, ShiftBudgetCancelReason reason) {
+        return runSingleCancel(slotId, userId, reason, true);
+    }
+
+    /** 単一 (slot, user) の取消の本体。ロック集合の不一致は最大 {@value #MAX_LOCK_ATTEMPTS} 回やり直し、尽きたら例外。 */
+    private CancellationResult runSingleCancel(Long slotId, Long userId, ShiftBudgetCancelReason reason,
+                                               boolean requireUnassigned) {
+        ShiftBudgetLockSetChangedException last = null;
+        for (int attempt = 1; attempt <= MAX_LOCK_ATTEMPTS; attempt++) {
+            try {
+                return requiresNewTx.execute(status -> cancelSingleOnce(slotId, userId, reason, requireUnassigned));
+            } catch (ShiftBudgetLockSetChangedException e) {
+                last = e;
+            }
+        }
+        throw last;
+    }
+
+    /**
+     * 単一 (slot, user) の取消を1回試みる（{@link #cancelOnce} の (slot, user) 版）。
+     *
+     * <ol>
+     *   <li>発見（通常 SELECT）: PLANNED 行から親のスケジュールを知る。無ければ何もしない</li>
+     *   <li>スケジュール行を FOR UPDATE（記録・公開遷移・締めと直列化。親が無くても取消は続ける）</li>
+     *   <li>整合バッチのときは枠の行を FOR SHARE で読み、いまも割当にいれば何もしない</li>
+     *   <li>割当を ID 昇順で FOR UPDATE → 消化を FOR UPDATE（発見後に割当の集合が変わればやり直し）</li>
+     *   <li>印付き行は締めイベントを FOR UPDATE し、PREPARED なら遅延行へ回す。それ以外を割当 ID → 消化 ID の順で claim</li>
+     * </ol>
+     */
+    private CancellationResult cancelSingleOnce(Long slotId, Long userId, ShiftBudgetCancelReason reason,
+                                                boolean requireUnassigned) {
+        java.util.Optional<ShiftBudgetConsumptionEntity> found = consumptionRepository
+                .findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(slotId, userId, ShiftBudgetConsumptionStatus.PLANNED);
+        if (found.isEmpty()) {
+            return CancellationResult.empty();
+        }
+        Long shiftId = found.get().getShiftId();
+        publicationPort.lockPublication(shiftId);
+        if (requireUnassigned) {
+            List<Long> assigned = consumptionRepository.lockSlotAssignmentOfUser(slotId, userId);
+            if (assigned.isEmpty() || assigned.get(0) == null || assigned.get(0) != 0L) {
+                return CancellationResult.empty();
+            }
+        }
+
+        Set<Long> lockSet = new TreeSet<>(consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId));
+        Map<Long, ShiftBudgetAllocationEntity> locked = new java.util.HashMap<>();
+        for (Long id : lockSet) {
+            allocationRepository.findByIdForUpdate(id).ifPresent(a -> locked.put(a.getId(), a));
+        }
+        List<ShiftBudgetConsumptionEntity> rows = new ArrayList<>(consumptionRepository.lockLiveBySlotAndUser(slotId, userId));
+        for (ShiftBudgetConsumptionEntity row : rows) {
+            if (!lockSet.contains(row.getAllocationId())) {
+                throw new ShiftBudgetLockSetChangedException("発見後に割当の集合が変わりました: slot=" + slotId
+                        + ", user=" + userId + ", allocId=" + row.getAllocationId());
+            }
+        }
+        rows.sort(Comparator.comparing(ShiftBudgetConsumptionEntity::getAllocationId)
+                .thenComparing(ShiftBudgetConsumptionEntity::getId));
+
+        int cancelled = 0;
+        Map<Long, Long> countsByOrganization = new java.util.LinkedHashMap<>();
+        Map<Long, Long> organizationsByAllocation = new java.util.LinkedHashMap<>();
+        for (ShiftBudgetConsumptionEntity row : rows) {
+            if (row.getStatus() != ShiftBudgetConsumptionStatus.PLANNED) {
+                continue;
+            }
+            if (row.getCloseEventId() != null) {
+                ShiftBudgetMonthlyCloseEventEntity marked = eventRepository.findByIdForUpdate(row.getCloseEventId()).orElse(null);
+                if (marked != null && marked.getState() == ShiftBudgetCloseEventState.PREPARED) {
+                    defer(row.getShiftId(), marked.getId());
+                    continue;
+                }
+            }
+            if (!claimCancel(row.getId(), row.getAllocationId(), row.getAmount(), reason)) {
+                continue;
+            }
+            ShiftBudgetAllocationEntity allocation = locked.get(row.getAllocationId());
+            Long organizationId = allocation == null ? null : allocation.getOrganizationId();
+            cancelled++;
+            countsByOrganization.merge(organizationId, 1L, Long::sum);
+            organizationsByAllocation.put(row.getAllocationId(), organizationId);
+        }
+        return new CancellationResult(cancelled, countsByOrganization, organizationsByAllocation);
     }
 }

@@ -16,6 +16,11 @@ mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
   useShiftBudgetAdminAccess: () => ({ canManageBudget: computed(() => true), ensureLoaded: vi.fn() }),
 }))
+// 入口ガードは別の番人（admin-pages-guard.spec.ts / useShiftBudgetViewGuard.spec.ts）で検査する。ここでは通した状態にする。
+vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
+  const { ref } = await import('vue')
+  return { useShiftBudgetViewGuard: () => ({ ready: ref(true) }) }
+})
 
 describe('CMP-260909-2152 ダッシュボード見出しの狭幅レイアウト', () => {
   it('締め日設定リンクと月次締めボタンは PageHeader の actions に置き、狭い幅で折り返せる', async () => {

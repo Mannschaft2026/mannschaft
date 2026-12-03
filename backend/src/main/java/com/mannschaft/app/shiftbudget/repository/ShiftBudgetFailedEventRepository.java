@@ -2,21 +2,24 @@ package com.mannschaft.app.shiftbudget.repository;
 
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * F08.7 Phase 10-β: 失敗イベントリポジトリ。
  *
  * <p>用途:</p>
  * <ul>
- *   <li>{@link #findByStatusInAndLastRetriedAtBeforeOrLastRetriedAtIsNull} —
+ *   <li>{@link #findRetryablePending} —
  *       リトライバッチ用。PENDING/RETRYING かつ最終リトライから {@code threshold} 経過、
  *       または未着手 (last_retried_at IS NULL) の行を抽出</li>
  *   <li>{@link #findByOrganizationId} — 管理 API（一覧）用</li>
@@ -25,6 +28,12 @@ import java.util.List;
  */
 @Repository
 public interface ShiftBudgetFailedEventRepository extends JpaRepository<ShiftBudgetFailedEventEntity, Long> {
+
+    /** 再試行・手動補正に使う最新行を同じトランザクション内で排他取得する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM ShiftBudgetFailedEventEntity e WHERE e.id = :id AND e.organizationId = :organizationId")
+    Optional<ShiftBudgetFailedEventEntity> findForUpdate(
+            @Param("id") Long id, @Param("organizationId") Long organizationId);
 
     /**
      * リトライバッチ用クエリ: {@code statuses} に含まれる行のうち、

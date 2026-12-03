@@ -1753,6 +1753,8 @@ com.mannschaft.app.shift.ShiftAssignmentRunStatus#SUCCEEDED
 com.mannschaft.app.shift.ShiftAssignmentStatus#CONFIRMED
 com.mannschaft.app.shift.ShiftAssignmentStatus#PROPOSED
 com.mannschaft.app.shift.ShiftAssignmentStatus#REVOKED
+com.mannschaft.app.shift.ShiftOverlapPurgeAction#PURGED
+com.mannschaft.app.shift.ShiftOverlapPurgeAction#RECORDED_ONLY
 com.mannschaft.app.shift.ShiftPeriodType#CUSTOM
 com.mannschaft.app.shift.ShiftPeriodType#MONTHLY
 com.mannschaft.app.shift.ShiftPeriodType#WEEKLY

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
+import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import dayjs from 'dayjs'
 import type { ClosingSettingsResponse } from '~/types/shiftBudget'
 
@@ -17,7 +18,12 @@ const scopeStore = useScopeStore()
 const notification = useNotification()
 const api = useShiftBudgetApi()
 const { getFieldErrors } = useErrorHandler()
-const { canManageBudget, ensureLoaded: ensureBudgetAdminAccess } = useShiftBudgetAdminAccess()
+// 入口ガード（CMP-261121-2127 を締め日設定画面にも適用）。参照 API（GET closing-settings）と同じく
+// 「組織に在籍し BUDGET_VIEW を持つ」利用者だけを通す。判定が通るまで API を呼ばず本文も出さない。
+// 変更（BUDGET_ADMIN）の出し分けは canManageBudget で行う。
+const budgetAccess = useShiftBudgetAdminAccess()
+const { canManageBudget } = budgetAccess
+const { ready } = useShiftBudgetViewGuard(budgetAccess)
 
 /** 適用開始に選べる期間数（最も早い期間から数える） */
 const EFFECTIVE_PERIOD_COUNT = 24
@@ -135,6 +141,8 @@ function statusOf(e: unknown): number | undefined {
 }
 
 async function load() {
+  // 入口ガードの判定が通るまで API を呼ばない。
+  if (!ready.value) return
   const generation = ++loadGeneration
   const orgId = organizationId.value
   if (!orgId) {
@@ -228,16 +236,12 @@ watch(organizationId, () => {
   fieldErrors.value = {}
   resetForm()
   load()
-  ensureBudgetAdminAccess()
 })
-onMounted(() => {
-  load()
-  ensureBudgetAdminAccess()
-})
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-4xl">
+  <div v-if="ready" class="mx-auto max-w-4xl">
     <PageHeader
       :title="t('shiftBudget.closingDay.title')"
       :subtitle="t('shiftBudget.closingDay.description')"
