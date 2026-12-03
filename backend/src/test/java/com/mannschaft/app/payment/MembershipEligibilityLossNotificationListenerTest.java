@@ -160,9 +160,26 @@ class MembershipEligibilityLossNotificationListenerTest {
             verifyKeyUsed(keyOf(role, "scope_ended", "body"), 1);
             verifyKeyUsed(keyOf(role, "membership_ended", "body"), 0);
         }
+        // D1: アーカイブ済みのチームは管理者でもメンバー管理が 403 になるため、管理者の遷移先は通知一覧（slug は引けても使わない）。
+        assertThat(delivered()).filteredOn(r -> ADMIN_1.equals(r.recipientUserId()))
+                .singleElement().satisfies(r -> assertThat(r.actionUrl()).isEqualTo("/notifications"));
         // 既定本文（訳が無いときの退避）も「所属の終了」と書かない。
         assertThat(delivered()).allSatisfy(r -> assertThat(r.body())
                 .contains("団体のアーカイブ・削除に伴い").doesNotContain("所属の終了"));
+    }
+
+    @Test
+    @DisplayName("D1: アーカイブ済みの組織でも、管理者の遷移先は通知一覧（組織のメンバー管理へ導かない）")
+    void アーカイブ済み組織の管理者は通知一覧へ() {
+        givenInfrastructure();
+        given(organizationService.findOrganizationClosureSummaryIncludingDeleted(SCOPE_ID))
+                .willReturn(Optional.of(new OrganizationService.OrganizationClosureSummary("北区協会", true)));
+        given(roleService.getAdminUserIdsByOrganizationId(SCOPE_ID)).willReturn(List.of(ADMIN_1));
+
+        listener.onMembershipEligibilityLossNotification(event(ScopeKind.ORG, PAYER, BENEFICIARY));
+
+        assertThat(delivered()).filteredOn(r -> ADMIN_1.equals(r.recipientUserId()))
+                .singleElement().satisfies(r -> assertThat(r.actionUrl()).isEqualTo("/notifications"));
     }
 
     @Test

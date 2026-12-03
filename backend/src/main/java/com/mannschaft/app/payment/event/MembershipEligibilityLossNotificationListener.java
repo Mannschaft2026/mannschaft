@@ -219,8 +219,10 @@ public class MembershipEligibilityLossNotificationListener {
                 : new Object[] {memberName, scopeName, periodEndText};
         String keyPrefix = KEY_BASE + audience.keySegment + "." + (scope.ended() ? "scope_ended" : "membership_ended");
         // 管理者はメンバー管理。受益者は払い手でなければ継続課金一覧が空になるため通知一覧（S1）。払い手は継続課金一覧。
+        // 団体が終了（アーカイブ・削除）しているときは、アーカイブ済みでも管理者の GET が 403 VISIBILITY_001 になり
+        // FE が Not found を出すため、メンバー管理へは導かず通知一覧へ（D1）。
         String actionUrl = audience == Audience.ADMIN
-                ? MembershipNotificationLinks.adminMembers(event.scopeKind(), scope.slug())
+                ? MembershipNotificationLinks.adminMembers(event.scopeKind(), scope.ended() ? null : scope.slug())
                 : MembershipNotificationLinks.forContractParty(recipientUserId, event.payerUserId());
         return new NotificationDeliveryRequest(
                 recipientUserId,
