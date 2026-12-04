@@ -458,9 +458,8 @@ describe('シフトボード: 労基法34条の休憩不足の警告（CMP-26090
     await flushPromises()
 
     expect(mocks.getBreakWarnings).toHaveBeenCalledWith(425)
-    const panel = w.get('shift-break-warning-panel-stub')
+    expect(w.find('shift-break-warning-panel-stub').exists()).toBe(true)
     expect(w.findComponent({ name: 'ShiftBreakWarningPanel' }).props('warnings')).toEqual([shortage])
-    expect(panel.exists()).toBe(true)
     expect(w.findComponent(ShiftBoardMatrix).props('breakWarnings')).toEqual([shortage])
   })
 
