@@ -193,17 +193,16 @@ test('一般メンバーには管理導線がなく、一般メンバーと部�
   const memberLogin = await request.post(`${API}/auth/login`, { data: MEMBER })
   expect(memberLogin.status(), '専用チームに参加する一般メンバーのログイン').toBe(200)
   const { data: member } = (await memberLogin.json()) as { data: { accessToken: string } }
-  const joined = await request.post(`${API}/teams/${world.scopeId}/join-requests`, {
-    headers: { Authorization: `Bearer ${member.accessToken}` },
-    data: { message: world.slug },
-  })
-  expect(joined.status(), '専用チームへの参加申請').toBe(201)
-  const requestId = (await joined.json()).data.id
-  const approved = await request.post(`${API}/teams/${world.scopeId}/join-requests/${requestId}/approve`, {
+  const invitation = await request.post(`${API}/teams/${world.slug}/invite-tokens`, {
     headers: world.headers,
-    data: {},
+    data: { roleId: 4, expiresIn: '1d', maxUses: 1 },
   })
-  expect(approved.status(), '専用チームへの参加承認').toBe(200)
+  expect(invitation.status(), '非公開の専用チームへの MEMBER 招待').toBe(201)
+  const { data: invite } = (await invitation.json()) as { data: { token: string } }
+  const joined = await request.post(`${API}/invite/${invite.token}/join`, {
+    headers: { Authorization: `Bearer ${member.accessToken}` },
+  })
+  expect(joined.status(), '専用チームへ一般メンバーとして参加').toBe(200)
 
   await loginViaApi(page, MEMBER, { apiBaseUrl: API_ORIGIN, deferNavigation: true })
   const permission = page.waitForResponse(r => new URL(r.url()).pathname === `/api/v1/teams/${world.slug}/me/permissions`)
