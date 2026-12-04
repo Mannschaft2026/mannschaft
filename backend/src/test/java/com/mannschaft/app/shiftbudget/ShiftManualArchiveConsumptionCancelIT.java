@@ -367,12 +367,32 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-13 公開済みからの巻戻しは409で拒否されPLANNED消化・Todo・依頼を変えない")
-    void 公開取消は拒否され予算と関連データを変えない() {
+    @DisplayName("AC-13 公開取消（PUBLISHED→ADJUSTING）のコミット後、PLANNED 消化が CANCELLED になり公開日時は残る（CMP-260910-1812）")
+    void 公開取消で消化が取り消される() {
+        var before = scheduleSnapshot();
+
+        transition("ADJUSTING");
+
+        awaitConsumptionStatus("CANCELLED");
+        assertThat(consumedAmount())
+                .as("公開取消で消化を残すと allocation が SHIFT_BUDGET_012 で削除不能になる")
+                .isEqualByComparingTo(BigDecimal.ZERO);
+        var after = scheduleSnapshot();
+        assertThat(after.get("status")).isEqualTo("ADJUSTING");
+        assertThat(after.get("published_at")).as("公開日時は残す").isEqualTo(before.get("published_at"));
+        assertThat(after.get("published_by")).as("公開者は残す").isEqualTo(before.get("published_by"));
+        await().during(Duration.ofSeconds(2)).atMost(8, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(todoStatus()).as("公開取消は Todo を取り消さない（アーカイブではない）").isEqualTo("OPEN");
+            assertThat(changeRequestStatus()).as("公開取消は変更依頼を取り下げない").isEqualTo("OPEN");
+        });
+    }
+
+    @Test
+    @DisplayName("AC-13b 公開済みから希望収集中への2段の後戻りは409で拒否されPLANNED消化・Todo・依頼を変えない（CMP-260910-1812）")
+    void 二段の後戻りは拒否され予算と関連データを変えない() {
         var before = scheduleSnapshot();
         var requestBefore = changeRequestSnapshot();
-        // #3219 は無ガードの旧実装を補償したもの。F03.5の許可遷移としては扱わない。
-        assertThatThrownBy(() -> transition("ADJUSTING"))
+        assertThatThrownBy(() -> transition("COLLECTING"))
                 .isInstanceOfSatisfying(BusinessException.class, ex ->
                         assertThat(ex.getErrorCode().getCode()).isEqualTo("SHIFT_012"));
         assertThat(scheduleSnapshot()).isEqualTo(before);
