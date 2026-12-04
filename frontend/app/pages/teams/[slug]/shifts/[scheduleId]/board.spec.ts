@@ -7,16 +7,20 @@ import Page from './board.vue'
 import ShiftMemberPool from '~/components/shift/ShiftMemberPool.vue'
 import ShiftBoardMatrix from '~/components/shift/ShiftBoardMatrix.vue'
 import DashboardErrorState from '~/components/DashboardErrorState.vue'
+import type { AssignmentRun, ProposedAssignment } from '~/types/shift'
 
 // ページ・メンバー欄・取得失敗表示は実物。シフト表／メンバー取得の通信境界だけ差し替える。
 const mocks = vi.hoisted(() => ({
   getShiftSchedule: vi.fn(),
   getPositions: vi.fn(),
+  getAssignmentRuns: vi.fn(),
+  getAssignmentRunDetail: vi.fn(),
+  confirmVisualReview: vi.fn(),
+  confirmAutoAssign: vi.fn(),
   getTeam: vi.fn(),
   getMembers: vi.fn(),
   loadPermissions: vi.fn(),
   loadSlots: vi.fn(),
-  fetchRuns: vi.fn(),
   captureQuiet: vi.fn(),
   showError: vi.fn(),
   handleApiError: vi.fn(),
@@ -26,11 +30,16 @@ const mocks = vi.hoisted(() => ({
   findDropConflict: vi.fn(),
 }))
 const params = reactive({ slug: 'team-a', scheduleId: '425' })
+const autoAssignEnabled = ref(false)
 mockNuxtImport('useRoute', () => () => ({ params }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useShiftApi', () => () => ({
   getShiftSchedule: mocks.getShiftSchedule,
   getPositions: mocks.getPositions,
+  getAssignmentRuns: mocks.getAssignmentRuns,
+  getAssignmentRunDetail: mocks.getAssignmentRunDetail,
+  confirmVisualReview: mocks.confirmVisualReview,
+  confirmAutoAssign: mocks.confirmAutoAssign,
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam, getMembers: mocks.getMembers }))
 const roleState = vi.hoisted(() => ({ roleName: 'MEMBER' as string, scopeAdmin: false, permissions: [] as string[] }))
@@ -46,15 +55,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: mocks.loadPermissions,
 }))
 mockNuxtImport('useTeamShiftSettingsApi', () => () => ({ getShiftSettings: vi.fn().mockResolvedValue({ deputyShiftViewEnabled: false, deputyHourlyRateViewEnabled: false }) }))
-mockNuxtImport('useFeatureFlag', () => () => ({ enabled: ref(false) }))
-mockNuxtImport('useAutoAssign', () => () => ({
-  runs: ref([]),
-  isRunning: ref(false),
-  runAutoAssign: vi.fn(),
-  confirmAutoAssign: vi.fn(),
-  revokeAutoAssign: vi.fn(),
-  fetchRuns: mocks.fetchRuns,
-}))
+mockNuxtImport('useFeatureFlag', () => () => ({ enabled: autoAssignEnabled }))
 mockNuxtImport('useShiftBoard', () => () => ({
   localAssignments: ref({}),
   loadSlots: mocks.loadSlots,
@@ -109,6 +110,7 @@ function renderPage(): VueWrapper {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  autoAssignEnabled.value = false
   // 既定は割当権限のあるチーム ADMIN（権限別の出し分けは下の describe で切り替える）
   roleState.roleName = 'ADMIN'
   roleState.scopeAdmin = true
@@ -117,6 +119,10 @@ beforeEach(() => {
     data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'DRAFT' } },
   })
   mocks.getPositions.mockResolvedValue({ data: [] })
+  mocks.getAssignmentRuns.mockResolvedValue({ data: [] })
+  mocks.getAssignmentRunDetail.mockReset()
+  mocks.confirmVisualReview.mockReset()
+  mocks.confirmAutoAssign.mockReset()
   // URL の slug のチーム（numericId）はシフト表の teamId と同じ（board.vue の所属照合を通る前提のデータ）
   mocks.getTeam.mockResolvedValue({ data: { numericId: 9 } })
   mocks.getMembers.mockResolvedValue({ data: [{ userId: 2, displayName: 'メンバーB', avatarUrl: null }] })
@@ -267,7 +273,7 @@ describe('シフトボード: 割当操作の出し分け（CMP-261125-1336）',
     expect(w.find('[data-testid="member-pool-open"]').exists()).toBe(false)
     expect(w.findComponent(ShiftBoardMatrix).props('canAssign')).toBe(false)
     // 権限の無い人へ実行履歴 API を呼ばない
-    expect(mocks.fetchRuns).not.toHaveBeenCalled()
+    expect(mocks.getAssignmentRuns).not.toHaveBeenCalled()
   })
 
   it('一般 MEMBER には出さない。MANAGE_SHIFTS 権限があっても DEPUTY_ADMIN 以外には出さない', async () => {
@@ -287,6 +293,76 @@ describe('シフトボード: 割当操作の出し分け（CMP-261125-1336）',
     expect(w.find('[data-testid="member-pool-aside"]').exists()).toBe(true)
     expect(w.find('[data-testid="auto-assign-button"]').exists()).toBe(true)
     expect(w.findComponent(ShiftBoardMatrix).props('canAssign')).toBe(true)
+  })
+})
+
+describe('シフトボード: 自動割当の目視確認と確定（CMP-261202-1610）', () => {
+  it('実行一覧に明細がないとき、対象runの提案だけを目視確認して最新の版で確定する', async () => {
+    const run: AssignmentRun = {
+      id: 77,
+      scheduleId: 425,
+      strategy: 'GREEDY_V1',
+      status: 'SUCCEEDED',
+      triggeredBy: 1,
+      slotsTotal: 2,
+      slotsFilled: 2,
+      startedAt: '2026-11-01T09:00:00Z',
+    }
+    const assignments: ProposedAssignment[] = [
+      { id: 701, slotId: 7, userId: 2, status: 'PROPOSED' },
+      { id: 702, slotId: 8, userId: 2, status: 'PROPOSED' },
+      { id: 703, slotId: 9, userId: 3, status: 'CONFIRMED' },
+      { id: 704, slotId: 10, userId: 4, status: 'REVOKED' },
+    ]
+    const calls: string[] = []
+    const note = '対象の枠と担当者を確認しました'
+    const reviewResult = {
+      status: 'CONFIRMED',
+      visualReviewConfirmedAt: '2026-11-01T09:05:00Z',
+      visualReviewNote: note,
+    } as const
+    let reviewed = false
+    let completeVisualReview!: () => void
+    const visualReviewResponse = new Promise<void>((resolve) => { completeVisualReview = resolve })
+
+    autoAssignEnabled.value = true
+    mocks.getShiftSchedule.mockResolvedValue({
+      data: { id: 425, teamId: 9, version: 7, content: { title: '11月シフト' }, status: { status: 'ADJUSTING' } },
+    })
+    mocks.getAssignmentRuns.mockImplementation(async () => ({
+      data: [reviewed ? { ...run, ...reviewResult } : run],
+    }))
+    mocks.getAssignmentRunDetail.mockImplementation(async () => {
+      calls.push('detail')
+      return { data: { ...run, ...(reviewed ? reviewResult : {}), assignments } }
+    })
+    mocks.confirmVisualReview.mockImplementationOnce(async () => {
+      calls.push('review')
+      await visualReviewResponse
+      reviewed = true
+    })
+    mocks.confirmAutoAssign.mockResolvedValue(undefined)
+
+    const page = renderPage()
+    await flushPromises()
+    expect(mocks.getAssignmentRuns).toHaveBeenCalledWith(425)
+
+    page.getComponent(ShiftBoardMatrix).vm.$emit('confirmAutoAssign', note)
+    await flushPromises()
+
+    expect.soft(mocks.getAssignmentRunDetail).toHaveBeenCalledWith(77)
+    expect.soft(calls[0]).toBe('detail')
+    expect.soft(mocks.confirmVisualReview).toHaveBeenCalledExactlyOnceWith(77, note)
+    expect.soft(mocks.confirmAutoAssign).not.toHaveBeenCalled()
+
+    completeVisualReview()
+    await flushPromises()
+
+    expect(mocks.confirmAutoAssign).toHaveBeenCalledExactlyOnceWith(425, {
+      runId: 77,
+      assignmentIds: [701, 702],
+      scheduleVersion: 7,
+    })
   })
 })
 
