@@ -3,12 +3,14 @@ package com.mannschaft.app.shift;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.entity.ShiftAssignmentEntity;
 import com.mannschaft.app.shift.entity.ShiftAssignmentRunEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.event.ShiftScheduleClosedEvent;
+import com.mannschaft.app.shift.repository.ShiftAssignmentRepository;
 import com.mannschaft.app.shift.repository.ShiftAssignmentRunRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
@@ -63,6 +65,7 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ShiftScheduleRepository scheduleRepository;
     @Autowired private ShiftSlotRepository slotRepository;
+    @Autowired private ShiftAssignmentRepository assignmentRepository;
     @Autowired private ShiftAssignmentRunRepository runRepository;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
@@ -174,6 +177,67 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void 公開は同時刻の旧未目視runより新しい反映済みrunを採用する() throws Exception {
+        seedSchedule(ShiftScheduleStatus.ADJUSTING);
+        var oldRun = ShiftAssignmentRunEntity.builder().scheduleId(scheduleId).triggeredBy(adminId).build();
+        oldRun.succeed(1, 1, null);
+        runRepository.saveAndFlush(oldRun);
+        var latestRun = seedReviewedRun();
+        jdbcTemplate.update("UPDATE shift_assignment_runs SET started_at = ? WHERE id IN (?, ?)",
+                LocalDateTime.of(2026, 2, 20, 10, 0), oldRun.getId(), latestRun.getId());
+        var slot = slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(scheduleId).getFirst();
+        assignmentRepository.save(ShiftAssignmentEntity.builder()
+                .slotId(slot.getId()).userId(adminId).runId(oldRun.getId()).assignedBy(adminId)
+                .status(ShiftAssignmentStatus.PROPOSED).build());
+        var assignment = assignmentRepository.save(ShiftAssignmentEntity.builder()
+                .slotId(slot.getId()).userId(memberId).runId(latestRun.getId()).assignedBy(adminId)
+                .status(ShiftAssignmentStatus.CONFIRMED).build());
+        slot.updateAssignedUserIds(ShiftAssignedUserIds.serialize(List.of(memberId)));
+        em.flush();
+        em.clear();
+
+        mockMvc.perform(post("/api/v1/shifts/schedules/{id}/transition", scheduleId).param("status", "PUBLISHED"))
+                .andExpect(status().isOk());
+        em.flush();
+        em.clear();
+
+        Map<String, Object> published = scheduleSnapshot();
+        assertThat(published.get("status")).isEqualTo("PUBLISHED");
+        assertThat(published.get("published_at")).isNotNull();
+        assertThat(((Number) published.get("published_by")).longValue()).isEqualTo(adminId);
+        assertThat(events.stream(ShiftPublishedEvent.class).filter(e -> scheduleId.equals(e.getScheduleId())).count())
+                .isEqualTo(1);
+        var publishedSlot = slotRepository.findById(slot.getId()).orElseThrow();
+        assertThat(ShiftAssignedUserIds.parseStrict(publishedSlot.getAssignedUserIds())).containsExactly(memberId);
+        assertThat(assignmentRepository.findById(assignment.getId()).orElseThrow().getStatus())
+                .isEqualTo(ShiftAssignmentStatus.CONFIRMED);
+    }
+
+    @Test
+    void 公開は最新runの目視後も未反映の提案があれば409で不変() throws Exception {
+        seedSchedule(ShiftScheduleStatus.ADJUSTING);
+        var latestRun = seedReviewedRun();
+        var slot = slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(scheduleId).getFirst();
+        var proposal = assignmentRepository.saveAndFlush(ShiftAssignmentEntity.builder()
+                .slotId(slot.getId()).userId(memberId).runId(latestRun.getId()).assignedBy(adminId)
+                .status(ShiftAssignmentStatus.PROPOSED).build());
+        em.clear();
+        Map<String, Object> before = scheduleSnapshot();
+        Map<String, Object> requestBefore = requestSnapshot();
+
+        mockMvc.perform(post("/api/v1/shifts/schedules/{id}/transition", scheduleId).param("status", "PUBLISHED"))
+                .andExpect(status().isConflict());
+
+        assertUnchanged(before, requestBefore);
+        var savedSlot = slotRepository.findById(slot.getId()).orElseThrow();
+        assertThat(savedSlot.getAssignedUserIds()).isEqualTo(slot.getAssignedUserIds());
+        assertThat(savedSlot.getVersion()).isEqualTo(slot.getVersion());
+        var savedProposal = assignmentRepository.findById(proposal.getId()).orElseThrow();
+        assertThat(savedProposal.getStatus()).isEqualTo(ShiftAssignmentStatus.PROPOSED);
+        assertThat(savedProposal.getVersion()).isEqualTo(proposal.getVersion());
+    }
+
+    @Test
     void 同一チームの非管理者は許可された遷移も403で不変() throws Exception {
         seedSchedule(ShiftScheduleStatus.DRAFT);
         Map<String, Object> before = scheduleSnapshot();
@@ -201,6 +265,13 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
         assertAll(() -> assertThat(scheduleSnapshot()).isEqualTo(before),
                 () -> assertThat(requestSnapshot()).isEqualTo(requestBefore),
                 () -> assertThat(scheduleEventCount()).isZero());
+    }
+
+    private ShiftAssignmentRunEntity seedReviewedRun() {
+        var run = ShiftAssignmentRunEntity.builder().scheduleId(scheduleId).triggeredBy(adminId).build();
+        run.succeed(1, 1, null);
+        run.confirmByVisualReview(adminId, "試練の目視確認");
+        return runRepository.saveAndFlush(run);
     }
 
     private void seedSchedule(ShiftScheduleStatus state) {
