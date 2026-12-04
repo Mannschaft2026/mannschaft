@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>エンドポイント数: 2（GET payable-dues / POST payable-dues/bulk-checkout）</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me")
 @Tag(name = "後見まとめ払い", description = "F08.9 P2 払い手分離・複数受益者の一括決済")

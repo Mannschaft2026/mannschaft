@@ -2,6 +2,7 @@ package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.CreateQrCodeRequest;
 import com.mannschaft.app.queue.dto.QrCodeResponse;
@@ -32,6 +33,7 @@ import java.util.List;
  * QRコードは自身に scope を持たず参照先（カテゴリ XOR カウンター）経由で scope が決まるため、
  * 参照先カテゴリの scope を URL パスの {@code teamId} と突合し、越境は 404（QUEUE_008）で秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue/qr-codes")
 @Tag(name = "順番待ちQRコード管理", description = "F03.7 順番待ちQRコードの発行・管理")

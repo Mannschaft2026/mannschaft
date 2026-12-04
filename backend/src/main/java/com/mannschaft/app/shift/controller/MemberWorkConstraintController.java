@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.MemberWorkConstraintRequest;
 import com.mannschaft.app.shift.dto.MemberWorkConstraintResponse;
 import com.mannschaft.app.shift.service.MemberWorkConstraintFacade;
@@ -27,6 +28,7 @@ import java.util.List;
  * <p>チーム単位のデフォルト勤務制約と、メンバー個別オーバーライドの
  * CRUD API を提供する。権限モデルは {@link MemberWorkConstraintService} を参照。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/teams/{teamId}/work-constraints")
 @Tag(name = "シフト勤務制約管理", description = "F03.5 v2: メンバー勤務制約の CRUD")
