@@ -2932,6 +2932,26 @@
     "withdrawCancel": "Mantener",
     "withdrawn": "Retiraste tu solicitud",
     "withdrawSuccess": "Solicitud de ingreso retirada",
+    "mine": {
+      "title": "Mis solicitudes de ingreso",
+      "description": "Consulta las solicitudes que enviaste a equipos y organizaciones y su estado de revisión.",
+      "fetchError": "No se pudieron cargar tus solicitudes de ingreso",
+      "empty": "No has enviado solicitudes de ingreso a equipos ni organizaciones",
+      "submittedAt": "Fecha de solicitud",
+      "reviewedAt": "Fecha de revisión",
+      "withdrawnAt": "Fecha de retiro",
+      "unknownScope": "Nombre no disponible porque fue eliminado",
+      "scopeType": {
+        "TEAM": "Equipo",
+        "ORGANIZATION": "Organización"
+      },
+      "status": {
+        "PENDING": "Pendiente de aprobación",
+        "APPROVED": "Aprobada",
+        "REJECTED": "Rechazada",
+        "WITHDRAWN": "Retirada"
+      }
+    },
     "admin": {
       "pendingTitle": "Solicitudes de ingreso pendientes de aprobación",
       "empty": "No hay solicitudes de ingreso pendientes de aprobación",

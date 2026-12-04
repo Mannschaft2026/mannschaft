@@ -6,6 +6,7 @@ import com.mannschaft.app.joinrequest.JoinRequestErrorCode;
 import com.mannschaft.app.joinrequest.dto.JoinRequestCreateRequest;
 import com.mannschaft.app.joinrequest.dto.JoinRequestResponse;
 import com.mannschaft.app.joinrequest.dto.JoinRequestReviewRequest;
+import com.mannschaft.app.joinrequest.dto.MyJoinRequestSummaryResponse;
 import com.mannschaft.app.joinrequest.entity.JoinRequestEntity;
 import com.mannschaft.app.joinrequest.entity.JoinRequestStatus;
 import com.mannschaft.app.joinrequest.event.JoinRequestCreatedEvent;
@@ -499,6 +500,76 @@ class JoinRequestServiceTest {
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
                             .isEqualTo(JoinRequestErrorCode.ALREADY_REVIEWED));
             verify(membershipGrantService, never()).grantMemberRole(any(), any(), any(), any(), any());
+        }
+    }
+
+    // ========================================================================
+    // listAllMine（申請者の申請一覧・CMP-260910-1118）
+    // ========================================================================
+
+    @Nested
+    @DisplayName("listAllMine（自分が出した全スコープの申請一覧・CMP-260910-1118）")
+    class ListAllMine {
+
+        @Test
+        @DisplayName("AC-1 認証ユーザーの申請だけを新しい順に、スコープ名・slug・状態・申請日時付きで返す")
+        void 正常_スコープ名付きで返す() {
+            JoinRequestEntity team = JoinRequestEntity.builder().teamId(TEAM_ID).requesterUserId(USER_ID)
+                    .status(JoinRequestStatus.PENDING).createdAt(java.time.Instant.parse("2026-09-03T00:00:00Z")).build();
+            team.setId(UUID.randomUUID());
+            JoinRequestEntity org = JoinRequestEntity.builder().organizationId(ORG_ID).requesterUserId(USER_ID)
+                    .status(JoinRequestStatus.WITHDRAWN).createdAt(java.time.Instant.parse("2026-09-02T00:00:00Z"))
+                    .withdrawnAt(java.time.Instant.parse("2026-09-02T01:00:00Z")).build();
+            org.setId(UUID.randomUUID());
+            given(joinRequestRepository.findTop200ByRequesterUserIdOrderByCreatedAtDesc(USER_ID))
+                    .willReturn(List.of(team, org));
+            given(teamService.getNamesByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of(TEAM_ID, "チームA"));
+            given(teamService.getSlugsByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of(TEAM_ID, "team-a"));
+            given(organizationService.getNamesByIds(java.util.Set.of(ORG_ID))).willReturn(java.util.Map.of(ORG_ID, "組織A"));
+            given(organizationService.getSlugsByIds(java.util.Set.of(ORG_ID))).willReturn(java.util.Map.of(ORG_ID, "org-a"));
+
+            List<MyJoinRequestSummaryResponse> result = service.listAllMine(USER_ID);
+
+            assertThat(result).hasSize(2);
+            assertThat(result.get(0).scopeType()).isEqualTo("TEAM");
+            assertThat(result.get(0).scopeName()).isEqualTo("チームA");
+            assertThat(result.get(0).scopeSlug()).isEqualTo("team-a");
+            assertThat(result.get(0).status()).isEqualTo(JoinRequestStatus.PENDING);
+            assertThat(result.get(0).createdAt()).isEqualTo(java.time.Instant.parse("2026-09-03T00:00:00Z"));
+            assertThat(result.get(1).scopeType()).isEqualTo("ORGANIZATION");
+            assertThat(result.get(1).scopeName()).isEqualTo("組織A");
+            assertThat(result.get(1).status()).isEqualTo(JoinRequestStatus.WITHDRAWN);
+            assertThat(result.get(1).withdrawnAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("削除済みスコープ（名前を引けない）は名前・slug を null で返し、申請自体は落とさない")
+        void 削除済みスコープは名前なし() {
+            JoinRequestEntity team = JoinRequestEntity.builder().teamId(TEAM_ID).requesterUserId(USER_ID)
+                    .status(JoinRequestStatus.REJECTED).build();
+            team.setId(UUID.randomUUID());
+            given(joinRequestRepository.findTop200ByRequesterUserIdOrderByCreatedAtDesc(USER_ID))
+                    .willReturn(List.of(team));
+            given(teamService.getNamesByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of());
+            given(teamService.getSlugsByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of());
+
+            List<MyJoinRequestSummaryResponse> result = service.listAllMine(USER_ID);
+
+            assertThat(result).singleElement().satisfies(r -> {
+                assertThat(r.scopeName()).isNull();
+                assertThat(r.scopeSlug()).isNull();
+                assertThat(r.status()).isEqualTo(JoinRequestStatus.REJECTED);
+            });
+        }
+
+        @Test
+        @DisplayName("申請が無ければ空で、スコープ名の照会もしない")
+        void 申請なしは空() {
+            given(joinRequestRepository.findTop200ByRequesterUserIdOrderByCreatedAtDesc(USER_ID)).willReturn(List.of());
+
+            assertThat(service.listAllMine(USER_ID)).isEmpty();
+            verify(teamService, never()).getNamesByIds(any());
+            verify(organizationService, never()).getNamesByIds(any());
         }
     }
 }

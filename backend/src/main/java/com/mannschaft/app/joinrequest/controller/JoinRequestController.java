@@ -9,6 +9,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.joinrequest.dto.JoinRequestCreateRequest;
 import com.mannschaft.app.joinrequest.dto.JoinRequestResponse;
 import com.mannschaft.app.joinrequest.dto.JoinRequestReviewRequest;
+import com.mannschaft.app.joinrequest.dto.MyJoinRequestSummaryResponse;
 import com.mannschaft.app.joinrequest.entity.JoinRequestStatus;
 import com.mannschaft.app.joinrequest.service.JoinRequestService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -49,6 +50,23 @@ public class JoinRequestController {
     private static final String ORGANIZATION = "ORGANIZATION";
 
     private final JoinRequestService service;
+
+    // ------------------------------------------------------------------
+    // 申請者本人（全スコープ横断・CMP-260910-1118）
+    // ------------------------------------------------------------------
+
+    @SelfScopedEndpoint(
+            "パス・クエリで対象ユーザーを一切受け取らず、SecurityUtils.getCurrentUserId() が解決した"
+            + "認証済みユーザーIDのみを検索条件に使う（JoinRequestService#listAllMine が"
+            + "requesterUserId で絞り込む）。他人の識別子を指定する余地が構造的に無い。")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "申請者が自分の出した参加申請を一覧・追跡する唯一の入口。本人の申請だけを返す")
+    @GetMapping("/api/v1/me/join-requests")
+    @Operation(summary = "自分が出した参加申請の一覧（チーム・組織横断・新しい順・最大200件）")
+    public ResponseEntity<ApiResponse<List<MyJoinRequestSummaryResponse>>> listAllMine() {
+        Long actorUserId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.of(service.listAllMine(actorUserId)));
+    }
 
     // ------------------------------------------------------------------
     // TEAM
