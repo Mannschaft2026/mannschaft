@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-2354",
+  "scope": "test-only",
+  "implementation": { "pr": 5229, "sha": "948bb289c7e22cff24e4ee89ace509eb3018d591" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "現在時刻を固定して、境界 00:00・22:59・23:00・23:59 を検査し、時刻に依存しない形にする",
+      "tests": [
+        { "name": "是正2_日跨ぎ枠の終了境界", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java" },
+        { "name": "是正2_日跨ぎ枠は翌日の終了で判定する", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 47256764800 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5229" },
+    "real": { "status": "not-applicable", "scope": "test-only", "reason": "テストのみの修正で、利用者に見える挙動の変更がない" },
+    "exploratory": { "status": "not-applicable", "scope": "test-only", "reason": "テストのみの修正で、利用者に見える挙動の変更がない" }
+  },
+  "regressions": []
+}
