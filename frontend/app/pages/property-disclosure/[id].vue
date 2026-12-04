@@ -28,7 +28,9 @@ const organizationId = computed<string>(() => {
 })
 const draftId = computed<number>(() => Number(route.params.id))
 
-const api = computed(() => useDisclosureApi(organizationId.value))
+const { numericOrgId, resolve: resolveOrgId } = useDisclosureOrgScope(organizationId)
+// 解決前は 0（load / 操作側で numericOrgId が null のときは API を呼ばない）
+const api = computed(() => useDisclosureApi(numericOrgId.value ?? 0))
 
 const draft = ref<DisclosureFormDraft | null>(null)
 const template = ref<DisclosureFormTemplate | null>(null)
@@ -41,6 +43,7 @@ async function load() {
   if (!organizationId.value || !Number.isFinite(draftId.value)) return
   loading.value = true
   try {
+    if ((await resolveOrgId()) === null) throw new Error('organizationId unresolved')
     const fetched = await api.value.getDraft(draftId.value)
     invalidDateFields.clear()
     draft.value = fetched
@@ -127,7 +130,7 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
       />
       <div v-if="draft" class="flex flex-wrap items-center gap-2">
         <DisclosureExportButton
-          :organization-id="Number(organizationId)"
+          :organization-id="numericOrgId ?? 0"
           :draft-id="draft.id"
           :disabled="saving"
           @exported="load"
@@ -190,7 +193,7 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
       <!-- 自動引用バナー -->
       <DisclosureAutoFillBanner
         v-if="!isLocked"
-        :organization-id="Number(organizationId)"
+        :organization-id="numericOrgId ?? 0"
         :draft-id="draft.id"
         :disabled="saving"
         @refreshed="onAutoFillRefreshed"

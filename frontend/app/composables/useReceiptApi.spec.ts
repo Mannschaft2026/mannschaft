@@ -22,7 +22,7 @@ describe('useReceiptApi（admin 系はスコープ必須）', () => {
   })
 
   it('明細取得は scopeType/scopeId をクエリに載せる', async () => {
-    await useReceiptApi().getReceipt('ORGANIZATION', '7', 55)
+    await useReceiptApi().getReceipt('ORGANIZATION', 7, 55)
 
     expect(mockApi).toHaveBeenCalledWith(
       '/api/v1/admin/receipts/55?scopeType=ORGANIZATION&scopeId=7',
