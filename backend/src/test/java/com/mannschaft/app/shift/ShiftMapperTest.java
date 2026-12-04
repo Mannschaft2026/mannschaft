@@ -53,9 +53,10 @@ class ShiftMapperTest {
                     .teamId(10L).title("3月シフト")
                     .periodType(ShiftPeriodType.WEEKLY)
                     .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 3, 31))
-                    .status(ShiftScheduleStatus.DRAFT).note("備考テスト").build();
+                    .status(ShiftScheduleStatus.DRAFT).note("備考テスト").version(7L).build();
             ShiftScheduleResponse response = mapper.toScheduleResponse(entity);
             assertThat(response).isNotNull();
+            assertThat(response.getVersion()).isEqualTo(7L);
             assertThat(response.getContent().periodType()).isEqualTo("WEEKLY");
             assertThat(response.getStatus().status()).isEqualTo("DRAFT");
         }

@@ -132,7 +132,7 @@ public class ShiftAutoAssignController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "確認完了")
     public ResponseEntity<Void> confirmVisualReview(
             @PathVariable Long runId,
-            @RequestBody(required = false) VisualReviewConfirmRequest request) {
+            @RequestBody(required = false) @Valid VisualReviewConfirmRequest request) {
         String note = request != null ? request.note() : null;
         autoAssignFacade.confirmVisualReview(runId, note, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok().build();

@@ -333,8 +333,7 @@ public class ShiftScheduleService {
             case COLLECTING -> entity.startCollecting();
             case ADJUSTING -> entity.startAdjusting();
             case PUBLISHED -> {
-                // 未確認の SUCCEEDED 割当実行ログがある場合は目視確認ゲートをかける
-                autoAssignService.assertNoUnreviewedRuns(id);
+                autoAssignService.assertAutoAssignReadyForPublication(id);
                 // CMP-261115-1821: 親ロック後の現在読み取りで枠・割当を読み直して時給を検証する
                 hourlyRateVerifier.verify(entity.getTeamId(),
                         slotRepository.findByScheduleIdForShare(id), budgetContext);

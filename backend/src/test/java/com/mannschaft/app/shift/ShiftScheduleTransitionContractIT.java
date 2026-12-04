@@ -181,10 +181,12 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
         seedSchedule(ShiftScheduleStatus.ADJUSTING);
         var oldRun = ShiftAssignmentRunEntity.builder().scheduleId(scheduleId).triggeredBy(adminId).build();
         oldRun.succeed(1, 1, null);
-        runRepository.saveAndFlush(oldRun);
+        oldRun = runRepository.saveAndFlush(oldRun);
         var latestRun = seedReviewedRun();
-        jdbcTemplate.update("UPDATE shift_assignment_runs SET started_at = ? WHERE id IN (?, ?)",
+        assertThat(oldRun.getId()).isLessThan(latestRun.getId());
+        int alignedRuns = jdbcTemplate.update("UPDATE shift_assignment_runs SET started_at = ? WHERE id IN (?, ?)",
                 LocalDateTime.of(2026, 2, 20, 10, 0), oldRun.getId(), latestRun.getId());
+        assertThat(alignedRuns).isEqualTo(2);
         var slot = slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(scheduleId).getFirst();
         assignmentRepository.save(ShiftAssignmentEntity.builder()
                 .slotId(slot.getId()).userId(adminId).runId(oldRun.getId()).assignedBy(adminId)
