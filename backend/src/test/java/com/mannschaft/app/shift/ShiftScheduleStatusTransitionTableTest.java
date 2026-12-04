@@ -23,8 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * CMP-260910-1812: シフトスケジュールの遷移表を固定する。
  *
  * <p>2026-12-04 マスター判断: 前進（1段ずつ）とアーカイブ（PUBLISHED から）を許し、
- * 後戻りは1段だけ（ADJUSTING → COLLECTING の差し戻しと PUBLISHED → ADJUSTING の公開取消）。
- * PUBLISHED → COLLECTING などの2段以上の後戻り、飛び越し、同一状態への再遷移、ARCHIVED からの遷移は不可。</p>
+ * 後戻りは PUBLISHED → ADJUSTING（公開取消）の1段だけ。PUBLISHED → COLLECTING などの大きな後戻り、
+ * ADJUSTING → COLLECTING 等のその他の後戻り、飛び越し、同一状態への再遷移、ARCHIVED からの遷移は不可。</p>
  *
  * <p>API 経由の拒否（409 SHIFT_012・副作用なし）は {@code ShiftScheduleTransitionContractIT} が実DBで固定する。</p>
  */
@@ -37,7 +37,7 @@ class ShiftScheduleStatusTransitionTableTest {
             "DRAFT,PUBLISHED,false", "DRAFT,ARCHIVED,false",
             "COLLECTING,DRAFT,false", "COLLECTING,COLLECTING,false", "COLLECTING,ADJUSTING,true",
             "COLLECTING,PUBLISHED,false", "COLLECTING,ARCHIVED,false",
-            "ADJUSTING,DRAFT,false", "ADJUSTING,COLLECTING,true", "ADJUSTING,ADJUSTING,false",
+            "ADJUSTING,DRAFT,false", "ADJUSTING,COLLECTING,false", "ADJUSTING,ADJUSTING,false",
             "ADJUSTING,PUBLISHED,true", "ADJUSTING,ARCHIVED,false",
             "PUBLISHED,DRAFT,false", "PUBLISHED,COLLECTING,false", "PUBLISHED,ADJUSTING,true",
             "PUBLISHED,PUBLISHED,false", "PUBLISHED,ARCHIVED,true",
@@ -58,13 +58,13 @@ class ShiftScheduleStatusTransitionTableTest {
     }
 
     @Test
-    @DisplayName("許可は6組だけ（表の外に許可が紛れ込まない）")
-    void 許可は6組だけ() {
+    @DisplayName("許可は5組だけ（表の外に許可が紛れ込まない）")
+    void 許可は5組だけ() {
         Set<String> allowed = Arrays.stream(ShiftScheduleStatus.values())
                 .flatMap(from -> from.allowedTransitions().stream().map(to -> from + "->" + to))
                 .collect(Collectors.toSet());
         assertThat(allowed).containsExactlyInAnyOrder(
-                "DRAFT->COLLECTING", "COLLECTING->ADJUSTING", "ADJUSTING->COLLECTING",
+                "DRAFT->COLLECTING", "COLLECTING->ADJUSTING",
                 "ADJUSTING->PUBLISHED", "PUBLISHED->ADJUSTING", "PUBLISHED->ARCHIVED");
     }
 

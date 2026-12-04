@@ -192,7 +192,7 @@ public class ShiftScheduleEntity extends BaseEntity {
     }
 
     /**
-     * ステータスを希望収集中に遷移する（DRAFT から、または ADJUSTING からの差し戻し）。
+     * ステータスを希望収集中に遷移する（DRAFT からのみ）。
      */
     public void startCollecting() {
         requireTransitionTo(ShiftScheduleStatus.COLLECTING);

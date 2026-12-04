@@ -89,7 +89,7 @@ const changeRequestPath = computed(() =>
 
 /**
  * いまの状態から出してよい遷移（CMP-260910-1812）。BE の遷移表と同じ表（utils/shiftStatusTransition）から作るので、
- * 押せば 409 で弾かれる遷移はボタンに出ない。前進が先、後戻り（差し戻し・公開取消）が後。
+ * 押せば 409 で弾かれる遷移はボタンに出ない。前進が先、後戻り（公開取消）が後。
  */
 const transitionOptions = computed(() => {
   if (!schedule.value) return []
@@ -104,7 +104,6 @@ const transitionOptions = computed(() => {
 /** 後戻りは影響が大きい（公開取消はメンバーから割当が見えなくなる）ので確認してから実行する。 */
 const backwardConfirmKeys: Partial<Record<ShiftScheduleStatus, { header: string, message: string }>> = {
   ADJUSTING: { header: 'shift.detail.unpublishConfirmHeader', message: 'shift.detail.unpublishConfirmMessage' },
-  COLLECTING: { header: 'shift.detail.reopenCollectingConfirmHeader', message: 'shift.detail.reopenCollectingConfirmMessage' },
 }
 
 function requestTransition(to: ShiftScheduleStatus) {

@@ -49,9 +49,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * CMP-260903-0658 / CMP-260910-1812: F03.5 §5 の遷移表（許可6遷移・拒否19遷移）を実MySQLで API 経由に固定する。
+ * CMP-260903-0658 / CMP-260910-1812: F03.5 §5 の遷移表（許可5遷移・拒否20遷移）を実MySQLで API 経由に固定する。
  *
- * <p>CMP-260910-1812 で公開取消 PUBLISHED → ADJUSTING を許可に変えた（2026-12-04 マスター判断）。
+ * <p>CMP-260910-1812 で公開取消 PUBLISHED → ADJUSTING を許可に変え、ADJUSTING → COLLECTING（差し戻し）を
+ * 不可に変えた（2026-12-04 マスター判断: 後戻りは PUBLISHED → ADJUSTING の1段だけ）。
  * 公開取消では予算消化を取り消す {@link ShiftScheduleClosedEvent}（UNPUBLISHED・取り消した公開の世代）を出し、
  * {@code published_at} / {@code published_by} は残す。PUBLISHED → COLLECTING 等の2段以上の後戻りは引き続き 409。</p>
  *
@@ -110,7 +111,7 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
             "DRAFT,PUBLISHED,false", "DRAFT,ARCHIVED,false",
             "COLLECTING,DRAFT,false", "COLLECTING,COLLECTING,false", "COLLECTING,ADJUSTING,true",
             "COLLECTING,PUBLISHED,false", "COLLECTING,ARCHIVED,false",
-            "ADJUSTING,DRAFT,false", "ADJUSTING,COLLECTING,true", "ADJUSTING,ADJUSTING,false",
+            "ADJUSTING,DRAFT,false", "ADJUSTING,COLLECTING,false", "ADJUSTING,ADJUSTING,false",
             "ADJUSTING,PUBLISHED,true", "ADJUSTING,ARCHIVED,false",
             "PUBLISHED,DRAFT,false", "PUBLISHED,COLLECTING,false", "PUBLISHED,ADJUSTING,true",
             "PUBLISHED,PUBLISHED,false", "PUBLISHED,ARCHIVED,true",

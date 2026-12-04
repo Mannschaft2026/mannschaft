@@ -13,7 +13,7 @@
 | GET | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール詳細取得 |
 | PATCH | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール更新（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール削除（論理削除） |
-| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは ADJUSTING→COLLECTING と公開取消 PUBLISHED→ADJUSTING の1段だけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。リクエストボディの `target_status` で遷移先を指定（旧 PATCH `/status` + PATCH `/publish` を統合） |
+| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは公開取消 PUBLISHED→ADJUSTING の1段だけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。リクエストボディの `target_status` で遷移先を指定（旧 PATCH `/status` + PATCH `/publish` を統合） |
 | GET | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット一覧取得 |
 | POST | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット作成 |
 | POST | `/api/v1/shifts/schedules/{id}/slots/bulk` | 必要 | スロット一括作成 |

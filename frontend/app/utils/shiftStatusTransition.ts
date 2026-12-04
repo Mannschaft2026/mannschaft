@@ -8,7 +8,7 @@ import type { ShiftScheduleStatus } from '~/types/shift'
  * 表に無い遷移を UI に出すと、押しても BE が 409（SHIFT_012）で拒否する。
  *
  * - 前進: DRAFT → COLLECTING → ADJUSTING → PUBLISHED → ARCHIVED（1段ずつ）
- * - 後戻り: 1段だけ。ADJUSTING → COLLECTING（希望の差し戻し）と PUBLISHED → ADJUSTING（公開取消）
+ * - 後戻り: PUBLISHED → ADJUSTING（公開取消）の1段だけ
  * - ARCHIVED は終端
  *
  * 配列は「前進を先、後戻りを後」の順に並べる（画面のボタン順）。
@@ -16,7 +16,7 @@ import type { ShiftScheduleStatus } from '~/types/shift'
 export const SHIFT_SCHEDULE_TRANSITIONS: Readonly<Record<ShiftScheduleStatus, readonly ShiftScheduleStatus[]>> = {
   DRAFT: ['COLLECTING'],
   COLLECTING: ['ADJUSTING'],
-  ADJUSTING: ['PUBLISHED', 'COLLECTING'],
+  ADJUSTING: ['PUBLISHED'],
   PUBLISHED: ['ARCHIVED', 'ADJUSTING'],
   ARCHIVED: [],
 }
@@ -39,7 +39,7 @@ export function allowedShiftScheduleTransitions(from: ShiftScheduleStatus): read
   return SHIFT_SCHEDULE_TRANSITIONS[from]
 }
 
-/** 後戻り（差し戻し・公開取消）の遷移か。 */
+/** 後戻り（公開取消）の遷移か。 */
 export function isBackwardShiftScheduleTransition(from: ShiftScheduleStatus, to: ShiftScheduleStatus): boolean {
   return STATUS_ORDER[to] < STATUS_ORDER[from]
 }
@@ -49,7 +49,8 @@ export function isBackwardShiftScheduleTransition(from: ShiftScheduleStatus, to:
  */
 export function shiftScheduleTransitionLabelKey(from: ShiftScheduleStatus, to: ShiftScheduleStatus): string {
   if (isBackwardShiftScheduleTransition(from, to)) {
-    return to === 'ADJUSTING' ? 'shift.detail.unpublish' : 'shift.detail.reopenCollecting'
+    // 遷移表で許す後戻りは PUBLISHED → ADJUSTING（公開取消）だけ
+    return 'shift.detail.unpublish'
   }
   const forward: Record<ShiftScheduleStatus, string> = {
     DRAFT: '',

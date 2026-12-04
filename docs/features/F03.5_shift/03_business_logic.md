@@ -8,20 +8,20 @@
 
 #### ステータス遷移表
 
-シフトスケジュールの状態遷移は次の6遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で公開取消を追加。2026-12-04 マスター判断）。
-方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは1段だけ」。
+シフトスケジュールの状態遷移は次の5遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定。2026-12-04 マスター判断）。
+方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは PUBLISHED → ADJUSTING（公開取消）の1段だけ」。
+CMP-260910-1812 で公開取消を許可に変え、それまで許していた ADJUSTING → COLLECTING（希望の差し戻し。画面の導線は無かった）を不可に変えた。
 
 | 遷移元 | 許可される遷移先 | 種別 |
 |---|---|---|
 | DRAFT | COLLECTING | 前進（希望収集開始） |
 | COLLECTING | ADJUSTING | 前進（希望締切） |
 | ADJUSTING | PUBLISHED | 前進（確定公開） |
-| ADJUSTING | COLLECTING | 後戻り1段（希望の差し戻し） |
 | PUBLISHED | ARCHIVED | 前進（アーカイブ。手動・自動バッチ） |
-| PUBLISHED | ADJUSTING | 後戻り1段（公開取消） |
+| PUBLISHED | ADJUSTING | 後戻り（公開取消）。唯一の後戻り |
 | ARCHIVED | なし | 終端 |
 
-- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・2段以上の後戻り（PUBLISHED→COLLECTING / DRAFT 等）・ARCHIVED からの遷移を含む他の19組は `SHIFT_012`（HTTP 409）で拒否する。
+- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・公開取消以外の後戻り（PUBLISHED→COLLECTING、ADJUSTING→COLLECTING 等）・ARCHIVED からの遷移を含む他の20組は `SHIFT_012`（HTTP 409）で拒否する。
 - 拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
 - 既存の管理者認可と公開前の目視確認は維持する。
 - 正本は BE の `ShiftScheduleStatus#canTransitionTo`。手動遷移 API（`ShiftScheduleService#transitionStatus`）は副作用の前にこの表で検査し、エンティティの遷移メソッド（`startCollecting` / `startAdjusting` / `publish` / `archive`）も同じ表で検査する（自動アーカイブバッチ等の別経路が表を迂回できない）。FE の `frontend/app/utils/shiftStatusTransition.ts` は同じ表を持ち、シフト詳細画面は許可された遷移のボタンだけを出す（一致は FE 単体テストが BE のソースと照合して検査する）。
@@ -63,7 +63,7 @@
 5. 管理者がシフトを調整（ADJUSTING）
    a. 希望一覧マトリクスを参照しながら assigned_user_ids を設定
    b. 充足サマリーで欠員を確認、必要に応じてメンバーに個別連絡
-   c. 希望の差し戻し（ADJUSTING → COLLECTING）も可能（画面では確認ダイアログを経て実行）
+   c. 希望の差し戻し（ADJUSTING → COLLECTING）は不可（CMP-260910-1812。後戻りは公開取消の1段だけ）
    d. **【v2】自動割当（オートアサイン）**: POST /auto-assign で貪欲法スコアリング実行 → PROPOSED 状態で shift_assignments に提案 → 管理者が UI で確認 → /confirm で確定、または /auto-assign DELETE で破棄
    e. **【v2】D&D UI**: マトリクス表上でメンバーを枠間でドラッグ移動。PATCH /slots/{id}/assignments で差分反映。ハード制約（ABSOLUTE_REST）は 409 でブロック、ソフト制約（連勤等）は警告のみ
 

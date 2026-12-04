@@ -85,7 +85,7 @@ beforeEach(() => {
 
 /**
  * CMP-260910-1812: 詳細画面の状態変更ボタンは BE の遷移表で許可された遷移だけを出す。
- * 後戻り（公開取消・差し戻し）は確認ダイアログを経てから BE を呼ぶ。
+ * 後戻り（公開取消）は確認ダイアログを経てから BE を呼ぶ。
  */
 describe('シフト表詳細 — 状態変更ボタンは遷移表に従う', () => {
   function shownTargets(wrapper: Awaited<ReturnType<typeof mountPage>>): string[] {
@@ -96,7 +96,7 @@ describe('シフト表詳細 — 状態変更ボタンは遷移表に従う', ()
   it.each([
     ['DRAFT', ['COLLECTING']],
     ['COLLECTING', ['ADJUSTING']],
-    ['ADJUSTING', ['PUBLISHED', 'COLLECTING']],
+    ['ADJUSTING', ['PUBLISHED']],
     ['PUBLISHED', ['ARCHIVED', 'ADJUSTING']],
     ['ARCHIVED', []],
   ] as const)('%s では %j だけを出す', async (status, expected) => {

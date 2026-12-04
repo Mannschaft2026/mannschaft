@@ -176,7 +176,7 @@ DRAFT は「管理者が作りかけて、まだメンバーに知らせるつ�
 `findPublishedExpiredBefore` で **PUBLISHED のみ**を拾うためこの組み合わせを作らないが、
 過去には管理者が画面から DRAFT のシフト表に対して `transitionStatus(ARCHIVED)` を叩けば作れた
 （当時は `transitionStatus` に遷移元ガードが無かった）。現行は遷移表（`03_business_logic.md`「ステータス遷移表」。CMP-260910-1812 で
-PUBLISHED→ADJUSTING の公開取消を加えた許可6遷移）以外を 409 `SHIFT_012` で拒否し、エンティティの遷移メソッドも同じ表で検査するため、
+PUBLISHED→ADJUSTING の公開取消を許可し ADJUSTING→COLLECTING を不可にした許可5遷移）以外を 409 `SHIFT_012` で拒否し、エンティティの遷移メソッドも同じ表で検査するため、
 DRAFT からの直接アーカイブは新規には作れない。公開取消で ADJUSTING に戻った行は `publishedAt` を残すが、ADJUSTING は
 `publishedAt` を見ずに MASKED と分類するので、取消後に割当がメンバーへ漏れることはない。
 ただし過去に作られた既存行は残りうるので、fail-closed の扱いは変えない。
