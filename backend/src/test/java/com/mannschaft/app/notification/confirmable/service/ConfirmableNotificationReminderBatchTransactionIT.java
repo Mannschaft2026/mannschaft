@@ -363,9 +363,11 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
                     .isEqualTo(userIds.size() - 1);
             Integer failedUserNotifications = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM notifications WHERE source_type = 'CONFIRMABLE_NOTIFICATION' "
-                            + "AND source_id = ? AND user_id = ?",
+                            + "AND source_id = ? AND user_id = ? "
+                            + "AND notification_type = 'CONFIRMABLE_NOTIFICATION_REMINDER_1'",
                     Integer.class, notificationId, failingUserId);
-            assertThat(failedUserNotifications).as("コミットされなかった受信者には通知が作られない").isZero();
+            assertThat(failedUserNotifications).as("コミットされなかった受信者にはリマインド通知が作られない").isZero();
+            assertThat(countSenderAlerts()).as("受信者の失敗とは独立して送信者アラートは確定する").isEqualTo(1);
         } finally {
             jdbc.execute("ALTER TABLE confirmable_notification_recipients DROP CHECK chk_cmp0905_fail");
             deleteReminderNotifications();

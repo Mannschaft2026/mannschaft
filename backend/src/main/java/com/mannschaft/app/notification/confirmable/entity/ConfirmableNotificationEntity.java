@@ -186,6 +186,7 @@ public class ConfirmableNotificationEntity {
 
     /** 新規 JPA 通知だけを送信者アラートの対象にする。既存 entity 更新では再設定しない。 */
     @Column(name = "sender_alert_pending", nullable = false, updatable = false)
+    @org.hibernate.annotations.ColumnDefault("false")
     @Builder.Default
     private boolean senderAlertPending = false;
 
