@@ -81,6 +81,8 @@ PAST_DUE --invoice.paid--> ACTIVE
 
 Webhook controller 契約は厳格に分ける。署名不正は400、billing所有と確定したイベントの一時DB/Stripe失敗は必ず `StripeWebhookRetryableException` に包んで5xx（Stripe再送対象）、所有外だけが既存F08.9へ**event idを消費せず**fallthroughし、最終的に200にする。invoiceのsubscription ref逆引きmiss時はStripe Subscriptionを取得し、subscription metadata のcontractId/scope/customerIdをDBのscope-owned Customerと厳密照合してからrefをbindしbilling処理する。照合不能なものだけmembershipへfallthroughする。実 `StripeWebhookController` の署名fixtureで400/5xx/fallthrough200とevent id未消費を契約テストする。
 
+`customer.subscription.updated` の所有判定（CMP-261203-2043 で追記）: billing（`psp_subscription_ref`）が所有すれば従来どおり billing の停止窓の回収の入口（AC-83）。billing が所有しない updated は、F08.9 会費契約が `stripe_subscription_id` で所有する場合に限り会費側が処理する（期末解約予約の Stripe/DB のずれの収束・警報。F08.9 [02 §4.2](../F08.9_membership_billing_paywall/02_api_design.md)）。どちらも所有しなければ従来どおり `RECEIVED` のまま保留し（AC-83/AC-87 の保留の扱いは不変）、会費側は受信記録を作らない。
+
 返金・credit note・disputeはinvoice lifecycleと混ぜない。`billing_invoices`はStripe invoiceのOPEN/PAID/VOID等の集約投影だけを単調更新し、`billing_invoice_adjustments`は`REFUND`/`CREDIT_NOTE`/`DISPUTE`をPSP object ref UNIQUEの不変複数行として保存する。`refund.*`/`charge.refunded`はownershipをinvoice/customer/contract/Stripe objectで二重照合し、同一objectの重複・順不同は無副作用、FAILED→SUCCEEDEDだけを許す。二重請求を検知した返金は専用`billing_contract_operations(kind=REFUND)`を作り、Stripe返金の結果をadjustmentへ投影する。部分返金の複数回、credit note、dispute OPEN→WON/LOST/CLOSED、Stripe/DB失敗と再送をAC化し、DTOは`adjustments:[{kind,amount,status,effectiveAt,reason?}]`をinvoice detailへ追加する。
 
 ## 5. 完全 DDL と Flyway

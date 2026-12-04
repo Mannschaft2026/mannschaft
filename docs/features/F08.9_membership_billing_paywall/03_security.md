@@ -152,6 +152,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **二重課金防止**：起票系は必須 `Idempotency-Key` を Stripe とDBの両方へ橋渡しし、同じキーの再送では既存 PaymentIntent・会費支払い行を返す。まとめ支払いは明細ごとの安定キーを `PAID` 確認まで再利用する。Webhook は冪等ゲート＋行ロック。
 - **複数決済の明示同意**：まとめ支払いは単一 PaymentIntent ではなく複数の destination charge を順次 confirm する。開始前に件数・受領先別の請求・複数のカード明細・部分成功の可能性と再試行範囲を表示し、同意前は起票しない。
 - **手数料取りこぼしの可視化**：`invoice.created` 上書き失敗を握りつぶさず記録・再試行・アラート（[[feedback_root_cause_fix]]）。
+- **期末解約の Stripe/DB のずれ（CMP-261203-2043）**：利用者の解約は意図（`user_cancel_intent_id`）を Stripe より先に記録し、冪等キー `sub-cancel-{意図}` で送る。DB 確定の失敗は 5xx で返し（握り潰さない）、意図を手掛かりに `customer.subscription.updated`・日次整合が収束させる。由来の分からない「Stripe=予約中・DB=予約なし」は `会費契約[STRIPE_DB_DRIFT]` の ERROR と `membership.subscription.stripe_drift` の計数で警報し、DB は自動では変えない（Stripe 側の不正操作・未知の経路を隠さない）。updated の payload は信用せず Stripe API で読み直す。解約の認可（払い手本人 or 後見保護者・無権原は不在と同じ 404）は意図の記録より前。
 - **資金移動業回避**：会費も destination charge で受領者へ直接着金。Mannschaft は資金を保持しない（F22.1 §資金移動業回避の根拠を踏襲）。
 
 ---
