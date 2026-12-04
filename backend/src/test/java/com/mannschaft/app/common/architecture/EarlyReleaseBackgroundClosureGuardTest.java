@@ -404,7 +404,8 @@ class EarlyReleaseBackgroundClosureGuardTest {
                     }
                     """));
             refs.addAll(extractStompRefs("chat/Y.java", false, """
-                    class Y { void s() { send("/topic/channels/" + id); }
+                    class Y { static final String PREFIX = "/topic/";
+                      void s() { send("/topic/channels/" + id); }
                       @MessageMapping("/chat.send") void c() {} }
                     """));
             List<String> table = List.of("/topic/corkboard/*", "/topic/villages/*/lobby/presence",
@@ -681,7 +682,9 @@ class EarlyReleaseBackgroundClosureGuardTest {
         Matcher lit = STRING_LITERAL.matcher(masked);
         while (lit.find()) {
             String value = lit.group(1);
-            if (STOMP_PREFIXES.stream().anyMatch(value::startsWith)) {
+            // 接頭辞そのもの（"/topic/" 等。relay の振り分け定数など）は宛先を名指さないので数えない。
+            // 数えると連結の頭（末尾 "/"）として matchStart され、/topic/** 配下の全パターンが「範囲内に当たる」と誤検出される。
+            if (STOMP_PREFIXES.stream().anyMatch(value::startsWith) && !STOMP_PREFIXES.contains(value)) {
                 refs.add(toRef(rel, outOfScope, value));
             }
         }

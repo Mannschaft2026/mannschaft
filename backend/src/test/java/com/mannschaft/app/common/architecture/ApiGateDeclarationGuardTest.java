@@ -138,6 +138,8 @@ class ApiGateDeclarationGuardTest {
                                     // + F01.2.1 2-D 離脱（TeamOrgMembershipLeaveController: DELETE /teams/{teamSlug}/organizations/{orgSlug}）と
                                     //   除名（OrgTeamMembershipRemovalController: DELETE /organizations/{slug}/teams/{teamSlug}）の2本。
                                     //   どちらも @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（0|1・0|1）
+                                    // + 基本機能の先行リリース 陣 A2: VillageLobbyPresenceController（素の @Controller）に
+                                    //   クラス単位の閉鎖キー @RequireFeature を付与（HTTP 1|1 → 0|1、STOMP 3|3 → 0|3）
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.STOMP).count())
                 .as("STOMP @MessageMapping の走査総数。Chat 2件と VillageLobbyPresence 3件")
                 .isEqualTo(5);
