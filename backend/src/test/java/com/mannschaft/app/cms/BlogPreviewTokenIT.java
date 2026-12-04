@@ -351,6 +351,13 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
         mockMvc.perform(delete(ISSUE, draft)).andExpect(status().isUnauthorized());
         assertThat(hash(draft)).isNull();
 
+        // 書込できない者は、状態（ARCHIVED）より先に認可で止まる。409 にして状態を教えない。
+        // F00 は ARCHIVED を作者・管理者以外に見せないため、不存在と同じ404（見えない記事の秘匿）。
+        Long archived = newPost(PostStatus.ARCHIVED);
+        issue(memberId, archived).andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("CMS_001"));
+        mockMvc.perform(delete(ISSUE, archived).with(user(memberId.toString()))).andExpect(status().isNotFound());
+        assertThat(hash(archived)).isNull();
+
         // 閲覧できる（公開済み）が書込できない者は403
         Long published = newPost(PostStatus.PUBLISHED);
         mockMvc.perform(delete(ISSUE, published).with(user(memberId.toString()))).andExpect(status().isForbidden());
@@ -362,6 +369,41 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
         String token = issueToken(adminId, draft);
         mockMvc.perform(delete(ISSUE, draft).with(user(memberId.toString()))).andExpect(status().isNotFound());
         mockMvc.perform(get(VIEW, token)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("発行できる状態は DRAFT / PENDING_REVIEW だけ。ARCHIVED・REJECTED・PENDING_SELF_REVIEW は409 CMS_029、PUBLISHED は409 CMS_010")
+    void 発行できない状態は409() throws Exception {
+        for (PostStatus s : List.of(PostStatus.ARCHIVED, PostStatus.REJECTED, PostStatus.PENDING_SELF_REVIEW)) {
+            Long id = newPost(s);
+            issue(adminId, id).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("CMS_029"));
+            assertThat(hash(id)).as(s.name()).isNull();
+        }
+        Long published = newPost(PostStatus.PUBLISHED);
+        issue(adminId, published).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("CMS_010"));
+        assertThat(hash(published)).isNull();
+
+        Long pending = newPost(PostStatus.PENDING_REVIEW);
+        String token = issueToken(adminId, pending);
+        mockMvc.perform(get(VIEW, token)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("論理削除するとプレビュートークンのハッシュと期限が NULL になり、リンクは404になる")
+    void 論理削除でトークンが消える() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        String token = issueToken(adminId, id);
+        mockMvc.perform(get(VIEW, token)).andExpect(status().isOk());
+
+        tx.executeWithoutResult(st -> {
+            em.find(BlogPostEntity.class, id).softDelete();
+            em.flush();
+        });
+
+        assertThat(hash(id)).isNull();
+        assertThat(jdbc.queryForObject("SELECT preview_token_expires_at FROM blog_posts WHERE id = ?",
+                LocalDateTime.class, id)).isNull();
+        assertThat(outcome(get(VIEW, token)).status()).isEqualTo(404);
     }
 
     // ═════════════════════════════════════════════════════════════════════

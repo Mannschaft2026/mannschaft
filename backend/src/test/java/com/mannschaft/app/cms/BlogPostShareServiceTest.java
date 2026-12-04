@@ -285,6 +285,20 @@ class BlogPostShareServiceTest {
                             .isEqualTo("CMS_010"));
         }
 
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.EnumSource(value = PostStatus.class,
+                names = {"ARCHIVED", "REJECTED", "PENDING_SELF_REVIEW"})
+        @DisplayName("異常系: 閲覧できない状態の記事はCMS_029例外")
+        void プレビュートークン_閲覧不可の状態_例外(PostStatus status) {
+            BlogPostEntity entity = createPostEntity(status);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> service.issuePreviewToken(POST_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_029"));
+        }
+
         @Test
         @DisplayName("正常系: ドラフト記事にプレビュートークンが発行される")
         void プレビュートークン_ドラフト_正常発行() {

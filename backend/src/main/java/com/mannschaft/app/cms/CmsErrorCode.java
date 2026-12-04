@@ -109,7 +109,15 @@ public enum CmsErrorCode implements ErrorCode {
      * <p>デッドロックの被害者は MySQL がトランザクション全体をロールバックするため、何も確定していない。
      * 一時的な混雑なので再送で解消する。HTTP 503 SERVICE_UNAVAILABLE。</p>
      */
-    POST_WRITE_DEADLOCK("CMS_028", "記事の保存が混み合っています。しばらくしてからもう一度お試しください", Severity.WARN);
+    POST_WRITE_DEADLOCK("CMS_028", "記事の保存が混み合っています。しばらくしてからもう一度お試しください", Severity.WARN),
+
+    /**
+     * 閲覧できない状態（DRAFT / PENDING_REVIEW 以外）の記事にプレビュー用リンクを発行しようとした（CMP-261202-1736）。
+     *
+     * <p>PUBLISHED は {@link #ALREADY_PUBLISHED}（CMS_010）。ARCHIVED・REJECTED・PENDING_SELF_REVIEW はプレビューの
+     * 閲覧側が必ず 404 にするため、発行しても使えないリンクになる。HTTP 409 CONFLICT。</p>
+     */
+    PREVIEW_STATUS_NOT_ALLOWED("CMS_029", "この状態の記事にはプレビュー用リンクを発行できません", Severity.WARN);
 
     private final String code;
     private final String message;

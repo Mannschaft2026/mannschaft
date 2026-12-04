@@ -371,6 +371,7 @@ public class BlogPostEntity extends BaseEntity {
      */
     public void softDelete() {
         this.deletedAt = LocalDateTime.now();
+        clearPreviewToken(); // 論理削除後に有効なプレビュートークンを残さない（CMP-261202-1736）
     }
     /** 新rowだけに既知履歴の開始を宣言する。Entity内の時計・配送・Service呼出はない。 */
     @PrePersist

@@ -143,8 +143,13 @@ public class BlogPostShareService {
     public BlogPreviewTokenResponse issuePreviewToken(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        // 認可（上）の後に状態を判定する。閲覧側（BlogPreviewQueryService）が通すのは DRAFT / PENDING_REVIEW だけなので、
+        // それ以外へ発行すると必ず 404 になるリンクができる。発行の時点で 409 にする。
         if (entity.getStatus() == PostStatus.PUBLISHED) {
             throw new BusinessException(CmsErrorCode.ALREADY_PUBLISHED);
+        }
+        if (entity.getStatus() != PostStatus.DRAFT && entity.getStatus() != PostStatus.PENDING_REVIEW) {
+            throw new BusinessException(CmsErrorCode.PREVIEW_STATUS_NOT_ALLOWED);
         }
 
         // 平文は金庫で発行し、保存するのはハッシュだけ。平文は応答の1回だけ返す（ログにも出さない）。
