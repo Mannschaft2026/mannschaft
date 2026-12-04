@@ -2,6 +2,8 @@ package com.mannschaft.app.support.test;
 
 import com.mannschaft.app.admin.entity.FeatureFlagEntity;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.admin.service.FeatureFlagService;
+import org.mockito.Mockito;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationContext;
@@ -106,6 +108,27 @@ public class ExtendedScopeClosureTestExecutionListener extends AbstractTestExecu
             repository.save(entity);
         }
         evictClosureKey(context.getBeanProvider(CacheManager.class).getIfUnique());
+        warmClosureKey(context, enabled);
+    }
+
+    /**
+     * evict の直後に、FeatureGateAspect が使うのと同じ経路（{@link FeatureFlagService#isEnabled}）で閉鎖キーを読み、
+     * {@code featureFlags} キャッシュを温めた状態でテストを始める。温めないと、テスト内の最初の範囲外リクエストだけ
+     * feature_flags の SELECT が1本多くなり、クエリ数を数える IT が1回目だけ +1 になる（本番ではキャッシュが温まっており、
+     * テスト仕組み由来の差）。{@code FeatureFlagService} が無い／モックのコンテキストでは何もしない
+     * （モックの値はそのテスト自身がスタブする）。キャッシュが無効でも読むだけで害は無い。
+     * 読んだ値が札どおりでなければ、upsert／evict の不整合なので即座に落とす。
+     */
+    private static void warmClosureKey(ApplicationContext context, boolean enabled) {
+        FeatureFlagService service = context.getBeanProvider(FeatureFlagService.class).getIfUnique();
+        if (service == null || Mockito.mockingDetails(service).isMock()) {
+            return;
+        }
+        boolean actual = service.isEnabled(CLOSURE_KEY);
+        if (actual != enabled) {
+            throw new IllegalStateException("閉鎖キー " + CLOSURE_KEY + " の読み戻しが札と食い違う: 期待="
+                    + enabled + ", 実際=" + actual + "（upsert／キャッシュ evict の不整合）");
+        }
     }
 
     private static void evictClosureKey(CacheManager cacheManager) {
