@@ -103,7 +103,8 @@ public class ShiftBudgetThresholdAlertNotificationListener {
             return;
         }
         int thresholdPercent = event.thresholdPercent();
-        String actionUrl = "/shift-budget/allocations/" + event.allocationId();
+        // 割当の詳細画面は無い。FE の実ルート（予算割当一覧）へ、当該割当を指すクエリ付きで飛ばす（CMP-260909-0542）。
+        String actionUrl = "/admin/shift-budget/allocations?allocationId=" + event.allocationId();
 
         Map<Long, String> locales;
         try {

@@ -25,7 +25,7 @@ import type {
  */
 interface Props {
   visible: boolean
-  organizationId?: string | null
+  organizationId?: number | null
   saving?: boolean
   /** 編集対象（未指定=新規作成モード）*/
   allocation?: AllocationResponse | null

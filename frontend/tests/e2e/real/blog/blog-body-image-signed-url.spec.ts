@@ -154,8 +154,11 @@ async function updateBody(
   body: string,
   expectedStatus = 200,
 ): Promise<boolean> {
+  // PUT は version 必須（楽観ロック）。現在値を読んで送る。読めない（権限なし等）ときは 1 で送り、BE の判定を確かめる
+  const current = await req.get(`${API_BASE}/api/v1/users/me/blog/posts/${postId}`, auth(token))
+  const version = current.ok() ? ((await current.json()).data?.audit?.version as number | undefined) ?? 1 : 1
   const res = await req.put(`${API_BASE}/api/v1/users/me/blog/posts/${postId}`, {
-    data: { title, body, visibility: 'PUBLIC' },
+    data: { title, body, visibility: 'PUBLIC', version },
     ...auth(token),
   })
   expect(res.status(), `記事更新が${expectedStatus}で返ること: ${res.ok() ? '' : await res.text()}`).toBe(expectedStatus)

@@ -216,7 +216,7 @@ class BlogPostScopeSlugIT extends AbstractMySqlIntegrationTest {
 
         JsonNode scope = scopeOf(mockMvc.perform(put(POST, postId).with(user(authorId.toString()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("title", "改題", "body", "更新本文"))))
+                        .content(objectMapper.writeValueAsString(Map.of("title", "改題", "body", "更新本文", "version", 1))))
                 .andExpect(status().isOk()));
 
         assertThat(scope.path("teamSlug").asText()).isEqualTo(teamSlug);

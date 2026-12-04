@@ -30,6 +30,27 @@ import java.util.Optional;
 public class InboxDedupeKeyResolver {
 
     /**
+     * 確認通知（F04.9）の終端種別（CMP-261002-1602）。
+     *
+     * <p>確認通知を配信すると、受信者行（CONFIRMABLE ソース）と通知テーブルの行（{@code source_type=}この値・
+     * {@code source_id=親id}）の 2 行が同じ人に届く。両者を同じ確認通知としてインボックスで 1 枚に畳むため、
+     * <b>インボックス限定の特別扱い</b>として {@code "CONFIRMABLE_NOTIFICATION:{親id}"} に正規化する。
+     * {@link NotificationSourceTypeMapper}（可視性解決の正本）には足さない（確認通知は {@link ReferenceType}
+     * の可視性解決の対象ではなく、受信者行が ACL であるため）。</p>
+     */
+    public static final String CONFIRMABLE_NOTIFICATION = "CONFIRMABLE_NOTIFICATION";
+
+    /**
+     * 確認通知（親 id）の正規化キー {@code "CONFIRMABLE_NOTIFICATION:{親id}"} を返す（CMP-261002-1602）。
+     *
+     * @param parentId 確認通知（親）の ID（非 null）
+     * @return 正規化キー
+     */
+    public static String confirmableNotificationKey(Long parentId) {
+        return CONFIRMABLE_NOTIFICATION + ":" + parentId;
+    }
+
+    /**
      * 終端 {@code (sourceType, terminalId)} を正規化キー {@code "{ReferenceType}:{terminalId}"} に解決する。
      *
      * <p>正規化に成功するのは {@code sourceType} が {@link ReferenceType} にマッピング済み、かつ
@@ -43,6 +64,10 @@ public class InboxDedupeKeyResolver {
     public Optional<String> resolveCanonicalKey(String terminalSourceType, Long terminalId) {
         if (terminalId == null) {
             return Optional.empty();
+        }
+        if (CONFIRMABLE_NOTIFICATION.equals(terminalSourceType)) {
+            // インボックス限定の特別扱い（CMP-261002-1602）。親 id が同じ確認通知だけが同じキーになる。
+            return Optional.of(confirmableNotificationKey(terminalId));
         }
         return NotificationSourceTypeMapper.resolve(terminalSourceType)
                 .map(refType -> refType.name() + ":" + terminalId);

@@ -1,9 +1,10 @@
 package com.mannschaft.app.committee.controller;
 
 import com.mannschaft.app.committee.dto.CommitteeCreateRequest;
+import com.mannschaft.app.committee.dto.CommitteeDetailView;
+import com.mannschaft.app.committee.dto.CommitteeListItem;
 import com.mannschaft.app.committee.dto.CommitteeMemberResponse;
 import com.mannschaft.app.committee.dto.CommitteeResponse;
-import com.mannschaft.app.committee.dto.CommitteeSummaryResponse;
 import com.mannschaft.app.committee.dto.CommitteeStatusTransitionRequest;
 import com.mannschaft.app.committee.dto.CommitteeUpdateRequest;
 import com.mannschaft.app.committee.dto.UpdateMemberRoleRequest;
@@ -11,11 +12,11 @@ import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
 import com.mannschaft.app.committee.entity.CommitteeRole;
 import com.mannschaft.app.committee.entity.CommitteeStatus;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.common.security.AuthorizedInService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -48,6 +49,8 @@ import java.util.Map;
 public class CommitteeController {
 
     private final CommitteeService committeeService;
+    /** 不可視・非委員の 404 を、tx の外で（行ロック・保存より前に）通す門。CMP-261125-2349。 */
+    private final CommitteeAccessGuard committeeAccessGuard;
     private final NameResolverService nameResolverService;
 
     // ========================================
@@ -58,33 +61,16 @@ public class CommitteeController {
      * 組織の委員会一覧を取得する。
      */
     @GetMapping("/organizations/{orgId}/committees")
-    @Operation(summary = "委員会一覧取得")
-    public ApiResponse<Page<CommitteeSummaryResponse>> listCommittees(
+    @Operation(summary = "委員会一覧取得",
+            description = "現役委員・組織 ADMIN/DEPUTY_ADMIN の行は全項目（viewLevel=FULL）、"
+                    + "それ以外の組織メンバーの行は名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）。")
+    public ApiResponse<Page<CommitteeListItem>> listCommittees(
             @PathVariable Long orgId,
             @RequestParam(required = false) CommitteeStatus status,
             Pageable pageable) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        Page<CommitteeEntity> committees = committeeService.listCommittees(orgId, status, currentUserId, pageable);
-
-        Page<CommitteeSummaryResponse> response = committees.map(c -> {
-            CommitteeRole myRole = committeeService.getCommitteeRole(c.getId(), currentUserId);
-            // メンバーのみカウントを取得（非メンバーには null を返す）
-            Integer memberCount = myRole != null
-                    ? committeeService.getMemberCount(c.getId())
-                    : null;
-            return CommitteeSummaryResponse.builder()
-                    .id(c.getId())
-                    .name(c.getName())
-                    .status(c.getStatus())
-                    .visibilityToOrg(c.getVisibilityToOrg())
-                    .purposeTag(c.getPurposeTag())
-                    .startDate(c.getStartDate())
-                    .endDate(c.getEndDate())
-                    .memberCount(memberCount)
-                    .myRole(myRole)
-                    .createdAt(c.getCreatedAt())
-                    .build();
-        });
+        // 組織への在籍確認・管理者判定（1回）・可視集合の絞り込み・表示段階の決定はサービス側で行う
+        Page<CommitteeListItem> response = committeeService.listCommittees(orgId, status, currentUserId, pageable);
 
         return ApiResponse.of(response);
     }
@@ -112,17 +98,12 @@ public class CommitteeController {
      * 委員会詳細を取得する。
      */
     @GetMapping("/committees/{committeeId}")
-    @Operation(summary = "委員会詳細取得")
-    public ApiResponse<CommitteeResponse> getCommittee(@PathVariable Long committeeId) {
+    @Operation(summary = "委員会詳細取得",
+            description = "現役委員・組織 ADMIN/DEPUTY_ADMIN には全項目（viewLevel=FULL）、"
+                    + "それ以外の組織メンバーには名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）を返す。")
+    public ApiResponse<CommitteeDetailView> getCommittee(@PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        CommitteeEntity committee = committeeService.getCommittee(committeeId, currentUserId);
-
-        CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
-        CommitteeResponse response = CommitteeResponse.of(committee).toBuilder()
-                .myRole(myRole)
-                .build();
-
-        return ApiResponse.of(response);
+        return ApiResponse.of(committeeService.getCommittee(committeeId, currentUserId));
     }
 
     /**
@@ -134,6 +115,7 @@ public class CommitteeController {
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeUpdateRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         CommitteeEntity committee = committeeService.updateCommittee(committeeId, request, currentUserId);
 
         CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
@@ -153,6 +135,7 @@ public class CommitteeController {
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeStatusTransitionRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         CommitteeEntity committee = committeeService.transitionStatus(committeeId, request, currentUserId);
 
         CommitteeRole myRole = committeeService.getCommitteeRole(committeeId, currentUserId);
@@ -174,6 +157,7 @@ public class CommitteeController {
     @Operation(summary = "委員会メンバー一覧取得")
     public ApiResponse<List<CommitteeMemberResponse>> listMembers(@PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireVisible(committeeId, currentUserId);
         List<CommitteeMemberEntity> members = committeeService.listMembers(committeeId, currentUserId);
 
         return ApiResponse.of(toMemberResponses(members));
@@ -184,12 +168,12 @@ public class CommitteeController {
      */
     @PatchMapping("/committees/{committeeId}/members/{userId}")
     @Operation(summary = "委員会メンバーロール変更")
-    @AuthorizedInService
     public ApiResponse<CommitteeMemberResponse> updateMemberRole(
             @PathVariable Long committeeId,
             @PathVariable Long userId,
             @Valid @RequestBody UpdateMemberRoleRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         CommitteeMemberEntity member = committeeService.updateMemberRole(
                 committeeId, userId, request.getRole(), currentUserId);
 
@@ -201,11 +185,11 @@ public class CommitteeController {
      */
     @DeleteMapping("/committees/{committeeId}/members/{userId}")
     @Operation(summary = "委員会メンバー解任")
-    @AuthorizedInService
     public ResponseEntity<Void> removeMember(
             @PathVariable Long committeeId,
             @PathVariable Long userId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         committeeService.removeMember(committeeId, userId, currentUserId);
 
         return ResponseEntity.noContent().build();
@@ -216,9 +200,9 @@ public class CommitteeController {
      */
     @PostMapping("/committees/{committeeId}/members/me/leave")
     @Operation(summary = "委員会から離脱")
-    @AuthorizedInService
     public ResponseEntity<Void> leaveCommittee(@PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         committeeService.leaveCommittee(committeeId, currentUserId);
 
         return ResponseEntity.noContent().build();
