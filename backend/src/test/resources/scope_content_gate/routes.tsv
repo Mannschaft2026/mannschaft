@@ -27,7 +27,6 @@ R-analytics-1	HTTP	GET /api/v1/teams/{slug}/analytics	com.mannschaft.app.analyti
 R-aud-1	AUD	getActiveUserIdsInScopes	com.mannschaft.app.auth.service.UserSearchContributor#candidates	宛先	PR-N		未移行
 R-aud-2	AUD	findActiveDistinctUserIdsByScope	com.mannschaft.app.membership.service.MembershipStatsQueryService#statsForScope	宛先	PR-N		未移行
 R-aud-3	AUD	findUserIdsByScope	com.mannschaft.app.recruitment.service.MarketFinalizeService#planFinalizeConfirmation	宛先	PR-N		未移行
-R-aud-4	AUD	findUserIdsByScope	com.mannschaft.app.recruitment.service.RecruitmentListingService#resolvePublishedRecipients	宛先	PR-N		未移行
 R-aud-5	AUD	findActiveDistinctUserIdsByScope	com.mannschaft.app.role.service.DefaultAccessControlService#listActiveMemberIds	宛先	PR-N		未移行
 R-aud-6	AUD	findUserIdsByScope	com.mannschaft.app.schedule.service.ScheduleAttendanceService#openAttendanceSolicitation	宛先	PR-N		未移行
 R-aud-7	AUD	listActiveMemberIds	com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#isEnrolledStudent	宛先	PR-N		未移行
@@ -39,6 +38,7 @@ R-aud-12	AUD	findUserIdsByScope	com.mannschaft.app.timetable.personal.listener.T
 R-aud-13	AUD	findUserIdsByScope	com.mannschaft.app.visibility.service.VisibilityTemplateEvaluator#resolveRuleUserIds	宛先	PR-N		未移行
 R-aud-14	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#assignableSubset	宛先	PR-N		未移行
 R-aud-15	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#listCandidates	宛先	PR-N		未移行
+R-aud-16	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#listScopeRoleHolderIds	宛先	PR-N		未移行
 R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	対象外	PR-Z		未移行
 R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z		未移行
 R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z		未移行
