@@ -2932,6 +2932,26 @@
     "withdrawCancel": "Behalten",
     "withdrawn": "Du hast deine Anfrage zurückgezogen",
     "withdrawSuccess": "Beitrittsanfrage zurückgezogen",
+    "mine": {
+      "title": "Meine Beitrittsanfragen",
+      "description": "Sieh dir deine Beitrittsanfragen an Teams und Organisationen und ihren Prüfstatus an.",
+      "fetchError": "Deine Beitrittsanfragen konnten nicht geladen werden",
+      "empty": "Du hast noch keine Beitrittsanfragen an Teams oder Organisationen gesendet",
+      "submittedAt": "Angefragt am",
+      "reviewedAt": "Geprüft am",
+      "withdrawnAt": "Zurückgezogen am",
+      "unknownScope": "Name nicht verfügbar, da gelöscht",
+      "scopeType": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organisation"
+      },
+      "status": {
+        "PENDING": "Wartet auf Freigabe",
+        "APPROVED": "Angenommen",
+        "REJECTED": "Abgelehnt",
+        "WITHDRAWN": "Zurückgezogen"
+      }
+    },
     "admin": {
       "pendingTitle": "Beitrittsanfragen, die auf Genehmigung warten",
       "empty": "Es gibt keine Beitrittsanfragen, die auf Genehmigung warten",
