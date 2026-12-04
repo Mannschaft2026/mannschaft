@@ -11,7 +11,9 @@ import com.mannschaft.app.chart.dto.ShareResponse;
 import com.mannschaft.app.chart.dto.UpdateChartRecordRequest;
 import com.mannschaft.app.chart.service.ChartRecordService;
 import com.mannschaft.app.chart.service.ChartSettingsService;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
@@ -22,7 +24,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -52,7 +53,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ChartRecordController {
 
+    /** 所属確認のスコープ種別（チーム）。 */
+    private static final String SCOPE_TEAM = "TEAM";
+
     private final ChartRecordService chartRecordService;
+    private final AccessControlService accessControlService;
     private final ChartSettingsService chartSettingsService;
     private final PdfGeneratorService pdfGeneratorService;
 
@@ -73,9 +78,13 @@ public class ChartRecordController {
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        // 認可（所属確認）を先に行い、その後でページング引数を検証する（非所属者には不正値でも 403 を返す）。
+        // Service 側の checkMembership と同じ判定で、副作用は無い。
+        accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCharts(
-                teamId, SecurityUtils.getCurrentUserId(), customerUserId, staffUserId, visitDateFrom, visitDateTo,
-                isSharedToCustomer, keyword, PageRequest.of(page, Math.min(size, 100)));
+                teamId, currentUserId, customerUserId, staffUserId, visitDateFrom, visitDateTo,
+                isSharedToCustomer, keyword, PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -209,8 +218,11 @@ public class ChartRecordController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        // 認可（所属確認）を先に行い、その後でページング引数を検証する。
+        accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCustomerCharts(
-                teamId, userId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, Math.min(size, 100)));
+                teamId, userId, currentUserId, PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
