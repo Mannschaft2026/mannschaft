@@ -126,6 +126,8 @@ class CommitteeExistenceOracleLockOrderTest {
     private final SecretTokenVault vault = new SecretTokenVault();
 
     @Mock private NameResolverService nameResolverService;
+    /** 運営アカウントの判定は本物の Policy に user_roles のモック（未設定は「運営でない」）を差して通す。 */
+    @Mock private com.mannschaft.app.role.repository.UserRoleRepository userRoleRepository;
 
     private CommitteeController committeeController;
     private CommitteeInvitationController invitationController;
@@ -137,8 +139,10 @@ class CommitteeExistenceOracleLockOrderTest {
         CommitteeAccessGuard guard = new CommitteeAccessGuard(committeeMemberRepository, committeeRepository,
                 committeeInvitationRepository, accessControlService,
                 new ScopeContentAccessGate(accessControlService, mock(MembersOnlyTeamQuery.class)));
+        com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy affiliationPolicy =
+                new com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy(userRoleRepository);
         CommitteeService committeeService = new CommitteeService(committeeRepository, committeeMemberRepository,
-                accessControlService, userRowLockService, guard);
+                accessControlService, userRowLockService, guard, affiliationPolicy);
         CommitteeInvitationService invitationService = new CommitteeInvitationService(committeeRepository,
                 committeeMemberRepository, committeeInvitationRepository, accessControlService, userRowLockService,
                 vault, guard);
@@ -148,7 +152,7 @@ class CommitteeExistenceOracleLockOrderTest {
         CommitteeMinutesService minutesService = new CommitteeMinutesService(committeeRepository,
                 activityResultRepository, new ObjectMapper(), guard);
         committeeController = new CommitteeController(committeeService, guard, nameResolverService);
-        invitationController = new CommitteeInvitationController(invitationService, guard, nameResolverService);
+        invitationController = new CommitteeInvitationController(invitationService, affiliationPolicy, guard, nameResolverService);
         distributionController = new CommitteeDistributionController(distributionService, guard, new ObjectMapper());
         minutesController = new CommitteeMinutesController(minutesService, guard);
 
