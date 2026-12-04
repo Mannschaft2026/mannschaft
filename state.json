@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "1418b08a-3ea1-44f1-87ed-368688cdb03f",
+  "operation": "48bbce2b-78c9-4a54-9af4-6533379d60b2",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1375,7 +1375,7 @@
     "pattern-service": "",
     "wave-shift": "",
     "pattern-shift": "",
-    "wave-shiftbudget": "",
+    "wave-shiftbudget": "第2波先行 CMP-261203-1416 / 親宣言 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7368574521 / 登録PR https://github.com/Mannschaft2026/mannschaft/pull/5201 / main採用5081a4d82cfd43eab78b4c5dc9966663042705bc、実効台帳を確認。対象は#4308 予算2経路と限定シフト提供。",
     "pattern-shiftbudget": "",
     "wave-signage": "",
     "pattern-signage": "",
