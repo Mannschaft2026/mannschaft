@@ -66963,6 +66963,8 @@ export interface components {
             status?: components["schemas"]["ShiftStatusDto"];
             /** Format: int64 */
             teamId?: number;
+            /** Format: int64 */
+            version?: number;
         };
         ShiftStatusDto: {
             /** Format: date-time */
