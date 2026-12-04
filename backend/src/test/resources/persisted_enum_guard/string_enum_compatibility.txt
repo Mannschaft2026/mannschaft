@@ -768,6 +768,7 @@ com.mannschaft.app.jobmatching.enums.WorkLocationType#ONSITE
 com.mannschaft.app.joinrequest.entity.JoinRequestStatus#APPROVED
 com.mannschaft.app.joinrequest.entity.JoinRequestStatus#PENDING
 com.mannschaft.app.joinrequest.entity.JoinRequestStatus#REJECTED
+com.mannschaft.app.joinrequest.entity.JoinRequestStatus#WITHDRAWN
 com.mannschaft.app.knowledgebase.PageAccessLevel#ADMIN_ONLY
 com.mannschaft.app.knowledgebase.PageAccessLevel#ALL_MEMBERS
 com.mannschaft.app.knowledgebase.PageAccessLevel#CUSTOM
