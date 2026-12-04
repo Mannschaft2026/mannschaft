@@ -68010,6 +68010,8 @@ export interface components {
             billingAnchorDay?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            /** @enum {string} */
+            cancelReason?: "USER" | "PAYER_WITHDRAWAL" | "ELIGIBILITY_LOST";
             /** Format: date-time */
             cancelledAt?: string;
             /** Format: date-time */
@@ -78055,6 +78057,8 @@ export interface components {
             beneficiaryUserId?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            /** @enum {string} */
+            cancelReason?: "USER" | "PAYER_WITHDRAWAL" | "ELIGIBILITY_LOST";
             currency?: string;
             /** Format: int32 */
             faceAmount?: number;
