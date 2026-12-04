@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import {
   MEMBER_PAGE_SIZE,
   shouldShowPaginator,
@@ -53,7 +54,12 @@ const targetRow = ref<MemberRateRow | null>(null)
 const history = ref<ShiftHourlyRateResponse[]>([])
 const historyLoading = ref(false)
 const formRate = ref<number | null>(null)
-const formEffectiveFrom = ref<Date>(new Date())
+const formEffectiveFrom = ref<Date | null>(new Date())
+const {
+  invalid: effectiveFromInvalid,
+  listeners: effectiveFromListeners,
+  reset: resetEffectiveFromValidation,
+} = useDatePickerManualValidation('yy-mm-dd')
 /**
  * 時給欄の検証エラー（表示中のメッセージキー）。null なら問題なし。
  * 入力欄側でクランプしないため、0 や未入力はここに載って画面に理由が出る。
@@ -94,7 +100,7 @@ async function loadRows() {
     const teamId = teamNumericId.value ?? (await resolveTeamNumericId())
     teamNumericId.value = teamId
     const today = dayjs().format('YYYY-MM-DD')
-    const result = await loadAll(teamSlug, String(teamId), today)
+    const result = await loadAll(teamSlug, teamId, today)
     rows.value = result.rows
     totalRecords.value = result.totalElements
   }
@@ -118,6 +124,7 @@ function openEdit(row: MemberRateRow) {
   targetRow.value = row
   formRate.value = row.rate ? Number(row.rate.hourlyRate) : null
   formEffectiveFrom.value = new Date()
+  resetEffectiveFromValidation()
   formRateError.value = null
   history.value = []
   showDialog.value = true
@@ -129,7 +136,7 @@ async function loadHistory(row: MemberRateRow) {
   if (teamNumericId.value === null) return
   historyLoading.value = true
   try {
-    history.value = await getHourlyRate(String(teamNumericId.value), row.member.userId)
+    history.value = await getHourlyRate(teamNumericId.value, row.member.userId)
   }
   catch {
     notification.error(t('shift.hourlyRate.historyLoadFailed'))
@@ -142,7 +149,8 @@ async function loadHistory(row: MemberRateRow) {
 async function submit() {
   const row = targetRow.value
   const teamId = teamNumericId.value
-  if (!row || teamId === null) return
+  const effectiveFrom = formEffectiveFrom.value
+  if (!row || teamId === null || effectiveFromInvalid.value || !effectiveFrom) return
   // BE は @Positive なので 0 以下は必ず 400 になる。画面側で同じ条件を課して入口で弾く。
   // 入力欄は値をクランプしないので、0 を打てば 0 のままここへ来て弾かれ、理由が欄の下に出る。
   const rate = formRate.value
@@ -155,10 +163,10 @@ async function submit() {
   }
   saving.value = true
   try {
-    await setHourlyRate(String(teamId), {
+    await setHourlyRate(teamId, {
       userId: row.member.userId,
       hourlyRate: rate,
-      effectiveFrom: dayjs(formEffectiveFrom.value).format('YYYY-MM-DD'),
+      effectiveFrom: dayjs(effectiveFrom).format('YYYY-MM-DD'),
     })
     notification.success(t('shift.hourlyRate.saved'))
     showDialog.value = false
@@ -189,6 +197,7 @@ onMounted(async () => {
   }
   await loadRows()
 })
+const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-rate-effective-from-error')
 </script>
 
 <template>
@@ -287,14 +296,24 @@ onMounted(async () => {
           />
         </div>
         <div class="flex flex-col gap-2">
-          <label for="hourly-rate-effective-from">{{ $t('shift.hourlyRate.column.effectiveFrom') }}</label>
+          <label for="hourly-rate-effective-from-input">{{ $t('shift.hourlyRate.column.effectiveFrom') }}</label>
           <DatePicker
             id="hourly-rate-effective-from"
             v-model="formEffectiveFrom"
+            input-id="hourly-rate-effective-from-input"
+            :invalid="effectiveFromInvalid || !formEffectiveFrom"
+            :pt="hourlyRateEffectiveFromDescription"
             date-format="yy-mm-dd"
             class="w-full"
             data-testid="hourly-rate-effective-from"
+            v-on="effectiveFromListeners"
           />
+          <small
+            v-if="effectiveFromInvalid || !formEffectiveFrom"
+            id="hourly-rate-effective-from-error"
+            class="text-sm text-red-600"
+            role="alert"
+          >{{ t('common.dateInputInvalid') }}</small>
           <small class="text-surface-500">{{ $t('shift.hourlyRate.effectiveFromHint') }}</small>
         </div>
 

@@ -38,10 +38,13 @@ class ActionRequiredCandidateTest {
     @Mock private SurveyService survey;
     @Mock private ScheduleAttendanceService attendance;
     @Mock private AccessControlService access;
+    /** CMP-261002-1602: 確認通知区分の候補（既定は空）。 */
+    @Mock private com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationQueryService confirmable;
     @InjectMocks private ScopeActionRequiredFacade facade;
     @Captor private ArgumentCaptor<List<Long>> circulationChunks;
     @Captor private ArgumentCaptor<List<Long>> surveyChunks;
     @Captor private ArgumentCaptor<List<Long>> attendanceChunks;
+    @Captor private ArgumentCaptor<List<Long>> confirmableChunks;
     private static final Long USER = 1L;
 
     @BeforeEach
@@ -49,6 +52,7 @@ class ActionRequiredCandidateTest {
         lenient().when(circulation.findUnconfirmedScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
         lenient().when(survey.findUnansweredScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
         lenient().when(attendance.findUnansweredScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
+        lenient().when(confirmable.findUnconfirmedScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
     }
 
     @ParameterizedTest
@@ -63,7 +67,9 @@ class ActionRequiredCandidateTest {
         verify(circulation, times(calls)).findUnconfirmedScopeIds(eq("TEAM"), circulationChunks.capture(), eq(USER));
         verify(survey, times(calls)).findUnansweredScopeIds(eq("TEAM"), surveyChunks.capture(), eq(USER));
         verify(attendance, times(calls)).findUnansweredScopeIds(eq("TEAM"), attendanceChunks.capture(), eq(USER));
-        for (var chunks : List.of(circulationChunks.getAllValues(), surveyChunks.getAllValues(), attendanceChunks.getAllValues())) {
+        verify(confirmable, times(calls)).findUnconfirmedScopeIds(eq("TEAM"), confirmableChunks.capture(), eq(USER));
+        for (var chunks : List.of(circulationChunks.getAllValues(), surveyChunks.getAllValues(),
+                attendanceChunks.getAllValues(), confirmableChunks.getAllValues())) {
             chunks.forEach(chunk -> assertThat(chunk).isNotEmpty().hasSizeLessThanOrEqualTo(1000));
             assertThat(chunks.stream().flatMap(List::stream).toList()).containsExactlyElementsOf(teams);
         }

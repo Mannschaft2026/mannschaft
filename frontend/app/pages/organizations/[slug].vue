@@ -22,6 +22,7 @@ import type { ViewerRole } from '~/types/dashboard'
 import type { ScopeTab } from '~/types/scopeShell'
 import OrganizationSidebar from '~/components/OrganizationSidebar.vue'
 import { provideOrgShellContext } from '~/composables/useOrgShellContext'
+import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 
 definePageMeta({
@@ -38,6 +39,7 @@ const orgSlug = computed(() => String(route.params.slug))
 
 const {
   roleName,
+  roleResolved,
   loading: roleLoading,
   loadPermissions,
   isAdmin,
@@ -385,21 +387,23 @@ watch(orgSlug, () => {
   if (isShellRoute.value) void loadShellData()
 })
 
-/** 管理系タブ key（レンズ OFF・非管理者では滞在させない）。 */
-const ADMIN_ONLY_SEGMENTS = new Set(['invites', 'permission-groups', 'supporters', 'join-requests', 'modules'])
-
 /**
- * 管理者レンズ OFF、または管理権限を失った状態で管理ルートに滞在している場合は
+ * 管理者レンズ OFF、または管理権限が無い状態で管理ルートに居る場合は
  * ダッシュボード（/organizations/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
+ * フルロードの URL 直打ちでも効くよう、シェルと権限の読み込み完了（ready）になった時点で一度判定し、
+ * 以後はレンズ・権限・タブの変化で再判定する（CMP-260910-1056）。ready 前は判定しない
+ * （roleName 未確定で isAdmin=false に見えるため、正当な管理者を追い返さない）。
+ * 招待・参加申請は副管理者以上、その他（権限グループ/サポーター/機能設定）は管理者のみ。
  */
-watch([adminLens, isAdmin, isAdminOrDeputy, () => route.path], () => {
-  const tab = activeTab.value
-  if (!ADMIN_ONLY_SEGMENTS.has(tab)) return
-  // 招待・参加申請は副管理者以上、その他（権限グループ/サポーター/機能設定）は管理者のみ。
-  const allowed = (tab === 'invites' || tab === 'join-requests') ? isAdminOrDeputy.value : isAdmin.value
-  if (!adminLens.value || !allowed) {
-    navigateTo(`/organizations/${orgSlug.value}`)
-  }
+useAdminSegmentGuard({
+  tab: () => activeTab.value,
+  ready: () => orgLoaded.value && roleResolved.value && !roleLoading.value,
+  adminLens: () => adminLens.value,
+  isAdmin: () => isAdmin.value,
+  isAdminOrDeputy: () => isAdminOrDeputy.value,
+  policy: ORG_ADMIN_SEGMENT_POLICY,
+  // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
+  leave: () => void navigateTo(`/organizations/${orgSlug.value}`, { replace: true }),
 })
 
 // =============================================================================

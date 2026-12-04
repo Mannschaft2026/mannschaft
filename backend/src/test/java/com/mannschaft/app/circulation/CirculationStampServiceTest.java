@@ -110,6 +110,8 @@ class CirculationStampServiceTest {
             CirculationDocumentEntity document = CirculationDocumentEntity.builder()
                     .scopeType("TEAM").scopeId(1L).createdBy(1L)
                     .title("テスト").body("本文").build();
+            // CMP-261126-2258: 他人の下書きは不在と同一応答になるため、「アクティブでない」は取消済みで表現する
+            document.cancel();
 
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
 

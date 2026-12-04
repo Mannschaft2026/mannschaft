@@ -63,7 +63,7 @@ describe('シフト希望提出ページ: 提出できないチームを出さ�
     await flushPromises()
     // MEMBER が1つだけなので自動選択されるが、選択前の一覧には出ていないことを確かめるため listSchedules の対象で見る
     expect(mocks.listSchedules).toHaveBeenCalledTimes(1)
-    expect(mocks.listSchedules).toHaveBeenCalledWith('1')
+    expect(mocks.listSchedules).toHaveBeenCalledWith(1)
     expect(wrapper.text()).not.toContain('サポーターのチーム')
     expect(wrapper.text()).not.toContain('ゲストのチーム')
   })
@@ -126,6 +126,24 @@ describe('シフト希望提出ページ: 提出できないチームを出さ�
 })
 
 describe('シフト希望提出ページ: シフト表選択', () => {
+  it('選択前と選択後で同じ暦日を表示し、締切はプロフィールTZで表示する', async () => {
+    mocks.listSchedules.mockResolvedValue([{
+      ...collectingSchedule,
+      period: { startDate: '2026-09-30', endDate: '2026-10-02', requestDeadline: '2099-11-25T19:00:00Z' },
+    }])
+    const wrapper = await mountSuspended(ShiftRequestPage)
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('09/30/2026 〜 10/02/2026')
+      expect(wrapper.text()).toContain('11/26/2099')
+      await wrapper.find('.cursor-pointer').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('09/30/2026 〜 10/02/2026')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('締切・期間を ISO 文字列のまま（T / Z 付き）で表示しない', async () => {
     mocks.listSchedules.mockResolvedValue([{
       id: 5, teamId: 1,

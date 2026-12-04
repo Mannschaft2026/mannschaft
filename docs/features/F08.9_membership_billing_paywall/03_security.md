@@ -14,6 +14,7 @@
 | 操作 | 許可される主体 | 検証 |
 |---|---|---|
 | 会費決済（受益者指定） | 払い手＝本人 / 後見保護者 / チーム・組織 ADMIN(手動記録) | §2 代理払い認可 |
+| 会費・継続課金の購入（加入・単発決済・まとめ払い）と項目の閲覧（GET） | 項目のスコープ（TEAM/ORGANIZATION）に所属する**受益者**（本人、または所属の子を持つ承認済み保護者） | §2.1 受益者スコープ適格（`authorizePayment` とは別段・非適格は 404 `PAYMENT_001`） |
 | 後見まとめ支払い | 本人（払い手） | `payable-dues` は自分が払える対象のみ返す |
 | 後見切替開始 | 子の有効保護者 **かつ** 国別ポリシーが切替可（`switchAllowed`） | §3 年齢ゲート |
 | 継続課金 加入/解約/今月スキップ/再開 | 払い手本人 / 後見保護者 | サブスク所有権（payer_user_id）。skip/resume も同所有権（02 §4.3） |
@@ -51,6 +52,27 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **状態照会の秘匿**：`GET /payment-items/{itemId}/checkout/{memberPaymentId}` は `memberPayment` の払い手本人または受益者本人だけに返す。不在と権限外を同じ 404 に畳み、連番 ID から他人の支払い状態を列挙できないようにする。
 - **権原の失効**：保護者リンク取消・受益者退会で即時に権原消失（毎回実行時評価・キャッシュしない）。非後見第三者への直接grant・招待は提供しない。
 
+### 2.1 受益者スコープ適格（`authorizePayment` とは別段・CMP-261202-0850）
+
+`authorizePayment` が検証するのは「**払い手**が受益者の分を払う権原」だけで、受益者が**項目のスコープに所属しているか**は見ない。会費・支払い項目の購入は「その項目のスコープ（TEAM / ORGANIZATION）に所属する受益者」に限る（fail-closed）。非所属者は、本人が自分の分を払う場合でも購入できない。
+
+```
+購入（subscribe / checkout / bulk-checkout の各明細）:
+  1. authorizePayment(payer, beneficiary)   else 403 MEMBERSHIP_BILLING_001   ← 払い手の権原（据え置き・項目を参照しない）
+  2. item が存在する                      else 404 PAYMENT_001
+  3. beneficiary が item のスコープの所属者  else 404 PAYMENT_001               ← 本節（受益者スコープ適格）
+  4. 二重加入/支払い済み判定 → Connect 口座 → 課金・起票
+```
+
+- **所属の判定内容**（`PaymentBeneficiaryEligibilityGate`・旧 `MemberPaymentService#isBeneficiaryMember` を移設し判定は不変）: チーム/組織別の「受益者は会員のみ」設定（既定 ON）で分岐する。ON は全スコープで純 SUPPORTER を除外し、TEAM は MEMBER 以上、ORGANIZATION は組織の直接 MEMBER 以上または**配下チームの MEMBER**。OFF は応援者も可（`isMemberOrDescendant(includeSupporters=false)`）。退会済み・inactive は除外。スコープ（team/org）未設定の不整合データは非適格。
+- **順序（1 → 2 → 3）の理由**: ①権原（`manualRecordByAdmin=false` では項目を参照しない）を項目の存在確認より先に置く。後ろに置くと、権原のない者が「不在=404／実在（他テナント含む）=403」の差で項目の存在を探れる。②所属判定を権原より先に置くと、任意のユーザー ID を `beneficiaryUserId` に入れて 403 と 404 の差から所属者を探れる。権原が成立した（＝本人か承認済み保護者の）受益者についてだけ、項目の存在と所属を評価する。権原欠落は項目の存否・所属によらず同一の 403。
+- **GUARDIAN**: 保護者自身が非所属でも、所属の子の分は購入できる（受益者＝子が所属者であればよい）。子が非所属なら 404。
+- **`authorizePayment` に所属を入れない理由**: ①同メソッドは解約・今月スキップ・再開の `isOwnerOrGuardian` にも流用されており、所属を要件にすると子の退会後に保護者が解約できなくなる（解約は所属を要件にしない。IT で回帰固定）。②大会費の旧 `createCheckout` は他チーム代表が払う意図的な越境。③責務が別軸（払い手の権原 vs 受益者の資格）。
+- **エラー契約**: 非適格は不在 ID と **status・code・message が完全一致**する 404 `PAYMENT_ITEM_NOT_FOUND`（PAYMENT_001。`docs/security/01_authorization_baseline.md` §3.3.2）。`USER_NOT_MEMBER`（PAYMENT_027）は管理者の手動入金専用で購入には使わない。`MEMBERSHIP_PAYER_NOT_AUTHORIZED`（403）は払い手の権原欠落専用。
+- **項目の閲覧（`GET /payment-items/{itemId}`）**: 閲覧可否＝加入の資格。許可は SYSTEM_ADMIN・当該スコープの ADMIN/DEPUTY_ADMIN（管理者は閲覧できるが、自分が所属者でなければ購入はできない）、または本人が受益者適格、あるいは承認済み保護者として子のいずれかが受益者適格（非所属の保護者が子のために加入ページを開ける）。それ以外（非所属・他テナント・会員のみ ON の純 SUPPORTER・退会済み）は `ScopeConcealingAccessGate.requireOrConceal` で不在と同一の 404 に畳む（403 にしない＝項目の存在オラクルを作らない）。保護者の子は `parental_consent_links=APPROVED` と `user_care_links=ACTIVE(PARENT)` から引く（`authorizePayment` の GUARDIAN と同じ根拠）。
+- **実装の置き場**: 認可は `@Transactional` の外（`PaymentItemAccessFacade`・tx なし）で評価してから、課金・起票を行う既存サービスへ委譲する（W6a・D-3T）。対象は `POST /payment-items/{id}/subscribe`、`POST /payment-items/{id}/checkout`、`POST /me/payable-dues/bulk-checkout`（不在・非適格の明細は skipped `ITEM_NOT_FOUND`、権原欠落は全明細 skipped `NOT_AUTHORIZED`）、`GET /payment-items/{id}`。
+- **対象外（意図的）**: 旧 `createCheckout`（大会費・代表者ゲート）、大会参加費 `TournamentFeePaymentService#checkoutFee`（主催組織の会員判定を自前で行う）、協会請求の pay、ペイウォール gate-check、旧 `SubscriptionController`。
+
 ---
 
 ## 3. 後見切替の年齢ゲートと安全境界
@@ -59,6 +81,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **しきい値は国別 `GuardianshipAgePolicy` で解決**（初等教育終了年齢は国で異なるため焼き付けない）。`GuardianshipAgePolicyRegistry.forCountry(child.country_code)` → `policy.resolve(birthDate, clock) → { switchAllowed, stageKey }`。
   - 既定 `JapanGuardianshipAgePolicy`：満12歳に達する年度の3月末まで `switchAllowed=true`（小学生）、翌年度4月から `false`（中学生以降・封印）。
   - 未対応 `country_code` は**安全側フォールバック**（満13歳の誕生日で封印）＋ログ記録（症状を隠さない）。
+  - フォールバックの「満13歳の誕生日」は**子本人の `users.timezone` の暦日**で判定する（未設定・不正は `Asia/Tokyo`。CMP-261122-2356）。
 - `birthDate`・`country_code` から算出。`birthDate` は暗号化保存（既存）、判定は復号値で実行し結果（`switchAllowed`/`stageKey`）のみ扱い生年月日は持ち回らない。
 - **birth_date 復号はバッチ化（是正 2026-06-04）**: 決済/切替の都度に暗号化 `birthDate` を復号するのではなく、**年齢段階判定を @Scheduled バッチで事前算出**（`switchAllowed`/`stageKey` をスナップショット）し、ホットパスでは復号を持ち回らない。境界日（年度末・誕生日）に再計算する（Clock 注入・date-pin テストで CI を塞がない）。バッチ未到達の境界跨ぎは実行時ゲートが二重防御（封印漏れを防ぐ）。
 - **Clock 注入必須**（date-pin テストで CI を塞がぬよう・[[project_f0411_inbox_complete]] の JobQrTokenServiceTest 教訓）。**ポリシーごとに**境界の必須ケースを置く（Clock 固定）：
@@ -117,6 +140,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **F00 経由徹底**：ペイウォール判定は独自述語を作らず `evaluateCustom` 経由で `PaymentGateService` を呼ぶ（[[feedback_visibility_bypass_f00_audit]]：独自 visibility 述語は漏洩源）。可視性 AND ペイウォールの二条件。
 - **タイトル秘匿**：`is_title_hidden=true` は存在ごと秘匿（404相当・列挙不可）、`false` はロック表示＋購入導線（タイトルのみ露出）。
 - **fail-safe**：判定不能（gate 設定不整合・itemId 欠落）は**閲覧拒否側**に倒す（症状を隠さず、漏洩より過剰遮断を選ぶ）。
+- **非所属者向けの購入導線（別起票・P2）**：`PaywallLock` の「購入する」から開く加入ページは、受益者スコープ適格（§2.1）により非所属者には 404 になる（会費の購入は項目のスコープの所属者に限る）。非所属の閲覧者へどう案内するか（所属申請への導線など）は本戦役では扱わず、別起票とする。
 
 ---
 

@@ -108,7 +108,7 @@ public class ContentReportService {
             return null;
         }
         return new ReportResponse(r.getId(), r.getTargetType(), r.getTargetId(), r.getReportedBy(),
-                null, null, null, r.getReason(), r.getDescription(), null, r.getStatus(),
+                null, null, null, r.getReason(), r.getDescription(), null, r.getContentHidden(), r.getStatus(),
                 r.getReviewedBy(), r.getReviewedAt(), r.getCreatedAt(), r.getUpdatedAt());
     }
 
@@ -199,6 +199,10 @@ public class ContentReportService {
         report.hideContent();
         if (report.getTargetType() == ReportTargetType.RECRUITMENT_LISTING) {
             recruitmentListingModerationService.hide(report.getTargetId());
+        }
+        if (report.getTargetType() == ReportTargetType.TIMELINE_POST) {
+            // F06.4.1: 努力由来の投稿なら commit 後に effort の共有を MODERATED（終端）へ寄せる（データ設計 §7.2）。
+            timelinePostModerationService.publishHiddenByModeration(report.getTargetId());
         }
         reportRepository.save(report);
         log.info("コンテンツ非表示: reportId={}, targetType={}, targetId={}",

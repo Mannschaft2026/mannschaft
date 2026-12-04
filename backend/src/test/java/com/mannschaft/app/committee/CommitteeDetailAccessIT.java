@@ -84,7 +84,12 @@ class CommitteeDetailAccessIT extends AbstractMySqlIntegrationTest {
     void 組織所属の委員会非所属者はNAME_ONLY詳細を200でmyRoleがnullになりメンバー一覧は403() throws Exception {
         JsonNode data = detail(orgOnlyUserId, nameOnlyCommitteeId, 200);
         assertThat(data.path("id").asLong()).isEqualTo(nameOnlyCommitteeId);
-        assertThat(data.path("myRole").isNull()).isTrue();
+        // CMP-261126-1101: 非委員には名前だけの縮小表示を返す。myRole・作成者・default* 等はキーごと出さない
+        // （id/myRole だけを見ていた旧 assert は全項目の漏えいを素通ししていた）。
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        data.fieldNames().forEachRemaining(keys::add);
+        assertThat(keys).isEqualTo(CommitteeNameOnlyProjectionIT.BASE_KEYS);
+        assertThat(data.has("myRole")).isFalse();
 
         mockMvc.perform(get("/api/v1/committees/{id}/members", nameOnlyCommitteeId)
                         .with(as(orgOnlyUserId)))
@@ -95,6 +100,10 @@ class CommitteeDetailAccessIT extends AbstractMySqlIntegrationTest {
     void 委員会の現役所属者は詳細のmyRoleにロールが入りメンバー一覧も200() throws Exception {
         JsonNode data = detail(committeeMemberUserId, nameOnlyCommitteeId, 200);
         assertThat(data.path("myRole").asText()).isEqualTo("MEMBER");
+        // 現役委員（親組織在籍）は全項目を受け取る（CMP-261126-1101）
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        data.fieldNames().forEachRemaining(keys::add);
+        assertThat(keys).containsAll(CommitteeNameOnlyProjectionIT.FULL_DETAIL_KEYS);
 
         mockMvc.perform(get("/api/v1/committees/{id}/members", nameOnlyCommitteeId)
                         .with(as(committeeMemberUserId)))

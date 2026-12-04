@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useNuxtApp } from '#app'
+import { flushPromises } from '@vue/test-utils'
+import DatePicker from 'primevue/datepicker'
 import NewMatchPage from '~/pages/teams/[slug]/matches/new.vue'
 
 /**
@@ -25,7 +27,6 @@ mockNuxtImport('useRoute', () => () => route)
 
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
-mockNuxtImport('useDatetime', () => () => ({ buildOffsetDateTimeStr: () => null }))
 mockNuxtImport('useMatchOrgContext', () => () => ({ resolveContext: mockResolveContext }))
 mockNuxtImport('useMatchApi', () => () => ({ createMatch: mockCreateMatch }))
 
@@ -44,6 +45,41 @@ describe('matches/new.vue 組織指定', () => {
     mockResolveContext.mockReset()
     mockCreateMatch.mockReset()
     route.query = {}
+  })
+
+  it('組織解決待ちに開始日時が不正になった場合はPOSTせず、修正した日時だけを送信する', async () => {
+    const context = { orgId: 22, orgInvalid: false, teamId: 42, organizations: ORGS }
+    mockResolveContext.mockResolvedValue(context)
+    mockCreateMatch.mockResolvedValue({ id: 'm-new' })
+    const wrapper = await mountSuspended(NewMatchPage)
+    await flushPromises()
+    const pushSpy = vi.spyOn(useNuxtApp().$router, 'push').mockResolvedValue(undefined)
+    try {
+      const vm = wrapper.vm as unknown as NewMatchVm
+      vm.form.kind = 'PRACTICE'
+      vm.form.opponentName = '相手FC'
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2026/12/14 13:25')
+      let finishLookup: (value: typeof context) => void = () => undefined
+      mockResolveContext.mockReturnValueOnce(new Promise(resolve => { finishLookup = resolve }))
+      const pending = vm.submit()
+      await input.setValue('2026/12/14 99:25')
+      finishLookup(context)
+      await pending
+      expect(mockCreateMatch).not.toHaveBeenCalled()
+
+      mockResolveContext.mockClear()
+      await vm.submit()
+      expect(mockResolveContext).not.toHaveBeenCalled()
+
+      await input.setValue('2026/12/15 13:25')
+      await vm.submit()
+      expect(mockCreateMatch).toHaveBeenCalledExactlyOnceWith(22, 42, {
+        kind: 'PRACTICE', opponentName: '相手FC', kickoffAt: '2026-12-15T13:25:00+09:00',
+      })
+    } finally {
+      pushSpy.mockRestore()
+    }
   })
 
   it('MNO-001: org が無効なら作成を止め、警告とセレクタを出す', async () => {

@@ -17,6 +17,7 @@
       "close": "Close",
       "cancel": "Cancel",
       "forbidden": "You do not have permission to view this circulation (you are not a recipient).",
+      "not_found": "This circulation was not found or cannot be viewed (drafts are visible only to their author and administrators).",
       "load_failed": "Failed to load the circulation",
       "unknown_user": "Unknown user",
       "created_by": "{name}",

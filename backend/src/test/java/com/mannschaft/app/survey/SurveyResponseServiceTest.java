@@ -107,12 +107,27 @@ class SurveyResponseServiceTest {
     class SubmitResponse {
 
         @Test
-        @DisplayName("回答送信_DRAFT状態_BusinessException")
-        void 回答送信_DRAFT状態_BusinessException() {
-            // Given
+        @DisplayName("回答送信_他人のDRAFT_不在と同一のSURVEY_NOT_FOUND（CMP-261126-2258）")
+        void 回答送信_他人のDRAFT_不在と同一() {
             SurveyEntity survey = SurveyEntity.builder()
                     .scopeType("TEAM").scopeId(1L).title("テスト")
                     .distributionMode(DistributionMode.ALL).createdBy(1L).build();
+            given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
+
+            assertThatThrownBy(() -> surveyResponseService.submitResponse(
+                    SURVEY_ID, USER_ID, new SubmitResponseRequest(List.of())))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.SURVEY_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("回答送信_DRAFT状態_BusinessException")
+        void 回答送信_DRAFT状態_BusinessException() {
+            // Given（作成者本人の下書き。他人の下書きは SURVEY_NOT_FOUND になる）
+            SurveyEntity survey = SurveyEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).title("テスト")
+                    .distributionMode(DistributionMode.ALL).createdBy(USER_ID).build();
 
             SubmitResponseRequest request = new SubmitResponseRequest(List.of());
 

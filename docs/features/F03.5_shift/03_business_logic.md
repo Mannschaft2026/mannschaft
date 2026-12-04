@@ -195,7 +195,7 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
 
 **手動割当の追加先所属検証（CMP-261123-1821）**: 枠の割当に新たに入る人は、枠のシフト表のチームの現役メンバー（MEMBER 以上・SUPPORTER でない・ACTIVE・論理削除なし。他チーム・非所属・不在は不可）に限る。対象は `PATCH /slots/{id}/assignments` の `addUserIds`、`PATCH /slots/{id}` の `assignedUserIds` 置換（差分のみ）、`POST /slots/{id}/assignments/move` の移動先。違反は 400 `SHIFT_049`（全体拒否・不在と他チームは同一応答）。範囲外: 自動割当の確定時の再検査、検査と書き込みが別トランザクションである窓。ボード画面は URL の slug のチームとシフト表の `teamId` が食い違えば 404 相当の取得失敗表示にし、他チームのメンバーを未割当プールに出さない。未割当プールには SUPPORTER も出さない。
 
-**承認時の担当差替（CMP-261021-0648）**: 実API `POST /swap-requests/{id}/resolve` の `APPROVE` は、ACCEPTEDの申請者Aを現在担当の同じ位置で受諾者Bへ置換し、他担当の順序・人数・枠の日時等を保持する。非PUBLISHEDは409 `SHIFT_012`、不正状態・Bがnull/自己交代は409 `SHIFT_013`、現在担当にAがちょうど1回含まれない場合・Bの脱退/非ACTIVE/論理削除/SUPPORTER化・資格確認後のB変更は409 `SHIFT_018`、Bが既担当または同一表の完全同時刻別枠に担当済みなら409 `SHIFT_042`。部分重なりは許可し、別表を探索しない。
+**承認時の担当差替（CMP-261021-0648）**: 実API `POST /swap-requests/{id}/resolve` の `APPROVE` は、ACCEPTEDの申請者Aを現在担当の同じ位置で受諾者Bへ置換し、他担当の順序・人数・枠の日時等を保持する。非PUBLISHEDは409 `SHIFT_012`、不正状態・Bがnull/自己交代は409 `SHIFT_013`、現在担当にAがちょうど1回含まれない場合・Bの脱退/非ACTIVE/論理削除/SUPPORTER化・資格確認後のB変更は409 `SHIFT_018`、Bが既担当、または同一表の時間が重なる別枠（部分重なり・包含・日またぎを含む）に担当済みなら409 `SHIFT_042`（`error.details.conflicts` に相手の枠。【CMP-261125-2115】旧: 完全同時刻のみ拒否し部分重なりは許可）。別表・他チームは探索しない。
 
 非TXのFacadeで管理者認可とBの現在資格を確認し、業務TXでは親→枠を現在読取してから差替する。swap・担当JSON・割当履歴は同一TXでcommit/rollbackする。Aの全非REVOKED履歴をREVOKEDにし、Bへ手動CONFIRMED（runId=null、割当者=承認管理者）を記録する。Bの既存CONFIRMEDは重複させず、古いPROPOSEDだけなら元行を保持して新CONFIRMEDを作る。Aの脱退/削除は現在担当から外す交代を妨げない。`REJECT`は既存どおりACCEPTEDから状態・処理情報だけを更新し、担当・履歴を変えない。管理者自身がA/Bでも承認可能。membershipの同時変更の厳密直列化と、上記設計の通知/監査イベント新設は本対応に含めない。
 
@@ -327,6 +327,7 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
 
 2. 確定（POST /shifts/schedules/{id}/auto-assign/confirm）
    a. PROPOSED → CONFIRMED, shift_slots.assigned_user_ids へ反映
+   a2. 【CMP-261125-2115】反映の前に、今回確定する PROPOSED を同じシフト表の既存の割当・提案どうしと時間の重なりで判定し、重なれば 409 SHIFT_042（conflicts 付き）で何も変えない。再確定（既に CONFIRMED）は冪等。自動割当の実行（Greedy）も、既存の割当と自分の提案を突き合わせて重なる枠へは提案せず、warnings に ASSIGNMENT_OVERLAP を出す
    b. この段階でも visual_review_confirmed_at は NULL のまま（確定 ≠ 目視確認）
 
 3. 目視確認の記録（POST /shifts/assignment-runs/{runId}/confirm-visual-review）
@@ -778,11 +779,16 @@ public record AssignmentResult(
 - **希望提出権限**: MEMBER 以上（SUPPORTER は閲覧のみ）
 - **希望編集可能期間**: `COLLECTING` 状態 かつ `request_deadline` 前のみ。`ADJUSTING` 以降は変更不可。`request_deadline` が過去の場合はステータスが `COLLECTING` でも提出・編集・取り下げ不可（自動遷移バッチ実行前の猶予期間中の操作を防止）
 - **スロット追加可能期間**: `DRAFT` / `COLLECTING` / `ADJUSTING` 状態で可能。`PUBLISHED` / `ARCHIVED` では不可
-- **スロット削除と希望の扱い**: 枠指定希望は `SLOT_DELETED` の論理削除で保全し、通常一覧・本人履歴からは除外する。枠編集画面では確認ダイアログを開くたびに対象枠の希望件数（slotId一致のみ）と割当件数を取得して文言に添え（0件なら素の確認のみ、取得失敗時は件数なしの安全側文言）、通常操作では復元できないことを警告し、明示確認後だけ削除する。取消時は未送信、失敗時は枠の表示を維持する。日単位希望は巻き込まない（CMP-260909-2153、DB設計の削除方針に準拠）
+- **スロット削除と希望の扱い**: 枠指定希望は `SLOT_DELETED` の論理削除で保全し、通常一覧・本人履歴からは除外する。枠編集画面では確認ダイアログを開くたびに対象枠の希望件数（slotId一致のみ）と割当件数を取得して文言に添える。表示件数はダイアログを開いた時点の件数であり、0件・割当のみ・正の希望件数の全分岐で、削除するまでに対象枠へ後から提出された枠指定希望も削除対象であることと、通常操作では復元できないことを警告する。明示確認後だけ削除し、取消時は未送信、失敗時は枠の表示を維持する。日単位希望は件数にも削除対象にも含めない。希望一覧の取得失敗時は件数なしの安全側文言で続行する（CMP-260909-2153、DB設計の削除方針に準拠）
 - **公開の前提条件**: `ADJUSTING` 状態のみ。全スロットの割り当て完了は推奨だが必須ではない（欠員公開可能）
 - **PUBLISHED 後の変更**: `assigned_user_ids` と `note` のみ変更可能。変更時は該当メンバーに再通知
 - **深夜跨ぎスロット**: `end_time < start_time` の場合は翌日跨ぎとして解釈。表示はフロントエンド側で対応
-- **同一時間帯の重複割り当て防止**: 同一ユーザーが同一日の重複する時間帯に割り当てられた場合は警告表示（エラーにはしない。管理者判断で許可）
+- **同一時間帯の重複割り当て防止（CMP-261125-2115）**: 同一ユーザーを、同じシフト表内で時間が重なる別の枠へ割り当てると 409 `SHIFT_042` で拒否する（保存しない。旧: 警告のみで許可）。判定は `ShiftAssignmentOverlapLedger` に集約し、`patchSlotAssignments`・`moveSlotAssignment`・`updateSlot`（担当置換・時刻変更）・交代承認から呼ぶ。他シフト表・他チームとは突き合わせない。詳細は [06_manual_authoring.md §11.3.5](06_manual_authoring.md)
+- **公開時の個人 ToDo 作成（CMP-261202-1521）**: `ShiftPublishedEvent` を `ShiftToTaskListener`（`@Async("event-pool")`・AFTER_COMMIT）が受け、`ShiftToTaskService`（`@Transactional` なし・ToDo の Repository/Entity に依存しない）が枠 × 担当者を値（`SlotAssignee`）に組み立て、ToDo ドメインの `ShiftSlotTodoCreateService#createMissingPersonalTodos` に渡す。作る ToDo は `scope=PERSONAL/本人`・`linked_shift_slot_id=枠`・**`linked_schedule_id=NULL`**（この列は予定 `schedules` 連携専用で UNIQUE。旧実装はシフト表 ID を入れており、同じ表の 2 件目以降が UNIQUE 違反で作れず、予定連携 ToDo と ID 衝突もしていた）。既存の組は 1 回のクエリで確認し（取消済み・論理削除済みも「在る」扱いで作り直さない）、無い組だけを 1 組ごと `REQUIRES_NEW` で作る。1 組の失敗で他の組を止めず、失敗は件数（`CreateResult.failed`）で返してログに残す。ARCHIVED のシフト表には作らない（作成時にシフト表の行を `FOR SHARE` して状態を確認するので、公開と ARCHIVED の競合で OPEN は残らない）。さらに次の 2 点を確かめ、満たさなければ作らずスキップとして数える。(1) **その人がまだ枠に割り当てられている**こと（同じ `FOR SHARE` の問い合わせ `TodoRepository#lockAssignedLiveSlotOfNonArchivedSchedule` で、枠も `FOR SHARE` し `JSON_CONTAINS(assigned_user_ids, ...)`。割当解除の取消側と対称で、作成の直前に外された人の ToDo を作らない。この問い合わせは勤務の時刻を見ない）。(2) **勤務が終わっていない**こと（勤務の終了日時が現在より後。`ends_next_day=true` の枠は翌日の終了時刻。現在時刻は共通 `Clock` を JST に変換して使う）。判定は `ShiftSlotTodoCreateService#hasEnded` の 1 か所に集め、**Hibernate を通して得た `LocalTime`（`SlotAssignee` の値。公開時は Entity 由来）で Java 側で行う。生 SQL で `end_time` と JST の現在時刻を比べてはならない**: `hibernate.jdbc.time_zone=UTC` のため、Entity 経由で保存した `shift_slots.start_time / end_time` の生の列値は 9 時間前にずれている（実測: 18:00 の枠の生値は `09:00:00`。Hibernate 経由で読むと 18:00 に戻る）。生 SQL で比べると、18:00 終了の枠が 09:00 JST に「終了済み」と誤判定される。終わった枠に OPEN の ToDo を作らないのは、担当者行が無く期限超過通知が公開者へ人数 × 枠数ぶん毎日届くため（後続 CMP-261202-1548 の「勤務終了後に自動完了」とも整合する）。
+- **公開時の作り漏れの受け皿（CMP-261202-1521）**: 整合バッチ `shift-budget-consumption-reconcile` が、PUBLISHED・生存枠の担当者で ToDo が無い組を `ShiftSlotTodoCreateService#createMissingForPublishedSchedules` で作る（作成者は公開者）。上記の「終わった枠には作らない」判定は整合バッチにも同じく適用する（同じ `hasEnded`）。整合バッチの問い合わせ（`TodoRepository#findMissingShiftSlotPersonalTodos`）は SQL 側では勤務日だけの粗い絞り込み（`slot_date >= JST の今日 - 1 日`。DATE はゾーン変換でずれない。前日は日跨ぎ枠のため）にとどめ、勤務日の新しい順に返す。これで過去に終わった枠で 1 回の上限が埋まり続けることを防ぎ、前日・当日の終わった枠は Java 側の `hasEnded` で除く。**バッチ全体は予算整合のため常時実行（`BackgroundFeaturePolicy(ALWAYS)`）だが、この作り漏れ ToDo の作成だけは `FEATURE_SHIFT_ENABLED` が無効ならスキップする**（公開時の `ShiftToTaskListener`（DROP_WHEN_DISABLED）・取消側・自動アーカイブと止まり方を揃える。判定は `FeatureFlagService#isEnabled`）。取消側の整合とは独立（片方が失敗してももう片方は走る）。冪等。
+- **ARCHIVED 時の ToDo 取消（CMP-261202-1521）**: `ShiftArchivedTodoCancelService` が `shift_slots` を JOIN した native SQL（`TodoRepository#findOpenShiftLinkedTodosByScheduleId`）で枠のシフト表 ID から対象を引き、論理削除済みの枠の ToDo も含めて CANCELLED にする。ToDo ドメインへの移設は別台帳課題（R4）。
+- **既存データの補正（CMP-261202-1521）**: Flyway `V278.20261203005220__repair_shift_todo_linked_schedule_id.sql` が、シフト枠連動 ToDo のうち `linked_schedule_id` が枠の `schedule_id` と一致する行を NULL にする（一致しない本物の予定連携・枠連動でない ToDo は不変。番号が一致していても `schedules.linked_todo_id` がその ToDo を指す正当な予算連携も不変）。誤った `linked_schedule_id` を手がかりに予定の連携解除（`TodoScheduleLinkService`）が既に消した `schedules.linked_todo_id` は元に戻せない（開発環境のみ。台帳に記録）。
+- **割当解除の後始末（CMP-261125-2115 R4）**: 実行時の割当解除（`patchSlotAssignments` の remove・`moveSlotAssignment` の移動元・`updateSlot` の置換で外れた人・交代承認の旧担当）は `ShiftAssignmentRemovedEvent`（シフトドメイン）を発行し、`ShiftAssignmentRemovedListener`（`@TransactionalEventListener(AFTER_COMMIT)`・`@Async("event-pool")`）が `ShiftAssignmentRemovalAftermathService` を呼ぶ。同サービスは `ShiftBudgetAssignmentRemovalService`（予算ドメイン。PLANNED の消化を取消し `consumed_amount` を減算・監査ログ・`cancel_reason = USER_UNASSIGNED`）と `ShiftSlotTodoCancelService`（ToDo ドメイン。紐づく個人 ToDo の OPEN / IN_PROGRESS を CANCELLED）を呼ぶ。ドメイン間は Service 経由のみで、トランザクションは各ドメインで閉じる。CONFIRMED の消化は変えない。後始末は既存の重なり割当の一回きり削除処理からも同じ入口で呼べる
 - **`assigned_user_ids` 要素数の上限**: `required_count` を超える人数の割り当ては許可するが、超過時は UI で「過剰割り当て」として警告表示。バリデーションエラーにはしない（ヘルプ人員の追加等、管理者判断に委ねる）
 - **スケジュール一覧の可視範囲**:
   - ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）: 全ステータス表示
@@ -947,7 +953,7 @@ zh / ko / es / de は同一キーで翻訳、未翻訳時は日本語値を暫�
 | リマインドバッチ | ①48h 前 / 24h 前 / 通常時で送信対象が正しく絞り込まれる ②is_reminder_sent_48h が TRUE の場合スキップ ③ABSOLUTE_REST のみ提出も提出済み扱い ④SELECT FOR UPDATE SKIP LOCKED で並列実行時二重送信なし |
 | データ移行 V3.077 | ①UNAVAILABLE → STRONG_REST の変換 ②WEAK_REST / ABSOLUTE_REST は既存データに混入しない ③rollback（STRONG_REST → UNAVAILABLE）で v1 状態に戻る |
 | 監査ログ | 全 SHIFT_AUTO_ASSIGN_* イベントが AuditLog に記録される |
-| 時間帯分割スロット | ①同一 slot_date + position_id + 異なる時間帯で複数 INSERT ②完全時間帯重複で 409 ③部分重複は 200（警告なし） |
+| 時間帯分割スロット | ①同一 slot_date + position_id + 異なる時間帯で複数 INSERT ②完全時間帯重複で 409 ③部分重複は 200（警告なし）。※これは「枠」同士の重なり。**同じ人の割当**が同じシフト表の枠と重なる場合は 409 `SHIFT_042`（CMP-261125-2115） |
 | **【v2.1】変更依頼 (A-1)** | ①MEMBER が自分の割当に SWAP_SELF 作成（201）②MEMBER が他人の割当を指定して作成（403 IDOR）③PUBLISHED 状態に対して作成（409）④同一スケジュール OPEN 6 件目（429）⑤管理者が ACCEPTED / REJECTED レビュー ⑥依頼者が WITHDRAWN 取下 ⑦ADMIN 以外が /review 叩く（403）⑧楽観ロック競合（409）⑨監査ログ CREATED/REVIEWED/WITHDRAWN が記録される |
 | **【v2.1】個別交代 (A-2)** | ①is_open_call=false + target_user_id 必須相手指定で正常作成 ②target_user_id 未指定 + is_open_call=false で 400（排他違反チェック） ③指名相手以外が /accept 試行で 403 |
 | **【v2.1】オープンコール (A-3)** | ①is_open_call=true + target_user_id=null で作成（201）②排他違反で 400 ③月次 4 件目で 429 ④通知オプトアウト設定 ON のユーザーには送信されない ⑤claim 先着 1 名のみ成功（楽観ロック）⑥2 人目の claim で 409 ⑦SUPPORTER の claim で 403 ⑧依頼者自身の claim で 403 ⑨CLAIMED で select-claimer 呼出 → ACCEPTED ⑩管理者が claimed_by 以外を select（許可）⑪依頼者が claimed_by 以外を select（403） |

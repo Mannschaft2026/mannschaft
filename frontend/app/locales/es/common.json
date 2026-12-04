@@ -785,6 +785,22 @@
         "description": "Úsalas para documentos que requieren sellos u orden de circulación. Para un mensaje breve y su confirmación, usa Confirmación rápida.",
         "link": "Abrir Confirmación rápida"
       }
+    },
+    "receiver": {
+      "page_title": "Aviso de confirmación",
+      "scope": "Remitente",
+      "scope_team": "Equipo",
+      "scope_organization": "Organización",
+      "deadline_none": "Sin fecha límite",
+      "confirm_success": "Confirmado",
+      "confirmed_message": "Confirmado el {at}",
+      "cancelled_message": "Este aviso de confirmación se canceló. No es necesario confirmarlo.",
+      "expired_message": "La fecha límite ya pasó, por lo que no se puede confirmar.",
+      "completed_message": "Este aviso de confirmación está cerrado.",
+      "related_link": "Abrir la página relacionada",
+      "not_found": "No se encontró el aviso de confirmación",
+      "not_found_hint": "Comprueba que la URL sea correcta. También es posible que este aviso no esté disponible para ti.",
+      "load_error": "No se pudo cargar el aviso de confirmación"
     }
   },
   "timeline": {
@@ -1894,6 +1910,9 @@
     }
   },
   "common": {
+    "timeInputInvalid": "Introduce una hora válida.",
+    "dateInputInvalid": "Introduce una fecha válida.",
+    "dateTimeInputInvalid": "Introduce una fecha y una hora válidas.",
     "back": "Volver",
     "cancel": "Cancelar",
     "search": "Buscar",

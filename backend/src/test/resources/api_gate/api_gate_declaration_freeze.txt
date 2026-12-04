@@ -203,6 +203,8 @@ HTTP|com.mannschaft.app.disclosure.controller.DisclosureFormDraftController|6|6
 HTTP|com.mannschaft.app.disclosure.controller.DisclosureFormTemplateController|2|2
 HTTP|com.mannschaft.app.disclosure.controller.DisclosureFormTemplateEditController|3|3
 HTTP|com.mannschaft.app.effortrecord.controller.EffortRecordMeController|7|8
+HTTP|com.mannschaft.app.effortrecord.controller.EffortShareController|0|4
+HTTP|com.mannschaft.app.effortrecord.controller.EffortTeamRecordController|0|4
 HTTP|com.mannschaft.app.effortrecord.controller.EffortTeamTemplateSettingsController|0|2
 HTTP|com.mannschaft.app.equipment.controller.EquipmentMyAssignmentsController|1|1
 HTTP|com.mannschaft.app.equipment.controller.OrganizationEquipmentController|15|16
@@ -338,7 +340,7 @@ HTTP|com.mannschaft.app.moderation.controller.YabaiController|2|2
 HTTP|com.mannschaft.app.moduleevent.controller.SystemAdminModuleEventController|0|2
 HTTP|com.mannschaft.app.navsettings.controller.NavSettingsController|2|2
 HTTP|com.mannschaft.app.navsettings.controller.SystemAdminNavFeaturesController|4|4
-HTTP|com.mannschaft.app.notification.confirmable.controller.ConfirmableNotificationRecipientController|2|2
+HTTP|com.mannschaft.app.notification.confirmable.controller.ConfirmableNotificationRecipientController|3|3
 HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableNotificationController|9|9
 HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableNotificationDraftController|0|5
 HTTP|com.mannschaft.app.notification.confirmable.controller.OrgConfirmableNotificationSettingsController|2|2

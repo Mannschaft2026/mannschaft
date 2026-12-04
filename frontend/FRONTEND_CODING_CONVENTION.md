@@ -187,6 +187,14 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **機能別 Composable への分散**: 具体的・機能的なAPI呼び出し（例：`fetchOrders`, `updateProfile` 等）は、各機能ごとの `composables/use[Feature].ts` に定義する。
 - **理由**: `useApi.ts` が巨大な一枚岩（モノリス）になるのを防ぎ、機能単位でのテストやメンテナンスを容易にするため。
 
+### API へ渡すスコープ ID は数値 **【必須】**（CMP-261126-1100）
+- BE は slug（URL 識別子）を解決するのを、パスの **`/teams/{x}` `/organizations/{x}` 直後**だけに限る。クエリ（`?scopeId=` `?teamId=` `?organizationId=` `?scope_id=`）・ヘッダ（`X-Organization-Id`）・種類が変数のパス（`/scopes/${scopeType}/${scopeId}`、`/${scope}/${scopeId}`）に slug を送ると 400 になる（別テナントの同名スコープへ誤解決する越境を防ぐため）。
+- API 関数のスコープ ID 引数は `number` にし、呼び出し側が画面の slug を数値 ID へ解決して渡す。解決は `useScopeNumericId()`（`resolveTeamNumericId` / `resolveOrgNumericId`。同一 slug は 1 回だけ解決。数値はそのまま返す）か、ページが既に持つ数値 ID を使う。解決失敗は握りつぶさずエラー表示にする。
+- 画面のアドレス欄（`/teams/{slug}/...`）の slug は変えない。`/teams/${slug}/...` `/organizations/${slug}/...` のパスで API を呼ぶのは従来どおり可。
+- 画面遷移用のクエリでも ID でない値（slug）を `scopeId` という名で運ばない（例: `?scopeSlug=`）。
+- 静的番人 `tests/unit/guards/api-scope-id-numeric-guard.spec.ts` が、クエリ・ヘッダ・種類が変数のパスへ string 型の ID を送る箇所を検出する。BE が `String` で受けて自前で解決する API（ファイル共有・掲示板・タイムライン・ダッシュボード・ブログ）は範囲外（同 spec の `OUT_OF_SCOPE` に理由付きで列挙）。
+- 番人の限界（静的・名前と型だけで判定するため素通りするもの）: ①型検査は noLib のため Nuxt の自動 import や外部型は unresolved になり、unresolved の値は式に `slug` を含むときだけ検出する（slug と名前に出ない string は見逃す）。②クエリ文字列を返すヘルパーの戻り値に入る ID は追わない（ヘルパーへ渡すオブジェクトだけ検査）。③`Number(x)` は x が `slug` 名・`route.params` 由来のときだけ「数値化したつもりの slug（NaN）」として違反にし、それ以外は数値化済みとみなす。限界の外は `useScopeNumericId` の単体テストとレビューで担保する。
+
 ## 6. コンポーネント設計 (Component Design)
 - **SFC セクション順序**: `<script setup>` → `<template>` → `<style>` の順で記述する。`<script setup>` を先頭に置くことで、テンプレートで参照される変数・関数の定義を先に読める。
 - **Template**: HTML構造は意味論的（Semantic HTML）に記述する。
@@ -195,6 +203,7 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **Line Limit**: 1つのコンポーネントが **300行** を超える場合は、ロジックを `composables` に、UIをサブコンポーネントに分割する。
 
 ## 7. セキュリティ (Security)
+- **`/admin/*` ページの入口ガード（CMP-261121-2127）**: `pages/admin/` に置く SYSTEM_ADMIN 専用以外のページは、スコープの管理ロールを要求する入口ガードを必ず付ける。選択中スコープで判定するなら `useAdminScopeGuard(minRole)`、スコープ切替に依らず所属先で判定するなら `useAdminAnyScopeGuard(kind)`。最低ロールはページごとに決めて `docs/security/admin_pages_fe_guard_inventory.md` に記録する（BE の最低ロールは `docs/security/03_role_authority_model.md` に合わせる）。admin API は `scopeType`・`scopeId` が必須のため、スコープが決まる画面だけ付けて呼び、個人スコープでは API を呼ばず `PersonalScopeUnsupportedNotice` を出す。ガードは `{ ready }` を返すので、本文を `v-if="ready"` で隠し、初回読み込みは `whenAdminGuardReady(ready, load)` で判定後に走らせる（描画後に弾くだけだと権限なしでも admin API に届く）。予算管理（`/admin/shift-budget/*`）は BE が在籍＋BUDGET_VIEW で判定するため `useShiftBudgetViewGuard` を使う。番人: `tests/unit/middleware/admin-pages-guard.spec.ts`・`tests/unit/pages/admin/admin-guard-before-api.spec.ts`。
 - **XSS対策**: `v-html` は原則禁止。使用する場合はサニタイズ処理を必須とする。
 - **Validation**: フォーム入力は **Zod** と **VeeValidate** を併用する。Zod でバリデーションスキーマ（ルール）を定義し、VeeValidate の `useForm` 等に渡してフォーム管理を行う。Zod の `z.infer<>` を活用して TypeScript 型も抽出すること。
 - **Environment Variables**: APIキー等の機密情報は `runtimeConfig` を介し、ブラウザに公開するもの（public）とサーバー側限定のもの（private）を厳密に区別する。
@@ -627,4 +636,5 @@ PrimeVue 4.5.4 の `DatePicker` には、**キーボードで日付を打つと�
 - **画面ごとに `@input` を握って自前で整形し直すなどの個別対処をしないこと。** 共通パッチと二重に DOM を書き換えると再び桁ずれる。
 - パッチは区切り文字も正規化するため、`dateFormat` が `yy/mm/dd` の欄に `2026-09-30` や `２０２６年９月３０日` と打っても受理される。
 - 正規化は `selectionMode` を見て、**日付どうしの区切り**（範囲選択の ` - `、複数選択の `,`）で一旦分割してから各日付を個別に処理する。これをしないと `dateFormat="yy/mm/dd"` の範囲選択で `2026/09/01 - 2026/09/30` の ` - ` まで `/` に置換され、`parseValue()` が終了日を分割できず**モデルが無警告で更新されなくなる**。範囲選択の日付欄を新設する場合も画面側の対処は不要だが、この分割規則は PrimeVue の `parseValue()` 実装に追随させること。
+- 保存フォームでは `isAcceptedDatePickerManualInput(event)` で最後の手入力の成否を確認できる。無効・途中入力は、フォーカスを外したあとも保存を止めて入力欄にエラーを出す。次の有効入力、明示的な消去、カレンダー選択でエラーを解除する。
 - PrimeVue を更新した際は `tests/unit/components/datepicker/manualInput.spec.ts` が回帰の番人になる。上流が修正されたらパッチを外し、このテストだけ残すこと。

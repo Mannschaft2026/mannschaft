@@ -42,7 +42,11 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3776);   // 3776 = 3774 + CMP-260930-2346 点呼開始候補GET 2本。
+                .isEqualTo(3785);   // 3785 = 3784 + CMP-261002-1602 受信者本人の確認通知1件取得 GET /api/v1/me/confirmable-notifications/{id}
+                                    //   （ConfirmableNotificationRecipientController。既存2本と同じく feature gate 未宣言の流儀で 2|2 → 3|3。
+                                    //   認可は @AuthorizedInService＋受信者行の user 一致）。
+                                    // 3784 = 3776 + F06.4.1 PR-3b EffortShareController 4本・EffortTeamRecordController 4本（@AlwaysReachable(CORE) 宣言済み）。
+                                    // 3776 = 3774 + CMP-260930-2346 点呼開始候補GET 2本。
                                     // 3774 = 3773 + CMP-261201-2239 試合メンバー表の選手候補GET（FixtureRosterController 5|5 → 6|6）。
                                     // 3773 = 3763 + CMP-261126-1558 確認通知の下書き Team/OrgConfirmableNotificationDraftController 各5本（@AlwaysReachable(CORE) 宣言済み）。CMP-260910-1601: シフト予算割当の作成候補GETを追加（3762→3763）。
                                     // 3756 = 3757 - CMP-260826-1457 W2 連絡先招待QR（GET /contact-invite-tokens/{token}/qr）廃止 1本。3757 = 3751 + CMP-261107-1833 PR3 再招待依頼の受け手側 InviteReissueRequestController 6本
