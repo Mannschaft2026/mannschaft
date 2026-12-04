@@ -566,6 +566,102 @@ class MembershipPayerWithdrawalCancelIT extends AbstractMySqlIntegrationTest {
     }
 
     // ════════════════════════════════════════════════════════════════
+    // 検分指摘 M2（CMP-261203-1520）: ELIGIBILITY_LOST の予約を退会取消で消さない（AC7 の逆順）
+    // ════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("M2 逆順(確定): 着手後に適格喪失の予約が入っていたら、作業行を SUCCEEDED にせず SUPERSEDED にする（退会取消で解除させない）")
+    void M2_確定時に適格喪失の予約があれば作業行は無効化される() {
+        UUID target = insertSubscription(payerUserId, MembershipSubscriptionStatus.ACTIVE, "sub_it_m2_apply");
+        Optional<MembershipPayerWithdrawalTxService.PreparedTarget> prepared =
+                payerWithdrawalTxService.prepare(target, payerUserId);
+        assertThat(prepared).isPresent();
+        // Stripe 呼び出しの間に、適格喪失の予約が先に確定した。
+        markEligibilityLost(target);
+
+        MembershipPayerWithdrawalTxService.ApplyOutcome outcome = payerWithdrawalTxService.applyScheduled(
+                target, payerUserId, prepared.get().withdrawalAttemptId(), PERIOD_END_EPOCH);
+
+        assertThat(outcome).isEqualTo(MembershipPayerWithdrawalTxService.ApplyOutcome.SKIPPED);
+        assertThat(record(target)).isPresent().get().satisfies(r ->
+                assertThat(r.getStatus()).isEqualTo(MembershipPayerWithdrawalCancellationStatus.SUPERSEDED));
+        assertThat(reload(target).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+
+        markNotWithdrawing(payerUserId);
+        assertThat(membershipSubscriptionService.restoreAllForPayerOnWithdrawalCancelled(payerUserId)).isEmpty();
+        assertThat(reload(target).getCancelAtPeriodEnd()).isTrue();
+        verify(stripePaymentProvider, never()).revertSubscriptionCancelAtPeriodEnd(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("M2 逆順(着手): 退会取消の着手時に由来が PAYER_WITHDRAWAL でなければ復旧しない（作業行は SUPERSEDED・Stripe も戻さない）")
+    void M2_着手時に由来が違えば復旧しない() {
+        UUID target = insertSubscription(payerUserId, MembershipSubscriptionStatus.ACTIVE, "sub_it_m2_prepare");
+        membershipSubscriptionService.cancelAllForPayerOnWithdrawal(payerUserId);
+        assertThat(reload(target).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        // 作業行を無効化しない経路で由来だけが適格喪失になった（競合の窓）。
+        markEligibilityLost(target);
+
+        markNotWithdrawing(payerUserId);
+
+        assertThat(membershipSubscriptionService.restoreAllForPayerOnWithdrawalCancelled(payerUserId)).isEmpty();
+        assertThat(reload(target).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(target).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(record(target)).isPresent().get().satisfies(r ->
+                assertThat(r.getStatus()).isEqualTo(MembershipPayerWithdrawalCancellationStatus.SUPERSEDED));
+        verify(stripePaymentProvider, never()).revertSubscriptionCancelAtPeriodEnd(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("M2 逆順(復旧確定): 復旧の確定時に由来が PAYER_WITHDRAWAL でなければ DB を戻さず、作業行は SUPERSEDED")
+    void M2_復旧確定時に由来が違えば戻さない() {
+        UUID target = insertSubscription(payerUserId, MembershipSubscriptionStatus.ACTIVE, "sub_it_m2_restore");
+        membershipSubscriptionService.cancelAllForPayerOnWithdrawal(payerUserId);
+        markNotWithdrawing(payerUserId);
+        Optional<MembershipPayerWithdrawalTxService.PreparedTarget> prepared =
+                payerWithdrawalTxService.prepareRestore(target, payerUserId);
+        assertThat(prepared).isPresent();
+        markEligibilityLost(target);
+
+        boolean restored = payerWithdrawalTxService.applyRestore(
+                target, payerUserId, prepared.get().withdrawalAttemptId());
+
+        assertThat(restored).isFalse();
+        assertThat(reload(target).getCancelAtPeriodEnd()).isTrue();
+        assertThat(reload(target).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        assertThat(record(target)).isPresent().get().satisfies(r ->
+                assertThat(r.getStatus()).isEqualTo(MembershipPayerWithdrawalCancellationStatus.SUPERSEDED));
+    }
+
+    @Test
+    @DisplayName("SF4: 復旧の Stripe 解除の最中に適格喪失の予約が入っていたら、DB を戻さないだけでなく Stripe へ true を送り直して揃える")
+    void SF4_復旧確定で由来が違えばStripeへtrueを送り直す() {
+        UUID target = insertSubscription(payerUserId, MembershipSubscriptionStatus.ACTIVE, "sub_it_sf4");
+        membershipSubscriptionService.cancelAllForPayerOnWithdrawal(payerUserId);
+        markNotWithdrawing(payerUserId);
+        when(stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(eq("sub_it_sf4"), anyString()))
+                .thenAnswer(inv -> {
+                    markEligibilityLost(target); // Stripe を false にしている間に、適格喪失の予約が確定した
+                    return new StripePaymentProvider.SubscriptionInfo("sub_it_sf4", "active", PERIOD_END_EPOCH);
+                });
+
+        assertThat(membershipSubscriptionService.restoreAllForPayerOnWithdrawalCancelled(payerUserId)).isEmpty();
+
+        assertThat(reload(target).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        verify(stripePaymentProvider, Mockito.times(2)).cancelSubscriptionAtPeriodEnd(eq("sub_it_sf4"), anyString());
+        verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq("sub_it_sf4"),
+                org.mockito.ArgumentMatchers.startsWith("withdrawal-restore-reassert-"));
+    }
+
+    private void markEligibilityLost(UUID subscriptionId) {
+        transactionTemplate.executeWithoutResult(tx ->
+                entityManager.createNativeQuery(
+                                "UPDATE membership_subscriptions SET cancel_at_period_end = true, "
+                                        + "cancel_reason = 'ELIGIBILITY_LOST' WHERE id = UNHEX(:id)")
+                        .setParameter("id", hex(subscriptionId)).executeUpdate());
+    }
+
+    // ════════════════════════════════════════════════════════════════
     // フィクスチャ / DB 実値の読み出し
     // ════════════════════════════════════════════════════════════════
 

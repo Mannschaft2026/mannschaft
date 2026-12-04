@@ -130,6 +130,38 @@ public class PaymentItemAccessFacade {
     }
 
     /**
+     * 継続課金のスキップを解除して再開する（CMP-261203-1520）。
+     *
+     * <p>再開は、受益者が今もスコープの適格者で、契約が ACTIVE かつ期末解約の予約がないときだけ行える。
+     * 判定順（後段が前段の拒否を追い越さない）:</p>
+     * <ol>
+     *   <li>契約の存在（404 {@code SUBSCRIPTION_NOT_FOUND}）</li>
+     *   <li>所有権＝払い手本人／後見保護者（403 {@code SUBSCRIPTION_NOT_AUTHORIZED}）</li>
+     *   <li>項目の存在＋受益者適格（404 {@code PAYMENT_001}。不在・非適格は status・code・message が完全一致）</li>
+     *   <li>ACTIVE 以外（409 {@code SUBSCRIPTION_NOT_ACTIVE}）</li>
+     *   <li>期末解約の予約中（409 {@code SUBSCRIPTION_ENDING_AT_PERIOD_END}・スキップ中でも全件拒否）</li>
+     * </ol>
+     * <p>解約（DELETE）と日次バッチ・退会処理の経路には適格判定を入れない（子の退会後も保護者が解約できる必要がある）。
+     * 委譲先の {@link MembershipSubscriptionService#resume} も ACTIVE・予約中を再検査して二重に守る。</p>
+     *
+     * @see MembershipSubscriptionService#resume
+     */
+    public MembershipSubscriptionResponse resume(java.util.UUID subscriptionId, Long actorUserId) {
+        MembershipSubscriptionService.OwnedSubscriptionView subscription =
+                membershipSubscriptionService.findOwnedOrThrow(subscriptionId, actorUserId);
+        PaymentItemEntity item = paymentItemService.findByIdOrThrow(subscription.paymentItemId());
+        eligibilityGate.requireBeneficiaryEligible(
+                subscription.beneficiaryUserId(), item.getTeamId(), item.getOrganizationId());
+        if (subscription.status() != com.mannschaft.app.payment.MembershipSubscriptionStatus.ACTIVE) {
+            throw new BusinessException(com.mannschaft.app.payment.MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        if (subscription.cancelAtPeriodEnd()) {
+            throw MembershipSubscriptionService.endingAtPeriodEnd(subscription.currentPeriodEnd());
+        }
+        return MembershipSubscriptionResponse.from(membershipSubscriptionService.resume(subscriptionId, actorUserId));
+    }
+
+    /**
      * 複数の会費をまとめて決済起票する（結果はリクエストの項目順）。
      *
      * <ul>

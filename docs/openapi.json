@@ -206648,6 +206648,14 @@
           "cancelAtPeriodEnd": {
             "type": "boolean"
           },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
+          },
           "cancelledAt": {
             "type": "string",
             "format": "date-time"
@@ -234648,6 +234656,14 @@
           },
           "cancelAtPeriodEnd": {
             "type": "boolean"
+          },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
           },
           "currency": {
             "type": "string"

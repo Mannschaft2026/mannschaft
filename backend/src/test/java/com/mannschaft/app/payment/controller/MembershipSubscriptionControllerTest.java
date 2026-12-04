@@ -270,7 +270,8 @@ class MembershipSubscriptionControllerTest {
                 .status(MembershipSubscriptionStatus.ACTIVE)
                 .build();
         resumed.setId(SUB_ID);
-        given(service.resume(eq(SUB_ID), eq(PAYER))).willReturn(resumed);
+        given(facade.resume(eq(SUB_ID), eq(PAYER)))
+                .willReturn(com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(resumed));
 
         mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID))
                 .andExpect(status().isOk())
@@ -280,7 +281,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("resume スキップ未適用 → 409（MEMBERSHIP_BILLING_022）")
     void resume_notSkipped_409() throws Exception {
-        given(service.resume(eq(SUB_ID), eq(PAYER)))
+        given(facade.resume(eq(SUB_ID), eq(PAYER)))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_SKIPPED));
 
         mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID))

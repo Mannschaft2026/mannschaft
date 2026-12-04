@@ -101,6 +101,34 @@ describe('CMP-261202-1548 ALZ-1: 取り消し済み ToDo の詳細', () => {
     }
   })
 
+  it('編集の入口（鉛筆ボタン・優先度/期限/進捗のインライン編集）を出さない', async () => {
+    const wrapper = await openDetail('CANCELLED')
+    try {
+      expect(wrapper.find('button .pi-pencil').exists()).toBe(false)
+      for (const key of ['priority', 'startDate', 'dueDate', 'progressRate']) {
+        const caption = wrapper.vm.$t(`todo.field.${key}`)
+        const label = wrapper.findAll('p').find(p => p.text() === caption)
+        if (!label) continue
+        label.element.parentElement?.click()
+        await flushPromises()
+      }
+      // どのカードを押しても保存ボタン（インライン編集のチェック）は開かない
+      expect(wrapper.find('button .pi-check').exists()).toBe(false)
+      expect(api.updatePersonalTodo).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('境界: 未完了の ToDo は編集の入口（鉛筆ボタン）を従来どおり出す', async () => {
+    const wrapper = await openDetail('OPEN')
+    try {
+      expect(wrapper.find('button .pi-pencil').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('ステータスバッジは fallbackBucket=CANCELLED を「取り消し済み」と表示する', async () => {
     const wrapper = await mountSuspended(TodoStatusLabelBadge, {
       props: { label: null, fallbackBucket: 'CANCELLED' },
