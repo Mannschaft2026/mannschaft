@@ -18,6 +18,8 @@ import java.util.Map;
  * @param chatMessages 本人のチャット発言。収集対象でなければ {@code null}
  * @param auditLogs 本人が操作者の監査ログ。収集対象でなければ {@code null}
  * @param recruitmentNoShowWaivers 本人の募集欠席免除の事実と結果。収集対象でなければ {@code null}
+ * @param moduleEventResumeAudits 本人の再開監査。{@code audit_logs} が対象でなければ {@code null}
+ * @param moduleEventResumeActorStates 本人に紐づく再開理由の再生防止状態。{@code audit_logs} が対象でなければ {@code null}
  */
 public record PrefetchedPersonalData(
         List<Map<String, Object>> teamOrgMemberships,

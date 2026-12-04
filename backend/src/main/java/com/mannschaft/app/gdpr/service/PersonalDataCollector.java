@@ -177,7 +177,7 @@ public class PersonalDataCollector {
     /**
      * 指定ユーザーの個人データをカテゴリ別に収集する（事前取得なし）。
      *
-     * <p>事前取得の要るカテゴリ（{@code memberships}）を対象に含めると（{@code categories} が null・空の全カテゴリを含む）、
+     * <p>事前取得の要るカテゴリを対象に含めると（{@code categories} が null・空の全カテゴリを含む）、
      * {@link IllegalStateException} で失敗する。そのカテゴリを収集するときは
      * {@link #collect(Long, Set, PrefetchedPersonalData)} に事前取得の結果を渡すこと。</p>
      *
