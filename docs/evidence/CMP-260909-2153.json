@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-2153",
+  "scope": "app",
+  "implementation": { "pr": 5209, "sha": "68c406f35ac46a0b0ffa7dc84c8ca887b797b28e" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "希望0件で確認を開いた後に対象枠への希望が出されても、削除の影響を案内し、取消で枠と希望を保持する。",
+      "tests": [
+        { "name": "希望0件・取消の通常画面受入", "evidence": "docs/evidence/CMP-260909-2153-reacceptance.md" },
+        { "name": "希望0件の警告と承認前DELETE停止の試練", "evidence": "frontend/tests/unit/pages/shift/slot-delete.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "取得時点の希望件数と後から追加した枠指定希望への影響を表示し、明示承認でのみ削除する。",
+      "tests": [
+        { "name": "希望追加後の承諾と枠・対象希望の再照会", "evidence": "docs/evidence/CMP-260909-2153-reacceptance.md" },
+        { "name": "件数・新規希望の警告とDELETE重複停止の試練", "evidence": "frontend/tests/unit/pages/shift/slot-delete.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "一般メンバーや別テナントには管理操作を提供せず、日単位希望を件数・削除対象に含めない。",
+      "tests": [
+        { "name": "一般・非所属のUI観測および対象BEの契約照合", "evidence": "docs/evidence/CMP-260909-2153-reacceptance.md" },
+        { "name": "MEMBERの操作非表示と日単位希望の除外", "evidence": "frontend/tests/unit/pages/shift/slot-delete.spec.ts" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 47050804725 }, { "runId": 47050804813 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5209" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260909-2153-reacceptance.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260909-2153-reacceptance.md" }
+  },
+  "regressions": [
+    {
+      "description": "確認を開いた後に増える枠指定希望への影響を旧文言が案内していなかった。",
+      "test": "slot-delete.spec.ts の件数・警告確認",
+      "redEvidence": "docs/evidence/CMP-260909-2153-reacceptance.md",
+      "greenEvidence": "docs/evidence/CMP-260909-2153-reacceptance.md"
+    }
+  ]
+}

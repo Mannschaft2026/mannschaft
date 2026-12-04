@@ -3,6 +3,8 @@ package com.mannschaft.app.joinrequest.controller;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.joinrequest.dto.JoinRequestCreateRequest;
@@ -41,7 +43,7 @@ import java.util.UUID;
  */
 @RestController
 @RequiredArgsConstructor
-@Tag(name = "柱③-A 参加申請", description = "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査API")
+@Tag(name = "柱③-A 参加申請", description = "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査・本人取消API")
 public class JoinRequestController {
 
     private static final String TEAM = "TEAM";
@@ -106,6 +108,17 @@ public class JoinRequestController {
         return reject(TEAM, teamId, id, review);
     }
 
+    @AuthorizedInService
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "参加申請者が自分の申請から抜け出す唯一の入口。認可（スコープ一致・申請者本人・PENDING）は JoinRequestService#withdraw で行う")
+    @PostMapping("/api/v1/teams/{teamId}/join-requests/{id}/withdraw")
+    @Operation(summary = "自分のチーム参加申請を取り消す（申請者本人・PENDING のみ）")
+    public ResponseEntity<ApiResponse<JoinRequestResponse>> withdrawForTeam(
+            @PathVariable("teamId") Long teamId,
+            @PathVariable("id") UUID id) {
+        return withdraw(TEAM, teamId, id);
+    }
+
     // ------------------------------------------------------------------
     // ORGANIZATION
     // ------------------------------------------------------------------
@@ -161,6 +174,17 @@ public class JoinRequestController {
         return reject(ORGANIZATION, organizationId, id, review);
     }
 
+    @AuthorizedInService
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "参加申請者が自分の申請から抜け出す唯一の入口。認可（スコープ一致・申請者本人・PENDING）は JoinRequestService#withdraw で行う")
+    @PostMapping("/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw")
+    @Operation(summary = "自分の組織参加申請を取り消す（申請者本人・PENDING のみ）")
+    public ResponseEntity<ApiResponse<JoinRequestResponse>> withdrawForOrganization(
+            @PathVariable("organizationId") Long organizationId,
+            @PathVariable("id") UUID id) {
+        return withdraw(ORGANIZATION, organizationId, id);
+    }
+
     // ------------------------------------------------------------------
     // 共通実装（scopeType 文字列を渡すだけで委譲。ロジックの二重実装はしない）
     // ------------------------------------------------------------------
@@ -192,6 +216,12 @@ public class JoinRequestController {
             String scopeType, Long scopeId, UUID id, JoinRequestReviewRequest review) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
         JoinRequestResponse response = service.approve(scopeType, scopeId, id, actorUserId, review);
+        return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    private ResponseEntity<ApiResponse<JoinRequestResponse>> withdraw(String scopeType, Long scopeId, UUID id) {
+        Long actorUserId = SecurityUtils.getCurrentUserId();
+        JoinRequestResponse response = service.withdraw(scopeType, scopeId, id, actorUserId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

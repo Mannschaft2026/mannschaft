@@ -255,6 +255,8 @@ public class TodoService {
     @Transactional
     public ApiResponse<TodoResponse> updateTodo(Long todoId, UpdateTodoRequest request) {
         TodoEntity todo = findTodoOrThrow(todoId);
+        // CMP-261202-1548 後続: 取り消し済みのシフト ToDo は内容も更新させない（システムが取り消した記録）
+        assertNotCancelledShiftTodo(todo);
         // F02.7: ロック中 TODO の編集（タイトル・説明・期限・優先度）は 423 Locked
         assertNotMilestoneLocked(todo);
 
@@ -394,6 +396,8 @@ public class TodoService {
     @Transactional
     public void restoreTodo(Long todoId) {
         TodoEntity todo = findDeletedTodoOrThrow(todoId);
+        // CMP-261202-1548 ALZ-1: 取り消し済みのシフト ToDo は復元させない（削除で片付けたものを一覧へ戻さない）
+        assertNotCancelledShiftTodo(todo);
         Long parentId = todo.getParentId();
         todo.restore();
         todoRepository.save(todo);
@@ -430,6 +434,9 @@ public class TodoService {
         if (!isAssignee) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
+
+        // CMP-261202-1548 後続: 取り消し済みのシフト ToDo は内容も更新させない（システムが取り消した記録）
+        assertNotCancelledShiftTodo(todo);
 
         // dueDate の部分更新
         if (request.getDueDate() != null) {
@@ -599,6 +606,26 @@ public class TodoService {
         if (todo.getScopeType() != scopeType
                 || !java.util.Objects.equals(todo.getScopeId(), scopeId)) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
+        }
+    }
+
+    /**
+     * 取り消し済みのシフト ToDo に対する状態変更・復元を拒否する（CMP-261202-1548 ALZ-1）。
+     *
+     * <p>シフト ToDo の CANCELLED は割当解除の後始末・シフト表のアーカイブでシステムが付ける。本人が OPEN へ戻すと、
+     * アーカイブ後のものは自動完了で COMPLETED に、割当解除後のものは整合バッチで再び CANCELLED に変わり、
+     * シフト側の事実と食い違う。論理削除はマイ TODO から片付ける手段として許す（呼び出し側で本メソッドを呼ばない）。</p>
+     *
+     * <p>エンティティを引数に取るため、サービス API 境界（D-1: 公開シグネチャにエンティティを出さない）に従い
+     * パッケージ内（{@link TodoStatusService}）からだけ呼べる可視性にしている。プロキシ経由で呼ばれても
+     * 注入フィールドを読まない（引数だけで判定する）ため安全。</p>
+     *
+     * @param todo 対象 TODO
+     * @throws BusinessException {@link TodoErrorCode#SHIFT_TODO_CANCELLED}（409）
+     */
+    void assertNotCancelledShiftTodo(TodoEntity todo) {
+        if (todo.isCancelledShiftTodo()) {
+            throw new BusinessException(TodoErrorCode.SHIFT_TODO_CANCELLED);
         }
     }
 

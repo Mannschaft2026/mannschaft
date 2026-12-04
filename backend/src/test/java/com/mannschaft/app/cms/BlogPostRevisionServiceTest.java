@@ -164,7 +164,7 @@ class BlogPostRevisionServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 個人記事(team/org無し)を非所有者が復元しようとすると403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる個人記事(team/org無し)を非所有者が復元しようとすると403(COMMON_002)")
         void 復元_個人記事_非所有者_例外() {
             BlogPostEntity entity = BlogPostEntity.builder()
                     .userId(USER_ID).authorId(USER_ID)
@@ -173,11 +173,33 @@ class BlogPostRevisionServiceTest {
                     .priority(PostPriority.NORMAL).status(PostStatus.PUBLISHED)
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
 
             assertThatThrownBy(() -> service.restoreRevision(POST_ID, 5L, 999L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
+            verify(revisionRepository, never()).findById(any());
+        }
+
+        @Test
+        @DisplayName("異常系(CMP-261125-2033): 閲覧できない個人記事を非所有者が復元しようとすると revisionId を引かず不存在と同一の404(CMS_001)")
+        void 復元_個人記事_非所有者_閲覧不可は404() {
+            BlogPostEntity entity = BlogPostEntity.builder()
+                    .userId(USER_ID).authorId(USER_ID)
+                    .title("個人記事").slug("s").body("b")
+                    .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
+                    .priority(PostPriority.NORMAL).status(PostStatus.DRAFT)
+                    .readingTimeMinutes((short) 1).build();
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            // 閲覧判定（canView）は既定で false＝閲覧不可。
+
+            assertThatThrownBy(() -> service.restoreRevision(POST_ID, 5L, 999L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_001"));
             verify(revisionRepository, never()).findById(any());
         }
     }

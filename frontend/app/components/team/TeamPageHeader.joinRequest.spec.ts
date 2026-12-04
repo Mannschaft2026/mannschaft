@@ -112,4 +112,20 @@ describe('TeamPageHeader 参加申請', () => {
     await wrapper.find('[data-testid="join-request-apply-button"]').trigger('click')
     expect(wrapper.emitted('applyJoinRequest')).toHaveLength(1)
   })
+
+  // CMP-260909-1033: PENDING 中は申請者本人が取り消せる（確認後に withdrawJoinRequest を親へ伝える）
+  it('PENDING の取消を確認すると withdrawJoinRequest が発火する', async () => {
+    const wrapper = await mountHeader('PENDING')
+    await wrapper.find('[data-testid="join-request-withdraw-button"]').trigger('click')
+    expect(wrapper.emitted('withdrawJoinRequest')).toBeUndefined()
+    await wrapper.find('[data-testid="join-request-withdraw-confirm-button"]').trigger('click')
+    expect(wrapper.emitted('withdrawJoinRequest')).toHaveLength(1)
+  })
+
+  it('WITHDRAWN のときは取り消した旨を出しつつ、申請ボタンは有効なまま（再申請できる）', async () => {
+    const wrapper = await mountHeader('WITHDRAWN')
+    expect(wrapper.find('[data-testid="join-request-withdrawn"]').exists()).toBe(true)
+    const button = wrapper.find('[data-testid="join-request-apply-button"]')
+    expect(button.attributes('disabled')).toBeUndefined()
+  })
 })

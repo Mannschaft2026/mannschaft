@@ -34,7 +34,9 @@ const rawScope = String(route.query.scope ?? '').toUpperCase()
 const scopeType = (rawScope === 'TEAM' || rawScope === 'ORGANIZATION'
   ? rawScope
   : '') as 'TEAM' | 'ORGANIZATION' | ''
-const scopeId = String(route.query.scopeId ?? '')
+// 画面の URL 識別子（slug）。API には `/teams/{slug}` `/organizations/{slug}` のパスでだけ渡す（数値 ID ではない）
+// 旧形式の URL（?scopeId=）も読む（既存リンク・ブックマーク互換）
+const scopeId = String(route.query.scopeSlug ?? route.query.scopeId ?? '')
 
 const { t } = useI18n()
 const { getSurvey, publishSurvey, closeSurvey, deleteSurvey, addQuestion } =

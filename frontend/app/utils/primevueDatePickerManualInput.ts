@@ -27,6 +27,7 @@
  * アプリ内の全 `<DatePicker>`（PrimeVue の自動インポート経由を含む）に一括で効く。
  */
 import { nextTick } from 'vue'
+import type { DatePickerBlurEvent } from 'primevue/datepicker'
 
 /** 全角数字 → 半角数字。 */
 const FULLWIDTH_DIGIT = /[０-９]/g
@@ -35,6 +36,30 @@ const SEPARATOR_CANDIDATE = /[-./／・－‐]/g
 /** 和暦表記でない「年月日」区切り。 */
 const YEAR_MONTH = /[年月]/g
 const DAY_SUFFIX = /日/g
+
+const acceptedManualInputs = new WeakSet<Event>()
+const lastManualInputText = new WeakMap<HTMLInputElement, string>()
+
+/** この input イベントの入力が DatePicker のモデルに受理されたかを返す。 */
+export function isAcceptedDatePickerManualInput(event: Event): boolean {
+  return acceptedManualInputs.has(event)
+}
+
+/** PrimeVue が blur で旧モデルを描画し直す欄に、修正対象の入力を残す。 */
+export function keepInvalidDatePickerText(event: DatePickerBlurEvent, invalid: boolean): void {
+  const input = event.originalEvent.target
+  if (!invalid || !(input instanceof HTMLInputElement)) return
+
+  // ブラウザのキー操作では blur が届く前に DOM が旧モデルへ戻ることがある。
+  // 実際の input イベントで見た編集値を、PrimeVue の blur 後に表示する。
+  const text = lastManualInputText.get(input)
+  if (text === undefined) return
+  queueMicrotask(() => {
+    void nextTick(() => {
+      if (lastManualInputText.get(input) === text) input.value = text
+    })
+  })
+}
 
 /** `dateFormat`（例: `yy/mm/dd`）が使う区切り文字を取り出す。 */
 export function resolveDateSeparator(dateFormat: string): string | null {
@@ -108,6 +133,7 @@ interface DatePickerInternals {
   $refs: Record<string, { $el?: { style?: CSSStyleDeclaration } } | undefined>
   parseValue(text: string): unknown
   isValidSelection(value: unknown): boolean
+  isSelectable(day: number, month: number, year: number, otherMonth: boolean): boolean
   formatValue(value: unknown): string
   updateModel(value: unknown): void
   updateCurrentMetaData(): void
@@ -157,6 +183,7 @@ export function applyDatePickerManualInputFix(component: unknown): void {
   target.methods.onInput = function (this: DatePickerInternals, event: Event): void {
     const target = event.target as HTMLInputElement
     const typed = target.value
+    lastManualInputText.set(target, typed)
     const caret = target.selectionStart ?? typed.length
 
     try {
@@ -169,16 +196,24 @@ export function applyDatePickerManualInputFix(component: unknown): void {
         normalizeManualDateInput(typed, this.datePattern, this.selectionMode),
       )
 
-      if (this.isValidSelection(value)) {
+      // PrimeVue 4.5.5 の複数選択は、選択不可の日を含む配列も許可する場合がある。
+      const allDatesSelectable = !Array.isArray(value) || value.every((date: unknown) =>
+        date instanceof Date && this.isSelectable(date.getDate(), date.getMonth(), date.getFullYear(), false),
+      )
+      if ((typed === '' || value != null) && allDatesSelectable && this.isValidSelection(value)) {
         this.typeUpdate = true
         this.updateModel(this.updateModelType === 'string' ? this.formatValue(value) : value)
         this.updateCurrentMetaData()
+        acceptedManualInputs.add(event)
       }
     } catch {
       // parseValue は入力途中の文字列に対して例外を投げる（PrimeVue の仕様）。
       // 途中状態ではモデルを更新しないだけで、打鍵が進めば確定する。
       // 例外を握りつぶしているのではなく「まだ日付として読めない」という正常系である。
     }
+
+    // 親の入力バリデーションも再描画を予約するため、先にイベントを届ける。
+    this.$emit('input', event)
 
     // モデル更新に伴う InputText の DOM 再描画は、利用者が打った文字列を
     // 整形済み文字列で上書きしてしまう。打鍵内容とキャレットを取り戻す。
@@ -190,7 +225,5 @@ export function applyDatePickerManualInputFix(component: unknown): void {
         input.setSelectionRange(caret, caret)
       }
     })
-
-    this.$emit('input', event)
   }
 }

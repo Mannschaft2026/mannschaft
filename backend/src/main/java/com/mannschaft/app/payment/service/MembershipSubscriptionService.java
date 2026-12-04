@@ -281,6 +281,14 @@ public class MembershipSubscriptionService {
         if (membershipSubscriptionRepository
                 .existsByBeneficiaryUserIdAndPaymentItemIdAndStatusInAndDeletedAtIsNull(
                         beneficiaryUserId, itemId, ACTIVE_LIKE_STATUSES)) {
+            // 期末解約の予約中（所属終了などで cancel_at_period_end=true）は、終了後に新規加入し直す案内を返す
+            // （CMP-261203-1520）。予約のない有効な契約は従来どおり二重加入。
+            List<MembershipSubscriptionEntity> ending = membershipSubscriptionRepository
+                    .findByBeneficiaryUserIdAndPaymentItemIdAndStatusInAndCancelAtPeriodEndTrueAndDeletedAtIsNullOrderByCreatedAtDesc(
+                            beneficiaryUserId, itemId, ACTIVE_LIKE_STATUSES);
+            if (!ending.isEmpty()) {
+                throw endingAtPeriodEnd(ending.get(0).getCurrentPeriodEnd());
+            }
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
         }
 
@@ -495,7 +503,12 @@ public class MembershipSubscriptionService {
         StripePaymentProvider.SubscriptionInfo subInfo = stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
                 subscription.getStripeSubscriptionId(), "sub-cancel-" + subscriptionId);
 
-        subscription.scheduleCancelAtPeriodEnd();
+        // 受益者の適格喪失（ELIGIBILITY_LOST）で既に予約済みなら由来を上書きしない
+        // （「所属終了により終了」の表示を保つ。ユーザーの解約操作そのものは冪等に成功させる）。
+        if (!(Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                && subscription.getCancelReason() == com.mannschaft.app.payment.MembershipSubscriptionCancelReason.ELIGIBILITY_LOST)) {
+            subscription.scheduleCancelAtPeriodEnd(com.mannschaft.app.payment.MembershipSubscriptionCancelReason.USER);
+        }
         // 期末日（Stripe の current_period_end）を応答用に反映（DATE で保持）。
         if (subInfo.currentPeriodEnd() != null) {
             subscription = applyCurrentPeriodEnd(subscription, subInfo.currentPeriodEnd());
@@ -837,6 +850,7 @@ public class MembershipSubscriptionService {
      *   <li>404 確認: 見つからなければ {@code SUBSCRIPTION_NOT_FOUND}（404）。</li>
      *   <li>認可: 払い手本人 or 後見保護者（{@link #isOwnerOrGuardian}）。無権原は 403。</li>
      *   <li>状態検証: ACTIVE のみ（他→{@code SUBSCRIPTION_NOT_ACTIVE} 409）。</li>
+     *   <li>期末解約の予約中→{@code SUBSCRIPTION_ENDING_AT_PERIOD_END} 409（MEMBERSHIP_BILLING_026）。</li>
      *   <li>二重スキップ防止: skip_until 設定済→{@code SUBSCRIPTION_ALREADY_SKIPPED} 409。</li>
      *   <li>resumes_at 算出: {@code current_period_end + 1 billing_interval}（period_end 起点・Clock 不要）。</li>
      *   <li>Stripe 先（{@code pause_collection={behavior:void, resumes_at}}）・DB 後。</li>
@@ -866,6 +880,12 @@ public class MembershipSubscriptionService {
         // 状態検証: ACTIVE のみスキップ可（02_api §4.3）。
         if (subscription.getStatus() != MembershipSubscriptionStatus.ACTIVE) {
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+
+        // 期末解約の予約中はスキップできない（resume と同じく 409 MEMBERSHIP_BILLING_026・CMP-261203-1520 ALC-6）。
+        // 期末で終わる契約の「今月スキップ」は課金の停止と終了予約が重なり、利用者の意図が曖昧になる。
+        if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
+            throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
         }
 
         // 二重スキップ防止（Entity 側でも検証済みだが Service 層で先に 409 を返す）。
@@ -931,6 +951,15 @@ public class MembershipSubscriptionService {
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED);
         }
 
+        // 二重の防御（CMP-261203-1520）: 入口（PaymentItemAccessFacade.resume）が受益者適格と合わせて検査済みだが、
+        // 本メソッドも ACTIVE 以外・期末解約の予約中を拒否する（予約中の契約のスキップ解除は全件拒否）。
+        if (subscription.getStatus() != MembershipSubscriptionStatus.ACTIVE) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
+            throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
+        }
+
         // スキップ未適用の場合は 409（MEMBERSHIP_BILLING_022）。
         if (subscription.getSkipUntil() == null) {
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_SKIPPED);
@@ -953,6 +982,64 @@ public class MembershipSubscriptionService {
         log.info("継続課金 再開（スキップ解除）: subscriptionId={}, stripeSub={}",
                 subscriptionId, subscription.getStripeSubscriptionId());
         return subscription;
+    }
+
+    /**
+     * 期末解約の予約中（{@code SUBSCRIPTION_ENDING_AT_PERIOD_END}・409）の例外を作る。期末日は文言の {@code {0}} に入る
+     * （エラー応答の形は変えない）。期末日が未確定なら、ロケールに合わせた「期末」の語（messages の
+     * {@code error.membership.billing.026.period_end_unset}）を差し込む。
+     */
+    public static BusinessException endingAtPeriodEnd(LocalDate currentPeriodEnd) {
+        // 期末日が未確定のときの語は、応答時のロケールで解決する（ErrorMessageResolver が MessageSourceResolvable を解く）。
+        // 日本語を引数へ直書きすると ja 以外の応答に日本語が混ざる。
+        Object text = currentPeriodEnd != null ? (Object) currentPeriodEnd.toString()
+                : new org.springframework.context.support.DefaultMessageSourceResolvable(
+                        new String[]{"error.membership.billing.026.period_end_unset"}, "期末");
+        return BusinessException.withMessageArgs(
+                MembershipBillingErrorCode.SUBSCRIPTION_ENDING_AT_PERIOD_END, null, text);
+    }
+
+    /**
+     * 再開ゲートが評価に使う契約の読み取りビュー（Entity を Service の公開 API に出さないための値オブジェクト）。
+     *
+     * @param id                契約 ID
+     * @param paymentItemId     対象会費項目
+     * @param beneficiaryUserId 受益者
+     * @param status            状態
+     * @param cancelAtPeriodEnd 期末解約が予約済みか
+     * @param currentPeriodEnd  期末日（未確定なら null）
+     */
+    public record OwnedSubscriptionView(UUID id, Long paymentItemId, Long beneficiaryUserId,
+                                        MembershipSubscriptionStatus status, boolean cancelAtPeriodEnd,
+                                        LocalDate currentPeriodEnd) {
+    }
+
+    /**
+     * 操作者が所有する継続課金を引く（再開ゲート {@link PaymentItemAccessFacade#resume} の 1・2 段目）。
+     *
+     * <p>存在しない／論理削除済みは 404 {@code SUBSCRIPTION_NOT_FOUND}、払い手本人でも後見保護者でもなければ
+     * 403 {@code SUBSCRIPTION_NOT_AUTHORIZED}。この順序は {@link #resume} の認可と同一で、呼び出し側（Facade）が
+     * 受益者適格・状態の検証を挟むために切り出している。</p>
+     *
+     * <p>トランザクションは張らない（読み取りのみ。後見判定が他ドメインの Repository へ届くため、
+     * {@code @Transactional} の入口にすると D-3T に反する）。</p>
+     *
+     * @param subscriptionId 継続課金 ID
+     * @param actorUserId    操作者
+     * @return 所有が確認できた継続課金のビュー
+     */
+    public OwnedSubscriptionView findOwnedOrThrow(UUID subscriptionId, Long actorUserId) {
+        MembershipSubscriptionEntity subscription = membershipSubscriptionRepository
+                .findByIdAndDeletedAtIsNull(subscriptionId)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (!isOwnerOrGuardian(subscription, actorUserId)) {
+            log.info("継続課金 操作 拒否（所有者/後見でない）: subscriptionId={}, actor={}, payer={}",
+                    subscriptionId, actorUserId, subscription.getPayerUserId());
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED);
+        }
+        return new OwnedSubscriptionView(subscription.getId(), subscription.getPaymentItemId(),
+                subscription.getBeneficiaryUserId(), subscription.getStatus(),
+                Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()), subscription.getCurrentPeriodEnd());
     }
 
     /**

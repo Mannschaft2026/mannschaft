@@ -8,6 +8,7 @@ import com.mannschaft.app.committee.dto.CommitteeMemberResponse;
 import com.mannschaft.app.committee.dto.InviteByTokenRequest;
 import com.mannschaft.app.committee.entity.CommitteeInvitationEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeInvitationService;
 import com.mannschaft.app.committee.service.CommitteeInvitationService.SendInvitationsResult;
 import com.mannschaft.app.common.ApiResponse;
@@ -44,6 +45,8 @@ public class CommitteeInvitationController {
     private final CommitteeInvitationService committeeInvitationService;
     /** 運営アカウントの所属禁止の判定を取引の外で済ませる（committee の取引を role へ越境させない。D-3T）。 */
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+    /** 不可視・非委員の 404 を、tx の外で（保存より前に）通す門。CMP-261125-2349。 */
+    private final CommitteeAccessGuard committeeAccessGuard;
     private final NameResolverService nameResolverService;
 
     /**
@@ -74,6 +77,7 @@ public class CommitteeInvitationController {
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeInviteRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         // 宛先の判定（取引の外）。拒否は認可の後の従来の位置で取引が投げる。
         List<Long> invitees = request.getInviteeUserIds() == null ? List.of() : request.getInviteeUserIds();
         SendInvitationsResult result = PlatformAccountAffiliationPolicy.callJudged(
@@ -103,6 +107,7 @@ public class CommitteeInvitationController {
     public ApiResponse<List<CommitteeInvitationResponse>> listPendingInvitations(
             @PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireVisible(committeeId, currentUserId);
         List<CommitteeInvitationEntity> invitations =
                 committeeInvitationService.listPendingInvitations(committeeId, currentUserId);
 
@@ -121,6 +126,7 @@ public class CommitteeInvitationController {
     @Operation(summary = "委員会招集状取り下げ")
     public ResponseEntity<Void> cancelInvitation(@PathVariable Long invitationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireInvitationCanceller(invitationId, currentUserId);
         committeeInvitationService.cancelInvitation(invitationId, currentUserId);
 
         return ResponseEntity.noContent().build();

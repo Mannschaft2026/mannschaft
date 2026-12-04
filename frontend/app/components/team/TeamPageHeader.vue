@@ -3,6 +3,7 @@ import type { JoinRequestUiStatus } from '~/composables/useJoinRequestApi'
 import type { FollowUiStatus } from '~/composables/useFollowSelfStatus'
 import type { TeamResponse } from '~/types/team'
 import FavoriteToggleButton from '~/components/favorites/FavoriteToggleButton.vue'
+import JoinRequestSelfStatusControl from '~/components/joinRequest/JoinRequestSelfStatusControl.vue'
 
 const emit = defineEmits<{
   back: []
@@ -12,6 +13,8 @@ const emit = defineEmits<{
   retryFollowPermissionSync: []
   applyJoinRequest: []
   retryJoinRequestStatus: []
+  /** 自分の PENDING 参加申請の取消（CMP-260909-1033）。 */
+  withdrawJoinRequest: []
   showCancelConfirm: []
   showLeaveConfirm: []
   iconUpdated: [url: string | null]
@@ -30,6 +33,8 @@ const props = defineProps<{
   followPermissionSyncError: boolean
   joinRequestStatus: JoinRequestUiStatus
   joinRequestLoading: boolean
+  /** 参加申請の取消の送信中か（CMP-260909-1033）。 */
+  joinRequestWithdrawLoading?: boolean
   templateLabel: Record<string, string>
 }>()
 
@@ -265,60 +270,14 @@ const overflowMenuItems = computed(() => {
           @click="emit('applySupporter')"
         />
         <template v-if="team.visibility?.visibility === 'PUBLIC' && !roleName">
-          <span
-            v-if="joinRequestStatus === 'PENDING'"
-            class="flex items-center gap-2 text-sm text-orange-500"
-            data-testid="join-request-pending"
-          >
-            <i class="pi pi-clock" />{{ $t('joinRequest.pending') }}
-          </span>
-          <span
-            v-else-if="joinRequestStatus === 'APPROVED'"
-            class="flex items-center gap-2 text-sm text-green-600"
-            data-testid="join-request-approved"
-          >
-            <i class="pi pi-check-circle" />{{ $t('joinRequest.approved') }}
-          </span>
-          <span
-            v-else-if="joinRequestStatus === 'ERROR'"
-            class="flex items-center gap-2 text-sm text-red-500"
-            data-testid="join-request-error"
-          >
-            <i class="pi pi-exclamation-triangle" />{{ $t('joinRequest.fetchError') }}
-            <Button
-              :label="$t('joinRequest.retry')"
-              text
-              size="small"
-              data-testid="join-request-retry-button"
-              @click="emit('retryJoinRequestStatus')"
-            />
-          </span>
-          <!--
-            REJECTED は「再申請不可」を意味しない。BE は既存の PENDING のみを
-            重複扱いし、却下後の新規申請を許可している（JoinRequestService.java）。
-            そのため却下された旨は表示しつつ、申請ボタンは NONE と同様に有効にする
-            （Codex 検分第2巡 P1-1 是正）。
-          -->
-          <template v-else>
-            <span
-              v-if="joinRequestStatus === 'REJECTED'"
-              class="text-xs text-gray-500"
-              data-testid="join-request-rejected"
-            >
-              {{ $t('joinRequest.rejected') }}
-            </span>
-            <Button
-              :label="$t('joinRequest.apply')"
-              icon="pi pi-user-plus"
-              severity="secondary"
-              outlined
-              size="small"
-              data-testid="join-request-apply-button"
-              :disabled="joinRequestStatus !== 'NONE' && joinRequestStatus !== 'REJECTED'"
-              :loading="joinRequestLoading"
-              @click="emit('applyJoinRequest')"
-            />
-          </template>
+          <JoinRequestSelfStatusControl
+            :status="joinRequestStatus"
+            :loading="joinRequestLoading"
+            :withdraw-loading="joinRequestWithdrawLoading"
+            @apply="emit('applyJoinRequest')"
+            @retry="emit('retryJoinRequestStatus')"
+            @withdraw="emit('withdrawJoinRequest')"
+          />
         </template>
         <!-- 低頻度アクション（市場出品導線・チーム内告知・チームから退出）:
              デスクトップ(sm以上)は従来どおりインライン表示 -->

@@ -28,7 +28,16 @@
       "removeAssignment": "Quitar a {name} de este turno",
       "fullReason": "Completo: no se puede añadir",
       "overlapReason": "Se solapa con {slot}; no se puede elegir",
-      "overlapSlotLabel": "{date} {time} «{position}»"
+      "overlapSlotLabel": "{date} {time} «{position}»",
+      "overlapConflictMessage": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo: {slots}. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictNoDetail": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names} se solapa con el turno {slots}. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictSwapMessage": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo: {slots}. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictSwapMessageNamed": "{names} se solapa con el turno {slots}. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictSwapNoDetail": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
     },
     "autoAssign": {
       "button": "Asignación automática",
@@ -46,7 +55,9 @@
       "slotsFilled": "{filled}/{total} turnos cubiertos",
       "warnings": "{count} advertencias",
       "disabledBadge": "Suspendido",
-      "disabledReason": "La asignación automática está suspendida. Cree el turno manualmente."
+      "disabledReason": "La asignación automática está suspendida. Cree el turno manualmente.",
+      "cspV1": "CSP (programación con restricciones)",
+      "comingSoon": "(próximamente)"
     },
     "visualReview": {
       "title": "Revisión visual",
@@ -121,7 +132,14 @@
       "edit": "Editar",
       "requests": "Solicitudes",
       "workConstraints": "Restricciones de Trabajo",
-      "teamLoadFailed": "No se pudo obtener la información del equipo"
+      "teamLoadFailed": "No se pudo obtener la información del equipo",
+      "tabSchedules": "Planes de turnos",
+      "tabSwaps": "Cambios de turno",
+      "tabPositions": "Gestión de puestos",
+      "createDialogTitle": "Crear plan de turnos",
+      "createSuccess": "Plan de turnos creado",
+      "createFailed": "No se pudo crear",
+      "titlePlaceholder": "p. ej., Semana 1 de abril de 2026"
     },
     "status": {
       "all": "Todos",
@@ -149,6 +167,7 @@
       "formEnd": "Fecha de fin",
       "formDeadline": "Plazo de solicitud",
       "formDeadlineInvalid": "Introduzca una fecha y hora válidas para el plazo de solicitud, p. ej. 2026/12/31 23:59",
+      "formDateInvalid": "Introduce una fecha válida.",
       "formNote": "Nota",
       "formNotePlaceholder": "Opcional"
     },
@@ -214,11 +233,13 @@
       "assignmentHidden": "Asignaciones ocultas",
       "assignmentMaskedHint": "Las asignaciones se ocultan hasta que se publique el turno",
       "deleteTitle": "Eliminar turno",
-      "deleteConfirmPlain": "¿Eliminar este turno?",
-      "deleteConfirmBoth": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno y sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
-      "deleteConfirmRequestsOnly": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno. No se puede deshacer con las operaciones habituales.",
-      "deleteConfirmAssignmentsOnly": "¿Eliminar este turno? También se eliminarán sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
-      "deleteConfirmUnknown": "¿Eliminar este turno? Si hay solicitudes enviadas para este turno o asignaciones, también se eliminarán. No se puede deshacer con las operaciones habituales."
+      "deleteConfirmPlain": "¿Eliminar este turno? Las solicitudes enviadas para este turno antes de eliminarlo también se eliminarán. No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmBoth": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno, cualquier otra solicitud enviada para este turno antes de eliminarlo y sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmRequestsOnly": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno y cualquier otra solicitud enviada para este turno antes de eliminarlo. No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmAssignmentsOnly": "¿Eliminar este turno? También se eliminarán sus {assignments} asignación(es) y las solicitudes enviadas para este turno antes de eliminarlo. No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmUnknown": "¿Eliminar este turno? Si hay solicitudes enviadas para este turno o asignaciones, también se eliminarán. No se puede deshacer con las operaciones habituales.",
+      "editAria": "Editar el turno del {date} {time}",
+      "deleteAria": "Eliminar el turno del {date} {time}"
     },
     "requests": {
       "submissionRate": "Tasa de envío",
@@ -403,7 +424,8 @@
       "errorLoad": "Error al cargar datos",
       "errorSubmit": "Error al enviar",
       "errorDelete": "Error al eliminar",
-      "errorUpdate": "Error al actualizar"
+      "errorUpdate": "Error al actualizar",
+      "errorSubmitPartial": "No se pudieron enviar {failed} de {total} preferencias. Tu información se conserva. Vuelve a enviar para mandar solo las pendientes."
     },
     "view": {
       "monthly": "Vista Mensual",
@@ -502,6 +524,43 @@
       "noManageRequestsPermission": "No tienes el permiso \"Gestionar turnos\", así que no puedes gestionar las solicitudes de cambio (aprobar, rechazar, etc.). Sí puedes enviar una solicitud de cambio. Para gestionarlas, pide a un administrador que te conceda \"Gestionar turnos\" mediante un grupo de permisos.",
       "adminNotice": "Los administradores adjuntos no pueden gestionar los turnos si ningún grupo de permisos les concede \"Gestionar turnos\", y solo pueden verlos cuando la configuración de turnos lo permite. Crea un grupo de permisos con \"Rol de destino\" establecido en \"Administrador adjunto\", añádele \"Gestionar turnos\" y asígnalo a los adjuntos que lo necesiten.",
       "adminNoticeLink": "Abrir grupos de permisos"
+    },
+    "positionManager": {
+      "add": "Añadir",
+      "displayOrder": "Orden de visualización: {order}",
+      "displayOrderLabel": "Orden de visualización",
+      "namePlaceholder": "p. ej., Cajero",
+      "empty": "Aún no hay puestos",
+      "editTitle": "Editar puesto",
+      "addTitle": "Añadir puesto",
+      "saved": "Puesto guardado",
+      "saveFailed": "No se pudo guardar",
+      "deleteConfirm": "¿Eliminar este puesto?"
+    },
+    "scheduleList": {
+      "fetchContext": "Carga de planes de turnos",
+      "publishContext": "Publicación de turnos",
+      "publishConfirmMessage": "¿Publicar este plan de turnos? Se notificará a los miembros.",
+      "publishConfirmHeader": "Confirmar publicación",
+      "publishAccept": "Publicar",
+      "archived": "Archivado",
+      "tooltipPublish": "Publicar"
+    },
+    "runHistory": {
+      "strategy": "Estrategia",
+      "startedAt": "Fecha y hora de ejecución",
+      "fillRate": "Tasa de cobertura",
+      "detailTitle": "Detalles de la ejecución",
+      "assignmentsTitle": "Asignaciones ({count})",
+      "slotId": "ID de turno",
+      "userId": "ID de usuario",
+      "score": "Puntuación"
+    },
+    "requestWizard": {
+      "unsavedNotice": "Tienes cambios sin enviar. Tus preferencias no se guardan hasta que las envíes.",
+      "unsavedBadge": "Sin enviar",
+      "loadFailed": "No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.",
+      "noSlots": "Este horario no tiene turnos para enviar preferencias"
     }
   },
   "my_shift_guide": {

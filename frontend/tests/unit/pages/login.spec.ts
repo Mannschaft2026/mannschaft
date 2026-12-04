@@ -154,6 +154,32 @@ describe('pages/login.vue ログイン失敗時のエラー出し分け', () => 
     )
   })
 
+  it('CMP-261105-0347 AC-2a: AUTH_002 のとき画面内に再送ボタンが出て、押すと入力済みメールで再送 API を呼ぶ', async () => {
+    mockApi.mockRejectedValueOnce({ data: { error: { code: 'AUTH_002' } } })
+    const wrapper = mountLogin()
+    expect(wrapper.find('[data-resend-verification]').exists()).toBe(false)
+    await wrapper.find('#email').setValue('unverified@example.test')
+    await submit(wrapper)
+
+    expect(wrapper.find('[data-resend-verification]').exists()).toBe(true)
+    mockApi.mockResolvedValueOnce({})
+    await wrapper.find('[data-resend-verification-button]').trigger('click')
+    await flush()
+
+    expect(mockApi).toHaveBeenLastCalledWith('/api/v1/auth/verify-email/resend', {
+      method: 'POST', body: { email: 'unverified@example.test' },
+    })
+    expect(mockNotifySuccess).toHaveBeenCalledWith('auth.verify_email.resend_success')
+  })
+
+  it('CMP-261105-0347: AUTH_001（パスワード不一致）では再送ボタンを出さない', async () => {
+    mockApi.mockRejectedValue({ data: { error: { code: 'AUTH_001' } } })
+    const wrapper = mountLogin()
+    await submit(wrapper)
+
+    expect(wrapper.find('[data-resend-verification]').exists()).toBe(false)
+  })
+
   it('LOGIN-003: AUTH_001（既定）→ 汎用「メール/パスワード不一致」文言で notification.error', async () => {
     mockApi.mockRejectedValue({ data: { error: { code: 'AUTH_001' } } })
     const wrapper = mountLogin()

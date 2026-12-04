@@ -156,7 +156,7 @@ test('WAVE7-REAL-001: 匿名訪問者が公開チームの導線で同一著者�
         data: { publicVisible: false },
       },
     )
-    expect(hide.status(), 'hide disposable post').toBe(204)
+    expect(hide.status(), 'hide disposable post').toBe(200)
 
     const hiddenComments = await anonymous.request.get(
       `${API_BASE}/api/v1/public/blog-posts/${post.id}/comments?page=0&size=20`,

@@ -21,8 +21,11 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
 
 ## B. Claude PreToolUse フック（Claude を着手段階で阻止）
 
-`.claude/hooks/block-honjin-git.ps1` が、本陣 CWD での `git checkout/switch/commit/reset/merge/rebase/cherry-pick/pull` を deny する（worktree 対象コマンドは許可）。
-`.claude/settings.local.json`（マシンローカル）の最上位 `hooks` に以下を追加し、`/hooks` を一度開く or Claude 再起動で有効化する。**パスは各自の絶対パスに合わせること**（`$CLAUDE_PROJECT_DIR` でも可）:
+`.claude/hooks/block-honjin-git.mjs`（判定本体は `block-honjin-git-core.mjs`）が、本陣 CWD での変更系 git（checkout / switch / restore / commit / reset / merge / rebase / cherry-pick / pull / revert / am / stash / clean / apply / rm / mv / sparse-checkout / update-ref / branch の作成・改名など）を deny する。worktree 対象のコマンド・読み取り系 git・`git add` / `git push`・ブランチ削除（`git branch -d/-D`）は許可する。
+
+2026-12-03（CMP-261202-0404）に PowerShell 版（`block-honjin-git.ps1`）から node 版へ移した。powershell.exe 5.1 は起動だけで高負荷時に 4〜11 秒かかり、登録の timeout 15 秒を超えて git 呼び出しが拒否されていたため。判定は ps1 と同値で、加えて `git.exe`・引用された実行名（`"git"` / `& "git.exe"`）・単独の `|`・改行・空白入りの引用パス（`-C` / `--git-dir`）・`git -c key=value` の取り違えを塞いだ（`block-honjin-git-core.mjs` 冒頭の「仕様変更」節）。ps1 は切替期間中の比較用に残してあり、どの登録からも呼ばない。
+
+`.claude/settings.local.json`（マシンローカル）の最上位 `hooks` に以下を登録し、`/hooks` を一度開く or Claude 再起動で有効化する:
 
 ```json
 "hooks": {
@@ -32,9 +35,10 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
       "hooks": [
         {
           "type": "command",
-          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-honjin-git.ps1\"",
+          "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-honjin-git.mjs\"",
           "if": "Bash(git *)",
           "timeout": 15,
+          "onFailure": "block",
           "statusMessage": "本陣git操作ガード"
         }
       ]
@@ -44,8 +48,9 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
       "hooks": [
         {
           "type": "command",
-          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-honjin-git.ps1\"",
+          "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-honjin-git.mjs\"",
           "timeout": 15,
+          "onFailure": "block",
           "statusMessage": "本陣git操作ガード(PowerShell)"
         }
       ]
@@ -53,6 +58,9 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
   ]
 }
 ```
+
+- `timeout` は 15 秒のまま（症状を隠すための延長はしない）。`harness-doctor` は両 matcher の `timeout` が 15 であることも検査し、欠落・異値は `incomplete` と診断する。
+- シェルを介さない exec 形式（`"command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/block-honjin-git.mjs"]`）でもよい。Git Bash の起動を省けるぶん速い。`harness-doctor` はどちらの形式も正しい登録と診断する。
 
 ### ⚠️ `matcher` は Bash と PowerShell の両方を必ず登録すること
 
@@ -62,24 +70,63 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
 - 2026-09-02 の実測: `matcher: "Bash"` のみの登録では、PowerShell ツールの呼び出しでフックは**一度も起動しなかった**（フック本体に標準入力ペイロードを記録して確認）
 - 同じ実測で、PowerShell ツールの PreToolUse ペイロードも Bash と**同じ `tool_input.command` キー**でコマンド行を渡してくることを確認した。したがってフック本体はツール名で分岐する必要がない（同一スクリプトを両 matcher から呼べばよい）
 - **PowerShell 側には `if` による絞り込みを付けない。** `if` の条件式は `Bash(git *)` という Bash 用の書式であり、PowerShell 呼び出しに対する挙動が保証されない。絞り込みが効いてしまうと PowerShell が素通りして穴になるため、絞り込まず必ずフックを起動させる（フック本体は git 変更系以外を即座に素通りさせるので実害は無い）
+- **Bash 側の `if: "Bash(git *)"` は best-effort の絞り込みである**（公式仕様: 分割できない入力では常に起動するが、`git.exe commit` や `"git" commit` のように実行名が `git` でない形は絞り込みで起動しない）。フック本体はこれらも拾うが、Bash 経由でこの形を使われたときの最終防衛線は A の pre-commit である
+
+### 失敗時の挙動（`onFailure: "block"`）
+
+Claude Code の既定では、PreToolUse フックが起動できない・時間切れ・0/2 以外で終わったとき、**呼び出しはそのまま通る**（公式仕様 https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails ）。それではスクリプトの欠落や node の不在でガードが黙って消えるため、マスター裁定（2026-12-03）で **`"onFailure": "block"`（拒否側）** を付ける。Claude Code v2.1.295 以降が必要。
+
+| 失敗の種類 | 起きること（`onFailure: "block"` あり） | 対処 |
+|---|---|---|
+| node が PATH に無い（Git Bash で `node: command not found`、exit 127） | 起動失敗として**その呼び出しを拒否**。PowerShell matcher は `if` が無いので**全 PowerShell 呼び出し**が拒否される | node を入れる / PATH を通す。Claude を再起動 |
+| スクリプト欠落（`block-honjin-git.mjs` / `-core.mjs` が無い。node が exit 1） | 同上（拒否） | 本陣の checkout を確認（sparse・削除・ブランチ違い）。`node scripts/harness-doctor.mjs` の file 欄で分かる |
+| 時間切れ（15 秒） | 拒否。メッセージに `timed out` が出る | 下の「時間切れ時の作法」 |
+| 判定中の想定外の例外 | フック自身が捕まえて exit 0（許可側。ps1 と同じ fail-open）し、標準エラーに理由を残す | 再現手順を添えて起票 |
+| 標準入力が空・壊れた JSON・command 無し | 何も出さず exit 0（許可。ps1 と同じ） | — |
+
+フック本体は deny も JSON（`permissionDecision: "deny"`）で返し、**終了コードは常に 0** にしてある（0/2 以外は失敗扱いで、`onFailure: "block"` 下ではそれだけで拒否になるため）。
+
+### 時間切れ時の作法
+
+高負荷時にフックが 15 秒を超えると、その git 呼び出しは拒否される（`onFailure: "block"`）。**拒否されたのに通ったと思い込まないこと。**
+
+1. git を呼んだら**毎回 exit code を確認する**（`&&` で連ねた後段や、`git add` だけ落ちて空の commit になる事故がある）
+2. 拒否・時間切れになったら、その git コマンドを**単独で**再試行する（複合コマンドや並列実行は負荷を上げ、再び時間切れになりやすい）
+3. 繰り返すなら負荷の原因（Gradle・Docker・並列足軽）を先に下げる。`timeout` の延長で隠さない
 
 ### 登録元はリポジトリ側に一本化する（2026-09-02）
 
-以前は同じフックが **①リポジトリ `settings.local.json`／②`daimyo` プラグイン配布元／③プラグインキャッシュ** の3系統から登録されており、②③が旧版のまま取り残されていた。PreToolUse は**どれか1つでも deny すれば deny** になるため、①だけを直しても旧版の誤検知が残り続ける。そこで②の登録を外し、**登録もフック本体もリポジトリ側を正本**とした。
+以前は同じフックが **①リポジトリ `settings.local.json`／②`daimyo` プラグイン配布元／③プラグインキャッシュ** の3系統から登録されており、②③が旧版のまま取り残されていた。PreToolUse は**どれか1つでも deny すれば deny** になり、二重登録はフックの起動回数（＝時間）も倍にする。そこで②の登録を外し、**登録もフック本体もリポジトリ側を正本**とした。
 
-- フック本体の正本: `.claude/hooks/block-honjin-git.ps1`（このリポジトリ）
-- プラグイン側 `plugins/daimyo/hooks/hooks.json` の `PreToolUse` は空にしてある。**再び登録を足す場合も、上記の Bash / PowerShell 両対応を必ず守ること**
-- プラグインを再インストール・更新した後は、キャッシュ側（`~/.claude/plugins/cache/daimyo-marketplace/daimyo/<version>/hooks/hooks.json`）に古い登録が復活していないか確認する
+- フック本体の正本: `.claude/hooks/block-honjin-git.mjs` / `block-honjin-git-core.mjs`（このリポジトリ）
+- **プラグイン側の `PreToolUse` は空であるべき。** 配布元 `plugins/daimyo/hooks/hooks.json` もキャッシュ `~/.claude/plugins/cache/daimyo-marketplace/daimyo/<version>/hooks/hooks.json` も、本陣ガードを登録してはならない
+- 確認方法（プラグインの再インストール・更新の後は必ず）:
+
+  ```bash
+  # キャッシュ側に block-honjin-git の登録が残っていないか（何も出なければよい）
+  grep -rn "block-honjin-git" ~/.claude/plugins/cache/*/*/*/hooks/hooks.json
+  ```
+
+  加えて Claude Code の `/hooks` で PreToolUse を開き、本陣ガードが Bash・PowerShell に**1件ずつ**だけ並んでいることを目視する。
 
 ### 検証
 
-登録を変えたら必ず検証スクリプトを走らせる（Bash / PowerShell 両ツール分のケースを含む）:
+登録を変えたら必ず次を走らせる:
 
 ```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File .claude/hooks/test-block-honjin-git.ps1
+# 判定の試験（本陣・worktree を一時ディレクトリに作って試すので、どこで実行してもよい）
+node --test .claude/hooks/block-honjin-git.test.mjs
+
+# 登録の静的診断（Claude Local hook: configured になること。旧 ps1 登録は legacy-ps1 と警告される）
+node scripts/harness-doctor.mjs
+
+# 起動時間の計測（試行数・p95・最大・15 秒超過件数。--impl both で ps1 版と並べて測れる）
+node scripts/honjin-guard-bench.mjs --impl both --trials 30
 ```
 
-全件合格なら終了コード 0。**本陣ではなく worktree の中で実行すること**（本陣・worktree の実パスを git から実測して使うため）。
+静的診断と試験の合格だけでは、Claude Code が実際にフックを起動することまでは証明できない。登録を切替えたら、本陣で無害な変更系 git（例: `git checkout -b probe-should-be-denied`）を Bash と PowerShell の両ツールから1回ずつ打ち、どちらも deny されること・worktree では通ることを確かめる。
+
+旧 PowerShell 版の試験（`.claude/hooks/test-block-honjin-git.ps1`）は切替期間の比較用に残している。全ケースは node 版の試験へ移してあり、CI は node 版だけを走らせる。
 
 ## C. dev サーバーは本陣と別 worktree で起動（任意・推奨）
 

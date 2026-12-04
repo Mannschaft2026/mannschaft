@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { ApiKeyResponse, ApiKeyIssueResult } from '~/types/webhook'
 
 const props = defineProps<{
@@ -10,6 +11,7 @@ const props = defineProps<{
 }>()
 
 const webhookApi = useWebhookApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
 
@@ -55,11 +57,16 @@ const {
 const [akName, akNameAttrs] = defineApiKeyField('name')
 const [akDescription, akDescriptionAttrs] = defineApiKeyField('description')
 const [akExpiresAt, akExpiresAtAttrs] = defineApiKeyField('expiresAt')
+const {
+  invalid: expiresAtInvalid,
+  listeners: expiresAtListeners,
+  reset: resetExpiresAtValidation,
+} = useDatePickerManualValidation('yy/mm/dd')
 
 async function loadApiKeys() {
   apiKeysLoading.value = true
   try {
-    const res = await webhookApi.getApiKeys(props.scopeType, props.scopeId)
+    const res = await webhookApi.getApiKeys(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     apiKeys.value = res.data
   } catch {
     showError('APIキーの取得に失敗しました')
@@ -71,6 +78,7 @@ async function loadApiKeys() {
 function openIssueApiKey() {
   selectedPermissions.value = []
   resetApiKeyForm()
+  resetExpiresAtValidation()
   showApiKeyDialog.value = true
 }
 
@@ -83,7 +91,8 @@ function togglePermission(key: string) {
   }
 }
 
-const onIssueApiKey = handleApiKeySubmit(async (values) => {
+const submitApiKey = handleApiKeySubmit(async (values) => {
+  if (expiresAtInvalid.value || apiKeySaving.value) return
   apiKeySaving.value = true
   try {
     const result = await webhookApi.issueApiKey({
@@ -105,6 +114,11 @@ const onIssueApiKey = handleApiKeySubmit(async (values) => {
     apiKeySaving.value = false
   }
 })
+
+function onIssueApiKey(event: SubmitEvent) {
+  if (expiresAtInvalid.value || apiKeySaving.value) return
+  return submitApiKey(event)
+}
 
 function confirmDeleteApiKey(key: ApiKeyResponse) {
   deletingApiKey.value = key
@@ -139,6 +153,7 @@ async function copyToClipboard(text: string, label = '') {
 onMounted(async () => {
   await loadApiKeys()
 })
+const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expiry-error')
 </script>
 
 <template>
@@ -248,11 +263,17 @@ onMounted(async () => {
           <DatePicker
             v-model="akExpiresAt"
             v-bind="akExpiresAtAttrs"
+            :invalid="expiresAtInvalid || Boolean(apiKeyErrors.expiresAt)"
+            :pt="webhookKeyExpiryDescription"
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
             :min-date="new Date()"
+            v-on="expiresAtListeners"
           />
+          <small v-if="expiresAtInvalid" id="webhook-key-expiry-error" class="text-sm text-red-600" role="alert">
+            {{ $t('common.dateInputInvalid') }}
+          </small>
         </div>
         <div class="flex justify-end gap-2">
           <Button label="キャンセル" severity="secondary" text @click="showApiKeyDialog = false" />

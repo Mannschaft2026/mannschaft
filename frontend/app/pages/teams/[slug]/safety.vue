@@ -25,11 +25,14 @@ const loadFailed = ref(false)
 const showTriggerDialog = ref(false)
 const selectedCheckId = ref<number | null>(null)
 
+// 安否確認 API はクエリ scopeId に数値 ID のみ受ける（slug は 400。CMP-261126-1100）
+const { resolveTeamNumericId } = useScopeNumericId()
+
 async function loadChecks() {
   loading.value = true
   loadFailed.value = false
   try {
-    const res = await safetyApi.listSafetyChecks({ scopeType: 'TEAM', scopeId: teamSlug, size: 20 })
+    const res = await safetyApi.listSafetyChecks({ scopeType: 'TEAM', scopeId: await resolveTeamNumericId(teamSlug), size: 20 })
     checks.value = res.data as SafetyCheck[]
   } catch {
     notification.error('安否確認の取得に失敗しました')
