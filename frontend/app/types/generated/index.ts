@@ -10143,7 +10143,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -19190,7 +19190,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -24358,7 +24358,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ポリシー論理削除 */
+        /**
+         * 未使用のポリシーをアーカイブ
+         * @description 使用中のポリシーは 409 RECRUITMENT_320
+         */
         post: operations["archive_10"];
         delete?: never;
         options?: never;
@@ -32082,7 +32085,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** ポリシー編集 (is_template_policy=true のみ) */
+        /**
+         * 未使用のテンプレート用ポリシーを編集
+         * @description 使用中のポリシーは 409 RECRUITMENT_320
+         */
         patch: operations["update_70"];
         trace?: never;
     };
@@ -62569,7 +62575,10 @@ export interface components {
             defaultApplicationDeadlineHours: number;
             /** Format: int32 */
             defaultAutoCancelHours: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なテンプレート用ポリシーID。未設定は省略
+             */
             defaultCancellationPolicyId?: number;
             /** Format: int32 */
             defaultCapacity: number;
@@ -62692,7 +62701,10 @@ export interface components {
             audienceScopes?: components["schemas"]["AudienceScopeRequest"][];
             /** Format: date-time */
             autoCancelAt: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否
+             */
             cancellationPolicyId?: number;
             /** Format: int32 */
             capacity: number;
@@ -64575,6 +64587,8 @@ export interface components {
             freeUntilHoursBefore?: number;
             /** Format: int64 */
             id?: number;
+            /** @description 有効なテンプレート、保存済みの募集、または確定済み料金の段階から参照されている */
+            isInUse: boolean;
             isTemplatePolicy?: boolean;
             policyName?: string;
             /** Format: int64 */
@@ -74718,11 +74732,16 @@ export interface components {
         RecruitmentTemplateUpdateRequest: {
             /** Format: int64 */
             categoryId?: number;
+            /** @description true で既存参照を解除。defaultCancellationPolicyId と同時指定は不可 */
+            clearDefaultCancellationPolicy?: boolean;
             /** Format: int32 */
             defaultApplicationDeadlineHours?: number;
             /** Format: int32 */
             defaultAutoCancelHours?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なテンプレート用ポリシーID。省略と null は既存参照を保持
+             */
             defaultCancellationPolicyId?: number;
             /** Format: int32 */
             defaultCapacity?: number;
@@ -74753,7 +74772,10 @@ export interface components {
             audienceScopes?: components["schemas"]["AudienceScopeRequest"][];
             /** Format: date-time */
             autoCancelAt?: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否
+             */
             cancellationPolicyId?: number;
             /** Format: int32 */
             capacity?: number;

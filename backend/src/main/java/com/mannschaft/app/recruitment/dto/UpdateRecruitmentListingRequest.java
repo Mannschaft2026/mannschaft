@@ -58,6 +58,7 @@ public class UpdateRecruitmentListingRequest {
     @Size(max = 500)
     private final String imageUrl;
 
+    @Schema(description = "同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否")
     private final Long cancellationPolicyId;
 
     /**

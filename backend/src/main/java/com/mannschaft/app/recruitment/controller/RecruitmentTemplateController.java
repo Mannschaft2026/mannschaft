@@ -72,7 +72,8 @@ public class RecruitmentTemplateController {
     }
 
     @PostMapping("/api/v1/teams/{teamId}/recruitment-listings/from-template")
-    @Operation(summary = "チームの募集テンプレートから募集枠作成", description = "ADMIN/DEPUTY_ADMIN 権限が必要")
+    @Operation(summary = "チームの募集テンプレートから募集枠作成",
+            description = "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302")
     public ResponseEntity<ApiResponse<RecruitmentListingResponse>> createFromTemplateForTeam(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateFromTemplateRequest request) {
@@ -110,7 +111,8 @@ public class RecruitmentTemplateController {
     }
 
     @PostMapping("/api/v1/organizations/{orgId}/recruitment-listings/from-template")
-    @Operation(summary = "組織の募集テンプレートから募集枠作成", description = "ADMIN/DEPUTY_ADMIN 権限が必要")
+    @Operation(summary = "組織の募集テンプレートから募集枠作成",
+            description = "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302")
     public ResponseEntity<ApiResponse<RecruitmentListingResponse>> createFromTemplateForOrg(
             @PathVariable Long orgId,
             @Valid @RequestBody CreateFromTemplateRequest request) {

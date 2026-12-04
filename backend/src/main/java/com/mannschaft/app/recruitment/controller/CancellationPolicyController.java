@@ -37,7 +37,8 @@ public class CancellationPolicyController {
     }
 
     @PatchMapping("/{id}")
-    @Operation(summary = "ポリシー編集 (is_template_policy=true のみ)")
+    @Operation(summary = "未使用のテンプレート用ポリシーを編集",
+            description = "使用中のポリシーは 409 RECRUITMENT_320")
     public ResponseEntity<ApiResponse<CancellationPolicyResponse>> update(
             @PathVariable Long id,
             @Valid @RequestBody UpdateCancellationPolicyRequest request) {
@@ -46,7 +47,8 @@ public class CancellationPolicyController {
     }
 
     @PostMapping("/{id}/archive")
-    @Operation(summary = "ポリシー論理削除")
+    @Operation(summary = "未使用のポリシーをアーカイブ",
+            description = "使用中のポリシーは 409 RECRUITMENT_320")
     public ResponseEntity<Void> archive(@PathVariable Long id) {
         moneyFacade.archivePolicy(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();

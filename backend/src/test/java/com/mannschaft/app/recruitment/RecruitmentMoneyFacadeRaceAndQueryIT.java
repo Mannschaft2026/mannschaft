@@ -572,16 +572,24 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     @DisplayName("AC-18: ポリシー詳細・編集・論理削除（管理者）— 認可クエリは是正前と同数、ポリシーの読み直しは認可の後にちょうど 1 巡")
     void ポリシー_許可経路のクエリ回数() throws Exception {
         long baseline = adminCheckBaseline();
-        for (MockHttpServletRequestBuilder request : List.of(
-                get("/api/v1/cancellation-policies/{id}", policyId),
-                policyPatchRequest(),
-                post("/api/v1/cancellation-policies/{id}/archive", policyId))) {
-            Measured m = measure(adminId, request);
-            m.print("policy");
-            assertThat(m.status).isBetween(200, 204);
-            assertAuthzNotIncreased(m, baseline);
-            assertSelects(m, "recruitment_cancellation_policies", 1, 1);
-        }
+        assertPolicyQueries(baseline, get("/api/v1/cancellation-policies/{id}", policyId), false);
+        assertPolicyQueries(baseline, policyPatchRequest(), true);
+        assertPolicyQueries(baseline, post("/api/v1/cancellation-policies/{id}/archive", policyId), true);
+    }
+
+    private void assertPolicyQueries(long baseline, MockHttpServletRequestBuilder request, boolean write)
+            throws Exception {
+        String policyTable = "recruitment_cancellation_policies";
+        Measured m = measure(adminId, request);
+        m.print("policy");
+        assertThat(m.status).isBetween(200, 204);
+        assertAuthzNotIncreased(m, baseline);
+        long usageChecks = m.afterAuthz().stream().filter(sql -> isSelectFrom(sql, policyTable))
+                .filter(sql -> sql.contains("recruitment_cancellation_records")).count();
+        assertThat(usageChecks).isEqualTo(1);
+        assertSelects(m, policyTable, 1, write ? 1 : 2);
+        assertThat(m.count(m.beforeAuthz(), policyTable, true)).isZero();
+        assertThat(m.count(m.afterAuthz(), policyTable, true)).isEqualTo(write ? 1 : 0);
     }
 
     @Test

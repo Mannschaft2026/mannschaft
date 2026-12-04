@@ -8,27 +8,20 @@ import com.mannschaft.app.recruitment.RecruitmentVisibility;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateCreateRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateUpdateRequest;
-import com.mannschaft.app.recruitment.entity.RecruitmentCancellationPolicyEntity;
-import com.mannschaft.app.recruitment.entity.RecruitmentCancellationPolicyTierEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentTemplateEntity;
-import com.mannschaft.app.recruitment.repository.RecruitmentCancellationPolicyRepository;
-import com.mannschaft.app.recruitment.repository.RecruitmentCancellationPolicyTierRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 /**
  * F03.11 募集型予約 Phase 3: テンプレートサービス。
  *
- * <p>テンプレートの CRUD と deepCopyPolicyIfNeeded を提供する。
- * ListingService は deepCopyPolicyIfNeeded を呼ぶが、循環依存を避けるため
- * このサービスは ListingService に依存しない。</p>
+ * <p>テンプレートの CRUD と参照ポリシーの整合性を管理する。</p>
  *
  * <p>設計書参照:</p>
  * <ul>
@@ -44,8 +37,7 @@ import java.util.List;
 public class RecruitmentTemplateService {
 
     private final RecruitmentTemplateRepository templateRepository;
-    private final RecruitmentCancellationPolicyRepository policyRepository;
-    private final RecruitmentCancellationPolicyTierRepository tierRepository;
+    private final RecruitmentCancellationPolicyService policyService;
     private final AccessControlService accessControlService;
 
     // ===========================================
@@ -101,7 +93,7 @@ public class RecruitmentTemplateService {
      * テンプレート作成。
      * 操作権限: 管理者以上。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentTemplateResponse create(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             RecruitmentTemplateCreateRequest request) {
@@ -119,6 +111,11 @@ public class RecruitmentTemplateService {
         // バリデーション: 決済有効化時は料金必須
         if (Boolean.TRUE.equals(request.getDefaultPaymentEnabled()) && request.getDefaultPrice() == null) {
             throw new BusinessException(RecruitmentErrorCode.PRICE_REQUIRED);
+        }
+
+        Long policyId = request.getDefaultCancellationPolicyId();
+        if (policyId != null) {
+            policyService.validateTemplatePolicyForUpdate(policyId, scopeType, scopeId);
         }
 
         RecruitmentTemplateEntity entity = RecruitmentTemplateEntity.builder()
@@ -141,7 +138,7 @@ public class RecruitmentTemplateService {
                 .defaultLocation(request.getDefaultLocation())
                 .defaultReservationLineId(request.getDefaultReservationLineId())
                 .defaultImageUrl(request.getDefaultImageUrl())
-                .defaultCancellationPolicyId(request.getDefaultCancellationPolicyId())
+                .defaultCancellationPolicyId(policyId)
                 .createdBy(userId)
                 .build();
 
@@ -157,9 +154,18 @@ public class RecruitmentTemplateService {
      * 本メソッドは認可の後にテンプレートを読み直し、アーカイブ済みなら {@code TEMPLATE_NOT_FOUND}(404)・DB 不変。
      * テンプレートのスコープ列は不変という前提。</p>
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentTemplateResponse update(Long templateId, RecruitmentTemplateUpdateRequest request) {
-        RecruitmentTemplateEntity template = findOrThrow(templateId);
+        RecruitmentTemplateEntity template = findForUpdateOrThrow(templateId);
+
+        Long policyId = request.getDefaultCancellationPolicyId();
+        boolean clearPolicy = Boolean.TRUE.equals(request.getClearDefaultCancellationPolicy());
+        if (policyId != null) {
+            if (clearPolicy) {
+                throw new BusinessException(RecruitmentErrorCode.INVALID_CANCELLATION_POLICY);
+            }
+            policyService.validateTemplatePolicyForUpdate(policyId, template.getScopeType(), template.getScopeId());
+        }
 
         // 更新後の値で再検証
         int effectiveCapacity = request.getDefaultCapacity() != null
@@ -198,9 +204,11 @@ public class RecruitmentTemplateService {
                 request.getDefaultVisibility(),
                 request.getDefaultLocation(),
                 request.getDefaultReservationLineId(),
-                request.getDefaultImageUrl(),
-                request.getDefaultCancellationPolicyId()
+                request.getDefaultImageUrl()
         );
+        if (policyId != null || clearPolicy) {
+            template.changeDefaultCancellationPolicy(policyId);
+        }
 
         RecruitmentTemplateEntity saved = templateRepository.save(template);
         log.info("F03.11 テンプレート更新: id={}", templateId);
@@ -215,73 +223,17 @@ public class RecruitmentTemplateService {
      */
     @Transactional
     public void archive(Long templateId) {
-        RecruitmentTemplateEntity template = findOrThrow(templateId);
+        RecruitmentTemplateEntity template = findForUpdateOrThrow(templateId);
 
         template.archive();
         templateRepository.save(template);
         log.info("F03.11 テンプレート論理削除: id={}", templateId);
     }
 
-    // ===========================================
-    // 内部ユーティリティ（ListingService から呼ばれる）
-    // ===========================================
-
-    /**
-     * テンプレートにキャンセルポリシーが設定されている場合、ポリシーと段階を DEEP COPY して返す。
-     * スナップショット方式: 元のポリシーは変更しない。
-     * キャンセルポリシーが未設定の場合は null を返す。
-     * ListingService.createFromTemplate() から呼ばれる内部メソッド。
-     */
-    @Transactional
-    public RecruitmentCancellationPolicyEntity deepCopyPolicyIfNeeded(
-            RecruitmentTemplateEntity template, Long userId) {
-        if (template.getDefaultCancellationPolicyId() == null) {
-            return null;
-        }
-
-        RecruitmentCancellationPolicyEntity original = policyRepository
-                .findById(template.getDefaultCancellationPolicyId())
-                .orElse(null);
-        if (original == null) {
-            log.warn("F03.11 テンプレートのキャンセルポリシーが見つかりません: policyId={}",
-                    template.getDefaultCancellationPolicyId());
-            return null;
-        }
-
-        // ポリシー本体を DEEP COPY（isTemplatePolicy=false のスナップショットとして作成）
-        RecruitmentCancellationPolicyEntity copied = RecruitmentCancellationPolicyEntity.builder()
-                .scopeType(original.getScopeType())
-                .scopeId(original.getScopeId())
-                .policyName(original.getPolicyName())
-                .freeUntilHoursBefore(original.getFreeUntilHoursBefore())
-                .isTemplatePolicy(false)
-                .createdBy(userId)
-                .build();
-        RecruitmentCancellationPolicyEntity savedPolicy = policyRepository.save(copied);
-
-        // 段階（Tier）を全件コピー
-        List<RecruitmentCancellationPolicyTierEntity> tiers =
-                tierRepository.findByPolicyIdOrderByTierOrderAsc(original.getId());
-        for (RecruitmentCancellationPolicyTierEntity tier : tiers) {
-            RecruitmentCancellationPolicyTierEntity copiedTier =
-                    RecruitmentCancellationPolicyTierEntity.builder()
-                            .policyId(savedPolicy.getId())
-                            .tierOrder(tier.getTierOrder())
-                            .appliesAtOrBeforeHours(tier.getAppliesAtOrBeforeHours())
-                            .feeType(tier.getFeeType())
-                            .feeValue(tier.getFeeValue())
-                            .build();
-            tierRepository.save(copiedTier);
-        }
-
-        log.info("F03.11 キャンセルポリシー DEEP COPY: original={}, copied={}",
-                original.getId(), savedPolicy.getId());
-        return savedPolicy;
+    private RecruitmentTemplateEntity findForUpdateOrThrow(Long templateId) {
+        return templateRepository.findActiveByIdForUpdate(templateId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
     }
-
-    // ===========================================
-    // 内部ヘルパー
-    // ===========================================
 
     private RecruitmentTemplateEntity findOrThrow(Long templateId) {
         return templateRepository.findActiveById(templateId)

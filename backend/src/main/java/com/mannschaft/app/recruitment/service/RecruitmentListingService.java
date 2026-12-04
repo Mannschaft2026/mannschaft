@@ -26,7 +26,6 @@ import com.mannschaft.app.recruitment.dto.UpdateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest.AudienceScopeRequest;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest.RecruitmentAudienceScopeType;
 import com.mannschaft.app.recruitment.entity.RecruitmentListingAudienceScopeEntity;
-import com.mannschaft.app.recruitment.entity.RecruitmentCancellationPolicyEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentDistributionTargetEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentParticipantEntity;
@@ -56,12 +55,15 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -99,7 +101,7 @@ public class RecruitmentListingService {
     private final FollowRepository followRepository;
     private final AccessControlService accessControlService;
     private final RecruitmentMapper mapper;
-    private final RecruitmentTemplateService templateService;
+    private final RecruitmentCancellationPolicyService policyService;
     private final RecruitmentTemplateRepository templateRepository;
     // #2497: 募集枠の論理削除に伴う「未解決の異議」自動取下げ（同一 recruitment ドメイン内の委譲）
     private final RecruitmentNoShowService noShowService;
@@ -239,10 +241,16 @@ public class RecruitmentListingService {
     // 書込系 (§5.1, §5.7, §9.1)
     // ===========================================
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse create(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateRecruitmentListingRequest request) {
+        return createListing(scopeType, scopeId, userId, request, null);
+    }
+
+    private RecruitmentListingResponse createListing(
+            RecruitmentScopeType scopeType, Long scopeId, Long userId,
+            CreateRecruitmentListingRequest request, Long sourceTemplateId) {
         validatePersonalCreate(scopeType, userId, request);
         checkListingManagementAccess(scopeType, scopeId, userId, null);
 
@@ -294,7 +302,13 @@ public class RecruitmentListingService {
                 scopeType, scopeId, isFriendOnly,
                 request.getFriendTargets(), request.getDistributionTargets());
 
+        Long policyId = request.getCancellationPolicyId();
+        if (policyId != null && sourceTemplateId == null) {
+            policyService.validateListingPolicyAssignment(policyId, null, scopeType, scopeId);
+        }
+
         RecruitmentListingEntity entity = RecruitmentListingEntity.builder()
+                .templateId(sourceTemplateId)
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .categoryId(request.getCategoryId())
@@ -320,7 +334,7 @@ public class RecruitmentListingService {
                 .cityCode(representative.cityCode())
                 .reservationLineId(request.getReservationLineId())
                 .imageUrl(request.getImageUrl())
-                .cancellationPolicyId(request.getCancellationPolicyId())
+                .cancellationPolicyId(policyId)
                 .createdBy(userId)
                 .build();
 
@@ -345,23 +359,16 @@ public class RecruitmentListingService {
      * §5.1.2 テンプレートから募集枠を作成する。
      * テンプレートの default_* フィールドをベースに、リクエストの値で上書きする。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse createFromTemplate(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateFromTemplateRequest request) {
         Long templateId = request.getTemplateId();
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
 
-        RecruitmentTemplateEntity template = templateRepository.findActiveById(templateId)
+        // スコープ外のテンプレートも未登録と同じ 404 にする（CMP-260923-0954 W5 C3）。
+        RecruitmentTemplateEntity template = templateRepository.findActiveByScopeForUpdate(templateId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
-
-        // テンプレートのスコープと一致することを確認。
-        // 他スコープの実在テンプレートは、不在（TEMPLATE_NOT_FOUND）と同じコード・メッセージで 404 にする。
-        // 別コードを返すと、ステータスが揃っていても templateId の列挙で他スコープのテンプレートの実在が
-        // 判別できる（存在オラクル。CMP-260923-0954 W5 C3）。
-        if (template.getScopeType() != scopeType || !template.getScopeId().equals(scopeId)) {
-            throw new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
-        }
         String location = template.getDefaultLocation();
         if (location == null || location.isBlank()) {
             throw new BusinessException(CommonErrorCode.COMMON_001, List.of(
@@ -369,10 +376,8 @@ public class RecruitmentListingService {
                             "location", "location must not be blank")));
         }
 
-        // キャンセルポリシーが設定されていれば DEEP COPY
-        RecruitmentCancellationPolicyEntity copiedPolicy =
-                templateService.deepCopyPolicyIfNeeded(template, userId);
-        Long policyId = copiedPolicy != null ? copiedPolicy.getId() : null;
+        Long policyId = policyService.snapshotTemplatePolicy(
+                template.getDefaultCancellationPolicyId(), scopeType, scopeId, userId);
 
         // テンプレートのデフォルト値とリクエストの値をマージ
         LocalDateTime startAt = request.getStartAt();
@@ -423,13 +428,12 @@ public class RecruitmentListingService {
                 null    // payeeUserId
         );
 
-        RecruitmentListingResponse response = create(scopeType, scopeId, userId, createReq);
+        RecruitmentListingResponse response = createListing(scopeType, scopeId, userId, createReq, templateId);
 
-        // templateId をセット（create()後にエンティティを更新）
-        listingRepository.findByIdForUpdate(response.getId()).ifPresent(entity -> {
-            entity.assignTemplate(templateId);
-            listingRepository.save(entity);
-        });
+        // 通常作成画面と同じ配信先を、PUBLIC を選択したテンプレートだけに設定する。
+        if (template.getDefaultVisibility() == RecruitmentVisibility.PUBLIC) {
+            replaceDistributionTargets(response.getId(), List.of(RecruitmentDistributionTargetType.PUBLIC_FEED));
+        }
 
         log.info("F03.11 テンプレートから募集枠作成: templateId={}, listingId={}", templateId, response.getId());
         return response;
@@ -442,12 +446,12 @@ public class RecruitmentListingService {
      * FOR UPDATE で読み直し（論理削除済みなら {@code LISTING_NOT_FOUND}(404)・DB 不変）、状態の判定もここで行う。
      * 募集のスコープ列は不変という前提。</p>
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse update(Long listingId, Long userId, UpdateRecruitmentListingRequest request) {
         return updateInternal(listingId, userId, request, false);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse updatePersonalDraft(Long listingId, Long userId,
             UpdateRecruitmentListingRequest request) {
         // 個人札の本人判定は updateInternal の外（本メソッド）で行う。updateInternal は認可を持たない tx 本体のため。
@@ -500,6 +504,11 @@ public class RecruitmentListingService {
                 Boolean.TRUE.equals(effectivePaymentEnabled),
                 effectivePayeeKind, effectivePayeeUserId);
 
+        Long policyId = request.getCancellationPolicyId();
+        if (policyId != null) {
+            policyService.validateListingPolicyAssignment(policyId, entity.getCancellationPolicyId(),
+                    entity.getScopeType(), entity.getScopeId());
+        }
         try {
             entity.updateForEdit(
                     request.getTitle(),
@@ -517,7 +526,7 @@ public class RecruitmentListingService {
                     request.getLocation(),
                     request.getReservationLineId(),
                     request.getImageUrl(),
-                    request.getCancellationPolicyId(),
+                    policyId,
                     request.getPayeeKind(),
                     request.getPayeeUserId()
             );
@@ -941,10 +950,10 @@ public class RecruitmentListingService {
     // ===========================================
 
     /**
-     * 募集の配信対象を設定する (再設定は全削除→再INSERT)。
+     * 募集の配信対象を設定する。残す配信対象は同じ行を維持する。
      *
      * <p><b>tx 本体</b>。認可は {@link RecruitmentListingFacade#setDistributionTargets} が tx の外で済ませる。
-     * 認可の後に募集を読み直し（論理削除済みなら 404・DB 不変）、公開範囲の判定もここで行う。</p>
+     * 認可の後に募集を行ロック付きで読み直し（論理削除済みなら 404・DB 不変）、公開処理と直列化する。</p>
      *
      * @param listingId   募集ID
      * @param targetTypes 配信対象種別リスト
@@ -954,25 +963,35 @@ public class RecruitmentListingService {
     public List<com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse> setDistributionTargets(
             Long listingId,
             List<RecruitmentDistributionTargetType> targetTypes) {
-        RecruitmentListingEntity entity = findOrThrow(listingId);
+        RecruitmentListingEntity entity = listingRepository.findByIdForUpdate(listingId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
         RecruitmentOperationalScopeGuard.requireVisibilityConfigurable(entity);
+        return replaceDistributionTargets(listingId, targetTypes);
+    }
 
-        // 全削除→再INSERT
-        distributionTargetRepository.deleteByListingId(listingId);
-        List<RecruitmentDistributionTargetEntity> saved = targetTypes.stream()
-                .distinct()
-                .map(type -> distributionTargetRepository.save(
+    private List<com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse> replaceDistributionTargets(
+            Long listingId, List<RecruitmentDistributionTargetType> targetTypes) {
+        Set<RecruitmentDistributionTargetType> desired = new LinkedHashSet<>(targetTypes);
+        Map<RecruitmentDistributionTargetType, RecruitmentDistributionTargetEntity> retained =
+                new EnumMap<>(RecruitmentDistributionTargetType.class);
+        for (RecruitmentDistributionTargetEntity target : distributionTargetRepository.findByListingId(listingId)) {
+            if (desired.contains(target.getTargetType())) {
+                retained.put(target.getTargetType(), target);
+            } else {
+                distributionTargetRepository.delete(target);
+            }
+        }
+
+        log.info("F03.11 配信対象設定: listingId={}, types={}", listingId, desired);
+        return desired.stream()
+                .map(type -> retained.computeIfAbsent(type, key -> distributionTargetRepository.save(
                         RecruitmentDistributionTargetEntity.builder()
                                 .listingId(listingId)
-                                .targetType(type)
-                                .build()))
-                .collect(Collectors.toList());
-
-        log.info("F03.11 配信対象設定: listingId={}, types={}", listingId, targetTypes);
-        return saved.stream()
+                                .targetType(key)
+                                .build())))
                 .map(t -> new com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse(
                         t.getId(), t.getListingId(), t.getTargetType().name(), t.getCreatedAt()))
-                .collect(Collectors.toList());
+                .toList();
     }
 
     /**

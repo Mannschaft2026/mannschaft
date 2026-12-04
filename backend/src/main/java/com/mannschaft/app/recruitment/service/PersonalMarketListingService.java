@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -41,7 +42,7 @@ public class PersonalMarketListingService {
     private final RecruitmentParticipantRepository participantRepository;
     private final RecruitmentListingAudienceScopeRepository audienceScopeRepository;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse create(Long currentUserId, CreateRecruitmentListingRequest request) {
         return listingService.create(
                 RecruitmentScopeType.PERSONAL, currentUserId, currentUserId, request);
@@ -93,7 +94,7 @@ public class PersonalMarketListingService {
         return value == null ? null : value.toInstant(ZoneOffset.UTC);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse update(Long currentUserId, Long listingId,
             UpdateRecruitmentListingRequest request) {
         return listingService.updatePersonalDraft(listingId, currentUserId, request);

@@ -10,6 +10,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.experimental.SuperBuilder;
 import lombok.Getter;
@@ -23,7 +24,8 @@ import java.time.LocalDateTime;
  * 設計書 §3.7 recruitment_distribution_targets テーブル参照。
  */
 @Entity
-@Table(name = "recruitment_distribution_targets")
+@Table(name = "recruitment_distribution_targets", uniqueConstraints = @UniqueConstraint(
+        name = "uk_rdt_listing_type", columnNames = {"listing_id", "target_type"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder
@@ -33,11 +35,11 @@ public class RecruitmentDistributionTargetEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
+    @Column(name = "listing_id", nullable = false)
     private Long listingId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(name = "target_type", nullable = false, length = 20)
     private RecruitmentDistributionTargetType targetType;
 
     @Column(nullable = false)

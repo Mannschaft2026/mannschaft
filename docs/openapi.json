@@ -44137,7 +44137,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "チームの募集テンプレートから募集枠作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForTeam",
         "parameters": [
           {
@@ -74192,7 +74192,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "組織の募集テンプレートから募集枠作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForOrg",
         "parameters": [
           {
@@ -88961,7 +88961,8 @@
         "tags": [
           "F03.11 募集型予約 / キャンセルポリシー"
         ],
-        "summary": "ポリシー論理削除",
+        "summary": "未使用のポリシーをアーカイブ",
+        "description": "使用中のポリシーは 409 RECRUITMENT_320",
         "operationId": "archive_10",
         "parameters": [
           {
@@ -113737,7 +113738,8 @@
         "tags": [
           "F03.11 募集型予約 / キャンセルポリシー"
         ],
-        "summary": "ポリシー編集 (is_template_policy\u003dtrue のみ)",
+        "summary": "未使用のテンプレート用ポリシーを編集",
+        "description": "使用中のポリシーは 409 RECRUITMENT_320",
         "operationId": "update_70",
         "parameters": [
           {
@@ -191433,7 +191435,8 @@
           },
           "defaultCancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なテンプレート用ポリシーID。未設定は省略"
           },
           "defaultCapacity": {
             "type": "integer",
@@ -191766,7 +191769,8 @@
           },
           "cancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否"
           },
           "capacity": {
             "type": "integer",
@@ -197201,6 +197205,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "isInUse": {
+            "type": "boolean",
+            "description": "有効なテンプレート、保存済みの募集、または確定済み料金の段階から参照されている"
+          },
           "isTemplatePolicy": {
             "type": "boolean"
           },
@@ -197224,7 +197232,10 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "isInUse"
+        ]
       },
       "CancellationPolicyTierResponse": {
         "type": "object",
@@ -225314,6 +225325,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "clearDefaultCancellationPolicy": {
+            "type": "boolean",
+            "description": "true で既存参照を解除。defaultCancellationPolicyId と同時指定は不可"
+          },
           "defaultApplicationDeadlineHours": {
             "type": "integer",
             "format": "int32"
@@ -225324,7 +225339,8 @@
           },
           "defaultCancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なテンプレート用ポリシーID。省略と null は既存参照を保持"
           },
           "defaultCapacity": {
             "type": "integer",
@@ -225415,7 +225431,8 @@
           },
           "cancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否"
           },
           "capacity": {
             "type": "integer",

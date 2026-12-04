@@ -488,7 +488,9 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
         assertThat(m.status).isEqualTo(200);
         assertAuthzNotIncreased(m, baseline);
         Mockito.verify(accessControlService, never()).isMember(any(), any(), any());
-        assertSelects(m, "recruitment_templates", 1, 1);
+        assertSelects(m, "recruitment_templates", 1, 0);
+        assertThat(m.count(m.beforeAuthz(), "recruitment_templates", true)).isZero();
+        assertThat(m.count(m.afterAuthz(), "recruitment_templates", true)).isEqualTo(1);
     }
 
     @Test
