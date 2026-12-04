@@ -56,7 +56,7 @@
 | 陣 | 内容 | 状態 |
 |---|---|---|
 | A0 | 起票と索敵: 台帳起票、範囲の正本化（本 README と `inventory.md`、抽出スクリプト） | 本 PR で完了 |
-| A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #N） |
+| A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（99 件）と WebSocket 配信の停止 | 未着手 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
 | A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
