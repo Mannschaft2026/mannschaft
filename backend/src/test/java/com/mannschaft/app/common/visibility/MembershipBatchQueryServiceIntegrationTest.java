@@ -249,8 +249,8 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("SystemAdmin → forSystemAdmin() を返し SQL 1 回で完結")
-    void SystemAdmin_早期return_SQL1回() {
+    @DisplayName("SystemAdmin でも早期 return せず通常の SQL を発行し、所属が無ければ全判定 false（systemAdmin 値は true）")
+    void SystemAdmin_早期returnしない() {
         insertUserRole(userId, systemAdminRoleId, null, null);
         em.flush();
         em.clear();
@@ -263,14 +263,45 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
                 Set.of(new ScopeKey("TEAM", teamId1)));
 
         assertThat(stats.getPrepareStatementCount())
-                .as("SystemAdmin は existsSystemAdminByUserId のみで完結すべし")
-                .isEqualTo(1L);
+                .as("SystemAdmin でも existsSystemAdminByUserId のみでは完結せず、通常の所属解決 SQL も発行する")
+                .isGreaterThan(1L);
 
         assertThat(snapshot.isSystemAdmin()).isTrue();
-        // SystemAdmin は 全スコープに対して true を返す
-        assertThat(snapshot.isMemberOf(new ScopeKey("TEAM", teamId1))).isTrue();
-        assertThat(snapshot.isMemberOfParentOrg(new ScopeKey("TEAM", teamId1))).isTrue();
-        assertThat(snapshot.hasRoleOrAbove(new ScopeKey("TEAM", teamId1), "ADMIN")).isTrue();
+        // 所属の無い SystemAdmin は全スコープに対して false（非所属と同じ）
+        assertThat(snapshot.isMemberOf(new ScopeKey("TEAM", teamId1))).isFalse();
+        assertThat(snapshot.isMemberOfParentOrg(new ScopeKey("TEAM", teamId1))).isFalse();
+        assertThat(snapshot.hasRoleOrAbove(new ScopeKey("TEAM", teamId1), "ADMIN")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Z-A PR4 AC5: 所属の無い SYSTEM_ADMIN も通常どおり SQL を発行し（7 本以下）、全判定が false")
+    void ZaPr4_所属の無いSystemAdminは通常判定_SQL7本以下() {
+        insertUserRole(userId, systemAdminRoleId, null, null);
+        em.flush();
+        em.clear();
+
+        Statistics stats = statisticsCleared();
+
+        UserScopeRoleSnapshot snapshot = service.snapshotForUser(
+                userId,
+                Set.of(new ScopeKey("TEAM", teamId1), new ScopeKey("ORGANIZATION", orgId1)),
+                Set.of(new ScopeKey("TEAM", teamId1)),
+                Set.of(new ScopeKey("ORGANIZATION", orgId1)));
+
+        assertThat(stats.getPrepareStatementCount())
+                .as("SYSTEM_ADMIN も一般利用者と同じ経路。SQL 本数の上限は最大 7 のまま")
+                .isGreaterThan(1L)
+                .isLessThanOrEqualTo(7L);
+
+        assertThat(snapshot.isSystemAdmin()).as("値は正しく計算し続ける").isTrue();
+        ScopeKey team1 = new ScopeKey("TEAM", teamId1);
+        ScopeKey org1 = new ScopeKey("ORGANIZATION", orgId1);
+        assertThat(snapshot.isMemberOf(team1)).isFalse();
+        assertThat(snapshot.hasRoleOrAbove(team1, "SUPPORTER")).isFalse();
+        assertThat(snapshot.isMemberOfParentOrg(team1)).isFalse();
+        assertThat(snapshot.hasParentOrgRoleOrAbove(team1, "SUPPORTER")).isFalse();
+        assertThat(snapshot.isDescendantMemberOf(org1)).isFalse();
+        assertThat(snapshot.hasDescendantRoleOrAbove(org1, "SUPPORTER")).isFalse();
     }
 
     @Test

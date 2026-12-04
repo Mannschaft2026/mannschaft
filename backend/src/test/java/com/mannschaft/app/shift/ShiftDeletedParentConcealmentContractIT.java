@@ -283,7 +283,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    void 生存親の許可主体と所属不足403と一覧403を維持する() throws Exception {
+    void 生存親の許可主体はSYSTEM_ADMIN単独を通さず所属不足403と一覧403を維持する() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long swapId = swap(slotId);
         for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {
@@ -322,7 +322,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    void runの生存親と空提案の許可主体と同scopeの既存拒否コードを維持する() throws Exception {
+    void runの生存親と空提案の許可主体はSYSTEM_ADMIN単独を通さず同scopeの既存拒否コードを維持する() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long scheduleId = inTx(() -> slots.findById(slotId).orElseThrow().getScheduleId());
         for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {
@@ -332,6 +332,17 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             callRun(role, "confirm", scheduleId, runId).andExpect(status().isOk());
             assertParentSelectCount("shift_schedules", 2);
             callRun(role, "revoke", scheduleId, runId).andExpect(status().isNoContent());
+        }
+        // SYSTEM_ADMIN 単独（所属なし）の確定・破棄は共通ゲートが越境者と同一の404（SHIFT_024）で拒否する（戦役 Z-A PR3）。
+        // detail は run 専用の直書き短絡（requireRunAdminConcealed）が残るため従来どおり 200 で通る。これは残存する素通しを
+        // そのまま固定している期待値であり、Z-C で 404 に反転予定（台帳で追跡）。反転時はこの期待値を isNotFound() へ変える。
+        Long systemAdminRunId = run(scheduleId);
+        callRun("SYSTEM_ADMIN", "detail", scheduleId, systemAdminRunId).andExpect(status().isOk());
+        for (String operation : List.of("confirm", "revoke")) {
+            Map<String, String> before = snapshot();
+            callRun("SYSTEM_ADMIN", operation, scheduleId, systemAdminRunId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
+            assertThat(snapshot()).isEqualTo(before);
         }
         Long runId = run(scheduleId);
         // CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN は run の確定・破棄・詳細・目視確認とも部外者と同じ 404。
