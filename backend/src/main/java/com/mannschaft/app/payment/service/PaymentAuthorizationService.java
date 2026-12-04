@@ -123,7 +123,7 @@ public class PaymentAuthorizationService {
     }
 
     /**
-     * 払い手が受益者の承認済み保護者（GUARDIAN）かを判定する。
+     * ユーザーが受益者の承認済み保護者（GUARDIAN）かを判定する。
      *
      * <p>権原は 2 系統のいずれかで成立する（OR）:</p>
      * <ul>
@@ -134,13 +134,26 @@ public class PaymentAuthorizationService {
      * <p>ドメイン境界遵守のため auth/family の Entity/Repository を直接参照せず、各 Service の
      * 公開 boolean メソッドのみを呼ぶ。判定はキャッシュせず毎回実行時評価する
      * （保護者リンク取消で即時に権原消失するため・03_security §2「権原の失効」）。</p>
+     *
+     * <p>継続課金の操作認可（{@code MembershipSubscriptionService} の解約・スキップ・再開）からも呼ばれる
+     * （CMP-261203-2305）。{@link #authorizePayment} は {@code payer == beneficiary} を SELF として常に許可するため、
+     * 「受益者本人」を保護者と誤認させないよう、保護者リンクだけを評価する本メソッドを公開している。
+     * 同一人物（{@code userId == beneficiaryUserId}）は保護者ではないので {@code false} を返す。</p>
+     *
+     * <p>名前は private だった頃の {@code isGuardian} のまま公開している。本クラスはクラス単位の
+     * {@code @Transactional(readOnly)} なので全メソッドが D-3T 番人の入口になり、改名すると同じ既存負債
+     * （auth / family の Repository への到達）が凍結ストア上で「新規違反」として現れるため（ストアは増やさない）。</p>
+     *
+     * @param guardianUserId    保護者かを判定するユーザー
+     * @param beneficiaryUserId 受益者（子）
+     * @return 承認済み保護者、または見守り PARENT が ACTIVE なら {@code true}
      */
-    private boolean isGuardian(Long payerUserId, Long beneficiaryUserId) {
-        if (payerUserId == null || beneficiaryUserId == null) {
+    public boolean isGuardian(Long guardianUserId, Long beneficiaryUserId) {
+        if (guardianUserId == null || beneficiaryUserId == null || guardianUserId.equals(beneficiaryUserId)) {
             return false;
         }
-        return parentalConsentService.isApprovedGuardian(payerUserId, beneficiaryUserId)
-                || careLinkService.isActiveParentWatcher(payerUserId, beneficiaryUserId);
+        return parentalConsentService.isApprovedGuardian(guardianUserId, beneficiaryUserId)
+                || careLinkService.isActiveParentWatcher(guardianUserId, beneficiaryUserId);
     }
 
     /**

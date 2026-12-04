@@ -44,7 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <ul>
  *   <li>会費領収書は払い手本人または受益者本人のみ取得でき、第三者は 403、記録不在は 404。</li>
  *   <li>継続課金の解約・スキップ・再開は払い手本人（または受益者の後見保護者）のみ実行でき、
- *       無権原の操作では <b>DB の状態が一切変わらない</b>。</li>
+ *       無権原の操作では <b>DB の状態が一切変わらない</b>。無権原は不在と同じ 404 {@code MEMBERSHIP_BILLING_015} で
+ *       秘匿する（CMP-261203-2306。払い手でない受益者本人も無権原・CMP-261203-2305）。</li>
  *   <li>権原のない受益者を指定した加入・チェックアウトは 403 で拒否し、
  *       <b>member_payments / membership_subscriptions への起票も外部課金も発生しない</b>
  *       （権原検証が副作用より前に位置することの実測）。</li>
@@ -73,8 +74,6 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
     private static final String PAYER_NOT_AUTHORIZED = "MEMBERSHIP_BILLING_001";
     /** 継続課金が見つからない（404・存在秘匿）。 */
     private static final String SUBSCRIPTION_NOT_FOUND = "MEMBERSHIP_BILLING_015";
-    /** 継続課金の操作者がサブスク所有者でない（403）。 */
-    private static final String SUBSCRIPTION_NOT_AUTHORIZED = "MEMBERSHIP_BILLING_018";
     /** 受領 Connect 口座が未登録（409）。認可を通過した証跡として用いる。 */
     private static final String ONBOARDING_NOT_READY = "PAYMENT_C030";
     /** 会費支払い記録が見つからない（404・存在秘匿）。 */
@@ -181,42 +180,42 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
     class MembershipSubscriptionOperations {
 
         @Test
-        @DisplayName("第三者は他人の継続課金を期末解約できない（解約予約フラグは立たない）")
+        @DisplayName("第三者は他人の継続課金を期末解約できない — 不在と同じ 404 015 で秘匿（解約予約フラグは立たない）")
         void 第三者は継続課金を解約できない() throws Exception {
             UUID subscriptionId = insertPendingSubscription();
 
             setAuthentication(outsiderId);
             mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value(SUBSCRIPTION_NOT_AUTHORIZED));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value(SUBSCRIPTION_NOT_FOUND));
 
             // DB 実値: 期末解約予約は立っていない。
             assertThat(findSubscription(subscriptionId).getCancelAtPeriodEnd()).isFalse();
         }
 
         @Test
-        @DisplayName("第三者は他人の継続課金をスキップできない（スキップ期日は書き込まれない）")
+        @DisplayName("第三者は他人の継続課金をスキップできない — 不在と同じ 404 015 で秘匿（スキップ期日は書き込まれない）")
         void 第三者は継続課金をスキップできない() throws Exception {
             UUID subscriptionId = insertPendingSubscription();
 
             setAuthentication(outsiderId);
             mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", subscriptionId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value(SUBSCRIPTION_NOT_AUTHORIZED));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value(SUBSCRIPTION_NOT_FOUND));
 
             // DB 実値: skip_until は未設定のまま。
             assertThat(findSubscription(subscriptionId).getSkipUntil()).isNull();
         }
 
         @Test
-        @DisplayName("第三者は他人の継続課金を再開できない（状態は変わらない）")
+        @DisplayName("第三者は他人の継続課金を再開できない — 不在と同じ 404 015 で秘匿（状態は変わらない）")
         void 第三者は継続課金を再開できない() throws Exception {
             UUID subscriptionId = insertPendingSubscription();
 
             setAuthentication(outsiderId);
             mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value(SUBSCRIPTION_NOT_AUTHORIZED));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value(SUBSCRIPTION_NOT_FOUND));
 
             assertThat(findSubscription(subscriptionId).getStatus())
                     .isEqualTo(MembershipSubscriptionStatus.PENDING);
@@ -228,7 +227,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         void 払い手本人は認可を通過する() throws Exception {
             UUID subscriptionId = insertPendingSubscription();
 
-            // 認可（403）ではなく状態制約（409）で止まる＝門番が正当な払い手を通していることの裏取り。
+            // 認可拒否（404 秘匿）ではなく状態制約（409）で止まる＝門番が正当な払い手を通していることの裏取り。
             setAuthentication(payerId);
             mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
                     .andExpect(status().isConflict())
@@ -452,7 +451,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
      * 払い手 payer・受益者 beneficiary の継続課金を PENDING で 1 件作る。
      *
      * <p>PENDING かつ {@code stripe_subscription_id} 未連結のため、認可を通過した操作は
-     * 状態制約（409）で止まり Stripe を呼ばない。認可拒否（403）と明確に区別できる。</p>
+     * 状態制約（409）で止まり Stripe を呼ばない。認可拒否（404 015 で秘匿）と明確に区別できる。</p>
      */
     private UUID insertPendingSubscription() {
         MembershipSubscriptionEntity subscription = MembershipSubscriptionEntity.builder()

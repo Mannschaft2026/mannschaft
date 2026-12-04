@@ -97,10 +97,9 @@ public class MembershipSubscriptionController {
      * 継続課金を期末解約予約する（{@code cancel_at_period_end=true}・設計書 02 §4.1）。
      *
      * <p><b>認可の所在</b>: {@code MembershipSubscriptionService.cancel}
-     * （{@code payment/service/MembershipSubscriptionService.java:433}）が
-     * {@code isOwnerOrGuardian}（同 {@code :693}）で「払い手本人 または 受益者の後見保護者」を検証し、
-     * 無権原は {@code SUBSCRIPTION_NOT_AUTHORIZED}（403）、不存在は {@code SUBSCRIPTION_NOT_FOUND}（404）。
-     * 検証は Stripe への解約予約・DB 更新（同 {@code :450} 以降）より<b>前</b>に位置する。</p>
+     * が {@code isOwnerOrGuardian} で「払い手本人 または 受益者の後見保護者」を検証する（払い手でない受益者本人は不可・
+     * CMP-261203-2305）。無権原と不存在はどちらも {@code SUBSCRIPTION_NOT_FOUND}（404）で、status・code・message が
+     * 完全一致する（存在オラクルを作らない）。検証は Stripe への解約予約・DB 更新より<b>前</b>に位置する。</p>
      *
      * <p>応答に期末日（{@code currentPeriodEnd}）を含め UI に「○月○日まで利用可」を明示する。</p>
      *
@@ -122,10 +121,9 @@ public class MembershipSubscriptionController {
      * 継続課金を今月スキップする（{@code pause_collection・behavior=void}・設計書 02 §4.3）。
      *
      * <p><b>認可の所在</b>: {@code MembershipSubscriptionService.skip}
-     * （{@code payment/service/MembershipSubscriptionService.java:497}）が
-     * {@code isOwnerOrGuardian}（同 {@code :693}）で払い手本人／後見保護者を検証し、
-     * 無権原は 403・不存在は 404。検証は Stripe の集金停止・DB 更新（同 {@code :531} 以降）より
-     * <b>前</b>に位置する。</p>
+     * が {@code isOwnerOrGuardian} で払い手本人／受益者の後見保護者を検証し（払い手でない受益者本人は不可）、
+     * 無権原・不存在はどちらも不在と完全一致の 404（{@code SUBSCRIPTION_NOT_FOUND}）。検証は Stripe の集金停止・
+     * DB 更新より<b>前</b>に位置する。</p>
      *
      * <p>スキップ月は invoice が void になり {@code valid_until} は延びない（ペイウォール無改修で整合）。</p>
      *
@@ -145,10 +143,9 @@ public class MembershipSubscriptionController {
      * 継続課金のスキップを解除して再開する（設計書 02 §4.3）。
      *
      * <p><b>認可の所在</b>: {@code MembershipSubscriptionService.resume}
-     * （{@code payment/service/MembershipSubscriptionService.java:565}）が
-     * {@code isOwnerOrGuardian}（同 {@code :693}）で払い手本人／後見保護者を検証し、
-     * 無権原は 403・不存在は 404。検証は Stripe の集金再開・DB 更新（同 {@code :583} 以降）より
-     * <b>前</b>に位置する。</p>
+     * （入口は {@code PaymentItemAccessFacade.resume} の {@code findOwnedOrThrow}）が {@code isOwnerOrGuardian} で
+     * 払い手本人／受益者の後見保護者を検証し（払い手でない受益者本人は不可）、無権原・不存在はどちらも不在と完全一致の
+     * 404（{@code SUBSCRIPTION_NOT_FOUND}）。検証は Stripe の集金再開・DB 更新より<b>前</b>に位置する。</p>
      *
      * <p>スキップ未適用の場合は 409（MEMBERSHIP_BILLING_022）。</p>
      *

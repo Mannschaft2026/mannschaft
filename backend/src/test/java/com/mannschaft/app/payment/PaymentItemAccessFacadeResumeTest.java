@@ -36,7 +36,7 @@ import static org.mockito.Mockito.when;
 /**
  * CMP-261203-1520 AC9: スキップ解除（resume）のゲート順序の単体テスト（純 Mockito）。
  *
- * <p>順序は 契約の存在（404）→ 所有権（403）→ 項目の存在＋受益者適格（404 PAYMENT_001・不在と同一）→
+ * <p>順序は 契約の存在・所有権（404 SUBSCRIPTION_NOT_FOUND。不在と無権原は同一・CMP-261203-2306）→ 項目の存在＋受益者適格（404 PAYMENT_001・不在と同一）→
  * ACTIVE 以外（409 NOT_ACTIVE）→ 期末解約の予約中（409 ENDING_AT_PERIOD_END）。後段の検査が前段の拒否を
  * 追い越さないこと（とくに非適格が状態の 409 より先に 404 で返ること）を固定する。</p>
  */
@@ -109,14 +109,14 @@ class PaymentItemAccessFacadeResumeTest {
     }
 
     @Test
-    @DisplayName("所有者でなければ 403 SUBSCRIPTION_NOT_AUTHORIZED（受益者適格の判定より前・所属の有無を探れない）")
-    void 所有者でなければ403() {
+    @DisplayName("所有者でなければ不在と同じ 404 SUBSCRIPTION_NOT_FOUND（受益者適格の判定より前・所属の有無も契約の実在も探れない）")
+    void 所有者でなければ不在と同じ404() {
         when(membershipSubscriptionService.findOwnedOrThrow(SUB_ID, PAYER))
-                .thenThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
+                .thenThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         assertThatThrownBy(() -> facade.resume(SUB_ID, PAYER))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
-                        assertThat(e.getErrorCode()).isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
+                        assertThat(e.getErrorCode()).isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         verifyNoInteractions(eligibilityGate, paymentItemService);
         verify(membershipSubscriptionService, never()).resume(Mockito.any(), Mockito.any());
