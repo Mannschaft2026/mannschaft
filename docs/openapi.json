@@ -217026,6 +217026,13 @@
           "sealVariant": {
             "type": "string"
           },
+          "skipReason": {
+            "type": "string"
+          },
+          "skippedBy": {
+            "type": "integer",
+            "format": "int64"
+          },
           "sortOrder": {
             "type": "integer",
             "format": "int32"
