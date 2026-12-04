@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -80,10 +81,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DisplayName("CMP-261203-2043 会費契約の期末解約の意図先行とずれの収束・警報（実 MySQL）")
 class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
 
-    /** Stripe が返す期末（2027-01-31T00:00:00Z 相当の unix 秒）。 */
+    /** Stripe が返す期末（2027-02-01T00:00:00Z 相当の unix 秒）。 */
     private static final long PERIOD_END_EPOCH = 1_801_440_000L;
+    /** Stripe が返す期首（2027-01-01T00:00:00Z 相当の unix 秒）。 */
     private static final long PERIOD_START_EPOCH = 1_798_761_600L;
-    private static final LocalDate PERIOD_END = LocalDate.of(2027, 1, 31);
+    /**
+     * 期末 epoch を実装と同じ規約（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}＝Asia/Tokyo）で日付化した期待値。
+     * 実行環境の既定タイムゾーンに依存させないため、日付を直書きせず同じ変換で求める。
+     */
+    private static final LocalDate PERIOD_END = Instant.ofEpochSecond(PERIOD_END_EPOCH)
+            .atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDate();
     private static final String FAIL_TRIGGER = "trg_cmp2043_fail_cancel_flag";
     private static final String DRIFT_METRIC = "membership.subscription.stripe_drift";
     private static final String NOT_FOUND = "MEMBERSHIP_BILLING_015";
