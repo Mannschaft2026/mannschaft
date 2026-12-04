@@ -152871,6 +152871,38 @@
         }
       }
     },
+    "/api/v1/blog/posts/{id}/edit-source": {
+      "get": {
+        "tags": [
+          "ブログ"
+        ],
+        "summary": "記事の編集用ソース取得",
+        "operationId": "getEditSource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPostResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/blog/feed": {
       "get": {
         "tags": [

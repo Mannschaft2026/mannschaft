@@ -67,6 +67,9 @@ class BlogPostControllerTest {
     @Mock
     private BlogPostScopeSlugResolver scopeSlugResolver;
 
+    @Mock
+    private com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
+
     @InjectMocks
     private BlogPostController controller;
 
@@ -101,6 +104,22 @@ class BlogPostControllerTest {
                 .audit(new BlogPostResponse.BlogPostAuditDto(null, 1, null, null))
                 .tags(List.of())
                 .build();
+    }
+
+    // ========================================
+    // getEditSource（CMP-261202-1046）
+    // ========================================
+
+    @Test
+    @DisplayName("edit-source: 認証ユーザーIDで編集用サービスへ委譲し、応答を返す")
+    void getEditSource_委譲() {
+        BlogPostResponse res = mockResponse();
+        org.mockito.Mockito.when(editSourceService.getEditablePostById(POST_ID, USER_ID)).thenReturn(res);
+
+        var result = controller.getEditSource(POST_ID);
+
+        org.assertj.core.api.Assertions.assertThat(result.getStatusCode().value()).isEqualTo(200);
+        org.assertj.core.api.Assertions.assertThat(result.getBody().getData()).isSameAs(res);
     }
 
     // ========================================

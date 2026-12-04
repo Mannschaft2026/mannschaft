@@ -61,7 +61,7 @@ export function useBlogEditVersion(deps: Deps) {
     conflict.value = true
   }
 
-  /** 読込（getMyPost）の応答の audit.version を保持値にする（無い応答では保持値を変えない）。 */
+  /** 読込（getEditablePost）の応答の audit.version を保持値にする（無い応答では保持値を変えない）。 */
   function adopt(res: WithAuditVersion) {
     const next = readAuditVersion(res)
     if (next !== undefined) version.value = next

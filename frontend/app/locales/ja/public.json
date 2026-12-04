@@ -23,7 +23,8 @@
         "toggleAriaLabel": "投稿の公開・非公開を切り替える",
         "enableConfirm": "この投稿を公開します。よろしいですか？",
         "disableConfirm": "この投稿を非公開にします。よろしいですか？",
-        "saveFailed": "切替に失敗しました。再度お試しください"
+        "saveFailed": "切替に失敗しました。再度お試しください",
+        "authorOnlyNotice": "公開表示は投稿者本人のみ変更できます"
       }
     },
     "layout": {
