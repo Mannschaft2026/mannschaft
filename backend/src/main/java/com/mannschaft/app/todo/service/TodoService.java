@@ -255,6 +255,8 @@ public class TodoService {
     @Transactional
     public ApiResponse<TodoResponse> updateTodo(Long todoId, UpdateTodoRequest request) {
         TodoEntity todo = findTodoOrThrow(todoId);
+        // CMP-261202-1548 後続: 取り消し済みのシフト ToDo は内容も更新させない（システムが取り消した記録）
+        assertNotCancelledShiftTodo(todo);
         // F02.7: ロック中 TODO の編集（タイトル・説明・期限・優先度）は 423 Locked
         assertNotMilestoneLocked(todo);
 
@@ -432,6 +434,9 @@ public class TodoService {
         if (!isAssignee) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
+
+        // CMP-261202-1548 後続: 取り消し済みのシフト ToDo は内容も更新させない（システムが取り消した記録）
+        assertNotCancelledShiftTodo(todo);
 
         // dueDate の部分更新
         if (request.getDueDate() != null) {

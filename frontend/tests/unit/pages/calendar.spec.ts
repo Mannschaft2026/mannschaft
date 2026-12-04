@@ -30,7 +30,23 @@ const scheduleApiMock = {
   deleteSchedule: vi.fn(),
   deletePersonalSchedule: vi.fn(),
   getMyCalendarLayers: vi.fn(),
+  updateMyCalendarLayer: vi.fn(),
 }
+/**
+ * CMP-260901-1247: チップの表示切替は hidden を PATCH で保存する。応答は「直近のレイヤー一覧の
+ * 該当行に、送った hidden を反映した1件」（実 BE の §4.4 応答と同じ形）を返す。
+ */
+function echoLayerPatch() {
+  scheduleApiMock.updateMyCalendarLayer.mockImplementation(
+    async (scopeType: string, scopeId: number, body: { hidden?: boolean }) => {
+      const latest = await scheduleApiMock.getMyCalendarLayers.mock.results.at(-1)?.value as
+        { data: Array<{ scopeType: string, scopeId: number }> }
+      const row = latest.data.find(l => l.scopeType === scopeType && l.scopeId === scopeId)
+      return { data: { ...row, hidden: body.hidden } }
+    },
+  )
+}
+echoLayerPatch()
 const ganttApiMock = {
   getMyCalendarTodos: vi.fn(),
   getPersonalGanttTodos: vi.fn(),
