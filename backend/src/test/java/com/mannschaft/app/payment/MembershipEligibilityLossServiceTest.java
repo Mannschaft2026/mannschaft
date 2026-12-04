@@ -45,6 +45,8 @@ class MembershipEligibilityLossServiceTest {
 
     @Mock private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Mock private MembershipEligibilityLossRunner runner;
+    /** CMP-261203-2043: 利用者解約の意図の日次整合（既定のモックは何もしない＝意図なし）。 */
+    @Mock private com.mannschaft.app.payment.service.MembershipUserCancelRunner userCancelRunner;
     @Mock private WithdrawalStateQueryService withdrawalStateQueryService;
     @Mock private com.mannschaft.app.payment.repository.MembershipEligibilityReconcileCursorRepository cursorRepository;
 
@@ -80,7 +82,7 @@ class MembershipEligibilityLossServiceTest {
     void setUp() {
         clock = new MutableClock();
         service = new MembershipEligibilityLossService(membershipSubscriptionRepository, runner,
-                withdrawalStateQueryService, cursorRepository, clock);
+                userCancelRunner, withdrawalStateQueryService, cursorRepository, clock);
         when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
     }
 
@@ -321,5 +323,24 @@ class MembershipEligibilityLossServiceTest {
         assertThat(lastSavedFor(captureSaves(), RESERVED)).isEqualTo(reserved.get(2));
         verify(membershipSubscriptionRepository, never()).findUnreservedReconcileCandidateIdsAfter(
                 any(UUID.class), anyCollection(), any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    @DisplayName("CMP-261203-2043: 予約中の走査は各契約で利用者解約の意図の整合を適格喪失の再判定より先に呼び、失敗しても再判定は続ける")
+    void 利用者解約の意図の整合を先に呼ぶ() {
+        List<UUID> reserved = sortedIds(2);
+        stubReserved(reserved);
+        stubUnreserved(List.of());
+        when(runner.process(any(UUID.class), any(), eq(true))).thenReturn(Outcome.NOT_APPLICABLE);
+        when(userCancelRunner.reconcileIntent(eq(reserved.get(0)), any()))
+                .thenThrow(new IllegalStateException("Stripe 障害"));
+
+        service.reconcileAll();
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(userCancelRunner, runner);
+        for (UUID id : reserved) {
+            inOrder.verify(userCancelRunner).reconcileIntent(eq(id), any());
+            inOrder.verify(runner).process(eq(id), any(), eq(true));
+        }
     }
 }

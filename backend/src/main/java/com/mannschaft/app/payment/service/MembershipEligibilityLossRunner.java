@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  *
  * <p><b>本クラスに {@code @Transactional} は付けない。</b>適格判定（他ドメインの Repository に届く）と Stripe 呼び出しを
  * トランザクションの外に置き、DB 区間だけを {@link MembershipEligibilityLossTxService}（別 Bean・{@code REQUIRES_NEW}）に
- * 任せる。手順は Stripe 先・DB 後（{@code MembershipSubscriptionService#cancel} と同じ）:</p>
+ * 任せる。手順は意図の永続化 → Stripe → DB 確定（利用者の解約 {@code MembershipUserCancelService#cancel}・CMP-261203-2043 も同型）:</p>
  * <pre>
  *   snapshot（読み取り）→ 適格判定（tx 外）→ 意図の永続化（prepareIntent）→ Stripe cancel_at_period_end=true
  *   （冪等キーは試行ごとに新しい）→ apply（行ロック・意図の世代照合・再検証・反映・意図の消去）

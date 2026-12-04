@@ -54,6 +54,8 @@ public class MembershipEligibilityLossService {
 
     private final MembershipSubscriptionRepository membershipSubscriptionRepository;
     private final MembershipEligibilityLossRunner runner;
+    /** CMP-261203-2043: 利用者解約の意図（user_cancel_intent_id）の日次整合。 */
+    private final MembershipUserCancelRunner userCancelRunner;
     private final WithdrawalStateQueryService withdrawalStateQueryService;
     private final MembershipEligibilityReconcileCursorRepository cursorRepository;
     @Qualifier("wallClock")
@@ -174,6 +176,14 @@ public class MembershipEligibilityLossService {
     /** 契約 1 件を評価して集計する。 */
     private void evaluate(UUID id, EvaluationContext context, Sweep sweep) {
         sweep.evaluated++;
+        // CMP-261203-2043: 利用者解約の意図が残る契約は、適格喪失の再判定より先に Stripe の実状態で収束させる
+        // （Stripe=予約中なら USER で確定・予約なしのまま期限を過ぎた意図は消す）。意図が無ければ何もしない。
+        try {
+            userCancelRunner.reconcileIntent(id, context);
+        } catch (Exception e) {
+            log.error("利用者解約の意図の日次整合に失敗しました（次回に拾い直します） subscriptionId={}", id, e);
+            sweep.failed++;
+        }
         Outcome outcome = runner.process(id, context, true);
         if (outcome == Outcome.SCHEDULED) {
             sweep.scheduled.add(id);

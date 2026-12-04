@@ -11,6 +11,7 @@ import com.mannschaft.app.payment.dto.MembershipSubscriptionResponse;
 import com.mannschaft.app.payment.dto.SubscribeRequest;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
+import com.mannschaft.app.payment.service.MembershipUserCancelService;
 import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -52,6 +53,8 @@ import java.util.UUID;
 public class MembershipSubscriptionController {
 
     private final MembershipSubscriptionService membershipSubscriptionService;
+    /** CMP-261203-2043: 期末解約（意図先行の 3 段）のオーケストレータ。 */
+    private final MembershipUserCancelService membershipUserCancelService;
     private final PaymentItemAccessFacade paymentItemAccessFacade;
 
     /**
@@ -96,10 +99,14 @@ public class MembershipSubscriptionController {
     /**
      * 継続課金を期末解約予約する（{@code cancel_at_period_end=true}・設計書 02 §4.1）。
      *
-     * <p><b>認可の所在</b>: {@code MembershipSubscriptionService.cancel}
-     * が {@code isOwnerOrGuardian} で「払い手本人 または 受益者の後見保護者」を検証する（払い手でない受益者本人は不可・
-     * CMP-261203-2305）。無権原と不存在はどちらも {@code SUBSCRIPTION_NOT_FOUND}（404）で、status・code・message が
-     * 完全一致する（存在オラクルを作らない）。検証は Stripe への解約予約・DB 更新より<b>前</b>に位置する。</p>
+     * <p><b>認可の所在</b>: {@code MembershipUserCancelService.cancel}
+     * が {@code MembershipSubscriptionService.isPayerOrGuardian} で「払い手本人 または 受益者の後見保護者」を検証する
+     * （払い手でない受益者本人は不可・CMP-261203-2305）。無権原と不存在はどちらも {@code SUBSCRIPTION_NOT_FOUND}（404）で、
+     * status・code・message が完全一致する（存在オラクルを作らない）。検証は解約の意図の記録・Stripe への解約予約・
+     * DB 更新より<b>前</b>に位置する。</p>
+     *
+     * <p>CMP-261203-2043: 意図を先に記録（tx1）→ Stripe（冪等キー {@code sub-cancel-{意図}}）→ 確定（tx2）の順。
+     * tx2 が失敗したら 5xx を返し、意図を残す（再試行・updated webhook・日次整合が収束させる）。</p>
      *
      * <p>応答に期末日（{@code currentPeriodEnd}）を含め UI に「○月○日まで利用可」を明示する。</p>
      *
@@ -113,8 +120,7 @@ public class MembershipSubscriptionController {
     @Operation(summary = "継続課金 期末解約（F08.9 P5）")
     public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> cancel(@PathVariable UUID id) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
-        MembershipSubscriptionEntity subscription = membershipSubscriptionService.cancel(id, actorUserId);
-        return ResponseEntity.ok(ApiResponse.of(MembershipSubscriptionResponse.from(subscription)));
+        return ResponseEntity.ok(ApiResponse.of(membershipUserCancelService.cancel(id, actorUserId)));
     }
 
     /**

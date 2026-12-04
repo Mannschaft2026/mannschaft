@@ -92,8 +92,10 @@ public class MembershipSubscriptionWebhookService {
     /**
      * PR6a AC-83: billing の停止窓の回収の入口となる種別。
      *
-     * <p>会費側（F08.9）はこの種別を処理しない。{@link #isSubscriptionEvent} に含めるのは、
-     * dispatcher の subscription 分岐を通さないと billing の受け口へ届かないためである。</p>
+     * <p>{@link #isSubscriptionEvent} に含めるのは、dispatcher の subscription 分岐を通さないと billing の受け口へ
+     * 届かないためである。billing が所有しないものは、会費側が {@code stripe_subscription_id} で所有するときだけ
+     * {@link #handleSubscriptionUpdatedIfMembership} が処理する（CMP-261203-2043。Stripe/DB の期末解約予約のずれの
+     * 収束・警報）。どちらも所有しなければ dispatcher が従来どおり保留記録する。</p>
      */
     static final String SUBSCRIPTION_UPDATED_EVENT = "customer.subscription.updated";
     /**
@@ -126,15 +128,18 @@ public class MembershipSubscriptionWebhookService {
     private final MemberPaymentRepository memberPaymentRepository;
     private final FeePolicyRepository feePolicyRepository;
     private final PaymentFeeCalculator paymentFeeCalculator;
+    /** CMP-261203-2043: customer.subscription.updated で Stripe/DB の期末解約予約のずれを収束・警報する。 */
+    private final MembershipUserCancelTxService userCancelTxService;
 
     /**
      * 本サービスが対象とするイベントか（{@link StripeWebhookService} の委譲判定で用いる）。
      */
     public static boolean isSubscriptionEvent(String type) {
         // PR6a AC-83: customer.subscription.updated を「subscription イベント」の委譲分岐に含める。
-        // 会費側（F08.9）はこの種別を処理しないが、この分岐に入らないと billing の受け口
-        // （停止窓の回収の入口）へ届かない。所有判定は billing 側が psp_subscription_ref で行い、
-        // 所有しなければ dispatcher が従来どおり保留記録へ落とす。
+        // この分岐に入らないと billing の受け口（停止窓の回収の入口）へ届かない。所有判定は billing 側が
+        // psp_subscription_ref で行い、所有しなければ会費側が stripe_subscription_id で所有するときだけ
+        // handleSubscriptionUpdatedIfMembership が処理し（CMP-261203-2043）、どちらも所有しなければ
+        // dispatcher が従来どおり保留記録へ落とす。
         return type != null
                 && (type.startsWith(INVOICE_EVENT_PREFIX)
                     || SUBSCRIPTION_DELETED_EVENT.equals(type)
@@ -155,9 +160,33 @@ public class MembershipSubscriptionWebhookService {
      * @param sigHeader {@code Stripe-Signature} ヘッダー
      */
     public void handleWebhook(String payload, String sigHeader) {
+        process(stripePaymentProvider.constructInvoiceEvent(payload, sigHeader));
+    }
+
+    /**
+     * {@code customer.subscription.updated} のうち、会費側（F08.9）が {@code stripe_subscription_id} で所有するものを
+     * 処理する（CMP-261203-2043）。所有しなければ何もせず {@code false} を返す（受信記録も作らない）。
+     *
+     * <p>{@link StripeWebhookService} は billing が所有しないと言った updated だけをここへ渡す。ここでも所有しなければ、
+     * 呼び出し側が従来どおり {@code RECEIVED} のまま保留記録する（billing の AC-83/AC-87 を保つ）。</p>
+     *
+     * @param payload   生リクエストボディ
+     * @param sigHeader {@code Stripe-Signature} ヘッダー
+     * @return 会費側が所有して処理した（または確定済みの重複として扱った）なら true
+     */
+    public boolean handleSubscriptionUpdatedIfMembership(String payload, String sigHeader) {
         StripePaymentProvider.InvoiceWebhookEventInfo event =
                 stripePaymentProvider.constructInvoiceEvent(payload, sigHeader);
+        if (!SUBSCRIPTION_UPDATED_EVENT.equals(event.type()) || event.subscriptionId() == null
+                || membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull(
+                        event.subscriptionId()).isEmpty()) {
+            return false;
+        }
+        process(event);
+        return true;
+    }
 
+    private void process(StripePaymentProvider.InvoiceWebhookEventInfo event) {
         boolean shouldProcess =
                 idempotencyService.tryBegin(event.eventId(), event.type(), event.livemode());
         if (!shouldProcess) {
@@ -182,6 +211,7 @@ public class MembershipSubscriptionWebhookService {
             case "invoice.paid" -> applyInvoicePaid(event);
             case "invoice.payment_failed" -> applyInvoicePaymentFailed(event);
             case SUBSCRIPTION_DELETED_EVENT -> applySubscriptionDeleted(event);
+            case SUBSCRIPTION_UPDATED_EVENT -> applySubscriptionUpdated(event);
             default -> {
                 log.info("未対応の継続課金 Webhook イベント: type={}", event.type());
                 yield WebhookProcessStatus.IGNORED;
@@ -518,6 +548,52 @@ public class MembershipSubscriptionWebhookService {
         log.info("customer.subscription.deleted → CANCELLED（期末解約の完了/再試行尽き）: subscriptionId={}",
                 subscription.getId());
         return WebhookProcessStatus.PROCESSED;
+    }
+
+    /**
+     * {@code customer.subscription.updated}（会費側が所有するもの）: Stripe の実状態を読み直し、行ロックの下で
+     * 「Stripe=期末解約の予約中・DB=予約なし」のずれを収束・警報する（CMP-261203-2043）。
+     *
+     * <ul>
+     *   <li>イベントの payload は古い・順不同でありうるため使わず、{@code retrieveSubscriptionDetail} で読み直す。</li>
+     *   <li>読み直しの失敗（終端・不在以外）は {@link StripeWebhookRetryableException} にして {@code FAILED} とし、
+     *       Stripe の再送に任せる（握り潰さない）。</li>
+     *   <li>Stripe 側が終端・不在 → WARN だけにする（CMP-261203-2156 の範囲）。</li>
+     *   <li>判定と確定は {@link MembershipUserCancelTxService#applyStripeObservation}（利用者解約の意図あり → USER で確定、
+     *       由来不明 → ERROR＋カウンタ、適格喪失・払い手退会が進行中 → 何もしない）。</li>
+     * </ul>
+     */
+    private WebhookProcessStatus applySubscriptionUpdated(StripePaymentProvider.InvoiceWebhookEventInfo event) {
+        StripePaymentProvider.SubscriptionDetail detail;
+        try {
+            detail = stripePaymentProvider.retrieveSubscriptionDetail(event.subscriptionId());
+        } catch (RuntimeException e) {
+            if (MembershipEligibilityLossRunner.isTerminalStripeError(e)) {
+                warnStripeTerminal(event);
+                return WebhookProcessStatus.PROCESSED;
+            }
+            log.error("customer.subscription.updated: Stripe の読み直しに失敗しました（再送に委ねる）: eventId={}, subscriptionId={}",
+                    event.eventId(), event.subscriptionId(), e);
+            throw new StripeWebhookRetryableException(
+                    "customer.subscription.updated の Stripe 読み直し失敗 subscriptionId=" + event.subscriptionId(), e);
+        }
+        if (detail == null || "canceled".equals(detail.status()) || "incomplete_expired".equals(detail.status())) {
+            warnStripeTerminal(event);
+            return WebhookProcessStatus.PROCESSED;
+        }
+        MembershipUserCancelTxService.ObservationOutcome outcome =
+                userCancelTxService.applyStripeObservation(event.subscriptionId(), detail);
+        log.info("customer.subscription.updated（会費）: eventId={}, subscriptionId={}, outcome={}",
+                event.eventId(), event.subscriptionId(), outcome);
+        return outcome == MembershipUserCancelTxService.ObservationOutcome.NOT_APPLICABLE
+                ? WebhookProcessStatus.IGNORED : WebhookProcessStatus.PROCESSED;
+    }
+
+    private void warnStripeTerminal(StripePaymentProvider.InvoiceWebhookEventInfo event) {
+        log.warn(MembershipUserCancelRunner.STRIPE_TERMINAL_WARN
+                        + " customer.subscription.updated: Stripe 側のサブスクが存在しない（または終端済み）ため照合しません"
+                        + "（CMP-261203-2156 の範囲） eventId={}, subscriptionId={}",
+                event.eventId(), event.subscriptionId());
     }
 
     private LocalDate toLocalDateOrNull(Long epochSec) {

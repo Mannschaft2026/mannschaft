@@ -171,25 +171,28 @@ public interface MembershipSubscriptionRepository
      * {@code afterId < id <= upToId} のキーセットで引く（CMP-261203-1520 再検分 SF-A）。
      *
      * <p>予約中の契約は件数の上限と無関係に毎回すべて Stripe の実状態と突き合わせる（翌日までに収束させる）ため、
-     * 未予約の走査（{@link #findUnreservedReconcileCandidateIdsAfter}）とは別に引く。</p>
+     * 未予約の走査（{@link #findUnreservedReconcileCandidateIdsAfter}）とは別に引く。
+     * 利用者の期末解約の意図（{@code user_cancel_intent_id}・CMP-261203-2043）が残る契約もここに含める
+     * （Stripe が予約中なら USER で確定し、予約していないまま期限を過ぎた意図は消す）。</p>
      */
     @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
             + "WHERE s.id > :afterId AND s.id <= :upToId AND s.status IN :statuses AND s.deletedAt IS NULL "
-            + "AND (s.cancelAtPeriodEnd = true OR s.eligibilityCancelIntentId IS NOT NULL) "
+            + "AND (s.cancelAtPeriodEnd = true OR s.eligibilityCancelIntentId IS NOT NULL "
+            + "OR s.userCancelIntentId IS NOT NULL) "
             + "ORDER BY s.id ASC")
     List<UUID> findReservedReconcileCandidateIds(@Param("afterId") UUID afterId, @Param("upToId") UUID upToId,
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,
             org.springframework.data.domain.Pageable pageable);
 
     /**
-     * 日次整合バッチの<b>未予約</b>の契約（期末解約が未予約で、発行の意図も無い）の ID を {@code id > :afterId} の
-     * キーセットで引く（CMP-261203-1520）。適格を再判定する対象で、件数の上限とカーソルはこの走査にだけ使う。
+     * 日次整合バッチの<b>未予約</b>の契約（期末解約が未予約で、適格喪失・利用者解約のどちらの発行の意図も無い）の ID を
+     * {@code id > :afterId} のキーセットで引く（CMP-261203-1520・利用者解約の意図は CMP-261203-2043）。適格を再判定する対象で、件数の上限とカーソルはこの走査にだけ使う。
      * {@code afterId} に最小値（全ゼロ UUID）を渡すと先頭から読む。
      */
     @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
             + "WHERE s.id > :afterId AND s.status IN :statuses AND s.deletedAt IS NULL "
             + "AND (s.cancelAtPeriodEnd IS NULL OR s.cancelAtPeriodEnd = false) "
-            + "AND s.eligibilityCancelIntentId IS NULL "
+            + "AND s.eligibilityCancelIntentId IS NULL AND s.userCancelIntentId IS NULL "
             + "ORDER BY s.id ASC")
     List<UUID> findUnreservedReconcileCandidateIdsAfter(@Param("afterId") UUID afterId,
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,

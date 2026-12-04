@@ -65,6 +65,8 @@ class MembershipSubscriptionWebhookServiceTest {
     @Mock private LedgerEntryRepository ledgerEntryRepository;
     @Mock private MemberPaymentRepository memberPaymentRepository;
     @Mock private FeePolicyRepository feePolicyRepository;
+    /** CMP-261203-2043: customer.subscription.updated の照合先。 */
+    @Mock private com.mannschaft.app.payment.service.MembershipUserCancelTxService userCancelTxService;
 
     /** 純粋関数なので実物を使う（fee 算出の厳密検証）。 */
     private final PaymentFeeCalculator paymentFeeCalculator = new PaymentFeeCalculator();
@@ -78,7 +80,7 @@ class MembershipSubscriptionWebhookServiceTest {
         service = new MembershipSubscriptionWebhookService(
                 stripePaymentProvider, idempotencyService, membershipSubscriptionRepository,
                 membershipSubscriptionService, escrowTransactionRepository, ledgerEntryRepository,
-                memberPaymentRepository, feePolicyRepository, paymentFeeCalculator);
+                memberPaymentRepository, feePolicyRepository, paymentFeeCalculator, userCancelTxService);
     }
 
     private StripePaymentProvider.InvoiceWebhookEventInfo invoiceEvent(
@@ -495,6 +497,85 @@ class MembershipSubscriptionWebhookServiceTest {
             assertThat(MembershipSubscriptionWebhookService.isSubscriptionEvent("payment_intent.succeeded")).isFalse();
             assertThat(MembershipSubscriptionWebhookService.isSubscriptionEvent("checkout.session.completed")).isFalse();
             assertThat(MembershipSubscriptionWebhookService.isSubscriptionEvent(null)).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("customer.subscription.updated（CMP-261203-2043）")
+    class SubscriptionUpdated {
+
+        private StripePaymentProvider.SubscriptionDetail detail(String status, boolean cancelAtPeriodEnd) {
+            return new StripePaymentProvider.SubscriptionDetail("sub_x", status, cancelAtPeriodEnd,
+                    null, 1_719_792_000L, null, java.util.Map.of());
+        }
+
+        private void givenUpdatedEvent(String eventId) {
+            given(stripePaymentProvider.constructInvoiceEvent(any(), any())).willReturn(
+                    invoiceEvent(eventId, "customer.subscription.updated", "sub_x", null, null, null));
+            given(idempotencyService.tryBegin(eq(eventId), any(), anyBoolean())).willReturn(true);
+        }
+
+        @Test
+        @DisplayName("AC9: 会費側が所有しない updated は false（受信記録も作らない・Stripe も読まない）")
+        void 所有しなければfalse() {
+            givenUpdatedEvent("evt_u0");
+            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(Optional.empty());
+
+            assertThat(service.handleSubscriptionUpdatedIfMembership("payload", "sig")).isFalse();
+
+            verify(idempotencyService, never()).tryBegin(any(), any(), anyBoolean());
+            verify(stripePaymentProvider, never()).retrieveSubscriptionDetail(any());
+            verify(userCancelTxService, never()).applyStripeObservation(any(), any());
+        }
+
+        @Test
+        @DisplayName("会費側が所有する updated は Stripe を読み直して照合し、PROCESSED で確定する")
+        void 所有すれば読み直して照合() {
+            givenUpdatedEvent("evt_u1");
+            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(Optional.of(subscription(MembershipSubscriptionStatus.ACTIVE)));
+            StripePaymentProvider.SubscriptionDetail ahead = detail("active", true);
+            given(stripePaymentProvider.retrieveSubscriptionDetail("sub_x")).willReturn(ahead);
+            given(userCancelTxService.applyStripeObservation("sub_x", ahead))
+                    .willReturn(com.mannschaft.app.payment.service.MembershipUserCancelTxService.ObservationOutcome
+                            .DRIFT_ALERTED);
+
+            assertThat(service.handleSubscriptionUpdatedIfMembership("payload", "sig")).isTrue();
+
+            verify(userCancelTxService).applyStripeObservation("sub_x", ahead);
+            verify(idempotencyService).markProcessed("evt_u1", WebhookProcessStatus.PROCESSED);
+        }
+
+        @Test
+        @DisplayName("Stripe の読み直しに失敗 → FAILED 記録のうえ再送誘導例外（5xx・Stripe の再送に任せる）")
+        void 読み直し失敗は再送() {
+            givenUpdatedEvent("evt_u2");
+            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(Optional.of(subscription(MembershipSubscriptionStatus.ACTIVE)));
+            given(stripePaymentProvider.retrieveSubscriptionDetail("sub_x"))
+                    .willThrow(new com.mannschaft.app.common.BusinessException(PaymentErrorCode.STRIPE_API_ERROR));
+
+            assertThatThrownBy(() -> service.handleSubscriptionUpdatedIfMembership("payload", "sig"))
+                    .isInstanceOf(com.mannschaft.app.payment.service.StripeWebhookRetryableException.class);
+
+            verify(idempotencyService).markFailed("evt_u2");
+            verify(idempotencyService, never()).markProcessed(any(), any());
+            verify(userCancelTxService, never()).applyStripeObservation(any(), any());
+        }
+
+        @Test
+        @DisplayName("Stripe 側が終端（canceled）→ WARN だけで PROCESSED・照合しない（CMP-261203-2156 の範囲）")
+        void 終端は照合しない() {
+            givenUpdatedEvent("evt_u3");
+            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(Optional.of(subscription(MembershipSubscriptionStatus.ACTIVE)));
+            given(stripePaymentProvider.retrieveSubscriptionDetail("sub_x")).willReturn(detail("canceled", false));
+
+            assertThat(service.handleSubscriptionUpdatedIfMembership("payload", "sig")).isTrue();
+
+            verify(userCancelTxService, never()).applyStripeObservation(any(), any());
+            verify(idempotencyService).markProcessed("evt_u3", WebhookProcessStatus.PROCESSED);
         }
     }
 }

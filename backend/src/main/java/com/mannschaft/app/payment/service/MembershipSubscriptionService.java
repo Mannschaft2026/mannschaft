@@ -462,71 +462,6 @@ public class MembershipSubscriptionService {
     }
 
     /**
-     * 継続課金を期末解約予約する（{@code cancel_at_period_end=true}・設計書 02 §4.1）。
-     *
-     * <p>期末まで利用可・日割り返金なし・期末前は再有効化可。Stripe {@code cancel_at_period_end=true} を更新し、
-     * Entity の {@link MembershipSubscriptionEntity#scheduleCancelAtPeriodEnd}（ACTIVE/PAST_DUE のみ可）を反映する。
-     * 応答に期末日（{@code current_period_end}）を含め「○月○日まで利用可」を明示する（04 §2）。</p>
-     *
-     * <p>認可: 払い手本人 or 受益者の後見保護者（{@code payer_user_id}・03 §1）。払い手でない受益者本人は不可
-     * （CMP-261203-2305）。無権原と不在はどちらも 404 {@code SUBSCRIPTION_NOT_FOUND} で、status・code・message が
-     * 完全一致する（存在オラクルを作らない・{@code docs/security/01_authorization_baseline.md} §3.3.2）。</p>
-     *
-     * @param subscriptionId 継続課金 ID
-     * @param actorUserId    操作者（呼出側で SecurityUtils 解決・払い手本人 or 後見保護者）
-     * @return 期末解約予約後の継続課金（current_period_end に期末日）
-     */
-    @Transactional
-    public MembershipSubscriptionEntity cancel(UUID subscriptionId, Long actorUserId) {
-        MembershipSubscriptionEntity subscription = membershipSubscriptionRepository
-                .findByIdAndDeletedAtIsNull(subscriptionId)
-                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
-
-        // 認可: 払い手本人 or 受益者の後見保護者（サブスク所有権・03 §1）。無権原は不在と同一の 404。
-        if (!isOwnerOrGuardian(subscription, actorUserId)) {
-            log.info("継続課金 解約 拒否（所有者/後見でない）: subscriptionId={}, actor={}, payer={}",
-                    subscriptionId, actorUserId, subscription.getPayerUserId());
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
-        }
-
-        // Entity の不変条件（ACTIVE/PAST_DUE のみ予約可）。それ以外は 409（SUBSCRIPTION_NOT_ACTIVE）。
-        if (subscription.getStatus() != MembershipSubscriptionStatus.ACTIVE
-                && subscription.getStatus() != MembershipSubscriptionStatus.PAST_DUE) {
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
-        }
-
-        // Stripe 先（cancel_at_period_end=true）・DB 後。stripe_subscription_id 未連結は整合性異常として 409。
-        if (subscription.getStripeSubscriptionId() == null) {
-            log.warn("継続課金 解約 不能（stripe_subscription_id 未連結・異常）: subscriptionId={}", subscriptionId);
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
-        }
-        StripePaymentProvider.SubscriptionInfo subInfo = stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
-                subscription.getStripeSubscriptionId(), "sub-cancel-" + subscriptionId);
-
-        // 受益者の適格喪失（ELIGIBILITY_LOST）で既に予約済みなら由来を上書きしない
-        // （「所属終了により終了」の表示を保つ。ユーザーの解約操作そのものは冪等に成功させる）。
-        if (!(Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
-                && subscription.getCancelReason() == com.mannschaft.app.payment.MembershipSubscriptionCancelReason.ELIGIBILITY_LOST)) {
-            subscription.scheduleCancelAtPeriodEnd(com.mannschaft.app.payment.MembershipSubscriptionCancelReason.USER);
-        }
-        // 期末日（Stripe の current_period_end）を応答用に反映（DATE で保持）。
-        if (subInfo.currentPeriodEnd() != null) {
-            subscription = applyCurrentPeriodEnd(subscription, subInfo.currentPeriodEnd());
-        }
-        subscription = membershipSubscriptionRepository.save(subscription);
-
-        // 柱③-B PR-3（検分2巡目 P1-1）: 本人（または後見保護者）が明示的に解約を決めた瞬間、
-        // 「この期末解約は退会処理由来である」という記録を無効化する。無効化しないと、遅れて届いた
-        // 退会取消イベントの復旧処理が cancel_at_period_end=true しか見ないため、
-        // この新しい意思まで解除してしまう。
-        payerWithdrawalRunner.supersedeByUserDecision(subscriptionId);
-
-        log.info("継続課金 期末解約予約: subscriptionId={}, stripeSub={}, periodEnd={}",
-                subscriptionId, subscription.getStripeSubscriptionId(), subscription.getCurrentPeriodEnd());
-        return subscription;
-    }
-
-    /**
      * 柱③-B（CMP-260901-1538）PR-3: 退会する<b>払い手</b>の継続課金を一括で期末解約する
      * （設計書 {@code billing_payer_handover_design.md} §6・AC-13）。
      *
@@ -1123,23 +1058,6 @@ public class MembershipSubscriptionService {
     }
 
     /**
-     * Stripe の {@code current_period_end}（unix 秒）を Entity の {@code current_period_end}（DATE）へ反映する。
-     * status 遷移はせず DATE のみ更新する。
-     *
-     * <p><b>根治（第三波で修正）:</b> 旧実装は {@code toBuilder().build()} で再構築していたが、Lombok の {@code @Builder} は
-     * 親クラス {@link MembershipSubscriptionEntity} の {@code id}（{@code UuidV7Entity}）を引き継がないため id を失い、
-     * 解約 save が UPDATE でなく新規 INSERT（重複行）になる潜在バグがあった。{@link MembershipSubscriptionEntity#applyCurrentPeriod}
-     * ミューテータで原子的に更新し id を保つ。</p>
-     */
-    private MembershipSubscriptionEntity applyCurrentPeriodEnd(MembershipSubscriptionEntity subscription,
-                                                               long currentPeriodEndEpochSec) {
-        LocalDate periodEnd = java.time.Instant.ofEpochSecond(currentPeriodEndEpochSec)
-                .atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDate();
-        subscription.applyCurrentPeriod(null, periodEnd);
-        return subscription;
-    }
-
-    /**
      * 操作者がサブスクの払い手本人、または受益者の後見保護者かを判定する（03 §1）。
      *
      * <p><b>払い手でない受益者本人は不可</b>（CMP-261203-2305・マスター裁定 案A）。保護者が払う契約を、受益者の子が
@@ -1151,16 +1069,31 @@ public class MembershipSubscriptionService {
      * <p>退会・適格喪失による自動解約（リスナー・バッチ・{@code cancelAllForPayerOnWithdrawal} 等）は本判定を通らない。</p>
      */
     private boolean isOwnerOrGuardian(MembershipSubscriptionEntity subscription, Long actorUserId) {
+        return isPayerOrGuardian(actorUserId, subscription.getPayerUserId(), subscription.getBeneficiaryUserId());
+    }
+
+    /**
+     * 契約の操作（解約・スキップ・再開）の権原: 操作者が払い手本人、または受益者の後見保護者か（03 §1・CMP-261203-2305）。
+     *
+     * <p>判定の正本はここだけ。解約（{@link MembershipUserCancelService#cancel}・CMP-261203-2043）もこれを呼ぶ。
+     * 払い手でない受益者本人は不可。保護者リンクだけを評価する {@link PaymentAuthorizationService#isGuardian} を使う。</p>
+     *
+     * @param actorUserId       操作者
+     * @param payerUserId       契約の払い手
+     * @param beneficiaryUserId 契約の受益者
+     * @return 操作してよいなら true
+     */
+    public boolean isPayerOrGuardian(Long actorUserId, Long payerUserId, Long beneficiaryUserId) {
         if (actorUserId == null) {
             return false;
         }
-        if (actorUserId.equals(subscription.getPayerUserId())) {
+        if (actorUserId.equals(payerUserId)) {
             return true;
         }
-        if (actorUserId.equals(subscription.getBeneficiaryUserId())) {
+        if (actorUserId.equals(beneficiaryUserId)) {
             return false; // 払い手でない受益者本人は不可
         }
-        return paymentAuthorizationService.isGuardian(actorUserId, subscription.getBeneficiaryUserId());
+        return paymentAuthorizationService.isGuardian(actorUserId, beneficiaryUserId);
     }
 
     /**
