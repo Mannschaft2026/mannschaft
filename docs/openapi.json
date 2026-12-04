@@ -147192,6 +147192,27 @@
         }
       }
     },
+    "/api/v1/me/join-requests": {
+      "get": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分が出した参加申請の一覧（チーム・組織横断・新しい順・最大200件）",
+        "operationId": "listAllMine",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMyJoinRequestSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/invitable-scopes": {
       "get": {
         "tags": [
@@ -253635,6 +253656,60 @@
           "waitlistPosition": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ApiResponseListMyJoinRequestSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyJoinRequestSummaryResponse"
+            }
+          }
+        }
+      },
+      "MyJoinRequestSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeSlug": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "WITHDRAWN"
+            ]
+          },
+          "withdrawnAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
