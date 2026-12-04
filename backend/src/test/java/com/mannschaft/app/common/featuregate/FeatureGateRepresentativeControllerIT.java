@@ -29,6 +29,7 @@ import com.mannschaft.app.resume.service.ResumeService;
 import com.mannschaft.app.shift.service.ShiftScheduleFacade;
 import com.mannschaft.app.succession.service.SuccessionCovenantService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.translation.service.TranslationConfigService;
 import com.mannschaft.app.translation.service.TranslationConfigService.TranslationConfigResponse;
 import com.mannschaft.app.webhook.service.WebhookEndpointService;
@@ -72,6 +73,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("既存16 Gateキーの代表Controller HTTP統合試験")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest {
+
+    /** 陣 A1 の閉鎖キー（範囲外 API 全体を1キーで閉じる）。 */
+    private static final String CLOSURE_KEY = ExtendedScopeClosed.CLOSURE_KEY;
 
     @Autowired
     private MockMvc mockMvc;
@@ -139,6 +143,66 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
 
         assertThat(List.of(servicesFor(representative)))
                 .as(representative.name())
+                .anySatisfy(service -> assertThat(mockingDetails(service).getInvocations()).isNotEmpty());
+    }
+
+    // ===============================================================
+    // 陣 A1（範囲外 API の閉鎖）AC6: メソッド単位注釈を持つ範囲外 Controller 15 件
+    // 機能別キー ON・閉鎖キー OFF で 403、両方 ON で従来の契約。
+    // 範囲内の TRANSLATION_SEARCH（translation パッケージ）は閉鎖キーの影響を受けない（AC8 の一部）。
+    // 閉鎖キーは本クラスの FeatureFlagService スパイで明示的にスタブする
+    // （@ExtendedScopeClosed 札のリスナーに依らず、機能別キーと閉鎖キーの組み合わせを直接固定するため）。
+    // ===============================================================
+
+    @ParameterizedTest(name = "閉鎖OFF・機能ON: {0}")
+    @EnumSource(value = Representative.class, names = "TRANSLATION_SEARCH", mode = EnumSource.Mode.EXCLUDE)
+    @WithMockUser(username = "1", roles = "SYSTEM_ADMIN")
+    @DisplayName("(A1 AC6) 機能別キーON・閉鎖キーOFFでは範囲外の15件が403 FEATURE_GATE_001でサービスを呼ばない")
+    void 閉鎖キーOFFなら機能別キーONでも範囲外は403(Representative representative) throws Exception {
+        stubFlag(representative.flagKey, true);
+        stubFlag(CLOSURE_KEY, false);
+        stubSuccessfulResponse(representative);
+        clearInvocations(servicesFor(representative));
+
+        mockMvc.perform(get(representative.path))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+
+        verifyNoInteractions(servicesFor(representative));
+    }
+
+    @ParameterizedTest(name = "閉鎖ON・機能ON: {0}")
+    @EnumSource(Representative.class)
+    @WithMockUser(username = "1", roles = "SYSTEM_ADMIN")
+    @DisplayName("(A1 AC6) 機能別キー・閉鎖キーとも ON なら従来の200契約を保ちサービスへ到達する")
+    void 閉鎖キーと機能別キーが両方ONなら従来の契約(Representative representative) throws Exception {
+        stubFlag(representative.flagKey, true);
+        stubFlag(CLOSURE_KEY, true);
+        stubSuccessfulResponse(representative);
+        clearInvocations(servicesFor(representative));
+
+        mockMvc.perform(get(representative.path))
+                .andExpect(status().isOk());
+
+        assertThat(List.of(servicesFor(representative)))
+                .as(representative.name())
+                .anySatisfy(service -> assertThat(mockingDetails(service).getInvocations()).isNotEmpty());
+    }
+
+    @ParameterizedTest(name = "閉鎖OFF・範囲内: {0}")
+    @EnumSource(value = Representative.class, names = "TRANSLATION_SEARCH")
+    @WithMockUser(username = "1", roles = "SYSTEM_ADMIN")
+    @DisplayName("(A1 AC8) 範囲内のメソッド単位注釈 Controller は閉鎖キーOFFでも機能別キーONなら従来の200契約")
+    void 範囲内は閉鎖キーOFFでも従来の契約(Representative representative) throws Exception {
+        stubFlag(representative.flagKey, true);
+        stubFlag(CLOSURE_KEY, false);
+        stubSuccessfulResponse(representative);
+        clearInvocations(servicesFor(representative));
+
+        mockMvc.perform(get(representative.path))
+                .andExpect(status().isOk());
+
+        assertThat(List.of(servicesFor(representative)))
                 .anySatisfy(service -> assertThat(mockingDetails(service).getInvocations()).isNotEmpty());
     }
 
