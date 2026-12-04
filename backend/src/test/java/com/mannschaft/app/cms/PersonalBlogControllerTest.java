@@ -68,6 +68,9 @@ class PersonalBlogControllerTest {
     @Mock
     private BlogPostScopeSlugResolver scopeSlugResolver;
 
+    @Mock
+    private com.mannschaft.app.cms.service.BlogShareTargetGuard shareTargetGuard;
+
     @InjectMocks
     private PersonalBlogController controller;
 
@@ -245,6 +248,7 @@ class PersonalBlogControllerTest {
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
             assertThat(result.getBody().getData().getShareId()).isEqualTo(SHARE_ID);
+            org.mockito.Mockito.verify(shareTargetGuard).assertShareable(USER_ID, 10L, null);
         }
     }
 
