@@ -256,12 +256,27 @@ class ShiftSwapApprovalAssignmentContractIT extends ShiftSwapApprovalTestSupport
         denied(admin, accepted(slot, a, b), "APPROVE", 409, "SHIFT_042");
     }
 
+    /** CMP-261125-2115 AC-16: 旧「部分重なりは承認を許可する」を反転。部分重なりは 409 SHIFT_042＋conflicts で全列不変。 */
     @Test
-    void AC09_同表の部分重なりは承認を許可する() throws Exception {
+    void AC_16_同表の部分重なりは承認を409で拒否し全列不変() throws Exception {
         Long slot = slot(List.of(a), ShiftScheduleStatus.PUBLISHED);
-        extraSlot(scheduleOf(slot), List.of(b), LocalTime.of(12, 0), LocalTime.of(20, 0));
-        expect(resolve(admin, accepted(slot, a, b), "APPROVE"), 200, null);
-        assertThat(assigned(slot)).containsExactly(b);
+        Long other = extraSlot(scheduleOf(slot), List.of(b), LocalTime.of(12, 0), LocalTime.of(20, 0));
+        Long swap = accepted(slot, a, b);
+        var before = snapshot();
+
+        var response = resolve(admin, swap, "APPROVE");
+
+        expect(response, 409, "SHIFT_042");
+        var conflicts = json(response).at("/error/details/conflicts");
+        assertThat(conflicts.size()).as("conflicts は受諾者 b の重なる枠 1 件").isEqualTo(1);
+        assertThat(conflicts.get(0).path("userId").longValue()).isEqualTo(b);
+        assertThat(conflicts.get(0).path("slotId").longValue()).isEqualTo(other);
+        assertThat(conflicts.get(0).path("startTime").asText()).startsWith("12:00");
+        assertThat(conflicts.get(0).path("endTime").asText()).startsWith("20:00");
+        assertThat(conflicts.get(0).path("endsNextDay").asBoolean()).isFalse();
+        assertThat(conflicts.get(0).has("slotDate")).isTrue();
+        assertThat(snapshot()).as("交代依頼・枠・履歴は不変").isEqualTo(before);
+        assertThat(assigned(slot)).containsExactly(a);
     }
 
     @Test

@@ -10,6 +10,7 @@ const props = defineProps<{
 }>()
 
 const webhookApi = useWebhookApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
 
@@ -46,7 +47,7 @@ const incomingSaving = ref(false)
 async function loadIncomingWebhooks() {
   incomingLoading.value = true
   try {
-    const res = await webhookApi.getIncomingWebhooks(props.scopeType, props.scopeId)
+    const res = await webhookApi.getIncomingWebhooks(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     incomingWebhooks.value = res.data
   } catch {
     showError('受信Webhookの取得に失敗しました')

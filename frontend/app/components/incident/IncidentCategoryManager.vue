@@ -9,6 +9,7 @@ const props = defineProps<{
 }>()
 
 const { listCategories, createCategory, updateCategory, deleteCategory } = useIncidentApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { success: showSuccess, error: showError } = useNotification()
 
 const categories = ref<IncidentCategoryResponse[]>([])
@@ -31,7 +32,7 @@ const isEdit = computed(() => !!editTarget.value)
 async function loadCategories() {
   loading.value = true
   try {
-    const res = await listCategories(props.scopeType, props.scopeId)
+    const res = await listCategories(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     categories.value = res.data
   } catch {
     showError('カテゴリの取得に失敗しました')

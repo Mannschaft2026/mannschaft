@@ -17,6 +17,7 @@ const props = defineProps<{
 }>()
 
 const { getStats } = useActivityApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { showError } = useNotification()
 const { t } = useI18n()
 
@@ -43,7 +44,7 @@ let chartInstance: Chart | null = null
 async function fetchStats() {
   loading.value = true
   try {
-    const res = await getStats(props.scopeType, props.scopeId)
+    const res = await getStats(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     stats.value = res.data
   } catch {
     showError(t('activity.stats.fetch_error'))

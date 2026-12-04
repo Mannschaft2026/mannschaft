@@ -4,7 +4,6 @@
 com/mannschaft/app/actionmemo/admin/AdminActionMemoController.java	hasRole('SYSTEM_ADMIN') @ -	1
 com/mannschaft/app/activity/service/ActivityResultSearchContributor.java	"SYSTEM_ADMIN" @ visibilitiesFor	1
 com/mannschaft/app/activity/service/ActivityScopeAccessGuard.java	isSystemAdmin( @ isSystemAdmin	2
-com/mannschaft/app/admin/batch/BatchEventListener.java	findSystemAdminUserIds( @ onCompleted	1
 com/mannschaft/app/admin/batch/BatchEventListener.java	findSystemAdminUserIds( @ onFailed	1
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ createTemplate	1
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ deleteTemplate	1
@@ -33,6 +32,7 @@ com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ isA
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ requireChannelAdminAccess	1
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ requireInquiryChannelAdmin	1
 com/mannschaft/app/circulation/service/CirculationExportService.java	isSystemAdmin( @ assertCanAccessExport	1
+com/mannschaft/app/circulation/service/CirculationScopeAccessGuard.java	isSystemAdmin( @ requireScopeMemberOrNotFound	1
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkAttachmentManageAccess	1
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkScopeAdminAccess	2
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ createDocument	1

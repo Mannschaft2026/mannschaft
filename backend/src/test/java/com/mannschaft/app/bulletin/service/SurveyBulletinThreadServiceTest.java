@@ -37,6 +37,9 @@ class SurveyBulletinThreadServiceTest {
     @Mock
     private BulletinThreadRepository bulletinThreadRepository;
 
+    @Mock
+    private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
+
     /** フラット enrichment 委譲先。findThreadResponseBySurveyId のスタブに使用。 */
     @Mock
     private BulletinThreadService bulletinThreadService;

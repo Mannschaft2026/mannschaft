@@ -95,6 +95,12 @@ public class ShiftSlotController {
     @PatchMapping("/slots/{slotId}")
     @Operation(summary = "シフト枠更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "同じシフト表内で時間が重なる割当（SHIFT_042）。割当を置換して新しく入る人、または日付・時刻の変更後に"
+                    + "枠にいる人が、同じシフト表の別の枠と重なるとき。重なる相手の枠を error.details.conflicts で返し、何も保存しない。"
+                    + "ほかに変更依頼の確認要求（SHIFT_048）などの 409 もある（その場合 details は conflicts を持たない）",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse.class)))
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<ShiftSlotResponse>> updateSlot(
             @PathVariable Long slotId,
@@ -124,7 +130,12 @@ public class ShiftSlotController {
     @PatchMapping("/slots/{slotId}/assignments")
     @Operation(summary = "スロット差分割当更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "競合（楽観ロック）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "競合。同じシフト表内で時間が重なる割当（SHIFT_042）は、重なる相手の枠を error.details.conflicts で返し"
+                    + "何も保存しない（部分重なり・包含・日またぎを含む。端点が接するだけは重ならない）。"
+                    + "ほかに楽観ロック（SHIFT_018）・必要人数超過（SHIFT_017）の 409 もある（その場合 details は conflicts を持たない）",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse.class)))
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<ShiftSlotResponse>> patchSlotAssignments(
             @PathVariable Long slotId,
@@ -142,7 +153,11 @@ public class ShiftSlotController {
     @Operation(summary = "スロット間の割当移動")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "移動成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
-            description = "競合（楽観ロック・移動元に不在・重複）")
+            description = "競合。移動先の枠が同じシフト表の別の枠（移動元以外）と時間が重なる、または移動先にすでにいる（SHIFT_042）ときは、"
+                    + "重なる相手の枠を error.details.conflicts で返し、どちらの枠も変えない。"
+                    + "ほかに楽観ロック・移動元に不在の 409 もある（その場合 details は conflicts を持たない）",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse.class)))
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<SlotAssignmentMoveResponse>> moveSlotAssignment(
             @PathVariable Long slotId,

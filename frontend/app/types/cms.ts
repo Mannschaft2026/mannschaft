@@ -25,6 +25,8 @@ export interface BlogPostMeta {
 
 export interface BlogPostAudit {
   publishedAt: string | null
+  /** 楽観ロック用バージョン番号（BE の audit.version）。PUT・自動保存の必須項目 */
+  version?: number | null
   createdAt: string
   updatedAt: string
   createdBy: { id: number; displayName: string; avatarUrl: string | null } | null

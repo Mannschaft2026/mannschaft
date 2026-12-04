@@ -215,6 +215,16 @@ public class TodoEntity {
     }
 
     /**
+     * シフト側の都合で取り消されたシフト ToDo か（{@code linked_shift_slot_id} あり かつ {@code CANCELLED}）。
+     * CMP-261202-1548 ALZ-1: 本人による状態変更・復元を拒否する判定に使う。
+     *
+     * @return 取り消し済みのシフト ToDo なら true
+     */
+    public boolean isCancelledShiftTodo() {
+        return this.linkedShiftSlotId != null && this.status == TodoStatus.CANCELLED;
+    }
+
+    /**
      * 論理削除を行う。
      */
     public void softDelete() {

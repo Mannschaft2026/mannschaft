@@ -1,6 +1,9 @@
 package com.mannschaft.app.billing;
 
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.entity.PermissionGroupEntity;
@@ -118,7 +121,7 @@ class BillingAccessRepositoryIT extends AbstractMySqlIntegrationTest {
     @DisplayName("MEMBER は permission group を割り当てても許可しない")
     void member_isDenied() {
         Long member = user();
-        grantRole(member, "MEMBER", TEAM_A);
+        MembershipTestHelper.insertMembership(em, member, ScopeType.TEAM, TEAM_A, RoleKind.MEMBER);
         Long permission = permission(TEAM_PERMISSION, PermissionEntity.Scope.TEAM);
         Long group = group(TEAM_A, PermissionGroupEntity.TargetRole.DEPUTY_ADMIN);
         em.persist(PermissionGroupPermissionEntity.builder().groupId(group).permissionId(permission).build());
@@ -172,6 +175,98 @@ class BillingAccessRepositoryIT extends AbstractMySqlIntegrationTest {
 
         assertThat(billingAccessRepository.existsDeputyPermissionGroup(
                 deputy, EntitlementScopeKind.TEAM, TEAM_A, TEAM_PERMISSION)).isFalse();
+    }
+
+    // ═════════ existsScopeMember: 403/404 撃ち分けの在籍判定（CMP-260919-1504） ═════════
+
+    @Test
+    @DisplayName("memberships だけで在籍する TEAM の MEMBER は構成員（403 側）。別 TEAM と同番号 ORG では構成員でない")
+    void scopeMember_teamMembershipOnly_isMember() {
+        Long member = user();
+        MembershipTestHelper.insertMembership(em, member, ScopeType.TEAM, TEAM_A, RoleKind.MEMBER);
+        flushClear();
+
+        assertThat(billingAccessRepository.existsScopeMember(member, EntitlementScopeKind.TEAM, TEAM_A)).isTrue();
+        assertThat(billingAccessRepository.existsScopeMember(member, EntitlementScopeKind.TEAM, TEAM_B)).isFalse();
+        assertThat(billingAccessRepository.existsScopeMember(member, EntitlementScopeKind.ORG, TEAM_A)).isFalse();
+    }
+
+    @Test
+    @DisplayName("memberships だけで在籍する ORGANIZATION の SUPPORTER は構成員。別組織では構成員でない")
+    void scopeMember_organizationSupporterMembership_isMember() {
+        Long supporter = user();
+        MembershipTestHelper.insertMembership(
+                em, supporter, ScopeType.ORGANIZATION, ORGANIZATION_A, RoleKind.SUPPORTER);
+        flushClear();
+
+        assertThat(billingAccessRepository.existsScopeMember(
+                supporter, EntitlementScopeKind.ORG, ORGANIZATION_A)).isTrue();
+        assertThat(billingAccessRepository.existsScopeMember(
+                supporter, EntitlementScopeKind.ORG, ORGANIZATION_B)).isFalse();
+        assertThat(billingAccessRepository.existsScopeMember(
+                supporter, EntitlementScopeKind.TEAM, ORGANIZATION_A)).isFalse();
+    }
+
+    @Test
+    @DisplayName("退会済み（left_at あり）の在籍は構成員でない（404 側）")
+    void scopeMember_leftMembership_isNotMember() {
+        Long former = user();
+        MembershipTestHelper.insertMembership(em, former, ScopeType.TEAM, TEAM_A, RoleKind.MEMBER);
+        em.createNativeQuery("UPDATE memberships SET left_at = NOW(), leave_reason = 'SELF' WHERE user_id = :uid")
+                .setParameter("uid", former)
+                .executeUpdate();
+        flushClear();
+
+        assertThat(billingAccessRepository.existsScopeMember(former, EntitlementScopeKind.TEAM, TEAM_A)).isFalse();
+    }
+
+    @Test
+    @DisplayName("memberships 行を持たない user_roles の ADMIN / DEPUTY_ADMIN も構成員（越境と誤判定しない）")
+    void scopeMember_adminRoleWithoutMembership_isMember() {
+        Long admin = user();
+        Long deputy = user();
+        Long orgAdmin = user();
+        grantRole(admin, "ADMIN", TEAM_A);
+        grantRole(deputy, "DEPUTY_ADMIN", TEAM_A);
+        grantOrganizationRole(orgAdmin, "ADMIN", ORGANIZATION_A);
+        flushClear();
+
+        assertThat(billingAccessRepository.existsScopeMember(admin, EntitlementScopeKind.TEAM, TEAM_A)).isTrue();
+        assertThat(billingAccessRepository.existsScopeMember(deputy, EntitlementScopeKind.TEAM, TEAM_A)).isTrue();
+        assertThat(billingAccessRepository.existsScopeMember(deputy, EntitlementScopeKind.TEAM, TEAM_B)).isFalse();
+        assertThat(billingAccessRepository.existsScopeMember(
+                orgAdmin, EntitlementScopeKind.ORG, ORGANIZATION_A)).isTrue();
+        assertThat(billingAccessRepository.existsScopeMember(
+                orgAdmin, EntitlementScopeKind.ORG, ORGANIZATION_B)).isFalse();
+    }
+
+    @Test
+    @DisplayName("所属ロールを user_roles に張った旧形・GUEST・SYSTEM_ADMIN は在籍の根拠にしない")
+    void scopeMember_nonCanonicalRoles_areNotMember() {
+        Long legacyMember = user();
+        Long guest = user();
+        Long systemAdmin = user();
+        grantRole(legacyMember, "MEMBER", TEAM_A);
+        grantRole(guest, "GUEST", TEAM_A);
+        em.persist(UserRoleEntity.builder().userId(systemAdmin).roleId(role("SYSTEM_ADMIN")).build());
+        flushClear();
+
+        assertThat(billingAccessRepository.existsScopeMember(legacyMember, EntitlementScopeKind.TEAM, TEAM_A)).isFalse();
+        assertThat(billingAccessRepository.existsScopeMember(guest, EntitlementScopeKind.TEAM, TEAM_A)).isFalse();
+        assertThat(billingAccessRepository.existsScopeMember(systemAdmin, EntitlementScopeKind.TEAM, TEAM_A)).isFalse();
+    }
+
+    @Test
+    @DisplayName("ACTIVE でない利用者は在籍行があっても構成員でない")
+    void scopeMember_inactiveUser_isNotMember() {
+        Long frozen = user();
+        MembershipTestHelper.insertMembership(em, frozen, ScopeType.TEAM, TEAM_A, RoleKind.MEMBER);
+        em.createNativeQuery("UPDATE users SET status = 'FROZEN' WHERE id = :id")
+                .setParameter("id", frozen)
+                .executeUpdate();
+        flushClear();
+
+        assertThat(billingAccessRepository.existsScopeMember(frozen, EntitlementScopeKind.TEAM, TEAM_A)).isFalse();
     }
 
     private Long user() {

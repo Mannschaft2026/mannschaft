@@ -346,9 +346,9 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         }
 
         @Test
-        @DisplayName("当該スコープ管理者のあて先追加は201")
+        @DisplayName("当該スコープ管理者のあて先追加は201（管理者自身が作成した下書き・CMP-261126-2258）")
         void 当該スコープ管理者のあて先追加は201() throws Exception {
-            Long docId = insertDocument("TEAM", teamAId, authorId, "DRAFT");
+            Long docId = insertDocument("TEAM", teamAId, teamAdminId, "DRAFT");
 
             setAuthentication(teamAdminId);
             mockMvc.perform(post("/api/v1/circulations/{documentId}/recipients", docId)
@@ -372,9 +372,9 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         }
 
         @Test
-        @DisplayName("当該スコープ管理者のあて先削除は204")
+        @DisplayName("当該スコープ管理者のあて先削除は204（管理者自身が作成した下書き・CMP-261126-2258）")
         void 当該スコープ管理者のあて先削除は204() throws Exception {
-            Long docId = insertDocument("TEAM", teamAId, authorId, "DRAFT");
+            Long docId = insertDocument("TEAM", teamAId, teamAdminId, "DRAFT");
             insertRecipient(docId, recipientId, "PENDING");
             Long recipientRowId = findRecipientRowId(docId, recipientId);
 
@@ -394,7 +394,7 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
     class OrgDocumentLifecycle {
 
         @Test
-        @DisplayName("別組織ADMINの更新は403（実体由来スコープで判定する）")
+        @DisplayName("別組織ADMINの更新は404（実体由来スコープで判定する）（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 別組織ADMINの更新は403() throws Exception {
             Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
 
@@ -402,14 +402,14 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
             mockMvc.perform(patch("/api/v1/organizations/{orgId}/circulations/{id}", orgAId, docId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"title\":\"乗っ取り\"}"))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
 
         @Test
-        @DisplayName("当該組織ADMINの更新は200")
+        @DisplayName("当該組織ADMINの更新は200（管理者自身が作成した下書き・CMP-261126-2258）")
         void 当該組織ADMINの更新は200() throws Exception {
-            Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
+            Long docId = insertDocument("ORGANIZATION", orgAId, orgAdminAId, "DRAFT");
 
             setAuthentication(orgAdminAId);
             mockMvc.perform(patch("/api/v1/organizations/{orgId}/circulations/{id}", orgAId, docId)
@@ -420,20 +420,20 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         }
 
         @Test
-        @DisplayName("別組織ADMINの公開は403")
+        @DisplayName("別組織ADMINの公開は404（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 別組織ADMINの公開は403() throws Exception {
             Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
             insertRecipient(docId, recipientId, "PENDING");
 
             setAuthentication(orgAdminBId);
             mockMvc.perform(post("/api/v1/organizations/{orgId}/circulations/{id}/activate", orgAId, docId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("当該組織ADMINの公開は200")
+        @DisplayName("当該組織ADMINの公開は200（管理者自身が作成した下書き・CMP-261126-2258）")
         void 当該組織ADMINの公開は200() throws Exception {
-            Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
+            Long docId = insertDocument("ORGANIZATION", orgAId, orgAdminAId, "DRAFT");
             insertRecipient(docId, recipientId, "PENDING");
 
             setAuthentication(orgAdminAId);
@@ -443,19 +443,19 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         }
 
         @Test
-        @DisplayName("別組織ADMINのキャンセルは403")
+        @DisplayName("別組織ADMINのキャンセルは404（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 別組織ADMINのキャンセルは403() throws Exception {
             Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
 
             setAuthentication(orgAdminBId);
             mockMvc.perform(post("/api/v1/organizations/{orgId}/circulations/{id}/cancel", orgAId, docId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("当該組織ADMINのキャンセルは200")
+        @DisplayName("当該組織ADMINのキャンセルは200（管理者自身が作成した下書き・CMP-261126-2258）")
         void 当該組織ADMINのキャンセルは200() throws Exception {
-            Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
+            Long docId = insertDocument("ORGANIZATION", orgAId, orgAdminAId, "DRAFT");
 
             setAuthentication(orgAdminAId);
             mockMvc.perform(post("/api/v1/organizations/{orgId}/circulations/{id}/cancel", orgAId, docId))
@@ -464,19 +464,19 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         }
 
         @Test
-        @DisplayName("別組織ADMINの削除は403")
+        @DisplayName("別組織ADMINの削除は404（他人の下書きは不在と同一の404・CMP-261126-2258）")
         void 別組織ADMINの削除は403() throws Exception {
             Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
 
             setAuthentication(orgAdminBId);
             mockMvc.perform(delete("/api/v1/organizations/{orgId}/circulations/{id}", orgAId, docId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("当該組織ADMINの削除は204")
+        @DisplayName("当該組織ADMINの削除は204（管理者自身が作成した下書き・CMP-261126-2258）")
         void 当該組織ADMINの削除は204() throws Exception {
-            Long docId = insertDocument("ORGANIZATION", orgAId, authorId, "DRAFT");
+            Long docId = insertDocument("ORGANIZATION", orgAId, orgAdminAId, "DRAFT");
 
             setAuthentication(orgAdminAId);
             mockMvc.perform(delete("/api/v1/organizations/{orgId}/circulations/{id}", orgAId, docId))

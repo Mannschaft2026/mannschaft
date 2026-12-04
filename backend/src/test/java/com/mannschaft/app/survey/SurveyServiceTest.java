@@ -552,7 +552,8 @@ class SurveyServiceTest {
         void アンケート複製_権限なし_BusinessException() {
             // Given
             Long otherUserId = 999L;
-            SurveyEntity source = createDraftSurvey();
+            // CMP-261126-2258: 他人の下書きは不在と同一応答になるため、権限判定は公開済みで検証する
+            SurveyEntity source = createPublishedSurvey();
             given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(source));
             given(accessControlService.hasAdminOrPermissionInScope(otherUserId, SCOPE_ID, SCOPE_TYPE, "MANAGE_SURVEYS"))
@@ -575,7 +576,7 @@ class SurveyServiceTest {
         @DisplayName("統計取得_正常_カウント集計")
         void 統計取得_正常_カウント集計() {
             // Given
-            given(surveyRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, SurveyStatus.DRAFT)).willReturn(2L);
+            given(surveyRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(eq(SCOPE_TYPE), eq(SCOPE_ID), eq(SurveyStatus.DRAFT), any())).willReturn(2L);
             given(surveyRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, SurveyStatus.PUBLISHED)).willReturn(3L);
             given(surveyRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, SurveyStatus.CLOSED)).willReturn(1L);
             given(surveyRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, SurveyStatus.ARCHIVED)).willReturn(0L);
@@ -676,10 +677,12 @@ class SurveyServiceTest {
                             .isEqualTo(SurveyErrorCode.INVALID_ENUM_VALUE));
             // 不正 enum 値はリポジトリへ到達しない
             verify(surveyRepository, org.mockito.Mockito.never())
-                    .findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+                    .findVisibleByScopeAndStatus(
                             org.mockito.ArgumentMatchers.any(),
                             org.mockito.ArgumentMatchers.any(),
                             org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.anyBoolean(),
                             org.mockito.ArgumentMatchers.any());
         }
 
@@ -688,9 +691,9 @@ class SurveyServiceTest {
         void status_null_全件クエリ() {
             org.springframework.data.domain.Page<SurveyEntity> emptyPage =
                     org.springframework.data.domain.Page.empty();
-            given(surveyRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    SCOPE_TYPE, SCOPE_ID,
-                    org.springframework.data.domain.Pageable.unpaged()))
+            given(surveyRepository.findVisibleByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                    eq(org.springframework.data.domain.Pageable.unpaged())))
                     .willReturn(emptyPage);
 
             // null は例外を投げず全件クエリへ進む
@@ -699,9 +702,9 @@ class SurveyServiceTest {
                             org.springframework.data.domain.Pageable.unpaged());
 
             assertThat(result).isNotNull();
-            verify(surveyRepository).findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    SCOPE_TYPE, SCOPE_ID,
-                    org.springframework.data.domain.Pageable.unpaged());
+            verify(surveyRepository).findVisibleByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                    eq(org.springframework.data.domain.Pageable.unpaged()));
         }
 
         @Test
@@ -709,9 +712,9 @@ class SurveyServiceTest {
         void status正常値_DRAFT_フィルタクエリ() {
             org.springframework.data.domain.Page<SurveyEntity> emptyPage =
                     org.springframework.data.domain.Page.empty();
-            given(surveyRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-                    SCOPE_TYPE, SCOPE_ID, SurveyStatus.DRAFT,
-                    org.springframework.data.domain.Pageable.unpaged()))
+            given(surveyRepository.findVisibleByScopeAndStatus(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(SurveyStatus.DRAFT), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                    eq(org.springframework.data.domain.Pageable.unpaged())))
                     .willReturn(emptyPage);
 
             org.springframework.data.domain.Page<SurveyResponse> result =
@@ -719,9 +722,9 @@ class SurveyServiceTest {
                             org.springframework.data.domain.Pageable.unpaged());
 
             assertThat(result).isNotNull();
-            verify(surveyRepository).findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-                    SCOPE_TYPE, SCOPE_ID, SurveyStatus.DRAFT,
-                    org.springframework.data.domain.Pageable.unpaged());
+            verify(surveyRepository).findVisibleByScopeAndStatus(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(SurveyStatus.DRAFT), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                    eq(org.springframework.data.domain.Pageable.unpaged()));
         }
     }
 
@@ -882,7 +885,7 @@ class SurveyServiceTest {
 
                 // ゲートで弾かれるため一覧クエリには到達しない
                 verify(surveyRepository, never())
-                        .findByScopeTypeAndScopeIdOrderByCreatedAtDesc(any(), any(), any());
+                        .findVisibleByScope(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
             }
         }
 
@@ -933,8 +936,8 @@ class SurveyServiceTest {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doNothing().when(accessControlService)
                         .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
-                given(surveyRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                        eq(SCOPE_TYPE), eq(SCOPE_ID), any()))
+                given(surveyRepository.findVisibleByScope(
+                        eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
                         .willReturn(org.springframework.data.domain.Page.empty());
 
                 org.springframework.data.domain.Page<SurveyResponse> result = surveyService.listSurveys(
@@ -992,8 +995,8 @@ class SurveyServiceTest {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doNothing().when(accessControlService)
                         .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(orgScopeType), eq(true));
-                given(surveyRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                        eq(orgScopeType), eq(SCOPE_ID), any()))
+                given(surveyRepository.findVisibleByScope(
+                        eq(orgScopeType), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
                         .willReturn(org.springframework.data.domain.Page.empty());
 
                 surveyService.listSurveys(orgScopeType, SCOPE_ID, null,

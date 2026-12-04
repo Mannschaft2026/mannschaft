@@ -135,8 +135,8 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
     '/organizations/*/succession',
   ],
   FEATURE_GDPR_DISCLOSURE_ENABLED: ['/system-admin/gdpr'],
+  // 通報対応（/admin/reports。旧 /admin/moderation は転送ページ）はゲート対象外（CMP-260924-0011）。
   FEATURE_MODERATION_INCIDENT_ENABLED: [
-    '/admin/moderation',
     '/system-admin/incident-banners',
     '/organizations/*/incidents',
     '/teams/*/incidents',

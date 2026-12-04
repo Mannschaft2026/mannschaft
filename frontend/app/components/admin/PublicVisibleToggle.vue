@@ -2,6 +2,11 @@
 const props = defineProps<{
   postId: number
   publicVisible: boolean
+  /**
+   * 切替の送信処理。親が他の通信（保存・自動保存）と直列化し、応答の version を取り込むために差し替える。
+   * 省略時は直接 PATCH する。
+   */
+  submit?: (value: boolean) => Promise<unknown>
 }>()
 
 const emit = defineEmits<{
@@ -31,7 +36,7 @@ async function handleToggle(newValue: boolean) {
   loading.value = true
 
   try {
-    await patchPublicVisible(props.postId, newValue)
+    await (props.submit ? props.submit(newValue) : patchPublicVisible(props.postId, newValue))
     emit('update:publicVisible', newValue)
   } catch {
     localVisible.value = previousValue

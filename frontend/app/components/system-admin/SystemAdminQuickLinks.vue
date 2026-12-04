@@ -65,7 +65,7 @@ const quickLinks: QuickLink[] = [
   {
     label: t('admin.quickLinks.moderation'),
     icon: 'pi pi-shield',
-    to: '/admin/moderation',
+    to: '/admin/reports',
     color: 'text-red-500',
     bg: 'bg-red-50 dark:bg-red-900/20',
   },

@@ -1,0 +1,344 @@
+package com.mannschaft.app.payment.service;
+
+import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
+import com.mannschaft.app.payment.connect.ScopeKind;
+import com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity;
+import com.mannschaft.app.payment.repository.MembershipEligibilityReconcileCursorRepository;
+import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
+import com.mannschaft.app.payment.service.MembershipEligibilityLossRunner.EvaluationContext;
+import com.mannschaft.app.payment.service.MembershipEligibilityLossRunner.Outcome;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 受益者が項目スコープの適格を失った会費契約を「今の請求期間の終わり」で期末解約する
+ * （CMP-261203-1520・マスター裁定 2026-12-03）。
+ *
+ * <p>受益者が適格を失うとは、スコープの所属（退会・除名・unfollow）、会員区分（MEMBER→SUPPORTER で「会員のみ」ON）、
+ * スコープの存続（チーム／組織の論理削除・チームのアーカイブ）のいずれかが失われること。判定は購入時と同じ
+ * {@link PaymentBeneficiaryEligibilityGate}。支払い済みの期間はそのまま使え（Stripe の
+ * {@code cancel_at_period_end}）、再加入は新規加入し直しになる。</p>
+ *
+ * <p>イベント（{@code MembershipEligibilityLossListener}）と日次整合バッチ
+ * （{@link MembershipEligibilityReconcileBatchService}）の双方から呼ばれる。イベントは「再判定のきっかけ」にすぎず、
+ * 取りこぼし（イベントの出ない経路・消失）は日次バッチが補う。</p>
+ *
+ * <p><b>{@code @Transactional} は付けない。</b>契約ごとの処理は {@link MembershipEligibilityLossRunner} が
+ * 独立トランザクションへ分解する（1 件の失敗で他契約を巻き込まない・Stripe をロック保持中の tx に抱えない）。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class MembershipEligibilityLossService {
+
+    /** 日次バッチが 1 回に読む候補 ID の件数。 */
+    static final int RECONCILE_PAGE_SIZE = 500;
+
+    /** 全ゼロの UUID（キーセットページングの開始位置。UUIDv7 はこれより必ず大きい）。 */
+    private static final UUID MIN_UUID = new UUID(0L, 0L);
+
+    /** 全 1 の UUID（キーセットの上端。UUIDv7 はこれ以下）。 */
+    private static final UUID MAX_UUID = new UUID(-1L, -1L);
+
+    private final MembershipSubscriptionRepository membershipSubscriptionRepository;
+    private final MembershipEligibilityLossRunner runner;
+    private final WithdrawalStateQueryService withdrawalStateQueryService;
+    private final MembershipEligibilityReconcileCursorRepository cursorRepository;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
+
+    /**
+     * スコープ単位の再判定（削除・アーカイブ・設定切替のイベント）をその場（event-pool）で処理する件数の上限。
+     * 超える大きなスコープは event-pool を長時間占有するため、リスナー側では処理せず日次バッチへ委ねる（S5）。
+     */
+    @Value("${mannschaft.payment.eligibility.scope-inline-limit:200}")
+    private int scopeInlineLimit = 200;
+
+    /**
+     * 日次バッチが 1 回に評価する<b>未予約</b>の契約数の上限（S4）。超えた分は次回へ回す。前回の終了位置はカーソル
+     * （{@code membership_eligibility_reconcile_cursors}・SF3）に永続化し、翌回はその次から始める
+     * （先頭固定だと末尾側の契約がいつまでも評価されない）。<b>予約中の契約はこの上限の対象外</b>で、毎回すべて
+     * Stripe の実状態と突き合わせる（SF-A。翌日までの収束を保証する）。
+     */
+    @Value("${mannschaft.payment.eligibility-reconcile.max-per-run:5000}")
+    private int reconcileMaxPerRun = 5_000;
+
+    /**
+     * 日次バッチ 1 回の経過時間の期限（SF-C）。超えたらその場で打ち切り、位置をカーソルへ残して翌回に続ける。
+     * {@code @SchedulerLock} の最大保持（{@code lockAtMostFor}・40 分）は、この期限に実行中の 1 件の完了を足した値より
+     * 長く取る。
+     *
+     * <p><b>期限は 2 つの走査で分ける</b>: 予約中の走査は期限の 2/3（既定 20 分）まで。超えて打ち切っても、未予約の走査は
+     * 残り時間（全体の期限まで）で走らせる（予約中の件数が多くても、未予約＝所属を失った契約の予約が飢えない）。
+     * Stripe の連続失敗で打ち切ったときは、未予約の走査も止める（Stripe の障害中は未予約の非適格の予約も失敗するため）。</p>
+     *
+     * <p><b>件数の限界</b>: Stripe の取得を 1 件 300ms 程度と見積もると、予約中の走査は 1 回あたり約 4,000 件
+     * （ずれの無い契約は取得だけ・書き込みもロックも無い）。予約中の契約がこれを超える規模になると、1 回では全件に
+     * 届かず、カーソルで日をまたいで巡回する（収束の遅れが「翌日」から「数日」になる）。その規模に近づいたら、取得を
+     * 並列化するか期限を延ばすこと。</p>
+     */
+    @Value("${mannschaft.payment.eligibility-reconcile.max-duration:PT30M}")
+    private Duration reconcileMaxDuration = Duration.ofMinutes(30);
+
+    /**
+     * Stripe 呼び出しがこの回数を超えて連続で失敗したら、その回の突き合わせを打ち切る（SF-C。Stripe の障害時に
+     * 全契約ぶんの失敗を待ち続けて期限まで占有しない）。位置はカーソルへ残し、復旧後の翌回が続きから拾う。
+     */
+    @Value("${mannschaft.payment.eligibility-reconcile.max-consecutive-stripe-failures:20}")
+    private int maxConsecutiveStripeFailures = 20;
+
+    /** 受益者の ACTIVE/PAST_DUE 契約をすべて再判定する（所属の変更・終了のきっかけ）。 */
+    public List<UUID> reevaluateBeneficiary(Long beneficiaryUserId) {
+        if (beneficiaryUserId == null) {
+            return List.of();
+        }
+        return process(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiary(
+                beneficiaryUserId, MembershipEligibilityLossTxService.TARGET_STATUSES));
+    }
+
+    /** スコープ全体の ACTIVE/PAST_DUE 契約を再判定する（スコープの削除・アーカイブ・設定変更のきっかけ）。 */
+    public List<UUID> reevaluateScope(ScopeKind scopeKind, Long scopeId) {
+        if (scopeKind == null || scopeId == null) {
+            return List.of();
+        }
+        List<UUID> candidates = membershipSubscriptionRepository.findEligibilityCandidateIdsByScope(
+                scopeKind, scopeId, MembershipEligibilityLossTxService.TARGET_STATUSES);
+        if (candidates.size() > scopeInlineLimit) {
+            // 大きなスコープをここで処理すると event-pool を長時間占有する（S5）。取りこぼしではなく、
+            // 日次整合バッチ（MembershipEligibilityReconcileBatchService）が拾う前提の意図的な委譲。
+            log.warn("適格喪失の再判定: 対象が閾値を超えるため日次バッチへ委ねます scopeKind={}, scopeId={}, 対象={}, 閾値={}",
+                    scopeKind, scopeId, candidates.size(), scopeInlineLimit);
+            return List.of();
+        }
+        return process(candidates);
+    }
+
+    /**
+     * 日次整合バッチ（再検分の安全網）。2 つの走査を順に行う。
+     *
+     * <ol>
+     *   <li><b>予約中の契約（SF-A）</b>: 期末解約が予約済み（由来を問わない）、または発行の意図が残っている契約を、
+     *       件数の上限と無関係に<b>毎回すべて</b>評価する。Stripe の実状態を取得して突き合わせ、Stripe が予約なしなら
+     *       新しい冪等キーで true を送り直す（どの窓が漏れても翌日には揃う）。払い手退会の復旧の最中は対象外。
+     *       意図が残った未予約の契約は、適格なら Stripe を false へ揃え、非適格なら発行し直す。</li>
+     *   <li><b>未予約の契約</b>: 適格を再判定し、非適格なら期末解約を予約する。件数の上限
+     *       （{@code max-per-run}）で打ち切り、前回の終了位置（カーソル）の次から始める。</li>
+     * </ol>
+     *
+     * <p>全体に経過時間の期限があり（{@code max-duration}）、Stripe 呼び出しの連続失敗が閾値を超えても打ち切る（SF-C）。
+     * 打ち切った位置はカーソルに残り、翌回が続きから拾う。処理で候補から外れることはないため、オフセットではなく
+     * ID のキーセットで進める。</p>
+     */
+    public List<UUID> reconcileAll() {
+        EvaluationContext context = newContext();
+        Instant startedAt = Instant.now(wallClock);
+        Sweep sweep = new Sweep(startedAt.plus(reconcileMaxDuration.multipliedBy(2).dividedBy(3)),
+                startedAt.plus(reconcileMaxDuration));
+        Stop stop = sweepReserved(context, sweep);
+        // 予約中の走査が期限で打ち切られても、未予約の走査は残り時間で走らせる。Stripe の連続失敗なら止める。
+        if (stop != Stop.STRIPE_FAILURES) {
+            sweepUnreserved(context, sweep);
+        }
+        log.info("適格喪失の日次整合: 評価={}, 予約={}, 失敗={}", sweep.evaluated, sweep.scheduled.size(), sweep.failed);
+        return List.copyOf(sweep.scheduled);
+    }
+
+    /** 1 回の日次整合の集計と期限。 */
+    private static final class Sweep {
+        /** 予約中の走査の期限（全体の期限の 2/3）。 */
+        private final Instant reservedDeadline;
+        /** 全体の期限（未予約の走査はこれまで走る）。 */
+        private final Instant deadline;
+        private final List<UUID> scheduled = new ArrayList<>();
+        private int evaluated;
+        private int failed;
+
+        private Sweep(Instant reservedDeadline, Instant deadline) {
+            this.reservedDeadline = reservedDeadline;
+            this.deadline = deadline;
+        }
+    }
+
+    /** 契約 1 件を評価して集計する。 */
+    private void evaluate(UUID id, EvaluationContext context, Sweep sweep) {
+        sweep.evaluated++;
+        Outcome outcome = runner.process(id, context, true);
+        if (outcome == Outcome.SCHEDULED) {
+            sweep.scheduled.add(id);
+        } else if (outcome == Outcome.FAILED) {
+            sweep.failed++;
+        }
+    }
+
+    /** 走査の打ち切り理由。 */
+    private enum Stop {
+        /** 打ち切らない（最後まで読み切った）。 */
+        NONE,
+        /** 経過時間の期限。 */
+        DEADLINE,
+        /** Stripe 呼び出しの連続失敗。 */
+        STRIPE_FAILURES
+    }
+
+    /** 期限超過、または Stripe 呼び出しの連続失敗が閾値を超えたら打ち切る（SF-C）。 */
+    private Stop checkStop(EvaluationContext context, Sweep sweep, Instant deadline) {
+        if (!Instant.now(wallClock).isBefore(deadline)) {
+            log.warn("適格喪失の日次整合: 経過時間の期限（{}）に達したため打ち切ります（位置はカーソルに残し翌回に続けます） 評価={}",
+                    deadline, sweep.evaluated);
+            return Stop.DEADLINE;
+        }
+        if (context.consecutiveStripeFailures() > maxConsecutiveStripeFailures) {
+            log.error("適格喪失の日次整合: Stripe 呼び出しが {} 回を超えて連続で失敗したため打ち切ります"
+                    + "（位置はカーソルに残し翌回に続けます） 評価={}", maxConsecutiveStripeFailures, sweep.evaluated);
+            return Stop.STRIPE_FAILURES;
+        }
+        return Stop.NONE;
+    }
+
+    /**
+     * 予約中の契約をすべて評価する。最後まで読み切ったら {@link Stop#NONE}。期限（予約中の期限）・連続失敗で打ち切ったら、
+     * 最後に評価した位置をカーソル（{@code KEY_RESERVED}）へ残してその理由を返す。再開時は残した位置の次から末尾まで、続けて先頭からその位置までを読む
+     * （打ち切りが続いても全契約へ届く）。
+     */
+    private Stop sweepReserved(EvaluationContext context, Sweep sweep) {
+        UUID start = loadCursor(MembershipEligibilityReconcileCursorEntity.KEY_RESERVED);
+        List<UUID[]> ranges = new ArrayList<>();
+        if (start == null) {
+            ranges.add(new UUID[] {MIN_UUID, MAX_UUID});
+        } else {
+            ranges.add(new UUID[] {start, MAX_UUID});
+            ranges.add(new UUID[] {MIN_UUID, start});
+        }
+        UUID lastEvaluated = start;
+        for (UUID[] range : ranges) {
+            UUID after = range[0];
+            while (true) {
+                List<UUID> page = membershipSubscriptionRepository.findReservedReconcileCandidateIds(
+                        after, range[1], MembershipEligibilityLossTxService.TARGET_STATUSES,
+                        PageRequest.of(0, RECONCILE_PAGE_SIZE));
+                if (page.isEmpty()) {
+                    break;
+                }
+                for (UUID id : page) {
+                    Stop stop = checkStop(context, sweep, sweep.reservedDeadline);
+                    if (stop != Stop.NONE) {
+                        saveCursor(MembershipEligibilityReconcileCursorEntity.KEY_RESERVED, lastEvaluated);
+                        return stop;
+                    }
+                    lastEvaluated = id;
+                    evaluate(id, context, sweep);
+                }
+                after = page.get(page.size() - 1);
+                // ページごとに位置を残す（プロセス停止でも続きから拾える）。
+                saveCursor(MembershipEligibilityReconcileCursorEntity.KEY_RESERVED, lastEvaluated);
+            }
+        }
+        saveCursor(MembershipEligibilityReconcileCursorEntity.KEY_RESERVED, null);
+        return Stop.NONE;
+    }
+
+    /**
+     * 未予約の契約を、カーソルの次から上限件数まで評価する。上限・期限・連続失敗で打ち切ったら最後に評価した位置を
+     * カーソルへ残し、末尾まで読み切ったら先頭へ戻す。<b>上限ちょうどで末尾に達した</b>ときは、次の 1 件を引いて
+     * 残りが無いことを確かめ、カーソルを先頭へ戻す（次回が空振りしない）。
+     */
+    private void sweepUnreserved(EvaluationContext context, Sweep sweep) {
+        final String key = MembershipEligibilityReconcileCursorEntity.KEY_UNRESERVED;
+        UUID cursor = loadCursor(key);
+        UUID after = cursor != null ? cursor : MIN_UUID;
+        UUID lastEvaluated = cursor;
+        int evaluated = 0;
+        boolean unfinished = false;
+        outer:
+        while (true) {
+            int remaining = reconcileMaxPerRun - evaluated;
+            if (remaining <= 0) {
+                unfinished = !membershipSubscriptionRepository.findUnreservedReconcileCandidateIdsAfter(
+                        after, MembershipEligibilityLossTxService.TARGET_STATUSES, PageRequest.of(0, 1)).isEmpty();
+                if (unfinished) {
+                    log.warn("適格喪失の日次整合: 1 回あたりの上限に達したため残りは翌回（カーソルの次）から評価します 評価={}, 上限={}",
+                            evaluated, reconcileMaxPerRun);
+                }
+                break;
+            }
+            List<UUID> page = membershipSubscriptionRepository.findUnreservedReconcileCandidateIdsAfter(
+                    after, MembershipEligibilityLossTxService.TARGET_STATUSES,
+                    PageRequest.of(0, Math.min(RECONCILE_PAGE_SIZE, remaining)));
+            if (page.isEmpty()) {
+                break;
+            }
+            for (UUID id : page) {
+                if (checkStop(context, sweep, sweep.deadline) != Stop.NONE) {
+                    unfinished = true;
+                    break outer;
+                }
+                evaluated++;
+                lastEvaluated = id;
+                evaluate(id, context, sweep);
+            }
+            after = page.get(page.size() - 1);
+            saveCursor(key, lastEvaluated);
+        }
+        saveCursor(key, unfinished ? lastEvaluated : null);
+    }
+
+    private UUID loadCursor(String key) {
+        try {
+            return cursorRepository.findByCursorKey(key).map(MembershipEligibilityReconcileCursorEntity::getLastId)
+                    .orElse(null);
+        } catch (Exception e) {
+            // カーソルを読めなければ先頭から評価する（評価自体は冪等）。
+            log.error("適格喪失の日次整合: カーソルの読み込みに失敗しました（先頭から評価します） key={}", key, e);
+            return null;
+        }
+    }
+
+    private void saveCursor(String key, UUID lastId) {
+        try {
+            Instant now = Instant.now(wallClock);
+            MembershipEligibilityReconcileCursorEntity cursor = cursorRepository.findByCursorKey(key)
+                    .orElseGet(() -> MembershipEligibilityReconcileCursorEntity.at(key, null, now));
+            cursor.advanceTo(lastId, now);
+            cursorRepository.save(cursor);
+        } catch (Exception e) {
+            // カーソルを残せなくても評価自体は済んでいる。次回は前回の位置（または先頭）から再評価するだけ。
+            log.error("適格喪失の日次整合: カーソルの保存に失敗しました（次回は前回の位置から評価し直します） key={}", key, e);
+        }
+    }
+
+    private List<UUID> process(List<UUID> candidateIds) {
+        if (candidateIds.isEmpty()) {
+            return List.of();
+        }
+        EvaluationContext context = newContext();
+        List<UUID> scheduled = new ArrayList<>();
+        int failed = 0;
+        for (UUID id : candidateIds) {
+            Outcome outcome = runner.process(id, context, false);
+            if (outcome == Outcome.SCHEDULED) {
+                scheduled.add(id);
+            } else if (outcome == Outcome.FAILED) {
+                failed++;
+            }
+        }
+        log.info("適格喪失の再判定: 対象={}, 予約={}, 失敗={}（失敗は次回の再判定・日次バッチが拾い直す）",
+                candidateIds.size(), scheduled.size(), failed);
+        return List.copyOf(scheduled);
+    }
+
+    private EvaluationContext newContext() {
+        return new EvaluationContext(new HashSet<>(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()));
+    }
+}

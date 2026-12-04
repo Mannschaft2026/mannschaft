@@ -22,6 +22,8 @@ public class ReportResponse {
     private final String reason;
     private final String description;
     private final String contentSnapshot;
+    /** 一時非表示中か（hide-content / unhide-content の結果）。 */
+    private final Boolean contentHidden;
     private final String status;
     private final Long reviewedBy;
     private final LocalDateTime reviewedAt;

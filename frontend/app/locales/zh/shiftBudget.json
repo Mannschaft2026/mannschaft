@@ -166,6 +166,7 @@
       "resolveConfirm": "将此失败事件（ID: {id}）标记为手动补正。此操作无法撤销。",
       "retrySuccess": "已重试失败事件",
       "retryError": "重试失败事件失败",
+      "retryConflict": "此重试已不适用，请查看已更新的列表。",
       "resolveSuccess": "已将失败事件标记为已补正",
       "resolveError": "标记失败事件失败",
       "loadError": "获取失败事件列表失败",

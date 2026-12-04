@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.committee.dto.CommitteeDistributeRequest;
 import com.mannschaft.app.committee.dto.CommitteeDistributionLogResponse;
 import com.mannschaft.app.committee.entity.CommitteeDistributionLogEntity;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeDistributionService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -41,6 +42,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CommitteeDistributionController {
 
     private final CommitteeDistributionService distributionService;
+    /** 不可視・非委員の 404 を、tx の外で（お知らせ・通知・保存より前に）通す門。CMP-261125-2349。 */
+    private final CommitteeAccessGuard committeeAccessGuard;
     private final ObjectMapper objectMapper;
 
     // ========================================
@@ -63,6 +66,7 @@ public class CommitteeDistributionController {
             @Valid @RequestBody CommitteeDistributeRequest request) {
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         CommitteeDistributionLogEntity entity =
                 distributionService.distribute(committeeId, request, currentUserId);
 
@@ -94,6 +98,7 @@ public class CommitteeDistributionController {
             Pageable pageable) {
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireVisible(committeeId, currentUserId);
         Page<CommitteeDistributionLogEntity> page =
                 distributionService.listDistributions(committeeId, currentUserId, pageable);
 
@@ -124,6 +129,7 @@ public class CommitteeDistributionController {
             @PathVariable Long distributionId) {
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireVisible(committeeId, currentUserId);
         CommitteeDistributionLogEntity entity =
                 distributionService.getDistribution(committeeId, distributionId, currentUserId);
 
