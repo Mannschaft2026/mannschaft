@@ -4,6 +4,8 @@
  * v2 対応: 5段階 ShiftPreference / 任意勤務制約 / v1 互換 unavailableCount
  */
 
+import type { components } from '~/types/generated'
+
 // =====================================================
 // Enum 型
 // =====================================================
@@ -521,3 +523,15 @@ export interface ReviewChangeRequestPayload {
 
 // オープンコール
 // SwapRequestStatus は上部（行28付近）で定義済み（重複削除）
+
+/** 枠間移動リクエスト（POST /shifts/slots/{slotId}/assignments/move。パスの slotId が移動元）。生成型を使う。CMP-261125-2115 */
+export type SlotAssignmentMoveRequest = components['schemas']['SlotAssignmentMoveRequest']
+
+/** 枠間移動レスポンス（両枠とも更新後）。 */
+export interface SlotAssignmentMoveResponse {
+  source: ShiftSlotResponse
+  target: ShiftSlotResponse
+}
+
+/** 409 SHIFT_042（時間が重なる割当）の details.conflicts の 1 件（生成型。BE は全項目を必ず返すので必須化）。startTime/endTime は秒付きの場合がある。 */
+export type ShiftOverlapConflict = Required<components['schemas']['ShiftAssignmentOverlapConflict']>

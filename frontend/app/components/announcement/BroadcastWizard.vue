@@ -31,6 +31,7 @@ const notification = useNotification()
 const { broadcast, broadcasting, broadcastError } = useAnnouncementBroadcast(props.scopeType, props.scopeId)
 
 const currentStep = ref<WizardStep>(1)
+const contentStep = ref<{ validateDates?: () => boolean; hasInvalidDateInput?: () => boolean } | null>(null)
 
 /** 使い方モーダルの表示状態 */
 const showHelp = ref(false)
@@ -107,6 +108,7 @@ function onNext() {
 }
 
 function onBack() {
+  if (currentStep.value === 3 && contentStep.value?.hasInvalidDateInput?.()) return
   if (currentStep.value > 1) {
     currentStep.value = (currentStep.value - 1) as WizardStep
     formState.value = { ...formState.value, step: currentStep.value }
@@ -114,6 +116,7 @@ function onBack() {
 }
 
 async function handleSubmit() {
+  if (contentStep.value?.validateDates?.() === false) return
   const { selectedChannel, targetRole, templateId, priority, expiresAt, content } = formState.value
   if (!selectedChannel) return
 
@@ -267,6 +270,7 @@ watch(
       />
       <BroadcastStep3Content
         v-else
+        ref="contentStep"
         v-model="formState"
         :scope-type="scopeType"
         :scope-id="scopeId"

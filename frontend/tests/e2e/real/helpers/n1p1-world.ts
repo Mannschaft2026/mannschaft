@@ -80,6 +80,11 @@ async function bearer(actor: Pick<Actor, 'email' | 'password'>, fresh = false): 
   return token
 }
 
+/** SQL fixture でロールを付与した直後だけ、古い claim を持つ token cache を更新する。 */
+export async function refreshActorToken(actor: Pick<Actor, 'email' | 'password'>): Promise<void> {
+  await bearer(actor, true)
+}
+
 export async function apiAs(
   actor: Pick<Actor, 'email' | 'password'> | null,
   method: string,

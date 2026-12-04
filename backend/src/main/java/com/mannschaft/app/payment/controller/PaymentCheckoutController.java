@@ -6,7 +6,7 @@ import com.mannschaft.app.payment.dto.ConnectCheckoutStatusResponse;
 import com.mannschaft.app.payment.dto.MembershipCheckoutRequest;
 import com.mannschaft.app.payment.dto.PaymentItemResponse;
 import com.mannschaft.app.payment.service.MemberPaymentService;
-import com.mannschaft.app.payment.service.PaymentItemService;
+import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -56,15 +56,15 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 public class PaymentCheckoutController {
 
     private final MemberPaymentService memberPaymentService;
-    private final PaymentItemService paymentItemService;
+    private final PaymentItemAccessFacade paymentItemAccessFacade;
 
     /**
      * 支払い項目を ID で取得する（Issue #2657: TERM 型の有効期間表示等・加入ページ用）。
      *
-     * <p><b>認可方針</b>: {@code itemId} が属するチーム/組織のメンバーであることを
-     * {@code PaymentItemService#getPaymentItemById} 内部で
-     * {@code com.mannschaft.app.common.AccessControlService#checkMembership}
-     * により検証する（{@link AuthorizedInService} ではなく白名簿クラス経由の通常認可）。</p>
+     * <p><b>認可方針</b>（CMP-261202-0850）: 許可されるのは、管理者、または「項目のスコープに所属する受益者」である本人、
+     * あるいは所属の子を持つ承認済み保護者。判定は {@code PaymentItemAccessFacade#getPaymentItem}
+     * （{@code ScopeConcealingAccessGate#requireOrConceal}）が行い、非所属・他テナント・不在はいずれも
+     * 同一の 404 {@code PAYMENT_001} に畳む（存在オラクルを作らない・403 にしない）。</p>
      *
      * @param itemId 支払い項目 ID
      * @return 200 OK + {@link PaymentItemResponse}
@@ -73,7 +73,7 @@ public class PaymentCheckoutController {
     @Operation(summary = "支払い項目取得（Issue #2657）")
     public ResponseEntity<ApiResponse<PaymentItemResponse>> getPaymentItem(@PathVariable Long itemId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        PaymentItemResponse response = paymentItemService.getPaymentItemById(itemId, userId);
+        PaymentItemResponse response = paymentItemAccessFacade.getPaymentItem(itemId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -83,15 +83,16 @@ public class PaymentCheckoutController {
      * <p>払い手（{@code payerUserId}）は {@code SecurityUtils.getCurrentUserId()} で確定する。
      * 後見切替セッション中（{@code X-Proxy-For-User-Id} 付き）でも払い手はログインユーザーのまま。</p>
      *
-     * <p><b>認可の所在</b>: ボディの {@code beneficiaryUserId} に対する払い手の権原は
-     * {@code MemberPaymentService.createConnectCheckout}
-     * （{@code payment/service/MemberPaymentService.java:392}）が
-     * {@code PaymentAuthorizationService.authorizePayment}
-     * （{@code payment/service/PaymentAuthorizationService.java:97}）で毎回実行時評価する。
+     * <p><b>認可の所在（2 段・CMP-261202-0850）</b>: ① ボディの {@code beneficiaryUserId} に対する払い手の権原は
+     * {@code PaymentItemAccessFacade.createConnectCheckout} と委譲先の
+     * {@code MemberPaymentService.createConnectCheckout} が
+     * {@code PaymentAuthorizationService.authorizePayment} で毎回実行時評価する。
      * SELF / 承認済み保護者 / 有効な代理払い grant のいずれも成立しなければ
-     * {@code MEMBERSHIP_PAYER_NOT_AUTHORIZED}（403）。<b>検証は重複判定・Connect 口座解決・
-     * PaymentIntent 作成・member_payments 起票のすべてより前</b>にあり、権原なき要求では
-     * 課金も起票も発生しない。</p>
+     * {@code MEMBERSHIP_PAYER_NOT_AUTHORIZED}（403）。② 権原の成立後、受益者が<b>項目のスコープに所属している</b>こと
+     * （{@code PaymentBeneficiaryEligibilityGate}）を検証し、非所属・他テナント・純 SUPPORTER（会員のみ ON）・退会済みは
+     * 不在と同一の 404 {@code PAYMENT_001}。<b>①②とも重複判定・Connect 口座解決・
+     * PaymentIntent 作成・member_payments 起票のすべてより前</b>にあり、拒否された要求では
+     * 課金も起票も発生しない（支払い済みかどうかも非所属者に漏らさない）。</p>
      *
      * <p>冪等性：{@code Idempotency-Key} ヘッダは必須。空白値も受け付けず、
      * 同じ業務要求を再送する場合は必ず同じ値を送る。</p>
@@ -115,7 +116,7 @@ public class PaymentCheckoutController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key は空白にできません");
         }
 
-        ConnectCheckoutResponse response = memberPaymentService.createConnectCheckout(
+        ConnectCheckoutResponse response = paymentItemAccessFacade.createConnectCheckout(
                 itemId, request.getBeneficiaryUserId(), payerUserId, idempotencyKey);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));

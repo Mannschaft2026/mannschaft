@@ -89,6 +89,12 @@ public class ShiftSwapController {
     @PostMapping("/{swapId}/resolve")
     @Operation(summary = "交代リクエスト承認・却下")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "処理成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "承認時に、受諾者が同じシフト表の時間が重なる別の枠にいる、またはその枠にすでにいる（SHIFT_042）。"
+                    + "重なる相手の枠を error.details.conflicts で返し、交代依頼・枠・履歴のどれも変えない。"
+                    + "ほかに状態競合の 409 もある（その場合 details は conflicts を持たない）",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse.class)))
     public ResponseEntity<ApiResponse<SwapRequestResponse>> resolveSwapRequest(
             @PathVariable Long swapId,
             @Valid @RequestBody ResolveSwapRequestRequest request) {

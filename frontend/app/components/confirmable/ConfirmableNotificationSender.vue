@@ -21,6 +21,8 @@ const title = ref('')
 const body = ref('')
 const priority = ref<ConfirmableNotificationPriority>('NORMAL')
 const deadlineAt = ref<Date | null>(null)
+const { invalid: deadlineInvalid, listeners: deadlineListeners, reset: resetDeadlineValidation }
+  = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
 const unconfirmedVisibility = ref<UnconfirmedVisibility>('CREATOR_AND_ADMIN')
 const acceptedCount = ref<number | null>(null)
 const estimatedCount = ref<number | null>(null)
@@ -43,6 +45,7 @@ const { drafts, currentId: currentDraftId, conflict: draftConflict, saveStatus: 
   snapshot: draftSnapshot,
   apply: applyDraft,
   onSwitched: scrollToDraftForm,
+  canSave: () => !deadlineInvalid.value,
 })
 /** 自動保存する下書きの形。キー順は固定（変更検知に使う）。未確認者表示は下書きに含めない */
 function draftSnapshot(): ConfirmableNotificationDraftSaveRequest {
@@ -59,6 +62,7 @@ function draftSnapshot(): ConfirmableNotificationDraftSaveRequest {
 }
 /** 下書きをフォームへ反映する。null は空のフォーム（新規状態） */
 function applyDraft(draft: ConfirmableNotificationDraftDetail | null) {
+  resetDeadlineValidation()
   title.value = draft?.title ?? ''
   body.value = draft?.body ?? ''
   priority.value = draft?.priority ?? 'NORMAL'
@@ -114,7 +118,7 @@ async function loadPreview() {
 }
 async function onSend() {
   // 送信中の再入を止める（同じ tick に続けて呼ばれても1回だけ送る。ボタンの disabled だけに頼らない）
-  if (sending.value) return
+  if (sending.value || deadlineInvalid.value) return
   if (!title.value.trim()) { toast.add({ severity: 'warn', summary: t('confirmable.title_required'), life: 3000 }); return }
   const audience = audienceRequest()
   if (!audience) { toast.add({ severity: 'warn', summary: t('confirmable.targets_required'), life: 3000 }); return }
@@ -122,6 +126,8 @@ async function onSend() {
   sending.value = true
   try {
     const draftId = await settleForSend()
+    // 下書き保存の待機中に編集された場合も、最後の入力を送信直前に確認する。
+    if (deadlineInvalid.value) { resumeAfterFailedSend(); return }
     const request: CreateConfirmableNotificationRequest = { title: title.value.trim(), priority: priority.value, unconfirmedVisibility: unconfirmedVisibility.value, ...audience }
     if (body.value.trim()) request.body = body.value.trim()
     if (deadlineAt.value) request.deadlineAt = deadlineAt.value.toISOString()
@@ -207,9 +213,9 @@ onMounted(async () => {
         </p>
       </div>
       <div class="flex flex-col gap-1"><label>{{ $t('confirmable.message_body') }}</label><Textarea v-model="body" rows="4" /></div>
-      <div class="grid gap-4 md:grid-cols-2"><div class="flex flex-col gap-1"><label>{{ $t('confirmable.priority_label') }}</label><Select v-model="priority" :options="priorityOptions" option-label="label" option-value="value" /></div><div class="flex flex-col gap-1"><label>{{ $t('confirmable.deadline') }}</label><DatePicker v-model="deadlineAt" show-time hour-format="24" /></div></div>
+      <div class="grid gap-4 md:grid-cols-2"><div class="flex flex-col gap-1"><label>{{ $t('confirmable.priority_label') }}</label><Select v-model="priority" :options="priorityOptions" option-label="label" option-value="value" /></div><div class="flex flex-col gap-1"><label>{{ $t('confirmable.deadline') }}</label><DatePicker v-model="deadlineAt" show-time hour-format="24" date-format="yy/mm/dd" :invalid="deadlineInvalid" v-on="deadlineListeners" /><small v-if="deadlineInvalid" class="text-sm text-red-600" role="alert">{{ $t('common.dateInputInvalid') }}</small></div></div>
       <div class="flex flex-col gap-1"><label>{{ $t('confirmable.unconfirmed_visibility.label') }}</label><Select v-model="unconfirmedVisibility" data-testid="sender-visibility-select" :options="visibilityOptions" option-label="label" option-value="value" /></div>
-      <div><Button :label="$t('confirmable.send')" icon="pi pi-send" :loading="sending" :disabled="sending || previewing || estimatedCount === null || estimatedCount === 0" @click="onSend" /></div>
+      <div><Button :label="$t('confirmable.send')" icon="pi pi-send" :loading="sending" :disabled="deadlineInvalid || sending || previewing || estimatedCount === null || estimatedCount === 0" @click="onSend" /></div>
     </div>
   </SectionCard>
   <Dialog v-model:visible="showHelp" modal :header="$t('confirmable.help.title')" :style="{ width: 'min(34rem, 95vw)' }">

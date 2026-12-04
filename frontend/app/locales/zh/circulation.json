@@ -17,6 +17,7 @@
       "close": "关闭",
       "cancel": "取消",
       "forbidden": "您没有查看此传阅的权限（您不是收件人）。",
+      "not_found": "未找到此传阅，或您无权查看（草稿仅创建者和管理员可见）。",
       "load_failed": "加载传阅失败",
       "unknown_user": "未知用户",
       "created_by": "{name}",

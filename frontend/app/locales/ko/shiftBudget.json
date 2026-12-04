@@ -166,6 +166,7 @@
       "resolveConfirm": "이 실패 이벤트（ID: {id}）를 수동 보정 완료로 마크합니다. 이 작업은 취소할 수 없습니다.",
       "retrySuccess": "실패 이벤트를 재실행했습니다",
       "retryError": "실패 이벤트 재실행에 실패했습니다",
+      "retryConflict": "현재 상태에서는 이 재시도를 적용할 수 없습니다. 갱신된 목록을 확인하세요.",
       "resolveSuccess": "실패 이벤트를 보정 완료로 마크했습니다",
       "resolveError": "실패 이벤트 마크에 실패했습니다",
       "loadError": "실패 이벤트 목록 불러오기 실패",

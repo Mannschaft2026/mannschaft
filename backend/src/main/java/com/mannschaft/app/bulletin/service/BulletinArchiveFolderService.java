@@ -54,6 +54,7 @@ public class BulletinArchiveFolderService {
     private final BulletinThreadRepository threadRepository;
     private final BulletinAccessGuard accessGuard;
     private final AuditLogService auditLogService;
+    private final BulletinSurveyDraftGate surveyDraftGate;
 
     // ====================================================================
     // ツリー取得（閲覧 = メンバーなら可）
@@ -71,9 +72,14 @@ public class BulletinArchiveFolderService {
         List<BulletinArchiveFolderEntity> folders =
                 folderRepository.findByScopeTypeAndScopeIdOrderByDisplayOrderAsc(scopeType, scopeId);
 
+        // 件数は保管庫一覧と同じ母集団（親アンケートが閲覧者から隠れる下書きのスレッドは数えない。CMP-261126-2258）
+        Long viewerParam = BulletinSurveyDraftGate.viewerParam(userId);
+        List<Long> manageScopeIds = surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId);
+
         // フォルダ別のアーカイブ済みスレッド数（threadCount）
         Map<UUID, Long> threadCountByFolder = new HashMap<>();
-        for (Object[] row : threadRepository.countArchivedThreadsByFolder(scopeType, scopeId)) {
+        for (Object[] row : threadRepository.countVisibleArchivedThreadsByFolder(
+                scopeType, scopeId, viewerParam, manageScopeIds)) {
             threadCountByFolder.put((UUID) row[0], (Long) row[1]);
         }
 
@@ -89,7 +95,7 @@ public class BulletinArchiveFolderService {
         List<ArchiveFolderResponse> rootNodes = buildChildren(null, childrenByParent, threadCountByFolder);
 
         long unfiledCount = threadRepository
-                .countByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderIdIsNull(scopeType, scopeId);
+                .countVisibleArchivedUnfiled(scopeType, scopeId, viewerParam, manageScopeIds);
 
         ArchiveFolderTreeResponse.Meta meta = ArchiveFolderTreeResponse.Meta.builder()
                 .unfiledThreadCount(unfiledCount)

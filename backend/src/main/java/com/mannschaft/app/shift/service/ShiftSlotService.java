@@ -7,7 +7,8 @@ import com.mannschaft.app.shift.ShiftAssignmentStatus;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.BulkCreateShiftSlotRequest;
 import com.mannschaft.app.shift.dto.CreateShiftSlotRequest;
-import com.mannschaft.app.shift.dto.ShiftAssignmentWarningDto;
+import com.mannschaft.app.shift.ShiftAssignmentOverlapException;
+import com.mannschaft.app.shift.event.ShiftAssignmentRemovedEvent;
 import com.mannschaft.app.shift.dto.ShiftSlotResponse;
 import com.mannschaft.app.shift.dto.SlotAssignmentMoveRequest;
 import com.mannschaft.app.shift.dto.SlotAssignmentMoveResponse;
@@ -27,13 +28,12 @@ import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -67,6 +67,8 @@ public class ShiftSlotService {
     private final ShiftAssignmentRepository assignmentRepository;
     private final ShiftRequestRepository requestRepository;
     private final EntityManager entityManager;
+    /** 割当解除の後始末（予算消化・個人 ToDo の取消）を、コミット後に走らせるためのイベント発行。 */
+    private final ApplicationEventPublisher eventPublisher;
 
     // ═════════════════════════════════════════════════════════════════════
     // scope 解決（Facade が認可の前に呼ぶ readOnly の素の読み取り。戻り値は record で Entity は返さない）
@@ -209,7 +211,7 @@ public class ShiftSlotService {
                                         Consumer<List<Long>> newAssigneeGuard) {
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
         Long scheduleId = entity.getScheduleId();
-        lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         // 先読みした managed entity は親ロック待機中に古くなる。ロック順は親→枠で統一する。
         try {
             entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
@@ -235,6 +237,13 @@ public class ShiftSlotService {
         if (req.getAssignedUserIds() != null) {
             newAssigneeGuard.accept(req.getAssignedUserIds().stream().filter(id -> !before.contains(id)).toList());
         }
+
+        // 重なり判定（CMP-261125-2115・E3/E4）。applyUpdate・moveLiveSlotRequests より前に、変更後の値で判定する
+        // （後に置くと、判定用の読み取りの自動 flush で UPDATE が先に走り、拒否しても保存されてしまう）。
+        //  - 割当を置換するとき: 新しく入る人
+        //  - 日付・時刻・日跨ぎを変えるとき: 変更後に枠にいる全員（もともといる人も、変更後の時刻で）
+        //  - note だけの更新・既存の重なりが残る人だけの置換は判定しない（既存の重なりを理由に止めない）
+        requireNoOverlapAfterUpdate(entity, req, before);
 
         if (req.getSlotDate() != null && !req.getSlotDate().equals(entity.getSlotDate())) {
             if (!Boolean.TRUE.equals(req.getMoveRequestsConfirmed())
@@ -263,7 +272,9 @@ public class ShiftSlotService {
         // 応答に更新後の version を載せるため flush する（CMP-261010-1432 P0）。
         slotRepository.save(entity);
         slotRepository.flush();
-        recordAssignmentHistory(entity, before, deserializeUserIds(entity.getAssignedUserIds()), userId);
+        List<Long> afterUpdate = deserializeUserIds(entity.getAssignedUserIds());
+        recordAssignmentHistory(entity, before, afterUpdate, userId);
+        publishAssignmentRemoved(parent, slotId, before, afterUpdate, userId);
         log.info("シフト枠更新: id={}", slotId);
         return toSlotResponse(entity);
     }
@@ -279,7 +290,17 @@ public class ShiftSlotService {
     @Transactional
     public ShiftSlotResponse patchSlotAssignments(Long slotId, SlotAssignmentPatchRequest request, Long userId) {
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
-        lockParentForUpdate(entity.getScheduleId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        ShiftScheduleEntity parent = lockParentForUpdate(entity.getScheduleId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        // 先読みした managed entity は親ロック待機中に古くなる（version・割当の比較を古い値で行ってしまう）。
+        // ロック順は親→枠で統一し、親ロックの後に枠を現在値へ読み直す。
+        try {
+            entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
+        } catch (EntityNotFoundException e) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        }
+        if (entity.getDeletedAt() != null) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        }
 
         // 楽観ロックチェック: version が一致しない場合は 409
         if (!entity.getVersion().equals(request.slotVersion().longValue())) {
@@ -309,10 +330,11 @@ public class ShiftSlotService {
             throw new BusinessException(ShiftErrorCode.SLOT_ASSIGNMENT_EXCEEDED);
         }
 
-        // 重なり判定（設計 F03.5 §11.3.5）。今回“新たに追加された”ユーザーだけを見る
-        // （既に入っていたユーザーを毎回警告すると、無関係な差分操作でも警告が湧く）。
+        // 重なり判定（設計 F03.5 §11.3.5・CMP-261125-2115）。今回“新たに追加された”ユーザーだけを見る
+        // （すでに入っている人の再追加は冪等な 200。既存の重なりが残る人を理由に無関係な操作を止めない）。
+        // 判定は書き込みより前。重なれば 409 SHIFT_042 で何も保存しない。
         List<Long> addedUserIds = currentUserIds.stream().filter(id -> !before.contains(id)).toList();
-        List<ShiftAssignmentWarningDto> warnings = detectOverlapWarnings(entity, addedUserIds);
+        requireNoOverlap(entity, addedUserIds, List.of());
 
         // managed entity を直接ミューテート（toBuilder().build() 行重複バグ回避）。
         entity.updateAssignedUserIds(serializeUserIds(currentUserIds));
@@ -320,39 +342,14 @@ public class ShiftSlotService {
         slotRepository.save(entity);
         slotRepository.flush();
         recordAssignmentHistory(entity, before, currentUserIds, userId);
+        publishAssignmentRemoved(parent, slotId, before, currentUserIds, userId);
 
         log.info("スロット差分割当更新: slotId={}, added={}, removed={}",
                 slotId,
                 request.addUserIds() != null ? request.addUserIds().size() : 0,
                 request.removeUserIds() != null ? request.removeUserIds().size() : 0);
-        return toSlotResponse(entity).toBuilder().warnings(warnings).build();
-    }
-
-    /**
-     * 追加されたユーザーについて、他の枠との勤務時間の重なりを検出する（設計 F03.5 §11.3.5）。
-     *
-     * <p><b>完全一致</b>（同一日・同一開始・同一終了・同一 endsNextDay の別枠に同じ人物）だけは
-     * {@link ShiftErrorCode#DUPLICATE_ASSIGNMENT}（409）で拒否し、それ以外の重なりは警告に留める。
-     * 現場では「12:00-15:00 と 14:00-18:00 を承知で掛け持ちさせる」運用が実在するため、
-     * 機械的に禁止すると回避不能な行き止まりになる。</p>
-     *
-     * <p><b>探索範囲は同一スケジュール内の枠に限る。</b>「人間は一人なのだから他のシフト表の枠とも
-     * 突き合わせるべきだ」という素朴な拡張は、実際に既存の契約テスト
-     * {@code ShiftManualAssignmentSourceContractIT} 7 件を 409 で落とした。理由は 2 つある:</p>
-     * <ol>
-     *   <li><b>作成中のシフト表は既存表の複製から始まる。</b>翌週分を DRAFT で下書きすれば、
-     *       同じ人・同じ時刻の枠が別スケジュールに必ず並ぶ。横断で見ると下書きを作った瞬間に
-     *       現行表の割当が編集不能になる（回避手段が無い行き止まり）。</li>
-     *   <li><b>未公開シフト表の存在オラクルになる。</b>他人に見えないはずの DRAFT の割当が
-     *       409 という観測可能な差として漏れる（CMP-260826-2127 で塞いだ経路と同種）。</li>
-     * </ol>
-     *
-     * @param entity       今まさに割当を書き換えている枠
-     * @param addedUserIds 今回新たに追加されたユーザー ID
-     * @return 警告一覧（重なりが無ければ空リスト。null は返さない）
-     */
-    private List<ShiftAssignmentWarningDto> detectOverlapWarnings(ShiftSlotEntity entity, List<Long> addedUserIds) {
-        return detectOverlapWarnings(entity, addedUserIds, null);
+        // warnings は応答の互換のため項目を残すが、重なりは 409 で拒否するので常に空（CMP-261125-2115 AC-20）。
+        return toSlotResponse(entity).toBuilder().warnings(List.of()).build();
     }
 
     /**
@@ -376,16 +373,19 @@ public class ShiftSlotService {
             throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
         }
         if (before.contains(accepterId)) {
-            throw new BusinessException(ShiftErrorCode.DUPLICATE_ASSIGNMENT);
+            throw alreadyAssigned(slot, accepterId);
         }
-        // 同一表の完全一致だけを拒否する。部分重なりを許す既存方針は交代でも維持する。
-        detectOverlapWarnings(slot, List.of(accepterId));
+        // 同じシフト表の時間が重なる枠に受諾者がいれば拒否する（部分重なりも。CMP-261125-2115 AC-16）。
+        // 交代は承認時にだけ判定する。交代依頼・枠・履歴のどれも変えずに 409 を返す。
+        requireNoOverlap(slot, List.of(accepterId), List.of());
 
         List<Long> after = new ArrayList<>(before);
         after.set(requesterIndex, accepterId);
         slot.updateAssignedUserIds(serializeUserIds(after));
         slotRepository.save(slot);
         slotRepository.flush();
+        scheduleRepository.findById(slot.getScheduleId()).ifPresent(schedule ->
+                publishAssignmentRemoved(schedule, slot.getId(), before, after, operatorId));
 
         // 交代承認だけはBの古い提案を成立済みとみなさず、新しい手動CONFIRMEDを残す。
         // snapshotからBのPROPOSEDだけを除き、元のmanaged提案行自体は変更しない。
@@ -396,41 +396,84 @@ public class ShiftSlotService {
     }
 
     /**
-     * {@link #detectOverlapWarnings(ShiftSlotEntity, List)} の本体。{@code excludedSlotId} の枠は突き合わせない
-     * （枠間移動では移動元から外す当人を、移動元の枠との重なりで誤って弾かないため）。
+     * 同じシフト表内で、{@code userIds} を {@code slot} へ割り当てると時間が重なる相手がいれば 409 SHIFT_042 で拒否する
+     * （設計 F03.5 §11.3.5・CMP-261125-2115）。重なる相手の枠は {@code error.details.conflicts} で返す。
+     *
+     * <p><b>規則</b>: 半開区間・日またぎ展開（{@link ShiftAssignmentOverlapDetector}）。完全一致・部分重なり・包含は
+     * いずれも拒否、端点が接するだけは許す。{@code excludedSlotIds} の枠は突き合わせない
+     * （枠間移動では移動元から外す当人を、移動元の枠との重なりで誤って弾かないため）。</p>
+     *
+     * <p><b>探索範囲は同一スケジュール内の枠に限る</b>（マスター裁定 R1）。翌週分を DRAFT で下書きすれば、
+     * 同じ人・同じ時刻の枠が別スケジュールに必ず並ぶ（複製から始まる）うえ、他の（未公開を含む）シフト表との
+     * 突き合わせは 409 という観測可能な差で他表の割当を漏らす（CMP-260826-2127 で塞いだ経路と同種）ため、
+     * 別のシフト表・別チームとは突き合わせない。</p>
+     *
+     * <p>呼び出し元は必ず親スケジュールを FOR UPDATE で取得済みであること。枠は現在読み取り（FOR SHARE）で読む
+     * （親ロック待機中に別操作がコミットした割当を、REPEATABLE READ のスナップショットで見逃さないため）。
+     * 永続化コンテキストに既にある枠は読み直しても状態が更新されないので、枠を書き換える前に呼ぶこと。</p>
      */
-    private List<ShiftAssignmentWarningDto> detectOverlapWarnings(
-            ShiftSlotEntity entity, List<Long> addedUserIds, Long excludedSlotId) {
-        if (addedUserIds.isEmpty()) {
-            return List.of();
+    private void requireNoOverlap(ShiftSlotEntity slot, List<Long> userIds, List<Long> excludedSlotIds) {
+        if (userIds.isEmpty()) {
+            return;
         }
-        Set<Long> conflictingSlotIds = new LinkedHashSet<>();
-        // 現在読み取り（FOR SHARE）。親ロック待機中に別操作がコミットした割当を、REPEATABLE READ の
-        // スナップショットで見逃さないため。呼び出し元は必ず親スケジュールを FOR UPDATE で取得済みであること。
-        for (ShiftSlotEntity other : slotRepository.findByScheduleIdForShare(entity.getScheduleId())) {
-            if (other.getId().equals(entity.getId()) || other.getId().equals(excludedSlotId)) {
-                continue;
-            }
-            List<Long> otherUserIds = deserializeUserIds(other.getAssignedUserIds());
-            if (addedUserIds.stream().noneMatch(otherUserIds::contains)) {
-                continue;
-            }
-            if (!ShiftAssignmentOverlapDetector.overlaps(
-                    entity.getSlotDate(), entity.getStartTime(), entity.getEndTime(), entity.isEndsNextDay(),
-                    other.getSlotDate(), other.getStartTime(), other.getEndTime(), other.isEndsNextDay())) {
-                continue;
-            }
-            if (isIdenticalTimeRange(entity, other)) {
-                throw new BusinessException(ShiftErrorCode.DUPLICATE_ASSIGNMENT);
-            }
-            conflictingSlotIds.add(other.getId());
+        ShiftAssignmentOverlapLedger.of(slotRepository.findByScheduleIdForShare(slot.getScheduleId()))
+                .requireNoConflict(slot, userIds, excludedSlotIds);
+    }
+
+    /**
+     * 枠更新（E3/E4）の重なり判定。変更後の日付・時刻・日跨ぎで判定する。呼び出しは {@code applyUpdate} の前。
+     *
+     * @param before 更新前（親・枠のロック後の現在値）の割当
+     */
+    private void requireNoOverlapAfterUpdate(ShiftSlotEntity entity, UpdateShiftSlotRequest req, List<Long> before) {
+        java.time.LocalDate date = req.getSlotDate() != null ? req.getSlotDate() : entity.getSlotDate();
+        java.time.LocalTime start = req.getStartTime() != null ? req.getStartTime() : entity.getStartTime();
+        java.time.LocalTime end = req.getEndTime() != null ? req.getEndTime() : entity.getEndTime();
+        boolean endsNextDay = req.getEndsNextDay() != null ? req.getEndsNextDay() : entity.isEndsNextDay();
+        boolean timeChanged = !date.equals(entity.getSlotDate())
+                || !start.equals(entity.getStartTime())
+                || !end.equals(entity.getEndTime())
+                || endsNextDay != entity.isEndsNextDay();
+        List<Long> after = req.getAssignedUserIds() != null ? req.getAssignedUserIds() : before;
+
+        List<Long> toCheck;
+        if (timeChanged) {
+            // 変更後に枠にいる全員を、変更後の時刻で判定する（もともといる人も含む）。
+            toCheck = after;
+        } else if (req.getAssignedUserIds() != null) {
+            toCheck = after.stream().filter(id -> !before.contains(id)).toList();
+        } else {
+            toCheck = List.of();
         }
-        if (conflictingSlotIds.isEmpty()) {
-            return List.of();
+        if (toCheck.isEmpty()) {
+            return;
         }
-        return List.of(new ShiftAssignmentWarningDto(
-                ShiftAssignmentWarningDto.ASSIGNMENT_OVERLAP,
-                conflictingSlotIds.stream().sorted().toList()));
+        ShiftAssignmentOverlapLedger.of(slotRepository.findByScheduleIdForShare(entity.getScheduleId()))
+                .requireNoConflict(entity.getId(), date, start, end, endsNextDay, toCheck, List.of());
+    }
+
+    /**
+     * 同じ枠にすでに入っている人を重ねて割り当てようとした 409 を、重なりの 409 と同じ形（conflicts 付き）で返す。
+     * 相手の枠はその枠自身。
+     */
+    private ShiftAssignmentOverlapException alreadyAssigned(ShiftSlotEntity slot, Long userId) {
+        return new ShiftAssignmentOverlapException(List.of(new ShiftAssignmentOverlapException.Conflict(
+                userId, slot.getId(), slot.getSlotDate(), slot.getStartTime(), slot.getEndTime(),
+                slot.isEndsNextDay())));
+    }
+
+    /**
+     * 実行時に割当が外された人がいれば、{@link ShiftAssignmentRemovedEvent} を発行する
+     * （CMP-261125-2115・R4）。後始末（PLANNED 予算消化の取消・個人 ToDo の取消）は TX のコミット後に走る。
+     */
+    private void publishAssignmentRemoved(ShiftScheduleEntity schedule, Long slotId,
+                                          List<Long> before, List<Long> after, Long operatorId) {
+        List<Long> removed = before.stream().filter(id -> !after.contains(id)).distinct().toList();
+        if (removed.isEmpty()) {
+            return;
+        }
+        eventPublisher.publishEvent(new ShiftAssignmentRemovedEvent(
+                schedule.getId(), schedule.getTeamId(), slotId, removed, operatorId));
     }
 
     /**
@@ -459,7 +502,7 @@ public class ShiftSlotService {
             Long sourceSlotId, SlotAssignmentMoveRequest request, Long operatorId) {
         Long scheduleId = slotRepository.findScheduleIdById(sourceSlotId)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND));
-        lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
 
         Long targetSlotId = request.targetSlotId();
         if (sourceSlotId.equals(targetSlotId)) {
@@ -487,14 +530,13 @@ public class ShiftSlotService {
             throw new BusinessException(ShiftErrorCode.MOVE_SOURCE_NOT_ASSIGNED);
         }
         if (targetBefore.contains(movingUserId)) {
-            throw new BusinessException(ShiftErrorCode.DUPLICATE_ASSIGNMENT);
+            throw alreadyAssigned(target, movingUserId);
         }
         if (targetBefore.size() + 1 > target.getRequiredCount()) {
             throw new BusinessException(ShiftErrorCode.SLOT_ASSIGNMENT_EXCEEDED);
         }
-        // 完全一致の重複は 409 で拒否（書き換え前に判定する）。移動元は外す当人なので突き合わせない。
-        List<ShiftAssignmentWarningDto> warnings =
-                detectOverlapWarnings(target, List.of(movingUserId), source.getId());
+        // 時間が重なる枠への移動は 409 で拒否する（書き換え前に判定する）。移動元は外す当人なので突き合わせない。
+        requireNoOverlap(target, List.of(movingUserId), List.of(source.getId()));
 
         List<Long> sourceAfter = new ArrayList<>(sourceBefore);
         sourceAfter.remove(movingUserId);
@@ -508,20 +550,15 @@ public class ShiftSlotService {
         slotRepository.flush();
         recordAssignmentHistory(source, sourceBefore, sourceAfter, operatorId);
         recordAssignmentHistory(target, targetBefore, targetAfter, operatorId);
+        // 移動元から外れた人の後始末（移動先の予算消化・ToDo は公開時に作られた枠単位のものなので、移動元だけが対象）。
+        publishAssignmentRemoved(parent, sourceSlotId, sourceBefore, sourceAfter, operatorId);
 
         log.info("枠間移動: scheduleId={}, from={}, to={}, userId={}",
                 scheduleId, sourceSlotId, targetSlotId, movingUserId);
+        // warnings は応答の互換のため項目を残すが、重なりは 409 で拒否するので常に空（CMP-261125-2115 AC-20）。
         return new SlotAssignmentMoveResponse(
                 toSlotResponse(source),
-                toSlotResponse(target).toBuilder().warnings(warnings).build());
-    }
-
-    /** 2 つの枠が完全一致（同一日・同一開始・同一終了・同一 endsNextDay）か。 */
-    private boolean isIdenticalTimeRange(ShiftSlotEntity left, ShiftSlotEntity right) {
-        return left.getSlotDate().equals(right.getSlotDate())
-                && left.getStartTime().equals(right.getStartTime())
-                && left.getEndTime().equals(right.getEndTime())
-                && left.isEndsNextDay() == right.isEndsNextDay();
+                toSlotResponse(target).toBuilder().warnings(List.of()).build());
     }
 
     /**
@@ -561,8 +598,8 @@ public class ShiftSlotService {
      * @param scheduleId   親スケジュール ID
      * @param notFoundCode 親が不在のときに投げる、対象リソースの不在コード
      */
-    private void lockParentForUpdate(Long scheduleId, ShiftErrorCode notFoundCode) {
-        scheduleRepository.findByIdForUpdate(scheduleId)
+    private ShiftScheduleEntity lockParentForUpdate(Long scheduleId, ShiftErrorCode notFoundCode) {
+        return scheduleRepository.findByIdForUpdate(scheduleId)
                 .orElseThrow(() -> new BusinessException(notFoundCode));
     }
 

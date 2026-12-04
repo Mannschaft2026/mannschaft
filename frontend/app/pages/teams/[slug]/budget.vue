@@ -43,6 +43,17 @@ const { defineField, handleSubmit, errors, resetForm, setErrors, isSubmitting } 
 const [name] = defineField('name')
 const [startDate] = defineField('startDate')
 const [endDate] = defineField('endDate')
+const { invalid: startDateInvalid, listeners: startDateListeners, reset: resetStartDateInput } = useDatePickerManualValidation('yy/mm/dd')
+const { invalid: endDateInvalid, listeners: endDateListeners, reset: resetEndDateInput } = useDatePickerManualValidation('yy/mm/dd')
+const dateInputInvalid = computed(() => startDateInvalid.value || endDateInvalid.value)
+const startDatePt = {
+  ...fiscalYearDatePickerPt,
+  pcInputText: { root: { 'aria-required': 'true', 'aria-describedby': 'fiscal-year-start-error' } },
+}
+const endDatePt = {
+  ...fiscalYearDatePickerPt,
+  pcInputText: { root: { 'aria-required': 'true', 'aria-describedby': 'fiscal-year-end-error' } },
+}
 const formatDate = (ymd: string) => formatLocalDateOnly(ymd, locale.value)
 
 function openCreateDialog() {
@@ -55,10 +66,12 @@ function openCreateDialog() {
       endDate: new Date(year + 1, 2, 31),
     },
   })
+  resetStartDateInput()
+  resetEndDateInput()
   showCreateDialog.value = true
 }
 const submit = handleSubmit(async (values) => {
-  if (!canCreate.value || saving.value) return
+  if (!canCreate.value || saving.value || dateInputInvalid.value) return
   saving.value = true
   try {
     const response = await createFiscalYear('team', teamSlug, {
@@ -78,7 +91,7 @@ const submit = handleSubmit(async (values) => {
   }
 })
 async function handleCreate() {
-  if (saving.value || isSubmitting.value) return
+  if (saving.value || isSubmitting.value || dateInputInvalid.value) return
   await submit()
 }
 async function load() {
@@ -214,32 +227,30 @@ onBeforeUnmount(() => {
           <DatePicker
             v-model="startDate"
             input-class="min-h-11 text-base"
-            :pt="fiscalYearDatePickerPt"
+            :pt="startDatePt"
             input-id="fiscal-year-start"
             date-format="yy/mm/dd"
             show-icon
-            :invalid="!!errors.startDate"
+            :invalid="startDateInvalid || !!errors.startDate"
             :disabled="saving"
-            aria-required="true"
-            aria-describedby="fiscal-year-start-error"
+            v-on="startDateListeners"
           />
-          <small id="fiscal-year-start-error" class="text-red-500">{{ errors.startDate }}</small>
+          <small id="fiscal-year-start-error" class="text-red-500" aria-live="polite">{{ startDateInvalid ? t('common.dateInputInvalid') : errors.startDate }}</small>
         </div>
         <div class="flex flex-col gap-1">
           <label for="fiscal-year-end">{{ t('budget_accounting.end_date') }}</label>
           <DatePicker
             v-model="endDate"
             input-class="min-h-11 text-base"
-            :pt="fiscalYearDatePickerPt"
+            :pt="endDatePt"
             input-id="fiscal-year-end"
             date-format="yy/mm/dd"
             show-icon
-            :invalid="!!errors.endDate"
+            :invalid="endDateInvalid || !!errors.endDate"
             :disabled="saving"
-            aria-required="true"
-            aria-describedby="fiscal-year-end-error"
+            v-on="endDateListeners"
           />
-          <small id="fiscal-year-end-error" class="text-red-500">{{ errors.endDate }}</small>
+          <small id="fiscal-year-end-error" class="text-red-500" aria-live="polite">{{ endDateInvalid ? t('common.dateInputInvalid') : errors.endDate }}</small>
         </div>
       </form>
       <template #footer>
