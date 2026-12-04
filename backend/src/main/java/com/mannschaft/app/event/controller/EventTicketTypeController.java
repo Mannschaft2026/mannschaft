@@ -1,6 +1,7 @@
 package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.CreateTicketTypeRequest;
 import com.mannschaft.app.event.dto.TicketTypeResponse;
 import com.mannschaft.app.event.dto.UpdateTicketTypeRequest;
@@ -29,6 +30,7 @@ import java.util.List;
  * <p>認可: 一覧・詳細は登録フローで参加候補者（スコープメンバー）が閲覧する必要があるため
  * メンバー権限で許可し、作成・更新は当該イベントスコープの ADMIN/DEPUTY_ADMIN 専用とする。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events/{eventId}/ticket-types")
 @Tag(name = "イベントチケット種別", description = "F03.8 チケット種別CRUD")

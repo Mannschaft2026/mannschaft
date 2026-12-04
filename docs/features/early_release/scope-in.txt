@@ -1,0 +1,71 @@
+# 先行リリースの範囲内（戦役 CMP-261201-2347。マスター裁可 2026-12-01、補正 2026-12-01、A1 裁可 2026-12-04）
+#
+# 範囲の正本。次の 3 者が共通にこのファイルを読む（範囲を変えるときはここだけを直す）:
+#   - docs/features/early_release/scripts/extract_inventory.py（inventory.md の生成）
+#   - docs/features/early_release/scripts/apply_closure_annotation.py（範囲外 Controller への閉鎖キー一括付与）
+#   - backend/src/test/java/com/mannschaft/app/common/architecture/EarlyReleaseClosureGuardTest.java（番人）
+#
+# 書式: 1 行 1 要素。# 以降はコメント、空行は無視。
+#   - / を含まない行: 範囲内のトップレベルパッケージ名（com.mannschaft.app.<名前>）
+#   - / を含む行: パッケージ単位では範囲外のまま、Controller 単位だけ範囲内にする例外
+#     （backend/src/main/java/com/mannschaft/app/ からの相対パス）
+# ここに載らないトップレベルパッケージは既定で範囲外（閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED で閉じる側）。
+
+# --- 範囲内（当初 48。i18n は直下に実在しない＝common/i18n が実体。扱いは A3 で確定）---
+auth
+user
+profile
+organization
+team
+member
+memberinfo
+role
+membership
+joinrequest
+notification
+mention
+dashboard
+social
+bulletin
+timeline
+schedule
+todo
+quickmemo
+actionmemo
+chat
+gallery
+circulation
+cms
+survey
+proxyvote
+activity
+effortrecord
+search
+safetycheck
+contact
+weather
+common
+config
+files
+websocket
+gdpr
+moduleevent
+template
+admin
+navsettings
+appearance
+digest
+inbox
+errorreport
+cspreport
+visibility
+i18n
+translation
+
+# --- 補正で範囲内へ移したパッケージ（公開 SSR・登録に必要）---
+publicview
+landing
+postal
+
+# --- Controller 単位の例外（都道府県マスタ API /api/v1/master/prefectures のみ）---
+matching/controller/MasterDataController.java

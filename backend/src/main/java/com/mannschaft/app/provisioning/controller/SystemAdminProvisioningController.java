@@ -1,6 +1,7 @@
 package com.mannschaft.app.provisioning.controller;
 
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.provisioning.dto.ProvisioningInvitationResponse;
 import com.mannschaft.app.provisioning.dto.ProvisioningOrganizationCreateRequest;
 import com.mannschaft.app.provisioning.dto.ProvisioningTeamCreateRequest;
@@ -30,6 +31,7 @@ import java.util.UUID;
  *
  * <p>本 PR では試練（受け入れテスト）のみを設置する。実装は後続 PR（出陣）で行う。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/provisioning")
 @Tag(name = "販促プロビジョニング（SYSTEM_ADMIN）")

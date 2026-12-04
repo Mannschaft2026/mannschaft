@@ -7,6 +7,7 @@ import com.mannschaft.app.analytics.service.AnalyticsAggregationService;
 import com.mannschaft.app.analytics.service.AnalyticsCsvExportService;
 import com.mannschaft.app.analytics.service.AnalyticsForecastService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -34,6 +35,7 @@ import java.time.LocalDate;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/analytics")
 @RequiredArgsConstructor

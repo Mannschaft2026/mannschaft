@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.ConnectCheckoutResponse;
 import com.mannschaft.app.payment.dto.ConnectCheckoutStatusResponse;
 import com.mannschaft.app.payment.dto.MembershipCheckoutRequest;
@@ -49,6 +50,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
  *
  * <p>エンドポイント数: 2（GET 支払い項目取得（Issue #2657） / POST checkout）</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment-items/{itemId}")
 @Tag(name = "会費 Connect チェックアウト", description = "F08.9 P1 払い手分離・Connect 即時 charge")

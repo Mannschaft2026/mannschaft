@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.tournament.dto.CreatePresetRequest;
 import com.mannschaft.app.tournament.dto.PresetResponse;
@@ -42,6 +43,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/tournament-presets")
 @Tag(name = "大会プリセット管理（SYSTEM_ADMIN）", description = "F08.7 プリセットCRUD")

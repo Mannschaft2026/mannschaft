@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.AccessRequirementsRequest;
 import com.mannschaft.app.payment.dto.AccessRequirementsResponse;
 import com.mannschaft.app.payment.service.AccessRequirementService;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 閲覧系（GET）は {@link AccessControlService#checkMembership}、
  * 変更系（PUT）は {@link AccessControlService#checkAdminOrAbove} を要求する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{id}/access-requirements")
 @Tag(name = "組織アクセス要件", description = "F08.2 組織全体ロック設定")

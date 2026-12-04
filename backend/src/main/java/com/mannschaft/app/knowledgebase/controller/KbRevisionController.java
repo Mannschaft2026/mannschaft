@@ -3,6 +3,7 @@ package com.mannschaft.app.knowledgebase.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.KbPageRevisionResponse;
 import com.mannschaft.app.knowledgebase.dto.KbPageRevisionSummaryResponse;
@@ -21,6 +22,7 @@ import java.util.List;
  * ナレッジベースページリビジョンコントローラー。
  * リビジョン一覧取得・詳細取得・復元APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor

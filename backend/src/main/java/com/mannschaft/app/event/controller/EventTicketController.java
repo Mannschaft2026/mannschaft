@@ -2,6 +2,7 @@ package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.TicketResponse;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.event.service.EventTicketService;
@@ -22,6 +23,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * イベントチケットコントローラー。チケットの照会・キャンセルAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events/{eventId}/tickets")
 @Tag(name = "イベントチケット", description = "F03.8 チケット照会・キャンセル")

@@ -33,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * シフトスケジュールコントローラー。シフトスケジュールのCRUD・ステータス遷移APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/schedules")
 @Tag(name = "シフトスケジュール管理", description = "F03.5 シフトスケジュールのCRUD・ステータス遷移")

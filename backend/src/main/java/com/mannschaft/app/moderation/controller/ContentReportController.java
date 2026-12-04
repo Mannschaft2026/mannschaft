@@ -1,6 +1,7 @@
 package com.mannschaft.app.moderation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.moderation.dto.CreateReportRequest;
 import com.mannschaft.app.moderation.dto.ReportResponse;
 import com.mannschaft.app.moderation.service.ContentReportService;
@@ -20,6 +21,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * コンテンツ通報コントローラー（ユーザー用）。コンテンツ通報APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/reports")
 @Tag(name = "コンテンツ通報", description = "F04.5 ユーザーによるコンテンツ通報")

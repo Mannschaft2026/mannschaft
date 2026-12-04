@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  * パス変数名を scopeType に統一している（他コントローラーと揃える）。
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan")
 @Tag(name = "修繕計画ダッシュボード", description = "F08.8 マンション修繕長期計画ダッシュボード")

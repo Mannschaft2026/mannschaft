@@ -1,6 +1,7 @@
 package com.mannschaft.app.faq.controller;
 
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.faq.ScopeType;
 import com.mannschaft.app.faq.dto.FaqEditorResponse;
 import com.mannschaft.app.faq.dto.SaveFaqRequest;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>設計書: docs/features/F21.1_geo_optimization.md §5.5.6</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "FAQ管理 (F21.1 §5.5)", description = "チーム / 組織の公開FAQ（固定6問 + 自由質問）の取得・一括更新")

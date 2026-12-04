@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.filesharing.dto.AccessLinkRequest;
 import com.mannschaft.app.filesharing.dto.PublicFileLinkResponse;
@@ -46,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 経由でこの検証を通る。認可根治戦役 Wave5 監査済。</p>
  */
 @AuthorizedInService
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/public/file-links")
 @Tag(name = "ファイル共有 - 公開リンク", description = "F05.5 PR-D 公開ファイルリンク（未認証可）")

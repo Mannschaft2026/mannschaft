@@ -3,6 +3,7 @@ package com.mannschaft.app.knowledgebase.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
 import com.mannschaft.app.knowledgebase.dto.KbUploadUrlRequest;
@@ -25,6 +26,7 @@ import java.util.List;
  * ナレッジベース検索・画像アップロードコントローラー。
  * 全文検索APIおよび画像アップロードURL取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor

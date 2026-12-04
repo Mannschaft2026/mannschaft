@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.roster;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.roster.dto.ApplyRosterTemplateRequest;
 import com.mannschaft.app.tournament.roster.dto.FixtureRosterResponse;
 import com.mannschaft.app.tournament.roster.dto.OrganizerRosterView;
@@ -33,6 +34,7 @@ import java.util.List;
  *
  * <p>設計書: docs/features/F08.7.1_tournament_extensions/05_match_roster.md §4</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/tournaments/{tId}")
 @Tag(name = "試合メンバー表", description = "F08.7.1/05 試合メンバー表（自チーム作成＋テンプレ流用＋主催者締切管理）")

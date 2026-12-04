@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.dto.CancelReservationGroupRequest;
 import com.mannschaft.app.reservation.dto.CreateReservationGroupRequest;
 import com.mannschaft.app.reservation.dto.ReservationGroupCancelResponse;
@@ -33,6 +34,7 @@ import java.util.UUID;
  *   <li>confirm / complete / no-show の 3 本のみ {@code @PreAuthorize isScopeAdmin}（self-gate・role ベース）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-groups")
 @Tag(name = "予約グループ", description = "F03.4.3 複数枠・連続枠予約（メニュー起点の一括確保）")

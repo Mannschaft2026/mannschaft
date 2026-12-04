@@ -29,6 +29,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ワークフローテンプレートコントローラー。テンプレートのCRUD・有効化/無効化APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/workflow-templates")
 @Tag(name = "ワークフローテンプレート", description = "F05.6 ワークフローテンプレート管理")

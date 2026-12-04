@@ -4,6 +4,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.corkboard.dto.CorkboardGroupResponse;
 import com.mannschaft.app.corkboard.dto.CreateGroupRequest;
 import com.mannschaft.app.corkboard.dto.UpdateGroupRequest;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * コルクボードセクションコントローラー。セクションのCRUDとカード紐付けAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/corkboards/{boardId}/groups")
 @Tag(name = "コルクボードセクション", description = "F09.8 コルクボードセクションCRUD")

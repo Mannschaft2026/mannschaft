@@ -2,6 +2,7 @@ package com.mannschaft.app.pointcard.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.pointcard.dto.StampEventResponse;
 import com.mannschaft.app.pointcard.dto.StampRequest;
 import com.mannschaft.app.pointcard.service.PointCardStampService;
@@ -42,6 +43,7 @@ import java.util.UUID;
  *   <li>{@code GET  /api/v1/organizations/{orgId}/point-cards/{cardId}/stamps}:  120/min</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/point-cards")
 @Tag(name = "ポイントカード 店主スタンプ",

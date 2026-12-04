@@ -2,6 +2,7 @@ package com.mannschaft.app.match.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.match.dto.MatchSetRequest;
 import com.mannschaft.app.match.dto.MatchSetResponse;
 import com.mannschaft.app.match.entity.MatchSetEntity;
@@ -37,6 +38,7 @@ import java.util.UUID;
  *
  * <p>設計: docs/features/F08.10_match_record_analytics/sports/04_volleyball.md §4 / §8.1 / 01 §B.5</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchRecordSetController")
 @RequestMapping("/api/v1/organizations/{orgId}/matches/{matchId}/sets")
 @Tag(name = "試合セットスコア", description = "F08.10 セット制スコア記録・取得（バレーボール）")

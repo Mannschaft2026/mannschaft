@@ -21,6 +21,7 @@ import com.mannschaft.app.advertising.service.AdvertiserAccountService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -43,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>広告料金カードの CRUD および広告主アカウントの審査・停止・与信枠管理を提供する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin")
 @RequiredArgsConstructor

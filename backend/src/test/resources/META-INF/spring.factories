@@ -2,9 +2,11 @@
 # load/reload: ContextLoadObservingCustomizer（ContextCustomizerFactory。ローダーの構築中＝実際のロード地点で観測。リスナー順序に依存しない）
 # CMP-261123-1434: PasswordMatchCounter（PasswordEncoder#matches のスレッド単位計数。全 MCC に一様・等価で構成キーを増やさない）
 # hit: ContextKeyTestExecutionListener（order 2100。DI 2000 の後）
+# CMP-261201-2347 陣A1: ExtendedScopeClosureTestExecutionListener（order 3000。範囲外 API の閉鎖キーを既定 ON、@ExtendedScopeClosed で OFF。テスト TX 4000 の前）
 # 標準出力は system property mannschaft.ci.ctx.log=true（:test だけ）のときに限る。
 org.springframework.test.context.ContextCustomizerFactory=\
 com.mannschaft.app.common.testing.ContextLoadObservingCustomizer$Factory,\
 com.mannschaft.app.support.test.PasswordMatchCounter$Factory
 org.springframework.test.context.TestExecutionListener=\
-com.mannschaft.app.common.testing.ContextKeyTestExecutionListener
+com.mannschaft.app.common.testing.ContextKeyTestExecutionListener,\
+com.mannschaft.app.support.test.ExtendedScopeClosureTestExecutionListener

@@ -3,6 +3,7 @@ package com.mannschaft.app.onboarding.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.onboarding.dto.OnboardingProgressDetailResponse;
 import com.mannschaft.app.onboarding.dto.ResetProgressResponse;
 import com.mannschaft.app.onboarding.dto.SkipProgressResponse;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * オンボーディング進捗ID指定操作コントローラー（ADMIN用）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/onboarding/progresses")
 @RequiredArgsConstructor

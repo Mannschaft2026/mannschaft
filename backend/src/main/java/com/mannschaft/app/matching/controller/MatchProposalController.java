@@ -37,6 +37,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 応募コントローラー。応募のCRUD・承諾・拒否・取り下げ・キャンセルAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "マッチング応募", description = "F08.1 マッチング応募CRUD・ステータス管理")
 @RequiredArgsConstructor

@@ -1,5 +1,6 @@
 package com.mannschaft.app.faq.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.IntentionallyPublic;
 import com.mannschaft.app.faq.dto.PublicFaqResponse;
 import com.mannschaft.app.faq.service.PublicFaqQueryService;
@@ -55,6 +56,7 @@ import java.util.List;
         "/api/v1/public/teams/*/faqs",
         "/api/v1/public/organizations/*/faqs"
 })
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/public")
 @Tag(name = "公開FAQ API (F21.1 §5.5)")

@@ -18,6 +18,7 @@ import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -64,6 +65,7 @@ import java.util.function.Supplier;
  * provision/retry-provision/reconcile-provision の3 EP のみ lease 9分（決定9改訂・AC-132）、
  * それ以外（create/activate）は既定2分。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("priceRevisionController")
 @RequestMapping("/api/v1/system-admin/billing/price-revisions")
 @Tag(name = "システム管理 - 価格改定", description = "価格改定（price-revisions）: create/provision/retry/reconcile/activate/cancel/取得/一覧")

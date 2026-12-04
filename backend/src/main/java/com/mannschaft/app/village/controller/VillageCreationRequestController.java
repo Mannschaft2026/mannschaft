@@ -3,6 +3,7 @@ package com.mannschaft.app.village.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.village.dto.VillageCreationRequestCreateRequest;
@@ -42,6 +43,7 @@ import java.util.UUID;
  *       （申請者本人または SYSTEM_ADMIN）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "F17.1 村機能 - 村作成申請", description = "村作成申請の受付・審査API")

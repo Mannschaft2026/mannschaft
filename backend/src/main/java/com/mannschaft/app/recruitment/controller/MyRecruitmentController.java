@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.recruitment.dto.RecruitmentFeedItemResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentParticipantResponse;
@@ -21,6 +22,7 @@ import java.util.List;
  * F03.11 募集型予約: 個人マイページ Controller (§9.4)。
  * Phase 2 で /me/recruitment-feed (フォロー先の新着) を追加。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me")
 @Tag(name = "F03.11 募集型予約 / 個人マイページ", description = "自分の参加中・参加予定の募集・フォロー先フィード")

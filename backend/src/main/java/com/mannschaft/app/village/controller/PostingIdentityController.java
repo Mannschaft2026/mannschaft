@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.PostingIdentityListResponse;
 import com.mannschaft.app.village.service.PostingIdentityService;
@@ -25,6 +26,7 @@ import java.util.UUID;
  *
  * <p>呼び出しユーザーが村のメンバーでない場合は {@code 404 VILLAGE_007}（IDOR 対策）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/villages/{villageId}/posting-identities")
 @Tag(name = "村投稿主体 (F17.1)", description = "Phase 1: 投稿主体一覧（USER + 代表チーム/組織）")

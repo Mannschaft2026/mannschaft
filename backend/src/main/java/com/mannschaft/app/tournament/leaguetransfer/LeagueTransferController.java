@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.leaguetransfer;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.leaguetransfer.dto.LeagueTransferResponse;
 import com.mannschaft.app.tournament.leaguetransfer.dto.PromoteRequest;
 import com.mannschaft.app.tournament.leaguetransfer.dto.RelegateRequest;
@@ -30,6 +31,7 @@ import java.util.UUID;
  * 応答（approve/decline/cancel）・境界候補（transfer-candidates）を提供する。
  * 認可は Service 層で一元検証する（手放す側 / 受け入れ側 org ADMIN・親子関係・IDOR 404）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}")
 @Tag(name = "リーグ移籍", description = "F08.7.1/03 組織またぎ昇降格（プッシュ＋承認の対称モデル）")

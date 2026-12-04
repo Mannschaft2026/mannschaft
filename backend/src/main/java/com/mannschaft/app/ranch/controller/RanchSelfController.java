@@ -1,6 +1,7 @@
 package com.mannschaft.app.ranch.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.ranch.dto.EmptyRanchRequest;
@@ -23,6 +24,7 @@ import java.net.URI;
 import java.util.UUID;
 
 /** 本人IDを認証主体からのみ取得する牧場の初期HTTP境界。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ranch")
 @RequiredArgsConstructor

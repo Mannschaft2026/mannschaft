@@ -3,6 +3,7 @@ package com.mannschaft.app.knowledgebase.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.CreateKbTemplateRequest;
 import com.mannschaft.app.knowledgebase.dto.KbTemplateResponse;
@@ -27,6 +28,7 @@ import java.util.List;
  * ナレッジベーステンプレートコントローラー。
  * テンプレートの一覧取得・作成・更新・削除APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor

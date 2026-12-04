@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,7 @@ import java.time.Duration;
  * 「HMAC/purpose/expiry 検証 → actor 解決 → scope guard → nonce CAS」の順で処理して
  * state を含まない clean URL へ 303 する。token / PII は Location にも body にも出さない。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/billing")
 @RequiredArgsConstructor

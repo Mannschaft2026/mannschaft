@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.dto.CreatePromotionRequest;
 import com.mannschaft.app.tournament.dto.PromotionPreviewResponse;
 import com.mannschaft.app.tournament.dto.PromotionRecordResponse;
@@ -30,6 +31,7 @@ import java.util.List;
  * 大会の昇降格を実行/閲覧できる IDOR/BOLA の穴だった。実行/プレビューは主催組織 ADMIN、
  * 履歴（閲覧）は大会可視性に委譲する（{@link PromotionService} 参照）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tId}/promotions")
 @Tag(name = "昇降格管理", description = "F08.7 昇格・降格管理")

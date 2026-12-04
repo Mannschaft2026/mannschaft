@@ -2,6 +2,7 @@ package com.mannschaft.app.match.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.match.dto.MatchScoreEntryRequest;
 import com.mannschaft.app.match.dto.MatchScoreEntryResponse;
 import com.mannschaft.app.match.entity.MatchScoreEntryEntity;
@@ -43,6 +44,7 @@ import java.util.UUID;
  *
  * <p>設計: docs/features/F08.10_match_record_analytics/sports/07_scored.md §5B / §9 / §11 / 01 §B.1.2 / §D.8</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchRecordScoreEntryController")
 @RequestMapping("/api/v1/organizations/{orgId}/matches/{matchId}/score-entries")
 @Tag(name = "試合採点エントリ", description = "F08.10 採点競技（フィギュア/体操）多人数順位制の出場者エントリ（合計点→順位算出）")

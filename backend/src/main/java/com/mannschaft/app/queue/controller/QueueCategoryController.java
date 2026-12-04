@@ -1,6 +1,7 @@
 package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.CategoryResponse;
 import com.mannschaft.app.queue.dto.CreateCategoryRequest;
@@ -30,6 +31,7 @@ import java.util.List;
  * <p>認可根治戦役 Wave5: 一覧・詳細は membership、作成・更新は ADMIN を {@link QueueAccessGuard} で要求する。
  * 詳細・更新は Service 側の {@code findByIdAndScopeTypeAndScopeId} が越境 ID を 404（QUEUE_001）で秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue/categories")
 @Tag(name = "順番待ちカテゴリ管理", description = "F03.7 順番待ちカテゴリのCRUD")

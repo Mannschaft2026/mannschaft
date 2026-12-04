@@ -2,6 +2,7 @@ package com.mannschaft.app.pointcard.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.pointcard.dto.CreateSynonymRequest;
 import com.mannschaft.app.pointcard.dto.SynonymResponse;
 import com.mannschaft.app.pointcard.dto.UpdateSynonymRequest;
@@ -44,6 +45,7 @@ import java.util.UUID;
  * <p>全エンドポイントが {@code AccessControlService.checkSystemAdmin} を Service 層で実行する。
  * 組織 ADMIN 以下は触れない。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/point-cards/synonyms")
 @Tag(name = "ポイントカード 同義語管理（SystemAdmin）",

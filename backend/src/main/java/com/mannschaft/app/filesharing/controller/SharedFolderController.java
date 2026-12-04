@@ -2,6 +2,7 @@ package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderDetailResponse;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
@@ -34,6 +35,7 @@ import java.util.List;
  * 認可根治 Wave7 で {@code SharedFolderService} 側も同一ポリシーへ整合済み）。未認証は
  * {@link SecurityUtils#getCurrentUserId()} が COMMON_000（401）を投げる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/files/folders")
 @Tag(name = "ファイル共有 - フォルダ", description = "F05.5 フォルダ詳細・一覧・作成")

@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.BulkPaymentRequest;
 import com.mannschaft.app.payment.dto.BulkPaymentResponse;
 import com.mannschaft.app.payment.dto.CreateManualPaymentRequest;
@@ -51,6 +52,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
  * 属することを検証してから {@link MemberPaymentService} の {@code itemId} 直渡しメソッドを呼ぶ。
  * 不一致は {@code PAYMENT_ITEM_NOT_FOUND}（404・存在秘匿）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{id}/payment-items/{itemId}")
 @Tag(name = "組織支払い記録", description = "F08.2 組織支払い記録管理")

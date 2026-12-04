@@ -2,6 +2,7 @@ package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.DismissalReminderTargetResponse;
 import com.mannschaft.app.event.dto.DismissalRequest;
 import com.mannschaft.app.event.dto.DismissalStatusResponse;
@@ -44,6 +45,7 @@ import java.util.List;
  * {@code getMyDismissalReminderTargets} は Service 内で {@code createdBy=userId} のみを返す設計のため
  * スコープ侵害が起きず対象外（Javadoc 参照）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "解散通知", description = "F03.12 §16 イベント解散通知API")
 @RequiredArgsConstructor

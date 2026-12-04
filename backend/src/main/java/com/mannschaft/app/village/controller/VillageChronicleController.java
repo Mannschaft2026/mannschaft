@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.village.dto.ChronicleResponse;
 import com.mannschaft.app.village.service.VillageChronicleService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,6 +38,7 @@ import java.util.UUID;
  * {@link com.mannschaft.app.village.service.VillageBulletinAccessService} に委譲する
  * （認可ガードは public 入口である Service メソッドに置く）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/chronicles")
 @Tag(name = "村史 (F17.1)",

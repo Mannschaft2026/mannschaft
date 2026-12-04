@@ -3,6 +3,7 @@
 - 台帳: [`docs/task-list/2026-12.md`](../../task-list/2026-12.md) の `CMP-261201-2347`（状態 `P2 実装中`）
 - 依存: `CMP-260826-2129`（本番構築）。**本番構築は保留のまま**であり、本戦役では本番へ触れない。
 - 完了条件: 下表の陣がすべて完了すること。
+- 範囲の正本: [`scope-in.txt`](scope-in.txt)（範囲内パッケージと Controller 単位の例外。抽出スクリプト・閉鎖キーの一括付与スクリプト・番人テストが共通に読む）
 - 範囲の機械抽出結果: [`inventory.md`](inventory.md)（再生成: `python3 docs/features/early_release/scripts/extract_inventory.py > docs/features/early_release/inventory.md`）
 
 ## 目的
@@ -35,17 +36,27 @@
 4. **FE の構成**: ハイブリッド（公開ページは SSR、ログイン後は SPA）を維持する。
 5. **migration**: 旧 V ファイルは残し、Flyway の baseline migration（B プレフィックス）としてベースライン1本を追加する方式（マージ凍結・開発 DB 作り直しは不要の見込み）。実施は別陣（PR #5066）。
 6. **補正 1（範囲内へ移す）**: `publicview`（`/api/v1/public/teams/*`、`/api/v1/public/organizations/*` 系、`/sitemap.xml`、`/robots.txt`）、`landing`（`/api/v1/public/stats`）、`postal`（`/api/v1/postal-code/*`）、`matching` の都道府県マスタ API（`MasterDataController` のみ）。
-7. **補正 2（範囲外のまま閉じる）**: `payment` の `/api/v1/webhooks/stripe`、`line` の `/api/v1/line/webhook/*`、`webhook` の `/incoming/*`（決済・LINE を使わないため）。
+7. **補正 2（範囲外のまま閉じる）**: `payment` の `/api/v1/webhooks/stripe`、`line` の `/api/v1/line/webhook/*`、`webhook` の `/incoming/*`（決済・LINE を使わないため）。A1 で他の範囲外と同じくクラス単位の閉鎖キーで閉じる（署名検証より前に 403、副作用なし）。
 8. **補正 3（CMP-261126-2258 の裁可、docs/master-confirmations.md の MC-261201-1917）**: 論点1〜3とも (a)。下書きを見られるのは作成者と管理権限者（アンケートは MANAGE_SURVEYS を持つ DEPUTY_ADMIN 以上、回覧板は DEPUTY_ADMIN 以上）。それ以外の非著者・他テナントには不在と同じ **404**。下書き中のスレッドは残して隠す。出力系まで一括で扱う。
 9. **年齢判定（CMP-261122-2356）**: メール確認時の未成年判定は、利用者ごとのタイムゾーン（users.timezone）で行う。
 10. **CMP-261123-2129**（管理 API が権限なしで 400）は FE の呼び出し不備のため、CMP-261121-2127（管理画面の入口ガード、PR #5091）にまとめる。
+11. **A1 の裁可（マスター 2026-12-04）**:
+    1. 閉鎖キーは `FEATURE_EXTENDED_SCOPE_ENABLED`（台帳 `feature-inventory.yaml` の `feature_key` は `extended-scope`）。範囲外全体を1キーで閉じる。既存の機能別キーは残し、クラス・メソッドの両方を AND で評価する。
+    2. 既定値は本番・開発 DB とも閉鎖（seed で `is_enabled = 0`）。自動テストは全体の `TestExecutionListener` で既定 ON、閉鎖を検証するテストだけ `@ExtendedScopeClosed` 札で OFF。
+    3. 範囲外 Controller の `@AlwaysReachable`（33 件）は残す。番人 `ApiGateDeclarationGuardTest` は「クラス単位のキーに閉鎖キーを含む場合に限り共存を許す」に絞って緩める。
+    4. 範囲内パッケージ一覧を [`scope-in.txt`](scope-in.txt) に切り出し、抽出スクリプトと番人テストの共通正本にする。新パッケージは既定で範囲外（閉鎖側）。
+    5. 公開 FAQ（`/api/v1/public/{teams|organizations}/*/faqs`）も閉じる。公開ページの FAQ 欄は A4 で「機能無効だから出さない」形で明示的に外す（A1 では FE に触れない）。
+    6. 公開プラン一覧 `/api/v1/public/billing/plans` も A1 で閉じる。`/pricing` ページと LP からのリンクは A4 で外す。
+    7. `page-views` は範囲外の `teams/[slug]/analytics.vue` からしか呼ばれておらず、範囲内に影響なし。
+    8. 補正 2（Stripe・LINE・`/incoming/*`）も閉じる（403）。`matching/controller/MasterDataController` だけは付与しない（範囲内の例外）。
+    9. 閉じた機能は誰が叩いても `FEATURE_GATE_001` の 403 にする。そのため `FeatureGateAspect` をメソッドセキュリティ（`@PreAuthorize`）より先に評価する（既存の機能別キーにも効く契約変更）。
 
 ## 陣の一覧
 
 | 陣 | 内容 | 状態 |
 |---|---|---|
 | A0 | 起票と索敵: 台帳起票、範囲の正本化（本 README と `inventory.md`、抽出スクリプト） | 本 PR で完了 |
-| A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 未着手 |
+| A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #N） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（99 件）と WebSocket 配信の停止 | 未着手 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
 | A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
@@ -55,7 +66,7 @@
 
 ## 残る懸念（A3 で扱う）
 
-- 範囲外に残る公開パス: `payment` / `line` / `webhook` の受信口（補正 2）。閉鎖すると外部サービスの処理が失敗するため、閉鎖の仕方（署名検証を残すか、受信口だけ別扱いにするか）を A1 の前に決める。
+- 範囲外の受信口（補正 2）は A1 で閉じた（裁可 11-8）。閉鎖中は外部サービスからの通知が 403 で失敗するため、決済・LINE を使い始めるときは閉鎖キーを開ける前に各サービス側の再送設定を確認する。
 - 範囲外に残る公開 GET: `faq`（`/api/v1/public/teams/*/faqs`、`/api/v1/public/organizations/*/faqs`）、`market`（`/api/v1/public/market/*`）、`tournament` の公開 API、`billing` の `/api/v1/public/billing/plans` と `/billing/*` の戻り先、`advertising` の広告クリック・配信。範囲内の公開ページから呼ばれていないかを A3 で確認する。
 - 照合できなかった permitAll パス 6 件（`/swagger-ui/**`、`/swagger-ui.html`、`/v3/api-docs/**`、`/sitemap-*.xml`、`/api/v1/webhooks/stripe/*`、`/ws/**`）。範囲の内外を A3 で確定する。
 - `i18n` は直下に存在しない。範囲定義の表記を A3 で確定する。
@@ -64,5 +75,6 @@
 ## 機械抽出について
 
 - 数値は [`inventory.md`](inventory.md) の「抽出規則」の手順で得た。手作業の列挙は含まない。
-- 抽出スクリプトは [`scripts/extract_inventory.py`](scripts/extract_inventory.py)（標準ライブラリのみ）。範囲を変えるときは同スクリプトの `SCOPE_*` 定数を直して再生成する。
+- 抽出スクリプトは [`scripts/extract_inventory.py`](scripts/extract_inventory.py)（標準ライブラリのみ）。範囲を変えるときは [`scope-in.txt`](scope-in.txt) を直して再生成する。
+- 範囲外 Controller への閉鎖キーの一括付与は [`scripts/apply_closure_annotation.py`](scripts/apply_closure_annotation.py)（冪等。`--check` で付与漏れの列挙だけ）。付与漏れは番人 `EarlyReleaseClosureGuardTest` が CI で検出する。
 - 注釈の検出は行頭一致で行う。Javadoc の記述は対象外。

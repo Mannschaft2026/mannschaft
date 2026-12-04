@@ -5,6 +5,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.loyalty.dto.AccountDetail;
@@ -59,6 +60,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>認証主体だけをSecurityUtilsから取得し、認可・receipt再送・業務処理は
  * TXを持たないLoyaltyFacadeへ委譲する。入力QRをログへ出力しない。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "Team loyalty", description = "チームポイントの本人・スタッフ・設定操作")

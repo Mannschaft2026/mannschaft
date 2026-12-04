@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.visibility.MembershipBatchQueryService;
 import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.common.visibility.UserScopeRoleSnapshot;
@@ -61,6 +62,7 @@ import java.util.Set;
  * 呼んで {@link UserScopeRoleSnapshot} を取得し、{@link PropertyWorkPackageMaskingService}
  * 経由で {@link MaskedView} を生成する。設計書 §5.5 マトリクス準拠。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scope}/{scopeId}/property-history")
 @RequiredArgsConstructor

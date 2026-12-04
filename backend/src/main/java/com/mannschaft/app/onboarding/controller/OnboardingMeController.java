@@ -2,6 +2,7 @@ package com.mannschaft.app.onboarding.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.onboarding.OnboardingProgressStatus;
@@ -24,6 +25,7 @@ import java.util.List;
  * <p>
  * ログイン中のメンバーが自分のオンボーディング進捗を確認し、ステップを完了させるためのエンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/onboarding/progresses/me")
 @RequiredArgsConstructor

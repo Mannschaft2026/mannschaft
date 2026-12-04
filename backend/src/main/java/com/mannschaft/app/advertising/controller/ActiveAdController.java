@@ -3,6 +3,7 @@ package com.mannschaft.app.advertising.controller;
 import com.mannschaft.app.advertising.dto.ActiveAdResponse;
 import com.mannschaft.app.advertising.service.AffiliateConfigService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +21,7 @@ import java.util.List;
  * {@code anyRequest().authenticated()} の対象）。応答はユーザー固有データを含まないため、
  * 認証必須のみで足りる（{@link AuthorizedByPathConfig} 参照）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/ads")
 @RequiredArgsConstructor

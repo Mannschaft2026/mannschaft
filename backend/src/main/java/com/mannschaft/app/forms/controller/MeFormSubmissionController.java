@@ -2,6 +2,7 @@ package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.FormSubmissionResponse;
 import com.mannschaft.app.forms.service.FormSubmissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,6 +26,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
  * <p>認可: 認証済みユーザーであれば誰でも自身の提出のみ取得できる
  * （Service 側で {@code submitted_by = currentUserId} 絞り込み済み）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/form-submissions")
 @Tag(name = "フォーム提出（横断 me）", description = "F05.7 全スコープ横断の自分の提出一覧")

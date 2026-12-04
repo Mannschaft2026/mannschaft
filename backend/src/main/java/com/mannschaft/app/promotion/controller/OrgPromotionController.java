@@ -2,6 +2,7 @@ package com.mannschaft.app.promotion.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.promotion.dto.AudienceEstimateResponse;
 import com.mannschaft.app.promotion.dto.CreatePromotionRequest;
 import com.mannschaft.app.promotion.dto.EstimateAudienceRequest;
@@ -31,6 +32,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織プロモーション管理コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "プロモーション管理（組織）", description = "F09.2 組織プロモーションCRUD・配信管理")
 @RequiredArgsConstructor

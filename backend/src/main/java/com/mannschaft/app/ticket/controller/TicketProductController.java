@@ -1,6 +1,7 @@
 package com.mannschaft.app.ticket.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.ticket.dto.CreateTicketProductRequest;
 import com.mannschaft.app.ticket.dto.TicketProductResponse;
 import com.mannschaft.app.ticket.dto.UpdateTicketProductRequest;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 一覧は購入導線のため SUPPORTER を含むチームメンバーに開放するが、
  * 販売停止中を含む全件参照（{@code includeInactive=true}）は運用情報のため ADMIN に限定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/ticket-products")
 @Tag(name = "回数券商品", description = "F08.5 回数券商品CRUD")

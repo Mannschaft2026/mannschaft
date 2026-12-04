@@ -3,6 +3,7 @@ package com.mannschaft.app.onboarding.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.onboarding.dto.CreateOnboardingTemplateRequest;
 import com.mannschaft.app.onboarding.dto.OnboardingTemplateResponse;
 import com.mannschaft.app.onboarding.service.OnboardingTemplateService;
@@ -24,6 +25,7 @@ import java.util.List;
  * <p>
  * チーム管理者がチーム固有のオンボーディングテンプレートを作成・一覧取得するためのエンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/onboarding/templates")
 @RequiredArgsConstructor

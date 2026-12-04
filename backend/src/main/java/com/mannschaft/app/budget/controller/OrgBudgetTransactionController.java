@@ -5,6 +5,7 @@ import com.mannschaft.app.budget.service.BudgetTransactionService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 組織スコープの予算取引コントローラー。
  * 組織に紐づく取引一覧の検索・ページネーション取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/budget/transactions")
 @RequiredArgsConstructor

@@ -3,6 +3,7 @@ package com.mannschaft.app.facility.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.facility.dto.ApproveBookingRequest;
 import com.mannschaft.app.facility.dto.BookingDetailResponse;
 import com.mannschaft.app.facility.dto.BookingPaymentResponse;
@@ -45,6 +46,7 @@ import java.util.Map;
 /**
  * チーム施設予約コントローラー。予約CRUD・承認・チェックイン・支払い・カレンダー・PDFを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/facilities/bookings")
 @Tag(name = "チーム施設予約", description = "F09.5 チーム施設予約CRUD・承認・チェックイン")

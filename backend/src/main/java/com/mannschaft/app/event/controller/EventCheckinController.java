@@ -2,6 +2,7 @@ package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.CheckinRequest;
 import com.mannschaft.app.event.dto.CheckinResponse;
 import com.mannschaft.app.event.dto.SelfCheckinRequest;
@@ -28,6 +29,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * イベントチェックインコントローラー。QRスキャン・セルフチェックインAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events")
 @Tag(name = "イベントチェックイン", description = "F03.8 チェックイン管理")

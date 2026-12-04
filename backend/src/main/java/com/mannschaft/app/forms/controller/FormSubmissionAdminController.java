@@ -3,6 +3,7 @@ package com.mannschaft.app.forms.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.FormSubmissionResponse;
 import com.mannschaft.app.forms.service.FormSubmissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * フォーム提出管理コントローラー。管理者向けの提出一覧・承認・却下・差し戻しAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/form-templates/{templateId}/submissions")
 @Tag(name = "フォーム提出管理", description = "F05.7 管理者向け提出管理")

@@ -1,6 +1,7 @@
 package com.mannschaft.app.promotion.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.promotion.dto.CreateSegmentPresetRequest;
 import com.mannschaft.app.promotion.dto.SegmentPresetResponse;
 import com.mannschaft.app.promotion.service.SegmentPresetService;
@@ -24,6 +25,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織セグメントプリセットコントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "セグメントプリセット（組織）", description = "F09.2 組織セグメントプリセットCRUD")
 @RequiredArgsConstructor

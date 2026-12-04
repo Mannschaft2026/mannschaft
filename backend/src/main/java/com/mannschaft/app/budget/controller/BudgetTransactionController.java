@@ -9,6 +9,7 @@ import com.mannschaft.app.budget.dto.TransactionResponse;
 import com.mannschaft.app.budget.dto.UploadUrlResponse;
 import com.mannschaft.app.budget.service.BudgetTransactionService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 予算取引コントローラー。
  * 取引の作成・取得・取消・削除、添付ファイルの管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/budget")
 @RequiredArgsConstructor

@@ -3,6 +3,7 @@ package com.mannschaft.app.recruitment.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.CreateFromTemplateRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>チーム・組織それぞれのテンプレート CRUD と
  * テンプレートから募集枠を生成するエンドポイントを提供する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "F03.11 募集型予約 / テンプレート", description = "募集テンプレートの管理・募集枠への適用")
 @RequiredArgsConstructor

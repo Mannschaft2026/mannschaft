@@ -3,6 +3,7 @@ package com.mannschaft.app.ranch.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.ranch.dto.InteractionResult;
@@ -34,6 +35,7 @@ import java.util.UUID;
 import java.net.URI;
 
 /** 本人設定、参加期間、孵化、給餌、購入、無償TOUCHの私有HTTP入口。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ranch")
 @RequiredArgsConstructor

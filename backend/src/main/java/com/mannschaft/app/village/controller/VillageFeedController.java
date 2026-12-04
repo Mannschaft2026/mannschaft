@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.VillageFeedResponse;
 import com.mannschaft.app.village.service.VillageFeedService;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>認証ユーザーのピン留め村を横断して「最新動き」を集約して返す。
  * ピン未登録なら空配列を返す。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/village-feed")
 @Tag(name = "ダッシュボード村フィード (F17.1)",

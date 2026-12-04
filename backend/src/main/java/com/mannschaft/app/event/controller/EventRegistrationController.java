@@ -2,6 +2,7 @@ package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.GuestRegistrationRequest;
 import com.mannschaft.app.event.dto.RegistrationResponse;
@@ -28,6 +29,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * イベント参加登録コントローラー。参加登録のCRUD・承認・却下APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events/{eventId}/registrations")
 @Tag(name = "イベント参加登録", description = "F03.8 参加登録CRUD・承認管理")

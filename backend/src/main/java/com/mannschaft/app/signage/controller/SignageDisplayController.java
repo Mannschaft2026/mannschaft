@@ -1,6 +1,7 @@
 package com.mannschaft.app.signage.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.TrustedProxyClientIpResolver;
 import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.service.SignageAccessTokenService;
@@ -22,6 +23,7 @@ import java.util.List;
  * サイネージ端末がトークンを使ってコンテンツ設定を取得するエンドポイントを提供する。
  * このエンドポイントは認証不要（トークンが認証の代わり）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 public class SignageDisplayController {

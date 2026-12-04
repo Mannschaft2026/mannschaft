@@ -1,6 +1,7 @@
 package com.mannschaft.app.ranch.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.ranch.dto.RanchLegacySyncRequest;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /** 本人が明示して旧取得行を100件ずつ承認済み記念品へ取り込む。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ranch/collectibles")
 @RequiredArgsConstructor

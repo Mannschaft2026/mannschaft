@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.resident.dto.DwellingUnitResponse;
 import com.mannschaft.app.resident.dto.ResidentResponse;
 import com.mannschaft.app.resident.service.ResidentRegistryService;
@@ -16,6 +17,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * 個人用居住者情報コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "個人用居住者情報", description = "F09.1 個人用居室・居住者情報")
 @RequiredArgsConstructor

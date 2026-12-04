@@ -7,6 +7,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.entity.EventCheckinEntity;
 import com.mannschaft.app.event.entity.EventDelegationEntity;
 import com.mannschaft.app.event.entity.EventEntity;
@@ -53,6 +54,7 @@ import java.util.UUID;
  * レートリミット（POST 10req/分）は
  * {@link com.mannschaft.app.event.EventDelegationRateLimitFilter} が担当する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "イベント代理出席", description = "F03.10 イベント代理出席 API")

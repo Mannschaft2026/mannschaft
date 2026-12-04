@@ -5,6 +5,7 @@ import com.mannschaft.app.billing.api.dto.EntitlementCheckResponse;
 import com.mannschaft.app.billing.api.dto.PlanCatalogResponse;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * check は認証ユーザーで、当該スコープの可読性は Service 層（{@code assertScopeReadable}）で検証する
  * （scopeKind/scopeId をクエリで受けるため・03 §2.2・AC-10）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/billing")
 @Tag(name = "課金 - プランカタログ/判定", description = "F20.1 プランカタログ・単一機能判定")

@@ -1,6 +1,7 @@
 package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.QueueSettingsRequest;
 import com.mannschaft.app.queue.dto.SettingsResponse;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>認可根治戦役 Wave5: 取得は membership、更新は ADMIN を {@link QueueAccessGuard} で要求する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue/settings")
 @Tag(name = "順番待ち設定管理", description = "F03.7 順番待ち設定の取得・更新")

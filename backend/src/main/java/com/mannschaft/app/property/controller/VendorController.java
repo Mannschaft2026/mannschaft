@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.property.VendorCategory;
 import com.mannschaft.app.property.dto.VendorRequest;
 import com.mannschaft.app.property.dto.VendorResponse;
@@ -47,6 +48,7 @@ import java.util.List;
  * BOLA（IDOR）防止は従来どおり {@code VendorService} 側の
  * {@code ensureScopeMatches}（scope 不一致は PROPERTY_005 で存在秘匿）に委ねる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scope}/{scopeId}/vendors")
 @RequiredArgsConstructor

@@ -1,6 +1,7 @@
 package com.mannschaft.app.moderation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.moderation.dto.BulkResolveRequest;
 import com.mannschaft.app.moderation.dto.EscalateRequest;
@@ -46,6 +47,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/admin/reports/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/reports")
 @Tag(name = "通報対応管理", description = "F10.1 通報対応・レビュー管理API")

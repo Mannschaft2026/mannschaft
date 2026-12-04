@@ -3,6 +3,7 @@ package com.mannschaft.app.incidentbanner.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.errorreport.service.ErrorReportQueryService;
 import com.mannschaft.app.incidentbanner.dto.IncidentBannerRequest;
@@ -55,6 +56,7 @@ import java.util.UUID;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/incident-banners")
 @Tag(name = "システム管理 - 障害告知バナー", description = "F12.5 障害告知バナー管理API（システム管理者向け）")

@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.performance.dto.BulkRecordRequest;
 import com.mannschaft.app.performance.dto.BulkRecordResponse;
 import com.mannschaft.app.performance.dto.CreateRecordRequest;
@@ -38,6 +39,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * パフォーマンス記録コントローラー。記録のCRUD・一括入力・エクスポートAPIを提供する。
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/performance/records")
 @Tag(name = "パフォーマンス記録", description = "F07.2 パフォーマンス記録CRUD・一括入力・エクスポート")

@@ -6,6 +6,7 @@ import com.mannschaft.app.chart.dto.UpdateFormulaRequest;
 import com.mannschaft.app.chart.service.ChartFormulaService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,6 +27,7 @@ import java.util.List;
 /**
  * 薬剤レシピコントローラー。薬剤レシピのCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/charts")
 @Tag(name = "薬剤レシピ", description = "F07.4 薬剤レシピCRUD")

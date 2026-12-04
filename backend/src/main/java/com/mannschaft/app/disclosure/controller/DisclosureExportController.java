@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.DisclosureOutputFormat;
 import com.mannschaft.app.disclosure.dto.DisclosureCirculationStartRequest;
@@ -49,6 +50,7 @@ import org.springframework.web.bind.annotation.RestController;
  * DEPUTY_ADMIN の Permission 単位（DISCLOSURE_EXPORT/DISCLOSURE_VIEW）細分化は
  * 引き続き Phase 2-β-5 以降の課題として残す。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}")
 @RequiredArgsConstructor

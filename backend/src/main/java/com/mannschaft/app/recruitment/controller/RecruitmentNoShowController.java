@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
@@ -37,6 +38,7 @@ import java.util.stream.Collectors;
 /**
  * F03.11 Phase 5b: NO_SHOW マーク・異議申立 Controller (§9.5)。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "F03.11 募集型予約 / NO_SHOW管理", description = "NO_SHOWマーク・異議申立・解決")

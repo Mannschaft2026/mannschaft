@@ -66,6 +66,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin")
 @Tag(name = "SYSTEM_ADMINモデレーション", description = "F10.2 SYSTEM_ADMIN向けモデレーション拡張")

@@ -1,6 +1,7 @@
 package com.mannschaft.app.receipt.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.CreatePresetRequest;
 import com.mannschaft.app.receipt.dto.PresetResponse;
@@ -36,6 +37,7 @@ import com.mannschaft.app.common.SecurityUtils;
  *   <li>DELETE /api/v1/admin/receipt-presets/{id}  — プリセット削除</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/receipt-presets")
 @Tag(name = "領収書プリセット", description = "F08.4 領収書プリセットCRUD")

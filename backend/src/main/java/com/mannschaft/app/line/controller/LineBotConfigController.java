@@ -2,6 +2,7 @@ package com.mannschaft.app.line.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.line.ScopeType;
 import com.mannschaft.app.line.dto.CreateLineBotConfigRequest;
 import com.mannschaft.app.line.dto.LineBotConfigResponse;
@@ -27,6 +28,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * LINE BOT設定管理コントローラー（チーム・組織共用）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 public class LineBotConfigController {

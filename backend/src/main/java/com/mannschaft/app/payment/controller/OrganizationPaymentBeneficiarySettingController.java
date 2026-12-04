@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.PaymentBeneficiarySettingResponse;
 import com.mannschaft.app.payment.dto.UpdatePaymentBeneficiarySettingRequest;
 import com.mannschaft.app.payment.service.PaymentBeneficiarySettingService;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>「受益者は会員(MEMBER)のみ」設定の取得・更新 API を提供する。更新は ADMIN 必須。
  * 既定は ON（会員のみ・純 SUPPORTER 除外）。組織配下チームの会員は受益者可。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{id}/payment-beneficiary-setting")
 @Tag(name = "組織会費受益者制限設定", description = "F08.9 会費受益者を会員のみに限定する設定")

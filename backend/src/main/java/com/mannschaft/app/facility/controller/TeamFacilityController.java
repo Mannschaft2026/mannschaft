@@ -2,6 +2,7 @@ package com.mannschaft.app.facility.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.facility.dto.AvailabilityResponse;
 import com.mannschaft.app.facility.dto.BulkCreateFacilityRequest;
 import com.mannschaft.app.facility.dto.CreateEquipmentRequest;
@@ -45,6 +46,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム施設管理コントローラー。施設CRUD・ルール・料金・備品・空き状況APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/facilities")
 @Tag(name = "チーム施設管理", description = "F09.5 チーム共用施設CRUD・ルール・料金・備品管理")

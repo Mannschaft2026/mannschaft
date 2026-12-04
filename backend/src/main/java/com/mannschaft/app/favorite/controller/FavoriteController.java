@@ -3,6 +3,7 @@ package com.mannschaft.app.favorite.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.favorite.FavoriteEntityType;
@@ -56,6 +57,7 @@ import java.util.UUID;
  *       閲覧できない対象は {@code FAV_003}（404）で存在を秘匿する。</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/favorites")
 @Tag(name = "お気に入り", description = "個人ダッシュボード お気に入りウィジェット API")

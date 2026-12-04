@@ -10,7 +10,7 @@ import java.lang.annotation.Target;
  *
  * <p>付与されたメソッド（またはクラス配下の全 public メソッド）は
  * {@link FeatureGateAspect} により実行前にガードされ、{@link #value()} に列挙した
- * フラグキーが<b>すべて有効</b>でなければ
+ * フラグキーが<b>すべて有効</b>でなければ（クラスとメソッドの両方に付いていれば、両方の値を合わせて<b>すべて有効</b>でなければ）
  * {@link com.mannschaft.app.common.BusinessException}（{@code FEATURE_GATE_001}）で拒否される。</p>
  *
  * <p><b>キーの系統</b>: {@code value()} に書くのは {@code feature_flags.flag_key}

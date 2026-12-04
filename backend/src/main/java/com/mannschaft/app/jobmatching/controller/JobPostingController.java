@@ -3,6 +3,7 @@ package com.mannschaft.app.jobmatching.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.jobmatching.controller.dto.CreateJobPostingRequest;
 import com.mannschaft.app.jobmatching.controller.dto.FeePreviewResponse;
@@ -46,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
  * および手数料プレビュー API を提供する。認可は {@link com.mannschaft.app.jobmatching.policy.JobPolicy}、
  * 状態遷移は {@code JobPostingStateMachine} に委譲する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/jobs")
 @Tag(name = "求人投稿")

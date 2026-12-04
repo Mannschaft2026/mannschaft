@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.village.dto.PinListResponse;
 import com.mannschaft.app.village.dto.PinOrderUpdateRequest;
@@ -30,6 +31,7 @@ import java.util.UUID;
  * <p>ユーザー単位の {@code /me} エンドポイントとして提供する。
  * 上限 30 件、並び替えは現在のピン集合との完全一致を要求。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/village-pins")
 @Tag(name = "村ピン留め", description = "F17.1 Phase 1 お気に入り村ピン留め")

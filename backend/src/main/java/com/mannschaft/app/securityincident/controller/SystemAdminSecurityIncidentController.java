@@ -1,6 +1,7 @@
 package com.mannschaft.app.securityincident.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.securityincident.dto.SecurityIncidentCreateRequest;
 import com.mannschaft.app.securityincident.dto.SecurityIncidentResponse;
 import com.mannschaft.app.securityincident.dto.SecurityIncidentUpdateRequest;
@@ -30,6 +31,7 @@ import java.util.UUID;
  * SecurityConfig の {@code /api/v1/system-admin/**} SYSTEM_ADMIN 制限に加え、
  * メソッドレベルでも {@code @PreAuthorize} を付与して二重防御する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/security-incidents")
 @Tag(name = "システム管理 - セキュリティインシデント", description = "GDPR Article 33 対応セキュリティインシデント管理 API")

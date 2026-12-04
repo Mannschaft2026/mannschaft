@@ -7,6 +7,7 @@ import com.mannschaft.app.billing.api.dto.BillingManageableScopeListResponse;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
@@ -37,6 +38,7 @@ import java.util.UUID;
  * <p>{@code cursor} は不透明な base64 値であり、中身の書式は API 契約ではない。
  * {@code size} は 1〜100（AC-49・範囲外は 400）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/billing")
 @Validated

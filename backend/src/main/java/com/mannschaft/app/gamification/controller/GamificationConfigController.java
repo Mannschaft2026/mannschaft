@@ -3,6 +3,7 @@ package com.mannschaft.app.gamification.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.dto.GamificationConfigResponse;
 import com.mannschaft.app.gamification.dto.UpdateGamificationConfigRequest;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * ゲーミフィケーション設定コントローラー。
  * チームスコープのゲーミフィケーション設定取得・更新APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/gamification/config")
 @RequiredArgsConstructor

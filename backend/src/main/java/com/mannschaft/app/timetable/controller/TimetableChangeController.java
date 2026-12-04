@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.TimetableChangeType;
 import com.mannschaft.app.timetable.dto.CreateChangeRequest;
 import com.mannschaft.app.timetable.dto.TimetableChangeResponse;
@@ -29,6 +30,7 @@ import java.time.LocalDate;
 import java.util.List;
 import com.mannschaft.app.common.SecurityUtils;
 
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/timetables/{timetableId}/changes")
 @Tag(name = "時間割臨時変更管理", description = "F03.9 臨時変更（差し替え・休講・追加・休日）")

@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.village.dto.PilgrimageRecommendationResponse;
@@ -36,6 +37,7 @@ import java.util.UUID;
  *   <li>{@code GET  /api/v1/me/pilgrimage/history} — 自分の巡礼履歴（推薦日降順）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/pilgrimage")
 @Tag(name = "巡礼 (F17.1 Phase 3-β)",

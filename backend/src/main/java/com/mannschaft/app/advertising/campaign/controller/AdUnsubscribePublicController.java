@@ -10,6 +10,7 @@ import com.mannschaft.app.advertising.campaign.service.UserAdPreferenceService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -44,6 +45,7 @@ import java.time.Instant;
  * <p>第三陣 η（Tracking Listener）の実装は触らない — Event 発行のみで停止する。</p>
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/ads")
 @RequiredArgsConstructor

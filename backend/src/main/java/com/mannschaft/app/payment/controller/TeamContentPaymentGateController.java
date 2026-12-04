@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.ContentGateSetResponse;
 import com.mannschaft.app.payment.dto.ContentPaymentGateRequest;
 import com.mannschaft.app.payment.dto.ContentPaymentGateResponse;
@@ -34,6 +35,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * {@link AccessControlService#checkAdminOrAbove} を "TEAM" スコープで要求する。
  * 変更前の状態に関する詳細はマージ後に戦役台帳へ記録する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{id}/content-payment-gates")
 @Tag(name = "チームコンテンツゲート", description = "F08.2 チームコンテンツアクセスゲート")

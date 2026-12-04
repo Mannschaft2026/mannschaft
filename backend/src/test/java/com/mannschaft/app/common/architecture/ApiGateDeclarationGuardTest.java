@@ -32,6 +32,8 @@ class ApiGateDeclarationGuardTest {
     private static final Pattern ANNOTATION = Pattern.compile("@([\\w.]+)(?:\\s*\\(([^)]*)\\))?");
     private static final Pattern REASON = Pattern.compile("\\breason\\s*=\\s*\\\"([^\\\"]*)\\\"");
     private static final Pattern CATEGORY = Pattern.compile("\\bcategory\\s*=\\s*(?:[\\w.]+\\.)?(CORE|PUBLIC_LIFELINE|GATE_CONTROL_PLANE|PLATFORM_INFRA)\\b");
+    /** 先行リリースの範囲外 API 全体を閉じる閉鎖キー（陣 A1）。クラス単位に含むときだけ @AlwaysReachable と共存できる。 */
+    static final String CLOSURE_KEY = "FEATURE_EXTENDED_SCOPE_ENABLED";
     private static final Path FREEZE = Paths.get("src/test/resources/api_gate/api_gate_declaration_freeze.txt");
 
     @Test
@@ -241,6 +243,39 @@ class ApiGateDeclarationGuardTest {
         }""")).anySatisfy(v -> assertThat(v).contains("cannot share a method"));
     }
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("合成対照: クラス単位に閉鎖キーを含む場合に限り AlwaysReachable と共存できる（陣 A1）")
+    void closureKeyClassGateMayCoexistWithAlwaysReachable() {
+        assertThat(violations("sample.ClosedOutOfScope", """
+                @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                @RestController @RequestMapping("/api") public class ClosedOutOfScope {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core of the feature")
+                  @GetMapping public void get() {}
+                }""")).isEmpty();
+        assertThat(violations("sample.ClosedWithFeatureKey", """
+                @RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
+                @RestController public class ClosedWithFeatureKey {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).isEmpty();
+        assertThat(violations("sample.OtherKeyOnly", """
+                @RequireFeature("FEATURE_SHIFT_ENABLED")
+                @RestController public class OtherKeyOnly {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
+        assertThat(violations("sample.ClosureKeyOnlyInComment", """
+                // @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                @RequireFeature("FEATURE_SHIFT_ENABLED")
+                @RestController public class ClosureKeyOnlyInComment {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
+        assertThat(violations("sample.ClosureKeyOnMethod", """
+                @RequireFeature("FEATURE_SHIFT_ENABLED")
+                @RestController public class ClosureKeyOnMethod {
+                  @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void gated() {}
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
+    }
+
     static Scan scan() throws IOException {
         List<Entry> entries = new ArrayList<>();
         List<String> violations = new ArrayList<>();
@@ -347,10 +382,34 @@ class ApiGateDeclarationGuardTest {
             Matcher reason = REASON.matcher(args);
             if (!reason.find() || reason.group(1).isBlank()) violations.add(fqcn + ": AlwaysReachable reason must be nonblank");
             if (!CATEGORY.matcher(args).find()) violations.add(fqcn + ": AlwaysReachable category is invalid");
-            if (classGate) violations.add(fqcn + ": class gate cannot be overridden by AlwaysReachable");
+            // 先行リリースの閉鎖キー（範囲外 API 全体を閉じる）をクラス単位に含む場合に限り共存を許す
+            // （陣 A1・マスター裁可 2026-12-04 の 3）。範囲外 Controller の @AlwaysReachable は「その機能の中では
+            // 機能別ゲートの外に置く」宣言であり、範囲外全体の閉鎖はそれより外側で効く（Aspect はクラス・メソッドの
+            // value を AND 評価するので、@AlwaysReachable のメソッドも閉鎖キーで閉じる）。それ以外のクラス単位ゲートとの
+            // 共存は、常時到達の宣言がゲートで黙って無効化されるため従来どおり拒否する。
+            if (classGate && !classGateContainsClosureKey(source, masked)) {
+                violations.add(fqcn + ": class gate cannot be overridden by AlwaysReachable");
+            }
             if (owner.names().contains("RequireFeature")) violations.add(fqcn + ": RequireFeature and AlwaysReachable cannot share a method");
         }
         return violations;
+    }
+
+    /**
+     * クラス単位の {@code @RequireFeature} の value に閉鎖キー {@value #CLOSURE_KEY} を文字列リテラルで含むか。
+     * {@code masked} は文字列リテラルを伏せているため、注釈の位置は {@code masked} で探し、引数は同じ添字で原文から読む。
+     */
+    static boolean classGateContainsClosureKey(String source, String masked) {
+        Matcher classAnnotations = CLASS_ANNOTATIONS.matcher(masked);
+        if (!classAnnotations.find()) return false;
+        Matcher annotation = ANNOTATION.matcher(masked);
+        annotation.region(classAnnotations.start(1), classAnnotations.end(1));
+        while (annotation.find()) {
+            if (!simpleName(annotation.group(1)).equals("RequireFeature") || annotation.group(2) == null) continue;
+            String args = source.substring(annotation.start(2), annotation.end(2));
+            if (args.contains("\"" + CLOSURE_KEY + "\"")) return true;
+        }
+        return false;
     }
 
     private static Map<Integer, MethodAnnotations> methodAnnotations(String masked) {

@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.fee;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.tournament.fee.dto.MyTournamentFeesResponse;
@@ -31,6 +32,7 @@ import java.util.UUID;
  *   <li>POST /api/v1/tournament-fees/{feeId}/checkout  Connect 決済チェックアウト</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/tournament-fees")
 @Tag(name = "大会参加費（個人）", description = "F08.7.1 Connect 決済 — 認証ユーザー個人の参加費支払い導線")

@@ -22,9 +22,10 @@ import java.lang.annotation.Target;
  * （行を消すのではなく 0 の行を置く: 本番の seed と同じ形にし、管理 API
  * {@code PUT /api/v1/system-admin/feature-flags/{key}} で ON に切り替えられるようにするため）。</p>
  *
- * <h2>試練段階の位置づけ</h2>
+ * <h2>置き場所</h2>
  * <p>本札と定数はテスト側だけに置く（本番コードは閉鎖キーを {@code @RequireFeature} の文字列リテラルで書く。
- * {@code FeatureGateAnnotationKeyGuardTest} が定数参照を拒否するため）。札を解釈するリスナーは出陣で作る。</p>
+ * {@code FeatureGateAnnotationKeyGuardTest} が定数参照を拒否するため）。札を解釈するのは
+ * {@link ExtendedScopeClosureTestExecutionListener}。</p>
  */
 @Documented
 @Inherited

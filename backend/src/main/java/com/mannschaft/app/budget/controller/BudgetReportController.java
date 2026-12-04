@@ -5,6 +5,7 @@ import com.mannschaft.app.budget.dto.DownloadUrlResponse;
 import com.mannschaft.app.budget.dto.ReportResponse;
 import com.mannschaft.app.budget.service.BudgetReportService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,7 @@ import java.util.List;
  * 予算レポートコントローラー。
  * レポートの一覧取得・生成・ダウンロードURL取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/budget")
 @RequiredArgsConstructor

@@ -3,6 +3,7 @@ package com.mannschaft.app.gamification.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.dto.CreatePointRuleRequest;
 import com.mannschaft.app.gamification.dto.PointRuleResponse;
@@ -27,6 +28,7 @@ import java.util.List;
  * ゲーミフィケーション・ポイントルールコントローラー。
  * チームスコープのポイントルール管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/gamification/point-rules")
 @RequiredArgsConstructor

@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.dto.AdminAdjustPointRequest;
 import com.mannschaft.app.gamification.dto.PointSummaryResponse;
@@ -27,6 +28,7 @@ import java.util.List;
  * ゲーミフィケーション・ポイントコントローラー。
  * チームスコープのポイントサマリー・履歴・調整・リセットAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/gamification/points")
 @RequiredArgsConstructor

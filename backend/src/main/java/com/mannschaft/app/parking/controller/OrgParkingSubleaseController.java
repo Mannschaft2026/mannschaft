@@ -2,6 +2,7 @@ package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAccessGuard;
@@ -24,6 +25,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織サブリースコントローラー（10 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/parking/subleases")
 @Tag(name = "組織サブリース", description = "F09.3 組織サブリース管理")

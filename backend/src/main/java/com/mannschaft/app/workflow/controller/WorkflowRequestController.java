@@ -2,6 +2,7 @@ package com.mannschaft.app.workflow.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.UpdateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
@@ -28,6 +29,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ワークフロー申請コントローラー。申請のCRUD・提出・取り下げAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/workflow-requests")
 @Tag(name = "ワークフロー申請", description = "F05.6 ワークフロー申請管理")

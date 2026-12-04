@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.dto.PaymentRequestPayResponse;
 import com.mannschaft.app.payment.dto.PaymentRequestResponse;
@@ -29,6 +30,7 @@ import java.util.UUID;
  * <p>チーム ADMIN が受信した請求を一覧・詳細（初閲覧で VIEWED 遷移）・支払い（案3 立替課金）する。
  * 支払い開始の認可・IDOR は {@link PaymentRequestPaymentCoordinator} が短い DB transaction 内で検証する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/payment-requests")
 @Tag(name = "協会請求（チーム視点）", description = "F08.9 P7 受信した請求の一覧・詳細・支払い")

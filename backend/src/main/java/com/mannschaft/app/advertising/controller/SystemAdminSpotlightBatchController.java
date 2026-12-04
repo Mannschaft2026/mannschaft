@@ -3,6 +3,7 @@ package com.mannschaft.app.advertising.controller;
 import com.mannschaft.app.advertising.service.AdDailyStatsAggregationBatchService;
 import com.mannschaft.app.advertising.service.MonthlyInvoiceBatchService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,7 @@ import java.util.Map;
  * </ul>
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/spotlight")
 @RequiredArgsConstructor

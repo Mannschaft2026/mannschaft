@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.CreateWatchlistRequest;
 import com.mannschaft.app.parking.dto.WatchlistResponse;
@@ -20,6 +21,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織ウォッチリストコントローラー（3 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/parking/watchlist")
 @Tag(name = "組織ウォッチリスト", description = "F09.3 組織駐車場ウォッチリスト")

@@ -2,6 +2,7 @@ package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.RollCallCandidateResponse;
 import com.mannschaft.app.event.dto.RollCallEntryRequest;
 import com.mannschaft.app.event.dto.RollCallSessionRequest;
@@ -35,6 +36,7 @@ import java.util.List;
  * 見守り者数を含む個人情報が非メンバーにも閲覧・改竄可能だった）。DEPUTY_ADMIN を STAFF 相当として
  * 扱う既存基盤 {@link EventScopeAccessGuard#requireScopeAdmin} で全 EP を ADMIN/DEPUTY_ADMIN に限定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/events/{eventId}/roll-call")
 @Tag(name = "主催者点呼", description = "F03.12 §14 主催者点呼（一括チェックイン）機能")

@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.AccessRequirementsRequest;
 import com.mannschaft.app.payment.dto.AccessRequirementsResponse;
 import com.mannschaft.app.payment.service.AccessRequirementService;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@link AccessControlService#checkAdminOrAbove} を "TEAM" スコープで要求する。
  * 変更前の状態に関する詳細はマージ後に戦役台帳へ記録する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{id}/access-requirements")
 @Tag(name = "チームアクセス要件", description = "F08.2 チーム全体ロック設定")

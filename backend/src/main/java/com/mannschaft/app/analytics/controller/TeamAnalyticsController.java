@@ -13,6 +13,7 @@ import com.mannschaft.app.analytics.service.PageViewAnalyticsService.SummaryStat
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.config.TeamScopeId;
 import com.mannschaft.app.team.service.TeamService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -46,6 +47,7 @@ import java.util.Objects;
  * <p>topContent（人気コンテンツランキング）は第 2 弾で実データを返す（AC-P2-8）。</p>
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{slug}")
 @Tag(name = "チームアクセス解析")

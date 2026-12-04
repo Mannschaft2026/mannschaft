@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.TimetableVisibility;
 import com.mannschaft.app.timetable.dto.CreateTimetableRequest;
 import com.mannschaft.app.timetable.dto.DuplicateTimetableRequest;
@@ -35,6 +36,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import com.mannschaft.app.common.SecurityUtils;
 
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/timetables")
 @Tag(name = "時間割管理", description = "F03.9 時間割のCRUD・ステータス遷移・複製")

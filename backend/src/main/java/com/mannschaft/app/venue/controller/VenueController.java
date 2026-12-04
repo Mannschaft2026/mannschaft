@@ -1,6 +1,7 @@
 package com.mannschaft.app.venue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.venue.dto.RegisterVenueRequest;
 import com.mannschaft.app.venue.dto.VenueResponse;
 import com.mannschaft.app.venue.dto.VenueSuggestionResponse;
@@ -29,6 +30,7 @@ import java.util.List;
  * SecurityConfig の deny-by-default（anyRequest().authenticated()）による認証必須のみで足り、
  * 全認証済みユーザーに同一の応答を返す（ユーザー固有情報を含まない）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/venues")
 @RequiredArgsConstructor

@@ -30,7 +30,7 @@ import java.util.Locale;
 @RestController
 @RequestMapping("/api/v1/scopes/{scopeType}/{scopeId}")
 @Tag(name = "F03.11 募集の欠席処分の免除")
-@RequireFeature("FEATURE_RECRUITMENT_ENABLED")
+@RequireFeature({"FEATURE_RECRUITMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequiredArgsConstructor
 public class RecruitmentNoShowWaiverController {
 

@@ -2,6 +2,7 @@ package com.mannschaft.app.directmail.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.directmail.dto.CreateDirectMailRequest;
 import com.mannschaft.app.directmail.dto.DirectMailRecipientResponse;
 import com.mannschaft.app.directmail.dto.DirectMailResponse;
@@ -33,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織ダイレクトメールコントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/direct-mails")
 @Tag(name = "組織ダイレクトメール", description = "F09.6 組織DM配信")

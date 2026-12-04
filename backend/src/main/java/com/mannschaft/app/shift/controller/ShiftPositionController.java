@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.CreatePositionRequest;
 import com.mannschaft.app.shift.dto.ShiftPositionResponse;
 import com.mannschaft.app.shift.dto.UpdatePositionRequest;
@@ -27,6 +28,7 @@ import java.util.List;
 /**
  * シフトポジションコントローラー。シフトポジションのCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/positions")
 @Tag(name = "シフトポジション管理", description = "F03.5 シフトポジションのCRUD")

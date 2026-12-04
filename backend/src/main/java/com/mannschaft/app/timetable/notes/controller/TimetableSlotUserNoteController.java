@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.notes.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.notes.TimetableSlotKind;
 import com.mannschaft.app.timetable.notes.dto.TimetableSlotUserNoteResponse;
 import com.mannschaft.app.timetable.notes.dto.UpsertTimetableSlotUserNoteRequest;
@@ -33,6 +34,7 @@ import java.util.List;
 /**
  * F03.15 Phase 3 個人メモ コントローラ。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/timetable-slot-notes")
 @Tag(name = "個人メモ", description = "F03.15 個人メモ CRUD・ダッシュボード集約")

@@ -5,7 +5,7 @@
     python3 docs/features/early_release/scripts/extract_inventory.py > docs/features/early_release/inventory.md
 
 標準ライブラリのみ。ファイルは一切書き換えず、標準出力へ Markdown を出す。
-範囲の定義を変えるときは下の SCOPE_* 定数だけを直し、再生成すること（手作業で数値を書き換えない）。
+範囲の定義を変えるときは docs/features/early_release/scope-in.txt だけを直し、再生成すること（手作業で数値を書き換えない）。
 """
 import json
 import os
@@ -18,16 +18,29 @@ FE_PAGES = os.path.join(ROOT, "frontend/app/pages")
 SECURITY_CONFIG = os.path.join(APP, "config", "SecurityConfig.java")
 YAML = os.path.join(ROOT, "docs/inventory/feature-inventory.yaml")
 
-# --- 範囲（マスター裁可 2026-12-01。補正: 2026-12-01 殿の指示）-------------------------
-SCOPE_BASE = set("""auth user profile organization team member memberinfo role membership joinrequest notification mention dashboard social bulletin timeline schedule todo quickmemo actionmemo chat gallery circulation cms survey proxyvote activity effortrecord search safetycheck contact weather common config files websocket gdpr moduleevent template admin navsettings appearance digest inbox errorreport cspreport visibility i18n translation""".split())
-# 補正で範囲内へ移したパッケージ（公開 SSR・登録に必要）
-SCOPE_ADDED = {"publicview", "landing", "postal"}
-# パッケージ単位では範囲外のまま、Controller 単位だけ範囲内にするもの
-SCOPE_CONTROLLER_EXCEPTIONS = {"matching/controller/MasterDataController.java"}  # 都道府県マスタ API のみ
-SCOPE_IN = SCOPE_BASE | SCOPE_ADDED
+# --- 範囲（マスター裁可 2026-12-01、補正 2026-12-01、A1 裁可 2026-12-04）-----------------
+# 範囲内パッケージと Controller 単位の例外の正本は scope-in.txt（番人 EarlyReleaseClosureGuardTest・
+# 閉鎖キーの一括付与スクリプト apply_closure_annotation.py と共通）。範囲を変えるときは scope-in.txt だけを直す。
+SCOPE_IN_FILE = os.path.join(ROOT, "docs/features/early_release/scope-in.txt")
 
-# 範囲外のまま閉じる公開パス（補正 2: 決済・LINE 等を使わないため）。判定には使わず、表の注記にだけ使う。
-KEEP_OUT_PATHS = ["/api/v1/webhooks/stripe", "/api/v1/line/webhook/*", "/incoming/*"]
+
+def read_scope_in(path=SCOPE_IN_FILE):
+    """scope-in.txt を読む。/ を含まない行＝範囲内パッケージ、含む行＝Controller 単位の例外。# 以降はコメント。"""
+    packages, exceptions = set(), set()
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            (exceptions if "/" in line else packages).add(line)
+    return packages, exceptions
+
+
+SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = read_scope_in()
+
+# 範囲外のまま閉じる受信口（補正 2: 決済・LINE を使わないため、A1 で他の範囲外と同じく 403 で閉じる）。
+# 判定には使わず、表の注記にだけ使う。
+CLOSED_RECEIVER_PATHS = ["/api/v1/webhooks/stripe", "/api/v1/line/webhook/*", "/incoming/*"]
 
 # frontend/app/pages の名前→パッケージ写像（名前から判定。確信が持てないものは要確認）
 FE_MAP = {
@@ -110,7 +123,7 @@ def main():
     missing_scope = sorted(SCOPE_IN - existing)
     java = scan_java()
 
-    per = {p: dict(controllers=0, cls_gated=0, mth_gated=0, sched=0, sched_pol=0, listeners=0, gates=set())
+    per = {p: dict(controllers=0, cls_gated=0, mth_gated=0, closure=0, sched=0, sched_pol=0, listeners=0, gates=set())
            for p in out_pkgs}
     endpoints = []  # (pkg, rel, pattern, in_scope_flag)
     sched_unpolicied = 0
@@ -151,6 +164,8 @@ def main():
                 mth_g = any(is_annot(l, "RequireFeature") for l in lines[cls_idx:])
                 if cls_g:
                     st["cls_gated"] += 1
+                    if re.search(r'@RequireFeature\(\s*\{?[^)]*"FEATURE_EXTENDED_SCOPE_ENABLED"', "\n".join(head)):
+                        st["closure"] += 1
                 elif mth_g:
                     st["mth_gated"] += 1
         if pkg in per:
@@ -221,7 +236,7 @@ def main():
         if m2 and cur:
             g2f.setdefault(m2.group(1), []).append(cur)
 
-    tot = {k: sum(v[k] for v in per.values()) for k in ["controllers", "cls_gated", "mth_gated", "sched", "sched_pol", "listeners"]}
+    tot = {k: sum(v[k] for v in per.values()) for k in ["controllers", "cls_gated", "mth_gated", "closure", "sched", "sched_pol", "listeners"]}
     data = dict(out_pkgs=out_pkgs, scope_in_existing=len(existing & SCOPE_IN), missing_scope=missing_scope,
                 per=per, tot=tot, sched_unpolicied=sched_unpolicied,
                 permit_total=len(permit), permit_out=permit_out, permit_in=len(permit_in),
@@ -235,9 +250,9 @@ def emit(d):
     o = []
     o.append("# 範囲外機能の棚卸し（戦役 CMP-261201-2347）\n")
     o.append("本表は範囲外パッケージの閉鎖作業（陣 A1〜A4）の出発点である。数値は `scripts/extract_inventory.py` の機械抽出結果で、手作業で書き換えない。"
-             "範囲の定義を変えたらスクリプトを直して再生成する。全体の位置づけは [README](README.md) を参照。\n")
+             "範囲の定義を変えたら [`scope-in.txt`](scope-in.txt) を直して再生成する。全体の位置づけは [README](README.md) を参照。\n")
     o.append("## 抽出規則\n")
-    o.append(f"- 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、README の範囲内表のパッケージ（補正後の {d['scope_in_existing']} 実在）。"
+    o.append(f"- 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の {d['scope_in_existing']} 実在）。"
              "`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。")
     o.append(f"- 対象: 範囲外パッケージ {n_out} 件。")
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
@@ -269,7 +284,8 @@ def emit(d):
         o.append(f"| `{p}` | {', '.join('`'+x+'`' for x in pk)} |")
     o.append("")
     o.append("照合できなかった permitAll パス（手動確認）: " + ", ".join(f"`{x}`" for x in d["permit_unmatched"]) + "\n")
-    o.append("閉じずに残す範囲外パス（補正 2: 決済・LINE・受信口）: " + ", ".join(f"`{x}`" for x in KEEP_OUT_PATHS) + "\n")
+    o.append("範囲外のまま閉じる受信口（補正 2: 決済・LINE・受信口。A1 で他の範囲外と同じくクラス単位の閉鎖キーで 403）: "
+             + ", ".join(f"`{x}`" for x in CLOSED_RECEIVER_PATHS) + "\n")
     o.append("## (e) frontend/app/pages 配下の範囲外ページディレクトリ\n")
     o.append("| ディレクトリ | 対応パッケージ | 判定根拠 |\n|---|---|---|")
     for dname, pk, basis in d["fe_out"]:
@@ -286,7 +302,7 @@ def emit(d):
     o.append(f"| (e) 範囲外ページディレクトリ | {len(d['fe_out'])} | 判定保留 {len(d['fe_unknown'])} は件数に含めない。範囲内ページ {d['fe_in']} |\n")
     o.append("### 注意事項\n")
     o.append("- (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。")
-    o.append(f"- (a') の {tot['cls_gated']} 件はクラス単位の付与が既にある。未付与 {tot['controllers']-tot['cls_gated']-tot['mth_gated']} 件が A1 の対象。")
+    o.append(f"- (a') の {tot['cls_gated']} 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの {tot['closure']} 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。")
     o.append("- `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。")
     o.append("- 照合不能の permitAll パスは手動確認が必要（`/swagger-ui/**` などは範囲の外か内かを A3 で確定する）。")
     print("\n".join(o))

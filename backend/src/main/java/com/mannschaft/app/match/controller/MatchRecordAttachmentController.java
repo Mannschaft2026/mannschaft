@@ -2,6 +2,7 @@ package com.mannschaft.app.match.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.match.dto.MatchAttachmentConfirmRequest;
 import com.mannschaft.app.match.dto.MatchAttachmentDownloadResponse;
 import com.mannschaft.app.match.dto.MatchAttachmentPresignRequest;
@@ -40,6 +41,7 @@ import java.util.UUID;
  *
  * <p>設計: docs/features/F08.10_match_record_analytics/01_domain_and_ddl.md §B.7 / 03 §C.7a</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchRecordAttachmentController")
 @RequestMapping("/api/v1/organizations/{orgId}/matches/{matchId}/attachments")
 @Tag(name = "試合局面写真", description = "F08.10 局面写真添付（presign・盤上競技）")

@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.resident.dto.ResidentDocumentResponse;
 import com.mannschaft.app.resident.dto.UploadDocumentRequest;
 import com.mannschaft.app.resident.service.ResidentDocumentService;
@@ -23,6 +24,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム居住者書類コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "居住者書類（チーム）", description = "F09.1 チーム居住者書類管理")
 @RequiredArgsConstructor

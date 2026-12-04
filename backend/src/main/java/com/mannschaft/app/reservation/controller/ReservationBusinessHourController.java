@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.ReservationBlockedResourceType;
 import com.mannschaft.app.reservation.dto.BlockedTimeImpactResponse;
 import com.mannschaft.app.reservation.dto.BlockedTimeRequest;
@@ -51,6 +52,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 予約営業時間コントローラー。営業時間・ブロック時間・設定管理APIを提供する。
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-settings")
 @Tag(name = "予約設定管理", description = "F03.4 営業時間・ブロック時間・設定管理")

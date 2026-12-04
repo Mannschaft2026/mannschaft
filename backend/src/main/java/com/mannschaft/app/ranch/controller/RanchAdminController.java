@@ -8,6 +8,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.ranch.dto.RanchCareRulePublicationRequest;
@@ -49,6 +50,7 @@ import java.util.UUID;
  * PrivateSelfAccessGuardは変身を拒否し、bodyから管理主体を受けない。本人ownerは生成しない。
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/ranch")
 @RequiredArgsConstructor

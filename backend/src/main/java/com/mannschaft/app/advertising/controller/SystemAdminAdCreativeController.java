@@ -4,6 +4,7 @@ import com.mannschaft.app.advertising.dto.AdCreativeResponse;
 import com.mannschaft.app.advertising.entity.AdEntity;
 import com.mannschaft.app.advertising.service.AdCreativeService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,6 +27,7 @@ import java.util.List;
  * </ul>
  * クラスレベル {@code @PreAuthorize} で SYSTEM_ADMIN ロールに限定する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/ad-creatives")
 @RequiredArgsConstructor

@@ -1,6 +1,7 @@
 package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.CounterResponse;
 import com.mannschaft.app.queue.dto.CreateCounterRequest;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * {@code categoryId}（クエリ / リクエストボディ）・{@code counterId}（パス）はいずれも
  * URL パスの {@code teamId} 由来 scope と突合し、越境 ID は 404（QUEUE_001/002）で秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue/counters")
 @Tag(name = "順番待ちカウンター管理", description = "F03.7 順番待ちカウンターのCRUD")

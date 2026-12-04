@@ -2,6 +2,7 @@ package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.AbsenceNoticeRequest;
 import com.mannschaft.app.event.dto.AdvanceNoticeResponse;
 import com.mannschaft.app.event.dto.EventRsvpRequest;
@@ -39,6 +40,7 @@ import java.util.List;
  * 主催者向け事前通知一覧（{@code getAdvanceNotices}）は
  * {@link EventScopeAccessGuard#requireScopeAdmin} で ADMIN/DEPUTY_ADMIN に限定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "RSVP出欠確認", description = "F03.8 Phase2 イベントRSVP出欠確認API")
 @RequiredArgsConstructor

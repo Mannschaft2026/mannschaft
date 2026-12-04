@@ -2,6 +2,7 @@ package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAssignmentService;
@@ -24,6 +25,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織駐車区画コントローラー。区画管理+設定+統計（17 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/parking")
 @Tag(name = "組織駐車区画管理", description = "F09.3 組織駐車区画CRUD・割り当て・設定・統計")

@@ -6,6 +6,7 @@ import com.mannschaft.app.advertising.campaign.dto.UnblockCampaignRequest;
 import com.mannschaft.app.advertising.campaign.service.AdCampaignModerationService;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -34,6 +35,7 @@ import java.util.UUID;
  * </ul>
  * クラスレベル {@code @PreAuthorize} で SYSTEM_ADMIN ロールに限定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/ad-campaigns")
 @RequiredArgsConstructor

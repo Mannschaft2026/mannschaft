@@ -12,6 +12,7 @@ import com.mannschaft.app.billing.api.dto.PriceBandsReplaceRequest;
 import com.mannschaft.app.billing.api.dto.TeamParentOrganizationsResponse;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -38,6 +39,7 @@ import java.util.List;
  * {@code /api/v1/system-admin/**} パスルール（hasRole SYSTEM_ADMIN）とメソッドガードの二重で担保する。
  * {@code fee_policies} シスアド CRUD と同じ設計様式（自然キー PATH・{@code @Builder} DTO）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("entitlementSystemAdminBillingController") // 明示 Bean 名: promotion.SystemAdminBillingController と
 // 単純クラス名が衝突するため（memory feedback_spring_bean_name_collision_same_simplename）。
 @RequestMapping("/api/v1/system-admin/billing")

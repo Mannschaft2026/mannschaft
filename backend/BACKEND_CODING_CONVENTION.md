@@ -124,6 +124,8 @@ API のエラー応答 `error.message` は BE が利用者の言語（ログイ�
 * **埋め込み値は `BusinessException.withMessageArgs(code, cause, args...)`** で渡し、文言は `{0}` 形式で書く。引数ありのときだけ MessageFormat を通るため、訳文のアポストロフィは typographic な `’` を使う（ASCII の `'` を書くなら、引数ありの訳は `''`、引数なしは `'` 1 個）。数値 ID は桁区切りを避けるため `String.valueOf` で渡す。
 * **エラー応答は `GlobalExceptionHandler`（`ErrorMessageResolver`）経由で作る**。`ErrorResponse.of(errorCode)` は enum 文言（ja）を直接入れるため、ハンドラやコントローラで応答本文を作るのに使わない。
 * **DispatcherServlet より前（Security のフィルタ鎖・前段フィルタ）で応答を書くときは `EarlyErrorResponseWriter`** を使う。`{"error":"<日本語>"}` のような独自形式・文言の直書きは禁止。
+* **エラー応答は Accept・`produces` によらず JSON 本文で返る**。画像・HTML・PDF・CSV を返すエンドポイントでも、業務例外は `GlobalExceptionHandler` の状態コード（403・404 等）と JSON 本文になる（`config/webmvc/ErrorResponseContentNegotiationConfig` が、例外処理の内容交渉に限り JSON を受け付けない Accept へ `application/json` を補う）。非 JSON のエンドポイントで例外を自前の形式に書き換えたり、500 を避けるために catch したりしない。
+* **`@RequireFeature`（機能フラグの入口ゲート）**: クラス単位とメソッド単位の値は AND で評価され、メソッドセキュリティ（`@PreAuthorize`）より先に効く（閉じた機能は誰が叩いても `FEATURE_GATE_001` の 403）。先行リリースの範囲外（`docs/features/early_release/scope-in.txt` に載らないパッケージ）の `@RestController` には、クラス単位で閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含める（番人 `EarlyReleaseClosureGuardTest`。一括付与は `docs/features/early_release/scripts/apply_closure_annotation.py`）。自動テストでは閉鎖キーは既定 ON で、閉鎖を検証するテストだけ `@ExtendedScopeClosed` を付ける。
 * **`ResponseStatusException` に日本語の reason を書かない**。ja 以外の言語では共通コードの訳文に置き換わり、reason の内容は失われる。業務エラーは訳あり ErrorCode の `BusinessException` で投げる。
 
 ### バリデーションの責務分離

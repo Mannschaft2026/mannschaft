@@ -3,6 +3,7 @@ package com.mannschaft.app.school.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.school.dto.BatchRunResponse;
 import com.mannschaft.app.school.service.AttendanceRequirementBatchService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +30,7 @@ import java.time.LocalDateTime;
  * よって各エンドポイントで {@link AccessControlService#checkSystemAdmin(Long)} により
  * SYSTEM_ADMIN を強制する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/batch/attendance")
 @RequiredArgsConstructor

@@ -2,6 +2,7 @@ package com.mannschaft.app.workflow.controller;
 
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -22,6 +23,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
  * <p>F05.6 Phase 11 第二陣（2-γ）で追加。スコープを跨いで自分の申請を一覧する API を提供する。
  * フロントエンドの「マイ申請ページ」が依存する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/workflow-requests")
 @Tag(name = "ワークフロー申請（自分宛）", description = "F05.6 自分の申請横断一覧")
