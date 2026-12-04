@@ -60,6 +60,15 @@ public class ExtendedScopeClosureTestExecutionListener extends AbstractTestExecu
         return ORDER;
     }
 
+    /**
+     * static {@code @BeforeAll} は {@code prepareTestInstance} より前に走るため、クラスの札に従って先に upsert する。
+     * コンテキストが未ロードなら何もしない（ロード後の {@code prepareTestInstance} が担う）。
+     */
+    @Override
+    public void beforeTestClass(TestContext testContext) {
+        apply(testContext, !isClosed(testContext.getTestClass(), null));
+    }
+
     @Override
     public void prepareTestInstance(TestContext testContext) {
         apply(testContext, !isClosed(testContext.getTestClass(), null));

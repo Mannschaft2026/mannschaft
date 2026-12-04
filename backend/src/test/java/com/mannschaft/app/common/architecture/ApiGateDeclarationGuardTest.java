@@ -247,7 +247,7 @@ class ApiGateDeclarationGuardTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("合成対照: クラス単位に閉鎖キーを含む場合に限り AlwaysReachable と共存できる（陣 A1）")
+    @org.junit.jupiter.api.DisplayName("合成対照: クラス単位の value が閉鎖キーだけの場合に限り AlwaysReachable と共存できる（陣 A1）")
     void closureKeyClassGateMayCoexistWithAlwaysReachable() {
         assertThat(violations("sample.ClosedOutOfScope", """
                 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
@@ -258,6 +258,11 @@ class ApiGateDeclarationGuardTest {
         assertThat(violations("sample.ClosedWithFeatureKey", """
                 @RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
                 @RestController public class ClosedWithFeatureKey {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
+        assertThat(violations("sample.NamedValueClosureOnly", """
+                @RequireFeature(value = {"FEATURE_EXTENDED_SCOPE_ENABLED"})
+                @RestController public class NamedValueClosureOnly {
                   @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
                 }""")).isEmpty();
         assertThat(violations("sample.OtherKeyOnly", """
@@ -385,7 +390,7 @@ class ApiGateDeclarationGuardTest {
             Matcher reason = REASON.matcher(args);
             if (!reason.find() || reason.group(1).isBlank()) violations.add(fqcn + ": AlwaysReachable reason must be nonblank");
             if (!CATEGORY.matcher(args).find()) violations.add(fqcn + ": AlwaysReachable category is invalid");
-            // 先行リリースの閉鎖キー（範囲外 API 全体を閉じる）をクラス単位に含む場合に限り共存を許す
+            // 先行リリースの閉鎖キー（範囲外 API 全体を閉じる）だけをクラス単位の value とする場合に限り共存を許す
             // （陣 A1・マスター裁可 2026-12-04 の 3）。範囲外 Controller の @AlwaysReachable は「その機能の中では
             // 機能別ゲートの外に置く」宣言であり、範囲外全体の閉鎖はそれより外側で効く（Aspect はクラス・メソッドの
             // value を AND 評価するので、@AlwaysReachable のメソッドも閉鎖キーで閉じる）。それ以外のクラス単位ゲートとの
@@ -399,7 +404,7 @@ class ApiGateDeclarationGuardTest {
     }
 
     /**
-     * クラス単位の {@code @RequireFeature} の value に閉鎖キー {@value #CLOSURE_KEY} を文字列リテラルで含むか。
+     * クラス単位の {@code @RequireFeature} の value が閉鎖キー {@value #CLOSURE_KEY} <b>だけ</b>か（他キー併記は不可）。
      * {@code masked} は文字列リテラルを伏せているため、注釈の位置は {@code masked} で探し、引数は同じ添字で原文から読む。
      */
     static boolean classGateContainsClosureKey(String source, String masked) {
@@ -410,7 +415,9 @@ class ApiGateDeclarationGuardTest {
         while (annotation.find()) {
             if (!simpleName(annotation.group(1)).equals("RequireFeature") || annotation.group(2) == null) continue;
             String args = source.substring(annotation.start(2), annotation.end(2));
-            if (args.contains("\"" + CLOSURE_KEY + "\"")) return true;
+            // value が閉鎖キー1つだけの場合に限る（他のキーを併記したゲートは機能別ゲートとして常時到達を無効化する）。
+            String rest = args.replace("\"" + CLOSURE_KEY + "\"", "").replaceAll("[\\s{}=,]|value", "");
+            if (args.contains("\"" + CLOSURE_KEY + "\"") && rest.isEmpty()) return true;
         }
         return false;
     }

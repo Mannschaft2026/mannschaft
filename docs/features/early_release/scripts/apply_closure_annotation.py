@@ -10,7 +10,7 @@
 - クラス単位の @RequireFeature が無い Controller には、@RestController の直前の行に
   @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") を挿入し、import が無ければ足す。
 - クラス単位の @RequireFeature が既にある Controller は、その value 配列の末尾に閉鎖キーを追記する
-  （メソッド単位の @RequireFeature には触れない。Aspect がクラス・メソッド両方を AND 評価する）。
+  （`value = {...}` の名前付き引数形式も同様。メソッド単位の @RequireFeature には触れない。Aspect がクラス・メソッド両方を AND 評価する）。
 - 冪等。既に閉鎖キーを含むファイルは触れない。番人は EarlyReleaseClosureGuardTest。
 
 標準ライブラリのみ。
@@ -28,7 +28,7 @@ IMPORT_LINE = "import com.mannschaft.app.common.featuregate.RequireFeature;"
 
 TYPE_DECL = re.compile(r'(?<![\w.$])(?:class|interface|enum|record)\s+[A-Za-z_$][\w$]*')
 REST_CONTROLLER_LINE = re.compile(r'^([ \t]*)@(?:[\w.]+\.)?RestController\b.*$', re.M)
-CLASS_REQUIRE_FEATURE = re.compile(r'@(?:[\w.]+\.)?RequireFeature\s*\(\s*(\{[^}]*\}|"[^"]*")\s*\)', re.S)
+CLASS_REQUIRE_FEATURE = re.compile(r'@(?:[\w.]+\.)?RequireFeature\s*\(\s*(?:value\s*=\s*)?(\{[^}]*\}|"[^"]*")\s*\)', re.S)
 
 
 def read_scope_in(path=SCOPE_IN):

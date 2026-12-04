@@ -69,7 +69,7 @@ class AlwaysReachableDeclarationTest {
             entry("billing.api.BillingReturnController", "paymentActionReturn", PLATFORM_INFRA));
 
     @Test
-    @org.junit.jupiter.api.DisplayName("常時到達49入口は指定Controllerメソッドへ理由・区分付きで宣言される")
+    @org.junit.jupiter.api.DisplayName("常時到達49入口は指定Controllerメソッドへ理由・区分付きで宣言される（閉鎖キーが優先するため先行リリース期間中は閉鎖時に到達しない）")
     void criticalEntryPointsDeclareTheReviewedAlwaysReachableCategory() throws ClassNotFoundException {
         assertThat(EXPECTED).hasSize(49);
         for (Map.Entry<String, AlwaysReachableCategory> expected : EXPECTED.entrySet()) {

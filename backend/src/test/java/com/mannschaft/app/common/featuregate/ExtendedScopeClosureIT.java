@@ -294,6 +294,12 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
                 .as("%s (Accept=%s) は 406/500 ではなく 403。本文: %s", endpoint, accept,
                         result.getResponse().getContentAsString())
                 .isEqualTo(403);
+        assertThat(result.getResponse().getContentType())
+                .as("%s (Accept=%s) の閉鎖応答は application/json", endpoint, accept)
+                .startsWith(MediaType.APPLICATION_JSON_VALUE);
+        assertThat(com.jayway.jsonpath.JsonPath.<String>read(result.getResponse().getContentAsString(), "$.error.code"))
+                .as("%s (Accept=%s) の error.code", endpoint, accept)
+                .isEqualTo(GATE_CODE);
     }
 
     static Stream<Arguments> nonJsonCases() {

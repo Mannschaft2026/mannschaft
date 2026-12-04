@@ -161,6 +161,19 @@ jobs:
             sleep 10
           done
 
+      # 先行リリース（戦役 CMP-261201-2347 陣A1）: 範囲外 API は閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED で
+      # 既定閉鎖（V283 seed は OFF）。このワークフローは範囲外の match / tournament 等の成功契約を
+      # 検証する回帰検知なので、seed 投入前に閉鎖キーを ON にする。範囲外コードは残っているため検知を保つ。
+      # 管理 API ではなく SQL を使う理由: ここは最初のリクエスト前で feature flag の
+      # キャッシュ（Valkey 無し）が未形成であり、system-admin 認証も不要で既存の MySQL 直接操作の作法に合う。
+      - name: Open extended-scope closure key (範囲外 API を開く)
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root -proot_password mannschaft -e \
+            "UPDATE feature_flags SET is_enabled = TRUE WHERE flag_key = 'FEATURE_EXTENDED_SCOPE_ENABLED'; \
+             SELECT flag_key, is_enabled FROM feature_flags WHERE flag_key = 'FEATURE_EXTENDED_SCOPE_ENABLED';" \
+            | tee /tmp/closure-key.txt
+          grep -q "FEATURE_EXTENDED_SCOPE_ENABLED.*1" /tmp/closure-key.txt || { echo "❌ 閉鎖キーが ON になっていません"; exit 1; }
+
       # Flyway マイグレーション完了後に seed データを投入する
       - name: Run seed script
         working-directory: backend/scripts

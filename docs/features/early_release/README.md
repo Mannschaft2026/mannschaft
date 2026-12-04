@@ -43,7 +43,7 @@
 11. **A1 の裁可（マスター 2026-12-04）**:
     1. 閉鎖キーは `FEATURE_EXTENDED_SCOPE_ENABLED`（台帳 `feature-inventory.yaml` の `feature_key` は `extended-scope`）。範囲外全体を1キーで閉じる。既存の機能別キーは残し、クラス・メソッドの両方を AND で評価する。
     2. 既定値は本番・開発 DB とも閉鎖（seed で `is_enabled = 0`）。自動テストは全体の `TestExecutionListener` で既定 ON、閉鎖を検証するテストだけ `@ExtendedScopeClosed` 札で OFF。
-    3. 範囲外 Controller の `@AlwaysReachable`（33 件）は残す。番人 `ApiGateDeclarationGuardTest` は「クラス単位のキーに閉鎖キーを含む場合に限り共存を許す」に絞って緩める。
+    3. 範囲外 Controller の `@AlwaysReachable`（33 件）は残す。番人 `ApiGateDeclarationGuardTest` は「クラス単位の value が閉鎖キーだけの場合に限り共存を許す」に絞って緩める（他キーを併記したゲートは共存不可）。閉鎖キーは常時到達より優先する。
     4. 範囲内パッケージ一覧を [`scope-in.txt`](scope-in.txt) に切り出し、抽出スクリプトと番人テストの共通正本にする。新パッケージは既定で範囲外（閉鎖側）。
     5. 公開 FAQ（`/api/v1/public/{teams|organizations}/*/faqs`）も閉じる。公開ページの FAQ 欄は A4 で「機能無効だから出さない」形で明示的に外す（A1 では FE に触れない）。
     6. 公開プラン一覧 `/api/v1/public/billing/plans` も A1 で閉じる。`/pricing` ページと LP からのリンクは A4 で外す。
@@ -63,6 +63,11 @@
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
+
+## A2 への申し送り
+
+- STOMP の範囲外購読口は Controller の `@RequireFeature` では閉じない。A2 で閉じる対象: `signage/websocket/SignageDeliveryInterceptor`・`SignageSubscriptionInterceptor`、`match/live/MatchLiveSubscriptionInterceptor`、`reservation/ws/EmergencyClosureSubscriptionInterceptor`。
+- A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。
 
 ## 残る懸念（A3 で扱う）
 
