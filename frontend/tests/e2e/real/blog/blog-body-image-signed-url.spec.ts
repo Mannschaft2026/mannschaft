@@ -26,6 +26,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * → BLOG-IMG-02 はこの 2 つを本文へ保存できないことを確認する。
  *
  * ── 編集経路は解決しないのが正しい（AC-2）──────────────────────
+ * `GET /api/v1/blog/posts/{id}/edit-source`（`BlogPostEditSourceService#getEditablePostById`。CMP-261202-1046 で
+ * 編集画面の取得元になった。作者とスコープ ADMIN が取得できる）と、作者限定の旧入口
  * `GET /api/v1/users/me/blog/posts/{id}`（`BlogPostService#getMyPostById`）は編集画面専用の入口で、
  * **意図的に署名URL解決を行わない**。ここで解決すると、利用者が編集保存した瞬間に期限付き署名URLが
  * `blog_posts.body` へ永続保存され、数十分後に記事の画像が恒久的に壊れる。
@@ -238,14 +240,14 @@ async function fetchViewBody(
   return data.content.body ?? ''
 }
 
-/** 編集経路（署名URL解決なし＝生 r2Key のまま返るのが正しい）で本文を取得する。 */
+/** 編集経路（編集用取得 API。署名URL解決なし＝生 r2Key のまま返るのが正しい）で本文を取得する。 */
 async function fetchEditBody(
   req: APIRequestContext,
   token: string,
   postId: number,
 ): Promise<string> {
-  const res = await req.get(`${API_BASE}/api/v1/users/me/blog/posts/${postId}`, auth(token))
-  expect(res.status(), `編集経路 GET が200で返ること: ${res.ok() ? '' : await res.text()}`).toBe(200)
+  const res = await req.get(`${API_BASE}/api/v1/blog/posts/${postId}/edit-source`, auth(token))
+  expect(res.status(), `編集経路 GET（edit-source）が200で返ること: ${res.ok() ? '' : await res.text()}`).toBe(200)
   const data = (await res.json()).data as { content: { body: string | null } }
   return data.content.body ?? ''
 }
@@ -319,7 +321,7 @@ test.describe('BLOG-IMG: ブログ本文画像の署名URL解決 実機E2E', () 
       const editBody = await fetchEditBody(page.request, token, post.id)
       console.log('[BLOG-IMG-01] 編集経路 body:', editBody)
       expect(editBody.includes(fileKey),
-        `★ 編集経路 GET /users/me/blog/posts/{id} は生r2Keyのまま返すこと（key=${fileKey}）`).toBeTruthy()
+        `★ 編集経路 GET /blog/posts/{id}/edit-source は生r2Keyのまま返すこと（key=${fileKey}）`).toBeTruthy()
       expect(editBody,
         '★ 編集経路の本文に署名パラメータ(X-Amz-)が含まれないこと（含まれたら仕様違反）').not.toContain('X-Amz-')
       expect(editBody, '編集経路の本文は保存したMarkdownと完全一致すること').toBe(body)

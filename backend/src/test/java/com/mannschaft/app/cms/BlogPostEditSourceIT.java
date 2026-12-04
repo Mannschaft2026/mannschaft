@@ -3,6 +3,7 @@ package com.mannschaft.app.cms;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.cms.entity.BlogMediaUploadEntity;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -23,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -69,6 +71,9 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
     private Long authorId;
     private Long memberId;
     private Long teamAdminId;
+    private Long teamDeputyId;
+    private Long orgDeputyId;
+    private Long sysAdminId;
     private Long orgAdminId;
     private Long foreignAdminId;
     private Long foreignId;
@@ -84,6 +89,9 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
         authorId = saveUser("author");
         memberId = saveUser("member");
         teamAdminId = saveUser("team-admin");
+        teamDeputyId = saveUser("team-deputy");
+        orgDeputyId = saveUser("org-deputy");
+        sysAdminId = saveUser("sysadmin");
         orgAdminId = saveUser("org-admin");
         foreignAdminId = saveUser("foreign-admin");
         foreignId = saveUser("foreign");
@@ -96,6 +104,14 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, teamAdminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, orgAdminId, "ADMIN", null, orgId);
         MembershipTestHelper.insertMembership(em, orgAdminId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+
+        // ロールは MembershipTestHelper 経由で付与する（roles / user_roles へ直接書かない）
+        MembershipTestHelper.insertUserRole(em, teamDeputyId, "DEPUTY_ADMIN", teamId, null);
+        MembershipTestHelper.insertMembership(em, teamDeputyId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, orgDeputyId, "DEPUTY_ADMIN", null, orgId);
+        MembershipTestHelper.insertMembership(em, orgDeputyId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        // SYSTEM_ADMIN だけを持つ人（スコープの user_roles は無い）
+        MembershipTestHelper.insertUserRole(em, sysAdminId, "SYSTEM_ADMIN", null, null);
 
         MembershipTestHelper.insertUserRole(em, foreignAdminId, "ADMIN", otherTeamId, null);
         MembershipTestHelper.insertMembership(em, foreignAdminId, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
@@ -166,6 +182,48 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Scope.class)
+    @DisplayName("そのスコープの DEPUTY_ADMIN は他人の下書きでも 200")
+    void 副管理者は他人の下書きを取得できる(Scope scope) throws Exception {
+        BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+        assertOk(draft, scope == Scope.TEAM ? teamDeputyId : orgDeputyId);
+    }
+
+    @Test
+    @DisplayName("組織の ADMIN は、配下のチームの記事を取得できない（canWrite はチームのロールだけで判定する）")
+    void 組織管理者は配下チームの記事を取得できない() throws Exception {
+        TeamOrgFixtureHelper.insertTeamOrgMembership(em, teamId, orgId, "ACTIVE", LocalDateTime.now().minusDays(1));
+        em.flush();
+        BlogPostEntity draft = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+        MvcResult res = perform(draft.getId(), orgAdminId);
+        assertThat(res.getResponse().getStatus()).isEqualTo(404);
+        assertThat(code(res)).isEqualTo("CMS_001");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Scope.class)
+    @DisplayName("SYSTEM_ADMIN だけを持つ人（スコープの ADMIN ではない）は 200 にならない（下書きを閲覧できるので 403 COMMON_002）")
+    void システム管理者だけでは取得できない(Scope scope) throws Exception {
+        BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+        MvcResult res = perform(draft.getId(), sysAdminId);
+        assertThat(res.getResponse().getStatus()).isEqualTo(403);
+        assertThat(code(res)).isEqualTo("COMMON_002");
+        assertThat(res.getResponse().getContentAsString()).doesNotContain(draft.getBody());
+    }
+
+    @Test
+    @DisplayName("アーカイブ済みのチームでも、作者とチーム ADMIN は取得できる（PUT と同じ扱い）")
+    void アーカイブ済みチームでも作者と管理者は取得できる() throws Exception {
+        BlogPostEntity draft = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+        em.createNativeQuery("UPDATE teams SET archived_at = NOW() WHERE id = :id")
+                .setParameter("id", teamId).executeUpdate();
+        em.flush();
+        em.clear();
+        assertOk(draft, authorId);
+        assertOk(draft, teamAdminId);
+    }
+
     @Test
     @DisplayName("未ログインは 401")
     void 未ログインは401() throws Exception {
@@ -194,8 +252,13 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
 
     private JsonNode assertOk(BlogPostEntity post, Long viewer) throws Exception {
         MvcResult res = perform(post.getId(), viewer);
-        assertThat(res.getResponse().getStatus()).isEqualTo(200);
-        return objectMapper.readTree(res.getResponse().getContentAsString());
+        assertThat(res.getResponse().getStatus()).as("viewer=%s", viewer).isEqualTo(200);
+        JsonNode json = objectMapper.readTree(res.getResponse().getContentAsString());
+        // 編集経路は署名 URL を解決しない（編集して保存すると期限付き URL が本文へ永続保存され、画像が壊れるため）
+        String body = json.path("data").path("content").path("body").asText();
+        assertThat(body).isEqualTo(post.getBody());
+        assertThat(body).contains("![画像](blog/").doesNotContain("X-Amz-").doesNotContain("http");
+        return json;
     }
 
     private MvcResult perform(long postId, Long viewer) throws Exception {
@@ -217,13 +280,43 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
         String slug = "es-" + UUID.randomUUID();
         BlogPostEntity post = BlogPostEntity.builder()
                 .teamId(team).organizationId(org).userId(user).authorId(authorId)
-                .title("編集記事 " + slug).slug(slug).body("生の本文 ![画像](r2:blog/" + slug + ".png)")
+                .title("編集記事 " + slug).slug(slug).body(rawBody(team, org, user, slug))
                 .postType(PostType.BLOG).visibility(visibility).status(status)
                 .readingTimeMinutes((short) 1)
                 .build();
         em.persist(post);
         em.flush();
+        registerUpload(post, team, org, user, slug);
         return post;
+    }
+
+    /**
+     * {@code BlogBodyMediaResolver} のパターン（{@code ![..](blog/...)}）に一致し、{@code blog_media_uploads} 台帳に載る
+     * 本文。表示経路なら署名 URL へ置換される形で、編集用取得は置換せず生のキーのまま返すこと（AC-2）を確かめる。
+     */
+    private String rawBody(Long team, Long org, Long user, String slug) {
+        return "生の本文 ![画像](" + mediaKey(team, org, user, slug) + ")";
+    }
+
+    private String mediaKey(Long team, Long org, Long user, String slug) {
+        if (team != null) {
+            return "blog/team/" + team + "/" + slug + ".png";
+        }
+        if (org != null) {
+            return "blog/organization/" + org + "/" + slug + ".png";
+        }
+        return "blog/user/" + user + "/" + slug + ".png";
+    }
+
+    private void registerUpload(BlogPostEntity post, Long team, Long org, Long user, String slug) {
+        em.persist(BlogMediaUploadEntity.builder()
+                .blogPostId(post.getId()).uploaderId(authorId)
+                .scopeType(team != null ? "TEAM" : org != null ? "ORGANIZATION" : "USER")
+                .scopeId(team != null ? team : org != null ? org : user)
+                .s3Key(mediaKey(team, org, user, slug)).fileSize(1L).contentType("image/png")
+                .createdAt(LocalDateTime.now())
+                .build());
+        em.flush();
     }
 
     private Long saveUser(String role) {

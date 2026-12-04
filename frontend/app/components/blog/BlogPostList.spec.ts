@@ -86,12 +86,12 @@ function makeTag(overrides: Partial<BlogTag> = {}): BlogTag {
   return { id: 1, name: 'お知らせ', postCount: 0, ...overrides }
 }
 
-async function mountPosts(posts: unknown[], canManage = false) {
+async function mountPosts(posts: unknown[], canManage = false, scopeType: 'TEAM' | 'ORGANIZATION' = 'TEAM') {
   apiMock.mockImplementation((url: string) => Promise.resolve({
     data: url.startsWith('/api/v1/blog/posts') ? posts : [],
   }))
   const wrapper = await mountSuspended(BlogPostList, {
-    props: { scopeType: 'TEAM', scopeId: 'public-team-slug', canCreate: true, canManage },
+    props: { scopeType, scopeId: 'public-team-slug', canCreate: true, canManage },
     global: { stubs },
   })
   await flushPromises()
@@ -306,6 +306,28 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
       meta: { status: 'PUBLISHED', visibility: 'MEMBERS_ONLY', postType: 'BLOG', publicVisible: true },
     })], true)
     expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(true)
+  })
+
+  // BE の canWrite はチームを先に見る（team_id があればチームの ADMIN で判定し、組織の ADMIN は通さない）
+  it('組織一覧の管理者でも、team_id と organization_id を両方持つ記事は編集ボタンを出さない（BE はチームの ADMIN で判定）', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: 42, organizationId: 7, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], true, 'ORGANIZATION')
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
+  })
+
+  it('組織一覧の管理者は、組織だけの記事に編集ボタンが出る', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: null, organizationId: 7, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], true, 'ORGANIZATION')
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(true)
+  })
+
+  it('チーム一覧の管理者は、記事がチームに属さない（teamId なし）なら編集ボタンを出さない', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: null, organizationId: 7, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], true, 'TEAM')
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
   })
 
   it('管理者でない他人の記事には編集ボタンを出さない', async () => {

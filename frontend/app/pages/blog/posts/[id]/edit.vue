@@ -27,6 +27,12 @@ const publicVisible = ref(true)
 const scopeType = ref<string | null>(route.query.scopeType ? String(route.query.scopeType) : null)
 const scopeId = ref<string | null>(route.query.scopeId ? String(route.query.scopeId) : null)
 const rejectionReason = ref<string | null>(null)
+/**
+ * 記事の投稿者本人か（load() で記事の scope.authorId と現在のユーザーを比べる）。
+ * 編集画面はスコープ管理者も開けるが、公開表示の切替（BE は作者のみ・PUBLIC_011）とセルフレビュー
+ * （投稿者本人による最終確認）は作者だけの操作なので、作者でなければ出さない（CMP-261202-1046）。
+ */
+const isAuthor = ref(false)
 const loading = ref(true)
 const loadError = ref(false)
 const saving = ref(false)
@@ -117,6 +123,9 @@ async function load() {
     scopeId.value = rawScopeId != null ? String(rawScopeId) : null
     teamSlug.value = post.scope?.teamSlug ?? null
     organizationSlug.value = post.scope?.organizationSlug ?? null
+    const authorId = post.scope?.authorId
+    const currentUserId = authStore.currentUser?.id
+    isAuthor.value = typeof authorId === 'number' && authorId > 0 && authorId === currentUserId
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     editVersion.adopt(res)
     editVersion.clearConflict()
@@ -418,7 +427,7 @@ onUnmounted(() => {
       </Message>
 
       <!-- セルフレビューセクション (PENDING_SELF_REVIEW 時) -->
-      <div v-if="status === 'PENDING_SELF_REVIEW'" class="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
+      <div v-if="status === 'PENDING_SELF_REVIEW' && isAuthor" data-testid="blog-self-review" class="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
         <p class="mb-1 font-semibold text-yellow-800">■ セルフレビュー</p>
         <p class="mb-3 text-sm text-yellow-700">投稿者本人による最終確認が必要です。</p>
         <div class="flex flex-wrap gap-2">
@@ -544,11 +553,15 @@ onUnmounted(() => {
           {{ $t('public.admin.publicVisible.toggleAriaLabel') }}
         </p>
         <PublicVisibleToggle
+          v-if="isAuthor"
           v-model:public-visible="publicVisible"
           :post-id="postId"
           :submit="(value: boolean) => editVersion.patch(() => patchPublicVisible(postId, value))"
           @error="showError"
         />
+        <p v-else class="text-sm text-surface-500" data-testid="blog-public-visible-author-only">
+          {{ $t('public.admin.publicVisible.authorOnlyNotice') }}
+        </p>
       </div>
 
       <!-- お知らせウィジェット表示フラグ（チーム/組織スコープのみ） -->

@@ -8,7 +8,8 @@
         "toggleAriaLabel": "게시물의 공개·비공개 전환",
         "enableConfirm": "이 게시물을 공개합니다. 계속하시겠습니까?",
         "disableConfirm": "이 게시물을 비공개로 합니다. 계속하시겠습니까?",
-        "saveFailed": "전환에 실패했습니다. 다시 시도해 주세요"
+        "saveFailed": "전환에 실패했습니다. 다시 시도해 주세요",
+        "authorOnlyNotice": "공개 표시는 작성자 본인만 변경할 수 있습니다"
       },
       "nameDisclosure": {
         "title": "게시자 식별 모드",

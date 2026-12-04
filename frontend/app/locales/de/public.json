@@ -8,7 +8,8 @@
         "toggleAriaLabel": "Öffentlichkeit des Beitrags umschalten",
         "enableConfirm": "Diesen Beitrag veröffentlichen?",
         "disableConfirm": "Diesen Beitrag auf privat setzen?",
-        "saveFailed": "Umschalten fehlgeschlagen. Bitte versuchen Sie es erneut"
+        "saveFailed": "Umschalten fehlgeschlagen. Bitte versuchen Sie es erneut",
+        "authorOnlyNotice": "Nur der Autor kann die öffentliche Sichtbarkeit ändern"
       },
       "nameDisclosure": {
         "title": "Autorenidentifikationsmodus",

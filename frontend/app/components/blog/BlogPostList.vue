@@ -119,7 +119,14 @@ function isOwnPost(post: BlogPostResponse): boolean {
 function canEditPost(post: BlogPostResponse): boolean {
   if (!isValidId(post.id)) return false
   if (isOwnPost(post)) return true
-  return props.canManage && (props.scopeType === 'TEAM' || props.scopeType === 'ORGANIZATION')
+  if (!props.canManage) return false
+  // BE の書込判定（canWrite）は記事ごとにチームを先に見る（team_id があればそのチームの ADMIN、無ければ組織の ADMIN）。
+  // canManage は表示中のスコープの管理権限なので、記事が表示中のスコープの判定先であるときだけ編集を出す
+  if (props.scopeType === 'TEAM') return isValidId(post.scope?.teamId)
+  if (props.scopeType === 'ORGANIZATION') {
+    return !isValidId(post.scope?.teamId) && isValidId(post.scope?.organizationId)
+  }
+  return false
 }
 
 /** タイトルは公開記事の閲覧入口。未公開・スコープ不明の記事を編集へ送り込まない。 */

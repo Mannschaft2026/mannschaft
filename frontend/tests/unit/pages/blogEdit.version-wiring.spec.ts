@@ -9,6 +9,8 @@ import BlogEditPage from '~/pages/blog/posts/[id]/edit.vue'
 const POST_ID = 10
 const external = vi.hoisted(() => ({ api: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useApi', () => () => external.api)
+// 公開表示の切替・セルフレビューは投稿者本人だけに出す（CMP-261202-1046）。本テストの操作者は作者本人
+mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 }, isSystemAdmin: false }))
 mockNuxtImport('useNotification', () => () => ({
   success: external.success, info: external.info, error: external.error, warn: vi.fn(),
 }))
@@ -23,7 +25,7 @@ const postResponse = () => ({
     id: POST_ID,
     content: { title: '題', body: '本文', slug: 's' },
     meta: { status: 'DRAFT' },
-    scope: { teamId: 5, organizationId: null },
+    scope: { teamId: 5, organizationId: null, authorId: 1 },
     audit: { version: serverVersion },
   },
 })
