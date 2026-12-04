@@ -291,10 +291,27 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
     expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(false)
   })
 
-  it('管理者は他人・著者欠損記事をモデレーションできるが、本人専用編集へは入らない', async () => {
+  // CMP-261202-1046: 編集画面は編集用取得 API（書込の門）で開くため、管理者も他人の記事の編集へ入れる
+  it('管理者（canManage）は他人・著者欠損記事を編集・公開切替・削除できる', async () => {
     const wrapper = await mountPosts([makePost({ scope: { teamId: 42, organizationId: null, userId: null, authorId: null, teamSlug: null, organizationSlug: null } })], true)
     expect(wrapper.find('[data-testid="blog-post-toggle-publish-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="blog-post-edit-1"]').trigger('click')
+    expect(navigateMock).toHaveBeenCalledExactlyOnceWith('/blog/posts/1/edit')
+  })
+
+  it('管理者（canManage）は他人が書いた公開記事にも編集ボタンが出る', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: 42, organizationId: null, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+      meta: { status: 'PUBLISHED', visibility: 'MEMBERS_ONLY', postType: 'BLOG', publicVisible: true },
+    })], true)
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(true)
+  })
+
+  it('管理者でない他人の記事には編集ボタンを出さない', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: 42, organizationId: null, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], false)
     expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
   })
 
