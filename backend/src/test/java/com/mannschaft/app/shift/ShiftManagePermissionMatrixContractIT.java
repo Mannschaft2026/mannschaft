@@ -60,6 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1331,7 +1332,9 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
         return scheduleRepository.save(ShiftScheduleEntity.builder()
                 .teamId(teamId).title(title).periodType(ShiftPeriodType.WEEKLY)
                 .startDate(LocalDate.of(2030, 1, 1)).endDate(LocalDate.of(2030, 1, 7))
-                .status(status).createdBy(id(Actor.ADMIN)).build()).getId();
+                .status(status)
+                .publishedAt(status == ShiftScheduleStatus.PUBLISHED ? LocalDateTime.of(2029, 12, 20, 10, 0) : null)
+                .createdBy(id(Actor.ADMIN)).build()).getId();
     }
 
     private Long saveRequest(Long userId, LocalDate date) {

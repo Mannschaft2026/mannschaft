@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.dto.CreateDivisionRequest;
 import com.mannschaft.app.tournament.dto.CreateParticipantRequest;
 import com.mannschaft.app.tournament.dto.DivisionResponse;
@@ -38,6 +39,7 @@ import java.util.List;
  * （tId）の F00 可視性判定（{@link TournamentViewAccessGate}）を公開入口で行い、不可視は 404（IDOR 秘匿）。
  * 変更系は tId が path orgId 配下であることを検証した上で主催組織 ADMIN/DEPUTY_ADMIN を要求する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tId}")
 @Tag(name = "ディビジョン・参加チーム管理", description = "F08.7 ディビジョン・参加チームCRUD")

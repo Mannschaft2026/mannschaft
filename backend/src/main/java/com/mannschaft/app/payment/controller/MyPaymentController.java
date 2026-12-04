@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.MemberPaymentResponse;
 import com.mannschaft.app.payment.dto.PaymentRequirementResponse;
 import com.mannschaft.app.payment.service.MemberPaymentService;
@@ -26,6 +27,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
  * <p>
  * エンドポイント数: 3（GET me/payments, GET me/payment-requirements, GET me/subscriptions [Phase4]）
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me")
 @Tag(name = "自分の支払い", description = "F08.2 自分の支払い状況・未払い要件")

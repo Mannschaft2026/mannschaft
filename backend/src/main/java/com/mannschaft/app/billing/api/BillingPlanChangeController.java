@@ -13,6 +13,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -54,6 +55,7 @@ import java.util.function.Supplier;
  * {@link BillingContractCancelResumeController} のような耐久冪等台帳（begin/complete）はまだ持たない
  * ——同一キーの再送で完全な replay を返す精緻化は AC-47（B群）として第7隊が引き継ぐ。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/billing/contracts")
 @Tag(name = "課金 - プラン変更", description = "Billing Center PR6b-1 事前見積り・upgrade 実行")

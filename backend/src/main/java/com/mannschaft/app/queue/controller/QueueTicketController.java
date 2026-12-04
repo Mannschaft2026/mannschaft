@@ -1,6 +1,7 @@
 package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.AdminTicketRequest;
 import com.mannschaft.app.queue.dto.CreateTicketRequest;
@@ -33,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * read・発券系は membership、管理操作（全チケット一覧・チケット操作・次の呼び出し）は ADMIN を要求し、
  * ID 指定 API は対象エンティティ由来の scope と URL パスの {@code teamId} を突合して越境参照を 404 で秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue")
 @Tag(name = "順番待ちチケット管理", description = "F03.7 順番待ちチケットの発行・操作")

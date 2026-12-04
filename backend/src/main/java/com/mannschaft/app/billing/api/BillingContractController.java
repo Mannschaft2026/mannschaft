@@ -8,6 +8,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,6 +38,7 @@ import java.util.UUID;
  * <p><b>作成は {@code Idempotency-Key} ヘッダ必須</b>（M-1・権利発行の二重押下防止）。欠落時は Spring が
  * {@code MissingRequestHeaderException}→400 で弾く。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "課金 - 契約", description = "F20.1 PLAN/ADDON 契約の作成・解約・変更")

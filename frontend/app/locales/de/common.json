@@ -2926,6 +2926,12 @@
     "rejected": "Abgelehnt",
     "fetchError": "Laden fehlgeschlagen",
     "retry": "Erneut versuchen",
+    "withdraw": "Anfrage zurückziehen",
+    "withdrawConfirm": "Diese Beitrittsanfrage zurückziehen?",
+    "withdrawAccept": "Zurückziehen",
+    "withdrawCancel": "Behalten",
+    "withdrawn": "Du hast deine Anfrage zurückgezogen",
+    "withdrawSuccess": "Beitrittsanfrage zurückgezogen",
     "admin": {
       "pendingTitle": "Beitrittsanfragen, die auf Genehmigung warten",
       "empty": "Es gibt keine Beitrittsanfragen, die auf Genehmigung warten",
