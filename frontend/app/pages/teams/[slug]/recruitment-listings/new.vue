@@ -15,6 +15,10 @@ const api = useRecruitmentApi()
 const { success, error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
+const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
+const templateMode = ref(false)
+const templateOpened = ref(false)
+const templateSaving = ref(false)
 const categories = ref<RecruitmentCategoryResponse[]>([])
 const loading = ref(false)
 
@@ -49,6 +53,7 @@ async function loadCategories() {
 }
 
 async function onSubmit(body: CreateRecruitmentListingRequest) {
+  if (loading.value || templateSaving.value) return
   loading.value = true
   try {
     // 市拡張フィールドをマージ（visibility は MarketListingFormExtension が管理）
@@ -87,32 +92,58 @@ async function onSubmit(body: CreateRecruitmentListingRequest) {
   }
 }
 
-onMounted(() => loadCategories())
+onMounted(() => {
+  void loadCategories()
+  void loadPermissions()
+})
+watch(teamSlug, () => {
+  templateMode.value = false
+  templateOpened.value = false
+  templateSaving.value = false
+})
+
+function toggleTemplateMode() {
+  templateOpened.value = true
+  templateMode.value = !templateMode.value
+}
 </script>
 
 <template>
   <div class="container mx-auto max-w-2xl p-4">
     <PageHeader :title="t('market.page.newListing')" class="mb-4" />
-    <!-- 市拡張: 地域・公開範囲・フレンド宛先 -->
-    <div class="mb-6 rounded-lg border border-surface-200 bg-white p-4">
-      <MarketListingFormExtension
-        :scope-type="'TEAM'"
+    <Button
+      v-if="canManageScope"
+      class="mb-4"
+      type="button"
+      outlined
+      :disabled="loading || templateSaving"
+      :label="t(templateMode ? 'recruitment.management.createManually' : 'recruitment.management.createFromTemplate')"
+      @click="toggleTemplateMode"
+    />
+    <RecruitmentTemplateApply v-if="templateOpened && canManageScope" v-show="templateMode" :key="teamSlug" scope="TEAM" :slug="teamSlug" :categories="categories" @update:saving="templateSaving = $event" />
+    <div v-show="!templateMode || !canManageScope">
+
+      <!-- 市拡張: 地域・公開範囲・フレンド宛先 -->
+      <div class="mb-6 rounded-lg border border-surface-200 bg-white p-4">
+        <MarketListingFormExtension
+          :scope-type="'TEAM'"
+          :scope-id="teamSlug"
+          @update:prefecture-code="marketPrefectureCode = $event"
+          @update:city-code="marketCityCode = $event"
+          @update:regions="marketRegions = $event"
+          @update:visibility="marketVisibility = $event"
+          @update:friend-targets="marketFriendTargets = $event"
+        />
+      </div>
+      <!-- 既存フォーム（visibility セレクタを非表示: 市拡張側で管理） -->
+      <RecruitmentListingForm
+        :categories="categories"
+        :loading="loading"
+        :hide-visibility="true"
+        scope-type="TEAM"
         :scope-id="teamSlug"
-        @update:prefecture-code="marketPrefectureCode = $event"
-        @update:city-code="marketCityCode = $event"
-        @update:regions="marketRegions = $event"
-        @update:visibility="marketVisibility = $event"
-        @update:friend-targets="marketFriendTargets = $event"
+        @submit="onSubmit"
       />
     </div>
-    <!-- 既存フォーム（visibility セレクタを非表示: 市拡張側で管理） -->
-    <RecruitmentListingForm
-      :categories="categories"
-      :loading="loading"
-      :hide-visibility="true"
-      scope-type="TEAM"
-      :scope-id="teamSlug"
-      @submit="onSubmit"
-    />
   </div>
 </template>

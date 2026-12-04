@@ -11,6 +11,7 @@ const { resolveOrganizationNumericId } = useOrganizationNumericId()
 const { error } = useNotification()
 
 const orgSlug = computed(() => String(route.params.slug))
+const { canManageScope, loadPermissions } = useRoleAccess('organization', orgSlug)
 const listings = ref<RecruitmentListingSummaryResponse[]>([])
 const loading = ref(false)
 
@@ -35,7 +36,10 @@ function goToDetail(id: number) {
   void router.push(`/recruitment-listings/${id}`)
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadPermissions()
+})
 </script>
 
 <template>
@@ -44,6 +48,12 @@ onMounted(load)
       <PageHeader :title="t('recruitment.page.teamRecruitmentListings')" />
       <Button :label="t('recruitment.action.create')" icon="pi pi-plus" @click="goToCreate" />
     </div>
+
+    <nav v-if="canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
+      <NuxtLink :to="`/organizations/${orgSlug}/recruitment-templates`" class="inline-flex min-h-11 items-center text-primary hover:underline">
+        {{ t('recruitment.management.templates') }}
+      </NuxtLink>
+    </nav>
 
     <div v-if="loading" class="flex justify-center p-8"><LoadingBounce /></div>
     <DashboardEmptyState
