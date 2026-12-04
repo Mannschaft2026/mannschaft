@@ -50,7 +50,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>AC1: 保護者 P 払い・子 C 受益者の ACTIVE 契約に、C から DELETE / skip / resume → 404 015。DB 不変・Stripe 不呼出。</li>
  *   <li>AC2: AC1 の応答が不在 UUID の応答と status・code・message 完全一致。</li>
  *   <li>AC3: 第三者も同じ 404 015。</li>
- *   <li>AC4: 払い手 P・自己払いの成人は通る。</li>
+ *   <li>AC4: 払い手 P・自己払いの成人は通る。払い手ではない承認済みの別の保護者（共同親権）も解約できる（現状維持）。</li>
  *   <li>AC5: 子の退会・適格喪失後も払い手 P は解約できる。</li>
  *   <li>AC6: スコープ ADMIN / DEPUTY_ADMIN、SUPPORTER、他テナント会員、SYSTEM_ADMIN も他人の契約には 404 015。</li>
  *   <li>AC9（BE 側）: 子の「自分の継続課金一覧」に保護者 P が払う契約は出ない（一覧は払い手スコープ）。</li>
@@ -193,6 +193,23 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
 
         assertThat(response.getStatus()).isEqualTo(409);
         assertThat(code(response)).isEqualTo("MEMBERSHIP_BILLING_022");
+    }
+
+    @Test
+    @DisplayName("AC4（共同親権・現状維持）: 払い手ではない承認済みの別の保護者も解約できる（実 DB の保護者リンクで判定・200）")
+    void AC4_払い手でない承認済み保護者は解約できる() throws Exception {
+        Long coGuardian = insertUser("bop-coguardian@example.com");
+        insertGuardianLink(coGuardian, child);
+        em.flush();
+        em.clear();
+        UUID sub = newContract(child, parent, itemA, false);
+
+        MockHttpServletResponse response = cancel(coGuardian, sub);
+
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+        MembershipSubscriptionEntity after = find(sub);
+        assertThat(after.getCancelAtPeriodEnd()).isTrue();
+        assertThat(after.getPayerUserId()).isEqualTo(parent);
     }
 
     // ─── AC5 ───

@@ -18,7 +18,7 @@
 | 後見まとめ支払い | 本人（払い手） | `payable-dues` は自分が払える対象のみ返す |
 | 後見切替開始 | 子の有効保護者 **かつ** 国別ポリシーが切替可（`switchAllowed`） | §3 年齢ゲート |
 | 継続課金 加入 | 払い手本人 / 後見保護者 | §2 代理払い認可（`authorizePayment`）＋§2.1 受益者スコープ適格 |
-| 継続課金 解約/今月スキップ/再開 | 払い手本人 / 受益者の後見保護者（**払い手でない受益者本人は不可**） | サブスク所有権（`payer_user_id`）＋保護者リンク（`PaymentAuthorizationService.isGuardian`）。払い手でない受益者本人は未成年・成人を問わず操作できない（保護者が払う契約を子が解約・スキップ・再開できてはならない・CMP-261203-2305 マスター裁定 案A）。無権原は不在と status・code・message が完全一致する 404 `SUBSCRIPTION_NOT_FOUND`（`MEMBERSHIP_BILLING_015`。旧 403 `MEMBERSHIP_BILLING_018` は存在オラクルのため廃止・`docs/security/01_authorization_baseline.md` §3.3.2）。スコープ ADMIN / DEPUTY_ADMIN・SYSTEM_ADMIN も他人の契約は操作できない。skip/resume も同所有権（02 §4.3） |
+| 継続課金 解約/今月スキップ/再開 | 払い手本人 / 受益者の後見保護者（**払い手でない受益者本人は不可**） | サブスク所有権（`payer_user_id`）＋保護者リンク（`PaymentAuthorizationService.isGuardian`）。払い手でない受益者本人は未成年・成人を問わず操作できない（保護者が払う契約を子が解約・スキップ・再開できてはならない・CMP-261203-2305 マスター裁定 案A）。無権原は不在と status・code・message が完全一致する 404 `SUBSCRIPTION_NOT_FOUND`（`MEMBERSHIP_BILLING_015`。旧 403 `MEMBERSHIP_BILLING_018` は存在オラクルのため廃止・`docs/security/01_authorization_baseline.md` §3.3.2）。スコープ ADMIN / DEPUTY_ADMIN・SYSTEM_ADMIN も他人の契約は操作できない。応答時間には差が残る（不在は契約の SELECT 1 本、実在する他人の契約は保護者リンクの照会 2 本が増える）が、契約 ID は推測困難な UUID（v7）で、時間差から実在を確かめるには有効な ID を先に知っている必要があり、応答の内容で区別できないことが本質なので許容する（CMP-261203-2305）。skip/resume も同所有権（02 §4.3） |
 | 協会請求の立替/精算確認 | 当該チーム ADMIN / DEPUTY_ADMIN | `team_payment_advances.team_id` の team ADMIN / DEPUTY_ADMIN（案3・02 §7） |
 | ペイウォール設定 | チーム/組織 ADMIN | scope 所有権（既存 ContentPaymentGateController） |
 | 集計・CSV・手数料明細 | チーム/組織 ADMIN | scope ADMIN（既存 PaymentSummary） |
