@@ -58,7 +58,7 @@ const closePeriods = ref<ClosePeriodResponse[]>([])
  * ダイアログが表示している期間一覧の取得元組織。締め実行時に現在の組織と一致することを確かめる
  * （CMP-260909-2152 α Codex 検分 P2）。組織ごとに締め日が違うので、旧組織の期間を確認した操作で新組織を締めない。
  */
-const closePeriodsOrganizationId = ref<string | null>(null)
+const closePeriodsOrganizationId = ref<number | null>(null)
 
 /**
  * 取得の世代。組織切替や再取得のたびに進め、応答の反映時に「取得時の組織が現在の組織で、かつ最新の取得」かを確かめる
@@ -289,7 +289,7 @@ async function executeMonthlyClose() {
     // 確認ダイアログが表示している境界を送る。BE は締め日変更と直列化する期間の確定でこれと照合し、
     // 食い違えば何も書き込まずに 409 SHIFT_BUDGET_034 を返す（CMP-260909-2152 r18 P2-2）
     const request: MonthlyCloseRequest = {
-      organization_id: Number(orgId),
+      organization_id: orgId,
       year_month: yearMonth,
       expected_period_start: period.period_start,
       expected_period_end: period.period_end,

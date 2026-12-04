@@ -267,7 +267,7 @@ export function useShiftBudgetApi() {
   /**
    * 組織の締め日設定と変更履歴を取得する（BUDGET_VIEW 以上）。
    */
-  async function getClosingSettings(organizationId: string): Promise<ClosingSettingsResponse> {
+  async function getClosingSettings(organizationId: number): Promise<ClosingSettingsResponse> {
     const res = await api<{ data: ClosingSettingsResponse }>(`${BASE}/closing-settings`, {
       headers: orgHeaders(organizationId),
     })
@@ -279,7 +279,7 @@ export function useShiftBudgetApi() {
    * 組織は X-Organization-Id で渡すため、ボディに organization_id を入れない。
    */
   async function changeClosingSetting(
-    organizationId: string,
+    organizationId: number,
     request: ClosingSettingChangeRequest,
   ): Promise<ClosingSettingsResponse> {
     const res = await api<{ data: ClosingSettingsResponse }>(`${BASE}/closing-settings/changes`, {
@@ -294,7 +294,7 @@ export function useShiftBudgetApi() {
    * 組織の締め期間一覧を取得する。from / to は期間キー（YYYY-MM、範囲は 36 か月以内）。
    */
   async function listClosePeriods(
-    organizationId: string,
+    organizationId: number,
     from: string,
     to: string,
   ): Promise<ClosePeriodListResponse> {

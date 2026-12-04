@@ -115,7 +115,7 @@ afterEach(() => {
 describe('試練108 AC31α 月次締めダイアログ: 期間選択', () => {
   it('試練108 AC31α 自由入力の YYYY-MM をやめ、組織指定で期間一覧を取得してセレクトで選ばせる', async () => {
     const wrapper = await openDialog()
-    expect(listClosePeriods).toHaveBeenCalledWith('10', expect.stringMatching(/^\d{4}-\d{2}$/), expect.stringMatching(/^\d{4}-\d{2}$/))
+    expect(listClosePeriods).toHaveBeenCalledWith(10, expect.stringMatching(/^\d{4}-\d{2}$/), expect.stringMatching(/^\d{4}-\d{2}$/))
     expect(wrapper.find('input[placeholder="YYYY-MM"]').exists()).toBe(false)
     expect(periodSelect(wrapper).exists()).toBe(true)
   })
@@ -361,7 +361,7 @@ describe('CMP-260909-2152 α Codex 検分 P2 組織切替で締めダイアロ�
     await flushPromises()
     listClosePeriods.mockResolvedValue(periodsOfOrg20())
     await openMonthlyCloseButton(wrapper)
-    expect(listClosePeriods).toHaveBeenLastCalledWith('20', expect.any(String), expect.any(String))
+    expect(listClosePeriods).toHaveBeenLastCalledWith(20, expect.any(String), expect.any(String))
     const options = periodSelect(wrapper).props('options') as { value: string, label: string }[]
     expect(options.map(o => o.value)).toEqual(['2026-10', '2026-11'])
     expect(periodSelect(wrapper).props('modelValue')).toBe('2026-10')

@@ -108,7 +108,7 @@ afterEach(() => {
 describe('試練108 AC31α 締め日設定画面: 表示', () => {
   it('試練108 AC31α 組織スコープで締め日設定を組織ID指定で取得し、現在の締め日と履歴を表示する', async () => {
     const wrapper = await mountPage()
-    expect(getClosingSettings).toHaveBeenCalledWith('10')
+    expect(getClosingSettings).toHaveBeenCalledWith(10)
     expect(wrapper.find('[data-testid="closing-current"]').text()).toContain('末日')
     const row2 = wrapper.find('[data-testid="closing-history-row-2"]')
     const row1 = wrapper.find('[data-testid="closing-history-row-1"]')
@@ -237,7 +237,7 @@ describe('試練108 AC31α 締め日設定画面: 送信', () => {
     await wrapper.get('[data-testid="closing-submit"]').trigger('click')
     await flushPromises()
     expect(changeClosingSetting).toHaveBeenCalledTimes(1)
-    expect(changeClosingSetting).toHaveBeenCalledWith('10', {
+    expect(changeClosingSetting).toHaveBeenCalledWith(10, {
       expected_revision: 2,
       closing_day: 15,
       effective_period_key: '2026-12',
@@ -251,7 +251,7 @@ describe('試練108 AC31α 締め日設定画面: 送信', () => {
     await fillForm(wrapper, 0, '2026-12', '月末締めへ戻す')
     await wrapper.get('[data-testid="closing-submit"]').trigger('click')
     await flushPromises()
-    expect(changeClosingSetting).toHaveBeenCalledWith('10', expect.objectContaining({
+    expect(changeClosingSetting).toHaveBeenCalledWith(10, expect.objectContaining({
       expected_revision: 3, closing_day: 0, effective_period_key: '2026-12',
     }))
   })
@@ -350,14 +350,14 @@ describe('CMP-260909-2152 Codex 検分3 P2-2 組織切替時に旧組織の応�
 
   it('組織A取得中に組織Bへ切り替え、Aの応答が後着しても B の締め日・履歴・revision で表示・送信する', async () => {
     let finishA!: (v: unknown) => void
-    getClosingSettings.mockImplementation((orgId: string) => orgId === '10'
+    getClosingSettings.mockImplementation((orgId: number) => orgId === 10
       ? new Promise((resolve) => { finishA = resolve })
       : Promise.resolve(settingsB()))
     const wrapper = await mountSuspended(Settings)
-    expect(getClosingSettings).toHaveBeenCalledWith('10')
+    expect(getClosingSettings).toHaveBeenCalledWith(10)
     scope.current = { type: 'organization', id: '20' }
     await flushPromises()
-    expect(getClosingSettings).toHaveBeenCalledWith('20')
+    expect(getClosingSettings).toHaveBeenCalledWith(20)
     finishA(settings())
     await flushPromises()
     expect(wrapper.find('[data-testid="closing-history-row-7"]').exists()).toBe(true)
@@ -366,12 +366,12 @@ describe('CMP-260909-2152 Codex 検分3 P2-2 組織切替時に旧組織の応�
     await wrapper.get('[data-testid="closing-submit"]').trigger('click')
     await flushPromises()
     expect(changeClosingSetting).toHaveBeenCalledTimes(1)
-    expect(changeClosingSetting).toHaveBeenCalledWith('20', expect.objectContaining({ expected_revision: 7 }))
+    expect(changeClosingSetting).toHaveBeenCalledWith(20, expect.objectContaining({ expected_revision: 7 }))
   })
 
   it('組織A取得中に組織Bへ切り替え、Aの失敗が後着しても B の画面に取得失敗を出さない', async () => {
     let failA!: (e: unknown) => void
-    getClosingSettings.mockImplementation((orgId: string) => orgId === '10'
+    getClosingSettings.mockImplementation((orgId: number) => orgId === 10
       ? new Promise((_, reject) => { failA = reject })
       : Promise.resolve(settingsB()))
     const wrapper = await mountSuspended(Settings)
@@ -429,7 +429,7 @@ describe('CMP-260909-2152 α 実機E2E 不備: 409・400・403', () => {
       .toBe('給与計算に合わせる')
     await wrapper.get('[data-testid="closing-submit"]').trigger('click')
     await flushPromises()
-    expect(changeClosingSetting).toHaveBeenLastCalledWith('10', expect.objectContaining({
+    expect(changeClosingSetting).toHaveBeenLastCalledWith(10, expect.objectContaining({
       expected_revision: 3, closing_day: 15, effective_period_key: '2026-12',
     }))
   })
@@ -517,13 +517,13 @@ describe('CMP-260909-2152 α 検分 P2-3 送信中の組織切替で旧組織の
       finishA = resolve
       failA = reject
     }))
-    getClosingSettings.mockImplementation((orgId: string) =>
-      Promise.resolve(orgId === '20' ? settingsB() : settings()))
+    getClosingSettings.mockImplementation((orgId: number) =>
+      Promise.resolve(orgId === 20 ? settingsB() : settings()))
     const wrapper = await mountPage()
     await fillForm(wrapper, 15, '2026-12', '組織Aの理由')
     await wrapper.get('[data-testid="closing-submit"]').trigger('click')
     await flushPromises()
-    expect(changeClosingSetting).toHaveBeenCalledWith('10', expect.anything())
+    expect(changeClosingSetting).toHaveBeenCalledWith(10, expect.anything())
     scope.current = { type: 'organization', id: '20' }
     await flushPromises()
     expect(wrapper.find('[data-testid="closing-history-row-7"]').exists()).toBe(true)
@@ -568,7 +568,7 @@ describe('CMP-260909-2152 α 検分 P2-3 送信中の組織切替で旧組織の
     expect(wrapper.get('[data-testid="closing-submit"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('[data-testid="closing-submit"]').trigger('click')
     await flushPromises()
-    expect(changeClosingSetting).toHaveBeenLastCalledWith('20', expect.objectContaining({ expected_revision: 7 }))
+    expect(changeClosingSetting).toHaveBeenLastCalledWith(20, expect.objectContaining({ expected_revision: 7 }))
     finishA(settings({ closing_day: 15, revision: 3 }))
     await flushPromises()
   })

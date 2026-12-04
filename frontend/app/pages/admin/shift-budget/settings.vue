@@ -33,9 +33,11 @@ const MAX_CLOSING_DAY = 28
 /** 変更理由の最大文字数（API の ClosingDayChangeRequest.reason と同じ） */
 const REASON_MAX = 500
 
+// ストアの組織 ID は数値 ID（文字列）。BE のヘッダ X-Organization-Id は数値のみ受けるため number で扱う（CMP-261126-1100）
 const organizationId = computed(() => {
   if (scopeStore.current.type !== 'organization') return null
-  return scopeStore.current.id
+  const id = Number(scopeStore.current.id)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
 })
 
 const settings = ref<ClosingSettingsResponse | null>(null)
