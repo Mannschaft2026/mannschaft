@@ -23,7 +23,7 @@ public enum JoinRequestErrorCode implements ErrorCode {
     /** 申請が見つからない（他スコープの申請 ID 指定を含む IDOR 対策で不在と同一コード）。 */
     REQUEST_NOT_FOUND("JOIN_REQUEST_003", "参加申請が見つかりません", Severity.WARN),
 
-    /** PENDING でない申請への審査操作。 */
+    /** PENDING でない申請への審査・取消操作（審査済み・取消済みのいずれも含む）。 */
     ALREADY_REVIEWED("JOIN_REQUEST_004", "この参加申請は既に処理済みです", Severity.WARN),
 
     /** scopeType が TEAM/ORGANIZATION 以外。 */

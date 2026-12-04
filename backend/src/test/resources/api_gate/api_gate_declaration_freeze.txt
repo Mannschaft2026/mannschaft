@@ -287,7 +287,7 @@ HTTP|com.mannschaft.app.jobmatching.controller.JobCheckInController|0|1
 HTTP|com.mannschaft.app.jobmatching.controller.JobContractController|0|6
 HTTP|com.mannschaft.app.jobmatching.controller.JobPostingController|0|9
 HTTP|com.mannschaft.app.jobmatching.controller.JobQrTokenController|0|2
-HTTP|com.mannschaft.app.joinrequest.controller.JoinRequestController|10|10
+HTTP|com.mannschaft.app.joinrequest.controller.JoinRequestController|10|12
 HTTP|com.mannschaft.app.knowledgebase.controller.KbFavoriteController|0|3
 HTTP|com.mannschaft.app.knowledgebase.controller.KbPageController|0|12
 HTTP|com.mannschaft.app.knowledgebase.controller.KbRevisionController|0|3

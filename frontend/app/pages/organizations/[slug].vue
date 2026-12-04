@@ -63,12 +63,14 @@ const {
   detailDenied,
   joinRequestStatus,
   joinRequestLoading,
+  joinRequestWithdrawLoading,
   showLeaveConfirm,
   fetchOrg,
   fetchOrgTeams,
   fetchPermissionGroups,
   fetchJoinRequestStatus,
   applyJoinRequest,
+  withdrawJoinRequest,
   leaveOrganization,
 } = useOrgDetail(orgSlug)
 
@@ -562,6 +564,7 @@ provideOrgShellContext({
             :follow-permission-sync-error="followPermissionSyncError"
             :join-request-status="joinRequestStatus"
             :join-request-loading="joinRequestLoading"
+            :join-request-withdraw-loading="joinRequestWithdrawLoading"
             :ancestors="ancestors"
             @back="navigateTo('/dashboard')"
             @apply-supporter="applySupporter"
@@ -570,6 +573,7 @@ provideOrgShellContext({
             @retry-follow-permission-sync="retryFollowPermissionSync"
             @apply-join-request="applyJoinRequest"
             @retry-join-request-status="retryJoinRequestStatus"
+            @withdraw-join-request="withdrawJoinRequest"
             @show-cancel-confirm="showCancelSupporterConfirm = true"
             @show-leave-confirm="showLeaveConfirm = true"
             @icon-updated="orgMutators.updateOrgIcon"
