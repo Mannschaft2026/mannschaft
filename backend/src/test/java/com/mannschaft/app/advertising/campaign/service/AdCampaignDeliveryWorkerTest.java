@@ -4,13 +4,19 @@ import com.mannschaft.app.advertising.campaign.entity.AdMessagingCampaign;
 import com.mannschaft.app.advertising.campaign.enums.AdCampaignStatus;
 import com.mannschaft.app.advertising.campaign.enums.AdModerationStatus;
 import com.mannschaft.app.advertising.campaign.repository.AdMessagingCampaignRepository;
+import com.mannschaft.app.admin.batch.BatchExecutionAspect;
+import com.mannschaft.app.admin.entity.BatchJobLogEntity;
+import com.mannschaft.app.admin.service.BatchJobLogService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -187,5 +194,30 @@ class AdCampaignDeliveryWorkerTest {
         // c1 は例外で skip、c2 だけ処理される
         verify(dispatcher, never()).deliverForUser(eq(c1), anyLong());
         verify(dispatcher, times(1)).deliverForUser(c2, 10L);
+    }
+
+    @Test
+    @DisplayName("runDelivery: 実BatchExecutionAspect経由では正常DELIVEREDのcampaign×user件数を完了ログへ渡す")
+    void runDelivery_実BatchExecutionAspectへ配信成功件数を返す() {
+        AdMessagingCampaign campaign = buildCampaign();
+        BatchJobLogService batchJobLogService = mock(BatchJobLogService.class);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        BatchJobLogEntity logEntity = BatchJobLogEntity.builder().build();
+        given(batchJobLogService.startJob("ad-campaign-delivery")).willReturn(logEntity);
+        given(transactionManager.getTransaction(any())).willReturn(new SimpleTransactionStatus());
+        given(campaignRepository.findActiveDeliveringForUpdate(
+                eq(AdCampaignStatus.DELIVERING), any(LocalDateTime.class)))
+                .willReturn(List.of(campaign));
+        given(audienceResolver.streamCandidateUserIds(campaign.getId())).willReturn(Stream.of(1L, 2L));
+        given(claimService.findClaimedUserIds(eq(campaign.getId()), any())).willReturn(java.util.Set.of());
+        given(dispatcher.deliverForUser(eq(campaign), anyLong())).willReturn(AdDeliveryOutcome.DELIVERED);
+
+        AspectJProxyFactory factory = new AspectJProxyFactory(worker);
+        factory.addAspect(new BatchExecutionAspect(batchJobLogService, eventPublisher));
+        AdCampaignDeliveryWorker proxiedWorker = factory.getProxy();
+
+        proxiedWorker.runDelivery();
+
+        verify(batchJobLogService).completeJob(logEntity, 2);
     }
 }
