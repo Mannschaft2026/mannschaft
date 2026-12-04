@@ -42,7 +42,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3785);   // 3785 = 3784 + CMP-261002-1602 受信者本人の確認通知1件取得 GET /api/v1/me/confirmable-notifications/{id}
+                .isEqualTo(3786);   // 3786 = 3785 + CMP-261202-1736 ブログ下書きのプレビュー閲覧 GET /api/v1/public/blog-posts/preview/{token}
+                                    //   （BlogPreviewController。ログイン不要で @IntentionallyPublic。contact-invite の公開プレビューと同じく
+                                    //   feature gate 未宣言の流儀で 新規 1|1。旧 getBySlugWithPreviewToken は BlogPostController 内の分岐で別 mapping ではない）。
+                                    // 3785 = 3784 + CMP-261002-1602 受信者本人の確認通知1件取得 GET /api/v1/me/confirmable-notifications/{id}
                                     //   （ConfirmableNotificationRecipientController。既存2本と同じく feature gate 未宣言の流儀で 2|2 → 3|3。
                                     //   認可は @AuthorizedInService＋受信者行の user 一致）。
                                     // 3784 = 3776 + F06.4.1 PR-3b EffortShareController 4本・EffortTeamRecordController 4本（@AlwaysReachable(CORE) 宣言済み）。

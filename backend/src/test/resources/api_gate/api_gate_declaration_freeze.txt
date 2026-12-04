@@ -154,6 +154,7 @@ HTTP|com.mannschaft.app.circulation.controller.OrgCirculationDocumentController|
 HTTP|com.mannschaft.app.circulation.controller.TeamCirculationDocumentController|8|8
 HTTP|com.mannschaft.app.cms.controller.BlogMediaController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogPostController|15|15
+HTTP|com.mannschaft.app.cms.controller.BlogPreviewController|1|1
 HTTP|com.mannschaft.app.cms.controller.BlogReactionController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogSeriesController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogTagController|4|4
