@@ -7,6 +7,7 @@ const props = defineProps<{
 
 const shiftApi = useShiftApi()
 const notification = useNotification()
+const { t } = useI18n()
 
 const positions = ref<ShiftPositionResponse[]>([])
 const loading = ref(true)
@@ -57,20 +58,20 @@ async function save() {
         displayOrder: form.value.displayOrder,
       })
     }
-    notification.success('ポジションを保存しました')
+    notification.success(t('shift.positionManager.saved'))
     showDialog.value = false
     await load()
   } catch {
-    notification.error('保存に失敗しました')
+    notification.error(t('shift.positionManager.saveFailed'))
   } finally {
     saving.value = false
   }
 }
 
 async function remove(id: number) {
-  if (!confirm('このポジションを削除しますか？')) return
+  if (!confirm(t('shift.positionManager.deleteConfirm'))) return
   await shiftApi.deletePosition(id)
-  notification.success('削除しました')
+  notification.success(t('shift.notification.deleteSuccess'))
   await load()
 }
 
@@ -80,8 +81,8 @@ onMounted(load)
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <h3 class="text-lg font-semibold">ポジション管理</h3>
-      <Button label="追加" icon="pi pi-plus" size="small" @click="openCreate" />
+      <h3 class="text-lg font-semibold">{{ t('shift.page.tabPositions') }}</h3>
+      <Button :label="t('shift.positionManager.add')" icon="pi pi-plus" size="small" @click="openCreate" />
     </div>
     <div v-if="loading"><Skeleton v-for="i in 3" :key="i" height="3rem" class="mb-2" /></div>
     <div v-else-if="positions.length > 0" class="space-y-2">
@@ -93,7 +94,7 @@ onMounted(load)
         <div class="h-4 w-4 rounded-full" :style="{ backgroundColor: pos.color ?? '#6366f1' }" />
         <div class="min-w-0 flex-1">
           <p class="font-medium">{{ pos.name }}</p>
-          <p class="text-xs text-surface-500">表示順: {{ pos.displayOrder }}</p>
+          <p class="text-xs text-surface-500">{{ t('shift.positionManager.displayOrder', { order: pos.displayOrder }) }}</p>
         </div>
         <Button icon="pi pi-pencil" text rounded size="small" @click="openEdit(pos)" />
         <Button
@@ -106,27 +107,27 @@ onMounted(load)
         />
       </div>
     </div>
-    <DashboardEmptyState v-else icon="pi pi-id-card" message="ポジションはまだありません" />
+    <DashboardEmptyState v-else icon="pi pi-id-card" :message="t('shift.positionManager.empty')" />
 
     <Dialog
       v-model:visible="showDialog"
-      :header="editing ? 'ポジション編集' : 'ポジション追加'"
+      :header="editing ? t('shift.positionManager.editTitle') : t('shift.positionManager.addTitle')"
       :style="{ width: '400px' }"
       modal
     >
       <div class="flex flex-col gap-3">
         <div>
-          <label class="mb-1 block text-sm font-medium">名前</label>
-          <InputText v-model="form.name" class="w-full" placeholder="例: レジ担当" />
+          <label class="mb-1 block text-sm font-medium">{{ t('label.name') }}</label>
+          <InputText v-model="form.name" class="w-full" :placeholder="t('shift.positionManager.namePlaceholder')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">表示順</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('shift.positionManager.displayOrderLabel') }}</label>
           <InputNumber v-model="form.displayOrder" :min="1" class="w-full" />
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" text @click="showDialog = false" />
-        <Button label="保存" icon="pi pi-check" :loading="saving" @click="save" />
+        <Button :label="t('common.cancel')" text @click="showDialog = false" />
+        <Button :label="t('common.save')" icon="pi pi-check" :loading="saving" @click="save" />
       </template>
     </Dialog>
   </div>

@@ -22,7 +22,12 @@ mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (value: string | null) => value ?? '-' }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
-  useShiftBudgetAdminAccess: () => ({ canManageBudget: computed(() => state.admin), ensureLoaded: vi.fn() }),
+  useShiftBudgetAdminAccess: () => ({
+    canManageBudget: computed(() => state.admin),
+    // 入口ガード（useShiftBudgetViewGuard）は BUDGET_VIEW で判定する。管理権限の有無とは独立（閲覧のみの利用者も本文を見る）。
+    canViewBudget: computed(() => true),
+    ensureLoaded: vi.fn(async () => undefined),
+  }),
 }))
 
 function event(id: number, type: string, status: FailedEventStatus = 'PENDING'): FailedEventResponse {

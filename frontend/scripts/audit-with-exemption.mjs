@@ -1,5 +1,5 @@
 // npm audit の high/critical ゲート（方針 docs/security/04_dependency_and_supply_chain.md §4）。
-// 個別除外は tar の high 13 件（CMP-261202-1157、マスター承認 2026-12-02）。期限付き（2026-12-16T00:00:00Z に失効。2026-12-15 UTC 末日まで有効）。
+// 個別除外は tar の high 16 件（CMP-261202-1157、マスター承認 2026-12-02。2026-12-03 に新規3件を同期限で追加、マスター承認）。期限付き（2026-12-16T00:00:00Z に失効。2026-12-15 UTC 末日まで有効）。
 // 修正版は tar 8.x のみで、@mapbox/node-pre-gyp の宣言範囲 ^7.4.0 の外。nuxt→@nuxt/nitro-server→nitropack→@vercel/nft 経由のビルド時のみの依存。上流更新待ちの最後の手段。
 // 除外は GHSA 単位・期限付きで定義し、方針文書 §4.3 に理由を残すこと。修正版が出たら撤去する。
 import { execSync } from 'node:child_process'
@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url'
 export const EXEMPTION_EXPIRES_AT = Date.parse('2026-12-16T00:00:00Z')
 export const EXEMPT_ADVISORY_URLS = new Set(
   ['mhqm-9wj8-w7r4', 'jmj2-9c5q-vw73', 'hqgx-p3r3-2cfg', 'gvrf-jx37-rjv5', '4pf9-5fpx-xmr6', '3wwj-8j6r-q339',
-    'wpwg-r92p-fjjh', 'rgjp-p5j7-w36x', 'qv2w-fc3h-pm27', 'mpg7-vg3p-wc3m', 'ffhw-4r4q-5cwv', '7c32-79xj-j3jp', 'ph3c-p786-j4rp'].map(
+    'wpwg-r92p-fjjh', 'rgjp-p5j7-w36x', 'qv2w-fc3h-pm27', 'mpg7-vg3p-wc3m', 'ffhw-4r4q-5cwv', '7c32-79xj-j3jp', 'ph3c-p786-j4rp',
+    'p96f-8xj2-g85p', 'xm6h-2993-3ch9', '9hmx-4f52-v64x'].map(
     (id) => `https://github.com/advisories/GHSA-${id}`,
   ),
 )

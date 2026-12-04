@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds } from '~/utils/localDate'
+import { toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate } from '~/utils/localDate'
 
 /**
  * localDate ユニットテスト（BE の LocalDate へ送る yyyy-MM-dd の組み立て）
@@ -27,6 +27,15 @@ function withTz<T>(tz: string, fn: () => T): T {
     process.env.TZ = original
   }
 }
+
+it.each(['Pacific/Kiritimati', 'America/Los_Angeles'])('数値の暦日表示は端末TZ %s によらず各ロケールの書式を保つ', (tz) => {
+  withTz(tz, () => {
+    expect(formatNumericLocalDate('2026-09-30', 'ja')).toBe('2026/09/30')
+    expect(formatNumericLocalDate('2026-09-30', 'en')).toBe('09/30/2026')
+    expect(formatNumericLocalDate('2026-09-30', 'de')).toBe('30.09.2026')
+    expect(formatNumericLocalDate('2026-02-30', 'ja')).toBe('')
+  })
+})
 
 describe('toLocalDateString', () => {
   it('LDATE-001: JST のローカル 0:00 はその日付自身を返す（toISOString だと前日）', () => {

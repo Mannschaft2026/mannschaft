@@ -6,6 +6,7 @@ import { effectScope } from 'vue'
 import { useNuxtApp } from '#app'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
+import DatePicker from 'primevue/datepicker'
 import BirthProfilePage from '~/pages/my/ranch/birth-profile.vue'
 import { useAuthStore } from '~/stores/useAuthStore'
 import { useBirthProfile } from '~/composables/useBirthProfile'
@@ -133,5 +134,35 @@ describe('出生プロフィールの専用409導線（先行赤候補）', () =
   expect(writes).toHaveLength(2)
   expect(wrapper.text()).not.toContain(useNuxtApp().$i18n.t('ranch.birth.keyRotated'))
   expect(wrapper.find('a[href="/parental-consent/pending"]').exists()).toBe(false)
+ })
+})
+
+describe('出生プロフィールの生年月日手入力', () => {
+ it.each([false, true])('最後の不正入力で旧生年月日を保存しない（送信開始後の編集=%s）', async (duringSubmit) => {
+  external.fetch.mockImplementation(async (_request, options) => {
+   if ((options?.method ?? 'GET') === 'GET') return json(profile)
+   const body = JSON.parse(String(options?.body)) as BirthProfile
+   writeBodies.push(body)
+   return json({ ...body, revision: '2' })
+  })
+  const wrapper = await mountSuspended(BirthProfilePage)
+  wrappers.push(wrapper)
+  await flushPromises()
+  const form = wrapper.get('form')
+  const input = wrapper.getComponent(DatePicker).get('input')
+
+  const pending = duringSubmit ? form.trigger('submit') : undefined
+  await input.setValue('1990/02/30')
+  await input.trigger('blur')
+  await (pending ?? form.trigger('submit'))
+  await flushPromises()
+  expect(writeBodies).toHaveLength(0)
+  expect(input.element.value).toBe('1990/02/30')
+  expect(wrapper.text()).toContain(useNuxtApp().$i18n.t('common.dateInputInvalid'))
+
+  await input.setValue('1990/02/28')
+  await form.trigger('submit')
+  await vi.waitFor(() => expect(writeBodies).toHaveLength(1))
+  expect(writeBodies[0]).toEqual({ ...profile, birthDate: '1990-02-28' })
  })
 })

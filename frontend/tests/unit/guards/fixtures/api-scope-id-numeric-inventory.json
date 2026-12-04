@@ -1,0 +1,494 @@
+{
+  "campaign": "CMP-261126-1100",
+  "note": "番人の期待値は違反ゼロ（count / hits）。trialInventory は試練時点の違反棚卸し（記録。修正済み）。",
+  "count": 0,
+  "hits": [],
+  "trialInventory": {
+    "count": 69,
+    "hits": [
+      {
+        "file": "composables/recruitment/useRecruitmentMatching.ts",
+        "line": 37,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/recruitment/useRecruitmentMatching.ts",
+        "line": 44,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/recruitment/useRecruitmentMatching.ts",
+        "line": 63,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/recruitment/useRecruitmentMatching.ts",
+        "line": 70,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/recruitment/useRecruitmentMatching.ts",
+        "line": 76,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/recruitment/useRecruitmentMatching.ts",
+        "line": 83,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/shift/useShiftApi.ts",
+        "line": 24,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/shift/useShiftApi.ts",
+        "line": 58,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/shift/useShiftAvailabilityApi.ts",
+        "line": 11,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/shift/useShiftAvailabilityApi.ts",
+        "line": 23,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/shift/useShiftAvailabilityApi.ts",
+        "line": 33,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/shift/useShiftHourlyRateApi.ts",
+        "line": 53,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/shift/useShiftHourlyRateApi.ts",
+        "line": 67,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/shift/useShiftHourlyRateApi.ts",
+        "line": 87,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/shift/useShiftPositionApi.ts",
+        "line": 16,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/shift/useShiftPositionApi.ts",
+        "line": 26,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useActivityApi.ts",
+        "line": 122,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useActivityApi.ts",
+        "line": 223,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useAnnouncementBroadcast.ts",
+        "line": 26,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useAnnouncementTemplates.ts",
+        "line": 27,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useAttendanceStatisticsApi.ts",
+        "line": 27,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useAttendanceSummaryApi.ts",
+        "line": 21,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useDisclosureApi.ts",
+        "line": 40,
+        "sink": "query",
+        "expr": "organizationId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useFileSharingApi.ts",
+        "line": 24,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useGalleryApi.ts",
+        "line": 8,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useHandoverPackApi.ts",
+        "line": 16,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useIncidentApi.ts",
+        "line": 27,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useIncidentApi.ts",
+        "line": 72,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useKnowledgeBaseApi.ts",
+        "line": 16,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/usePropertyWorkPackageApi.ts",
+        "line": 35,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 65,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 74,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 86,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 95,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 105,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 114,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 127,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 139,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 150,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 163,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 173,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 184,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 193,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 229,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 239,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 251,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useReceiptApi.ts",
+        "line": 259,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string | number）"
+      },
+      {
+        "file": "composables/useRepairPlanKanbanApi.ts",
+        "line": 35,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useRepairPlanKanbanApi.ts",
+        "line": 51,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useRepairPlanKanbanApi.ts",
+        "line": 67,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useRepairPlanKanbanApi.ts",
+        "line": 84,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useRepairPlanKanbanApi.ts",
+        "line": 101,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useRepairPlanKanbanApi.ts",
+        "line": 118,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useRepairPlanTimelineApi.ts",
+        "line": 16,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useSafetyCheckApi.ts",
+        "line": 17,
+        "sink": "query",
+        "expr": "params.scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useSafetyCheckApi.ts",
+        "line": 104,
+        "sink": "query",
+        "expr": "params.scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useShiftAvailabilityDefaultApi.ts",
+        "line": 24,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useShiftAvailabilityDefaultApi.ts",
+        "line": 39,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useShiftAvailabilityDefaultApi.ts",
+        "line": 53,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useShiftBudgetApi.ts",
+        "line": 49,
+        "sink": "header",
+        "expr": "organizationId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useShiftPositionApi.ts",
+        "line": 22,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useShiftPositionApi.ts",
+        "line": 37,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useTournamentSubmission.ts",
+        "line": 22,
+        "sink": "query",
+        "expr": "teamId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useVendorApi.ts",
+        "line": 36,
+        "sink": "variable-path",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useWebhookApi.ts",
+        "line": 36,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useWebhookApi.ts",
+        "line": 78,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "composables/useWebhookApi.ts",
+        "line": 97,
+        "sink": "query",
+        "expr": "scopeId",
+        "reason": "string を含む型（string）"
+      },
+      {
+        "file": "pages/organizations/[slug]/surveys.vue",
+        "line": 17,
+        "sink": "query",
+        "expr": "orgSlug",
+        "reason": "slug 由来の値"
+      },
+      {
+        "file": "pages/teams/[slug]/surveys.vue",
+        "line": 17,
+        "sink": "query",
+        "expr": "teamSlug",
+        "reason": "slug 由来の値"
+      }
+    ]
+  }
+}

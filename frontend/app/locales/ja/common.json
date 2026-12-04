@@ -438,6 +438,7 @@
     "TEAM_001": "チームが見つかりません",
     "TEAM_006": "このチームは削除されていないため、復元できません",
     "MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN": "運営アカウントはチーム・組織・委員会・村に所属したり、サポーター（フォロー）になったりできません",
+    "TODO_090": "シフト側で取り消されたToDoのため、状態の変更や復元はできません",
     "COMMON_001": "入力内容に不備があります",
     "COMMON_002": "この操作を行う権限がありません",
     "COMMON_003": "他のユーザーによって更新されました。画面を更新してください",
@@ -786,6 +787,22 @@
         "description": "文書への押印や回覧順序を管理する機能です。短い連絡への確認だけを集める場合はクイック確認を使います。",
         "link": "クイック確認を開く"
       }
+    },
+    "receiver": {
+      "page_title": "確認通知",
+      "scope": "送信元",
+      "scope_team": "チーム",
+      "scope_organization": "組織",
+      "deadline_none": "期限なし",
+      "confirm_success": "確認しました",
+      "confirmed_message": "{at} に確認済みです",
+      "cancelled_message": "この確認通知は取り消されました。確認は不要です。",
+      "expired_message": "確認期限を過ぎたため、確認できません。",
+      "completed_message": "この確認通知は締め切られました。",
+      "related_link": "関連ページを開く",
+      "not_found": "確認通知が見つかりません",
+      "not_found_hint": "URL が正しいかご確認ください。表示できる確認通知ではない可能性もあります。",
+      "load_error": "確認通知を読み込めませんでした"
     }
   },
   "timeline": {
@@ -915,6 +932,9 @@
       "loadFailed": "記事を読み込めませんでした",
       "notFound": "投稿が見つからないか、表示できません",
       "scheduledPublishUnavailable": "予約公開は現在ご利用いただけません。公開すると記事はすぐに公開されます。",
+      "versionConflict": "他のところで記事が更新されたため、保存できませんでした。入力中の内容はこの画面に残っています。自動保存は停止しました。",
+      "versionConflictReload": "最新の内容を読み込み直す",
+      "versionConflictReloadConfirm": "入力中の内容は、最新の内容で置き換わります。読み込み直しますか？",
       "listHeading": "記事",
       "createButton": "新規作成",
       "createDialogTitle": "新規記事作成",
@@ -1050,6 +1070,7 @@
         "IN_PROGRESS": "着手中",
         "COMPLETED": "完了"
       },
+      "cancelled": "取り消し済み",
       "error": {
         "duplicate": "同じ名前のラベルが既に存在します",
         "limitExceeded": "ラベルは最大20件まで作成できます",
@@ -1067,7 +1088,8 @@
       "confirmBody": "ステータスを『{from}』から『{to}』に変更します。よろしいですか？",
       "confirmButton": "変更する",
       "cancelButton": "キャンセル",
-      "success": "ステータスを『{name}』に変更しました"
+      "success": "ステータスを『{name}』に変更しました",
+      "cancelledNote": "このToDoは取り消し済みのため、ステータスは変更できません"
     },
     "enhancement": {
       "gantt": {
@@ -1895,6 +1917,9 @@
     }
   },
   "common": {
+    "timeInputInvalid": "時刻を正しく入力してください。",
+    "dateInputInvalid": "実在する日付を入力してください。",
+    "dateTimeInputInvalid": "実在する日付と時刻を入力してください。",
     "back": "戻る",
     "cancel": "キャンセル",
     "search": "検索",
@@ -2898,6 +2923,12 @@
     "rejected": "却下されました",
     "fetchError": "取得に失敗しました",
     "retry": "再試行",
+    "withdraw": "申請を取り消す",
+    "withdrawConfirm": "この参加申請を取り消しますか？",
+    "withdrawAccept": "取り消す",
+    "withdrawCancel": "やめる",
+    "withdrawn": "申請を取り消しました",
+    "withdrawSuccess": "参加申請を取り消しました",
     "admin": {
       "pendingTitle": "承認待ちの参加申請",
       "empty": "承認待ちの参加申請はありません",

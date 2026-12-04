@@ -42,6 +42,7 @@ on:
   pull_request:
     paths:
       - 'backend/scripts/seed-e2e-data.js'
+      - 'backend/scripts/seed/**'
       - 'backend/scripts/check-cmp1921-http-contract.js'
       - 'backend/src/main/java/**/schedule/**/*.java'
       - '.github/workflows/e2e-real-smoke.yml'

@@ -51,6 +51,11 @@ public void cancelContract(Long teamId, UUID contractId) {
 
 3. **所有者系クエリは `findByIdAndXxx` で物理封鎖**する（`ShiftPdfService.checkMemberAndNotSupporter` の実装済先例と同型。「find してから if」より「条件付き find」を優先し、検証漏れをクエリ構造で不可能にする）: `findByIdAndScopeKindAndScopeId(contractId, scopeKind, scopeId)`。
 4. **他チームの scopeId を指定した契約 API は 403**（AC-10・`ENTITLEMENT_005` または `@accessGuard` の deny）。他スコープの契約 ID を指定した参照/解約は **404 秘匿**（`ENTITLEMENT_007`・存在自体を明かさない）。
+5. **契約 ID 指定系（解約・撤回・プラン変更・プレビュー・payment-action）の 403/404 撃ち分け**は `BillingAccessGuard.isScopeMember`（実体 `BillingAccessRepository.existsScopeMember`）で行う。許可（`canManageByActorId`）を通らなかった要求のうち、契約スコープの**構成員**には 403（`SCOPE_FORBIDDEN`）、それ以外には 404（`CONTRACT_NOT_FOUND`）を返す。構成員の定義（CMP-260919-1504）:
+   - USER: 本人。
+   - TEAM/ORG: 正準の `memberships` に在籍中（`left_at IS NULL`。MEMBER・SUPPORTER とも）、又は `user_roles` で当該スコープの ADMIN / DEPUTY_ADMIN（memberships 行を持たない管理者を越境と誤判定しない。`docs/security/01_authorization_baseline.md` §3.3.2 判定順 3 と同じ扱い）。いずれも利用者が ACTIVE かつ論理削除なし。
+   - `user_roles` の MEMBER/SUPPORTER（V60.010 で memberships へ移行済みの旧形）・GUEST・SYSTEM_ADMIN は構成員の根拠にしない（共通の `ScopeConcealingAccessGate` と同じ）。以前は `user_roles` に何らかのロールを持つかだけを見ており、memberships だけで所属する一般メンバーへ 403 ではなく 404 を返していた。
+   - 本判定は許可を一切与えない（許可は ADMIN / 課金 permission を明示付与された DEPUTY_ADMIN のみ）。契約は `BillingAccessRepositoryIT`（`existsScopeMember`）と `BillingCancelResumeAuthzRedIT`（AC-52/AC-54）・`BillingPlanChangeAuthzRedIT`（AC-123）が固定する。
 
 ### 2.2 判定 API（check）の探索防止
 

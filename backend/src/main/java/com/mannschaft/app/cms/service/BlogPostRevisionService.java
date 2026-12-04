@@ -10,7 +10,6 @@ import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
@@ -66,7 +65,9 @@ public class BlogPostRevisionService {
      * リビジョンから復元する。
      *
      * <p>認可根治戦役 Wave3-B7: 2点の根治を行う。
-     * ①書込認可: 投稿者本人 or スコープADMIN以外は403（{@link #checkWriteAccess}）。
+     * ①書込認可: 投稿者本人 or スコープADMIN以外は、記事を閲覧できるなら403、閲覧できないなら不存在と同一の
+     * 404 CMS_001（{@link BlogPostViewAccessGuard#assertWritableOrHide}。CMP-261125-2033 存在オラクル対策。
+     * 記事の門が先に走るため、閲覧不可の記事では revisionId の存否に関わらず 404 CMS_001）。
      * ②BOLA是正: {@code revisionId} が {@code postId} 配下のリビジョンでない場合
      * （＝他記事のリビジョンIDを流用した越境アクセス）は、存在秘匿のため
      * 単純な不在と同一の {@link CmsErrorCode#REVISION_NOT_FOUND}（404）を返す。</p>
@@ -74,7 +75,7 @@ public class BlogPostRevisionService {
     @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
         BlogPostEntity entity = findPostOrThrow(postId);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         BlogPostRevisionEntity revision = revisionRepository.findById(revisionId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.REVISION_NOT_FOUND));
         if (!revision.getBlogPostId().equals(postId)) {
@@ -139,24 +140,6 @@ public class BlogPostRevisionService {
     private BlogPostEntity findPostOrThrow(Long id) {
         return postRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
-    }
-
-    /**
-     * 記事書込操作の認可を検証する（{@link BlogPostService#checkWriteAccess} と同一方式。
-     * 認可根治戦役 Wave3-B7）。投稿者本人はスコープ種別を問わず許可。それ以外はスコープ
-     * （teamId優先→organizationId）の ADMIN/DEPUTY_ADMIN のみ許可。個人ブログで非所有者は403。
-     */
-    private void checkWriteAccess(BlogPostEntity entity, Long actorUserId) {
-        if (actorUserId != null && actorUserId.equals(entity.getAuthorId())) {
-            return;
-        }
-        if (entity.getTeamId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        } else if (entity.getOrganizationId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        } else {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
     }
 
     /**

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.role.repository.UserRoleRepository;
@@ -69,6 +70,8 @@ public class SurveyService {
     private final SurveyMapper surveyMapper;
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ApplicationEventPublisher eventPublisher;
     /** 母集団解決の唯一の窓口（公開時のスナップショットと結果閲覧時の分母を同一定義にする）。 */
     private final SurveyUniverseResolver universeResolver;
@@ -94,20 +97,22 @@ public class SurveyService {
         // checkMembershipOrDescendant(..., includeSupporters=true) = 会員/応援者/(ORGANIZATION 時)配下ツリー
         // 所属を許可し、非所属のみ弾く。ContentVisibilityChecker.canView(SURVEY,...) は結果専用のため
         // 本体ガードには流用しない（DRAFT 非作成者等を誤 deny する）。手本: CirculationService.listDocuments。
-        accessControlService.checkMembershipOrDescendant(
-                SecurityUtils.getCurrentUserId(), scopeId, scopeType, true);
+        Long viewerId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
 
+        // CMP-261126-2258: 下書きは作成者本人と管理権限者にだけ見せる。管理権限は閲覧者×スコープで 1 回だけ判定し、
+        // 除外は WHERE 句側で行う（ページング総数も見えるものだけで数え、追加クエリは増えない）。
+        boolean canManage = SurveyDraftVisibility.canManageDrafts(scopeContentAccessGate, viewerId, scopeType, scopeId);
         Page<SurveyEntity> page;
         if (status != null) {
             // follow-up④: SurveyStatus.valueOf(status) は不正値で IllegalArgumentException → 500 に
             // 落ちていた。クライアント入力エラーなので parseEnumOrThrow で 400（INVALID_ENUM_VALUE）に変換する。
             // null は「フィルタなし（全件）」として従来どおり通す（null で 400 にしない）。
             SurveyStatus surveyStatus = parseEnumOrThrow(SurveyStatus.class, status, "status");
-            page = surveyRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-                    scopeType, scopeId, surveyStatus, pageable);
+            page = surveyRepository.findVisibleByScopeAndStatus(
+                    scopeType, scopeId, surveyStatus, viewerId, canManage, pageable);
         } else {
-            page = surveyRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    scopeType, scopeId, pageable);
+            page = surveyRepository.findVisibleByScope(scopeType, scopeId, viewerId, canManage, pageable);
         }
         return page.map(surveyMapper::toSurveyResponse);
     }
@@ -174,11 +179,12 @@ public class SurveyService {
     public SurveyDetailResponse getSurveyDetail(String scopeType, Long scopeId, Long surveyId) {
         // 軍議③ F00 漏洩根治: 本体詳細もスコープ所属者のみ。非所属は存在露見前に COMMON_002(403) で弾く
         // （findSurveyOrThrow の前に置くことで、他スコープの surveyId 有無を漏らさない）。
-        // DRAFT はメンバーに従来どおり見せる（status ガードは足さない）。手本: CirculationService.getDocument。
+        // CMP-261126-2258: DRAFT は作成者本人と管理権限者のみ。それ以外は不在と同一の SURVEY_NOT_FOUND（404）。
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkMembershipOrDescendant(
                 currentUserId, scopeId, scopeType, true);
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
+        requireNotHiddenDraft(entity, currentUserId);
         return toDetailResponse(entity, currentUserId);
     }
 
@@ -572,6 +578,7 @@ public class SurveyService {
     public SurveyResponse extendDeadline(String scopeType, Long scopeId, Long surveyId,
                                           java.time.LocalDateTime newDeadline, Long currentUserId) {
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
+        requireNotHiddenDraft(entity, currentUserId);
 
         // 認可: 作成者 or ADMIN+（MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
         boolean isCreator = entity.getCreatedBy() != null && entity.getCreatedBy().equals(currentUserId);
@@ -645,6 +652,7 @@ public class SurveyService {
     public SurveyDetailResponse duplicateSurvey(String scopeType, Long scopeId, Long surveyId,
                                                  DuplicateSurveyRequest request, Long currentUserId) {
         SurveyEntity source = findSurveyOrThrow(scopeType, scopeId, surveyId);
+        requireNotHiddenDraft(source, currentUserId);
 
         // 認可: 作成者 or ADMIN+（MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
         boolean isCreator = source.getCreatedBy() != null && source.getCreatedBy().equals(currentUserId);
@@ -746,9 +754,14 @@ public class SurveyService {
         // 軍議③ F00 漏洩根治: 集計もスコープ所属者のみ。非所属は COMMON_002(403)。
         // 件数集計から他スコープの本体規模（下書き数等）を推測される漏洩を防ぐ。
         // 手本: CirculationService.listDocuments の per-scope 所属ゲートと同型。
-        accessControlService.checkMembershipOrDescendant(
-                SecurityUtils.getCurrentUserId(), scopeId, scopeType, true);
-        long draft = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.DRAFT);
+        Long viewerId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
+        // CMP-261126-2258: 下書き件数は、管理権限者には全件、それ以外には本人の分だけ数える
+        // （件数から他人の下書きの存在を推測させない）。
+        long draft = SurveyDraftVisibility.canManageDrafts(scopeContentAccessGate, viewerId, scopeType, scopeId)
+                ? surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.DRAFT)
+                : surveyRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
+                        scopeType, scopeId, SurveyStatus.DRAFT, viewerId);
         long published = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.PUBLISHED);
         long closed = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.CLOSED);
         long archived = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.ARCHIVED);
@@ -759,12 +772,39 @@ public class SurveyService {
     /**
      * アンケートを取得するヘルパー。内部メソッドとして公開する。
      *
+     * <p>他人の下書きの判定（{@link SurveyDraftVisibility#isHidden}）は含まない。閲覧者が居る呼び出し元は、
+     * 取得後に必ず判定して {@code SURVEY_NOT_FOUND} にすること（CMP-261126-2258）。</p>
+     *
      * @param surveyId アンケートID
      * @return アンケートエンティティ
      */
     public SurveyEntity findSurveyEntityOrThrow(Long surveyId) {
         return surveyRepository.findById(surveyId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+    }
+
+    /**
+     * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
+     *
+     * <p>不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を投げる。status・code・message が
+     * 不在と一致するため、応答から下書きの存在は読み取れない。</p>
+     */
+    private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, scopeContentAccessGate)) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
+    }
+
+    /**
+     * 下書きを見せる管理権限の照会に使う共通の門（同じパッケージの {@link SurveyResultService} /
+     * {@link SurveyResponseService} が {@link SurveyDraftVisibility} に渡す）。
+     *
+     * <p>両者は注入済みの本 Service から門を受け取り、{@code AccessControlService} を直接呼ばない
+     * （読み取りの {@code @Transactional} 入口から role ドメインの Repository へ推移的に届かせない。番人 D-3T）。
+     * {@code null}（門の無いテスト構成）は管理権限なしとして扱われる（fail-closed）。</p>
+     */
+    ScopeContentAccessGate draftAccessGate() {
+        return scopeContentAccessGate;
     }
 
     /**

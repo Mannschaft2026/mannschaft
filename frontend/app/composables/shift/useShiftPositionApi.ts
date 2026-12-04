@@ -11,7 +11,7 @@ export function useShiftPositionApi() {
    * チームのポジション一覧を取得する（board.vue 互換）。
    * @param teamId チーム ID（省略時は teamId なしで取得）
    */
-  async function getPositions(teamId?: number | string): Promise<{ data: ShiftPositionResponse[] }> {
+  async function getPositions(teamId?: number): Promise<{ data: ShiftPositionResponse[] }> {
     const query = new URLSearchParams()
     if (teamId) query.set('teamId', String(teamId))
     const qs = teamId ? `?${query.toString()}` : ''
@@ -19,7 +19,7 @@ export function useShiftPositionApi() {
   }
 
   async function createPosition(
-    teamId: number | string,
+    teamId: number,
     payload: CreatePositionRequest,
   ): Promise<ShiftPositionResponse> {
     const query = new URLSearchParams()

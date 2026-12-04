@@ -113,8 +113,11 @@ class CommitteeServiceToBuilderTest {
         given(committeeRepository.findVisibleByOrganizationId(
                 ORG_ID, CommitteeStatus.ACTIVE, USER_ID, CommitteeVisibility.HIDDEN, pageable)).willReturn(expected);
 
-        assertThat(committeeService.listCommittees(ORG_ID, CommitteeStatus.ACTIVE, USER_ID, pageable))
-                .isSameAs(expected);
+        // 一覧は表示段階ごとの DTO へ変換して返す（CMP-261126-1101）。空ページでも総件数・ページ位置は保つ。
+        var result = committeeService.listCommittees(ORG_ID, CommitteeStatus.ACTIVE, USER_ID, pageable);
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getPageable()).isEqualTo(pageable);
+        assertThat(result.getTotalElements()).isZero();
 
         verify(committeeRepository).findVisibleByOrganizationId(
                 ORG_ID, CommitteeStatus.ACTIVE, USER_ID, CommitteeVisibility.HIDDEN, pageable);

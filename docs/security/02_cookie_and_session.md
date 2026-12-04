@@ -67,6 +67,20 @@ ResponseCookie.from("access_token", "")
 
 > **整合に関する注記（2026-05-26 更新・実装済み）**: refresh_token も access_token と同様、サーバーが `ResponseCookie` として明示発行・削除する一元管理に移行した（`AuthLoginController#buildRefreshTokenCookie` / `#clearRefreshTokenCookie`）。F01.1 §203 のデュアルモード設計に合わせ、**login/refresh 成功時は Set-Cookie とレスポンスボディの両方**で返し（Web は Cookie・モバイルは body を使用）、**logout で maxAge=0 のクリア Cookie** を返す。Cookie の maxAge は DB トークンの有効期限（`getRefreshTokenExpirationSeconds()`）と一致させる。属性は access_token と統一（HttpOnly / Secure=`mannschaft.cookie.secure` / SameSite=Strict / Path=/）。OAuth ログイン（`POST /api/v1/auth/oauth/{provider}`）と連携確認（`/link/confirm`）も、実トークン（`TokenResponse`）が発行された応答に限り `AuthTokenCookies` で両 Cookie を発行する（MFA 要求・連携競合の応答には付けない。本文のトークンは残す）。
 
+### 3.0 OAuth ログインの state Cookie（`oauth_login_state`）
+
+OAuth ログインのログイン CSRF 対策（F01.1「OAuth ログインの state」）。認可 URL 取得（`GET /api/v1/auth/oauth/google/auth-url`）が発行する state を本人のブラウザへ束縛する短命 Cookie で、認証 Cookie ではない。
+
+| 属性 | 値 |
+|---|---|
+| HttpOnly | true |
+| Secure | `mannschaft.cookie.secure`（access_token と同じ） |
+| SameSite | Strict |
+| Path | `/api/v1/auth/oauth`（OAuth 経路以外へは送られない） |
+| Max-Age | 600（Valkey 上の state の TTL 10 分と揃える）。state の検証に通った後は、認可コード交換の成否にかかわらず `Max-Age=0` で削除する。検証に失敗した場合は削除せず、Max-Age 600 で失効するか次回の開始で上書きされる |
+
+注意: Cookie は 1 ブラウザに 1 つだけで、後から開始した認可が上書きする。同一ブラウザで 2 タブ同時に OAuth ログインを開始すると、先に開始したタブのコールバックは Cookie と state が一致せず 400 `AUTH_090` になる（再度ログインを開始すればよい）。
+
 ### 3.1 access_token の roles claim（実装済み）
 
 access_token（JWT）の `roles` claim は **認可（authority）の起点**である。`JwtAuthenticationFilter` がこの claim を `ROLE_*` authority に変換し、SecurityFilterChain の `hasRole(...)` とメソッド層の `@PreAuthorize` がそれを評価する。

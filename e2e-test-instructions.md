@@ -43,6 +43,11 @@ Account model (`README.md` §アカウント構造): **3 layers — organization
   operator-only account `e2e-operator@test.mannschaft.local` that belongs to no team/org (operators never affiliate with
   tenants). Use it only for specs that call SYSTEM_ADMIN screens/APIs. Real-tier helpers resolve IDs by name at
   runtime (`tests/e2e/real/helpers/seed-api.ts`, `getE2eTeamId`) — never hardcode numeric IDs.
+- `seed-e2e-data.js` also applies `backend/scripts/seed/dev-plan-price-bands.sql`: **tentative, dev/E2E-only**
+  PLAN price bands (BASIC/FULL × USER/TEAM/ORG) so the plan-change UI shows upgrade candidates
+  (`changeablePlanKeys`). Their `stripe_price_ref` values are fake, so quote/confirm against Stripe still
+  needs real test-mode Prices. Production prices are decided at production setup. See
+  `docs/features/F20.1_entitlement_billing/05_billing_center.md` §5.3.
 - `data-testid` convention already exists (kebab-case, feature-namespaced, e.g.
   `action-memo-edit-dialog-save`, `todo-complete-checkbox`). 186 component files use it.
 

@@ -1,6 +1,8 @@
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 // 隔離 worktree の実機 E2E は E2E_DB_NAME/USER/PASSWORD で専用 DB を指定する。
 // 未指定なら従来どおり本陣ローカル DB を使用する。
@@ -1123,6 +1125,25 @@ function encryptForTest(plain) {
   console.log(`F09.15 succession rows: covenant x1, pre_registration x1, unseal_request x1, delinquency_escalation x1, legal_filing x1`);
 
   // ============================================================
+  // F20.1 PLAN の仮価格帯（開発・検証専用。CMP-260919-0213）
+  // ------------------------------------------------------------
+  // billing_price_band_versions に PLAN の行が無いと、契約投影の changeablePlanKeys が常に空になり
+  // プラン変更 UI に変更先が出ない。BASIC/FULL × USER/TEAM/ORG の「仮の」価格帯を入れる。
+  // 本番の価格は本番構築の際に価格改定 API で決める。SQL の正本は seed/dev-plan-price-bands.sql
+  // （統合テスト DevPlanPriceBandSeedIT / DevPlanPriceBandSeedFlywayIT が同じファイルを流して固定する）。
+  // 既に revision がある商品・スコープには入れないので、再実行・運営者登録済みの環境でも安全。
+  // ============================================================
+  const planPriceBandSql = fs.readFileSync(path.join(__dirname, 'seed', 'dev-plan-price-bands.sql'), 'utf8')
+    .split('\n').filter((line) => !/^\s*--/.test(line)).join('\n');
+  for (const statement of planPriceBandSql.split(/;\s*$/m).map((s) => s.trim()).filter(Boolean)) {
+    await conn.query(statement);
+  }
+  const [[planBandCount]] = await conn.query(
+    "SELECT COUNT(*) AS c FROM billing_price_band_versions WHERE product_kind = 'PLAN' AND status = 'ACTIVE'"
+  );
+  console.log(`F20.1 PLAN price bands (tentative): ACTIVE PLAN bands = ${planBandCount.c}`);
+
+  // ============================================================
   // サマリー
   // ============================================================
   console.log('\n========================================');
@@ -1156,6 +1177,7 @@ function encryptForTest(plain) {
   console.log(`F02.9 favorites:   E2E_USER に TEAM x2 + ORGANIZATION x1 = 3 件を投入`);
   console.log(`F17 villages:      OFFICIAL x1 + COMMUNITY x1 を投入。E2E_USER は COMMUNITY 村に参加`);
   console.log(`F09.15 succession: apartment org + dwelling + resident + 5 succession records を投入`);
+  console.log(`F20.1 PLAN bands:  BASIC/FULL × USER/TEAM/ORG の仮価格帯（DEV-SEED-TENTATIVE）を投入`);
   console.log('========================================');
 
   await conn.end();

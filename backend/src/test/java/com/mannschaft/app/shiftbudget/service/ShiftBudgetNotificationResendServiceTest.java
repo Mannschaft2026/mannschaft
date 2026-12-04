@@ -40,7 +40,7 @@ class ShiftBudgetNotificationResendServiceTest {
     private static final String SOURCE_TYPE = "SHIFT_BUDGET_ALLOCATION";
     private static final Long SOURCE_ID = 42L;
     private static final Long SCOPE_ID = 1L;
-    private static final String ACTION_URL = "/shift-budget/allocations/42";
+    private static final String ACTION_URL = "/admin/shift-budget/allocations?allocationId=42";
 
     @Mock
     private NotificationHelper notificationHelper;

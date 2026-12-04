@@ -34,7 +34,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
  *   <li>{@link TeamOrgStalePendingDetectedEvent}（承認・承諾が閉鎖前の PENDING を見つけて拒んだ。<b>ロールバックの後</b>）
  *       → 組織側とチーム側の両方の片付け</li>
  * </ul>
- * <p>チーム自身のアーカイブ API（{@code TeamService#archiveTeam}）は同じトランザクションで片付けるので、ここでは扱わない。</p>
+ * <p>チーム自身のアーカイブ API（{@code TeamService#archiveTeam}）は同じトランザクションで片付けるが、会費契約の期末解約のきっかけ（CMP-261203-1520）として
+ * {@link TeamArchivedEvent} も発行する。ここでの片付けは状態に基づく冪等処理なので、同期済みの片付けと二重になっても害はない。</p>
  */
 @Slf4j
 @Component

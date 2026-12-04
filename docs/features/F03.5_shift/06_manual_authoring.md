@@ -19,7 +19,7 @@
 |---|---|
 | 1 | **1本＝1人の勤務**。12:00-20:00 の営業で 12:00-14:00 が4人なら **12-14 の枠を4本**、13:00-18:00 に1人なら **13-18 を1本** |
 | 2 | **同じ人が同じ日に複数本へ入れる**（8時間勤務の1時間休憩 → 12:00-15:00 と 16:00-20:00 の2本） |
-| 3 | **時間が重なる2本に同じ人は入れない**。ただし機械的に禁止せず**警告に留め保存は許す**（§11.3.5） |
+| 3 | **時間が重なる2本に同じ人は入れない**。**同じシフト表内**で重なる割当は **409 `SHIFT_042` で拒否し何も保存しない**（§11.3.5。CMP-261125-2115 でマスター裁可により「警告に留める」から変更） |
 | 4 | 勤務日数は「同じ日に何本入っても1日」 |
 
 ### 11.0.2 マスター裁可済みの決定（変更禁止）
@@ -28,7 +28,7 @@
 |---|---|
 | 1 | 金額の呼称は「給与」としてはならない。**「人件費（概算）」**とし、注記を必須表示（→ [`07_authoring_cost.md`](07_authoring_cost.md)） |
 | 2 | 日次の人件費目安は既存の予算台帳を使わず、**作成支援専用の新規テーブル `shift_labor_cost_targets`** を新設（→ [`07_authoring_cost.md`](07_authoring_cost.md)） |
-| 3 | 割当の重なりは**警告に留め保存は許す**。**完全一致（同一時刻・同一人物の2本）のみ 409 で拒否** |
+| 3 | 割当の重なりは**同じシフト表内に限り 409 `SHIFT_042` で拒否**する（部分重なり・包含・日またぎ・完全一致のすべて。端点が接するだけは重ならない）。旧決定「警告に留め保存は許す／完全一致のみ 409」は **CMP-261125-2115（マスター裁定 2026-12-01 R1・2026-12-02 R5）で置き換え**。他シフト表・他チームとは突き合わせない（個人情報） |
 | 4 | 枠時刻の刻みは **15分グリッド**。予約ドメインは30分だが、シフトは「17:45上がり」が現実に存在するため非対称を許容する |
 | 5 | 旧 `06_request_time_window.md`（CMP-260909-1142）は縮小。**時刻カラム追加（永続化）の章は破棄**し、表示・突合の仕様は本設計の作成画面へ吸収する |
 | 6 | 過去実績の管理者向け参照は、既存 `getConsumptionSummary`（組織スコープの予算権限が前提）を使わず、**teamId スコープの新規 API** を立てる（→ [`07_authoring_cost.md`](07_authoring_cost.md)） |
@@ -71,6 +71,14 @@
 6. **テストは消さない。** 既存の自動割当テストはフラグ ON で実行する（将来の再開に備えた資産）。実装では `ShiftAutoAssignScopeContractIT`（29 件）の `@BeforeEach` で `FeatureFlagTestSupport.enable(..., "FEATURE_SHIFT_AUTO_ASSIGN_ENABLED")` を呼び、`@AfterEach` でフラグキャッシュを落とす（キャッシュはシングルトン Bean が持つため `@Transactional` のロールバック対象外）。ゲートを開けないと per-scope 認可の撃ち分けが `FEATURE_GATE_001` の一律 403 に埋もれ、認可契約を一切測れなくなる。
 
 7. `docs/inventory/feature-inventory.yaml` に停止理由を記載する:「時刻を見ない割当が二重割当を生むため。方針転換 2026-09-09」。
+
+   > **【CMP-261125-2115】自動割当の重なり判定（フラグを ON に戻したときの挙動）**: 上の停止理由（時刻を見ない割当）は、実行・確定の両方に重なり判定を入れて解消した。判定の対象は**同じシフト表の枠だけ**（他のシフト表・他チームとは突き合わせない。裁定 R1）。
+   >
+   > - **実行（`POST /auto-assign`・Greedy）**: 既存の割当（枠の `assigned_user_ids`）と、今回の実行で既に積んだ提案を台帳（`ShiftAssignmentOverlapLedger`）で突き合わせ、時間の重なる枠へは同じ人を提案しない。外した候補は `warnings[]` に `code = "ASSIGNMENT_OVERLAP"`（`slotId`・`userId` 付き）で出す。実行自体は 201 のまま（提案の段階なので拒否はしない）。この `ASSIGNMENT_OVERLAP` は提案の警告であり、手動割当の警告として廃止した旧 `ASSIGNMENT_OVERLAP` とは別物。
+   > - **確定（`POST /auto-assign/confirm`）**: 親スケジュールを `FOR UPDATE` で取った後、枠を `findByScheduleIdForShare`（現在読み取り）で読み、**今回新たに確定する PROPOSED だけ**を、既存の割当・提案どうしと突き合わせる。1 件でも重なれば 409 `SHIFT_042`（`error.details.conflicts` 付き）で、提案の状態も枠の JSON も変えない（全件ロールバック）。台帳を作る読み取りは `findById` より前に行う（永続化コンテキストに入った枠は `FOR SHARE` で読み直しても更新されないため）。
+   > - **再確定は冪等（AC-34）**: 既に CONFIRMED の提案は何もしない。手動で外した人は戻らず、そのとき別枠と重なる人を手動で足していても 409 にならない。
+   > - **解除の後始末は不要**: 確定は枠の JSON へ担当を**追加するだけ**で、既存の担当を外さない。そのため `ShiftAssignmentRemovedEvent`（予算消化・ToDo の取消）は発行しない。
+   > - 同時実行: 確定と手動追加は同じ親ロックで直列化され、ちょうど 1 本だけ成功する（AC-35）。
 
 ### 11.1.3 未確認 run を持つシフト表は公開できなくなる（既知の制約）【Codex 検分 P1-1・申し送り】
 
@@ -186,7 +194,7 @@ GET /api/v1/shifts/schedules/{scheduleId}/authoring-view?date=YYYY-MM-DD
 
 **`dayPreference`**（`preference` ＋ `note`）は日単位の希望であり、`slotPreferences[]` と**併存しうる**。同一枠に枠指定と日指定の希望が両方ある場合、**枠指定を優先**して表示する（日指定は補助情報として併記する。**どちらかを黙って捨てない**）。
 
-> **なぜ単一値にしないか**: 同一日に枠 A へ `PREFERRED`・枠 B へ `STRONG_REST` を出せる設計（§11.5.1）にした以上、候補ごとに 1 つの `preference` しか返さない契約は**構造的に情報を落とす**。これは停止した `GreedyShiftAssignmentStrategy#buildPreferenceMap` が日付キーで希望を潰していたのと同じ欠陥であり、それを表示側で再演することになる。
+> **なぜ単一値にしないか**: 同一日に枠 A へ `PREFERRED`・枠 B へ `STRONG_REST` を出せる設計（§11.5.1）にした以上、候補ごとに 1 つの `preference` しか返さない契約は**構造的に情報を落とす**。これは是正前の `GreedyShiftAssignmentStrategy#buildPreferenceMap` が日付キーで希望を潰していたのと同じ欠陥であり、それを表示側で再演することになる。
 
 **`counters`**:
 
@@ -220,16 +228,22 @@ GET /api/v1/shifts/schedules/{scheduleId}/authoring-view?date=YYYY-MM-DD
 
 ### 11.3.5 重なり判定
 
+**【CMP-261125-2115】同じシフト表内で時間が重なる割当は 409 `SHIFT_042` で拒否する。** 警告に留めて保存を許す旧仕様（`warnings[].code = "ASSIGNMENT_OVERLAP"`）は廃止した。
+
 - **半開区間 `[start, end)`**。したがって **15:00 終了と 15:00 開始は重ならない**（隣接は衝突ではない）。
 - 日跨ぎは `endsNextDay` を展開して `LocalDateTime` 区間で比較する。
-- `patchSlotAssignments` のレスポンスに警告を返す:
-
-  ```json
-  { "warnings": [ { "code": "ASSIGNMENT_OVERLAP", "conflictingSlotIds": [123, 456] } ] }
-  ```
-
-- FE は**確認ダイアログ**を出し、保存後も**恒久的な警告バッジ**を該当枠に表示する（一度きりのトーストにしない）。
-- **完全一致（同一日・同一開始・同一終了・同一人物の 2 本）のみ 409** で拒否する。
+- **突き合わせる範囲は同じシフト表（`schedule_id`）の枠だけ**。別のシフト表・別チームの枠とは突き合わせず、`conflicts` にも載せない（他チームの勤務情報を漏らさない）。論理削除済みの枠は相手にしない。
+- **判定する経路**（すべて枠起点の管理操作で、認可・在籍確認・楽観ロック・必要人数超過の後、保存の前に判定する。拒否したら何も保存しない）: `PATCH /slots/{id}/assignments` の追加（E1）、`POST /slots/{id}/assignments/move` の移動先（E2。移動元は相手にしない）、`PATCH /slots/{id}` の `assigned_user_ids` 置換で新しく入る人（E3）と日付・時刻の変更後に枠にいる全員（E4）、`POST /swap-requests/{id}/resolve` の承認で入る受諾者（E6）。時刻と割当を同時に変える場合は、変更後に枠にいる全員を変更後の時刻で判定する。
+- **エラー順序**: 404/403 → 在籍 → `OPTIMISTIC_LOCK_CONFLICT`（`SHIFT_018`）→ `SLOT_ASSIGNMENT_EXCEEDED`（`SHIFT_017`）→ `SHIFT_042`。
+- **同一枠への重複**: `PATCH /slots/{id}/assignments` で**既にその枠にいる人を追加**するのは **200 の冪等**（何も変えず、履歴も二重にしない。AC-7）。一方、**移動先に既にいる人**（E2）と、**交代承認で受諾者が既にその枠にいる**場合（E6）は、書き換えると同じ人が同じ枠に 2 つ並ぶため `SHIFT_042` に統一し、`conflicts` に当該枠を載せる。
+- **応答**: 409 `SHIFT_042`。`error.details.conflicts` は `{ userId, slotId, slotDate, startTime, endTime, endsNextDay }` の配列（`slotId` 昇順・`(userId, slotId)` 重複なし。複数人が重なるときは全員分）。`LocalDateTime` 型の項目は持たない。
+- **既存の重なりが残っていても**、その人の解除・note のみの更新・別の人の追加は通る（新しく入る人、または時刻変更後に枠にいる人だけを判定する）。
+- **同時操作**: 判定はシフト表の行ロック（共有ロック）の配下で行い、同時の割当操作でも重なりが残らない。
+- **実行時の割当解除の後始末（R4）**: 解除した人（E1 remove・E2 移動元・E3 で外れた人・E6 の旧担当）について、`ShiftAssignmentRemovedEvent` を発行し、`AFTER_COMMIT` の Listener（非同期。同じ人が戻されていたら後始末しない）が `ShiftAssignmentRemovalAftermathService` 経由で、PLANNED の予算消化を `ShiftBudgetConsumptionService` 経由で取消（`consumed_amount` 減算・監査ログ・`cancel_reason = USER_UNASSIGNED`）し、紐づく個人 ToDo（OPEN / IN_PROGRESS）を ToDo ドメインの Service 経由で CANCELLED にする。CONFIRMED の予算消化は変えない。取消に失敗したユーザーは握りつぶさず結果（`failedUserIds`）で返す。
+- **取りこぼしの最終的な受け皿**: 上の Listener は `@Async("event-pool")`（キュー 100・AbortPolicy）+ `AFTER_COMMIT` なので、例外はログに残るだけ、溢れたイベントは捨てられる。そこで既存の整合バッチ `shift-budget-consumption-reconcile`（`ShiftBudgetConsumptionReconcileBatchService`。毎日 03:30 JST・ShedLock・SYSTEM_ADMIN から手動起動可）を拡張し、ARCHIVED・論理削除済みシフトの孤児 PLANNED に加えて、**生存して ARCHIVED でないシフト表の生存している枠で、割当 JSON にいない人の PLANNED 消化**を `ShiftBudgetAssignmentRemovalService#reconcileUnassignedUsers` → `ShiftBudgetConsumptionService#cancelPlannedIfStillUnassigned`（枠の行を `FOR SHARE` してから「いまもいない」を確かめ、`consumed_amount` 減算と同一 TX。監査ログ `source=RECONCILE_UNASSIGNED`）で取り消し、**担当していない人の、枠に紐づいた OPEN / IN_PROGRESS の個人 ToDo** を `ShiftSlotTodoCancelService#cancelTodosOfUnassignedUsers`（ToDo と枠を `FOR UPDATE OF` してから CANCELLED）で取り消す。Flyway・SQL の直接 UPDATE はしない（マスター裁定）。CONFIRMED は触らない。計上先の組織が F08.7 を明示的に OFF にしている消化は対象外（取消部品のフラグ判定と同じ）。
+- FE の確認ダイアログ・恒久警告バッジは、この規則では不要（保存できないため）。FE の対応は別戦役。
+- 自動割当（Greedy・確定）も重なりを作らない（出陣②）。
+- **既存の重なり割当の削除（出陣③）**: 管理用の一回きりバッチ `shift-overlap-assignment-purge-once`（`ShiftOverlapAssignmentPurgeService`。起動時 Runner・定期実行なし。冪等）が、（シフト表, 人）ごとに先に割り当てられた枠を残し後から入った枠を外す（区間の貪欲法。割当時刻は履歴の REVOKED 以外の最小時刻〔CONFIRMED 行は `updated_at` も考慮〕、無ければ枠の作成時刻、同値は slot_id 小）。外すのは未来日（`slot_date >= 実行日 JST`）かつ ARCHIVED 以外だけで、過去日・ARCHIVED は記録のみ（R3）。外した組は履歴 REVOKED・申請者の未決の交代依頼 CANCELLED・OPEN の変更依頼 EXPIRED（いずれも通知なし）、予算消化と ToDo は上の後始末部品で取り消す。結果は記録表 `shift_overlap_assignment_purges` に残す。シフト表ごとに例外を隔離し（失敗したシフト表の ID を残して他は続ける）、後始末は `finally` で必ず走らせ、取消に失敗した組は `aftermath_completed_at` を埋めずに次の実行で再試行する。部分失敗があればバッチは FAILED で終わり、`batch_job_logs.error_message` に失敗したシフト表の ID と後始末未了の件数を残す。復元は「いまの JSON に無ければ足す（重なる・満員・ARCHIVED・過去日なら足さない）」だけで、履歴の割当者は起動した SYSTEM_ADMIN（`sync=true` 必須）。手順は `docs/operations/shift_overlap_assignment_purge.md`。
 
 ### 11.3.6 射程外: 労働基準法の休憩
 
@@ -398,9 +412,14 @@ ALTER TABLE shift_requests
 - 希望の一括更新後に枠の保存が失敗した場合は両方を rollback する。公開済み人件費の再計算・既存データの一括補正は行わない。
 - 枠編集画面は旧日付→新日付（ロケール整形・曜日付き）と「提出済みの希望があれば一緒に移動する」説明（FE は希望の有無を持たないため断定しない）を表示し、キャンセルはテキストボタンで強調せず、キャンセル時はAPIを呼ばず、承認後の1回の更新だけに確認フラグを付ける。確認フラグによる認可の追加は行わない。
 
-### 11.5.2 `GreedyShiftAssignmentStrategy` は触らない
+### 11.5.2 `GreedyShiftAssignmentStrategy` の希望参照は枠単位（CMP-260909-1143 残件で是正済み）
 
-`GreedyShiftAssignmentStrategy#buildPreferenceMap` の「日付キーで希望が潰れる」問題は**触らない**（停止中の経路であり、いま直しても検証手段が無い）。**フラグを戻す際の前提条件**として §11.8 に記す。
+旧 `buildPreferenceMap` は希望を `userId → 日付` で引いており、同じ日の2枠に別々の希望を出すと後勝ちで片方が消えていた。現在は希望を「枠指定（`slotId` 非 null。`userId → slotId`）」と「日単位（`slotId` null。`userId → 日付`）」の2つの索引に分け、枠ごとに次の順で引く。
+
+1. その枠を直接指定した希望（枠指定）
+2. 無ければ、枠の日付の日単位希望
+
+枠指定が日単位より優先するのは、提出側が両者を独立した希望として扱う（枠指定は同一枠で一意、日単位は同一日で一意。§11.5.1・`ShiftRequestService#findDuplicateRequest`）ためで、より具体的な意思表示を日単位で上書きしないという趣旨である。単体テスト: `GreedyShiftAssignmentStrategySlotPreferenceTest`。なお §11.8 の #5 のうち「日付重複計上と時刻無視」は別件として残る。
 
 ### 11.5.3 希望に時刻カラムは追加しない（旧設計からの方針転換）
 
@@ -480,7 +499,7 @@ ALTER TABLE shift_requests
 | 2 | 時給未設定者が**黙って 0 円**で計上される | `backend/src/main/java/com/mannschaft/app/shiftbudget/listener/ShiftBudgetConsumptionRecordListener.java:127`（`orElse(BigDecimal.ZERO)`） |
 | 3 | `ShiftScheduleController` の **8 エンドポイントに `@RequireFeature` が無い**（マッピングは 9 本あり、`:53` の `listSchedules` にのみ付与。`:71,83,96,110,122,144,168,182` は無し） | `backend/src/main/java/com/mannschaft/app/shift/controller/ShiftScheduleController.java` |
 | 4 | 月次締め後に `CANCELLED` になった消費が `budget_transactions` の仕訳とズレる | `ShiftBudgetConsumptionService` / `budget_transactions` |
-| 5 | `GreedyShiftAssignmentStrategy` の日付重複計上と時刻無視（**自動割当を再開する場合の前提条件**） | `GreedyShiftAssignmentStrategy#buildPreferenceMap` |
+| 5 | `GreedyShiftAssignmentStrategy` の日付重複計上と時刻無視（**自動割当を再開する場合の前提条件**。希望の日付キー潰れは CMP-260909-1143 残件で是正済み） | `GreedyShiftAssignmentStrategy#assign` |
 | 6 | **`ShiftHourlyRateService#deleteHourlyRate(rateId)` に認可が無い**。他 3 メソッド（`listHourlyRates`=`:45` / `getEffectiveRate`=`:61` / `createHourlyRate`=`:77`）は `checkHourlyRateAccess` を通すが、**削除だけ素通り**。実測で確認: 呼び出し元ゼロ・API 未公開のため現時点の悪用経路は無いが、**エンドポイントを生やした瞬間に無認可で他人の時給を消せる** | `backend/src/main/java/com/mannschaft/app/shift/service/ShiftHourlyRateService.java:96` |
 | 7 | 枠の物理削除で希望も CASCADE 消滅する | `fk_sr_slot ON DELETE CASCADE`（`V3.073__create_shift_requests_table.sql`） |
 | 8 | 労基法の休憩（6h 超 45 分 / 8h 超 60 分）の検証が無い（§11.3.6） | — |
@@ -534,8 +553,8 @@ ALTER TABLE shift_requests
 | AC-3-04 | [UT] | 包含（`09:00`-`18:00` と `12:00`-`13:00`）が重なりと判定される |
 | AC-3-05 | [UT] | 別日の同一時刻は重ならないと判定される |
 | AC-3-06 | [UT] | 日跨ぎ枠（`22:00`-`02:00` ＋ `endsNextDay`）と翌日 `01:00`-`05:00` が重なりと判定される |
-| AC-3-07 | [IT] | 重なる割当の保存が **200 ＋ `warnings[].code = "ASSIGNMENT_OVERLAP"`** で成功し、`conflictingSlotIds` に相手の `slotId` が入る |
-| AC-3-08 | [IT] | **完全一致**の割当は **409** で拒否される |
+| AC-3-07 | [IT] | 同じシフト表内で重なる割当の保存が **409 `SHIFT_042`** で拒否され、`error.details.conflicts[]` に相手の枠（`slotId`・`slotDate`・`startTime`・`endTime`・`endsNextDay`・`userId`）が入り、何も保存されない（CMP-261125-2115。旧: 200＋警告） |
+| AC-3-08 | [IT] | **完全一致**の割当も同じく **409 `SHIFT_042`** で拒否される。別のシフト表・別チームの枠との重なりは拒否も `conflicts` への記載もしない |
 | AC-3-09 | [IT] | 同日の重ならない 2 本（`12:00`-`15:00` と `16:00`-`20:00`）への同一人物の割当は、**警告が 1 件も出ない** |
 
 ### AC-4群 認可・テナント越境（12件・PR C2/C3/D3/D4）
