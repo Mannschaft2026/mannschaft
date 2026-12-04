@@ -5,6 +5,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 
 const api = {
   getMyCalendarLayers: vi.fn(), listPersonalSchedules: vi.fn(), getCalendarRange: vi.fn(),
+  updateMyCalendarLayer: vi.fn(),
 }
 const todos = vi.fn()
 const handleApiError = vi.fn()
@@ -56,6 +57,10 @@ beforeEach(() => {
   api.listPersonalSchedules.mockResolvedValue({ data: [] })
   api.getCalendarRange.mockResolvedValue({ data: [fallback] })
   todos.mockResolvedValue({ data: [] })
+  // CMP-260901-1247: 表示切替は hidden を PATCH で保存する。応答は送った hidden を反映した1件。
+  api.updateMyCalendarLayer.mockImplementation(async (_type: string, _id: number, body: { hidden: boolean }) => ({
+    data: { ...layers[0], hidden: body.hidden },
+  }))
 })
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
@@ -63,6 +68,9 @@ describe('カレンダー初期取得の並列化', () => {
   it.each(['events', 'layers'])('%s先着でも復元まで表示・保存せず、外した既知fallbackを戻さない', async (first) => {
     const saved = JSON.stringify({ version: 2, selected: [], view: 'week', knownFallbackKeys: ['TEAM:42'] })
     localStorage.setItem(KEY, saved)
+    // CMP-260901-1247: レイヤーの表示可否はサーバーの hidden が正本。保存済みの「全解除」と
+    // 食い違わないよう、サーバー側も PERSONAL を非表示にしておく（この試験の主題は fallback の復元順序）。
+    const hiddenLayers = layers.map(layer => ({ ...layer, hidden: true }))
     const layerResult = deferred<{ data: typeof layers }>()
     const eventResult = deferred<{ data: typeof fallback[] }>()
     api.getMyCalendarLayers.mockReturnValue(layerResult.promise)
@@ -73,13 +81,13 @@ describe('カレンダー初期取得の並列化', () => {
     expect(api.getMyCalendarLayers).toHaveBeenCalledOnce()
     expect(api.getCalendarRange).toHaveBeenCalledOnce()
     if (first === 'events') eventResult.resolve({ data: [fallback] })
-    else layerResult.resolve({ data: layers })
+    else layerResult.resolve({ data: hiddenLayers })
     await flushPromises()
     expect(cal.loading.value).toBe(true)
     expect(cal.filteredEvents.value).toEqual([])
     expect(localStorage.getItem(KEY)).toBe(saved)
 
-    layerResult.resolve({ data: layers })
+    layerResult.resolve({ data: hiddenLayers })
     eventResult.resolve({ data: [fallback] })
     expect(await initialized).toBe(true)
     await flushPromises()
