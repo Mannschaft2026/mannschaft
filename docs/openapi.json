@@ -56458,49 +56458,6 @@
         }
       }
     },
-    "/api/v1/teams/{id}/friends/follow-operations": {
-      "post": {
-        "tags": [
-          "フレンドチーム管理"
-        ],
-        "summary": "フレンド操作IDを発行",
-        "description": "現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。",
-        "operationId": "prepareFollow",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FollowTeamRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFollowOperationResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/teams/{id}/friends/follow": {
       "post": {
         "tags": [
@@ -56534,7 +56491,7 @@
           "201": {
             "description": "フォロー確定",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FollowTeamConfirmedApiResponse"
                 }
@@ -56544,7 +56501,7 @@
           "202": {
             "description": "再送待機",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FollowTeamWaitingApiResponse"
                 }
@@ -56554,9 +56511,62 @@
           "409": {
             "description": "操作失効・競合・重複",
             "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{id}/friends/follow-operations": {
+      "post": {
+        "tags": [
+          "フレンドチーム管理"
+        ],
+        "summary": "フレンド操作IDを発行",
+        "description": "現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。",
+        "operationId": "prepareFollow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowTeamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "操作ID発行",
+            "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseObject"
+                  "$ref": "#/components/schemas/ApiResponseFollowOperationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ペア初期化の競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -157056,10 +157066,24 @@
             "description": "取消確定"
           },
           "404": {
-            "description": "従来の取消対象が不在"
+            "description": "従来の取消対象が不在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "409": {
-            "description": "操作失効または競合"
+            "description": "操作失効または競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -199869,11 +199893,24 @@
           }
         }
       },
-      "ApiResponseFollowOperationResponse": {
+      "FollowTeamRequest": {
         "type": "object",
         "properties": {
-          "data": {
-            "$ref": "#/components/schemas/FollowOperationResponse"
+          "comment": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 0
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetTeamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "targetTeamSlug": {
+            "type": "string"
           }
         }
       },
@@ -199885,6 +199922,45 @@
           }
         }
       },
+      "FollowTeamResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "establishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "followId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "followedTeamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "followerTeamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isPublic": {
+            "type": "boolean"
+          },
+          "mutual": {
+            "type": "boolean"
+          },
+          "teamFriendId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "createdAt",
+          "followId"
+        ]
+      },
       "FollowTeamWaitingApiResponse": {
         "type": "object",
         "properties": {
@@ -199892,28 +199968,6 @@
             "$ref": "#/components/schemas/FollowTeamWaitingResponse"
           }
         }
-      },
-      "FollowOperationResponse": {
-        "type": "object",
-        "properties": {
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "operationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "targetTeamId": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "expiresAt",
-          "operationId",
-          "targetTeamId"
-        ]
       },
       "FollowTeamWaitingResponse": {
         "type": "object",
@@ -199974,13 +200028,20 @@
           "retryAfterSeconds"
         ]
       },
-      "FollowTeamRequest": {
+      "ApiResponseFollowOperationResponse": {
         "type": "object",
         "properties": {
-          "comment": {
+          "data": {
+            "$ref": "#/components/schemas/FollowOperationResponse"
+          }
+        }
+      },
+      "FollowOperationResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
             "type": "string",
-            "maxLength": 300,
-            "minLength": 0
+            "format": "date-time"
           },
           "operationId": {
             "type": "string",
@@ -199989,49 +200050,12 @@
           "targetTeamId": {
             "type": "integer",
             "format": "int64"
-          },
-          "targetTeamSlug": {
-            "type": "string"
-          }
-        }
-      },
-      "FollowTeamResponse": {
-        "type": "object",
-        "properties": {
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "establishedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "followId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "followedTeamId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "followerTeamId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "isPublic": {
-            "type": "boolean"
-          },
-          "mutual": {
-            "type": "boolean"
-          },
-          "teamFriendId": {
-            "type": "integer",
-            "format": "int64"
           }
         },
         "required": [
-          "createdAt",
-          "followId"
+          "expiresAt",
+          "operationId",
+          "targetTeamId"
         ]
       },
       "FriendNotificationSendRequest": {

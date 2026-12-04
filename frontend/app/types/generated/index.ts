@@ -13554,26 +13554,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/teams/{id}/friends/follow-operations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * フレンド操作IDを発行
-         * @description 現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。
-         */
-        post: operations["prepareFollow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/teams/{id}/friends/follow": {
         parameters: {
             query?: never;
@@ -13588,6 +13568,26 @@ export interface paths {
          * @description 相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。発行済みの操作IDは競合時に202で同じIDの再送を案内する。取消済み・不明な操作ID、取消後のキーなし要求、通常の重複は409。
          */
         post: operations["follow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/friends/follow-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * フレンド操作IDを発行
+         * @description 現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。
+         */
+        post: operations["prepareFollow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -65543,22 +65543,35 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        ApiResponseFollowOperationResponse: {
-            data?: components["schemas"]["FollowOperationResponse"];
+        FollowTeamRequest: {
+            comment?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** Format: int64 */
+            targetTeamId?: number;
+            targetTeamSlug?: string;
         };
         FollowTeamConfirmedApiResponse: {
             data?: components["schemas"]["FollowTeamResponse"];
         };
+        FollowTeamResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            establishedAt?: string;
+            /** Format: int64 */
+            followId: number;
+            /** Format: int64 */
+            followedTeamId?: number;
+            /** Format: int64 */
+            followerTeamId?: number;
+            isPublic?: boolean;
+            mutual?: boolean;
+            /** Format: int64 */
+            teamFriendId?: number;
+        };
         FollowTeamWaitingApiResponse: {
             data?: components["schemas"]["FollowTeamWaitingResponse"];
-        };
-        FollowOperationResponse: {
-            /** Format: date-time */
-            expiresAt: string;
-            /** Format: uuid */
-            operationId: string;
-            /** Format: int64 */
-            targetTeamId: number;
         };
         FollowTeamWaitingResponse: {
             /** Format: date-time */
@@ -65578,29 +65591,16 @@ export interface components {
             /** Format: int64 */
             teamFriendId?: number | null;
         };
-        FollowTeamRequest: {
-            comment?: string;
-            /** Format: uuid */
-            operationId?: string;
-            /** Format: int64 */
-            targetTeamId?: number;
-            targetTeamSlug?: string;
+        ApiResponseFollowOperationResponse: {
+            data?: components["schemas"]["FollowOperationResponse"];
         };
-        FollowTeamResponse: {
+        FollowOperationResponse: {
             /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            establishedAt?: string;
+            expiresAt: string;
+            /** Format: uuid */
+            operationId: string;
             /** Format: int64 */
-            followId: number;
-            /** Format: int64 */
-            followedTeamId?: number;
-            /** Format: int64 */
-            followerTeamId?: number;
-            isPublic?: boolean;
-            mutual?: boolean;
-            /** Format: int64 */
-            teamFriendId?: number;
+            targetTeamId: number;
         };
         FriendNotificationSendRequest: {
             body?: string;
@@ -120595,32 +120595,6 @@ export interface operations {
             };
         };
     };
-    prepareFollow: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FollowTeamRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseFollowOperationResponse"];
-                };
-            };
-        };
-    };
     follow: {
         parameters: {
             query?: never;
@@ -120642,7 +120616,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["FollowTeamConfirmedApiResponse"];
+                    "application/json": components["schemas"]["FollowTeamConfirmedApiResponse"];
                 };
             };
             /** @description 再送待機 */
@@ -120651,7 +120625,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["FollowTeamWaitingApiResponse"];
+                    "application/json": components["schemas"]["FollowTeamWaitingApiResponse"];
                 };
             };
             /** @description 操作失効・競合・重複 */
@@ -120660,7 +120634,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseObject"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    prepareFollow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description 操作ID発行 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFollowOperationResponse"];
+                };
+            };
+            /** @description ペア初期化の競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -180718,14 +180727,18 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description 操作失効または競合 */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
