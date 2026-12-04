@@ -413,19 +413,45 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("是正2 日跨ぎ（ends_next_day）の枠は翌日の終了時刻で判定する。昨日開始で今日の深夜に終わる枠は作る")
+    @DisplayName("是正2 日跨ぎ（ends_next_day）の枠は翌日の終了時刻で判定する。昨日開始で今日の深夜に終わる枠は、終わるまで作る")
     void 是正2_日跨ぎ枠は翌日の終了で判定する() {
+        // 現在時刻を固定する。実時計だと JST 23 時以降に実行された時点で「今日 23:00 終了」の枠が終了済みになり落ちる
+        LocalDate today = LocalDate.now(JST);
+        assertOvernightSlotCreatedAt(today.atTime(10, 0), true);
+    }
+
+    @Test
+    @DisplayName("是正2 日跨ぎ枠の終了日時の境界: 終了の 1 分前（22:59）は作る／終了ちょうど（23:00）以降は作らない／日付が変わった直後（00:00）は作る")
+    void 是正2_日跨ぎ枠の終了境界() {
+        LocalDate today = LocalDate.now(JST);
+        assertOvernightSlotCreatedAt(today.atTime(0, 0), true);
+        assertOvernightSlotCreatedAt(today.atTime(22, 59), true);
+        assertOvernightSlotCreatedAt(today.atTime(23, 0), false);
+        assertOvernightSlotCreatedAt(today.atTime(23, 59), false);
+    }
+
+    /**
+     * 昨日 22:00〜翌日（=今日）23:00 の日跨ぎ枠と、同じ時刻で日跨ぎでない枠（昨日 23:00 に終了済み）を作り、
+     * 現在時刻を {@code nowJst} に固定した整合バッチで、日跨ぎ枠にだけ ToDo ができる（{@code expectCreated}）ことを確かめる。
+     */
+    private void assertOvernightSlotCreatedAt(LocalDateTime nowJst, boolean expectCreated) {
         Long scheduleId = newSchedule(ShiftScheduleStatus.PUBLISHED);
         LocalDate yesterday = LocalDate.now(JST).minusDays(1);
-        // 昨日 22:00 〜 翌日（=今日）23:59。終了は今日の 23:59 で、まだ終わっていない
         Long overnight = newSlotOn(scheduleId, yesterday, 22, 23, true, List.of(aId));
-        // 同じ時刻でも日跨ぎでなければ昨日 23:00 に終わっている
         Long notOvernight = newSlotOn(scheduleId, yesterday, 22, 23, false, List.of(bId));
+        ShiftSlotTodoCreateService fixed = fixedClockCreateService(nowJst);
 
-        runReconcileUntil(() -> pairs(scheduleId).contains(pair(overnight, aId)));
+        // 1 回の上限があり、共有 DB の他テストの残骸を先に処理することがあるので繰り返す（冪等）
+        for (int i = 0; i < 8 && !pairs(scheduleId).contains(pair(overnight, aId)); i++) {
+            fixed.createMissingForPublishedSchedules(500);
+        }
 
-        assertThat(pairs(scheduleId)).containsExactly(pair(overnight, aId));
-        assertThat(slotTodoCount(notOvernight)).isZero();
+        if (expectCreated) {
+            assertThat(pairs(scheduleId)).as("現在 %s: 終わっていない日跨ぎ枠は作る", nowJst).containsExactly(pair(overnight, aId));
+        } else {
+            assertThat(slotTodoCount(overnight)).as("現在 %s: 終わった日跨ぎ枠は作らない", nowJst).isZero();
+        }
+        assertThat(slotTodoCount(notOvernight)).as("日跨ぎでない枠は昨日 23:00 に終わっている").isZero();
     }
 
     @Test
