@@ -575,7 +575,8 @@ abstract class ShiftSwapApprovalTestSupport extends AbstractMySqlIntegrationTest
         return inTx(() -> {
             Long schedule = schedules.save(ShiftScheduleEntity.builder().teamId(teamId).title("承認試練")
                     .periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.now()).endDate(LocalDate.now().plusDays(7))
-                    .status(state).createdBy(admin).build()).getId();
+                    .status(state).publishedAt(state == ShiftScheduleStatus.PUBLISHED ? LocalDateTime.now().minusDays(1) : null)
+                    .createdBy(admin).build()).getId();
             scheduleIds.add(schedule);
             Long id = slots.save(ShiftSlotEntity.builder().scheduleId(schedule).slotDate(LocalDate.now().plusDays(1))
                     .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(18, 0)).requiredCount(5)

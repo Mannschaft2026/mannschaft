@@ -21,6 +21,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,6 +146,7 @@ class ShiftAutoArchiveBatchServiceTest {
                 .teamId(teamId)
                 .title("テストシフト")
                 .status(ShiftScheduleStatus.PUBLISHED)
+                .publishedAt(LocalDateTime.of(2026, 1, 1, 9, 0))
                 .publicationGeneration(7L)
                 .endDate(endDate)
                 .build();
