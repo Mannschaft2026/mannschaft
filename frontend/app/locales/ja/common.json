@@ -2926,6 +2926,12 @@
     "rejected": "却下されました",
     "fetchError": "取得に失敗しました",
     "retry": "再試行",
+    "withdraw": "申請を取り消す",
+    "withdrawConfirm": "この参加申請を取り消しますか？",
+    "withdrawAccept": "取り消す",
+    "withdrawCancel": "やめる",
+    "withdrawn": "申請を取り消しました",
+    "withdrawSuccess": "参加申請を取り消しました",
     "admin": {
       "pendingTitle": "承認待ちの参加申請",
       "empty": "承認待ちの参加申請はありません",

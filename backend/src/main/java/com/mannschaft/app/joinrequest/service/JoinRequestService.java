@@ -278,6 +278,51 @@ public class JoinRequestService {
     }
 
     // ========================================================================
+    // 取消（申請者本人・CMP-260909-1033）
+    // ========================================================================
+
+    /**
+     * 申請者本人が自分の PENDING 申請を取り消す（PENDING → WITHDRAWN）。
+     *
+     * <ul>
+     *   <li>申請が無い・URL のスコープと申請のスコープが異なる・申請者本人でない場合は、いずれも
+     *       {@code REQUEST_NOT_FOUND}（404）に畳む（他人の申請 ID の実在を漏らさない。IDOR 対策）</li>
+     *   <li>PENDING でない場合は {@code ALREADY_REVIEWED}（409）</li>
+     * </ul>
+     *
+     * <p><strong>スコープの参加可否（PUBLIC・ACTIVE）を問わない理由:</strong> 申請後にスコープが非公開化・
+     * アーカイブされると承認も却下もされなくなる（{@link #approve}/{@link #reject} は参加可能なスコープでしか
+     * 動かない）。取消まで同じ条件にすると、申請者は自分の PENDING 申請から抜け出す手段を失う。取消は申請者本人の
+     * 行だけを終端状態にする操作で、スコープについて新たに何も明かさないため、申請行のスコープ一致と本人性だけで
+     * 判定する。</p>
+     *
+     * <p><strong>審査との競合:</strong> 承認・却下と同じく {@code findByIdForUpdate}（行の悲観ロック）を取ってから
+     * PENDING を確認する。同時に届いた場合は先にロックを取った側だけが成功し、後着は更新後の状態を読んで 409 になる
+     * （{@code JoinRequestWithdrawReviewRaceIT} で固定）。</p>
+     */
+    @Transactional
+    public JoinRequestResponse withdraw(String scopeType, Long scopeId, UUID requestId, Long actorUserId) {
+        String normalizedScopeType = validateScopeType(scopeType);
+        if (scopeId == null) {
+            throw new BusinessException(JoinRequestErrorCode.REQUEST_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+
+        JoinRequestEntity req = lockRequestForScope(normalizedScopeType, scopeId, requestId);
+        if (actorUserId == null || !actorUserId.equals(req.getRequesterUserId())) {
+            throw new BusinessException(JoinRequestErrorCode.REQUEST_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        ensurePending(req);
+
+        req.setStatus(JoinRequestStatus.WITHDRAWN);
+        req.setWithdrawnAt(Instant.now());
+        JoinRequestEntity saved = joinRequestRepository.save(req);
+
+        log.info("参加申請を取消: id={}, scopeType={}, scopeId={}, requesterUserId={}",
+                requestId, normalizedScopeType, scopeId, actorUserId);
+        return JoinRequestResponse.from(saved);
+    }
+
+    // ========================================================================
     // 共通ヘルパー
     // ========================================================================
 

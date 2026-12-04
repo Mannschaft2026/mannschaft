@@ -2926,6 +2926,12 @@
     "rejected": "已被拒绝",
     "fetchError": "获取失败",
     "retry": "重试",
+    "withdraw": "撤回申请",
+    "withdrawConfirm": "要撤回此加入申请吗？",
+    "withdrawAccept": "撤回",
+    "withdrawCancel": "保留",
+    "withdrawn": "已撤回申请",
+    "withdrawSuccess": "已撤回加入申请",
     "admin": {
       "pendingTitle": "待审批的加入申请",
       "empty": "没有待审批的加入申请",

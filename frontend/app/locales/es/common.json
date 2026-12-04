@@ -2926,6 +2926,12 @@
     "rejected": "Rechazada",
     "fetchError": "Error al cargar",
     "retry": "Reintentar",
+    "withdraw": "Retirar solicitud",
+    "withdrawConfirm": "¿Retirar esta solicitud de ingreso?",
+    "withdrawAccept": "Retirar",
+    "withdrawCancel": "Mantener",
+    "withdrawn": "Retiraste tu solicitud",
+    "withdrawSuccess": "Solicitud de ingreso retirada",
     "admin": {
       "pendingTitle": "Solicitudes de ingreso pendientes de aprobación",
       "empty": "No hay solicitudes de ingreso pendientes de aprobación",

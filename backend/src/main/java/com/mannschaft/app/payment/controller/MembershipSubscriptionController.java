@@ -160,8 +160,7 @@ public class MembershipSubscriptionController {
     @Operation(summary = "継続課金 スキップ解除・再開（F08.9 P5 第四波）")
     public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> resume(@PathVariable UUID id) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
-        MembershipSubscriptionEntity subscription = membershipSubscriptionService.resume(id, actorUserId);
-        return ResponseEntity.ok(ApiResponse.of(MembershipSubscriptionResponse.from(subscription)));
+        return ResponseEntity.ok(ApiResponse.of(paymentItemAccessFacade.resume(id, actorUserId)));
     }
 
     /**
