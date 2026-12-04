@@ -80,7 +80,9 @@ public class ChartRecordController {
             @RequestParam(defaultValue = "20") int size) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         // 認可（所属確認）を先に行い、その後でページング引数を検証する（非所属者には不正値でも 403 を返す）。
-        // Service 側の checkMembership と同じ判定で、副作用は無い。
+        // Service 側の checkMembership と同じ判定で、副作用は無い（所属確認のクエリは二重になる）。§12 の原則は「生の page/size を
+        // Service へ渡し認可直後に組み立てる」だが、ChartRecordService#listCharts の Pageable 版シグネチャは ArchUnit D-3T の
+        // 凍結キーに含まれ差し替えると凍結違反になるため、§12 の例外（Controller で同じ認可を先に行う方式）を採る。
         accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCharts(
                 teamId, currentUserId, customerUserId, staffUserId, visitDateFrom, visitDateTo,
@@ -219,7 +221,7 @@ public class ChartRecordController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 認可（所属確認）を先に行い、その後でページング引数を検証する。
+        // 認可（所属確認）を先に行い、その後でページング引数を検証する（listCharts と同じ理由で §12 の例外方式。所属確認は二重）。
         accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCustomerCharts(
                 teamId, userId, currentUserId, PageRequests.of(page, size));

@@ -1,4 +1,4 @@
-# PageRequestConstructionGuardTest の凍結リスト（CMP-261204-1815 第1段完了時点の実測: 380 キー / 414 出現）
+# PageRequestConstructionGuardTest の凍結リスト（CMP-261204-1815 第1段完了時点の実測: 382 キー / 417 出現。検分指摘で括弧付き被演算子・page×定数を検出対象に加えた分の +2 キー / +3 出現を含む）
 # 形式: FQCN#メソッド×出現数
 # 確定した負債の一覧であり、削っていく対象。新規の生構築をここへ足して逃げることは禁止する。
 # 是正したら同じ PR で該当行の出現数を下げ（0 なら行を削除）、テストの FREEZE_TOTAL_CEILING / FREEZE_KEY_CEILING も下げる。
@@ -19,7 +19,7 @@ com.mannschaft.app.advertising.ranking.service.EquipmentRankingBatchService#buil
 com.mannschaft.app.advertising.service.OperationalAdCampaignService#createdAtDescPageable×1
 com.mannschaft.app.analytics.controller.AnalyticsAlertController#getAlertHistory×1
 com.mannschaft.app.analytics.service.AnalyticsAlertService#checkConsecutiveTriggers×1
-com.mannschaft.app.auth.guardianship.GuardianChildViewService#getChildAnnouncements×2
+com.mannschaft.app.auth.guardianship.GuardianChildViewService#getChildAnnouncements×3
 com.mannschaft.app.auth.service.AuditLogArchiveBatchService#archiveMonth×1
 com.mannschaft.app.auth.service.ParentalConsentReleaseBatchService#execute×1
 com.mannschaft.app.auth.service.ParentalConsentService#listApprovedParentChildPairs×1
@@ -123,6 +123,7 @@ com.mannschaft.app.gamification.service.GamificationResetBatchService#runPointRe
 com.mannschaft.app.gdpr.service.AccountPurgeService#purgeExpiredAccounts×1
 com.mannschaft.app.inbox.batch.InboxSnoozeRevivalBatchService#run×1
 com.mannschaft.app.inbox.service.InboxAggregationService#getInbox×1
+com.mannschaft.app.inbox.service.InboxAggregationService#requiredWindow×1
 com.mannschaft.app.inbox.service.adapter.ConfirmableInboxAdapter#fetch×1
 com.mannschaft.app.inbox.service.adapter.MentionInboxAdapter#fetch×1
 com.mannschaft.app.inbox.service.adapter.NotificationInboxAdapter#fetch×1
@@ -214,6 +215,7 @@ com.mannschaft.app.publicview.controller.PublicEventController#buildPageable×1
 com.mannschaft.app.publicview.controller.PublicOrganizationPostController#listPublicPosts×2
 com.mannschaft.app.publicview.controller.PublicTeamPostController#listPublicPosts×2
 com.mannschaft.app.publicview.controller.PublicTimelinePostController#buildPageable×1
+com.mannschaft.app.publicview.service.SitemapXmlGenerator#generatePage×1
 com.mannschaft.app.quickmemo.service.QuickMemoPhysicalDeleteBatchService#execute×1
 com.mannschaft.app.quickmemo.service.QuickMemoReminderBatchService#execute×1
 com.mannschaft.app.quickmemo.service.QuickMemoService#listMemos×1

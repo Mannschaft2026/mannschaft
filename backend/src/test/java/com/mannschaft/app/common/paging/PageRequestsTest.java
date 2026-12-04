@@ -180,6 +180,13 @@ class PageRequestsTest {
         void 不正カーソルは400(String cursor) {
             assertInvalid(() -> PageRequests.cursorId(cursor), "cursor", PageRequests.INVALID_CURSOR_KEY);
         }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"１２３", "12３", "٣"})
+        @DisplayName("全角数字・ASCII 以外の Unicode 数字は 400（ASCII の 0-9 だけを許す）")
+        void 全角数字のカーソルは400(String cursor) {
+            assertInvalid(() -> PageRequests.cursorId(cursor), "cursor", PageRequests.INVALID_CURSOR_KEY);
+        }
     }
 
     @Test

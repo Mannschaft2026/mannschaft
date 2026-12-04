@@ -31,7 +31,7 @@ class PagingMessagesI18nTest {
     @ValueSource(strings = {"messages.properties", "messages_ja.properties", "messages_en.properties",
             "messages_de.properties", "messages_zh.properties", "messages_ko.properties", "messages_es.properties"})
     @DisplayName("全キーが揃い、空でなく、プレースホルダを持たない（ja 以外は日本語を含まない）")
-    void keysExist(String file) throws IOException {
+    void AC14_訳キーが全言語ファイルにある(String file) throws IOException {
         Properties p = new Properties();
         try (InputStream in = getClass().getClassLoader().getResourceAsStream(file)) {
             assertThat(in).as(file).isNotNull();

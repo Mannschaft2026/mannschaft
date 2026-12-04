@@ -103,7 +103,8 @@ public final class PageRequests {
             return null;
         }
         String s = cursor.strip();
-        if (!s.chars().allMatch(Character::isDigit)) {
+        // Character.isDigit は全角数字（"１２３"）等の Unicode 数字も真にするため、ASCII の 0-9 だけを許す。
+        if (!s.chars().allMatch(c -> c >= '0' && c <= '9')) {
             throw invalid(CURSOR_FIELD, INVALID_CURSOR_KEY, INVALID_CURSOR_MESSAGE);
         }
         long id;

@@ -73,7 +73,7 @@ class PagingBehaviorPinIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("Pageable 引数: page=-1 → 0、size=0 → 20、size=100000 → 100（いずれも 200）")
-    void pageableIsCorrected() throws Exception {
+    void AC12_Pageable引数の既存補正を固定する() throws Exception {
         JsonNode negativePage = getJson("/api/v1/notifications?page=-1");
         assertThat(negativePage.path("meta").path("page").asInt()).isZero();
 
@@ -86,7 +86,7 @@ class PagingBehaviorPinIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("行動メモ limit: 200 → 200、0 / -1 → 50、201 → 200（いずれも 200）")
-    void actionMemoLimitIsCorrected() throws Exception {
+    void AC12_行動メモのlimit補正を固定する() throws Exception {
         List<ActionMemoEntity> memos = new ArrayList<>();
         for (int i = 0; i < 205; i++) {
             memos.add(ActionMemoEntity.builder()

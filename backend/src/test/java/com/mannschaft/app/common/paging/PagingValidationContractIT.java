@@ -60,7 +60,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>AC-5 範囲内 200、size=101 → meta.size=100、総件数超の page → 200 空、101 件投入で size=100000 → 100 件以下</li>
  *   <li>AC-6 権限なし・他テナント・存在しない ID に不正値 → 正値と同じ 403/404、未認証 401</li>
  *   <li>AC-7 events/todos 一覧の status=BOGUS → 400 COMMON_001</li>
- *   <li>AC-8 /users/me/audit-logs の limit=0・-1、cursor=abc → 400</li>
+ *   <li>AC-8 /users/me/audit-logs の limit=0・-1、cursor=abc → 400。同じ取得経路（getMyLogs）を通る
+ *       /users/me/login-history も同じく 400（第1段で生じた挙動変化の固定）</li>
  *   <li>AC-14 Accept-Language / users.locale=en で英語メッセージ、入力値を含まない</li>
  * </ul>
  * <p>AC-9（error_reports 非記録）は {@link PagingValidationErrorReportIT} と {@link PagingValidationHandlerTest}、
@@ -209,7 +210,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-1: page=-1・size=0・size=-5 → 400 COMMON_001（field=page/size）")
-    void ac1_pageAndSize() throws Exception {
+    void AC1_pageとsizeの不正値_400() throws Exception {
         SoftAssertions soft = new SoftAssertions();
         for (PageTarget t : pageTargets()) {
             expect400(soft, t.name(), t.path() + "?page=-1", t.viewer(), "page");
@@ -221,7 +222,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-1/AC-8: limit=0・limit=-1 → 400 COMMON_001（field=limit）")
-    void ac1_limit() throws Exception {
+    void AC1_limitの不正値_400() throws Exception {
         SoftAssertions soft = new SoftAssertions();
         for (LimitTarget t : limitTargets()) {
             expect400(soft, t.name(), t.path() + "?limit=0", t.viewer(), "limit");
@@ -232,7 +233,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-8: cursor=abc → 400 COMMON_001（field=cursor、500 にならない）")
-    void ac8_cursor() throws Exception {
+    void AC8_不正なcursor_400() throws Exception {
         SoftAssertions soft = new SoftAssertions();
         for (LimitTarget t : limitTargets()) {
             expect400(soft, t.name(), t.path() + "?cursor=abc", t.viewer(), "cursor");
@@ -242,7 +243,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-3: 巨大 page（2147483647 / 21474837&size=100）→ 400（500 にならない）")
-    void ac3_hugePage() throws Exception {
+    void AC3_巨大なpage_400() throws Exception {
         SoftAssertions soft = new SoftAssertions();
         for (PageTarget t : pageTargets()) {
             expect400(soft, t.name(), t.path() + "?page=2147483647", t.viewer(), "page");
@@ -253,7 +254,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-4: 型不一致（page=abc・size=1.5・page=99999999999）→ 400 COMMON_001（fieldErrors は空でよい）")
-    void ac4_typeMismatch() throws Exception {
+    void AC4_型不一致_400() throws Exception {
         SoftAssertions soft = new SoftAssertions();
         for (PageTarget t : pageTargets()) {
             for (String q : List.of("?page=abc", "?size=1.5", "?page=99999999999")) {
@@ -272,7 +273,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-5: 範囲内は 200、size=101 は meta.size=100 に丸め、総件数超の page は 200 空")
-    void ac5_inRange() throws Exception {
+    void AC5_範囲内は200で上限超は丸める() throws Exception {
         SoftAssertions soft = new SoftAssertions();
         for (PageTarget t : pageTargets()) {
             soft.assertThat(call(t.path() + "?page=0&size=1", t.viewer()).status()).as(t.name() + " size=1").isEqualTo(200);
@@ -294,7 +295,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-5: events/todos に 101 件以上あっても size=100000 は 100 件以下")
-    void ac5_hugeSizeIsCapped() throws Exception {
+    void AC5_101件以上でも巨大sizeは100件以下() throws Exception {
         for (int i = 0; i < 101; i++) {
             saveEvent(EventScopeType.TEAM, teamId, "pg-bulk-" + key + "-" + i);
             saveTodo(TodoScopeType.TEAM, teamId);
@@ -321,7 +322,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-2: 管理監査ログ size=0 → 400（totalPages=2147483647 にならない）、正しい size では totalPages が実数")
-    void ac2_adminAuditLogs() throws Exception {
+    void AC2_管理監査ログのsize0は400で正値のtotalPagesは実数() throws Exception {
         String base = "/api/v1/admin/audit-logs?teamId=" + teamId;
         Outcome zero = call(base + "&size=0", sysAdminId);
         assertThat(zero.status()).isEqualTo(400);
@@ -345,7 +346,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-6: 権限なし・他テナント・存在しない ID に不正値 → 正値と同じ 403/404、未認証は 401")
-    void ac6_authorizationBeforeValidation() throws Exception {
+    void AC6_権限なしと他テナントは不正値でも正値と同じ403か404() throws Exception {
         List<String[]> denied = new ArrayList<>();
         // {名前, パス}（viewer は outsider / foreignAdmin で両方試す）
         denied.add(new String[]{"team events", "/api/v1/teams/" + teamId + "/events"});
@@ -402,13 +403,71 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
         soft.assertAll();
     }
 
+    @Test
+    @DisplayName("AC-6: 同一テナントの MEMBER（ADMIN でない）が team/org 監査ログへ limit=0 等 → 正値と同じ 403")
+    void AC6_同一テナントのMEMBERは監査ログへ不正値でも403() throws Exception {
+        SoftAssertions soft = new SoftAssertions();
+        for (String path : List.of("/api/v1/teams/" + teamId + "/audit-logs",
+                "/api/v1/organizations/" + orgId + "/audit-logs")) {
+            soft.assertThat(call(path, memberId).status()).as(path + " 正値").isEqualTo(403);
+            for (String q : List.of("?limit=0", "?limit=-1", "?cursor=abc")) {
+                Outcome o = call(path + q, memberId);
+                soft.assertThat(o.status()).as(path + q + " MEMBER").isEqualTo(403);
+                soft.assertThat(o.code()).as(path + q + " MEMBER").isNotEqualTo("COMMON_001");
+            }
+        }
+        soft.assertAll();
+    }
+
+    @Test
+    @DisplayName("AC-6: 所属メンバーが存在しない todo の comments/memos・存在しない eventId に page=-1 → 正値と同じ 404")
+    void AC6_所属メンバーが存在しないIDへ不正値でも404() throws Exception {
+        List<String> missing = List.of(
+                "/api/v1/teams/" + teamSlug + "/todos/" + MISSING_ID + "/comments",
+                "/api/v1/organizations/" + orgId + "/todos/" + MISSING_ID + "/comments",
+                "/api/v1/teams/" + teamSlug + "/todos/" + MISSING_ID + "/memos",
+                "/api/v1/organizations/" + orgId + "/todos/" + MISSING_ID + "/memos",
+                "/api/v1/events/" + MISSING_ID + "/registrations",
+                "/api/v1/events/" + MISSING_ID + "/tickets",
+                "/api/v1/events/" + MISSING_ID + "/checkins");
+        SoftAssertions soft = new SoftAssertions();
+        for (String path : missing) {
+            Outcome baseline = call(path, memberId);
+            soft.assertThat(baseline.status()).as(path + " 正値").isEqualTo(404);
+            for (String q : List.of("?page=-1", "?size=0", "?page=2147483647")) {
+                Outcome o = call(path + q, memberId);
+                soft.assertThat(o.status()).as(path + q + " member").isEqualTo(404);
+                soft.assertThat(o.code()).as(path + q + " member").isEqualTo(baseline.code());
+            }
+        }
+        soft.assertAll();
+    }
+
+    @Test
+    @DisplayName("AC-8（挙動変化の固定）: /users/me/login-history も limit=0・負数・不正 cursor → 400、正値は 200")
+    void AC8_ログイン履歴もlimitとcursorの不正値は400() throws Exception {
+        String path = "/api/v1/users/me/login-history";
+        SoftAssertions soft = new SoftAssertions();
+        expect400(soft, "login-history", path + "?limit=0", memberId, "limit");
+        expect400(soft, "login-history", path + "?limit=-1", memberId, "limit");
+        expect400(soft, "login-history", path + "?cursor=abc", memberId, "cursor");
+        expect400(soft, "login-history", path + "?cursor=-5", memberId, "cursor");
+        soft.assertThat(call(path, memberId).status()).as("既定 limit").isEqualTo(200);
+        Outcome capped = call(path + "?limit=1", memberId);
+        soft.assertThat(capped.status()).as("limit=1").isEqualTo(200);
+        soft.assertThat(capped.json().path("data").size()).as("limit=1 data").isLessThanOrEqualTo(1);
+        soft.assertThat(call(path + "?limit=100000", memberId).status()).as("上限超は丸めて 200").isEqualTo(200);
+        soft.assertThat(callAnonymous(path + "?limit=0").status()).as("未認証").isEqualTo(401);
+        soft.assertAll();
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // AC-7: status=BOGUS
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
     @DisplayName("AC-7: events/todos 一覧で status=BOGUS → 400 COMMON_001（field=status）、正しい status は 200")
-    void ac7_bogusStatus() throws Exception {
+    void AC7_未定義のstatus_400() throws Exception {
         SoftAssertions soft = new SoftAssertions();
         Map<String, String> lists = Map.of(
                 "team events", "/api/v1/teams/" + teamId + "/events",
@@ -432,7 +491,7 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-14: locale=en の利用者には英語の fieldErrors.message を返し、入力値を含めない")
-    void ac14_english() throws Exception {
+    void AC14_英語利用者には英語メッセージで入力値を含めない() throws Exception {
         Map<String, String[]> cases = Map.of(
                 "/api/v1/teams/" + teamId + "/events?page=-7", new String[]{"page", "Specify an integer of 0 or greater.", "-7"},
                 "/api/v1/teams/" + teamId + "/events?size=-7", new String[]{"size", "Specify an integer of 1 or greater.", "-7"},

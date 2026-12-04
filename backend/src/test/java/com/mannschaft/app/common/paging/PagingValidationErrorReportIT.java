@@ -81,7 +81,7 @@ class PagingValidationErrorReportIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("cursor=abc・limit=0・page=-1・巨大 page の 400 は記録されず、対照の記録は実際に届く")
-    void validationErrorsAreNotRecorded() throws Exception {
+    void AC9_ページング入力エラーはerror_reportsに記録しない() throws Exception {
         Map<String, Long> before = new LinkedHashMap<>();
         for (String url : new String[]{MY_AUDIT_LOGS, MY_CHARTS}) {
             before.put(url, occurrences(url));
