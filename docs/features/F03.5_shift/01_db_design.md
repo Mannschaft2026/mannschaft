@@ -154,7 +154,7 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 | `deleted_at` | DATETIME | YES | NULL | 論理削除日時 |
 | `input_source` | VARCHAR(20) | NO | `'SELF'` | **【CMP-261204-2259】** 誰が入力したか。`SELF`（本人・代理入力）/ `ADMIN`（シフト管理者の「管理者入力」）。CHECK 制約で2値に限定。本人が更新し直すと `SELF` に戻る |
 | `admin_input_by` | BIGINT UNSIGNED | YES | NULL | **【CMP-261204-2259】** 最後に管理者入力したシフト管理者の users.id（ID参照・FK なし。退会者の物理削除時は NULL に戻す） |
-| `admin_input_at` | DATETIME | YES | NULL | **【CMP-261204-2259】** 最後に管理者入力した日時 |
+| `admin_input_at` | DATETIME | YES | NULL | **【CMP-261204-2259】** 最後に管理者入力した瞬間（UTC 格納。Entity・API は `Instant`。管理者の削除は生 SQL の `UTC_TIMESTAMP()` で書く） |
 | `delete_reason` | VARCHAR(20) | YES | NULL | `WITHDRAWN` / `ADMIN_DELETED`（シフト管理者が削除。CMP-261204-2259）/ `PARENT_DELETED` / `SLOT_DELETED`。NULL は有効行 |
 | `active_uq` | TINYINT（生成列） | YES | — | `IF(deleted_at IS NULL, 1, NULL)`。有効行だけ一意制約の対象にする |
 | `updated_at` | DATETIME | NO | CURRENT_TIMESTAMP ON UPDATE | |

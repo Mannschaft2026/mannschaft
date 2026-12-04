@@ -7,6 +7,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.shift.service.ShiftManageAccessGate;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -28,8 +29,6 @@ import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.awaitility.Awaitility;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -132,12 +131,6 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
     private com.mannschaft.app.shift.service.ShiftRequestAdminInputService adminInputService;
     @Autowired
     private com.mannschaft.app.auth.service.AuditLogService auditLogService;
-    /**
-     * 管理者入力の本人通知（AFTER_COMMIT・非同期）を止める。非同期スレッドのクエリが AC-18 のクエリ数へ紛れ込み、
-     * 計測を不定にするため（通知そのものは ShiftRequestAdminInputNotificationIT が検証する）。
-     */
-    @org.springframework.test.context.bean.override.mockito.MockitoBean
-    private com.mannschaft.app.shift.event.ShiftRequestAdminInputNotificationListener adminInputNotificationListener;
     @Autowired
     private ShiftPositionFacade positionFacade;
     @Autowired
@@ -533,12 +526,19 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
     }
 
+    /**
+     * 現在スレッドが発行した SQL だけを数える（{@link SqlIntentCounter} の現在スレッド測定窓）。
+     *
+     * <p>CMP-261204-2259: 管理者入力の経路は確定後に本人通知を {@code AFTER_COMMIT}・非同期（event-pool）で送る。
+     * 全スレッドを数える Hibernate の {@code Statistics} だと非同期スレッドのクエリが測定窓へ不定に紛れ込むため、
+     * 要求スレッドのクエリだけを数える（通知の listener を {@code @MockitoBean} で差し替えると構成キーが増え、
+     * テストコンテキストが 1 つ増えるので使わない。通知そのものは ShiftRequestAdminInputNotificationIT が検証する）。</p>
+     */
     private long countStatements(Runnable action) {
-        Statistics statistics = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-        statistics.setStatisticsEnabled(true);
-        statistics.clear();
-        action.run();
-        return statistics.getPrepareStatementCount();
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            action.run();
+            return capture.totalCount();
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════

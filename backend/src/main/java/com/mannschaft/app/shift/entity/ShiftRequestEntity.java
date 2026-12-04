@@ -140,9 +140,9 @@ public class ShiftRequestEntity {
     @Column(name = "admin_input_by")
     private Long adminInputBy;
 
-    /** 最後に管理者入力した日時（{@code SELF} のときは null）。 */
+    /** 最後に管理者入力した瞬間（{@code SELF} のときは null）。起きた1点なので {@link Instant}（datetime 方針）。 */
     @Column(name = "admin_input_at")
-    private LocalDateTime adminInputAt;
+    private Instant adminInputAt;
 
     @Column(nullable = false)
     private LocalDateTime submittedAt;
@@ -177,9 +177,9 @@ public class ShiftRequestEntity {
      * 管理者入力の印を付ける（CMP-261204-2259）。
      *
      * @param adminUserId 入力したシフト管理者のユーザー ID
-     * @param at          入力日時
+     * @param at          入力した瞬間
      */
-    public void markAdminInput(Long adminUserId, LocalDateTime at) {
+    public void markAdminInput(Long adminUserId, Instant at) {
         this.inputSource = ShiftRequestInputSource.ADMIN;
         this.adminInputBy = adminUserId;
         this.adminInputAt = at;

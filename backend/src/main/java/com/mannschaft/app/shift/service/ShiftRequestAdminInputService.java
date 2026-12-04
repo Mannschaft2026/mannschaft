@@ -27,7 +27,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -107,7 +106,7 @@ public class ShiftRequestAdminInputService {
                 .note(req.getNote())
                 .inputSource(ShiftRequestInputSource.ADMIN)
                 .adminInputBy(adminUserId)
-                .adminInputAt(LocalDateTime.now(wallClock))
+                .adminInputAt(wallClock.instant())
                 .build();
         // 事前チェックは原子的でない。最後の砦は DB の UNIQUE 制約で、その違反は 409 へ写像する（本人の提出と同じ）。
         try {
@@ -143,7 +142,7 @@ public class ShiftRequestAdminInputService {
         String before = entity.getPreference() == null ? null : entity.getPreference().name();
         ShiftPreference preference = EnumInputParser.parse(ShiftPreference.class, req.getPreference(), "preference");
         entity.updatePreference(preference, req.getNote());
-        entity.markAdminInput(adminUserId, LocalDateTime.now(wallClock));
+        entity.markAdminInput(adminUserId, wallClock.instant());
         entity = requestRepository.save(entity);
 
         publish(entity, schedule, adminUserId, ShiftRequestAdminInputEvent.Action.UPDATED);
@@ -167,7 +166,7 @@ public class ShiftRequestAdminInputService {
         validateAdminInputStatus(schedule);
 
         String before = entity.getPreference() == null ? null : entity.getPreference().name();
-        if (requestRepository.softDeleteByIdAsAdmin(requestId, adminUserId, LocalDateTime.now(wallClock)) == 0) {
+        if (requestRepository.softDeleteByIdAsAdmin(requestId, adminUserId) == 0) {
             throw new BusinessException(ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
         }
 

@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 /**
@@ -38,8 +39,8 @@ public class ShiftRequestResponse {
     /** 最後に管理者入力したシフト管理者のユーザー ID（{@code SELF} のときは null）。 */
     private final Long adminInputBy;
 
-    /** 最後に管理者入力した日時（{@code SELF} のときは null）。 */
-    private final LocalDateTime adminInputAt;
+    /** 最後に管理者入力した瞬間（UTC の {@link Instant}。{@code SELF} のときは null）。 */
+    private final Instant adminInputAt;
 
     /**
      * 親スケジュールが論理削除済みか（案C / CMP-260917-1136）。

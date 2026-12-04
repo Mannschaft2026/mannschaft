@@ -128,19 +128,19 @@ public interface ShiftRequestRepository extends JpaRepository<ShiftRequestEntity
 
     /**
      * シフト管理者によるメンバーの希望の削除（CMP-261204-2259）。本人の取り下げ（{@code WITHDRAWN}）と区別するため
-     * 削除理由を {@code ADMIN_DELETED} にし、最後に操作した管理者・日時を残す。
+     * 削除理由を {@code ADMIN_DELETED} にし、最後に操作した管理者・日時を残す。時刻列は JPA を迂回するので
+     * Java 側から束縛せず {@code UTC_TIMESTAMP()}（{@code deleted_at} と同じ瞬間の基準）で書く。
      */
     @Modifying(flushAutomatically = true)
     @Query(value = """
             UPDATE shift_requests
             SET deleted_at = UTC_TIMESTAMP(), delete_reason = 'ADMIN_DELETED',
-                input_source = 'ADMIN', admin_input_by = :adminUserId, admin_input_at = :adminInputAt,
+                input_source = 'ADMIN', admin_input_by = :adminUserId, admin_input_at = UTC_TIMESTAMP(),
                 updated_at = updated_at
             WHERE id = :requestId AND deleted_at IS NULL
             """, nativeQuery = true)
     int softDeleteByIdAsAdmin(@Param("requestId") Long requestId,
-                              @Param("adminUserId") Long adminUserId,
-                              @Param("adminInputAt") java.time.LocalDateTime adminInputAt);
+                              @Param("adminUserId") Long adminUserId);
 
     /**
      * スケジュール単位で管理者入力の希望件数を数える（CMP-261204-2259。統計で本人入力と区別するため）。
