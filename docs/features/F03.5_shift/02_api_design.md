@@ -24,6 +24,7 @@
 | GET | `/api/v1/shifts/requests` | 必要 | 希望一覧取得（管理者用、クエリパラメータ `scheduleId` でスケジュール絞り込み。旧 `GET /shifts/schedules/{id}/requests` を統合） |
 | GET | `/api/v1/shifts/requests/summary` | 必要 | 希望集計サマリー取得（管理者用） |
 | POST | `/api/v1/shifts/requests` | 必要 | 希望提出 |
+| POST | `/api/v1/shifts/requests/admin-input` | 必要 | **【CMP-261204-2259】シフト管理者がメンバーの希望を新規入力（「管理者入力」）** |
 | PATCH | `/api/v1/shifts/requests/{id}` | 必要 | 希望編集（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/requests/{id}` | 必要 | 希望取り下げ |
 | GET | `/api/v1/shifts/my/requests` | 必要 | 自分の希望提出一覧取得（旧 `GET /shifts/my` を改名） |
@@ -796,9 +797,39 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 
 ---
 
+#### `POST /api/v1/shifts/requests/admin-input` 【CMP-261204-2259】
+
+シフト管理者（チーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）がメンバーの希望を新規入力する。入力した希望には「管理者入力」の印（`inputSource=ADMIN`）が付き、操作は監査ログ（`SHIFT_REQUEST_ADMIN_CREATED`）に残り、対象メンバーへ通知（`SHIFT_REQUEST_ADMIN_INPUT`、遷移先 `/my/shifts`）が届く。
+
+- 受け付ける状態: `COLLECTING`（受付中）・`ADJUSTING`（調整中）。希望提出期限（`request_deadline`）を過ぎていても入力できる
+- 枠ごとの希望は `slotId` を渡す（同じ日に枠が複数あっても枠ごとに別の希望）。日単位の希望は `slotId` を省略する
+- 自動割当は管理者入力を本人の希望と同じに扱う
+
+**リクエストボディ**
+```json
+{ "scheduleId": 1, "userId": 23, "slotId": 301, "slotDate": "2026-12-10", "preference": "ABSOLUTE_REST", "note": "電話で確認" }
+```
+
+**レスポンス（201 Created）**: 希望単体（`inputSource: "ADMIN"`, `adminInputBy`, `adminInputAt` 付き）
+
+**エラーレスポンス**
+| ステータス | コード | 条件 |
+|-----------|------|------|
+| 400 | `COMMON_001` | バリデーションエラー（`note` 200 文字超など） |
+| 400 | `SHIFT_050` | 対象が希望を出せるメンバーでない（SUPPORTER・GUEST・非所属・凍結/退会） |
+| 401 | — | 未認証 |
+| 403 | `COMMON_002` | 同じチームだがシフト管理権限が無い（MEMBER・SUPPORTER・閲覧だけの DEPUTY_ADMIN） |
+| 404 | `SHIFT_001` | シフト表が無い、または他チームの利用者（存在を明かさない） |
+| 409 | `SHIFT_012` | `DRAFT` / `PUBLISHED` / `ARCHIVED` |
+| 409 | `SHIFT_015` | 同じ枠（日単位なら同じ日）に有効な希望が既にある（変更は PATCH を使う） |
+
+---
+
 #### `PATCH /api/v1/shifts/requests/{id}`
 
 > ※ 旧設計は PUT。実装は PATCH に統一。
+
+> **【CMP-261204-2259】持ち主でないシフト管理者が呼ぶと「管理者入力」になる。** `COLLECTING` / `ADJUSTING` で受け付け（期限切れでも可）、`inputSource=ADMIN` を記録し、監査ログ（`SHIFT_REQUEST_ADMIN_UPDATED`）と本人への通知を残す。本人が呼んだときは従来どおり（`COLLECTING` かつ期限内のみ）で、`inputSource` は `SELF` に戻る。
 
 提出済みの希望を編集する。`COLLECTING` 状態のみ可能。`slot_id` / `slot_date` は変更不可（変更する場合は DELETE + 再提出で対応）。
 
@@ -825,6 +856,8 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 #### `DELETE /api/v1/shifts/requests/{id}`
 
 希望を取り下げる（物理削除）。`COLLECTING` 状態のみ可能。
+
+> **【CMP-261204-2259】持ち主でないシフト管理者が呼ぶと「管理者入力」の削除になる。** `COLLECTING` / `ADJUSTING` だけ受け付け（それ以外は 409 `SHIFT_012`）、`delete_reason=ADMIN_DELETED` の論理削除とし、監査ログ（`SHIFT_REQUEST_ADMIN_DELETED`）と本人への通知を残す。
 
 **レスポンス（204 No Content）**
 

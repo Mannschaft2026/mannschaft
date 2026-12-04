@@ -139,7 +139,7 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 
 メンバーのシフト希望。希望収集フェーズ（`COLLECTING`）中にメンバーが提出する。
 
-単独の希望取り下げは `delete_reason=WITHDRAWN` の論理削除、枠削除の連鎖は `SLOT_DELETED`、親削除の連鎖は `PARENT_DELETED` とする。本人履歴に復元表示するのは `PARENT_DELETED` だけである。`active_uq` 生成列を一意制約へ含めるため、取り下げ後は同じ希望を再提出できる。`ARCHIVED` 後30日経過の cleanup は削除理由を問わず物理削除する。
+単独の希望取り下げは `delete_reason=WITHDRAWN` の論理削除、シフト管理者による削除は `ADMIN_DELETED`、枠削除の連鎖は `SLOT_DELETED`、親削除の連鎖は `PARENT_DELETED` とする。本人履歴に復元表示するのは `PARENT_DELETED` だけである。`active_uq` 生成列を一意制約へ含めるため、取り下げ後は同じ希望を再提出できる。`ARCHIVED` 後30日経過の cleanup は削除理由を問わず物理削除する。
 
 | カラム名 | 型 | NULL | デフォルト | 説明 |
 |---------|---|------|-----------|------|
@@ -152,7 +152,10 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 | `note` | VARCHAR(200) | YES | NULL | 補足コメント（例: 「午後なら可」「早番希望」） |
 | `submitted_at` | DATETIME | NO | CURRENT_TIMESTAMP | 提出日時 |
 | `deleted_at` | DATETIME | YES | NULL | 論理削除日時 |
-| `delete_reason` | VARCHAR(20) | YES | NULL | `WITHDRAWN` / `PARENT_DELETED` / `SLOT_DELETED`。NULL は有効行 |
+| `input_source` | VARCHAR(20) | NO | `'SELF'` | **【CMP-261204-2259】** 誰が入力したか。`SELF`（本人・代理入力）/ `ADMIN`（シフト管理者の「管理者入力」）。CHECK 制約で2値に限定。本人が更新し直すと `SELF` に戻る |
+| `admin_input_by` | BIGINT UNSIGNED | YES | NULL | **【CMP-261204-2259】** 最後に管理者入力したシフト管理者の users.id（ID参照・FK なし。退会者の物理削除時は NULL に戻す） |
+| `admin_input_at` | DATETIME | YES | NULL | **【CMP-261204-2259】** 最後に管理者入力した日時 |
+| `delete_reason` | VARCHAR(20) | YES | NULL | `WITHDRAWN` / `ADMIN_DELETED`（シフト管理者が削除。CMP-261204-2259）/ `PARENT_DELETED` / `SLOT_DELETED`。NULL は有効行 |
 | `active_uq` | TINYINT（生成列） | YES | — | `IF(deleted_at IS NULL, 1, NULL)`。有効行だけ一意制約の対象にする |
 | `updated_at` | DATETIME | NO | CURRENT_TIMESTAMP ON UPDATE | |
 
@@ -161,7 +164,14 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 UNIQUE KEY uq_sr_schedule_user_slot_active (schedule_id, user_id, slot_id_uq, slot_date_uq, active_uq)  -- 有効な同一希望の重複防止。削除後の再提出は許可
 INDEX idx_shift_requests_schedule_user (schedule_id, user_id)                       -- ユーザー別の希望一覧
 INDEX idx_shift_requests_schedule_date (schedule_id, slot_date)                     -- 日付別の希望集計
+INDEX idx_shift_requests_admin_input_by (admin_input_by)                             -- 退会者の物理削除時に参照を外す（CMP-261204-2259）
 ```
+
+**管理者入力（CMP-261204-2259 / `V283.20261204140401__add_admin_input_columns_to_shift_requests.sql`）**
+- シフト管理者（MANAGE_SHIFTS を持つ者）がメンバーの希望を入力・変更・削除すると `input_source='ADMIN'`・`admin_input_by`・`admin_input_at` を記録する。削除は `delete_reason='ADMIN_DELETED'` の論理削除（本人の履歴には出さない）
+- 自動割当は `input_source` を区別せず、本人の希望と同じ重みで扱う
+- 監査ログは `audit_logs`（`SHIFT_REQUEST_ADMIN_CREATED` / `SHIFT_REQUEST_ADMIN_UPDATED` / `SHIFT_REQUEST_ADMIN_DELETED`、metadata に `request_id` / `schedule_id` / `slot_id` / `slot_date` / `before_preference` / `after_preference`）、本人への通知は `notifications`（`notification_type='SHIFT_REQUEST_ADMIN_INPUT'`、`source_type='SHIFT_REQUEST'`、遷移先 `/my/shifts`）に残す
+- 列追加は旧版の読み取りと両立する（既定値 `SELF`。旧版は新列を読まない）。新しい列挙値 `ADMIN` / `ADMIN_DELETED` を旧版が読むと落ちるため、本番が構築された後に同種の変更を入れるときは `docs/development/persisted_enum_deployment.md` の二段階で出す（現時点で本番は未構築）
 
 **制約・備考**
 - `preference` は **v2 より5段階**:
