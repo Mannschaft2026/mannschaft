@@ -163,7 +163,6 @@ NO_ARG_NOW|com.mannschaft.app.cms.service.BlogFeedService|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogMediaOrphanCleanupRunner|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogMediaService|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogPostService|3
-NO_ARG_NOW|com.mannschaft.app.cms.service.BlogPostShareService|1
 NO_ARG_NOW|com.mannschaft.app.committee.dto.CommitteeInvitationResponse|1
 NO_ARG_NOW|com.mannschaft.app.committee.entity.CommitteeEntity|1
 NO_ARG_NOW|com.mannschaft.app.committee.entity.CommitteeInvitationEntity|4

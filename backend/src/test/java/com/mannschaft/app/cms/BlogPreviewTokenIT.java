@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.cms.service.BlogPreviewQueryService;
 import com.mannschaft.app.common.BusinessException;
@@ -97,7 +98,7 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
         tx = new TransactionTemplate(txManager);
         key = UUID.randomUUID().toString().substring(0, 8);
         tx.executeWithoutResult(s -> {
-            insertRoleIfAbsent();
+            RoleSeedSupport.ensureCanonical(em, "ADMIN");
             teamId = TeamOrgFixtureHelper.insertTeam(em, "プレビューのチーム", "pv-team-" + key);
             otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "別チーム", "pv-other-" + key);
             adminId = saveUser("admin");
@@ -575,14 +576,5 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
         em.persist(entity);
         em.flush();
         return entity.getId();
-    }
-
-    private void insertRoleIfAbsent() {
-        Number count = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = 'ADMIN'")
-                .getSingleResult();
-        if (count.longValue() == 0) {
-            em.createNativeQuery("INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                    + "VALUES ('ADMIN', '管理者', 2, 0, NOW(), NOW())").executeUpdate();
-        }
     }
 }
