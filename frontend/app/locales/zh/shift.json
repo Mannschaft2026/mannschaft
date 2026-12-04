@@ -424,7 +424,8 @@
       "errorLoad": "数据加载失败",
       "errorSubmit": "提交失败",
       "errorDelete": "删除失败",
-      "errorUpdate": "更新失败"
+      "errorUpdate": "更新失败",
+      "errorSubmitPartial": "{total}条中有{failed}条提交失败。输入内容已保留。再次提交时只会发送未完成的部分。"
     },
     "view": {
       "monthly": "月视图",
@@ -554,6 +555,12 @@
       "slotId": "班次时段ID",
       "userId": "用户ID",
       "score": "得分"
+    },
+    "requestWizard": {
+      "unsavedNotice": "有尚未发送的更改。在提交之前，偏好不会被保存。",
+      "unsavedBadge": "未发送",
+      "loadFailed": "加载失败。请检查网络后重试。",
+      "noSlots": "此排班没有可提交偏好的时段"
     }
   },
   "my_shift_guide": {

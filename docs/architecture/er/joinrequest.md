@@ -44,9 +44,11 @@ erDiagram
 | `organization_id` | `bigint unsigned` | YES | NULL | 組織スコープ時の対象組織ID（team_idと排他） |
 | `requester_user_id` | `bigint unsigned` | NO | （なし） | 申請者ユーザーID |
 | `message` | `varchar(500)` | YES | NULL | 申請時の任意の一言メッセージ |
-| `status` | `varchar(20)` | NO | `PENDING` | PENDING/APPROVED/REJECTED |
+| `status` | `varchar(20)` | NO | `PENDING` | PENDING/APPROVED/REJECTED/WITHDRAWN |
 | `reviewer_user_id` | `bigint unsigned` | YES | NULL | 審査したADMIN/DEPUTY_ADMINのユーザーID |
 | `reviewed_at` | `timestamp(6)` | YES | NULL |  |
 | `review_comment` | `varchar(500)` | YES | NULL |  |
 | `created_at` | `timestamp(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `timestamp(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `withdrawn_at` | `timestamp(6)` | YES | NULL | 申請者本人が取り消した日時（WITHDRAWN のときのみ） |
+| `pending_uq` | `tinyint` | YES | NULL | 一意性用の生成列（PENDING のときのみ 1、終端状態は NULL） |
