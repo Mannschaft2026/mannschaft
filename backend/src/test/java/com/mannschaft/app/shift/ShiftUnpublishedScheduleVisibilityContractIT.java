@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -108,13 +110,12 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
         COLLECTING(ShiftScheduleStatus.COLLECTING, false, Visibility.MASKED),
         /** 調整中。同上 */
         ADJUSTING(ShiftScheduleStatus.ADJUSTING, false, Visibility.MASKED),
-        /** 公開済み（publishedAt あり） */
-        PUBLISHED(ShiftScheduleStatus.PUBLISHED, true, Visibility.FULL),
         /**
-         * 公開済みだが publishedAt が NULL。AC-17 の番人。
-         * DB に整合制約が無く（V3.070）、{@code ShiftMapperTest} 等が実際に作る形。
+         * 公開済み（publishedAt あり）。CMP-260903-0659 で {@code PUBLISHED ⇒ publishedAt 非 NULL} が
+         * DB の CHECK 制約とエンティティの永続化前検査で保証されたため、「PUBLISHED かつ publishedAt が NULL」の
+         * フィクスチャは作れない（AC-17 の扱いは {@link Ac7Ac17PublishedAtAsymmetry} を参照）。
          */
-        PUBLISHED_WITHOUT_TIMESTAMP(ShiftScheduleStatus.PUBLISHED, false, Visibility.FULL),
+        PUBLISHED(ShiftScheduleStatus.PUBLISHED, true, Visibility.FULL),
         /** 公開を経てアーカイブされたもの */
         ARCHIVED_PUBLISHED(ShiftScheduleStatus.ARCHIVED, true, Visibility.FULL),
         /**
@@ -274,7 +275,7 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
 
         @ParameterizedTest(name = "{0} は一覧に含まれる")
         @EnumSource(value = Fixture.class,
-                names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "PUBLISHED_WITHOUT_TIMESTAMP", "ARCHIVED_PUBLISHED"})
+                names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "ARCHIVED_PUBLISHED"})
         @DisplayName("★正常系★ 秘匿対象でないシフト表は非管理者の一覧に残る（絞りすぎの回帰防止）")
         void 秘匿対象外は一覧に残る(Fixture fixture) throws Exception {
             setAuth(memberId);
@@ -356,7 +357,7 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
 
         @ParameterizedTest(name = "{0} は割当が見える")
         @EnumSource(value = Fixture.class,
-                names = {"PUBLISHED", "PUBLISHED_WITHOUT_TIMESTAMP", "ARCHIVED_PUBLISHED"})
+                names = {"PUBLISHED", "ARCHIVED_PUBLISHED"})
         @DisplayName("★正常系★ 公開済みシフト表の割当はマスクされない（R9 の回帰防止）")
         void 公開済みの割当はマスクされない(Fixture fixture) throws Exception {
             setAuth(memberId);
@@ -429,23 +430,27 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
         }
 
         @Test
-        @DisplayName("AC-17: PUBLISHED かつ publishedAt が NULL は公開済みとして扱われる")
-        void 公開済みでpublishedAtがNULLでも公開扱い() throws Exception {
-            Fixture fixture = Fixture.PUBLISHED_WITHOUT_TIMESTAMP;
-            Long id = scheduleIds.get(fixture);
+        @DisplayName("AC-17（CMP-260903-0659 で更新）: PUBLISHED かつ publishedAt が NULL の行はもう作れない")
+        void 公開済みでpublishedAtがNULLの行は保存できない() {
+            // 旧 AC-17 は「この形が実在しうるので PUBLISHED は status だけで公開扱いにする」ことの番人だった。
+            // CMP-260903-0659 で DB の CHECK 制約とエンティティの永続化前検査が入り、この形そのものが作れなくなった。
+            // 判定規則（PUBLISHED は publishedAt を見ない）は ShiftScheduleVisibilityPolicy に残している（防御の重ね）。
+            ShiftScheduleEntity invalid = ShiftScheduleEntity.builder()
+                    .teamId(teamId)
+                    .title("CMP0659 公開日時なし")
+                    .periodType(ShiftPeriodType.WEEKLY)
+                    .startDate(LocalDate.of(2026, 4, 1))
+                    .endDate(LocalDate.of(2026, 4, 7))
+                    .status(ShiftScheduleStatus.PUBLISHED)
+                    .createdBy(adminId)
+                    .build();
 
-            setAuth(memberId);
-            mockMvc.perform(get(SCHEDULES_PATH).param("teamId", teamId.toString()))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].content.title", hasItem(title(fixture))));
+            Throwable thrown = catchThrowable(() -> scheduleRepository.saveAndFlush(invalid));
 
-            setAuth(memberId);
-            mockMvc.perform(get(SCHEDULES_PATH + "/{id}", id)).andExpect(status().isOk());
-
-            setAuth(memberId);
-            mockMvc.perform(get(SCHEDULES_PATH + "/{id}/slots", id))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[0].assignedUserIds", hasLongId(memberId)));
+            assertThat(thrown).isNotNull();
+            assertThat(NestedExceptionUtils.getMostSpecificCause(thrown))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("publishedAt");
         }
     }
 

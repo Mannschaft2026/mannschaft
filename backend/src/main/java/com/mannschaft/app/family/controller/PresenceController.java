@@ -2,6 +2,7 @@ package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.PresenceBulkResponse;
 import com.mannschaft.app.family.dto.PresenceEventResponse;
 import com.mannschaft.app.family.dto.PresenceGoingOutRequest;
@@ -36,6 +37,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
  * 他ユーザーや対象チームを指定する余地がない（自己スコープ）。契約は
  * {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "プレゼンス", description = "F01.4 帰ったよ通知・お出かけ連絡")
 @RequiredArgsConstructor

@@ -16,6 +16,7 @@ import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.pdf.PdfResponseHelper;
@@ -47,6 +48,7 @@ import java.util.Map;
 /**
  * カルテレコードコントローラー。カルテのCRUD・コピー・共有・ピン留め・PDF・顧客別一覧APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/charts")
 @Tag(name = "カルテ", description = "F07.4 カルテCRUD・コピー・共有・ピン留め")
