@@ -228,7 +228,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> security = Mockito.mockStatic(SecurityUtils.class)) {
                 security.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 security.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 1));
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 1), false);
 
                 assertThat(result.getContent()).singleElement()
                         .extracting(BlogPostResponse::getAccessState)
@@ -259,7 +259,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable, false);
 
                 // Then
                 assertThat(result).hasSize(1);
@@ -291,7 +291,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(teamSlug, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(teamSlug, pageable, false);
 
                 // Then
                 assertThat(result).hasSize(1);
@@ -330,7 +330,7 @@ class BlogPostServiceTest {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
                 // When
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable, false);
 
                 // Then: 可視の1件のみ・件数も可視件数のみ（下書きは列挙しない）
                 assertThat(result.getContent()).hasSize(1);
@@ -359,7 +359,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
-                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10)))
+                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10), false))
                         .isInstanceOf(IllegalStateException.class);
             }
         }
@@ -377,7 +377,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
-                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10)))
+                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10), false))
                         .isInstanceOf(IllegalStateException.class);
                 verify(paymentGateService, never()).checkAccessBatch(any(), any(), any(), any(Map.class));
             }
@@ -1422,7 +1422,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                result = service.listByTeam(TEAM_ID_STR, pageable);
+                result = service.listByTeam(TEAM_ID_STR, pageable, false);
             }
 
             assertThat(result.getContent()).hasSize(1);

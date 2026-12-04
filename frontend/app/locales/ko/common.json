@@ -953,7 +953,20 @@
       "deleteFailed": "삭제하지 못했습니다",
       "publishButton": "게시",
       "unpublishButton": "게시 취소",
-      "updatedAt": "수정일"
+      "updatedAt": "수정일",
+      "unpublished": "비공개",
+      "republishButton": "다시 공개",
+      "republishSuccess": "게시물을 다시 공개했습니다",
+      "status": {
+        "draft": "임시 저장",
+        "published": "공개 중",
+        "scheduled": "예약",
+        "pendingSelfReview": "셀프 리뷰 대기",
+        "pendingReview": "리뷰 대기",
+        "rejected": "반려",
+        "archived": "보관",
+        "unpublished": "비공개"
+      }
     },
     "autoSave": {
       "label": "자동 저장",

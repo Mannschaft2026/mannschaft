@@ -69,6 +69,11 @@ public class BlogPostShareService {
             throw new BusinessException(CmsErrorCode.SCHEDULED_POST_SHARE_NOT_ALLOWED);
         }
 
+        // 非公開（UNPUBLISHED）の記事は共有不可（CMP-261202-1047）。公開面から下げた記事を他スコープへ配らない。
+        if (entity.getStatus() == PostStatus.UNPUBLISHED) {
+            throw new BusinessException(CmsErrorCode.INVALID_STATUS_TRANSITION);
+        }
+
         // ソーシャルプロフィール名義の記事は共有不可
         if (entity.getSocialProfileId() != null) {
             throw new BusinessException(CmsErrorCode.SOCIAL_PROFILE_SHARE_NOT_ALLOWED);

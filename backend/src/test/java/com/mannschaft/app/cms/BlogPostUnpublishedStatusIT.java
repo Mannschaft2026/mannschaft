@@ -383,7 +383,8 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-11: 同チームの一般メンバー・サポーター・他チーム ADMIN の一覧には含まれず件数にも入らない。未ログインは 401")
         void ac11_チーム一覧に非公開が出ない閲覧者() throws Exception {
-            String published = newPost(Scope.TEAM, PostStatus.PUBLISHED).getSlug();
+            // 比較の基準に、全員が見られる PUBLIC の公開記事を置く（MEMBERS_ONLY はサポーター・他チームに見えない）
+            String published = save(teamId, null, null, Visibility.PUBLIC, PostStatus.PUBLISHED).getSlug();
             newPost(Scope.TEAM, unpublished());
             em.flush();
 

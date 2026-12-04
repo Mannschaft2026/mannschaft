@@ -173,7 +173,7 @@ class BlogPostServiceAdditionalTest {
                     Mockito.mockStatic(com.mannschaft.app.common.SecurityUtils.class)) {
                 su.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 su.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
-                result = service.listByOrganization(ORG_ID_STR, pageable);
+                result = service.listByOrganization(ORG_ID_STR, pageable, false);
             }
 
             assertThat(result).hasSize(1);

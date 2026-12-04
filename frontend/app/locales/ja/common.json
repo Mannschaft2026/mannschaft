@@ -953,7 +953,20 @@
       "deleteFailed": "削除に失敗しました",
       "publishButton": "公開",
       "unpublishButton": "非公開",
-      "updatedAt": "更新日"
+      "updatedAt": "更新日",
+      "unpublished": "非公開",
+      "republishButton": "再公開",
+      "republishSuccess": "記事を再公開しました",
+      "status": {
+        "draft": "下書き",
+        "published": "公開中",
+        "scheduled": "予約",
+        "pendingSelfReview": "セルフレビュー待ち",
+        "pendingReview": "レビュー待ち",
+        "rejected": "却下",
+        "archived": "アーカイブ",
+        "unpublished": "非公開"
+      }
     },
     "tag": {
       "heading": "タグ",

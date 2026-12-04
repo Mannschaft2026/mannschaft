@@ -11,6 +11,9 @@ mockNuxtImport('useApi', () => () => external.api)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 const auth = vi.hoisted(() => ({ currentUser: { id: 100 } as { id: number } | null, isSystemAdmin: false }))
 mockNuxtImport('useAuthStore', () => () => auth)
+// mountSuspended の route 指定だけでは動的ページの params.id が解決されない（postId が NaN になる）ため、
+// 送り先の記事 ID を検証できるよう useRoute を固定する。
+mockNuxtImport('useRoute', () => () => ({ params: { id: String(POST_ID) }, query: {}, path: `/blog/posts/${POST_ID}/edit` }))
 mockNuxtImport('useNotification', () => () => ({
   success: external.success, info: external.info, error: external.error, warn: vi.fn(),
 }))

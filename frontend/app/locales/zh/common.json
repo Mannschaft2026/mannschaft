@@ -953,7 +953,20 @@
       "deleteFailed": "删除失败",
       "publishButton": "发布",
       "unpublishButton": "取消发布",
-      "updatedAt": "更新日期"
+      "updatedAt": "更新日期",
+      "unpublished": "未公开",
+      "republishButton": "重新发布",
+      "republishSuccess": "已重新发布文章",
+      "status": {
+        "draft": "草稿",
+        "published": "已发布",
+        "scheduled": "已预约",
+        "pendingSelfReview": "待自我审核",
+        "pendingReview": "待审核",
+        "rejected": "已驳回",
+        "archived": "已归档",
+        "unpublished": "未公开"
+      }
     },
     "autoSave": {
       "label": "自动保存",
