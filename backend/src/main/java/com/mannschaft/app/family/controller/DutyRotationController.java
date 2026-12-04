@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.DutyRotationRequest;
 import com.mannschaft.app.family.dto.DutyRotationResponse;
 import com.mannschaft.app.family.dto.DutyTodayResponse;
@@ -26,6 +27,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 当番ローテーションコントローラー。当番管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/duties")
 @Tag(name = "当番ローテーション", description = "F01.4 当番ローテーション")

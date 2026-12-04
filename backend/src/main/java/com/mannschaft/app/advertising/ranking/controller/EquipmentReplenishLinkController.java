@@ -7,6 +7,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.equipment.EquipmentErrorCode;
 import com.mannschaft.app.equipment.entity.EquipmentItemEntity;
 import com.mannschaft.app.equipment.repository.EquipmentItemRepository;
@@ -26,6 +27,7 @@ import java.util.Optional;
  * 備品補充リンクコントローラー。
  * チームスコープ・組織スコープの備品補充リンク生成APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "備品補充リンク", description = "F09.12 Amazon 備品補充リンク生成")
 @RequiredArgsConstructor

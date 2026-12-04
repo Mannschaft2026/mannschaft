@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.DailyThreadListResponse;
 import com.mannschaft.app.village.dto.DailyThreadResponse;
@@ -38,6 +39,7 @@ import java.util.UUID;
  * {@code isUserVillageMember}（在籍かつ BAN 済みでないこと）を検証し、
  * 満たさない場合は {@code VILLAGE_007 NOT_MEMBER}（404）で村の存在ごと秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/lobby")
 @Tag(name = "村ロビー (F17.1)", description = "Phase 1: 井戸端会議チャネル + 日次スレッド")

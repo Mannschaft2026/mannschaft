@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.TeamPaymentAdvanceResponse;
 import com.mannschaft.app.payment.entity.TeamPaymentAdvanceEntity;
 import com.mannschaft.app.payment.service.TeamPaymentAdvanceService;
@@ -24,6 +25,7 @@ import java.util.UUID;
  * <p>チーム ADMIN が立替/精算一覧を閲覧し、立替金の精算（チーム→ADMIN 返金）を確認する（PENDING → SETTLED）。
  * 認可・IDOR は {@link TeamPaymentAdvanceService} 内部（{@code requireTeamAdmin}・team_id 一致）で行う。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/payment-advances")
 @Tag(name = "立替/精算（チーム視点）", description = "F08.9 P7 協会請求の立替/精算記録の一覧・精算確認")
