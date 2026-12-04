@@ -18,6 +18,7 @@ import com.mannschaft.app.common.token.IssuedToken;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -192,8 +193,13 @@ public class CommitteeInvitationService {
      * 招集状をトークンで受諾する。
      * 冪等: 既に ACCEPTED 済みなら 200 で既存メンバーシップを返す。
      * EXPIRED/CANCELLED なら 410 Gone に相当するエラーをスロー。
+     *
+     * <p>分離レベルは READ COMMITTED にする。宛先判定（X5/X7）のためロック前にトークンで招集状を読むので、
+     * 既定の REPEATABLE READ ではその読み取りで一貫性スナップショットが確定し、利用者行ロックを待つ間に
+     * commit された組織脱退（memberships.left_at）がロック後の所属再検査から見えなくなる
+     * （脱退済みの利用者が受諾できてしまう）。READ COMMITTED なら再検査はロック取得後の最新 commit を読む。</p>
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CommitteeMemberEntity acceptInvitation(String inviteToken, Long currentUserId) {
         // 宛先でない利用者の有効トークンは、無効トークンと同じ応答にする。この判定はロックより前に置く
         // （他人のトークンで利用者行・委員会・招集状のロックを取らない。CMP-261125-2349 X5/X7）。
