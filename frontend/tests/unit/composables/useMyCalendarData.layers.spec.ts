@@ -51,6 +51,7 @@ import type { CalendarEventItem } from '~/composables/useCalendarEvents'
 const mockListPersonalSchedules = vi.fn()
 const mockGetCalendarRange = vi.fn()
 const mockGetMyCalendarLayers = vi.fn()
+const mockUpdateMyCalendarLayer = vi.fn()
 const mockGetPersonalGanttTodos = vi.fn()
 const mockHandleApiError = vi.fn()
 /**
@@ -77,6 +78,7 @@ vi.mock('~/composables/useScheduleApi', () => ({
     listPersonalSchedules: mockListPersonalSchedules,
     getCalendarRange: mockGetCalendarRange,
     getMyCalendarLayers: mockGetMyCalendarLayers,
+    updateMyCalendarLayer: mockUpdateMyCalendarLayer,
   }),
 }))
 vi.mock('~/composables/useTodoGantt', () => ({
@@ -152,6 +154,11 @@ describe('useMyCalendarData — F03.19 W2-a レイヤー状態管理', () => {
     mockGetCalendarRange.mockResolvedValue({ data: [] })
     mockGetPersonalGanttTodos.mockResolvedValue({ data: [] })
     mockGetMyCalendarLayers.mockResolvedValue({ data: LAYERS_FIXTURE })
+    // CMP-260901-1247: チップの切替は hidden を PATCH で保存する。応答は送った hidden を反映した1件。
+    mockUpdateMyCalendarLayer.mockReset()
+    mockUpdateMyCalendarLayer.mockImplementation(async (scopeType: string, scopeId: number, body: { hidden?: boolean }) => ({
+      data: { ...LAYERS_FIXTURE.find((l) => l.scopeType === scopeType && l.scopeId === scopeId)!, hidden: body.hidden },
+    }))
     mockApi.mockReset()
     mockApi.mockResolvedValue({ data: [] })
     localStorage.clear()
@@ -165,24 +172,30 @@ describe('useMyCalendarData — F03.19 W2-a レイヤー状態管理', () => {
     const cal = useMyCalendarData()
     await cal.initStorage()
 
-    expect(cal.selectedScopes.value).toEqual(['PERSONAL:0'])
+    // CMP-260901-1247: レイヤーの表示/非表示はサーバーの hidden が正本。旧キーにだけ残っていた
+    // 「TEAM:42 を外した」状態はサーバーへ移行せず、サーバー値（hidden=false）で上書きされる（§6.4）。
+    expect(cal.selectedScopes.value).toEqual(['PERSONAL:0', 'TEAM:42'])
     expect(PERSONAL_KEY).toBe('PERSONAL:0')
     expect(localStorage.getItem(LEGACY_CALENDAR_KEY)).toBeNull()
     expect(localStorage.getItem(LEGACY_WIDGET_KEY)).toBeNull()
 
     const saved = JSON.parse(localStorage.getItem(LAYER_STATE_KEY)!)
     expect(saved.version).toBe(2)
-    expect(saved.selected).toEqual(['PERSONAL:0'])
+    expect(saved.selected).toEqual(['PERSONAL:0', 'TEAM:42'])
+    expect(saved.selected).not.toContain('PERSONAL')
   })
 
   it('AC-15b2: 両方の旧キーが併存 → /calendar 側が採用され（["PERSONAL:0"]）、両方の旧キーが削除される', async () => {
-    localStorage.setItem(LEGACY_CALENDAR_KEY, JSON.stringify(['PERSONAL']))
-    localStorage.setItem(LEGACY_WIDGET_KEY, JSON.stringify(['PERSONAL', 'TEAM:42']))
+    // CMP-260901-1247: レイヤー一覧にあるキーの表示可否はサーバーの hidden が決めるため、
+    // どちらの旧キーが採用されたかは、サーバーに保存先の無いキー（フォールバック相当）で確かめる。
+    localStorage.setItem(LEGACY_CALENDAR_KEY, JSON.stringify(['PERSONAL', 'TEAM:777']))
+    localStorage.setItem(LEGACY_WIDGET_KEY, JSON.stringify(['PERSONAL', 'TEAM:888']))
 
     const cal = useMyCalendarData()
     await cal.initStorage()
 
-    expect(cal.selectedScopes.value).toEqual(['PERSONAL:0'])
+    expect(cal.selectedScopes.value).toEqual(['PERSONAL:0', 'TEAM:42', 'TEAM:777'])
+    expect(cal.selectedScopes.value).not.toContain('TEAM:888')
     expect(localStorage.getItem(LEGACY_CALENDAR_KEY)).toBeNull()
     expect(localStorage.getItem(LEGACY_WIDGET_KEY)).toBeNull()
   })
@@ -193,11 +206,11 @@ describe('useMyCalendarData — F03.19 W2-a レイヤー状態管理', () => {
     // 1回目（例: /calendar）: 移行が走り、その後ユーザーがチームも選択したとする。
     const first = useMyCalendarData()
     await first.initStorage()
-    expect(first.selectedScopes.value).toEqual(['PERSONAL:0'])
-    first.selectedScopes.value = ['PERSONAL:0', 'TEAM:42']
-    // 永続化は selectedScopes の watch 経由（非同期）のため、テストでは直接新キーへ反映して
-    // 「1回目のセッションで選択が変わった」状態を作る。
-    localStorage.setItem(LAYER_STATE_KEY, JSON.stringify({ version: 2, selected: ['PERSONAL:0', 'TEAM:42'], view: 'month' }))
+    expect(first.selectedScopes.value).toEqual(['PERSONAL:0', 'TEAM:42'])
+    // 1回目のセッションで端末内の選択（サーバーに保存先の無いキー TEAM:555 を含む）が変わったとする。
+    // CMP-260901-1247: レイヤー一覧にあるキーはサーバーの hidden が決めるため、巻き戻りの有無は
+    // 端末内だけで持つキーで確かめる。
+    localStorage.setItem(LAYER_STATE_KEY, JSON.stringify({ version: 2, selected: ['PERSONAL:0', 'TEAM:42', 'TEAM:555'], view: 'month' }))
 
     // 旧キーが（何らかの理由で）再び存在しても、移行はモジュールスコープのフラグにより再実行されない。
     localStorage.setItem(LEGACY_WIDGET_KEY, JSON.stringify(['PERSONAL']))
@@ -206,7 +219,7 @@ describe('useMyCalendarData — F03.19 W2-a レイヤー状態管理', () => {
     const second = useMyCalendarData()
     await second.initStorage()
 
-    expect(second.selectedScopes.value).toEqual(['PERSONAL:0', 'TEAM:42'])
+    expect(second.selectedScopes.value).toEqual(['PERSONAL:0', 'TEAM:42', 'TEAM:555'])
   })
 
   it('AC-15c: localStorage が空（初回訪問） → hidden=false のレイヤーが全選択される', async () => {
@@ -224,9 +237,14 @@ describe('useMyCalendarData — F03.19 W2-a レイヤー状態管理', () => {
     await calendarPage.initStorage()
     expect(calendarPage.selectedScopes.value).toEqual(['PERSONAL:0', 'TEAM:42']) // hidden=false の全選択（初回）
 
-    // /calendar でレイヤー選択を変更（TEAM:42 を外す）。
-    calendarPage.selectedScopes.value = ['PERSONAL:0']
-    // 永続化は watch(selectedScopes, persistLayerState) 経由（非同期）のため flush を待つ。
+    // /calendar でレイヤー選択を変更（TEAM:42 を外す）。CMP-260901-1247: hidden=true をサーバーへ保存する。
+    calendarPage.toggleScope('TEAM:42')
+    expect(mockUpdateMyCalendarLayer).toHaveBeenCalledWith('TEAM', 42, { hidden: true })
+    // サーバーの正本が更新された状態を模す（以降の一覧取得は TEAM:42 を hidden=true で返す）。
+    mockGetMyCalendarLayers.mockResolvedValue({
+      data: LAYERS_FIXTURE.map((l) => (l.scopeId === 42 ? { ...l, hidden: true } : l)),
+    })
+    // キャッシュの永続化は watch(selectedScopes, persistLayerState) 経由（非同期）のため flush を待つ。
     await nextTick()
 
     const persisted = JSON.parse(localStorage.getItem(LAYER_STATE_KEY)!)

@@ -354,10 +354,30 @@ function prevMonthButton(target: Page = page): Locator {
 }
 
 /**
- * localStorage のレイヤー状態を明示してから `/calendar` を開き、**表示対象の月／週**へ移動する。
+ * レイヤーの表示/非表示をサーバー（正本）へ API で直接設定する（CMP-260901-1247・§6.4）。
+ * 画面はサーバーの `hidden` を localStorage のキャッシュより優先するため、表示状態の前提は
+ * ここで作る。
+ */
+async function setLayerHidden(key: string, hidden: boolean): Promise<void> {
+  const [scopeType, scopeId] = key.split(':')
+  const res = await api.patch(
+    `${API}/api/v1/me/calendar-layers/${scopeType}/${scopeId}`,
+    { headers: await freshAuthHeaders(), data: { hidden } },
+  )
+  expect(res.status(), `レイヤー ${key} の hidden=${hidden} 設定`).toBe(200)
+}
+
+/**
+ * レイヤーの表示状態（サーバーの hidden と localStorage のキャッシュ）を明示してから
+ * `/calendar` を開き、**表示対象の月／週**へ移動する。
  *
  * 前のテストが残した選択状態への暗黙依存を断つためのもの。永続化そのものが検証対象の
  * テスト（AC-13c）では使わない。
+ *
+ * CMP-260901-1247: レイヤー一覧にあるレイヤー（個人・チームA・チームB）の表示可否は
+ * サーバーの `hidden` が正本なので、`selected` に合わせてサーバー側も設定する。
+ * フォールバックチップ（レイヤー一覧に無いスコープ）はサーバーに保存先が無いため、
+ * localStorage の `selected` だけで決まる。
  */
 async function openCalendar(options: {
   view?: 'month' | 'week' | 'agenda'
@@ -366,6 +386,9 @@ async function openCalendar(options: {
   const keys = layerKeys()
   const selected = options.selected ?? [keys.personal, keys.teamA, keys.teamB, keys.fallback]
   const view = options.view ?? 'month'
+  for (const key of [keys.personal, keys.teamA, keys.teamB]) {
+    await setLayerHidden(key, !selected.includes(key))
+  }
   // 永続化する view は常に 'month'。週ビューへは「表示月を対象月へ動かしてから」切り替える
   // 必要があるため（下記 setViewTo のコメント参照）、開いた瞬間に週ビューにはしない。
   //
@@ -785,11 +808,17 @@ test('AC-11b: 全レイヤー非選択で予定を作成すると「非表示」
   await expect(notice).toBeHidden()
 })
 
-test('AC-12c: レイヤーチップの切替で全画面スピナーが出ず、ネットワークリクエストも発生しない', async () => {
+test('AC-12c: レイヤーチップの切替で全画面スピナーが出ず、予定の再取得も発生しない（保存の PATCH だけ）', async () => {
   await openCalendar({ view: 'month' })
   const key = layerKeys().teamA
+  const layerPath = `/api/v1/me/calendar-layers/${key.replace(':', '/')}`
 
   const seen = countApiRequests()
+  const patches: string[] = []
+  const onPatch = (req: { method: () => string; url: () => string }) => {
+    if (req.method() === 'PATCH') patches.push(new URL(req.url()).pathname)
+  }
+  page.on('request', onPatch)
   await chip(key).click()
   await expect(chip(key)).toHaveAttribute('aria-pressed', 'false')
   await chip(key).click()
@@ -797,9 +826,17 @@ test('AC-12c: レイヤーチップの切替で全画面スピナーが出ず、
   // 「一度も出なかった」ことを見るための待機。遅れて飛ぶリクエストを取りこぼさないためであり、
   // 失敗を隠すための待機ではない。
   await page.waitForTimeout(1_000)
+  page.off('request', onPatch)
 
-  expect(seen.stopDataOnly(), 'フィルタ操作でカレンダーデータの取得が発生しない').toEqual([])
+  // CMP-260901-1247: 表示/非表示の保存（PATCH）は飛ぶ。予定・レイヤー一覧の取り直しは飛ばない。
+  expect(
+    seen.stopDataOnly().filter(u => !u.includes(layerPath)),
+    'フィルタ操作でカレンダーデータの取得が発生しない',
+  ).toEqual([])
+  expect(patches, '切替のたびに hidden を保存する').toEqual([layerPath, layerPath])
   await expect(spinner(), '全画面スピナーが出ない').toHaveCount(0)
+  expect((await getLayers()).find(l => `${l.scopeType}:${l.scopeId}` === key)?.hidden, '最後の操作（表示）がサーバーに残る')
+    .toBe(false)
 })
 
 // ---------------------------------------------------------------------------
@@ -1289,6 +1326,66 @@ test('AC-15: /calendar のレイヤー選択がダッシュボードの WidgetMy
   await expect(
     widgetEvent().first(), '選択に戻すとウィジェットにも現れる',
   ).toBeVisible({ timeout: 20_000 })
+})
+
+test('CMP-260901-1247: 片方の端末でレイヤーを非表示にすると、別の端末の再読み込みで反映される（サーバーが正本）', async ({ browser }) => {
+  const keys = layerKeys()
+  // 端末A（既存の context）: 全レイヤー表示で開く
+  await openCalendar({ view: 'month' })
+  await expect(chip(keys.teamA)).toHaveAttribute('aria-pressed', 'true')
+
+  // 端末B: 別の BrowserContext（cookie・localStorage を共有しない）で同じ利用者としてログインする。
+  // 「1ファイル = 1ログイン」の例外。2 端末を再現するのがこの試験の主題であり、端末B は
+  // この試験の中だけで使い、最後に閉じる。
+  const otherContext = await browser.newContext({
+    viewport: { width: 1440, height: 1000 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo',
+  })
+  try {
+    const other = await otherContext.newPage()
+    await loginViaApi(other, OUTSIDER, { apiBaseUrl: API })
+    const otherChip = (value: string) => other.getByTestId(`layer-chip-${value}`)
+    await other.goto('/calendar')
+    await waitForHydration(other)
+    await expect(otherChip(keys.teamA), '端末B: 最初はチームAが表示').toHaveAttribute('aria-pressed', 'true')
+    // 端末B の localStorage にも「チームAは表示」がキャッシュされている（この後サーバーが勝つことの前提）
+    await expect.poll(async () => {
+      const raw = await other.evaluate(k => window.localStorage.getItem(k), LAYER_STATE_KEY)
+      return (JSON.parse(raw ?? '{}').selected ?? []) as string[]
+    }, { message: '端末B のキャッシュにチームAが表示として残っている' }).toContain(keys.teamA)
+
+    // 端末A でチームAを非表示にし、保存（PATCH）の完了を待つ
+    const saved = page.waitForResponse(res =>
+      res.request().method() === 'PATCH'
+      && res.url().includes(`/api/v1/me/calendar-layers/TEAM/${teamA.numericId}`))
+    await chip(keys.teamA).click()
+    await expect(chip(keys.teamA)).toHaveAttribute('aria-pressed', 'false')
+    expect((await saved).status(), '端末A: hidden の保存が成功する').toBe(200)
+    expect(
+      (await getLayers()).find(l => `${l.scopeType}:${l.scopeId}` === keys.teamA)?.hidden,
+      'サーバーの hidden が true になる',
+    ).toBe(true)
+
+    // 端末B を再読み込みすると、キャッシュ（表示）ではなくサーバーの値（非表示）で描かれる
+    await other.reload()
+    await waitForHydration(other)
+    await expect(otherChip(keys.teamA), '端末B: 再読み込みでチームAが非表示になる')
+      .toHaveAttribute('aria-pressed', 'false')
+    await expect(otherChip(keys.personal), '端末B: 他のレイヤーは変わらない').toHaveAttribute('aria-pressed', 'true')
+
+    // 逆方向: 端末B で表示に戻すと、端末A の再読み込みで反映される
+    const restored = other.waitForResponse(res =>
+      res.request().method() === 'PATCH'
+      && res.url().includes(`/api/v1/me/calendar-layers/TEAM/${teamA.numericId}`))
+    await otherChip(keys.teamA).click()
+    await expect(otherChip(keys.teamA)).toHaveAttribute('aria-pressed', 'true')
+    expect((await restored).status(), '端末B: hidden の保存が成功する').toBe(200)
+    await page.reload()
+    await waitForHydration(page)
+    await expect(chip(keys.teamA), '端末A: 再読み込みでチームAが表示に戻る').toHaveAttribute('aria-pressed', 'true')
+  }
+  finally {
+    await otherContext.close()
+  }
 })
 
 test('AC-23: レイヤー一覧に無いスコープの予定にフォールバックチップが出て、外すと消える', async () => {
