@@ -424,7 +424,8 @@
       "errorLoad": "Error al cargar datos",
       "errorSubmit": "Error al enviar",
       "errorDelete": "Error al eliminar",
-      "errorUpdate": "Error al actualizar"
+      "errorUpdate": "Error al actualizar",
+      "errorSubmitPartial": "No se pudieron enviar {failed} de {total} preferencias. Tu información se conserva. Vuelve a enviar para mandar solo las pendientes."
     },
     "view": {
       "monthly": "Vista Mensual",
@@ -554,6 +555,12 @@
       "slotId": "ID de turno",
       "userId": "ID de usuario",
       "score": "Puntuación"
+    },
+    "requestWizard": {
+      "unsavedNotice": "Tienes cambios sin enviar. Tus preferencias no se guardan hasta que las envíes.",
+      "unsavedBadge": "Sin enviar",
+      "loadFailed": "No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.",
+      "noSlots": "Este horario no tiene turnos para enviar preferencias"
     }
   },
   "my_shift_guide": {

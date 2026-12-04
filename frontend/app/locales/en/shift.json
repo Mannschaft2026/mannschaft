@@ -438,7 +438,8 @@
       "errorLoad": "Failed to load data",
       "errorSubmit": "Failed to submit",
       "errorDelete": "Failed to delete",
-      "errorUpdate": "Failed to update"
+      "errorUpdate": "Failed to update",
+      "errorSubmitPartial": "{failed} of {total} preferences failed to submit. Your input is kept. Submit again to send only the remaining ones."
     },
     "view": {
       "monthly": "Monthly View",
@@ -554,6 +555,12 @@
       "slotId": "Slot ID",
       "userId": "User ID",
       "score": "Score"
+    },
+    "requestWizard": {
+      "unsavedNotice": "You have unsent changes. Your preferences are not saved until you submit.",
+      "unsavedBadge": "Unsent",
+      "loadFailed": "Failed to load. Check your connection and try again.",
+      "noSlots": "This schedule has no slots to submit preferences for"
     }
   },
   "my_shift_guide": {
