@@ -18,8 +18,9 @@ import java.util.Set;
  *
  * <ul>
  *   <li>前進: DRAFT → COLLECTING → ADJUSTING → PUBLISHED → ARCHIVED（1段ずつ。飛び越しは不可）</li>
- *   <li>後戻り: PUBLISHED → ADJUSTING（公開取消）の1段だけを許す（2026-12-04 マスター判断）。
- *       PUBLISHED → COLLECTING のような大きな後戻りも、ADJUSTING → COLLECTING 等その他の後戻りも不可</li>
+ *   <li>後戻り: PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけを許す
+ *       （2026-12-04 マスター判断）。差し戻しは組みかけの割当・提出済みの希望・提出期限を変えない。
+ *       PUBLISHED → COLLECTING のような大きな後戻りも、COLLECTING → DRAFT 等その他の後戻りも不可</li>
  *   <li>ARCHIVED は終端（どこへも移れない）。同じ状態への再遷移も不可</li>
  * </ul>
  */
@@ -47,7 +48,7 @@ public enum ShiftScheduleStatus {
         Map<ShiftScheduleStatus, Set<ShiftScheduleStatus>> map = new EnumMap<>(ShiftScheduleStatus.class);
         map.put(DRAFT, EnumSet.of(COLLECTING));
         map.put(COLLECTING, EnumSet.of(ADJUSTING));
-        map.put(ADJUSTING, EnumSet.of(PUBLISHED));
+        map.put(ADJUSTING, EnumSet.of(PUBLISHED, COLLECTING));
         map.put(PUBLISHED, EnumSet.of(ADJUSTING, ARCHIVED));
         map.put(ARCHIVED, EnumSet.noneOf(ShiftScheduleStatus.class));
         ALLOWED_TRANSITIONS = map;
