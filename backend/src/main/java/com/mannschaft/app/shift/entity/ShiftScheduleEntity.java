@@ -7,6 +7,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
@@ -87,6 +89,15 @@ public class ShiftScheduleEntity extends BaseEntity {
 
     private Long createdBy;
 
+    /**
+     * 最後に公開した日時。
+     *
+     * <p>不変条件（CMP-260903-0659）: {@code status = PUBLISHED} ならば非 NULL（片方向）。
+     * DB の CHECK 制約 {@code chk_shift_schedules_published_at} と {@link #assertPublicationConsistency()} の
+     * 二重で守る。設定してよい経路は {@link #publish(Long)} だけである。
+     * 公開後に PUBLISHED 以外（ARCHIVED 等）へ移っても値は消さない — ARCHIVED の可視性判定が
+     * 「公開を経たか」の手がかりとして参照するため（{@link #NOT_HIDDEN_JPQL} / {@link #FULLY_VISIBLE_SQL}）。</p>
+     */
     private LocalDateTime publishedAt;
 
     private Long publishedBy;
@@ -190,6 +201,9 @@ public class ShiftScheduleEntity extends BaseEntity {
     /**
      * シフトを公開する。
      *
+     * <p>PUBLISHED への遷移の唯一の経路（CMP-260903-0659）。status・公開日時・公開者を同時に設定し、
+     * {@code status = PUBLISHED ⇒ publishedAt != null} を満たす。</p>
+     *
      * @param userId 公開操作者のユーザーID
      */
     public void publish(Long userId) {
@@ -208,6 +222,24 @@ public class ShiftScheduleEntity extends BaseEntity {
      */
     public void archive() {
         this.status = ShiftScheduleStatus.ARCHIVED;
+    }
+
+    /**
+     * 永続化の直前に公開日時の整合を検査する（CMP-260903-0659）。
+     *
+     * <p>{@link #publish(Long)} を経ずに PUBLISHED にされた行（builder での直接指定等）を、
+     * DB の CHECK 制約違反（汎用の SQL 例外）になる前に、原因の分かる例外で止める。
+     * 値を補って通すことはしない（不整合を隠さない）。</p>
+     *
+     * @throws IllegalStateException status が PUBLISHED なのに publishedAt が NULL のとき
+     */
+    @PrePersist
+    @PreUpdate
+    void assertPublicationConsistency() {
+        if (status == ShiftScheduleStatus.PUBLISHED && publishedAt == null) {
+            throw new IllegalStateException(
+                    "PUBLISHED のシフトスケジュールは publishedAt が必須です（publish() を経由すること）: id=" + getId());
+        }
     }
 
     /**
