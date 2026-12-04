@@ -44,7 +44,6 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * グローバル例外ハンドラー。
@@ -874,6 +873,7 @@ public class GlobalExceptionHandler {
             Map.entry("TODO_033", HttpStatus.CONFLICT),                      // TODO_ALREADY_LINKED（連携重複 → 409）
             Map.entry("TODO_052", HttpStatus.CONFLICT),                      // SHARED_MEMO_LIMIT_EXCEEDED（件数上限 → 409）
             Map.entry("TODO_053", HttpStatus.CONFLICT),                      // SHARED_MEMO_EDIT_EXPIRED（編集可能期間経過という状態競合 → 409）
+            Map.entry("TODO_090", HttpStatus.CONFLICT),                      // SHIFT_TODO_CANCELLED（取り消し済みシフトToDoの状態変更・復元という状態競合 → 409）
             // TODO_004/011/013/018/021/030/031/040/074/075/080/081 は入力値・組み合わせのバリデーション
             // 違反であり Severity.WARN 既定の 400 が妥当と判定、変更なし（ロットA調査で確認済み）。
             // F14.2 メンバー情報収集
@@ -1231,6 +1231,7 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_023", HttpStatus.PAYMENT_REQUIRED), // 保存済みカードが off-session 初回課金に使えない（R2-1・02_api §4.1 SUBSCRIPTION_OFF_SESSION_AUTHENTICATION_REQUIRED）
             Map.entry("MEMBERSHIP_BILLING_024", HttpStatus.CONFLICT),        // Idempotency-Key の別要求への再利用
             Map.entry("MEMBERSHIP_BILLING_025", HttpStatus.NOT_FOUND),       // checkout 状態なし/参照権限なし（IDOR 秘匿）
+            Map.entry("MEMBERSHIP_BILLING_026", HttpStatus.CONFLICT),        // 期末解約の予約中のため加入し直し・再開できない（CMP-261203-1520 SUBSCRIPTION_ENDING_AT_PERIOD_END）
             // セキュリティインシデント（GDPR Article 33）
             Map.entry("SEC_INCIDENT_001", HttpStatus.NOT_FOUND),             // SECURITY_INCIDENT_NOT_FOUND（IDOR 対策で 404）
             // F08.10 試合記録・分析（03 §C.4/C.6: 不在/越境/親子不一致は 404、権限不足は 403、検証系は 400）
@@ -1793,6 +1794,7 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_005", HttpStatus.CONFLICT),                   // DUPLICATE_SLUG（同一スコープの slug 重複）
             Map.entry("CMS_006", HttpStatus.CONFLICT),
             Map.entry("CMS_008", HttpStatus.CONFLICT),
+            Map.entry("CMS_009", HttpStatus.CONFLICT),                   // VERSION_CONFLICT（記事の楽観ロック。PUT・自動保存）
             Map.entry("CMS_010", HttpStatus.CONFLICT),
             Map.entry("CMS_012", HttpStatus.FORBIDDEN),
             Map.entry("CMS_013", HttpStatus.CONFLICT),
@@ -2778,6 +2780,19 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * CMP-261125-2115: 同じシフト表内で時間が重なる割当（SHIFT_042・409）。重なる相手の枠を
+     * {@code error.details.conflicts} で返す。4xx のため error_reports への記録はしない。
+     */
+    @ExceptionHandler(com.mannschaft.app.shift.ShiftAssignmentOverlapException.class)
+    public ResponseEntity<com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse> handleShiftAssignmentOverlap(
+            com.mannschaft.app.shift.ShiftAssignmentOverlapException ex) {
+        log.warn("ShiftAssignmentOverlapException: conflictCount={}", ex.getConflicts().size());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()), ex.getConflicts()));
+    }
+
+    /**
      * CMP-260910-1607 ③: 確認済みの予算警告への再確認（SHIFT_BUDGET_033・409）。既存の確認者・確認時刻を details で返す。
      * 4xx のため error_reports への記録はしない。
      */
@@ -2944,10 +2959,10 @@ public class GlobalExceptionHandler {
         ResponseStatusException rse = findResponseStatusExceptionCause(ex);
         boolean notFound = rse != null && rse.getStatusCode().value() == HttpStatus.NOT_FOUND.value();
 
-        // (2) team/organization のスコープ識別子パス変数に非数値 slug が渡り、解決に失敗したケース。
+        // (2) team/organization の slug 解決を許す @PathVariable に非数値 slug が渡り、解決に失敗したケース。
         //     {@link ScopeSlugIdConverter} は不在 slug で 404 を投げるが、Spring の型変換フォールバック
         //     （既定 Long エディタ）が例外を握り潰して NumberFormatException 化するため、原因連鎖からは
-        //     404 意図が失われる。ここでパス変数名と値から補完し、400 でなく 404 を返す。
+        //     404 意図が失われる。ここでパターン上の位置（許可リスト）と値から補完し、400 でなく 404 を返す。
         if (!notFound && isUnresolvedScopeSlug(ex)) {
             notFound = true;
         }
@@ -2964,22 +2979,22 @@ public class GlobalExceptionHandler {
                 .body(localized(CommonErrorCode.COMMON_001));
     }
 
-    /** team / organization のスラッグ解決に使うパス変数名。 */
-    private static final Set<String> SCOPE_ID_PATH_VARS = Set.of("organizationId", "orgId", "teamId");
-
     /**
-     * スコープ識別子（team/organization）のパス変数に非数値 slug が渡り、解決不能だったかを判定する。
+     * スコープ識別子（team/organization）の slug を解決できる入口に非数値が渡り、解決不能だったかを判定する。
+     * 入口の判定は {@link com.mannschaft.app.config.ScopeSlugIdConverter#isSlugResolvable} と同じ規則
+     * （パターン上の直前リテラルが teams / organizations の {@code @PathVariable}）。
+     * クエリ・ヘッダ・許可外の非数値は slug 解決の対象外（数値のみ）なので false（400 のまま）。
      * 数値であれば本来変換可能（＝別要因の 400）なので false。
      */
     private boolean isUnresolvedScopeSlug(MethodArgumentTypeMismatchException ex) {
-        if (!SCOPE_ID_PATH_VARS.contains(ex.getName())) {
-            return false;
-        }
         Class<?> required = ex.getRequiredType();
         if (required != Long.class && required != long.class) {
             return false;
         }
         if (!(ex.getValue() instanceof String s)) {
+            return false;
+        }
+        if (!com.mannschaft.app.config.ScopeSlugIdConverter.isSlugResolvable(ex.getParameter())) {
             return false;
         }
         try {

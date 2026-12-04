@@ -21,6 +21,12 @@
  * （権限不足はダッシュボードへ誘導＋トースト、`/login` へは飛ばさない）。
  * 個人スコープ（team/organization どちらでもない）はこのガードの対象外とする
  * （各ページ自身が「対象外」の案内を出す設計のため、ここで横取りしない）。
+ *
+ * 判定が済むまで admin API を呼ばせないため、戻り値の `ready` を返す（方式: 判定 ready フラグ）。
+ * `ready` は「判定が通った（または対象外）」ときだけ true。判定中・拒否・取得失敗は false。
+ * ページは本文を `v-if="ready"` で隠し、初回読み込みも `ready` が true になってから走らせる
+ * （`whenAdminGuardReady`）。route middleware 化は slug を持たない横断ルートの既存ページにも
+ * 波及するため今回は採らない。
  */
 
 const ROLE_RANK: Record<string, number> = {
@@ -87,30 +93,62 @@ export function useAdminScopeGuard(
     navigateTo('/dashboard')
   }
 
-  async function check() {
-    const type = scopeType.value
-    const id = scopeId.value
-    // 個人スコープ・未確定はこのガードの対象外（ページ自身の案内に任せる）。
-    if (!id || (type !== 'organization' && type !== 'team')) return
+  const ready = ref(false)
+  /** 最後に始めた判定の通し番号。古い判定の結果で ready を立てない。 */
+  let latestCheck = 0
 
+  async function isAllowed(type: string, id: string): Promise<boolean> {
     if (type === 'organization') {
       if (organizationStore.myOrganizations.length === 0) {
         await organizationStore.fetchMyOrganizations()
       }
       const found = organizationStore.myOrganizations.find(o => String(o.id) === id)
-      if (!meetsMinRole(found?.role, minRole)) deny()
+      return meetsMinRole(found?.role, minRole)
     }
-    else {
-      if (teamStore.myTeams.length === 0) {
-        await teamStore.fetchMyTeams()
-      }
-      const found = teamStore.myTeams.find(team => String(team.id) === id)
-      if (!meetsMinRole(found?.role, minRole)) deny()
+    if (teamStore.myTeams.length === 0) {
+      await teamStore.fetchMyTeams()
     }
+    const found = teamStore.myTeams.find(team => String(team.id) === id)
+    return meetsMinRole(found?.role, minRole)
+  }
+
+  async function check() {
+    const request = ++latestCheck
+    // 判定が済むまでは本文も読み込みも出さない（スコープ切替の追随漏れもここで閉じる）。
+    ready.value = false
+    const type = scopeType.value
+    const id = scopeId.value
+    // 個人スコープ・未確定はこのガードの対象外（ページ自身の案内に任せる）。
+    if (!id || (type !== 'organization' && type !== 'team')) {
+      ready.value = true
+      return
+    }
+    let allowed = false
+    try {
+      allowed = await isAllowed(type, id)
+    }
+    catch {
+      // 所属一覧の取得失敗は権限ありに倒さない（fail closed）。
+      allowed = false
+    }
+    if (request !== latestCheck) return
+    if (allowed) ready.value = true
+    else deny()
   }
 
   onMounted(() => {
     void check()
   })
   watch([scopeType, scopeId], () => { void check() })
+  return { ready }
+}
+
+/**
+ * 入口ガードの判定が通ってから読み込みを走らせる。`ready` が true になったとき（初回・スコープ切替後の
+ * 再判定を含む）に `load` を呼ぶ。権限なしでは一度も呼ばれない。
+ */
+export function whenAdminGuardReady(ready: Ref<boolean>, load: () => unknown) {
+  watch(ready, (value) => {
+    if (value) void load()
+  }, { immediate: true })
 }

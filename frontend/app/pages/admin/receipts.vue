@@ -28,6 +28,8 @@ const { handleApiError } = useErrorHandler()
 const { formatDate } = useDatetime()
 
 const scopeStore = useScopeStore()
+// 領収書 API はクエリ scopeId に数値 ID のみ受ける（slug は 400）。ストアの識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const scopeId = computed(() => scopeStore.current.id ?? '')
 const scopeType = computed(
   (): ReceiptScopeType => (scopeStore.current.type === 'organization' ? 'ORGANIZATION' : 'TEAM'),
@@ -76,7 +78,7 @@ async function load() {
   loading.value = true
   try {
     // BE は 0 起点の `page` と `size` を受ける（1 起点の page / per_page ではない）。
-    const res = await getReceipts(scopeType.value, scopeId.value, {
+    const res = await getReceipts(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), {
       page: page.value,
       size: rows.value,
     })
@@ -114,7 +116,7 @@ function onPage(event: { page: number; rows: number }) {
 
 async function handleApprove(id: number) {
   try {
-    await approveReceipt(scopeType.value, scopeId.value, id)
+    await approveReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     success(t('receipt.list.toast.approved'))
     load()
   } catch (err) {
@@ -140,7 +142,7 @@ async function submitVoid() {
   }
   voidSubmitting.value = true
   try {
-    await voidReceipt(scopeType.value, scopeId.value, id, { reason })
+    await voidReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id, { reason })
     success(t('receipt.list.toast.voided'))
     showVoidDialog.value = false
     load()
@@ -158,7 +160,7 @@ async function handleReissue(id: number) {
   const requestScopeKey = currentScopeKey()
   reissueLoadingId.value = id
   try {
-    const response = await reissueReceipt(scopeType.value, scopeId.value, id)
+    const response = await reissueReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     if (requestSerial !== reissueRequestSerial || requestScopeKey !== currentScopeKey()) return
     if (!isValidReissuePreview(response?.data, id)) {
       throw new Error('再発行プレビューの応答が不正です')
@@ -176,7 +178,7 @@ async function handleReissue(id: number) {
 
 async function handleDownloadPdf(id: number) {
   try {
-    const pdf = await downloadPdf(scopeType.value, scopeId.value, id)
+    const pdf = await downloadPdf(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     if (!(pdf instanceof Blob) || pdf.size === 0 || pdf.type.toLowerCase() !== 'application/pdf') {
       throw new Error('領収書PDFとして扱えない応答です')
     }
@@ -212,7 +214,7 @@ function isValidReissuePreview(
 
 async function handleSendEmail(id: number) {
   try {
-    await sendReceiptEmail(scopeType.value, scopeId.value, id)
+    await sendReceiptEmail(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     success(t('receipt.list.toast.emailSent'))
   } catch (err) {
     console.error('[receipts] メール送信に失敗しました', err)
@@ -230,7 +232,7 @@ async function submitIssue() {
   if (!issueForm.value.recipientName || !amount || !scopeReady.value) return
   issueSubmitting.value = true
   try {
-    await issueReceipt(scopeType.value, scopeId.value, {
+    await issueReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), {
       recipientName: issueForm.value.recipientName,
       amount,
       description: issueForm.value.description,

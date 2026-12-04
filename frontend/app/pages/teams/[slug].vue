@@ -24,6 +24,7 @@ import type { ScopeTab } from '~/types/scopeShell'
 import type { TeamResponse } from '~/types/team'
 import TeamSidebar from '~/components/TeamSidebar.vue'
 import { provideTeamShellContext } from '~/composables/useTeamShellContext'
+import { TEAM_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import {
   canManageOrgAffiliation as resolveCanManageOrgAffiliation,
   canManagePermissionGroups as resolveCanManagePermissionGroups,
@@ -132,8 +133,7 @@ const {
 // MEMBER 参加申請（柱③-A・CMP-260901-1538）
 // =============================================================================
 /**
- * PUBLIC & ACTIVE チームへの MEMBER 参加申請。取り下げ API は BE 未実装（PR #3139）のため
- * 対処療法で偽装せず、PENDING 表示のみ提供する（対処療法禁止の原則）。
+ * PUBLIC & ACTIVE チームへの MEMBER 参加申請。申請者本人は PENDING 中に取り消せる（CMP-260909-1033）。
  *
  * 自分の申請状態の取得・送信は `useJoinRequestSelfStatus` に一本化している
  * （Codex 検分 CMP-260901-1538 第1巡 P1-1: 取得失敗を NONE に潰す fail-open を是正）。
@@ -141,8 +141,10 @@ const {
 const {
   joinRequestStatus,
   joinRequestLoading,
+  withdrawLoading: joinRequestWithdrawLoading,
   fetchJoinRequestStatus: fetchJoinRequestStatusRaw,
   applyJoinRequest: applyJoinRequestRaw,
+  withdrawPendingJoinRequest,
 } = useJoinRequestSelfStatus('team')
 
 async function fetchJoinRequestStatus() {
@@ -155,6 +157,11 @@ async function fetchJoinRequestStatus() {
 async function applyJoinRequest() {
   if (!team.value?.numericId) return
   await applyJoinRequestRaw(team.value.numericId)
+}
+
+async function withdrawJoinRequest() {
+  if (!team.value?.numericId) return
+  await withdrawPendingJoinRequest(team.value.numericId)
 }
 
 // =============================================================================
@@ -541,17 +548,22 @@ const canManagePermissionGroups = computed(() => resolveCanManagePermissionGroup
   isScopeAdmin: isScopeAdmin.value,
 }))
 
-/** 管理系タブ key（レンズ OFF・非管理者では滞在させない）。 */
-const ADMIN_ONLY_SEGMENTS = new Set(['invites', 'supporters', 'join-requests', 'modules'])
-
 /**
- * 管理者レンズ OFF、または管理権限を失った状態で管理ルートに滞在している場合は
+ * 管理者レンズ OFF、または管理権限が無い状態で管理ルート（招待/サポーター/参加申請/機能設定）に居る場合は
  * ダッシュボード（/teams/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
+ * フルロードの URL 直打ちでも効くよう、シェルと権限の読み込み完了（ready）になった時点で一度判定し、
+ * 以後はレンズ・権限・タブの変化で再判定する（CMP-260910-1056）。ready 前は判定しない
+ * （roleName 未確定で isAdminOrDeputy=false に見えるため、正当な管理者を追い返さない）。
  */
-watch([adminLens, isAdminOrDeputy, () => route.path], () => {
-  if (ADMIN_ONLY_SEGMENTS.has(activeTab.value) && (!adminLens.value || !isAdminOrDeputy.value)) {
-    navigateTo(`/teams/${teamSlug.value}`)
-  }
+useAdminSegmentGuard({
+  tab: () => activeTab.value,
+  ready: () => teamLoaded.value && roleResolved.value && !roleLoading.value,
+  adminLens: () => adminLens.value,
+  isAdmin: () => isAdmin.value,
+  isAdminOrDeputy: () => isAdminOrDeputy.value,
+  policy: TEAM_ADMIN_SEGMENT_POLICY,
+  // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
+  leave: () => void navigateTo(`/teams/${teamSlug.value}`, { replace: true }),
 })
 
 /**
@@ -758,6 +770,7 @@ provideTeamShellContext({
             :follow-permission-sync-error="followPermissionSyncError"
             :join-request-status="joinRequestStatus"
             :join-request-loading="joinRequestLoading"
+            :join-request-withdraw-loading="joinRequestWithdrawLoading"
             :template-label="templateLabel"
             @back="navigateTo('/dashboard')"
             @apply-supporter="applySupporter"
@@ -766,6 +779,7 @@ provideTeamShellContext({
             @retry-follow-permission-sync="retryFollowPermissionSync"
             @apply-join-request="applyJoinRequest"
             @retry-join-request-status="fetchJoinRequestStatus"
+            @withdraw-join-request="withdrawJoinRequest"
             @show-cancel-confirm="showCancelSupporterConfirm = true"
             @show-leave-confirm="showLeaveConfirm = true"
             @icon-updated="teamMutators.updateTeamIcon"

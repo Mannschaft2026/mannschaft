@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1056",
+  "scope": "app",
+  "implementation": {
+    "pr": 5187,
+    "sha": "53fe35a0e3bf5e46223832f60e2db444877f2970"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "レンズOFF・権限喪失の状態で管理セグメントへ goto・F5（フルロード）しても、ダッシュボードへ差し戻され管理APIが発火しない",
+      "tests": [
+        {
+          "name": "useAdminSegmentGuard.spec",
+          "evidence": "frontend/tests/unit/composables/useAdminSegmentGuard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "組織・チームの両方で実機E2E（page.goto フルロード）が固定されている",
+      "tests": [
+        {
+          "name": "cmp-260910-1056-admin-segment-fullload.real.spec",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1056-admin-segment-fullload.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47050657365,
+      "note": "Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 47050657321,
+      "note": "Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 47050657552,
+      "note": "Frontend — E2E (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5187"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5187",
+      "note": "実機: 組織5・チーム4の管理セグメントで、権限なし/他テナントは goto・F5 ともダッシュボードへ戻され管理APIは発火せず、ADMIN は滞在、レンズOFF・降格後F5で戻される。PR の実機 spec のうち GA-2 の2件は新規組織の初期設定モーダルで失敗（テスト側の欠陥。別行へ分離）。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5187",
+      "note": "アリシゼーションは住民サブエージェントを起動できず、検証担当が人格を設定して実施した（手順逸脱）。"
+    }
+  },
+  "regressions": []
+}

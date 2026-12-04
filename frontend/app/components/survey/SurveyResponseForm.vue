@@ -32,6 +32,16 @@ type AnswerValue = number | number[] | string | Date | null
 const answers = ref<Record<number, AnswerValue>>({})
 const submitting = ref(false)
 const validationError = ref<string | null>(null)
+const dateValidations = new Map<number, ReturnType<typeof useDatePickerManualValidation>>()
+function dateValidation(id: number) {
+  let validation = dateValidations.get(id)
+  if (!validation) {
+    validation = useDatePickerManualValidation('yy/mm/dd')
+    dateValidations.set(id, validation)
+  }
+  return validation
+}
+watch(() => props.survey.id, () => dateValidations.clear())
 
 /** 設問は sortOrder 昇順で並べる */
 const sortedQuestions = computed<SurveyQuestion[]>(() =>
@@ -89,6 +99,9 @@ async function prefillFromMyResponse() {
 
 /** 必須バリデーション */
 function validate(): string | null {
+  if (sortedQuestions.value.some(q => q.questionType === 'DATE' && dateValidation(q.id).invalid.value)) {
+    return t('common.dateInputInvalid')
+  }
   for (const q of sortedQuestions.value) {
     if (!q.isRequired) continue
     const v = answers.value[q.id]
@@ -287,7 +300,10 @@ onMounted(() => {
           show-icon
           class="w-full sm:w-64"
           :data-testid="`response-date-${q.id}`"
+          :invalid="dateValidation(q.id).invalid.value"
+          v-on="dateValidation(q.id).listeners"
         />
+        <small v-if="dateValidation(q.id).invalid.value" class="text-sm text-red-600" role="alert">{{ t('common.dateInputInvalid') }}</small>
       </div>
     </div>
 

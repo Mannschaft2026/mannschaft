@@ -355,6 +355,34 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
                     .with(user(authorId.toString()))).andReturn().getResponse().getStatus()).isEqualTo(200);
         }
 
+        @Test
+        @DisplayName("個人のPUBLISHED×PRIVATE記事は作者だけが読め、既存PUBLIC記事の非作者閲覧は維持される")
+        void 個人の公開済PRIVATEは作者のみ閲覧でき既存PUBLICは維持される() throws Exception {
+            String privateSlug = "personal-private-" + key;
+            String existingPublicSlug = "personal-existing-public-" + key;
+            em.persist(BlogPostEntity.builder()
+                    .userId(authorId).authorId(authorId)
+                    .title("個人PRIVATE " + privateSlug).slug(privateSlug).body("PRIVATE本文")
+                    .postType(PostType.BLOG).visibility(Visibility.PRIVATE).status(PostStatus.PUBLISHED)
+                    .readingTimeMinutes((short) 1)
+                    .build());
+            em.persist(BlogPostEntity.builder()
+                    .userId(authorId).authorId(authorId)
+                    .title("既存PUBLIC " + existingPublicSlug).slug(existingPublicSlug).body("PUBLIC本文")
+                    .postType(PostType.BLOG).visibility(Visibility.PUBLIC).status(PostStatus.PUBLISHED)
+                    .readingTimeMinutes((short) 1)
+                    .build());
+            em.flush();
+
+            assertThat(mockMvc.perform(get("/api/v1/users/{userId}/blog/posts/{slug}", authorId, privateSlug)
+                    .with(user(authorId.toString()))).andReturn().getResponse().getStatus()).isEqualTo(200);
+            Outcome privateForOther = outcome(mockMvc.perform(get("/api/v1/users/{userId}/blog/posts/{slug}", authorId, privateSlug)
+                    .with(user(outsiderId.toString()))).andReturn());
+            assertThat(privateForOther).isEqualTo(new Outcome(404, "CMS_001"));
+            assertThat(mockMvc.perform(get("/api/v1/users/{userId}/blog/posts/{slug}", authorId, existingPublicSlug)
+                    .with(user(outsiderId.toString()))).andReturn().getResponse().getStatus()).isEqualTo(200);
+        }
+
         private void assertSameAsMissing(Outcome missing, Outcome actual, String description) throws Exception {
             assertThat(missing).as(description + " (missing)").isEqualTo(new Outcome(404, "CMS_001"));
             String missingMessage = objectMapper.readTree(missing.body()).path("error").path("message").asText();
@@ -951,7 +979,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
             for (Long actor : List.of(memberId, outsiderId)) {
                 mockMvc.perform(put(LIST + "/{id}", target.getId()).with(user(actor.toString()))
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(Map.of("title", "改竄", "body", "改竄本文"))))
+                                .content(objectMapper.writeValueAsString(Map.of("title", "改竄", "body", "改竄本文", "version", 1))))
                         .andExpect(status().isForbidden())
                         .andExpect(jsonPath("$.error.code").value("COMMON_002"));
                 mockMvc.perform(delete(LIST + "/{id}", target.getId()).with(user(actor.toString())))
@@ -972,7 +1000,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
 
             mockMvc.perform(put(LIST + "/{id}", target.getId()).with(user(authorId.toString()))
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(Map.of("title", "作者の改題", "body", "作者の本文"))))
+                            .content(objectMapper.writeValueAsString(Map.of("title", "作者の改題", "body", "作者の本文", "version", target.getVersion()))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.content.title").value("作者の改題"));
             mockMvc.perform(delete(LIST + "/{id}", target.getId()).with(user(authorId.toString())))

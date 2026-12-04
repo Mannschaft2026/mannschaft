@@ -103,7 +103,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
         UUID sibling = insertSubscription(otherBeneficiaryId, MembershipSubscriptionStatus.ACTIVE);
         transactions.executeWithoutResult(tx -> {
             MembershipSubscriptionEntity subscription = subscriptions.findById(active).orElseThrow();
-            subscription.scheduleCancelAtPeriodEnd();
+            subscription.scheduleCancelAtPeriodEnd(com.mannschaft.app.payment.MembershipSubscriptionCancelReason.USER);
             subscriptions.saveAndFlush(subscription);
         });
 
