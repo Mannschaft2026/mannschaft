@@ -85,7 +85,7 @@ describe('シフト新規作成のAPI契約', () => {
       await field.trigger('blur')
       await vm.handleCreate()
       expect(createSchedule).toHaveBeenCalledExactlyOnceWith(
-        '12', expect.objectContaining({ requestDeadline: '2027-09-15T17:30' }),
+        12, expect.objectContaining({ requestDeadline: '2027-09-15T17:30' }),
       )
     } finally {
       wrapper.unmount()
@@ -104,7 +104,7 @@ describe('シフト新規作成のAPI契約', () => {
     expect(vm.createForm.requestDeadline).toEqual(chosenDate)
     await vm.handleCreate()
     expect(createSchedule).toHaveBeenCalledWith(
-      '12',
+      12,
       expect.objectContaining({ requestDeadline: '2026-10-04T23:30' }),
     )
     expect(vm.createForm.requestDeadline).toBeNull()
@@ -129,7 +129,7 @@ describe('シフト新規作成のAPI契約', () => {
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
       await vm.handleCreate()
       expect(createSchedule).toHaveBeenCalledExactlyOnceWith(
-        '12', expect.objectContaining({ requestDeadline: '2026-12-31T23:59' }),
+        12, expect.objectContaining({ requestDeadline: '2026-12-31T23:59' }),
       )
     } finally {
       wrapper.unmount()
@@ -201,7 +201,7 @@ describe('シフト新規作成のAPI契約', () => {
       await field.trigger('blur')
       await vm.handleCreate()
       expect(createSchedule).toHaveBeenCalledExactlyOnceWith(
-        '12', expect.objectContaining({ requestDeadline: '2027-09-15T00:00' }),
+        12, expect.objectContaining({ requestDeadline: '2027-09-15T00:00' }),
       )
     } finally {
       wrapper.unmount()

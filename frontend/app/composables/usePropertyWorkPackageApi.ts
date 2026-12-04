@@ -30,9 +30,15 @@ export interface PropertyWorkPackageListMeta {
   totalPages: number
 }
 
-export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
+export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: number | string) {
   const api = useApi()
-  const base = `/api/v1/${scope}/${scopeId}/property-history`
+  const { resolveScopeNumericId } = useScopeNumericId()
+
+  // BE は /{scope}/{scopeId}（種類が変数のパス）で数値 ID のみ受ける（CMP-261126-1100）。slug は数値へ解決して組み立てる
+  async function resolveBase(): Promise<string> {
+    const numericScopeId = await resolveScopeNumericId(scope, scopeId)
+    return `/api/v1/${scope}/${numericScopeId}/property-history`
+  }
 
   function buildFilterQuery(
     filter: WorkPackageListFilter | undefined,
@@ -59,6 +65,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
   }
 
   async function list(filter: WorkPackageListFilter = {}) {
+    const base = await resolveBase()
     const qs = buildFilterQuery(filter)
     const url = qs ? `${base}?${qs}` : base
     const res = await api<{
@@ -72,6 +79,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
     from?: string | null,
     to?: string | null,
   ): Promise<PropertyWorkPackageSummaryResponse[]> {
+    const base = await resolveBase()
     const query = new URLSearchParams()
     if (from) query.set('from', from)
     if (to) query.set('to', to)
@@ -85,6 +93,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
     from: string,
     to: string,
   ): Promise<PropertyWorkPackageSummaryResponse[]> {
+    const base = await resolveBase()
     const query = new URLSearchParams({ from, to })
     const res = await api<{ data: PropertyWorkPackageSummaryResponse[] }>(
       `${base}/gantt?${query.toString()}`,
@@ -93,11 +102,13 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
   }
 
   async function get(id: number): Promise<PropertyWorkPackageResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: PropertyWorkPackageResponse }>(`${base}/${id}`)
     return res.data
   }
 
   async function create(req: PropertyWorkPackageRequest): Promise<PropertyWorkPackageResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: PropertyWorkPackageResponse }>(base, {
       method: 'POST',
       body: req,
@@ -109,6 +120,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
     id: number,
     req: PropertyWorkPackageRequest,
   ): Promise<PropertyWorkPackageResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: PropertyWorkPackageResponse }>(`${base}/${id}`, {
       method: 'PUT',
       body: req,
@@ -120,6 +132,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
     id: number,
     req: ChangeWorkPackageStatusRequest,
   ): Promise<PropertyWorkPackageResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: PropertyWorkPackageResponse }>(`${base}/${id}/status`, {
       method: 'PATCH',
       body: req,
@@ -128,6 +141,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
   }
 
   async function remove(id: number): Promise<void> {
+    const base = await resolveBase()
     await api(`${base}/${id}`, { method: 'DELETE' })
   }
 
@@ -135,6 +149,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
     id: number,
     req: PropertyWorkDocumentRequest,
   ): Promise<PropertyWorkDocumentResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: PropertyWorkDocumentResponse }>(
       `${base}/${id}/documents`,
       { method: 'POST', body: req },
@@ -143,6 +158,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
   }
 
   async function detachDocument(packageId: number, documentId: number): Promise<void> {
+    const base = await resolveBase()
     await api(`${base}/${packageId}/documents/${documentId}`, { method: 'DELETE' })
   }
 
@@ -156,6 +172,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
     id: number,
     format: WorkPackageExportFormat,
   ): Promise<Blob> {
+    const base = await resolveBase()
     const config = useRuntimeConfig()
     const { accessToken } = useAuthStore()
     const url = `${config.public.apiBase}${base}/${id}/export?format=${format}`
@@ -173,6 +190,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
     format: WorkPackageExportFormat,
     filter: WorkPackageListFilter = {},
   ): Promise<Blob> {
+    const base = await resolveBase()
     const config = useRuntimeConfig()
     const { accessToken } = useAuthStore()
     const qs = buildFilterQuery(filter, { format })
@@ -187,6 +205,7 @@ export function usePropertyWorkPackageApi(scope: ScopeName, scopeId: string) {
   async function categorySuggestions(
     sinceMonths?: number,
   ): Promise<CategorySuggestionResponse[]> {
+    const base = await resolveBase()
     const query = new URLSearchParams()
     if (sinceMonths !== undefined) query.set('since', String(sinceMonths))
     const qs = query.toString()

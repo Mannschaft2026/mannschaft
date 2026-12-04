@@ -137,7 +137,9 @@ class InboxAggregationReadCostTest {
         assertThat(summary.byState()).containsOnlyKeys("READ", "SNOOZED", "UNREAD")
                 .containsEntry("READ", 1L).containsEntry("SNOOZED", 1L).containsEntry("UNREAD", 1L);
         assertThat(summary.byPriority()).containsEntry("URGENT", 1L).containsEntry("NORMAL", 2L);
-        assertThat(summary.bySourceType()).containsEntry("NOTIFICATION", 1L).containsEntry("ANNOUNCEMENT", 2L);
+        // 種類別は種類フィルタと同じく、畳んだカードの中の種類で数える（CMP-261002-1602）。
+        // 畳んだカード（代表 NOTIFICATION＋構成 ANNOUNCEMENT）は両方に 1 件ずつ数える。
+        assertThat(summary.bySourceType()).containsEntry("NOTIFICATION", 1L).containsEntry("ANNOUNCEMENT", 3L);
     }
 
     @Test

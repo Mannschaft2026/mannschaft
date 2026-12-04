@@ -134,7 +134,7 @@ watch(visible, async (open) => {
     ]),
   )
   try {
-    templates.value = (await getTemplates(record.scopeType, String(record.scopeId))).data
+    templates.value = (await getTemplates(record.scopeType, record.scopeId)).data
   } catch (error) {
     handleApiError(error, '活動テンプレート取得')
   }

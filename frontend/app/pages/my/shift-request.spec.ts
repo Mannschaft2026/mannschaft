@@ -63,7 +63,7 @@ describe('シフト希望提出ページ: 提出できないチームを出さ�
     await flushPromises()
     // MEMBER が1つだけなので自動選択されるが、選択前の一覧には出ていないことを確かめるため listSchedules の対象で見る
     expect(mocks.listSchedules).toHaveBeenCalledTimes(1)
-    expect(mocks.listSchedules).toHaveBeenCalledWith('1')
+    expect(mocks.listSchedules).toHaveBeenCalledWith(1)
     expect(wrapper.text()).not.toContain('サポーターのチーム')
     expect(wrapper.text()).not.toContain('ゲストのチーム')
   })

@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.repository;
 
+import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -65,8 +67,9 @@ public interface ConfirmableNotificationRecipientRepository
      * ユーザーの未確認かつ除外されていない受信者一覧を、親 {@code confirmableNotification} を
      * JOIN FETCH しつつ<b>境界付きウィンドウ</b>で取得する（F04.11 統合インボックス Phase3 ③ 用）。
      *
-     * <p>{@link #findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(Long)} と同じ絞り込み・
-     * 同じ N+1 防止（親を同一クエリで取得）だが、{@link Pageable} で取得件数に上限を設けて無制限 fetch を
+     * <p>{@link #findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(Long)} と同じ絞り込みに加え、
+     * <b>親が ACTIVE のものだけ</b>に絞る（CMP-261002-1602 AC1-10: 取り消し・期限切れ・完了の確認通知は、もう確認
+     * できないため「確認必須」として出さない）。同じ N+1 防止（親を同一クエリで取得）だが、{@link Pageable} で取得件数に上限を設けて無制限 fetch を
      * 避ける（設計書 03_business_logic.md §4）。親 created_at 降順で「直近の保留中」を優先して上位を返すため、
      * 集約側の新着優先順序と整合する。{@code JOIN FETCH} 対象は to-one（コレクションでない）ため
      * ページングはメモリではなく SQL の {@code LIMIT} で効く。</p>
@@ -78,6 +81,7 @@ public interface ConfirmableNotificationRecipientRepository
     @Query("SELECT r FROM ConfirmableNotificationRecipientEntity r " +
            "JOIN FETCH r.confirmableNotification n " +
            "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' " +
            "ORDER BY n.createdAt DESC, r.id DESC")
     List<ConfirmableNotificationRecipientEntity> findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(
             @Param("userId") Long userId, Pageable pageable);
@@ -351,4 +355,120 @@ public interface ConfirmableNotificationRecipientRepository
             nativeQuery = true)
     Page<Object[]> findUnconfirmedRecipientRowsPage(
             @Param("notificationId") Long notificationId, Pageable pageable);
+
+    // -------------------------------------------------------------------------
+    // CMP-261002-1602: 「要対応」（F22.1）の材料。本人宛て・親 ACTIVE・未確認・未除外の確認通知。
+    //
+    // ファサード（dashboard）は CompletableFuture の別スレッドから呼ぶため、エンティティを返さず
+    // スカラー投影と COUNT で返す（並行実行の中で LAZY 関連を読まない）。
+    // -------------------------------------------------------------------------
+
+    /**
+     * 指定スコープ群のうち、本人に親 ACTIVE・未確認・未除外の確認通知があるスコープ ID を返す
+     * （個人横断「要対応」の候補投影。所属集合内の候補であり、認可を代替しない）。
+     *
+     * @param scopeType スコープ種別
+     * @param scopeIds  候補スコープ ID（空でないこと）
+     * @param userId    本人ユーザー ID
+     * @return 該当スコープ ID（重複なし）
+     */
+    @Query("SELECT DISTINCT n.scopeId FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId IN :scopeIds")
+    List<Long> findUnconfirmedScopeIds(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeIds") Collection<Long> scopeIds,
+            @Param("userId") Long userId);
+
+    /**
+     * スコープ内で本人に宛てた親 ACTIVE・未確認・未除外の確認通知の件数（COUNT）。
+     */
+    @Query("SELECT COUNT(r) FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId")
+    long countUnconfirmedForUserInScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId);
+
+    /**
+     * スコープ内で本人に宛てた親 ACTIVE・未確認・未除外の確認通知を、締切の近い順（締切なしは最後）→ id 昇順で
+     * 投影する。行は {@code [id, title, priority, deadlineAt, createdAt]}。件数は {@link Pageable} で SQL の LIMIT に効かせる。
+     */
+    @Query("SELECT n.id, n.title, n.priority, n.deadlineAt, n.createdAt " +
+           "FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId " +
+           "ORDER BY CASE WHEN n.deadlineAt IS NULL THEN 1 ELSE 0 END, n.deadlineAt ASC, n.id ASC")
+    List<Object[]> findUnconfirmedItemsForUserInScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId,
+            Pageable pageable);
+
+    /**
+     * CMP-261002-1602 AC1-11: 本人が受信者（状態・除外を問わない）になっている、指定スコープの確認通知の親 ID。
+     * 脱退時に、ベルの通知の行（{@code source_id=親id}）を消す対象を決めるために使う。
+     */
+    @Query("SELECT DISTINCT n.id FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND n.scopeType = :scopeType AND n.scopeId = :scopeId")
+    List<Long> findNotificationIdsForUserInScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId);
+
+    /**
+     * CMP-261002-1602 AC1-11: 本人が未除外の受信者になっている、指定スコープの親 ACTIVE の確認通知の親 ID（昇順）。
+     * 脱退時に受信者の行を除外扱いにする対象。昇順はロック順序を決定的にするため。
+     */
+    @Query("SELECT n.id FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.excludedAt IS NULL " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId " +
+           "ORDER BY n.id ASC")
+    List<Long> findActiveNotificationIdsNotExcludedForUserInScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId);
+
+    /**
+     * CMP-261002-1602: 脱退時に、抜けたスコープを含む上位の組織スコープの確認通知のうち、見直す必要があるものの候補を返す
+     * （検分 中-1。全履歴ではなく、後始末で何かが変わり得るものだけに絞る）。
+     *
+     * <p>候補は、本人が受信者で、宛先ターゲットの行を持つ（持たないものは経路の判定が常に偽になる）組織スコープの確認通知のうち、
+     * 次の和集合。</p>
+     * <ul>
+     *   <li>親が ACTIVE で、本人の受信者行が未除外のもの（受信者行を除外する対象になり得る）。</li>
+     *   <li>本人宛ての、受信者向けのベルの通知の行（{@code notifications}・{@code source_type}・種別で絞る）が残っているもの
+     *       （状態を問わず、行を消す対象になり得る）。</li>
+     * </ul>
+     * <p>投影は {@code [親ID, 除外対象か(1/0)]}、親 ID の昇順。除外対象かは「親 ACTIVE かつ未除外」。</p>
+     *
+     * @param scopeIds          上位の組織ID（空にしない）
+     * @param userId            脱退した本人
+     * @param bellSourceType    ベルの通知の行の {@code source_type}
+     * @param bellNotificationTypes 受信者向けのベルの通知の種別
+     * @return {@code [親ID, 除外対象か]} の一覧（親 ID 昇順）
+     */
+    @Query(value = "SELECT n.id, CASE WHEN n.status = 'ACTIVE' AND r.excluded_at IS NULL THEN 1 ELSE 0 END "
+            + "FROM confirmable_notification_recipients r "
+            + "JOIN confirmable_notifications n ON n.id = r.confirmable_notification_id "
+            + "WHERE r.user_id = :userId AND n.scope_type = 'ORGANIZATION' AND n.scope_id IN (:scopeIds) "
+            + "  AND EXISTS (SELECT 1 FROM confirmable_notification_targets t "
+            + "      WHERE t.confirmable_notification_id = n.id) "
+            + "  AND ( (n.status = 'ACTIVE' AND r.excluded_at IS NULL) "
+            + "    OR EXISTS (SELECT 1 FROM notifications an WHERE an.source_type = :bellSourceType "
+            + "      AND an.source_id = n.id AND an.user_id = :userId "
+            + "      AND an.notification_type IN (:bellNotificationTypes)) ) "
+            + "ORDER BY n.id ASC",
+            nativeQuery = true)
+    List<Object[]> findUpperOrganizationLeaveCandidates(
+            @Param("scopeIds") Collection<Long> scopeIds,
+            @Param("userId") Long userId,
+            @Param("bellSourceType") String bellSourceType,
+            @Param("bellNotificationTypes") Collection<String> bellNotificationTypes);
 }

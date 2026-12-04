@@ -5,9 +5,11 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationStatus;
+import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationClosedEvent;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -39,11 +41,18 @@ public class ConfirmableNotificationExpiryBatchService {
      * （{@code NotificationFanoutJobService.enqueueTxTemplate} と同じ手法）。
      */
     private final TransactionTemplate expireOneTxTemplate;
+    /**
+     * CMP-261002-1602 マスター裁定: EXPIRED にしたトランザクションの中で {@link ConfirmableNotificationClosedEvent} を
+     * 発行し、全受信者のベルの通知の行を既読にする（{@code ConfirmableNotificationClosedReadListener} が同期で受ける）。
+     */
+    private final ApplicationEventPublisher eventPublisher;
 
     public ConfirmableNotificationExpiryBatchService(
             ConfirmableNotificationRepository notificationRepository,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            ApplicationEventPublisher eventPublisher) {
         this.notificationRepository = notificationRepository;
+        this.eventPublisher = eventPublisher;
         this.expireOneTxTemplate = new TransactionTemplate(transactionManager);
         this.expireOneTxTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -149,6 +158,9 @@ public class ConfirmableNotificationExpiryBatchService {
             }
             notification.expire();
             notificationRepository.save(notification);
+            // 同じ REQUIRES_NEW の TX の中で、全受信者のベルの通知の行を既読にする（巻き戻れば既読化も巻き戻る）。
+            eventPublisher.publishEvent(
+                    new ConfirmableNotificationClosedEvent(notificationId, ConfirmableNotificationStatus.EXPIRED));
             return true;
         }));
     }
