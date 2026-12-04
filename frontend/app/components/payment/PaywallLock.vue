@@ -9,7 +9,11 @@
  *   - accessible=true のときは何も表示しない（slot コンテンツが通常表示される）。
  *   - titleHidden=true のときは「このコンテンツは閲覧できません」のシンプルなメッセージのみ表示
  *     （名称・金額・購入導線は一切露出しない — 存在秘匿・404相当）。
- *   - titleHidden=false のときは未払い項目の一覧と「お支払いして閲覧する」ボタンを表示。
+ *   - titleHidden=false のときは未払い項目の一覧を表示し、payable=true（閲覧者本人が受益者として購入できる）
+ *     項目にだけ「お支払いして閲覧する」ボタンを出す（CMP-261203-1523）。
+ *   - payable でない未払い項目があるときは、購入ボタンの代わりに案内文と、任意でスコープ（チーム/組織）の
+ *     ページへのリンクを出す（非所属者・純SUPPORTER・非所属の保護者が加入ページで行き止まり／誤購入しないため）。
+ *     payable が欠落した応答（旧 BE）は false 扱い（fail-closed）。
  *   - loading=true のときはスケルトンローダーを表示する。
  *
  * セキュリティ:
@@ -19,6 +23,8 @@
  * 親への契約:
  *   - props.loading: ゲートチェック中フラグ（true のときはスケルトン表示）。
  *   - props.gateResult: GateCheckResponse（null の場合はゲートなし=閲覧可として扱う）。
+ *   - props.scopeLink: 案内文に添えるスコープのページ URL（null/未指定ならリンクなし）。
+ *   - props.scopeKind: scopeLink の種別（'TEAM' → 「チームのページを見る」、'ORGANIZATION' → 「組織のページを見る」）。
  */
 import type { GateCheckResponse } from '~/types/payment'
 
@@ -27,6 +33,10 @@ const props = defineProps<{
   loading?: boolean
   /** ペイウォール判定結果（null = ゲートなし = 閲覧可） */
   gateResult: GateCheckResponse | null
+  /** 購入できない閲覧者への案内に添えるスコープのページ URL（null = リンクなし） */
+  scopeLink?: string | null
+  /** scopeLink の種別（リンク文言の出し分け用） */
+  scopeKind?: 'TEAM' | 'ORGANIZATION' | null
 }>()
 
 const { t } = useI18n()
@@ -43,6 +53,18 @@ const unsatisfiedItems = computed(() => {
   if (!props.gateResult) return []
   return props.gateResult.requiredItems.filter((item) => !item.satisfied)
 })
+
+const payableItems = computed(() => unsatisfiedItems.value.filter((item) => item.payable === true))
+
+const hasNotPayableItem = computed<boolean>(() =>
+  unsatisfiedItems.value.some((item) => item.payable !== true),
+)
+
+const scopeLinkLabel = computed<string>(() =>
+  props.scopeKind === 'ORGANIZATION'
+    ? t('payment.paywall.goToOrganization')
+    : t('payment.paywall.goToTeam'),
+)
 
 function goToSubscribe(paymentItemId: number) {
   navigateTo(`/payments/subscribe/${paymentItemId}`)
@@ -102,15 +124,29 @@ function formatAmount(amount: number): string {
             </li>
           </ul>
 
-          <div class="mt-4 flex flex-wrap gap-2">
+          <div v-if="payableItems.length > 0" class="mt-4 flex flex-wrap gap-2">
             <Button
-              v-for="item in unsatisfiedItems"
+              v-for="item in payableItems"
               :key="`btn-${item.paymentItemId}`"
               :label="t('payment.paywall.unlock')"
               icon="pi pi-credit-card"
               class="p-button-warning"
               @click="goToSubscribe(item.paymentItemId)"
             />
+          </div>
+
+          <!-- 購入できない項目がある: 案内文＋スコープのページへのリンク（購入ボタンは出さない） -->
+          <div v-if="hasNotPayableItem" class="mt-4 space-y-2" data-testid="paywall-not-payable">
+            <p class="text-sm text-surface-700 dark:text-surface-300">
+              {{ t('payment.paywall.notPayable') }}
+            </p>
+            <NuxtLink
+              v-if="scopeLink"
+              :to="scopeLink"
+              class="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+            >
+              {{ scopeLinkLabel }}
+            </NuxtLink>
           </div>
         </template>
       </div>

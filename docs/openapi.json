@@ -257687,6 +257687,9 @@
           "name": {
             "type": "string"
           },
+          "payable": {
+            "type": "boolean"
+          },
           "paymentItemId": {
             "type": "integer",
             "format": "int64"

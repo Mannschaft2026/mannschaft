@@ -86938,6 +86938,7 @@ export interface components {
         RequiredItem: {
             faceAmount?: number;
             name?: string;
+            payable?: boolean;
             /** Format: int64 */
             paymentItemId?: number;
             satisfied?: boolean;

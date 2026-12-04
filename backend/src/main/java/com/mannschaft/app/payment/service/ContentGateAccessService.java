@@ -9,14 +9,16 @@ import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 import lombok.RequiredArgsConstructor;
-import com.mannschaft.app.payment.spi.ContentGateTarget;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** コンテンツの実存・可視性・課金を一つの認可境界で合成する。 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ContentGateAccessService {
@@ -24,6 +26,7 @@ public class ContentGateAccessService {
     private final ContentVisibilityChecker visibilityChecker;
     private final AccessControlService accessControlService;
     private final PaymentGateService paymentGateService;
+    private final PaymentBeneficiaryEligibilityGate beneficiaryEligibilityGate;
 
     public GateCheckResponse check(String contentType, Long contentId, Long viewerUserId) {
         if (contentType == null || contentId == null
@@ -67,7 +70,38 @@ public class ContentGateAccessService {
         if (response.isTitleHidden()) {
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
         }
-        return response;
+        return withPayable(response, viewerUserId, target);
+    }
+
+    /**
+     * ロック応答の各要求項目に {@code payable}（閲覧者本人が受益者として購入できるか）を詰める（CMP-261203-1523）。
+     *
+     * <p>受益者は<b>閲覧者本人のみ</b>。ペイウォールは閲覧者本人の支払いで解錠されるため、保護者リンク経由
+     * （{@link PaymentBeneficiaryEligibilityGate#canViewAsBeneficiaryOrGuardian}）では判定しない
+     * （非所属の保護者が子の分を買っても自分の閲覧は解錠されない＝誤購入を防ぐ）。
+     * 判定は購入経路と同じ {@link PaymentBeneficiaryEligibilityGate#isBeneficiaryEligible} を、コンテンツの
+     * スコープ（ゲートの支払い項目は同スコープに限られる）で 1 回だけ呼ぶ。</p>
+     *
+     * <p>本メソッドに来るのは実在・可視・titleHidden=false が確定した後だけなので、payable は存在オラクルにならない。
+     * 判定の例外は payable=false に倒し、ロック表示（200）を保つ（404/500 にしない。購入は加入側の認可が別途守る）。</p>
+     */
+    private GateCheckResponse withPayable(GateCheckResponse response, Long viewerUserId, ContentGateTarget target) {
+        List<GateCheckResponse.RequiredItem> items = response.getRequiredItems();
+        if (response.isAccessible() || items == null || items.isEmpty()) {
+            return response;
+        }
+        boolean payable;
+        try {
+            payable = beneficiaryEligibilityGate.isBeneficiaryEligible(
+                    viewerUserId, target.teamId(), target.organizationId());
+        } catch (RuntimeException e) {
+            log.warn("ペイウォールの購入可否判定に失敗したため payable=false で返します: viewerUserId={}, teamId={}, organizationId={}",
+                    viewerUserId, target.teamId(), target.organizationId(), e);
+            payable = false;
+        }
+        final boolean decided = payable;
+        return new GateCheckResponse(false, false,
+                items.stream().map(item -> item.withPayable(decided)).toList());
     }
 
     /**

@@ -5,7 +5,10 @@
       "unlock": "付款后查看",
       "requiredItem": "所需支付: {name}",
       "hiddenContent": "此内容无法查看",
-      "loading": "正在确认访问权限..."
+      "loading": "正在确认访问权限...",
+      "notPayable": "此内容属于面向成员的会费项目。成为成员后即可付款查看。详情请联系管理员。",
+      "goToTeam": "查看团队页面",
+      "goToOrganization": "查看组织页面"
     },
     "membership": {
       "subscribe": {

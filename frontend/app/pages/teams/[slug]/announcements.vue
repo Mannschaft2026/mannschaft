@@ -125,6 +125,11 @@ const paywallModalVisible = ref(false)
 const paywallGateLoading = ref(false)
 const paywallGateResult = ref<GateCheckResponse | null>(null)
 const paywallPendingUrl = ref<string | null>(null)
+/**
+ * CMP-261203-1523: 購入できない閲覧者への案内に添えるリンク。ロック対象が当該チームのスコープのお知らせなら
+ * このチームのページ、それ以外（組織スコープ等）は null（案内文のみ）。
+ */
+const paywallScopeLink = ref<string | null>(null)
 
 async function loadPage(): Promise<void> {
   loading.value = true
@@ -164,6 +169,7 @@ async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLEleme
   paywallGateLoading.value = true
   paywallGateResult.value = null
   paywallPendingUrl.value = item.sourceUrl
+  paywallScopeLink.value = item.scopeType === 'TEAM' ? `/teams/${encodeURIComponent(teamSlug)}` : null
   try {
     const res = await checkAccess('ANNOUNCEMENT', item.id)
     paywallGateResult.value = res.data
@@ -312,7 +318,12 @@ function onDeleteConfirm(id: number) {
       :draggable="false"
       class="w-full max-w-md"
     >
-      <PaywallLock :loading="paywallGateLoading" :gate-result="paywallGateResult" />
+      <PaywallLock
+        :loading="paywallGateLoading"
+        :gate-result="paywallGateResult"
+        :scope-link="paywallScopeLink"
+        :scope-kind="paywallScopeLink ? 'TEAM' : null"
+      />
     </Dialog>
     <AnnouncementDetailModal
       :state="preview.state.value"

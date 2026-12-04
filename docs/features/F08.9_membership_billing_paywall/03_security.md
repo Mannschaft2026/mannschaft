@@ -71,7 +71,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **エラー契約**: 非適格は不在 ID と **status・code・message が完全一致**する 404 `PAYMENT_ITEM_NOT_FOUND`（PAYMENT_001。`docs/security/01_authorization_baseline.md` §3.3.2）。`USER_NOT_MEMBER`（PAYMENT_027）は管理者の手動入金専用で購入には使わない。`MEMBERSHIP_PAYER_NOT_AUTHORIZED`（403）は払い手の権原欠落専用。
 - **項目の閲覧（`GET /payment-items/{itemId}`）**: 閲覧可否＝加入の資格。許可は SYSTEM_ADMIN・当該スコープの ADMIN/DEPUTY_ADMIN（管理者は閲覧できるが、自分が所属者でなければ購入はできない）、または本人が受益者適格、あるいは承認済み保護者として子のいずれかが受益者適格（非所属の保護者が子のために加入ページを開ける）。それ以外（非所属・他テナント・会員のみ ON の純 SUPPORTER・退会済み）は `ScopeConcealingAccessGate.requireOrConceal` で不在と同一の 404 に畳む（403 にしない＝項目の存在オラクルを作らない）。保護者の子は `parental_consent_links=APPROVED` と `user_care_links=ACTIVE(PARENT)` から引く（`authorizePayment` の GUARDIAN と同じ根拠）。
 - **実装の置き場**: 認可は `@Transactional` の外（`PaymentItemAccessFacade`・tx なし）で評価してから、課金・起票を行う既存サービスへ委譲する（W6a・D-3T）。対象は `POST /payment-items/{id}/subscribe`、`POST /payment-items/{id}/checkout`、`POST /me/payable-dues/bulk-checkout`（不在・非適格の明細は skipped `ITEM_NOT_FOUND`、権原欠落は全明細 skipped `NOT_AUTHORIZED`）、`GET /payment-items/{id}`。
-- **対象外（意図的）**: 旧 `createCheckout`（大会費・代表者ゲート）、大会参加費 `TournamentFeePaymentService#checkoutFee`（主催組織の会員判定を自前で行う）、協会請求の pay、ペイウォール gate-check、旧 `SubscriptionController`。
+- **対象外（意図的）**: 旧 `createCheckout`（大会費・代表者ゲート）、大会参加費 `TournamentFeePaymentService#checkoutFee`（主催組織の会員判定を自前で行う）、協会請求の pay、ペイウォール gate-check（閲覧可否の判定には受益者適格を課さない。ただしロック応答の `payable`＝購入導線の出し分けには本ゲートの判定を閲覧者本人で使う・§4・CMP-261203-1523）、旧 `SubscriptionController`。
 
 ---
 
@@ -140,7 +140,11 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **F00 経由徹底**：ペイウォール判定は独自述語を作らず `evaluateCustom` 経由で `PaymentGateService` を呼ぶ（[[feedback_visibility_bypass_f00_audit]]：独自 visibility 述語は漏洩源）。可視性 AND ペイウォールの二条件。
 - **タイトル秘匿**：`is_title_hidden=true` は存在ごと秘匿（404相当・列挙不可）、`false` はロック表示＋購入導線（タイトルのみ露出）。
 - **fail-safe**：判定不能（gate 設定不整合・itemId 欠落）は**閲覧拒否側**に倒す（症状を隠さず、漏洩より過剰遮断を選ぶ）。
-- **非所属者向けの購入導線（別起票・P2）**：`PaywallLock` の「購入する」から開く加入ページは、受益者スコープ適格（§2.1）により非所属者には 404 になる（会費の購入は項目のスコープの所属者に限る）。非所属の閲覧者へどう案内するか（所属申請への導線など）は本戦役では扱わず、別起票とする。
+- **非所属者向けの購入導線（解決済み・CMP-261203-1523）**：`PaywallLock` の「購入する」から開く加入ページは、受益者スコープ適格（§2.1）により非所属者には 404 になる（会費の購入は項目のスコープの所属者に限る）。そのため gate-check のロック応答の各項目に `payable`（閲覧者本人が受益者適格か・02 §6）を返し、FE は `payable=true` の項目にだけ購入ボタンを出す。購入できない閲覧者（非所属・「会員のみ」ON の純 SUPPORTER・非所属の保護者）には案内文とチーム／組織のページへのリンクを出す（行き止まり・誤購入の解消）。
+  - **受益者は閲覧者本人のみ**：判定は `isBeneficiaryEligible(viewer, …)` で、保護者リンク（`canViewAsBeneficiaryOrGuardian`）は使わない。ペイウォールは閲覧者本人の支払いでしか解錠されないため、非所属の保護者が子の分を買っても自分は読めない＝誤購入になる。gate-check は受益者指定（`beneficiaryUserId` 等）を受け付けず、他人の所属有無を問い合わせる口は無い。
+  - **存在オラクルにならない根拠**：`payable` を詰めるのは、実在・可視（F00）・`titleHidden=false` が確定し、タイトル・項目名・金額をすでに見せてよいと決まったロック応答だけ。`titleHidden`・不在・越境・不可視は従来どおり判定前に同一の 404 `CONTENT_NOT_FOUND`（status・code・message 不変）に畳まれ、`payable` の判定自体が走らない。判定の例外は `payable=false` に倒してロック表示（200）を保ち、404/500 の差を作らない。`payable` が伝えるのは閲覧者**自身**の所属の有無だけで、本人は元々知っている情報である。
+  - **許容する開示**：「受益者は会員のみ」設定 ON のスコープでは、純 SUPPORTER に `payable=false`（案内文）が返るため、そのスコープの設定が ON であることが推測できる。設定値は機微情報ではなく、購入しても 404 で行き止まるより案内する方が利益が大きいため許容する。
+  - `payable` は導線の出し分けで認可ではない。購入の認可は §2.1 の入口が従来どおり課す（UI を迂回して加入 API を叩いても非適格は 404 `PAYMENT_001`）。
 
 ---
 

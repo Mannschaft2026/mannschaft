@@ -5,7 +5,10 @@
       "unlock": "Bezahlen und anzeigen",
       "requiredItem": "Erforderliche Zahlung: {name}",
       "hiddenContent": "Dieser Inhalt ist nicht verfügbar",
-      "loading": "Zugriff wird überprüft..."
+      "loading": "Zugriff wird überprüft...",
+      "notPayable": "Dieser Inhalt ist Teil eines Mitgliedsbeitrags für Mitglieder. Sobald du Mitglied bist, kannst du bezahlen und ihn ansehen. Weitere Informationen erhältst du bei einem Administrator.",
+      "goToTeam": "Teamseite ansehen",
+      "goToOrganization": "Organisationsseite ansehen"
     },
     "membership": {
       "subscribe": {

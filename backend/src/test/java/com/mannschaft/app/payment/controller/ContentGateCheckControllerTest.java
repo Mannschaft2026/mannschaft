@@ -100,7 +100,45 @@ class ContentGateCheckControllerTest {
                 .andExpect(jsonPath("$.data.requiredItems[0].paymentItemId").value(100))
                 .andExpect(jsonPath("$.data.requiredItems[0].name").value("月会費"))
                 .andExpect(jsonPath("$.data.requiredItems[0].faceAmount").value(3000))
-                .andExpect(jsonPath("$.data.requiredItems[0].satisfied").value(false));
+                .andExpect(jsonPath("$.data.requiredItems[0].satisfied").value(false))
+                .andExpect(jsonPath("$.data.requiredItems[0].payable").value(false));
+    }
+
+    @Test
+    @DisplayName("CMP-261203-1523 AC-1: payable=true が JSON の requiredItems[].payable に出る")
+    void check_payable_true_is_serialized() throws Exception {
+        given(contentGateAccessService.check(eq(CONTENT_TYPE), eq(CONTENT_ID), eq(VIEWER_USER_ID)))
+                .willReturn(new GateCheckResponse(false, false, List.of(
+                        new GateCheckResponse.RequiredItem(100L, "月会費", new BigDecimal("3000"), false, true))));
+
+        mockMvc.perform(get("/api/v1/content-gates/check")
+                        .param("contentType", CONTENT_TYPE)
+                        .param("contentId", String.valueOf(CONTENT_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.requiredItems[0].payable").value(true));
+    }
+
+    @Test
+    @DisplayName("CMP-261203-1523 AC-6: 受益者指定のクエリを付けても無視され、受益者は常にログインユーザー本人")
+    void check_ignores_beneficiary_query() throws Exception {
+        given(contentGateAccessService.check(eq(CONTENT_TYPE), eq(CONTENT_ID), eq(VIEWER_USER_ID)))
+                .willReturn(new GateCheckResponse(false, false, List.of(
+                        new GateCheckResponse.RequiredItem(100L, "月会費", new BigDecimal("3000"), false, false))));
+
+        mockMvc.perform(get("/api/v1/content-gates/check")
+                        .param("contentType", CONTENT_TYPE)
+                        .param("contentId", String.valueOf(CONTENT_ID))
+                        .param("beneficiaryUserId", "999")
+                        .param("userId", "999"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.requiredItems[0].payable").value(false));
+
+        org.mockito.Mockito.verify(contentGateAccessService)
+                .check(eq(CONTENT_TYPE), eq(CONTENT_ID), eq(VIEWER_USER_ID));
+        org.mockito.Mockito.verifyNoMoreInteractions(contentGateAccessService);
+        // check の引数は (contentType, contentId) の 2 つだけ（受益者を受け取る口が構造的に無い）
+        java.lang.reflect.Method m = ContentGateCheckController.class.getMethod("check", String.class, Long.class);
+        org.assertj.core.api.Assertions.assertThat(m.getParameterCount()).isEqualTo(2);
     }
 
     @Test
