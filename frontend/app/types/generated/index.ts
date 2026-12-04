@@ -39825,6 +39825,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/break-warnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 休憩不足の警告一覧（労働基準法34条。警告のみで保存・公開は止めない） */
+        get: operations["listBreakWarnings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
         parameters: {
             query?: never;
@@ -81969,6 +81986,23 @@ export interface components {
             /** Format: int64 */
             scheduleId?: number;
             summaryByDate?: components["schemas"]["DateSummary"][];
+        };
+        ApiResponseListShiftBreakWarningResponse: {
+            data?: components["schemas"]["ShiftBreakWarningResponse"][];
+        };
+        ShiftBreakWarningResponse: {
+            /** Format: int64 */
+            breakMinutes?: number;
+            code?: string;
+            /** Format: int32 */
+            requiredBreakMinutes?: number;
+            slotIds?: number[];
+            /** Format: int64 */
+            userId?: number;
+            /** Format: date */
+            workDate?: string;
+            /** Format: int64 */
+            workMinutes?: number;
         };
         ApiResponseListAssignmentRunResponse: {
             data?: components["schemas"]["AssignmentRunResponse"][];
@@ -167268,6 +167302,28 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": string;
+                };
+            };
+        };
+    };
+    listBreakWarnings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（不足が無ければ空配列） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListShiftBreakWarningResponse"];
                 };
             };
         };

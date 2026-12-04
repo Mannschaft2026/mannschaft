@@ -91,6 +91,17 @@
          シフト表の取得中・取得失敗のときは操作対象が無いので出さない -->
     <ShiftManageNotice v-if="isDeputyWithoutManage && !scheduleLoading && scheduleError === undefined" variant="deputy" class="mx-4 mt-2 flex-shrink-0" />
 
+    <!-- 労基法34条の休憩不足（CMP-260909-2155）。警告のみで、保存・公開は止めない。
+         判定は BE。管理者の形で閲覧できる人だけに出す（BE も同じ範囲に限る） -->
+    <ShiftBreakWarningPanel
+      v-if="breakWarningsEnabled && !scheduleLoading && scheduleError === undefined"
+      :warnings="breakWarnings"
+      :member-map="memberMap"
+      :error="breakWarningsError"
+      class="mx-4 mt-2 flex-shrink-0"
+      @retry="reloadBreakWarnings"
+    />
+
     <!-- シフト表の取得中 -->
     <PageLoading v-if="scheduleLoading" />
 
@@ -120,6 +131,7 @@
           :schedule-version="scheduleVersion"
           :can-assign="canAssign"
           :busy-slot-ids="busySlotIds"
+          :break-warnings="breakWarnings"
           @drop-user="onDropUser"
           @remove-user="onRemoveUser"
           @add-user="onOpenAddDialog"
@@ -239,6 +251,14 @@ const { runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fet
 const schedule = ref<ShiftScheduleResponse | null>(null)
 const slots = ref<ShiftSlotResponse[]>([])
 const { localAssignments, loadSlots, moveUser, findDropConflict, addUser, removeUser } = useShiftBoard(scheduleId, slots)
+// 休憩不足の警告。枠一覧が置き換わるたびに BE から取り直す（割当・移動・解除・自動割当の確定に追従）。
+// 割当を伏せずに読める人（管理者の形の閲覧）だけが取得できる API のため、その人だけに限る。
+const breakWarningsEnabled = computed(() => canViewShift.value && schedule.value !== null)
+const {
+  warnings: breakWarnings,
+  error: breakWarningsError,
+  reload: reloadBreakWarnings,
+} = useShiftBreakWarnings(scheduleId, slots, breakWarningsEnabled)
 const positions = ref<ShiftPositionResponse[]>([])
 const allMembers = ref<Array<{ userId: number; displayName: string; avatarUrl: string | null }>>([])
 const membersLoading = ref(true)

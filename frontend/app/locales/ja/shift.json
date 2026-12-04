@@ -373,6 +373,17 @@
       "overlapConflictName": "{name}さん",
       "overlapConflictNameSeparator": "、"
     },
+    "breakWarning": {
+      "title": "休憩が足りない勤務があります（{count}件）",
+      "note": "労働基準法では、労働時間が6時間を超えると45分以上、8時間を超えると60分以上の休憩が必要です。同じ日の枠と枠の間を休憩として数えています。警告のみで、保存・公開はできます。",
+      "item": "{name}・{date}：実労働 {work}・休憩 {rest}（{required}以上必要）",
+      "chip": "休憩不足：実労働 {work}・休憩 {rest}（{required}以上必要）",
+      "loadError": "休憩の確認結果を取得できませんでした",
+      "retry": "再試行",
+      "durationHours": "{hours}時間",
+      "durationMinutes": "{minutes}分",
+      "durationHoursMinutes": "{hours}時間{minutes}分"
+    },
     "autoAssign": {
       "button": "自動割当",
       "strategy": "割当戦略",

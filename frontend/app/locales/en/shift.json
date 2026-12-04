@@ -39,6 +39,17 @@
       "overlapConflictName": "{name}",
       "overlapConflictNameSeparator": ", "
     },
+    "breakWarning": {
+      "title": "Some shifts do not have enough break time ({count})",
+      "note": "Under the Labor Standards Act, a break of at least 45 minutes is required when working time exceeds 6 hours, and at least 60 minutes when it exceeds 8 hours. Gaps between slots on the same day count as breaks. This is only a warning; you can still save and publish.",
+      "item": "{name}, {date}: worked {work}, break {rest} (at least {required} required)",
+      "chip": "Break too short: worked {work}, break {rest} (at least {required} required)",
+      "loadError": "Could not load the break check results",
+      "retry": "Retry",
+      "durationHours": "{hours} h",
+      "durationMinutes": "{minutes} min",
+      "durationHoursMinutes": "{hours} h {minutes} min"
+    },
     "autoAssign": {
       "button": "Auto Assign",
       "strategy": "Assignment Strategy",

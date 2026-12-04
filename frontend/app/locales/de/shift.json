@@ -39,6 +39,17 @@
       "overlapConflictName": "{name}",
       "overlapConflictNameSeparator": ", "
     },
+    "breakWarning": {
+      "title": "Einige Schichten haben zu wenig Pause ({count})",
+      "note": "Nach dem Arbeitsstandardgesetz ist bei mehr als 6 Stunden Arbeitszeit eine Pause von mindestens 45 Minuten und bei mehr als 8 Stunden von mindestens 60 Minuten erforderlich. Lücken zwischen Schichten am selben Tag zählen als Pause. Dies ist nur eine Warnung; Speichern und Veröffentlichen bleiben möglich.",
+      "item": "{name}, {date}: Arbeitszeit {work}, Pause {rest} (mindestens {required} erforderlich)",
+      "chip": "Pause zu kurz: Arbeitszeit {work}, Pause {rest} (mindestens {required} erforderlich)",
+      "loadError": "Die Ergebnisse der Pausenprüfung konnten nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "durationHours": "{hours} Std.",
+      "durationMinutes": "{minutes} Min.",
+      "durationHoursMinutes": "{hours} Std. {minutes} Min."
+    },
     "autoAssign": {
       "button": "Automatisch zuweisen",
       "strategy": "Zuweisungsstrategie",

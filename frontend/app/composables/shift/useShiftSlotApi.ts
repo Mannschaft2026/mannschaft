@@ -1,6 +1,7 @@
 import type {
   BulkCreateShiftSlotRequest,
   CreateShiftSlotRequest,
+  ShiftBreakWarning,
   ShiftSlotResponse,
   UpdateShiftSlotRequest,
 } from '~/types/shift'
@@ -15,6 +16,15 @@ export function useShiftSlotApi() {
    */
   async function getShiftSlots(scheduleId: number): Promise<{ data: ShiftSlotResponse[] }> {
     return api<{ data: ShiftSlotResponse[] }>(`${BASE}/${scheduleId}/slots`)
+  }
+
+  /**
+   * シフト表の休憩不足の警告（労働基準法34条。CMP-260909-2155）を取得する。
+   * 管理者の形の閲覧に限る API。警告のみで、保存・公開は止めない。
+   * @param scheduleId スケジュール ID
+   */
+  async function getBreakWarnings(scheduleId: number): Promise<{ data: ShiftBreakWarning[] }> {
+    return api<{ data: ShiftBreakWarning[] }>(`${BASE}/${scheduleId}/break-warnings`)
   }
 
   async function createShiftSlot(
@@ -56,6 +66,7 @@ export function useShiftSlotApi() {
 
   return {
     getShiftSlots,
+    getBreakWarnings,
     createShiftSlot,
     bulkCreateSlots,
     updateSlot,

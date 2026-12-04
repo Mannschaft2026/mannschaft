@@ -535,3 +535,10 @@ export interface SlotAssignmentMoveResponse {
 
 /** 409 SHIFT_042（時間が重なる割当）の details.conflicts の 1 件（生成型。BE は全項目を必ず返すので必須化）。startTime/endTime は秒付きの場合がある。 */
 export type ShiftOverlapConflict = Required<components['schemas']['ShiftAssignmentOverlapConflict']>
+
+/**
+ * 労働基準法34条の休憩不足の警告（GET /shifts/schedules/{id}/break-warnings。CMP-260909-2155）。
+ * 生成型。BE は全項目を必ず返すので必須化する。警告のみで、保存・公開は止めない。
+ * workDate は勤務日（始業日。YYYY-MM-DD）、workMinutes は実労働、breakMinutes は同じ勤務日の枠どうしの隙間の合計。
+ */
+export type ShiftBreakWarning = Required<components['schemas']['ShiftBreakWarningResponse']>

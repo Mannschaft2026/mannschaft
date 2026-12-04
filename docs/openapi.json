@@ -133986,6 +133986,38 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/break-warnings": {
+      "get": {
+        "tags": [
+          "シフト枠管理"
+        ],
+        "summary": "休憩不足の警告一覧（労働基準法34条。警告のみで保存・公開は止めない）",
+        "operationId": "listBreakWarnings",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功（不足が無ければ空配列）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListShiftBreakWarningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
       "get": {
         "tags": [
@@ -244888,6 +244920,52 @@
             "items": {
               "$ref": "#/components/schemas/DateSummary"
             }
+          }
+        }
+      },
+      "ApiResponseListShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftBreakWarningResponse"
+            }
+          }
+        }
+      },
+      "ShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "breakMinutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "requiredBreakMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "slotIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "workMinutes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
