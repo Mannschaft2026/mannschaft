@@ -139,7 +139,7 @@ test('管理者は募集一覧からポリシーとテンプレートを作成�
   const inUse = policyRow(page, name)
   await expect(inUse).toContainText('このポリシーは参照中のため変更できません')
   await expect(inUse.getByRole('button', { name: '編集', exact: true })).toBeDisabled()
-  await expect(inUse.getByRole('button', { name: 'アーカイブ', exact: true })).toBeDisabled()
+  await expect(inUse.getByRole('button', { name: '削除', exact: true })).toBeDisabled()
 
   await listingsLink.click()
   await page.getByRole('button', { name: '作成', exact: true }).click()
