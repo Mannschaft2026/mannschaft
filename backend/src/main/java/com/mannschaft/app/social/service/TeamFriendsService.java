@@ -283,7 +283,7 @@ public class TeamFriendsService {
         if (teamId.equals(targetTeamId)) {
             throw new BusinessException(SocialErrorCode.FRIEND_CANNOT_SELF_FOLLOW);
         }
-        requireManageFriendTeams(userId, teamId);
+        accessControlService.checkPermission(userId, teamId, SCOPE_TEAM, PERM_MANAGE_FRIEND_TEAMS);
         var pair = operationId == null ? findPairForLegacyCancellation(teamId, targetTeamId)
                 : findPair(teamId, targetTeamId, userId, operationId);
         try {
@@ -497,7 +497,7 @@ public class TeamFriendsService {
      * @param userId ユーザー ID
      * @param teamId チーム ID
      */
-    private void requireManageFriendTeams(Long userId, Long teamId) {
+    void requireManageFriendTeams(Long userId, Long teamId) {
         accessControlService.checkPermission(userId, teamId, SCOPE_TEAM, PERM_MANAGE_FRIEND_TEAMS);
     }
 

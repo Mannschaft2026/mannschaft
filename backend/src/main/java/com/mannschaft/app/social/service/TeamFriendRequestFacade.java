@@ -37,6 +37,7 @@ public class TeamFriendRequestFacade {
     /** 元失効を相手の存在確認より先に拒否し、既存成立・通知・業務TXはそのまま用いる。 */
     public FollowTeamResponse follow(Long teamId, FollowTeamRequest request, Long userId) {
         requireSource(userId, teamId);
+        teamFriendsService.requireManageFriendTeams(userId, teamId);
         var operationId = request.getOperationId();
         if (request.getTargetTeamSlug() != null) {
             return operationId == null
