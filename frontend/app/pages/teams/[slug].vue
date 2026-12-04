@@ -133,8 +133,7 @@ const {
 // MEMBER 参加申請（柱③-A・CMP-260901-1538）
 // =============================================================================
 /**
- * PUBLIC & ACTIVE チームへの MEMBER 参加申請。取り下げ API は BE 未実装（PR #3139）のため
- * 対処療法で偽装せず、PENDING 表示のみ提供する（対処療法禁止の原則）。
+ * PUBLIC & ACTIVE チームへの MEMBER 参加申請。申請者本人は PENDING 中に取り消せる（CMP-260909-1033）。
  *
  * 自分の申請状態の取得・送信は `useJoinRequestSelfStatus` に一本化している
  * （Codex 検分 CMP-260901-1538 第1巡 P1-1: 取得失敗を NONE に潰す fail-open を是正）。
@@ -142,8 +141,10 @@ const {
 const {
   joinRequestStatus,
   joinRequestLoading,
+  withdrawLoading: joinRequestWithdrawLoading,
   fetchJoinRequestStatus: fetchJoinRequestStatusRaw,
   applyJoinRequest: applyJoinRequestRaw,
+  withdrawPendingJoinRequest,
 } = useJoinRequestSelfStatus('team')
 
 async function fetchJoinRequestStatus() {
@@ -156,6 +157,11 @@ async function fetchJoinRequestStatus() {
 async function applyJoinRequest() {
   if (!team.value?.numericId) return
   await applyJoinRequestRaw(team.value.numericId)
+}
+
+async function withdrawJoinRequest() {
+  if (!team.value?.numericId) return
+  await withdrawPendingJoinRequest(team.value.numericId)
 }
 
 // =============================================================================
@@ -764,6 +770,7 @@ provideTeamShellContext({
             :follow-permission-sync-error="followPermissionSyncError"
             :join-request-status="joinRequestStatus"
             :join-request-loading="joinRequestLoading"
+            :join-request-withdraw-loading="joinRequestWithdrawLoading"
             :template-label="templateLabel"
             @back="navigateTo('/dashboard')"
             @apply-supporter="applySupporter"
@@ -772,6 +779,7 @@ provideTeamShellContext({
             @retry-follow-permission-sync="retryFollowPermissionSync"
             @apply-join-request="applyJoinRequest"
             @retry-join-request-status="fetchJoinRequestStatus"
+            @withdraw-join-request="withdrawJoinRequest"
             @show-cancel-confirm="showCancelSupporterConfirm = true"
             @show-leave-confirm="showLeaveConfirm = true"
             @icon-updated="teamMutators.updateTeamIcon"
