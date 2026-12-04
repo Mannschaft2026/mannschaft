@@ -112,8 +112,14 @@ function isOwnPost(post: BlogPostResponse): boolean {
   return isValidId(authorId) && isValidId(currentUserId) && authorId === currentUserId
 }
 
+/**
+ * 編集入口: 投稿者本人、またはチーム/組織スコープの管理者（canManage）。
+ * 編集画面は編集用取得 API（書込の門: 作者 + スコープ ADMIN）で開くので、管理者も他人の記事を編集できる（CMP-261202-1046）。
+ */
 function canEditPost(post: BlogPostResponse): boolean {
-  return isValidId(post.id) && isOwnPost(post)
+  if (!isValidId(post.id)) return false
+  if (isOwnPost(post)) return true
+  return props.canManage && (props.scopeType === 'TEAM' || props.scopeType === 'ORGANIZATION')
 }
 
 /** タイトルは公開記事の閲覧入口。未公開・スコープ不明の記事を編集へ送り込まない。 */

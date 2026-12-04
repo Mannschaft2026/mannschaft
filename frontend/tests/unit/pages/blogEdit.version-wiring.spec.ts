@@ -109,7 +109,7 @@ describe('ブログ編集画面の version 配線（CMP-261202-1739）', () => {
     expect(putCalls().map(c => c.body?.version)).toEqual([2])
     expect(external.error).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="blog-version-conflict"]').exists()).toBe(false)
-    // 取り直しのために getMyPost を呼び直していない（作者限定 API に頼らない）
+    // 取り直しのために getMyPost を呼び直していない（作者限定の取得に頼らない）
     expect(calls.filter(c => c.method === 'GET')).toHaveLength(1)
   })
 

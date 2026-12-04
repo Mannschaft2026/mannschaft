@@ -247,6 +247,14 @@ export function useBlogApi() {
     return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}`)
   }
 
+  /**
+   * 編集画面用の取得（CMP-261202-1046）。作者本人とスコープ ADMIN が取れる（書込 API と同じ門）。
+   * 本文は生ソース（署名 URL 未解決）で、audit.version を次の保存へ送る。
+   */
+  async function getEditablePost(postId: number) {
+    return api<{ data: BlogPostResponse }>(`/api/v1/blog/posts/${postId}/edit-source`)
+  }
+
   async function createMyPost(body: BlogCreateInput) {
     return api<{ data: BlogPostResponse }>('/api/v1/users/me/blog/posts', {
       method: 'POST',
@@ -356,6 +364,7 @@ export function useBlogApi() {
     deleteSeries,
     getMyPosts,
     getMyPost,
+    getEditablePost,
     createMyPost,
     updateMyPost,
     patchPublicVisible,

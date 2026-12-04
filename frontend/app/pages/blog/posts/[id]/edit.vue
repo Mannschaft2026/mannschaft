@@ -6,7 +6,7 @@ const route = useRoute()
 const router = useRouter()
 const postId = Number(route.params.id)
 
-const { getMyPost, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
+const { getEditablePost, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
 const { success, info, error: showError } = useNotification()
 const authStore = useAuthStore()
 const api = useApi()
@@ -105,7 +105,7 @@ async function load() {
   loading.value = true
   loadError.value = false
   try {
-    const res = await getMyPost(postId)
+    const res = await getEditablePost(postId)
     const post = res.data
     title.value = post.content?.title ?? ''
     const rawBody = post.content?.body ?? ''
