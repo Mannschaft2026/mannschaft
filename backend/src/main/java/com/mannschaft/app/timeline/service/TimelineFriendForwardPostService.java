@@ -112,13 +112,30 @@ public class TimelineFriendForwardPostService {
      */
     @Transactional
     public void softDeleteFriendForwardPost(Long postId) {
+        softDeleteFriendForwardPostIfPresent(postId);
+    }
+
+    /** 投稿が残っていた場合にだけ論理削除し、転送履歴への反映要否を返す。 */
+    @Transactional
+    public boolean softDeleteFriendForwardPostIfPresent(Long postId) {
         if (postId == null) {
-            return;
+            return false;
         }
-        timelinePostRepository.findById(postId)
-                .ifPresent(post -> {
-                    post.softDelete();
-                    timelinePostRepository.save(post);
-                });
+        var post = timelinePostRepository.findById(postId).orElse(null);
+        if (post == null) {
+            return false;
+        }
+        post.softDelete();
+        timelinePostRepository.save(post);
+        return true;
+    }
+
+    /** アーカイブ専用スコープが入るまで、フレンド転送を従来どおり非表示にする。 */
+    @Transactional
+    public void archiveFriendForwardPost(Long postId) {
+        timelinePostRepository.findById(postId).ifPresent(post -> {
+            post.hide();
+            timelinePostRepository.save(post);
+        });
     }
 }

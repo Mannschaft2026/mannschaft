@@ -669,6 +669,7 @@ erDiagram
 | [social](social.md) | `friend_content_forwards` | `forwarded_by` | ID参照 | `users` |
 | [social](social.md) | `friend_content_forwards` | `revoked_by` | ID参照 | `users` |
 | [social](social.md) | `team_friend_folder_members` | `added_by` | ID参照 | `users` |
+| [social](social.md) | `team_friend_follow_operations` | `actor_user_id` | ID参照 | `users` |
 | [social](social.md) | `user_social_profiles` | `user_id` | ID参照 | `users` |
 | [succession](succession.md) | `succession_covenants` | `signer_user_id` | ID参照 | `users` |
 | [succession](succession.md) | `succession_pre_registrations` | `owner_user_id` | ID参照 | `users` |

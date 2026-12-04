@@ -166,10 +166,24 @@ class TeamFriendPendingFollowContractIT extends AbstractMySqlIntegrationTest {
         assertThat(row.path("nameHidden").asBoolean()).isEqualTo(invalid);
         unfollow(admin, own, target);
         assertThat(pending(admin, own, 0, 20).path("data").isEmpty()).isTrue();
-        MvcResult result = sendFollow(admin, own, target, false);
-        assertThat(result.getResponse().getStatus()).isEqualTo(invalid ? 404 : 201);
-        if (invalid) { assertThat(json(result).path("error").path("code").asText()).isEqualTo("SOCIAL_104"); }
-        else { assertThat(json(result).path("data").path("mutual").asBoolean()).isTrue(); }
+        var prepared = mvc.perform(auth(post(BASE + "/follow-operations", own.getSlug())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("targetTeamId", target.getId()))), admin)).andReturn();
+        assertThat(prepared.getResponse().getStatus()).isEqualTo(invalid ? 404 : 201);
+        if (invalid) {
+            assertThat(json(prepared).path("error").path("code").asText()).isEqualTo("SOCIAL_104");
+            return;
+        }
+        var legacy = sendFollow(admin, own, target, false);
+        assertThat(legacy.getResponse().getStatus()).isEqualTo(409);
+        assertThat(json(legacy).path("error").path("code").asText()).isEqualTo("SOCIAL_114");
+
+        var result = mvc.perform(auth(post(BASE + "/follow", own.getSlug())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("targetTeamId", target.getId(), "operationId",
+                        json(prepared).path("data").path("operationId").asText()))), admin)).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        assertThat(json(result).path("data").path("mutual").asBoolean()).isTrue();
     }
 
     @Test

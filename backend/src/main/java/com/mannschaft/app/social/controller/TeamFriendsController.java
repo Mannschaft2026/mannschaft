@@ -1,9 +1,12 @@
 package com.mannschaft.app.social.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.social.dto.FollowOperationResponse;
 import com.mannschaft.app.social.dto.FollowTeamRequest;
 import com.mannschaft.app.social.dto.FollowTeamResponse;
+import com.mannschaft.app.social.dto.FollowTeamWaitingResponse;
 import com.mannschaft.app.social.dto.PastForwardHandling;
 import com.mannschaft.app.social.dto.SetVisibilityRequest;
 import com.mannschaft.app.social.dto.TeamFriendListResponse;
@@ -12,6 +15,9 @@ import com.mannschaft.app.social.service.TeamFriendRequestFacade;
 import com.mannschaft.app.social.service.TeamFriendViewAccessGuard;
 import com.mannschaft.app.social.service.TeamFriendsService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +26,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +36,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -88,17 +96,47 @@ public class TeamFriendsController {
     @PostMapping("/follow")
     @Operation(summary = "他チームをフォロー",
             description = "相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。"
-                    + "NOWAIT 競合時は 202 Accepted + retryAfterSeconds を返す。")
-    public ResponseEntity<ApiResponse<FollowTeamResponse>> follow(
+                    + "発行済みの操作IDは競合時に202で同じIDの再送を案内する。"
+                    + "取消済み・不明な操作ID、取消後のキーなし要求、通常の重複は409。")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "フォロー確定",
+                content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = FollowTeamResponse.Result.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "202", description = "再送待機",
+                content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = FollowTeamWaitingResponse.Waiting.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "操作失効・競合・重複",
+                content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<?>> follow(
             @PathVariable("id") Long teamId,
             @Valid @RequestBody FollowTeamRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         FollowTeamResponse response = teamFriendRequestFacade.follow(teamId, request, userId);
 
-        HttpStatus status = (response.getRetryAfterSeconds() != null)
-                ? HttpStatus.ACCEPTED
-                : HttpStatus.CREATED;
-        return ResponseEntity.status(status).body(ApiResponse.of(response));
+        if (response.getRetryAfterSeconds() != null) {
+            return ResponseEntity.accepted().body(new FollowTeamWaitingResponse.Waiting(
+                    FollowTeamWaitingResponse.from(response)));
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(new FollowTeamResponse.Result(response));
+    }
+
+    @PostMapping("/follow-operations")
+    @Operation(summary = "フレンド操作IDを発行",
+            description = "現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "操作ID発行",
+                useReturnTypeSchema = true),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "ペア初期化の競合",
+                content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<FollowOperationResponse> prepareFollow(
+            @PathVariable("id") Long teamId,
+            @Valid @RequestBody FollowTeamRequest request) {
+        return ApiResponse.of(teamFriendRequestFacade.prepare(teamId, request, SecurityUtils.getCurrentUserId()));
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -116,7 +154,17 @@ public class TeamFriendsController {
      */
     @DeleteMapping("/follow/{targetTeamId}")
     @Operation(summary = "フォロー解除（フレンド関係も連動解除）",
-            description = "相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。")
+            description = "相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。"
+                    + "operationIdを指定するとその操作に限って取消する。")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "取消確定"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "従来の取消対象が不在",
+                content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = ErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "操作失効または競合",
+                content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = ErrorResponse.class)))
+    })
     public ResponseEntity<Void> unfollow(
             @PathVariable("id") Long teamId,
             @PathVariable("targetTeamId") Long targetTeamId,
@@ -126,7 +174,11 @@ public class TeamFriendsController {
                 ? request.getEffectiveMode()
                 : PastForwardHandling.KEEP;
 
-        teamFriendsService.unfollow(teamId, targetTeamId, mode, userId);
+        if (request == null || request.getOperationId() == null) {
+            teamFriendsService.unfollow(teamId, targetTeamId, mode, userId);
+        } else {
+            teamFriendRequestFacade.cancelOperation(teamId, targetTeamId, mode, userId, request.getOperationId());
+        }
         return ResponseEntity.noContent().build();
     }
 

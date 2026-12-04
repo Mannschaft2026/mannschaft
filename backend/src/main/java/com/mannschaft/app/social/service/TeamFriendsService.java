@@ -6,6 +6,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.event.TeamFriendNotificationEvent;
 import com.mannschaft.app.social.SocialErrorCode;
+import com.mannschaft.app.social.dto.FollowOperationResponse;
 import com.mannschaft.app.social.dto.FollowTeamResponse;
 import com.mannschaft.app.social.dto.PastForwardHandling;
 import com.mannschaft.app.social.dto.TeamFriendListResponse;
@@ -13,28 +14,28 @@ import com.mannschaft.app.social.dto.TeamFriendView;
 import com.mannschaft.app.social.entity.FollowEntity;
 import com.mannschaft.app.social.entity.FriendContentForwardEntity;
 import com.mannschaft.app.social.entity.TeamFriendEntity;
+import com.mannschaft.app.social.entity.TeamFriendFollowOperationEntity;
+import com.mannschaft.app.social.entity.TeamFriendPairStateEntity;
 import com.mannschaft.app.social.repository.FollowRepository;
 import com.mannschaft.app.social.repository.FriendContentForwardRepository;
 import com.mannschaft.app.social.repository.TeamFriendRepository;
 import com.mannschaft.app.team.service.TeamService;
-import com.mannschaft.app.timeline.PostScopeType;
-import com.mannschaft.app.timeline.entity.TimelinePostEntity;
-import com.mannschaft.app.timeline.repository.TimelinePostRepository;
+import com.mannschaft.app.timeline.service.TimelineFriendForwardPostService;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * フレンドチーム関係ファサードサービス（F01.5 Phase 1）。
@@ -52,15 +53,12 @@ import java.util.Optional;
  * </p>
  *
  * <p>
- * <b>トランザクション境界</b>: クラスレベルを {@code readOnly = true}（デフォルト
- * 読み取り専用）とし、更新系メソッドに個別 {@link Transactional} を付与する。
- * 相互フォロー検知処理は REPEATABLE_READ 分離で実行する（§6 設計）。
+ * 更新処理は調停行をロックする書込トランザクションで実行し、一覧は読み取り専用とする。
  * </p>
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class TeamFriendsService {
 
     /** {@code MANAGE_FRIEND_TEAMS} 権限の論理名 */
@@ -72,18 +70,18 @@ public class TeamFriendsService {
     /** NOWAIT 競合発生時にクライアントに案内する再試行秒数 */
     private static final int NOWAIT_RETRY_AFTER_SECONDS = 5;
 
-    /** フレンド関係解除時のアーカイブ scope（Phase 1 前倒しで enum 本体未拡張のため暫定文字列） */
-    private static final String FRIEND_ARCHIVE_SCOPE_LITERAL = "FRIEND_ARCHIVE";
-
     private final FollowRepository followRepository;
     private final TeamFriendRepository teamFriendRepository;
     private final FriendContentForwardRepository friendContentForwardRepository;
-    private final TimelinePostRepository timelinePostRepository;
+    private final TimelineFriendForwardPostService timelineFriendForwardPostService;
     private final TeamService teamService;
     private final AccessControlService accessControlService;
     private final AuditLogService auditLogService;
     private final TeamFriendQueryService teamFriendQueryService;
     private final TeamFriendVisibilityService teamFriendVisibilityService;
+    private final TeamFriendOperations friendOperations;
+    private final CacheManager cacheManager;
+    private final EntityManager entityManager;
 
     /**
      * Issue #2834 / CMP-056 第1群ロットB: フレンド成立／解除の通知は業務コミット後に配送リスナーへ
@@ -97,169 +95,146 @@ public class TeamFriendsService {
     // 1. チーム間フォロー + 相互フォロー検知
     // ═════════════════════════════════════════════════════════════
 
-    /**
-     * 自チームが他チームをフォローする。
-     *
-     * <p>
-     * 相手チームが既に自チームをフォロー済みであった場合、相互フォロー成立として
-     * {@link TeamFriendEntity} を自動生成する。対称性チェックは
-     * {@code SELECT ... FOR UPDATE NOWAIT} による排他ロックで行い、同時並行の
-     * A→B と B→A が競合した際に二重成立を防止する。ロック取得に失敗した場合は
-     * {@link FollowTeamResponse#getRetryAfterSeconds()} に再試行秒数を入れた
-     * 202 Accepted 相当のレスポンスを返却する。
-     * </p>
-     *
-     * <p>
-     * 認可は {@code MANAGE_FRIEND_TEAMS} 権限で判定する。ADMIN にはデフォルト
-     * 付与されており、DEPUTY_ADMIN は ADMIN が明示的に権限付与した場合のみ実行可能。
-     * </p>
-     *
-     * @param teamId       自チーム ID（パスパラメータ {@code {id}}）
-     * @param targetTeamId フォロー先チーム ID
-     * @param userId       操作実行者のユーザー ID
-     * @return フォロー結果（相互成立時は {@code teamFriendId} / {@code establishedAt} が埋まる）
-     * @throws BusinessException 自己フォロー・権限不足・対象チーム不存在・フォロー重複時
-     */
-    @Transactional(isolation = Isolation.REPEATABLE_READ)
-    // TODO: SocialドメインとAuthドメイン・Notificationドメイン・Roleドメイン・Teamドメイン・Timelineドメインをまたいでいる。将来はTeamFriendEstablishedEventで分離予定
-    // issue #2496: 旧実装は key = "#teamId" / "#targetTeamId" だったが、@Cacheable 側のキーは
-    // "teamId:userId:page:size:publicOnly" 形式であり、単独の teamId とは一致しないため
-    // 一件も失効していなかった（キャッシュ自体が自己呼び出しで死んでいたため表面化していなかった）。
-    // 閲覧者・ページ・publicOnly の全組み合わせを列挙して個別 evict することは不可能なので、
-    // TeamFriendVisibilityService#setVisibility と同じく allEntries で一括失効させる。
+    /** 既存クライアントのフォロー。 */
     @CacheEvict(value = "teamFriendList", allEntries = true)
     public FollowTeamResponse follow(Long teamId, Long targetTeamId, Long userId) {
-        // 1. 基本バリデーション
+        return follow(teamId, targetTeamId, userId, null);
+    }
+
+    /** 発行済み操作、または旧クライアントの要求をペア単位で確定する。 */
+    @CacheEvict(value = "teamFriendList", allEntries = true)
+    public FollowTeamResponse follow(Long teamId, Long targetTeamId, Long userId, UUID operationId) {
+        requireFollowable(teamId, targetTeamId, userId);
+        boolean aToB = teamId < targetTeamId;
+        TeamFriendPairStateEntity pair = findPair(teamId, targetTeamId, userId, operationId);
+        try {
+            FollowTeamResponse result = friendOperations.withPair(pair,
+                    locked -> applyFollow(locked, teamId, targetTeamId, userId, operationId, aToB));
+            if (result == null) {
+                throw new BusinessException(SocialErrorCode.FRIEND_ALREADY_FOLLOWING);
+            }
+            return result;
+        } catch (TeamFriendOperations.PairBusyException exception) {
+            if (operationId == null) {
+                throw new BusinessException(SocialErrorCode.FRIEND_NOWAIT_TIMEOUT, exception);
+            }
+            return FollowTeamResponse.builder()
+                    .followerTeamId(teamId)
+                    .followedTeamId(targetTeamId)
+                    .retryAfterSeconds(NOWAIT_RETRY_AFTER_SECONDS)
+                    .build();
+        }
+    }
+
+    public FollowOperationResponse prepareFollow(Long teamId, Long targetTeamId, Long userId) {
+        requireFollowable(teamId, targetTeamId, userId);
+        return friendOperations.prepare(teamId, targetTeamId, userId);
+    }
+
+    private void requireFollowable(Long teamId, Long targetTeamId, Long userId) {
         if (teamId == null || targetTeamId == null) {
             throw new BusinessException(SocialErrorCode.FRIEND_TARGET_TEAM_NOT_FOUND);
         }
         if (teamId.equals(targetTeamId)) {
             throw new BusinessException(SocialErrorCode.FRIEND_CANNOT_SELF_FOLLOW);
         }
-
-        // 2. 権限チェック（ADMIN または MANAGE_FRIEND_TEAMS 保持 DEPUTY_ADMIN）
         requireManageFriendTeams(userId, teamId);
-
-        // 3. フォロー先の可否確認。不在・論理削除済み・アーカイブ済み・ACTIVE 以外（PROVISIONED）は
-        //    いずれも存在しないものとして 404 にする（判定は team ドメインの公開 Service に委ねる。CMP-261012-0315）
         if (!teamService.isFollowableTeam(targetTeamId)) {
             throw new BusinessException(SocialErrorCode.FRIEND_TARGET_TEAM_NOT_FOUND);
         }
-
-        // 4. 重複フォローチェック
-        if (followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                FollowerType.TEAM, teamId, FollowerType.TEAM, targetTeamId)) {
-            throw new BusinessException(SocialErrorCode.FRIEND_ALREADY_FOLLOWING);
-        }
-
-        // 5. follows に INSERT（TEAM → TEAM）
-        FollowEntity follow = followRepository.save(FollowEntity.builder()
-                .followerType(FollowerType.TEAM)
-                .followerId(teamId)
-                .followedType(FollowerType.TEAM)
-                .followedId(targetTeamId)
-                .build());
-
-        log.info("チームフォロー成立: teamId={}, targetTeamId={}, followId={}",
-                teamId, targetTeamId, follow.getId());
-
-        // 6. 対称性チェック（NOWAIT 排他ロック）
-        FollowEntity reverseFollow;
-        try {
-            Optional<FollowEntity> reverseOpt = followRepository
-                    .findByFollowerAndFollowedForUpdateNoWait(
-                            FollowerType.TEAM, targetTeamId,
-                            FollowerType.TEAM, teamId);
-            if (reverseOpt.isEmpty()) {
-                // 片方向フォローのまま終了
-                recordFollowAudit(userId, teamId, targetTeamId, follow.getId());
-                return FollowTeamResponse.builder()
-                        .followId(follow.getId())
-                        .followerTeamId(teamId)
-                        .followedTeamId(targetTeamId)
-                        .mutual(false)
-                        .createdAt(follow.getCreatedAt())
-                        .build();
-            }
-            reverseFollow = reverseOpt.get();
-        } catch (PessimisticLockingFailureException ex) {
-            // NOWAIT タイムアウト → 202 Accepted 再試行指示
-            // CannotAcquireLockException は PessimisticLockingFailureException のサブクラスなので一括でキャッチされる
-            log.warn("相互フォロー検知 NOWAIT 競合発生: teamId={}, targetTeamId={}, cause={}",
-                    teamId, targetTeamId, ex.getClass().getSimpleName());
-            return FollowTeamResponse.builder()
-                    .followId(follow.getId())
-                    .followerTeamId(teamId)
-                    .followedTeamId(targetTeamId)
-                    .mutual(false)
-                    .createdAt(follow.getCreatedAt())
-                    .retryAfterSeconds(NOWAIT_RETRY_AFTER_SECONDS)
-                    .build();
-        }
-
-        // 7. 相互フォロー成立 → team_friends に INSERT（正規化）
-        TeamFriendEntity teamFriend = createTeamFriend(teamId, targetTeamId, follow, reverseFollow);
-
-        // 8. 監査ログ + 通知発火（Phase 2: FRIEND_ESTABLISHED）
-        recordFollowAudit(userId, teamId, targetTeamId, follow.getId());
-        recordFriendEstablishedAudit(userId, teamFriend);
-        log.info("相互フォロー確定・フレンド関係成立: teamFriendId={}, teamAId={}, teamBId={}",
-                teamFriend.getId(), teamFriend.getTeamAId(), teamFriend.getTeamBId());
-
-        // 9. 両チームの ADMIN への FRIEND_ESTABLISHED 通知は業務コミット後に配送する
-        //    （Issue #2834 / CMP-056 第1群ロットB。TeamFriendNotificationListener が AFTER_COMMIT で受ける）。
-        applicationEventPublisher.publishEvent(new TeamFriendNotificationEvent(
-                TeamFriendNotificationEvent.Kind.ESTABLISHED,
-                teamId, targetTeamId, teamFriend.getId(), userId));
-
-        return FollowTeamResponse.builder()
-                .followId(follow.getId())
-                .followerTeamId(teamId)
-                .followedTeamId(targetTeamId)
-                .mutual(true)
-                .teamFriendId(teamFriend.getId())
-                .establishedAt(teamFriend.getEstablishedAt())
-                .isPublic(teamFriend.getIsPublic())
-                .createdAt(follow.getCreatedAt())
-                .build();
     }
 
-    /**
-     * {@link TeamFriendEntity} を生成し保存する。{@code team_a_id &lt; team_b_id} の
-     * 正規化を行い、UNIQUE 制約違反（並行成立による二重 INSERT レース）時は
-     * 既存レコードを取得して返却する（冪等性担保）。
-     *
-     * @param teamId         自チーム ID
-     * @param targetTeamId   相手チーム ID
-     * @param follow         自→相手 {@code follows} レコード
-     * @param reverseFollow  相手→自 {@code follows} レコード
-     * @return 生成または既存の {@link TeamFriendEntity}
-     */
-    private TeamFriendEntity createTeamFriend(
-            Long teamId, Long targetTeamId,
-            FollowEntity follow, FollowEntity reverseFollow) {
-
-        long aId = Math.min(teamId, targetTeamId);
-        long bId = Math.max(teamId, targetTeamId);
-        Long aFollowId = teamId.equals(aId) ? follow.getId() : reverseFollow.getId();
-        Long bFollowId = teamId.equals(aId) ? reverseFollow.getId() : follow.getId();
-
-        try {
-            return teamFriendRepository.save(TeamFriendEntity.builder()
-                    .teamAId(aId)
-                    .teamBId(bId)
-                    .aFollowId(aFollowId)
-                    .bFollowId(bFollowId)
-                    .establishedAt(LocalDateTime.now())
-                    .isPublic(false)
-                    .build());
-        } catch (DataIntegrityViolationException ex) {
-            // UNIQUE 制約違反（uq_tf_pair）→ 並行成立レース → 既存レコードを再取得
-            log.warn("team_friends UNIQUE 制約違反（並行成立レース）: teamAId={}, teamBId={}", aId, bId);
-            return teamFriendRepository.findByTeamAIdAndTeamBId(aId, bId)
-                    .orElseThrow(() -> new BusinessException(
-                            SocialErrorCode.FRIEND_RELATION_NOT_FOUND, ex));
+    private TeamFriendPairStateEntity findPair(long teamId, long targetTeamId, long userId, UUID operationId) {
+        if (operationId == null) {
+            return friendOperations.ensurePair(teamId, targetTeamId);
         }
+        var pair = friendOperations.findPair(teamId, targetTeamId)
+                .orElseThrow(() -> new BusinessException(SocialErrorCode.FRIEND_FOLLOW_OPERATION_INVALID));
+        friendOperations.requireValid(pair, operationId, userId, teamId < targetTeamId);
+        return pair;
+    }
+
+    private FollowTeamResponse applyFollow(TeamFriendPairStateEntity pair, long teamId, long targetTeamId,
+                                           long userId, UUID operationId, boolean aToB) {
+        TeamFriendFollowOperationEntity operation = operationId == null ? null
+                : friendOperations.lockOperation(pair, operationId, userId, aToB);
+        if (operation == null && pair.generation(aToB) != 0) {
+            throw new BusinessException(SocialErrorCode.FRIEND_FOLLOW_OPERATION_INVALID);
+        }
+
+        FollowEntity follow = directedFollow(teamId, targetTeamId).orElse(null);
+        FollowEntity reverseFollow = directedFollow(targetTeamId, teamId).orElse(null);
+        var existingFriend = reverseFollow == null ? null
+                : teamFriendRepository.findByTeamAIdAndTeamBId(pair.getTeamAId(), pair.getTeamBId()).orElse(null);
+        boolean replay = operation != null && operation.getAppliedFollowId() != null;
+        if (replay && (follow == null || !operation.getAppliedFollowId().equals(follow.getId()))) {
+            throw new BusinessException(SocialErrorCode.FRIEND_FOLLOW_OPERATION_INVALID);
+        }
+
+        boolean repair = follow != null && reverseFollow != null && existingFriend == null;
+        if (follow != null && !repair && !replay) {
+            return null;
+        }
+
+        boolean createdFollow = follow == null;
+        if (createdFollow) {
+            follow = followRepository.save(FollowEntity.builder()
+                    .followerType(FollowerType.TEAM).followerId(teamId)
+                    .followedType(FollowerType.TEAM).followedId(targetTeamId).build());
+            // 既存環境ごとのDB列精度に合わせ、同じ操作の再送と同じ時刻を返す。
+            entityManager.refresh(follow);
+            recordFollowAudit(userId, teamId, targetTeamId, follow.getId());
+        }
+
+        TeamFriendEntity friend = existingFriend;
+        if (reverseFollow != null && friend == null) {
+            friend = establishFriend(pair, aToB, follow, reverseFollow, teamId, targetTeamId, userId);
+        }
+        if (operation != null && !replay) {
+            operation.apply(follow.getId(), createdFollow, friendOperations.utcNow());
+        }
+        if (repair && operation == null) {
+            // キーなしの重複は従来どおり409だが、修復がコミットされた後にキャッシュも失効させる。
+            TeamFriendOperations.afterCommit(() -> {
+                var cache = cacheManager.getCache("teamFriendList");
+                if (cache != null) {
+                    cache.clear();
+                }
+            });
+            return null;
+        }
+        return followResponse(teamId, targetTeamId, follow, friend);
+    }
+
+    private Optional<FollowEntity> directedFollow(long teamId, long targetTeamId) {
+        return followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                FollowerType.TEAM, teamId, FollowerType.TEAM, targetTeamId);
+    }
+
+    private TeamFriendEntity establishFriend(TeamFriendPairStateEntity pair, boolean aToB,
+                                             FollowEntity follow, FollowEntity reverseFollow,
+                                             long teamId, long targetTeamId, long userId) {
+        var friend = teamFriendRepository.save(TeamFriendEntity.builder()
+                .teamAId(pair.getTeamAId()).teamBId(pair.getTeamBId())
+                .aFollowId(aToB ? follow.getId() : reverseFollow.getId())
+                .bFollowId(aToB ? reverseFollow.getId() : follow.getId())
+                .establishedAt(LocalDateTime.now()).isPublic(false).build());
+        entityManager.refresh(friend);
+        recordFriendEstablishedAudit(userId, friend);
+        applicationEventPublisher.publishEvent(new TeamFriendNotificationEvent(
+                TeamFriendNotificationEvent.Kind.ESTABLISHED, teamId, targetTeamId, friend.getId(), userId));
+        return friend;
+    }
+
+    private FollowTeamResponse followResponse(long teamId, long targetTeamId, FollowEntity follow,
+                                               TeamFriendEntity friend) {
+        var response = FollowTeamResponse.builder()
+                .followId(follow.getId()).followerTeamId(teamId).followedTeamId(targetTeamId)
+                .createdAt(follow.getCreatedAt()).mutual(friend != null);
+        if (friend != null) {
+            response.teamFriendId(friend.getId()).establishedAt(friend.getEstablishedAt()).isPublic(friend.getIsPublic());
+        }
+        return response.build();
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -294,35 +269,59 @@ public class TeamFriendsService {
      * @param userId       操作実行者のユーザー ID
      * @throws BusinessException 権限不足・フォロー関係不存在時
      */
-    @Transactional
-    // TODO: SocialドメインとAuthドメイン・Notificationドメイン・Roleドメイン・Teamドメイン・Timelineドメインをまたいでいる。将来はTeamFriendDissolvedEventで分離予定
-    // issue #2496: follow と同じ理由で allEntries に統一（旧 key = "#teamId" は @Cacheable 側の
-    // "teamId:userId:page:size:publicOnly" キーと噛み合わず、一件も失効していなかった）。
     @CacheEvict(value = "teamFriendList", allEntries = true)
     public void unfollow(Long teamId, Long targetTeamId, PastForwardHandling mode, Long userId) {
-        // 1. 基本バリデーション
+        unfollow(teamId, targetTeamId, mode, userId, null);
+    }
+
+    /** 発行済みの操作、または従来の方向指定で取消を確定する。 */
+    @CacheEvict(value = "teamFriendList", allEntries = true)
+    public void unfollow(Long teamId, Long targetTeamId, PastForwardHandling mode, Long userId, UUID operationId) {
         if (teamId == null || targetTeamId == null) {
             throw new BusinessException(SocialErrorCode.FRIEND_FOLLOW_NOT_FOUND);
         }
         if (teamId.equals(targetTeamId)) {
             throw new BusinessException(SocialErrorCode.FRIEND_CANNOT_SELF_FOLLOW);
         }
-
-        // 2. 権限チェック
         requireManageFriendTeams(userId, teamId);
+        var pair = operationId == null ? findPairForLegacyCancellation(teamId, targetTeamId)
+                : findPair(teamId, targetTeamId, userId, operationId);
+        try {
+            friendOperations.withPair(pair, locked -> {
+                applyCancellation(locked, teamId, targetTeamId, mode, userId, operationId);
+                return null;
+            });
+        } catch (TeamFriendOperations.PairBusyException exception) {
+            throw new BusinessException(SocialErrorCode.FRIEND_NOWAIT_TIMEOUT, exception);
+        }
+    }
 
-        // 3. 該当 follows を取得
-        FollowEntity follow = followRepository
-                .findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                        FollowerType.TEAM, teamId, FollowerType.TEAM, targetTeamId)
-                .orElseThrow(() -> new BusinessException(SocialErrorCode.FRIEND_FOLLOW_NOT_FOUND));
+    private TeamFriendPairStateEntity findPairForLegacyCancellation(long teamId, long targetTeamId) {
+        return friendOperations.findPair(teamId, targetTeamId).orElseGet(() -> {
+            if (directedFollow(teamId, targetTeamId).isEmpty()) {
+                throw new BusinessException(SocialErrorCode.FRIEND_FOLLOW_NOT_FOUND);
+            }
+            return friendOperations.ensurePair(teamId, targetTeamId);
+        });
+    }
 
-        PastForwardHandling effectiveMode = (mode != null) ? mode : PastForwardHandling.KEEP;
+    private void applyCancellation(TeamFriendPairStateEntity pair, long teamId, long targetTeamId,
+                                   PastForwardHandling mode, long userId, UUID operationId) {
+        boolean aToB = teamId < targetTeamId;
+        var operation = operationId == null ? null : friendOperations.lockOperation(pair, operationId, userId, aToB);
+        var follow = directedFollow(teamId, targetTeamId).orElse(null);
+        if (operation != null && (!operation.isCreatedFollow()
+                || follow == null || !follow.getId().equals(operation.getAppliedFollowId()))) {
+            // 既存フォローを使った不整合修復は、操作の失効だけで取り消す。
+            friendOperations.discard(operation);
+            return;
+        }
+        if (follow == null) {
+            throw new BusinessException(SocialErrorCode.FRIEND_FOLLOW_NOT_FOUND);
+        }
 
-        // 4. team_friends の存在チェック（正規化ペア）
-        long aId = Math.min(teamId, targetTeamId);
-        long bId = Math.max(teamId, targetTeamId);
-        Optional<TeamFriendEntity> friendOpt = teamFriendRepository.findByTeamAIdAndTeamBId(aId, bId);
+        PastForwardHandling effectiveMode = mode != null ? mode : PastForwardHandling.KEEP;
+        var friendOpt = teamFriendRepository.findByTeamAIdAndTeamBId(pair.getTeamAId(), pair.getTeamBId());
 
         // 5. 過去転送投稿の処理（フレンド関係が成立していた場合のみ意味を持つ）
         if (friendOpt.isPresent()) {
@@ -338,6 +337,7 @@ public class TeamFriendsService {
 
         // 7. follows 削除
         followRepository.delete(follow);
+        pair.advance(aToB, friendOperations.utcNow());
 
         // 8. 監査ログ + 通知発火（Phase 2: FRIEND_DISSOLVED）
         recordUnfollowAudit(userId, teamId, targetTeamId, effectiveMode);
@@ -397,54 +397,14 @@ public class TeamFriendsService {
      */
     private void applyForwardHandling(FriendContentForwardEntity fwd,
                                       PastForwardHandling mode, Long userId) {
-        Optional<TimelinePostEntity> postOpt = timelinePostRepository
-                .findById(fwd.getForwardedPostId());
-        if (postOpt.isEmpty()) {
-            return;
+        if (mode == PastForwardHandling.SOFT_DELETE
+                && timelineFriendForwardPostService.softDeleteFriendForwardPostIfPresent(fwd.getForwardedPostId())) {
+            fwd.revoke(userId);
+            friendContentForwardRepository.save(fwd);
         }
-        TimelinePostEntity post = postOpt.get();
-
-        switch (mode) {
-            case SOFT_DELETE -> {
-                post.softDelete();
-                timelinePostRepository.save(post);
-                fwd.revoke(userId);
-                friendContentForwardRepository.save(fwd);
-            }
-            case ARCHIVE -> {
-                // Phase 1 時点では PostScopeType に FRIEND_ARCHIVE が enum 追加されていない
-                // 可能性があるため、追加済みなら列挙値で、未追加なら UPDATE SQL で scope_type を切り替える
-                // （Phase 3 で enum 正式化される見込み）。
-                archivePost(post);
-                // is_revoked は立てない（設計書 §6: ARCHIVE は履歴価値を残したまま非表示化）
-            }
-            case KEEP -> { /* 到達しない */ }
+        if (mode == PastForwardHandling.ARCHIVE) {
+            timelineFriendForwardPostService.archiveFriendForwardPost(fwd.getForwardedPostId());
         }
-    }
-
-    /**
-     * 転送投稿をアーカイブ領域に移す。既存 {@link PostScopeType} 列挙に
-     * {@code FRIEND_ARCHIVE} が追加済みならその値を、未追加なら enum 追加が
-     * 入るまでは {@code softDelete} + 別テーブル待避で暫定対応する。
-     *
-     * <p>
-     * Phase 1 の現時点では {@link PostScopeType} に {@code FRIEND_ARCHIVE} は
-     * 未追加のため、暫定的に {@link TimelinePostEntity#hide()}（非表示化）で代替する。
-     * 正式な FRIEND_ARCHIVE スコープ対応は Phase 3 のタイムライン統合フェーズで
-     * {@code scope_type} enum 拡張とセットで実装する。
-     * </p>
-     *
-     * @param post 対象投稿
-     */
-    private void archivePost(TimelinePostEntity post) {
-        // TODO: Phase 3 で PostScopeType.FRIEND_ARCHIVE 正式追加後に
-        //       post = post.toBuilder().scopeType(PostScopeType.FRIEND_ARCHIVE).build()
-        //       に置き換える（参照: 設計書 §10 F04.1 タイムライン波及修正）。
-        // Phase 1 暫定: 非表示化（HIDDEN）でタイムラインから除外する。
-        post.hide();
-        timelinePostRepository.save(post);
-        log.info("フレンド解除 ARCHIVE 暫定処理（HIDDEN）: postId={}, scopeHint={}",
-                post.getId(), FRIEND_ARCHIVE_SCOPE_LITERAL);
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -460,6 +420,7 @@ public class TeamFriendsService {
      * @param publicOnly {@code true} の場合 {@code is_public = TRUE} のみ返却（SUPPORTER 向け）
      * @return フレンドチーム一覧
      */
+    @Transactional(readOnly = true)
     public Page<TeamFriendView> listFriends(Long teamId, Long userId,
                                             Pageable pageable, boolean publicOnly) {
         return teamFriendQueryService.listFriends(teamId, userId, pageable, publicOnly);
@@ -475,6 +436,7 @@ public class TeamFriendsService {
      * @param publicOnly SUPPORTER 向け {@code is_public} 絞り込みフラグ
      * @return レスポンス
      */
+    @Transactional(readOnly = true)
     public TeamFriendListResponse listFriendsResponse(Long teamId, Long userId,
                                                       Pageable pageable, boolean publicOnly) {
         return teamFriendQueryService.listFriendsResponse(teamId, userId, pageable, publicOnly);
@@ -493,9 +455,24 @@ public class TeamFriendsService {
      * @param isPublic     公開フラグ
      * @param userId       操作実行者のユーザー ID
      */
-    @Transactional
     public void setVisibility(Long teamId, Long teamFriendId, boolean isPublic, Long userId) {
-        teamFriendVisibilityService.setVisibility(teamId, teamFriendId, isPublic, userId);
+        if (!accessControlService.isAdmin(userId, teamId, SCOPE_TEAM)) {
+            throw new BusinessException(SocialErrorCode.FRIEND_VISIBILITY_ADMIN_ONLY);
+        }
+        var friend = teamFriendRepository.findById(teamFriendId)
+                .orElseThrow(() -> new BusinessException(SocialErrorCode.FRIEND_RELATION_NOT_FOUND));
+        if (!friend.getTeamAId().equals(teamId) && !friend.getTeamBId().equals(teamId)) {
+            throw new BusinessException(SocialErrorCode.FRIEND_VISIBILITY_ADMIN_ONLY);
+        }
+        var pair = friendOperations.ensurePair(friend.getTeamAId(), friend.getTeamBId());
+        try {
+            friendOperations.withPair(pair, locked -> {
+                teamFriendVisibilityService.setVisibility(teamId, teamFriendId, isPublic, userId);
+                return null;
+            });
+        } catch (TeamFriendOperations.PairBusyException exception) {
+            throw new BusinessException(SocialErrorCode.FRIEND_NOWAIT_TIMEOUT, exception);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -529,13 +506,13 @@ public class TeamFriendsService {
      */
     private void recordFollowAudit(Long userId, Long followerTeamId,
                                    Long followedTeamId, Long followId) {
-        auditLogService.record(
+        TeamFriendOperations.afterCommit(() -> auditLogService.record(
                 "TEAM_FOLLOW", userId, null,
                 followerTeamId, null,
                 null, null, null,
                 String.format(
                         "{\"follower_team_id\":%d,\"followed_team_id\":%d,\"follow_id\":%d}",
-                        followerTeamId, followedTeamId, followId));
+                        followerTeamId, followedTeamId, followId)));
     }
 
     /**
@@ -543,26 +520,26 @@ public class TeamFriendsService {
      */
     private void recordUnfollowAudit(Long userId, Long followerTeamId,
                                      Long followedTeamId, PastForwardHandling mode) {
-        auditLogService.record(
+        TeamFriendOperations.afterCommit(() -> auditLogService.record(
                 "TEAM_UNFOLLOW", userId, null,
                 followerTeamId, null,
                 null, null, null,
                 String.format(
                         "{\"follower_team_id\":%d,\"followed_team_id\":%d,\"past_forward_handling\":\"%s\"}",
-                        followerTeamId, followedTeamId, mode.name()));
+                        followerTeamId, followedTeamId, mode.name())));
     }
 
     /**
      * フレンド成立の監査ログを記録する。
      */
     private void recordFriendEstablishedAudit(Long userId, TeamFriendEntity friend) {
-        auditLogService.record(
+        TeamFriendOperations.afterCommit(() -> auditLogService.record(
                 "FRIEND_ESTABLISHED", userId, null,
                 friend.getTeamAId(), null,
                 null, null, null,
                 String.format(
                         "{\"team_a_id\":%d,\"team_b_id\":%d,\"team_friend_id\":%d}",
-                        friend.getTeamAId(), friend.getTeamBId(), friend.getId()));
+                        friend.getTeamAId(), friend.getTeamBId(), friend.getId())));
     }
 
     /**
@@ -570,13 +547,13 @@ public class TeamFriendsService {
      */
     private void recordFriendDissolvedAudit(Long userId, TeamFriendEntity friend,
                                             PastForwardHandling mode) {
-        auditLogService.record(
+        TeamFriendOperations.afterCommit(() -> auditLogService.record(
                 "FRIEND_DISSOLVED", userId, null,
                 friend.getTeamAId(), null,
                 null, null, null,
                 String.format(
                         "{\"team_a_id\":%d,\"team_b_id\":%d,\"past_forward_handling\":\"%s\"}",
-                        friend.getTeamAId(), friend.getTeamBId(), mode.name()));
+                        friend.getTeamAId(), friend.getTeamBId(), mode.name())));
     }
 
 }
