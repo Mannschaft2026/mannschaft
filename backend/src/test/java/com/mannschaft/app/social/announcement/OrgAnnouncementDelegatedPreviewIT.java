@@ -355,7 +355,13 @@ class OrgAnnouncementDelegatedPreviewIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.sourceUrl").value(nullValue()))
                 .andExpect(jsonPath("$.data.blogPost").value(nullValue()))
                 .andExpect(jsonPath("$.data.bulletinThread").value(nullValue()))
-                .andExpect(jsonPath("$.data.attachments").isEmpty());
+                .andExpect(jsonPath("$.data.attachments").isEmpty())
+                // CMP-261205-0005: 委任経路の本文取得で元ブログが LOCKED でも、ロック表示（元ブログの POST ゲートの項目）は届く
+                .andExpect(jsonPath("$.data.paywall.accessible").value(false))
+                .andExpect(jsonPath("$.data.paywall.titleHidden").value(false))
+                .andExpect(jsonPath("$.data.paywall.requiredItems.length()").value(1))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("組織の本文購読"))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").isBoolean());
     }
 
     @Test
@@ -431,7 +437,10 @@ class OrgAnnouncementDelegatedPreviewIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data.accessState").value("LOCKED"))
                     .andExpect(jsonPath("$.data.sourceId").value(nullValue()))
                     .andExpect(jsonPath("$.data.sourceUrl").value(nullValue()))
-                    .andExpect(jsonPath("$.data.blogPost").value(nullValue()));
+                    .andExpect(jsonPath("$.data.blogPost").value(nullValue()))
+                    // CMP-261205-0005: 委任経路の告知 LOCKED もロック表示（告知の ANNOUNCEMENT ゲートの項目）を返す
+                    .andExpect(jsonPath("$.data.paywall.requiredItems.length()").value(1))
+                    .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("組織の本文購読"));
             Map<String, Object> item = teamNotice(people.get(who), t1, feed.getId())
                     .orElseThrow(() -> new AssertionError(who + " のチームダッシュボードに告知が出ていない"));
             assertThat(item.get("access_state")).as(who + " の一覧 access_state").isEqualTo("LOCKED");

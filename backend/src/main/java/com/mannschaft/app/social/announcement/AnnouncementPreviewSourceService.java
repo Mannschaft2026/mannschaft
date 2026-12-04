@@ -5,6 +5,9 @@ import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.cms.service.BlogPostPreviewService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.payment.dto.GateCheckResponse;
+import com.mannschaft.app.payment.service.ContentGateAccessService;
+import com.mannschaft.app.payment.spi.ContentGateTarget;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.social.announcement.dto.AnnouncementPreviewResponse;
@@ -12,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.web.util.UriUtils;
@@ -25,6 +29,7 @@ public class AnnouncementPreviewSourceService {
     private final NameResolverService nameResolverService;
     private final TeamService teamService;
     private final OrganizationService organizationService;
+    private final ContentGateAccessService contentGateAccessService;
 
     Metadata metadata(AnnouncementFeedEntity feed, Long viewer) {
         assertProvisionedScope(feed);
@@ -34,11 +39,11 @@ public class AnnouncementPreviewSourceService {
             var source = blogPostService.getPreviewMetadata(feed.getSourceId(), viewer);
             assertScope(feed, source.scopeType(), source.scopeId());
             if (source.slug() == null || source.slug().isBlank()) throw notFound();
-            return new Metadata(source.accessState(), source.slug(), slug);
+            return new Metadata(source.accessState(), source.slug(), slug, source.lockGate());
         }
         var source = bulletinReadFacade.getPreviewMetadata(feed.getSourceId(), viewer);
         assertScope(feed, source.scopeType(), source.scopeId());
-        return new Metadata("FULL", null, slug);
+        return new Metadata("FULL", null, slug, null);
     }
 
     /**
@@ -53,11 +58,11 @@ public class AnnouncementPreviewSourceService {
             var source = blogPostService.getPreviewMetadataDelegated(feed.getSourceId(), viewer, delegatedRole);
             assertScope(feed, source.scopeType(), source.scopeId());
             if (source.slug() == null || source.slug().isBlank()) throw notFound();
-            return new Metadata(source.accessState(), source.slug(), slug);
+            return new Metadata(source.accessState(), source.slug(), slug, source.lockGate());
         }
         var source = bulletinReadFacade.getPreviewMetadataDelegated(feed.getSourceId(), viewer, delegatedRole);
         assertScope(feed, source.scopeType(), source.scopeId());
-        return new Metadata("FULL", null, slug);
+        return new Metadata("FULL", null, slug, null);
     }
 
     /**
@@ -67,38 +72,41 @@ public class AnnouncementPreviewSourceService {
     AnnouncementPreviewResponse fullDelegated(AnnouncementFeedEntity feed, Long viewer, String delegatedRole) {
         assertProvisionedScope(feed);
         if (feed.getSourceType() == AnnouncementSourceType.BLOG_POST) {
-            var body = blogPostService.getPreviewByIdDelegated(feed.getSourceId(), viewer,
+            var preview = blogPostService.getPreviewByIdDelegated(feed.getSourceId(), viewer,
                     feed.getScopeType().name(), feed.getScopeId(), delegatedRole);
-            if ("LOCKED".equals(body.getAccessState())) return locked(feed);
+            var body = preview.post();
+            if ("LOCKED".equals(body.getAccessState())) return locked(feed, viewer, null, preview.lockGate());
             String slug = body.getContent().slug();
             if (slug == null || slug.isBlank()) throw notFound();
-            return new AnnouncementPreviewResponse(feed.getId(), feed.getScopeType(), feed.getScopeId(), "FULL",
+            return AnnouncementPreviewResponse.full(feed.getId(), feed.getScopeType(), feed.getScopeId(),
                     feed.getSourceType(), feed.getSourceId(), null, body, null, List.of());
         }
         var body = bulletinReadFacade.getThreadDelegated(ScopeType.valueOf(feed.getScopeType().name()),
                 feed.getScopeId(), feed.getSourceId(), viewer, delegatedRole);
-        return new AnnouncementPreviewResponse(feed.getId(), feed.getScopeType(), feed.getScopeId(), "FULL",
+        return AnnouncementPreviewResponse.full(feed.getId(), feed.getScopeType(), feed.getScopeId(),
                 feed.getSourceType(), feed.getSourceId(), null, null, body, List.of());
     }
 
     AnnouncementPreviewResponse full(AnnouncementFeedEntity feed, Long viewer, Metadata metadata) {
         assertProvisionedScope(feed);
         if (feed.getSourceType() == AnnouncementSourceType.BLOG_POST) {
-            var body = blogPostService.getPreviewById(feed.getSourceId(), viewer,
+            var preview = blogPostService.getPreviewById(feed.getSourceId(), viewer,
                     feed.getScopeType().name(), feed.getScopeId());
-            if ("LOCKED".equals(body.getAccessState())) return locked(feed);
+            var body = preview.post();
+            // metadata の後に元ブログの課金状態が変わった（再判定で LOCKED）場合も、ロック表示を付けて返す
+            if ("LOCKED".equals(body.getAccessState())) return locked(feed, viewer, null, preview.lockGate());
             String slug = body.getContent().slug();
             if (slug == null || slug.isBlank()) throw notFound();
             String url = "/blog/posts/" + encode(slug) + "?"
                     + (feed.getScopeType() == AnnouncementScopeType.TEAM ? "teamId=" : "organizationId=") + feed.getScopeId();
-            return new AnnouncementPreviewResponse(feed.getId(), feed.getScopeType(), feed.getScopeId(), "FULL",
+            return AnnouncementPreviewResponse.full(feed.getId(), feed.getScopeType(), feed.getScopeId(),
                     feed.getSourceType(), feed.getSourceId(), url, body, null, List.of());
         }
         var body = bulletinReadFacade.getThread(ScopeType.valueOf(feed.getScopeType().name()),
                 feed.getScopeId(), feed.getSourceId(), viewer);
         String url = (feed.getScopeType() == AnnouncementScopeType.TEAM ? "/teams/" : "/organizations/")
                 + encode(metadata.scopeSlug()) + "/bulletin?threadId=" + feed.getSourceId();
-        return new AnnouncementPreviewResponse(feed.getId(), feed.getScopeType(), feed.getScopeId(), "FULL",
+        return AnnouncementPreviewResponse.full(feed.getId(), feed.getScopeType(), feed.getScopeId(),
                 feed.getSourceType(), feed.getSourceId(), url, null, body,
                 bulletinReadFacade.listThreadAttachments(feed.getSourceId(), viewer));
     }
@@ -126,8 +134,31 @@ public class AnnouncementPreviewSourceService {
     }
     private static String encode(String value) { return UriUtils.encodePathSegment(value, StandardCharsets.UTF_8); }
     private static BusinessException notFound() { return new BusinessException(AnnouncementErrorCode.ANNOUNCE_001); }
-    private static AnnouncementPreviewResponse locked(AnnouncementFeedEntity feed) {
-        return AnnouncementPreviewResponse.locked(feed.getId(), feed.getScopeType(), feed.getScopeId());
+
+    /**
+     * LOCKED の応答を、ロックしているゲート（お知らせ自体の ANNOUNCEMENT ゲート・元ブログの POST ゲート）の未充足項目の和集合と
+     * 閲覧者の購入可否（payable）から組み立てる（CMP-261205-0005）。参照・本文・添付は返さない。
+     *
+     * <p>呼び出しは実在・可視・titleHidden=false の確定後に限る（応答の差が存在オラクルにならないよう、404 の判定は先に済ませる）。
+     * 受益者判定のスコープはお知らせの所有スコープ（元コンテンツの所有スコープとの一致は確認済み）。</p>
+     *
+     * @param feedLockGate   お知らせ自体のゲートがロックしているときの判定（ロックしていなければ null）
+     * @param sourceLockGate 元ブログのゲートがロックしているときの判定（ロックしていなければ null）
+     */
+    AnnouncementPreviewResponse locked(AnnouncementFeedEntity feed, Long viewer, GateCheckResponse feedLockGate,
+                                       GateCheckResponse sourceLockGate) {
+        var target = new ContentGateTarget(feed.getId(),
+                feed.getScopeType() == AnnouncementScopeType.TEAM ? feed.getScopeId() : null,
+                feed.getScopeType() == AnnouncementScopeType.ORGANIZATION ? feed.getScopeId() : null);
+        List<GateCheckResponse> gates = new ArrayList<>(2);
+        gates.add(feedLockGate);
+        gates.add(sourceLockGate);
+        return AnnouncementPreviewResponse.locked(feed.getId(), feed.getScopeType(), feed.getScopeId(),
+                contentGateAccessService.describeLock(viewer, target, gates));
     }
-    public record Metadata(String accessState, String postSlug, String scopeSlug) {}
+
+    /**
+     * @param lockGate 元ブログが LOCKED のときだけ、その POST ゲートの判定（掲示板・FULL は null）
+     */
+    public record Metadata(String accessState, String postSlug, String scopeSlug, GateCheckResponse lockGate) {}
 }

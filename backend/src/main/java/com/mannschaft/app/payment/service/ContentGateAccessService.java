@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,41 @@ public class ContentGateAccessService {
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
         }
         return withPayable(response, viewerUserId, target);
+    }
+
+    /**
+     * 複数のゲート判定（例: お知らせ自体の ANNOUNCEMENT ゲートと元ブログの POST ゲート）から、閲覧者に見せるロック表示を合成する
+     * （お知らせ本文プレビューの LOCKED 応答の {@code paywall}。CMP-261205-0005）。
+     *
+     * <p>ロックしている（accessible=false の）判定の<b>未充足</b>項目だけを、paymentItemId で重複除去した和集合にし、
+     * {@link #check} と同じ {@link #withPayable} で {@code payable} を詰める（受益者判定は 1 回だけ）。
+     * null・accessible=true の判定は無視する。</p>
+     *
+     * <p>呼び出し側は実在・可視・titleHidden=false を確定させてから呼ぶこと（本メソッドは存在秘匿の判定をしない）。
+     * titleHidden=true の判定が渡されたら名称・金額を漏らさないよう {@link IllegalStateException} にする（呼び出し側の契約違反）。
+     * 受益者判定の例外は payable=false に倒し、例外を投げない（{@link #withPayable}）。</p>
+     *
+     * @param viewerUserId 閲覧者（受益者キー）
+     * @param target       受益者判定に使うスコープ（お知らせ・元コンテンツの所有スコープ。両者は一致が確定済み）
+     * @param lockingGates ロック判定（要素の null は許容）
+     * @return accessible=false・titleHidden=false のロック表示。未充足項目が無ければ requiredItems は空
+     */
+    public GateCheckResponse describeLock(Long viewerUserId, ContentGateTarget target,
+                                          List<GateCheckResponse> lockingGates) {
+        Map<Long, GateCheckResponse.RequiredItem> union = new LinkedHashMap<>();
+        if (lockingGates != null) {
+            for (GateCheckResponse gate : lockingGates) {
+                if (gate == null || gate.isAccessible()) continue;
+                if (gate.isTitleHidden()) {
+                    throw new IllegalStateException("titleHidden のゲートはロック表示に合成できません");
+                }
+                if (gate.getRequiredItems() == null) continue;
+                for (GateCheckResponse.RequiredItem item : gate.getRequiredItems()) {
+                    if (item != null && !item.isSatisfied()) union.putIfAbsent(item.getPaymentItemId(), item);
+                }
+            }
+        }
+        return withPayable(new GateCheckResponse(false, false, List.copyOf(union.values())), viewerUserId, target);
     }
 
     /**

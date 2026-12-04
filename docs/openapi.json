@@ -239821,6 +239821,16 @@
             "type": "integer",
             "format": "int64"
           },
+          "paywall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateCheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
@@ -239874,6 +239884,7 @@
           "blogPost",
           "bulletinThread",
           "feedId",
+          "paywall",
           "scopeId",
           "scopeType",
           "sourceId",
@@ -239886,6 +239897,44 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/AnnouncementPreviewResponse"
+          }
+        }
+      },
+      "GateCheckResponse": {
+        "type": "object",
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "requiredItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequiredItem"
+            }
+          },
+          "titleHidden": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequiredItem": {
+        "type": "object",
+        "properties": {
+          "faceAmount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payable": {
+            "type": "boolean"
+          },
+          "paymentItemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "satisfied": {
+            "type": "boolean"
           }
         }
       },
@@ -257658,44 +257707,6 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/GateCheckResponse"
-          }
-        }
-      },
-      "GateCheckResponse": {
-        "type": "object",
-        "properties": {
-          "accessible": {
-            "type": "boolean"
-          },
-          "requiredItems": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RequiredItem"
-            }
-          },
-          "titleHidden": {
-            "type": "boolean"
-          }
-        }
-      },
-      "RequiredItem": {
-        "type": "object",
-        "properties": {
-          "faceAmount": {
-            "type": "number"
-          },
-          "name": {
-            "type": "string"
-          },
-          "payable": {
-            "type": "boolean"
-          },
-          "paymentItemId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "satisfied": {
-            "type": "boolean"
           }
         }
       },

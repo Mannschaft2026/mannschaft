@@ -849,6 +849,240 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261205-0005: LOCKED のロック表示（paywall）
+    //   paywall は「お知らせ自体の ANNOUNCEMENT ゲート」と「元ブログの POST ゲート」のうちロックしているものの
+    //   未充足項目の和集合で、200 の LOCKED のときだけ付く。本文・元 ID・URL・添付は返さず、404 は理由によらず同一。
+    //   （テストコンテキストの構成キーを増やさないよう、本クラスの既存構成に相乗りする）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate paywallEligibilityGate;
+    @Autowired private com.fasterxml.jackson.databind.ObjectMapper paywallObjectMapper;
+
+    @Test
+    @DisplayName("PAYWALL-01 ブログ型でお知らせゲートが LOCKED → paywall に項目名・金額・payable=true。本文・参照・添付は返さない")
+    void paywallお知らせゲートLOCKED() throws Exception {
+        PaymentItemEntity item = addNamedGate(teamId, "ANNOUNCEMENT", feed.getId(), false, "お知らせ購読", 1000);
+        String json = assertLockedWithoutSource(preview(feed, memberId))
+                .andExpect(jsonPath("$.data.paywall.accessible").value(false))
+                .andExpect(jsonPath("$.data.paywall.titleHidden").value(false))
+                .andExpect(jsonPath("$.data.paywall.requiredItems.length()").value(1))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].paymentItemId").value(item.getId()))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("お知らせ購読"))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].faceAmount").value(1000))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].satisfied").value(false))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertNoSourceLeak(json);
+    }
+
+    @Test
+    @DisplayName("PAYWALL-01 元ブログの POST ゲートだけが LOCKED でも同じロック表示（原因は区別しない）")
+    void paywall元ブログだけLOCKED() throws Exception {
+        addNamedGate(teamId, "POST", blog.getId(), false, "記事購読", 300);
+        String json = assertLockedWithoutSource(preview(feed, memberId))
+                .andExpect(jsonPath("$.data.paywall.requiredItems.length()").value(1))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("記事購読"))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].faceAmount").value(300))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertNoSourceLeak(json);
+    }
+
+    @Test
+    @DisplayName("PAYWALL-01 お知らせ・元ブログ両方 LOCKED なら未充足項目の和集合（同じ項目は 1 件）")
+    void paywall両方LOCKEDは和集合() throws Exception {
+        PaymentItemEntity shared = addNamedGate(teamId, "ANNOUNCEMENT", feed.getId(), false, "共通会費", 1000);
+        em.persist(ContentPaymentGateEntity.builder().paymentItemId(shared.getId()).contentType("POST")
+                .contentId(blog.getId()).isTitleHidden(false).createdBy(authorId).build());
+        addNamedGate(teamId, "POST", blog.getId(), false, "記事購読", 300);
+        assertLockedWithoutSource(preview(feed, memberId))
+                .andExpect(jsonPath("$.data.paywall.requiredItems.length()").value(2))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("共通会費"))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[1].name").value("記事購読"));
+    }
+
+    @Test
+    @DisplayName("PAYWALL-01 掲示板型でお知らせゲートが LOCKED → paywall を返し、スレッド・添付は返さない")
+    void paywall掲示板型() throws Exception {
+        BulletinThreadEntity thread = BulletinThreadEntity.builder()
+                .scopeType(com.mannschaft.app.bulletin.ScopeType.TEAM).scopeId(teamId)
+                .authorId(authorId).title("掲示板の題").body("未払いの人には見せない掲示板本文").build();
+        em.persist(thread);
+        AnnouncementFeedEntity bulletin = saveFeed(AnnouncementScopeType.TEAM, teamId,
+                AnnouncementSourceType.BULLETIN_THREAD, thread.getId());
+        addNamedGate(teamId, "ANNOUNCEMENT", bulletin.getId(), false, "掲示板購読", 500);
+        String json = assertLockedWithoutSource(preview(bulletin, memberId))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("掲示板購読"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json).doesNotContain("未払いの人には見せない掲示板本文");
+    }
+
+    @Test
+    @DisplayName("PAYWALL-03 ゲートなしの FULL は paywall=null。ADMIN / SYSTEM_ADMIN はお知らせゲートがあっても FULL・paywall=null")
+    void paywallFULLと管理者はnull() throws Exception {
+        preview(feed, memberId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessState").value("FULL"))
+                .andExpect(jsonPath("$.data.paywall").value(nullValue()));
+        addNamedGate(teamId, "ANNOUNCEMENT", feed.getId(), false, "お知らせ購読", 1000);
+        Long admin = saveUser("paywall-admin-" + UUID.randomUUID());
+        MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
+        Long systemAdmin = saveUser("paywall-system-" + UUID.randomUUID());
+        MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
+        for (Long viewer : new Long[] {admin, systemAdmin}) {
+            preview(feed, viewer).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.accessState").value("FULL"))
+                    .andExpect(jsonPath("$.data.paywall").value(nullValue()));
+        }
+    }
+
+    @Test
+    @DisplayName("PAYWALL-04 純 SUPPORTER（会員のみ ON＝既定）は payable=false（ロック表示は届く）、所属 MEMBER は true")
+    void paywall純サポーターはpayableでない() throws Exception {
+        Long supporter = saveUser("paywall-supporter-" + UUID.randomUUID());
+        MembershipTestHelper.insertMembership(em, supporter, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        BlogPostEntity open = saveBlog(teamId, null, "公開本文", Visibility.PUBLIC, PostStatus.PUBLISHED, PostType.BLOG);
+        AnnouncementFeedEntity supporterFeed = saveFeed(AnnouncementFeedEntity.builder()
+                .scopeType(AnnouncementScopeType.TEAM).scopeId(teamId).sourceType(AnnouncementSourceType.BLOG_POST)
+                .sourceId(open.getId()).authorId(authorId).titleCache("応援者にも見える告知")
+                .visibility(AnnouncementVisibility.SUPPORTERS_AND_ABOVE).build());
+        addNamedGate(teamId, "ANNOUNCEMENT", supporterFeed.getId(), false, "会員向け購読", 1000);
+        assertLockedWithoutSource(preview(supporterFeed, supporter))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("会員向け購読"))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(false));
+        assertLockedWithoutSource(preview(supporterFeed, memberId))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(true));
+    }
+
+    @Test
+    @DisplayName("PAYWALL-04 payable の判定で例外が出ても 200 の LOCKED・payable=false（404/500 にしない）")
+    void paywallPayable判定の例外() throws Exception {
+        addNamedGate(teamId, "ANNOUNCEMENT", feed.getId(), false, "お知らせ購読", 1000);
+        org.mockito.Mockito.doThrow(new IllegalStateException("試練の受益者判定障害"))
+                .when(paywallEligibilityGate).isBeneficiaryEligible(org.mockito.ArgumentMatchers.eq(memberId),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        assertLockedWithoutSource(preview(feed, memberId))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("お知らせ購読"))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(false));
+    }
+
+    @Test
+    @DisplayName("PAYWALL-05 HIDDEN・不在・不可視・期限切れ・元削除・他テナント（ID 直指定）はすべて同一の 404（paywall を含まない）")
+    void paywall拒否は理由によらず同一の404() throws Exception {
+        java.util.Map<String, com.fasterxml.jackson.databind.JsonNode> bodies = new java.util.LinkedHashMap<>();
+        bodies.put("不在", rejectBody(teamPreviewPath(teamId, feed.getId() + 100000), memberId));
+
+        AnnouncementFeedEntity hidden = paywallFeed(teamId);
+        addNamedGate(teamId, "ANNOUNCEMENT", hidden.getId(), true, "隠しお知らせ購読", 1000);
+        bodies.put("HIDDEN", rejectBody(path(hidden), memberId));
+
+        AnnouncementFeedEntity locked = paywallFeed(teamId);
+        addNamedGate(teamId, "ANNOUNCEMENT", locked.getId(), false, "ロック中購読", 1000);
+        bodies.put("不可視（非所属）", rejectBody(path(locked), outsiderId));
+
+        AnnouncementFeedEntity expired = saveFeed(AnnouncementFeedEntity.builder().scopeType(AnnouncementScopeType.TEAM)
+                .scopeId(teamId).sourceType(AnnouncementSourceType.BLOG_POST)
+                .sourceId(saveBlog(teamId, null, "期限切れ本文", Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED,
+                        PostType.BLOG).getId())
+                .authorId(authorId).titleCache("期限切れ").visibility(AnnouncementVisibility.MEMBERS_AND_ABOVE)
+                .expiresAt(LocalDateTime.now(wallClock).minusDays(1)).build());
+        addNamedGate(teamId, "ANNOUNCEMENT", expired.getId(), false, "期限切れの購読", 1000);
+        bodies.put("期限切れ", rejectBody(path(expired), memberId));
+
+        BlogPostEntity deleted = saveBlog(teamId, null, "削除本文", Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED,
+                PostType.BLOG);
+        AnnouncementFeedEntity deletedFeed = saveFeed(AnnouncementScopeType.TEAM, teamId,
+                AnnouncementSourceType.BLOG_POST, deleted.getId());
+        addNamedGate(teamId, "ANNOUNCEMENT", deletedFeed.getId(), false, "削除の購読", 1000);
+        deleted.softDelete();
+        bodies.put("元削除", rejectBody(path(deletedFeed), memberId));
+
+        Long otherMember = saveUser("paywall-other-" + UUID.randomUUID());
+        MembershipTestHelper.insertMembership(em, otherMember, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+        AnnouncementFeedEntity foreign = paywallFeed(otherTeamId);
+        addNamedGate(otherTeamId, "ANNOUNCEMENT", foreign.getId(), false, "他テナントの購読", 1000);
+        bodies.put("他テナント（自チームのパスで ID 直指定）", rejectBody(teamPreviewPath(teamId, foreign.getId()), memberId));
+        bodies.put("他テナント（相手のパス）", rejectBody(path(foreign), memberId));
+
+        com.fasterxml.jackson.databind.JsonNode reference = bodies.get("不在");
+        assertThat(reference.path("error").path("code").asText()).isEqualTo("ANNOUNCE_001");
+        bodies.forEach((reason, body) -> {
+            assertThat(body).as(reason + " の応答本文が不在と同一").isEqualTo(reference);
+            assertThat(body.toString()).as(reason + " に paywall・項目名が載らない")
+                    .doesNotContain("paywall").doesNotContain("購読");
+        });
+        // 他テナントの所属者には同じお知らせが LOCKED（paywall 付き）で返る＝上の 404 は存在の差ではなく認可の結果
+        preview(foreign, otherMember).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("他テナントの購読"));
+    }
+
+    @Test
+    @DisplayName("PAYWALL-05 他テナントのお知らせ ID を gate-check に直指定しても、不在と同一の 404 CONTENT_NOT_FOUND")
+    void paywallGateCheckも他テナントは不在と同一() throws Exception {
+        AnnouncementFeedEntity foreign = saveFeed(AnnouncementScopeType.TEAM, otherTeamId,
+                AnnouncementSourceType.TIMELINE_POST, 1L);
+        addNamedGate(otherTeamId, "ANNOUNCEMENT", foreign.getId(), false, "他テナントの購読", 1000);
+        com.fasterxml.jackson.databind.JsonNode missing = gateCheckBody(foreign.getId() + 100000, memberId);
+        com.fasterxml.jackson.databind.JsonNode cross = gateCheckBody(foreign.getId(), memberId);
+        assertThat(missing.path("error").path("code").asText()).isEqualTo("CONTENT_NOT_FOUND");
+        assertThat(cross).isEqualTo(missing);
+    }
+
+    private ResultActions assertLockedWithoutSource(ResultActions result) throws Exception {
+        return result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessState").value("LOCKED"))
+                .andExpect(jsonPath("$.data.sourceType").value(nullValue()))
+                .andExpect(jsonPath("$.data.sourceId").value(nullValue()))
+                .andExpect(jsonPath("$.data.sourceUrl").value(nullValue()))
+                .andExpect(jsonPath("$.data.blogPost").value(nullValue()))
+                .andExpect(jsonPath("$.data.bulletinThread").value(nullValue()))
+                .andExpect(jsonPath("$.data.attachments").isEmpty());
+    }
+
+    /** LOCKED の応答に本文・元記事の slug・URL が混ざらない（URL 直打ちでも paywall しか返らない）。 */
+    private void assertNoSourceLeak(String json) {
+        assertThat(json).doesNotContain("最新の本文").doesNotContain(blog.getSlug()).doesNotContain("/blog/posts/");
+    }
+
+    private AnnouncementFeedEntity paywallFeed(Long team) {
+        BlogPostEntity post = saveBlog(team, null, "購読者だけの本文", Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED,
+                PostType.BLOG);
+        return saveFeed(AnnouncementScopeType.TEAM, team, AnnouncementSourceType.BLOG_POST, post.getId());
+    }
+
+    /** ゲートの支払い項目はコンテンツと同じスコープに置く（別スコープの項目は課金判定で無効になるため）。 */
+    private PaymentItemEntity addNamedGate(Long team, String type, Long contentId, boolean titleHidden, String name,
+                                           int amount) {
+        PaymentItemEntity item = PaymentItemEntity.builder().teamId(team).name(name)
+                .type(PaymentItemType.MONTHLY_FEE).amount(BigDecimal.valueOf(amount)).build();
+        em.persist(item);
+        em.persist(ContentPaymentGateEntity.builder().paymentItemId(item.getId()).contentType(type)
+                .contentId(contentId).isTitleHidden(titleHidden).createdBy(authorId).build());
+        return item;
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode rejectBody(String path, Long viewer) throws Exception {
+        em.flush();
+        var result = mockMvc.perform(get(path).servletPath(path).with(user(viewer.toString())))
+                .andExpect(status().isNotFound()).andReturn();
+        return paywallObjectMapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode gateCheckBody(Long feedId, Long viewer) throws Exception {
+        em.flush();
+        String path = "/api/v1/content-gates/check";
+        var result = mockMvc.perform(get(path).servletPath(path)
+                        .param("contentType", "ANNOUNCEMENT").param("contentId", String.valueOf(feedId))
+                        .with(user(viewer.toString())))
+                .andExpect(status().isNotFound()).andReturn();
+        return paywallObjectMapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    private static String teamPreviewPath(Long scopeId, Long feedId) {
+        return "/api/v1/teams/" + scopeId + "/announcements/" + feedId + "/preview";
+    }
+
     private long countReads() {
         return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM announcement_read_status").getSingleResult()).longValue();
     }
