@@ -102,9 +102,10 @@ class TeamFriendOperations {
         return write.execute(status -> {
             var pair = findPair(source, target).orElseThrow();
             var now = utcNow();
+            var expiresAt = now.plus(OPERATION_TTL_MINUTES, ChronoUnit.MINUTES);
             var operation = operations.save(new TeamFriendFollowOperationEntity(
-                    pair, actor, source < target, now, now.plus(OPERATION_TTL_MINUTES, ChronoUnit.MINUTES)));
-            return new FollowOperationResponse(operation.getId(), operation.getExpiresAt(), target);
+                    pair, actor, source < target, now, expiresAt));
+            return new FollowOperationResponse(operation.getId(), expiresAt, target);
         });
     }
 

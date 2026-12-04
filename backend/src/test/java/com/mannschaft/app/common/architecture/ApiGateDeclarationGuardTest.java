@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,744 件（総数の内訳は下記の定数コメント）、
+ * HTTP は 3,786 件（総数の内訳は下記の定数コメント）、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -42,7 +42,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3785);   // 3785 = 3784 + CMP-261002-1602 受信者本人の確認通知1件取得 GET /api/v1/me/confirmable-notifications/{id}
+                .isEqualTo(3786);   // 3786 = 3785 + CMP-261021-1328 フレンド操作ID発行1本（CORE宣言済み。未宣言4件は維持）。
+                                    // 3785 = 3784 + CMP-261002-1602 受信者本人の確認通知1件取得 GET /api/v1/me/confirmable-notifications/{id}
                                     //   （ConfirmableNotificationRecipientController。既存2本と同じく feature gate 未宣言の流儀で 2|2 → 3|3。
                                     //   認可は @AuthorizedInService＋受信者行の user 一致）。
                                     // 3784 = 3776 + F06.4.1 PR-3b EffortShareController 4本・EffortTeamRecordController 4本（@AlwaysReachable(CORE) 宣言済み）。

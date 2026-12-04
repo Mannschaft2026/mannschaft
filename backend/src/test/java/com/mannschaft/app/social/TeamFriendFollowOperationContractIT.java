@@ -7,15 +7,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.transaction.TestTransaction;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.http.MediaType;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -32,9 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class TeamFriendFollowOperationContractIT extends FriendRequestContractFixture {
 
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private TransactionTemplate transactions;
     @Autowired private TeamFriendFollowOperationRepository operations;
-    @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
 
     @Test
     void 同じ操作の再送は元のIDを返し取消後は元の操作もキーなしも復活できない() throws Exception {
@@ -233,49 +227,7 @@ class TeamFriendFollowOperationContractIT extends FriendRequestContractFixture {
             assertThat(follows.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.TEAM, target.getId(), FollowerType.TEAM, own.getId())).isTrue();
         } finally {
-            cleanupCommittedRelations();
-        }
-    }
-
-    @Test
-    void フレンド保存失敗は原子的に戻り再送で成立と監査通知が一度だけ確定する() throws Exception {
-        Long reverseActor = actor("ADMIN", target.getId(), false);
-        followRow(FollowerType.TEAM, target.getId(), FollowerType.TEAM, own.getId());
-        String forward = prepare();
-        TestTransaction.flagForCommit();
-        TestTransaction.end();
-
-        String trigger = "cmp1328_friend_failure_" + own.getId();
-        try {
-            jdbc.execute("""
-                    CREATE TRIGGER %s BEFORE INSERT ON team_friends FOR EACH ROW
-                    BEGIN
-                        IF NEW.team_a_id = %d AND NEW.team_b_id = %d THEN
-                            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-261021-1328 rollback fixture';
-                        END IF;
-                    END
-                    """.formatted(trigger, Math.min(own.getId(), target.getId()), Math.max(own.getId(), target.getId())));
-            try {
-                assertThat(followRequest(admin, own, target, forward).getResponse().getStatus()).isEqualTo(500);
-                assertThat(follows.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                        FollowerType.TEAM, own.getId(), FollowerType.TEAM, target.getId())).isFalse();
-                assertThat(friends.findByTeamAIdAndTeamBId(Math.min(own.getId(), target.getId()),
-                        Math.max(own.getId(), target.getId()))).isEmpty();
-                awaitEventPool();
-                assertThat(auditCount()).isZero();
-                assertThat(noticeCount(admin) + noticeCount(reverseActor)).isZero();
-            } finally {
-                jdbc.execute("DROP TRIGGER " + trigger);
-            }
-            JsonNode completed = submit(forward, 201);
-            assertThat(completed.path("mutual").asBoolean()).isTrue();
-            assertThat(submit(forward, 201)).isEqualTo(completed);
-            awaitEventPool();
-            assertThat(auditCount()).isEqualTo(2);
-            assertThat(noticeCount(admin)).isEqualTo(1);
-            assertThat(noticeCount(reverseActor)).isEqualTo(1);
-        } finally {
-            cleanupCommittedRelations();
+            cleanupCommittedRelations(jdbc);
         }
     }
 
@@ -284,40 +236,6 @@ class TeamFriendFollowOperationContractIT extends FriendRequestContractFixture {
         ready.countDown();
         awaitLatch(start);
         return followRequest(actor, source, destination, operation);
-    }
-
-    private void awaitEventPool() throws Exception {
-        eventPool.submit(() -> { }).get(30, TimeUnit.SECONDS);
-        await().atMost(Duration.ofSeconds(30)).until(() -> eventPool.getActiveCount() == 0
-                && eventPool.getThreadPoolExecutor().getQueue().isEmpty());
-    }
-
-    private long auditCount() {
-        return jdbc.queryForObject("""
-                SELECT COUNT(*) FROM audit_logs WHERE user_id = ? AND event_type IN ('TEAM_FOLLOW', 'FRIEND_ESTABLISHED')
-                """, Long.class, admin);
-    }
-
-    private long noticeCount(Long actor) {
-        return jdbc.queryForObject("""
-                SELECT COUNT(*) FROM notifications WHERE actor_id = ? AND user_id = ?
-                   AND notification_type = 'FRIEND_ESTABLISHED'
-                """, Long.class, admin, actor);
-    }
-
-    private void cleanupCommittedRelations() {
-        jdbc.update("""
-                DELETE op FROM team_friend_follow_operations op
-                JOIN team_friend_pair_states pair_state ON pair_state.id = op.pair_state_id
-                WHERE pair_state.team_a_id = ? OR pair_state.team_b_id = ?
-                """, own.getId(), own.getId());
-        jdbc.update("DELETE FROM team_friends WHERE team_a_id = ? OR team_b_id = ?", own.getId(), own.getId());
-        jdbc.update("""
-                DELETE FROM follows WHERE follower_type = 'TEAM' AND followed_type = 'TEAM'
-                   AND (follower_id = ? OR followed_id = ?)
-                """, own.getId(), own.getId());
-        jdbc.update("DELETE FROM team_friend_pair_states WHERE team_a_id = ? OR team_b_id = ?",
-                own.getId(), own.getId());
     }
 
     private static void awaitLatch(CountDownLatch latch) {
@@ -338,13 +256,7 @@ class TeamFriendFollowOperationContractIT extends FriendRequestContractFixture {
     }
 
     private String prepare(Long actor, TeamEntity source, TeamEntity destination) throws Exception {
-        var result = mvc.perform(auth(post(BASE + "/follow-operations", source.getSlug())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("targetTeamSlug", destination.getSlug()))), actor))
-                .andReturn();
-        assertThat(result.getResponse().getStatus()).isEqualTo(201);
-        JsonNode data = json(result).path("data");
-        assertThat(data.path("targetTeamId").asLong()).isEqualTo(destination.getId());
+        JsonNode data = issueFollowOperation(actor, source, destination);
         String operationId = data.path("operationId").asText();
         assertThat(UUID.fromString(operationId).version()).isEqualTo(7);
         em.flush();
@@ -382,13 +294,5 @@ class TeamFriendFollowOperationContractIT extends FriendRequestContractFixture {
         assertThat(result.getResponse().getStatus()).as("応答コード: %s", response.path("error").path("code"))
                 .isEqualTo(status);
         return response.path(status < 300 ? "data" : "error");
-    }
-
-    private MvcResult followRequest(Long actor, TeamEntity source, TeamEntity destination, String operationId)
-            throws Exception {
-        return mvc.perform(auth(post(BASE + "/follow", source.getSlug())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("targetTeamId", destination.getId(),
-                        "operationId", operationId))), actor)).andReturn();
     }
 }

@@ -651,7 +651,7 @@ HTTP|com.mannschaft.app.social.controller.FriendRequestSourceTeamController|0|1
 HTTP|com.mannschaft.app.social.controller.SocialProfileController|6|6
 HTTP|com.mannschaft.app.social.controller.TeamFriendIncomingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendPendingFollowController|0|1
-HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|4
+HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|5
 HTTP|com.mannschaft.app.social.controller.UserFollowController|5|5
 HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|4|4
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|6|6

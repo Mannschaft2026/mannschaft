@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.mannschaft.app.common.ApiResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /** ペア競合で確定しなかった操作の再送案内。 */
 @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -14,9 +14,9 @@ public record FollowTeamWaitingResponse(
         long followedTeamId,
         boolean mutual,
         @Schema(types = "null") Long teamFriendId,
-        @Schema(types = "null") LocalDateTime establishedAt,
+        @Schema(types = "null") Instant establishedAt,
         @Schema(types = "null") Boolean isPublic,
-        @Schema(types = "null", requiredMode = Schema.RequiredMode.REQUIRED) LocalDateTime createdAt,
+        @Schema(types = "null", requiredMode = Schema.RequiredMode.REQUIRED) Instant createdAt,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int retryAfterSeconds) {
 
     /** HTTP 202 のデータ型。 */

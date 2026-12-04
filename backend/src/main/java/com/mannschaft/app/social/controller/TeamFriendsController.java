@@ -3,6 +3,8 @@ package com.mannschaft.app.social.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.social.dto.FollowOperationResponse;
 import com.mannschaft.app.social.dto.FollowTeamRequest;
 import com.mannschaft.app.social.dto.FollowTeamResponse;
@@ -123,6 +125,8 @@ public class TeamFriendsController {
     }
 
     @PostMapping("/follow-operations")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "既存のフレンド申請と同じ実効権限で操作IDを発行するコア機能であり、確定・取消と一体で提供する")
     @Operation(summary = "フレンド操作IDを発行",
             description = "現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。")
     @ApiResponses({
