@@ -11,10 +11,10 @@ import com.mannschaft.app.chart.dto.ShareResponse;
 import com.mannschaft.app.chart.dto.UpdateChartRecordRequest;
 import com.mannschaft.app.chart.service.ChartRecordService;
 import com.mannschaft.app.chart.service.ChartSettingsService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
@@ -57,7 +57,7 @@ public class ChartRecordController {
     private static final String SCOPE_TEAM = "TEAM";
 
     private final ChartRecordService chartRecordService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ChartSettingsService chartSettingsService;
     private final PdfGeneratorService pdfGeneratorService;
 
@@ -79,11 +79,11 @@ public class ChartRecordController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 認可（所属確認）を先に行い、その後でページング引数を検証する（非所属者には不正値でも 403 を返す）。
-        // Service 側の checkMembership と同じ判定で、副作用は無い（所属確認のクエリは二重になる）。§12 の原則は「生の page/size を
-        // Service へ渡し認可直後に組み立てる」だが、ChartRecordService#listCharts の Pageable 版シグネチャは ArchUnit D-3T の
-        // 凍結キーに含まれ差し替えると凍結違反になるため、§12 の例外（Controller で同じ認可を先に行う方式）を採る。
-        accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
+        // 認可（読み取りの共通の門。F00 §20.5.1）を先に行い、その後でページング引数を検証する
+        // （非所属者には不正値でも 403 COMMON_002 を返す）。§12 の原則は「生の page/size を Service へ渡し認可直後に組み立てる」
+        // だが、ChartRecordService#listCharts の Pageable 版シグネチャは ArchUnit D-3T の凍結キーに含まれ差し替えると凍結違反に
+        // なるため、§12 の例外（Controller で門を先に通す方式）を採る。Service 側の所属確認（chart の門移行は未了）と二重になる。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCharts(
                 teamId, currentUserId, customerUserId, staffUserId, visitDateFrom, visitDateTo,
                 isSharedToCustomer, keyword, PageRequests.of(page, size));
@@ -221,8 +221,9 @@ public class ChartRecordController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 認可（所属確認）を先に行い、その後でページング引数を検証する（listCharts と同じ理由で §12 の例外方式。所属確認は二重）。
-        accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
+        // 認可（読み取りの共通の門）を先に行い、その後でページング引数を検証する（listCharts と同じ理由で §12 の例外方式。
+        // Service 側の所属確認と二重）。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCustomerCharts(
                 teamId, userId, currentUserId, PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
