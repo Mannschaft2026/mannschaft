@@ -92,6 +92,7 @@ class CirculationStampServiceTest {
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
             given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
             given(recipientRepository.save(recipient)).willReturn(recipient);
+            given(recipientRepository.countByDocumentIdAndStatus(DOCUMENT_ID, RecipientStatus.PENDING)).willReturn(1L);
             given(circulationMapper.toRecipientResponse(recipient)).willReturn(response);
 
             // When
@@ -100,6 +101,25 @@ class CirculationStampServiceTest {
             // Then
             assertThat(recipient.getStatus()).isEqualTo(RecipientStatus.STAMPED);
             assertThat(document.getStampedCount()).isEqualTo(1);
+            assertThat(document.isActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("他の受信者がスキップ済みで最後に押印すると完了する")
+        void 他の受信者がスキップ済みで最後に押印すると完了する() {
+            CirculationDocumentEntity document = createActiveDocument();
+            document.updateRecipientCount(2);
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+            given(recipientRepository.save(recipient)).willReturn(recipient);
+
+            circulationStampService.stamp(DOCUMENT_ID, USER_ID, new StampRequest(SEAL_ID, "CIRCLE", null, null));
+
+            assertThat(recipient.getStatus()).isEqualTo(RecipientStatus.STAMPED);
+            assertThat(document.getStampedCount()).isEqualTo(1);
+            assertThat(document.getStatus()).isEqualTo(CirculationStatus.COMPLETED);
+            verify(documentRepository).save(document);
         }
 
         @Test

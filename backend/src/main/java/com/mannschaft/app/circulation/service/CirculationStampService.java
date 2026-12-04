@@ -129,9 +129,7 @@ public class CirculationStampService {
         }
 
         document.incrementStampedCount();
-        if (document.isAllStamped()) {
-            document.complete();
-        }
+        completeIfNoPending(document, documentId);
         documentRepository.save(document);
 
         log.info("押印完了: documentId={}, userId={}", documentId, userId);
@@ -162,7 +160,9 @@ public class CirculationStampService {
 
         recipient.skip();
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
-        completeIfNoPending(document, documentId);
+        if (completeIfNoPending(document, documentId)) {
+            documentRepository.save(document);
+        }
 
         log.info("スキップ: documentId={}, userId={}", documentId, userId);
         return circulationMapper.toRecipientResponse(saved);
@@ -379,7 +379,9 @@ public class CirculationStampService {
         recipient.adminSkip(adminUserId, request.reason());
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
 
-        completeIfNoPending(document, documentId);
+        if (completeIfNoPending(document, documentId)) {
+            documentRepository.save(document);
+        }
 
         recordAudit(AuditEventType.CIRCULATION_RECIPIENT_SKIPPED, adminUserId, documentId,
                 "{\"targetUserId\":" + targetUserId
@@ -394,12 +396,13 @@ public class CirculationStampService {
         return response;
     }
 
-    private void completeIfNoPending(CirculationDocumentEntity document, Long documentId) {
+    private boolean completeIfNoPending(CirculationDocumentEntity document, Long documentId) {
         long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
-        if (pending == 0) {
-            document.complete();
-            documentRepository.save(document);
+        if (pending != 0) {
+            return false;
         }
+        document.complete();
+        return true;
     }
 
     /**
