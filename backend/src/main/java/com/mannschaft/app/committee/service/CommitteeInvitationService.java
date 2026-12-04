@@ -1,5 +1,6 @@
 package com.mannschaft.app.committee.service;
 
+import com.mannschaft.app.committee.dto.CommitteeInvitationRef;
 import com.mannschaft.app.committee.dto.CommitteeInviteRequest;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeInvitationEntity;
@@ -203,25 +204,22 @@ public class CommitteeInvitationService {
     public CommitteeMemberEntity acceptInvitation(String inviteToken, Long currentUserId) {
         // 宛先でない利用者の有効トークンは、無効トークンと同じ応答にする。この判定はロックより前に置く
         // （他人のトークンで利用者行・委員会・招集状のロックを取らない。CMP-261125-2349 X5/X7）。
-        CommitteeInvitationEntity initialInvitation = committeeInvitationRepository
-                .findByInviteTokenHash(vault.hash(inviteToken))
+        // 読むのは id・委員会・宛先だけの射影。Entity を永続化コンテキストへ載せないので、
+        // ロック後の findByIdForUpdate は必ず DB の最新行を返す。
+        CommitteeInvitationRef initialInvitation = committeeInvitationRepository
+                .findRefByInviteTokenHash(vault.hash(inviteToken))
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_TOKEN_INVALID));
-        committeeAccessGuard.requireInvitee(initialInvitation, currentUserId);
+        committeeAccessGuard.requireInviteeUserId(initialInvitation.inviteeUserId(), currentUserId);
 
         // 組織脱退は user → committee → member → invitation の順にロックするため、同じ順序に揃える。
         userRowLockService.lockAll(currentUserId);
 
-        // ロック前に読んだ招集状を永続化コンテキストから外す。残っていると下の findByIdForUpdate が行ロックを
-        // 取っても既存インスタンス（ロック待ち前の値）を返し、待つ間に commit された取り下げ・失効を
-        // 受諾で上書きしてしまう（CMP-261125-2349）。以降は ID と委員会 ID だけを使う。
-        committeeInvitationRepository.detachBeforeLockedRead(initialInvitation);
-
-        CommitteeEntity committee = committeeRepository.findByIdForUpdate(initialInvitation.getCommitteeId())
+        CommitteeEntity committee = committeeRepository.findByIdForUpdate(initialInvitation.committeeId())
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_EXPIRED));
         List<CommitteeMemberEntity> activeMembers = committeeMemberRepository
                 .findByCommitteeIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(committee.getId());
         CommitteeInvitationEntity invitation = committeeInvitationRepository
-                .findByIdForUpdate(initialInvitation.getId())
+                .findByIdForUpdate(initialInvitation.id())
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_TOKEN_INVALID));
 
         // ロック後の最新行で、委員会状態・親組織所属を再検査する（宛先本人は不変なのでロック前に判定済み）。

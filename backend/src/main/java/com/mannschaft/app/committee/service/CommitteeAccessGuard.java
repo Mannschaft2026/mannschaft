@@ -278,7 +278,19 @@ public class CommitteeAccessGuard {
      * @throws BusinessException 被招集者本人でない場合（{@code INVITATION_TOKEN_INVALID} / 400）
      */
     public void requireInvitee(CommitteeInvitationEntity invitation, Long userId) {
-        if (invitation == null || !Objects.equals(invitation.getInviteeUserId(), userId)) {
+        requireInviteeUserId(invitation == null ? null : invitation.getInviteeUserId(), userId);
+    }
+
+    /**
+     * 招集状の宛先ユーザー ID だけで宛先本人であることを保証する（Entity を読まないロック前判定用）。
+     * 判定結果と応答は {@link #requireInvitee} と同じ。
+     *
+     * @param inviteeUserId 招集状の被招集者 ID（招集状が無い場合は null）
+     * @param userId        操作者ユーザー ID
+     * @throws BusinessException 被招集者本人でない場合（{@code INVITATION_TOKEN_INVALID} / 400）
+     */
+    public void requireInviteeUserId(Long inviteeUserId, Long userId) {
+        if (inviteeUserId == null || !Objects.equals(inviteeUserId, userId)) {
             throw new BusinessException(CommitteeErrorCode.INVITATION_TOKEN_INVALID);
         }
     }

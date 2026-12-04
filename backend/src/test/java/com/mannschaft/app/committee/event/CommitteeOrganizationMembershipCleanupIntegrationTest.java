@@ -229,7 +229,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
                 }
             });
             assertThat(acceptanceStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
-            assertThat(waitUntilDone(acceptance, 300)).as("user行のlock待ちで未完了").isFalse();
+            CommitteeLockWaitObserver.awaitUserWait(MYSQL, fixture.userId(), acceptance);
 
             releaseCleanup.countDown();
             cleanup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -259,9 +259,10 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
     }
 
     /**
-     * 受諾はロック前にトークンで招集状を読む（X5/X7）。その読み取りが永続化コンテキストに残ったままだと、
-     * ロック後の findByIdForUpdate が待つ間に commit された解決を反映せず、受諾で上書きしてしまう。
-     * 組織所属は残したまま招集状だけを解決し、受諾が INVITATION_EXPIRED で止まり解決が残ることを確かめる。
+     * 受諾はロック前にトークンで招集状の射影（id・委員会・宛先）だけを読む（X5/X7）。Entity を読んでいないので、
+     * user 行のロックを待つ間に commit された解決が、ロック後の findByIdForUpdate で反映される。
+     * 受諾が user 行で実際にロック待ちに入ったこと（data_lock_waits）を確かめてから解決側を commit し、
+     * 組織所属は残したまま招集状だけを解決して、受諾が INVITATION_EXPIRED で止まり解決が残ることを確かめる。
      */
     private void assertResolvedWhileWaitingIsNotOverwritten(CommitteeInvitationResolution resolution)
             throws Exception {
@@ -296,7 +297,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
                 }
             });
             assertThat(acceptanceStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
-            assertThat(waitUntilDone(acceptance, 300)).as("user行のlock待ちで未完了").isFalse();
+            CommitteeLockWaitObserver.awaitUserWait(MYSQL, fixture.userId(), acceptance);
 
             releaseLock.countDown();
             resolver.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);

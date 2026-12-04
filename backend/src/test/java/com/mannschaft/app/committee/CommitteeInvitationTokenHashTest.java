@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.committee.dto.CommitteeInvitationIssuedResponse;
+import com.mannschaft.app.committee.dto.CommitteeInvitationRef;
 import com.mannschaft.app.committee.dto.CommitteeInvitationResponse;
 import com.mannschaft.app.committee.dto.CommitteeInviteRequest;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
@@ -127,6 +128,10 @@ class CommitteeInvitationTokenHashTest {
                 .status(CommitteeStatus.ACTIVE).build();
     }
 
+    private static CommitteeInvitationRef refOf(CommitteeInvitationEntity invitation) {
+        return new CommitteeInvitationRef(invitation.getId(), invitation.getCommitteeId(), invitation.getInviteeUserId());
+    }
+
     private CommitteeInvitationEntity pendingInvitationFor(String plaintext) {
         return CommitteeInvitationEntity.builder().id(1L).committeeId(COMMITTEE_ID).inviteeUserId(INVITEE_ID)
                 .proposedRole(CommitteeRole.MEMBER).inviteTokenHash(vault.hash(plaintext)).invitedBy(CHAIR_ID)
@@ -172,8 +177,8 @@ class CommitteeInvitationTokenHashTest {
     void 発行応答の平文で受諾が成功する() {
         String plaintext = send(INVITEE_ID).sentInvitations().get(0).inviteToken();
         CommitteeInvitationEntity invitation = pendingInvitationFor(plaintext);
-        given(committeeInvitationRepository.findByInviteTokenHash(vault.hash(plaintext)))
-                .willReturn(Optional.of(invitation));
+        given(committeeInvitationRepository.findRefByInviteTokenHash(vault.hash(plaintext)))
+                .willReturn(Optional.of(refOf(invitation)));
         given(committeeRepository.findByIdForUpdate(COMMITTEE_ID)).willReturn(Optional.of(committee()));
         given(committeeMemberRepository.findByCommitteeIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(COMMITTEE_ID))
                 .willReturn(List.of());
@@ -184,7 +189,7 @@ class CommitteeInvitationTokenHashTest {
 
         assertThat(member.getUserId()).isEqualTo(INVITEE_ID);
         assertThat(invitation.getResolution()).isEqualTo(CommitteeInvitationResolution.ACCEPTED);
-        verify(committeeAccessGuard).requireInvitee(invitation, INVITEE_ID);
+        verify(committeeAccessGuard).requireInviteeUserId(INVITEE_ID, INVITEE_ID);
     }
 
     @Test
@@ -225,11 +230,15 @@ class CommitteeInvitationTokenHashTest {
         CommitteeInvitationEntity invitation = pendingInvitationFor(plaintext);
         given(committeeInvitationRepository.findByInviteTokenHash(vault.hash(plaintext)))
                 .willReturn(Optional.of(invitation));
+        given(committeeInvitationRepository.findRefByInviteTokenHash(vault.hash(plaintext)))
+                .willReturn(Optional.of(refOf(invitation)));
         // CMP-261125-2349 X5/X7: 宛先でない利用者は無効トークンと同じ INVITATION_TOKEN_INVALID（旧期待値は COMMON_002）。
         // 判定は行ロックより前なので、受諾でも利用者行・委員会・招集状のロックを取らない
         // （旧テストはロック取得後に拒否される前提のスタブを置いていた）。
         doThrow(new BusinessException(CommitteeErrorCode.INVITATION_TOKEN_INVALID))
                 .when(committeeAccessGuard).requireInvitee(invitation, OTHER_ID);
+        doThrow(new BusinessException(CommitteeErrorCode.INVITATION_TOKEN_INVALID))
+                .when(committeeAccessGuard).requireInviteeUserId(INVITEE_ID, OTHER_ID);
 
         assertThatThrownBy(() -> service.declineInvitation(plaintext, OTHER_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
@@ -272,18 +281,17 @@ class CommitteeInvitationTokenHashTest {
     }
 
     /**
-     * ロック前に読んだ招集状（未解決）と、ロック後に DB から読み直した行（解決済み）が別インスタンスになる状況を作る。
-     * ロック前の読み取りは永続化コンテキストから外してから読み直し、判定は読み直した行で行うこと、
-     * 招集状・委員メンバーを保存しないことを確かめる。
+     * ロック前は招集状の射影（id・委員会・宛先）だけを読み、ロック後に DB から読み直した行（解決済み）で
+     * 判定することを確かめる（ロック前に Entity を読まないので、読み直しが古い値に化けない）。
+     * 招集状・委員メンバーを保存しないことも確かめる。
      */
     private void assertLockedReadWins(String plaintext,
             java.util.function.Consumer<CommitteeInvitationEntity> resolve,
             CommitteeInvitationResolution expectedResolution) {
-        CommitteeInvitationEntity preLock = pendingInvitationFor(plaintext);
         CommitteeInvitationEntity locked = pendingInvitationFor(plaintext);
         resolve.accept(locked);
-        given(committeeInvitationRepository.findByInviteTokenHash(vault.hash(plaintext)))
-                .willReturn(Optional.of(preLock));
+        given(committeeInvitationRepository.findRefByInviteTokenHash(vault.hash(plaintext)))
+                .willReturn(Optional.of(refOf(locked)));
         given(committeeRepository.findByIdForUpdate(COMMITTEE_ID)).willReturn(Optional.of(committee()));
         given(committeeMemberRepository.findByCommitteeIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(COMMITTEE_ID))
                 .willReturn(List.of());
@@ -295,9 +303,7 @@ class CommitteeInvitationTokenHashTest {
 
         InOrder order = inOrder(userRowLockService, committeeInvitationRepository);
         order.verify(userRowLockService).lockAll(INVITEE_ID);
-        order.verify(committeeInvitationRepository).detachBeforeLockedRead(preLock);
         order.verify(committeeInvitationRepository).findByIdForUpdate(1L);
-        assertThat(preLock.getResolvedAt()).isNull();
         assertThat(locked.getResolution()).isEqualTo(expectedResolution);
         verify(committeeInvitationRepository, never()).save(any());
         verify(committeeMemberRepository, never()).save(any());
