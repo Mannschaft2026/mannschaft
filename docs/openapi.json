@@ -23,6 +23,10 @@
       "description": "F12.5 フロントエンドエラー追跡API"
     },
     {
+      "name": "柱③-A 参加申請",
+      "description": "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査・本人取消API"
+    },
+    {
       "name": "備品ランキング管理（SYSTEM_ADMIN）",
       "description": "F09.12 備品ランキング管理API"
     },
@@ -1013,10 +1017,6 @@
     {
       "name": "行事カテゴリ共通管理",
       "description": "F03.10 スコープ共通の行事カテゴリ更新・削除"
-    },
-    {
-      "name": "柱③-A 参加申請",
-      "description": "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査API"
     },
     {
       "name": "村紋 (F17.1 Phase 2)",
@@ -48997,7 +48997,8 @@
               "enum": [
                 "PENDING",
                 "APPROVED",
-                "REJECTED"
+                "REJECTED",
+                "WITHDRAWN"
               ]
             }
           },
@@ -49061,6 +49062,47 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseJoinRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/join-requests/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分のチーム参加申請を取り消す（申請者本人・PENDING のみ）",
+        "operationId": "withdrawForTeam",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -67732,7 +67774,8 @@
               "enum": [
                 "PENDING",
                 "APPROVED",
-                "REJECTED"
+                "REJECTED",
+                "WITHDRAWN"
               ]
             }
           },
@@ -67796,6 +67839,47 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseJoinRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分の組織参加申請を取り消す（申請者本人・PENDING のみ）",
+        "operationId": "withdrawForOrganization",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -206584,6 +206668,14 @@
           "cancelAtPeriodEnd": {
             "type": "boolean"
           },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
+          },
           "cancelledAt": {
             "type": "string",
             "format": "date-time"
@@ -234584,6 +234676,14 @@
           },
           "cancelAtPeriodEnd": {
             "type": "boolean"
+          },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
           },
           "currency": {
             "type": "string"

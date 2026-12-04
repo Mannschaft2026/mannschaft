@@ -311,7 +311,8 @@
       "errorLoad": "データの取得に失敗しました",
       "errorSubmit": "提出に失敗しました",
       "errorDelete": "削除に失敗しました",
-      "errorUpdate": "更新に失敗しました"
+      "errorUpdate": "更新に失敗しました",
+      "errorSubmitPartial": "{total}件中{failed}件の提出に失敗しました。入力は残っています。もう一度提出すると、未完了の分だけ送信します。"
     },
     "view": {
       "monthly": "月ビュー",
@@ -554,6 +555,12 @@
       "slotId": "スロットID",
       "userId": "ユーザーID",
       "score": "スコア"
+    },
+    "requestWizard": {
+      "unsavedNotice": "未送信の変更があります。「提出」するまで希望は保存されません。",
+      "unsavedBadge": "未送信",
+      "loadFailed": "読み込みに失敗しました。通信状況を確認して再試行してください。",
+      "noSlots": "このシフト表には希望を出せる枠がありません"
     }
   },
   "my_shift_guide": {

@@ -255,6 +255,7 @@ public class ConfirmableNotificationService {
                 .unconfirmedVisibility(unconfirmedVisibility != null
                         ? unconfirmedVisibility : UnconfirmedVisibility.CREATOR_AND_ADMIN)
                 .createdBy(createdByUser)
+                .senderAlertPending(true)
                 .deliveryStatus(ConfirmableNotificationDeliveryStatus.QUEUED)
                 .totalRecipientCount(0)
                 .build();
@@ -495,6 +496,7 @@ public class ConfirmableNotificationService {
                 .templateId(templateId)
                 .unconfirmedVisibility(resolvedVisibility)
                 .createdBy(createdByUser)
+                .senderAlertPending(true)
                 // AC-28: 一意化後の件数で初期化する（同期経路。§10.1 unconfirmed_count は
                 // ロックした親の行の値だけで完了判定に使うため、送信時点で総数と同じ値に揃える）。
                 .totalRecipientCount(uniqueRecipientUserIds.size())

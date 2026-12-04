@@ -2926,6 +2926,12 @@
     "rejected": "Rejected",
     "fetchError": "Failed to load",
     "retry": "Retry",
+    "withdraw": "Withdraw request",
+    "withdrawConfirm": "Withdraw this join request?",
+    "withdrawAccept": "Withdraw",
+    "withdrawCancel": "Keep",
+    "withdrawn": "You withdrew your request",
+    "withdrawSuccess": "Join request withdrawn",
     "admin": {
       "pendingTitle": "Join requests awaiting approval",
       "empty": "There are no join requests awaiting approval",
