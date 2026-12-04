@@ -179,7 +179,7 @@ class PersonalBlogControllerTest {
         @DisplayName("正常系: 記事が更新される")
         void 記事更新_正常() {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postService.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.updatePost(POST_ID, request);

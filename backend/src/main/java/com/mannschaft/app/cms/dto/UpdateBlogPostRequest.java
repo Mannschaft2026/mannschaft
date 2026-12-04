@@ -1,6 +1,7 @@
 package com.mannschaft.app.cms.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -39,5 +40,7 @@ public class UpdateBlogPostRequest {
     private final Boolean crossPostToTimeline;
     private final Long seriesId;
     private final Short seriesOrder;
+    /** 楽観的ロック用バージョン番号（必須）。保存済みの version と一致しなければ 409 CMS_009。 */
+    @NotNull
     private final Integer version;
 }

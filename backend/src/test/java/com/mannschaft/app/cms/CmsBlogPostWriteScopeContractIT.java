@@ -122,7 +122,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(memberAId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("乗っ取り"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("乗っ取り", postId))))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
@@ -136,7 +136,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(memberAId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("乗っ取り"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("乗っ取り", postId))))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
@@ -150,7 +150,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminBId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("越境更新"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("越境更新", postId))))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
@@ -163,7 +163,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminAId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("改題済"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("改題済", postId))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.content.title").value("改題済"));
         }
@@ -174,7 +174,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminAId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", 999_999_999L)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("改題"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("改題", 999_999_999L))))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
@@ -278,6 +278,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(memberAId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("body", "乗っ取り本文");
+            body.put("version", versionOf(postId));
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/auto-save", postId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -294,6 +295,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(memberAId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("body", "乗っ取り本文");
+            body.put("version", versionOf(postId));
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/auto-save", postId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -309,6 +311,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminAId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("body", "自動保存本文");
+            body.put("version", versionOf(postId));
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/auto-save", postId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -916,7 +919,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updatePostBody("リビジョン生成用更新"))))
+                        .content(objectMapper.writeValueAsString(updatePostBody("リビジョン生成用更新", postId))))
                 .andExpect(status().isOk());
         return ((Number) em.createNativeQuery(
                         "SELECT id FROM blog_post_revisions WHERE blog_post_id = :postId ORDER BY id DESC LIMIT 1")
@@ -954,11 +957,20 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
         return body;
     }
 
-    private Map<String, Object> updatePostBody(String title) {
+    private Map<String, Object> updatePostBody(String title, Long postId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("title", title);
         body.put("body", "更新本文");
+        body.put("version", versionOf(postId));
         return body;
+    }
+
+    /** 保存済みの version（楽観ロック。PUT・自動保存の必須項目）。記事が無ければ 1。 */
+    private int versionOf(Long postId) {
+        em.flush();
+        List<?> rows = em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getResultList();
+        return rows.isEmpty() ? 1 : ((Number) rows.get(0)).intValue();
     }
 
     private Map<String, Object> statusBody(String status) {

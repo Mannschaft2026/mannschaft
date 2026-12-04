@@ -95,6 +95,7 @@ public class CommitteeDistributionService {
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
 
         // 2. 認可チェック: CHAIR / VICE_CHAIR / SECRETARY のいずれか
+        //    （不可視・非委員の 404 は、お知らせ・確認通知・保存より前に Controller が tx の外で通している）
         committeeAccessGuard.requireCommitteeRole(committeeId, currentUserId,
                 CommitteeRole.CHAIR, CommitteeRole.VICE_CHAIR, CommitteeRole.SECRETARY);
 
@@ -247,7 +248,7 @@ public class CommitteeDistributionService {
         committeeRepository.findById(committeeId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
 
-        // 認可チェック: 委員会メンバーのみ
+        // 認可チェック: 委員会メンバーのみ（見えない利用者への 404 は、Controller が tx の外で通す）
         committeeAccessGuard.requireCommitteeMember(committeeId, currentUserId);
 
         return distributionLogRepository.findByCommitteeIdOrderByCreatedAtDesc(committeeId, pageable);
@@ -272,21 +273,20 @@ public class CommitteeDistributionService {
             Long distributionId,
             Long currentUserId) {
 
-        // 伝達ログの存在確認
+        // 委員会の存在確認（伝達ログ ID の実在より先に行う。先に伝達ログを引くと、見えない委員会の
+        // 伝達ログ ID の実在が応答差で判別できる。委員会の可視性による 404 は Controller が tx の外で通す。CMP-261125-2349 X6）
+        committeeRepository.findById(pathCommitteeId)
+                .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
+
+        // 認可チェック: 委員会メンバーのみ（403）
+        committeeAccessGuard.requireCommitteeMember(pathCommitteeId, currentUserId);
+
+        // 伝達ログの存在確認（委員会のメンバーだけがここへ来る）
         CommitteeDistributionLogEntity distribution = distributionLogRepository.findById(distributionId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
 
-        // 実体が属する委員会とパスの委員会が一致することを確認する（実体由来のスコープで認可するため、
-        // パスの委員会 ID は判定の根拠ではなく照合の対象として扱う）
-        Long committeeId = distribution.getCommitteeId();
-        committeeAccessGuard.requireSameCommittee(pathCommitteeId, committeeId);
-
-        // 委員会の存在確認
-        committeeRepository.findById(committeeId)
-                .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
-
-        // 認可チェック: 対象委員会のメンバーのみ
-        committeeAccessGuard.requireCommitteeMember(committeeId, currentUserId);
+        // 実体が属する委員会とパスの委員会が一致することを確認する（別委員会の伝達ログは不在と同じ応答）
+        committeeAccessGuard.requireSameCommittee(pathCommitteeId, distribution.getCommitteeId());
 
         return distribution;
     }
