@@ -245,6 +245,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.property.event.PropertyWorkHistoryViewPurgeEventListener` | property | `property_work_history_views`を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-260822-1243 第2陣） |
 | AccountPurgedEvent | `com.mannschaft.app.village.event.VillagePersonalSettingsPurgeEventListener` | village | `user_village_nicknames`、`user_village_pins`を所有列で一括物理削除し、所有TXのcommit後に完了記録（休眠中の弱側を強側で補う。CMP-260822-1243 第2陣） |
 | AccountPurgedEvent | `com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationDraftPurgeEventListener` | confirmabledraft | `confirmable_notification_drafts`（確認通知の作成フォームの下書き）を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-261126-1558） |
+| AccountPurgedEvent | `com.mannschaft.app.gdpr.service.GdprSettingsPurgeRetryService` | moduleevent | moduleevent の公開 API で本人の再開理由を強匿名化し、同じ所有TXで理由の再生を防止する。所有TXのコミット後に完了記録し、失敗時は PENDING から手動で再試行できる（CMP-261115-1834） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
 実装同期時点の件数は `UserAnonymizedEvent` 18クラス、`AccountPurgedEvent` 41クラス、両方を購読する11クラス、ユニーク48クラスである。件数は説明用であり、番人は固定件数ではなく購読者の集合そのものを照合する。
