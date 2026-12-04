@@ -189,11 +189,57 @@ class AdCampaignDeliveryWorkerTest {
         given(claimService.findClaimedUserIds(eq(c2.getId()), any())).willReturn(java.util.Set.of());
         given(dispatcher.deliverForUser(eq(c2), eq(10L))).willReturn(AdDeliveryOutcome.DELIVERED);
 
-        worker.runDelivery();
+        assertThat(worker.runDelivery()).isEqualTo(1);
 
         // c1 は例外で skip、c2 だけ処理される
         verify(dispatcher, never()).deliverForUser(eq(c1), anyLong());
         verify(dispatcher, times(1)).deliverForUser(c2, 10L);
+    }
+
+    @Test
+    @DisplayName("runDelivery: 複数campaignのDELIVEREDをcampaign×user単位で合算する")
+    void runDelivery_複数campaignの配信成功を合算する() {
+        AdMessagingCampaign first = buildCampaign();
+        AdMessagingCampaign second = buildCampaign();
+        given(transactionManager.getTransaction(any())).willReturn(new SimpleTransactionStatus());
+        given(campaignRepository.findActiveDeliveringForUpdate(
+                eq(AdCampaignStatus.DELIVERING), any(LocalDateTime.class)))
+                .willReturn(List.of(first, second));
+        given(audienceResolver.streamCandidateUserIds(first.getId())).willReturn(Stream.of(1L));
+        given(audienceResolver.streamCandidateUserIds(second.getId())).willReturn(Stream.of(2L));
+        given(claimService.findClaimedUserIds(any(), any())).willReturn(java.util.Set.of());
+        given(dispatcher.deliverForUser(eq(first), eq(1L))).willReturn(AdDeliveryOutcome.DELIVERED);
+        given(dispatcher.deliverForUser(eq(second), eq(2L))).willReturn(AdDeliveryOutcome.DELIVERED);
+
+        assertThat(worker.runDelivery()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("runDelivery: claim済みとSKIPPEDは処理件数へ含めない")
+    void runDelivery_claim済みとskipは処理件数へ含めない() {
+        AdMessagingCampaign campaign = buildCampaign();
+        given(transactionManager.getTransaction(any())).willReturn(new SimpleTransactionStatus());
+        given(campaignRepository.findActiveDeliveringForUpdate(
+                eq(AdCampaignStatus.DELIVERING), any(LocalDateTime.class)))
+                .willReturn(List.of(campaign));
+        given(audienceResolver.streamCandidateUserIds(campaign.getId())).willReturn(Stream.of(1L, 2L));
+        given(claimService.findClaimedUserIds(eq(campaign.getId()), any())).willReturn(java.util.Set.of(1L));
+        given(dispatcher.deliverForUser(campaign, 2L)).willReturn(AdDeliveryOutcome.SKIPPED);
+
+        assertThat(worker.runDelivery()).isZero();
+        verify(dispatcher, never()).deliverForUser(campaign, 1L);
+        verify(dispatcher).deliverForUser(campaign, 2L);
+    }
+
+    @Test
+    @DisplayName("runDelivery: 対象がなければ処理件数は0")
+    void runDelivery_対象なしは処理件数0() {
+        given(transactionManager.getTransaction(any())).willReturn(new SimpleTransactionStatus());
+        given(campaignRepository.findActiveDeliveringForUpdate(
+                eq(AdCampaignStatus.DELIVERING), any(LocalDateTime.class)))
+                .willReturn(List.of());
+
+        assertThat(worker.runDelivery()).isZero();
     }
 
     @Test

@@ -370,6 +370,9 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
     void D4_SchedulerLock宣言が不変() throws Exception {
         SchedulerLock lock = runDeliveryMethod().getAnnotation(SchedulerLock.class);
         assertThat(lock).as("runDelivery に @SchedulerLock がある").isNotNull();
+        assertThat(runDeliveryMethod().getReturnType())
+                .as("ShedLock 6.2 はprimitive戻り値をサポートしないため、競合時nullを返せる参照型にする")
+                .isEqualTo(Integer.class);
         assertThat(lock.name()).isEqualTo("adCampaignDelivery");
         assertThat(lock.lockAtMostFor()).isEqualTo("5m");
         assertThat(lock.lockAtLeastFor()).isEqualTo("30s");
@@ -399,7 +402,9 @@ class AdCampaignDeliveryWorkerIntegrationTest extends AbstractMySqlIntegrationTe
                     + " WHERE name = ? AND lock_until > CURRENT_TIMESTAMP(3)", Long.class, "adCampaignDelivery"))
                     .as("ロック保有中は実DBの所有ShedLock表に未期限切れの行がある")
                     .isEqualTo(1L);
-            second.runDelivery();
+            assertThat(second.runDelivery())
+                    .as("ShedLock競合で本体が未実行のときは参照型戻り値nullを返す")
+                    .isNull();
 
             verify(audienceResolver, times(1)).streamCandidateUserIds(campaign.getId());
             assertThat(running).as("ロック保有側は候補解決中であり、まだ終了していない").isNotDone();

@@ -127,8 +127,8 @@ public class AdCampaignDeliveryWorker {
     @Scheduled(cron = "${mannschaft.ad.delivery.cron:0 * * * * *}", zone = "Asia/Tokyo")
     @SchedulerLock(name = "adCampaignDelivery", lockAtMostFor = "5m", lockAtLeastFor = "30s")
     @BatchEndpoint(name = "ad-campaign-delivery",
-            description = "配信中(DELIVERING)のメッセージ型広告キャンペーンを毎分スキャンし、対象ユーザーへ配信する")
-    public void runDelivery() {
+            description = "配信中(DELIVERING)のメッセージ型広告キャンペーンを毎分スキャンし、対象ユーザーへ配信する（処理件数=少なくとも1チャネルが正常完了したキャンペーン×受信者の組数。BANNERは予約確定を1件とする）")
+    public Integer runDelivery() {
         long startMs = System.currentTimeMillis();
         log.info("AdCampaignDeliveryWorker 開始");
 
@@ -151,6 +151,7 @@ public class AdCampaignDeliveryWorker {
 
         log.info("AdCampaignDeliveryWorker 完了 所要={}ms 対象={} ユーザー数合計={} 配信成功={}",
                 System.currentTimeMillis() - startMs, targets.size(), totalUsers, totalDelivered);
+        return totalDelivered;
     }
 
     /**
