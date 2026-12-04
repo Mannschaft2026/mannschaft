@@ -2,6 +2,7 @@ package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationRecipientPageResponse;
@@ -44,6 +45,8 @@ public class ConfirmableNotificationQueryService {
 
     private final ConfirmableNotificationRepository notificationRepository;
     private final ConfirmableNotificationRecipientRepository recipientRepository;
+    private final MediaUrlResolver mediaUrlResolver;
+
     /**
      * 確認通知の詳細を取得する。
      *
@@ -80,7 +83,7 @@ public class ConfirmableNotificationQueryService {
             throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
         }
         return recipientRepository.findRecipientRowsByNotificationId(notificationId).stream()
-                .map(ConfirmableNotificationQueryService::toRecipientResponse)
+                .map(this::toRecipientResponse)
                 .collect(Collectors.toList());
     }
 
@@ -90,8 +93,9 @@ public class ConfirmableNotificationQueryService {
      * {@link ConfirmableNotificationRecipientResponse} に変換する。退会者
      * （{@code user_deleted_at IS NOT NULL} または {@code LEFT JOIN} で該当行が無い）は
      * {@code withdrawn=true} とし、表示名・アバターURLは個人情報保護のため NULL のまま返す。
+     * 在籍者のアバターはプロフィール画像の保存キーから署名付き表示URLに解決する。
      */
-    private static ConfirmableNotificationRecipientResponse toRecipientResponse(Object[] row) {
+    private ConfirmableNotificationRecipientResponse toRecipientResponse(Object[] row) {
         return toRecipientResponse(row, false);
     }
 
@@ -99,7 +103,7 @@ public class ConfirmableNotificationQueryService {
      * @param maskConfirmationDetails true の場合 {@code confirmedAt}/{@code confirmedVia}/{@code excludedAt}
      *                                を NULL マスクする（{@code toRecipientPublicResponse} と同じ MEMBER 視点契約）。
      */
-    private static ConfirmableNotificationRecipientResponse toRecipientResponse(
+    private ConfirmableNotificationRecipientResponse toRecipientResponse(
             Object[] row, boolean maskConfirmationDetails) {
         Object userDeletedAt = row[4];
         boolean withdrawn = userDeletedAt != null || row[2] == null;
@@ -107,7 +111,7 @@ public class ConfirmableNotificationQueryService {
                 .id(toLong(row[0]))
                 .userId(toLong(row[1]))
                 .displayName(withdrawn ? null : (String) row[2])
-                .avatarUrl(withdrawn ? null : (String) row[3])
+                .avatarUrl(withdrawn ? null : mediaUrlResolver.resolve((String) row[3]))
                 .withdrawn(withdrawn)
                 .isConfirmed(toBoolean(row[5]))
                 .confirmedAt(maskConfirmationDetails ? null : toLocalDateTime(row[6]))
@@ -310,7 +314,7 @@ public class ConfirmableNotificationQueryService {
                 ? recipientRepository.findUnconfirmedRecipientRowsPage(notificationId, pageable)
                 : recipientRepository.findRecipientRowsPage(notificationId, pageable);
         items = recipientRowPage.getContent().stream()
-                .map(ConfirmableNotificationQueryService::toRecipientResponse)
+                .map(this::toRecipientResponse)
                 .collect(Collectors.toList());
 
         return ConfirmableNotificationRecipientPageResponse.builder()

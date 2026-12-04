@@ -2,7 +2,9 @@ package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.membership.ScopeType;
+import com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationRecipientResponse;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority;
 import com.mannschaft.app.notification.confirmable.entity.UnconfirmedVisibility;
@@ -17,13 +19,18 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * {@link ConfirmableNotificationQueryService} の単体テスト。
@@ -41,6 +48,9 @@ class ConfirmableNotificationQueryServiceTest {
 
     @Mock
     private ConfirmableNotificationRecipientRepository recipientRepository;
+
+    @Mock
+    private MediaUrlResolver mediaUrlResolver;
 
     @InjectMocks
     private ConfirmableNotificationQueryService queryService;
@@ -94,8 +104,13 @@ class ConfirmableNotificationQueryServiceTest {
          * （退会者でも 500 化しない根治の一環）。
          */
         private Object[] recipientRow(Long id, Long userId, boolean confirmed) {
-            return new Object[] {id, userId, "表示名" + userId, null, null,
-                    confirmed, null, null, null, java.time.LocalDateTime.now()};
+            return recipientRow(id, userId, confirmed, null, null);
+        }
+
+        private Object[] recipientRow(Long id, Long userId, boolean confirmed,
+                                      String avatarKey, LocalDateTime deletedAt) {
+            return new Object[] {id, userId, "表示名" + userId, avatarKey, deletedAt,
+                    confirmed, null, null, null, LocalDateTime.now()};
         }
 
         @Test
@@ -135,6 +150,32 @@ class ConfirmableNotificationQueryServiceTest {
                     queryService.getRecipients(NOTIFICATION_ID);
 
             assertThat(result).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("管理者の受信者ページでは保存キーを署名URLに解決し、未設定と退会者にはnullを返す")
+        void getRecipientsPage_アバターを表示用URLに解決する() {
+            String avatarKey = "user/1/icon/avatar.png";
+            String withdrawnAvatarKey = "user/3/icon/avatar.png";
+            String signedUrl = "https://storage.example.com/user/1/icon/avatar.png?X-Amz-Signature=test";
+            var pageable = PageRequest.of(0, 50);
+            var rows = List.of(
+                    recipientRow(1L, USER_ID_1, false, avatarKey, null),
+                    recipientRow(2L, USER_ID_2, false, "", null),
+                    recipientRow(3L, USER_ID_3, false, withdrawnAvatarKey, LocalDateTime.of(2026, 10, 5, 0, 0)));
+            given(notificationRepository.findById(NOTIFICATION_ID))
+                    .willReturn(Optional.of(notificationWithVisibility(UnconfirmedVisibility.HIDDEN)));
+            given(recipientRepository.findRecipientRowsPage(NOTIFICATION_ID, pageable))
+                    .willReturn(new PageImpl<>(rows));
+            given(mediaUrlResolver.resolve(avatarKey)).willReturn(signedUrl);
+
+            var result = queryService.getRecipientsPage(NOTIFICATION_ID, USER_ID_1, true, 0, 50, false);
+
+            assertThat(result.getItems()).extracting(ConfirmableNotificationRecipientResponse::getAvatarUrl)
+                    .containsExactly(signedUrl, null, null);
+            assertThat(result.getItems().get(2).isWithdrawn()).isTrue();
+            assertThat(result.getItems().get(2).getDisplayName()).isNull();
+            verify(mediaUrlResolver, never()).resolve(withdrawnAvatarKey);
         }
 
         // -------------------------------------------------------------------
