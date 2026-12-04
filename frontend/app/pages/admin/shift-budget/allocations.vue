@@ -107,6 +107,33 @@ async function scrollToHighlighted() {
 
 const deleteConfirmVisible = ref(false)
 const deleteTarget = ref<AllocationResponse | null>(null)
+/** 削除 API が返した理由（確定済み消化の残存など）。汎用文言に丸めずダイアログ内へ出す。 */
+const deleteError = ref('')
+
+/** CMP-260910-1558: 確定済み消化の一覧・解除ダイアログ。 */
+const confirmedVisible = ref(false)
+const confirmedTarget = ref<AllocationResponse | null>(null)
+
+/** 確定済み消化の件数（削除判定と同じ定義で BE が返す）。 */
+function confirmedCount(allocation: AllocationResponse | null): number {
+  return allocation?.confirmed_consumption_count ?? 0
+}
+
+function openConfirmed(allocation: AllocationResponse) {
+  deleteConfirmVisible.value = false
+  confirmedTarget.value = allocation
+  confirmedVisible.value = true
+}
+
+/** 削除確認から、残っている確定済み消化の一覧へ移る。 */
+function openConfirmedFromDelete() {
+  if (deleteTarget.value) openConfirmed(deleteTarget.value)
+}
+
+async function onConfirmedReleased() {
+  confirmedTarget.value = null
+  await load()
+}
 
 async function load() {
   // 入口ガードの判定が通るまで API を呼ばない。
@@ -196,6 +223,7 @@ async function handleUpdate(args: { id: number; request: AllocationUpdateRequest
 }
 
 function openDelete(allocation: AllocationResponse) {
+  deleteError.value = ''
   deleteTarget.value = allocation
   deleteConfirmVisible.value = true
 }
@@ -209,8 +237,10 @@ async function confirmDelete() {
     deleteTarget.value = null
     await load()
   }
-  catch {
-    notification.error(t('shiftBudget.allocation.deleteError'))
+  catch (error) {
+    // 拒否の理由（確定済み消化・予定消化の残存など）を握りつぶさず示す。
+    deleteError.value = parseApiError(error).message || t('shiftBudget.allocation.deleteError')
+    notification.error(deleteError.value)
   }
 }
 
@@ -308,12 +338,22 @@ whenAdminGuardReady(ready, load)
           <span>{{ data.consumed_amount?.toLocaleString() ?? '0' }} {{ data.currency }}</span>
         </template>
       </Column>
+      <Column :header="t('shiftBudget.confirmedConsumption.column')" style="width: 180px">
+        <template #body="{ data }: { data: AllocationResponse }">
+          <span :data-testid="`allocation-confirmed-${data.id}`">
+            {{ t('shiftBudget.confirmedConsumption.countAmount', {
+              count: confirmedCount(data),
+              amount: (data.confirmed_amount ?? 0).toLocaleString(),
+            }) }}
+          </span>
+        </template>
+      </Column>
       <Column :header="t('shiftBudget.allocation.rate')" style="width: 180px">
         <template #body="{ data }: { data: AllocationResponse }">
           <ConsumptionRateBadge :rate="consumptionRate(data)" />
         </template>
       </Column>
-      <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="width: 180px">
+      <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="width: 220px">
         <template #body="{ data }: { data: AllocationResponse }">
           <div class="flex gap-1">
             <Button
@@ -323,6 +363,17 @@ whenAdminGuardReady(ready, load)
               size="small"
               severity="secondary"
               @click="openEdit(data)"
+            />
+            <Button
+              v-if="confirmedCount(data) > 0"
+              icon="pi pi-list-check"
+              :aria-label="t('shiftBudget.confirmedConsumption.open')"
+              :title="t('shiftBudget.confirmedConsumption.open')"
+              size="small"
+              severity="warn"
+              outlined
+              :data-testid="`allocation-open-confirmed-${data.id}`"
+              @click="openConfirmed(data)"
             />
             <Button
               icon="pi pi-trash"
@@ -349,6 +400,13 @@ whenAdminGuardReady(ready, load)
       @submit-update="handleUpdate"
     />
 
+    <ConfirmedConsumptionsDialog
+      v-model:visible="confirmedVisible"
+      :organization-id="organizationId"
+      :allocation="confirmedTarget"
+      @released="onConfirmedReleased"
+    />
+
     <Dialog
       v-model:visible="deleteConfirmVisible"
       :header="t('shiftBudget.allocation.delete')"
@@ -358,12 +416,30 @@ whenAdminGuardReady(ready, load)
       <p v-if="deleteTarget" class="py-2">
         {{ t('shiftBudget.allocation.deleteConfirm', { id: deleteTarget.id }) }}
       </p>
+      <Message
+        v-if="confirmedCount(deleteTarget) > 0"
+        severity="warn"
+        :closable="false"
+        data-testid="allocation-delete-blocked"
+      >
+        {{ t('shiftBudget.confirmedConsumption.deleteBlocked', { count: confirmedCount(deleteTarget) }) }}
+      </Message>
+      <Message v-if="deleteError" severity="error" :closable="false" data-testid="allocation-delete-error">
+        {{ deleteError }}
+      </Message>
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button
             :label="t('shiftBudget.allocation.form.cancel')"
             severity="secondary"
             @click="deleteConfirmVisible = false"
+          />
+          <Button
+            v-if="deleteTarget && confirmedCount(deleteTarget) > 0"
+            :label="t('shiftBudget.confirmedConsumption.open')"
+            severity="warn"
+            data-testid="allocation-delete-open-confirmed"
+            @click="openConfirmedFromDelete"
           />
           <Button
             :label="t('shiftBudget.allocation.delete')"

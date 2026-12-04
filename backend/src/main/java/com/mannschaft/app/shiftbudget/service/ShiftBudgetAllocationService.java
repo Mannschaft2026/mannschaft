@@ -14,6 +14,7 @@ import com.mannschaft.app.shiftbudget.dto.AllocationUpdateRequest;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository.ConfirmedAggregateRow;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRateQueryRepository;
 import com.mannschaft.app.todo.repository.ProjectRepository;
 import jakarta.persistence.OptimisticLockException;
@@ -27,7 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * F08.7 シフト予算割当 CRUD サービス（Phase 9-β）。
@@ -86,8 +90,10 @@ public class ShiftBudgetAllocationService {
                 allocationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(
                         organizationId, pageable);
 
+        Map<Long, ConfirmedAggregateRow> confirmed = confirmedAggregates(
+                entities.stream().map(ShiftBudgetAllocationEntity::getId).toList());
         List<AllocationResponse> items = entities.stream()
-                .map(AllocationResponse::from)
+                .map(entity -> toResponse(entity, entity.getId(), confirmed))
                 .toList();
 
         // 厳密な total は別 count クエリで取れるが、Phase 9-β では items.size() で簡易表示
@@ -115,7 +121,7 @@ public class ShiftBudgetAllocationService {
         requireBudgetView(organizationId);
 
         ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
-        return AllocationResponse.from(entity);
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -260,7 +266,7 @@ public class ShiftBudgetAllocationService {
                 null, null, null,
                 buildUpdateMetadata(entity, beforeAmount));
 
-        return AllocationResponse.from(entity);
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -285,9 +291,9 @@ public class ShiftBudgetAllocationService {
             throw new BusinessException(ShiftBudgetErrorCode.HAS_CONSUMPTIONS_PLANNED);
         }
 
-        // CONFIRMED 残存チェック
-        boolean hasConfirmed = consumptionRepository.existsByAllocationIdAndStatusInAndDeletedAtIsNull(
-                allocationId, List.of(ShiftBudgetConsumptionStatus.CONFIRMED));
+        // CONFIRMED 残存チェック。確定額表示と同じ「生存 CONFIRMED 消化」の集計で判定する（CMP-260910-1558）。
+        // 残っていれば、管理者は確定済み消化の一覧から会計未計上のものを解除してから削除する。
+        boolean hasConfirmed = confirmedAggregates(List.of(allocationId)).containsKey(allocationId);
         if (hasConfirmed) {
             throw new BusinessException(ShiftBudgetErrorCode.HAS_CONSUMPTIONS_CONFIRMED);
         }
@@ -309,6 +315,32 @@ public class ShiftBudgetAllocationService {
     // ====================================================================
     // ヘルパー
     // ====================================================================
+
+    /**
+     * 割当ごとの生存 CONFIRMED 消化の件数・合計を引く（CMP-260910-1558）。
+     *
+     * <p>「確定済み」の唯一の定義。確定額の表示も削除可否もこれを使い、集計列 {@code confirmed_amount}
+     * （写し）は読まない。写しだけがずれた割当で「確定額 0 円なのに確定済みだから消せない」という
+     * 矛盾が起きたため。</p>
+     */
+    private Map<Long, ConfirmedAggregateRow> confirmedAggregates(List<Long> allocationIds) {
+        if (allocationIds.isEmpty()) {
+            return Map.of();
+        }
+        return consumptionRepository.aggregateLiveConfirmed(allocationIds).stream()
+                .filter(row -> row.getAllocationId() != null)
+                .collect(Collectors.toMap(ConfirmedAggregateRow::getAllocationId, Function.identity()));
+    }
+
+    private static AllocationResponse toResponse(ShiftBudgetAllocationEntity entity, Long allocationId,
+                                                 Map<Long, ConfirmedAggregateRow> confirmed) {
+        ConfirmedAggregateRow row = allocationId == null ? null : confirmed.get(allocationId);
+        if (row == null) {
+            return AllocationResponse.from(entity, 0L, BigDecimal.ZERO);
+        }
+        BigDecimal amount = row.getConfirmedAmount() == null ? BigDecimal.ZERO : row.getConfirmedAmount();
+        return AllocationResponse.from(entity, row.getConfirmedCount(), amount);
+    }
 
     /**
      * 多テナント分離: 別組織 ID を指定したアクセスは 404 (IDOR 対策)。

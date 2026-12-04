@@ -50,6 +50,44 @@ public interface ShiftBudgetConsumptionRepository
             Long allocationId, Collection<ShiftBudgetConsumptionStatus> statuses);
 
     /**
+     * CMP-260910-1558: 割当ごとの「確定済み」を、生存 CONFIRMED 消化の件数と金額合計として集計する。
+     *
+     * <p>割当の確定額表示（一覧・詳細・消化サマリ）、割当削除の可否判定、確定済み消化の解除可否は、
+     * すべてこの集計を唯一の定義として使う。集計列 {@code allocation.confirmed_amount} は
+     * 同じ値の写し（キャッシュ）に過ぎず、CMP-260910-1556 の部分適用のように写しだけがずれると
+     * 「確定額 0 円なのに確定済みだから消せない」という矛盾を生んだため、判定にも表示にも使わない。</p>
+     *
+     * <p>CONFIRMED が 1 件も無い割当は結果に現れない（呼び出し側で 0 件・0 円として扱う）。</p>
+     */
+    @Query("SELECT c.allocationId AS allocationId, COUNT(c) AS confirmedCount, "
+            + "SUM(c.amount) AS confirmedAmount "
+            + "FROM ShiftBudgetConsumptionEntity c "
+            + "WHERE c.allocationId IN :allocationIds "
+            + "AND c.status = com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED "
+            + "AND c.deletedAt IS NULL "
+            + "GROUP BY c.allocationId")
+    List<ConfirmedAggregateRow> aggregateLiveConfirmed(@Param("allocationIds") Collection<Long> allocationIds);
+
+    /** CMP-260910-1558: 割当の生存 CONFIRMED 消化を ID 順で返す（確定済み消化の一覧・解除用）。 */
+    List<ShiftBudgetConsumptionEntity> findByAllocationIdAndStatusAndDeletedAtIsNullOrderByIdAsc(
+            Long allocationId, ShiftBudgetConsumptionStatus status);
+
+    /**
+     * CMP-260910-1558: 指定 ID の生存 CONFIRMED 消化を取消（{@link ShiftBudgetCancelReason#MANUAL_REVERSE}）へ遷移させ、
+     * 実際に更新できた件数を返す。会計未計上の確定済み消化を管理者が解除するときだけ使う。
+     * 一括更新はライフサイクルコールバックを通らないため updatedAt も更新し、旧 managed entity は clear する。
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE ShiftBudgetConsumptionEntity c "
+            + "SET c.status = com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CANCELLED, "
+            + "c.cancelReason = com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason.MANUAL_REVERSE, "
+            + "c.cancelledAt = :cancelledAt, c.updatedAt = :cancelledAt "
+            + "WHERE c.id IN :ids "
+            + "AND c.status = com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED "
+            + "AND c.deletedAt IS NULL")
+    int releaseConfirmedByIds(@Param("ids") Collection<Long> ids, @Param("cancelledAt") LocalDateTime cancelledAt);
+
+    /**
      * 指定シフトに紐付く生存消化レコードを全件取得する（シフトキャンセル hook 用）。
      */
     List<ShiftBudgetConsumptionEntity> findByShiftIdAndDeletedAtIsNull(Long shiftId);
@@ -207,6 +245,15 @@ public interface ShiftBudgetConsumptionRepository
         Long getSlotId();
 
         Long getUserId();
+    }
+
+    /** {@link #aggregateLiveConfirmed(Collection)} の射影。 */
+    interface ConfirmedAggregateRow {
+        Long getAllocationId();
+
+        Long getConfirmedCount();
+
+        BigDecimal getConfirmedAmount();
     }
 
     /** claim前の不変スナップショット。clearAutomaticallyで失効するEntityを持ち回らない。 */

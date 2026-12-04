@@ -17,7 +17,7 @@ public enum ShiftBudgetCancelReason {
     /** スロットの assigned_user_ids からユーザーが外された */
     USER_UNASSIGNED,
 
-    /** 管理者による手動キャンセル（経理判断） */
+    /** 管理者による手動キャンセル（経理判断。会計未計上の確定済み消化の解除にも使う。CMP-260910-1558） */
     MANUAL_REVERSE,
 
     /** シフトの取消→再公開で旧 PLANNED が CANCELLED 化された */

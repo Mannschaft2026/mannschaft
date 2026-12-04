@@ -1,0 +1,213 @@
+<script setup lang="ts">
+import { parseApiError } from '~/utils/apiError'
+import type {
+  AllocationResponse,
+  ConfirmedConsumptionItem,
+  ConfirmedConsumptionListResponse,
+} from '~/types/shiftBudget'
+
+/**
+ * CMP-260910-1558: 割当の確定済み消化を一覧し、会計未計上のものを解除するダイアログ。
+ *
+ * <p>月次締めの部分適用（CMP-260910-1556）で「消化だけ確定して会計へ何も届いていない」割当は、
+ * 確定済み消化が残るため削除できない。管理者（BUDGET_ADMIN）がここで中身を確かめ、
+ * 会計未計上（月次仕訳 0 円・無し）に限って理由を添えて解除できる。会計計上済みの割当は
+ * BE が 409 で拒否するため、解除の入力自体を出さずに理由を示す。</p>
+ */
+const props = defineProps<{
+  organizationId: number | null
+  allocation: AllocationResponse | null
+}>()
+
+const visible = defineModel<boolean>('visible', { required: true })
+
+const emit = defineEmits<{
+  released: []
+}>()
+
+const { t } = useI18n()
+const notification = useNotification()
+const api = useShiftBudgetApi()
+
+const detail = ref<ConfirmedConsumptionListResponse | null>(null)
+const loading = ref(false)
+const loadError = ref('')
+const reason = ref('')
+const releasing = ref(false)
+const releaseError = ref('')
+let loadRequest = 0
+
+const items = computed(() => detail.value?.items ?? [])
+const trimmedReason = computed(() => reason.value.trim())
+const canRelease = computed(() =>
+  detail.value?.releasable === true && trimmedReason.value.length > 0 && !releasing.value,
+)
+
+function formatAmount(value: number | null | undefined): string {
+  return (value ?? 0).toLocaleString()
+}
+
+async function load() {
+  const request = ++loadRequest
+  const organizationId = props.organizationId
+  const allocation = props.allocation
+  detail.value = null
+  loadError.value = ''
+  releaseError.value = ''
+  reason.value = ''
+  if (!organizationId || !allocation) return
+  loading.value = true
+  try {
+    const res = await api.listConfirmedConsumptions(organizationId, allocation.id)
+    if (request !== loadRequest) return
+    detail.value = res
+  }
+  catch (error) {
+    if (request !== loadRequest) return
+    loadError.value = parseApiError(error).message || t('shiftBudget.confirmedConsumption.loadError')
+  }
+  finally {
+    if (request === loadRequest) loading.value = false
+  }
+}
+
+async function release() {
+  const organizationId = props.organizationId
+  const allocation = props.allocation
+  if (!canRelease.value || !organizationId || !allocation) return
+  releasing.value = true
+  releaseError.value = ''
+  try {
+    const res = await api.releaseConfirmedConsumptions(organizationId, allocation.id, trimmedReason.value)
+    notification.success(t('shiftBudget.confirmedConsumption.releaseSuccess', { count: res.released_count }))
+    visible.value = false
+    emit('released')
+  }
+  catch (error) {
+    const parsed = parseApiError(error)
+    releaseError.value = parsed.fieldErrors.reason
+      || parsed.message
+      || t('shiftBudget.confirmedConsumption.releaseError')
+    notification.error(releaseError.value)
+  }
+  finally {
+    releasing.value = false
+  }
+}
+
+watch(
+  () => [visible.value, props.allocation?.id] as const,
+  ([isVisible]) => {
+    if (isVisible) load()
+    else ++loadRequest
+  },
+  { immediate: true },
+)
+</script>
+
+<template>
+  <Dialog
+    v-model:visible="visible"
+    :header="t('shiftBudget.confirmedConsumption.title')"
+    :style="{ width: '760px', maxWidth: '95vw' }"
+    :closable="!releasing"
+    :close-on-escape="!releasing"
+    modal
+  >
+    <PageLoading v-if="loading" />
+
+    <Message v-else-if="loadError" severity="error" :closable="false" data-testid="confirmed-consumptions-load-error">
+      {{ loadError }}
+    </Message>
+
+    <div v-else-if="detail" class="flex flex-col gap-4" data-testid="confirmed-consumptions-body">
+      <dl class="grid grid-cols-3 gap-3 text-sm">
+        <div>
+          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.count') }}</dt>
+          <dd class="font-medium" data-testid="confirmed-consumptions-count">{{ detail.confirmed_count }}</dd>
+        </div>
+        <div>
+          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.confirmedAmount') }}</dt>
+          <dd class="font-medium">{{ formatAmount(detail.confirmed_amount) }} {{ allocation?.currency }}</dd>
+        </div>
+        <div>
+          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.postedAmount') }}</dt>
+          <dd class="font-medium">{{ formatAmount(detail.posted_amount) }} {{ allocation?.currency }}</dd>
+        </div>
+      </dl>
+
+      <DataTable :value="items" data-key="id" size="small" scrollable scroll-height="320px">
+        <template #empty>
+          <div class="py-4 text-center text-surface-500">{{ t('shiftBudget.confirmedConsumption.empty') }}</div>
+        </template>
+        <Column field="id" :header="t('shiftBudget.confirmedConsumption.id')" />
+        <Column field="user_id" :header="t('shiftBudget.confirmedConsumption.user')" />
+        <Column field="hours" :header="t('shiftBudget.confirmedConsumption.hours')" />
+        <Column :header="t('shiftBudget.confirmedConsumption.amount')">
+          <template #body="{ data }: { data: ConfirmedConsumptionItem }">
+            {{ formatAmount(data.amount) }} {{ data.currency }}
+          </template>
+        </Column>
+        <Column field="confirmed_at" :header="t('shiftBudget.confirmedConsumption.confirmedAt')" />
+      </DataTable>
+
+      <template v-if="detail.releasable">
+        <Message severity="warn" :closable="false" data-testid="confirmed-consumptions-releasable">
+          {{ t('shiftBudget.confirmedConsumption.releasableHint') }}
+        </Message>
+        <div>
+          <label for="confirmed-consumptions-reason" class="mb-1 block text-sm font-medium">
+            {{ t('shiftBudget.confirmedConsumption.reason') }}
+          </label>
+          <Textarea
+            id="confirmed-consumptions-reason"
+            v-model="reason"
+            rows="3"
+            class="w-full"
+            :maxlength="500"
+            :placeholder="t('shiftBudget.confirmedConsumption.reasonPlaceholder')"
+            data-testid="confirmed-consumptions-reason"
+          />
+          <small class="text-surface-500">
+            {{ t('shiftBudget.confirmedConsumption.releaseConfirm', {
+              count: detail.confirmed_count,
+              amount: formatAmount(detail.confirmed_amount),
+            }) }}
+          </small>
+        </div>
+      </template>
+      <Message
+        v-else-if="items.length > 0"
+        severity="info"
+        :closable="false"
+        data-testid="confirmed-consumptions-posted"
+      >
+        {{ t('shiftBudget.confirmedConsumption.postedHint') }}
+      </Message>
+
+      <Message v-if="releaseError" severity="error" :closable="false" data-testid="confirmed-consumptions-release-error">
+        {{ releaseError }}
+      </Message>
+    </div>
+
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <Button
+          :label="t('shiftBudget.confirmedConsumption.close')"
+          severity="secondary"
+          :disabled="releasing"
+          @click="visible = false"
+        />
+        <Button
+          v-if="detail?.releasable"
+          :label="t('shiftBudget.confirmedConsumption.release')"
+          severity="danger"
+          :loading="releasing"
+          :disabled="!canRelease"
+          data-testid="confirmed-consumptions-release"
+          @click="release"
+        />
+      </div>
+    </template>
+  </Dialog>
+</template>

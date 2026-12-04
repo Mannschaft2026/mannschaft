@@ -197,6 +197,35 @@ Spring の AOP プロキシを経由しないため `REQUIRES_NEW` が効いて�
 > フォールバック・監査ログといった業務ロジックを SQL に二重実装することになり、
 > 監査証跡も残らないため採らなかった。
 
+### 5.5.1 確定額 0 円なのに「確定済みの消化レコードが残存」で割当を削除できない（CMP-260910-1558）
+
+**症状**: `DELETE /api/v1/shift-budget/allocations/{id}` が 409 `SHIFT_BUDGET_013`
+（確定済みの消化レコードが残存しているため割当を削除できません）になるが、以前の画面・API では確定額が 0 円と表示されていた。
+
+**原因**: §5.5 の部分適用で、消化だけ `CONFIRMED` になり、集計列 `allocation.confirmed_amount`（写し）は 0 のまま、
+月次仕訳は無いか 0 円で残った。表示は集計列を、削除判定は消化の状態を読んでいたため、同じ「確定済み」を
+2 つの定義で判定して矛盾が見えていた。現在は表示（一覧・詳細・消化サマリ）も削除判定も**生存 CONFIRMED 消化**
+から導くため、この割当は「確定済み N 件・確定額 X 円」と表示される。
+
+**後始末（締め直したい場合）**: §5.5 の回復 migration と締めの再実行を使う（会計へ正しい金額の月次仕訳が立つ）。
+
+**後始末（割当ごと消したい場合）**: 管理画面 `/admin/shift-budget/allocations` の「確定済み消化を見る」、または API で行う。
+
+```
+GET  /api/v1/shift-budget/allocations/<id>/confirmed-consumptions          # 一覧・posted_amount・releasable
+POST /api/v1/shift-budget/allocations/<id>/confirmed-consumptions/release  # {"reason": "..."}（必須・500 文字以内）
+X-Organization-Id: <org_id>
+Authorization: Bearer <BUDGET_ADMIN token>
+```
+
+- 解除できるのは**会計未計上**（`posted_amount = 0`。生存する月次仕訳が無いか 0 円）の割当だけ。
+  計上済みは 409 `SHIFT_BUDGET_034` で拒否し何も変えない（月次仕訳と消化の帳簿が食い違うため）。
+  月次締めは期間が 1 か月に収まる割当だけを締めるので、1 つの割当の月次仕訳は高々 1 件であり「一部の月だけ計上済み」は生じない
+- 解除すると、対象の消化は `CANCELLED`（`cancel_reason = MANUAL_REVERSE`）になり、`consumed_amount` から差し引かれ、
+  `confirmed_amount` は生存 CONFIRMED 消化の合計（0）で上書きされる。物理削除はしない。0 円の月次仕訳はそのまま残る（金額 0 で会計に影響しない）
+- 監査ログ `SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED`（`allocation_id`・`released_count`・`released_amount`・`consumption_ids`・`reason`）が残る
+- その後 `DELETE /api/v1/shift-budget/allocations/<id>` が 204 で通る（PLANNED 消化が残っていれば従来どおり 409 `SHIFT_BUDGET_012`）
+
 ### 5.6 `shift_budget_consumptions` のロック競合
 
 並行する CRUD と衝突した可能性。リトライで解消する場合が多いが、頻発する場合は `closeOneAllocation` の `REQUIRES_NEW` トランザクション境界を見直す。
