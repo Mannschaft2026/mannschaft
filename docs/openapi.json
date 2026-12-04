@@ -146828,7 +146828,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResponseMemberPaymentResponse"
+                  "$ref": "#/components/schemas/PagedResponseMyPaymentListResponse"
                 }
               }
             }
@@ -253110,6 +253110,132 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          }
+        }
+      },
+      "MyPaymentListMoney": {
+        "type": "object",
+        "properties": {
+          "amountPaid": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
+      "MyPaymentListResponse": {
+        "type": "object",
+        "properties": {
+          "audit": {
+            "$ref": "#/components/schemas/PaymentAuditDto"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "money": {
+            "$ref": "#/components/schemas/MyPaymentListMoney"
+          },
+          "paymentItem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentItemDisplay",
+                "description": "項目が物理削除済みの歴史行ではnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentItemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paymentMethod": {
+            "type": "string"
+          },
+          "refund": {
+            "$ref": "#/components/schemas/PaymentRefundDto"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeDisplay",
+                "description": "項目文脈が無い歴史行ではnull。削除済みなど名前未取得のスコープはtype/idを保持し、nameだけnullにする"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statusInfo": {
+            "$ref": "#/components/schemas/PaymentStatusDto"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "paymentItem",
+          "scope"
+        ]
+      },
+      "PagedResponseMyPaymentListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyPaymentListResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PaymentItemDisplay": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        }
+      },
+      "ScopeDisplay": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "削除済みスコープではnull"
+          },
+          "type": {
             "type": "string"
           }
         }
