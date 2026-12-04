@@ -235,6 +235,8 @@ public class ShiftRequestService {
         validateRequestDeadline(schedule);
 
         entity.updatePreference(EnumInputParser.parse(ShiftPreference.class, req.getPreference(), "preference"), req.getNote());
+        // 本人が入力し直したので管理者入力の印を外す（CMP-261204-2259。統計で本人入力として数える）。
+        entity.markSelfInput();
         entity = requestRepository.save(entity);
 
         log.info("シフト希望更新: id={}", requestId);
@@ -281,6 +283,8 @@ public class ShiftRequestService {
         long pendingCount = Math.max(0, totalMembers - submittedCount);
 
         Map<ShiftPreference, Long> preferenceCounts = aggregatePreferenceCounts(scheduleId);
+        // 管理者入力（CMP-261204-2259）の件数。5 段階の件数はこれを含み、統計で本人入力と区別するための内訳。
+        long adminInputCount = requestRepository.countAdminInputByScheduleId(scheduleId);
 
         return new ShiftRequestSummaryResponse(
                 scheduleId,
@@ -291,7 +295,8 @@ public class ShiftRequestService {
                 preferenceCounts.getOrDefault(ShiftPreference.AVAILABLE, 0L),
                 preferenceCounts.getOrDefault(ShiftPreference.WEAK_REST, 0L),
                 preferenceCounts.getOrDefault(ShiftPreference.STRONG_REST, 0L),
-                preferenceCounts.getOrDefault(ShiftPreference.ABSOLUTE_REST, 0L));
+                preferenceCounts.getOrDefault(ShiftPreference.ABSOLUTE_REST, 0L),
+                adminInputCount);
     }
 
     /**

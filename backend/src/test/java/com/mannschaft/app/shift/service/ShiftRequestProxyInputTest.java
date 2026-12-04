@@ -161,7 +161,7 @@ class ShiftRequestProxyInputTest {
             ShiftRequestEntity savedEntity = createSavedEntityWithId(REQUEST_ID);
             ShiftRequestResponse response = new ShiftRequestResponse(
                     REQUEST_ID, SCHEDULE_ID, USER_ID, null,
-                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, false);
+                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, "SELF", null, null, false);
 
             given(scheduleService.findScheduleForUpdateOrThrow(SCHEDULE_ID)).willReturn(schedule);
             given(requestRepository.findByScheduleIdAndUserIdAndSlotIdIsNullAndSlotDate(
@@ -189,7 +189,7 @@ class ShiftRequestProxyInputTest {
             ShiftRequestEntity savedEntity = createSavedEntityWithId(REQUEST_ID);
             ShiftRequestResponse response = new ShiftRequestResponse(
                     REQUEST_ID, SCHEDULE_ID, USER_ID, null,
-                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, false);
+                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, "SELF", null, null, false);
 
             given(scheduleService.findScheduleForUpdateOrThrow(SCHEDULE_ID)).willReturn(schedule);
             given(requestRepository.findByScheduleIdAndUserIdAndSlotIdIsNullAndSlotDate(
@@ -264,7 +264,7 @@ class ShiftRequestProxyInputTest {
 
             ShiftRequestResponse response = new ShiftRequestResponse(
                     REQUEST_ID, SCHEDULE_ID, USER_ID, null,
-                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, false);
+                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, "SELF", null, null, false);
 
             given(scheduleService.findScheduleForUpdateOrThrow(SCHEDULE_ID)).willReturn(schedule);
             given(requestRepository.findByScheduleIdAndUserIdAndSlotIdIsNullAndSlotDate(
@@ -328,7 +328,7 @@ class ShiftRequestProxyInputTest {
 
             ShiftRequestResponse response = new ShiftRequestResponse(
                     REQUEST_ID, SCHEDULE_ID, USER_ID, null,
-                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, false);
+                    LocalDate.of(2026, 3, 2), "PREFERRED", "テスト", CURRENT_TIME, "SELF", null, null, false);
 
             given(scheduleService.findScheduleForUpdateOrThrow(SCHEDULE_ID)).willReturn(schedule);
             given(requestRepository.findByScheduleIdAndUserIdAndSlotIdIsNullAndSlotDate(

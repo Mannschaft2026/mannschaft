@@ -30,6 +30,18 @@ public class ShiftRequestResponse {
     private final LocalDateTime submittedAt;
 
     /**
+     * 誰が入力したか（CMP-261204-2259）。{@code SELF}（本人。代理入力を含む）か {@code ADMIN}（シフト管理者）。
+     * 本人の希望画面はこれで「管理者入力」を示す。
+     */
+    private final String inputSource;
+
+    /** 最後に管理者入力したシフト管理者のユーザー ID（{@code SELF} のときは null）。 */
+    private final Long adminInputBy;
+
+    /** 最後に管理者入力した日時（{@code SELF} のときは null）。 */
+    private final LocalDateTime adminInputAt;
+
+    /**
      * 親スケジュールが論理削除済みか（案C / CMP-260917-1136）。
      *
      * <p>{@code GET /shifts/my/requests} は提出履歴として残すため、親スケジュールが

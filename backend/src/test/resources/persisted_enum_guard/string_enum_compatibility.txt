@@ -5,6 +5,7 @@
 # 本人診断6定数: 読取り互換性を全taskへ先配布し、旧task0の証跡後に別releaseで書込み開始。実展開済みの証明ではない。
 # CMP-261203-1520 MembershipSubscriptionCancelReason 3定数: 新設列 membership_subscriptions.cancel_reason のみ（NULL許容・V279）。旧バイナリはこの列をマッピングしないため未知値を読まない（読取り互換性の問題なし）。配布済みの証明ではない。
 # F06.4.1 PR-3a 6定数（EffortTeamShareState・EffortShareDisposition）: 新設表 effort_team_shares と memberships の新列のみ。旧mainのEntityは列を写像せず読取経路なし。書込み開始は同PRの実装。配布済みの証明ではない。
+# CMP-261204-2259 3定数: ShiftRequestInputSource（SELF/ADMIN）は新設列 shift_requests.input_source のみ（V283）。旧バイナリは列を写像せず未知値を読まない。ShiftRequestDeleteReason#ADMIN_DELETED は既存列 delete_reason の新値だが、論理削除行を実体へ読む経路は親削除（PARENT_DELETED）だけに絞った本人履歴のみで、旧バイナリが ADMIN_DELETED 行を読む経路は無い。本番未構築のため第1段階・第2段階の展開記録は初回本番展開の手順へ委ねる。配布済みの証明ではない。
 com.mannschaft.app.actionmemo.ActionMemoMood#BAD
 com.mannschaft.app.actionmemo.ActionMemoMood#GOOD
 com.mannschaft.app.actionmemo.ActionMemoMood#GREAT
@@ -1768,9 +1769,12 @@ com.mannschaft.app.shift.ShiftPreference#AVAILABLE
 com.mannschaft.app.shift.ShiftPreference#PREFERRED
 com.mannschaft.app.shift.ShiftPreference#STRONG_REST
 com.mannschaft.app.shift.ShiftPreference#WEAK_REST
+com.mannschaft.app.shift.ShiftRequestDeleteReason#ADMIN_DELETED
 com.mannschaft.app.shift.ShiftRequestDeleteReason#PARENT_DELETED
 com.mannschaft.app.shift.ShiftRequestDeleteReason#SLOT_DELETED
 com.mannschaft.app.shift.ShiftRequestDeleteReason#WITHDRAWN
+com.mannschaft.app.shift.ShiftRequestInputSource#ADMIN
+com.mannschaft.app.shift.ShiftRequestInputSource#SELF
 com.mannschaft.app.shift.ShiftScheduleStatus#ADJUSTING
 com.mannschaft.app.shift.ShiftScheduleStatus#ARCHIVED
 com.mannschaft.app.shift.ShiftScheduleStatus#COLLECTING

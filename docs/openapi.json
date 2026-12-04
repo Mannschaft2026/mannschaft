@@ -61625,6 +61625,37 @@
         }
       }
     },
+    "/api/v1/shifts/requests/admin-input": {
+      "post": {
+        "tags": [
+          "シフト希望管理"
+        ],
+        "summary": "シフト希望の管理者入力",
+        "operationId": "submitAdminInput",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminShiftRequestInputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "入力成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/positions": {
       "get": {
         "tags": [
@@ -204090,9 +204121,20 @@
       "ShiftRequestResponse": {
         "type": "object",
         "properties": {
+          "adminInputAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "adminInputBy": {
+            "type": "integer",
+            "format": "int64"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "inputSource": {
+            "type": "string"
           },
           "note": {
             "type": "string"
@@ -204124,6 +204166,41 @@
             "format": "int64"
           }
         }
+      },
+      "AdminShiftRequestInputRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "preference": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "slotId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "preference",
+          "scheduleId",
+          "slotDate",
+          "userId"
+        ]
       },
       "CreatePositionRequest": {
         "type": "object",
@@ -245025,6 +245102,10 @@
         "type": "object",
         "properties": {
           "absoluteRestCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "adminInputCount": {
             "type": "integer",
             "format": "int64"
           },

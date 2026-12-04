@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.entity;
 
 import com.mannschaft.app.shift.ShiftPreference;
 import com.mannschaft.app.shift.ShiftRequestDeleteReason;
+import com.mannschaft.app.shift.ShiftRequestInputSource;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -126,6 +127,23 @@ public class ShiftRequestEntity {
     @Column(name = "proxy_input_record_id")
     private Long proxyInputRecordId;
 
+    /**
+     * 誰が入力したか（CMP-261204-2259）。シフト管理者がメンバーの希望を入力・変更すると {@code ADMIN}、
+     * 本人が入力・更新すると {@code SELF}。F14.1 の代理入力（{@link #isProxyInput}）とは別の軸。
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "input_source", nullable = false, length = 20)
+    @Builder.Default
+    private ShiftRequestInputSource inputSource = ShiftRequestInputSource.SELF;
+
+    /** 最後に管理者入力したシフト管理者のユーザー ID（{@code SELF} のときは null）。users への FK は張らない。 */
+    @Column(name = "admin_input_by")
+    private Long adminInputBy;
+
+    /** 最後に管理者入力した日時（{@code SELF} のときは null）。 */
+    @Column(name = "admin_input_at")
+    private LocalDateTime adminInputAt;
+
     @Column(nullable = false)
     private LocalDateTime submittedAt;
 
@@ -153,5 +171,24 @@ public class ShiftRequestEntity {
     public void updatePreference(ShiftPreference preference, String note) {
         this.preference = preference;
         this.note = note;
+    }
+
+    /**
+     * 管理者入力の印を付ける（CMP-261204-2259）。
+     *
+     * @param adminUserId 入力したシフト管理者のユーザー ID
+     * @param at          入力日時
+     */
+    public void markAdminInput(Long adminUserId, LocalDateTime at) {
+        this.inputSource = ShiftRequestInputSource.ADMIN;
+        this.adminInputBy = adminUserId;
+        this.adminInputAt = at;
+    }
+
+    /** 本人が入力し直したので、管理者入力の印を外す（CMP-261204-2259）。 */
+    public void markSelfInput() {
+        this.inputSource = ShiftRequestInputSource.SELF;
+        this.adminInputBy = null;
+        this.adminInputAt = null;
     }
 }

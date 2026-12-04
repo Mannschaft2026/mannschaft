@@ -127,6 +127,39 @@ public interface ShiftRequestRepository extends JpaRepository<ShiftRequestEntity
     int softDeleteById(@Param("requestId") Long requestId);
 
     /**
+     * シフト管理者によるメンバーの希望の削除（CMP-261204-2259）。本人の取り下げ（{@code WITHDRAWN}）と区別するため
+     * 削除理由を {@code ADMIN_DELETED} にし、最後に操作した管理者・日時を残す。
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE shift_requests
+            SET deleted_at = UTC_TIMESTAMP(), delete_reason = 'ADMIN_DELETED',
+                input_source = 'ADMIN', admin_input_by = :adminUserId, admin_input_at = :adminInputAt,
+                updated_at = updated_at
+            WHERE id = :requestId AND deleted_at IS NULL
+            """, nativeQuery = true)
+    int softDeleteByIdAsAdmin(@Param("requestId") Long requestId,
+                              @Param("adminUserId") Long adminUserId,
+                              @Param("adminInputAt") java.time.LocalDateTime adminInputAt);
+
+    /**
+     * スケジュール単位で管理者入力の希望件数を数える（CMP-261204-2259。統計で本人入力と区別するため）。
+     */
+    @Query("SELECT COUNT(r) FROM ShiftRequestEntity r "
+            + "WHERE r.scheduleId = :scheduleId "
+            + "AND r.inputSource = com.mannschaft.app.shift.ShiftRequestInputSource.ADMIN")
+    long countAdminInputByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 退会30日後の強匿名化（CMP-261204-2259）: 完全削除された管理者への紐付けだけを断つ。
+     * 管理者入力の印（{@code input_source = 'ADMIN'}）と日時は業務記録として残す。削除済みの行も対象にする。
+     */
+    @Modifying
+    @Query(value = "UPDATE shift_requests SET admin_input_by = NULL, updated_at = updated_at "
+            + "WHERE admin_input_by = :userId", nativeQuery = true)
+    int clearAdminInputBy(@Param("userId") Long userId);
+
+    /**
      * スケジュールと preference で希望件数を集計する（v2: 5 段階集計用）。
      */
     long countByScheduleIdAndPreference(Long scheduleId, ShiftPreference preference);
