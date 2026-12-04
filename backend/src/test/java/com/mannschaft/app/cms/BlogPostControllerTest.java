@@ -216,7 +216,7 @@ class BlogPostControllerTest {
         @DisplayName("正常系: 記事が更新される")
         void 記事更新_正常() {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postService.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.updatePost(POST_ID, request);
@@ -274,7 +274,7 @@ class BlogPostControllerTest {
         @Test
         @DisplayName("正常系: 自動保存される")
         void 自動保存_正常() {
-            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", null, null);
+            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", null, 1);
             given(postService.autoSave(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.autoSave(POST_ID, request);

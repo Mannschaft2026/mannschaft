@@ -972,7 +972,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
             for (Long actor : List.of(memberId, outsiderId)) {
                 mockMvc.perform(put(LIST + "/{id}", target.getId()).with(user(actor.toString()))
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(Map.of("title", "改竄", "body", "改竄本文"))))
+                                .content(objectMapper.writeValueAsString(Map.of("title", "改竄", "body", "改竄本文", "version", 1))))
                         .andExpect(status().isForbidden())
                         .andExpect(jsonPath("$.error.code").value("COMMON_002"));
                 mockMvc.perform(delete(LIST + "/{id}", target.getId()).with(user(actor.toString())))
@@ -993,7 +993,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
 
             mockMvc.perform(put(LIST + "/{id}", target.getId()).with(user(authorId.toString()))
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(Map.of("title", "作者の改題", "body", "作者の本文"))))
+                            .content(objectMapper.writeValueAsString(Map.of("title", "作者の改題", "body", "作者の本文", "version", target.getVersion()))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.content.title").value("作者の改題"));
             mockMvc.perform(delete(LIST + "/{id}", target.getId()).with(user(authorId.toString())))

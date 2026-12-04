@@ -2,6 +2,7 @@ package com.mannschaft.app.committee.controller;
 
 import com.mannschaft.app.activity.entity.ActivityResultEntity;
 import com.mannschaft.app.committee.dto.MinutesConfirmResponse;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeMinutesService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -25,6 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CommitteeMinutesController {
 
     private final CommitteeMinutesService committeeMinutesService;
+    /** 不可視・非委員の 404 を、tx の外で（活動記録の読取・保存より前に）通す門。CMP-261125-2349。 */
+    private final CommitteeAccessGuard committeeAccessGuard;
 
     /**
      * 議事録を確定する。
@@ -48,6 +51,7 @@ public class CommitteeMinutesController {
             @PathVariable Long recordId) {
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         ActivityResultEntity record = committeeMinutesService.confirmMinutes(committeeId, recordId, currentUserId);
 
         MinutesConfirmResponse response = MinutesConfirmResponse.builder()

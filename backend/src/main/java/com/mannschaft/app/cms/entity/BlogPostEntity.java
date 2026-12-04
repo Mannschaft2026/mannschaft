@@ -193,6 +193,14 @@ public class BlogPostEntity extends BaseEntity {
     private LocalDateTime deletedAt;
 
     /**
+     * 他に変更する列が無くても（タグだけの変更など）、次の flush で必ず version が加算されるようにする。
+     * 記事を書き換える PUT は、結果が同じ内容でも version を進めて並行する更新を検知できるようにする。
+     */
+    public void forceVersionIncrement() {
+        markUpdated();
+    }
+
+    /**
      * 記事のタイトル・本文・要約を更新する。
      */
     public void update(String title, String slug, String body, String excerpt,

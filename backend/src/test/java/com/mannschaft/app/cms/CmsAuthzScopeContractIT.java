@@ -321,7 +321,7 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/public-visible", publishedPostId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("publicVisible", false))))
-                    .andExpect(status().isNoContent());
+                    .andExpect(status().isOk());
 
             assertThat(postRepository.findById(publishedPostId).orElseThrow().isPublicVisible()).isFalse();
         }

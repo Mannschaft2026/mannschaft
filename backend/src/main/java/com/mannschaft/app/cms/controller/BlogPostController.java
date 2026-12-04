@@ -4,6 +4,7 @@ import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleRequest;
+import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.dto.BlogReactionResponse;
 import com.mannschaft.app.cms.dto.BulkActionRequest;
 import com.mannschaft.app.cms.dto.BulkActionResponse;
@@ -301,13 +302,12 @@ public class BlogPostController {
      */
     @PatchMapping("/posts/{id}/public-visible")
     @Operation(summary = "投稿公開設定変更", description = "投稿者本人が public_visible フラグを切り替える（F19.1 Phase 7）。")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "更新成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功（加算後の version を返す）")
     @AuthorizedInService // BlogPostService#patchPublicVisible が post.getAuthorId() との一致を書込の門（BlogPostViewAccessGuard）で検証する（本メソッド上部の javadoc 参照）
-    public ResponseEntity<Void> patchPublicVisible(
+    public ResponseEntity<ApiResponse<UpdatePublicVisibleResponse>> patchPublicVisible(
             @PathVariable Long id,
             @Valid @RequestBody UpdatePublicVisibleRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postService.patchPublicVisible(id, userId, req.getPublicVisible());
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiResponse.of(postService.patchPublicVisible(id, userId, req.getPublicVisible())));
     }
 }

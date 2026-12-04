@@ -428,7 +428,7 @@ class BlogPostServiceAdditionalTest {
             com.mannschaft.app.cms.dto.UpdateBlogPostRequest request =
                     new com.mannschaft.app.cms.dto.UpdateBlogPostRequest(
                             "更新タイトル", null, "更新本文", null, null, null, null,
-                            List.of(3L, 4L), null, null, null, null, null);
+                            List.of(3L, 4L), null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -536,8 +536,8 @@ class BlogPostServiceAdditionalTest {
         void 自動保存_タイトルbody両方_正常() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
-            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", "新抜粋", null);
-            given(postRepository.save(entity)).willReturn(entity);
+            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", "新抜粋", 1);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.autoSave(POST_ID, USER_ID, request);
@@ -550,8 +550,8 @@ class BlogPostServiceAdditionalTest {
         void 自動保存_bodyのみ_正常() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
-            AutoSaveRequest request = new AutoSaveRequest(null, "新本文のみ", null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            AutoSaveRequest request = new AutoSaveRequest(null, "新本文のみ", null, 1);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.autoSave(POST_ID, USER_ID, request);
@@ -564,8 +564,8 @@ class BlogPostServiceAdditionalTest {
         void 自動保存_全null_正常() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
-            AutoSaveRequest request = new AutoSaveRequest(null, null, null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            AutoSaveRequest request = new AutoSaveRequest(null, null, null, 1);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.autoSave(POST_ID, USER_ID, request);
