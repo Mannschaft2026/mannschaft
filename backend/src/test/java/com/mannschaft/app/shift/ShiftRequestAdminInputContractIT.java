@@ -554,6 +554,9 @@ class ShiftRequestAdminInputContractIT extends AbstractMySqlIntegrationTest {
                 .startDate(LocalDate.of(2026, 3, 1))
                 .endDate(LocalDate.of(2026, 3, 7))
                 .status(status)
+                // 公開済み（PUBLISHED）と、公開を経た ARCHIVED は公開日時を持つ（chk_shift_schedules_published_at）。
+                .publishedAt(status == ShiftScheduleStatus.PUBLISHED || status == ShiftScheduleStatus.ARCHIVED
+                        ? LocalDateTime.of(2026, 2, 20, 10, 0) : null)
                 .requestDeadline(deadline)
                 .createdBy(adminAId)
                 .build()).getId();

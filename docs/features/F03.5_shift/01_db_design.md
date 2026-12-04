@@ -38,7 +38,7 @@
 | `request_deadline` | DATETIME | YES | NULL | 希望提出の締切日時（NULL = 管理者が手動で締め切る） |
 | `note` | TEXT | YES | NULL | 管理者からのメモ（希望収集時にメンバーに表示） |
 | `created_by` | BIGINT UNSIGNED | YES | NULL | FK → users。ON DELETE SET NULL |
-| `published_at` | DATETIME | YES | NULL | 公開日時 |
+| `published_at` | DATETIME | YES | NULL | 最後に公開した日時。`status = PUBLISHED` のときは必須（CHECK 制約、下記）。公開後に ARCHIVED へ移っても保持する |
 | `published_by` | BIGINT UNSIGNED | YES | NULL | FK → users。ON DELETE SET NULL |
 | `is_reminder_sent` | BOOLEAN | NO | FALSE | 24h 前リマインド通知送信済みフラグ |
 | `is_reminder_sent_48h` | BOOLEAN | NO | FALSE | **【v2 新規】** 48h 前リマインド通知送信済みフラグ |
@@ -59,6 +59,7 @@ INDEX idx_shift_schedules_period (start_date, end_date)         -- 期間指定�
 **制約・備考**
 - `status` のライフサイクル: `DRAFT` → `COLLECTING`（希望収集開始）→ `ADJUSTING`（希望締切後、管理者調整中）→ `PUBLISHED`（確定・公開）→ `ARCHIVED`（期間終了後）
 - `COLLECTING` 状態の `shift_schedules` は同一チーム内で同時に複数存在可能（複数週分の希望を並行収集）
+- **公開日時の整合（CMP-260903-0659）**: `CONSTRAINT chk_shift_schedules_published_at CHECK (status <> 'PUBLISHED' OR published_at IS NOT NULL)`。片方向の不変条件であり、`published_at IS NOT NULL ⇒ PUBLISHED` は課さない（ARCHIVED は `published_at` を「公開を経たか」の手がかりとして残し、未公開シフトの可視性判定が参照する。`05_unpublished_visibility.md` §2.2(e)）。公開経路は `ShiftScheduleEntity#publish` だけで、status・`published_at`・`published_by` を同時に設定する。エンティティは `@PrePersist`/`@PreUpdate` で同じ条件を検査し、違反を DB 到達前に止める。導入時の既存違反行は status を変えずに `published_at = updated_at` で補った（`published_by` は NULL のまま）
 - 論理削除時: 親行を排他ロックし、壁時計から得た秒精度の同一削除日時を `shift_assignments` → `shift_requests` → `shift_slots` → 親 `shift_schedules` の固定4更新で設定する。全更新は同一トランザクションで、子更新の失敗時には親の更新SQLを実行せず全体をロールバックする。行・ID・業務値は保持し、通常読取では `@SQLRestriction` で非表示とする（CMP-260923-0953）。復元機能は設けない。
 - 子の作成・更新と親削除は親行の排他ロックで直列化する。削除コミット後の子追加を拒否し、削除途中の失敗は親子ともロールバックする。
 - 既存の削除済み親配下の子は移行時に親の `deleted_at` をコピーする。既に子へ削除日時が設定されている場合は保持する。件数を固定せず、ID・希望・割当状態・JSON・操作者を変更しない。

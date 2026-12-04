@@ -84,14 +84,13 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
     /** 許可主体と拒否主体を、所属とuser_rolesの両経路で区別する。 */
     enum Actor { ADMIN, DEPUTY, SYSTEM_ADMIN, USER_ROLES_ONLY_ADMIN, MEMBER, SUPPORTER, OTHER_ADMIN, OUTSIDER }
 
-    /** 公開履歴なしPUBLISHEDも許可状態として扱う（publishedAtを必須化しない）。 */
+    /** PUBLISHED は publishedAt 必須（CMP-260903-0659 の CHECK 制約）。公開履歴なしは ARCHIVED_UNPUBLISHED だけ。 */
     enum Fixture {
         DRAFT(ShiftScheduleStatus.DRAFT, false),
         ARCHIVED_UNPUBLISHED(ShiftScheduleStatus.ARCHIVED, false),
         COLLECTING(ShiftScheduleStatus.COLLECTING, false),
         ADJUSTING(ShiftScheduleStatus.ADJUSTING, false),
         PUBLISHED(ShiftScheduleStatus.PUBLISHED, true),
-        PUBLISHED_WITHOUT_TIMESTAMP(ShiftScheduleStatus.PUBLISHED, false),
         ARCHIVED_PUBLISHED(ShiftScheduleStatus.ARCHIVED, true);
 
         final ShiftScheduleStatus status;
@@ -155,7 +154,7 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
     }
 
     @ParameterizedTest
-    @EnumSource(value = Fixture.class, names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "PUBLISHED_WITHOUT_TIMESTAMP", "ARCHIVED_PUBLISHED"})
+    @EnumSource(value = Fixture.class, names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "ARCHIVED_PUBLISHED"})
     void MEMBERの閲覧可能状態でもサマリは従来どおり403(Fixture fixture) throws Exception {
         assertError(summary(Actor.MEMBER, schedules.get(fixture)), 403, "COMMON_002");
     }

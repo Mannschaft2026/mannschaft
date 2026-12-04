@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.personal.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.personal.dto.AddShareTargetRequest;
 import com.mannschaft.app.timetable.personal.dto.PersonalTimetableShareTargetResponse;
 import com.mannschaft.app.timetable.personal.entity.PersonalTimetableShareTargetEntity;
@@ -26,6 +27,7 @@ import java.util.List;
 /**
  * F03.15 Phase 5 個人時間割の家族チーム共有先コントローラ。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/personal-timetables/{personalTimetableId}/share-targets")
 @Tag(name = "個人時間割共有先",

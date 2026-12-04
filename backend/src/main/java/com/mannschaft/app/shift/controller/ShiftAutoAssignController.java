@@ -46,7 +46,7 @@ import java.util.List;
 @RequestMapping("/api/v1/shifts")
 @Tag(name = "シフト自動割当", description = "F03.5 シフト自動割当の実行・確定・破棄・履歴管理")
 @RequiredArgsConstructor
-@RequireFeature("FEATURE_SHIFT_AUTO_ASSIGN_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_AUTO_ASSIGN_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 public class ShiftAutoAssignController {
 
     private final ShiftAutoAssignFacade autoAssignFacade;

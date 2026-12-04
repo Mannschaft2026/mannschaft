@@ -5,6 +5,7 @@ import com.mannschaft.app.chart.dto.UpdateIntakeFormRequest;
 import com.mannschaft.app.chart.service.ChartIntakeFormService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -22,6 +23,7 @@ import java.util.List;
 /**
  * 問診票コントローラー。問診票の取得・更新APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/charts/{id}/intake-form")
 @Tag(name = "問診票", description = "F07.4 問診票取得・更新")

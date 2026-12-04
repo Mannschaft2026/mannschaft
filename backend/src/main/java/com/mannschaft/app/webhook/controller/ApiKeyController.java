@@ -2,6 +2,7 @@ package com.mannschaft.app.webhook.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.webhook.service.ApiKeyService;
 import com.mannschaft.app.webhook.service.ApiKeyService.ApiKeyIssuedResponse;
 import com.mannschaft.app.webhook.service.ApiKeyService.ApiKeyResponse;
@@ -26,6 +27,7 @@ import java.util.List;
  * APIキー管理コントローラー。
  * 外部連携用APIキーの発行・一覧取得・失効APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/api-keys")
 @RequiredArgsConstructor

@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.VillageInvitationAcceptResponse;
 import com.mannschaft.app.village.dto.VillageInvitationCreateRequest;
@@ -35,6 +36,7 @@ import java.util.UUID;
  * <p>各メソッドの中身は {@link VillageInvitationService} のスタブに委譲され、
  * 現時点では {@link UnsupportedOperationException} を投げる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "村招待 (F17.1)", description = "非公開村への招待の発行・失効・受諾")
 @RequiredArgsConstructor

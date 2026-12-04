@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.pdf.PdfResponseHelper;
@@ -43,6 +44,7 @@ import java.util.Map;
  * になるよう揃えたうえで、{@code findTournamentOrThrow} にパス {@code orgId} と大会実体の
  * {@code organizationId} の突合も追加した（不一致は IDOR 防止のため 404 で存在秘匿）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tId}")
 @Tag(name = "大会PDF出力", description = "F08.7 順位表・ブラケット・ランキング・マトリクスPDF")
