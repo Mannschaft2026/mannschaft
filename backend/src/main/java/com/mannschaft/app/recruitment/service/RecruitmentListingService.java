@@ -45,9 +45,9 @@ import com.mannschaft.app.recruitment.repository.RecruitmentReminderRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import com.mannschaft.app.recruitment.util.LikeEscapeUtil;
 import com.mannschaft.app.common.MembershipScopeQueryService;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.social.FollowerType;
-import com.mannschaft.app.social.repository.FollowRepository;
+import com.mannschaft.app.social.service.FollowService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -89,6 +89,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class RecruitmentListingService {
 
+    private static final int MAX_FOLLOWER_RECIPIENTS = 10_000;
+
     private final RecruitmentListingRepository listingRepository;
     private final RecruitmentCategoryRepository categoryRepository;
     private final RecruitmentDistributionTargetRepository distributionTargetRepository;
@@ -97,8 +99,8 @@ public class RecruitmentListingService {
     private final RecruitmentParticipantHistoryRepository participantHistoryRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final MembershipScopeQueryService membershipScopeQueryService;
-    private final UserRoleRepository userRoleRepository;
-    private final FollowRepository followRepository;
+    private final RoleService roleService;
+    private final FollowService followService;
     private final AccessControlService accessControlService;
     private final RecruitmentMapper mapper;
     private final RecruitmentCancellationPolicyService policyService;
@@ -245,12 +247,6 @@ public class RecruitmentListingService {
     public RecruitmentListingResponse create(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateRecruitmentListingRequest request) {
-        return createListing(scopeType, scopeId, userId, request, null);
-    }
-
-    private RecruitmentListingResponse createListing(
-            RecruitmentScopeType scopeType, Long scopeId, Long userId,
-            CreateRecruitmentListingRequest request, Long sourceTemplateId) {
         validatePersonalCreate(scopeType, userId, request);
         checkListingManagementAccess(scopeType, scopeId, userId, null);
 
@@ -303,12 +299,11 @@ public class RecruitmentListingService {
                 request.getFriendTargets(), request.getDistributionTargets());
 
         Long policyId = request.getCancellationPolicyId();
-        if (policyId != null && sourceTemplateId == null) {
+        if (policyId != null) {
             policyService.validateListingPolicyAssignment(policyId, null, scopeType, scopeId);
         }
 
         RecruitmentListingEntity entity = RecruitmentListingEntity.builder()
-                .templateId(sourceTemplateId)
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .categoryId(request.getCategoryId())
@@ -428,7 +423,8 @@ public class RecruitmentListingService {
                 null    // payeeUserId
         );
 
-        RecruitmentListingResponse response = createListing(scopeType, scopeId, userId, createReq, templateId);
+        RecruitmentListingResponse response = create(scopeType, scopeId, userId, createReq);
+        findOrThrow(response.getId()).assignTemplate(templateId);
 
         // 通常作成画面と同じ配信先を、PUBLIC を選択したテンプレートだけに設定する。
         if (template.getDefaultVisibility() == RecruitmentVisibility.PUBLIC) {
@@ -798,10 +794,8 @@ public class RecruitmentListingService {
      */
     public List<RecruitmentFeedItemResponse> getMyFeed(Long userId) {
         // フォロー先チーム・組織の scopeId を収集
-        List<Long> followedTeamIds = followRepository.findFollowedIdsByFollowerAndType(
-                FollowerType.USER, userId, FollowerType.TEAM);
-        List<Long> followedOrgIds = followRepository.findFollowedIdsByFollowerAndType(
-                FollowerType.USER, userId, FollowerType.ORGANIZATION);
+        List<Long> followedTeamIds = followService.listFollowedIds(userId, FollowerType.TEAM);
+        List<Long> followedOrgIds = followService.listFollowedIds(userId, FollowerType.ORGANIZATION);
 
         // サポーター所属スコープの scopeId を収集 (user_roles から直接取得)
         Set<Long> allScopeIds = new java.util.LinkedHashSet<>();
@@ -1055,19 +1049,11 @@ public class RecruitmentListingService {
         for (RecruitmentDistributionTargetEntity target : targets) {
             List<Long> userIds;
             switch (target.getTargetType()) {
-                case MEMBERS -> userIds = userRoleRepository.findUserIdsByScope(scopeTypeName, scopeId);
-                case SUPPORTERS -> userIds = userRoleRepository.findUserIdsByScope(scopeTypeName, scopeId);
+                case MEMBERS, SUPPORTERS -> userIds = roleService.listScopeRoleHolderIds(scopeTypeName, scopeId);
                 case FOLLOWERS -> {
                     FollowerType followedType = listing.getScopeType() == RecruitmentScopeType.TEAM
                             ? FollowerType.TEAM : FollowerType.ORGANIZATION;
-                    // フォロワー全員のuserIdを取得 (FollowEntity の followerId)
-                    userIds = followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
-                                    followedType, scopeId,
-                                    org.springframework.data.domain.PageRequest.of(0, 10000))
-                            .stream()
-                            .filter(f -> f.getFollowerType() == FollowerType.USER)
-                            .map(com.mannschaft.app.social.entity.FollowEntity::getFollowerId)
-                            .collect(Collectors.toList());
+                    userIds = followService.listUserFollowerIds(followedType, scopeId, MAX_FOLLOWER_RECIPIENTS);
                 }
                 case PUBLIC_FEED -> {
                     // PUBLIC_FEED は通知ではなく公開フィード掲載のため個別通知はしない

@@ -25,9 +25,9 @@ import com.mannschaft.app.recruitment.repository.RecruitmentListingRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentParticipantHistoryRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentParticipantRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentReminderRepository;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.social.FollowerType;
-import com.mannschaft.app.social.repository.FollowRepository;
+import com.mannschaft.app.social.service.FollowService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -77,11 +77,11 @@ class RecruitmentListingServicePhase2Test {
     @Mock
     private ApplicationEventPublisher eventPublisher;
     @Mock
-    private UserRoleRepository userRoleRepository;
+    private RoleService roleService;
     @Mock
     private MembershipScopeQueryService membershipScopeQueryService;
     @Mock
-    private FollowRepository followRepository;
+    private FollowService followService;
     @Mock
     private AccessControlService accessControlService;
     @Mock
@@ -160,7 +160,7 @@ class RecruitmentListingServicePhase2Test {
             given(distributionTargetRepository.findByListingId(LISTING_ID))
                     .willReturn(List.of(buildTarget(RecruitmentDistributionTargetType.MEMBERS)));
             given(listingRepository.save(any())).willReturn(savedListing);
-            given(userRoleRepository.findUserIdsByScope(anyString(), anyLong())).willReturn(List.of(5L, 6L));
+            given(roleService.listScopeRoleHolderIds(anyString(), anyLong())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
             service.publish(LISTING_ID, ADMIN_ID);
@@ -183,7 +183,7 @@ class RecruitmentListingServicePhase2Test {
             given(distributionTargetRepository.findByListingId(LISTING_ID))
                     .willReturn(List.of(buildTarget(RecruitmentDistributionTargetType.MEMBERS)));
             given(listingRepository.save(any())).willReturn(savedListing);
-            given(userRoleRepository.findUserIdsByScope(anyString(), anyLong())).willReturn(List.of(5L, 6L));
+            given(roleService.listScopeRoleHolderIds(anyString(), anyLong())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
             service.publish(LISTING_ID, ADMIN_ID);
@@ -393,10 +393,10 @@ class RecruitmentListingServicePhase2Test {
         @Test
         @DisplayName("フォロー先・所属スコープがない場合は空リストを返す")
         void getMyFeed_noFollows_empty() {
-            given(followRepository.findFollowedIdsByFollowerAndType(
-                    FollowerType.USER, USER_ID, FollowerType.TEAM)).willReturn(List.of());
-            given(followRepository.findFollowedIdsByFollowerAndType(
-                    FollowerType.USER, USER_ID, FollowerType.ORGANIZATION)).willReturn(List.of());
+            given(followService.listFollowedIds(
+                    USER_ID, FollowerType.TEAM)).willReturn(List.of());
+            given(followService.listFollowedIds(
+                    USER_ID, FollowerType.ORGANIZATION)).willReturn(List.of());
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(List.of());
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
 
@@ -407,10 +407,10 @@ class RecruitmentListingServicePhase2Test {
         @Test
         @DisplayName("フォロー先チームがある場合は募集フィードを返す")
         void getMyFeed_withFollowedTeam_returnsFeed() throws Exception {
-            given(followRepository.findFollowedIdsByFollowerAndType(
-                    FollowerType.USER, USER_ID, FollowerType.TEAM)).willReturn(List.of(TEAM_ID));
-            given(followRepository.findFollowedIdsByFollowerAndType(
-                    FollowerType.USER, USER_ID, FollowerType.ORGANIZATION)).willReturn(List.of());
+            given(followService.listFollowedIds(
+                    USER_ID, FollowerType.TEAM)).willReturn(List.of(TEAM_ID));
+            given(followService.listFollowedIds(
+                    USER_ID, FollowerType.ORGANIZATION)).willReturn(List.of());
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(List.of());
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
             given(listingRepository.findOpenByScopeIds(any(), any(Pageable.class)))

@@ -93,6 +93,11 @@ public class RoleService {
     /** 束1 権限昇格根治: 操作者が持つべき権限ロール（user_roles 由来）。 */
     private static final Set<String> ADMIN_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
 
+    /** 指定スコープのロール割当を持つ利用者の ID を取得する。 */
+    public List<Long> listScopeRoleHolderIds(String scopeType, Long scopeId) {
+        return userRoleRepository.findUserIdsByScope(scopeType, scopeId);
+    }
+
     /**
      * 束1 権限昇格根治（Service 層二重防御）: ロール変更・除名の操作者が当該スコープの
      * ADMIN/DEPUTY_ADMIN であることを要求する。違反時は 403（COMMON_002）。

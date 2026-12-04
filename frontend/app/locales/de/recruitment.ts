@@ -181,7 +181,7 @@ export default {
       "saveTargets": "Verteilungsziele speichern",
       "targetsSaved": "Verteilungsziele gespeichert",
       "removeIncompatibleTargets": "Entfernen Sie Verteilungsziele, die für diese Sichtbarkeit nicht zulässig sind.",
-      "visibilityFriendTeams": "Nur befreundete Teams",
+      "visibilityFriendTeams": "Nur Freundschaftsteams",
       "visibilitySelectedScopes": "Ausgewählte Bereiche",
       "visibilityCustom": "Benutzerdefinierte Sichtbarkeit",
       "visibilityUnknown": "Nicht festgelegt",

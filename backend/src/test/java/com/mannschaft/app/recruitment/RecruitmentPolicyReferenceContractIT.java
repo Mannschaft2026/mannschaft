@@ -244,6 +244,9 @@ class RecruitmentPolicyReferenceContractIT extends AbstractMySqlIntegrationTest 
         JsonNode draft = data(applyTemplate(teamPath(), template), deputy, 201);
         long listing = draft.path("id").asLong();
         long copied = draft.path("cancellationPolicyId").asLong();
+        assertThat(jdbc.queryForObject(
+                "SELECT template_id FROM recruitment_listings WHERE id = ?", Long.class, listing)).isEqualTo(template);
+        assertThat(draft.has("templateId")).isFalse();
         assertThat(draft.path("status").asText()).isEqualTo("DRAFT");
         assertThat(draft.path("paymentEnabled").asBoolean(true)).isFalse();
         assertThat(copied).isPositive().isNotEqualTo(policy);

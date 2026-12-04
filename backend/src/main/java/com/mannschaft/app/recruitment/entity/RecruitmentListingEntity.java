@@ -240,6 +240,11 @@ public class RecruitmentListingEntity extends BaseEntity {
         this.cityCode = cityCode;
     }
 
+    /** テンプレートから起票した募集に、履歴として元テンプレートの ID を残す。 */
+    public void assignTemplate(Long templateId) {
+        this.templateId = templateId;
+    }
+
     // ===========================================
     // 参加者カウント管理 (Service 層と連携)
     // ===========================================
