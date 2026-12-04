@@ -472,7 +472,7 @@ class SupportAccessComponentsTest {
     }
 
     @Test
-    @DisplayName("S15 アカウントパージで本人の閲覧記録→許可の順に物理削除し、supportaccess ドメインを完了にする")
+    @DisplayName("S15 アカウントパージで本人の閲覧記録は紐付けを断って残し（匿名化）、許可を物理削除し、supportaccess ドメインを完了にする")
     void S15_パージで物理削除() {
         SupportAccessGrantRepository grants = mock(SupportAccessGrantRepository.class);
         SupportAccessLogRepository logs = mock(SupportAccessLogRepository.class);
@@ -481,10 +481,34 @@ class SupportAccessComponentsTest {
                 mock(com.mannschaft.app.supportaccess.repository.SupportAccessAuditOutboxRepository.class);
         com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository notifications =
                 mock(com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository.class);
+        SupportAccessLogEntity first = SupportAccessLogEntity.builder().grantId(GRANT_ID).operatorUserId(OPERATOR_ID)
+                .targetUserId(TARGET_ID).eventKind(SupportAccessEventKind.VIEW).httpMethod("GET")
+                .requestPath("/api/v1/teams/3/schedules/55").routePattern("/api/v1/teams/{teamId}/schedules/{id}")
+                .httpStatus((short) 200).occurredAt(NOW).build();
+        SupportAccessLogEntity second = SupportAccessLogEntity.builder().grantId(GRANT_ID).operatorUserId(OPERATOR_ID)
+                .targetUserId(TARGET_ID).eventKind(SupportAccessEventKind.DENIED).httpMethod("GET")
+                .requestPath("/api/v1/users/42/profile").denyCode("SUPPORT_ACCESS_004").occurredAt(NOW).build();
+        // 1 回目は 2 件、2 回目は空（匿名化した行は本人の検索に掛からなくなる）
+        given(logs.findTop500ByTargetUserId(TARGET_ID)).willReturn(List.of(first, second)).willReturn(List.of());
+
         SupportAccessRetentionService retention = new SupportAccessRetentionService(grants, logs, outbox, notifications, clock);
         retention.purgeUser(TARGET_ID);
+
+        // 閲覧記録: 行は消さない。本人・許可との紐付けと本人リソース ID を伏せ、運営者・時刻・route・状態・拒否コードは残す
+        verify(logs, never()).delete(any());
+        assertThat(first.getTargetUserId()).isNull();
+        assertThat(first.getGrantId()).isNull();
+        assertThat(first.getRequestPath()).isEqualTo("/api/v1/teams/{id}/schedules/{id}");
+        assertThat(first.getOperatorUserId()).isEqualTo(OPERATOR_ID);
+        assertThat(first.getOccurredAt()).isEqualTo(NOW);
+        assertThat(first.getRoutePattern()).isEqualTo("/api/v1/teams/{teamId}/schedules/{id}");
+        assertThat(first.getHttpStatus()).isEqualTo((short) 200);
+        assertThat(second.getTargetUserId()).isNull();
+        assertThat(second.getRequestPath()).isEqualTo("/api/v1/users/{id}/profile");
+        assertThat(second.getDenyCode()).isEqualTo("SUPPORT_ACCESS_004");
+        // grant への FK を外してから（flush 済みで）許可を消す
         var order = inOrder(logs, grants);
-        order.verify(logs).deleteByTargetUserId(TARGET_ID);
+        order.verify(logs).saveAllAndFlush(List.of(first, second));
         order.verify(grants).deleteByTargetUserId(TARGET_ID);
         // 保護者としてだけ残る行は保護者の userId を外し、本人宛の監査 outbox・運営者の依頼ロックも消す
         verify(grants).clearGuardianUserId(TARGET_ID);

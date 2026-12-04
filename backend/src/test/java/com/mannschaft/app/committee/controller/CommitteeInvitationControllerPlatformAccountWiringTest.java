@@ -3,6 +3,7 @@ package com.mannschaft.app.committee.controller;
 import com.mannschaft.app.committee.dto.CommitteeInviteRequest;
 import com.mannschaft.app.committee.dto.InviteByTokenRequest;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeInvitationService;
 import com.mannschaft.app.committee.service.CommitteeInvitationService.SendInvitationsResult;
 import com.mannschaft.app.common.NameResolverService;
@@ -53,6 +54,9 @@ class CommitteeInvitationControllerPlatformAccountWiringTest {
     private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy = realPolicy();
     @Mock
     private CommitteeInvitationService committeeInvitationService;
+    /** 認可の入口（本試験は運営アカウント判定の配線だけを見るので素通しのモック）。 */
+    @Mock
+    private CommitteeAccessGuard committeeAccessGuard;
     @Mock
     private NameResolverService nameResolverService;
 

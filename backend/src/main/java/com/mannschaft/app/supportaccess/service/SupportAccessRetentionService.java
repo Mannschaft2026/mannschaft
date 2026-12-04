@@ -1,6 +1,7 @@
 package com.mannschaft.app.supportaccess.service;
 
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
+import com.mannschaft.app.supportaccess.entity.SupportAccessLogEntity;
 import com.mannschaft.app.supportaccess.repository.SupportAccessAuditOutboxRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessGrantRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessLogRepository;
@@ -69,7 +70,10 @@ public class SupportAccessRetentionService {
     /**
      * AccountPurgeService（強匿名化）の supportaccess ドメイン分。
      * <ul>
-     *   <li>本人が target の logs → grants の順に消す（logs は grants への FK を持つ）。本人宛の監査 outbox は
+     *   <li>本人が target の閲覧記録（logs）は<b>消さず</b>、本人・許可との紐付け（target_user_id・grant_id）を外し、
+     *       パスの ID を伏せて残す（運営者・時刻・route・状態・拒否コードは保存期間 1 年まで残る。「紐付けを断って残す」
+     *       退会の二段モデル。マスター決定 2026-12-04）。続けて grants を消す（logs の grant_id を先に外して flush する。
+     *       FK のため）。本人宛の監査 outbox は
      *       audit_logs へ反映済みの行だけ消し、<b>未反映の行は本人の userId を外して残す</b>（第2回検分: 未反映まで消すと
      *       代理閲覧の監査が audit_logs に届かないまま失われる。反映後は保存期間の削除が消す）。本人宛・本人に関わる
      *       通知 outbox は消す（本文を持たず、宛先が居ない通知は配送しない）。</li>
@@ -79,12 +83,22 @@ public class SupportAccessRetentionService {
      * </ul>
      */
     public void purgeUser(Long userId) {
-        logRepository.deleteByTargetUserId(userId);
+        anonymizeLogs(userId);
         auditOutboxRepository.deletePublishedByTargetUserId(userId);
         auditOutboxRepository.anonymizeUnpublishedByTargetUserId(userId);
         notificationOutboxRepository.deleteByUserId(userId);
         grantRepository.deleteByTargetUserId(userId);
         grantRepository.clearGuardianUserId(userId);
         grantRepository.deleteRequestLock(userId);
+    }
+
+    /** 本人が target の閲覧記録を、紐付けを断って残す（500 件ずつ。匿名化した行は検索に掛からなくなる）。 */
+    private void anonymizeLogs(Long userId) {
+        List<SupportAccessLogEntity> rows = logRepository.findTop500ByTargetUserId(userId);
+        while (!rows.isEmpty()) {
+            rows.forEach(SupportAccessLogEntity::anonymizeForWithdrawal);
+            logRepository.saveAllAndFlush(rows);
+            rows = logRepository.findTop500ByTargetUserId(userId);
+        }
     }
 }

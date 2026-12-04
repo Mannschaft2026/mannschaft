@@ -302,7 +302,7 @@ class CommitteeInvitationTokenHashTest {
                 .willReturn(List.of());
         given(committeeInvitationRepository.findByIdForUpdate(1L)).willReturn(Optional.of(locked));
 
-        assertThatThrownBy(() -> service.acceptInvitation(plaintext, INVITEE_ID))
+        assertThatThrownBy(() -> judged(general(INVITEE_ID), () -> service.acceptInvitation(plaintext, INVITEE_ID)))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
 

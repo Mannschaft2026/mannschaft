@@ -8,7 +8,7 @@ import java.util.Optional;
  * <p>{@link ValkeyRateLimiter} は業務ドメインを知らない。リクエストの実行主体が認証主体と一致しない文脈
  * （例: F10.9 サポート閲覧の代理中は認証主体が本人になる）では、各ドメインがこのインターフェースを実装した
  * Bean を置き、キーを差し替える。差し替えるキーが無いときは {@link Optional#empty()} を返す。
- * 複数の実装があるときは、Bean の登録順で最初に値を返したものを使う。</p>
+ * 複数の実装があるときは、{@code @Order}/{@code Ordered} に従う順で、最初に値を返したものを使う。</p>
  */
 @FunctionalInterface
 public interface RateLimitSubjectOverride {

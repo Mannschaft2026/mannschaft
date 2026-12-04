@@ -27,13 +27,15 @@ import java.util.UUID;
 @SuperBuilder(toBuilder = true)
 public class SupportAccessLogEntity extends UuidV7Entity {
 
-    @Column(name = "grant_id", nullable = false, columnDefinition = "BINARY(16)")
+    /** 退会30日後の匿名化で NULL になる（許可を物理削除するため。本人との紐付けを断つ）。 */
+    @Column(name = "grant_id", columnDefinition = "BINARY(16)")
     private UUID grantId;
 
     @Column(name = "operator_user_id", nullable = false)
     private Long operatorUserId;
 
-    @Column(name = "target_user_id", nullable = false)
+    /** 退会30日後の匿名化で NULL になる（運営者・時刻・route・状態は残す）。 */
+    @Column(name = "target_user_id")
     private Long targetUserId;
 
     @Enumerated(EnumType.STRING)
@@ -72,6 +74,16 @@ public class SupportAccessLogEntity extends UuidV7Entity {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /**
+     * 退会30日後の匿名化: 本人・許可との紐付けを断ち、パスの ID を伏せる。
+     * 運営者・時刻・route_pattern・状態・拒否コードは保存期間（1年）まで残す（運営の説明責任）。
+     */
+    public void anonymizeForWithdrawal() {
+        this.targetUserId = null;
+        this.grantId = null;
+        this.requestPath = com.mannschaft.app.supportaccess.service.SupportAccessPathRedactor.redact(this.requestPath);
+    }
 
     /** chain の後に応答状態と最適一致パターンを書き足す。 */
     public void complete(int httpStatus, String routePattern) {

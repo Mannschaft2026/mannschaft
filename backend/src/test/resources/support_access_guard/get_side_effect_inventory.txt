@@ -39,6 +39,7 @@ receipt/service/ReceiptMyService.java|DENY|領収書 PDF の書出し（初回�
 # --- NONE: 到達しない／閲覧記録・メトリクスのみ ---
 auth/service/AuditLogService.java|NONE|監査記録そのもの。代理中も書込可能な接続で必ず書く（GET の業務副作用ではない）
 auth/service/AuthOAuthLinkService.java|NONE|OAuth 連携のコールバックはブラウザのリダイレクトでヘッダーを付けられず代理にならない。/auth/** は PathPolicy でも拒否
+auth/service/OAuthLoginStateService.java|NONE|OAuth ログインの state（ログイン CSRF 対策）の発行・照合。/api/v1/auth/** は PathPolicy で SUPPORT_ACCESS_004 のため代理中は到達しない
 bulletin/service/BulletinReadStatusService.java|NONE|既読化は POST /read（書込メソッドは SUPPORT_ACCESS_003。GET の一覧・詳細は既読化しない）
 chat/service/ChatMemberService.java|NONE|既読化は POST /read（書込メソッドは SUPPORT_ACCESS_003）
 mention/service/MentionService.java|NONE|既読化は POST /{id}/read（書込メソッドは SUPPORT_ACCESS_003）

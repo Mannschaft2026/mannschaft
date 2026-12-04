@@ -2,7 +2,9 @@ package com.mannschaft.app.committee.service;
 
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.committee.dto.CommitteeCreateRequest;
+import com.mannschaft.app.committee.dto.CommitteeInvitationRef;
 import com.mannschaft.app.committee.dto.CommitteeInviteRequest;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.committee.entity.CommitteeRole;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.repository.CommitteeInvitationRepository;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -143,12 +146,16 @@ class PlatformAccountAffiliationBanCommitteePathsTest {
         @Mock CommitteeInvitationRepository committeeInvitationRepository;
         @Mock UserRowLockService userRowLockService;
         @Mock CommitteeAccessGuard committeeAccessGuard;
+        @Spy SecretTokenVault vault = new SecretTokenVault();
         @InjectMocks CommitteeInvitationService service;
 
         @BeforeEach
         void setUp() {
             stubPlatformAccount(policy);
             given(committeeRepository.findById(COMMITTEE_ID)).willReturn(Optional.of(mock(CommitteeEntity.class)));
+            // 受諾は先にトークンのハッシュで招集状の射影を読む（宛先判定がロックより前）。
+            given(committeeInvitationRepository.findRefByInviteTokenHash(vault.hash("plain-token")))
+                    .willReturn(Optional.of(new CommitteeInvitationRef(1L, COMMITTEE_ID, PLATFORM_USER_ID)));
         }
 
         @Test

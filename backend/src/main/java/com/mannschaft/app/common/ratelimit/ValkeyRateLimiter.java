@@ -4,7 +4,6 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -77,13 +76,15 @@ public class ValkeyRateLimiter {
     /** 時刻源。テストからウィンドウ境界を制御できるよう差し替え可能にする。 */
     private Clock clock = Clock.systemUTC();
 
-    /** 制限主体キーの差し替え（各ドメインが Bean として登録する。無ければ空）。 */
-    private List<RateLimitSubjectOverride> subjectOverrides = List.of();
+    /** 制限主体キーの差し替え（各ドメインが Bean として登録する。無ければ空。{@code @Order}/{@code Ordered} の順）。 */
+    private final List<RateLimitSubjectOverride> subjectOverrides;
 
     public ValkeyRateLimiter(ObjectProvider<StringRedisTemplate> redisTemplateProvider,
-                             ObjectProvider<MeterRegistry> meterRegistryProvider) {
+                             ObjectProvider<MeterRegistry> meterRegistryProvider,
+                             ObjectProvider<RateLimitSubjectOverride> subjectOverrideProvider) {
         this.redisTemplateProvider = redisTemplateProvider;
         this.meterRegistryProvider = meterRegistryProvider;
+        this.subjectOverrides = subjectOverrideProvider.orderedStream().toList();
     }
 
     /**
@@ -151,11 +152,6 @@ public class ValkeyRateLimiter {
                         .tag("reason", reason)
                         .register(registry)
                         .increment());
-    }
-
-    @Autowired(required = false)
-    void setSubjectOverrides(List<RateLimitSubjectOverride> subjectOverrides) {
-        this.subjectOverrides = subjectOverrides == null ? List.of() : List.copyOf(subjectOverrides);
     }
 
     /** テスト専用: 時刻源を差し替える（ウィンドウ境界の検証用）。 */

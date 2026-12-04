@@ -31,10 +31,8 @@ public interface SupportAccessLogRepository extends JpaRepository<SupportAccessL
     List<SupportAccessLogEntity> findByGrantIdAndOccurredAtBeforeOrderByOccurredAtDesc(
             UUID grantId, Instant before, Pageable pageable);
 
-    /** 退会30日後の強消去: 本人の閲覧記録を物理削除する。 */
-    @Modifying
-    @Query("delete from SupportAccessLogEntity l where l.targetUserId = :targetUserId")
-    int deleteByTargetUserId(@Param("targetUserId") Long targetUserId);
+    /** 退会30日後の匿名化の対象: 本人が target の閲覧記録（匿名化すると本検索に掛からなくなるので繰り返し呼べる）。 */
+    List<SupportAccessLogEntity> findTop500ByTargetUserId(Long targetUserId);
 
     /** 保存期間（1年）を過ぎた閲覧記録の物理削除。 */
     @Modifying
