@@ -148,7 +148,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
   - `payable` は導線の出し分けで認可ではない。購入の認可は §2.1 の入口が従来どおり課す（UI を迂回して加入 API を叩いても非適格は 404 `PAYMENT_001`）。
 - **お知らせ本文プレビューのロック表示（CMP-261205-0005）**：プレビュー API の LOCKED 応答に、gate-check と同じ形の `paywall`（未充足項目の和集合＋`payable`）を載せる（02 §6・F02.6 §4.1）。
   - **存在オラクルにしない**：`paywall` を詰めるのは、お知らせの実在・期間・可視・課金 titleHidden=false と、元コンテンツの実在・F00・所有スコープ一致・元ブログの titleHidden=false がすべて確定した後だけ。HIDDEN・不在・不可視・期限切れ・削除済み・他テナント（feedId の直指定を含む）は従来どおり同一の 404 `ANNOUNCE_001` で、`paywall` は 200 の LOCKED にしか現れない。
-  - **秘匿の維持**：`paywall` は項目名・金額・`payable` だけで、元 ID・URL・本文・添付・ロックの原因（お知らせ／元ブログのどちらか）は返さない。
+  - **秘匿の維持**：`paywall` は項目名・金額・`payable` だけで、元 ID・URL・本文・添付は返さない。ロックの原因（お知らせ／元ブログのどちらか）は区別できる形では返さない（gate-check と突き合わせれば元ブログの項目を推測できるが、元ブログの可視性判定を通った同一スコープの項目なので許容）。
   - **判定障害**：`payable` の判定例外は gate-check と同じく payable=false＋error ログで 200 の LOCKED を保つ。
   - **fail-closed の徹底**：お知らせ一覧の gate-check 失敗で遷移を許していた fail-open（catch が `accessible:true`）を撤去し、404 は一覧から外す・それ以外は通知のみで遷移させない。
 

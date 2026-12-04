@@ -79,6 +79,9 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     private com.mannschaft.app.payment.service.PaymentGateService previewPaymentGateService;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private AnnouncementPreviewSourceService previewSourceService;
+    // CMP-261205-0005: payable 判定の障害注入用。OrgAnnouncementDelegatedPreviewIT と同じ上書き構成にしてコンテキストを共有する
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate paywallEligibilityGate;
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"VISIBILITY_002", "VISIBILITY_003"})
@@ -512,14 +515,28 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("PREVIEW-07 ADMIN でも元ブログ LOCKED は既存 CMS と同じ")
-    void ADMINでも元ブログLOCKEDを迂回しない() throws Exception {
+    @DisplayName("PREVIEW-07 / PAYWALL-03 所有スコープの ADMIN は元ブログ LOCKED を gate-check と同じく素通しする（FULL・paywall=null）")
+    void ADMINは元ブログLOCKEDをgateCheckと同じく素通しする() throws Exception {
         Long admin = saveUser("admin-" + UUID.randomUUID());
         MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
         addGate("POST", blog.getId(), false);
         preview(feed, admin).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.accessState").value("LOCKED"))
-                .andExpect(jsonPath("$.data.blogPost").value(nullValue()));
+                .andExpect(jsonPath("$.data.accessState").value("FULL"))
+                .andExpect(jsonPath("$.data.paywall").value(nullValue()))
+                .andExpect(jsonPath("$.data.blogPost.content.body").value("最新の本文"));
+        // gate-check（元ブログの POST）も同じ管理者を素通しする＝プレビューと食い違わない
+        assertThat(gateCheckBody("POST", blog.getId(), admin).path("data").path("accessible").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("PREVIEW-07 / PAYWALL-03 DEPUTY_ADMIN は gate-check と同じく素通ししない（元ブログ LOCKED・paywall 付き）")
+    void DEPUTY_ADMINは元ブログLOCKEDを素通ししない() throws Exception {
+        Long deputy = saveUser("deputy-" + UUID.randomUUID());
+        MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamId, null);
+        addNamedGate(teamId, "POST", blog.getId(), false, "記事購読", 300);
+        assertLockedWithoutSource(preview(feed, deputy))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("記事購読"));
+        assertThat(gateCheckBody("POST", blog.getId(), deputy).path("data").path("accessible").asBoolean()).isFalse();
     }
 
     @Test
@@ -856,8 +873,6 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     //   （テストコンテキストの構成キーを増やさないよう、本クラスの既存構成に相乗りする）
     // ═════════════════════════════════════════════════════════════════════
 
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    private com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate paywallEligibilityGate;
     @Autowired private com.fasterxml.jackson.databind.ObjectMapper paywallObjectMapper;
 
     @Test
@@ -952,6 +967,24 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("会員向け購読"))
                 .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(false));
         assertLockedWithoutSource(preview(supporterFeed, memberId))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(true));
+    }
+
+    @Test
+    @DisplayName("PAYWALL-04 非所属の保護者（子は所属 MEMBER・承認済みリンク）は payable=false、子本人は true")
+    void paywall非所属の保護者はpayableでない() throws Exception {
+        Long guardian = saveUser("paywall-guardian-" + UUID.randomUUID());
+        insertApprovedGuardianLink(guardian, memberId);
+        BlogPostEntity open = saveBlog(teamId, null, "公開本文", Visibility.PUBLIC, PostStatus.PUBLISHED, PostType.BLOG);
+        AnnouncementFeedEntity publicFeed = saveFeed(AnnouncementFeedEntity.builder()
+                .scopeType(AnnouncementScopeType.TEAM).scopeId(teamId).sourceType(AnnouncementSourceType.BLOG_POST)
+                .sourceId(open.getId()).authorId(authorId).titleCache("保護者にも見える告知")
+                .visibility(AnnouncementVisibility.PUBLIC).build());
+        addNamedGate(teamId, "ANNOUNCEMENT", publicFeed.getId(), false, "会員向け購読", 1000);
+        assertLockedWithoutSource(preview(publicFeed, guardian))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("会員向け購読"))
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(false));
+        assertLockedWithoutSource(preview(publicFeed, memberId))
                 .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(true));
     }
 
@@ -1077,6 +1110,29 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
                         .with(user(viewer.toString())))
                 .andExpect(status().isNotFound()).andReturn();
         return paywallObjectMapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    /** gate-check を 200 で呼び、本文を返す（プレビューの管理者素通しとの突き合わせ用）。 */
+    private com.fasterxml.jackson.databind.JsonNode gateCheckBody(String contentType, Long contentId, Long viewer)
+            throws Exception {
+        em.flush();
+        String path = "/api/v1/content-gates/check";
+        var result = mockMvc.perform(get(path).servletPath(path)
+                        .param("contentType", contentType).param("contentId", String.valueOf(contentId))
+                        .with(user(viewer.toString())))
+                .andExpect(status().isOk()).andReturn();
+        return paywallObjectMapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    /** 承認済みの保護者リンク（子＝child）を入れる（ContentGatePayableContractIT と同じ形）。 */
+    private void insertApprovedGuardianLink(Long parentUserId, Long childUserId) {
+        em.createNativeQuery("INSERT INTO parental_consent_links "
+                        + "(id, child_user_id, parent_user_id, parent_email, token_hash, status, expires_at, approved_at, "
+                        + "created_at, updated_at) "
+                        + "VALUES (UNHEX(REPLACE(UUID(),'-','')), :child, :parent, 'guardian@example.com', "
+                        + "CONCAT(REPLACE(UUID(),'-',''), REPLACE(UUID(),'-','')), 'APPROVED', "
+                        + "DATE_ADD(NOW(), INTERVAL 30 DAY), NOW(), NOW(), NOW())")
+                .setParameter("child", childUserId).setParameter("parent", parentUserId).executeUpdate();
     }
 
     private static String teamPreviewPath(Long scopeId, Long feedId) {

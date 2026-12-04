@@ -85,6 +85,9 @@ const paywallGate = useAnnouncementPaywallGate({
     removeFromFeedLocally(item.id)
     emit('unavailable', item.id)
   },
+  // チームのダッシュボードに出る組織の告知は、宛先チームの役割（委任資格）だけで出ていることがあり、gate-check は
+  // その資格を見ないので 404 でも実在しうる。一覧から外さない（ロック中で開けないことだけを知らせる）。
+  keepOnNotFound: item => props.scopeType === 'TEAM' && item.scopeType === 'ORGANIZATION',
 })
 const paywallModalVisible = computed({
   get: () => paywallGate.visible.value,

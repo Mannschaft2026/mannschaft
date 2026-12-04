@@ -64,9 +64,10 @@ beforeEach(() => {
 })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
-function raw(id: number, accessState: 'FULL' | 'LOCKED', sourceUrl: string | null, scopeId = 2) {
+function raw(id: number, accessState: 'FULL' | 'LOCKED', sourceUrl: string | null, scopeId = 2,
+  scopeType: 'TEAM' | 'ORGANIZATION' = 'TEAM') {
   return toAnnouncementItem({
-    id, scopeType: 'TEAM', scopeId, sourceType: 'TIMELINE_POST', sourceUrl, accessState,
+    id, scopeType, scopeId, sourceType: 'TIMELINE_POST', sourceUrl, accessState,
     titleCache: `お知らせ${id}`, contentPreviewAvailable: false, isRead: false,
   })
 }
@@ -124,6 +125,34 @@ describe('CMP-261205-0005: ウィジェットのロック表示', () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'announcement.no_longer_available' }))
     expect(push).not.toHaveBeenCalled()
     expect(view.find('[data-testid="widget-paywall"]').exists()).toBe(false)
+  })
+
+  it('チームのウィジェットに出る組織の告知は、gate-check が 404 でも一覧から外さず、ロック中で開けないことだけを知らせる', async () => {
+    // 宛先チームの役割（委任資格）だけで出ている組織の告知は、gate-check がその資格を見ないので実在しても 404 になる
+    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'CONTENT_NOT_FOUND' } } })
+    const view = render([raw(21, 'LOCKED', null, 7, 'ORGANIZATION'), raw(22, 'LOCKED', null)])
+    await click(view, 21)
+    expect(api).toHaveBeenCalledWith('/api/v1/content-gates/check?contentType=ANNOUNCEMENT&contentId=21')
+    expect(view.find('[data-testid="item-21"]').exists()).toBe(true)
+    expect(view.emitted('unavailable')).toBeUndefined()
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'info', summary: 'announcement.preview.locked' }))
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'announcement.no_longer_available' }))
+    expect(push).not.toHaveBeenCalled()
+    expect(view.find('[data-testid="widget-paywall"]').exists()).toBe(false)
+  })
+
+  it('組織の告知でも、組織のウィジェット（直属資格で出る）なら 404 は一覧から外す', async () => {
+    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'CONTENT_NOT_FOUND' } } })
+    wrapper = mount(Widget, {
+      props: { scopeType: 'ORGANIZATION', scopeId: '7', scopeSlug: 'org', initialItems: [raw(31, 'LOCKED', null, 7, 'ORGANIZATION')] },
+      global: { stubs: { DashboardWidgetCard: Card, AnnouncementItem: Item, Button: true, NuxtLink: true,
+        PageLoading: true, DashboardErrorState: true, DashboardEmptyState: true,
+        Dialog: DialogStub, PaywallLock: PaywallLockStub, AnnouncementDetailModal: ModalStub,
+      } },
+    })
+    await click(wrapper, 31)
+    expect(wrapper.find('[data-testid="item-31"]').exists()).toBe(false)
+    expect(wrapper.emitted('unavailable')).toEqual([[31]])
   })
 
   it('gate-check が 500 なら通知だけして遷移しない（fail-closed）', async () => {

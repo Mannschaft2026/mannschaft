@@ -7,11 +7,11 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.media.BlogBodyMediaResolver;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.visibility.BlogPostVisibilityResolver;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.quota.StorageScopeType;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
+import com.mannschaft.app.payment.service.ContentGateAccessService;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +33,7 @@ public class BlogPostPreviewService {
     private final BlogPostVisibilityResolver visibilityResolver;
     private final PaymentGateService paymentGateService;
     private final BlogBodyMediaResolver bodyMediaResolver;
-    private final AccessControlService accessControlService;
+    private final ContentGateAccessService contentGateAccessService;
 
     /** 本文や署名を作らず最新実在・実 scope・F00・strict 課金を確認する。 */
     public PreviewMetadata getPreviewMetadata(Long id, Long viewerId) {
@@ -118,16 +118,19 @@ public class BlogPostPreviewService {
 
     private PreviewMetadata metadata(BlogPostEntity entity, Long viewerId, String delegatedRole) {
         if ((entity.getTeamId() == null) == (entity.getOrganizationId() == null) || entity.getUserId() != null) throw notFound();
+        var target = new ContentGateTarget(entity.getId(), entity.getTeamId(), entity.getOrganizationId());
         var gate = Objects.requireNonNull(paymentGateService.checkAccessForPreview(ContentGateType.POST, entity.getId(),
-                viewerId, new ContentGateTarget(entity.getId(), entity.getTeamId(), entity.getOrganizationId())),
-                "preview 課金結果が null です");
+                viewerId, target), "preview 課金結果が null です");
         if (gate.isTitleHidden()) throw notFound();
         if (delegatedRole == null) {
             visibilityResolver.assertCanViewForPreview(entity.getId(), viewerId, gate);
         } else {
             visibilityResolver.assertCanViewForPreviewDelegated(entity.getId(), viewerId, gate, delegatedRole);
         }
-        boolean full = gate.isAccessible() || accessControlService.isSystemAdmin(viewerId);
+        // 管理者の素通しは gate-check（ContentGateAccessService#check）と同じ範囲に揃える: SYSTEM_ADMIN と記事の所有スコープの
+        // ADMIN（DEPUTY_ADMIN は含めない）。揃えないと、gate-check では素通しの管理者にプレビューだけ LOCKED と購入ボタンを出してしまう。
+        // 宛先チームの ADMIN（委任経路）は記事の所有スコープ＝組織の ADMIN ではないので素通ししない（M2）。CMP-261205-0005。
+        boolean full = gate.isAccessible() || contentGateAccessService.bypassesPaywall(viewerId, target);
         return new PreviewMetadata(entity.getTeamId() != null ? "TEAM" : "ORGANIZATION",
                 entity.getTeamId() != null ? entity.getTeamId() : entity.getOrganizationId(), entity.getSlug(),
                 full ? "FULL" : "LOCKED", full ? null : gate);

@@ -142,11 +142,22 @@ public class AnnouncementPreviewSourceService {
      * <p>呼び出しは実在・可視・titleHidden=false の確定後に限る（応答の差が存在オラクルにならないよう、404 の判定は先に済ませる）。
      * 受益者判定のスコープはお知らせの所有スコープ（元コンテンツの所有スコープとの一致は確認済み）。</p>
      *
+     * <p><b>事前条件（titleHidden）</b>: どちらのゲートも titleHidden=true であってはならない。titleHidden は呼び出し元が
+     * 先に 404（{@code ANNOUNCE_001}）へ畳む決まりで（お知らせ側は {@link AnnouncementPreviewService}、元ブログ側は
+     * {@code BlogPostPreviewService} の metadata）、ここへ来たら呼び出し元の不具合である。その場合は項目名・金額を
+     * 一切載せずに {@link IllegalStateException}（500）で止める。404 に丸めると不具合が隠れ、ロック表示にすると隠すべき
+     * 項目が漏れるため、どちらにもしない。</p>
+     *
      * @param feedLockGate   お知らせ自体のゲートがロックしているときの判定（ロックしていなければ null）
      * @param sourceLockGate 元ブログのゲートがロックしているときの判定（ロックしていなければ null）
+     * @throws IllegalStateException どちらかのゲートが titleHidden=true のとき（事前条件違反）
      */
     AnnouncementPreviewResponse locked(AnnouncementFeedEntity feed, Long viewer, GateCheckResponse feedLockGate,
                                        GateCheckResponse sourceLockGate) {
+        if ((feedLockGate != null && feedLockGate.isTitleHidden())
+                || (sourceLockGate != null && sourceLockGate.isTitleHidden())) {
+            throw new IllegalStateException("titleHidden のゲートは 404 に畳んでから呼ぶこと（ロック表示に合成しない）");
+        }
         var target = new ContentGateTarget(feed.getId(),
                 feed.getScopeType() == AnnouncementScopeType.TEAM ? feed.getScopeId() : null,
                 feed.getScopeType() == AnnouncementScopeType.ORGANIZATION ? feed.getScopeId() : null);

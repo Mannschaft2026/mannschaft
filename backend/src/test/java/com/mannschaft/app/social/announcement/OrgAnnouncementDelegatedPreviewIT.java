@@ -96,6 +96,8 @@ class OrgAnnouncementDelegatedPreviewIT extends AbstractMySqlIntegrationTest {
     private com.mannschaft.app.payment.service.PaymentGateService previewPaymentGateService;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private AnnouncementPreviewSourceService previewSourceService;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate paywallEligibilityGate;
 
     @TestBean(name = "wallClock", methodName = "fixedWallClock")
     private Clock wallClock;
@@ -361,7 +363,8 @@ class OrgAnnouncementDelegatedPreviewIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.paywall.titleHidden").value(false))
                 .andExpect(jsonPath("$.data.paywall.requiredItems.length()").value(1))
                 .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("組織の本文購読"))
-                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").isBoolean());
+                // 宛先チーム（組織に ACTIVE 加盟）の MEMBER は組織の配信母集団に入るので、組織の項目を自分で買える
+                .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(true));
     }
 
     @Test
@@ -440,7 +443,8 @@ class OrgAnnouncementDelegatedPreviewIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data.blogPost").value(nullValue()))
                     // CMP-261205-0005: 委任経路の告知 LOCKED もロック表示（告知の ANNOUNCEMENT ゲートの項目）を返す
                     .andExpect(jsonPath("$.data.paywall.requiredItems.length()").value(1))
-                    .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("組織の本文購読"));
+                    .andExpect(jsonPath("$.data.paywall.requiredItems[0].name").value("組織の本文購読"))
+                    .andExpect(jsonPath("$.data.paywall.requiredItems[0].payable").value(true));
             Map<String, Object> item = teamNotice(people.get(who), t1, feed.getId())
                     .orElseThrow(() -> new AssertionError(who + " のチームダッシュボードに告知が出ていない"));
             assertThat(item.get("access_state")).as(who + " の一覧 access_state").isEqualTo("LOCKED");

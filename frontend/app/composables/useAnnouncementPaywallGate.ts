@@ -12,6 +12,10 @@ import { useErrorHandler } from '~/composables/useErrorHandler'
  * 判定に失敗したときは<b>遷移を許さない（fail-closed）</b>:</p>
  * <ul>
  *   <li>404 CONTENT_NOT_FOUND（期限切れ・削除・権限喪失）: 一覧から外し、「このお知らせは表示できなくなりました」を出す。</li>
+ *   <li>ただし {@code keepOnNotFound} が真の項目（チームのダッシュボードに出る組織の告知）は、404 が不在を意味するとは
+ *       限らない。宛先チームの役割（委任資格 Qa）だけで一覧に出ていることがあり、gate-check は Qa を見ない（委任資格を
+ *       通常の API に流用しない ALIC-1 の決まり）ため、実在していても 404 になる。この項目は一覧から外さず、ロック中で
+ *       開けないことだけを知らせる（遷移はしない）。</li>
  *   <li>それ以外: handleApiError で知らせる。</li>
  * </ul>
  * <p>案内リンク（購入できない閲覧者向けのスコープのページ）の解決はロック表示の補助なので、失敗してもロック表示は保ち、
@@ -66,6 +70,11 @@ interface PaywallGateOptions {
   resolveScopeLink: (item: AnnouncementGateTarget) => PaywallScopeLink | Promise<PaywallScopeLink>
   /** 404 CONTENT_NOT_FOUND のとき、一覧から外す。 */
   onUnavailable: (item: AnnouncementGateTarget) => void
+  /**
+   * 404 が不在を意味するとは限らない項目か（真なら一覧から外さず、ロック中で開けないことだけを知らせる）。
+   * チームのダッシュボードに出る組織の告知（宛先資格 Qa だけで出ていることがある）に使う。
+   */
+  keepOnNotFound?: (item: AnnouncementGateTarget) => boolean
 }
 
 export function useAnnouncementPaywallGate(options: PaywallGateOptions) {
@@ -76,6 +85,10 @@ export function useAnnouncementPaywallGate(options: PaywallGateOptions) {
   function warnUnavailable(): void {
     const toast = nuxtApp.$toast as { add: (opts: Record<string, unknown>) => void } | undefined
     toast?.add({ severity: 'warn', summary: nuxtApp.$i18n.t('announcement.no_longer_available'), life: 5000 })
+  }
+  function infoLocked(): void {
+    const toast = nuxtApp.$toast as { add: (opts: Record<string, unknown>) => void } | undefined
+    toast?.add({ severity: 'info', summary: nuxtApp.$i18n.t('announcement.preview.locked'), life: 5000 })
   }
 
   const visible = ref(false)
@@ -96,7 +109,10 @@ export function useAnnouncementPaywallGate(options: PaywallGateOptions) {
     catch (reason) {
       if (request !== sequence) return 'STOPPED'
       loading.value = false
-      if (isContentNotFound(reason)) {
+      if (isContentNotFound(reason) && options.keepOnNotFound?.(item)) {
+        infoLocked()
+      }
+      else if (isContentNotFound(reason)) {
         options.onUnavailable(item)
         warnUnavailable()
       }

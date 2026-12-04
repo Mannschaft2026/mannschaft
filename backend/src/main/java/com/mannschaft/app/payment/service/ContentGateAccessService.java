@@ -183,6 +183,20 @@ public class ContentGateAccessService {
         return Set.copyOf(unsatisfied);
     }
 
+    /**
+     * 閲覧者がペイウォールを素通しする管理者か（{@link #check} の管理者バイパスと同じ範囲）を返す。
+     * 範囲は SYSTEM_ADMIN と、コンテンツの所有スコープ（{@code target} のチームまたは組織）の ADMIN だけで、DEPUTY_ADMIN は含めない。
+     *
+     * <p>お知らせの本文プレビュー（{@code BlogPostPreviewService}）が元ブログの FULL / LOCKED を決めるときに使い、
+     * gate-check と食い違って管理者にロック表示と購入ボタンを出さないようにする（CMP-261205-0005）。</p>
+     *
+     * @param userId 閲覧者（null なら素通ししない）
+     * @param target コンテンツの所有スコープ（チームと組織のどちらか一方だけを持つこと）
+     */
+    public boolean bypassesPaywall(Long userId, ContentGateTarget target) {
+        return isStrictAdmin(userId, target);
+    }
+
     private boolean isStrictAdmin(Long userId, ContentGateTarget target) {
         if (userId == null) {
             return false;

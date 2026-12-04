@@ -314,10 +314,23 @@ describe('お知らせ本文プレビュー', () => {
       expect(preview.paywall.value).toBeNull()
     })
 
+    const validItem = { paymentItemId: 5, name: '月会費', faceAmount: 1000, satisfied: false, payable: true }
     it.each([
       ['accessible=true', { accessible: true, titleHidden: false, requiredItems: [] }],
       ['titleHidden=true', { accessible: false, titleHidden: true, requiredItems: [] }],
+      ['titleHidden=true（項目付き）', { accessible: false, titleHidden: true, requiredItems: [validItem] }],
+      ['requiredItems が無い', { accessible: false, titleHidden: false }],
       ['項目の形が崩れている', { accessible: false, titleHidden: false, requiredItems: [{ paymentItemId: 5, name: '月会費' }] }],
+      ['項目が null', { accessible: false, titleHidden: false, requiredItems: [null] }],
+      ['name が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, name: undefined }] }],
+      ['faceAmount が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, faceAmount: undefined }] }],
+      ['faceAmount が数値でない', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, faceAmount: '1000' }] }],
+      ['satisfied が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, satisfied: undefined }] }],
+      ['paymentItemId が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: undefined }] }],
+      ['paymentItemId=0', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: 0 }] }],
+      ['paymentItemId が負', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: -1 }] }],
+      ['paymentItemId が整数でない', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: 1.5 }] }],
+      ['有効な項目に不正な項目が混ざる', { accessible: false, titleHidden: false, requiredItems: [validItem, { ...validItem, paymentItemId: 0 }] }],
     ])('LOCKED の paywall が %s なら fail-closed（ERROR・表示しない）', async (_label, paywall) => {
       const preview = create()
       api.mockResolvedValue({ data: { ...locked(), paywall } })
@@ -347,6 +360,15 @@ describe('お知らせ本文プレビュー', () => {
     it('toLockedPaywall は null/undefined を null にする', () => {
       expect(toLockedPaywall(null)).toBeNull()
       expect(toLockedPaywall(undefined)).toBeNull()
+    })
+
+    it.each([
+      ['titleHidden=true', { accessible: false, titleHidden: true, requiredItems: [validItem] }],
+      ['requiredItems が無い', { accessible: false, titleHidden: false }],
+      ['項目の欠落', { accessible: false, titleHidden: false, requiredItems: [{ paymentItemId: 5, name: '月会費', satisfied: false }] }],
+      ['paymentItemId<=0', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: 0 }] }],
+    ])('toLockedPaywall は %s を例外にする（呼び出し側が ERROR に倒す）', (_label, paywall) => {
+      expect(() => toLockedPaywall(paywall as unknown as Parameters<typeof toLockedPaywall>[0])).toThrow()
     })
   })
 })
