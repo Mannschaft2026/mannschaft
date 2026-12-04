@@ -1577,8 +1577,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             Subscription subscription = Subscription.retrieve(subscriptionId);
             return toSubscriptionDetail(subscription);
         } catch (StripeException e) {
-            log.error("引継: Stripe Subscription 取得失敗: id={}", subscriptionId, e);
-            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            log.error("Stripe Subscription 取得失敗: id={}", subscriptionId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }
 
