@@ -2,6 +2,7 @@ package com.mannschaft.app.proxy.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.proxy.service.ProxyMonthlySummaryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +28,7 @@ import java.util.Map;
  * {@code ProxyInputConsentController#generateScanDownloadUrl} と同じ作法）。</p>
  */
 @Tag(name = "代理入力", description = "F14.1 非デジタル住民対応・代理入力 月次サマリ")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/proxy-input/monthly-summaries")
 @RequiredArgsConstructor

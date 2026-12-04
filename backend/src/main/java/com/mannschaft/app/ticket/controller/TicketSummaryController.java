@@ -1,6 +1,7 @@
 package com.mannschaft.app.ticket.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.ticket.dto.TicketSummaryResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.ticket.service.TicketAccessGuard;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 入口で {@link TicketAccessGuard#requireTeamAdmin} を通し、当該チームの ADMIN/DEPUTY_ADMIN に限定する。
  * サマリの中身は {@code teamId} で束縛済みのため、他チームの顧客を指定しても空サマリに留まる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/users/{userId}")
 @Tag(name = "顧客チケットサマリ", description = "F08.5 顧客チケット横断サマリ")

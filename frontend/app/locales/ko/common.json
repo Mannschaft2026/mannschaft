@@ -2926,6 +2926,12 @@
     "rejected": "거절되었습니다",
     "fetchError": "불러오지 못했습니다",
     "retry": "다시 시도",
+    "withdraw": "신청 취소",
+    "withdrawConfirm": "이 가입 신청을 취소하시겠습니까?",
+    "withdrawAccept": "취소하기",
+    "withdrawCancel": "유지",
+    "withdrawn": "신청을 취소했습니다",
+    "withdrawSuccess": "가입 신청을 취소했습니다",
     "admin": {
       "pendingTitle": "승인 대기 중인 가입 신청",
       "empty": "승인 대기 중인 가입 신청이 없습니다",

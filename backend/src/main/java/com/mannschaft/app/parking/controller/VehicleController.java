@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.dto.CreateVehicleRequest;
 import com.mannschaft.app.parking.dto.UpdateVehicleRequest;
 import com.mannschaft.app.parking.dto.VehicleResponse;
@@ -27,6 +28,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * 車両管理コントローラー。ユーザー自身の車両CRUD（4 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/me/vehicles")
 @Tag(name = "車両管理", description = "F09.3 ユーザー車両CRUD")

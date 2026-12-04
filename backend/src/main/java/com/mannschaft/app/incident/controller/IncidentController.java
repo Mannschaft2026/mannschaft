@@ -3,6 +3,7 @@ package com.mannschaft.app.incident.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.incident.service.IncidentCommentService;
 import com.mannschaft.app.incident.service.IncidentCommentService.IncidentCommentResponse;
 import com.mannschaft.app.incident.service.IncidentService;
@@ -35,6 +36,7 @@ import java.util.List;
  * インシデント管理コントローラー。
  * インシデントの報告・取得・一覧・更新・ステータス変更・アサイン・削除を提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/incidents")
 @RequiredArgsConstructor
