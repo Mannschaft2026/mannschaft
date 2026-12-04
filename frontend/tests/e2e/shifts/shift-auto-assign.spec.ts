@@ -183,7 +183,8 @@ test.describe('AUTO-001〜006: F03.5 Phase 2 自動割当フロー', () => {
     const { assignments, ...summary } = buildAssignmentRun()
     let reviewed = false
     let confirmed = false
-    await mockAssignmentRuns(page, [summary])
+    await page.route(`**/api/v1/shifts/schedules/${SCHEDULE_ID}/assignment-runs**`, (route) =>
+      route.fulfill({ json: { data: [summary] } }))
     await page.route(`**/api/v1/shifts/assignment-runs/${RUN_ID}`, async (route) => {
       await route.fulfill({
         json: { data: {
