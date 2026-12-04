@@ -3,7 +3,8 @@
  * ブログ編集画面の「プレビュー用リンク」操作（CMP-261202-1736）。
  *
  * 外部レビュワー（アカウントを持たない人）に下書きを見せるためのリンクを発行・コピー・無効化する。
- * 下書き（DRAFT）のときだけ表示する。平文トークンは発行応答の1回だけ返るため、発行直後にしか
+ * 下書き（DRAFT）と審査待ち（PENDING_REVIEW）のときだけ表示する（BE の閲覧 API が通す状態と同じ。
+ * 審査待ちでも発行済みリンクを無効化できなければならない）。平文トークンは発行応答の1回だけ返るため、発行直後にしか
  * リンクを表示できない（画面を離れると再表示できない。必要なら再発行する。再発行で旧リンクは失効する）。
  */
 const props = defineProps<{
@@ -16,7 +17,7 @@ const { createPreviewToken, deletePreviewToken } = useBlogApi()
 const { formatDateTime } = useDatetime()
 const { success, error: showError } = useNotification()
 
-const visible = computed(() => props.status === 'DRAFT')
+const visible = computed(() => props.status === 'DRAFT' || props.status === 'PENDING_REVIEW')
 
 const previewUrl = ref<string | null>(null)
 const expiresAt = ref<string | null>(null)

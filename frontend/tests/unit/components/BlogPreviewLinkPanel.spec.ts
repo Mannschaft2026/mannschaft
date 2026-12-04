@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-// CMP-261202-1736: 編集画面のプレビュー用リンク操作（下書きのときだけ表示・発行→表示→コピー・無効化）。
+// CMP-261202-1736: 編集画面のプレビュー用リンク操作（下書き・審査待ちのときだけ表示・発行→表示→コピー・無効化）。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -38,11 +38,38 @@ afterEach(async () => {
 })
 
 describe('BlogPreviewLinkPanel（CMP-261202-1736）', () => {
-  it('下書き（DRAFT）のときだけ表示する', async () => {
-    expect((await mountPanel('DRAFT')).find('[data-testid="blog-preview-panel"]').exists()).toBe(true)
-    for (const status of ['PUBLISHED', 'PENDING_REVIEW', 'REJECTED', 'ARCHIVED', 'PENDING_SELF_REVIEW']) {
+  it('下書き（DRAFT）と審査待ち（PENDING_REVIEW）のときだけ表示する', async () => {
+    for (const status of ['DRAFT', 'PENDING_REVIEW']) {
+      expect((await mountPanel(status)).find('[data-testid="blog-preview-panel"]').exists(), status).toBe(true)
+    }
+    for (const status of ['PUBLISHED', 'REJECTED', 'ARCHIVED', 'PENDING_SELF_REVIEW']) {
       expect((await mountPanel(status)).find('[data-testid="blog-preview-panel"]').exists(), status).toBe(false)
     }
+  })
+
+  it('審査待ち（PENDING_REVIEW）でも発行と無効化ができる', async () => {
+    const wrapper = await mountPanel('PENDING_REVIEW')
+    await wrapper.find('[data-testid="blog-preview-issue"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="blog-preview-link-area"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="blog-preview-revoke"]').trigger('click')
+    await flushPromises()
+    expect(external.api.mock.calls.filter(([, o]) => o?.method === 'DELETE')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="blog-preview-link-area"]').exists()).toBe(false)
+  })
+
+  it('無効化に失敗したらエラーを通知し、表示中のリンクはそのまま残す', async () => {
+    const wrapper = await mountPanel('DRAFT')
+    await wrapper.find('[data-testid="blog-preview-issue"]').trigger('click')
+    await flushPromises()
+    external.api.mockRejectedValueOnce(new Error('HTTP 500'))
+
+    await wrapper.find('[data-testid="blog-preview-revoke"]').trigger('click')
+    await flushPromises()
+
+    expect(external.error).toHaveBeenCalledTimes(1)
+    expect(external.success).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="blog-preview-link-area"]').exists()).toBe(true)
   })
 
   it('発行すると POST を1回呼び、リンクを表示してコピーできる', async () => {

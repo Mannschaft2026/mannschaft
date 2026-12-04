@@ -50,6 +50,17 @@ describe('プレビューの文言（6言語）', () => {
   })
 })
 
+describe('トークン入り URL のページの応答ヘッダ（nuxt.config routeRules）', () => {
+  const config = readFileSync(resolve(process.cwd(), 'nuxt.config.ts'), 'utf-8')
+  it('/blog/preview/** は SSR 無効で、no-referrer・noindex・no-store を付ける', () => {
+    expect(config).toMatch(/'\/blog\/preview\/\*\*': \{ ssr: false, headers: PRIVATE_TOKEN_PAGE_HEADERS \}/)
+    expect(config).toMatch(/'\/shared\/\*\*': \{ headers: PRIVATE_TOKEN_PAGE_HEADERS \}/)
+    expect(config).toContain("'Referrer-Policy': 'no-referrer'")
+    expect(config).toContain("'X-Robots-Tag': 'noindex, nofollow'")
+    expect(config).toContain("'Cache-Control': 'no-store'")
+  })
+})
+
 describe('ブログ プレビュー閲覧ページ（CMP-261202-1736）', () => {
   it('有効なトークンなら、URL のトークンで API を1回呼び、タイトルと本文を表示する', async () => {
     external.getPreview.mockResolvedValue({
@@ -72,6 +83,14 @@ describe('ブログ プレビュー閲覧ページ（CMP-261202-1736）', () => 
     expect(wrapper.find('[data-testid="blog-preview-invalid"]').text().length).toBeGreaterThan(0)
     expect(wrapper.find('[data-testid="blog-preview-invalid"]').text()).not.toBe('blog.preview.invalid')
     expect(wrapper.find('[data-testid="blog-preview-content"]').exists()).toBe(false)
+  })
+
+  it('getPreview が（HTTP 以外の失敗でも）reject したら、無効表示だけを出して本文を出さない', async () => {
+    external.getPreview.mockRejectedValue(new Error('network down'))
+    const wrapper = await mountPreview()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="blog-preview-invalid"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="blog-preview-content"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('本文の段落')
   })
 
   it('下書きを noindex・no-referrer にする', async () => {
