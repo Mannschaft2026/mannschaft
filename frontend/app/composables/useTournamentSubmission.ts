@@ -18,7 +18,7 @@ export function useTournamentSubmission(orgId: string, tournamentId: number) {
   }
 
   // === チーム向け: 自チーム対象の提出枠一覧 ===
-  async function listRequirementsForTeam(teamId: string) {
+  async function listRequirementsForTeam(teamId: number) {
     return api<{ data: SubmissionRequirementResponse[] }>(`${base}?teamId=${teamId}`)
   }
 

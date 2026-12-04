@@ -46,4 +46,16 @@ public class CommitteeUpdateRequest {
 
     /** デフォルト配信範囲 */
     private DistributionScope defaultDistributionScope;
+
+    /** 非委員の組織メンバーに状態を見せるか（null = 変更なし） */
+    private Boolean discloseStatus;
+
+    /** 非委員の組織メンバーに活動期間を見せるか（null = 変更なし） */
+    private Boolean disclosePeriod;
+
+    /** 非委員の組織メンバーに目的タグを見せるか（null = 変更なし。NAME_AND_PURPOSE では常に見せる） */
+    private Boolean disclosePurposeTag;
+
+    /** 非委員の組織メンバーに説明文を見せるか（null = 変更なし。NAME_AND_PURPOSE では常に見せる） */
+    private Boolean discloseDescription;
 }
