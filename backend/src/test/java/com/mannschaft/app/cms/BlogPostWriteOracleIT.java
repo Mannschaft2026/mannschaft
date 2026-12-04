@@ -572,7 +572,9 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             case PUT -> json(put(MY_POSTS + "/{id}", postId), updateBody(postId));
             case DELETE -> delete(MY_POSTS + "/{id}", postId);
             case PUBLISH -> json(patch(MY_POSTS + "/{id}/publish", postId), Map.of("status", "PUBLISHED"));
-            case SHARE -> json(post(MY_POSTS + "/{id}/share", postId), Map.of("teamId", otherTeamId));
+            // 共有先は閲覧者が MEMBER で所属するチーム（共有先の門 CMP-261202-1737 を通し、記事の門の判定を見る）
+            case SHARE -> json(post(MY_POSTS + "/{id}/share", postId),
+                    Map.of("teamId", viewer.equals(foreignId) || viewer.equals(foreignAdminId) ? otherTeamId : teamId));
             case REVOKE_SHARE -> delete(MY_POSTS + "/{id}/shares/{shareId}", postId, shareId);
             case SELF_REVIEW -> json(patch(MY_POSTS + "/{id}/self-review", postId), Map.of("action", "PUBLISH"));
         };
