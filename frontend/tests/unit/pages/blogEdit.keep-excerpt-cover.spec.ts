@@ -13,6 +13,9 @@ mockNuxtImport('useNotification', () => () => ({
   success: external.success, info: external.info, error: external.error, warn: vi.fn(),
 }))
 
+// 自動保存は postId が数値のときだけ動くため、route.params.id を与える（単体 mount では入らない）
+mockNuxtImport('useRoute', () => () => ({ params: { id: '10' }, query: {}, path: '/blog/posts/10/edit' }))
+
 const calls: { path: string, method: string, body?: Record<string, unknown> }[] = []
 let serverVersion = 3
 
@@ -42,6 +45,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   for (const w of wrappers.splice(0)) w.unmount()
   await flushPromises()
 })
@@ -64,6 +68,8 @@ describe('ブログ編集画面: 要約・カバー画像の保持（CMP-261204-
   })
 
   it('自動保存の PATCH に、取得した excerpt が含まれる（null で上書きしない）', async () => {
+    // テスト環境では visibilityState が hidden のことがあり、その間は自動保存が見送られる
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     await mountEdit()
     await vi.advanceTimersByTimeAsync(60_000)
