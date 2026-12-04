@@ -61,13 +61,22 @@
     },
     "visualReview": {
       "title": "목시 확인",
-      "check1": "모든 슬롯에 담당자가 배정되어 있음",
+      "check1": "제안된 배정 멤버와 슬롯을 확인했습니다",
       "check2": "절대 휴무 멤버가 배정되지 않음",
       "check3": "연속 근무일수 제약을 위반하지 않음",
       "check4": "월간 근무 시간 상한을 초과하지 않음",
       "check5": "멤버의 희망이 가능한 한 반영됨",
       "note": "확인 메모 (선택)",
-      "submit": "목시 확인 완료"
+      "submit": "목시 확인 완료",
+      "resume": "육안 확인이 완료되었습니다. 남은 배정 제안을 확정할 수 있습니다.",
+      "empty": "검토할 배정 제안이 없습니다.",
+      "proposals": "배정 제안",
+      "submitConfirm": "검토 후 확정",
+      "confirmRemaining": "남은 제안 확정",
+      "memberId": "멤버 ID {id}",
+      "slotId": "슬롯 ID {id}",
+      "changed": "배정 제안이 변경되었습니다. 최신 목록을 확인해 주세요.",
+      "versionUnavailable": "근무표 버전을 가져올 수 없습니다. 확정을 다시 시도해 주세요."
     },
     "constraint": {
       "warning": "근무 제약에 주의가 필요합니다",

@@ -61,13 +61,22 @@
     },
     "visualReview": {
       "title": "Visual Review",
-      "check1": "All slots have an assigned member",
+      "check1": "I checked the proposed members and slots",
       "check2": "No members on absolute rest days are assigned",
       "check3": "No consecutive days constraint violations",
       "check4": "Monthly working hours limit not exceeded",
       "check5": "Member preferences considered as much as possible",
       "note": "Review note (optional)",
-      "submit": "Complete Visual Review"
+      "submit": "Complete Visual Review",
+      "resume": "Visual review is complete. You can confirm the remaining proposals.",
+      "empty": "There are no proposed assignments to review.",
+      "proposals": "Proposed assignments",
+      "submitConfirm": "Review and confirm",
+      "confirmRemaining": "Confirm remaining proposals",
+      "memberId": "Member ID {id}",
+      "slotId": "Slot ID {id}",
+      "changed": "The proposed assignments have changed. Review the updated list.",
+      "versionUnavailable": "The schedule version could not be retrieved. Try confirming again."
     },
     "constraint": {
       "warning": "Work constraint warning",

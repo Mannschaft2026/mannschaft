@@ -61,13 +61,22 @@
     },
     "visualReview": {
       "title": "Revisión visual",
-      "check1": "Todos los turnos tienen un miembro asignado",
+      "check1": "He comprobado los miembros y turnos propuestos",
       "check2": "Ningún miembro en días de descanso absoluto está asignado",
       "check3": "No se violan las restricciones de días consecutivos",
       "check4": "No se supera el límite mensual de horas",
       "check5": "Las preferencias de los miembros se consideraron en lo posible",
       "note": "Nota de revisión (opcional)",
-      "submit": "Completar revisión visual"
+      "submit": "Completar revisión visual",
+      "resume": "La revisión visual ha terminado. Puedes confirmar las propuestas restantes.",
+      "empty": "No hay propuestas de asignación que revisar.",
+      "proposals": "Propuestas de asignación",
+      "submitConfirm": "Revisar y confirmar",
+      "confirmRemaining": "Confirmar propuestas restantes",
+      "memberId": "ID de miembro {id}",
+      "slotId": "ID de turno {id}",
+      "changed": "Las propuestas de asignación han cambiado. Revisa la lista actualizada.",
+      "versionUnavailable": "No se ha podido obtener la versión del calendario. Intenta confirmar de nuevo."
     },
     "constraint": {
       "warning": "Advertencia de restricción laboral",

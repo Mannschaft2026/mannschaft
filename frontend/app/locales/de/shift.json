@@ -61,13 +61,22 @@
     },
     "visualReview": {
       "title": "Sichtprüfung",
-      "check1": "Alle Schichten haben einen zugewiesenen Verantwortlichen",
+      "check1": "Ich habe die vorgeschlagenen Mitglieder und Schichten geprüft",
       "check2": "Keine Mitglieder an absoluten Ruhetagen zugewiesen",
       "check3": "Keine Verletzung der Aufeinanderfolge-Beschränkungen",
       "check4": "Monatliches Arbeitsstundenlimit nicht überschritten",
       "check5": "Mitgliederwünsche so weit wie möglich berücksichtigt",
       "note": "Prüfnotiz (optional)",
-      "submit": "Sichtprüfung abschließen"
+      "submit": "Sichtprüfung abschließen",
+      "resume": "Die Sichtprüfung ist abgeschlossen. Die übrigen Vorschläge können bestätigt werden.",
+      "empty": "Es liegen keine Zuweisungsvorschläge zur Prüfung vor.",
+      "proposals": "Zuweisungsvorschläge",
+      "submitConfirm": "Prüfen und bestätigen",
+      "confirmRemaining": "Übrige Vorschläge bestätigen",
+      "memberId": "Mitglieds-ID {id}",
+      "slotId": "Schicht-ID {id}",
+      "changed": "Die Zuweisungsvorschläge haben sich geändert. Bitte prüfe die aktuelle Liste.",
+      "versionUnavailable": "Die Version des Schichtplans konnte nicht geladen werden. Bitte versuche erneut zu bestätigen."
     },
     "constraint": {
       "warning": "Arbeitsbeschränkungswarnung",

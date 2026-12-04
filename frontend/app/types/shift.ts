@@ -49,6 +49,8 @@ export type ShiftPeriodType = 'WEEKLY' | 'MONTHLY' | 'CUSTOM'
 export interface ShiftScheduleResponse {
   id: number
   teamId: number
+  /** 版を返さない旧応答は、自動割当確定には利用できない。 */
+  version?: number
   content: {
     title: string
     periodType: ShiftPeriodType | null

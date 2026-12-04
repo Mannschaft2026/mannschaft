@@ -79,7 +79,7 @@
             :label="$t('shift.autoAssign.button')"
             icon="pi pi-bolt"
             size="small"
-            :disabled="!autoAssignEnabled"
+            :disabled="!autoAssignEnabled || autoAssignBusy"
             data-testid="auto-assign-button"
             @click="autoAssignVisible = true"
           />
@@ -117,13 +117,13 @@
           :local-assignments="localAssignments"
           :member-map="memberMap"
           :pending-run="pendingRun"
-          :schedule-version="scheduleVersion"
+          :auto-assign-busy="autoAssignBusy"
           :can-assign="canAssign"
           :busy-slot-ids="busySlotIds"
           @drop-user="onDropUser"
           @remove-user="onRemoveUser"
           @add-user="onOpenAddDialog"
-          @confirm-auto-assign="onConfirmAutoAssignWithNote"
+          @review-auto-assign="onOpenAutoAssignReview"
           @revoke-auto-assign="onRevokeAutoAssign"
         />
       </div>
@@ -145,6 +145,16 @@
       v-model:visible="autoAssignVisible"
       :is-running="isRunning"
       @run="onRunAutoAssign"
+    />
+
+    <ShiftVisualReviewModal
+      v-if="reviewVisible && canUseAutoAssign"
+      :key="reviewFormKey"
+      v-model:visible="reviewVisible"
+      :rows="reviewRows"
+      :reviewed="reviewRun?.status === 'CONFIRMED'"
+      :busy="autoAssignBusy"
+      @submit="onConfirmAutoAssignWithNote"
     />
 
     <ShiftAutoAssignRunHistory
@@ -199,6 +209,8 @@ import type { LoadErrorKind } from '~/utils/loadError'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import { isPdfReleasableToNonPrivileged } from '~/utils/shiftStatus'
 
+definePageMeta({ key: (route) => route.path })
+
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const scheduleId = computed(() => Number(route.params.scheduleId))
@@ -232,8 +244,12 @@ const { handleApiError } = useErrorHandler()
 const { conflictMessage, dropOverlapMessage } = useShiftOverlapMessage()
 const { showError } = useNotification()
 const { captureQuiet } = useErrorReport()
-const { runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fetchRuns } =
-  useAutoAssign(scheduleId)
+const {
+  runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fetchRuns,
+  fetchRunDetail, confirmVisualReview,
+} = useAutoAssign(scheduleId)
+const { formatDate, formatTimeRange } = useDatetime()
+const canUseAutoAssign = computed(() => canAssign.value && autoAssignEnabled.value)
 
 // データ
 const schedule = ref<ShiftScheduleResponse | null>(null)
@@ -243,7 +259,6 @@ const positions = ref<ShiftPositionResponse[]>([])
 const allMembers = ref<Array<{ userId: number; displayName: string; avatarUrl: string | null }>>([])
 const membersLoading = ref(true)
 const membersError = shallowRef<unknown>()
-const scheduleVersion = ref(0)
 // シフト表の取得状態。ボード本体（枠・メンバー欄）はシフト表が取れてから初めて描画する。
 const scheduleLoading = ref(true)
 const scheduleError = shallowRef<unknown>()
@@ -256,6 +271,10 @@ const scheduleErrorKind = computed((): LoadErrorKind | undefined => {
 
 // UI 状態
 const autoAssignVisible = ref(false)
+const autoAssignBusy = ref(false)
+const reviewVisible = ref(false)
+const reviewRun = ref<AssignmentRun | null>(null)
+const latestRunDetail = ref<AssignmentRun | null>(null)
 const historyVisible = ref(false)
 const addDialogVisible = ref(false)
 const memberDrawerVisible = ref(false)
@@ -268,11 +287,49 @@ const addTargetSlot = computed(
   (): ShiftSlotResponse | null => slots.value.find((slot) => slot.id === addUserSlotId.value) ?? null,
 )
 
-// 未確認の自動割当結果
-const pendingRun = computed((): AssignmentRun | null => {
-  const succeeded = runs.value.find((r) => r.status === 'SUCCEEDED')
-  return succeeded ?? null
+// API の一覧は新しい順。失敗した再実行は直前の有効な提案を上書きしない。
+const latestRun = computed(() =>
+  runs.value.find((run) => run.status === 'SUCCEEDED' || run.status === 'CONFIRMED' || run.status === 'REVOKED') ?? null,
+)
+
+function proposedAssignments(run: AssignmentRun | null) {
+  return run?.assignments?.filter((assignment) => assignment.status === 'PROPOSED') ?? []
+}
+
+const pendingRun = computed(() => {
+  const run = latestRun.value
+  if (!canUseAutoAssign.value || !run || run.status === 'REVOKED') return null
+  const detail = latestRunDetail.value
+  if (detail?.id !== run.id) return run
+  if (detail.status === 'REVOKED'
+    || (detail.status === 'CONFIRMED' && proposedAssignments(detail).length === 0)) return null
+  return detail
 })
+
+const reviewRows = computed(() => {
+  const slotsById = new Map(slots.value.map((slot) => [slot.id, slot]))
+  return proposedAssignments(reviewRun.value).map((proposal) => {
+    const slot = slotsById.get(proposal.slotId)
+    return {
+      id: proposal.id,
+      member: memberMap.value[proposal.userId]?.displayName
+        ?? t('shift.visualReview.memberId', { id: proposal.userId }),
+      slot: slot
+        ? t('shift.board.overlapSlotLabel', {
+            date: formatDate(slot.time.slotDate),
+            time: formatTimeRange(slot.time.startTime, slot.time.endTime),
+            position: slot.position.positionName ?? t('shift.slot.noPosition'),
+          })
+        : t('shift.visualReview.slotId', { id: proposal.slotId }),
+    }
+  })
+})
+
+const reviewFormKey = computed(() => [
+  reviewRun.value?.id,
+  reviewRun.value?.status,
+  ...proposedAssignments(reviewRun.value).map((proposal) => proposal.id),
+].join(':'))
 
 // メンバーマップ（userId -> メンバー情報）
 const memberMap = computed(() => {
@@ -340,7 +397,7 @@ async function initialize(): Promise<void> {
     // フラグ OFF のときは実行履歴 API もゲートで 403（FEATURE_GATE_001）になるため呼ばない。
     // 例外を握りつぶすのではなく、停止中の機能には最初から到達しない形で解消する。
     if (canAssign.value && autoAssignEnabled.value) {
-      await fetchRuns()
+      await refreshAutoAssign(getAutoAssignScope())
     }
     // メンバー欄はボード本体の可用性とは独立している。core preflight が成功してから
     // 開始すれば、失敗した初期化からの重複 GET を避けつつ、遅い取得中はプール自身の
@@ -499,39 +556,149 @@ async function onAddUserFromDialog(userId: number): Promise<void> {
   }
 }
 
-// 自動割当実行
-async function onRunAutoAssign(
-  strategy: AssignmentStrategyType,
-  params: AssignmentParameters,
-): Promise<void> {
-  await runAutoAssign(strategy, params)
-  autoAssignVisible.value = false
+interface AutoAssignScope {
+  scheduleId: number
+  teamSlug: string
 }
 
-// 自動割当確定（目視確認後）
-async function onConfirmAutoAssignWithNote(_note: string | undefined): Promise<void> {
-  const run = pendingRun.value
-  if (!run) return
-  const assignmentIds = (run.assignments ?? []).map((a) => a.id)
-  try {
-    await confirmAutoAssign(run.id, assignmentIds, scheduleVersion.value)
-  } catch (e) {
-    // 確定で時間の重なり（SHIFT_042）・版競合になり得る。握りつぶさず、割当操作と同じ作法で通知する
-    notifyAssignmentError(e, 'shift-board:confirm-auto-assign')
+let boardActive = true
+onBeforeUnmount(() => { boardActive = false })
+
+function getAutoAssignScope(): AutoAssignScope {
+  return { scheduleId: scheduleId.value, teamSlug: teamSlug.value }
+}
+
+function isCurrentAutoAssignScope(scope: AutoAssignScope): boolean {
+  return boardActive && canUseAutoAssign.value
+    && scheduleId.value === scope.scheduleId && teamSlug.value === scope.teamSlug
+}
+
+async function readReviewRun(scope: AutoAssignScope, runId: number): Promise<AssignmentRun> {
+  const detail = await fetchRunDetail(runId)
+  if (!detail || detail.id !== runId || detail.scheduleId !== scope.scheduleId
+    || !Array.isArray(detail.assignments)) {
+    throw new Error('shift_auto_assign_detail_unavailable')
   }
-  // スロット情報を再取得（失敗時も、手元の盤面を最新にして次の操作に備える）
-  await loadSlots()
+  return detail
 }
 
-// 自動割当破棄
+async function refreshAutoAssign(scope: AutoAssignScope): Promise<void> {
+  await fetchRuns(scope.scheduleId)
+  const latest = latestRun.value
+  if (isCurrentAutoAssignScope(scope) && latest?.status === 'CONFIRMED') {
+    // 一覧に明細は無い。最新の目視済み run だけを調べ、反映途中なら再開できるようにする。
+    try {
+      const detail = await readReviewRun(scope, latest.id)
+      if (isCurrentAutoAssignScope(scope)) latestRunDetail.value = detail
+    } catch (error) {
+      if (isCurrentAutoAssignScope(scope)) notifyAssignmentError(error, 'shift-board:review-detail')
+    }
+  }
+}
+
+async function runAutoAssignExclusive(
+  context: string,
+  action: (scope: AutoAssignScope) => Promise<void>,
+): Promise<void> {
+  const scope = getAutoAssignScope()
+  if (autoAssignBusy.value || !isCurrentAutoAssignScope(scope)) return
+  autoAssignBusy.value = true
+  try {
+    await action(scope)
+  } catch (error) {
+    if (isCurrentAutoAssignScope(scope)) notifyAssignmentError(error, context)
+  } finally {
+    autoAssignBusy.value = false
+  }
+}
+
+async function onRunAutoAssign(strategy: AssignmentStrategyType, params: AssignmentParameters): Promise<void> {
+  if (reviewVisible.value) return
+  await runAutoAssignExclusive('shift-board:run-auto-assign', async (scope) => {
+    await runAutoAssign(scope.scheduleId, strategy, params)
+    if (!isCurrentAutoAssignScope(scope)) return
+    autoAssignVisible.value = false
+    await refreshAutoAssign(scope)
+  })
+}
+
+async function onOpenAutoAssignReview(): Promise<void> {
+  const run = pendingRun.value
+  if (!run || reviewVisible.value) return
+  await runAutoAssignExclusive('shift-board:review-detail', async (scope) => {
+    const detail = await readReviewRun(scope, run.id)
+    if (!isCurrentAutoAssignScope(scope) || latestRun.value?.id !== detail.id) return
+    latestRunDetail.value = detail
+    reviewRun.value = detail
+    reviewVisible.value = detail.status === 'SUCCEEDED'
+      || (detail.status === 'CONFIRMED' && proposedAssignments(detail).length > 0)
+  })
+}
+
+async function onConfirmAutoAssignWithNote(note: string | undefined): Promise<void> {
+  const displayed = reviewRun.value
+  if (!displayed || !reviewVisible.value || latestRun.value?.id !== displayed.id) return
+  await runAutoAssignExclusive('shift-board:confirm-auto-assign', async (scope) => {
+    let detail = await readReviewRun(scope, displayed.id)
+    if (!isCurrentAutoAssignScope(scope)) return
+    const reviewedIds = new Set(proposedAssignments(displayed).map((proposal) => proposal.id))
+    if (proposedAssignments(detail).some((proposal) => !reviewedIds.has(proposal.id))) {
+      // 操作中に表示していなかった提案が現れた場合は、更新した一覧の確認からやり直す。
+      reviewRun.value = detail
+      showError(t('shift.visualReview.changed'))
+      return
+    }
+    if (detail.status === 'SUCCEEDED') {
+      await confirmVisualReview(detail.id, note)
+      if (!isCurrentAutoAssignScope(scope)) return
+      detail = await readReviewRun(scope, displayed.id)
+      if (!isCurrentAutoAssignScope(scope)) return
+    }
+    latestRunDetail.value = detail
+    if (detail.status === 'REVOKED') {
+      reviewVisible.value = false
+      showError(t('shift.visualReview.changed'))
+      await refreshAutoAssign(scope)
+      return
+    }
+    if (detail.status !== 'CONFIRMED') throw new Error('shift_auto_assign_review_incomplete')
+    reviewRun.value = detail
+    const proposals = proposedAssignments(detail)
+    if (proposals.some((proposal) => !reviewedIds.has(proposal.id))) {
+      showError(t('shift.visualReview.changed'))
+      return
+    }
+    if (proposals.length > 0) {
+      const { data: currentSchedule } = await shiftApi.getShiftSchedule(scope.scheduleId)
+      if (!isCurrentAutoAssignScope(scope)) return
+      const version = currentSchedule.version
+      if (currentSchedule.id !== scope.scheduleId || currentSchedule.teamId !== schedule.value?.teamId
+        || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
+        showError(t('shift.visualReview.versionUnavailable'))
+        return
+      }
+      await confirmAutoAssign(scope.scheduleId, displayed.id, proposals.map((proposal) => proposal.id), version)
+      if (!isCurrentAutoAssignScope(scope)) return
+    }
+    latestRunDetail.value = { ...detail, assignments: [] }
+    reviewVisible.value = false
+    try {
+      await Promise.all([refreshAutoAssign(scope), loadSlots()])
+    } catch (error) {
+      // 更新自体は完了したので、再取得の失敗でフォームを再表示しない。
+      if (isCurrentAutoAssignScope(scope)) notifyAssignmentError(error, 'shift-board:reload-after-confirm')
+    }
+  })
+}
+
 async function onRevokeAutoAssign(): Promise<void> {
   const run = pendingRun.value
-  if (!run) return
-  try {
-    await revokeAutoAssign(run.id)
-  } catch (e) {
-    // 403・404・通信エラーを握りつぶさず、割当操作と同じ作法で利用者に通知する
-    notifyAssignmentError(e, 'shift-board:revoke-auto-assign')
-  }
+  if (!run || reviewVisible.value) return
+  await runAutoAssignExclusive('shift-board:revoke-auto-assign', async (scope) => {
+    await revokeAutoAssign(scope.scheduleId, run.id)
+    if (!isCurrentAutoAssignScope(scope)) return
+    latestRunDetail.value = { ...run, status: 'REVOKED' }
+    await refreshAutoAssign(scope)
+  })
 }
 </script>

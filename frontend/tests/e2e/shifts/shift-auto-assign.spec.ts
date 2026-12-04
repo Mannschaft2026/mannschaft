@@ -8,7 +8,6 @@ import {
   SLOT_ID_1,
   SLOT_ID_2,
   RUN_ID,
-  setupAdminAuth,
   mockCatchAllApis,
   mockTeamMembersApi,
   buildSchedule,
@@ -40,11 +39,21 @@ const BOARD_URL = `/teams/${TEAM_ID}/shifts/${SCHEDULE_ID}/board`
 
 test.describe('AUTO-001〜006: F03.5 Phase 2 自動割当フロー', () => {
   test.beforeEach(async ({ page }) => {
-    // 管理者として認証済み状態を設定
-    await setupAdminAuth(page)
-    // catch-all で全APIに空レスポンスを設定（後で個別上書き）
+    const team = { id: TEAM_ID, slug: String(TEAM_ID), name: '自動割当試験チーム', nickname1: null, numericId: TEAM_ID }
+    await page.addInitScript((scope) => {
+      localStorage.setItem('currentUser', JSON.stringify({
+        id: 1, email: 'auto-assign@example.invalid', fullName: '自動割当試験',
+        profileImageUrl: null, systemRole: 'USER', timezone: 'Asia/Tokyo', locale: 'ja',
+      }))
+      localStorage.setItem('tokenExpiresAt', String(Date.now() + 60 * 60 * 1000))
+      localStorage.setItem('currentScope', JSON.stringify({ type: 'team', id: String(scope.id), name: scope.name }))
+    }, team)
     await mockCatchAllApis(page)
-    // チームメンバー API をモック（board.vue の loadMembers() が呼ぶ）
+    await page.route('**/api/v1/me/teams', route => route.fulfill({ json: { data: [team] } }))
+    await page.route(`**/api/v1/teams/${TEAM_ID}`, route => route.fulfill({ json: { data: team } }))
+    await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, route => route.fulfill({
+      json: { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true } },
+    }))
     await mockTeamMembersApi(page)
     // 自動割当は本番既定 OFF になったため、本 spec はフラグ ON で実行する
     // （設計書 docs/features/F03.5_shift/06_manual_authoring.md §11.1.2-6「テストは消さない」）
@@ -163,67 +172,64 @@ test.describe('AUTO-001〜006: F03.5 Phase 2 自動割当フロー', () => {
     await expect(page.getByText(/スロット充足/)).toBeVisible({ timeout: 10_000 })
   })
 
-  test('AUTO-004: 目視確認チェックリストを完了して確定できる', async ({ page }) => {
-    const schedule = buildSchedule({ status: 'ADJUSTING' })
+  test('AUTO-004: 明細を確認してメモを保存し、提案を確定できる', async ({ page }) => {
+    const schedule = { ...buildSchedule({ status: 'ADJUSTING' }), version: 7 }
     await mockSchedule(page, schedule)
-    await mockSlots(page, [buildSlot(SLOT_ID_1), buildSlot(SLOT_ID_2)])
+    await mockSlots(page, [
+      buildSlot(SLOT_ID_1, { slotDate: '2026-05-10' }),
+      buildSlot(SLOT_ID_2, { slotDate: '2026-05-11' }),
+    ])
 
-    // 目視確認済み結果をモック
-    const run = buildAssignmentRun({ status: 'SUCCEEDED' })
-    await mockAssignmentRuns(page, [run])
-
-    // 目視確認 API のモック
-    let visualReviewCalled = false
-    await page.route(`**/api/v1/shifts/assignment-runs/${RUN_ID}/confirm-visual-review`, async (route) => {
-      visualReviewCalled = true
+    const { assignments, ...summary } = buildAssignmentRun()
+    let reviewed = false
+    let confirmed = false
+    await mockAssignmentRuns(page, [summary])
+    await page.route(`**/api/v1/shifts/assignment-runs/${RUN_ID}`, async (route) => {
       await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { ...run, status: 'CONFIRMED' } }),
+        json: { data: {
+          ...summary,
+          status: reviewed ? 'CONFIRMED' : 'SUCCEEDED',
+          assignments: assignments.map((assignment) =>
+            confirmed ? { ...assignment, status: 'CONFIRMED' } : assignment),
+        } },
       })
     })
 
-    // 確定 API のモック
-    let confirmCalled = false
+    const note = '担当者と日付を確認した'
+    await page.route(`**/api/v1/shifts/assignment-runs/${RUN_ID}/confirm-visual-review`, async (route) => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({ note })
+      reviewed = true
+      await route.fulfill({ json: { data: { ...summary, status: 'CONFIRMED', visualReviewNote: note } } })
+    })
     await page.route(`**/api/v1/shifts/schedules/${SCHEDULE_ID}/auto-assign/confirm`, async (route) => {
-      confirmCalled = true
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { ...run, status: 'CONFIRMED' } }),
+      expect(reviewed).toBe(true)
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({
+        runId: RUN_ID, assignmentIds: [9001, 9002], scheduleVersion: 7,
       })
+      confirmed = true
+      await route.fulfill({ json: { data: { ...summary, status: 'CONFIRMED' } } })
     })
 
     await page.goto(BOARD_URL)
     await waitForHydration(page)
-
-    // 自動割当バナーが表示されていることを確認
-    await expect(
-      page.getByText('自動割当が完了しました。目視確認後に確定してください。'),
-    ).toBeVisible({ timeout: 10_000 })
-
-    // 「確定」ボタンが表示されているか確認（目視確認ゲートが存在する）
-    // ShiftBoardMatrix コンポーネント内に confirm-auto-assign イベントがある
-    const confirmBtn = page.getByRole('button', { name: '確定' })
-    if (await confirmBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await confirmBtn.click()
-      // 目視確認モーダルのチェックリスト完了
-      const checkboxes = page.locator('input[type="checkbox"]')
-      const count = await checkboxes.count()
-      for (let i = 0; i < count; i++) {
-        await checkboxes.nth(i).check()
-      }
-
-      // 「目視確認完了」ボタン（i18n shift.visualReview.submit）
-      const submitBtn = page.getByRole('button', { name: '目視確認完了' })
-      if (await submitBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
-        await submitBtn.click()
-      }
+    await page.getByTestId('auto-assign-review-button').click()
+    const dialog = page.getByRole('dialog', { name: '目視確認' })
+    const rows = dialog.getByTestId('auto-assign-review-proposals').getByRole('listitem')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText('e2e_member')
+    await expect(rows.nth(1)).toContainText('e2e_member2')
+    const submit = dialog.getByTestId('auto-assign-review-submit')
+    await expect(submit).toBeDisabled()
+    for (const checkbox of await dialog.getByRole('checkbox').all()) {
+      await checkbox.check()
     }
-
-    // APIが呼ばれていることを確認（または confirm ボタンが存在することを確認）
-    // どちらかが true であればよい（UIの実装によって変わる）
-    expect(visualReviewCalled || confirmCalled || (await confirmBtn.isVisible({ timeout: 1_000 }).catch(() => true))).toBe(true)
+    await dialog.getByLabel('確認メモ（任意）').fill(note)
+    await submit.click()
+    await expect(dialog).toBeHidden()
+    expect(reviewed).toBe(true)
+    expect(confirmed).toBe(true)
   })
 
   test('AUTO-005: 確定前に PUBLISHED への遷移が 409 で弾かれる（目視確認ゲート）', async ({ page }) => {
