@@ -236,6 +236,19 @@ class BlogShareTargetScopeIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
+        @DisplayName("チームが不適格で組織が適格なら、チームの不在と同一の 404 CMS_024 で共有行は作られない")
+        void 同時指定でチームだけ不適格なら404_CMS_024() throws Exception {
+            Outcome missingTeam = outcome(shareTeam(MISSING_ID, authorId));
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("teamId", foreignTeamId);
+            body.put("organizationId", memberOrgId);
+            Outcome actual = outcome(share(postId, body, authorId));
+            assertThat(actual.code()).isEqualTo("CMS_024");
+            assertThat(actual).isEqualTo(missingTeam);
+            assertThat(shareCount(postId)).isZero();
+        }
+
+        @Test
         @DisplayName("他人の記事の ID を指しても、拒否の応答は共有先の適否だけで決まり記事の存否を漏らさない")
         void 記事の存否に依らず同一() throws Exception {
             Outcome onMissingPost = outcome(share(999_999_999L, Map.of("teamId", foreignTeamId), authorId));
