@@ -8,6 +8,7 @@ import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
+import com.mannschaft.app.shift.event.ShiftScheduleCloseReason;
 import com.mannschaft.app.shift.event.ShiftScheduleClosedEvent;
 import com.mannschaft.app.shift.repository.ShiftAssignmentRunRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
@@ -48,7 +49,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * CMP-260903-0658: F03.5 §3 の許可5遷移と拒否20遷移を実MySQLで固定する。
+ * CMP-260903-0658 / CMP-260910-1812: F03.5 §5 の遷移表（許可6遷移・拒否19遷移）を実MySQLで API 経由に固定する。
+ *
+ * <p>CMP-260910-1812 で公開取消 PUBLISHED → ADJUSTING を許可に変えた（2026-12-04 マスター判断）。
+ * 公開取消では予算消化を取り消す {@link ShiftScheduleClosedEvent}（UNPUBLISHED・取り消した公開の世代）を出し、
+ * {@code published_at} / {@code published_by} は残す。PUBLISHED → COLLECTING 等の2段以上の後戻りは引き続き 409。</p>
  *
  * <p>イベントは業務TX内の発行までを観測する。AFTER_COMMIT後の予算・Todoの実効果は
  * {@code ShiftManualArchiveConsumptionCancelIT} が別途検証する。</p>
@@ -107,7 +112,7 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
             "COLLECTING,PUBLISHED,false", "COLLECTING,ARCHIVED,false",
             "ADJUSTING,DRAFT,false", "ADJUSTING,COLLECTING,true", "ADJUSTING,ADJUSTING,false",
             "ADJUSTING,PUBLISHED,true", "ADJUSTING,ARCHIVED,false",
-            "PUBLISHED,DRAFT,false", "PUBLISHED,COLLECTING,false", "PUBLISHED,ADJUSTING,false",
+            "PUBLISHED,DRAFT,false", "PUBLISHED,COLLECTING,false", "PUBLISHED,ADJUSTING,true",
             "PUBLISHED,PUBLISHED,false", "PUBLISHED,ARCHIVED,true",
             "ARCHIVED,DRAFT,false", "ARCHIVED,COLLECTING,false", "ARCHIVED,ADJUSTING,false",
             "ARCHIVED,PUBLISHED,false", "ARCHIVED,ARCHIVED,false"
@@ -146,7 +151,19 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
                         .filter(e -> scheduleId.equals(e.getScheduleId())).count())
                         .isEqualTo(to == ShiftScheduleStatus.ARCHIVED ? 1 : 0),
                 () -> assertThat(events.stream(ShiftScheduleClosedEvent.class)
-                        .filter(e -> scheduleId.equals(e.getScheduleId())).count()).isZero());
+                        .filter(e -> scheduleId.equals(e.getScheduleId())).count())
+                        .as("公開取消（PUBLISHED → ADJUSTING）だけが消化取消イベントを出す")
+                        .isEqualTo(from == ShiftScheduleStatus.PUBLISHED && to == ShiftScheduleStatus.ADJUSTING ? 1 : 0));
+        if (from == ShiftScheduleStatus.PUBLISHED && to == ShiftScheduleStatus.ADJUSTING) {
+            ShiftScheduleClosedEvent closed = events.stream(ShiftScheduleClosedEvent.class)
+                    .filter(e -> scheduleId.equals(e.getScheduleId())).findFirst().orElseThrow();
+            assertAll(
+                    () -> assertThat(closed.getReason()).isEqualTo(ShiftScheduleCloseReason.UNPUBLISHED),
+                    () -> assertThat(closed.getPublicationGeneration()).as("取り消した公開の世代")
+                            .isEqualTo(((Number) before.get("publication_generation")).longValue()),
+                    () -> assertThat(closed.getActorUserId()).isEqualTo(adminId),
+                    () -> assertThat(closed.getTeamId()).isEqualTo(teamId));
+        }
         if (to == ShiftScheduleStatus.PUBLISHED) {
             assertThat(after.get("published_at")).isNotNull();
             assertThat(((Number) after.get("published_by")).longValue()).isEqualTo(adminId);
@@ -210,7 +227,9 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
                 .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 3, 7))
                 .status(state).createdBy(adminId)
                 .publishedAt(published ? LocalDateTime.of(2026, 2, 20, 10, 0) : null)
-                .publishedBy(published ? adminId : null).build());
+                .publishedBy(published ? adminId : null)
+                // 公開取消イベントが「取り消した公開の世代」を運ぶことを 0 以外の値で観測する
+                .publicationGeneration(published ? 3L : 0L).build());
         scheduleId = schedule.getId();
         var slot = slotRepository.saveAndFlush(ShiftSlotEntity.builder()
                 .scheduleId(scheduleId).slotDate(LocalDate.of(2026, 3, 1))
@@ -225,7 +244,7 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Map<String, Object> scheduleSnapshot() {
-        return jdbcTemplate.queryForMap("SELECT status, version, published_at, published_by, updated_at "
+        return jdbcTemplate.queryForMap("SELECT status, version, published_at, published_by, publication_generation, updated_at "
                 + "FROM shift_schedules WHERE id = ?", scheduleId);
     }
 

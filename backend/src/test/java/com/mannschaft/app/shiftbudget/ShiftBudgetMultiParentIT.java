@@ -349,7 +349,7 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
         int oldYAudits = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE organization_id = ? "
                 + "AND event_type LIKE 'SHIFT_BUDGET_CONSUMPTION_%'", Integer.class, orgY);
         assertThat(oldYAudits).as("初回Y計上の実成功監査").isEqualTo(1);
-        // 現行APIで禁止された過去の公開取消を、親ロックと旧イベントで再現する。
+        // 公開取消（PUBLISHED→ADJUSTING）を、親ロックと取消イベントで再現する。
         transactionTemplate.executeWithoutResult(tx -> {
             var schedule = scheduleRepository.findByIdForUpdate(f.scheduleId()).orElseThrow();
             schedule.startAdjusting();

@@ -547,9 +547,12 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
             assertThat(batchGeneration.get()).isEqualTo(oldPublication.getPublicationGeneration());
             transactionTemplate.executeWithoutResult(tx -> {
                 // 旧状態を再現し、現行APIで合法な ADJUSTING → PUBLISHED から再開する。
+                // ARCHIVED → ADJUSTING は遷移表（CMP-260910-1812）で不可なので、エンティティの遷移メソッドを
+                // 通さず親ロック下の SQL で歴史データを再現する。
                 var schedule = schedules.findByIdForUpdate(scheduleId).orElseThrow();
                 assertThat(schedule.getStatus()).isEqualTo(com.mannschaft.app.shift.ShiftScheduleStatus.ARCHIVED);
-                schedule.startAdjusting();
+                em.createNativeQuery("UPDATE shift_schedules SET status = 'ADJUSTING' WHERE id = :id")
+                        .setParameter("id", scheduleId).executeUpdate();
                 slots.findById(slotId).orElseThrow().updateAssignedUserIds("[" + secondUserId + "]");
             });
             ShiftPublishedEvent current = publishAndAwait();
@@ -884,7 +887,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         return event;
     }
 
-    // 現行APIでは公開後の巻き戻しを禁止する。過去の取消と配送遅延を実DB上で再現する。
+    // 公開取消（PUBLISHED → ADJUSTING）と配送遅延を実DB上で再現する（取消イベントは旧世代を明示して発行する）。
     private void historicalClose() {
         transactionTemplate.executeWithoutResult(tx -> historicalCloseInTransaction());
     }

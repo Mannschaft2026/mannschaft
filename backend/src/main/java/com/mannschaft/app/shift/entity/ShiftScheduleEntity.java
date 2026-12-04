@@ -1,6 +1,8 @@
 package com.mannschaft.app.shift.entity;
 
 import com.mannschaft.app.common.BaseEntity;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftPeriodType;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import jakarta.persistence.Column;
@@ -174,16 +176,37 @@ public class ShiftScheduleEntity extends BaseEntity {
     }
 
     /**
-     * ステータスを希望収集中に遷移する。
+     * 遷移表（{@link ShiftScheduleStatus#canTransitionTo}）に照らして、現在の状態から遷移してよいかを検査する
+     * （CMP-260910-1812）。
+     *
+     * <p>全ての遷移メソッドの先頭で呼ぶ最後の砦。手動遷移 API は副作用（公開前検証・依頼の取り下げ・イベント）の
+     * 前に同じ表で検査済みだが、バッチ等の別経路が表を迂回して status を書き換えられないようにする。</p>
+     *
+     * @param target 遷移先
+     * @throws BusinessException 遷移表で許可されていない遷移（{@code SHIFT_012}・HTTP 409）
+     */
+    private void requireTransitionTo(ShiftScheduleStatus target) {
+        if (status == null || !status.canTransitionTo(target)) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+    }
+
+    /**
+     * ステータスを希望収集中に遷移する（DRAFT から、または ADJUSTING からの差し戻し）。
      */
     public void startCollecting() {
+        requireTransitionTo(ShiftScheduleStatus.COLLECTING);
         this.status = ShiftScheduleStatus.COLLECTING;
     }
 
     /**
-     * ステータスを調整中に遷移する。
+     * ステータスを調整中に遷移する（COLLECTING から、または PUBLISHED からの公開取消）。
+     *
+     * <p>公開取消でも {@code publishedAt} / {@code publishedBy} は消さない（最後に公開した記録として残す）。
+     * 非管理者への可視性は status だけで MASKED に戻る（{@code ShiftScheduleVisibilityPolicy}）。</p>
      */
     public void startAdjusting() {
+        requireTransitionTo(ShiftScheduleStatus.ADJUSTING);
         this.status = ShiftScheduleStatus.ADJUSTING;
     }
 
@@ -193,6 +216,7 @@ public class ShiftScheduleEntity extends BaseEntity {
      * @param userId 公開操作者のユーザーID
      */
     public void publish(Long userId) {
+        requireTransitionTo(ShiftScheduleStatus.PUBLISHED);
         this.status = ShiftScheduleStatus.PUBLISHED;
         this.publishedAt = LocalDateTime.now();
         this.publishedBy = userId;
@@ -207,6 +231,7 @@ public class ShiftScheduleEntity extends BaseEntity {
      * シフトをアーカイブする。
      */
     public void archive() {
+        requireTransitionTo(ShiftScheduleStatus.ARCHIVED);
         this.status = ShiftScheduleStatus.ARCHIVED;
     }
 

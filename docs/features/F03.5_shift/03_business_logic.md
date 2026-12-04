@@ -6,19 +6,33 @@
 
 ### シフトスケジュール作成・運用フロー
 
-手動ステータス遷移 API は、次の5遷移だけを許可する（CMP-260903-0658）。
+#### ステータス遷移表
 
-| 遷移元 | 許可される遷移先 |
-|---|---|
-| DRAFT | COLLECTING |
-| COLLECTING | ADJUSTING |
-| ADJUSTING | COLLECTING / PUBLISHED |
-| PUBLISHED | ARCHIVED |
-| ARCHIVED | なし |
+シフトスケジュールの状態遷移は次の6遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で公開取消を追加。2026-12-04 マスター判断）。
+方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは1段だけ」。
 
-同じ状態への再遷移を含む他の20組は `SHIFT_012`（HTTP 409）で拒否する。
-拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
-既存の管理者認可と公開前の目視確認は維持する。
+| 遷移元 | 許可される遷移先 | 種別 |
+|---|---|---|
+| DRAFT | COLLECTING | 前進（希望収集開始） |
+| COLLECTING | ADJUSTING | 前進（希望締切） |
+| ADJUSTING | PUBLISHED | 前進（確定公開） |
+| ADJUSTING | COLLECTING | 後戻り1段（希望の差し戻し） |
+| PUBLISHED | ARCHIVED | 前進（アーカイブ。手動・自動バッチ） |
+| PUBLISHED | ADJUSTING | 後戻り1段（公開取消） |
+| ARCHIVED | なし | 終端 |
+
+- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・2段以上の後戻り（PUBLISHED→COLLECTING / DRAFT 等）・ARCHIVED からの遷移を含む他の19組は `SHIFT_012`（HTTP 409）で拒否する。
+- 拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
+- 既存の管理者認可と公開前の目視確認は維持する。
+- 正本は BE の `ShiftScheduleStatus#canTransitionTo`。手動遷移 API（`ShiftScheduleService#transitionStatus`）は副作用の前にこの表で検査し、エンティティの遷移メソッド（`startCollecting` / `startAdjusting` / `publish` / `archive`）も同じ表で検査する（自動アーカイブバッチ等の別経路が表を迂回できない）。FE の `frontend/app/utils/shiftStatusTransition.ts` は同じ表を持ち、シフト詳細画面は許可された遷移のボタンだけを出す（一致は FE 単体テストが BE のソースと照合して検査する）。
+
+**公開取消（PUBLISHED → ADJUSTING）の副作用**
+
+- `published_at` / `published_by` は消さずに残す（最後に公開した記録。`status = PUBLISHED ⇒ published_at IS NOT NULL` の片方向の不変条件と矛盾しない）。非管理者への可視性は status で MASKED に戻る（`05_unpublished_visibility.md`）。
+- 公開時に積んだシフト予算の PLANNED 消化を取り消すため、`ShiftScheduleClosedEvent(reason = UNPUBLISHED)` を取り消した公開の `publication_generation` 付きで発行する（世代は増やさない。再公開で増える）。
+- メンバーへの取消通知は送らない。再公開時は `publishedAt` が変わるため公開通知が改めて配信される。
+- 公開時に自動作成した Todo・PENDING の交代依頼はそのまま残す（交代依頼の承認は PUBLISHED でないと拒否されるため、再公開まで止まる）。
+- 画面では確認ダイアログを経てから実行する。
 
 作成時は現行のシフト管理認可（在籍中の ADMIN または MANAGE_SHIFTS 付き DEPUTY_ADMIN）を先に行い、Facadeから公開窓口`TeamService.findTeamSummary`で未削除チームの存在を1回確認してから書込Serviceへ進む。不在・論理削除済みなら`403 COMMON_002`で作成しない。認可拒否時には親存在照会をしない。ACTIVE/PROVISIONEDやアーカイブの新条件は加えない。親確認後の同時削除保証は別課題1821の範囲とする。
 
@@ -49,7 +63,7 @@
 5. 管理者がシフトを調整（ADJUSTING）
    a. 希望一覧マトリクスを参照しながら assigned_user_ids を設定
    b. 充足サマリーで欠員を確認、必要に応じてメンバーに個別連絡
-   c. 希望の差し戻し（ADJUSTING → COLLECTING）も可能
+   c. 希望の差し戻し（ADJUSTING → COLLECTING）も可能（画面では確認ダイアログを経て実行）
    d. **【v2】自動割当（オートアサイン）**: POST /auto-assign で貪欲法スコアリング実行 → PROPOSED 状態で shift_assignments に提案 → 管理者が UI で確認 → /confirm で確定、または /auto-assign DELETE で破棄
    e. **【v2】D&D UI**: マトリクス表上でメンバーを枠間でドラッグ移動。PATCH /slots/{id}/assignments で差分反映。ハード制約（ABSOLUTE_REST）は 409 でブロック、ソフト制約（連勤等）は警告のみ
 
@@ -59,6 +73,7 @@
    c. 全メンバーにプッシュ通知 + お知らせ欄で確定通知
      （ApplicationEvent: ShiftPublishedEvent）
    d. 各メンバーのダッシュボードに確定シフトが自動反映
+   e. 公開後に誤りが見つかった場合は公開取消（PUBLISHED → ADJUSTING）で調整中に戻し、直して再公開する（副作用は上の「ステータス遷移表」節）
 
 7. アーカイブ（PUBLISHED → ARCHIVED）
    a. シフト期間終了後、手動または日次バッチで ARCHIVED に遷移

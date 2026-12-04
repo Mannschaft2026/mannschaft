@@ -9,6 +9,11 @@ import type {
 } from '~/types/shift'
 import dayjs from 'dayjs'
 import { statusToStep } from '~/utils/shiftStatus'
+import {
+  allowedShiftScheduleTransitions,
+  isBackwardShiftScheduleTransition,
+  shiftScheduleTransitionLabelKey,
+} from '~/utils/shiftStatusTransition'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
@@ -82,34 +87,52 @@ const changeRequestPath = computed(() =>
     : null,
 )
 
-const nextStatusMap: Record<ShiftScheduleStatus, ShiftScheduleStatus | null> = {
-  DRAFT: 'COLLECTING',
-  COLLECTING: 'ADJUSTING',
-  ADJUSTING: 'PUBLISHED',
-  PUBLISHED: 'ARCHIVED',
-  ARCHIVED: null,
+/**
+ * いまの状態から出してよい遷移（CMP-260910-1812）。BE の遷移表と同じ表（utils/shiftStatusTransition）から作るので、
+ * 押せば 409 で弾かれる遷移はボタンに出ない。前進が先、後戻り（差し戻し・公開取消）が後。
+ */
+const transitionOptions = computed(() => {
+  if (!schedule.value) return []
+  const from = schedule.value.status.status
+  return allowedShiftScheduleTransitions(from).map(to => ({
+    to,
+    labelKey: shiftScheduleTransitionLabelKey(from, to),
+    backward: isBackwardShiftScheduleTransition(from, to),
+  }))
+})
+
+/** 後戻りは影響が大きい（公開取消はメンバーから割当が見えなくなる）ので確認してから実行する。 */
+const backwardConfirmKeys: Partial<Record<ShiftScheduleStatus, { header: string, message: string }>> = {
+  ADJUSTING: { header: 'shift.detail.unpublishConfirmHeader', message: 'shift.detail.unpublishConfirmMessage' },
+  COLLECTING: { header: 'shift.detail.reopenCollectingConfirmHeader', message: 'shift.detail.reopenCollectingConfirmMessage' },
 }
 
-const nextStatusLabelMap: Record<ShiftScheduleStatus, string> = {
-  DRAFT: 'shift.detail.startCollecting',
-  COLLECTING: 'shift.detail.startAdjusting',
-  ADJUSTING: 'shift.detail.publish',
-  PUBLISHED: 'shift.detail.archive',
-  ARCHIVED: '',
+function requestTransition(to: ShiftScheduleStatus) {
+  if (!schedule.value || transitioning.value) return
+  const from = schedule.value.status.status
+  const keys = isBackwardShiftScheduleTransition(from, to) ? backwardConfirmKeys[to] : undefined
+  if (!keys) {
+    void handleTransition(to)
+    return
+  }
+  confirm.require({
+    header: t(keys.header),
+    message: t(keys.message),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t(shiftScheduleTransitionLabelKey(from, to)),
+    rejectLabel: t('common.cancel'),
+    accept: () => handleTransition(to),
+  })
 }
 
-const nextStatus = computed(() =>
-  schedule.value ? nextStatusMap[schedule.value.status.status] : null,
-)
-
-async function handleTransition() {
-  if (!schedule.value || !nextStatus.value || transitioning.value) return
+async function handleTransition(to: ShiftScheduleStatus) {
+  if (!schedule.value || transitioning.value) return
   transitioning.value = true
   try {
-    schedule.value = await transitionStatus(scheduleId.value, nextStatus.value)
+    schedule.value = await transitionStatus(scheduleId.value, to)
     success(t('shift.detail.transitionSuccess'))
   } catch (error) {
-    const info = nextStatus.value === 'PUBLISHED' ? parseShiftPublishError(error) : null
+    const info = to === 'PUBLISHED' ? parseShiftPublishError(error) : null
     if (!info) {
       handleApiError(error)
       return
@@ -287,13 +310,17 @@ const currentStep = computed(() =>
             @click="openEdit"
           />
           <Button
-            v-if="nextStatus"
-            icon="pi pi-arrow-right"
-            :label="t(nextStatusLabelMap[schedule.status.status])"
+            v-for="option in transitionOptions"
+            :key="option.to"
+            :data-testid="`shift-transition-${option.to}`"
+            :icon="option.backward ? 'pi pi-undo' : 'pi pi-arrow-right'"
+            :label="t(option.labelKey)"
+            :severity="option.backward ? 'secondary' : undefined"
+            :outlined="option.backward"
             size="small"
             class="whitespace-nowrap"
             :loading="transitioning"
-            @click="handleTransition"
+            @click="requestTransition(option.to)"
           />
           <ShiftReminderButton :schedule="schedule" :can-manage="canManage" />
           <Button
