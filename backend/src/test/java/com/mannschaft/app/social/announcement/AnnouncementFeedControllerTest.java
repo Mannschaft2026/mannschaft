@@ -96,6 +96,9 @@ class AnnouncementFeedControllerTest {
     private SurveyPublicationStatusService surveyPublicationStatusService;
     @MockitoBean
     private CirculationPublicationStatusService circulationPublicationStatusService;
+    // 掲示板スレッド→親アンケートの対応（ALIC-1）。同じく元ドメインの Service だけを差し替える。
+    @MockitoBean
+    private com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService bulletinThreadSurveySourceService;
 
     // JwtAuthenticationFilter の依存解決用
     @MockitoBean
