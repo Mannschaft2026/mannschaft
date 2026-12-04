@@ -1,10 +1,10 @@
 package com.mannschaft.app.common.ratelimit;
 
-import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Valkey ベースの分散レートリミッタ（docs/security/06 §4.3 正準実装）。
@@ -49,9 +50,6 @@ public class ValkeyRateLimiter {
     /** Valkey キーの接頭辞（§4.3）。 */
     static final String KEY_PREFIX = "mannschaft:rate:";
 
-    /** 代理閲覧中の制限主体キーの接頭辞（運営者 ID で数える）。 */
-    static final String OPERATOR_KEY_PREFIX = "op:";
-
     /** TTL マージン秒。ウィンドウ跨ぎ直後の参照とクロックずれを吸収する。 */
     static final long TTL_MARGIN_SECONDS = 5L;
 
@@ -79,6 +77,9 @@ public class ValkeyRateLimiter {
     /** 時刻源。テストからウィンドウ境界を制御できるよう差し替え可能にする。 */
     private Clock clock = Clock.systemUTC();
 
+    /** 制限主体キーの差し替え（各ドメインが Bean として登録する。無ければ空）。 */
+    private List<RateLimitSubjectOverride> subjectOverrides = List.of();
+
     public ValkeyRateLimiter(ObjectProvider<StringRedisTemplate> redisTemplateProvider,
                              ObjectProvider<MeterRegistry> meterRegistryProvider) {
         this.redisTemplateProvider = redisTemplateProvider;
@@ -95,12 +96,15 @@ public class ValkeyRateLimiter {
      * @return 判定結果（Valkey 障害時は fail-open で {@code allowed=true}）
      */
     public RateLimitResult tryConsume(String zone, String key, int limit, Duration window) {
-        // F10.9 サポート閲覧中は認証主体が本人（視点を借りられた側）になるため、呼び出し側が組む
-        // 「u:{userId}」等のキーのまま数えると運営者の閲覧が本人の枠を消費し、本人の通常操作が 429 になる。
-        // 代理中は主体を運営者へ差し替え、運営者自身の枠で数える（zone は保つので上限値は変わらない）。
-        key = SupportAccessContextHolder.get()
-                .map(context -> OPERATOR_KEY_PREFIX + context.operatorUserId())
-                .orElse(key);
+        // 実行主体が認証主体と一致しない文脈（F10.9 サポート閲覧の代理中など）では、各ドメインが登録した
+        // RateLimitSubjectOverride がキーを差し替える（kernel は業務ドメインを参照しない）。zone は保つので上限値は変わらない。
+        for (RateLimitSubjectOverride subjectOverride : subjectOverrides) {
+            Optional<String> overridden = subjectOverride.overrideKey();
+            if (overridden.isPresent()) {
+                key = overridden.get();
+                break;
+            }
+        }
         long windowSeconds = Math.max(1L, window.getSeconds());
         long nowEpochSeconds = clock.instant().getEpochSecond();
         long windowStart = (nowEpochSeconds / windowSeconds) * windowSeconds;
@@ -147,6 +151,11 @@ public class ValkeyRateLimiter {
                         .tag("reason", reason)
                         .register(registry)
                         .increment());
+    }
+
+    @Autowired(required = false)
+    void setSubjectOverrides(List<RateLimitSubjectOverride> subjectOverrides) {
+        this.subjectOverrides = subjectOverrides == null ? List.of() : List.copyOf(subjectOverrides);
     }
 
     /** テスト専用: 時刻源を差し替える（ウィンドウ境界の検証用）。 */

@@ -87,14 +87,9 @@ class ValkeyRateLimiterTest {
         @SuppressWarnings("unchecked")
         void supportAccessCountsByOperator() {
             stubCount(1L);
-            com.mannschaft.app.supportaccess.context.SupportAccessContextHolder.set(
-                    new com.mannschaft.app.supportaccess.context.SupportAccessContext(
-                            java.util.UUID.randomUUID(), 7L, 42L, Instant.parse("2030-01-01T00:00:00Z")));
-            try {
-                limiter.tryConsume("test-zone", "u:42", 60, Duration.ofSeconds(60));
-            } finally {
-                com.mannschaft.app.supportaccess.context.SupportAccessContextHolder.clear();
-            }
+            // 差し替えは RateLimitSubjectOverride の Bean が行う（supportaccess 側の実装は別の試験で確かめる）。
+            limiter.setSubjectOverrides(List.of(() -> java.util.Optional.of("op:7")));
+            limiter.tryConsume("test-zone", "u:42", 60, Duration.ofSeconds(60));
 
             ArgumentCaptor<List<String>> keysCaptor = ArgumentCaptor.forClass(List.class);
             org.mockito.Mockito.verify(redisTemplate).execute(
