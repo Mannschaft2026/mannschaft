@@ -77,7 +77,9 @@ public class BlogPostRevisionService {
      */
     @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
-        BlogPostEntity entity = findPostOrThrow(postId);
+        // 記事行を FOR UPDATE で読み、並行 PUT・復元と直列化する（リビジョン採番の衝突防止。CMP-261205-0530）。
+        BlogPostEntity entity = postRepository.findForPublicationUpdate(postId)
+                .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         BlogPostRevisionEntity revision = revisionRepository.findById(revisionId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.REVISION_NOT_FOUND));
@@ -109,7 +111,12 @@ public class BlogPostRevisionService {
     /**
      * リビジョンを保存する。
      *
-     * <p>採番は記事内の最大番号+1（削除と独立）。10 版を超える分は古い順に物理削除する。同一記事の並行保存は記事行ロックで直列化する。
+     * <p>採番は記事内の最大番号+1（削除と独立）。10 版を超える分は古い順に物理削除する。
+     *
+     * <p><b>前提</b>: 呼び出し元が、同じトランザクションで記事行を {@code findForPublicationUpdate}（FOR UPDATE）で
+     * 読んでいること（{@link BlogPostService#updatePost}・{@link #restoreRevision}）。これにより同一記事の保存が
+     * 直列化され、最大番号の読み取りが先行コミットの版を見る。ロック無しで呼ぶと、並行保存が同じ番号を採って
+     * 一意制約 {@code uq_bpr_post_revision} 違反になりうる。
      * {@link BlogPostService#updatePost} からも呼び出されるため public で公開する
      * （他ドメインからの直接呼び出しは想定しない、ファサード越しに利用すること）。
      *
@@ -120,9 +127,6 @@ public class BlogPostRevisionService {
     @Transactional
     public void saveRevision(BlogPostEntity entity, Long editorId) {
         Long postId = entity.getId();
-        // 同一記事の並行保存で採番が衝突しないよう、記事行をロックして直列化する。
-        postRepository.lockForRevision(postId);
-
         // 番号は「件数+1」ではなく「最大番号+1」。古い版を削除して件数が上限で止まっても、番号は単調増加で衝突しない。
         int nextNumber = revisionRepository.findMaxRevisionNumberByBlogPostId(postId).orElse(0) + 1;
         revisionRepository.saveAndFlush(BlogPostRevisionEntity.builder()
