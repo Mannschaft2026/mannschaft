@@ -437,6 +437,7 @@
     "notFound": "Not found",
     "TEAM_001": "Team not found.",
     "TEAM_006": "This team cannot be restored because it has not been deleted.",
+    "TODO_090": "This to-do was cancelled on the shift side, so its status cannot be changed and it cannot be restored.",
     "COMMON_001": "There are errors in the input",
     "COMMON_002": "You do not have permission to perform this action",
     "COMMON_003": "Updated by another user. Please refresh the page",
@@ -785,6 +786,22 @@
         "description": "Use this for documents that require stamps or a routing order. For a short message and acknowledgement, use Quick Confirm.",
         "link": "Open Quick Confirm"
       }
+    },
+    "receiver": {
+      "page_title": "Confirmation notice",
+      "scope": "From",
+      "scope_team": "Team",
+      "scope_organization": "Organization",
+      "deadline_none": "No deadline",
+      "confirm_success": "Confirmed",
+      "confirmed_message": "Confirmed on {at}",
+      "cancelled_message": "This confirmation notice was cancelled. No confirmation is needed.",
+      "expired_message": "The deadline has passed, so this notice can no longer be confirmed.",
+      "completed_message": "This confirmation notice has been closed.",
+      "related_link": "Open related page",
+      "not_found": "Confirmation notice not found",
+      "not_found_hint": "Please check that the URL is correct. This notice may also not be available to you.",
+      "load_error": "Could not load the confirmation notice"
     }
   },
   "timeline": {
@@ -1052,6 +1069,7 @@
         "IN_PROGRESS": "In Progress",
         "COMPLETED": "Completed"
       },
+      "cancelled": "Cancelled",
       "error": {
         "duplicate": "A label with the same name already exists",
         "limitExceeded": "You can create at most 20 labels",
@@ -1069,7 +1087,8 @@
       "confirmBody": "Change status from \"{from}\" to \"{to}\". Continue?",
       "confirmButton": "Apply",
       "cancelButton": "Cancel",
-      "success": "Status changed to \"{name}\""
+      "success": "Status changed to \"{name}\"",
+      "cancelledNote": "This to-do has been cancelled, so its status cannot be changed."
     },
     "enhancement": {
       "gantt": {

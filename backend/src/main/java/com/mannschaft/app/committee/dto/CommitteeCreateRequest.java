@@ -50,6 +50,18 @@ public class CommitteeCreateRequest {
     /** デフォルト配信範囲（任意、デフォルト: COMMITTEE_ONLY） */
     private DistributionScope defaultDistributionScope;
 
+    /** 非委員の組織メンバーに状態を見せるか（任意、デフォルト: false） */
+    private Boolean discloseStatus;
+
+    /** 非委員の組織メンバーに活動期間を見せるか（任意、デフォルト: false） */
+    private Boolean disclosePeriod;
+
+    /** 非委員の組織メンバーに目的タグを見せるか（任意、デフォルト: false。NAME_AND_PURPOSE では常に見せる） */
+    private Boolean disclosePurposeTag;
+
+    /** 非委員の組織メンバーに説明文を見せるか（任意、デフォルト: false。NAME_AND_PURPOSE では常に見せる） */
+    private Boolean discloseDescription;
+
     /** 初期委員長のユーザーID */
     @NotNull
     private Long initialChairUserId;

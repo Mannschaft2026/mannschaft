@@ -13,6 +13,7 @@ import com.mannschaft.app.notification.confirmable.entity.ConfirmedVia;
 import com.mannschaft.app.notification.confirmable.error.ConfirmableNotificationErrorCode;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
+import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationClosedEvent;
 import com.mannschaft.app.notification.confirmable.event.ConfirmableReminderResendEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -332,6 +333,12 @@ class ConfirmableNotificationConfirmServiceTest {
             // then
             assertThat(notification.getStatus()).isEqualTo(ConfirmableNotificationStatus.CANCELLED);
             verify(notificationRepository).save(notification);
+            // CMP-261002-1602 マスター裁定: 全受信者のベルの通知の行を既読にするイベントを同じ TX で発行する。
+            ArgumentCaptor<ConfirmableNotificationClosedEvent> captor =
+                    ArgumentCaptor.forClass(ConfirmableNotificationClosedEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            assertThat(captor.getValue().getConfirmableNotificationId()).isEqualTo(NOTIFICATION_ID);
+            assertThat(captor.getValue().getStatus()).isEqualTo(ConfirmableNotificationStatus.CANCELLED);
         }
 
         @Test

@@ -20259,7 +20259,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 委員会一覧取得 */
+        /**
+         * 委員会一覧取得
+         * @description 現役委員・組織 ADMIN/DEPUTY_ADMIN の行は全項目（viewLevel=FULL）、それ以外の組織メンバーの行は名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）。
+         */
         get: operations["listCommittees"];
         put?: never;
         /** 委員会設立 */
@@ -31884,7 +31887,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 委員会詳細取得 */
+        /**
+         * 委員会詳細取得
+         * @description 現役委員・組織 ADMIN/DEPUTY_ADMIN には全項目（viewLevel=FULL）、それ以外の組織メンバーには名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）を返す。
+         */
         get: operations["getCommittee"];
         put?: never;
         post?: never;
@@ -45424,6 +45430,23 @@ export interface paths {
         };
         /** 自分の契約一覧 */
         get: operations["listMyContracts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/confirmable-notifications/{notificationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自分宛ての確認通知を1件取得 */
+        get: operations["getMyConfirmableNotification"];
         put?: never;
         post?: never;
         delete?: never;
@@ -69259,6 +69282,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             endDateAfterStartDate?: boolean;
@@ -69288,6 +69315,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             /** Format: int64 */
@@ -69305,6 +69336,8 @@ export interface components {
             status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
             /** Format: date-time */
             updatedAt?: string;
+            /** @enum {string} */
+            viewLevel: "FULL";
             /** @enum {string} */
             visibilityToOrg?: "HIDDEN" | "NAME_ONLY" | "NAME_AND_PURPOSE";
         };
@@ -75270,6 +75303,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             name?: string;
@@ -84173,9 +84210,30 @@ export interface components {
             /** @enum {string} */
             teamSide?: "HOME" | "AWAY";
         };
-        ApiResponsePageCommitteeSummaryResponse: {
-            data?: components["schemas"]["PageCommitteeSummaryResponse"];
+        ApiResponsePageCommitteeListItem: {
+            data?: components["schemas"]["PageCommitteeListItem"];
         };
+        CommitteeLimitedResponse: {
+            description?: string;
+            /** Format: date */
+            endDate?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            /** @enum {string} */
+            purposeTag?: "TOURNAMENT" | "GOVERNANCE" | "ELECTION" | "PROJECT" | "OTHER";
+            /** Format: date */
+            startDate?: string;
+            /** @enum {string} */
+            status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
+            /** @enum {string} */
+            viewLevel: "LIMITED";
+        };
+        CommitteeListItem: {
+            viewLevel?: string;
+        } & (components["schemas"]["CommitteeSummaryResponse"] | components["schemas"]["CommitteeLimitedResponse"]);
         CommitteeSummaryResponse: {
             /** Format: date-time */
             createdAt?: string;
@@ -84195,10 +84253,12 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
             /** @enum {string} */
+            viewLevel: "FULL";
+            /** @enum {string} */
             visibilityToOrg?: "HIDDEN" | "NAME_ONLY" | "NAME_AND_PURPOSE";
         };
-        PageCommitteeSummaryResponse: {
-            content?: components["schemas"]["CommitteeSummaryResponse"][];
+        PageCommitteeListItem: {
+            content?: components["schemas"]["CommitteeListItem"][];
             empty?: boolean;
             first?: boolean;
             last?: boolean;
@@ -85414,6 +85474,32 @@ export interface components {
             data?: components["schemas"]["JobContractResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseMyConfirmableNotificationResponse: {
+            data?: components["schemas"]["MyConfirmableNotificationResponse"];
+        };
+        MyConfirmableNotificationResponse: {
+            actionUrl?: string;
+            body?: string;
+            /** Format: date-time */
+            confirmedAt?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            deadlineAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isConfirmed?: boolean;
+            /** @enum {string} */
+            priority?: "NORMAL" | "HIGH" | "URGENT";
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            /** @enum {string} */
+            scopeType?: "PLATFORM" | "TEAM" | "ORGANIZATION" | "COMMITTEE";
+            /** @enum {string} */
+            status?: "ACTIVE" | "COMPLETED" | "EXPIRED" | "CANCELLED";
+            title?: string;
+        };
         ApiResponseListCareLinkResponse: {
             data?: components["schemas"]["CareLinkResponse"][];
         };
@@ -86476,6 +86562,7 @@ export interface components {
         ActionRequiredSummaryResponse: {
             attendance?: components["schemas"]["AttendanceSection"];
             circulation?: components["schemas"]["CirculationSection"];
+            confirmable?: components["schemas"]["ConfirmableSection"];
             survey?: components["schemas"]["SurveySection"];
             /** Format: int64 */
             total_action_count?: number;
@@ -86506,6 +86593,21 @@ export interface components {
         };
         CirculationSection: {
             items?: components["schemas"]["CirculationItem"][];
+            /** Format: int64 */
+            unconfirmed_count?: number;
+        };
+        ConfirmableItem: {
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            deadline_at?: string;
+            /** Format: int64 */
+            id?: number;
+            priority?: string;
+            title?: string;
+        };
+        ConfirmableSection: {
+            items?: components["schemas"]["ConfirmableItem"][];
             /** Format: int64 */
             unconfirmed_count?: number;
         };
@@ -86898,6 +87000,12 @@ export interface components {
             /** Format: int32 */
             usedCount?: number;
         };
+        ApiResponseCommitteeDetailView: {
+            data?: components["schemas"]["CommitteeDetailView"];
+        };
+        CommitteeDetailView: {
+            viewLevel?: string;
+        } & (components["schemas"]["CommitteeResponse"] | components["schemas"]["CommitteeLimitedResponse"]);
         ApiResponseListCommitteeMemberResponse: {
             data?: components["schemas"]["CommitteeMemberResponse"][];
         };
@@ -133455,7 +133563,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponsePageCommitteeSummaryResponse"];
+                    "*/*": components["schemas"]["ApiResponsePageCommitteeListItem"];
                 };
             };
         };
@@ -155352,7 +155460,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseCommitteeResponse"];
+                    "*/*": components["schemas"]["ApiResponseCommitteeDetailView"];
                 };
             };
         };
@@ -175040,6 +175148,37 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseJobContractResponse"];
+                };
+            };
+        };
+    };
+    getMyConfirmableNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyConfirmableNotificationResponse"];
+                };
+            };
+            /** @description 受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyConfirmableNotificationResponse"];
                 };
             };
         };

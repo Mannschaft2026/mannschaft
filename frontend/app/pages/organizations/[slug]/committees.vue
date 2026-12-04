@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CommitteeSummary } from '~/types/committee'
+import type { CommitteeListItem } from '~/types/committee'
 import type { MemberResponse } from '~/types/member'
 import type { components } from '~/types/generated'
 
@@ -33,7 +33,7 @@ const orgApi = useOrganizationApi()
 const authStore = useAuthStore()
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
 
-const committees = ref<CommitteeSummary[]>([])
+const committees = ref<CommitteeListItem[]>([])
 const loading = ref(true)
 const showCreateDialog = ref(false)
 const creating = ref(false)
@@ -53,6 +53,11 @@ const createForm = ref({
   purposeTag: null as PurposeTag | null,
   initialChairUserId: null as number | null,
   visibilityToOrg: 'NAME_ONLY' as 'HIDDEN' | 'NAME_ONLY' | 'NAME_AND_PURPOSE',
+  // 委員でない組織メンバーに見せる項目（既定は名前だけ＝すべて未選択）
+  discloseStatus: false,
+  disclosePeriod: false,
+  disclosePurposeTag: false,
+  discloseDescription: false,
 })
 /** 400 で返った欄別エラー（キーは BE のフィールド名）。 */
 const fieldErrors = ref<Record<string, string>>({})
@@ -114,6 +119,10 @@ function resetCreateForm() {
     purposeTag: null,
     initialChairUserId: null,
     visibilityToOrg: 'NAME_ONLY',
+    discloseStatus: false,
+    disclosePeriod: false,
+    disclosePurposeTag: false,
+    discloseDescription: false,
   }
 }
 
@@ -149,6 +158,10 @@ async function onCreateCommittee() {
       purposeTag: createForm.value.purposeTag,
       initialChairUserId: createForm.value.initialChairUserId,
       visibilityToOrg: createForm.value.visibilityToOrg,
+      discloseStatus: createForm.value.discloseStatus,
+      disclosePeriod: createForm.value.disclosePeriod,
+      disclosePurposeTag: createForm.value.disclosePurposeTag,
+      discloseDescription: createForm.value.discloseDescription,
     })
     notification.success(t('committee.label'), t('committee.list.create'))
     showCreateDialog.value = false
@@ -168,7 +181,7 @@ async function onCreateCommittee() {
   }
 }
 
-function statusSeverity(status: CommitteeSummary['status']): string {
+function statusSeverity(status: NonNullable<CommitteeListItem['status']>): string {
   switch (status) {
     case 'ACTIVE': return 'success'
     case 'CLOSED': return 'warning'
@@ -222,6 +235,7 @@ onMounted(async () => {
             <div class="flex items-center gap-2">
               <span class="font-medium text-gray-900 truncate">{{ committee.name }}</span>
               <Tag
+                v-if="committee.status"
                 :value="$t(`committee.status.${committee.status}`)"
                 :severity="statusSeverity(committee.status)"
                 class="text-xs"
@@ -232,7 +246,8 @@ onMounted(async () => {
             </p>
           </div>
           <div class="ml-4 flex items-center gap-3 text-sm text-gray-500 shrink-0">
-            <span>
+            <!-- 人数は現役委員にだけ返る（縮小表示・委員でない管理者の行には無い） -->
+            <span v-if="committee.viewLevel !== 'LIMITED' && committee.memberCount != null">
               <i class="pi pi-users mr-1" />{{ committee.memberCount }}
             </span>
             <i class="pi pi-chevron-right text-gray-400" />
@@ -350,6 +365,15 @@ onMounted(async () => {
             class="w-full"
           />
         </div>
+        <CommitteeDiscloseFields
+          v-model:disclose-status="createForm.discloseStatus"
+          v-model:disclose-period="createForm.disclosePeriod"
+          v-model:disclose-purpose-tag="createForm.disclosePurposeTag"
+          v-model:disclose-description="createForm.discloseDescription"
+          :visibility="createForm.visibilityToOrg"
+          :disabled="creating"
+          testid-prefix="committee-create-disclose"
+        />
       </div>
       <template #footer>
         <Button

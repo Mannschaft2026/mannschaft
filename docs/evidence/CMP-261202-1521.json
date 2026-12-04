@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1521",
+  "scope": "app",
+  "implementation": {
+    "pr": 5192,
+    "sha": "db1766c165f971f3de6a3449043b6f1c014d87f8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開すると、公開時に割り当てた全 (枠, 人) 分の個人 ToDo ができる。2 枠×2 人・1 人×2 枠・既存の予定連携 ToDo と ID が衝突する場合のいずれでも失敗しない（実 MySQL）。是正前は shift_schedules.id を todos.linked_schedule_id（UNIQUE）へ入れていたため 2 件目で一意制約違反となり全件失敗していた。検分の是正で加わった性質として、終わった枠（終了が現在より前。終了判定は Java 側で行い、TIME 列が 9 時間ずれる問題を避ける。日跨ぎ枠は翌日の終了時刻で判定）には作らず、公開時点で割当から外れている人にも作らずスキップとして数える。 受け持つテスト: ShiftPublishTodoCreationContractIT.java, ShiftToTaskServiceTest.java",
+      "tests": [
+        {
+          "name": "ShiftPublishTodoCreationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java"
+        },
+        {
+          "name": "ShiftToTaskServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftToTaskServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "作成する ToDo は linked_schedule_id=NULL、linked_shift_slot_id=枠、scope PERSONAL・本人、状態 OPEN、勤務日が期限、作成者は公開操作者になる。 受け持つテスト: ShiftPublishTodoCreationContractIT.java",
+      "tests": [
+        {
+          "name": "ShiftPublishTodoCreationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "再実行（公開イベントの再配送・作成 Service の直接再実行）で ToDo は増えず例外も出ない（事前の存在確認。取消済みの組は作り直さない）。1 組の INSERT が失敗しても他の組は作られ、失敗件数が返り、失敗した組は後の整合バッチで作れる。 受け持つテスト: ShiftPublishTodoCreationContractIT.java, ShiftToTaskServiceTest.java",
+      "tests": [
+        {
+          "name": "ShiftPublishTodoCreationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java"
+        },
+        {
+          "name": "ShiftToTaskServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftToTaskServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ARCHIVED で、全員分（削除済み枠の分を含む）の OPEN / IN_PROGRESS の ToDo が CANCELLED になる。完了済み・他のシフト表の ToDo は触らない（実 MySQL）。 受け持つテスト: ShiftPublishTodoCreationContractIT.java",
+      "tests": [
+        {
+          "name": "ShiftPublishTodoCreationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "公開の非同期作成と ARCHIVED が競合しても（ARCHIVED の後に作成が走っても）OPEN / IN_PROGRESS の ToDo が残らない。 受け持つテスト: ShiftPublishTodoCreationContractIT.java",
+      "tests": [
+        {
+          "name": "ShiftPublishTodoCreationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "整合バッチ（shift-budget-consumption-reconcile）が、公開済み・非 ARCHIVED・生存枠の作り漏れの (枠, 人) だけを後から冪等に作る。既存（取消済みを含む）・ARCHIVED・DRAFT・削除済み枠は作らない。検分の是正で加わった性質として、機能フラグ FEATURE_SHIFT_ENABLED が無効なら作らず（有効に戻れば作る）、終わった枠にも作らない（終了判定は Java 側で行い、TIME 列の 9 時間ずれの影響を受けない）。 受け持つテスト: ShiftPublishTodoCreationContractIT.java",
+      "tests": [
+        {
+          "name": "ShiftPublishTodoCreationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublishTodoCreationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "2115 の割当解除の取消 IT（AC-38 相当: 解除で PLANNED の予算消化と個人 ToDo が取り消される）が緑のまま。補助メソッドの linked_schedule_id の誤りを直した後も維持される。 受け持つテスト: ShiftAssignmentRemovalBudgetTodoContractIT.java",
+      "tests": [
+        {
+          "name": "ShiftAssignmentRemovalBudgetTodoContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentRemovalBudgetTodoContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "シフトドメインは ToDo の Repository・Entity を新たに参照しない（ArchTest 全緑。D-3T の凍結行が増えない）。ShiftToTaskService に @Transactional を付けず、TX は ToDo ドメインの作成 Service（ShiftSlotTodoCreateService）に閉じる。 受け持つテスト: ShiftTodoCreationBoundaryArchTest.java",
+      "tests": [
+        {
+          "name": "ShiftTodoCreationBoundaryArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/architecture/ShiftTodoCreationBoundaryArchTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "既存データ補正（Flyway V278.20261203005220）。シフト枠連動の ToDo のうち linked_schedule_id がその枠のシフト表 ID と一致する行だけを NULL に戻す。状態・論理削除は問わず、status・担当者行は触らない。除外条件として、番号が偶然一致していても予定側（schedules.linked_todo_id）がその ToDo を指す行（正当な予定連携）と、シフト枠連動でない予定連携の ToDo は変えない。 受け持つテスト: FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest.java",
+      "tests": [
+        {
+          "name": "FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/migration/FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "【実機E2E】実機（実BE・実FE・実Chromium・実MySQL、モックなし）で、2 人以上が割り当てられたシフトを画面から公開すると全員分の個人 ToDo ができ、終わった枠・公開前に外した人には作られず、ARCHIVED で取り消される。権限あり（ADMIN）・権限なし（MEMBER・MANAGE_SHIFTS なしの副管理者）・他チーム ADMIN を URL 直打ちと API で確認し、V278 が実 DB に適用されることも確認した（検証した head は 4e8504eec1。その後の差分は javadoc の文言修正だけ）。受け持つテスト: CMP-261202-1521-real.md",
+      "tests": [
+        {
+          "name": "実機E2E の合否記録",
+          "evidence": "docs/evidence/CMP-261202-1521-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47042020741
+    },
+    {
+      "runId": 47042020688
+    },
+    {
+      "runId": 47042020742
+    },
+    {
+      "runId": 47042020882
+    },
+    {
+      "runId": 47042020907
+    },
+    {
+      "runId": 47042020703
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5192"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1521-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1521-exploratory.md"
+    }
+  },
+  "regressions": []
+}
