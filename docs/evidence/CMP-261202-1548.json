@@ -3,13 +3,13 @@
   "cmpId": "CMP-261202-1548",
   "scope": "app",
   "implementation": {
-    "pr": 5198,
-    "sha": "74670326f867de00f41d3f11a6ea3cea18bf22f8"
+    "pr": 5267,
+    "sha": "4d514c94e7cb35b10adc45681b9856177ac17fbe"
   },
   "acceptanceCriteria": [
     {
       "id": "AC-1",
-      "description": "公開時に各シフト ToDo に本人の担当者行（todo_assignees。assigned_by=公開操作者。整合バッチ経路ではシフト表の公開者）が、ToDo と同じ TX で作られる。1 組の担当者行の INSERT が失敗するとその組の ToDo も作られず（failed=1）、他の組は作られる（実 MySQL）。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java, ShiftPublishTodoCreationContractIT.java",
+      "description": "【前段 #5198（74670326f8、2026-12-04 マージ）で実装】公開時に各シフト ToDo に本人の担当者行（todo_assignees。assigned_by=公開操作者。整合バッチ経路ではシフト表の公開者）が、ToDo と同じ TX で作られる。1 組の担当者行の INSERT が失敗するとその組の ToDo も作られず（failed=1）、他の組は作られる（実 MySQL）。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java, ShiftPublishTodoCreationContractIT.java",
       "tests": [
         {
           "name": "ShiftTodoAssigneeCompletionContractIT",
@@ -23,7 +23,7 @@
     },
     {
       "id": "AC-2",
-      "description": "本人の /todos/my には本人のシフト ToDo だけが出て、本人は詳細取得・状態変更ができる。同じチームの別担当者・公開者・他チーム管理者は詳細・状態変更・更新・削除が 404 TODO_010。アリシゼーションの是正で加わった性質として、CANCELLED はマイ TODO 一覧に出ない（未完了・完了済みは出る）。取り消し済みのシフト ToDo は URL 直打ちで詳細が取れて状態は CANCELLED のまま、完了トグル・ステータス変更（直指定・ラベル指定）・削除後の復元は 409 TODO_090 で拒否し、削除はできる。未完了のシフト ToDo・シフトに紐づかない ToDo は従来どおり状態変更できる。FE の ToDo 詳細は取り消し済みを「取り消し済み」と表示して（「-」にしない）ステータス選択欄を出さず、バッジも「取り消し済み」になり、TODO_090 は利用中の言語の文言を使う。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java, ShiftTodoCancelledMyTodoContractIT.java, TodoDetailCancelled.spec.ts",
+      "description": "本人の /todos/my には本人のシフト ToDo だけが出て、本人は詳細取得・状態変更ができる。同じチームの別担当者・公開者・他チーム管理者は詳細・状態変更・更新・削除が 404 TODO_010。アリシゼーションの是正で加わった性質として、CANCELLED はマイ TODO 一覧に出ない（未完了・完了済みは出る）。取り消し済みのシフト ToDo は URL 直打ちで詳細が取れて状態は CANCELLED のまま、完了トグル・ステータス変更（直指定・ラベル指定）・削除後の復元は 409 TODO_090 で拒否し、削除はできる。未完了のシフト ToDo・シフトに紐づかない ToDo は従来どおり状態変更できる。FE の ToDo 詳細は取り消し済みを「取り消し済み」と表示して（「-」にしない）ステータス選択欄を出さず、バッジも「取り消し済み」になり、TODO_090 は利用中の言語の文言を使う。 後続 #5267（本証拠の implementation）で、取り消し済みのシフト ToDo は内容の更新（PUT /todos/{id}・PATCH /todos/{id}）も 409 TODO_090 で拒否して内容を変えず（未完了のシフト ToDo・シフトに紐づかない ToDo は従来どおり更新できる）、FE の ToDo 詳細は取り消し済みのとき鉛筆ボタンと優先度・開始日・期限・進捗率のインライン編集を出さない。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java, ShiftTodoCancelledMyTodoContractIT.java, TodoDetailCancelled.spec.ts",
       "tests": [
         {
           "name": "ShiftTodoAssigneeCompletionContractIT",
@@ -41,7 +41,7 @@
     },
     {
       "id": "AC-3",
-      "description": "勤務の終了時刻を過ぎたシフト ToDo の OPEN / IN_PROGRESS は常駐バッチ（約15分周期・ShedLock・単発実行可）で自動的に COMPLETED になる（終了判定は JST の壁時計で、9 時間ずれない。日跨ぎ枠は翌日の終了時刻まで完了しない）。CANCELLED・論理削除済み・本人が既に完了した ToDo は変えず、自動完了で通知は出ない。検分の是正で加わった性質として、期限超過通知（TODO_OVERDUE）の対象からシフト ToDo を外し、完了は条件付き UPDATE にして、候補を読んだ後に本人が取り消した ToDo を完了に上書きしない。完了候補の抽出に索引 idx_todos_status_shift_slot(status, linked_shift_slot_id) を足した。番人の是正で、バッチ内の引数なし now() を Clock 由来に置き換えた。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java, DateTimeAndZoneGuardTest.java",
+      "description": "【前段 #5198 で実装】勤務の終了時刻を過ぎたシフト ToDo の OPEN / IN_PROGRESS は常駐バッチ（約15分周期・ShedLock・単発実行可）で自動的に COMPLETED になる（終了判定は JST の壁時計で、9 時間ずれない。日跨ぎ枠は翌日の終了時刻まで完了しない）。CANCELLED・論理削除済み・本人が既に完了した ToDo は変えず、自動完了で通知は出ない。検分の是正で加わった性質として、期限超過通知（TODO_OVERDUE）の対象からシフト ToDo を外し、完了は条件付き UPDATE にして、候補を読んだ後に本人が取り消した ToDo を完了に上書きしない。完了候補の抽出に索引 idx_todos_status_shift_slot(status, linked_shift_slot_id) を足した。番人の是正で、バッチ内の引数なし now() を Clock 由来に置き換えた。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java, DateTimeAndZoneGuardTest.java",
       "tests": [
         {
           "name": "ShiftTodoAssigneeCompletionContractIT",
@@ -55,7 +55,7 @@
     },
     {
       "id": "AC-4",
-      "description": "既存データの補正は Flyway V279.20261203043714 の一回きりで行う（常駐バッチではない）。終了日が今日より前のシフト ToDo（OPEN / IN_PROGRESS）を先に完了にしてから、担当者行（assigned_by は公開者）を補う。補正直後に通知が一斉に出ない。取消済み・論理削除済み・終了日が今日以降の ToDo は完了にしない。再実行しても冪等。 受け持つテスト: FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest.java",
+      "description": "【前段 #5198 で実装】既存データの補正は Flyway V279.20261203043714 の一回きりで行う（常駐バッチではない）。終了日が今日より前のシフト ToDo（OPEN / IN_PROGRESS）を先に完了にしてから、担当者行（assigned_by は公開者）を補う。補正直後に通知が一斉に出ない。取消済み・論理削除済み・終了日が今日以降の ToDo は完了にしない。再実行しても冪等。 受け持つテスト: FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest.java",
       "tests": [
         {
           "name": "FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest",
@@ -65,7 +65,7 @@
     },
     {
       "id": "AC-5",
-      "description": "マイカレンダー（GET /api/v1/todos/my/calendar）には OPEN / IN_PROGRESS のシフト ToDo だけが出て（CANCELLED は出ない）、linkedScheduleId は NULL。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java",
+      "description": "【前段 #5198 で実装】マイカレンダー（GET /api/v1/todos/my/calendar）には OPEN / IN_PROGRESS のシフト ToDo だけが出て（CANCELLED は出ない）、linkedScheduleId は NULL。 受け持つテスト: ShiftTodoAssigneeCompletionContractIT.java",
       "tests": [
         {
           "name": "ShiftTodoAssigneeCompletionContractIT",
@@ -75,7 +75,7 @@
     },
     {
       "id": "AC-6",
-      "description": "【実機E2E】実機（実BE・実FE・実Chromium・実MySQL、モックなし）で、公開で作られた ToDo が本人のマイ TODO・マイカレンダーに出て、画面から状態変更でき、他人（別担当者・公開者・他チーム管理者）は URL 直打ちと API で 404、権限なしは /system-admin/batches に入れない。V279 が実 DB に適用され既存データが補正され、勤務終了後の自動完了と期限超過通知の対象外（対照の普通の個人 ToDo にだけ通知が出る）を確認した（検証した head は d5e39404f0。その後の差分の CANCELLED の扱い・引数なし now() の Clock 化・main の統合は実機の範囲外で、契約 IT と FE の単体テストで担保）。 受け持つテスト: CMP-261202-1548-real.md",
+      "description": "【実機E2E】実機（実BE・実FE・実Chromium・実MySQL、モックなし）で、公開で作られた ToDo が本人のマイ TODO・マイカレンダーに出て、画面から状態変更でき、他人（別担当者・公開者・他チーム管理者）は URL 直打ちと API で 404、権限なしは /system-admin/batches に入れない。V279 が実 DB に適用され既存データが補正され、勤務終了後の自動完了と期限超過通知の対象外（対照の普通の個人 ToDo にだけ通知が出る）を確認した（検証した head は d5e39404f0。その後の差分の CANCELLED の扱い・引数なし now() の Clock 化・main の統合は実機の範囲外で、契約 IT と FE の単体テストで担保。後続 #5267 の内容更新の拒否も同様に ShiftTodoCancelledMyTodoContractIT と TodoDetailCancelled.spec.ts で担保）。 受け持つテスト: CMP-261202-1548-real.md",
       "tests": [
         {
           "name": "実機E2E の合否記録",
@@ -86,34 +86,37 @@
   ],
   "ci": [
     {
-      "runId": 47109946152
+      "runId": 47276156023
     },
     {
-      "runId": 47109946042
+      "runId": 47276155970
     },
     {
-      "runId": 47109946317
+      "runId": 47276156093
     },
     {
-      "runId": 47109946096
+      "runId": 47276155982
     },
     {
-      "runId": 47109946028
+      "runId": 47276156115
     },
     {
-      "runId": 47109946065
+      "runId": 47276156229
     },
     {
-      "runId": 47109946007
+      "runId": 47276156188
     },
     {
-      "runId": 47109946005
+      "runId": 47276156022
+    },
+    {
+      "runId": 47276155981
     }
   ],
   "stages": {
     "review": {
       "status": "passed",
-      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5198"
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5267"
     },
     "real": {
       "status": "passed",
