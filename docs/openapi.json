@@ -114163,8 +114163,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "更新成功"
+          "200": {
+            "description": "更新成功（加算後の version を返す）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUpdatePublicVisibleResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -162899,7 +162906,10 @@
           "visibility": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "ApiResponseBlogPostResponse": {
         "type": "object",
@@ -227279,6 +227289,26 @@
           "publicVisible"
         ]
       },
+      "ApiResponseUpdatePublicVisibleResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UpdatePublicVisibleResponse"
+          }
+        }
+      },
+      "UpdatePublicVisibleResponse": {
+        "type": "object",
+        "properties": {
+          "publicVisible": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AutoSaveRequest": {
         "type": "object",
         "properties": {
@@ -227301,7 +227331,10 @@
             "type": "integer",
             "format": "int32"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "BulkActionRequest": {
         "type": "object",
