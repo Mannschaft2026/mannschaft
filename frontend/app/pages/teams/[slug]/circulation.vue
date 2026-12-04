@@ -148,6 +148,7 @@ onBeforeUnmount(clearWatchdog)
       :document-id="selectedDocumentId"
       :team-id="selectedTeamId"
       :team-slug="teamSlug"
+      :can-manage="isAdminOrDeputy"
       @stamped="onStamped"
     />
     <CirculationCreateModal

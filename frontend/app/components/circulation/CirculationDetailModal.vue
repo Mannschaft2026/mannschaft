@@ -33,6 +33,7 @@ const props = defineProps<{
   teamSlug: string
   /** v-model:visible。 */
   visible: boolean
+  canManage?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -52,6 +53,8 @@ const {
   createComment,
   getAttachments,
   stampDocument,
+  skipStamp,
+  adminSkipRecipient,
 } = useCirculationApi()
 const { getSeals } = useSealApi()
 const { getMembers } = useTeamMembers()
@@ -80,6 +83,35 @@ const selectedSealId = ref<number | null>(null)
 const stampComment = ref('')
 const stampPanelOpen = ref(false)
 const stamping = ref(false)
+const skipTarget = ref<number | null>(null)
+const skipReason = ref('')
+const skipping = ref(false)
+const validSkipReason = computed(() => skipReason.value.trim().length > 0 && skipReason.value.trim().length <= 255)
+
+function openSkip(userId: number) {
+  skipTarget.value = userId
+  skipReason.value = ''
+}
+
+async function submitSkip() {
+  const target = skipTarget.value
+  if (skipping.value || props.documentId === null || target === null || document.value?.status !== 'ACTIVE') return
+  const recipient = recipients.value.find(r => r.userId === target && r.status === 'PENDING')
+  if (!recipient || (target !== currentUserId.value && (!props.canManage || !validSkipReason.value))) return
+  skipping.value = true
+  try {
+    if (target === currentUserId.value) await skipStamp(props.documentId)
+    else await adminSkipRecipient(props.documentId, target, skipReason.value.trim())
+    showSuccess(t('circulation.detail.skip.success'))
+    skipTarget.value = null
+    await reloadAfterStamp()
+    emit('stamped')
+  } catch {
+    showError(t('circulation.detail.skip.failed'))
+  } finally {
+    skipping.value = false
+  }
+}
 
 // === コメント投稿状態 ===
 const commentBody = ref('')
@@ -181,6 +213,8 @@ async function loadAll() {
   attachments.value = []
   stampPanelOpen.value = false
   stampComment.value = ''
+  skipTarget.value = null
+  skipReason.value = ''
   selectedSealId.value = null
   const docId = props.documentId
   try {
@@ -409,6 +443,14 @@ watch(
         class="rounded-lg border border-primary-200 bg-primary-50 p-3"
       >
         <Button
+          v-if="document.status === 'ACTIVE'"
+          data-testid="skip-self"
+          :label="t('circulation.detail.skip.button')"
+          :disabled="skipping"
+          text
+          @click="openSkip(myPendingRecipient.userId)"
+        />
+        <Button
           v-if="!stampPanelOpen"
           :label="t('circulation.detail.stamp.open')"
           icon="pi pi-pencil"
@@ -483,12 +525,29 @@ watch(
               >
                 {{ recipientStatusLabel(r.status) }}
               </span>
+              <Button
+                v-if="canManage && document.status === 'ACTIVE' && r.status === 'PENDING' && r.userId !== currentUserId"
+                :data-testid="`skip-recipient-${r.userId}`"
+                :label="t('circulation.detail.skip.button')"
+                :disabled="skipping"
+                text
+                @click="openSkip(r.userId)"
+              />
               <span v-if="r.stampedAt" class="text-xs text-surface-400">
                 {{ relativeTime(r.stampedAt) }}
               </span>
             </span>
           </li>
         </ul>
+      </div>
+
+      <div v-if="skipTarget !== null" class="rounded-lg border border-surface-300 p-3">
+        <p>{{ skipTarget === currentUserId ? t('circulation.detail.skip.confirm_self') : t('circulation.detail.skip.confirm_admin', { name: displayNameFor(skipTarget) }) }}</p>
+        <Textarea v-if="skipTarget !== currentUserId" v-model="skipReason" data-testid="skip-reason" :placeholder="t('circulation.detail.skip.reason')" rows="2" class="w-full" />
+        <div class="flex justify-end gap-2">
+          <Button :label="t('circulation.detail.cancel')" :disabled="skipping" text @click="skipTarget = null" />
+          <Button data-testid="skip-confirm" :label="t('circulation.detail.skip.confirm')" :loading="skipping" :disabled="skipping || (skipTarget !== currentUserId && !validSkipReason)" @click="submitSkip" />
+        </div>
       </div>
 
       <!-- 添付 -->
