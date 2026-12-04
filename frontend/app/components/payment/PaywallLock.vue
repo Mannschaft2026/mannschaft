@@ -130,7 +130,8 @@ function formatAmount(amount: number): string {
               :key="`btn-${item.paymentItemId}`"
               :label="t('payment.paywall.unlock')"
               icon="pi pi-credit-card"
-              class="p-button-warning"
+              class="p-button-warning min-h-11"
+              data-testid="paywall-unlock"
               @click="goToSubscribe(item.paymentItemId)"
             />
           </div>
@@ -140,13 +141,19 @@ function formatAmount(amount: number): string {
             <p class="text-sm text-surface-700 dark:text-surface-300">
               {{ t('payment.paywall.notPayable') }}
             </p>
-            <NuxtLink
+            <!-- タップ領域を確保するため共通の Button をリンクとして使う（高さ 44px 以上・min-h-11） -->
+            <Button
               v-if="scopeLink"
+              as="router-link"
               :to="scopeLink"
-              class="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
-            >
-              {{ scopeLinkLabel }}
-            </NuxtLink>
+              :label="scopeLinkLabel"
+              icon="pi pi-arrow-right"
+              icon-pos="right"
+              severity="secondary"
+              outlined
+              class="min-h-11"
+              data-testid="paywall-scope-link"
+            />
           </div>
         </template>
       </div>

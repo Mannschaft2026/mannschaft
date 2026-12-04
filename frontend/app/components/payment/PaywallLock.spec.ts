@@ -9,14 +9,11 @@ import type { GateCheckResponse, RequiredPaymentItem } from '~/types/payment'
  */
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 
+// PrimeVue Button のスタブ。as="router-link" + to のときはリンク（a）として描画する。
 const ButtonStub = {
-  props: ['label'],
+  props: ['label', 'to', 'as'],
   emits: ['click'],
-  template: '<button type="button" data-testid="paywall-unlock" @click="$emit(\'click\')">{{ label }}</button>',
-}
-const NuxtLinkStub = {
-  props: ['to'],
-  template: '<a data-testid="paywall-scope-link" :href="to"><slot /></a>',
+  template: '<a v-if="to" :href="to">{{ label }}</a><button v-else type="button" @click="$emit(\'click\')">{{ label }}</button>',
 }
 
 function item(overrides: Partial<RequiredPaymentItem> = {}): RequiredPaymentItem {
@@ -38,7 +35,7 @@ interface PaywallLockProps {
 async function mount(props: PaywallLockProps) {
   return mountSuspended(PaywallLock, {
     props,
-    global: { stubs: { Button: ButtonStub, NuxtLink: NuxtLinkStub } },
+    global: { stubs: { Button: ButtonStub } },
   })
 }
 
@@ -60,6 +57,8 @@ describe('PaywallLock（CMP-261203-1523 購入可否の出し分け）', () => {
     const link = wrapper.get('[data-testid="paywall-scope-link"]')
     expect(link.attributes('href')).toBe('/teams/alpha')
     expect(link.text()).toBe('payment.paywall.goToTeam')
+    // タップ領域（高さ 44px 以上）を確保する共通ボタンのスタイル
+    expect(link.classes()).toContain('min-h-11')
     expect(wrapper.text()).toContain('payment.paywall.requiredItem')
     expect(wrapper.text()).toMatch(/3,000/)
   })
