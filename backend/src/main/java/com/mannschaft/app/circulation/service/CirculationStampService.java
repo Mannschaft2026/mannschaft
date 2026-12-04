@@ -162,6 +162,7 @@ public class CirculationStampService {
 
         recipient.skip();
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
+        completeIfNoPending(document, documentId);
 
         log.info("スキップ: documentId={}, userId={}", documentId, userId);
         return circulationMapper.toRecipientResponse(saved);
@@ -378,12 +379,7 @@ public class CirculationStampService {
         recipient.adminSkip(adminUserId, request.reason());
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
 
-        // 文書の押印完了判定（スキップにより残全員確定の場合は COMPLETED）
-        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
-        if (pending == 0) {
-            document.complete();
-            documentRepository.save(document);
-        }
+        completeIfNoPending(document, documentId);
 
         recordAudit(AuditEventType.CIRCULATION_RECIPIENT_SKIPPED, adminUserId, documentId,
                 "{\"targetUserId\":" + targetUserId
@@ -393,6 +389,14 @@ public class CirculationStampService {
                 documentId, targetUserId, adminUserId, request.reason());
 
         return circulationMapper.toRecipientResponse(saved);
+    }
+
+    private void completeIfNoPending(CirculationDocumentEntity document, Long documentId) {
+        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
+        if (pending == 0) {
+            document.complete();
+            documentRepository.save(document);
+        }
     }
 
     /**
