@@ -138,6 +138,11 @@ const activeDraftKey = ref<string | null>(null)
 const activeDraft = computed(() => (activeDraftKey.value ? drafts.get(activeDraftKey.value) ?? null : null))
 const currentUserId = computed(() => authStore.user?.id ?? null)
 
+/** この枠の提出済み希望がシフト管理者の入力（「管理者入力」）か（CMP-261204-2259） */
+function isSlotAdminInput(slotId: number): boolean {
+  return activeDraft.value?.existingRequests.some((r) => r.slotId === slotId && r.inputSource === 'ADMIN') ?? false
+}
+
 const slots = computed<ShiftSlotResponse[]>(() => activeDraft.value?.slots ?? [])
 const preferences = computed<Map<number, ShiftPreference>>(() => activeDraft.value?.preferences ?? new Map())
 const notes = computed<Map<number, string>>(() => activeDraft.value?.notes ?? new Map())
@@ -790,6 +795,14 @@ watch(currentUserId, async (next, prev) => {
                     class="rounded bg-surface-200 px-1.5 py-0.5 text-xs text-surface-600"
                   >
                     {{ slot.position.positionName }}
+                  </span>
+                  <span
+                    v-if="isSlotAdminInput(slot.id)"
+                    class="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800"
+                    :data-testid="`shift-request-admin-input-${slot.id}`"
+                  >
+                    <i class="pi pi-user-edit text-xs" />
+                    {{ t('shift.requestWizard.adminInput') }}
                   </span>
                 </div>
 

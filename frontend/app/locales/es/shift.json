@@ -120,7 +120,8 @@
       "empty": "No hay turnos",
       "fetchError": "Error al obtener la información de turnos",
       "description": "Solicitudes enviadas y su estado de aprobación",
-      "scheduleDeleted": "El cuadrante ha sido eliminado"
+      "scheduleDeleted": "El cuadrante ha sido eliminado",
+      "adminInput": "Introducido por el responsable"
     },
     "page": {
       "title": "Turno",
@@ -248,7 +249,30 @@
       "noRequests": "No hay solicitudes",
       "colUser": "Miembro",
       "unknownMember": "Miembro desconocido",
-      "legend": "Leyenda"
+      "legend": "Leyenda",
+      "adminInputCount": "Introducido por el responsable",
+      "adminInputBadge": "Introducido por el responsable",
+      "allDay": "Todo el día",
+      "editHint": "Pulsa una celda para introducir, cambiar o eliminar la preferencia de un miembro (se marca como \"Introducido por el responsable\" y se notifica al miembro).",
+      "editUnavailable": "Las preferencias de los miembros solo se pueden introducir o cambiar mientras el cuadrante está en recogida o en ajuste.",
+      "cellLabel": "Preferencia de {member} para {column}",
+      "cellEmpty": "Sin introducir",
+      "editDialog": {
+        "titleCreate": "Introducir preferencia del miembro",
+        "titleEdit": "Cambiar preferencia del miembro",
+        "member": "Miembro",
+        "column": "Turno",
+        "note": "Nota",
+        "notePlaceholder": "Opcional (hasta 200 caracteres)",
+        "save": "Guardar",
+        "delete": "Eliminar",
+        "cancel": "Cancelar",
+        "deleteConfirmTitle": "Eliminar preferencia",
+        "deleteConfirmMessage": "¿Eliminar la preferencia de {member} para \"{column}\"? Se notificará al miembro.",
+        "lastAdminInput": "Último registro de un responsable: {at}",
+        "saved": "Preferencia del miembro guardada",
+        "deleted": "Preferencia del miembro eliminada"
+      }
     },
     "preference": {
       "preferred": "Prefiero trabajar",
@@ -560,7 +584,8 @@
       "unsavedNotice": "Tienes cambios sin enviar. Tus preferencias no se guardan hasta que las envíes.",
       "unsavedBadge": "Sin enviar",
       "loadFailed": "No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.",
-      "noSlots": "Este horario no tiene turnos para enviar preferencias"
+      "noSlots": "Este horario no tiene turnos para enviar preferencias",
+      "adminInput": "Esta preferencia la introdujo un responsable de turnos"
     }
   },
   "my_shift_guide": {

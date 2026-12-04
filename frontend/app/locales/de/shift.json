@@ -120,7 +120,8 @@
       "empty": "Keine Schichten gefunden",
       "fetchError": "Schichtinformationen konnten nicht abgerufen werden",
       "description": "Eingereichte Anfragen und ihr Genehmigungsstatus",
-      "scheduleDeleted": "Schichtplan wurde gelöscht"
+      "scheduleDeleted": "Schichtplan wurde gelöscht",
+      "adminInput": "Vom Verwalter eingetragen"
     },
     "page": {
       "title": "Schicht",
@@ -248,7 +249,30 @@
       "noRequests": "Keine Anfragen eingereicht",
       "colUser": "Mitglied",
       "unknownMember": "Unbekanntes Mitglied",
-      "legend": "Legende"
+      "legend": "Legende",
+      "adminInputCount": "Vom Verwalter eingetragen",
+      "adminInputBadge": "Vom Verwalter eingetragen",
+      "allDay": "Ganztägig",
+      "editHint": "Tippe auf eine Zelle, um den Wunsch eines Mitglieds einzutragen, zu ändern oder zu löschen (Einträge werden als „Vom Verwalter eingetragen“ markiert und das Mitglied wird benachrichtigt).",
+      "editUnavailable": "Wünsche von Mitgliedern können nur eingetragen oder geändert werden, solange der Schichtplan Wünsche sammelt oder angepasst wird.",
+      "cellLabel": "Wunsch von {member} für {column}",
+      "cellEmpty": "Nicht eingetragen",
+      "editDialog": {
+        "titleCreate": "Wunsch des Mitglieds eintragen",
+        "titleEdit": "Wunsch des Mitglieds ändern",
+        "member": "Mitglied",
+        "column": "Schicht",
+        "note": "Notiz",
+        "notePlaceholder": "Optional (bis zu 200 Zeichen)",
+        "save": "Speichern",
+        "delete": "Löschen",
+        "cancel": "Abbrechen",
+        "deleteConfirmTitle": "Wunsch löschen",
+        "deleteConfirmMessage": "Den Wunsch von {member} für „{column}“ löschen? Das Mitglied wird benachrichtigt.",
+        "lastAdminInput": "Zuletzt von einem Verwalter eingetragen: {at}",
+        "saved": "Wunsch des Mitglieds gespeichert",
+        "deleted": "Wunsch des Mitglieds gelöscht"
+      }
     },
     "preference": {
       "preferred": "Arbeit bevorzugt",
@@ -560,7 +584,8 @@
       "unsavedNotice": "Du hast nicht gesendete Änderungen. Deine Wünsche werden erst beim Einreichen gespeichert.",
       "unsavedBadge": "Nicht gesendet",
       "loadFailed": "Laden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
-      "noSlots": "Dieser Dienstplan hat keine Schichten, für die Wünsche eingereicht werden können"
+      "noSlots": "Dieser Dienstplan hat keine Schichten, für die Wünsche eingereicht werden können",
+      "adminInput": "Dieser Wunsch wurde von einem Schichtverwalter eingetragen"
     }
   },
   "my_shift_guide": {

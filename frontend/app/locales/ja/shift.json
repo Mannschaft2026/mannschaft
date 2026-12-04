@@ -135,7 +135,30 @@
       "noRequests": "希望提出がありません",
       "colUser": "メンバー",
       "unknownMember": "不明なメンバー",
-      "legend": "凡例"
+      "legend": "凡例",
+      "adminInputCount": "管理者入力",
+      "adminInputBadge": "管理者入力",
+      "allDay": "終日",
+      "editHint": "セルを押すと、メンバーの希望を入力・変更・削除できます（入力した希望には「管理者入力」の印が付き、本人に通知されます）。",
+      "editUnavailable": "メンバーの希望を入力・変更できるのは、受付中・調整中のシフト表だけです。",
+      "cellLabel": "{member}・{column}の希望",
+      "cellEmpty": "未入力",
+      "editDialog": {
+        "titleCreate": "メンバーの希望を入力",
+        "titleEdit": "メンバーの希望を変更",
+        "member": "メンバー",
+        "column": "枠",
+        "note": "メモ",
+        "notePlaceholder": "任意（200文字まで）",
+        "save": "保存",
+        "delete": "削除",
+        "cancel": "キャンセル",
+        "deleteConfirmTitle": "希望の削除",
+        "deleteConfirmMessage": "{member}さんの「{column}」の希望を削除します。本人に通知されます。よろしいですか？",
+        "lastAdminInput": "最後に管理者が入力: {at}",
+        "saved": "メンバーの希望を保存しました",
+        "deleted": "メンバーの希望を削除しました"
+      }
     },
     "preference": {
       "preferred": "出勤希望",
@@ -455,7 +478,8 @@
       "empty": "シフトがありません",
       "fetchError": "シフト情報の取得に失敗しました",
       "description": "提出した希望と審査状況（承認・却下）の確認",
-      "scheduleDeleted": "シフト表は削除済みです"
+      "scheduleDeleted": "シフト表は削除済みです",
+      "adminInput": "管理者入力"
     },
     "myShift": {
       "confirmedTitle": "確定シフト",
@@ -560,7 +584,8 @@
       "unsavedNotice": "未送信の変更があります。「提出」するまで希望は保存されません。",
       "unsavedBadge": "未送信",
       "loadFailed": "読み込みに失敗しました。通信状況を確認して再試行してください。",
-      "noSlots": "このシフト表には希望を出せる枠がありません"
+      "noSlots": "このシフト表には希望を出せる枠がありません",
+      "adminInput": "この希望はシフト管理者が入力しました"
     }
   },
   "my_shift_guide": {

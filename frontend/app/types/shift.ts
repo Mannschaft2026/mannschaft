@@ -137,8 +137,32 @@ export interface ShiftRequestResponse {
   preference: ShiftPreference
   note: string | null
   submittedAt: string
+  /**
+   * 誰が入力したか（CMP-261204-2259）。`ADMIN` はシフト管理者が入力・変更した希望（「管理者入力」）。
+   * 本人が更新し直すと `SELF` に戻る。
+   */
+  inputSource?: ShiftRequestInputSource
+  /** 最後に管理者入力したシフト管理者のユーザー ID（`SELF` のときは null） */
+  adminInputBy?: number | null
+  /** 最後に管理者入力した日時（`SELF` のときは null） */
+  adminInputAt?: string | null
   /** 親シフト表が削除済みでも、本人の提出履歴として返された行。 */
   scheduleDeleted?: boolean
+}
+
+/** シフト希望の入力者の区分（CMP-261204-2259） */
+export type ShiftRequestInputSource = 'SELF' | 'ADMIN'
+
+/** シフト管理者がメンバーの希望を新規入力するリクエスト（CMP-261204-2259） */
+export interface AdminShiftRequestInputRequest {
+  scheduleId: number
+  /** 希望を入力する対象メンバー */
+  userId: number
+  /** 枠 ID（日単位の希望は省略） */
+  slotId?: number
+  slotDate: string
+  preference: ShiftPreference
+  note?: string
 }
 
 /**
@@ -163,6 +187,8 @@ export interface ShiftRequestSummaryResponse {
   absoluteRestCount: number
   /** v1 互換: strongRestCount + absoluteRestCount の合計 */
   unavailableCount: number
+  /** シフト管理者が入力した希望の件数（上の5段階の件数に含まれる内訳。CMP-261204-2259） */
+  adminInputCount?: number
 }
 
 /** シフト交代リクエストレスポンス */

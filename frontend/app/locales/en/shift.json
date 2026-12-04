@@ -120,7 +120,8 @@
       "empty": "No shifts found",
       "fetchError": "Failed to fetch shift information",
       "description": "Submitted requests and their approval status",
-      "scheduleDeleted": "Shift schedule deleted"
+      "scheduleDeleted": "Shift schedule deleted",
+      "adminInput": "Entered by manager"
     },
     "myShift": {
       "confirmedTitle": "Confirmed Shifts",
@@ -262,7 +263,30 @@
       "noRequests": "No requests submitted",
       "colUser": "Member",
       "unknownMember": "Unknown member",
-      "legend": "Legend"
+      "legend": "Legend",
+      "adminInputCount": "Entered by manager",
+      "adminInputBadge": "Entered by manager",
+      "allDay": "All day",
+      "editHint": "Tap a cell to enter, change or delete a member's preference (entries are marked \"Entered by manager\" and the member is notified).",
+      "editUnavailable": "Member preferences can only be entered or changed while the schedule is collecting or adjusting.",
+      "cellLabel": "Preference of {member} for {column}",
+      "cellEmpty": "Not entered",
+      "editDialog": {
+        "titleCreate": "Enter member preference",
+        "titleEdit": "Change member preference",
+        "member": "Member",
+        "column": "Slot",
+        "note": "Note",
+        "notePlaceholder": "Optional (up to 200 characters)",
+        "save": "Save",
+        "delete": "Delete",
+        "cancel": "Cancel",
+        "deleteConfirmTitle": "Delete preference",
+        "deleteConfirmMessage": "Delete the preference of {member} for \"{column}\"? The member will be notified.",
+        "lastAdminInput": "Last entered by a manager: {at}",
+        "saved": "Member preference saved",
+        "deleted": "Member preference deleted"
+      }
     },
     "preference": {
       "preferred": "Work preferred",
@@ -560,7 +584,8 @@
       "unsavedNotice": "You have unsent changes. Your preferences are not saved until you submit.",
       "unsavedBadge": "Unsent",
       "loadFailed": "Failed to load. Check your connection and try again.",
-      "noSlots": "This schedule has no slots to submit preferences for"
+      "noSlots": "This schedule has no slots to submit preferences for",
+      "adminInput": "This preference was entered by a shift manager"
     }
   },
   "my_shift_guide": {
