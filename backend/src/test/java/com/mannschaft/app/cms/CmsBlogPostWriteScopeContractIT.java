@@ -101,6 +101,9 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertUserRole(em, adminBId, "ADMIN", teamBId, null);
         MembershipTestHelper.insertMembership(em, adminBId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, memberAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        // 個人記事の共有先（チームA）は作者・他人ともに MEMBER で所属させる（共有先の門 CMP-261202-1737 を通し、記事の門の判定を見る）
+        MembershipTestHelper.insertMembership(em, personalOwnerId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, personalOtherId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
 
         em.flush();
         em.clear();
