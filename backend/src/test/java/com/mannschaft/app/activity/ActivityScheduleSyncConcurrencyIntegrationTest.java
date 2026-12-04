@@ -39,6 +39,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** testTXを持たず、独立HTTPトランザクションの競合と途中失敗のcommit後状態を検証する。 */
@@ -264,7 +265,7 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
             MembershipTestHelper.insertUserRole(em, sentinel, "SYSTEM_ADMIN", null, null);
         });
         try {
-            活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする();
+            活動スコープ非所属のSYSTEM_ADMINは予定を保存できず予定も活動も変わらない();
             cleanup();
             tx.executeWithoutResult(status -> {
                 Number own = (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
@@ -313,22 +314,28 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     }
 
     @Test
-    void 活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする() throws Exception {
+    void 活動スコープ非所属のSYSTEM_ADMINは予定を保存できず予定も活動も変わらない() throws Exception {
+        // 戦役 Z-C1: 旧テスト（活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする）は、運営アカウントの素通しで
+        // PATCH 200・activity-sync-preview 200 とし、予定だけが保存されることを固定していた。素通しを除去したので、
+        // 所属の無い運営アカウントは予定の管理権限を持たず 403 COMMON_002。予定・活動とも変わらない。
         JsonNode activity = create();
         long operator = createSystemAdminOperator();
+        String scheduleTitleBefore = tx.execute(status -> schedules.findById(scheduleId).orElseThrow().getTitle());
         var update = Map.of("title", "運営の予定保存");
-        var preview = mvc.perform(post("/api/v1/teams/{team}/schedules/{schedule}/activity-sync-preview", teamId, scheduleId)
+        mvc.perform(post("/api/v1/teams/{team}/schedules/{schedule}/activity-sync-preview", teamId, scheduleId)
                 .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("scheduleUpdate", update))))
-                .andExpect(status().isOk()).andReturn();
-        assertThat(json.readTree(preview.getResponse().getContentAsString()).path("data").path("activities").size()).isZero();
+                // 止まる箇所: ActivityScheduleFacade.preview → requireSource → assertCanView（MEMBERS_ONLY の予定・所属なし）
+                // = NOT_A_MEMBER → 403 VISIBILITY_001。管理判定（checkScheduleManagementAccess）の手前で止まる。
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("VISIBILITY_001"));
         mvc.perform(patch("/api/v1/teams/{team}/schedules/{schedule}", teamId, scheduleId)
                 .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(update))).andExpect(status().isOk());
+                .content(json.writeValueAsString(update))).andExpect(status().isForbidden());
         String scheduleTitle = tx.execute(status -> schedules.findById(scheduleId).orElseThrow().getTitle());
         String activityTitle = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getTitle());
         Long activityVersion = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getVersion());
-        assertThat(scheduleTitle).isEqualTo("運営の予定保存");
+        assertThat(scheduleTitle).isEqualTo(scheduleTitleBefore);
         assertThat(activityTitle).isEqualTo("予定由来");
         assertThat(activityVersion).isEqualTo(activity.path("version").asLong());
     }

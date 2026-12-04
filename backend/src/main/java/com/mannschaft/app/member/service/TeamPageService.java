@@ -85,12 +85,9 @@ public class TeamPageService {
         } else {
             memberSubtabVisibilityService.assertViewable(
                     actorUserId, ScopeType.ORGANIZATION, organizationId, MemberSubtabKey.MEMBER_PROFILES);
-            // 検分修正（3巡目・P2）: assertViewable の外側の門は SYSTEM_ADMIN を無条件バイパスする
-            // （設計書 F06.6 §9.1）。一覧の内側の判定も揃え、所属のない SYSTEM_ADMIN を ADMIN 同様に
-            // 下書き含む全件取得させる（isAdminOrAbove だけだと SYSTEM_ADMIN は非会員扱いになり、
-            // 外側の門のバイパスと矛盾して公開済みのみに縮退していた）。
-            isAdmin = accessControlService.isSystemAdmin(actorUserId)
-                    || accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION);
+            // Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは外側の門・内側の判定ともに除去した。
+            // 所属のない運営アカウントは非会員として扱い、公開済み・PUBLIC のページだけが見える。
+            isAdmin = accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION);
             if (!isAdmin) {
                 // 検分指摘A（P1）: isMember() は所属の有無（SUPPORTER も true）を見るだけで、
                 // F06.2 の「MEMBERS_ONLY = MEMBER 以上」という仕様のロール閾値と一致しない。
@@ -337,14 +334,7 @@ public class TeamPageService {
         // DRAFT ブロックを全スコープに広げると Wave3-B2 の既存 TEAM スコープ挙動を壊すため、
         // 内側の扉（DRAFT 非表示）は組織スコープ限定で適用する）。
         if (SCOPE_ORGANIZATION.equals(scopeType)) {
-            // 検分修正（3巡目・P2）: assertViewable の外側の門は SYSTEM_ADMIN を無条件バイパスする
-            // （設計書 F06.6 §9.1 に明記）。内側の判定（DRAFT 秘匿・visibility 判定）が
-            // isAdminOrAbove/hasRoleOrAbove のみに基づくと、所属のない SYSTEM_ADMIN がここで
-            // 弾かれ、外側の門のバイパスと矛盾する（一覧は公開済みのみ・詳細は DRAFT が 404 になる）。
-            // SYSTEM_ADMIN は ADMIN と同様に全ページ閲覧可とする。
-            if (accessControlService.isSystemAdmin(actorUserId)) {
-                return;
-            }
+            // Z-C1: 運営アカウント（SYSTEM_ADMIN）の無条件バイパスは除去した（下書き・会員限定は不在と同じ 404）。
             // 内側の扉: 下書き（DRAFT）ページは ADMIN 以外の誰にも見せない（設計書 §5 合成ルール）
             if (page.getStatus() == PageStatus.DRAFT) {
                 throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
@@ -399,16 +389,12 @@ public class TeamPageService {
      * 管理者は編集用途のため非表示行も含めて閲覧できる必要があり、それ以外（会員・非会員問わず）は
      * 非表示行を除外する。</p>
      *
-     * <p>検分修正（4巡目・P2）: {@code isAdminOrAbove} は SYSTEM_ADMIN を含まない（ADMIN_ROLES =
-     * {@code {"ADMIN","DEPUTY_ADMIN"}}）。{@link #checkPageViewableOrNotFound} は組織スコープで
-     * SYSTEM_ADMIN を無条件バイパスするのに、本メソッドがバイパスしないと、所属のない SYSTEM_ADMIN は
-     * 一覧で非表示行が欠け、非表示プロフィールの詳細取得が 404 になる（前段の到達判定と矛盾する）。
-     * 同一 PR で新設した SYSTEM_ADMIN バイパス（{@link #listPages}・{@link #checkPageViewableOrNotFound}）
-     * と扱いを揃える。</p>
+     * <p>Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは除去した。{@code isAdminOrAbove} は SYSTEM_ADMIN を
+     * 含まない（ADMIN_ROLES = {@code {"ADMIN","DEPUTY_ADMIN"}}）ので、所属のない運営アカウントには
+     * 非表示プロフィールは一覧にも詳細にも出ない。</p>
      */
     boolean isPageAdmin(Long actorUserId, TeamPageEntity page) {
-        return accessControlService.isSystemAdmin(actorUserId)
-                || accessControlService.isAdminOrAbove(actorUserId, resolveScopeId(page), resolveScopeType(page));
+        return accessControlService.isAdminOrAbove(actorUserId, resolveScopeId(page), resolveScopeType(page));
     }
 
     /**

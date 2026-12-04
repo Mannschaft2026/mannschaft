@@ -128,17 +128,19 @@ class RecruitmentListingFacadeTest {
         }
 
         @Test
-        @DisplayName("同スコープの一般メンバー・SYSTEM_ADMIN は 403（COMMON_002）。tx 本体は呼ばれない")
-        void memberAndSystemAdmin_areForbidden() {
+        @DisplayName("同スコープの一般メンバーは 403（COMMON_002）。Z-C1: SYSTEM_ADMIN は部外者と同じ 404（LISTING_NOT_FOUND）。tx 本体は呼ばれない")
+        void member_isForbidden_systemAdmin_isConcealed() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
             lenient().when(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+            // 戦役 Z-C1: 旧テストは OUTSIDER_ID を isSystemAdmin=true にして 403 を期待していた（運営アカウントにだけ
+            // 存在を知らせる特別扱い）。除去後は所属の無い運営アカウントも部外者と同じ 404。
             lenient().when(accessControlService.isSystemAdmin(OUTSIDER_ID)).thenReturn(true);
 
             assertThatThrownBy(() -> facade().update(LISTING_ID, MEMBER_ID, null))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
             assertThatThrownBy(() -> facade().update(LISTING_ID, OUTSIDER_ID, null))
-                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
             verify(listingService, never()).update(anyLong(), anyLong(), any());
         }
@@ -195,17 +197,16 @@ class RecruitmentListingFacadeTest {
         }
 
         @Test
-        @DisplayName("PERSONAL 募集の公開・配信対象: 本人は是正前どおり tx 本体の判定へ、SYSTEM_ADMIN は 403、部外者は 404")
-        void personal_publishAndDistribution_keepOwnerAndSystemAdminBehaviour() {
+        @DisplayName("PERSONAL 募集の公開・配信対象: 本人は是正前どおり tx 本体の判定へ、SYSTEM_ADMIN（Z-C1: 除去）・部外者は 404")
+        void personal_publishAndDistribution_keepOwnerBehaviour() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(personalListing(RecruitmentListingStatus.DRAFT));
-            given(accessControlService.isSystemAdmin(66L)).willReturn(false);
-            given(accessControlService.isSystemAdmin(99L)).willReturn(true);
             given(listingService.getDistributionTargets(LISTING_ID)).willReturn(List.of());
 
             assertThat(facade().getDistributionTargets(LISTING_ID, OWNER_ID)).isEmpty();
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN(99) を 403 COMMON_002 としていた（存在の開示）。部外者と同じ 404 に揃えた。
             assertThatThrownBy(() -> facade().publish(LISTING_ID, 99L))
-                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             assertThatThrownBy(() -> facade().setDistributionTargets(LISTING_ID, 66L,
                     List.of(RecruitmentDistributionTargetType.MEMBERS)))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
@@ -239,11 +240,12 @@ class RecruitmentListingFacadeTest {
     class GetAndApply {
 
         @Test
-        @DisplayName("TEAM の DRAFT: 作成者は管理者判定なしで通り、同スコープ一般メンバー・SYSTEM_ADMIN は 403（DRAFT_VIEW_DENIED）、部外者は 404")
+        @DisplayName("TEAM の DRAFT: 作成者は管理者判定なしで通り、同スコープ一般メンバーは 403（DRAFT_VIEW_DENIED）、部外者・SYSTEM_ADMIN（Z-C1）は 404")
         void draft_splitsByKnowledge() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
             lenient().when(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN(77) を 403 DRAFT_VIEW_DENIED としていた（運営アカウントにだけ存在を知らせる特別扱い）。
             lenient().when(accessControlService.isSystemAdmin(77L)).thenReturn(true);
             RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
             given(listingService.findAuthorizedDraftListing(LISTING_ID)).willReturn(java.util.Optional.of(response));
@@ -252,7 +254,7 @@ class RecruitmentListingFacadeTest {
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, MEMBER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.DRAFT_VIEW_DENIED));
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, 77L))
-                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.DRAFT_VIEW_DENIED));
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, OUTSIDER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
@@ -261,7 +263,7 @@ class RecruitmentListingFacadeTest {
         }
 
         @Test
-        @DisplayName("PERSONAL の公開後は誰にも不在と同一の 404、PERSONAL の DRAFT は本人のみ（SYSTEM_ADMIN は 403・部外者は 404）")
+        @DisplayName("PERSONAL の公開後は誰にも不在と同一の 404、PERSONAL の DRAFT は本人のみ（SYSTEM_ADMIN・部外者は 404。Z-C1）")
         void personal_visibility() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(personalListing(RecruitmentListingStatus.OPEN))
@@ -270,13 +272,13 @@ class RecruitmentListingFacadeTest {
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, OWNER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             // 2 回目以降（DRAFT）
-            given(accessControlService.isSystemAdmin(99L)).willReturn(true);
             RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
             given(listingService.findAuthorizedDraftListing(LISTING_ID)).willReturn(java.util.Optional.of(response));
 
             assertThat(facade().getListing(LISTING_ID, OWNER_ID)).isSameAs(response);
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN(99) を 403 DRAFT_VIEW_DENIED としていた。部外者と同じ 404 に揃えた。
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, 99L))
-                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.DRAFT_VIEW_DENIED));
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, OUTSIDER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
         }
@@ -322,7 +324,7 @@ class RecruitmentListingFacadeTest {
         }
 
         @Test
-        @DisplayName("申込: 閲覧できる者（公開物の部外者・SYSTEM_ADMIN）は在籍の判定なしで tx 本体へ進む")
+        @DisplayName("申込: 閲覧できる者（公開物の部外者）は在籍の判定なしで tx 本体へ進む")
         void apply_viewerSkipsInsiderCheck() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.PUBLIC));
@@ -378,7 +380,7 @@ class RecruitmentListingFacadeTest {
         }
 
         @Test
-        @DisplayName("GET: 在籍なしの管理者（user_roles のみ）・SYSTEM_ADMIN は 403、部外者は不在と同一の 404（TEMPLATE_NOT_FOUND）")
+        @DisplayName("GET: 在籍なしの管理者（user_roles のみ）は 403、部外者・SYSTEM_ADMIN（Z-C1）は不在と同一の 404（TEMPLATE_NOT_FOUND）")
         void get_denialSplitsByKnowledge() {
             givenTemplate();
             lenient().when(accessControlService.isAdminOrAbove(55L, TEAM_ID, "TEAM")).thenReturn(true);
@@ -386,8 +388,9 @@ class RecruitmentListingFacadeTest {
 
             assertThatThrownBy(() -> facade().getTemplate(TEMPLATE_ID, 55L))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN(77) を 403 としていた。部外者と同じ 404 に揃えた。
             assertThatThrownBy(() -> facade().getTemplate(TEMPLATE_ID, 77L))
-                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
             assertThatThrownBy(() -> facade().getTemplate(TEMPLATE_ID, OUTSIDER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
 
@@ -395,7 +398,7 @@ class RecruitmentListingFacadeTest {
         }
 
         @Test
-        @DisplayName("PATCH・archive: 管理者は許可（isAdminOrAbove 1 本）、メンバー・SYSTEM_ADMIN は 403、部外者は 404。tx 本体は許可時のみ")
+        @DisplayName("PATCH・archive: 管理者は許可（isAdminOrAbove 1 本）、メンバーは 403、部外者・SYSTEM_ADMIN（Z-C1）は 404。tx 本体は許可時のみ")
         void write_splitsByKnowledge() {
             givenTemplate();
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -405,6 +408,10 @@ class RecruitmentListingFacadeTest {
             assertThatThrownBy(() -> facade().archiveTemplate(TEMPLATE_ID, MEMBER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
             assertThatThrownBy(() -> facade().updateTemplate(TEMPLATE_ID, OUTSIDER_ID, null))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN を 403 としていた。所属の無い運営アカウントも部外者と同じ 404。
+            lenient().when(accessControlService.isSystemAdmin(77L)).thenReturn(true);
+            assertThatThrownBy(() -> facade().updateTemplate(TEMPLATE_ID, 77L, null))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
 
             verify(templateService, Mockito.times(1)).archive(TEMPLATE_ID);

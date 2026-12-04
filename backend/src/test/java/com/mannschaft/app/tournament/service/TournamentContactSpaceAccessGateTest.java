@@ -163,14 +163,15 @@ class TournamentContactSpaceAccessGateTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN は許可")
-        void SYSTEM_ADMINは許可() {
+        @DisplayName("Z-C1: SYSTEM_ADMIN は非公開スペースを閲覧できない（呼び出し側の不在コード）")
+        void SYSTEM_ADMINは不在() {
+            // 戦役 Z-C1: 旧テスト（SYSTEM_ADMIN は許可）は isSystemAdmin=true で閲覧可としていた。
+            // 運営アカウントは参加チームのメンバーでも主催組織 ADMIN でもないので、部外者と同じ不在コード。
             givenSpace(T, TOURNAMENT_ID, BULLETIN, false);
             givenTournamentExists();
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
-            assertThatCode(() -> gate.requireView(T, TOURNAMENT_ID, BULLETIN, USER_ID, NOT_FOUND))
-                    .doesNotThrowAnyException();
+            assertThrowsCode(() -> gate.requireView(T, TOURNAMENT_ID, BULLETIN, USER_ID, NOT_FOUND), NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
         @Test
@@ -238,15 +239,27 @@ class TournamentContactSpaceAccessGateTest {
         }
 
         @Test
-        @DisplayName("主催組織 ADMIN・SYSTEM_ADMIN は許可")
-        void 主催ADMINとSYSTEM_ADMINは許可() {
+        @DisplayName("主催組織 ADMIN は許可。Z-C1: SYSTEM_ADMIN は許可しない（閲覧もできないので不在コード）")
+        void 主催ADMINは許可_SYSTEM_ADMINは不在() {
+            // 戦役 Z-C1: 旧テストは isSystemAdmin=true を主催 ADMIN と並べて許可としていた。
             givenSpace(T, TOURNAMENT_ID, BULLETIN, false);
             givenTournamentExists();
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+            given(accessControlService.isAdmin(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
 
             assertThatCode(() -> gate.requirePost(T, TOURNAMENT_ID, BULLETIN, USER_ID, NOT_FOUND))
                     .doesNotThrowAnyException();
             verify(accessControlService).isAdmin(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
+        }
+
+        @Test
+        @DisplayName("Z-C1: SYSTEM_ADMIN は投稿できない（閲覧できない者なので不在コード）")
+        void SYSTEM_ADMINは投稿不可() {
+            givenSpace(T, TOURNAMENT_ID, BULLETIN, false);
+            givenTournamentExists();
+
+            assertThrowsCode(() -> gate.requirePost(T, TOURNAMENT_ID, BULLETIN, USER_ID, NOT_FOUND), NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
         @Test
@@ -416,15 +429,16 @@ class TournamentContactSpaceAccessGateTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN は正しい大会配下のディビジョンで許可")
-        void SYSTEM_ADMINはディビジョンで許可() {
+        @DisplayName("Z-C1: SYSTEM_ADMIN は正しい大会配下のディビジョンでも公開設定を管理できない（知り得ない者として 404 TOUR_029）")
+        void SYSTEM_ADMINはディビジョンでも不在() {
+            // 戦役 Z-C1: 旧テスト（SYSTEM_ADMIN は…許可）は isSystemAdmin=true で許可としていた。運営によるテナントの
+            // 公開設定の書換は廃止（マスター決定 2026-11-26）。スペースが無いので知り得ない者＝不在 404。
             givenTournamentExists();
             given(divisionRepository.findByIdAndTournamentId(DIVISION_ID, TOURNAMENT_ID))
                     .willReturn(Optional.of(division()));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
-            assertThatCode(() -> gate.requireVisibilityManage(TOURNAMENT_ID, DIVISION_ID, USER_ID))
-                    .doesNotThrowAnyException();
+            assertThrowsCode(() -> gate.requireVisibilityManage(TOURNAMENT_ID, DIVISION_ID, USER_ID), NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
         @Test
@@ -724,20 +738,25 @@ class TournamentContactSpaceAccessGateTest {
         }
 
         @Test
-        @DisplayName("P33: 主催組織 ADMIN・SYSTEM_ADMIN は、チームに属さなくても大会配下の全スペースが POST（404 にするのは Facade の参加判定）")
+        @DisplayName("P33: 主催組織 ADMIN は、チームに属さなくても大会配下の全スペースが POST（404 にするのは Facade の参加判定）。"
+                + "Z-C1: SYSTEM_ADMIN の World は空マップ（所属なし）")
         void P33_主催者は全POST() {
-            for (World w : List.of(
-                    World.of(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(ORG_ID), false),
-                    World.of(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(), true))) {
-                List<TournamentContactSpaceEntity> spaces = allPrivate();
-                install(w, spaces);
+            World organizerAdmin = World.of(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(ORG_ID), false);
+            List<TournamentContactSpaceEntity> spaces = allPrivate();
+            install(organizerAdmin, spaces);
 
-                java.util.Map<java.util.UUID, ContactAccessLevel> actual =
-                        gate.resolveLevelsForSpaces(USER_ID, TOURNAMENT_ID, spaces);
+            java.util.Map<java.util.UUID, ContactAccessLevel> actual =
+                    gate.resolveLevelsForSpaces(USER_ID, TOURNAMENT_ID, spaces);
 
-                assertThat(actual).hasSize(spaces.size());
-                assertThat(actual.values()).containsOnly(ContactAccessLevel.POST);
-            }
+            assertThat(actual).hasSize(spaces.size());
+            assertThat(actual.values()).containsOnly(ContactAccessLevel.POST);
+
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN の World も全 POST としていた。運営アカウントは所属が無いので何も得ない。
+            World systemAdmin = World.of(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(), true);
+            List<TournamentContactSpaceEntity> spaces2 = allPrivate();
+            install(systemAdmin, spaces2);
+
+            assertThat(gate.resolveLevelsForSpaces(USER_ID, TOURNAMENT_ID, spaces2)).isEmpty();
         }
 
         @Test
@@ -802,7 +821,7 @@ class TournamentContactSpaceAccessGateTest {
             verify(divisionRepository, never()).findById(any());
             verify(tournamentRepository, org.mockito.Mockito.atMost(1)).findById(any());
             verify(accessControlService, org.mockito.Mockito.atMost(1)).isAdmin(any(), any(), any());
-            verify(accessControlService, org.mockito.Mockito.atMost(1)).isSystemAdmin(any());
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
     }
 }

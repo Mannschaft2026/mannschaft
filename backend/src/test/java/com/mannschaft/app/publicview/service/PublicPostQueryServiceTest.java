@@ -235,18 +235,6 @@ class PublicPostQueryServiceTest {
         }
 
         @Test
-        @DisplayName("AC-8: SystemAdmin → ゲート無視で全文（checkAccess を呼ばない）")
-        void AC8_SystemAdmin_全文() {
-            stubDetail(post("要約"));
-
-            PublicPostDetail result = service.findPublicPostDetailByTeam(
-                    TEAM_ID, POST_ID, ViewerContext.systemAdmin(999L));
-
-            assertThat(result.bodyHtml()).isEqualTo(BODY);
-            verify(paymentGateService, never()).checkAccess(any(), any(), any(), any(ContentGateTarget.class));
-        }
-
-        @Test
         @DisplayName("AC-10: checkAccess 例外＋ゲート有り → fail-closed（bodyHtml=null）")
         void AC10_例外時ゲート有り_failClosed() {
             stubDetail(post("要約"));

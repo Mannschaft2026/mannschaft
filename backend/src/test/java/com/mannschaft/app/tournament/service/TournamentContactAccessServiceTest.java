@@ -139,7 +139,6 @@ class TournamentContactAccessServiceTest {
                     .willReturn(false);
             given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament()));
             given(accessControlService.isAdmin(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
 
             assertThatThrownBy(() -> service.checkPost(
                     ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID, USER_ID))
@@ -149,17 +148,22 @@ class TournamentContactAccessServiceTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN_投稿可")
-        void systemAdmin_ok() {
+        @DisplayName("Z-C1: SYSTEM_ADMIN は投稿不可_403 TOUR_031（運営アカウントの素通しは除去）")
+        void systemAdmin_403() {
+            // 戦役 Z-C1: 旧テスト（SYSTEM_ADMIN_投稿可）は isSystemAdmin=true で投稿可としていた。
+            // 運営アカウントは参加チームの代表でも主催組織 ADMIN でもないので 403 になる。
             given(participantRepository.existsTeamAdminOfAnyParticipantTeam(TOURNAMENT_ID, USER_ID))
                     .willReturn(false);
             given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament()));
             given(accessControlService.isAdmin(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
-            assertThatCode(() -> service.checkPost(
+            assertThatThrownBy(() -> service.checkPost(
                     ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID, USER_ID))
-                    .doesNotThrowAnyException();
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(TournamentErrorCode.CONTACT_SPACE_POST_FORBIDDEN));
+            org.mockito.Mockito.verify(accessControlService, org.mockito.Mockito.never())
+                    .isSystemAdmin(org.mockito.ArgumentMatchers.anyLong());
         }
     }
 
@@ -180,7 +184,7 @@ class TournamentContactAccessServiceTest {
     }
 
     // ====================================================================
-    // checkVisibilityManage（公開トグル・§5: 主催組織 ADMIN / SYSTEM_ADMIN 限定）
+    // checkVisibilityManage（公開トグル・§5: 主催組織 ADMIN 限定。Z-C1 で SYSTEM_ADMIN の素通しを除去）
     // ====================================================================
 
     @Nested
@@ -203,7 +207,6 @@ class TournamentContactAccessServiceTest {
         void teamAdmin_403() {
             given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament()));
             given(accessControlService.isAdmin(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
 
             assertThatThrownBy(() -> service.checkVisibilityManage(
                     ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID, USER_ID))
@@ -213,20 +216,25 @@ class TournamentContactAccessServiceTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN_許可（組織解決を経ず即許可）")
-        void systemAdmin_ok() {
-            // SYSTEM_ADMIN は最初に判定され、組織解決（findById）には到達しない
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+        @DisplayName("Z-C1: SYSTEM_ADMIN は公開設定を変更できない_403 TOUR_032（組織解決を経て主催組織 ADMIN だけ許可）")
+        void systemAdmin_403() {
+            // 戦役 Z-C1: 旧テスト（SYSTEM_ADMIN_許可）は組織解決を経ず即許可としていた。運営によるテナントの
+            // 公開設定の書換は廃止（マスター決定 2026-11-26）。組織解決（findById）を経て isAdmin=false → 403。
+            given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament()));
+            given(accessControlService.isAdmin(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
 
-            assertThatCode(() -> service.checkVisibilityManage(
+            assertThatThrownBy(() -> service.checkVisibilityManage(
                     ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID, USER_ID))
-                    .doesNotThrowAnyException();
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(TournamentErrorCode.CONTACT_SPACE_VISIBILITY_FORBIDDEN));
+            org.mockito.Mockito.verify(accessControlService, org.mockito.Mockito.never())
+                    .isSystemAdmin(org.mockito.ArgumentMatchers.anyLong());
         }
 
         @Test
         @DisplayName("大会が存在しない_404（IDOR）")
         void tournamentMissing_404() {
-            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(false);
             given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.checkVisibilityManage(
