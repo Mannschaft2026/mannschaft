@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.dto;
 
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ public class AutoSaveRequest {
     @Size(max = 500)
     private final String excerpt;
 
-    /** 楽観的ロック用バージョン番号 */
+    /** 楽観的ロック用バージョン番号（必須）。保存済みの version と一致しなければ 409 CMS_009。 */
+    @NotNull
     private final Integer version;
 }
