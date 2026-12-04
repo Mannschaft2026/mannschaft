@@ -48,6 +48,8 @@ function mountPage() {
       stubs: {
         AllocationFormModal: true, PageHeader: true, PageLoading: true, Message: true,
         DataTable: DataTableStub, Column: true, Dialog: true, Button: true, ConsumptionRateBadge: true,
+        // 確定済み消化ダイアログは子部品の spec（ConfirmedConsumptionsDialog.spec.ts）で検査する。ここではページ側だけを見る
+        ConfirmedConsumptionsDialog: true,
       },
     },
   })
