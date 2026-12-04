@@ -442,10 +442,10 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
 
         // 書込 API: 未ログインは401、ログイン済みでも権限が無ければ通らない
         mockMvc.perform(put("/api/v1/blog/posts/{id}", b).param("previewToken", tokenA)
-                        .contentType("application/json").content("{\"title\":\"x\",\"body\":\"y\"}"))
+                        .contentType("application/json").content("{\"title\":\"x\",\"body\":\"y\",\"version\":" + versionOf(b) + "}"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(put("/api/v1/blog/posts/{id}", a).param("previewToken", tokenA)
-                        .contentType("application/json").content("{\"title\":\"x\",\"body\":\"y\"}")
+                        .contentType("application/json").content("{\"title\":\"x\",\"body\":\"y\",\"version\":" + versionOf(a) + "}")
                         .with(user(outsiderId.toString())))
                 .andExpect(status().isNotFound());
 
@@ -551,6 +551,12 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
 
     private String slugOf(Long postId) {
         return jdbc.queryForObject("SELECT slug FROM blog_posts WHERE id = ?", String.class, postId);
+    }
+
+    /** 保存済みの version（PUT・自動保存の必須項目。認可判定へ届かせるため正しい値を送る）。 */
+    private int versionOf(Long postId) {
+        return ((Number) tx.execute(s -> em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getSingleResult())).intValue();
     }
 
     private Long newPost(PostStatus status) {
