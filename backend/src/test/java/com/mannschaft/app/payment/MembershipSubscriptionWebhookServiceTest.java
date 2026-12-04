@@ -504,6 +504,9 @@ class MembershipSubscriptionWebhookServiceTest {
     @DisplayName("customer.subscription.updated（CMP-261203-2043）")
     class SubscriptionUpdated {
 
+        private static final java.util.UUID OBSERVED_INTENT =
+                java.util.UUID.fromString("019607a0-0000-7000-8000-0000000000dd");
+
         private StripePaymentProvider.SubscriptionDetail detail(String status, boolean cancelAtPeriodEnd) {
             return new StripePaymentProvider.SubscriptionDetail("sub_x", status, cancelAtPeriodEnd,
                     null, 1_719_792_000L, null, java.util.Map.of());
@@ -519,31 +522,37 @@ class MembershipSubscriptionWebhookServiceTest {
         @DisplayName("AC9: 会費側が所有しない updated は false（受信記録も作らない・Stripe も読まない）")
         void 所有しなければfalse() {
             givenUpdatedEvent("evt_u0");
-            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
-                    .willReturn(Optional.empty());
+            given(membershipSubscriptionRepository.existsByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(false);
 
             assertThat(service.handleSubscriptionUpdatedIfMembership("payload", "sig")).isFalse();
 
             verify(idempotencyService, never()).tryBegin(any(), any(), anyBoolean());
             verify(stripePaymentProvider, never()).retrieveSubscriptionDetail(any());
-            verify(userCancelTxService, never()).applyStripeObservation(any(), any());
+            verify(userCancelTxService, never()).applyStripeObservation(any(), any(), any());
         }
 
         @Test
         @DisplayName("会費側が所有する updated は Stripe を読み直して照合し、PROCESSED で確定する")
         void 所有すれば読み直して照合() {
             givenUpdatedEvent("evt_u1");
-            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
-                    .willReturn(Optional.of(subscription(MembershipSubscriptionStatus.ACTIVE)));
+            given(membershipSubscriptionRepository.existsByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(true);
             StripePaymentProvider.SubscriptionDetail ahead = detail("active", true);
             given(stripePaymentProvider.retrieveSubscriptionDetail("sub_x")).willReturn(ahead);
-            given(userCancelTxService.applyStripeObservation("sub_x", ahead))
+            given(userCancelTxService.findUserCancelIntent("sub_x")).willReturn(Optional.of(OBSERVED_INTENT));
+            given(userCancelTxService.applyStripeObservation("sub_x", OBSERVED_INTENT, ahead))
                     .willReturn(com.mannschaft.app.payment.service.MembershipUserCancelTxService.ObservationOutcome
                             .DRIFT_ALERTED);
 
             assertThat(service.handleSubscriptionUpdatedIfMembership("payload", "sig")).isTrue();
 
-            verify(userCancelTxService).applyStripeObservation("sub_x", ahead);
+            // 意図は Stripe を読む前に控え、その世代を照合へ渡す（検分 major-2）。所有判定はエンティティを読まない（major-1）。
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(userCancelTxService, stripePaymentProvider);
+            order.verify(userCancelTxService).findUserCancelIntent("sub_x");
+            order.verify(stripePaymentProvider).retrieveSubscriptionDetail("sub_x");
+            order.verify(userCancelTxService).applyStripeObservation("sub_x", OBSERVED_INTENT, ahead);
+            verify(membershipSubscriptionRepository, never()).findByStripeSubscriptionIdAndDeletedAtIsNull(any());
             verify(idempotencyService).markProcessed("evt_u1", WebhookProcessStatus.PROCESSED);
         }
 
@@ -551,8 +560,8 @@ class MembershipSubscriptionWebhookServiceTest {
         @DisplayName("Stripe の読み直しに失敗 → FAILED 記録のうえ再送誘導例外（5xx・Stripe の再送に任せる）")
         void 読み直し失敗は再送() {
             givenUpdatedEvent("evt_u2");
-            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
-                    .willReturn(Optional.of(subscription(MembershipSubscriptionStatus.ACTIVE)));
+            given(membershipSubscriptionRepository.existsByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(true);
             given(stripePaymentProvider.retrieveSubscriptionDetail("sub_x"))
                     .willThrow(new com.mannschaft.app.common.BusinessException(PaymentErrorCode.STRIPE_API_ERROR));
 
@@ -561,20 +570,20 @@ class MembershipSubscriptionWebhookServiceTest {
 
             verify(idempotencyService).markFailed("evt_u2");
             verify(idempotencyService, never()).markProcessed(any(), any());
-            verify(userCancelTxService, never()).applyStripeObservation(any(), any());
+            verify(userCancelTxService, never()).applyStripeObservation(any(), any(), any());
         }
 
         @Test
         @DisplayName("Stripe 側が終端（canceled）→ WARN だけで PROCESSED・照合しない（CMP-261203-2156 の範囲）")
         void 終端は照合しない() {
             givenUpdatedEvent("evt_u3");
-            given(membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
-                    .willReturn(Optional.of(subscription(MembershipSubscriptionStatus.ACTIVE)));
+            given(membershipSubscriptionRepository.existsByStripeSubscriptionIdAndDeletedAtIsNull("sub_x"))
+                    .willReturn(true);
             given(stripePaymentProvider.retrieveSubscriptionDetail("sub_x")).willReturn(detail("canceled", false));
 
             assertThat(service.handleSubscriptionUpdatedIfMembership("payload", "sig")).isTrue();
 
-            verify(userCancelTxService, never()).applyStripeObservation(any(), any());
+            verify(userCancelTxService, never()).applyStripeObservation(any(), any(), any());
             verify(idempotencyService).markProcessed("evt_u3", WebhookProcessStatus.PROCESSED);
         }
     }

@@ -35,6 +35,35 @@ public interface MembershipSubscriptionRepository
     Optional<MembershipSubscriptionEntity> findByStripeSubscriptionIdAndDeletedAtIsNull(String stripeSubscriptionId);
 
     /**
+     * Stripe Subscription ID の会費契約があるか（論理削除を除外）。エンティティを読み込まない所有判定
+     * （CMP-261203-2043・{@code customer.subscription.updated} の振り分け）。同じトランザクションで後から行ロックを
+     * 取って更新する経路の前にエンティティを読み込むと、永続化コンテキストの古い状態が行ロック後も返り lost update になる。
+     */
+    boolean existsByStripeSubscriptionIdAndDeletedAtIsNull(String stripeSubscriptionId);
+
+    /**
+     * Stripe Subscription ID の会費契約の利用者解約の意図だけを読む（論理削除を除外・エンティティを読み込まない）。
+     * {@code customer.subscription.updated} が Stripe を読み直す<b>前</b>に意図を控え、行ロックの後で世代を照合する
+     * ために使う（CMP-261203-2043）。意図が無ければ空。
+     *
+     * <p>JPQL 本体には注記を書かない（HQL パース事故回避・コメントは本 Javadoc に集約する）。</p>
+     */
+    @Query("SELECT s.userCancelIntentId FROM MembershipSubscriptionEntity s "
+            + "WHERE s.stripeSubscriptionId = :stripeSubscriptionId AND s.deletedAt IS NULL")
+    Optional<UUID> findUserCancelIntentIdByStripeSubscriptionId(
+            @Param("stripeSubscriptionId") String stripeSubscriptionId);
+
+    /**
+     * 渡した契約 ID のうち、利用者解約の意図が残るものの ID を返す（日次整合が意図の無い契約で Stripe・DB を
+     * 読まないための絞り込み・CMP-261203-2043）。
+     *
+     * <p>JPQL 本体には注記を書かない（HQL パース事故回避・コメントは本 Javadoc に集約する）。</p>
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.id IN :ids AND s.userCancelIntentId IS NOT NULL AND s.deletedAt IS NULL")
+    List<UUID> findIdsWithUserCancelIntent(@Param("ids") Collection<UUID> ids);
+
+    /**
      * Stripe Subscription ID で引き、行を {@code PESSIMISTIC_WRITE} ロックして取得する（Webhook の read-then-write 直列化）。
      *
      * <p>継続課金 Webhook（{@code invoice.paid} の状態遷移＋current_period 更新／{@code invoice.payment_failed}／

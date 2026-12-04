@@ -262,8 +262,10 @@ public class MembershipEligibilityLossRunner {
                         snapshot.stripeSubscriptionId(), "sub-elig-revert-" + intent + "-" + UuidV7.generate()));
                 log.info("適格喪失の期末解約: 適格に戻ったため Stripe の予約を取り消しました subscriptionId={}",
                         snapshot.id());
+                // CMP-261203-2043: 利用者の解約が Stripe へ発行中（意図あり）なら、DB はまだ予約なしでも利用者の true が
+                // この false より先に届いていた可能性がある。予約中と同じく true を送り直して利用者の意思を守る。
                 boolean reservedMeanwhile = txService.snapshot(snapshot.id())
-                        .map(Snapshot::cancelAtPeriodEnd).orElse(false);
+                        .map(s -> s.cancelAtPeriodEnd() || s.userCancelIntentId() != null).orElse(false);
                 if (reservedMeanwhile) {
                     callStripe(context, () -> stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
                             snapshot.stripeSubscriptionId(),

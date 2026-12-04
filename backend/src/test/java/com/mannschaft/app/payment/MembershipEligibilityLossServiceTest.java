@@ -332,6 +332,7 @@ class MembershipEligibilityLossServiceTest {
         stubReserved(reserved);
         stubUnreserved(List.of());
         when(runner.process(any(UUID.class), any(), eq(true))).thenReturn(Outcome.NOT_APPLICABLE);
+        when(membershipSubscriptionRepository.findIdsWithUserCancelIntent(anyCollection())).thenReturn(reserved);
         when(userCancelRunner.reconcileIntent(eq(reserved.get(0)), any()))
                 .thenThrow(new IllegalStateException("Stripe 障害"));
 
@@ -342,5 +343,43 @@ class MembershipEligibilityLossServiceTest {
             inOrder.verify(userCancelRunner).reconcileIntent(eq(id), any());
             inOrder.verify(runner).process(eq(id), any(), eq(true));
         }
+    }
+
+    @Test
+    @DisplayName("検分 minor: 利用者解約の意図が無い契約では意図の整合を呼ばない（未予約の走査も呼ばない）")
+    void 意図の無い契約では呼ばない() {
+        List<UUID> reserved = sortedIds(3);
+        stubReserved(reserved);
+        stubUnreserved(List.of(new UUID(0L, 100L)));
+        when(runner.process(any(UUID.class), any(), eq(true))).thenReturn(Outcome.NOT_APPLICABLE);
+        when(membershipSubscriptionRepository.findIdsWithUserCancelIntent(anyCollection()))
+                .thenReturn(List.of(reserved.get(1)));
+
+        service.reconcileAll();
+
+        verify(userCancelRunner).reconcileIntent(eq(reserved.get(1)), any());
+        verify(userCancelRunner, times(1)).reconcileIntent(any(UUID.class), any());
+        verify(runner, times(4)).process(any(UUID.class), any(), eq(true));
+    }
+
+    @Test
+    @DisplayName("検分 minor: 意図の整合で Stripe の連続失敗が閾値を超えたら、その契約の適格の再判定は呼ばず、次の契約の前で打ち切る")
+    void 意図の整合の連続失敗で打ち切る() {
+        ReflectionTestUtils.setField(service, "maxConsecutiveStripeFailures", 0);
+        List<UUID> reserved = sortedIds(3);
+        stubReserved(reserved);
+        stubUnreserved(List.of());
+        when(membershipSubscriptionRepository.findIdsWithUserCancelIntent(anyCollection())).thenReturn(reserved);
+        when(userCancelRunner.reconcileIntent(any(UUID.class), any())).thenAnswer(inv -> {
+            MembershipEligibilityLossRunner.EvaluationContext context = inv.getArgument(1);
+            context.recordStripeFailure();
+            throw new IllegalStateException("Stripe 障害");
+        });
+
+        service.reconcileAll();
+
+        verify(userCancelRunner, times(1)).reconcileIntent(any(UUID.class), any());
+        verify(runner, never()).process(any(UUID.class), any(), eq(true));
+        assertThat(lastSavedFor(captureSaves(), RESERVED)).isEqualTo(reserved.get(0));
     }
 }

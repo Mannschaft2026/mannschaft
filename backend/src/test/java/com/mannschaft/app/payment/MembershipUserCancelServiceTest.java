@@ -237,6 +237,36 @@ class MembershipUserCancelServiceTest {
         assertThatThrownBy(() -> service.cancel(SUB_ID, PAYER)).isInstanceOf(BusinessException.class);
 
         verify(userCancelTxService, never()).complete(any(), any(), any());
+        verify(userCancelTxService, never()).abandonIntent(any(), any());
+    }
+
+    @Test
+    @DisplayName("検分 major-3(b): Stripe が確定的なエラー（4xx）を返したら意図を消し、例外は握り潰さない。409・429・5xx は意図を残す")
+    void Stripeの確定的エラーは意図を消す() {
+        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+                .willReturn(Optional.of(activeSubscription()));
+        given(userCancelTxService.prepare(SUB_ID, PAYER, BENEFICIARY))
+                .willReturn(new PreparedCancel(SUB_ID, "sub_abc", INTENT));
+        given(userCancelTxService.abandonIntent(SUB_ID, INTENT)).willReturn(true);
+        given(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq("sub_abc"), anyString()))
+                .willThrow(new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, stripeError(400)));
+
+        assertThatThrownBy(() -> service.cancel(SUB_ID, PAYER)).isInstanceOf(BusinessException.class);
+
+        verify(userCancelTxService).abandonIntent(SUB_ID, INTENT);
+        verify(userCancelTxService, never()).complete(any(), any(), any());
+
+        for (int transientStatus : new int[] {409, 429, 500}) {
+            org.mockito.Mockito.clearInvocations(userCancelTxService);
+            given(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq("sub_abc"), anyString()))
+                    .willThrow(new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, stripeError(transientStatus)));
+            assertThatThrownBy(() -> service.cancel(SUB_ID, PAYER)).isInstanceOf(BusinessException.class);
+            verify(userCancelTxService, never()).abandonIntent(any(), any());
+        }
+    }
+
+    private static com.stripe.exception.InvalidRequestException stripeError(int status) {
+        return new com.stripe.exception.InvalidRequestException("stripe error", null, "req", "invalid", status, null);
     }
 
     @Test

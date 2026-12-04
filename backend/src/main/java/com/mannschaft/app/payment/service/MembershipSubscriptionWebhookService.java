@@ -37,6 +37,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * F08.9 P5 第三波: 継続課金の platform Webhook 受信サービス（{@code invoice.*} / {@code customer.subscription.deleted}・
@@ -177,9 +178,12 @@ public class MembershipSubscriptionWebhookService {
     public boolean handleSubscriptionUpdatedIfMembership(String payload, String sigHeader) {
         StripePaymentProvider.InvoiceWebhookEventInfo event =
                 stripePaymentProvider.constructInvoiceEvent(payload, sigHeader);
+        // 所有判定はエンティティを読み込まない exists で行う（検分 major-1）。ここで読み込むと、この webhook の
+        // トランザクションの永続化コンテキストに古い状態が残り、後の行ロック付きの読み直しが同じインスタンスを返して
+        // （Hibernate は再読込しない）、その間に確定した subscription.deleted の CANCELLED を上書きしうる。
         if (!SUBSCRIPTION_UPDATED_EVENT.equals(event.type()) || event.subscriptionId() == null
-                || membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull(
-                        event.subscriptionId()).isEmpty()) {
+                || !membershipSubscriptionRepository.existsByStripeSubscriptionIdAndDeletedAtIsNull(
+                        event.subscriptionId())) {
             return false;
         }
         process(event);
@@ -564,6 +568,9 @@ public class MembershipSubscriptionWebhookService {
      * </ul>
      */
     private WebhookProcessStatus applySubscriptionUpdated(StripePaymentProvider.InvoiceWebhookEventInfo event) {
+        // Stripe を読む前に意図を控える（検分 major-2）。行ロックの後で同じ世代のときだけ、観測した true をこの意図の
+        // 結果とみなす（日次整合 MembershipUserCancelRunner#reconcileIntent と同じ手順）。
+        UUID observedIntent = userCancelTxService.findUserCancelIntent(event.subscriptionId()).orElse(null);
         StripePaymentProvider.SubscriptionDetail detail;
         try {
             detail = stripePaymentProvider.retrieveSubscriptionDetail(event.subscriptionId());
@@ -582,7 +589,7 @@ public class MembershipSubscriptionWebhookService {
             return WebhookProcessStatus.PROCESSED;
         }
         MembershipUserCancelTxService.ObservationOutcome outcome =
-                userCancelTxService.applyStripeObservation(event.subscriptionId(), detail);
+                userCancelTxService.applyStripeObservation(event.subscriptionId(), observedIntent, detail);
         log.info("customer.subscription.updated（会費）: eventId={}, subscriptionId={}, outcome={}",
                 event.eventId(), event.subscriptionId(), outcome);
         return outcome == MembershipUserCancelTxService.ObservationOutcome.NOT_APPLICABLE

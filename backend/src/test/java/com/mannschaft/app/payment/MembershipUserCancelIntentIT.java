@@ -98,6 +98,7 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     @Autowired private StripeWebhookEventRepository webhookEventRepository;
     @Autowired private StripePaymentProvider stripePaymentProvider;
     @Autowired private MeterRegistry meterRegistry;
+    @Autowired private com.mannschaft.app.payment.service.MembershipPayerWithdrawalTxService payerWithdrawalTxService;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private JdbcTemplate jdbcTemplate;
     @PersistenceContext private EntityManager em;
@@ -138,17 +139,23 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     void tearDown() {
         SecurityContextHolder.clearContext();
         dropFailTrigger();
+        List<UUID> notDeleted = new ArrayList<>();
         transactionTemplate.executeWithoutResult(tx -> {
             for (String eventId : createdEvents) {
                 em.createNativeQuery("DELETE FROM stripe_webhook_events WHERE event_id = :id")
                         .setParameter("id", eventId).executeUpdate();
             }
             for (UUID id : createdContracts) {
+                // BINARY(16) の列へは UUID を 16 進文字列にして UNHEX で渡す（ドライバの UUID 束縛に依存しない）。
+                String hex = id.toString().replace("-", "");
                 em.createNativeQuery("DELETE FROM membership_payer_withdrawal_cancellations "
-                                + "WHERE subscription_id = :id")
-                        .setParameter("id", id).executeUpdate();
-                em.createNativeQuery("DELETE FROM membership_subscriptions WHERE id = :id")
-                        .setParameter("id", id).executeUpdate();
+                                + "WHERE subscription_id = UNHEX(:hex)")
+                        .setParameter("hex", hex).executeUpdate();
+                int deleted = em.createNativeQuery("DELETE FROM membership_subscriptions WHERE id = UNHEX(:hex)")
+                        .setParameter("hex", hex).executeUpdate();
+                if (deleted != 1) {
+                    notDeleted.add(id);
+                }
             }
             for (Long id : createdItems) {
                 em.createNativeQuery("DELETE FROM payment_items WHERE id = :id").setParameter("id", id)
@@ -168,6 +175,8 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
                 em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", id).executeUpdate();
             }
         });
+        // 片付けの成否はトランザクションの外で確かめる（中で落とすと片付け全体が巻き戻る）。
+        assertThat(notDeleted).as("後片付けで消せなかった契約").isEmpty();
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -498,6 +507,121 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 検分 major-1: updated の処理中に subscription.deleted が確定 → 古い状態で上書きしない
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("検分 major-1: updated が Stripe を読み直している間に customer.subscription.deleted が確定しても、最終状態は CANCELLED（webhook 経路の lost update を起こさない）")
+    void updatedとdeletedの競合で最終はCANCELLED() throws Exception {
+        String stripeId = "sub_uci_upd_del_" + System.nanoTime();
+        UUID sub = newContract(child, parent, stripeId);
+        createFailTrigger(stripeId);
+        assertThat(cancel(parent, sub).getStatus()).as("tx2 失敗で意図を残す").isEqualTo(500);
+        dropFailTrigger();
+        assertThat(find(sub).getUserCancelIntentId()).isNotNull();
+
+        String updated = stubEvent("customer.subscription.updated", stripeId);
+        String updatedEventId = createdEvents.get(createdEvents.size() - 1);
+        String deleted = stubEvent("customer.subscription.deleted", stripeId);
+        CountDownLatch inStripe = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        blockStripeDetail(inStripe, release, true);
+
+        CompletableFuture<Void> updating = CompletableFuture.runAsync(
+                () -> stripeWebhookService.handleWebhook(updated, "sig"));
+        assertThat(inStripe.await(30, TimeUnit.SECONDS)).as("updated が Stripe の読み直しに到達").isTrue();
+        stripeWebhookService.handleWebhook(deleted, "sig");
+        release.countDown();
+        updating.get(60, TimeUnit.SECONDS);
+
+        MembershipSubscriptionEntity after = find(sub);
+        assertThat(after.getStatus()).as("deleted の CANCELLED を古い ACTIVE で上書きしない")
+                .isEqualTo(MembershipSubscriptionStatus.CANCELLED);
+        assertThat(processStatus(updatedEventId)).isEqualTo(WebhookProcessStatus.IGNORED);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 検分 major-2 / major-3(c): 払い手退会の復旧が意図を振り直した直後の updated → USER にしない
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("検分 major-2/3(c): updated が Stripe を読んでいる間に払い手退会の取消（prepareRestore）が意図を振り直しても、USER で確定しない（払い手退会の予約・復旧中のまま）")
+    void 復旧の振り直し直後のupdatedはUSERにしない() throws Exception {
+        String stripeId = "sub_uci_restore_" + System.nanoTime();
+        UUID sub = newContract(child, parent, stripeId);
+        UUID userIntent = UUID.randomUUID();
+        transactionTemplate.executeWithoutResult(tx -> {
+            MembershipSubscriptionEntity entity = membershipSubscriptionRepository.findById(sub).orElseThrow();
+            entity.scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+            entity.recordUserCancelIntent(userIntent);
+            membershipSubscriptionRepository.saveAndFlush(entity);
+            cancellationRepository.saveAndFlush(MembershipPayerWithdrawalCancellationEntity.builder()
+                    .subscriptionId(sub)
+                    .payerUserId(parent)
+                    .withdrawalAttemptAt(Instant.now())
+                    .withdrawalAttemptId(UUID.randomUUID())
+                    .withdrawalAttemptToken(UUID.randomUUID())
+                    .stripeSubscriptionId(stripeId)
+                    .status(MembershipPayerWithdrawalCancellationStatus.SUCCEEDED)
+                    .attemptCount(1)
+                    .scheduledAt(Instant.now())
+                    .createdAt(Instant.now())
+                    .updatedAt(Instant.now())
+                    .build());
+        });
+        String updated = stubEvent("customer.subscription.updated", stripeId);
+        String eventId = createdEvents.get(createdEvents.size() - 1);
+        CountDownLatch inStripe = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        blockStripeDetail(inStripe, release, true);
+        double driftBefore = driftCount();
+
+        CompletableFuture<Void> updating = CompletableFuture.runAsync(
+                () -> stripeWebhookService.handleWebhook(updated, "sig"));
+        assertThat(inStripe.await(30, TimeUnit.SECONDS)).as("updated が意図を控えて Stripe の読み直しに到達").isTrue();
+        assertThat(payerWithdrawalTxService.prepareRestore(sub, parent)).as("復旧に着手した").isPresent();
+        release.countDown();
+        updating.get(60, TimeUnit.SECONDS);
+
+        MembershipSubscriptionEntity after = find(sub);
+        assertThat(after.getCancelReason()).as("USER で確定しない")
+                .isEqualTo(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+        assertThat(after.getUserCancelIntentId()).as("復旧が振り直した世代のまま").isNotNull().isNotEqualTo(userIntent);
+        assertThat(cancellationRepository.findBySubscriptionId(sub)).get()
+                .extracting(MembershipPayerWithdrawalCancellationEntity::getStatus)
+                .isEqualTo(MembershipPayerWithdrawalCancellationStatus.RESTORING);
+        assertThat(processStatus(eventId)).isEqualTo(WebhookProcessStatus.PROCESSED);
+        assertThat(driftCount()).as("意図がある間は警報しない").isEqualTo(driftBefore);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 検分 major-3(b): Stripe の確定的なエラー → 意図を消し、再試行は新しいキー
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("検分 major-3(b): Stripe が 4xx を返したら意図を消し、利用者の再試行は新しい冪等キーで送って 200 になる")
+    void Stripeの4xxの後の再試行は新しいキー() throws Exception {
+        String stripeId = "sub_uci_4xx_" + System.nanoTime();
+        UUID sub = newContract(child, parent, stripeId);
+        when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq(stripeId), anyString()))
+                .thenThrow(new com.mannschaft.app.common.BusinessException(PaymentErrorCode.STRIPE_API_ERROR,
+                        new com.stripe.exception.InvalidRequestException("bad", null, "req", "invalid", 400, null)))
+                .thenAnswer(inv -> new StripePaymentProvider.SubscriptionInfo(stripeId, "active", PERIOD_END_EPOCH));
+
+        MockHttpServletResponse failed = cancel(parent, sub);
+        assertThat(failed.getStatus()).as(failed.getContentAsString()).isGreaterThanOrEqualTo(400);
+        assertThat(find(sub).getUserCancelIntentId()).as("確定的なエラーの意図は消す").isNull();
+
+        MockHttpServletResponse retried = cancel(parent, sub);
+
+        assertThat(retried.getStatus()).as(retried.getContentAsString()).isEqualTo(200);
+        ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
+        verify(stripePaymentProvider, times(2)).cancelSubscriptionAtPeriodEnd(eq(stripeId), keys.capture());
+        assertThat(keys.getAllValues().get(0)).isNotEqualTo(keys.getAllValues().get(1));
+        assertThat(find(sub).getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.USER);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 補助
     // ═════════════════════════════════════════════════════════════════════
 
@@ -514,6 +638,16 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
             inStripe.countDown();
             assertThat(release.await(60, TimeUnit.SECONDS)).isTrue();
             return new StripePaymentProvider.SubscriptionInfo(inv.getArgument(0), "active", PERIOD_END_EPOCH);
+        });
+    }
+
+    /** Stripe の読み直しに入ったことを知らせ、解放されるまで待つ（webhook の読み直しと行ロックの間の窓を作る）。 */
+    private void blockStripeDetail(CountDownLatch inStripe, CountDownLatch release, boolean cancelAtPeriodEnd) {
+        when(stripePaymentProvider.retrieveSubscriptionDetail(anyString())).thenAnswer(inv -> {
+            inStripe.countDown();
+            assertThat(release.await(60, TimeUnit.SECONDS)).isTrue();
+            return new StripePaymentProvider.SubscriptionDetail(inv.getArgument(0), "active", cancelAtPeriodEnd,
+                    PERIOD_START_EPOCH, PERIOD_END_EPOCH, null, Map.of());
         });
     }
 

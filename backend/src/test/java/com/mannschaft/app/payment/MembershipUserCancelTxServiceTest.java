@@ -69,11 +69,14 @@ class MembershipUserCancelTxServiceTest {
     private static final long PERIOD_END_EPOCH = LocalDate.of(2027, 1, 31).atStartOfDay(ZoneOffset.UTC)
             .toEpochSecond();
 
+    /** tx1 の「今」（固定時計）。 */
+    private static final Instant NOW = Instant.parse("2026-12-05T10:00:00Z");
+
     @BeforeEach
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
         service = new MembershipUserCancelTxService(membershipSubscriptionRepository, payerWithdrawalTxService,
-                cancellationRepository, meterRegistry);
+                cancellationRepository, meterRegistry, Clock.fixed(NOW, ZoneOffset.UTC));
         given(membershipSubscriptionRepository.saveAndFlush(any())).willAnswer(inv -> inv.getArgument(0));
     }
 
@@ -109,6 +112,11 @@ class MembershipUserCancelTxServiceTest {
                 null, PERIOD_END_EPOCH, null, Map.of());
     }
 
+    /** UUIDv7 の先頭 48 ビット（unix ミリ秒）。 */
+    private static Instant createdAt(UUID uuid) {
+        return Instant.ofEpochMilli(uuid.getMostSignificantBits() >>> 16);
+    }
+
     private double driftCount() {
         var counter = meterRegistry.find(MembershipUserCancelTxService.DRIFT_METRIC)
                 .tag("direction", "stripe_ahead").tag("origin", "unknown").counter();
@@ -131,6 +139,7 @@ class MembershipUserCancelTxServiceTest {
 
             assertThat(prepared.intentId()).isNotNull().isEqualTo(s.getUserCancelIntentId());
             assertThat(prepared.intentId().version()).isEqualTo(7);
+            assertThat(createdAt(prepared.intentId())).as("意図は wallClock で採番する").isEqualTo(NOW);
             assertThat(prepared.stripeSubscriptionId()).isEqualTo(STRIPE_SUB);
             verify(membershipSubscriptionRepository).saveAndFlush(s);
             assertThat(s.getCancelAtPeriodEnd()).as("tx1 は予約を書かない").isFalse();
@@ -140,7 +149,7 @@ class MembershipUserCancelTxServiceTest {
         @DisplayName("AC2: 意図が残っていれば再利用する（同じ冪等キーで収束させる）")
         void 残っている意図を再利用する() {
             MembershipSubscriptionEntity s = subscription(MembershipSubscriptionStatus.PAST_DUE);
-            UUID existing = UuidV7.generate();
+            UUID existing = UuidV7.generate(Clock.fixed(NOW.minus(Duration.ofHours(1)), ZoneOffset.UTC));
             s.recordUserCancelIntent(existing);
             lockedById(s);
 
@@ -148,6 +157,37 @@ class MembershipUserCancelTxServiceTest {
 
             assertThat(prepared.intentId()).isEqualTo(existing);
             verify(membershipSubscriptionRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("検分 major-3(a): 23 時間を超えて残る古い意図は再利用せず振り直す（Stripe の冪等キーの保持期間を越えない）")
+        void 古い意図は振り直す() {
+            MembershipSubscriptionEntity s = subscription(MembershipSubscriptionStatus.ACTIVE);
+            UUID stale = UuidV7.generate(Clock.fixed(NOW.minus(Duration.ofHours(23).plusMinutes(1)), ZoneOffset.UTC));
+            s.recordUserCancelIntent(stale);
+            lockedById(s);
+
+            PreparedCancel prepared = service.prepare(SUB_ID, PAYER, BENEFICIARY);
+
+            assertThat(prepared.intentId()).isNotEqualTo(stale).isEqualTo(s.getUserCancelIntentId());
+            assertThat(createdAt(prepared.intentId())).isEqualTo(NOW);
+            verify(membershipSubscriptionRepository).saveAndFlush(s);
+        }
+
+        @Test
+        @DisplayName("検分 major-3(b): abandonIntent は同じ世代の意図だけを消す（別の世代へ振り直されていれば触らない）")
+        void 確定的エラーの意図を消す() {
+            MembershipSubscriptionEntity s = subscription(MembershipSubscriptionStatus.ACTIVE);
+            UUID intent = UuidV7.generate();
+            s.recordUserCancelIntent(intent);
+            lockedById(s);
+
+            assertThat(service.abandonIntent(SUB_ID, UuidV7.generate())).isFalse();
+            assertThat(s.getUserCancelIntentId()).isEqualTo(intent);
+
+            assertThat(service.abandonIntent(SUB_ID, intent)).isTrue();
+            assertThat(s.getUserCancelIntentId()).isNull();
+            assertThat(s.getCancelAtPeriodEnd()).isFalse();
         }
 
         @Test
@@ -297,10 +337,11 @@ class MembershipUserCancelTxServiceTest {
         @DisplayName("AC1/AC4: DB=予約なし・Stripe=予約中・意図あり → USER で確定し意図を消す（警報しない）")
         void 意図ありは確定() {
             MembershipSubscriptionEntity s = subscription(MembershipSubscriptionStatus.ACTIVE);
-            s.recordUserCancelIntent(UuidV7.generate());
+            UUID intent = UuidV7.generate();
+            s.recordUserCancelIntent(intent);
             lockedByStripeId(s);
 
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, intent, stripe(true)))
                     .isEqualTo(ObservationOutcome.CONFIRMED_USER);
             assertThat(s.getCancelAtPeriodEnd()).isTrue();
             assertThat(s.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.USER);
@@ -315,7 +356,7 @@ class MembershipUserCancelTxServiceTest {
             lockedByStripeId(s);
             given(cancellationRepository.findBySubscriptionId(SUB_ID)).willReturn(Optional.empty());
 
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
                     .isEqualTo(ObservationOutcome.DRIFT_ALERTED);
             assertThat(driftCount()).isEqualTo(1.0);
             assertThat(s.getCancelAtPeriodEnd()).isFalse();
@@ -331,7 +372,7 @@ class MembershipUserCancelTxServiceTest {
                     MembershipPayerWithdrawalCancellationEntity.builder().subscriptionId(SUB_ID)
                             .status(MembershipPayerWithdrawalCancellationStatus.SUPERSEDED).build()));
 
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
                     .isEqualTo(ObservationOutcome.DRIFT_ALERTED);
             assertThat(driftCount()).isEqualTo(1.0);
         }
@@ -342,7 +383,7 @@ class MembershipUserCancelTxServiceTest {
             MembershipSubscriptionEntity eligibility = subscription(MembershipSubscriptionStatus.ACTIVE);
             eligibility.recordEligibilityCancelIntent(UuidV7.generate());
             lockedByStripeId(eligibility);
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
                     .isEqualTo(ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT);
 
             for (MembershipPayerWithdrawalCancellationStatus status
@@ -352,7 +393,7 @@ class MembershipUserCancelTxServiceTest {
                 given(cancellationRepository.findBySubscriptionId(SUB_ID)).willReturn(Optional.of(
                         MembershipPayerWithdrawalCancellationEntity.builder().subscriptionId(SUB_ID)
                                 .status(status).build()));
-                assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+                assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
                         .as("作業行 %s", status).isEqualTo(ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT);
                 assertThat(withdrawing.getCancelAtPeriodEnd()).isFalse();
             }
@@ -361,15 +402,84 @@ class MembershipUserCancelTxServiceTest {
         }
 
         @Test
+        @DisplayName("検分 major-2: Stripe を読む前に控えた意図と世代が違う（振り直し・読んだ後の作成）→ 確定しない・警報しない")
+        void 世代が違えば確定しない() {
+            MembershipSubscriptionEntity rotated = subscription(MembershipSubscriptionStatus.ACTIVE);
+            UUID observed = UuidV7.generate();
+            rotated.recordUserCancelIntent(UuidV7.generate());
+            lockedByStripeId(rotated);
+            assertThat(service.applyStripeObservation(STRIPE_SUB, observed, stripe(true)))
+                    .isEqualTo(ObservationOutcome.INTENT_NOT_OBSERVED);
+
+            MembershipSubscriptionEntity createdAfter = subscription(MembershipSubscriptionStatus.ACTIVE);
+            createdAfter.recordUserCancelIntent(UuidV7.generate());
+            lockedByStripeId(createdAfter);
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
+                    .as("読んだ時点で意図が無かった＝観測は意図より前").isEqualTo(ObservationOutcome.INTENT_NOT_OBSERVED);
+
+            assertThat(rotated.getCancelAtPeriodEnd()).isFalse();
+            assertThat(createdAfter.getCancelAtPeriodEnd()).isFalse();
+            assertThat(driftCount()).isZero();
+            verify(membershipSubscriptionRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("検分 major-2/3(c): 同じ世代の意図でも、復旧中・払い手退会/適格喪失由来の予約・作業行・適格喪失の意図があれば USER にしない")
+        void 他由来があれば意図があってもUSERにしない() {
+            UUID intent = UuidV7.generate();
+
+            MembershipSubscriptionEntity restoring = subscription(MembershipSubscriptionStatus.ACTIVE);
+            restoring.recordUserCancelIntent(intent);
+            lockedByStripeId(restoring);
+            given(payerWithdrawalTxService.isRestoreInProgress(SUB_ID)).willReturn(true);
+            assertThat(service.applyStripeObservation(STRIPE_SUB, intent, stripe(true)))
+                    .isEqualTo(ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT);
+            given(payerWithdrawalTxService.isRestoreInProgress(SUB_ID)).willReturn(false);
+
+            for (MembershipSubscriptionCancelReason reason : java.util.List.of(
+                    MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL,
+                    MembershipSubscriptionCancelReason.ELIGIBILITY_LOST)) {
+                MembershipSubscriptionEntity reserved = subscription(MembershipSubscriptionStatus.ACTIVE);
+                reserved.scheduleCancelAtPeriodEnd(reason);
+                reserved.recordUserCancelIntent(intent);
+                lockedByStripeId(reserved);
+                assertThat(service.applyStripeObservation(STRIPE_SUB, intent, stripe(true)))
+                        .as("予約の由来 %s", reason).isEqualTo(ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT);
+                assertThat(reserved.getCancelReason()).isEqualTo(reason);
+                assertThat(reserved.getUserCancelIntentId()).isEqualTo(intent);
+            }
+
+            MembershipSubscriptionEntity eligibility = subscription(MembershipSubscriptionStatus.ACTIVE);
+            eligibility.recordUserCancelIntent(intent);
+            eligibility.recordEligibilityCancelIntent(UuidV7.generate());
+            lockedByStripeId(eligibility);
+            assertThat(service.applyStripeObservation(STRIPE_SUB, intent, stripe(true)))
+                    .isEqualTo(ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT);
+
+            MembershipSubscriptionEntity withdrawing = subscription(MembershipSubscriptionStatus.ACTIVE);
+            withdrawing.recordUserCancelIntent(intent);
+            lockedByStripeId(withdrawing);
+            given(cancellationRepository.findBySubscriptionId(SUB_ID)).willReturn(Optional.of(
+                    MembershipPayerWithdrawalCancellationEntity.builder().subscriptionId(SUB_ID)
+                            .status(MembershipPayerWithdrawalCancellationStatus.PENDING).build()));
+            assertThat(service.applyStripeObservation(STRIPE_SUB, intent, stripe(true)))
+                    .isEqualTo(ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT);
+
+            verify(membershipSubscriptionRepository, never()).saveAndFlush(any());
+            verify(payerWithdrawalTxService, never()).supersedeByUserDecision(any());
+            assertThat(driftCount()).isZero();
+        }
+
+        @Test
         @DisplayName("Stripe=予約なし／DB も予約中 → CONSISTENT・何もしない")
         void 揃っていれば何もしない() {
             MembershipSubscriptionEntity s = subscription(MembershipSubscriptionStatus.ACTIVE);
             lockedByStripeId(s);
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(false)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(false)))
                     .isEqualTo(ObservationOutcome.CONSISTENT);
 
             s.scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.USER);
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
                     .isEqualTo(ObservationOutcome.CONSISTENT);
             assertThat(driftCount()).isZero();
             verify(membershipSubscriptionRepository, never()).saveAndFlush(any());
@@ -380,12 +490,12 @@ class MembershipUserCancelTxServiceTest {
         void 対象外() {
             given(membershipSubscriptionRepository.findByStripeSubscriptionIdForUpdate(STRIPE_SUB))
                     .willReturn(Optional.empty());
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
                     .isEqualTo(ObservationOutcome.NOT_APPLICABLE);
 
             MembershipSubscriptionEntity s = subscription(MembershipSubscriptionStatus.CANCELLED);
             lockedByStripeId(s);
-            assertThat(service.applyStripeObservation(STRIPE_SUB, stripe(true)))
+            assertThat(service.applyStripeObservation(STRIPE_SUB, null, stripe(true)))
                     .isEqualTo(ObservationOutcome.NOT_APPLICABLE);
             assertThat(driftCount()).isZero();
         }
@@ -444,6 +554,30 @@ class MembershipUserCancelTxServiceTest {
             assertThat(service.reconcileIntent(SUB_ID, UuidV7.generate(), stripe(true), now, Duration.ofHours(24)))
                     .isEqualTo(ReconcileOutcome.NOT_APPLICABLE);
             assertThat(s.getCancelAtPeriodEnd()).isFalse();
+        }
+
+        @Test
+        @DisplayName("検分 major-2/3(c): Stripe=予約中でも払い手退会由来の予約・復旧中なら USER にせず、期限内は待ち・期限後は意図だけ消す")
+        void 他由来があれば確定しない() {
+            MembershipSubscriptionEntity reserved = subscription(MembershipSubscriptionStatus.ACTIVE);
+            reserved.scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+            UUID fresh = UuidV7.generate(Clock.fixed(now.minus(Duration.ofHours(1)), ZoneOffset.UTC));
+            reserved.recordUserCancelIntent(fresh);
+            lockedById(reserved);
+            assertThat(service.reconcileIntent(SUB_ID, fresh, stripe(true), now, Duration.ofHours(24)))
+                    .isEqualTo(ReconcileOutcome.WAITING);
+            assertThat(reserved.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+
+            MembershipSubscriptionEntity restoring = subscription(MembershipSubscriptionStatus.ACTIVE);
+            UUID old = UuidV7.generate(Clock.fixed(now.minus(Duration.ofHours(25)), ZoneOffset.UTC));
+            restoring.recordUserCancelIntent(old);
+            lockedById(restoring);
+            given(payerWithdrawalTxService.isRestoreInProgress(SUB_ID)).willReturn(true);
+            assertThat(service.reconcileIntent(SUB_ID, old, stripe(true), now, Duration.ofHours(24)))
+                    .isEqualTo(ReconcileOutcome.EXPIRED);
+            assertThat(restoring.getCancelAtPeriodEnd()).isFalse();
+            assertThat(restoring.getUserCancelIntentId()).isNull();
+            verify(payerWithdrawalTxService, never()).supersedeByUserDecision(any());
         }
     }
 }

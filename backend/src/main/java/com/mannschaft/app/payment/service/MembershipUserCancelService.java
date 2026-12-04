@@ -10,6 +10,7 @@ import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.service.MembershipUserCancelTxService.CompleteOutcome;
 import com.mannschaft.app.payment.service.MembershipUserCancelTxService.PreparedCancel;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.stripe.exception.StripeException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -93,8 +94,20 @@ public class MembershipUserCancelService {
                 subscriptionId, subscription.getPayerUserId(), subscription.getBeneficiaryUserId());
 
         // Stripe: 冪等キーは意図ごと（再試行は同じ意図＝同じキーで同じ操作として収束する）。
-        StripePaymentProvider.SubscriptionInfo subInfo = stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
-                prepared.stripeSubscriptionId(), "sub-cancel-" + prepared.intentId());
+        StripePaymentProvider.SubscriptionInfo subInfo;
+        try {
+            subInfo = stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
+                    prepared.stripeSubscriptionId(), "sub-cancel-" + prepared.intentId());
+        } catch (RuntimeException e) {
+            // 確定的なエラー（再試行しても同じ 4xx）は、意図を残すと再試行が同じ冪等キーで同じエラーを受け続ける。
+            // 意図を消し、利用者の再試行が新しい意図＝新しい冪等キーで送り直せるようにする（検分 major-3(b)）。
+            // 一時的な失敗（5xx・接続断・429・409）は意図を残し、同じキーで再送して収束させる。例外は握り潰さない。
+            if (isDeterministicStripeError(e) && txService.abandonIntent(subscriptionId, prepared.intentId())) {
+                log.warn("継続課金 解約: Stripe が確定的なエラーを返したため意図を消しました（再試行は新しい冪等キーで送ります） "
+                        + "subscriptionId={}, intent={}", subscriptionId, prepared.intentId());
+            }
+            throw e;
+        }
 
         // tx2: 行ロック → 世代の照合 → 再検証 → 確定。失敗は握り潰さず 5xx にする（意図は残る）。
         CompleteOutcome outcome;
@@ -124,5 +137,24 @@ public class MembershipUserCancelService {
         log.info("継続課金 期末解約予約: subscriptionId={}, stripeSub={}, periodEnd={}",
                 subscriptionId, result.getStripeSubscriptionId(), result.getCurrentPeriodEnd());
         return MembershipSubscriptionResponse.from(result);
+    }
+
+    /**
+     * 再試行しても結果が変わらない Stripe のエラーか（例外の原因をたどって {@link StripeException} の HTTP 状態を見る）。
+     *
+     * <p>4xx のうち、409（同じ冪等キーの同時実行）と 429（レート制限）は一時的なので除く。原因が Stripe の例外でない
+     * もの（接続断など）や 5xx は一時的とみなす。</p>
+     */
+    static boolean isDeterministicStripeError(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof StripeException stripe) {
+                Integer status = stripe.getStatusCode();
+                return status != null && status >= 400 && status < 500 && status != 409 && status != 429;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
     }
 }

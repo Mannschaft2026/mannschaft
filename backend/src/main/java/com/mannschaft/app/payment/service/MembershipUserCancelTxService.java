@@ -16,10 +16,13 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -49,7 +52,16 @@ import java.util.UUID;
  * <h2>由来不明のずれの警報</h2>
  * <p>Stripe=予約中・DB=予約なしで、利用者解約の意図も、適格喪失の意図も、払い手退会の非終端の作業行も無い場合は、
  * 由来が分からない。DB は変えずに ERROR（接頭辞 {@value #DRIFT_ERROR}）と Micrometer カウンタ
- * {@value #DRIFT_METRIC}{@code {direction=stripe_ahead,origin=unknown}} で知らせる（運用の調査に委ねる）。</p>
+ * {@value #DRIFT_METRIC}{@code {direction=stripe_ahead,origin=unknown}} で知らせる（運用の調査に委ねる）。
+ * 警報の対象は Stripe が先行する向き（Stripe=予約中・DB=予約なし）だけで、逆向き（DB=予約中・Stripe=予約なし）は
+ * 日次整合の突き合わせ（{@link MembershipEligibilityLossRunner}）が true を送り直して収束させるため対象外。</p>
+ *
+ * <h2>意図を「Stripe の true の由来」とみなす条件（検分 major-2・major-3(c)）</h2>
+ * <p>updated webhook・日次整合は、Stripe を読む<b>前</b>に意図を控え、行ロックの後で同じ世代か照合する。世代が違う
+ * （払い手退会の復旧が振り直した・読んだ後に作られた）ときは、観測した true がその意図に由来すると言えないので確定しない。
+ * さらに、払い手退会の復旧中（{@code RESTORING}）・払い手退会の非終端の作業行・適格喪失の意図・払い手退会/適格喪失由来の
+ * 予約があるときは、true がそちらに由来しうるので USER で確定しない（解約 API の tx2 は利用者自身が Stripe へ送った
+ * 結果を確定するので、従来どおり払い手退会由来を USER へ上書きする）。</p>
  */
 @Slf4j
 @Service
@@ -70,6 +82,16 @@ public class MembershipUserCancelTxService {
     private final MembershipPayerWithdrawalTxService payerWithdrawalTxService;
     private final MembershipPayerWithdrawalCancellationRepository payerWithdrawalCancellationRepository;
     private final MeterRegistry meterRegistry;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
+
+    /**
+     * tx1 が残っている意図を使い回す期限（検分 major-3(a)）。これより古い意図は振り直す。日次整合が Stripe の予約なしの
+     * 意図を消す期限（{@code intent-expire-after}・既定 24 時間）より短くし、Stripe の冪等キーの保持期間（24 時間）の
+     * 内側に収める（期限ぎりぎりの再利用で、Stripe 側が冪等キーを忘れた後の再送や、日次整合の消去と競合しないため）。
+     */
+    @Value("${mannschaft.payment.user-cancel.intent-reuse-within:PT23H}")
+    private Duration intentReuseWithin = Duration.ofHours(23);
 
     /**
      * tx1 の結果（Stripe へ発行する材料）。
@@ -101,8 +123,10 @@ public class MembershipUserCancelTxService {
         CONFIRMED_USER,
         /** 由来不明の stripe_ahead のずれを警報した（DB は変えない）。 */
         DRIFT_ALERTED,
-        /** 適格喪失の意図・払い手退会の非終端の作業行があり、そちらの処理に任せる。 */
+        /** 適格喪失の意図・払い手退会の非終端の作業行（復旧中を含む）・他由来の予約があり、そちらの処理に任せる。 */
         OTHER_ORIGIN_IN_FLIGHT,
+        /** 利用者解約の意図はあるが、Stripe を読む前に控えた世代と違う（振り直し・読んだ後の作成）。確定しない。 */
+        INTENT_NOT_OBSERVED,
         /** Stripe と DB は（stripe_ahead の向きでは）揃っている。 */
         CONSISTENT,
         /** 対象外（行が無い・ACTIVE/PAST_DUE でない）。 */
@@ -161,12 +185,40 @@ public class MembershipUserCancelTxService {
             log.warn("継続課金 解約 不能（stripe_subscription_id 未連結・異常）: subscriptionId={}", subscriptionId);
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
         }
-        if (subscription.getUserCancelIntentId() == null) {
-            subscription.recordUserCancelIntent(UuidV7.generate());
+        UUID current = subscription.getUserCancelIntentId();
+        Instant now = Instant.now(wallClock);
+        if (current == null || Duration.between(intentCreatedAt(current), now).compareTo(intentReuseWithin) > 0) {
+            if (current != null) {
+                log.info("継続課金 解約: 残っていた意図が古いため振り直します（Stripe の冪等キーの保持期間を越えないため） "
+                        + "subscriptionId={}, intentCreatedAt={}", subscriptionId, intentCreatedAt(current));
+            }
+            subscription.recordUserCancelIntent(UuidV7.generate(wallClock));
             membershipSubscriptionRepository.saveAndFlush(subscription);
         }
         return new PreparedCancel(subscriptionId, subscription.getStripeSubscriptionId(),
                 subscription.getUserCancelIntentId());
+    }
+
+    /**
+     * Stripe が確定的なエラー（再試行しても同じ結果になる 4xx）を返したとき、この意図を消す（検分 major-3(b)）。
+     *
+     * <p>意図を残すと、利用者の再試行が同じ冪等キーで Stripe へ届き、Stripe は保存した同じエラーを返し続ける。
+     * 消しておけば再試行は新しい意図＝新しい冪等キーで送り直せる。行ロックの下で世代を照合し、別の世代へ振り直されて
+     * いれば触らない。</p>
+     *
+     * @param subscriptionId 契約 ID
+     * @param intentId       Stripe へ送った意図
+     * @return 意図を消したら true
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean abandonIntent(UUID subscriptionId, UUID intentId) {
+        Optional<MembershipSubscriptionEntity> locked = membershipSubscriptionRepository.findByIdForUpdate(subscriptionId);
+        if (locked.isEmpty() || !intentId.equals(locked.get().getUserCancelIntentId())) {
+            return false;
+        }
+        locked.get().clearUserCancelIntent();
+        membershipSubscriptionRepository.saveAndFlush(locked.get());
+        return true;
     }
 
     /**
@@ -214,23 +266,41 @@ public class MembershipUserCancelTxService {
     }
 
     /**
-     * {@code customer.subscription.updated} で読み直した Stripe の実状態を、会費契約へ照らす（webhook の tx に参加する）。
+     * {@code customer.subscription.updated} の Stripe 読み直しの<b>前</b>に、利用者解約の意図を控える
+     * （エンティティを読み込まない。行ロックの後の世代照合に使う）。
+     *
+     * @param stripeSubscriptionId Stripe Subscription ID
+     * @return 意図（無ければ空）
+     */
+    @Transactional(readOnly = true)
+    public Optional<UUID> findUserCancelIntent(String stripeSubscriptionId) {
+        return membershipSubscriptionRepository.findUserCancelIntentIdByStripeSubscriptionId(stripeSubscriptionId);
+    }
+
+    /**
+     * {@code customer.subscription.updated} で読み直した Stripe の実状態を、会費契約へ照らす。
+     *
+     * <p>{@code REQUIRES_NEW} で新しい永続化コンテキストを使う（webhook 側のトランザクションに先に読まれた古い
+     * エンティティを、行ロック後に使ってしまう lost update を構造的に防ぐ・検分 major-1）。</p>
      *
      * <ul>
-     *   <li>Stripe=予約中 かつ 利用者解約の意図あり → USER で確定し、意図を消す。</li>
-     *   <li>Stripe=予約中・DB=予約なし・意図なし で、適格喪失の意図または払い手退会の非終端の作業行がある → 何もしない
-     *       （それぞれの確定・再試行に任せる）。</li>
-     *   <li>同じく、どれも無い → 由来不明のずれとして警報する（DB は変えない）。</li>
+     *   <li>Stripe=予約中 かつ 利用者解約の意図があり、読み直し前に控えた意図と同じ世代で、他由来の処理が無い
+     *       → USER で確定し、意図を消す。</li>
+     *   <li>意図はあるが世代が違う → 確定しない（{@link ObservationOutcome#INTENT_NOT_OBSERVED}・警報しない）。</li>
+     *   <li>意図はあるが他由来の処理がある、または DB=予約なし・意図なしで適格喪失の意図・払い手退会の非終端の作業行が
+     *       ある → 何もしない（それぞれの確定・再試行に任せる）。</li>
+     *   <li>DB=予約なし・どれも無い → 由来不明のずれとして警報する（DB は変えない）。</li>
      * </ul>
      *
      * <p>Stripe 側が終端・不在の場合は呼び出し側が WARN だけにする（CMP-261203-2156 の範囲）。</p>
      *
      * @param stripeSubscriptionId Stripe Subscription ID
+     * @param observedIntentId     Stripe を読む前に控えた利用者解約の意図（無ければ null）
      * @param detail               Stripe から読み直した実状態（非 null・終端でない）
      * @return 結末
      */
-    @Transactional
-    public ObservationOutcome applyStripeObservation(String stripeSubscriptionId,
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ObservationOutcome applyStripeObservation(String stripeSubscriptionId, UUID observedIntentId,
                                                      StripePaymentProvider.SubscriptionDetail detail) {
         Optional<MembershipSubscriptionEntity> locked =
                 membershipSubscriptionRepository.findByStripeSubscriptionIdForUpdate(stripeSubscriptionId);
@@ -241,7 +311,18 @@ public class MembershipUserCancelTxService {
         if (!detail.cancelAtPeriodEnd()) {
             return ObservationOutcome.CONSISTENT;
         }
-        if (subscription.getUserCancelIntentId() != null) {
+        UUID current = subscription.getUserCancelIntentId();
+        if (current != null) {
+            if (!current.equals(observedIntentId)) {
+                log.info("継続課金 解約: updated webhook の観測は現在の利用者解約の意図より前の世代のため確定しません"
+                        + "（解約 API の tx2・日次整合が確定します） subscriptionId={}", subscription.getId());
+                return ObservationOutcome.INTENT_NOT_OBSERVED;
+            }
+            if (otherOriginInFlight(subscription)) {
+                log.info("継続課金 解約: 利用者解約の意図はありますが、払い手退会または適格喪失の処理・予約があり、Stripe の予約が"
+                        + "それらに由来しうるため USER で確定しません subscriptionId={}", subscription.getId());
+                return ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT;
+            }
             confirmUserCancel(subscription, detail.currentPeriodEnd());
             log.info("継続課金 解約: updated webhook で Stripe の予約を確認し、利用者の期末解約を確定しました subscriptionId={}",
                     subscription.getId());
@@ -250,7 +331,7 @@ public class MembershipUserCancelTxService {
         if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
             return ObservationOutcome.CONSISTENT;
         }
-        if (subscription.getEligibilityCancelIntentId() != null || hasNonTerminalWithdrawalRecord(subscription.getId())) {
+        if (otherOriginInFlight(subscription)) {
             log.info("継続課金: Stripe は期末解約の予約中・DB は予約なしですが、適格喪失または払い手退会の処理が進行中のため"
                     + "そちらに任せます subscriptionId={}", subscription.getId());
             return ObservationOutcome.OTHER_ORIGIN_IN_FLIGHT;
@@ -288,18 +369,23 @@ public class MembershipUserCancelTxService {
             return ReconcileOutcome.NOT_APPLICABLE;
         }
         MembershipSubscriptionEntity subscription = locked.get();
-        if (detail.cancelAtPeriodEnd()) {
+        boolean otherOrigin = detail.cancelAtPeriodEnd() && otherOriginInFlight(subscription);
+        if (detail.cancelAtPeriodEnd() && !otherOrigin) {
             confirmUserCancel(subscription, detail.currentPeriodEnd());
             log.info("継続課金 解約の日次整合: Stripe の予約を確認し、利用者の期末解約を確定しました subscriptionId={}",
                     subscriptionId);
             return ReconcileOutcome.CONFIRMED_USER;
         }
+        if (otherOrigin) {
+            log.info("継続課金 解約の日次整合: Stripe は予約中ですが、払い手退会または適格喪失の処理・予約があり、それらに"
+                    + "由来しうるため USER で確定しません subscriptionId={}", subscriptionId);
+        }
         Instant createdAt = intentCreatedAt(intentId);
         if (Duration.between(createdAt, now).compareTo(expireAfter) > 0) {
             subscription.clearUserCancelIntent();
             membershipSubscriptionRepository.saveAndFlush(subscription);
-            log.warn("継続課金 解約の日次整合: Stripe が予約しないまま {} 時間を過ぎた利用者解約の意図を消しました"
-                            + "（解約は成立していません） subscriptionId={}, intentCreatedAt={}",
+            log.warn("継続課金 解約の日次整合: Stripe の予約を利用者の解約として確定できないまま {} 時間を過ぎた意図を消しました"
+                            + "（利用者の解約は成立していません。必要なら利用者が再操作します） subscriptionId={}, intentCreatedAt={}",
                     expireAfter.toHours(), subscriptionId, createdAt);
             return ReconcileOutcome.EXPIRED;
         }
@@ -341,6 +427,23 @@ public class MembershipUserCancelTxService {
         membershipSubscriptionRepository.saveAndFlush(subscription);
         // 同じ tx に参加して作業行を SUPERSEDED にする（外部 API を含まない純粋な DB 更新）。
         payerWithdrawalTxService.supersedeByUserDecision(subscription.getId());
+    }
+
+    /**
+     * Stripe の true が利用者解約以外（払い手退会・適格喪失）に由来しうるか（呼び出し側の契約行ロックの下で呼ぶ。
+     * 行ロック順 subscriptions → cancellations）。
+     */
+    private boolean otherOriginInFlight(MembershipSubscriptionEntity subscription) {
+        if (subscription.getEligibilityCancelIntentId() != null) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                && (subscription.getCancelReason() == MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL
+                    || subscription.getCancelReason() == MembershipSubscriptionCancelReason.ELIGIBILITY_LOST)) {
+            return true;
+        }
+        return payerWithdrawalTxService.isRestoreInProgress(subscription.getId())
+                || hasNonTerminalWithdrawalRecord(subscription.getId());
     }
 
     private boolean hasNonTerminalWithdrawalRecord(UUID subscriptionId) {

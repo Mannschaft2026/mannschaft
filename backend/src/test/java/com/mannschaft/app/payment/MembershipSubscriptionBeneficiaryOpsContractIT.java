@@ -120,13 +120,19 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        List<UUID> notDeleted = new ArrayList<>();
         transactionTemplate.executeWithoutResult(tx -> {
             for (UUID id : createdContracts) {
+                // BINARY(16) の列へは UUID を 16 進文字列にして UNHEX で渡す（ドライバの UUID 束縛に依存しない）。
+                String hex = id.toString().replace("-", "");
                 em.createNativeQuery("DELETE FROM membership_payer_withdrawal_cancellations "
-                                + "WHERE subscription_id = :id")
-                        .setParameter("id", id).executeUpdate();
-                em.createNativeQuery("DELETE FROM membership_subscriptions WHERE id = :id")
-                        .setParameter("id", id).executeUpdate();
+                                + "WHERE subscription_id = UNHEX(:hex)")
+                        .setParameter("hex", hex).executeUpdate();
+                int deleted = em.createNativeQuery("DELETE FROM membership_subscriptions WHERE id = UNHEX(:hex)")
+                        .setParameter("hex", hex).executeUpdate();
+                if (deleted != 1) {
+                    notDeleted.add(id);
+                }
             }
             for (Long id : createdItems) {
                 em.createNativeQuery("DELETE FROM payment_items WHERE id = :id").setParameter("id", id)
@@ -146,6 +152,8 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                 em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", id).executeUpdate();
             }
         });
+        // 片付けの成否はトランザクションの外で確かめる（中で落とすと片付け全体が巻き戻る）。
+        assertThat(notDeleted).as("後片付けで消せなかった契約").isEmpty();
     }
 
     // ─── AC1・AC2 ───
