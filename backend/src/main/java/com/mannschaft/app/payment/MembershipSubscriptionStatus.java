@@ -11,6 +11,10 @@ package com.mannschaft.app.payment;
  * ACTIVE/PAST_DUE ──(期末解約 cancel_at_period_end)──▶ 期末に CANCELLED
  * </pre>
  *
+ * <p>期末解約の予約は由来（{@link MembershipSubscriptionCancelReason}）を伴う。受益者が適格を失ったとき
+ * （退会・除名・降格・スコープの削除・チームのアーカイブ）は {@code ELIGIBILITY_LOST} で予約され、
+ * 予約中の契約は ACTIVE/PAST_DUE のまま残る（期末までは使える。再加入・再開は期末後の新規加入）。CMP-261203-1520。</p>
+ *
  * <p>{@code cancel_at_period_end} / {@code skip_until}（今月スキップ）は {@code ACTIVE} 内の利用者操作であり、
  * 本 status とは独立に表現する（status に専用値は設けない）。{@code EXPIRED} は将来の明示的失効遷移用に予約。</p>
  *

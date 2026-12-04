@@ -48,8 +48,8 @@ export function useShiftBudgetApi() {
   /**
    * 共通: 組織スコープヘッダを生成。
    */
-  function orgHeaders(organizationId: string): Record<string, string> {
-    return { 'X-Organization-Id': organizationId }
+  function orgHeaders(organizationId: number): Record<string, string> {
+    return { 'X-Organization-Id': String(organizationId) }
   }
 
   // ===== 逆算 API（Phase 9-α。team_id 指定時は組織ヘッダ必須） =====
@@ -61,7 +61,7 @@ export function useShiftBudgetApi() {
    */
   async function calculateRequiredSlots(
     request: RequiredSlotsRequest,
-    organizationId?: string,
+    organizationId?: number,
   ): Promise<RequiredSlotsResponse> {
     const res = await api<{ data: RequiredSlotsResponse }>(`${BASE}/calc/required-slots`, {
       method: 'POST',
@@ -77,7 +77,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当一覧を取得する（ページング）。
    */
   async function listAllocations(
-    organizationId: string,
+    organizationId: number,
     page = 0,
     size = 20,
   ): Promise<AllocationListResponse> {
@@ -93,7 +93,7 @@ export function useShiftBudgetApi() {
 
   /** 作成フォームに表示する、現在の組織で選択可能な候補を取得する。 */
   async function getAllocationOptions(
-    organizationId: string,
+    organizationId: number,
     kind: AllocationOptionKind,
     options: {
       fiscalYearId?: number
@@ -119,7 +119,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当を作成する（BUDGET_ADMIN 必須）。
    */
   async function createAllocation(
-    organizationId: string,
+    organizationId: number,
     request: AllocationCreateRequest,
   ): Promise<AllocationResponse> {
     const res = await api<{ data: AllocationResponse }>(`${BASE}/allocations`, {
@@ -134,7 +134,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当の詳細を取得する。
    */
   async function getAllocation(
-    organizationId: string,
+    organizationId: number,
     id: number,
   ): Promise<AllocationResponse> {
     const res = await api<{ data: AllocationResponse }>(`${BASE}/allocations/${id}`, {
@@ -147,7 +147,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当を更新する（楽観ロック / BUDGET_ADMIN 必須）。
    */
   async function updateAllocation(
-    organizationId: string,
+    organizationId: number,
     id: number,
     request: AllocationUpdateRequest,
   ): Promise<AllocationResponse> {
@@ -162,7 +162,7 @@ export function useShiftBudgetApi() {
   /**
    * シフト予算割当を論理削除する（BUDGET_ADMIN 必須）。
    */
-  async function deleteAllocation(organizationId: string, id: number): Promise<void> {
+  async function deleteAllocation(organizationId: number, id: number): Promise<void> {
     await api(`${BASE}/allocations/${id}`, {
       method: 'DELETE',
       headers: orgHeaders(organizationId),
@@ -174,7 +174,7 @@ export function useShiftBudgetApi() {
    * BUDGET_ADMIN 保有時のみ {@code by_user} に実データが入る。
    */
   async function getConsumptionSummary(
-    organizationId: string,
+    organizationId: number,
     allocationId: number,
   ): Promise<ConsumptionSummaryResponse> {
     const res = await api<{ data: ConsumptionSummaryResponse }>(
@@ -190,7 +190,7 @@ export function useShiftBudgetApi() {
    * TODO/プロジェクトと予算割当を紐付ける。
    */
   async function createTodoBudgetLink(
-    organizationId: string,
+    organizationId: number,
     request: TodoBudgetLinkCreateRequest,
   ): Promise<TodoBudgetLinkResponse> {
     const res = await api<{ data: TodoBudgetLinkResponse }>(TODO_LINK_BASE, {
@@ -204,7 +204,7 @@ export function useShiftBudgetApi() {
   /**
    * TODO/プロジェクトの予算紐付を削除する。
    */
-  async function deleteTodoBudgetLink(organizationId: string, id: number): Promise<void> {
+  async function deleteTodoBudgetLink(organizationId: number, id: number): Promise<void> {
     await api(`${TODO_LINK_BASE}/${id}`, {
       method: 'DELETE',
       headers: orgHeaders(organizationId),
@@ -217,7 +217,7 @@ export function useShiftBudgetApi() {
    * 閾値超過警告の一覧を取得する（新しい順）。
    */
   async function listAlerts(
-    organizationId: string,
+    organizationId: number,
     page = 0,
     size = 20,
   ): Promise<AlertResponse[]> {
@@ -234,7 +234,7 @@ export function useShiftBudgetApi() {
    * 警告に対して承認応答する（BUDGET_ADMIN 必須）。
    */
   async function acknowledgeAlert(
-    organizationId: string,
+    organizationId: number,
     id: number,
     request?: AlertAcknowledgeRequest,
   ): Promise<AlertResponse> {
@@ -314,7 +314,7 @@ export function useShiftBudgetApi() {
    * 失敗イベント一覧を取得する（status で絞り込み可、新しい順）。
    */
   async function listFailedEvents(
-    organizationId: string,
+    organizationId: number,
     status?: FailedEventStatus | null,
     page = 0,
     size = 20,
@@ -334,7 +334,7 @@ export function useShiftBudgetApi() {
    * 失敗イベントを手動で再実行する（BUDGET_ADMIN 必須、EXHAUSTED にも適用可）。
    */
   async function retryFailedEvent(
-    organizationId: string,
+    organizationId: number,
     id: number,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(
@@ -348,7 +348,7 @@ export function useShiftBudgetApi() {
    * 失敗イベントを手動補正済としてマークする（BUDGET_ADMIN 必須）。
    */
   async function resolveFailedEvent(
-    organizationId: string,
+    organizationId: number,
     id: number,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(

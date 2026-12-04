@@ -62,7 +62,7 @@ export function useOrgDetail(orgId: Ref<string>) {
 
   /**
    * MEMBER 参加申請（柱③-A・CMP-260901-1538）。
-   * 取り下げ API は BE 未実装（PR #3139）のため PENDING 表示のみ提供する（対処療法禁止の原則）。
+   * 申請者本人は PENDING 中に取り消せる（CMP-260909-1033）。
    *
    * 自分の申請状態の取得・送信は `useJoinRequestSelfStatus` に一本化している
    * （Codex 検分第1巡 P1-1: 取得失敗を NONE に潰す fail-open を是正）。
@@ -70,8 +70,10 @@ export function useOrgDetail(orgId: Ref<string>) {
   const {
     joinRequestStatus,
     joinRequestLoading,
+    withdrawLoading: joinRequestWithdrawLoading,
     fetchJoinRequestStatus: fetchJoinRequestStatusRaw,
     applyJoinRequest: applyJoinRequestRaw,
+    withdrawPendingJoinRequest,
   } = useJoinRequestSelfStatus('organization')
 
   /**
@@ -165,6 +167,11 @@ export function useOrgDetail(orgId: Ref<string>) {
     await applyJoinRequestRaw(org.value.numericId)
   }
 
+  async function withdrawJoinRequest() {
+    if (!org.value?.numericId) return
+    await withdrawPendingJoinRequest(org.value.numericId)
+  }
+
   async function leaveOrganization() {
     try {
       await orgApi.leaveOrganization(orgId.value)
@@ -187,12 +194,14 @@ export function useOrgDetail(orgId: Ref<string>) {
     detailDenied,
     joinRequestStatus,
     joinRequestLoading,
+    joinRequestWithdrawLoading,
     showLeaveConfirm,
     fetchOrg,
     fetchOrgTeams,
     fetchPermissionGroups,
     fetchJoinRequestStatus,
     applyJoinRequest,
+    withdrawJoinRequest,
     leaveOrganization,
   }
 }

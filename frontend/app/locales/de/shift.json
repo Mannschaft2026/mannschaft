@@ -424,7 +424,8 @@
       "errorLoad": "Daten konnten nicht geladen werden",
       "errorSubmit": "Einreichung fehlgeschlagen",
       "errorDelete": "Löschen fehlgeschlagen",
-      "errorUpdate": "Aktualisierung fehlgeschlagen"
+      "errorUpdate": "Aktualisierung fehlgeschlagen",
+      "errorSubmitPartial": "{failed} von {total} Wünschen konnten nicht übermittelt werden. Deine Eingaben bleiben erhalten. Sende erneut, um nur die offenen zu übermitteln."
     },
     "view": {
       "monthly": "Monatsansicht",
@@ -554,6 +555,12 @@
       "slotId": "Slot-ID",
       "userId": "Benutzer-ID",
       "score": "Punktzahl"
+    },
+    "requestWizard": {
+      "unsavedNotice": "Du hast nicht gesendete Änderungen. Deine Wünsche werden erst beim Einreichen gespeichert.",
+      "unsavedBadge": "Nicht gesendet",
+      "loadFailed": "Laden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
+      "noSlots": "Dieser Dienstplan hat keine Schichten, für die Wünsche eingereicht werden können"
     }
   },
   "my_shift_guide": {

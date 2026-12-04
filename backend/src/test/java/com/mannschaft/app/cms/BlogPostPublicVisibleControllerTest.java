@@ -26,9 +26,10 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.BDDMockito.willDoNothing;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.mannschaft.app.common.security.AccessGuard;
 
@@ -102,29 +103,35 @@ class BlogPostPublicVisibleControllerTest {
     }
 
     @Test
-    @DisplayName("BLOG_VIS_001: PATCH /blog/posts/{id}/public-visible: 本人が true → 204")
-    void patchPublicVisible_authorSetsTrue_returns204() throws Exception {
-        willDoNothing().given(postService).patchPublicVisible(eq(POST_ID), eq(USER_ID), eq(true));
+    @DisplayName("BLOG_VIS_001: PATCH /blog/posts/{id}/public-visible: 本人が true → 200（加算後の version を返す）")
+    void patchPublicVisible_authorSetsTrue_returns200() throws Exception {
+        given(postService.patchPublicVisible(eq(POST_ID), eq(USER_ID), eq(true)))
+                .willReturn(new com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse(true, 4));
 
         mockMvc.perform(patch("/api/v1/blog/posts/{id}/public-visible", POST_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "publicVisible": true }
                                 """))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(4))
+                .andExpect(jsonPath("$.data.publicVisible").value(true));
     }
 
     @Test
-    @DisplayName("BLOG_VIS_002: PATCH /blog/posts/{id}/public-visible: 本人が false → 204")
-    void patchPublicVisible_authorSetsFalse_returns204() throws Exception {
-        willDoNothing().given(postService).patchPublicVisible(eq(POST_ID), eq(USER_ID), eq(false));
+    @DisplayName("BLOG_VIS_002: PATCH /blog/posts/{id}/public-visible: 本人が false → 200（加算後の version を返す）")
+    void patchPublicVisible_authorSetsFalse_returns200() throws Exception {
+        given(postService.patchPublicVisible(eq(POST_ID), eq(USER_ID), eq(false)))
+                .willReturn(new com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse(false, 4));
 
         mockMvc.perform(patch("/api/v1/blog/posts/{id}/public-visible", POST_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "publicVisible": false }
                                 """))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(4))
+                .andExpect(jsonPath("$.data.publicVisible").value(false));
     }
 
     @Test

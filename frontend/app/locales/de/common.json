@@ -437,6 +437,7 @@
     "notFound": "Nicht gefunden",
     "TEAM_001": "Das Team wurde nicht gefunden.",
     "TEAM_006": "Dieses Team kann nicht wiederhergestellt werden, da es nicht gelöscht wurde.",
+    "TODO_090": "Diese Aufgabe wurde seitens des Schichtplans storniert. Ihr Status kann nicht geändert und sie kann nicht wiederhergestellt werden.",
     "COMMON_001": "Die Eingaben sind fehlerhaft",
     "COMMON_002": "Sie haben keine Berechtigung für diese Aktion",
     "COMMON_003": "Von einem anderen Benutzer aktualisiert. Bitte aktualisieren Sie die Seite",
@@ -785,6 +786,22 @@
         "description": "Für Dokumente mit Stempel oder Umlaufreihenfolge. Für eine kurze Nachricht mit Bestätigung die Schnellbestätigung verwenden.",
         "link": "Schnellbestätigung öffnen"
       }
+    },
+    "receiver": {
+      "page_title": "Bestätigungsmitteilung",
+      "scope": "Absender",
+      "scope_team": "Team",
+      "scope_organization": "Organisation",
+      "deadline_none": "Keine Frist",
+      "confirm_success": "Bestätigt",
+      "confirmed_message": "Bestätigt am {at}",
+      "cancelled_message": "Diese Bestätigungsmitteilung wurde zurückgezogen. Eine Bestätigung ist nicht nötig.",
+      "expired_message": "Die Frist ist abgelaufen, daher kann nicht mehr bestätigt werden.",
+      "completed_message": "Diese Bestätigungsmitteilung ist abgeschlossen.",
+      "related_link": "Zugehörige Seite öffnen",
+      "not_found": "Bestätigungsmitteilung nicht gefunden",
+      "not_found_hint": "Bitte prüfen Sie, ob die URL stimmt. Möglicherweise ist diese Mitteilung für Sie nicht verfügbar.",
+      "load_error": "Die Bestätigungsmitteilung konnte nicht geladen werden"
     }
   },
   "timeline": {
@@ -914,6 +931,9 @@
       "loadFailed": "Artikel konnte nicht geladen werden",
       "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
+      "versionConflict": "Der Beitrag wurde anderswo geändert, daher konnten Ihre Änderungen nicht gespeichert werden. Ihre Eingaben sind weiterhin auf dieser Seite. Das automatische Speichern wurde angehalten.",
+      "versionConflictReload": "Neueste Version laden",
+      "versionConflictReloadConfirm": "Ihre aktuellen Eingaben werden durch die neueste Version ersetzt. Neu laden?",
       "listHeading": "Beiträge",
       "createButton": "Neu erstellen",
       "createDialogTitle": "Neuen Beitrag erstellen",
@@ -1049,6 +1069,7 @@
         "IN_PROGRESS": "In Bearbeitung",
         "COMPLETED": "Abgeschlossen"
       },
+      "cancelled": "Storniert",
       "error": {
         "duplicate": "Eine Bezeichnung mit demselben Namen existiert bereits",
         "limitExceeded": "Du kannst bis zu 20 Bezeichnungen erstellen",
@@ -1066,7 +1087,8 @@
       "confirmBody": "Status von \"{from}\" zu \"{to}\" ändern. Fortfahren?",
       "confirmButton": "Anwenden",
       "cancelButton": "Abbrechen",
-      "success": "Status zu \"{name}\" geändert"
+      "success": "Status zu \"{name}\" geändert",
+      "cancelledNote": "Diese Aufgabe wurde storniert. Ihr Status kann nicht geändert werden."
     },
     "enhancement": {
       "gantt": {
@@ -2904,6 +2926,12 @@
     "rejected": "Abgelehnt",
     "fetchError": "Laden fehlgeschlagen",
     "retry": "Erneut versuchen",
+    "withdraw": "Anfrage zurückziehen",
+    "withdrawConfirm": "Diese Beitrittsanfrage zurückziehen?",
+    "withdrawAccept": "Zurückziehen",
+    "withdrawCancel": "Behalten",
+    "withdrawn": "Du hast deine Anfrage zurückgezogen",
+    "withdrawSuccess": "Beitrittsanfrage zurückgezogen",
     "admin": {
       "pendingTitle": "Beitrittsanfragen, die auf Genehmigung warten",
       "empty": "Es gibt keine Beitrittsanfragen, die auf Genehmigung warten",

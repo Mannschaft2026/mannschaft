@@ -42,7 +42,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3790);   // 3790 = 3785 (main) + CMP-260909-2152 α 5本。
+                .isEqualTo(3792);   // 3792 = 3787 (main) + CMP-260909-2152 α 5本（ShiftBudgetClosePeriodController 3本・ShiftBudgetClosingSettingController 2本）。
+                                    // 3787 = 3785 + CMP-260909-1033 参加申請の本人取消 POST 2本
+                                    //   （JoinRequestController の teams/organizations 各 .../join-requests/{id}/withdraw。
+                                    //   どちらも @AlwaysReachable(CORE) 宣言済みで未宣言増加0。10|10 → 10|12）。
                                     // 3785 = 3784 + CMP-261002-1602 受信者本人の確認通知1件取得 GET /api/v1/me/confirmable-notifications/{id}
                                     //   （ConfirmableNotificationRecipientController。既存2本と同じく feature gate 未宣言の流儀で 2|2 → 3|3。
                                     //   認可は @AuthorizedInService＋受信者行の user 一致）。
