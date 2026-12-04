@@ -943,7 +943,7 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
         addNamedGate(teamId, "ANNOUNCEMENT", feed.getId(), false, "お知らせ購読", 1000);
         Long admin = saveUser("paywall-admin-" + UUID.randomUUID());
         MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
-        Long systemAdmin = saveUser("paywall-system-" + UUID.randomUUID());
+        Long systemAdmin = saveUser("pw-system-" + UUID.randomUUID());
         MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
         for (Long viewer : new Long[] {admin, systemAdmin}) {
             preview(feed, viewer).andExpect(status().isOk())
@@ -955,7 +955,7 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("PAYWALL-04 純 SUPPORTER（会員のみ ON＝既定）は payable=false（ロック表示は届く）、所属 MEMBER は true")
     void paywall純サポーターはpayableでない() throws Exception {
-        Long supporter = saveUser("paywall-supporter-" + UUID.randomUUID());
+        Long supporter = saveUser("pw-supporter-" + UUID.randomUUID());
         MembershipTestHelper.insertMembership(em, supporter, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
         BlogPostEntity open = saveBlog(teamId, null, "公開本文", Visibility.PUBLIC, PostStatus.PUBLISHED, PostType.BLOG);
         AnnouncementFeedEntity supporterFeed = saveFeed(AnnouncementFeedEntity.builder()
@@ -973,7 +973,7 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("PAYWALL-04 非所属の保護者（子は所属 MEMBER・承認済みリンク）は payable=false、子本人は true")
     void paywall非所属の保護者はpayableでない() throws Exception {
-        Long guardian = saveUser("paywall-guardian-" + UUID.randomUUID());
+        Long guardian = saveUser("pw-guardian-" + UUID.randomUUID());
         insertApprovedGuardianLink(guardian, memberId);
         BlogPostEntity open = saveBlog(teamId, null, "公開本文", Visibility.PUBLIC, PostStatus.PUBLISHED, PostType.BLOG);
         AnnouncementFeedEntity publicFeed = saveFeed(AnnouncementFeedEntity.builder()
@@ -1051,15 +1051,18 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("PAYWALL-05 他テナントのお知らせ ID を gate-check に直指定しても、不在と同一の 404 CONTENT_NOT_FOUND")
+    @DisplayName("PAYWALL-05 他テナントのお知らせ ID を gate-check に直指定しても、不在と同一の 404（PAYMENT_015＝CONTENT_NOT_FOUND）")
     void paywallGateCheckも他テナントは不在と同一() throws Exception {
         AnnouncementFeedEntity foreign = saveFeed(AnnouncementScopeType.TEAM, otherTeamId,
                 AnnouncementSourceType.TIMELINE_POST, 1L);
         addNamedGate(otherTeamId, "ANNOUNCEMENT", foreign.getId(), false, "他テナントの購読", 1000);
         com.fasterxml.jackson.databind.JsonNode missing = gateCheckBody(foreign.getId() + 100000, memberId);
         com.fasterxml.jackson.databind.JsonNode cross = gateCheckBody(foreign.getId(), memberId);
-        assertThat(missing.path("error").path("code").asText()).isEqualTo("CONTENT_NOT_FOUND");
-        assertThat(cross).isEqualTo(missing);
+        // 不在の応答コードは PaymentErrorCode.CONTENT_NOT_FOUND の code（PAYMENT_015）
+        assertThat(missing.path("error").path("code").asText())
+                .isEqualTo(com.mannschaft.app.payment.PaymentErrorCode.CONTENT_NOT_FOUND.getCode())
+                .isEqualTo("PAYMENT_015");
+        assertThat(cross).as("他テナントの gate-check 応答本文が不在と同一").isEqualTo(missing);
     }
 
     private ResultActions assertLockedWithoutSource(ResultActions result) throws Exception {
