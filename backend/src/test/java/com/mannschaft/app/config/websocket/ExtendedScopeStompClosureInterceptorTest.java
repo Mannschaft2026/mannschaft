@@ -49,12 +49,14 @@ class ExtendedScopeStompClosureInterceptorTest {
 
     private FeatureFlagService featureFlagService;
     private ExtendedScopeStompClosureInterceptor interceptor;
+    private ExtendedScopeStompClosureInterceptor outbound;
     private final MessageChannel channel = mock(MessageChannel.class);
 
     @BeforeEach
     void setUp() {
         featureFlagService = mock(FeatureFlagService.class);
         interceptor = new ExtendedScopeStompClosureInterceptor(featureFlagService);
+        outbound = interceptor.forOutbound();
     }
 
     private void closure(boolean enabled) {
@@ -131,10 +133,28 @@ class ExtendedScopeStompClosureInterceptorTest {
     void 閉鎖OFFで範囲外への配信は破棄() {
         closure(false);
 
-        assertThat(interceptor.preSend(brokerDelivery("/topic/corkboard/42"), channel)).isNull();
-        assertThat(interceptor.preSend(brokerDelivery("/topic/villages/" + VILLAGE + "/lobby/presence"), channel))
+        assertThat(outbound.preSend(brokerDelivery("/topic/corkboard/42"), channel)).isNull();
+        assertThat(outbound.preSend(brokerDelivery("/topic/villages/" + VILLAGE + "/lobby/presence"), channel))
                 .isNull();
-        assertThat(interceptor.preSend(brokerDelivery("/topic/matches/" + MATCH + "/live"), channel)).isNull();
+        assertThat(outbound.preSend(brokerDelivery("/topic/matches/" + MATCH + "/live"), channel)).isNull();
+    }
+
+    @Test
+    @DisplayName("(AC9) outbound に購読 ID なしの MESSAGE が来ても例外を投げず、範囲外宛先なら破棄する")
+    void outboundは購読IDなしでも例外を投げず破棄() {
+        closure(false);
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        accessor.setSessionId("s1");
+        accessor.setDestination("/topic/corkboard/42");
+        accessor.setLeaveMutable(true);
+        Message<byte[]> noSubscriptionId = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(outbound.preSend(noSubscriptionId, channel)).isNull();
+        // 対照: 同じフレームを inbound に流せば SEND として拒否される（向きはチャンネルで決まる）
+        assertThat(catchThrowableOfType(StompRejectedException.class,
+                () -> interceptor.preSend(noSubscriptionId, channel))).isNotNull();
+        assertThat(interceptor.direction()).isEqualTo(ExtendedScopeStompClosureInterceptor.Direction.INBOUND);
+        assertThat(outbound.direction()).isEqualTo(ExtendedScopeStompClosureInterceptor.Direction.OUTBOUND);
     }
 
     @Test
@@ -145,7 +165,7 @@ class ExtendedScopeStompClosureInterceptorTest {
         Message<byte[]> subscribe = inbound(StompCommand.SUBSCRIBE, "/topic/signage/5/update");
         Message<byte[]> send = inbound(StompCommand.SEND, "/app/villages/" + VILLAGE + "/lobby/presence/join");
 
-        assertThat(interceptor.preSend(delivery, channel)).isSameAs(delivery);
+        assertThat(outbound.preSend(delivery, channel)).isSameAs(delivery);
         assertThat(interceptor.preSend(subscribe, channel)).isSameAs(subscribe);
         assertThat(interceptor.preSend(send, channel)).isSameAs(send);
     }
@@ -161,7 +181,7 @@ class ExtendedScopeStompClosureInterceptorTest {
         Message<byte[]> delivery = brokerDelivery(destination);
 
         assertThat(interceptor.preSend(subscribe, channel)).isSameAs(subscribe);
-        assertThat(interceptor.preSend(delivery, channel)).isSameAs(delivery);
+        assertThat(outbound.preSend(delivery, channel)).isSameAs(delivery);
         verifyNoInteractions(featureFlagService);
     }
 

@@ -79,6 +79,10 @@
   → A2 でクラス単位の閉鎖キーを付け、A1 番人 (a) を `@RequestMapping` 系を持つ `@Controller` にも広げた（(g)）。
 - A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。
 
+## A4 への申し送り（検分指摘。A2 では FE に触れない）
+
+- STOMP の閉鎖は ERROR フレームの `x-error-code=FEATURE_DISABLED` で返るが、FE の STOMP クライアントは現状これを権限拒否（`DENIED`）として表示する。意味がずれる（機能が無効なだけで、利用者の権限は足りている）。A4 で `FEATURE_DISABLED` を「現在提供していない」表示に分けて扱う。
+
 ## 残る懸念（A3 で扱う）
 
 - `mail`（`EmailOutbox`。MFA・確認メール）と `health` は範囲外パッケージだが基盤で、閉鎖中も動かす（keep-running の K1/K2）。scope-in への編入を A3 で確定する。

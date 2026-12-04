@@ -4,6 +4,7 @@ import com.mannschaft.app.admin.service.FeatureFlagService;
 import com.mannschaft.app.common.websocket.StompErrorCode;
 import com.mannschaft.app.common.websocket.StompRejectedException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.NonNull;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -20,13 +21,14 @@ import java.util.List;
  * 先行リリースの範囲外機能の STOMP 閉鎖（陣 A2）。
  *
  * <p>閉鎖キー {@value #CLOSURE_KEY} が無効な間、範囲外機能の STOMP 宛先（{@link #CLOSED_DESTINATIONS}）を閉じる。
- * 同じインスタンスを inbound と outbound の両チャンネルに登録する（{@code WebSocketConfig}）。
- * チャンネルはコンテキストで1組のため、{@code /ws} と {@code /ws/signage} の両端点のフレームがここを通る。</p>
+ * 向き（{@link Direction}）を持つ2インスタンスを inbound と outbound の各チャンネルに登録する（{@code WebSocketConfig}。
+ * Bean は inbound 用、outbound 用は {@link #forOutbound()} で作る）。向きはフレームの中身（購読 ID の有無など）から推測せず、
+ * 登録先のチャンネルで決める。チャンネルはコンテキストで1組のため、{@code /ws} と {@code /ws/signage} の両端点のフレームがここを通る。</p>
  * <ul>
  *   <li>inbound の SUBSCRIBE / SEND（宛先が表に当たるもの）: 閉鎖中なら
  *       {@link StompRejectedException}（{@link StompErrorCode#FEATURE_DISABLED}）で拒否する。
  *       {@code StompErrorCodeErrorHandler} が ERROR フレームの {@code x-error-code} に載せ、接続を閉じる。</li>
- *   <li>outbound の配信（broker → client の MESSAGE。購読 ID を持つ）: 閉鎖中なら破棄する（{@code null}）。
+ *   <li>outbound の配信（broker → client の MESSAGE。購読 ID の有無は問わない）: 閉鎖中なら破棄する（{@code null}。例外は投げない）。
  *       閉鎖キーを ON のまま成立した既存購読へ、OFF へ切り替えた後に届くのを止める。</li>
  *   <li>宛先表に当たらないフレーム、CONNECT / UNSUBSCRIBE / DISCONNECT 等では {@code isEnabled} を呼ばない
  *       （チャット・通知など範囲内の全フレームでキャッシュを叩かない。購読解除・切断も妨げない）。</li>
@@ -77,10 +79,35 @@ public class ExtendedScopeStompClosureInterceptor implements ChannelInterceptor 
 
     private static final AntPathMatcher MATCHER = new AntPathMatcher("/");
 
-    private final FeatureFlagService featureFlagService;
+    /** 登録先チャンネルの向き。 */
+    public enum Direction {
+        /** clientInboundChannel（client → server の SUBSCRIBE / SEND）。拒否は例外で返す。 */
+        INBOUND,
+        /** clientOutboundChannel（broker → client の配信）。閉鎖中は黙って破棄する。 */
+        OUTBOUND
+    }
 
+    private final FeatureFlagService featureFlagService;
+    private final Direction direction;
+
+    /** inbound 用（Spring が注入する Bean）。 */
+    @Autowired
     public ExtendedScopeStompClosureInterceptor(FeatureFlagService featureFlagService) {
+        this(featureFlagService, Direction.INBOUND);
+    }
+
+    private ExtendedScopeStompClosureInterceptor(FeatureFlagService featureFlagService, Direction direction) {
         this.featureFlagService = featureFlagService;
+        this.direction = direction;
+    }
+
+    /** 同じ閉鎖キーの判定を使う outbound 用インスタンスを作る。 */
+    public ExtendedScopeStompClosureInterceptor forOutbound() {
+        return new ExtendedScopeStompClosureInterceptor(featureFlagService, Direction.OUTBOUND);
+    }
+
+    public Direction direction() {
+        return direction;
     }
 
     @Override
@@ -98,12 +125,12 @@ public class ExtendedScopeStompClosureInterceptor implements ChannelInterceptor 
         if (featureFlagService.isEnabled(CLOSURE_KEY)) {
             return message;
         }
-        if (type == SimpMessageType.MESSAGE && SimpMessageHeaderAccessor.getSubscriptionId(headers) != null) {
-            // broker → client の配信（購読 ID を持つ）。閉鎖中は既存購読へも届けない
+        if (direction == Direction.OUTBOUND) {
+            // broker → client の配信。閉鎖中は既存購読へも届けない（購読 ID の有無に依らず、例外も投げない）
             log.debug("範囲外機能の閉鎖により配信を破棄: destination={}", destination);
             return null;
         }
-        // inbound の SUBSCRIBE / SEND（client → server。SEND は購読 ID を持たない）
+        // inbound の SUBSCRIBE / SEND（client → server）
         throw new StompRejectedException(StompErrorCode.FEATURE_DISABLED,
                 "この機能は現在提供していません");
     }

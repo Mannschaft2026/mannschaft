@@ -168,7 +168,14 @@ class MatchLiveSubscriptionInterceptorContextTest {
         ChannelRegistration registration = new ChannelRegistration();
         config.configureClientOutboundChannel(registration);
 
-        assertThat(extractInterceptors(registration)).containsExactly(extendedScope, signageDelivery);
+        List<ChannelInterceptor> interceptors = extractInterceptors(registration);
+        assertThat(interceptors).hasSize(2);
+        // outbound には向きが OUTBOUND の閉鎖インスタンス（inbound の Bean とは別）が先頭に入る
+        assertThat(interceptors.get(0)).isInstanceOf(ExtendedScopeStompClosureInterceptor.class).isNotSameAs(extendedScope);
+        assertThat(((ExtendedScopeStompClosureInterceptor) interceptors.get(0)).direction())
+                .isEqualTo(ExtendedScopeStompClosureInterceptor.Direction.OUTBOUND);
+        assertThat(extendedScope.direction()).isEqualTo(ExtendedScopeStompClosureInterceptor.Direction.INBOUND);
+        assertThat(interceptors.get(1)).isSameAs(signageDelivery);
     }
 
     /** {@link ChannelRegistration#getInterceptors()}（protected）を反射で呼び出して登録済み一覧を取り出す。 */

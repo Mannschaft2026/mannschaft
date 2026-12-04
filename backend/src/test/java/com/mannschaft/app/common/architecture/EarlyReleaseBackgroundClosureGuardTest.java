@@ -87,6 +87,8 @@ class EarlyReleaseBackgroundClosureGuardTest {
     private static final Pattern STRING_LITERAL = Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"");
     private static final Pattern MESSAGE_MAPPING = Pattern.compile(
             "@(?:[\\w.]+\\.)?(?:MessageMapping|SubscribeMapping)\\s*\\(([^)]*)\\)", Pattern.DOTALL);
+    private static final Pattern CONVERT_AND_SEND_TO_USER = Pattern.compile("\\bconvertAndSendToUser\\s*\\(");
+
     private static final List<String> STOMP_PREFIXES = List.of("/topic/", "/app/", "/queue/", "/user/");
     private static final Pattern INVENTORY_B_ROW = Pattern.compile(
             "\\|\\s*\\(b\\) 範囲外 `@Scheduled` メソッド数\\s*\\|\\s*(\\d+)\\s*\\|([^|\\n]*)\\|");
@@ -187,6 +189,12 @@ class EarlyReleaseBackgroundClosureGuardTest {
                 .isEmpty();
         assertThat(result.closedInScope())
                 .as("範囲内なのに閉鎖宛先表に当たる宛先（表が広すぎる）")
+                .isEmpty();
+        assertThat(result.unresolvedOutOfScope())
+                .as("範囲外で宛先を解決できない接頭辞だけのリテラル（連結の組み立てが読めない）")
+                .isEmpty();
+        assertThat(result.userDestinationOutOfScope())
+                .as("範囲外の /queue・/user 宛先・convertAndSendToUser（閉鎖宛先表では覆えない）")
                 .isEmpty();
         assertThat(result.stalePatterns())
                 .as("範囲外の宛先に1つも当たらない閉鎖宛先表の行")
@@ -445,6 +453,43 @@ class EarlyReleaseBackgroundClosureGuardTest {
         }
 
         @Test
+        @DisplayName("STOMP 陰性: 範囲外の接頭辞だけのリテラルは違反、範囲内の接頭辞定数は数えない")
+        void stomp接頭辞だけのリテラル() {
+            List<StompRef> refs = new ArrayList<>();
+            refs.addAll(extractStompRefs("foo/F.java", true, """
+                    class F { void s() { send("/topic/" + "foo/" + id); } }
+                    """));
+            refs.addAll(extractStompRefs("chat/C.java", false, """
+                    class C { static final String PREFIX = "/topic/"; }
+                    """));
+
+            StompResult result = analyzeStomp(refs, List.of("/topic/**"));
+
+            assertThat(result.unresolvedOutOfScope()).containsExactly("foo/F.java: /topic/");
+            assertThat(refs).filteredOn(r -> r.rel().startsWith("chat/")).isEmpty();
+        }
+
+        @Test
+        @DisplayName("STOMP 陰性: 範囲外の /queue・/user 宛先と convertAndSendToUser は表に覆われず違反")
+        void stompユーザー宛先() {
+            List<StompRef> refs = new ArrayList<>();
+            refs.addAll(extractStompRefs("foo/Q.java", true, """
+                    class Q { void s() { send("/queue/foo"); } }
+                    """));
+            refs.addAll(extractStompRefs("foo/U.java", true, """
+                    class U { void s() { template.convertAndSendToUser(name, dest, body); } }
+                    """));
+            refs.addAll(extractStompRefs("chat/N.java", false, """
+                    class N { void s() { template.convertAndSendToUser(name, "/queue/notifications", body); } }
+                    """));
+
+            StompResult result = analyzeStomp(refs, List.of("/topic/**", "/queue/**"));
+
+            assertThat(result.userDestinationOutOfScope())
+                    .containsExactlyInAnyOrder("foo/Q.java: /queue/foo", "foo/U.java: convertAndSendToUser");
+        }
+
+        @Test
         @DisplayName("keep-running の書式: コメント・空行・備考を読み、FQCN#method と区分を取り出す")
         void keepの書式() {
             KeepList parsed = parseKeepRunning("""
@@ -528,13 +573,21 @@ class EarlyReleaseBackgroundClosureGuardTest {
      * @param probe     照合用に正規化した宛先（{@code %s}・{@code {var}} は {@code 1}）
      * @param truncated 文字列連結の頭（末尾 {@code /}）なら true。表のパターンの「先頭一致」で足りるとする
      */
-    record StompRef(String rel, boolean outOfScope, String probe, boolean truncated) {
+    record StompRef(String rel, boolean outOfScope, String probe, boolean truncated, Kind kind) {
+        /** 参照の種別。NORMAL は宛先表との照合対象、他は範囲外にあれば無条件で違反。 */
+        enum Kind { NORMAL, UNRESOLVED_PREFIX, USER_DESTINATION }
+
+        StompRef(String rel, boolean outOfScope, String probe, boolean truncated) {
+            this(rel, outOfScope, probe, truncated, Kind.NORMAL);
+        }
+
         String label() {
             return rel + ": " + probe;
         }
     }
 
-    record StompResult(List<String> uncoveredOutOfScope, List<String> closedInScope, List<String> stalePatterns) {
+    record StompResult(List<String> uncoveredOutOfScope, List<String> closedInScope, List<String> stalePatterns,
+                       List<String> unresolvedOutOfScope, List<String> userDestinationOutOfScope) {
     }
 
     record Scan(List<PolicyEntry> entries, List<StompRef> stompRefs, int sourceCount) {
@@ -684,9 +737,22 @@ class EarlyReleaseBackgroundClosureGuardTest {
             String value = lit.group(1);
             // 接頭辞そのもの（"/topic/" 等。relay の振り分け定数など）は宛先を名指さないので数えない。
             // 数えると連結の頭（末尾 "/"）として matchStart され、/topic/** 配下の全パターンが「範囲内に当たる」と誤検出される。
-            if (STOMP_PREFIXES.stream().anyMatch(value::startsWith) && !STOMP_PREFIXES.contains(value)) {
-                refs.add(toRef(rel, outOfScope, value));
+            if (STOMP_PREFIXES.contains(value)) {
+                // 範囲内の接頭辞定数は数えない。範囲外で接頭辞だけが出たら、宛先を解決できないので違反にする
+                if (outOfScope) {
+                    refs.add(new StompRef(rel, true, value, false, StompRef.Kind.UNRESOLVED_PREFIX));
+                }
+            } else if (STOMP_PREFIXES.stream().anyMatch(value::startsWith)) {
+                if (outOfScope && (value.startsWith("/queue/") || value.startsWith("/user/"))) {
+                    // /queue・/user 系は購読ごとのユーザー宛先で、閉鎖宛先表（/topic・/app）では覆えない
+                    refs.add(new StompRef(rel, true, value, false, StompRef.Kind.USER_DESTINATION));
+                } else {
+                    refs.add(toRef(rel, outOfScope, value));
+                }
             }
+        }
+        if (outOfScope && CONVERT_AND_SEND_TO_USER.matcher(masked).find()) {
+            refs.add(new StompRef(rel, true, "convertAndSendToUser", false, StompRef.Kind.USER_DESTINATION));
         }
         Matcher mapping = MESSAGE_MAPPING.matcher(masked);
         while (mapping.find()) {
@@ -709,8 +775,18 @@ class EarlyReleaseBackgroundClosureGuardTest {
     static StompResult analyzeStomp(List<StompRef> refs, List<String> table) {
         List<String> uncovered = new ArrayList<>();
         List<String> closedInScope = new ArrayList<>();
+        List<String> unresolved = new ArrayList<>();
+        List<String> userDestinations = new ArrayList<>();
         Set<String> used = new LinkedHashSet<>();
         for (StompRef ref : refs) {
+            if (ref.kind() == StompRef.Kind.UNRESOLVED_PREFIX) {
+                unresolved.add(ref.label());
+                continue;
+            }
+            if (ref.kind() == StompRef.Kind.USER_DESTINATION) {
+                userDestinations.add(ref.label());
+                continue;
+            }
             List<String> hits = table.stream().filter(p -> hits(p, ref)).toList();
             if (ref.outOfScope()) {
                 if (hits.isEmpty()) {
@@ -722,7 +798,7 @@ class EarlyReleaseBackgroundClosureGuardTest {
             }
         }
         List<String> stale = table.stream().filter(p -> !used.contains(p)).toList();
-        return new StompResult(uncovered, closedInScope, stale);
+        return new StompResult(uncovered, closedInScope, stale, unresolved, userDestinations);
     }
 
     private static boolean hits(String pattern, StompRef ref) {
@@ -774,7 +850,8 @@ class EarlyReleaseBackgroundClosureGuardTest {
                             }
                         }
                         if (text.contains("\"/topic/") || text.contains("\"/app/") || text.contains("\"/queue/")
-                                || text.contains("\"/user/") || text.contains("MessageMapping")
+                                || text.contains("\"/user/") || text.contains("convertAndSendToUser")
+                                || text.contains("MessageMapping")
                                 || text.contains("SubscribeMapping")) {
                             boolean outOfScope = !scope.packages().contains(topLevelOf(rel));
                             refs.addAll(extractStompRefs(rel, outOfScope, text));

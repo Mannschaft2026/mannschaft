@@ -122,6 +122,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void configureClientOutboundChannel(ChannelRegistration registration) {
         // 範囲外機能の閉鎖（陣 A2）を先頭に置き、閉鎖中の範囲外宛先への配信を後段の加工より前に捨てる。
-        registration.interceptors(extendedScopeStompClosureInterceptor, signageDeliveryInterceptor);
+        registration.interceptors(extendedScopeStompClosureInterceptor.forOutbound(), signageDeliveryInterceptor);
     }
 }

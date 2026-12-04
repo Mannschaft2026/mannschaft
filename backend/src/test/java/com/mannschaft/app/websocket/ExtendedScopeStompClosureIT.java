@@ -202,6 +202,18 @@ class ExtendedScopeStompClosureIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖OFF: /ws/signage 端点からの signage 購読も FEATURE_DISABLED（端点によらず同じチャンネルを通る）")
+    void 閉鎖OFFでws_signage端点のsignage購読もFEATURE_DISABLED() throws Exception {
+        Connection connection = openSignageEndpoint(SCOPE_ADMIN);
+
+        connection.await().subscribe(destinationOf(OutOfScopeTopic.SIGNAGE), new StompSessionHandlerAdapter() { });
+
+        assertThat(connection.awaitError().getFirst(StompErrorCode.HEADER)).isEqualTo(FEATURE_DISABLED);
+        assertThat(connection.awaitClosed()).as("ERROR の後にサーバが接続を閉じる").isNotNull();
+    }
+
+    @Test
+    @ExtendedScopeClosed
     @DisplayName("(AC6) 閉鎖OFF: 匿名接続の corkboard 購読（購読認可が無い宛先）も FEATURE_DISABLED")
     void 閉鎖OFFで匿名のcorkboard購読もFEATURE_DISABLED() throws Exception {
         Connection connection = openAnonymous();
@@ -454,14 +466,20 @@ class ExtendedScopeStompClosureIT extends AbstractMySqlIntegrationTest {
     }
 
     private Connection open(long userId) {
-        return connect("Bearer " + authTokenService.issueAccessToken(userId, List.of("USER")));
+        return connect("/ws/websocket", "Bearer " + authTokenService.issueAccessToken(userId, List.of("USER")));
+    }
+
+    /** サイネージ端点 {@code /ws/signage}（SockJS の生 WebSocket 経路）に JWT で接続する。 */
+    private Connection openSignageEndpoint(long userId) {
+        return connect("/ws/signage/websocket",
+                "Bearer " + authTokenService.issueAccessToken(userId, List.of("USER")));
     }
 
     private Connection openAnonymous() {
-        return connect(null);
+        return connect("/ws/websocket", null);
     }
 
-    private Connection connect(String authorization) {
+    private Connection connect(String path, String authorization) {
         StandardWebSocketClient raw = new StandardWebSocketClient();
         raw.setUserProperties(Map.<String, Object>of("org.apache.tomcat.websocket.IO_TIMEOUT_MS", "60000"));
         WebSocketStompClient client = new WebSocketStompClient(raw);
@@ -473,7 +491,7 @@ class ExtendedScopeStompClosureIT extends AbstractMySqlIntegrationTest {
         }
         ErrorCapturingHandler handler = new ErrorCapturingHandler();
         CompletableFuture<StompSession> future = client.connectAsync(
-                "ws://localhost:" + port + "/ws/websocket", new WebSocketHttpHeaders(), connect, handler);
+                "ws://localhost:" + port + path, new WebSocketHttpHeaders(), connect, handler);
         Connection connection = new Connection(future, handler);
         connections.add(connection);
         return connection;
