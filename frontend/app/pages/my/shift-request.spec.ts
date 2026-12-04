@@ -366,7 +366,7 @@ describe('シフト希望提出ページ: 段階を履歴に積み、入力を�
   const step = (wrapper: Wrapper) => wrapper.find('[data-testid="shift-request-step"]').attributes('data-step')
   const radios = (wrapper: Wrapper) => wrapper.findAllComponents({ name: 'ShiftPreferenceRadioCard' })
   async function clickCard(wrapper: Wrapper, text: string) {
-    const card = wrapper.findAll('.cursor-pointer').find(c => c.text().includes(text))
+    const card = wrapper.findAll('.cursor-pointer').find((c: { text(): string }) => c.text().includes(text))
     expect(card, `カード「${text}」`).toBeTruthy()
     await card!.trigger('click')
     await flushPromises()
