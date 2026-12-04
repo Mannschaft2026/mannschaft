@@ -34,6 +34,9 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class BlogPostRevisionService {
 
+    /** 記事ごとに保持するリビジョンの上限。 */
+    static final int MAX_REVISIONS = 10;
+
     private final BlogPostRepository postRepository;
     private final BlogPostRevisionRepository revisionRepository;
     private final CmsMapper cmsMapper;
@@ -106,7 +109,7 @@ public class BlogPostRevisionService {
     /**
      * リビジョンを保存する。
      *
-     * <p>10 版を超える場合は最古のリビジョンを物理削除する。
+     * <p>採番は記事内の最大番号+1（削除と独立）。10 版を超える分は古い順に物理削除する。同一記事の並行保存は記事行ロックで直列化する。
      * {@link BlogPostService#updatePost} からも呼び出されるため public で公開する
      * （他ドメインからの直接呼び出しは想定しない、ファサード越しに利用すること）。
      *
@@ -116,22 +119,25 @@ public class BlogPostRevisionService {
      */
     @Transactional
     public void saveRevision(BlogPostEntity entity, Long editorId) {
-        long count = revisionRepository.countByBlogPostId(entity.getId());
+        Long postId = entity.getId();
+        // 同一記事の並行保存で採番が衝突しないよう、記事行をロックして直列化する。
+        postRepository.lockForRevision(postId);
 
-        // 10版を超える場合は最古のリビジョンを削除
-        if (count >= 10) {
-            revisionRepository.findFirstByBlogPostIdOrderByRevisionNumberAsc(entity.getId())
-                    .ifPresent(revisionRepository::delete);
-        }
-
-        BlogPostRevisionEntity revision = BlogPostRevisionEntity.builder()
-                .blogPostId(entity.getId())
-                .revisionNumber((int) count + 1)
+        // 番号は「件数+1」ではなく「最大番号+1」。古い版を削除して件数が上限で止まっても、番号は単調増加で衝突しない。
+        int nextNumber = revisionRepository.findMaxRevisionNumberByBlogPostId(postId).orElse(0) + 1;
+        revisionRepository.saveAndFlush(BlogPostRevisionEntity.builder()
+                .blogPostId(postId)
+                .revisionNumber(nextNumber)
                 .title(entity.getTitle())
                 .body(entity.getBody())
                 .editorId(editorId)
-                .build();
-        revisionRepository.save(revision);
+                .build());
+
+        // 上限を超えた古い版を削除（既に上限超過・番号欠番のデータがあっても新しい順に MAX_REVISIONS 件だけ残す）
+        List<BlogPostRevisionEntity> newestFirst = revisionRepository.findByBlogPostIdOrderByRevisionNumberDesc(postId);
+        if (newestFirst.size() > MAX_REVISIONS) {
+            revisionRepository.deleteAll(newestFirst.subList(MAX_REVISIONS, newestFirst.size()));
+        }
     }
 
     /**

@@ -19,6 +19,14 @@ import java.util.Optional;
  */
 public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> {
 
+    /**
+     * リビジョン採番の直列化用に記事行を排他ロックする（CMP-261205-0530）。
+     * 既に読み込み済みの entity は再読込せず、SELECT ... FOR UPDATE で行ロックだけを取る。
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.id=:id")
+    Optional<BlogPostEntity> lockForRevision(@Param("id") Long id);
+
     /** Entity初回loadの時点でcurrent native公開行をロックする。 */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.id=:id")

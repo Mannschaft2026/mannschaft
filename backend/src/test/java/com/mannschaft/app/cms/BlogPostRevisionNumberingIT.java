@@ -103,7 +103,7 @@ class BlogPostRevisionNumberingIT extends AbstractMySqlIntegrationTest {
         MvcResult result = putPost(post.getId(), "新本文", em.find(BlogPostEntity.class, post.getId()).getVersion());
 
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
-        assertThat(revisionNumbers(post.getId())).containsExactly(9, 10, 11, 12, 13, 14, 20, 21, 22)
+        assertThat(revisionNumbers(post.getId())).containsExactly(8, 9, 10, 11, 12, 13, 14, 20, 21, 22)
                 .hasSizeLessThanOrEqualTo(LIMIT);
     }
 
