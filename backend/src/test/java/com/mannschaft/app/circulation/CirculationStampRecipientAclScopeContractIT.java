@@ -187,6 +187,40 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         }
 
         @Test
+        @DisplayName("管理者の強制スキップ応答だけに監査項目が含まれる")
+        void 管理者の強制スキップ応答だけに監査項目が含まれる() throws Exception {
+            Long docId = insertDocument("TEAM", teamAId, authorId, "ACTIVE");
+            insertRecipient(docId, recipientId, "PENDING");
+            insertRecipient(docId, otherRecipientId, "PENDING");
+
+            setAuthentication(authorId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/recipients/{userId}/skip", docId, recipientId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"不在\"}"))
+                    .andExpect(status().isForbidden());
+
+            setAuthentication(teamAdminId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/recipients/{userId}/skip", docId, recipientId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"不在\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.skipReason").value("不在"))
+                    .andExpect(jsonPath("$.data.skippedBy").value(teamAdminId));
+
+            setAuthentication(recipientId);
+            mockMvc.perform(get("/api/v1/circulations/{documentId}/recipients", docId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].skipReason").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data[0].skippedBy").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data[1].skipReason").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data[1].skippedBy").doesNotHaveJsonPath());
+
+            setAuthentication(otherRecipientId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/stamp/skip", docId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.skipReason").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data.skippedBy").doesNotHaveJsonPath());
+        }
+
+        @Test
         @DisplayName("受信者でない利用者の拒否操作は遮断される")
         void 受信者でない利用者の拒否操作は遮断される() throws Exception {
             Long docId = insertDocument("TEAM", teamAId, authorId, "ACTIVE");

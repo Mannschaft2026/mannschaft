@@ -388,7 +388,10 @@ public class CirculationStampService {
         log.info("ADMIN 強制スキップ: documentId={}, targetUserId={}, adminUserId={}, reason={}",
                 documentId, targetUserId, adminUserId, request.reason());
 
-        return circulationMapper.toRecipientResponse(saved);
+        RecipientResponse response = circulationMapper.toRecipientResponse(saved);
+        response.setSkipReason(saved.getSkipReason());
+        response.setSkippedBy(saved.getSkippedBy());
+        return response;
     }
 
     private void completeIfNoPending(CirculationDocumentEntity document, Long documentId) {
