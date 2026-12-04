@@ -126,10 +126,23 @@ const paywallGateLoading = ref(false)
 const paywallGateResult = ref<GateCheckResponse | null>(null)
 const paywallPendingUrl = ref<string | null>(null)
 /**
- * CMP-261203-1523: 購入できない閲覧者への案内に添えるリンク。ロック対象が当該チームのスコープのお知らせなら
- * このチームのページ、それ以外（組織スコープ等）は null（案内文のみ）。
+ * CMP-261203-1523: 購入できない閲覧者への案内に添えるリンク。ロック対象が当該チームのスコープのお知らせ
+ * （scopeType=TEAM かつ scopeId がこのチームの数値 ID）なら このチームのページ、それ以外は null（案内文のみ）。
  */
 const paywallScopeLink = ref<string | null>(null)
+const teamApi = useTeamApi()
+/** このチームの数値 ID（ロック表示時に初めて解決し、以後は使い回す）。 */
+let currentTeamNumericId: number | null = null
+
+async function resolvePaywallScopeLink(item: { scopeType: string; scopeId: string | number }): Promise<string | null> {
+  if (item.scopeType !== 'TEAM') return null
+  if (currentTeamNumericId == null) {
+    currentTeamNumericId = (await teamApi.getTeam(teamSlug)).data.numericId ?? null
+  }
+  return currentTeamNumericId != null && Number(item.scopeId) === currentTeamNumericId
+    ? `/teams/${encodeURIComponent(teamSlug)}`
+    : null
+}
 
 async function loadPage(): Promise<void> {
   loading.value = true
@@ -169,7 +182,7 @@ async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLEleme
   paywallGateLoading.value = true
   paywallGateResult.value = null
   paywallPendingUrl.value = item.sourceUrl
-  paywallScopeLink.value = item.scopeType === 'TEAM' ? `/teams/${encodeURIComponent(teamSlug)}` : null
+  paywallScopeLink.value = null
   try {
     const res = await checkAccess('ANNOUNCEMENT', item.id)
     paywallGateResult.value = res.data
@@ -183,6 +196,14 @@ async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLEleme
   if (paywallGateResult.value && !paywallGateResult.value.accessible) {
     // ロックされている場合: モーダルでペイウォールUIを表示
     paywallModalVisible.value = true
+    // 案内リンクはロック表示の補助なので、チーム ID の解決に失敗してもロック表示は保ち、
+    // リンクだけ出さずにエラーは通知する（握りつぶさない）。
+    try {
+      paywallScopeLink.value = await resolvePaywallScopeLink(item)
+    } catch (reason) {
+      paywallScopeLink.value = null
+      handleApiError(reason)
+    }
     return
   }
 

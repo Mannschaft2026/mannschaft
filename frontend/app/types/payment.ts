@@ -132,7 +132,7 @@ export interface RequiredPaymentItem {
   faceAmount: number
   satisfied: boolean
   /** 閲覧者本人が受益者としてこの項目を購入できるか（false なら購入ボタンを出さない。CMP-261203-1523） */
-  payable: boolean
+  payable?: boolean
 }
 
 export interface GateCheckResponse {

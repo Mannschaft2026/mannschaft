@@ -229,7 +229,7 @@ Query: contentType, contentId   # 受益者はログインユーザー本人に�
 - レスポンス：`GateCheckResponse { accessible: boolean, requiredItems: [{ paymentItemId, name, faceAmount, satisfied: boolean, payable: boolean }], titleHidden: boolean }`
 - `payable`（CMP-261203-1523）：閲覧者**本人が受益者として**その項目を購入（加入）できるか。判定根拠は購入経路と同じ `PaymentBeneficiaryEligibilityGate.isBeneficiaryEligible(viewer, コンテンツの teamId, organizationId)`（「受益者は会員のみ」設定 ON では純 SUPPORTER は false、OFF では TEAM の応援者も true。03_security §2.1）。ゲートの支払い項目はコンテンツと同スコープに限られるため、判定は応答ごとに 1 回で全項目に同じ値を詰める。保護者リンク経由（子が所属）では判定しない（ペイウォールは閲覧者本人の支払いでしか解錠されないため、非所属の保護者は false）。
   - 判定するのは `accessible=false` かつ `requiredItems` が空でないロック応答だけ。`accessible=true`・SYSTEM_ADMIN／スコープ ADMIN の素通しでは判定しない。
-  - 判定中の例外は `payable=false`＋警告ログに倒し、ロック表示（200）を保つ（404/500 にしない）。`payable` を判定しない生成元（`PaymentGateService` 内部）では既定 false（fail-closed）。
+  - 判定中の例外は `payable=false`＋エラーログ（スタックトレース付き）に倒し、ロック表示（200）を保つ（404/500 にしない）。`payable` を判定しない生成元（`PaymentGateService` 内部）では既定 false（fail-closed）。
   - `payable` は購入導線の出し分け用で認可ではない。購入の認可は従来どおり加入・決済の入口（`PaymentItemAccessFacade`）で受益者適格を課し、非適格は 404 `PAYMENT_001`。
   - FE（`PaywallLock.vue`）は `payable===true` の項目にだけ購入ボタンを出し、それ以外は案内文＋チーム／組織のページへのリンクを出す（04_ui_i18n §1）。`payable` が欠落した旧 BE の応答ではボタンが出ないため、**BE を FE より先にデプロイする**。
 - 判定：`contentType,contentId` に紐づく全 `content_payment_gates` の payment_items について `existsValidPaidPayment(beneficiaryUserId, itemId)`。全充足で `accessible=true`。

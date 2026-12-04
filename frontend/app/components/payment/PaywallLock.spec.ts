@@ -27,7 +27,15 @@ function locked(items: RequiredPaymentItem[]): GateCheckResponse {
   return { accessible: false, titleHidden: false, requiredItems: items }
 }
 
-async function mount(props: Record<string, unknown>) {
+/** PaywallLock の props（gateResult は必須。scopeLink / scopeKind / loading は任意）。 */
+interface PaywallLockProps {
+  loading?: boolean
+  gateResult: GateCheckResponse | null
+  scopeLink?: string | null
+  scopeKind?: 'TEAM' | 'ORGANIZATION' | null
+}
+
+async function mount(props: PaywallLockProps) {
   return mountSuspended(PaywallLock, {
     props,
     global: { stubs: { Button: ButtonStub, NuxtLink: NuxtLinkStub } },

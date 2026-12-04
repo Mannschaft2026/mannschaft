@@ -83,7 +83,9 @@ public class ContentGateAccessService {
      * スコープ（ゲートの支払い項目は同スコープに限られる）で 1 回だけ呼ぶ。</p>
      *
      * <p>本メソッドに来るのは実在・可視・titleHidden=false が確定した後だけなので、payable は存在オラクルにならない。
-     * 判定の例外は payable=false に倒し、ロック表示（200）を保つ（404/500 にしない。購入は加入側の認可が別途守る）。</p>
+     * 判定の例外は payable=false に倒し、ロック表示（200）を保つ（404/500 にしない。購入は加入側の認可が別途守る）。
+     * 障害時は所属メンバーにも購入ボタンの代わりに案内文が出るが、fail-closed を優先して許容する（03_security §4）。
+     * 障害を見落とさないよう、ログはスタックトレース付きの error で残す。</p>
      */
     private GateCheckResponse withPayable(GateCheckResponse response, Long viewerUserId, ContentGateTarget target) {
         List<GateCheckResponse.RequiredItem> items = response.getRequiredItems();
@@ -95,7 +97,7 @@ public class ContentGateAccessService {
             payable = beneficiaryEligibilityGate.isBeneficiaryEligible(
                     viewerUserId, target.teamId(), target.organizationId());
         } catch (RuntimeException e) {
-            log.warn("ペイウォールの購入可否判定に失敗したため payable=false で返します: viewerUserId={}, teamId={}, organizationId={}",
+            log.error("ペイウォールの購入可否判定に失敗したため payable=false で返します: viewerUserId={}, teamId={}, organizationId={}",
                     viewerUserId, target.teamId(), target.organizationId(), e);
             payable = false;
         }
