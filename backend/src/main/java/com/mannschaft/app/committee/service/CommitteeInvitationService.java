@@ -211,6 +211,11 @@ public class CommitteeInvitationService {
         // 組織脱退は user → committee → member → invitation の順にロックするため、同じ順序に揃える。
         userRowLockService.lockAll(currentUserId);
 
+        // ロック前に読んだ招集状を永続化コンテキストから外す。残っていると下の findByIdForUpdate が行ロックを
+        // 取っても既存インスタンス（ロック待ち前の値）を返し、待つ間に commit された取り下げ・失効を
+        // 受諾で上書きしてしまう（CMP-261125-2349）。以降は ID と委員会 ID だけを使う。
+        committeeInvitationRepository.detachBeforeLockedRead(initialInvitation);
+
         CommitteeEntity committee = committeeRepository.findByIdForUpdate(initialInvitation.getCommitteeId())
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.INVITATION_EXPIRED));
         List<CommitteeMemberEntity> activeMembers = committeeMemberRepository

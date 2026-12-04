@@ -33,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -53,6 +54,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -253,6 +255,52 @@ class CommitteeInvitationTokenHashTest {
         assertThatThrownBy(() -> service.declineInvitation(plaintext, INVITEE_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
+    }
+
+    @Test
+    @DisplayName("CMP-261125-2349: ロック待ちの間に取り下げられた招集は、ロック後の最新行で拒否され受諾で上書きしない")
+    void ロック待ち中に取り下げられた招集は受諾で上書きしない() {
+        assertLockedReadWins("cancelled-while-waiting", CommitteeInvitationEntity::markCancelled,
+                CommitteeInvitationResolution.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("CMP-261125-2349: ロック待ちの間に失効した招集は、ロック後の最新行で拒否され受諾で上書きしない")
+    void ロック待ち中に失効した招集は受諾で上書きしない() {
+        assertLockedReadWins("expired-while-waiting", CommitteeInvitationEntity::markExpired,
+                CommitteeInvitationResolution.EXPIRED);
+    }
+
+    /**
+     * ロック前に読んだ招集状（未解決）と、ロック後に DB から読み直した行（解決済み）が別インスタンスになる状況を作る。
+     * ロック前の読み取りは永続化コンテキストから外してから読み直し、判定は読み直した行で行うこと、
+     * 招集状・委員メンバーを保存しないことを確かめる。
+     */
+    private void assertLockedReadWins(String plaintext,
+            java.util.function.Consumer<CommitteeInvitationEntity> resolve,
+            CommitteeInvitationResolution expectedResolution) {
+        CommitteeInvitationEntity preLock = pendingInvitationFor(plaintext);
+        CommitteeInvitationEntity locked = pendingInvitationFor(plaintext);
+        resolve.accept(locked);
+        given(committeeInvitationRepository.findByInviteTokenHash(vault.hash(plaintext)))
+                .willReturn(Optional.of(preLock));
+        given(committeeRepository.findByIdForUpdate(COMMITTEE_ID)).willReturn(Optional.of(committee()));
+        given(committeeMemberRepository.findByCommitteeIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(COMMITTEE_ID))
+                .willReturn(List.of());
+        given(committeeInvitationRepository.findByIdForUpdate(1L)).willReturn(Optional.of(locked));
+
+        assertThatThrownBy(() -> service.acceptInvitation(plaintext, INVITEE_ID))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
+
+        InOrder order = inOrder(userRowLockService, committeeInvitationRepository);
+        order.verify(userRowLockService).lockAll(INVITEE_ID);
+        order.verify(committeeInvitationRepository).detachBeforeLockedRead(preLock);
+        order.verify(committeeInvitationRepository).findByIdForUpdate(1L);
+        assertThat(preLock.getResolvedAt()).isNull();
+        assertThat(locked.getResolution()).isEqualTo(expectedResolution);
+        verify(committeeInvitationRepository, never()).save(any());
+        verify(committeeMemberRepository, never()).save(any());
     }
 
     @Test

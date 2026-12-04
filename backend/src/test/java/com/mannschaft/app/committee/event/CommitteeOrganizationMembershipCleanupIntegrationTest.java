@@ -247,6 +247,74 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
     }
 
     @Test
+    @DisplayName("受諾がuserロックを待つ間に招集が取り下げられると、ロック後の最新行で拒否され取り下げを上書きしない")
+    void 招集受諾_ロック待ち中の取り下げを上書きしない() throws Exception {
+        assertResolvedWhileWaitingIsNotOverwritten(CommitteeInvitationResolution.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("受諾がuserロックを待つ間に招集が失効すると、ロック後の最新行で拒否され失効を上書きしない")
+    void 招集受諾_ロック待ち中の失効を上書きしない() throws Exception {
+        assertResolvedWhileWaitingIsNotOverwritten(CommitteeInvitationResolution.EXPIRED);
+    }
+
+    /**
+     * 受諾はロック前にトークンで招集状を読む（X5/X7）。その読み取りが永続化コンテキストに残ったままだと、
+     * ロック後の findByIdForUpdate が待つ間に commit された解決を反映せず、受諾で上書きしてしまう。
+     * 組織所属は残したまま招集状だけを解決し、受諾が INVITATION_EXPIRED で止まり解決が残ることを確かめる。
+     */
+    private void assertResolvedWhileWaitingIsNotOverwritten(CommitteeInvitationResolution resolution)
+            throws Exception {
+        AcceptanceFixture fixture = createAcceptanceFixture();
+        CountDownLatch resolvedUnderLock = new CountDownLatch(1);
+        CountDownLatch releaseLock = new CountDownLatch(1);
+        CountDownLatch acceptanceStarted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> resolver = executor.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+                userRowLockService.lockAll(fixture.userId());
+                entityManager.createNativeQuery("""
+                                UPDATE committee_invitations
+                                   SET resolution = :resolution, resolved_at = NOW()
+                                 WHERE id = :id
+                                """)
+                        .setParameter("resolution", resolution.name())
+                        .setParameter("id", fixture.invitationId())
+                        .executeUpdate();
+                resolvedUnderLock.countDown();
+                await(releaseLock);
+            }));
+            assertThat(resolvedUnderLock.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Future<Throwable> acceptance = executor.submit(() -> {
+                acceptanceStarted.countDown();
+                try {
+                    committeeInvitationService.acceptInvitation(fixture.token(), fixture.userId());
+                    return null;
+                } catch (Throwable failure) {
+                    return failure;
+                }
+            });
+            assertThat(acceptanceStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+            assertThat(waitUntilDone(acceptance, 300)).as("user行のlock待ちで未完了").isFalse();
+
+            releaseLock.countDown();
+            resolver.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            Throwable failure = acceptance.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertThat(failure).isInstanceOfSatisfying(BusinessException.class, exception ->
+                    assertThat(exception.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
+            assertThat(committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(
+                    fixture.committeeId(), fixture.userId())).isFalse();
+            assertThat(committeeInvitationRepository.findById(fixture.invitationId()).orElseThrow().getResolution())
+                    .isEqualTo(resolution);
+        } finally {
+            releaseLock.countDown();
+            shutdown(executor);
+        }
+    }
+
+    @Test
     @DisplayName("CLOSED committee invitation cannot create a new active member")
     void closedCommitteeInvitationIsRejected() {
         AcceptanceFixture fixture = createAcceptanceFixture();
