@@ -184,6 +184,12 @@ public class ConfirmableNotificationEntity {
     @Builder.Default
     private ConfirmableNotificationDeliveryStatus deliveryStatus = ConfirmableNotificationDeliveryStatus.DELIVERED;
 
+    /** 新規 JPA 通知だけを送信者アラートの対象にする。既存 entity 更新では再設定しない。 */
+    @Column(name = "sender_alert_pending", nullable = false, updatable = false)
+    @org.hibernate.annotations.ColumnDefault("false")
+    @Builder.Default
+    private boolean senderAlertPending = false;
+
     /**
      * CMP-260920-1040: ワーカーが作った受信者行の数（軍議第8版確定稿 §3.1）。
      * 同期経路では常に 0（total_recipient_count と重複しない）。

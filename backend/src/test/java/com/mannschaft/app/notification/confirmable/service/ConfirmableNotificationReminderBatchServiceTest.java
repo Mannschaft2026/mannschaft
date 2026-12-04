@@ -1,7 +1,6 @@
 package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.i18n.UserLocaleCache;
-import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.SenderAlertContext;
 import org.springframework.context.MessageSource;
@@ -13,7 +12,6 @@ import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotific
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.ReminderCommit;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
-import com.mannschaft.app.notification.service.NotificationHelper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,8 +54,6 @@ class ConfirmableNotificationReminderBatchServiceTest {
     private ConfirmableNotificationReminderRunner reminderRunner;
     @Mock
     private NotificationDispatchService dispatchService;
-    @Mock
-    private NotificationHelper notificationHelper;
     @Mock
     private UserLocaleCache userLocaleCache;
     @Mock
@@ -156,17 +152,18 @@ class ConfirmableNotificationReminderBatchServiceTest {
         given(recipientRepository.findActiveUnconfirmedByNotificationId(100L)).willReturn(List.of());
         given(reminderRunner.evaluateSenderAlert(100L)).willReturn(Optional.of(new SenderAlertContext(
                 7L, 100L, "テスト確認通知", 50, 80, NotificationScopeType.TEAM, 10L, null)));
+        NotificationEntity inserted = NotificationEntity.builder().id(99L).userId(7L).build();
+        given(reminderRunner.commitSenderAlert(any(), any(), any()))
+                .willReturn(Optional.of(new ConfirmableNotificationReminderRunner.SenderAlertCommit(inserted)));
 
         service.runBatch();
 
         org.mockito.ArgumentCaptor<String> title = org.mockito.ArgumentCaptor.forClass(String.class);
         org.mockito.ArgumentCaptor<String> body = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(notificationHelper).notify(
-                eq(7L), eq("CONFIRMABLE_NOTIFICATION_SENDER_ALERT"), any(NotificationPriority.class),
-                title.capture(), body.capture(), eq("CONFIRMABLE_NOTIFICATION"), eq(100L),
-                eq(NotificationScopeType.TEAM), eq(10L), any(), any());
+        verify(reminderRunner).commitSenderAlert(any(), title.capture(), body.capture());
         assertThat(title.getValue()).isEqualTo("Confirmation notification alert");
         assertThat(body.getValue()).doesNotContain("{0}").doesNotContain("{1}").doesNotContain("{2}")
                 .contains("50").contains("テスト確認通知");
+        verify(dispatchService).dispatch(inserted);
     }
 }
