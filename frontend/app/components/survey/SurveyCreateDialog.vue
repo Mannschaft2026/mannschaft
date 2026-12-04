@@ -53,6 +53,8 @@ watch(teamBreakdownEnabled, (enabled) => {
 const resultsVisibility = ref<ResultsVisibility>('RESPONDENTS')
 const unrespondedVisibility = ref<UnrespondedVisibility>('CREATOR_AND_ADMIN')
 const deadline = ref<Date | null>(null)
+const { invalid: deadlineInvalid, listeners: deadlineListeners, reset: resetDeadlineValidation }
+  = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
 const questions = ref<QuestionDraft[]>([])
 
 const submitting = ref(false)
@@ -102,7 +104,7 @@ const formSnapshot = computed<SurveyDraftShape>(() => ({
 
 const { clear: clearDraft, restore: restoreDraft, savedFlash } = useFormDraft<SurveyDraftShape>(
   draftKey.value,
-  { source: formSnapshot, debounceMs: 1000, flashMs: 2000 },
+  { source: formSnapshot, debounceMs: 1000, flashMs: 2000, canSave: () => !deadlineInvalid.value },
 )
 
 // 復元済みフラグ（ダイアログを開いた直後に1回だけ復元トースト表示）
@@ -111,9 +113,13 @@ const restoredFlash = ref(false)
 // ダイアログが開くたびにlocaleストレージから復元を試みる
 watch(visible, (nowVisible) => {
   if (!nowVisible) {
+    // 保存できない締切と他欄を、閉じたことだけで消さない。再表示後に訂正できる。
+    if (deadlineInvalid.value) return
     finalizeClose()
     return
   }
+  if (deadlineInvalid.value) return
+  resetDeadlineValidation()
   // 前回の公開失敗（古い下書き・エラー・ロック）を持ち越さない
   formError.value = null
   createdDraft.value = null
@@ -163,6 +169,7 @@ const unrespondedVisibilityOptions = computed<Array<{ label: string; value: Unre
 
 // === 内部状態リセット ===
 function resetForm() {
+  resetDeadlineValidation()
   title.value = ''
   description.value = ''
   isAnonymous.value = false
@@ -259,6 +266,7 @@ function closeAsDraft() {
 
 // === 送信共通処理 ===
 async function submitWith(mode: 'draft' | 'publish') {
+  if (deadlineInvalid.value) return
   // 公開失敗後は公開の再試行だけを通す（下書き保存や再作成の経路には入れない）
   if (createdDraft.value) {
     if (mode !== 'publish') return
@@ -504,7 +512,10 @@ function submitAndPublish() {
           date-format="yy/mm/dd"
           :placeholder="t('surveys.create.deadlinePlaceholder')"
           data-testid="survey-create-deadline"
+          :invalid="deadlineInvalid"
+          v-on="deadlineListeners"
         />
+        <small v-if="deadlineInvalid" class="text-sm text-red-600" role="alert">{{ t('common.dateTimeInputInvalid') }}</small>
       </div>
 
       <!-- 設問エディタ（任意: 下書き保存は設問ゼロでも可） -->

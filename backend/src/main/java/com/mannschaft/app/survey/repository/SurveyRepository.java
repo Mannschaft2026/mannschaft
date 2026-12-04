@@ -41,16 +41,43 @@ public interface SurveyRepository extends JpaRepository<SurveyEntity, Long> {
             @Param("scopeIds") List<Long> scopeIds, @Param("userId") Long userId);
 
     /**
-     * スコープ別にアンケートをページング取得する。
+     * スコープ別に、閲覧者から見えるアンケートをページング取得する（CMP-261126-2258）。
+     *
+     * <p>下書き（DRAFT）は作成者本人と管理権限者にだけ見せる（{@code :canManage} は呼び出し側が閲覧者×スコープで
+     * 1 回だけ判定して渡す）。除外は WHERE 句で行うため、ページング総数も見えるものだけで数えられ、
+     * 追加クエリ（N+1）も増えない。</p>
      */
-    Page<SurveyEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-            String scopeType, Long scopeId, Pageable pageable);
+    @Query("""
+            SELECT s FROM SurveyEntity s
+            WHERE s.scopeType = :scopeType AND s.scopeId = :scopeId
+              AND (s.status <> com.mannschaft.app.survey.SurveyStatus.DRAFT
+                   OR s.createdBy = :viewerId OR :canManage = TRUE)
+            ORDER BY s.createdAt DESC
+            """)
+    Page<SurveyEntity> findVisibleByScope(
+            @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
+            @Param("viewerId") Long viewerId, @Param("canManage") boolean canManage, Pageable pageable);
 
     /**
-     * スコープ・ステータス別にアンケートをページング取得する。
+     * スコープ・ステータス別に、閲覧者から見えるアンケートをページング取得する（CMP-261126-2258）。
+     *
+     * <p>{@code status = DRAFT} を指定しても、作成者本人・管理権限者以外には他人の下書きを返さない。</p>
      */
-    Page<SurveyEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-            String scopeType, Long scopeId, SurveyStatus status, Pageable pageable);
+    @Query("""
+            SELECT s FROM SurveyEntity s
+            WHERE s.scopeType = :scopeType AND s.scopeId = :scopeId AND s.status = :status
+              AND (s.status <> com.mannschaft.app.survey.SurveyStatus.DRAFT
+                   OR s.createdBy = :viewerId OR :canManage = TRUE)
+            ORDER BY s.createdAt DESC
+            """)
+    Page<SurveyEntity> findVisibleByScopeAndStatus(
+            @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
+            @Param("status") SurveyStatus status, @Param("viewerId") Long viewerId,
+            @Param("canManage") boolean canManage, Pageable pageable);
+
+    /** 指定作成者の、スコープ内ステータス別件数（統計の下書き件数を、管理権限のない閲覧者には本人分に限るため）。 */
+    long countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
+            String scopeType, Long scopeId, SurveyStatus status, Long createdBy);
 
     /**
      * IDとスコープでアンケートを取得する。

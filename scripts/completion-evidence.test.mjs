@@ -81,7 +81,13 @@ async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = o
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   // 先頭に最新 PR 取得ステップがあるため、対象ステップ名で抽出する（CMP-261124-1222）。
   const stepBlock = workflow.replaceAll('\r\n', '\n').split(/\n(?=      - name: )/).find(block => block.startsWith('      - name: Validate registration and completion evidence'));
-  const script = stepBlock.split('          script: |\n')[1].split('\n').map(line => line.replace(/^            /, '')).join('\n');
+  // script ブロックは字下げ12桁の行が続く範囲だけ（後続ステップの前のコメント行を含めない。CMP-261203-1110 で報告ステップが後ろに付いた）。
+  const scriptLines = [];
+  for (const line of stepBlock.split('          script: |\n')[1].split('\n')) {
+    if (line.trim() !== '' && !line.startsWith('            ')) break;
+    scriptLines.push(line.replace(/^            /, ''));
+  }
+  const script = scriptLines.join('\n');
   const refs = { ['a'.repeat(40)]: completed, ['b'.repeat(40)]: head, ['c'.repeat(40)]: ancestor };
   const calls = [];
   const github = {
@@ -108,12 +114,19 @@ async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = o
       return { repository: { commit: { __typename: 'Commit', oid: commit }, index, dir: null } };
     },
   };
-  const context = { eventName: 'pull_request_target', repo: { owner: 'owner', repo: 'repo' }, payload: {
-    action, pull_request: { number: 1957, changed_files: changedFiles, created_at: '2026-11-15T00:00:00Z', base: { sha: 'a'.repeat(40), ref: 'main' }, head: { sha: 'b'.repeat(40) } },
+  // CMP-261203-1110: ゲートは受付 workflow（pull_request の action）の完了を workflow_run で受け、取得ステップが API から取り直した PR を LATEST_PULL で渡す。
+  const context = { eventName: 'workflow_run', repo: { owner: 'owner', repo: 'repo' }, payload: {
+    workflow_run: { event: 'pull_request', action, head_sha: 'b'.repeat(40) },
   } };
-  const core = { info() {}, notice() {}, warning() {}, error() {}, setFailed(message) { throw new Error(message); } };
+  const latestPull = { number: 1957, changed_files: changedFiles, created_at: '2026-11-15T00:00:00Z', base: { sha: 'a'.repeat(40), ref: 'main' }, head: { sha: 'b'.repeat(40) } };
+  const core = { info() {}, notice() {}, warning() {}, error() {}, setOutput() {}, setFailed(message) { throw new Error(message); } };
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  await new AsyncFunction('require', 'github', 'context', 'core', script)(createRequire(import.meta.url), github, context, core);
+  process.env.LATEST_PULL = JSON.stringify(latestPull);
+  try {
+    await new AsyncFunction('require', 'github', 'context', 'core', script)(createRequire(import.meta.url), github, context, core);
+  } finally {
+    delete process.env.LATEST_PULL;
+  }
   assert.deepEqual(calls, [`${'a'.repeat(40)}...${'b'.repeat(40)}`]);
 }
 
@@ -229,11 +242,13 @@ test('検証対象の証拠だけを選び、数百件の無関係な完了証�
   assert.deepEqual(selectEvidencePaths(linked, linked, ['docs/evidence/CMP-260101-0101.json']), ['docs/evidence/CMP-260101-0101.json']);
 });
 
-test('pull_request_targetはbase trusted validatorだけを実行しPR headを実行しない', () => {
+test('workflow_run のゲートは main の trusted validatorだけを実行しPR headを実行しない', () => {
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /pull_request_target:/);
+  // CMP-261203-1110: pull_request_target は public リポジトリで既定停止されたため、workflow_run（既定ブランチの定義で動く）へ移した。
+  assert.match(workflow, /^  workflow_run:$/m);
+  assert.doesNotMatch(workflow, /^  pull_request_target:$/m);
   assert.match(workflow, /actions: read/);
-  assert.match(workflow, /ref: \$\{\{ steps\.latest\.outputs\.base_sha \|\| github\.sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
   assert.doesNotMatch(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha/);
   assert.match(workflow, /latest\.base\.ref !== 'main'/);
   assert.match(workflow, /persist-credentials: false/);

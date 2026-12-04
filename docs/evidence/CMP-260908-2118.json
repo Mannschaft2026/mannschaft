@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260908-2118",
+  "scope": "app",
+  "implementation": {
+    "pr": 5221,
+    "sha": "1dcab5bc49d2a6d85074552fac5cebed48c36c5a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト表の新規作成後に一覧が再取得される",
+      "tests": [
+        {
+          "name": "shifts.create-refresh.spec",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts.create-refresh.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "シフト画面のUI文字列が直書きされず、6言語のロケールに日本語残りが無い",
+      "tests": [
+        {
+          "name": "shift-page-no-hardcoded-japanese.spec",
+          "evidence": "frontend/tests/unit/i18n/shift-page-no-hardcoded-japanese.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47083566308,
+      "note": "Frontend — CI (PR Check) success（#5221 head）"
+    },
+    {
+      "runId": 47083566733,
+      "note": "Frontend — E2E (PR Check) success（#5221 head）"
+    },
+    {
+      "runId": 47083566327,
+      "note": "PR 軽量検査 success（#5221 head）"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5221"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5188",
+      "note": "実機: 6件（交換タブ403の解消、/my/shifts リンク、ボード導線、作成後の再取得、positions 200、生キー無し）をロール別に確認。en/de/zh で日本語残り無し。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5188",
+      "note": "アリシゼーションは住民サブエージェントを起動できず、検証担当が人格を設定して実施した（手順逸脱）。"
+    }
+  },
+  "regressions": [],
+  "notes": "画面・ロケールの変更本体は PR #5188（7b169d24）でマージしたが、その head は FE CI の型検査が赤のままで、マージ時点の check に失敗が残る。型エラーを PR #5221（1dcab5bc）で解消した時点で完了条件がそろったため、実装 PR には #5221 を記録する（scope は #5188 の変更を含む app として申告）。実機・アリシゼーションは #5221 マージ後の main で実施。merge queue で型検査が走らない点は別行で起票。"
+}

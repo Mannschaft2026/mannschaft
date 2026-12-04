@@ -7,6 +7,7 @@ import type {
   ScopeTabType,
 } from '~/types/dashboard-scope'
 import type { PersonalActionItem } from '~/composables/usePersonalActionRequired'
+import { ACTION_REQUIRED_KIND_ICON, confirmationDetailPath, type ActionRequiredKind } from '~/utils/confirmableReceiver'
 
 /**
  * F15.3 改修ポイント:
@@ -22,6 +23,7 @@ import type { PersonalActionItem } from '~/composables/usePersonalActionRequired
  * F15.3 第二陣追加:
  *  - 「要対応」タブ追加: GET /api/v1/dashboard/action-required で全スコープ横断アイテム表示
  *  - 各アイテムクリックでモーダルを開き押印・回答ができる（AC-19）
+ *  - 確認通知（CONFIRMABLE）は受信者の確認画面 /confirmations/{id} へ移る（CMP-261002-1602）
  */
 
 const { getNotices, markNoticeRead, markAllNoticesRead, getPlatformAnnouncements } = useDashboardApi()
@@ -473,9 +475,17 @@ const moreLink = computed<string>(() => {
   return '/notifications'
 })
 
-// === 要対応アイテムクリック → モーダル表示 ===
+/** 要対応の区分アイコン（未知の区分はアイコンなし）。 */
+function actionItemIcon(itemType: string): string {
+  return ACTION_REQUIRED_KIND_ICON[itemType as ActionRequiredKind] ?? ''
+}
+
+// === 要対応アイテムクリック → モーダル表示（確認通知は確認画面へ遷移） ===
 function onActionItemClick(item: PersonalActionItem) {
-  if (item.itemType === 'CIRCULATION') {
+  if (item.itemType === 'CONFIRMABLE') {
+    navigateTo(confirmationDetailPath(item.itemId))
+  }
+  else if (item.itemType === 'CIRCULATION') {
     circulationModal.value = {
       visible: true,
       item: {
@@ -711,11 +721,7 @@ onBeforeUnmount(() => {
         >
           <i
             class="mt-0.5 shrink-0 text-xs"
-            :class="{
-              'pi pi-clipboard': item.itemType === 'CIRCULATION',
-              'pi pi-file-edit': item.itemType === 'SURVEY',
-              'pi pi-check-square': item.itemType === 'ATTENDANCE',
-            }"
+            :class="actionItemIcon(item.itemType)"
           />
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium">

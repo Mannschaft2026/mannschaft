@@ -191,10 +191,10 @@ export function useAuthApi() {
    * OAuth ログイン。BE は認可コードを @RequestParam で受けるため、クエリで送る（本文では 400 になる）。
    * 応答は TokenResponse / MfaRequiredResponse / OAuthConflictResponse のいずれか（呼び出し側で分岐する）。
    */
-  async function loginWithOAuth(provider: string, params: { code: string }) {
+  async function loginWithOAuth(provider: string, params: { code: string, state: string }) {
     return api<{ data: OAuthLoginResponse }>(`/api/v1/auth/oauth/${provider}`, {
       method: 'POST',
-      query: { code: params.code },
+      query: { code: params.code, state: params.state },
     })
   }
 
@@ -211,12 +211,11 @@ export function useAuthApi() {
 
   // === Email Verification ===
   async function resendVerificationEmail(email: string) {
-    return api<{ data: MessageResponse }>(
-      `/api/v1/auth/verify-email/resend?email=${encodeURIComponent(email)}`,
-      {
-        method: 'POST',
-      },
-    )
+    // BE（ResendVerificationRequest）は body の email を読む。クエリでは 400 になる
+    return api<{ data: MessageResponse }>('/api/v1/auth/verify-email/resend', {
+      method: 'POST',
+      body: { email },
+    })
   }
 
   return {

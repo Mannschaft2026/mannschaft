@@ -382,6 +382,180 @@ class JoinRequestScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 4.6 申請者本人による取消（CMP-260909-1033）
+    // ═════════════════════════════════════════════════════════════════════
+
+    /**
+     * {@code POST /api/v1/{teams|organizations}/{scopeId}/join-requests/{id}/withdraw} の契約。
+     * スコープ一致・申請者本人・PENDING の3条件を BE 側で検証し、満たさない操作は状態を変えずに拒否する。
+     */
+    // 本クラスはテスト全体が 1 本の TX（@Transactional）で、HTTP 経由の更新も同じ TX に乗る。
+    // 永続化後の状態を読み直す前に flush してから clear する（clear だけだと未 flush の更新が捨てられる）。
+    @Nested
+    @DisplayName("4.6 取消（JoinRequestController#withdrawForTeam / #withdrawForOrganization）")
+    class Withdraw {
+
+        @Test
+        @DisplayName("AC-1 申請者本人はチームへの PENDING 申請を取消でき WITHDRAWN になる")
+        void withdrawForTeam_本人は取消できる() throws Exception {
+            JoinRequestEntity pending = persistPendingRequest(publicTeamAId, applicantId);
+
+            setAuth(applicantId);
+            mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw",
+                            publicTeamAId, pending.getId()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.id").value(pending.getId().toString()))
+                    .andExpect(jsonPath("$.data.status").value("WITHDRAWN"))
+                    .andExpect(jsonPath("$.data.withdrawnAt").isNotEmpty());
+
+            em.flush();
+            em.clear();
+            assertThat(joinRequestRepository.findById(pending.getId()).orElseThrow().getStatus())
+                    .isEqualTo(JoinRequestStatus.WITHDRAWN);
+        }
+
+        @Test
+        @DisplayName("AC-1 申請者本人は組織への PENDING 申請を取消できる")
+        void withdrawForOrganization_本人は取消できる() throws Exception {
+            Long orgId = insertOrganization("JRAUTHZ 取消組織-" + System.nanoTime());
+            JoinRequestEntity pending = joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
+                    .organizationId(orgId).requesterUserId(applicantId).status(JoinRequestStatus.PENDING).build());
+
+            setAuth(applicantId);
+            mockMvc.perform(post("/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw",
+                            orgId, pending.getId()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("WITHDRAWN"));
+        }
+
+        @Test
+        @DisplayName("AC-2 他人（当該チームの ADMIN を含む）は取消できず、不在と同一の404で状態は PENDING のまま")
+        void withdraw_他人は404() throws Exception {
+            JoinRequestEntity pending = persistPendingRequest(publicTeamAId, applicantId);
+
+            for (Long other : List.of(adminTeamAId, adminTeamBId, memberTeamAId)) {
+                setAuth(other);
+                mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw",
+                                publicTeamAId, pending.getId()))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("JOIN_REQUEST_003"));
+            }
+            em.flush();
+            em.clear();
+            assertThat(joinRequestRepository.findById(pending.getId()).orElseThrow().getStatus())
+                    .isEqualTo(JoinRequestStatus.PENDING);
+        }
+
+        @Test
+        @DisplayName("AC-3 URL のスコープと申請のスコープが異なれば本人でも404（他スコープ・スコープ種別違い）")
+        void withdraw_スコープ不一致は404() throws Exception {
+            JoinRequestEntity pending = persistPendingRequest(publicTeamAId, applicantId);
+
+            setAuth(applicantId);
+            mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw",
+                            publicTeamBId, pending.getId()))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("JOIN_REQUEST_003"));
+            mockMvc.perform(post("/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw",
+                            publicTeamAId, pending.getId()))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("JOIN_REQUEST_003"));
+            em.flush();
+            em.clear();
+            assertThat(joinRequestRepository.findById(pending.getId()).orElseThrow().getStatus())
+                    .isEqualTo(JoinRequestStatus.PENDING);
+        }
+
+        @Test
+        @DisplayName("AC-4 PENDING でない申請（APPROVED/REJECTED/WITHDRAWN）は本人でも409で状態は変わらない")
+        void withdraw_非PENDINGは409() throws Exception {
+            for (JoinRequestStatus st : List.of(
+                    JoinRequestStatus.APPROVED, JoinRequestStatus.REJECTED, JoinRequestStatus.WITHDRAWN)) {
+                JoinRequestEntity done = joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
+                        .teamId(publicTeamAId).requesterUserId(applicantId).status(st).build());
+
+                setAuth(applicantId);
+                mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw",
+                                publicTeamAId, done.getId()))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.error.code").value("JOIN_REQUEST_004"));
+                em.flush();
+            em.clear();
+                assertThat(joinRequestRepository.findById(done.getId()).orElseThrow().getStatus()).isEqualTo(st);
+            }
+        }
+
+        @Test
+        @DisplayName("未認証の取消は401")
+        void withdraw_未認証は401() throws Exception {
+            JoinRequestEntity pending = persistPendingRequest(publicTeamAId, applicantId);
+            SecurityContextHolder.clearContext();
+            mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw",
+                            publicTeamAId, pending.getId()))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("AC-6 スコープが非公開化された後でも、本人は残っている PENDING 申請を取消できる（出口を塞がない）")
+        void withdraw_非公開化後も本人は取消できる() throws Exception {
+            JoinRequestEntity pending = persistPendingRequest(privateTeamId, applicantId);
+
+            setAuth(applicantId);
+            mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw",
+                            privateTeamId, pending.getId()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("WITHDRAWN"));
+        }
+
+        @Test
+        @DisplayName("AC-7 申請→取消→再申請→取消を繰り返せる（取消履歴が複数並んでも UNIQUE 制約に当たらない）")
+        void withdraw_再申請と再取消を繰り返せる() throws Exception {
+            setAuth(applicantId);
+            for (int i = 0; i < 2; i++) {
+                String body = mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests", publicTeamAId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json(Map.of())))
+                        .andExpect(status().isCreated())
+                        .andReturn().getResponse().getContentAsString();
+                String id = objectMapper.readTree(body).path("data").path("id").asText();
+                mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw", publicTeamAId, id))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.status").value("WITHDRAWN"));
+            }
+            em.flush();
+            em.clear();
+            assertThat(joinRequestRepository
+                    .findByTeamIdAndRequesterUserIdOrderByCreatedAtDesc(publicTeamAId, applicantId))
+                    .extracting(JoinRequestEntity::getStatus)
+                    .containsExactly(JoinRequestStatus.WITHDRAWN, JoinRequestStatus.WITHDRAWN);
+        }
+
+        @Test
+        @DisplayName("AC-5 取消済みの申請を ADMIN が承認・却下しても409で、メンバーにはならない")
+        void withdraw_取消済みは審査できない() throws Exception {
+            JoinRequestEntity pending = persistPendingRequest(publicTeamAId, applicantId);
+            setAuth(applicantId);
+            mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw",
+                            publicTeamAId, pending.getId()))
+                    .andExpect(status().isOk());
+
+            setAuth(adminTeamAId);
+            for (String action : List.of("approve", "reject")) {
+                mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/" + action,
+                                publicTeamAId, pending.getId())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json(Map.of())))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.error.code").value("JOIN_REQUEST_004"));
+            }
+            Number memberships = (Number) em.createNativeQuery(
+                            "SELECT COUNT(*) FROM memberships WHERE user_id = :u AND scope_type = 'TEAM' AND scope_id = :s")
+                    .setParameter("u", applicantId).setParameter("s", publicTeamAId).getSingleResult();
+            assertThat(memberships.longValue()).isZero();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 5. Flyway 実スキーマ検証（UNIQUE制約・照合順序）
     // ═════════════════════════════════════════════════════════════════════
 
@@ -390,7 +564,7 @@ class JoinRequestScopeContractIT extends AbstractMySqlIntegrationTest {
     class SchemaContract {
 
         @Test
-        @DisplayName("join_requestsテーブルはTEAM/ORGANIZATION双方でUNIQUE(scope,requester,status)を持つ"
+        @DisplayName("join_requestsテーブルはTEAM/ORGANIZATION双方でUNIQUE(scope,requester,pending_uq)を持つ"
                 + "（検分P1-1: 行内コメントに巻き込まれた無効化の再発防止）")
         void uniqueConstraints_TEAMとORGANIZATION双方が有効() {
             @SuppressWarnings("unchecked")
@@ -411,8 +585,24 @@ class JoinRequestScopeContractIT extends AbstractMySqlIntegrationTest {
                 assertThat(nonUnique.intValue())
                         .as(indexName + " が UNIQUE として有効であること（行内コメント巻き込みで無効化されていないか）")
                         .isEqualTo(0);
-                assertThat(columns).contains("requester_user_id").contains("status");
+                assertThat(columns)
+                        .as(indexName + " は PENDING 行だけを一意にする生成列 pending_uq で張る（CMP-260909-1033）")
+                        .contains("requester_user_id").contains("pending_uq").doesNotContain("status");
             }
+        }
+
+        @Test
+        @DisplayName("終端状態（REJECTED/WITHDRAWN）の履歴は同じ申請者・同じスコープで複数並存できる（CMP-260909-1033）")
+        void uniqueConstraint_終端状態の履歴は複数並存できる() {
+            for (JoinRequestStatus st : List.of(JoinRequestStatus.REJECTED, JoinRequestStatus.REJECTED,
+                    JoinRequestStatus.WITHDRAWN, JoinRequestStatus.WITHDRAWN)) {
+                joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
+                        .teamId(publicTeamAId).requesterUserId(applicantId).status(st).build());
+            }
+            joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
+                    .teamId(publicTeamAId).requesterUserId(applicantId).status(JoinRequestStatus.PENDING).build());
+            assertThat(joinRequestRepository
+                    .findByTeamIdAndRequesterUserIdOrderByCreatedAtDesc(publicTeamAId, applicantId)).hasSize(5);
         }
 
         @Test

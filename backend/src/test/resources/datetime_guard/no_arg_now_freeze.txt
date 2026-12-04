@@ -111,7 +111,7 @@ NO_ARG_NOW|com.mannschaft.app.auth.service.AuthSessionService|4
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthTokenRotationService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.NewDeviceDetectionService|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentCleanupBatchService|1
-NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentService|3
+NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.UserService|2
 NO_ARG_NOW|com.mannschaft.app.billing.ActiveContractPointerEntity|2
 NO_ARG_NOW|com.mannschaft.app.billing.BillingContractEntity|2

@@ -179,7 +179,7 @@ public class PersonalBlogController {
     @PostMapping("/me/blog/posts/{id}/share")
     @Operation(summary = "個人ブログ記事共有")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "共有成功")
-    @AuthorizedInService // BlogPostShareService#sharePost の checkWriteAccess が投稿者本人/スコープADMIN以上を検証する
+    @AuthorizedInService // BlogPostShareService#sharePost の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
     public ResponseEntity<ApiResponse<SharePostResponse>> sharePost(
             @PathVariable Long id,
             @Valid @RequestBody SharePostRequest request) {
@@ -193,7 +193,7 @@ public class PersonalBlogController {
     @DeleteMapping("/me/blog/posts/{id}/shares/{shareId}")
     @Operation(summary = "共有取消")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "取消成功")
-    @AuthorizedInService // BlogPostShareService#revokeShare の checkWriteAccess が投稿者本人/スコープADMIN以上を検証する
+    @AuthorizedInService // BlogPostShareService#revokeShare の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
     public ResponseEntity<Void> revokeShare(
             @PathVariable Long id,
             @PathVariable Long shareId) {

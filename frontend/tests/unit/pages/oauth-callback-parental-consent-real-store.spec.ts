@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   navigateTo: vi.fn(),
   routerPush: vi.fn(),
 }))
-const routeState = vi.hoisted(() => ({ path: '/auth/oauth/callback', params: {}, query: { code: 'c' } as Record<string, string> }))
+const routeState = vi.hoisted(() => ({ path: '/auth/oauth/callback', params: {}, query: { code: 'c', state: 's' } as Record<string, string> }))
 
 vi.mock('../../../app/stores/useTeamStore', () => ({ useTeamStore: () => ({ clear: vi.fn() }) }))
 vi.mock('../../../app/stores/useOrganizationStore', () => ({ useOrganizationStore: () => ({ clear: vi.fn() }) }))

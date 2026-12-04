@@ -247,6 +247,33 @@ public class OrganizationService {
     }
 
     /**
+     * 論理削除済みを含めて、組織名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
+     *
+     * <p>会費の通知（CMP-261203-1520）が、組織削除をきっかけにした通知でも団体名を出すために使う
+     * （{@link #findOrganizationSummary(Long)} は {@code @SQLRestriction} で削除済みを返さない）。
+     * 通常の存在確認・認可には使わない。行が無ければ空。</p>
+     *
+     * @param organizationId 組織 ID
+     * @return 名前と終了状態。行が無ければ空
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<OrganizationClosureSummary> findOrganizationClosureSummaryIncludingDeleted(
+            Long organizationId) {
+        return organizationRepository.findByIdIncludingDeleted(organizationId)
+                .map(org -> new OrganizationClosureSummary(
+                        org.getName(), org.getArchivedAt() != null || org.getDeletedAt() != null));
+    }
+
+    /**
+     * 組織の名前と終了状態（他ドメイン公開用）。
+     *
+     * @param name   組織表示名
+     * @param closed アーカイブ済みまたは論理削除済みか
+     */
+    public record OrganizationClosureSummary(String name, boolean closed) {
+    }
+
+    /**
      * 組織の軽量サマリ（他ドメイン公開用）。
      *
      * @param name     組織表示名

@@ -914,6 +914,9 @@ route_coverage_exclusions:
   - path: "/care-links/invitations/[token]"
     reason: "見守り招待の受諾。definePageMeta({ auth: false }) の未ログイン導線であり、
       招待された側はまだアカウントを持たないことがある。塞ぐと招待受諾が成立しない。"
+  - path: "/admin/moderation"
+    reason: "転送専用ページ（CMP-260924-0011）。/admin/reports?status=PENDING へ replace 転送するだけで機能の中身を持たない。
+      転送先の通報対応は基本機能としてゲート外に置くため、旧パスも隔離しない。"
 
 # ==========================================================================
 # route 束縛の明示除外（規約 7-b）

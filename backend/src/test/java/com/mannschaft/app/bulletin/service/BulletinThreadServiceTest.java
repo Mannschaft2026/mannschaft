@@ -61,6 +61,9 @@ class BulletinThreadServiceTest {
     private BulletinThreadRepository threadRepository;
 
     @Mock
+    private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
+
+    @Mock
     private BulletinReplyRepository replyRepository;
 
     @Mock
@@ -161,8 +164,7 @@ class BulletinThreadServiceTest {
             BulletinThreadEntity entity = createDefaultThread();
             ThreadResponse response = createThreadResponse();
             Page<BulletinThreadEntity> page = new PageImpl<>(List.of(entity), PageRequest.of(0, 10), 1);
-            given(threadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                    SCOPE_TYPE, SCOPE_ID, PageRequest.of(0, 10))).willReturn(page);
+            given(threadRepository.findVisibleByScope(org.mockito.ArgumentMatchers.eq(SCOPE_TYPE), org.mockito.ArgumentMatchers.eq(SCOPE_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(PageRequest.of(0, 10)))).willReturn(page);
             given(bulletinMapper.toThreadResponse(entity)).willReturn(response);
 
             // When
@@ -203,8 +205,7 @@ class BulletinThreadServiceTest {
             BulletinThreadEntity entity = createDefaultThread();
             ThreadResponse response = createThreadResponse();
             Page<BulletinThreadEntity> page = new PageImpl<>(List.of(entity), PageRequest.of(0, 10), 1);
-            given(threadRepository.findByScopeTypeAndScopeIdAndCategoryIdOrderByIsPinnedDescUpdatedAtDesc(
-                    SCOPE_TYPE, SCOPE_ID, CATEGORY_ID, PageRequest.of(0, 10))).willReturn(page);
+            given(threadRepository.findVisibleByScopeAndCategory(org.mockito.ArgumentMatchers.eq(SCOPE_TYPE), org.mockito.ArgumentMatchers.eq(SCOPE_ID), org.mockito.ArgumentMatchers.eq(CATEGORY_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(PageRequest.of(0, 10)))).willReturn(page);
             given(bulletinMapper.toThreadResponse(entity)).willReturn(response);
 
             // When
@@ -233,8 +234,7 @@ class BulletinThreadServiceTest {
                             .isEqualTo(BulletinErrorCode.CATEGORY_NOT_FOUND));
             // 遮断後にスレッド取得クエリへ到達していないこと
             verify(threadRepository, never())
-                    .findByScopeTypeAndScopeIdAndCategoryIdOrderByIsPinnedDescUpdatedAtDesc(
-                            any(), anyLong(), anyLong(), any());
+                    .findVisibleByScopeAndCategory(any(), anyLong(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any());
         }
     }
 
@@ -293,7 +293,7 @@ class BulletinThreadServiceTest {
             BulletinThreadEntity entity = createDefaultThread();
             ThreadResponse response = createThreadResponse();
             Page<BulletinThreadEntity> page = new PageImpl<>(List.of(entity), PageRequest.of(0, 10), 1);
-            given(threadRepository.searchByKeyword("TEAM", SCOPE_ID, "テスト", PageRequest.of(0, 10)))
+            given(threadRepository.searchVisibleByKeyword(org.mockito.ArgumentMatchers.eq("TEAM"), org.mockito.ArgumentMatchers.eq(SCOPE_ID), org.mockito.ArgumentMatchers.eq("テスト"), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(PageRequest.of(0, 10))))
                     .willReturn(page);
             given(bulletinMapper.toThreadResponse(entity)).willReturn(response);
 
@@ -829,8 +829,7 @@ class BulletinThreadServiceTest {
             BulletinThreadEntity entity = createDefaultThread();
             ThreadResponse response = createThreadResponse();
             Page<BulletinThreadEntity> page = new PageImpl<>(List.of(entity), PageRequest.of(0, 20), 1);
-            given(threadRepository.findByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderIdIsNull(
-                    SCOPE_TYPE, SCOPE_ID, PageRequest.of(0, 20))).willReturn(page);
+            given(threadRepository.findVisibleArchivedUnfiled(org.mockito.ArgumentMatchers.eq(SCOPE_TYPE), org.mockito.ArgumentMatchers.eq(SCOPE_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(PageRequest.of(0, 20)))).willReturn(page);
             given(bulletinMapper.toThreadResponse(entity)).willReturn(response);
 
             Page<ThreadResponse> result = bulletinThreadService.listArchiveThreads(
@@ -846,8 +845,7 @@ class BulletinThreadServiceTest {
             BulletinThreadEntity entity = createDefaultThread();
             ThreadResponse response = createThreadResponse();
             Page<BulletinThreadEntity> page = new PageImpl<>(List.of(entity), PageRequest.of(0, 20), 1);
-            given(threadRepository.findByScopeTypeAndScopeIdAndIsArchivedTrue(
-                    SCOPE_TYPE, SCOPE_ID, PageRequest.of(0, 20))).willReturn(page);
+            given(threadRepository.findVisibleArchived(org.mockito.ArgumentMatchers.eq(SCOPE_TYPE), org.mockito.ArgumentMatchers.eq(SCOPE_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(PageRequest.of(0, 20)))).willReturn(page);
             given(bulletinMapper.toThreadResponse(entity)).willReturn(response);
 
             Page<ThreadResponse> result = bulletinThreadService.listArchiveThreads(
@@ -863,8 +861,7 @@ class BulletinThreadServiceTest {
             BulletinThreadEntity entity = createDefaultThread();
             ThreadResponse response = createThreadResponse();
             Page<BulletinThreadEntity> page = new PageImpl<>(List.of(entity), PageRequest.of(0, 20), 1);
-            given(threadRepository.findByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderId(
-                    SCOPE_TYPE, SCOPE_ID, folderId, PageRequest.of(0, 20))).willReturn(page);
+            given(threadRepository.findVisibleArchivedInFolder(org.mockito.ArgumentMatchers.eq(SCOPE_TYPE), org.mockito.ArgumentMatchers.eq(SCOPE_ID), org.mockito.ArgumentMatchers.eq(folderId), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(PageRequest.of(0, 20)))).willReturn(page);
             given(bulletinMapper.toThreadResponse(entity)).willReturn(response);
 
             Page<ThreadResponse> result = bulletinThreadService.listArchiveThreads(

@@ -45,6 +45,8 @@ public class BulletinReplyService {
 
     private final BulletinReplyRepository replyRepository;
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinThreadService threadService;
     private final BulletinMapper bulletinMapper;
     private final BulletinAccessGuard accessGuard;
@@ -506,6 +508,13 @@ public class BulletinReplyService {
      * スレッドを ID のみで取得する（グローバル方式の逆引き）。存在しなければ 404。
      */
     private BulletinThreadEntity findThreadByIdOrThrow(Long threadId) {
+        BulletinThreadEntity thread = findThreadByIdRaw(threadId);
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
+        surveyDraftGate.requireVisible(thread, BulletinErrorCode.THREAD_NOT_FOUND);
+        return thread;
+    }
+
+    private BulletinThreadEntity findThreadByIdRaw(Long threadId) {
         return threadRepository.findById(threadId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
     }

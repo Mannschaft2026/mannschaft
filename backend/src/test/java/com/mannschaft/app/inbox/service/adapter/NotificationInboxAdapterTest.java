@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -130,6 +131,112 @@ class NotificationInboxAdapterTest {
         verify(notificationRepository).findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
                 eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), pageableCaptor.capture());
         assertThat(pageableCaptor.getValue().getPageSize()).isLessThanOrEqualTo(25);
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // CMP-261002-1602（試練 / red 先行）: 確認通知の配信で作られる通知行
+    // ─────────────────────────────────────────────────────────────────
+
+    private NotificationEntity confirmableNotificationRow(Long id, Long parentId, String actionUrl) {
+        return NotificationEntity.builder()
+                .id(id)
+                .userId(USER_ID)
+                .notificationType("CONFIRMABLE_NOTIFICATION")
+                .priority(NotificationPriority.NORMAL)
+                .title("確認してください")
+                .body("本文")
+                .sourceType("CONFIRMABLE_NOTIFICATION")
+                .sourceId(parentId)
+                .actionUrl(actionUrl)
+                .isRead(false)
+                .createdAt(LocalDateTime.now())
+                .build();
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602 AC1-1/1-9: CONFIRMABLE_NOTIFICATION の通知行で actionUrl が空なら /confirmations/{親id} を補い、名寄せキーは CONFIRMABLE_NOTIFICATION:{親id}")
+    void fetch_confirmableNotificationRow_fillsReceiverPathAndParentKey() {
+        given(notificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
+                eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), any(Pageable.class)))
+                .willReturn(List.of(confirmableNotificationRow(900L, 77L, null)));
+
+        List<InboxItemDto> result = adapter.fetch(USER_ID, 50);
+
+        assertThat(result).singleElement().satisfies(dto -> {
+            assertThat(dto.actionUrl()).as("空の actionUrl を確認画面で補う").isEqualTo("/confirmations/77");
+            assertThat(dto.canonicalRef()).as("受信者行と同じキーで畳む").isEqualTo("CONFIRMABLE_NOTIFICATION:77");
+        });
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602 AC1-1: actionUrl が空文字でも /confirmations/{親id} を補う")
+    void fetch_confirmableNotificationRow_blankActionUrlIsFilled() {
+        given(notificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
+                eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), any(Pageable.class)))
+                .willReturn(List.of(confirmableNotificationRow(901L, 78L, "")));
+
+        assertThat(adapter.fetch(USER_ID, 50)).singleElement()
+                .extracting(InboxItemDto::actionUrl).isEqualTo("/confirmations/78");
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602 AC1-7: CONFIRMABLE_NOTIFICATION でも actionUrl があればそのまま（上書きしない）")
+    void fetch_confirmableNotificationRow_keepsExistingActionUrl() {
+        given(notificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
+                eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), any(Pageable.class)))
+                .willReturn(List.of(confirmableNotificationRow(902L, 79L, "/teams/1/schedules/9")));
+
+        assertThat(adapter.fetch(USER_ID, 50)).singleElement()
+                .extracting(InboxItemDto::actionUrl).isEqualTo("/teams/1/schedules/9");
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602 非後退: CONFIRMABLE_NOTIFICATION 以外の通知は actionUrl が空でも補わない")
+    void fetch_otherSourceTypeActionUrlUntouched() {
+        NotificationEntity other = NotificationEntity.builder()
+                .id(903L).userId(USER_ID).notificationType("GENERIC").priority(NotificationPriority.NORMAL)
+                .title("t").body("b").sourceType("SURVEY").sourceId(5L).actionUrl(null)
+                .isRead(false).createdAt(LocalDateTime.now()).build();
+        given(notificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
+                eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), any(Pageable.class)))
+                .willReturn(List.of(other));
+
+        assertThat(adapter.fetch(USER_ID, 50)).singleElement()
+                .satisfies(dto -> {
+                    assertThat(dto.actionUrl()).isNull();
+                    assertThat(dto.canonicalRef()).isEqualTo("SURVEY:5");
+                });
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602: 送信者向けの未確認アラートは actionUrl が空でも確認画面を補わない（送信者は受信者ではない）")
+    void fetch_senderAlertIsNotFilledWithReceiverPath() {
+        NotificationEntity alert = NotificationEntity.builder()
+                .id(904L).userId(USER_ID).notificationType("CONFIRMABLE_NOTIFICATION_SENDER_ALERT")
+                .priority(NotificationPriority.HIGH).title("t").body("b")
+                .sourceType("CONFIRMABLE_NOTIFICATION").sourceId(80L).actionUrl(null)
+                .isRead(false).createdAt(LocalDateTime.now()).build();
+        given(notificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
+                eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), any(Pageable.class)))
+                .willReturn(List.of(alert));
+
+        assertThat(adapter.fetch(USER_ID, 50)).singleElement()
+                .extracting(InboxItemDto::actionUrl).isNull();
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1602: 受信者向けの 5 種類は確認画面を補い、送信者アラート・不明な種別・null は補わない")
+    void resolveActionUrl_onlyRecipientTypesAreFilled() {
+        for (String type : List.of("CONFIRMABLE_NOTIFICATION", "RECRUITMENT_PENALTY_APPLIED",
+                "CONFIRMABLE_NOTIFICATION_REMINDER", "CONFIRMABLE_NOTIFICATION_REMINDER_1",
+                "CONFIRMABLE_NOTIFICATION_REMINDER_2")) {
+            assertThat(NotificationInboxAdapter.resolveActionUrl(null, "CONFIRMABLE_NOTIFICATION", 5L, type))
+                    .as(type).isEqualTo("/confirmations/5");
+        }
+        for (String type : Arrays.asList("CONFIRMABLE_NOTIFICATION_SENDER_ALERT", "GENERIC", null)) {
+            assertThat(NotificationInboxAdapter.resolveActionUrl(null, "CONFIRMABLE_NOTIFICATION", 5L, type))
+                    .as(String.valueOf(type)).isNull();
+        }
     }
 
     @Test
