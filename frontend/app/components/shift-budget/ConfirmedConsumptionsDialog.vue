@@ -28,6 +28,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const notification = useNotification()
 const api = useShiftBudgetApi()
+const { formatDateTime } = useDatetime()
 
 const detail = ref<ConfirmedConsumptionListResponse | null>(null)
 const loading = ref(false)
@@ -148,7 +149,11 @@ watch(
             {{ formatAmount(data.amount) }} {{ data.currency }}
           </template>
         </Column>
-        <Column field="confirmed_at" :header="t('shiftBudget.confirmedConsumption.confirmedAt')" />
+        <Column :header="t('shiftBudget.confirmedConsumption.confirmedAt')">
+          <template #body="{ data }: { data: ConfirmedConsumptionItem }">
+            <span data-testid="confirmed-consumption-confirmed-at">{{ formatDateTime(data.confirmed_at) }}</span>
+          </template>
+        </Column>
       </DataTable>
 
       <template v-if="detail.releasable">

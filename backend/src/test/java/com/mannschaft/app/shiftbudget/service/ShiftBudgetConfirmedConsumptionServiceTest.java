@@ -86,7 +86,7 @@ class ShiftBudgetConfirmedConsumptionServiceTest {
         assertThat(response.releasedCount()).isEqualTo(2);
         assertThat(response.releasedAmount()).isEqualByComparingTo("9600");
         ArgumentCaptor<String> metadata = ArgumentCaptor.forClass(String.class);
-        verify(auditLogService).record(eq(ShiftBudgetConfirmedConsumptionService.AUDIT_EVENT_RELEASED),
+        verify(auditLogService).recordSync(eq(ShiftBudgetConfirmedConsumptionService.AUDIT_EVENT_RELEASED),
                 eq(USER_ID), eq(null), eq(7L), eq(ORG_ID), eq(null), eq(null), eq(null), metadata.capture());
         assertThat(metadata.getValue())
                 .contains("\"allocation_id\":20")
@@ -104,6 +104,7 @@ class ShiftBudgetConfirmedConsumptionServiceTest {
         assertThatThrownBy(() -> service.release(ORG_ID, ALLOCATION_ID, "理由"))
                 .isInstanceOf(BusinessException.class);
 
+        verify(auditLogService, never()).recordSync(anyString(), any(), any(), any(), any(), any(), any(), any(), any());
         verify(auditLogService, never()).record(anyString(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 }

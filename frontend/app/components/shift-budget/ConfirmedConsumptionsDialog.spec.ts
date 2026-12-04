@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, inject, provide } from 'vue'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import ConfirmedConsumptionsDialog from './ConfirmedConsumptionsDialog.vue'
 import type { AllocationResponse, ConfirmedConsumptionListResponse } from '~/types/shiftBudget'
@@ -20,6 +20,8 @@ const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 mockNuxtImport('useNotification', () => () => notify)
 mockNuxtImport('useShiftBudgetApi', () => () => api)
+// 確定時刻は瞬間（UTC の Instant）なので、生の文字列ではなく共通の日時整形（閲覧者の TZ へ変換）を通して表示する
+mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (iso: string) => `fmt(${iso})` }))
 
 const DialogStub = defineComponent({
   name: 'Dialog',
@@ -62,6 +64,30 @@ const MessageStub = defineComponent({
   },
 })
 
+// 行ごとに Column の body スロットを描く最小の DataTable（列の表示内容を確かめる用）
+const ROW_KEY = Symbol('row')
+const RowStub = defineComponent({
+  props: { row: { type: Object, required: true } },
+  setup(p, { slots }) {
+    provide(ROW_KEY, p.row)
+    return () => h('div', { 'data-test': 'row' }, slots.default?.())
+  },
+})
+const DataTableStub = defineComponent({
+  name: 'DataTable',
+  props: { value: { type: Array, default: () => [] } },
+  setup(p, { slots }) {
+    return () => h('div', p.value.map(row => h(RowStub, { row: row as Record<string, unknown> }, () => slots.default?.())))
+  },
+})
+const ColumnStub = defineComponent({
+  name: 'Column',
+  setup(_, { slots }) {
+    const row = inject(ROW_KEY)
+    return () => slots.body?.({ data: row })
+  },
+})
+
 const allocation = { id: 4, currency: 'JPY', confirmed_consumption_count: 2 } as AllocationResponse
 
 function listResponse(releasable: boolean): ConfirmedConsumptionListResponse {
@@ -72,13 +98,13 @@ function listResponse(releasable: boolean): ConfirmedConsumptionListResponse {
     posted_amount: releasable ? 0 : 9600,
     releasable,
     items: [
-      { id: 11, user_id: 7, hours: 4, amount: 4800, currency: 'JPY', confirmed_at: '2026-07-01T02:00:00' },
-      { id: 12, user_id: 8, hours: 4, amount: 4800, currency: 'JPY', confirmed_at: '2026-07-01T02:00:00' },
+      { id: 11, user_id: 7, hours: 4, amount: 4800, currency: 'JPY', confirmed_at: '2026-06-30T17:00:00Z' },
+      { id: 12, user_id: 8, hours: 4, amount: 4800, currency: 'JPY', confirmed_at: '2026-06-30T17:01:00Z' },
     ],
   } as ConfirmedConsumptionListResponse
 }
 
-function mountDialog() {
+function mountDialog(renderTable = false) {
   return mount(ConfirmedConsumptionsDialog, {
     props: { visible: true, organizationId: 10, allocation },
     global: {
@@ -88,8 +114,8 @@ function mountDialog() {
         Textarea: TextareaStub,
         Message: MessageStub,
         PageLoading: true,
-        DataTable: true,
-        Column: true,
+        DataTable: renderTable ? DataTableStub : true,
+        Column: renderTable ? ColumnStub : true,
       },
     },
   })
@@ -121,6 +147,15 @@ describe('確定済み消化ダイアログ', () => {
     expect(notify.success).toHaveBeenCalledWith('shiftBudget.confirmedConsumption.releaseSuccess')
     expect(wrapper.emitted('released')).toHaveLength(1)
     expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false])
+  })
+
+  it('確定時刻は UTC の瞬間を共通の日時整形に通して表示する（生の ISO 文字列を出さない）', async () => {
+    api.listConfirmedConsumptions.mockResolvedValue(listResponse(true))
+    const wrapper = mountDialog(true)
+    await flushPromises()
+
+    const cells = wrapper.findAll('[data-testid="confirmed-consumption-confirmed-at"]').map(c => c.text())
+    expect(cells).toEqual(['fmt(2026-06-30T17:00:00Z)', 'fmt(2026-06-30T17:01:00Z)'])
   })
 
   it('会計計上済みなら、解除の入力もボタンも出さず理由を示す', async () => {

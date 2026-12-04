@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.budget.BudgetCategoryType;
 import com.mannschaft.app.budget.BudgetFiscalYearStatus;
@@ -34,12 +33,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -53,12 +49,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -82,12 +72,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>AC-3 解除: 会計未計上の確定済み消化を解除（CANCELLED / MANUAL_REVERSE）でき、監査ログが残り、割当を削除できる</li>
  *   <li>AC-4 安全弁: 会計計上済みの割当は解除を 409 で拒否し何も変えない。確定済み消化が無ければ 409。理由は必須</li>
  *   <li>AC-5 認可: 閲覧権限だけ・他組織・未認証・機能無効は拒否する</li>
- *   <li>AC-7 機能フラグ: {@code feature.shift-budget.enabled=true} で走らせる（CMP-260910-1811 の盲点を繰り返さない）</li>
+ *   <li>AC-7 機能フラグ: {@code feature.shift-budget.enabled=true} で走らせる（CMP-260910-1811 の盲点を繰り返さない）。
+ *       テスト共通設定（{@code application-test.yml}）の値に加え、各テストの前に {@link ShiftBudgetProperties} を明示的に有効化する。
+ *       構成キー（CMP-261111-0508）を増やさないため、{@code @TestPropertySource} や BeanOverride は持たない</li>
  * </ul>
  */
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("CMP-260910-1558 確定済み消化の一覧・解除による壊れた割当の後始末")
 class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationTest {
 
@@ -108,7 +99,6 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
     @Autowired private FeatureFlagRepository flags;
     @Autowired private CacheManager caches;
     @Autowired private ShiftBudgetProperties properties;
-    @MockitoSpyBean private AuditLogService auditLogService;
     @PersistenceContext private EntityManager em;
 
     private Long org;
@@ -216,7 +206,9 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
         assertThat(first.path("id").isNumber()).isTrue();
         assertThat(first.path("user_id").asLong()).isEqualTo(admin);
         assertThat(first.path("amount").decimalValue()).isEqualByComparingTo(HALF);
-        assertThat(first.path("confirmed_at").isTextual()).isTrue();
+        assertThat(first.path("confirmed_at").asText())
+                .as("起きた瞬間は UTC の Instant（Z 付き）で返す。サーバー既定ゾーンの壁時計 7/1 02:00 は UTC 6/30 17:00")
+                .isEqualTo("2026-06-30T17:00:00Z");
     }
 
     @Test
@@ -260,15 +252,17 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
                 .as("取消した消化の金額は消化額からも外れる（取消経路と同じ扱い）")
                 .isEqualByComparingTo(BigDecimal.ZERO);
 
-        ArgumentCaptor<String> metadata = ArgumentCaptor.forClass(String.class);
-        verify(auditLogService).record(eq("SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED"), eq(admin), isNull(),
-                isNull(), eq(org), isNull(), isNull(), isNull(), metadata.capture());
-        assertThat(metadata.getValue())
-                .contains("\"allocation_id\":" + allocationId)
-                .contains("\"released_count\":2")
-                .contains("月次締め失敗の後始末")
-                .contains(consumptionIds.get(0).toString())
-                .contains(consumptionIds.get(1).toString());
+        List<Object[]> audits = releaseAudits();
+        assertThat(audits).as("解除の監査ログが応答時点で同期に1件残る").hasSize(1);
+        Object[] audit = audits.get(0);
+        assertThat(((Number) audit[0]).longValue()).isEqualTo(admin);
+        assertThat(audit[1]).as("組織直下の割当なので team_id は無い").isNull();
+        JsonNode metadata = mapper.readTree((String) audit[2]);
+        assertThat(metadata.path("allocation_id").asLong()).isEqualTo(allocationId);
+        assertThat(metadata.path("released_count").asInt()).isEqualTo(2);
+        assertThat(metadata.path("reason").asText()).isEqualTo("月次締め失敗の後始末");
+        assertThat(metadata.path("consumption_ids").toString())
+                .isEqualTo(mapper.writeValueAsString(consumptionIds));
 
         http(delete(BASE + "/" + allocationId).header("X-Organization-Id", org), admin)
                 .andExpect(status().isNoContent());
@@ -291,8 +285,7 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
         assertThat(statuses(allocationId)).containsOnly(ShiftBudgetConsumptionStatus.CONFIRMED);
         assertThat(allocations.findById(allocationId).orElseThrow().getConfirmedAmount())
                 .isEqualByComparingTo(TOTAL);
-        verify(auditLogService, never()).record(eq("SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED"),
-                any(), any(), any(), any(), any(), any(), any(), anyString());
+        assertThat(releaseAudits()).as("拒否された解除は監査ログを残さない").isEmpty();
     }
 
     @Test
@@ -535,5 +528,14 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
 
     private static String slug() {
         return "cmp1558-" + UUID.randomUUID().toString().substring(0, 18);
+    }
+
+    /** 本組織の解除監査ログ（user_id, team_id, metadata）。記録は同期（{@code recordSync}）なのでテストのトランザクション内に見える。 */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> releaseAudits() {
+        return em.createNativeQuery("SELECT user_id, team_id, metadata FROM audit_logs"
+                        + " WHERE event_type = 'SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED' AND organization_id = ?1")
+                .setParameter(1, org)
+                .getResultList();
     }
 }

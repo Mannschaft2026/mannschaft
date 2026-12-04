@@ -21,7 +21,9 @@ import java.util.Map;
  *
  * <p>トランザクションは開かない。機能フラグ・権限の判定（budget / role ドメインを読む）と監査ログ（auth ドメイン）を
  * ここで行い、帳簿の読み書きは自ドメインに閉じた {@link ShiftBudgetConfirmedConsumptionLedger} に任せる
- * （作成候補 {@link ShiftBudgetAllocationOptionsService} と同じ構成）。監査ログは解除のコミット後に記録する。</p>
+ * （作成候補 {@link ShiftBudgetAllocationOptionsService} と同じ構成）。監査ログは解除のコミット後に<b>同期で</b>記録する
+ * （{@link AuditLogService#recordSync}。管理者が手で確定を外す回復操作なので、応答を返した時点で監査行が残っていることを要件とし、
+ * 非同期の {@code record} が開く「解除は成功したのに監査行がまだ無い」時間窓を作らない）。</p>
  *
  * <p>権限: 一覧・解除とも {@code BUDGET_ADMIN}（個人別の時給・金額を含み、会計判断を伴う管理操作のため）。</p>
  */
@@ -58,7 +60,7 @@ public class ShiftBudgetConfirmedConsumptionService {
         metadata.put("released_amount", result.releasedAmount());
         metadata.put("consumption_ids", result.consumptionIds());
         metadata.put("reason", reason.strip());
-        auditLogService.record(
+        auditLogService.recordSync(
                 AUDIT_EVENT_RELEASED,
                 SecurityUtils.getCurrentUserId(), null,
                 result.teamId(), organizationId,

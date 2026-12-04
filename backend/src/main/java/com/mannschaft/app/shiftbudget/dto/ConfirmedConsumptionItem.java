@@ -1,15 +1,21 @@
 package com.mannschaft.app.shiftbudget.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 /**
  * CMP-260910-1558: 確定済み（CONFIRMED）消化レコード 1 件。
  *
  * <p>割当の後始末のために {@code BUDGET_ADMIN} へだけ返す（個人別の時給・金額を含むため）。</p>
+ *
+ * <p>{@code recorded_at}・{@code confirmed_at} は「起きた瞬間」なので {@link Instant}（UTC・{@code Z} 付き）で返す
+ * （{@code docs/architecture/datetime_policy_utc_instant_vs_wallclock.md}）。Entity の値はサーバー既定ゾーン
+ * （{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）の壁時計として保持されているので、そのゾーンで瞬間へ変換する。</p>
  */
 public record ConfirmedConsumptionItem(
 
@@ -38,10 +44,10 @@ public record ConfirmedConsumptionItem(
         String currency,
 
         @JsonProperty("recorded_at")
-        LocalDateTime recordedAt,
+        Instant recordedAt,
 
         @JsonProperty("confirmed_at")
-        LocalDateTime confirmedAt
+        Instant confirmedAt
 ) {
 
     /** Entity から変換する。 */
@@ -55,7 +61,12 @@ public record ConfirmedConsumptionItem(
                 entity.getHourlyRateSnapshot(),
                 entity.getAmount(),
                 entity.getCurrency(),
-                entity.getRecordedAt(),
-                entity.getConfirmedAt());
+                toInstant(entity.getRecordedAt()),
+                toInstant(entity.getConfirmedAt()));
+    }
+
+    private static Instant toInstant(LocalDateTime serverWallClock) {
+        return serverWallClock == null ? null
+                : serverWallClock.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant();
     }
 }
