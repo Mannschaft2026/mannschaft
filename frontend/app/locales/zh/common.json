@@ -437,6 +437,7 @@
     "notFound": "未找到",
     "TEAM_001": "未找到此团队。",
     "TEAM_006": "此团队尚未删除，无法恢复。",
+    "TODO_090": "该待办事项已因排班调整被取消，无法更改状态或恢复。",
     "COMMON_001": "输入内容有误",
     "COMMON_002": "您没有执行此操作的权限",
     "COMMON_003": "已被其他用户更新，请刷新页面",
@@ -1065,6 +1066,7 @@
         "IN_PROGRESS": "进行中",
         "COMPLETED": "已完成"
       },
+      "cancelled": "已取消",
       "error": {
         "duplicate": "同名标签已存在",
         "limitExceeded": "最多可创建20个标签",
@@ -1082,7 +1084,8 @@
       "confirmBody": "将状态从「{from}」更改为「{to}」，确定吗？",
       "confirmButton": "更改",
       "cancelButton": "取消",
-      "success": "状态已更改为「{name}」"
+      "success": "状态已更改为「{name}」",
+      "cancelledNote": "该待办事项已取消，无法更改状态。"
     },
     "enhancement": {
       "gantt": {
