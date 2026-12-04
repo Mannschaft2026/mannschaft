@@ -1,8 +1,10 @@
 package com.mannschaft.app.auth;
 
+import com.mannschaft.app.auth.service.OAuthLoginStateService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -51,6 +53,14 @@ class AuthOAuthLoginAuditContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private OAuthLoginStateService oAuthLoginStateService;
+
+    /** Redis は Mock のため、本番どおり「発行した state を 1 回だけ消費できる」状態を再現する（検証自体は緩めない）。 */
+    @BeforeEach
+    void stubStateStore() {
+        org.mockito.Mockito.when(redisTemplate.opsForValue().getAndDelete(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn("1");
+    }
 
     @AfterEach
     void cleanUpOwnRows() {
@@ -64,7 +74,8 @@ class AuthOAuthLoginAuditContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private void loginWith(String userAgent) throws Exception {
-        mockMvc.perform(post("/api/v1/auth/oauth/google")
+        // 本番と同じ state（クエリ＋Cookie）を付ける。state 無しは AUTH_090（CMP-261121-1332）
+        mockMvc.perform(OAuthLoginStateTestSupport.withValidState(post("/api/v1/auth/oauth/google"), oAuthLoginStateService)
                         .param("code", SUB + "~" + EMAIL)
                         .header("User-Agent", userAgent)
                         .with(req -> {

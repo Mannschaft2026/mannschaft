@@ -11,14 +11,14 @@ import dayjs from 'dayjs'
 import { statusToStep } from '~/utils/shiftStatus'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
+import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const teamStore = useTeamStore()
 const { getSchedule, updateSchedule, transitionStatus, deleteSchedule } = useShiftApi()
-const { userTimezone, formatDate } = useDatetime()
 const { listSlots } = useShiftSlotApi()
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
@@ -131,13 +131,15 @@ async function handleTransition() {
  */
 const dateList = computed<string[]>(() => {
   if (!schedule.value) return []
+  const cur = ymdToUtcDate(schedule.value.period.startDate)
+  const end = ymdToUtcDate(schedule.value.period.endDate)
+  if (!cur || !end) return []
+
   const dates: string[] = []
-  const start = new Date(schedule.value.period.startDate)
-  const end = new Date(schedule.value.period.endDate)
-  const cur = new Date(start)
   while (cur <= end && dates.length <= 60) {
-    dates.push(dayjs(cur).tz(userTimezone.value).format('YYYY-MM-DD'))
-    cur.setDate(cur.getDate() + 1)
+    // cur は列挙専用の UTC 暦日。端末で夏時間が始まる日も UTC 内で翌日へ進める。
+    dates.push(cur.toISOString().slice(0, 10))
+    cur.setUTCDate(cur.getUTCDate() + 1)
   }
   return dates
 })
@@ -264,10 +266,8 @@ const currentStep = computed(() =>
         <PageHeader :title="schedule.content.title" back-to="/shift">
           <ShiftStatusBadge :status="schedule.status.status" />
         </PageHeader>
-        <!-- 注: formatDate は instant を userTimezone で整形する。日付のみ（YYYY-MM-DD）を渡すと
-             ブラウザ TZ と userTimezone の差で 1 日ずれ得る既存パターンの限界がある（一覧カードと同じ扱い） -->
         <p class="mb-3 text-sm text-surface-500">
-          {{ formatDate(schedule.period.startDate) }} 〜 {{ formatDate(schedule.period.endDate) }}
+          {{ formatNumericLocalDate(schedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(schedule.period.endDate, locale) }}
         </p>
         <NuxtLink
           v-if="changeRequestPath"

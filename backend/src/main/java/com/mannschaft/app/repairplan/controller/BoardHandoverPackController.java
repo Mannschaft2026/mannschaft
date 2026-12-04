@@ -3,6 +3,7 @@ package com.mannschaft.app.repairplan.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.GenerateHandoverPackRequest;
 import com.mannschaft.app.repairplan.dto.HandoverPackDownloadResponse;
@@ -42,6 +43,7 @@ import java.util.UUID;
  * </ul>
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan/handover-packs")
 @Tag(name = "申し送りパック", description = "F08.8 Phase 5 — 理事申し送り PDF パック管理")

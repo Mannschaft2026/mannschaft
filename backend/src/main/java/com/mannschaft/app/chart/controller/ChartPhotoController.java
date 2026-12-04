@@ -4,6 +4,7 @@ import com.mannschaft.app.chart.dto.ChartPhotoResponse;
 import com.mannschaft.app.chart.service.ChartPhotoService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * カルテ写真コントローラー。写真のアップロード・削除APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/charts")
 @Tag(name = "カルテ写真", description = "F07.4 カルテ写真アップロード・削除")

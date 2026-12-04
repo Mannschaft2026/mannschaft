@@ -41,6 +41,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -122,6 +123,8 @@ public class CirculationService {
      * または SYSTEM_ADMIN）を実施し、他団体の回覧文書への管理操作を遮断する。</p>
      */
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * Phase 11 第三陣 3-A/3-B: 監査ログサービス。
@@ -146,17 +149,20 @@ public class CirculationService {
         // 非会員が他チームの回覧タイトル/作成者/押印数を列挙できないようにする。
         // checkMembershipOrDescendant(..., true) = 会員/応援者/(ORGANIZATION 時)配下ツリー所属を許可し、
         // 非所属のみ弾く。Bean 不在のテスト構成では accessControlService が null 注入されガードはスキップされる。
-        accessControlService.checkMembershipOrDescendant(
-                SecurityUtils.getCurrentUserId(), scopeId, scopeType, true);
+        Long viewerId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
 
+        // CMP-261126-2258: 下書きは作成者本人と管理権限者（DEPUTY_ADMIN 以上）にだけ見せる。管理権限は閲覧者×スコープで
+        // 1 回だけ判定し、除外は WHERE 句側で行う（ページング総数も見えるものだけで数え、追加クエリは増えない）。
+        boolean canManage = CirculationDraftVisibility.canManageDrafts(
+                scopeContentAccessGate, viewerId, scopeType, scopeId);
         Page<CirculationDocumentEntity> page;
         if (status != null) {
             CirculationStatus circulationStatus = CirculationStatus.valueOf(status);
-            page = documentRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-                    scopeType, scopeId, circulationStatus, pageable);
+            page = documentRepository.findVisibleByScopeAndStatus(
+                    scopeType, scopeId, circulationStatus, viewerId, canManage, pageable);
         } else {
-            page = documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    scopeType, scopeId, pageable);
+            page = documentRepository.findVisibleByScope(scopeType, scopeId, viewerId, canManage, pageable);
         }
 
         // 作成者の表示名を充填する（per-page ≤ 20 件）。
@@ -241,11 +247,12 @@ public class CirculationService {
      * @return 文書レスポンス
      */
     public DocumentResponse getDocument(String scopeType, Long scopeId, Long documentId) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId);
-        contentVisibilityChecker.assertCanView(
-                ReferenceType.CIRCULATION_DOCUMENT,
-                entity.getId(),
-                SecurityUtils.getCurrentUserIdOrNull());
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一の DOCUMENT_NOT_FOUND（CIRCULATION_001 / 404）。
+        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, viewerId);
+        if (!isDraftReadAsManager(entity, viewerId)) {
+            contentVisibilityChecker.assertCanView(ReferenceType.CIRCULATION_DOCUMENT, entity.getId(), viewerId);
+        }
         return enrichCreatedByName(circulationMapper.toDocumentResponse(entity));
     }
 
@@ -356,7 +363,7 @@ public class CirculationService {
     @Transactional
     public DocumentResponse updateDocument(String scopeType, Long scopeId, Long documentId,
                                            UpdateDocumentRequest request) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（更新）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。scope は文書エンティティ由来で解決するため IDOR を防ぐ。
@@ -397,7 +404,7 @@ public class CirculationService {
      */
     @Transactional
     public DocumentResponse activateDocument(String scopeType, Long scopeId, Long documentId) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（公開）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。
@@ -435,7 +442,7 @@ public class CirculationService {
      */
     @Transactional
     public DocumentResponse cancelDocument(String scopeType, Long scopeId, Long documentId) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（キャンセル）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。
@@ -462,7 +469,7 @@ public class CirculationService {
      */
     @Transactional
     public void deleteDocument(String scopeType, Long scopeId, Long documentId) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（削除）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。
@@ -503,8 +510,18 @@ public class CirculationService {
      * @return 受信者レスポンスリスト
      */
     public List<RecipientResponse> listRecipients(Long documentId) {
-        contentVisibilityChecker.assertCanView(
-                ReferenceType.CIRCULATION_DOCUMENT, documentId, SecurityUtils.getCurrentUserIdOrNull());
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは、この EP の不在応答（VISIBILITY_004 / 404）と同一にする。
+        // 管理権限者は他人の下書きを読取 ACL（作成者・受信者）の代わりに管理権限で読む。
+        CirculationDocumentEntity document = documentRepository.findById(documentId).orElse(null);
+        if (document != null && CirculationDraftVisibility.isHidden(document, viewerId, scopeContentAccessGate)) {
+            throw new BusinessException(
+                    com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
+        }
+        if (document == null || !CirculationDraftVisibility.isDraftReadAsManager(document, viewerId, scopeContentAccessGate)) {
+            contentVisibilityChecker.assertCanView(
+                    ReferenceType.CIRCULATION_DOCUMENT, documentId, viewerId);
+        }
         List<CirculationRecipientEntity> recipients =
                 recipientRepository.findByDocumentIdOrderBySortOrderAsc(documentId);
         return circulationMapper.toRecipientResponseList(recipients);
@@ -522,7 +539,7 @@ public class CirculationService {
     @Transactional
     public List<RecipientResponse> addRecipients(String scopeType, Long scopeId, Long documentId,
                                                  AddRecipientsRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // per-scope 認可: あて先の追加は当該文書スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ。
         // scopeType/scopeId は Controller が文書エンティティ由来で解決して渡すため IDOR を防ぐ。
@@ -551,7 +568,7 @@ public class CirculationService {
      */
     @Transactional
     public void removeRecipient(String scopeType, Long scopeId, Long documentId, Long recipientId) {
-        CirculationDocumentEntity targetDocument = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity targetDocument = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // per-scope 認可: あて先の削除は当該文書スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ。
         // Bean 不在のテスト構成では accessControlService が null 注入されガードはスキップされる。
@@ -563,7 +580,7 @@ public class CirculationService {
 
         recipientRepository.delete(recipient);
 
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
         long count = recipientRepository.countByDocumentId(documentId);
         document.updateRecipientCount((int) count);
         documentRepository.save(document);
@@ -587,8 +604,7 @@ public class CirculationService {
             Long documentId, CirculationAttachmentPresignRequest req) {
 
         // 1. ドキュメント取得（documentId のみで解決、scopeType/scopeId をエンティティから取得）
-        CirculationDocumentEntity document = documentRepository.findById(documentId)
-                .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        CirculationDocumentEntity document = findDocumentById(documentId, SecurityUtils.getCurrentUserId());
 
         // 添付アップロードURLの発行は文書作成者 or 当該文書スコープの管理者のみ許可する。
         checkAttachmentManageAccess(document, SecurityUtils.getCurrentUserId());
@@ -624,9 +640,11 @@ public class CirculationService {
      * @return 添付ファイルレスポンスリスト
      */
     public List<AttachmentResponse> listAttachments(Long documentId) {
-        CirculationDocumentEntity document = findDocumentById(documentId);
-        contentVisibilityChecker.assertCanView(
-                ReferenceType.CIRCULATION_DOCUMENT, documentId, SecurityUtils.getCurrentUserIdOrNull());
+        CirculationDocumentEntity document = findDocumentById(documentId, SecurityUtils.getCurrentUserIdOrNull());
+        if (!isDraftReadAsManager(document, SecurityUtils.getCurrentUserIdOrNull())) {
+            contentVisibilityChecker.assertCanView(
+                    ReferenceType.CIRCULATION_DOCUMENT, documentId, SecurityUtils.getCurrentUserIdOrNull());
+        }
         List<CirculationAttachmentEntity> attachments =
                 attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId);
         List<StorageAclDownloadRequest> requests = attachments.stream()
@@ -655,7 +673,7 @@ public class CirculationService {
     @Transactional
     public AttachmentResponse addAttachment(String scopeType, Long scopeId, Long documentId,
                                             CreateAttachmentRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 添付追加は文書作成者 or 当該文書スコープの管理者のみ許可する。
         checkAttachmentManageAccess(document, SecurityUtils.getCurrentUserId());
@@ -701,7 +719,7 @@ public class CirculationService {
      */
     @Transactional
     public void removeAttachment(String scopeType, Long scopeId, Long documentId, Long attachmentId, Long userId) {
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, userId);
 
         // 添付削除は文書作成者 or 当該文書スコープの管理者のみ許可する。
         checkAttachmentManageAccess(document, userId);
@@ -786,7 +804,13 @@ public class CirculationService {
         // getStats は文書エンティティを介さない集計 API のため、path 由来の scopeType/scopeId で直接判定する。
         checkScopeAdminAccess(scopeType, scopeId, SecurityUtils.getCurrentUserId());
 
-        long draft = documentRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, CirculationStatus.DRAFT);
+        // CMP-261126-2258: 下書き件数は、管理権限者（DEPUTY_ADMIN 以上）には全件、それ以外（管理権限なしの SYSTEM_ADMIN）には
+        // 本人の分だけ数える（件数から他人の下書きの存在を推測させない）。
+        Long statsViewerId = SecurityUtils.getCurrentUserId();
+        long draft = CirculationDraftVisibility.canManageDrafts(scopeContentAccessGate, statsViewerId, scopeType, scopeId)
+                ? documentRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, CirculationStatus.DRAFT)
+                : documentRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
+                        scopeType, scopeId, CirculationStatus.DRAFT, statsViewerId);
         long active = documentRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, CirculationStatus.ACTIVE);
         long completed = documentRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, CirculationStatus.COMPLETED);
         long cancelled = documentRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, CirculationStatus.CANCELLED);
@@ -813,7 +837,7 @@ public class CirculationService {
      */
     @Transactional
     public DocumentResponse forceCompleteDocument(Long documentId, Long actorId) {
-        CirculationDocumentEntity entity = findDocumentById(documentId);
+        CirculationDocumentEntity entity = findDocumentById(documentId, actorId);
         checkScopeAdminAccess(entity, actorId);
 
         if (entity.getStatus() == CirculationStatus.COMPLETED
@@ -900,7 +924,7 @@ public class CirculationService {
      */
     @Transactional
     public RemindResponse remindDocument(Long documentId, Long actorId) {
-        CirculationDocumentEntity entity = findDocumentById(documentId);
+        CirculationDocumentEntity entity = findDocumentById(documentId, actorId);
         checkScopeAdminAccess(entity, actorId);
 
         if (entity.getStatus() != CirculationStatus.ACTIVE) {
@@ -933,7 +957,7 @@ public class CirculationService {
      */
     @Transactional
     public DocumentResponse duplicateDocument(Long sourceDocumentId, Long actorId) {
-        CirculationDocumentEntity source = findDocumentById(sourceDocumentId);
+        CirculationDocumentEntity source = findDocumentById(sourceDocumentId, actorId);
         // 元文書のスコープの管理者のみ複製可能（新文書は同一スコープを継承する）
         checkScopeAdminAccess(source, actorId);
 
@@ -981,7 +1005,7 @@ public class CirculationService {
      * @return 受信者ごとの押印状況一覧
      */
     public DocumentStatusResponse getDocumentStatus(Long documentId, Long actorId) {
-        CirculationDocumentEntity entity = findDocumentById(documentId);
+        CirculationDocumentEntity entity = findDocumentById(documentId, actorId);
         checkScopeAdminAccess(entity, actorId);
         List<CirculationRecipientEntity> recipients =
                 recipientRepository.findByDocumentIdOrderBySortOrderAsc(documentId);
@@ -1084,25 +1108,68 @@ public class CirculationService {
         accessControlService.checkAdminOrAbove(actorUserId, document.getScopeId(), scopeType);
     }
 
+    /** 文書が属するスコープ（Controller が scopeType/scopeId を動的に解決するための値。Entity は公開しない）。 */
+    public record DocumentScope(String scopeType, Long scopeId) {
+    }
+
+    /**
+     * 文書の属するスコープを解決する（添付・あて先 EP がパスに scope を持たないため）。
+     *
+     * <p>CMP-261126-2258: 他人の下書きは存在しない ID と同一の {@code DOCUMENT_NOT_FOUND} とする。</p>
+     *
+     * @param documentId   文書 ID
+     * @param viewerUserId 閲覧者（他人の下書きは不在扱い）
+     * @return 文書のスコープ
+     */
+    public DocumentScope resolveDocumentScope(Long documentId, Long viewerUserId) {
+        CirculationDocumentEntity document = findDocumentById(documentId, viewerUserId);
+        return new DocumentScope(document.getScopeType(), document.getScopeId());
+    }
+
     /**
      * 文書を ID のみで取得する。存在しない場合は例外をスローする。
      *
      * <p><b>F13 Phase 5-a</b>: コントローラーから動的にscopeType/scopeIdを解決するために使用する。</p>
      *
-     * @param documentId 文書 ID
+     * @param documentId   文書 ID
+     * @param viewerUserId 閲覧者（他人の下書きは不在扱い）
      * @return 文書エンティティ
      */
-    public CirculationDocumentEntity findDocumentById(Long documentId) {
-        return documentRepository.findById(documentId)
+    private CirculationDocumentEntity findDocumentById(Long documentId, Long viewerUserId) {
+        CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
+        if (CirculationDraftVisibility.isHidden(document, viewerUserId, scopeContentAccessGate)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        return document;
+    }
+
+    /**
+     * 管理権限者として他人の下書きを読む場合か。真なら、可視性基盤（DRAFT を作成者と SystemAdmin にしか通さない）の
+     * 読取 ACL の代わりに管理権限で許可する（CMP-261126-2258 / MC-261201-1917 (a)）。偽なら呼び出し側が従来どおり
+     * {@link ContentVisibilityChecker#assertCanView}（作成者・受信者・SystemAdmin）で検証する。
+     *
+     * <p>読取 ACL の検証（監査ログを書く可視性基盤の呼び出し）はこの補助に入れず、各入口に置く。この補助を
+     * トランザクション入口にして他ドメイン（監査ログ）の Repository へ届く新しい経路を作らないため（番人 D-3T）。</p>
+     */
+    private boolean isDraftReadAsManager(CirculationDocumentEntity document, Long viewerUserId) {
+        return CirculationDraftVisibility.isDraftReadAsManager(document, viewerUserId, scopeContentAccessGate);
     }
 
     /**
      * 文書を取得する。存在しない場合は例外をスローする。
      */
-    private CirculationDocumentEntity findDocumentOrThrow(String scopeType, Long scopeId, Long documentId) {
-        return documentRepository.findByIdAndScopeTypeAndScopeId(documentId, scopeType, scopeId)
-                .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+    private CirculationDocumentEntity findDocumentOrThrow(String scopeType, Long scopeId, Long documentId,
+                                                          Long viewerUserId) {
+        CirculationDocumentEntity document =
+                documentRepository.findByIdAndScopeTypeAndScopeId(documentId, scopeType, scopeId)
+                        .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
+        if (CirculationDraftVisibility.isHidden(document, viewerUserId, scopeContentAccessGate)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        return document;
     }
 
     /**

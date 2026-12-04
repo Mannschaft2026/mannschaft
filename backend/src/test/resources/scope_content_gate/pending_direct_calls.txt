@@ -4,25 +4,6 @@
 # 新しい行を足してはならない（新規の直呼びは共通の門 ScopeContentAccessGate の checkScopeContentAccess 系か checkMembershipForWrite に書き分ける）。
 
 ## activity
-com.mannschaft.app.activity.controller.ActivityStatsController#checkScopeMembership
-com.mannschaft.app.activity.service.ActivityCommentService#checkScopeMembership
-com.mannschaft.app.activity.service.ActivityDetailService#deletionReference
-com.mannschaft.app.activity.service.ActivityDetailService#requireAutomaticAccess
-com.mannschaft.app.activity.service.ActivityResultService#addParticipants
-com.mannschaft.app.activity.service.ActivityResultService#createActivity
-com.mannschaft.app.activity.service.ActivityResultService#createDraftActivity
-com.mannschaft.app.activity.service.ActivityResultService#duplicateActivity
-com.mannschaft.app.activity.service.ActivityResultService#getActivity
-com.mannschaft.app.activity.service.ActivityResultService#listActivities
-com.mannschaft.app.activity.service.ActivityResultService#removeParticipants
-com.mannschaft.app.activity.service.ActivityScheduleSyncService#createDraft
-com.mannschaft.app.activity.service.ActivityScheduleSyncService#permission
-com.mannschaft.app.activity.service.ActivityScopeAccessGuard#checkMembership
-com.mannschaft.app.activity.service.ActivityScopeAccessGuard#isMember
-com.mannschaft.app.activity.service.ActivityTemplateService#checkScopeMembership
-com.mannschaft.app.activity.service.AutomaticActivityListService#actualIds
-com.mannschaft.app.activity.service.AutomaticActivityListService#linkedMetadata
-com.mannschaft.app.activity.service.AutomaticActivityListService#list
 
 ## analytics
 com.mannschaft.app.analytics.service.PageViewAnalyticsAccessGuard#isAllowed
@@ -94,12 +75,6 @@ com.mannschaft.app.circulation.service.CirculationService#createDocument
 com.mannschaft.app.circulation.service.CirculationService#getUnconfirmedForUserInScope
 
 ## cms
-com.mannschaft.app.cms.service.BlogMediaAclService#checkScopeMembership
-com.mannschaft.app.cms.service.BlogPostService#createPost
-com.mannschaft.app.cms.service.BlogSeriesService#createSeries
-com.mannschaft.app.cms.service.BlogSeriesService#listSeries
-com.mannschaft.app.cms.service.BlogTagService#createTag
-com.mannschaft.app.cms.service.BlogTagService#listTags
 
 ## common
 # 理由: 共通基盤の AccessGuard（@PreAuthorize 用）と AutomaticActivityActualPolicy は担当 PR 未割当。PR-Z の棚卸し対象として残す（CMP-261124-0159 殿裁定 2026-11-25）。
@@ -216,11 +191,6 @@ com.mannschaft.app.forms.service.FormTemplateService#getTemplate
 com.mannschaft.app.forms.service.FormTemplateService#listTemplates
 
 ## gallery
-com.mannschaft.app.gallery.service.GalleryMediaUploadService#generateUploadUrl
-com.mannschaft.app.gallery.service.PhotoService#getAlbumDownloadUrl
-com.mannschaft.app.gallery.service.PhotoService#getPhotoDownloadUrl
-com.mannschaft.app.gallery.service.PhotoService#listPhotos
-com.mannschaft.app.gallery.service.PhotoService#uploadPhotos
 
 ## gamification
 com.mannschaft.app.gamification.controller.GamificationBadgeController#getMyBadges
@@ -323,7 +293,6 @@ com.mannschaft.app.payment.controller.TeamContentPaymentGateController#listConte
 com.mannschaft.app.payment.controller.TeamPaymentController#listPayments
 com.mannschaft.app.payment.controller.TeamPaymentItemController#listPaymentItems
 com.mannschaft.app.payment.controller.TeamPaymentSummaryController#getPaymentSummary
-com.mannschaft.app.payment.service.PaymentItemService#getPaymentItemById
 
 ## performance
 com.mannschaft.app.performance.service.PerformanceExportService#countExportRecords
@@ -435,15 +404,6 @@ com.mannschaft.app.safetycheck.service.SafetyTemplateService#requireScopeMember
 com.mannschaft.app.safetycheck.service.SafetyTemplateService#updateScopedTemplate
 
 ## schedule
-com.mannschaft.app.schedule.controller.OrgAnnualScheduleController#getAnnualView
-com.mannschaft.app.schedule.controller.OrgAnnualScheduleController#previewCopy
-com.mannschaft.app.schedule.controller.TeamAnnualScheduleController#getAnnualView
-com.mannschaft.app.schedule.controller.TeamAnnualScheduleController#previewCopy
-com.mannschaft.app.schedule.controller.TeamEventCategoryController#listCategories
-com.mannschaft.app.schedule.service.ScheduleCrossRefService#listReceivedInvitations
-com.mannschaft.app.schedule.service.ScheduleMediaAclService#requireUploadable
-com.mannschaft.app.schedule.service.ScheduleMediaQueryService#isScheduleMediaOwner
-com.mannschaft.app.schedule.service.ScheduleService#checkScopeViewAccess
 
 ## school
 com.mannschaft.app.school.service.AttendanceRequirementService#listOrganizationRules
@@ -517,9 +477,6 @@ com.mannschaft.app.template.controller.TeamModuleController#getTeamModules
 com.mannschaft.app.ticket.service.TicketAccessGuard#requireTeamMember
 
 ## timeline
-com.mannschaft.app.timeline.service.TimelineAttachmentAccessGuard#checkCanUpload
-com.mannschaft.app.timeline.service.TimelinePostService#checkScopeMembership
-com.mannschaft.app.timeline.service.TimelinePostVisibilityAccessGuard#isVisible
 
 ## timetable
 com.mannschaft.app.timetable.service.TimetableChangeService#getChanges
@@ -552,8 +509,8 @@ com.mannschaft.app.todo.service.TodoStatusLabelService#validateScopeAccess
 ## tournament
 com.mannschaft.app.tournament.entry.TournamentEntryMemberService#checkEntryViewable
 com.mannschaft.app.tournament.entry.TournamentEntryTemplateService#checkTemplateViewable
+com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#resolveMyParticipant
 com.mannschaft.app.tournament.roster.FixtureRosterService#requireTeamMember
-com.mannschaft.app.tournament.roster.FixtureRosterService#resolveMyParticipant
 com.mannschaft.app.tournament.service.TournamentTemplateService#getTemplate
 com.mannschaft.app.tournament.service.TournamentTemplateService#listTemplates
 

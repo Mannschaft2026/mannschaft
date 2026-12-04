@@ -103,6 +103,10 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'teamSidebar.item.incidents', icon: 'pi pi-exclamation-triangle', path: 'incidents', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.equipment', icon: 'pi pi-cog', path: 'equipment', moduleSlug: 'equipment', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.parking', icon: 'pi pi-car', path: 'parking', moduleSlug: 'parking', requiredRole: 'MEMBER' },
+      // CMP-261127-1814 ALIC-7: /teams/{slug}/signage への入口（従来は URL 直打ちでしか辿り着けなかった）。
+      // 画面作成・トークン発行は BE の checkAdminOrAbove（ADMIN/DEPUTY_ADMIN）のため DEPUTY_ADMIN。
+      // OPTIONAL モジュール digital_signage（機能設定で ON/OFF）と、route 側の機能ゲートに揃える。
+      { labelKey: 'teamSidebar.item.signage', icon: 'pi pi-desktop', path: 'signage', moduleSlug: 'digital_signage', requiredRole: 'DEPUTY_ADMIN', gateKey: 'FEATURE_PROMOTION_ENABLED' },
       // CMP-260909-1141 Phase 3: 業者マスタ（/admin/vendors）は repair_longterm_plan（修繕長期計画）
       // モジュールが持つ相見積もりカンバンで使う業者台帳。スコープをクエリで受け取る実装のため
       // absolutePath にクエリを付けて渡す（BaseSidebar が itemLinkTo() でそのまま使う）。

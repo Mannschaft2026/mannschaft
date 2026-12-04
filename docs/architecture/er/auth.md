@@ -384,6 +384,7 @@ erDiagram
 | [moduleevent](moduleevent.md) | `module_event_resume_actor_states` | `actor_user_id` | ID参照 | `users` |
 | [moduleevent](moduleevent.md) | `module_event_resume_audits` | `actor_user_id` | ID参照 | `users` |
 | [navsettings](navsettings.md) | `user_nav_settings` | `user_id` | ID参照 | `users` |
+| [notification](notification.md) | `confirmable_notification_drafts` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_recipients` | `excluded_by` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_recipients` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_templates` | `created_by` | ID参照 | `users` |
@@ -644,6 +645,7 @@ erDiagram
 | [shift](shift.md) | `shift_assignments` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_change_requests` | `requested_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_hourly_rates` | `user_id` | ID参照 | `users` |
+| [shift](shift.md) | `shift_overlap_assignment_purges` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_requests` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `created_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `published_by` | ID参照 | `users` |

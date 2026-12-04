@@ -58,6 +58,11 @@ const submittedBody = {
   data: { ...rosterBody.data, locked: true },
 }
 
+// 候補 API（rosters/me/candidates）は配列、それ以外はメンバー表を返す
+function routeApi(url: string) {
+  return Promise.resolve(url.endsWith('/candidates') ? { data: [] } : rosterBody)
+}
+
 async function settle() {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
 }
@@ -80,7 +85,7 @@ interface RostersPageVm {
 beforeAll(async () => {
   resolveContext.mockResolvedValue({ orgId: 11, orgInvalid: false, teamId: 22, organizations: [] })
   getEntryTemplates.mockResolvedValue({ data: [] })
-  api.mockResolvedValue(rosterBody)
+  api.mockImplementation(routeApi)
   const warmup = await mountSuspended(RosterPage)
   warmup.unmount()
 })
@@ -88,7 +93,7 @@ beforeAll(async () => {
 describe('roster.vue — useMatchRoster は setup でのみ呼ぶ', () => {
   beforeEach(() => {
     api.mockReset()
-    api.mockResolvedValue(rosterBody)
+    api.mockImplementation(routeApi)
     Object.values(notify).forEach((f) => f.mockReset())
     notificationCalls.outsideSetup = 0
     resolveContext.mockResolvedValue({ orgId: 11, orgInvalid: false, teamId: 22, organizations: [] })

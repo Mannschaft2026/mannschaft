@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.match.MatchErrorCode;
 import com.mannschaft.app.match.domain.TeamSide;
 import com.mannschaft.app.match.dto.MatchEventRequest;
@@ -52,6 +53,7 @@ import java.util.UUID;
  * <p>設計: docs/features/F08.10_match_record_analytics/02_playing_time_and_aggregation.md §F.4
  *   / 03_permissions_and_recording_modes.md §C.4 / §C.4a</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchRecordEventController")
 @RequestMapping({
         "/api/v1/organizations/{orgId}/matches/{matchId}",

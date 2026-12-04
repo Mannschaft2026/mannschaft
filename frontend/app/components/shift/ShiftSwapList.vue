@@ -15,6 +15,7 @@ const shiftApi = useShiftApi()
 const authStore = useAuthStore()
 const notification = useNotification()
 const { t } = useI18n()
+const { conflictMessage } = useShiftOverlapMessage()
 
 const swaps = ref<SwapRequestResponse[]>([])
 const loading = ref(true)
@@ -58,6 +59,14 @@ function canCancel(swap: SwapRequestResponse): boolean {
   return swap.status === 'PENDING' && swap.requesterId === currentUserId.value
 }
 
+/**
+ * 承諾・承認の失敗を通知する。時間が重なる割当（409 SHIFT_042）は、重なる枠の日時入りの理由を出す
+ * （盤面・枠編集ダイアログと同じ作法）。それ以外は汎用文言。CMP-261125-2115
+ */
+function notifyResolveError(e: unknown): void {
+  notification.error(conflictMessage(e, { context: 'swap' }) ?? t('shift.swap.list.actionFailed'))
+}
+
 async function load() {
   loading.value = true
   loadFailed.value = false
@@ -80,8 +89,10 @@ async function accept(id: number) {
     notification.success(t('shift.swap.list.acceptSucceeded'))
     await load()
   } catch (e) {
-    notification.error(t('shift.swap.list.actionFailed'))
+    notifyResolveError(e)
     console.error('[ShiftSwapList] 交代の承諾に失敗', e)
+    // 重なりで拒否された依頼は状態が変わっていないが、他者の操作で古くなっている可能性があるため取り直す
+    await load()
   }
 }
 
@@ -92,8 +103,10 @@ async function approve(id: number) {
     notification.success(t('shift.swap.list.approveSucceeded'))
     await load()
   } catch (e) {
-    notification.error(t('shift.swap.list.actionFailed'))
+    notifyResolveError(e)
     console.error('[ShiftSwapList] 交代の承認に失敗', e)
+    // 重なりで拒否された依頼は状態が変わっていないが、他者の操作で古くなっている可能性があるため取り直す
+    await load()
   }
 }
 

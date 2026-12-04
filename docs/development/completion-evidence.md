@@ -4,14 +4,14 @@
 
 台帳の配置（CMP-261124-1222）: 旧配置は `docs/task-list.md` 1ファイル、新配置は索引 `docs/task-list.md`（前置きのみ）＋ `docs/task-list/YYYY-MM.md`（ID `CMP-YYMMDD-HHMM` の YYMM の月）＋ `docs/task-list/legacy.md`（旧形式 ID）。`docs/task-list/` に `YYYY-MM.md` か `legacy.md` があれば新配置と判定する。読む側（Task-List PR Gate・merge_group 検査・完了証拠 CLI・台帳衝突の自動修復・Java 番人・β棚卸し）はすべて共通の読み取り（`scripts/task-list-ledger.mjs` の `readLedger`、Java は `TaskListLedger`）で両配置を同じ行集合として読み、base・head・分岐点の配置が異なっていても判定は変わらない。取得失敗は空とみなさず、行0件は赤にする。
 
-validatorは `pull_request_target` で動くため、workflowのbase SHAからcheckoutしたtrusted版だけを実行する。PR headから取得するのは台帳とJSONなどのデータだけで、PR由来のソースをcheckout・import・実行しない。証拠JSONだけのdocs PRはコード登録対象から除外する一方、完了遷移と証拠変更は検査する。validatorがbaseにまだ無い初回導入PRはbootstrapとして登録検査だけ行い、このPRがmainへ入った後に完了証拠検査が有効になる。mainからvalidatorを削除・改名するPRはTask-List PR Gateが`pulls.listFiles`の`removed` / `previous_filename`で拒否し、bootstrap経由で検査を無効化できないようにする。
+PR 側の Task-List PR Gate は2段構成である（CMP-261203-1110。GitHub が public リポジトリでの `pull_request_target` を既定で止め、2026-12-02T23:22Z 以降 startup_failure になったため作り直した）。受付 `.github/workflows/task-list-pr-gate-trigger.yml`（name `Task-List PR Gate (trigger)`、`on: pull_request`、`permissions: {}`、checkout もコード実行もしない）が合図を出し、その完了を `.github/workflows/task-list-pr-gate.yml` が `on: workflow_run` で受ける。`workflow_run` は常に既定ブランチ（main）の workflow 定義で動き、validatorは main（`github.sha`）からcheckoutしたtrusted版だけを実行する。対象 PR は `workflow_run.pull_requests`（fork の PR では空）→ `head_sha` に関連付いた PR → head ブランチの open PR の順で特定し、`pulls.get` で取り直した最新の PR（題名・本文・base・head）で判定する。PR の現在の head が `workflow_run.head_sha` と違えば古い起動なので何もしない。結果は checks API で PR の head に `Task-List PR Gate` のチェックランとして報告する（開始時 `in_progress`、終了時 `success` / `failure` と要約。PR の特定・checkout・検査中の例外も `failure` として報告し、取り消された起動は `cancelled` で閉じて `in_progress` を残さない）。必須チェックは integration_id 15368（GitHub Actions）なので `GITHUB_TOKEN` で作ったチェックランで満たせる。ジョブ自身の名前は `Task-List PR Gate (evaluate)` で、そのチェックランは main の SHA に付く（必須チェック名と重ねない）。チェックラン名と作成元の app（github-actions）は従来と同じなので、下記の実装PRのcheck集計（`summarizeImplementationChecks`）と legacy backfill の「既存の `Task-List PR Gate` の success」判定は変わらない。PR の head に付く受付のジョブ `Task-List PR Gate trigger` は合図だけで必ず success になり、集計に加わっても結果を変えない。PR headから取得するのは台帳とJSONなどのデータだけで、PR由来のソースをcheckout・import・実行しない。証拠JSONだけのdocs PRはコード登録対象から除外する一方、完了遷移と証拠変更は検査する。validatorがbaseにまだ無い初回導入PRはbootstrapとして登録検査だけ行い、このPRがmainへ入った後に完了証拠検査が有効になる。mainからvalidatorを削除・改名するPRはTask-List PR Gateが`pulls.listFiles`の`removed` / `previous_filename`で拒否し、bootstrap経由で検査を無効化できないようにする。
 
 ### merge queue（`merge_group`）経路
 
-`pull_request_target` は `merge_group` で発火しないため、merge queue 用に別 workflow `.github/workflows/task-list-pr-gate-merge-group.yml`（`on: merge_group` の `checks_requested` のみ）を置き、同名ジョブ `Task-List PR Gate` を報告させる。PR 側の `task-list-pr-gate.yml` には `merge_group` を入れない。同一 workflow 内でジョブ単位の `if` で分けると skipped の同名チェックが PR 側にも報告され、必須チェックの判定に混ざるためである。
+PR 側ゲート（受付の `pull_request` → `workflow_run`）は `merge_group` で発火しないため、merge queue 用に別 workflow `.github/workflows/task-list-pr-gate-merge-group.yml`（`on: merge_group` の `checks_requested` のみ）を置き、同名ジョブ `Task-List PR Gate` を報告させる。PR 側の `task-list-pr-gate.yml` には `merge_group` を入れない。同一 workflow 内でジョブ単位の `if` で分けると skipped の同名チェックが PR 側にも報告され、必須チェックの判定に混ざるためである。
 
-- PR 側（`pull_request_target`）: 従来どおり（CMP-ID 登録・完了証拠の検査。checkout・権限・判定ロジックは不変）。
-- merge_group 側: PR 本文検査・完了証拠検査は各 PR の `pull_request_target` で済んでいるため行わない。合成コミット（`merge_group.head_sha`）の台帳（`docs/task-list.md`、新配置では `docs/task-list/*.md` も横断）の構造だけを `scripts/task-list-structure-check.mjs` で検査する。新配置のときだけ配置違反（ID の月以外のファイル・旧形式 ID が legacy 以外・legacy に新形式・ファイル名が YYYY-MM.md / legacy.md 以外・索引に CMP 行）もファイル名付きで fail にする。CMP-ID（新旧両形式）の重複、列数≠7、未完行の状態セル先頭の優先度 `P1`〜`P5` 欠落、ファイル不在・空・CMP 行0件・緩い走査と厳密抽出の件数不一致はいずれも理由を出力して fail にする。判定規則は Java 番人 `TaskListCmpIdDuplicateGuardTest` の移植で、行終端（LF・CRLF・CR・NEL・U+2028・U+2029）や空白・trim の扱いも Java に合わせている。規則を変えるときは両方と共有 fixture `scripts/fixtures/task-list-ledger-cases.json`（Node・Java の両方が読む）を同時に直す。
+- PR 側（受付の `pull_request` → `workflow_run`。CMP-261203-1110 より前は `pull_request_target`）: CMP-ID 登録・完了証拠の検査。判定ロジック・権限は不変で、checkout は main（`github.sha`）の検査器だけ。
+- merge_group 側: PR 本文検査・完了証拠検査は各 PR の PR 側ゲートで済んでいるため行わない。合成コミット（`merge_group.head_sha`）の台帳（`docs/task-list.md`、新配置では `docs/task-list/*.md` も横断）の構造だけを `scripts/task-list-structure-check.mjs` で検査する。新配置のときだけ配置違反（ID の月以外のファイル・旧形式 ID が legacy 以外・legacy に新形式・ファイル名が YYYY-MM.md / legacy.md 以外・索引に CMP 行）もファイル名付きで fail にする。CMP-ID（新旧両形式）の重複、列数≠7、未完行の状態セル先頭の優先度 `P1`〜`P5` 欠落、ファイル不在・空・CMP 行0件・緩い走査と厳密抽出の件数不一致はいずれも理由を出力して fail にする。判定規則は Java 番人 `TaskListCmpIdDuplicateGuardTest` の移植で、行終端（LF・CRLF・CR・NEL・U+2028・U+2029）や空白・trim の扱いも Java に合わせている。規則を変えるときは両方と共有 fixture `scripts/fixtures/task-list-ledger-cases.json`（Node・Java の両方が読む）を同時に直す。
 - 検査器は確定した main の先端（`merge_group.base_ref`）からワークスペース直下へ checkout したものだけを実行し（`base_sha` は queue で先行する未マージのエントリを含みうる合成コミットなので検査器の取得元にしない。CMP-261124-1222 ④）、`base_sha`・`head_sha` からは台帳（索引と `docs/task-list/`）だけを sparse checkout で別ディレクトリ（`.merge-group-base/`・`.merge-group-head/`）へ取得する。キュー内の PR が改変した検査器で自己承認することはできない。main に検査器が無い場合は合格にせず fail する（本 workflow を入れた PR が main に入るまでは merge queue を有効化しないこと）。権限は `contents: read` のみ、`persist-credentials: false`。
 
 ## JSON形式
@@ -39,16 +39,21 @@ validatorは `pull_request_target` で動くため、workflowのbase SHAからch
 }
 ```
 
-実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点のcheck/statusに失敗・未完了がなく少なくとも成功checkを含むことを検査する。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
+実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
 
 ### checkの世代規則
 
 check runとcommit statusはhead SHA単位でしか取得できず、`check_run.pull_requests` はopenのPRしか返さないため、PR番号では絞れない。マージ後に同じhead SHAから別PRが開かれると、その別PRのcheck（例: 重複PRのTask-List PR Gateのfailure）が同じSHAに積まれる。そこでworkflowは `checks.listForRef` を `filter: 'all'` と `github.paginate` で全件取得し、実装PRの `merged_at` とともに `summarizeImplementationChecks` へ渡す。規則は次のとおり。
 
 - `mergedAt` が欠落・不正なら拒否する。
-- check runは `completed_at <= mergedAt` のものだけを候補にし、名前ごとに最新（`completed_at` 降順、同時刻なら `id` 降順）を採る。
-- `started_at <= mergedAt` なのに未完了、またはマージ後に完了したcheckは「マージ時点で実行中」として拒否する。
-- マージ後に開始したcheckは無視する（マージ前にfailure、マージ後の再実行でsuccessなら、failureが採られて拒否される）。
+- check runは `completed_at <= mergedAt` のものから、名前ごとに最新の1件（`completed_at` 降順、同時刻なら `id` 降順）を採る。
+- マージ時点で実行中だったcheck（`started_at <= mergedAt` で、未完了またはマージ後に完了）は、実装PRの世代のcheckとして最終結果で判定する（CMP-261204-1619）。merge queue では、PR自身のcheck（PR 軽量検査・Install・Smoke E2E など）が完了する前に `merge_group` のCIだけでマージされうるためである（実例: #5255 は 01:44:42Z にマージされ、PR自身のcheckは 01:46〜02:20 に success で完了した）。
+  - 完了済みなら、その `conclusion` を判定に加える。success / skipped / neutral 以外（failure・cancelled・timed_out など）なら拒否される。
+  - 未完了なら拒否する。完了後にゲートを再実行すれば最終結果で判定される。
+  - 同じ名前でマージ前に完了したcheck（最新の1件）とマージ時点で実行中だったcheckがあれば、両方の結果を判定に加え、どれかが失敗なら拒否する。
+  - `started_at` が無く `completed_at <= mergedAt` でもないcheckは、世代を判定できないため拒否する。
+- マージ後に開始したcheckは無視する（同じhead SHAから後で開かれた別PRのcheckを除くため。マージ前にfailure、マージ後に開始した再実行でsuccessなら、failureが採られて拒否される）。
+- `merge_group` のCI成功を実装PRの証拠に代えることはしない。merge_group のrunは合成コミット（`gh-readonly-queue/...`）に付き、実装PRとの対応はブランチ名の慣習でしか取れず、キュー内の先行PRも含みうるため、APIで確実に対応づけられない。
 - commit statusは `created_at <= mergedAt` のものだけを使い、contextごとに最新を採る。
 - 候補が0件なら拒否する。
 
@@ -59,7 +64,7 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
 scopeは `app` / `tooling` / `test-only` の3値。実装PRの変更ファイルを1件ずつ次の順（先勝ち）で分類する。改名ファイルは `previous_filename` も同じ規則で分類する。
 
 1. 不正path（文字列でない、filename欠落、`..` セグメント、`/` か `\` で始まる、`\` を含む、`path.posix.normalize` で変わる）→ app
-2. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling
+2. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling。ルートの `.gitattributes` は、PR の差分（`pulls.listFiles` の `patch`）で追加・削除・変更された属性行のパターンがすべて台帳パス（`docs/task-list.md`・`docs/task-list/` 配下）にだけ作用する場合に限り tooling（台帳の merge・eol 設定は実行時に関与しない）。ハンクから数えた追加・削除行数が `additions`・`deletions` と一致しない（`patch` が切り詰められた）場合や欠落も app。`.gitattributes` は一般のパス分類（`docs/` 等）より先に判定し、ルート以外（`docs/.gitattributes` など任意階層・改名前パス）は常に app。それ以外の `.gitattributes` の変更（アプリ素材に作用する属性、`backend/.gitattributes` などの階層違い、差分を取得できない場合を含む）は従来どおり app。`.gitignore` も従来どおり app
 3. 次のいずれか（大文字小文字を区別）→ test
    - `backend/src/test/` 配下
    - `frontend/tests/` 配下

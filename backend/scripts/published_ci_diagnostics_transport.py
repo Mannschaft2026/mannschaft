@@ -21,6 +21,8 @@ from verify_published_ci_diagnostics import (
 
 API_ORIGIN = "https://api.github.com"
 API_VERSION = "2026-03-10"
+# RFC 6750 bearer syntax. GitHub installation tokens are opaque and can include JWT separators.
+BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 MAX_STEP_LOG_BYTES = 64 * 1024
 MAX_IO_SECONDS = 5
 READ_BLOCK_BYTES = 32 * 1024
@@ -62,7 +64,7 @@ def checked_location(headers):
 
 class GitHubReadTransport:
     def __init__(self, token, *, budget_seconds=120, opener=None, clock=time.monotonic):
-        require(isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,512}", token), "GitHub 認証情報が不正")
+        require(isinstance(token, str) and BEARER_TOKEN.fullmatch(token), "GitHub 認証情報が不正")
         require(type(budget_seconds) in (int, float) and 0 < budget_seconds <= 300, "GitHub 取得の時間上限が不正")
         self._headers = {
             "Accept": "application/vnd.github+json",

@@ -28,19 +28,24 @@ const organizationId = computed<string>(() => {
 })
 const draftId = computed<number>(() => Number(route.params.id))
 
-const api = computed(() => useDisclosureApi(organizationId.value))
+const { numericOrgId, resolve: resolveOrgId } = useDisclosureOrgScope(organizationId)
+// 解決前は 0（load / 操作側で numericOrgId が null のときは API を呼ばない）
+const api = computed(() => useDisclosureApi(numericOrgId.value ?? 0))
 
 const draft = ref<DisclosureFormDraft | null>(null)
 const template = ref<DisclosureFormTemplate | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+const invalidDateFields = reactive(new Set<string>())
 
 /** ドラフト + テンプレートを並行取得。 */
 async function load() {
   if (!organizationId.value || !Number.isFinite(draftId.value)) return
   loading.value = true
   try {
+    if ((await resolveOrgId()) === null) throw new Error('organizationId unresolved')
     const fetched = await api.value.getDraft(draftId.value)
+    invalidDateFields.clear()
     draft.value = fetched
     template.value = await api.value.getTemplate(fetched.templateId)
   } catch {
@@ -69,8 +74,13 @@ function setFieldValue(fieldId: string, value: unknown) {
   }
 }
 
+function setDateInvalid(fieldId: string, invalid: boolean) {
+  if (invalid) invalidDateFields.add(fieldId)
+  else invalidDateFields.delete(fieldId)
+}
+
 async function save() {
-  if (!draft.value || isLocked.value) return
+  if (!draft.value || isLocked.value || invalidDateFields.size > 0) return
   saving.value = true
   try {
     const updated = await api.value.updateDraft(draftId.value, {
@@ -120,7 +130,7 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
       />
       <div v-if="draft" class="flex flex-wrap items-center gap-2">
         <DisclosureExportButton
-          :organization-id="Number(organizationId)"
+          :organization-id="numericOrgId ?? 0"
           :draft-id="draft.id"
           :disabled="saving"
           @exported="load"
@@ -183,7 +193,7 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
       <!-- 自動引用バナー -->
       <DisclosureAutoFillBanner
         v-if="!isLocked"
-        :organization-id="Number(organizationId)"
+        :organization-id="numericOrgId ?? 0"
         :draft-id="draft.id"
         :disabled="saving"
         @refreshed="onAutoFillRefreshed"
@@ -205,6 +215,7 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
               :model-value="getFieldValue(field.id)"
               :disabled="isLocked"
               @update:model-value="(v) => setFieldValue(field.id, v)"
+              @date-invalid="(invalid) => setDateInvalid(field.id, invalid)"
             />
           </div>
         </template>

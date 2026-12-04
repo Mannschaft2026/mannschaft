@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.seal.dto.ScopeDefaultResponse;
 import com.mannschaft.app.seal.dto.SetScopeDefaultRequest;
 import com.mannschaft.app.seal.dto.StampLogResponse;
@@ -35,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 例外は押印検証 {@code verifyStamp}: 設計書 F05.3 では「押印者本人 or 対象ドキュメントの ADMIN」
  * 用途であり本人限定ではないため、本人突合は課さず認証のみ要求する（過剰認可の回避）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/{userId}/stamps")
 @Tag(name = "押印管理", description = "F05.3 押印実行・取消・検証")

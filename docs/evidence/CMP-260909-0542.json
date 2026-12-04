@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-0542",
+  "scope": "app",
+  "implementation": {
+    "pr": 5185,
+    "sha": "fb5a3fe67b2ff614c5b1359199b581aaf93b3bb2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "閾値超過アラート通知の actionUrl が実在する FE ルート /admin/shift-budget/allocations?allocationId=N を指す",
+      "tests": [
+        {
+          "name": "ShiftBudgetThresholdAlertNotificationListenerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/listener/ShiftBudgetThresholdAlertNotificationListenerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "遷移先画面が allocationId クエリを受けて該当割当を扱い、404 にならない",
+      "tests": [
+        {
+          "name": "allocations.highlight.spec",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.highlight.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47050658426,
+      "note": "Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 47050657948,
+      "note": "Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 47050658044,
+      "note": "Frontend — E2E (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5185"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5185",
+      "note": "実機: 実経路（確定公開→96%消化）で警告通知が届き、押下で /admin/shift-budget/allocations?allocationId=1 へ遷移し 404 が解消。組織文脈・強調表示の残課題は別行へ分離。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5185",
+      "note": "アリシゼーションは住民サブエージェントを起動できず、検証担当が人格を設定して実施した（手順逸脱）。"
+    }
+  },
+  "regressions": []
+}

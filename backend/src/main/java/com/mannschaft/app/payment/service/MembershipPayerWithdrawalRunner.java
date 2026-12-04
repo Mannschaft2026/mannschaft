@@ -167,14 +167,35 @@ public class MembershipPayerWithdrawalRunner {
         }
 
         try {
-            return txService.applyRestore(subscriptionId, payerUserId,
+            boolean restored = txService.applyRestore(subscriptionId, payerUserId,
                     prepared.get().withdrawalAttemptId());
+            if (!restored) {
+                reassertWhenReservedByOtherReason(subscriptionId);
+            }
+            return restored;
         } catch (Exception e) {
             // Stripe は解除済み・DB は cancel_at_period_end=true のまま。この非対称こそ
             // RESTORING を Stripe 呼び出しの前に刻んだ理由である（検分2巡目 P1-3）。
             log.error("払い手退会取消: Stripe 解除後の DB 反映に失敗しました subscriptionId={}", subscriptionId, e);
             markRestoreFailedQuietly(subscriptionId, prepared.get().withdrawalAttemptId(), e);
             return false;
+        }
+    }
+
+    /**
+     * 復旧の確定が DB を戻さなかった（予約の由来が退会処理ではなかった）とき、Stripe は直前に false へ戻されているため、
+     * true を送り直して Stripe を DB（本人の明示解約・適格喪失の予約）に揃える（CMP-261203-1520 再検分 SF4）。
+     * 失敗は外へ出さず ERROR で残す（日次整合バッチの突き合わせが翌日に拾う）。
+     */
+    private void reassertWhenReservedByOtherReason(UUID subscriptionId) {
+        try {
+            txService.findStripeIdToReassertAfterRestore(subscriptionId).ifPresent(stripeSubscriptionId ->
+                    stripePaymentProvider.cancelSubscriptionAtPeriodEnd(stripeSubscriptionId,
+                            "withdrawal-restore-reassert-" + subscriptionId + "-"
+                                    + com.mannschaft.app.common.UuidV7.generate()));
+        } catch (Exception e) {
+            log.error("払い手退会取消: 別由来の予約へ Stripe を揃え直せませんでした（日次整合バッチが拾います） subscriptionId={}",
+                    subscriptionId, e);
         }
     }
 

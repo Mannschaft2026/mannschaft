@@ -417,6 +417,9 @@ class AuthControllerTest {
         @Mock
         private com.mannschaft.app.auth.service.AuthTokenService authTokenService;
 
+        @Mock
+        private com.mannschaft.app.auth.service.OAuthLoginStateService oAuthLoginStateService;
+
         @InjectMocks
         private AuthOAuthController authOAuthController;
 
@@ -435,9 +438,11 @@ class AuthControllerTest {
             org.mockito.Mockito.doReturn(ApiResponse.of(token))
                     .when(authOAuthService).loginWithOAuth(anyString(), anyString(), anyString(), anyString());
 
+            jakarta.servlet.http.HttpServletResponse httpResponse = mock(jakarta.servlet.http.HttpServletResponse.class);
+
             // When
             ResponseEntity<ApiResponse<?>> response =
-                    authOAuthController.loginWithOAuth("GOOGLE", "auth-code", httpRequest);
+                    authOAuthController.loginWithOAuth("GOOGLE", "auth-code", "st", "st", httpRequest, httpResponse);
 
             // Then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -446,6 +451,40 @@ class AuthControllerTest {
                     .anyMatch(c -> c.startsWith("access_token=oauth-access") && c.contains("Max-Age=900"))
                     .anyMatch(c -> c.startsWith("refresh_token=refresh-token") && c.contains("Max-Age=604800"));
             verify(authOAuthService).loginWithOAuth(eq("GOOGLE"), eq("auth-code"), anyString(), anyString());
+            // AC-1c: state 検証を通り、使用済みの state Cookie が削除される
+            verify(oAuthLoginStateService).verifyAndConsume("st", "st");
+            verify(httpResponse).addHeader(eq(org.springframework.http.HttpHeaders.SET_COOKIE),
+                    org.mockito.ArgumentMatchers.argThat(c -> c.startsWith("oauth_login_state=;") && c.contains("Max-Age=0")));
+        }
+
+        @Test
+        @DisplayName("AC-1b: state 検証に失敗したらプロバイダ呼び出し・トークン発行をしない")
+        void loginWithOAuth_state不正_トークン発行なし() {
+            HttpServletRequest httpRequest = mock(HttpServletRequest.class);
+            org.mockito.Mockito.doThrow(new com.mannschaft.app.common.BusinessException(
+                            com.mannschaft.app.auth.AuthErrorCode.AUTH_090))
+                    .when(oAuthLoginStateService).verifyAndConsume(null, null);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                            authOAuthController.loginWithOAuth("GOOGLE", "auth-code", null, null, httpRequest, mock(jakarta.servlet.http.HttpServletResponse.class)))
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+
+            org.mockito.Mockito.verifyNoInteractions(authOAuthService);
+        }
+
+        @Test
+        @DisplayName("AC-1a: 認可 URL 取得で state を発行し、URL に載せ、HttpOnly Cookie で本人のブラウザへ束縛する")
+        void getGoogleAuthUrl_stateをCookieへ束縛() {
+            given(oAuthLoginStateService.issue()).willReturn("issued-state");
+            given(authOAuthService.generateGoogleLoginAuthUrl("issued-state")).willReturn("https://g/auth?state=issued-state");
+
+            ResponseEntity<ApiResponse<java.util.Map<String, String>>> response = authOAuthController.getGoogleAuthUrl();
+
+            assertThat(response.getBody().getData()).containsEntry("authUrl", "https://g/auth?state=issued-state");
+            assertThat(response.getHeaders().get(org.springframework.http.HttpHeaders.SET_COOKIE))
+                    .singleElement()
+                    .satisfies(c -> assertThat(c).startsWith("oauth_login_state=issued-state")
+                            .contains("HttpOnly").contains("SameSite=Strict").contains("Max-Age=600"));
         }
 
         @Test

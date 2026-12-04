@@ -104,6 +104,10 @@ class FixtureRosterResubmitIT extends AbstractMySqlIntegrationTest {
 
         MembershipTestHelper.insertUserRole(em, teamAdminId, "ADMIN", teamId, null);
         MembershipTestHelper.insertMembership(em, teamAdminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        // 選手は自チームの正式メンバーでなければ提出できない（CMP-261201-2239）。再提出の一意制約を見るための選手を在籍させる
+        for (Long player : List.of(player1, player2, player3)) {
+            MembershipTestHelper.insertMembership(em, player, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        }
 
         tournamentId = insertTournament(orgId, "名簿再提出大会" + suffix, orgAdminId);
         Long divisionId = insertDivision(tournamentId, "名簿再提出部" + suffix);

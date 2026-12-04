@@ -16,6 +16,7 @@ const { scopeId, resolving, failed, retry } = useSignageScopeId(props.scopeType,
       :key="`${scopeType}:${scopeId}`"
       :scope-type="scopeType"
       :scope-id="scopeId"
+      :scope-slug="slug"
     />
   </div>
 </template>

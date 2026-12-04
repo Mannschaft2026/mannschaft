@@ -68,7 +68,7 @@ export function useHourlyRateMemberPage() {
    */
   async function loadAll(
     teamSlug: string,
-    teamId: string,
+    teamId: number,
     date: string,
   ): Promise<HourlyRateMemberList> {
     const [membersRes, rates] = await Promise.all([

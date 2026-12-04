@@ -2,6 +2,7 @@ package com.mannschaft.app.incident.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.incident.service.IncidentCategoryService;
 import com.mannschaft.app.incident.service.IncidentCategoryService.CreateIncidentCategoryRequest;
 import com.mannschaft.app.incident.service.IncidentCategoryService.IncidentCategoryResponse;
@@ -26,6 +27,7 @@ import java.util.List;
  * インシデントカテゴリ管理コントローラー。
  * カテゴリの作成・一覧取得・更新・論理削除を提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/incidents/categories")
 @RequiredArgsConstructor

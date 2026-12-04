@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -37,10 +38,17 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -75,6 +83,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
     @PersistenceContext private EntityManager em;
 
     private final List<Long> events = new ArrayList<>();
+    private final List<String> notificationTitles = new ArrayList<>();
     private Long org;
     private Long actor;
     private Long member;
@@ -108,6 +117,9 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
     void 後始末() {
         SecurityContextHolder.clearContext();
         repository.deleteAllById(events);
+        for (String title : notificationTitles) {
+            jdbc.update("DELETE FROM notifications WHERE user_id = ? AND title = ?", member, title);
+        }
         properties.setEnabled(oldEnabled);
     }
 
@@ -247,6 +259,205 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
         Long supported = event(ShiftBudgetFailedEventType.WORKFLOW_START, ShiftBudgetFailedEventStatus.PENDING, "{\"allocation_id\":999999999}", DIAGNOSIS);
         new ShiftBudgetRetryBatchJob(repository, executor).run();
         assertThat(row(supported).get("status")).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void 同一世代の手動再試行が重なっても通知は1件だけ保存し後着側は409() throws Exception {
+        String title = "並行再試行 " + UUID.randomUUID();
+        Long id = notificationEvent(title);
+
+        List<Integer> responses = runBehindTheSameRowLock(id, () -> retryViaMvc(id), () -> retryViaMvc(id));
+
+        assertThat(notificationCount(title)).isEqualTo(1);
+        assertThat(responses).containsExactlyInAnyOrder(200, 409);
+        assertSingleAttempt(id, "SUCCEEDED");
+    }
+
+    @Test
+    void 同一世代の手動再試行とバッチが重なっても通知は1件だけ保存する() throws Exception {
+        String title = "手動とバッチ " + UUID.randomUUID();
+        Long id = notificationEvent(title);
+
+        List<Integer> responses = runBehindTheSameRowLock(id, () -> retryViaMvc(id), () -> {
+            new ShiftBudgetRetryBatchJob(repository, executor).run();
+            return 200;
+        });
+
+        assertThat(notificationCount(title)).isEqualTo(1);
+        assertThat(responses.getFirst()).isIn(200, 409);
+        assertSingleAttempt(id, "SUCCEEDED");
+    }
+
+    @Test
+    void 先行再試行が失敗しても同世代の後着側を拒否し新しい再試行は受け付ける() throws Exception {
+        Long id = event(ShiftBudgetFailedEventType.NOTIFICATION_SEND, ShiftBudgetFailedEventStatus.PENDING,
+                "{}", DIAGNOSIS);
+
+        assertThat(runBehindTheSameRowLock(id, () -> retryViaMvc(id), () -> retryViaMvc(id)))
+                .containsExactlyInAnyOrder(200, 409);
+        assertSingleAttempt(id, "PENDING");
+
+        assertThat(retryViaMvc(id)).isEqualTo(200);
+        assertThat(row(id)).containsEntry("retry_count", 2).containsEntry("error_message", DIAGNOSIS);
+    }
+
+    @Test
+    void 関係のないイベントはロック解除を待たずに再試行できる() throws Exception {
+        String heldTitle = "ロック中 " + UUID.randomUUID();
+        String independentTitle = "別イベント " + UUID.randomUUID();
+        Long heldId = notificationEvent(heldTitle);
+        Long independentId = notificationEvent(independentTitle);
+        try (Connection blocker = mysqlObserver(); Connection observer = mysqlObserver();
+             ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            try {
+                holdRow(blocker, heldId);
+                Future<Integer> waiting = workers.submit(() -> retryViaMvc(heldId));
+                awaitWaiters(observer, heldId, 1);
+                Future<Integer> independent = workers.submit(() -> retryViaMvc(independentId));
+                assertThat(independent.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+                assertThat(notificationCount(independentTitle)).isEqualTo(1);
+                assertThat(waiting.isDone()).isFalse();
+                blocker.rollback();
+                assertThat(waiting.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+                assertThat(notificationCount(heldTitle)).isEqualTo(1);
+            } finally {
+                blocker.rollback();
+            }
+        }
+    }
+
+    @Test
+    void 古いバッチ候補の退避と再実行は手動成功や補正済の行を変更しない() throws Exception {
+        String retriedTitle = "上限候補 " + UUID.randomUUID();
+        Long retriedId = notificationEvent(retriedTitle);
+        jdbc.update("UPDATE shift_budget_failed_events SET retry_count = ? WHERE id = ?",
+                ShiftBudgetRetryExecutor.MAX_RETRY, retriedId);
+        ShiftBudgetFailedEventEntity retirementCandidate = repository.findById(retriedId).orElseThrow();
+
+        assertThat(retryViaMvc(retriedId)).isEqualTo(200);
+        Map<String, Object> retried = row(retriedId);
+        assertThat(retried).containsEntry("status", "SUCCEEDED")
+                .containsEntry("retry_count", ShiftBudgetRetryExecutor.MAX_RETRY + 1)
+                .containsEntry("error_message", DIAGNOSIS);
+        assertThat(executor.retireBatchCandidate(retirementCandidate)).isFalse();
+        assertThat(row(retriedId)).isEqualTo(retried);
+        assertThat(notificationCount(retriedTitle)).isEqualTo(1);
+
+        String resolvedTitle = "手動補正候補 " + UUID.randomUUID();
+        Long resolvedId = notificationEvent(resolvedTitle);
+        ShiftBudgetFailedEventEntity retryCandidate = repository.findById(resolvedId).orElseThrow();
+
+        mvc.perform(post("/api/v1/shift-budget/failed-events/{id}/resolve", resolvedId)
+                        .with(user(actor.toString())).with(csrf()).header("X-Organization-Id", org))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("MANUAL_RESOLVED"));
+        Map<String, Object> resolved = row(resolvedId);
+        assertThatThrownBy(() -> executor.execute(retryCandidate)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE));
+        assertThat(resolved).containsEntry("status", "MANUAL_RESOLVED").containsEntry("retry_count", 0)
+                .containsEntry("error_message", DIAGNOSIS);
+        assertThat(row(resolvedId)).isEqualTo(resolved);
+        assertThat(notificationCount(resolvedTitle)).isZero();
+
+        String cooldownTitle = "自動再試行間隔 " + UUID.randomUUID();
+        Long cooldownId = notificationEvent(cooldownTitle);
+        LocalDateTime threshold = LocalDateTime.now().minusMinutes(10).withNano(0);
+        ShiftBudgetFailedEventEntity cooldown = repository.findById(cooldownId).orElseThrow();
+        repository.saveAndFlush(cooldown.toBuilder().lastRetriedAt(threshold.minusSeconds(1)).build());
+        var statuses = List.of(ShiftBudgetFailedEventStatus.PENDING, ShiftBudgetFailedEventStatus.RETRYING);
+        var page = PageRequest.of(0, 100);
+        ShiftBudgetFailedEventEntity selected = repository.findRetryablePending(statuses, threshold, page).stream()
+                .filter(candidate -> candidate.getId().equals(cooldownId)).findFirst().orElseThrow();
+        repository.saveAndFlush(selected.toBuilder().lastRetriedAt(threshold).build());
+        Map<String, Object> newerAttemptTime = row(cooldownId);
+        assertThat(repository.findRetryablePending(statuses, threshold, page))
+                .noneMatch(candidate -> candidate.getId().equals(cooldownId));
+        assertThatThrownBy(() -> executor.execute(selected)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE));
+        assertThat(row(cooldownId)).isEqualTo(newerAttemptTime);
+        assertThat(notificationCount(cooldownTitle)).isZero();
+    }
+
+    private Long notificationEvent(String title) {
+        notificationTitles.add(title);
+        String payload = String.format("""
+                {"user_ids":[%d],"title":"%s","body":"試練","scope_id":%d}
+                """, member, title, org);
+        return event(ShiftBudgetFailedEventType.NOTIFICATION_SEND, ShiftBudgetFailedEventStatus.PENDING,
+                payload, DIAGNOSIS);
+    }
+
+    private int notificationCount(String title) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title = ?",
+                Integer.class, member, title);
+    }
+
+    private int retryViaMvc(Long id) throws Exception {
+        var response = mvc.perform(post("/api/v1/shift-budget/failed-events/{id}/retry", id)
+                        .with(user(actor.toString())).with(csrf()).header("X-Organization-Id", org))
+                .andReturn().getResponse();
+        if (response.getStatus() == 409) {
+            assertThat(response.getContentAsString()).contains("SHIFT_BUDGET_031");
+        }
+        return response.getStatus();
+    }
+
+    private void assertSingleAttempt(Long id, String status) {
+        assertThat(row(id)).containsEntry("status", status).containsEntry("retry_count", 1)
+                .containsEntry("error_message", DIAGNOSIS).hasEntrySatisfying("last_retried_at", value -> assertThat(value).isNotNull());
+    }
+
+    private List<Integer> runBehindTheSameRowLock(Long id, Callable<Integer> first, Callable<Integer> second)
+            throws Exception {
+        try (Connection blocker = mysqlObserver(); Connection observer = mysqlObserver();
+             ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            try {
+                holdRow(blocker, id);
+                Future<Integer> a = workers.submit(first);
+                Future<Integer> b = workers.submit(second);
+                awaitWaiters(observer, id, 2);
+                blocker.rollback();
+                return List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS));
+            } finally {
+                blocker.rollback();
+            }
+        }
+    }
+
+    private Connection mysqlObserver() throws java.sql.SQLException {
+        return DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+    }
+
+    private void holdRow(Connection connection, Long id) throws java.sql.SQLException {
+        connection.setAutoCommit(false);
+        try (var statement = connection.prepareStatement("SELECT id FROM shift_budget_failed_events WHERE id = ? FOR UPDATE")) {
+            statement.setLong(1, id);
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+            }
+        }
+    }
+
+    private void awaitWaiters(Connection observer, Long id, int expected) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        try (var statement = observer.prepareStatement("""
+                SELECT COUNT(DISTINCT w.REQUESTING_THREAD_ID)
+                  FROM performance_schema.data_lock_waits w
+                  JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                 WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'shift_budget_failed_events'
+                   AND l.INDEX_NAME = 'PRIMARY' AND l.LOCK_DATA = CAST(? AS CHAR)
+                """)) {
+            statement.setLong(1, id);
+            do {
+                try (var rows = statement.executeQuery()) {
+                    rows.next();
+                    if (rows.getInt(1) == expected) {
+                        return;
+                    }
+                }
+                Thread.sleep(50);
+            } while (System.nanoTime() < deadline);
+        }
+        throw new AssertionError("同一行のロック待機を " + expected + " 件確認できなかった");
     }
 
     private Long createUser() {

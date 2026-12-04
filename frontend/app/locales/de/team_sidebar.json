@@ -61,7 +61,8 @@
       "lineSettings": "LINE-Einstellungen",
       "snsSettings": "SNS-Einstellungen",
       "scheduleSettings": "Terminplan-Einstellungen",
-      "bulletinCategories": "Pinnwand-Kategorien"
+      "bulletinCategories": "Pinnwand-Kategorien",
+      "signage": "Digitale Beschilderung"
     }
   }
 }

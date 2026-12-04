@@ -2,25 +2,16 @@ package com.mannschaft.app.filesharing;
 
 import com.mannschaft.app.filesharing.entity.SharedFileLinkEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileLinkRepository;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,57 +70,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Docker 未起動環境では {@code @EnabledIf} によりスキップされる。</p>
  */
-@SpringBootTest(properties = {
-        "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none"
-})
-// test プロファイル（Redis 無効化等の試験設定）を読み込んだ上で、上記 properties が
-// flyway/ddl-auto のみを上書きする。欠落すると default プロファイルで context が組まれ CI 起動不能。
-@ActiveProfiles("test")
-@Testcontainers
 @Transactional
-@EnabledIf("com.mannschaft.app.filesharing.SharedFileLinkFlywayColumnIT#isDockerAvailable")
 @DisplayName("SharedFileLink is_active/download_allowed 列名マッピング再発防止テスト（Flyway 実スキーマ）")
-class SharedFileLinkFlywayColumnIT {
-
-    /**
-     * Flyway スキーマ適用用 MySQL コンテナ。
-     * AbstractMySqlIntegrationTest と同じ tmpfs 設定で WSL2 VHD 遅延を回避する。
-     * {@code --log_bin_trust_function_creators=1} は FlywayFromScratchMigrationTest と同じ理由
-     * （TRIGGER 作成権限）で必要。
-     */
-    @SuppressWarnings("resource")
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_filesharing_flyway")
-            .withUsername("test")
-            .withPassword("test")
-            .withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--log_bin_trust_function_creators=1");
-
-    static {
-        if (isDockerAvailable()) {
-            MYSQL.start();
-        }
-    }
-
-    /** Redis は外部依存のためモック化。 */
-    @MockitoBean
-    org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-    }
-
-    public static boolean isDockerAvailable() {
-        try {
-            return DockerClientFactory.instance().isDockerAvailable();
-        } catch (Exception e) {
-            return false;
-        }
-    }
+class SharedFileLinkFlywayColumnIT extends AbstractFlywaySchemaIntegrationTest {
 
     @Autowired
     private SharedFileLinkRepository linkRepository;
