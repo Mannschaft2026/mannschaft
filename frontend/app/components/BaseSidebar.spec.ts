@@ -209,6 +209,24 @@ describe('BaseSidebar の取得状態', () => {
     expect(document.querySelector('.p-drawer-content a[href="/teams/team-a/admin"]')).not.toBeNull()
   })
 
+  it.each([
+    { role: 'ADMIN', enabled: true, visible: true },
+    { role: 'MEMBER', enabled: true, visible: true },
+    { role: 'ADMIN', enabled: false, visible: false },
+    { role: 'MEMBER', enabled: false, visible: false },
+    { role: 'SUPPORTER', enabled: true, visible: false },
+    { role: 'SYSTEM_ADMIN', enabled: false, visible: true },
+  ])('回覧導線: $role、circular=$enabled の表示は $visible', async ({ role, enabled, visible }) => {
+    apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
+      ? permissions(role)
+      : { data: [{ moduleSlug: 'circular', isEnabled: enabled }] }))
+    const wrapper = await mountSuspended(TeamSidebar, { props: { teamId: 'team-circular' } })
+    await flushPromises()
+
+    expect(wrapper.find('a[href="/teams/team-circular/circulation"]').exists()).toBe(visible)
+    if (role === 'SYSTEM_ADMIN') expect(apiMock).not.toHaveBeenCalledWith('/api/v1/teams/team-circular/modules')
+  })
+
   it('取得中は空白にせず読み込み状態を示す', async () => {
     apiMock.mockImplementation(() => new Promise(() => {}))
     const wrapper = await mountSidebar()
