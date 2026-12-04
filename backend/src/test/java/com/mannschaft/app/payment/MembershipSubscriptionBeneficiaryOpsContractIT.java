@@ -12,6 +12,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,9 +24,10 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -55,9 +57,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>AC6: スコープ ADMIN / DEPUTY_ADMIN、SUPPORTER、他テナント会員、SYSTEM_ADMIN も他人の契約には 404 015。</li>
  *   <li>AC9（BE 側）: 子の「自分の継続課金一覧」に保護者 P が払う契約は出ない（一覧は払い手スコープ）。</li>
  * </ul>
+ *
+ * <p>CMP-261203-2043: 期末解約は「意図の記録（tx1）→ Stripe → 確定（tx2）」を別トランザクション（REQUIRES_NEW・行ロック）で
+ * 行う。テストメソッド全体を 1 トランザクションに包むと、未コミットの契約行を別接続の行ロックが待って自己デッドロックする
+ * ため、本テストは<b>非トランザクション</b>で走らせ、準備データは {@link TransactionTemplate} で確定し、名前を一意にして
+ * {@code @AfterEach} で片付ける。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
-@Transactional
 @MockitoBean(types = {StripePaymentProvider.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("受益者本人による保護者払い契約の操作禁止・無権原 404 統一 契約テスト（CMP-261203-2305）")
@@ -69,7 +75,13 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     @Autowired private ObjectMapper objectMapper;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private StripePaymentProvider stripePaymentProvider;
+    @Autowired private TransactionTemplate transactionTemplate;
     @PersistenceContext private EntityManager em;
+
+    private final List<UUID> createdContracts = new ArrayList<>();
+    private final List<Long> createdUsers = new ArrayList<>();
+    private final List<Long> createdTeams = new ArrayList<>();
+    private final List<Long> createdItems = new ArrayList<>();
 
     private Long teamId;
     private Long otherTeamId;
@@ -86,22 +98,54 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
 
     @BeforeEach
     void setUp() {
-        teamId = insertTeam("BOP チーム");
-        otherTeamId = insertTeam("BOP 他チーム");
-        parent = insertUser("bop-parent@example.com");
-        child = insertUser("bop-child@example.com");
-        adult = insertUser("bop-adult@example.com");
-        outsider = insertUser("bop-outsider@example.com");
-        MembershipTestHelper.insertMembership(em, child, ScopeType.TEAM, teamId, RoleKind.MEMBER);
-        MembershipTestHelper.insertMembership(em, adult, ScopeType.TEAM, teamId, RoleKind.MEMBER);
-        insertGuardianLink(parent, child);
-        itemA = insertRecurringItem("BOP 月会費A", teamId);
-        itemB = insertRecurringItem("BOP 月会費B", teamId);
-        em.flush();
-        em.clear();
+        org.mockito.Mockito.reset(stripePaymentProvider);
+        transactionTemplate.executeWithoutResult(tx -> {
+            teamId = insertTeam("BOP チーム");
+            otherTeamId = insertTeam("BOP 他チーム");
+            parent = insertUser("bop-parent@example.com");
+            child = insertUser("bop-child@example.com");
+            adult = insertUser("bop-adult@example.com");
+            outsider = insertUser("bop-outsider@example.com");
+            MembershipTestHelper.insertMembership(em, child, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, adult, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            insertGuardianLink(parent, child);
+            itemA = insertRecurringItem("BOP 月会費A", teamId);
+            itemB = insertRecurringItem("BOP 月会費B", teamId);
+        });
 
         when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(anyString(), anyString()))
                 .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_bop", "active", null));
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+        transactionTemplate.executeWithoutResult(tx -> {
+            for (UUID id : createdContracts) {
+                em.createNativeQuery("DELETE FROM membership_payer_withdrawal_cancellations "
+                                + "WHERE subscription_id = :id")
+                        .setParameter("id", id).executeUpdate();
+                em.createNativeQuery("DELETE FROM membership_subscriptions WHERE id = :id")
+                        .setParameter("id", id).executeUpdate();
+            }
+            for (Long id : createdItems) {
+                em.createNativeQuery("DELETE FROM payment_items WHERE id = :id").setParameter("id", id)
+                        .executeUpdate();
+            }
+            for (Long id : createdUsers) {
+                em.createNativeQuery("DELETE FROM parental_consent_links WHERE child_user_id = :id "
+                                + "OR parent_user_id = :id")
+                        .setParameter("id", id).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :id").setParameter("id", id)
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM memberships WHERE user_id = :id").setParameter("id", id)
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id = :id").setParameter("id", id).executeUpdate();
+            }
+            for (Long id : createdTeams) {
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", id).executeUpdate();
+            }
+        });
     }
 
     // ─── AC1・AC2 ───
@@ -198,10 +242,11 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC4（共同親権・現状維持）: 払い手ではない承認済みの別の保護者も解約できる（実 DB の保護者リンクで判定・200）")
     void AC4_払い手でない承認済み保護者は解約できる() throws Exception {
-        Long coGuardian = insertUser("bop-coguardian@example.com");
-        insertGuardianLink(coGuardian, child);
-        em.flush();
-        em.clear();
+        Long coGuardian = transactionTemplate.execute(tx -> {
+            Long id = insertUser("bop-coguardian@example.com");
+            insertGuardianLink(id, child);
+            return id;
+        });
         UUID sub = newContract(child, parent, itemA, false);
 
         MockHttpServletResponse response = cancel(coGuardian, sub);
@@ -218,12 +263,12 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     @DisplayName("AC5: 子が所属を失い退会した後も、払い手の保護者は契約を解約できる（200）")
     void AC5_子の退会後も払い手は解約できる() throws Exception {
         UUID sub = newContract(child, parent, itemA, false);
-        em.createNativeQuery("UPDATE memberships SET left_at = NOW() WHERE user_id = :uid AND scope_id = :sid")
-                .setParameter("uid", child).setParameter("sid", teamId).executeUpdate();
-        em.createNativeQuery("UPDATE users SET deleted_at = NOW() WHERE id = :uid")
-                .setParameter("uid", child).executeUpdate();
-        em.flush();
-        em.clear();
+        transactionTemplate.executeWithoutResult(tx -> {
+            em.createNativeQuery("UPDATE memberships SET left_at = NOW() WHERE user_id = :uid AND scope_id = :sid")
+                    .setParameter("uid", child).setParameter("sid", teamId).executeUpdate();
+            em.createNativeQuery("UPDATE users SET deleted_at = NOW() WHERE id = :uid")
+                    .setParameter("uid", child).executeUpdate();
+        });
 
         MockHttpServletResponse response = cancel(parent, sub);
 
@@ -236,24 +281,25 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC6: スコープ ADMIN・DEPUTY_ADMIN・SUPPORTER・他テナント会員・SYSTEM_ADMIN は他人の契約に 404 015")
     void AC6_ロール横断で他人の契約は404() throws Exception {
-        Long admin = insertUser("bop-admin@example.com");
-        Long deputy = insertUser("bop-deputy@example.com");
-        Long supporter = insertUser("bop-supporter@example.com");
-        Long otherTenant = insertUser("bop-other@example.com");
-        Long sysAdmin = insertUser("bop-sysadmin@example.com");
-        MembershipTestHelper.insertMembership(em, admin, ScopeType.TEAM, teamId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
-        MembershipTestHelper.insertMembership(em, deputy, ScopeType.TEAM, teamId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamId, null);
-        MembershipTestHelper.insertMembership(em, supporter, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
-        MembershipTestHelper.insertMembership(em, otherTenant, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, sysAdmin, "SYSTEM_ADMIN", null, null);
-        em.flush();
-        em.clear();
+        List<Long> actors = transactionTemplate.execute(tx -> {
+            Long admin = insertUser("bop-admin@example.com");
+            Long deputy = insertUser("bop-deputy@example.com");
+            Long supporter = insertUser("bop-supporter@example.com");
+            Long otherTenant = insertUser("bop-other@example.com");
+            Long sysAdmin = insertUser("bop-sysadmin@example.com");
+            MembershipTestHelper.insertMembership(em, admin, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
+            MembershipTestHelper.insertMembership(em, deputy, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamId, null);
+            MembershipTestHelper.insertMembership(em, supporter, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+            MembershipTestHelper.insertMembership(em, otherTenant, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, sysAdmin, "SYSTEM_ADMIN", null, null);
+            return List.of(admin, deputy, supporter, otherTenant, sysAdmin);
+        });
         UUID sub = newContract(child, parent, itemA, false);
         UUID skipping = newContract(child, parent, itemB, true);
 
-        for (Long actor : List.of(admin, deputy, supporter, otherTenant, sysAdmin)) {
+        for (Long actor : actors) {
             assertConcealedAsAbsent(cancel(actor, sub), cancel(actor, UUID.randomUUID()));
             assertConcealedAsAbsent(skip(actor, sub), skip(actor, UUID.randomUUID()));
             assertConcealedAsAbsent(resume(actor, skipping), resume(actor, UUID.randomUUID()));
@@ -321,8 +367,6 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     }
 
     private MembershipSubscriptionEntity find(UUID id) {
-        em.flush();
-        em.clear();
         return membershipSubscriptionRepository.findById(id).orElseThrow();
     }
 
@@ -351,7 +395,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                 .skipUntil(skipping ? LocalDate.of(2027, 1, 31) : null)
                 .build();
         UUID id = membershipSubscriptionRepository.saveAndFlush(entity).getId();
-        em.clear();
+        createdContracts.add(id);
         return id;
     }
 
@@ -365,7 +409,8 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                 .setParameter("child", childUserId).setParameter("parent", parentUserId).executeUpdate();
     }
 
-    private Long insertUser(String email) {
+    private Long insertUser(String baseEmail) {
+        String email = baseEmail.replace("@", "-" + System.nanoTime() + "@");
         em.createNativeQuery(
                         "INSERT INTO users ("
                                 + "email, last_name, first_name, display_name, status, "
@@ -377,26 +422,34 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                                 + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
                 .setParameter("email", email).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
+        Long id = ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
                 .setParameter("email", email).getSingleResult()).longValue();
+        createdUsers.add(id);
+        return id;
     }
 
-    private Long insertTeam(String name) {
+    private Long insertTeam(String baseName) {
+        String name = baseName + "-" + System.nanoTime();
         em.createNativeQuery("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                         + "created_at, updated_at) VALUES (:name, 'PUBLIC', 1, 0, 0, "
                         + "CONCAT('t-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
                 .setParameter("name", name).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
+        Long id = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
                 .setParameter("name", name).getSingleResult()).longValue();
+        createdTeams.add(id);
+        return id;
     }
 
-    private Long insertRecurringItem(String name, Long team) {
+    private Long insertRecurringItem(String baseName, Long team) {
+        String name = baseName + "-" + System.nanoTime();
         em.createNativeQuery("INSERT INTO payment_items ("
                         + "team_id, organization_id, name, type, amount, currency, "
                         + "is_active, display_order, grace_period_days, is_recurring, created_at, updated_at) "
                         + "VALUES (:tid, NULL, :name, 'MONTHLY_FEE', 1000.00, 'JPY', 1, 0, 0, 1, NOW(), NOW())")
                 .setParameter("tid", team).setParameter("name", name).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM payment_items WHERE name = :name")
+        Long id = ((Number) em.createNativeQuery("SELECT id FROM payment_items WHERE name = :name")
                 .setParameter("name", name).getSingleResult()).longValue();
+        createdItems.add(id);
+        return id;
     }
 }

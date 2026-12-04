@@ -8,7 +8,6 @@ import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
 import com.mannschaft.app.payment.dto.MembershipCheckoutRequest;
 import com.mannschaft.app.payment.dto.SubscribeRequest;
-import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
@@ -39,7 +38,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -544,47 +542,11 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // 回帰: 解約は所属を要件にしない
     // ═════════════════════════════════════════════════════════════════════
-
-    @Nested
-    @DisplayName("解約の回帰")
-    class CancelRegression {
-
-        @Test
-        @DisplayName("[AC12] 子が退会して非所属になっても、承認済み保護者は子の継続課金を解約できる")
-        void 子の退会後も保護者は解約できる() throws Exception {
-            // 子（払い手）は既にチームを退会済み＝非所属。保護者リンクは有効。
-            em.createNativeQuery("UPDATE memberships SET left_at = NOW() WHERE user_id = :uid AND scope_id = :sid")
-                    .setParameter("uid", childMemberOfA).setParameter("sid", teamAId).executeUpdate();
-            UUID subscriptionId = membershipSubscriptionRepository.save(MembershipSubscriptionEntity.builder()
-                    .paymentItemId(recurringItemId)
-                    .beneficiaryUserId(childMemberOfA)
-                    .payerUserId(childMemberOfA)
-                    .scopeKind(ScopeKind.TEAM)
-                    .scopeId(teamAId)
-                    .payeeConnectAccountId(UUID.randomUUID())
-                    .billingInterval(BillingInterval.MONTHLY)
-                    .status(MembershipSubscriptionStatus.ACTIVE)
-                    .feePolicyKey("DEFAULT")
-                    .faceAmount(3000)
-                    .currency("JPY")
-                    .stripeSubscriptionId("sub_pips_cancel_regression")
-                    .cancelAtPeriodEnd(false)
-                    .build()).getId();
-            em.flush();
-            em.clear();
-            when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(anyString(), anyString()))
-                    .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_pips_cancel_regression", "active", null));
-
-            setAuthentication(guardianOfMember);
-            mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
-                    .andExpect(status().isOk());
-
-            em.flush();
-            em.clear();
-            assertThat(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(subscriptionId).orElseThrow()
-                    .getCancelAtPeriodEnd()).isTrue();
-        }
-    }
+    //
+    // [AC12]「子が退会して非所属になっても、承認済み保護者は子の継続課金を解約できる」は
+    // MembershipUserCancelIntentIT#AC6_子の退会後も後見保護者は解約できる へ移設した（CMP-261203-2043）。
+    // 期末解約が別トランザクション（REQUIRES_NEW・行ロック）になり、テスト全体を 1 トランザクションに包む
+    // 本クラスでは未コミットの契約行を待って自己デッドロックするため、非トランザクションのクラスで同じ回帰を固定する。
 
     // ═════════════════════════════════════════════════════════════════════
     // リクエスト補助
