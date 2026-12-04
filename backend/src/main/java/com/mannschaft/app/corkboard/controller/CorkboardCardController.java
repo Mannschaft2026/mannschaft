@@ -3,6 +3,7 @@ package com.mannschaft.app.corkboard.controller;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.corkboard.dto.BatchPositionRequest;
 import com.mannschaft.app.corkboard.dto.CorkboardCardResponse;
 import com.mannschaft.app.corkboard.dto.CreateCardRequest;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * コルクボードカードコントローラー。カードのCRUD・位置更新・アーカイブAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/corkboards/{boardId}/cards")
 @Tag(name = "コルクボードカード", description = "F09.8 コルクボードカードCRUD")

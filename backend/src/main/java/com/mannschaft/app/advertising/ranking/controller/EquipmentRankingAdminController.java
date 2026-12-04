@@ -13,6 +13,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.team.repository.TeamRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,6 +39,7 @@ import java.util.Map;
  * 備品ランキング管理コントローラー（SYSTEM_ADMIN用）。
  * 統計情報取得・バッチ手動起動・除外設定管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/equipment-rankings")
 @Tag(name = "備品ランキング管理（SYSTEM_ADMIN）", description = "F09.12 備品ランキング管理API")

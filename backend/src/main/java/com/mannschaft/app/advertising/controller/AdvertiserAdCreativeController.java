@@ -9,6 +9,7 @@ import com.mannschaft.app.advertising.repository.AdCampaignRepository;
 import com.mannschaft.app.advertising.repository.AdvertiserAccountRepository;
 import com.mannschaft.app.advertising.service.AdCreativeService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -35,6 +36,7 @@ import java.util.Objects;
  * <p>
  * 広告主が自分のキャンペーンに紐づくクリエイティブの CRUD を行う。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/advertiser/ad-campaigns/{campaignId}/creatives")
 @RequiredArgsConstructor
