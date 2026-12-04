@@ -17,7 +17,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
  *
  * <p>BE 応答の実形に合わせて実装している:</p>
  * <ul>
- *   <li>本体: `GET /api/v1/teams/{teamId}/circulations/{documentId}`（フラットな DocumentResponse・受信者は含まない）</li>
+ *   <li>本体: `GET /api/v1/{teams|organizations}/{scopeId}/circulations/{documentId}`（フラットな DocumentResponse・受信者は含まない）</li>
  *   <li>あて先: `GET /api/v1/circulations/{documentId}/recipients`（表示名なし → メンバー一覧で補完）</li>
  *   <li>コメント: `GET/POST /api/v1/circulations/{documentId}/comments`</li>
  *   <li>添付: `GET /api/v1/circulations/{documentId}/attachments`</li>
@@ -27,12 +27,13 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 const props = defineProps<{
   /** 表示中の回覧文書 ID。 */
   documentId: number | null
-  /** スコープ（チーム）の数値 ID（詳細 EP のパス変数）。一覧 item.scopeId 由来。 */
-  teamId: string
-  /** チームの slug（メンバー一覧 EP・表示名解決に使用）。 */
-  teamSlug: string
+  /** スコープの数値 ID（詳細 EP のパス変数）。一覧 item.scopeId 由来。 */
+  scopeId: string
+  /** スコープの slug（メンバー一覧 EP・表示名解決に使用）。 */
+  scopeSlug: string
   /** v-model:visible。 */
   visible: boolean
+  scopeType: 'team' | 'organization'
   canManage?: boolean
 }>()
 
@@ -57,7 +58,8 @@ const {
   adminSkipRecipient,
 } = useCirculationApi()
 const { getSeals } = useSealApi()
-const { getMembers } = useTeamMembers()
+const { getMembers: getTeamMembers } = useTeamMembers()
+const { getMembers: getOrganizationMembers } = useOrganizationApi()
 
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 
@@ -74,7 +76,7 @@ const document = ref<CirculationDocumentDetail | null>(null)
 const recipients = ref<CirculationRecipient[]>([])
 const comments = ref<CirculationComment[]>([])
 const attachments = ref<CirculationAttachment[]>([])
-/** userId → displayName の解決マップ（メンバー一覧 EP で構築）。 */
+/** userId → displayName の解決マップ（スコープのメンバー一覧 EP で構築）。 */
 const displayNames = ref<Record<number, string>>({})
 
 // === 押印 UI 状態 ===
@@ -86,6 +88,7 @@ const stamping = ref(false)
 const skipTarget = ref<number | null>(null)
 const skipReason = ref('')
 const skipping = ref(false)
+let displayGeneration = 0
 const validSkipReason = computed(() => skipReason.value.trim().length > 0 && skipReason.value.trim().length <= 255)
 
 function openSkip(userId: number) {
@@ -98,19 +101,26 @@ async function submitSkip() {
   if (skipping.value || props.documentId === null || target === null || document.value?.status !== 'ACTIVE') return
   const recipient = recipients.value.find(r => r.userId === target && r.status === 'PENDING')
   if (!recipient || (target !== currentUserId.value && (!props.canManage || !validSkipReason.value))) return
+  const docId = props.documentId
+  const generation = displayGeneration
+  const scopeType = props.scopeType
+  const scopeId = props.scopeId
   skipping.value = true
   try {
-    if (target === currentUserId.value) await skipStamp(props.documentId)
-    else await adminSkipRecipient(props.documentId, target, skipReason.value.trim())
-    showSuccess(t('circulation.detail.skip.success'))
-    skipTarget.value = null
-    await reloadAfterStamp()
-    emit('stamped')
+    if (target === currentUserId.value) await skipStamp(docId)
+    else await adminSkipRecipient(docId, target, skipReason.value.trim())
   } catch {
     showError(t('circulation.detail.skip.failed'))
-  } finally {
     skipping.value = false
+    return
   }
+  showSuccess(t('circulation.detail.skip.success'))
+  emit('stamped')
+  if (generation === displayGeneration && props.visible) {
+    skipTarget.value = null
+    await reloadAfterStamp(() => generation === displayGeneration && props.visible, docId, scopeType, scopeId)
+  }
+  skipping.value = false
 }
 
 // === コメント投稿状態 ===
@@ -176,7 +186,8 @@ function recipientStatusLabel(status: string): string {
 /** 表示名マップをメンバー一覧から構築する（ベストエフォート・失敗しても致命的でない）。 */
 async function loadDisplayNames() {
   try {
-    const res = await getMembers(props.teamSlug, { size: 200 })
+    const getMembers = props.scopeType === 'team' ? getTeamMembers : getOrganizationMembers
+    const res = await getMembers(props.scopeSlug, { size: 200 })
     const map: Record<number, string> = {}
     for (const m of res.data) {
       map[m.userId] = m.displayName
@@ -219,7 +230,7 @@ async function loadAll() {
   const docId = props.documentId
   try {
     // 本体取得。非あて先（非作成者）は F00 可視性層で 403 になり得る。
-    const detail = await getScopedCirculation('team', props.teamId, docId)
+    const detail = await getScopedCirculation(props.scopeType, props.scopeId, docId)
     document.value = detail.data
   } catch (err) {
     if (isForbiddenError(err)) {
@@ -308,24 +319,28 @@ async function submitStamp() {
 }
 
 /** 押印後に本体・あて先・コメントを取り直して STAMPED/COMPLETED を反映する。 */
-async function reloadAfterStamp() {
-  if (props.documentId === null) return
-  const docId = props.documentId
+async function reloadAfterStamp(
+  isCurrent = () => true,
+  docId = props.documentId,
+  scopeType = props.scopeType,
+  scopeId = props.scopeId,
+) {
+  if (docId === null) return
   try {
-    const detail = await getScopedCirculation('team', props.teamId, docId)
-    document.value = detail.data
+    const detail = await getScopedCirculation(scopeType, scopeId, docId)
+    if (isCurrent()) document.value = detail.data
   } catch {
     // 本体再取得失敗は無視（直前まで見えていた本体を保持）。
   }
   try {
     const res = await getRecipients(docId)
-    recipients.value = res.data
+    if (isCurrent()) recipients.value = res.data
   } catch {
     // あて先再取得失敗は無視。
   }
   try {
     const res = await getComments(docId)
-    comments.value = res.data
+    if (isCurrent()) comments.value = res.data
   } catch {
     // コメント再取得失敗は無視。
   }
@@ -354,8 +369,9 @@ function close() {
 
 // visible が true になり documentId が確定したら取得を開始する。
 watch(
-  () => [props.visible, props.documentId] as const,
+  () => [props.visible, props.documentId, props.scopeType, props.scopeId, props.scopeSlug] as const,
   ([isVisible, docId]) => {
+    displayGeneration++
     if (isVisible && docId !== null) {
       loadAll()
     }
