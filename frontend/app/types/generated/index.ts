@@ -41249,7 +41249,7 @@ export interface paths {
          * ブログ記事プレビュー取得（ログイン不要）
          * @description プレビュートークンを知る者だけが下書きを読める。無効・期限切れ・公開済み・削除済みはすべて 404 CMS_001。
          */
-        get: operations["getPreview"];
+        get: operations["getBlogPostPreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -47253,7 +47253,7 @@ export interface paths {
             cookie?: never;
         };
         /** 招待プレビュー取得（認証不要） */
-        get: operations["getPreview_1"];
+        get: operations["getPreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -169135,7 +169135,7 @@ export interface operations {
             };
         };
     };
-    getPreview: {
+    getBlogPostPreview: {
         parameters: {
             query?: never;
             header?: never;
@@ -177516,7 +177516,7 @@ export interface operations {
             };
         };
     };
-    getPreview_1: {
+    getPreview: {
         parameters: {
             query?: never;
             header?: never;

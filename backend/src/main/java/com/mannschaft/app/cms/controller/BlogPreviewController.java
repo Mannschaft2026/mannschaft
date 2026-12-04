@@ -52,7 +52,7 @@ public class BlogPreviewController {
     @GetMapping("/{token}")
     @Operation(summary = "ブログ記事プレビュー取得（ログイン不要）",
             description = "プレビュートークンを知る者だけが下書きを読める。無効・期限切れ・公開済み・削除済みはすべて 404 CMS_001。")
-    public ResponseEntity<ApiResponse<BlogPreviewResponse>> getPreview(
+    public ResponseEntity<ApiResponse<BlogPreviewResponse>> getBlogPostPreview(
             @PathVariable String token, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("Referrer-Policy", "no-referrer");
