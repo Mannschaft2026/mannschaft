@@ -21,7 +21,7 @@
  * - 経路2（slug 直接入力）: `data-testid="friend-follow-slug-input"`（<input> または <input> を含む要素）。
  *   非公開で候補に出ないチーム向け。入力値（trim 後）を targetTeamSlug として送る。
  * - 送信ボタン: TeamFriendFollowButton に `data-testid="friend-follow-submit"` を渡す（<button> に載る）。
- *   送信 body は `{ targetTeamSlug, comment? }`。数値 targetTeamId は送らない。
+ *   送信 body は `{ targetTeamSlug, comment?, operationId }`。数値 targetTeamId は送らない。
  * - 自チーム（選択候補の slug または直接入力の slug が props.teamId と一致）: 送信ボタンを disabled にし、
  *   `data-testid="friend-follow-self-warning"` に `friends.errors.self_follow` を表示する。
  * - 成功時は `success` を emit して閉じる（update:modelValue=false）。失敗時は閉じず、入力を保持する。
@@ -67,6 +67,7 @@ function paged(items: unknown[]) {
   return { data: items, meta: { page: 0, size: 10, total: items.length, totalPages: items.length ? 1 : 0 } }
 }
 
+const OPERATION_ID = '019b0000-0000-7000-8000-000000000001'
 const FOLLOW_RESPONSE = {
   followId: 100, followerTeamId: 10, followedTeamId: 20, mutual: false,
   teamFriendId: null, establishedAt: null, isPublic: null, createdAt: '2026-10-12T03:15:00', retryAfterSeconds: null,
@@ -150,8 +151,13 @@ describe('FriendFollowDialog（CMP-261012-0315）', () => {
     handleApiError.mockReset()
     searchHandler = async () => paged([RIVAL])
     followHandler = async () => ({ data: FOLLOW_RESPONSE })
-    mockApi.mockImplementation((url: string, opts: unknown) =>
-      isSearch(url) ? searchHandler(url) : followHandler(url, opts))
+    mockApi.mockImplementation((url: string, opts: unknown) => {
+      if (isSearch(url)) return searchHandler(url)
+      if (url.endsWith('/friends/follow-operations')) {
+        return Promise.resolve({ data: { operationId: OPERATION_ID, expiresAt: '2026-12-03T10:15:00Z', targetTeamId: 20 } })
+      }
+      return followHandler(url, opts)
+    })
   })
 
   afterEach(() => {
@@ -323,7 +329,7 @@ describe('FriendFollowDialog（CMP-261012-0315）', () => {
     await flushPromises()
     expect(followCalls()).toHaveLength(1)
     expect(followCalls()[0]![0]).toBe('/api/v1/teams/10/friends/follow')
-    expect(followCalls()[0]![1]?.body).toEqual({ targetTeamSlug: newTeam.slug })
+    expect(followCalls()[0]![1]?.body).toEqual({ targetTeamSlug: newTeam.slug, comment: undefined, operationId: OPERATION_ID })
     expect(wrapper.emitted('success')).toHaveLength(1)
   })
 

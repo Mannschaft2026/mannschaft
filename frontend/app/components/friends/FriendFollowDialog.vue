@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FollowTeamResponse, FriendRequestSource, FriendRequestTarget } from '~/types/friends'
+import type { FollowTeamSuccess, FriendRequestSource, FriendRequestTarget } from '~/types/friends'
 
 const props = defineProps<{
   teamId: string
@@ -10,7 +10,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  'success': [response: FollowTeamResponse]
+  'success': [response: FollowTeamSuccess]
   'alreadyFollowing': []
   'refresh': []
 }>()
@@ -19,6 +19,7 @@ const friendApi = useFriendTeamsApi()
 const statusError = shallowRef<unknown>(null)
 const refreshedCounts = ref<{ friends: number; pending: number; incoming: number } | null>(null)
 let statusSequence = 0
+let disposed = false
 const visible = computed({ get: () => props.modelValue, set: value => emit('update:modelValue', value) })
 const chosenTarget = ref<FriendRequestTarget | null>(null)
 const target = computed(() => props.targetTeam ?? chosenTarget.value)
@@ -41,7 +42,16 @@ watch([() => source.value?.teamId, () => target.value?.teamSlug], () => {
   statusSequence += 1
   if (!busy.value) confirmed.value = false
 }, { flush: 'sync' })
-watch(visible, value => { if (!value) { sourceRevoked.value = false; refreshedCounts.value = null; statusError.value = null; statusSequence += 1; chosenTarget.value = null; confirmed.value = false } })
+watch(visible, value => {
+  if (value) return
+  busy.value = false
+  confirmed.value = false
+  sourceRevoked.value = false
+  refreshedCounts.value = null
+  statusError.value = null
+  statusSequence += 1
+  chosenTarget.value = null
+}, { flush: 'sync' })
 async function onPage(event: { page: number }) {
   if (busy.value) return
   page.value = event.page
@@ -56,7 +66,7 @@ async function onForbidden() {
   if (needsSource.value) { selected.value = null; await sources.load(false, false) }
   else sourceRevoked.value = true
 }
-function onFollowed(response: FollowTeamResponse) { emit('success', response); visible.value = false }
+function onFollowed(response: FollowTeamSuccess) { emit('success', response); visible.value = false }
 function onAlreadyFollowing() {
   busy.value = false
   emit('alreadyFollowing')
@@ -77,11 +87,19 @@ async function refreshState() {
   }
   catch (cause) { if (valid()) statusError.value = cause }
 }
-onBeforeUnmount(() => { statusSequence += 1 })
+// 子が閉じた後に確定した書き込みも、開いている親の一覧に反映する。
+function refreshAfterClose(teamId: string) {
+  if (!disposed && (needsSource.value || sourceId.value === teamId)) emit('refresh')
+}
+
+onBeforeUnmount(() => {
+  disposed = true
+  statusSequence += 1
+})
 </script>
 
 <template>
-  <Dialog v-model:visible="visible" :header="t('friends.request.title')" modal class="w-full max-w-lg" :closable="!busy" :close-on-escape="!busy">
+  <Dialog v-model:visible="visible" :header="t('friends.request.title')" modal class="w-full max-w-lg">
     <div class="flex min-w-0 flex-col gap-4">
       <template v-if="needsSource && targetTeam">
         <p class="break-words">{{ t('friends.request.target') }}: {{ targetTeam.teamName }} ({{ targetTeam.teamSlug }})</p>
@@ -114,9 +132,9 @@ onBeforeUnmount(() => { statusSequence += 1 })
       <p v-if="confirmed" role="status">{{ t('friends.request.confirm') }}</p>
     </div>
     <template #footer>
-      <Button :label="t('friend_feed.forward.cancel')" text :disabled="busy" class="min-h-11" @click="visible = false" />
+      <Button :label="t(confirmed ? 'friends.request.close' : 'friend_feed.forward.cancel')" text class="min-h-11" @click="visible = false" />
       <Button v-if="!confirmed" :label="t('friends.request.review')" :disabled="!canSubmit || busy" class="min-h-11" data-testid="friend-request-review" @click="confirmed = true" />
-      <TeamFriendFollowButton v-else :team-id="sourceId" :target-team-slug="target?.teamSlug ?? ''" :disabled="!canSubmit" class="min-h-11" data-testid="friend-follow-submit" @busy="busy = $event" @followed="onFollowed" @forbidden="onForbidden" @refresh="refreshState" @already-following="onAlreadyFollowing" />
+      <TeamFriendFollowButton v-else-if="visible" :team-id="sourceId" :target-team-slug="target?.teamSlug ?? ''" :disabled="!canSubmit" :refresh-after-close="refreshAfterClose" class="min-h-11" data-testid="friend-follow-submit" @busy="busy = $event" @followed="onFollowed" @forbidden="onForbidden" @refresh="refreshState" @already-following="onAlreadyFollowing" />
     </template>
   </Dialog>
 </template>

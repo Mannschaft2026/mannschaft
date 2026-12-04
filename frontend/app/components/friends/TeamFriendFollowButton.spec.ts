@@ -2,16 +2,24 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import FollowButton from './TeamFriendFollowButton.vue'
-const mocks = vi.hoisted(() => ({ follow: vi.fn(), success: vi.fn(), info: vi.fn(), error: vi.fn() }))
-mockNuxtImport('useFriendTeamsApi', () => () => ({ follow: mocks.follow }))
+const mocks = vi.hoisted(() => ({ issue: vi.fn(), follow: vi.fn(), unfollow: vi.fn(), success: vi.fn(), info: vi.fn(), error: vi.fn() }))
+mockNuxtImport('useFriendTeamsApi', () => () => ({ issueFollowOperation: mocks.issue, follow: mocks.follow, unfollow: mocks.unfollow }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useNotification', () => () => ({ success: mocks.success, info: mocks.info, error: mocks.error }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.error }))
-const pending = { followId: 55, followerTeamId: 1, followedTeamId: 2, mutual: false, createdAt: '2026-10-25T01:00:00', retryAfterSeconds: 1 }
+const operation = { operationId: '019b0000-0000-7000-8000-000000000001', expiresAt: '2026-12-03T10:15:00Z', targetTeamId: 2 }
+const laterOperation = { ...operation, operationId: '019b0000-0000-7000-8000-000000000002' }
+const pending = { followId: null, followerTeamId: 1, followedTeamId: 2, mutual: false, createdAt: null, retryAfterSeconds: 1 }
+const settled = { ...pending, followId: 55, createdAt: '2026-12-03T10:01:00Z', retryAfterSeconds: null }
 describe('FR-08/11 送信と未確定状態', () => {
-  beforeEach(() => { vi.clearAllMocks(); mocks.follow.mockReset() })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.follow.mockReset()
+    mocks.unfollow.mockReset()
+    mocks.issue.mockReset().mockResolvedValue(operation)
+  })
   afterEach(() => vi.useRealTimers())
-  it('followId非nullの202でも成功を出さず3回まで再送し手動再取得を提供する', async () => {
+  it('202では一度発行した操作IDで3回まで再送し手動再取得を提供する', async () => {
     mocks.follow.mockResolvedValue(pending)
     const w = await mountSuspended(FollowButton, { props: { teamId: '1', targetTeamSlug: 'target-team' } })
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
@@ -21,11 +29,18 @@ describe('FR-08/11 送信と未確定状態', () => {
     expect(mocks.success).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
+    expect(mocks.issue).toHaveBeenCalledExactlyOnceWith('1', { targetTeamSlug: 'target-team' })
     expect(mocks.follow).toHaveBeenCalledTimes(4)
-    expect(w.emitted('refresh')).toHaveLength(4)
+    for (const call of mocks.follow.mock.calls) {
+      expect(call).toEqual(['1', { targetTeamSlug: 'target-team', comment: undefined, operationId: operation.operationId }])
+    }
+    expect(w.emitted('refresh')).toBeUndefined()
     expect(w.find('[data-testid="friend-request-manual-refresh"]').exists()).toBe(true)
+    expect(w.get('button').attributes('disabled')).toBeDefined()
     await w.get('[data-testid="friend-request-manual-refresh"]').trigger('click')
-    expect(w.emitted('refresh')).toHaveLength(5)
+    expect(w.emitted('refresh')).toHaveLength(1)
+    await w.get('button').trigger('click')
+    expect(mocks.issue).toHaveBeenCalledTimes(1)
     w.unmount()
   })
   it('retryAfterSeconds=0でも未確定として扱い1秒以上待機する', async () => {
@@ -47,7 +62,7 @@ describe('FR-08/11 送信と未確定状態', () => {
     await w.get('button').trigger('click')
     await w.setProps({ teamId: '9', targetTeamSlug: 'different-team' })
     await vi.advanceTimersByTimeAsync(1000)
-    expect(mocks.follow.mock.calls[1]).toEqual(['1', { targetTeamSlug: 'target-team', comment: undefined }])
+    expect(mocks.follow.mock.calls[1]).toEqual(['1', { targetTeamSlug: 'target-team', comment: undefined, operationId: operation.operationId }])
     w.unmount()
   })
   it('FR-11: 離脱後に遅延202が返ってもtimerを作らず追加POSTしない', async () => {
@@ -62,6 +77,87 @@ describe('FR-08/11 送信と未確定状態', () => {
     expect(vi.getTimerCount()).toBe(0)
     await vi.advanceTimersByTimeAsync(5000)
     expect(mocks.follow).toHaveBeenCalledTimes(1)
+  })
+  it('待機中の取消は操作IDを指定し、再送を止め、新しい明示送信は別のIDで確定する', async () => {
+    mocks.issue.mockResolvedValueOnce(operation).mockResolvedValueOnce(laterOperation)
+    mocks.follow.mockResolvedValueOnce(pending).mockResolvedValueOnce(settled)
+    const w = await mountSuspended(FollowButton, { props: { teamId: '1', targetTeamSlug: 'target-team' } })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await w.get('button').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="friend-request-cancel-operation"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.unfollow).toHaveBeenCalledExactlyOnceWith('1', 2, { pastForwardHandling: 'KEEP', operationId: operation.operationId })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mocks.follow).toHaveBeenCalledTimes(1)
+    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(w.emitted('followed')).toBeUndefined()
+    await w.get('button').trigger('click')
+    await flushPromises()
+    expect(mocks.issue).toHaveBeenCalledTimes(2)
+    expect(mocks.follow).toHaveBeenLastCalledWith('1', { targetTeamSlug: 'target-team', comment: undefined, operationId: laterOperation.operationId })
+    expect(w.emitted('followed')).toEqual([[settled]])
+    w.unmount()
+  })
+  it('失効した操作の再送を止め、一覧更新と失効を案内する', async () => {
+    mocks.follow.mockResolvedValueOnce(pending).mockRejectedValueOnce({ statusCode: 409, data: { error: { code: 'SOCIAL_114' } } })
+    const w = await mountSuspended(FollowButton, { props: { teamId: '1', targetTeamSlug: 'target-team' } })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await w.get('button').trigger('click')
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+
+    expect(mocks.issue).toHaveBeenCalledTimes(1)
+    expect(mocks.follow).toHaveBeenCalledTimes(2)
+    expect(mocks.error).toHaveBeenCalledWith('error.SOCIAL_114')
+    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(w.emitted('followed')).toBeUndefined()
+    expect(w.find('[data-testid="friend-request-manual-refresh"]').exists()).toBe(true)
+    expect(w.find('[data-testid="friend-request-cancel-operation"]').exists()).toBe(false)
+    expect(w.get('button').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+  it('待機中の取消が競合しても自動再送を再開せず、手動で同じ操作を取り消せる', async () => {
+    mocks.follow.mockResolvedValue(pending)
+    mocks.unfollow.mockRejectedValueOnce({ statusCode: 409, data: { error: { code: 'SOCIAL_108' } } })
+    const w = await mountSuspended(FollowButton, { props: { teamId: '1', targetTeamSlug: 'target-team' } })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await w.get('button').trigger('click')
+    await flushPromises()
+    const cancel = () => w.get('[data-testid="friend-request-cancel-operation"]')
+    await cancel().trigger('click')
+    await flushPromises()
+
+    expect(mocks.error).toHaveBeenCalledWith('error.SOCIAL_108')
+    expect(mocks.success).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="friend-request-manual-refresh"]').exists()).toBe(true)
+    expect(w.get('button').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(mocks.follow).toHaveBeenCalledTimes(1)
+
+    await cancel().trigger('click')
+    await flushPromises()
+    expect(mocks.unfollow).toHaveBeenCalledTimes(2)
+    expect(mocks.unfollow.mock.calls[0]).toEqual(mocks.unfollow.mock.calls[1])
+    expect(mocks.success).toHaveBeenCalledWith('friends.request.operation_cancelled')
+    w.unmount()
+  })
+  it('確定の応答が不明なときは新規発行せず、同じ操作の取消と一覧更新を提供する', async () => {
+    const error = new TypeError('Failed to fetch')
+    mocks.follow.mockRejectedValue(error)
+    const w = await mountSuspended(FollowButton, { props: { teamId: '1', targetTeamSlug: 'target-team' } })
+
+    await w.get('button').trigger('click')
+    await flushPromises()
+
+    expect(mocks.error).toHaveBeenCalledWith(error)
+    expect(mocks.success).not.toHaveBeenCalled()
+    expect(w.get('button').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="friend-request-cancel-operation"]').exists()).toBe(true)
+    expect(w.find('[data-testid="friend-request-manual-refresh"]').exists()).toBe(true)
+    expect(w.emitted('refresh')).toHaveLength(1)
+    w.unmount()
   })
   it('disabledと同一tick連打を送信入口でも拒否する', async () => {
     mocks.follow.mockImplementation(() => new Promise(() => {}))

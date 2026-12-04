@@ -21,6 +21,7 @@ const FRIEND_I18N_CODES = new Set([
   'SOCIAL_111',
   'SOCIAL_112',
   'SOCIAL_113',
+  'SOCIAL_114',
   'SOCIAL_120',
   'SOCIAL_121',
   'SOCIAL_122',

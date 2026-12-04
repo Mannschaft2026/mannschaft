@@ -68,6 +68,10 @@ function cancelFollow(follow: PendingTeamFollowView) {
           return
         }
         handleApiError(error)
+        if (apiError.statusCode === 409 && apiError.data?.error?.code === 'SOCIAL_108') {
+          await load()
+          emit('refresh')
+        }
       }
     },
   })

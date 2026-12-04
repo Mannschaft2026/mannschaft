@@ -3,12 +3,13 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Page } from '@playwright/test'
 import type { OrganizationResponse } from '../../../app/types/organization'
 import type { CampaignPerformanceResponse, CreativeComparisonResponse, BreakdownResponse } from '../../../app/types/advertiser'
-import type { TeamFriendListResponse, FollowTeamResponse, PendingTeamFollowListResponse } from '../../../app/types/friends'
+import type { TeamFriendListResponse, FollowTeamResponse, IncomingTeamFollowListResponse, PendingTeamFollowListResponse } from '../../../app/types/friends'
 import type { FriendFeedResponse } from '../../../app/types/friendFeed'
 import type { TeamFriendFolderView } from '../../../app/types/friendFolders'
 import type { ForwardResponse, FriendForwardExportListResponse } from '../../../app/types/friendForward'
 
 const organization = { id: 'test-org', slug: 'test-org', numericId: 12 } satisfies OrganizationResponse
+export const friendFollowOperationId = '019b0000-0000-7000-8000-000000000001'
 const timestamp = '2026-10-21T03:00:00Z'
 const pagination = { page: 0, size: 20, totalElements: 1, totalPages: 1, hasNext: false }
 const friend = { teamFriendId: 1, friendTeamId: 2, friendTeamName: 'Rival FC', public: true, establishedAt: timestamp }
@@ -57,7 +58,11 @@ export async function installFriendContractFixture(page: Page, locale = 'ja') {
       const listQuery = url.searchParams.get('page') === '0' && url.searchParams.get('size') === '20' && [...url.searchParams].length === 2
       if (path === '/api/v1/teams/1/friends' && method === 'GET' && listQuery) return send({ data: state.friends, pagination: { ...pagination, totalElements: state.friends.length, totalPages: state.friends.length ? 1 : 0 } } satisfies TeamFriendListResponse)
       if (path === '/api/v1/teams/1/friends/pending' && method === 'GET' && listQuery && body === null) return send({ data: [], pagination: { ...pagination, totalElements: 0, totalPages: 0 } } satisfies PendingTeamFollowListResponse)
-      if (path === '/api/v1/teams/1/friends/follow' && method === 'POST' && isDeepStrictEqual(body, { targetTeamSlug: 'rival-fc' })) {
+      if (path === '/api/v1/teams/1/friends/incoming' && method === 'GET' && listQuery && body === null) return send({ data: [], pagination: { ...pagination, totalElements: 0, totalPages: 0 } } satisfies IncomingTeamFollowListResponse)
+      if (path === '/api/v1/teams/1/friends/follow-operations' && method === 'POST' && isDeepStrictEqual(body, { targetTeamSlug: 'rival-fc' })) {
+        return send({ data: { operationId: friendFollowOperationId, expiresAt: timestamp, targetTeamId: 2 } }, 201)
+      }
+      if (path === '/api/v1/teams/1/friends/follow' && method === 'POST' && isDeepStrictEqual(body, { targetTeamSlug: 'rival-fc', operationId: friendFollowOperationId })) {
         state.friends = [friend]
         return send({ data: { followId: 3, followerTeamId: 1, followedTeamId: 2, mutual: true, teamFriendId: 1, establishedAt: timestamp, isPublic: true, createdAt: timestamp } satisfies FollowTeamResponse }, 201)
       }
