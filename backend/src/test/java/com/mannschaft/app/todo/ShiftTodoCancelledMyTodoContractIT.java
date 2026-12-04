@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -43,7 +44,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       取り消し済みを出さない。COMPLETED は従来どおり返す）。</li>
  *   <li>CANCELLED のシフト ToDo（{@code linked_shift_slot_id} あり）は、本人でも状態変更（status / toggle）と
  *       復元（restore）ができない（409 {@code TODO_090}）。削除はマイ TODO から片付ける手段として許す。</li>
- *   <li>境界: シフトに紐づかない ToDo の状態変更は従来どおり行える。</li>
+ *   <li>CANCELLED のシフト ToDo は内容の更新（PUT / PATCH：タイトル・期限など）も 409 {@code TODO_090}（状態は変わらないが、
+ *       システムが取り消した記録を本人が書き換えられるのは不整合）。</li>
+ *   <li>境界: シフトに紐づかない ToDo の状態変更・内容更新は従来どおり行える。</li>
  * </ul>
  *
  * <p>金型: {@code TodoPersonalScopeContractIT}（実 MySQL + 手動 SecurityContext）。
@@ -176,7 +179,56 @@ class ShiftTodoCancelledMyTodoContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.status").value("OPEN"));
     }
 
+    @Test
+    @DisplayName("取り消し済みシフトToDoの内容更新（PUT）は 409 TODO_090 で拒否し、DB の内容は変わらない")
+    void 内容更新PUTは409() throws Exception {
+        mockMvc.perform(put("/api/v1/todos/{id}", cancelledShiftTodoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"書き換え\",\"dueDate\":\"2030-01-01\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("TODO_090"));
+        assertUnchanged(cancelledShiftTodoId, "ALZ1 取り消し済みのシフトToDo");
+    }
+
+    @Test
+    @DisplayName("取り消し済みシフトToDoの部分更新（PATCH 期限）は 409 TODO_090 で拒否し、DB の内容は変わらない")
+    void 部分更新PATCHは409() throws Exception {
+        mockMvc.perform(patch("/api/v1/todos/{id}", cancelledShiftTodoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dueDate\":\"2030-01-01\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("TODO_090"));
+        assertUnchanged(cancelledShiftTodoId, "ALZ1 取り消し済みのシフトToDo");
+    }
+
+    @Test
+    @DisplayName("境界: 未完了のシフトToDo・シフトに紐づかないToDoは従来どおり内容更新できる")
+    void 取り消し済みシフトToDo以外は内容更新できる() throws Exception {
+        mockMvc.perform(put("/api/v1/todos/{id}", openShiftTodoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"未完了を更新\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("未完了を更新"));
+        mockMvc.perform(put("/api/v1/todos/{id}", cancelledManualTodoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"手動を更新\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("手動を更新"));
+        mockMvc.perform(patch("/api/v1/todos/{id}", openShiftTodoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dueDate\":\"2030-01-01\"}"))
+                .andExpect(status().isOk());
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────
+
+    private void assertUnchanged(Long todoId, String expectedTitle) {
+        em.flush();
+        em.clear();
+        TodoEntity reloaded = todoRepository.findById(todoId).orElseThrow();
+        assertThat(reloaded.getTitle()).isEqualTo(expectedTitle);
+        assertThat(reloaded.getDueDate()).isNull();
+    }
 
     private void assertStatus(Long todoId, TodoStatus expected) {
         em.flush();

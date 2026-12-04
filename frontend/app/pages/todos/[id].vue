@@ -93,7 +93,8 @@ const userId = computed<number | null>(() => authStore.user?.id ?? null)
 
 /**
  * 取り消し済み（CANCELLED）か。シフト ToDo は割当解除・シフト表のアーカイブでシステムが取り消し、
- * 本人は状態を変更できない（BE は 409 TODO_090）。ステータス選択欄を出さない（CMP-261202-1548 ALZ-1）。
+ * 本人は状態の変更も内容の更新もできない（BE は 409 TODO_090）。ステータス選択欄・編集の入口を出さない
+ * （CMP-261202-1548 ALZ-1 と後続）。削除は許す。
  */
 const isCancelled = computed(() => todo.value?.status === 'CANCELLED')
 
@@ -141,7 +142,7 @@ async function applyStatusChange() {
 }
 
 function startEdit() {
-  if (!todo.value || saving.value || fieldSaving.value) return
+  if (!todo.value || saving.value || fieldSaving.value || isCancelled.value) return
   startDateValidation.reset()
   dueDateValidation.reset()
   editForm.value = {
@@ -218,7 +219,7 @@ const inlineStatusLabelId = ref<number | null>(null)
 
 function startFieldEdit(field: EditableField) {
   if (editing.value || saving.value || fieldSaving.value) return
-  if (field === 'status' && isCancelled.value) return
+  if (isCancelled.value) return
   editingField.value = field
   if (!todo.value) return
   if (field === 'priority') inlinePriority.value = todo.value.priority ?? 'MEDIUM'
@@ -317,7 +318,7 @@ onUnmounted(() => {
       <div class="flex items-center justify-between gap-3">
         <PageHeader :title="todo.content?.title ?? ''" back-to="/todos" :back-label="t('todo.backToList')" />
         <Button
-          v-if="!editing && editingField === null"
+          v-if="!editing && editingField === null && !isCancelled"
           icon="pi pi-pencil"
           text
           rounded
@@ -368,7 +369,9 @@ onUnmounted(() => {
           class="rounded-lg border-2 p-3 transition-colors bg-surface-0 dark:bg-surface-800"
           :class="editingField === 'priority'
             ? 'border-primary cursor-default'
-            : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
+            : isCancelled
+              ? 'border-surface-400 dark:border-surface-500 cursor-default'
+              : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
           @click="editingField !== 'priority' && startFieldEdit('priority')"
         >
           <p class="text-xs text-surface-500">{{ t('todo.field.priority') }}</p>
@@ -397,7 +400,9 @@ onUnmounted(() => {
           class="rounded-lg border-2 p-3 transition-colors bg-surface-0 dark:bg-surface-800"
           :class="editingField === 'startDate'
             ? 'border-primary cursor-default'
-            : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
+            : isCancelled
+              ? 'border-surface-400 dark:border-surface-500 cursor-default'
+              : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
           @click="editingField !== 'startDate' && startFieldEdit('startDate')"
         >
           <p class="text-xs text-surface-500">{{ t('todo.field.startDate') }}</p>
@@ -428,7 +433,9 @@ onUnmounted(() => {
           class="rounded-lg border-2 p-3 transition-colors bg-surface-0 dark:bg-surface-800"
           :class="editingField === 'dueDate'
             ? 'border-primary cursor-default'
-            : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
+            : isCancelled
+              ? 'border-surface-400 dark:border-surface-500 cursor-default'
+              : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
           @click="editingField !== 'dueDate' && startFieldEdit('dueDate')"
         >
           <p class="text-xs text-surface-500">{{ t('todo.field.dueDate') }}</p>
@@ -470,7 +477,9 @@ onUnmounted(() => {
           class="rounded-lg border-2 p-3 transition-colors bg-surface-0 dark:bg-surface-800"
           :class="editingField === 'progressRate'
             ? 'border-primary cursor-default'
-            : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
+            : isCancelled
+              ? 'border-surface-400 dark:border-surface-500 cursor-default'
+              : 'border-surface-400 dark:border-surface-500 cursor-pointer hover:border-primary/70'"
           @click="editingField !== 'progressRate' && startFieldEdit('progressRate')"
         >
           <p class="text-xs text-surface-500">{{ t('todo.field.progressRate') }}</p>
