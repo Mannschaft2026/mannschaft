@@ -13,6 +13,16 @@ import com.mannschaft.app.favorite.event.FavoriteAnonymizationEventListener;
 import com.mannschaft.app.filesharing.event.SharedFileStarPurgeEventListener;
 import com.mannschaft.app.gamification.event.GamificationSettingsPurgeEventListener;
 import com.mannschaft.app.gdpr.dto.RetryResultResponse;
+import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
+import com.mannschaft.app.moduleevent.api.ModuleEventResumeAuditPrivacyApi;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import jakarta.persistence.EntityManager;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository;
 import com.mannschaft.app.inbox.event.InboxAnonymizationEventListener;
@@ -72,6 +82,10 @@ public class GdprSettingsPurgeRetryService {
 
     private final AccountPurgeCompletionStatusRepository completionStatusRepository;
     private final Clock clock;
+    private final ModuleEventResumeAuditPrivacyApi resumeAuditPrivacyApi;
+    private final AccountPurgeCompletionService completionService;
+    private final EntityManager entityManager;
+    private final PlatformTransactionManager transactionManager;
 
     private final ActionMemoAnonymizationEventListener actionMemoAnonymizationEventListener;
     private final PointCardAnonymizationEventListener pointCardAnonymizationEventListener;
@@ -118,7 +132,7 @@ public class GdprSettingsPurgeRetryService {
                     "seal", "schedule", "visibility",
                     "shift", "parking", "advertising", "property", "village",
                     // CMP-261126-1558: 確認通知の下書き
-                    "confirmabledraft");
+                    "confirmabledraft", "moduleevent");
 
     /** 設定専用の retry 対象か判定する。 */
     public boolean supports(String domainName) {
@@ -153,6 +167,10 @@ public class GdprSettingsPurgeRetryService {
                     true, domainName, "SUCCESS", entity.getRetryCount(), "既に処理済みです");
         }
 
+        if ("moduleevent".equals(domainName)) {
+            return retryResumeAudit(userId, domainName);
+        }
+
         // ドメイン操作を実行（completionStatusRepository の更新はここでは行わない）
         boolean succeeded = executeSettingsRetry(userId, domainName);
 
@@ -181,6 +199,44 @@ public class GdprSettingsPurgeRetryService {
                 entity.getStatus(),
                 entity.getRetryCount(),
                 succeeded ? "retry 成功" : "retry 失敗（PENDING 継続）");
+    }
+
+    /** purge本体のコミット後、moduleeventの独立TXが確定してから完了を記録する。 */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "退会者の再開監査理由を強匿名化し、停止時の個人情報残留を防ぐ")
+    @Async("purge-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onResumeAuditAccountPurged(AccountPurgedEvent event) {
+        resumeAuditPrivacyApi.redactReasonsForPurgedUser(event.getUserId());
+        completionService.markDomainSuccess(event.getUserId(), "moduleevent");
+    }
+
+    /** 結果更新は短いGDPR TXで原子的に行い、並行成功を古いPENDINGで上書きしない。 */
+    private RetryResultResponse retryResumeAudit(Long userId, String domainName) {
+        boolean succeeded;
+        try {
+            resumeAuditPrivacyApi.redactReasonsForPurgedUser(userId);
+            succeeded = true;
+        } catch (Exception ex) {
+            log.warn("再開監査の強匿名化retry失敗: userId={}", userId, ex);
+            succeeded = false;
+        }
+        final boolean result = succeeded;
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), UserZoneLocalDateTimeParser.SERVER_ZONE);
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            entityManager.createQuery("""
+                    UPDATE AccountPurgeCompletionStatusEntity e
+                    SET e.retryCount = e.retryCount + 1, e.lastRetriedAt = :now,
+                        e.completedAt = CASE WHEN :succeeded = true AND e.status <> 'SUCCESS' THEN :now ELSE e.completedAt END,
+                        e.status = CASE WHEN :succeeded = true THEN 'SUCCESS' ELSE e.status END
+                    WHERE e.userId = :userId AND e.domainName = :domain
+                    """).setParameter("now", now).setParameter("succeeded", result)
+                    .setParameter("userId", userId).setParameter("domain", domainName).executeUpdate();
+            AccountPurgeCompletionStatusEntity updated = completionStatusRepository.findByUserIdAndDomainName(userId, domainName)
+                    .orElseThrow(() -> new IllegalArgumentException("対象レコードが見つかりません"));
+            return new RetryResultResponse(result, domainName, updated.getStatus(), updated.getRetryCount(),
+                    result ? "retry 成功" : "retry 失敗（状態を維持）");
+        });
     }
 
     /** owner proxy のコミット失敗を非TXの呼び出し元で捕捉し、PENDINGを維持する。 */

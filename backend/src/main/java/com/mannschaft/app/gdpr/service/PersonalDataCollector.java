@@ -214,6 +214,17 @@ public class PersonalDataCollector {
                 // 事前取得の欠落は「0 件」ではなく収集の失敗。"[]" に畳むと実データ 0 件と区別できず、欠けた ZIP が
                 // COMPLETED になる。握らずに伝播させ、エクスポートを FAILED にする（DataExportService#processExportAsync）
                 data.put(fileName, collectPrefetched(category, prefetched));
+                if (PersonalDataPrefetcher.AUDIT_LOGS.equals(category)) {
+                    if (prefetched.moduleEventResumeAudits() == null || prefetched.moduleEventResumeActorStates() == null) {
+                        throw new IllegalStateException("再開監査は PersonalDataPrefetcher による事前取得が必要");
+                    }
+                    try {
+                        data.put("module_event_resume_audits.json", OBJECT_MAPPER.writeValueAsString(prefetched.moduleEventResumeAudits()));
+                        data.put("module_event_resume_actor_states.json", OBJECT_MAPPER.writeValueAsString(prefetched.moduleEventResumeActorStates()));
+                    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                        throw new IllegalStateException("再開監査の書き出しに失敗した", e);
+                    }
+                }
                 continue;
             }
             try {

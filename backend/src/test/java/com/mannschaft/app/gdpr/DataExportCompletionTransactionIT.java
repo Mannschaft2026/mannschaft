@@ -61,6 +61,7 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private DataExportRepository exports;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PersonalDataPrefetcher prefetcher;
+    @Autowired private com.mannschaft.app.moduleevent.api.ModuleEventResumeAuditPrivacyApi resumePrivacy;
     @Autowired private RecruitmentNoShowWaiverRepository waivers;
     @Autowired private RecruitmentNoShowWaiverRecordRepository waiverLinks;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -242,6 +243,51 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
                     waivers.deleteById(operationId);
                 }
             });
+        }
+    }
+
+    @Test
+    void c6ActualEncryptedZipContainsBothResumeFilesForOwner() throws Exception {
+        long owner = USER_ID + 80;
+        long other = USER_ID + 81;
+        Long exportId = null;
+        try {
+            resumePrivacy.redactReasonsForPurgedUser(owner);
+            resumePrivacy.redactReasonsForPurgedUser(other);
+            String ownState = resumePrivacy.collectActorStates(owner).get(0).id().toString();
+            String otherState = resumePrivacy.collectActorStates(other).get(0).id().toString();
+            jdbc.update("INSERT INTO module_event_resume_audits (id, publication_id, actor_user_id, reason, created_at) VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(UUID()), ?, ?, NOW(6))", owner, "本人理由");
+            jdbc.update("INSERT INTO module_event_resume_audits (id, publication_id, actor_user_id, reason, created_at) VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(UUID()), ?, ?, NOW(6))", other, "他人理由");
+            var requested = service.requestExport(owner, Set.of("audit_logs"));
+            exportId = requested.getId();
+            var info = new UserEmailInfo(owner, "c6@example.test", "本人", "試験", prefetcher.prefetch(owner, Set.of("audit_logs")));
+            service.processExportAsync(exportId, info, Set.of("audit_logs"));
+            var complete = exports.findById(exportId).orElseThrow();
+            assertThat(complete.getStatus()).isEqualTo("COMPLETED");
+            byte[] encrypted = jdbc.queryForObject("SELECT payload_json FROM email_outbox WHERE source_domain = 'gdpr' AND source_event_id = ?", byte[].class, "gdpr-export-ready:" + exportId);
+            String body = new ObjectMapper().readTree(encryption.decryptBytes(encrypted)).get("body").asText();
+            String password = body.substring(body.indexOf("<strong>") + 8, body.indexOf("</strong>"));
+            var archive = ArgumentCaptor.forClass(byte[].class);
+            verify(storage).upload(eq(complete.getS3Key()), archive.capture(), eq("application/zip"));
+            Map<String, String> entries = new java.util.LinkedHashMap<>();
+            try (var zip = new ZipInputStream(new ByteArrayInputStream(archive.getValue()), password.toCharArray())) {
+                net.lingala.zip4j.model.LocalFileHeader entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    assertThat(entry.isEncrypted()).isTrue();
+                    entries.put(entry.getFileName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+            assertThat(entries).containsKeys("audit_logs.json", "module_event_resume_audits.json", "module_event_resume_actor_states.json");
+            assertThat(entries.get("module_event_resume_audits.json")).contains("本人理由").doesNotContain("他人理由");
+            assertThat(entries.get("module_event_resume_actor_states.json")).contains(ownState).doesNotContain(otherState);
+            assertThat(new ObjectMapper().readTree(entries.get("module_event_resume_actor_states.json")).size()).isEqualTo(1);
+        } finally {
+            if (exportId != null) {
+                jdbc.update("DELETE FROM email_outbox WHERE source_domain = 'gdpr' AND source_event_id = ?", "gdpr-export-ready:" + exportId);
+                exports.deleteById(exportId);
+            }
+            jdbc.update("DELETE FROM module_event_resume_audits WHERE actor_user_id IN (?, ?)", owner, other);
+            jdbc.update("DELETE FROM module_event_resume_actor_states WHERE actor_user_id IN (?, ?)", owner, other);
         }
     }
 
