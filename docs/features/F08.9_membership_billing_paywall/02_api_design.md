@@ -233,7 +233,7 @@ Query: contentType, contentId   # 受益者はログインユーザー本人に�
   - `payable` は購入導線の出し分け用で認可ではない。購入の認可は従来どおり加入・決済の入口（`PaymentItemAccessFacade`）で受益者適格を課し、非適格は 404 `PAYMENT_001`。
   - FE（`PaywallLock.vue`）は `payable===true` の項目にだけ購入ボタンを出し、それ以外は案内文＋チーム／組織のページへのリンクを出す（04_ui_i18n §1）。`payable` が欠落した旧 BE の応答ではボタンが出ないため、**BE を FE より先にデプロイする**。
   - **お知らせ本文プレビューの LOCKED への流用（CMP-261205-0005）**：`GET /api/v1/{teams|organizations}/{scopeId}/announcements/{feedId}/preview`（F02.6 §4.1）の LOCKED 応答は、同じ形の `paywall`（`GateCheckResponse`。FULL は null）を返す。中身は `ContentGateAccessService#describeLock(viewer, target, gates)` が、ロックしているゲート（お知らせ自体の ANNOUNCEMENT ゲートと元ブログの POST ゲート）の**未充足項目**を paymentItemId で重複除去した和集合にし、gate-check と同じ `withPayable`（`isBeneficiaryEligible` を 1 回・例外は payable=false＋error ログ）で `payable` を詰めたもの。どちらのゲートが原因かは返さない。gate-check 自体の契約は変えない。
-  - **gate-check の失敗は fail-closed（CMP-261205-0005）**：お知らせ一覧（チームのお知らせページ・ダッシュボードのウィジェット）は LOCKED の項目で gate-check を呼び、失敗時に遷移を許さない。404 `CONTENT_NOT_FOUND` は一覧から外し、それ以外は通知のみ（従来は catch が `accessible:true` を返す fail-open だった）。
+  - **gate-check の失敗は fail-closed（CMP-261205-0005）**：お知らせ一覧（チームのお知らせページ・ダッシュボードのウィジェット）は LOCKED の項目で gate-check を呼び、失敗時に遷移を許さない。404 `PAYMENT_015`（`PaymentErrorCode.CONTENT_NOT_FOUND`）は一覧から外し、それ以外は通知のみ（従来は catch が `accessible:true` を返す fail-open だった）。
 - 判定：`contentType,contentId` に紐づく全 `content_payment_gates` の payment_items について `existsValidPaidPayment(beneficiaryUserId, itemId)`。全充足で `accessible=true`。
 - F00 連結：blog/お知らせのリゾルバ（`evaluateCustom`）が `PaymentGateService.isAccessibleByBeneficiary(viewerUserId, ref)` を内部呼び。可視性(visibility) と ペイウォール の **AND**。
 - 既存の content gate 設定 API（`Team/OrganizationContentPaymentGateController`）は流用、受益者キー判定に統一。

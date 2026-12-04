@@ -143,7 +143,7 @@ function formatAmount(amount: number): string {
             <NuxtLink
               v-if="scopeLink"
               :to="scopeLink"
-              class="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+              class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary hover:underline"
             >
               {{ scopeLinkLabel }}
             </NuxtLink>

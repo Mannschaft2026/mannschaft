@@ -72,6 +72,14 @@ describe('PaywallLock（CMP-261203-1523 購入可否の出し分け）', () => {
     expect(link.text()).toBe('payment.paywall.goToOrganization')
   })
 
+  it('CMP-261205-0005: スコープのページへのリンクはタップ領域を高さ 44px 以上にする（FE 規約 min-h-11）', async () => {
+    const wrapper = await mount({ gateResult: locked([item()]), scopeLink: '/teams/alpha', scopeKind: 'TEAM' })
+
+    expect(wrapper.get('[data-testid="paywall-scope-link"]').classes()).toEqual(
+      expect.arrayContaining(['min-h-11', 'inline-flex', 'items-center']),
+    )
+  })
+
   it('AC-9: payable が欠落した応答（旧 BE）ではボタンを出さない（fail-closed）', async () => {
     const legacy = { paymentItemId: 20, name: '月会費', faceAmount: 3000, satisfied: false } as unknown as RequiredPaymentItem
     const wrapper = await mount({ gateResult: locked([legacy]), scopeLink: null })

@@ -8,7 +8,7 @@ import AnnouncementsPage from '~/pages/teams/[slug]/announcements.vue'
  * CMP-261205-0005: チームお知らせ一覧のクリックの振り分けと、gate-check の fail-closed。
  * ① 本文プレビュー対象ならプレビュー ② LOCKED なら gate-check してロックのモーダル
  * ③ sourceUrl が無ければ何もしない ④ 既読にしてから遷移。
- * gate-check が 404 CONTENT_NOT_FOUND なら一覧から外し、それ以外の失敗は通知だけで遷移しない。
+ * gate-check が 404 CONTENT_NOT_FOUND（PAYMENT_015）なら一覧から外し、それ以外の失敗は通知だけで遷移しない。
  */
 const mocks = vi.hoisted(() => ({
   checkAccess: vi.fn(),
@@ -148,8 +148,8 @@ describe('CMP-261205-0005: お知らせ一覧のクリックの振り分け', ()
     expect(mocks.navigate).toHaveBeenCalledWith('/timeline/5')
   })
 
-  it('gate-check が 404 CONTENT_NOT_FOUND なら一覧から外し、遷移もロック表示もしない', async () => {
-    mocks.checkAccess.mockRejectedValue({ statusCode: 404, data: { error: { code: 'CONTENT_NOT_FOUND' } } })
+  it('gate-check が 404 CONTENT_NOT_FOUND（PAYMENT_015）なら一覧から外し、遷移もロック表示もしない', async () => {
+    mocks.checkAccess.mockRejectedValue({ statusCode: 404, data: { error: { code: 'PAYMENT_015' } } })
     wrapper = await mountPage()
     await click(5)
     expect(mocks.removeFromFeedLocally).toHaveBeenCalledWith(5)

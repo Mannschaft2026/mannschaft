@@ -116,8 +116,8 @@ describe('CMP-261205-0005: ウィジェットのロック表示', () => {
     expect(push).toHaveBeenCalledWith('/timeline/13')
   })
 
-  it('gate-check が 404 CONTENT_NOT_FOUND なら一覧から外し、親へ通知し、遷移しない', async () => {
-    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'CONTENT_NOT_FOUND' } } })
+  it('gate-check が 404 CONTENT_NOT_FOUND（PAYMENT_015）なら一覧から外し、親へ通知し、遷移しない', async () => {
+    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'PAYMENT_015' } } })
     const view = render()
     await click(view, 14)
     expect(view.find('[data-testid="item-14"]').exists()).toBe(false)
@@ -129,7 +129,7 @@ describe('CMP-261205-0005: ウィジェットのロック表示', () => {
 
   it('チームのウィジェットに出る組織の告知は、gate-check が 404 でも一覧から外さず、ロック中で開けないことだけを知らせる', async () => {
     // 宛先チームの役割（委任資格）だけで出ている組織の告知は、gate-check がその資格を見ないので実在しても 404 になる
-    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'CONTENT_NOT_FOUND' } } })
+    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'PAYMENT_015' } } })
     const view = render([raw(21, 'LOCKED', null, 7, 'ORGANIZATION'), raw(22, 'LOCKED', null)])
     await click(view, 21)
     expect(api).toHaveBeenCalledWith('/api/v1/content-gates/check?contentType=ANNOUNCEMENT&contentId=21')
@@ -142,7 +142,7 @@ describe('CMP-261205-0005: ウィジェットのロック表示', () => {
   })
 
   it('組織の告知でも、組織のウィジェット（直属資格で出る）なら 404 は一覧から外す', async () => {
-    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'CONTENT_NOT_FOUND' } } })
+    api.mockRejectedValueOnce({ statusCode: 404, data: { error: { code: 'PAYMENT_015' } } })
     wrapper = mount(Widget, {
       props: { scopeType: 'ORGANIZATION', scopeId: '7', scopeSlug: 'org', initialItems: [raw(31, 'LOCKED', null, 7, 'ORGANIZATION')] },
       global: { stubs: { DashboardWidgetCard: Card, AnnouncementItem: Item, Button: true, NuxtLink: true,

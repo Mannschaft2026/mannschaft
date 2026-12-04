@@ -4,6 +4,7 @@ import { onScopeDispose, ref, shallowRef } from 'vue'
 import { useNuxtApp } from 'nuxt/app'
 import { useContentGateApi } from '~/composables/useContentGateApi'
 import { useErrorHandler } from '~/composables/useErrorHandler'
+import { CONTENT_GATE_NOT_FOUND_CODE } from '~/utils/contentGateErrors'
 
 /**
  * CMP-261205-0005: お知らせ一覧（チームのお知らせページ・ダッシュボードのウィジェット）のロック表示。
@@ -11,7 +12,7 @@ import { useErrorHandler } from '~/composables/useErrorHandler'
  * <p>一覧の項目が LOCKED のとき、ペイウォール判定（gate-check）を呼んでロックのモーダル（PaywallLock）に渡す状態を持つ。
  * 判定に失敗したときは<b>遷移を許さない（fail-closed）</b>:</p>
  * <ul>
- *   <li>404 CONTENT_NOT_FOUND（期限切れ・削除・権限喪失）: 一覧から外し、「このお知らせは表示できなくなりました」を出す。</li>
+ *   <li>404 CONTENT_NOT_FOUND（コード PAYMENT_015。期限切れ・削除・権限喪失）: 一覧から外し、「このお知らせは表示できなくなりました」を出す。</li>
  *   <li>ただし {@code keepOnNotFound} が真の項目（チームのダッシュボードに出る組織の告知）は、404 が不在を意味するとは
  *       限らない。宛先チームの役割（委任資格 Qa）だけで一覧に出ていることがあり、gate-check は Qa を見ない（委任資格を
  *       通常の API に流用しない ALIC-1 の決まり）ため、実在していても 404 になる。この項目は一覧から外さず、ロック中で
@@ -51,10 +52,10 @@ export function paywallScopeLinkFor(
   return { link: `${base}${encodeURIComponent(scope.slug)}`, kind: scope.scopeType }
 }
 
-/** gate-check の 404（不在・不可視・期限切れ・削除と同一の CONTENT_NOT_FOUND）か。 */
+/** gate-check の 404（不在・不可視・期限切れ・削除と同一の CONTENT_NOT_FOUND = PAYMENT_015）か。 */
 export function isContentNotFound(error: unknown): boolean {
   const value = error as { data?: { error?: { code?: string } } }
-  return value?.data?.error?.code === 'CONTENT_NOT_FOUND'
+  return value?.data?.error?.code === CONTENT_GATE_NOT_FOUND_CODE
 }
 
 /**
@@ -68,7 +69,7 @@ export type AnnouncementGateOutcome = 'LOCKED' | 'ACCESSIBLE' | 'STOPPED'
 interface PaywallGateOptions {
   /** ロック表示の案内リンクを解決する（失敗はロック表示を保ったまま通知する）。 */
   resolveScopeLink: (item: AnnouncementGateTarget) => PaywallScopeLink | Promise<PaywallScopeLink>
-  /** 404 CONTENT_NOT_FOUND のとき、一覧から外す。 */
+  /** 404 CONTENT_NOT_FOUND（PAYMENT_015）のとき、一覧から外す。 */
   onUnavailable: (item: AnnouncementGateTarget) => void
   /**
    * 404 が不在を意味するとは限らない項目か（真なら一覧から外さず、ロック中で開けないことだけを知らせる）。
