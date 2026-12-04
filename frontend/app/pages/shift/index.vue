@@ -92,7 +92,7 @@ async function load() {
   loading.value = true
   try {
     schedules.value = await listSchedules(
-      String(selectedTeamId.value),
+      selectedTeamId.value,
       fromDate.value || undefined,
       toDate.value || undefined,
     )
@@ -209,7 +209,7 @@ async function handleCreate() {
         : undefined,
       note: createForm.value.note.trim() || undefined,
     }
-    await createSchedule(String(selectedTeamId.value), payload)
+    await createSchedule(selectedTeamId.value, payload)
     success(t('shift.index.createSuccess'))
     showCreateDialog.value = false
     createForm.value = { title: '', startDate: '', endDate: '', requestDeadline: null, note: '' }

@@ -209,6 +209,8 @@ public class ReportActionService {
         if (report.getTargetType() == com.mannschaft.app.moderation.ReportTargetType.RECRUITMENT_LISTING) {
             recruitmentListingModerationService.restore(report.getTargetId());
         }
+        // 復元は通報の再オープンと同じトランザクションで、通報の非表示フラグも解除する（一時非表示の取り残し防止）。
+        report.unhideContent();
         report.reopen(userId);
         reportRepository.save(report);
 

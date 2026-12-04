@@ -46,6 +46,12 @@ describe('シフト管理画面 新設ロケールキー', () => {
   const GROUPS = ['page', 'positionManager', 'scheduleList', 'runHistory', 'autoAssign'] as const
   const load = (lang: string) =>
     JSON.parse(readFileSync(resolve(app, 'locales', lang, 'shift.json'), 'utf-8')).shift as Record<string, Record<string, string>>
+  // グループ欠落は黙って空扱いにせず、明示的に失敗させる（番人の検出力を保つ）
+  const groupOf = (s: Record<string, Record<string, string>>, g: string): Record<string, string> => {
+    const group = s[g]
+    if (group === undefined) throw new Error(`shift.${g} グループが存在しません`)
+    return group
+  }
   const keysOf = (lang: string) =>
     GROUPS.flatMap((g) => Object.keys(load(lang)[g] ?? {}).map((k) => `${g}.${k}`)).sort()
 
@@ -58,10 +64,13 @@ describe('シフト管理画面 新設ロケールキー', () => {
   for (const lang of LANGS.filter((l) => l !== 'ja')) {
     it(`${lang}: 新設グループにかなが残っていない`, () => {
       const s = load(lang)
+      const page = groupOf(s, 'page')
+      const pageKeys = ['createDialogTitle', 'createSuccess', 'createFailed', 'titlePlaceholder', 'tabSchedules', 'tabSwaps', 'tabPositions']
+      const missing = pageKeys.filter((k) => page[k] === undefined).map((k) => `page.${k}`)
+      expect(missing).toEqual([])
       const hits = ['positionManager', 'scheduleList', 'runHistory']
-        .flatMap((g) => Object.entries(s[g]).map(([k, v]) => [`${g}.${k}`, v] as const))
-        .concat(['createDialogTitle', 'createSuccess', 'createFailed', 'titlePlaceholder', 'tabSchedules', 'tabSwaps', 'tabPositions']
-          .map((k) => [`page.${k}`, s.page[k]] as const))
+        .flatMap((g) => Object.entries(groupOf(s, g)).map(([k, v]) => [`${g}.${k}`, v] as const))
+        .concat(pageKeys.map((k) => [`page.${k}`, page[k] ?? ''] as const))
         .filter(([, v]) => KANA.test(v))
       expect(hits).toEqual([])
     })

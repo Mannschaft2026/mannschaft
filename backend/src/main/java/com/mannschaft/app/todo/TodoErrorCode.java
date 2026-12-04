@@ -138,6 +138,13 @@ public enum TodoErrorCode implements ErrorCode {
     /** 宛先メンバーがスコープに属していない */
     HANDOFF_RECIPIENT_NOT_MEMBER("TODO_081", "宛先メンバーが見つかりません", Severity.WARN),
 
+    // CMP-261202-1548 ALZ-1 シフト ToDo の取り消し
+    /**
+     * シフト側の都合（割当解除・シフト表のアーカイブ）で取り消された（CANCELLED）シフト ToDo の状態変更・復元（409）。
+     * 削除は許す。
+     */
+    SHIFT_TODO_CANCELLED("TODO_090", "シフト側で取り消されたToDoのため、状態の変更や復元はできません", Severity.WARN),
+
     // F02.7 マイルストーンゲート（CMP-261113-1507 で多言語化のため ErrorCode 化）
     /**
      * ロック中マイルストーン配下の TODO 操作（423 Locked）。応答コードは従来どおり {@code MILESTONE_LOCKED}。

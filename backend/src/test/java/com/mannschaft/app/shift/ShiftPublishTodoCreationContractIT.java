@@ -96,6 +96,8 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private com.mannschaft.app.todo.repository.TodoRepository todoRepository;
     @Autowired
+    private com.mannschaft.app.todo.repository.TodoAssigneeRepository todoAssigneeRepository;
+    @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Autowired
     private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
@@ -594,7 +596,7 @@ class ShiftPublishTodoCreationContractIT extends AbstractMySqlIntegrationTest {
 
     /** 現在時刻（JST）を固定した作成 Service。Bean の差し替え（構成キー）を増やさず、同じ依存で組み立てる。 */
     private ShiftSlotTodoCreateService fixedClockCreateService(LocalDateTime nowJst) {
-        return new ShiftSlotTodoCreateService(todoRepository, transactionManager,
+        return new ShiftSlotTodoCreateService(todoRepository, todoAssigneeRepository, transactionManager,
                 java.time.Clock.fixed(nowJst.atZone(JST).toInstant(), java.time.ZoneOffset.UTC));
     }
 

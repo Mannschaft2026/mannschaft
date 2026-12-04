@@ -437,6 +437,7 @@
     "notFound": "見つかりません",
     "TEAM_001": "チームが見つかりません",
     "TEAM_006": "このチームは削除されていないため、復元できません",
+    "TODO_090": "シフト側で取り消されたToDoのため、状態の変更や復元はできません",
     "COMMON_001": "入力内容に不備があります",
     "COMMON_002": "この操作を行う権限がありません",
     "COMMON_003": "他のユーザーによって更新されました。画面を更新してください",
@@ -785,6 +786,22 @@
         "description": "文書への押印や回覧順序を管理する機能です。短い連絡への確認だけを集める場合はクイック確認を使います。",
         "link": "クイック確認を開く"
       }
+    },
+    "receiver": {
+      "page_title": "確認通知",
+      "scope": "送信元",
+      "scope_team": "チーム",
+      "scope_organization": "組織",
+      "deadline_none": "期限なし",
+      "confirm_success": "確認しました",
+      "confirmed_message": "{at} に確認済みです",
+      "cancelled_message": "この確認通知は取り消されました。確認は不要です。",
+      "expired_message": "確認期限を過ぎたため、確認できません。",
+      "completed_message": "この確認通知は締め切られました。",
+      "related_link": "関連ページを開く",
+      "not_found": "確認通知が見つかりません",
+      "not_found_hint": "URL が正しいかご確認ください。表示できる確認通知ではない可能性もあります。",
+      "load_error": "確認通知を読み込めませんでした"
     }
   },
   "timeline": {
@@ -1049,6 +1066,7 @@
         "IN_PROGRESS": "着手中",
         "COMPLETED": "完了"
       },
+      "cancelled": "取り消し済み",
       "error": {
         "duplicate": "同じ名前のラベルが既に存在します",
         "limitExceeded": "ラベルは最大20件まで作成できます",
@@ -1066,7 +1084,8 @@
       "confirmBody": "ステータスを『{from}』から『{to}』に変更します。よろしいですか？",
       "confirmButton": "変更する",
       "cancelButton": "キャンセル",
-      "success": "ステータスを『{name}』に変更しました"
+      "success": "ステータスを『{name}』に変更しました",
+      "cancelledNote": "このToDoは取り消し済みのため、ステータスは変更できません"
     },
     "enhancement": {
       "gantt": {
