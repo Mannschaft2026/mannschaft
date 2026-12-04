@@ -68,6 +68,14 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             + " AND (sv.createdBy IS NULL OR sv.createdBy <> :viewerId)")
     List<Object[]> findOthersDraftSurveyScope(@Param("surveyId") Long surveyId, @Param("viewerId") Long viewerId);
 
+    /**
+     * 指定スレッドのうち、アンケートの専用スレッド（{@code source_type = 'SURVEY'}）の
+     * {@code [スレッド ID, 親アンケート ID]} を返す（お知らせの元公開判定用。ALIC-1）。論理削除済みのスレッドは含まない。
+     */
+    @Query("SELECT t.id, t.sourceId FROM BulletinThreadEntity t WHERE t.id IN :threadIds"
+            + " AND t.sourceType = 'SURVEY' AND t.sourceId IS NOT NULL")
+    List<Object[]> findSurveySourceIdsByIdIn(@Param("threadIds") Collection<Long> threadIds);
+
     /** スコープごとのスレッドをページング取得する。親が隠れる下書きのスレッドは除く（ピン留め優先→更新日時降順）。 */
     @Query("SELECT t FROM BulletinThreadEntity t WHERE t.scopeType = :scopeType AND t.scopeId = :scopeId"
             + NOT_HIDDEN_SURVEY_DRAFT_JPQL + " ORDER BY t.isPinned DESC, t.updatedAt DESC")

@@ -61,7 +61,10 @@ public class AnnouncementFeedQueryRepository {
      * タイトル・抜粋のキャッシュごと一覧に出さない。両エンティティは {@code @SQLRestriction("deleted_at IS NULL")} を持ち、
      * 「非公開の元が存在しない」で判定すると論理削除済みの元が見えずに素通りするため、存在を正として判定する
      * （{@code deletedAt IS NULL} も明示する）。元コンテンツの削除は {@code ContentDeletedEvent}（現状どこからも発行されない）
-     * に頼らない。アンケートは PUBLISHED / CLOSED、回覧板は ACTIVE / COMPLETED の未削除の元が存在する行だけ出す（CMP-261122-1300）。状態が復帰（再公開）すれば条件を満たして一覧に戻る。</p>
+     * に頼らない。アンケートは PUBLISHED / CLOSED、回覧板は ACTIVE / COMPLETED の未削除の元が存在する行だけ出す（CMP-261122-1300）。状態が復帰（再公開）すれば条件を満たして一覧に戻る。
+     * 掲示板スレッドは、アンケートの専用スレッド（{@code sourceType = 'SURVEY'}）に限り親アンケートが同じ基準
+     * （PUBLISHED / CLOSED の未削除）で存在する行だけ出す（ALIC-1。下書きアンケートの題名を漏らさない）。
+     * それ以外のスレッドは従来どおり判定しない。</p>
      *
      * <p>元コンテンツのドメインへは FK を張らず、ID 参照の相関サブクエリで読む
      * （{@code FriendFeedQueryRepository} がタイムライン投稿を読むのと同じ作法）。ID 指定の経路は同じ定義を
@@ -71,7 +74,8 @@ public class AnnouncementFeedQueryRepository {
               AND (a.sourceType NOT IN (com.mannschaft.app.social.announcement.AnnouncementSourceType.BLOG_POST,
                                         com.mannschaft.app.social.announcement.AnnouncementSourceType.TIMELINE_POST,
                                         com.mannschaft.app.social.announcement.AnnouncementSourceType.SURVEY,
-                                        com.mannschaft.app.social.announcement.AnnouncementSourceType.CIRCULATION_DOCUMENT)
+                                        com.mannschaft.app.social.announcement.AnnouncementSourceType.CIRCULATION_DOCUMENT,
+                                        com.mannschaft.app.social.announcement.AnnouncementSourceType.BULLETIN_THREAD)
                    OR (a.sourceType = com.mannschaft.app.social.announcement.AnnouncementSourceType.BLOG_POST
                        AND EXISTS (SELECT 1 FROM BlogPostEntity sb
                                    WHERE sb.id = a.sourceId
@@ -93,7 +97,16 @@ public class AnnouncementFeedQueryRepository {
                                    WHERE sc.id = a.sourceId
                                      AND sc.status IN (com.mannschaft.app.circulation.CirculationStatus.ACTIVE,
                                                        com.mannschaft.app.circulation.CirculationStatus.COMPLETED)
-                                     AND sc.deletedAt IS NULL)))
+                                     AND sc.deletedAt IS NULL))
+                   OR (a.sourceType = com.mannschaft.app.social.announcement.AnnouncementSourceType.BULLETIN_THREAD
+                       AND NOT EXISTS (SELECT 1 FROM BulletinThreadEntity sbt
+                                       WHERE sbt.id = a.sourceId
+                                         AND sbt.sourceType = 'SURVEY'
+                                         AND NOT EXISTS (SELECT 1 FROM SurveyEntity sbs
+                                                         WHERE sbs.id = sbt.sourceId
+                                                           AND sbs.status IN (com.mannschaft.app.survey.SurveyStatus.PUBLISHED,
+                                                                              com.mannschaft.app.survey.SurveyStatus.CLOSED)
+                                                           AND sbs.deletedAt IS NULL))))
             """;
 
     /**

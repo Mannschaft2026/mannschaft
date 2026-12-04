@@ -28,6 +28,7 @@ class AnnouncementSourcePublicationGuardTest {
     @Mock private TimelinePostPublicationStatusService timelineStatus;
     @Mock private com.mannschaft.app.survey.service.SurveyPublicationStatusService surveyStatus;
     @Mock private com.mannschaft.app.circulation.service.CirculationPublicationStatusService circulationStatus;
+    @Mock private com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService bulletinThreadSurveySource;
     @InjectMocks private AnnouncementSourcePublicationGuard guard;
 
     private static void assertNotFound(Runnable call) {
@@ -59,7 +60,7 @@ class AnnouncementSourcePublicationGuardTest {
     }
 
     @Test
-    @DisplayName("他のソース種別は判定しない（従来どおり）")
+    @DisplayName("他のソース種別・アンケートと無関係の掲示板スレッドは判定しない（従来どおり）")
     void otherTypesUntouched() {
         assertThatCode(() -> guard.assertPublished(AnnouncementSourceType.BULLETIN_THREAD, ID)).doesNotThrowAnyException();
     }
