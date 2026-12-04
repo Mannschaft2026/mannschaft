@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.reservation.dto.CancelReservationRequest;
 import com.mannschaft.app.reservation.dto.ReservationResponse;
@@ -23,6 +24,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 予約共通コントローラー。ログインユーザー自身の予約管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/reservations")
 @Tag(name = "マイ予約", description = "F03.4 ログインユーザーの予約管理")

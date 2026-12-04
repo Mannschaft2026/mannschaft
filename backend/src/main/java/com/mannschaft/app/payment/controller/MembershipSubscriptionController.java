@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.payment.dto.MembershipSubscriptionListItemResponse;
@@ -46,6 +47,7 @@ import java.util.UUID;
  * 契約テストは {@code MockMvcBuilders.standaloneSetup} + {@code MockitoExtension} で構成し Spring Security を回避する
  * （#1266 前科・P1 Wave5 と同流儀）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "継続課金", description = "F08.9 P5 継続課金 加入/期末解約")
 @RequiredArgsConstructor

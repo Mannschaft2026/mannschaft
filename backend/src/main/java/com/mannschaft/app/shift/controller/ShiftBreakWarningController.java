@@ -28,6 +28,7 @@ import java.util.List;
  * 宣言は {@code isAuthenticated()} に留め、真の per-scope 認可は {@link ShiftBreakWarningFacade}
  * （トランザクションの外。管理者の形の閲覧に限る）で強制する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts")
 @Tag(name = "シフト枠管理", description = "F03.5 シフト枠のCRUD・一括操作")

@@ -29,6 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.UUID;
 
@@ -80,7 +81,7 @@ class ShiftBudgetPositiveRateContractIT extends AbstractMySqlIntegrationTest {
             scheduleId = schedules.save(ShiftScheduleEntity.builder().teamId(teamId)
                     .title("正数時給の計上ガード").periodType(ShiftPeriodType.WEEKLY)
                     .startDate(WORK_DATE).endDate(WORK_DATE.plusDays(6))
-                    .status(ShiftScheduleStatus.PUBLISHED).build()).getId();
+                    .status(ShiftScheduleStatus.PUBLISHED).publishedAt(LocalDateTime.of(2026, 1, 1, 9, 0)).build()).getId();
             slotId = slots.save(ShiftSlotEntity.builder().scheduleId(scheduleId).slotDate(WORK_DATE)
                     .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(17, 0)).requiredCount(1).build()).getId();
             allocationId = allocations.save(ShiftBudgetAllocationEntity.builder().organizationId(orgId).teamId(teamId)

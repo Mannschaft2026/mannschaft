@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.performance.dto.CreateMetricRequest;
 import com.mannschaft.app.performance.dto.FromTemplateRequest;
 import com.mannschaft.app.performance.dto.FromTemplateResponse;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * パフォーマンス指標コントローラー。指標定義のCRUD・テンプレート・並び順管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/performance/metrics")
 @Tag(name = "パフォーマンス指標", description = "F07.2 パフォーマンス指標定義CRUD・テンプレート・並び順管理")
