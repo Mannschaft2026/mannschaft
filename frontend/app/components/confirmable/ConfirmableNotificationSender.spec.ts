@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, type PropType } from 'vue'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import DatePicker from 'primevue/datepicker'
+import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import ConfirmableNotificationSender from './ConfirmableNotificationSender.vue'
 import type {
   ConfirmableNotificationDraftDetail,
@@ -13,6 +15,8 @@ import type {
   ConfirmableTarget,
   CreateConfirmableNotificationRequest,
 } from '~/types/confirmable'
+
+applyDatePickerManualInputFix(DatePicker)
 
 /**
  * 試練: 確認通知の作成フォームの下書き（DB 保存・複数件・上限10件。CMP-261126-1558 FE）。
@@ -260,9 +264,10 @@ const groups: ConfirmableRecipientGroup[] = [{ id: 'grp-1', name: '幹部', targ
 
 type Wrapper = VueWrapper<InstanceType<typeof ConfirmableNotificationSender>>
 
-async function mountSender(props: { scopeType?: 'TEAM' | 'ORGANIZATION'; scopeId?: string } = {}): Promise<Wrapper> {
+async function mountSender(props: { scopeType?: 'TEAM' | 'ORGANIZATION'; scopeId?: string } = {}, realDatePicker = false): Promise<Wrapper> {
   const wrapper = await mountSuspended(ConfirmableNotificationSender, {
     ...mountOpts,
+    global: { stubs: { ...mountOpts.global.stubs, DatePicker: realDatePicker ? DatePicker : DatePickerStub, teleport: true } },
     props: { scopeType: props.scopeType ?? 'TEAM', scopeId: props.scopeId ?? '5' },
   })
   await flushPromises()
@@ -341,6 +346,101 @@ function expectBlankForm(w: Wrapper) {
   expect(templateSelect(w).props('modelValue')).toBeNull()
 }
 const lastCall = <T extends unknown[]>(fn: { mock: { calls: T[] } }): T | undefined => fn.mock.calls.at(-1)
+
+describe('CMP-260910-1557 確認通知の実DatePickerと下書き', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    server.drafts.clear()
+    server.clock = 0
+    server.seq = 0
+    for (const fn of Object.values(mocks)) fn.mockReset()
+    mocks.listTemplates.mockResolvedValue({ data: templates })
+    mocks.listRecipientGroups.mockResolvedValue({ data: groups })
+    mocks.previewRecipients.mockResolvedValue({ data: { estimatedRecipientCount: 3 } })
+    installServer()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  it('締切が無効な間は予約保存と親の送信入口を止め、訂正で保存を再開する', async () => {
+    const wrapper = await mountSender({}, true)
+    try {
+      useFakeTimers()
+      await typeTitle(wrapper, '締切検証')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2027/09/30 17:30')
+      await input.setValue('2027/09/')
+      await input.trigger('blur')
+      await advance(DEBOUNCE_MS)
+      await (wrapper.vm as unknown as { onSend: () => Promise<void> }).onSend()
+      expect(mocks.createDraft).not.toHaveBeenCalled()
+      expect(mocks.sendNotification).not.toHaveBeenCalled()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+
+      await input.setValue('2027/09/15 17:30')
+      await advance(DEBOUNCE_MS)
+      expect(mocks.createDraft).toHaveBeenCalledTimes(1)
+      expect(mocks.createDraft.mock.calls[0]?.[2]).toMatchObject({ deadlineAt: new Date(2027, 8, 15, 17, 30).toISOString() })
+    } finally { wrapper.unmount() }
+  })
+
+  it('任意締切を明示的に消去すると、締切なしの下書きを保存できる', async () => {
+    const wrapper = await mountSender({}, true)
+    try {
+      useFakeTimers()
+      await typeTitle(wrapper, '締切消去')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2027/09/30 17:30')
+      await input.setValue('2027/09/')
+      await input.setValue('')
+      await advance(DEBOUNCE_MS)
+      expect(mocks.createDraft).toHaveBeenCalledTimes(1)
+      expect(mocks.createDraft.mock.calls[0]?.[2].deadlineAt).toBeUndefined()
+    } finally { wrapper.unmount() }
+  })
+
+  it('無効締切のまま新規へ切り替えても、確認なしに入力を捨てない', async () => {
+    const wrapper = await mountSender({}, true)
+    try {
+      useFakeTimers()
+      await typeTitle(wrapper, '残す入力')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2027/09/30 17:30')
+      await advance(DEBOUNCE_MS)
+      mocks.createDraft.mockClear()
+      await input.setValue('2027/09/')
+      await clickTestId(wrapper, 'confirmable-draft-new')
+      expect(mocks.confirmRequire).toHaveBeenCalled()
+      expect(titleInput(wrapper).props('modelValue')).toBe('残す入力')
+      expect(mocks.createDraft).not.toHaveBeenCalled()
+      expect(mocks.updateDraft).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('下書き保存待ちの間に締切が無効になった場合も、保存後に通知を送らない', async () => {
+    let release: (() => void) | undefined
+    const realCreate = mocks.createDraft.getMockImplementation()
+    mocks.createDraft.mockImplementationOnce((...args: unknown[]) => new Promise((resolve, reject) => {
+      release = () => { (realCreate as (...a: unknown[]) => Promise<unknown>)(...args).then(resolve, reject) }
+    }))
+    const wrapper = await mountSender({}, true)
+    try {
+      useFakeTimers()
+      await typeTitle(wrapper, '待機中の編集')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2027/09/30 17:30')
+      await advance(DEBOUNCE_MS)
+      const sending = (wrapper.vm as unknown as { onSend: () => Promise<void> }).onSend()
+      await flushPromises()
+      await input.setValue('2027/09/')
+      release?.()
+      await sending
+      expect(mocks.sendNotification).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+})
 
 describe('ConfirmableNotificationSender 下書き（DB 保存・複数件・上限10件, CMP-261126-1558 FE）', () => {
   beforeEach(() => {

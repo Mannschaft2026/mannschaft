@@ -8,6 +8,22 @@ import type {
 const form = defineModel<ScheduleEventFormState>('form', { required: true })
 
 const { t } = useI18n()
+const surveyDateValidation = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+const attendanceDateValidation = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+const attendanceDeadlineValidation = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+
+watch(form, () => {
+  surveyDateValidation.reset()
+  attendanceDateValidation.reset()
+  attendanceDeadlineValidation.reset()
+})
+
+defineExpose({
+  hasInvalidDateInput: () =>
+    (form.value.scheduledSurvey.enabled && surveyDateValidation.invalid.value) ||
+    (form.value.scheduledAttendance.enabled &&
+      (attendanceDateValidation.invalid.value || attendanceDeadlineValidation.invalid.value)),
+})
 
 const resultsVisibilityOptions = computed(() => [
   { label: t('schedule.scheduled_survey.visibility_public'), value: 'PUBLIC' as const },
@@ -90,7 +106,12 @@ watch(
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
+            :invalid="surveyDateValidation.invalid.value"
+            v-on="surveyDateValidation.listeners"
           />
+          <small v-if="surveyDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+            {{ t('common.dateTimeInputInvalid') }}
+          </small>
         </div>
 
         <div class="flex flex-col gap-1">
@@ -222,7 +243,12 @@ watch(
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
+            :invalid="attendanceDateValidation.invalid.value"
+            v-on="attendanceDateValidation.listeners"
           />
+          <small v-if="attendanceDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+            {{ t('common.dateTimeInputInvalid') }}
+          </small>
         </div>
 
         <div class="flex flex-col gap-1">
@@ -234,7 +260,12 @@ watch(
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
+            :invalid="attendanceDeadlineValidation.invalid.value"
+            v-on="attendanceDeadlineValidation.listeners"
           />
+          <small v-if="attendanceDeadlineValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+            {{ t('common.dateTimeInputInvalid') }}
+          </small>
         </div>
 
         <div class="flex flex-col gap-1">

@@ -107,7 +107,7 @@ function navigatedTargets(): string[] {
 beforeEach(() => {
   setActivePinia(createPinia())
   Object.values(mocks).forEach(m => m.mockReset())
-  routeState.query = { code: 'google-auth-code' }
+  routeState.query = { code: 'google-auth-code', state: 'oauth-state' }
   mocks.api.mockResolvedValue({
     data: {
       id: 1, email: 'u@example.com', lastName: '山田', firstName: '太郎',
@@ -188,7 +188,19 @@ describe('pages/auth/oauth/callback.vue 応答三択の分岐（CMP-261012-0911�
     mountCallback()
     await flush()
 
-    expect(mocks.loginWithOAuth).toHaveBeenCalledWith('google', { code: 'google-auth-code' })
+    // CMP-261121-1332 AC-1b/1c: Google が返した state をそのまま BE へ渡す（検証は BE が Cookie と突き合わせる）
+    expect(mocks.loginWithOAuth).toHaveBeenCalledWith('google', { code: 'google-auth-code', state: 'oauth-state' })
+  })
+
+  it('CMP-261121-1332 AC-1b: state が無いコールバックは BE を呼ばず、トークンも設定せずエラー表示', async () => {
+    routeState.query = { code: 'google-auth-code' }
+
+    const wrapper = mountCallback()
+    await flush()
+
+    expect(mocks.loginWithOAuth).not.toHaveBeenCalled()
+    expect(mocks.setTokens).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('auth.oauth.callback_error')
   })
 })
 

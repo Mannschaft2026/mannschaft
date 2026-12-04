@@ -11,7 +11,7 @@ import java.lang.annotation.Target;
  * <p>{@link org.springframework.scheduling.annotation.Scheduled @Scheduled} が付与されたメソッドに併用し、
  * 当該バッチを「Mannschaft 内から名前で起動できる実機検証可能なエンドポイント」として登録する。
  * 起動時に {@link BatchEndpointRegistry} が全 Bean を走査して収集し、本アノテーションを介して
- * 統一的な前後処理（{@link BatchExecutionAspect} によるログ生成・イベント発火）が適用される。</p>
+ * 統一的な前後処理（{@link BatchExecutionAspect} によるログ生成・失敗イベント発火）が適用される。</p>
  *
  * <p>命名規約（{@link #name()}）:</p>
  * <pre>

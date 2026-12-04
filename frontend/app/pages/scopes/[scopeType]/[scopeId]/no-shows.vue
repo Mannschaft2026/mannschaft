@@ -4,6 +4,8 @@ import { ref, computed, onMounted } from 'vue'
 import type { RecruitmentNoShowRecordResponse, ResolveDisputeRequest } from '~/types/recruitment'
 
 const route = useRoute()
+// 種類が変数のパス（/scopes/{scopeType}/{scopeId}）は BE が数値 ID のみ受けるため、URL の識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const { t } = useI18n()
 const api = useRecruitmentApi()
 const { success, error } = useNotification()
@@ -29,7 +31,7 @@ async function load() {
   try {
     const result = await api.getNoShowsByScope(
       scopeType.value,
-      scopeId.value,
+      await resolveScopeNumericId(scopeType.value, scopeId.value),
       page.value,
       pageSize.value,
     )
@@ -85,7 +87,7 @@ async function submitResolve() {
     }
     const result = await api.resolveDispute(
       scopeType.value,
-      scopeId.value,
+      await resolveScopeNumericId(scopeType.value, scopeId.value),
       resolvingNoShow.value.id,
       body,
     )

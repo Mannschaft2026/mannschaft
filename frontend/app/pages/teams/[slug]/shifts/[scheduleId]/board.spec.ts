@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   addUser: vi.fn(),
   removeUser: vi.fn(),
   moveUser: vi.fn(),
+  findDropConflict: vi.fn(),
 }))
 const params = reactive({ slug: 'team-a', scheduleId: '425' })
 mockNuxtImport('useRoute', () => () => ({ params }))
@@ -58,8 +59,13 @@ mockNuxtImport('useShiftBoard', () => () => ({
   localAssignments: ref({}),
   loadSlots: mocks.loadSlots,
   moveUser: mocks.moveUser,
+  findDropConflict: mocks.findDropConflict,
   addUser: mocks.addUser,
   removeUser: mocks.removeUser,
+}))
+mockNuxtImport('useShiftOverlapMessage', () => () => ({
+  conflictMessage: (e: { data?: { error?: { code?: string } } }) => (e?.data?.error?.code === 'SHIFT_042' ? 'overlap-conflict-text' : null),
+  dropOverlapMessage: () => 'drop-overlap-text',
 }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError }))
 mockNuxtImport('useNotification', () => () => ({ showError: mocks.showError }))
@@ -116,6 +122,7 @@ beforeEach(() => {
   mocks.getMembers.mockResolvedValue({ data: [{ userId: 2, displayName: 'メンバーB', avatarUrl: null }] })
   mocks.loadPermissions.mockResolvedValue({ ok: true })
   mocks.loadSlots.mockResolvedValue(undefined)
+  mocks.findDropConflict.mockReturnValue(null)
 })
 afterEach(() => {
   wrapper?.unmount()
@@ -406,5 +413,31 @@ describe('シフトボード: 権限なし副管理者への案内（CMP-261125-
     resolveSchedule({ data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'DRAFT' } } })
     await flushPromises()
     expect(w.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(true)
+  })
+})
+
+describe('シフトボード: 時間が重なる割当 (CMP-261125-2115)', () => {
+  async function drop(payload: { fromSlotId: number | null; toSlotId: number; userId: number }): Promise<void> {
+    renderPage()
+    await flushPromises()
+    wrapper!.findComponent(ShiftBoardMatrix).vm.$emit('dropUser', payload)
+    await flushPromises()
+  }
+
+  it('AC-27: 重なる枠へのドロップは BE を呼ばず、理由を表示する', async () => {
+    mocks.findDropConflict.mockReturnValue({ id: 7 })
+    await drop({ fromSlotId: 5, toSlotId: 6, userId: 9 })
+    expect(mocks.findDropConflict).toHaveBeenCalledWith(5, 6, 9)
+    expect(mocks.moveUser).not.toHaveBeenCalled()
+    expect(mocks.addUser).not.toHaveBeenCalled()
+    expect(mocks.showError).toHaveBeenCalledWith('drop-overlap-text')
+  })
+
+  it('AC-29: SHIFT_042 は汎用のエラー処理ではなく、枠の日時入りの文言で通知する', async () => {
+    mocks.moveUser.mockRejectedValueOnce({ statusCode: 409, data: { error: { code: 'SHIFT_042' } } })
+    await drop({ fromSlotId: 5, toSlotId: 6, userId: 9 })
+    expect(mocks.moveUser).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).toHaveBeenCalledWith('overlap-conflict-text')
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
   })
 })

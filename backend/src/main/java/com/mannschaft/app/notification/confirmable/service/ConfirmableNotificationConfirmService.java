@@ -8,6 +8,7 @@ import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificatio
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationStatus;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmedVia;
 import com.mannschaft.app.notification.confirmable.error.ConfirmableNotificationErrorCode;
+import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationClosedEvent;
 import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationConfirmedEvent;
 import com.mannschaft.app.notification.confirmable.event.ConfirmableReminderResendEvent;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
@@ -196,8 +197,11 @@ public class ConfirmableNotificationConfirmService {
         UserEntity cancelledBy = userRepository.findById(cancelledByUserId).orElse(null);
         notification.cancel(cancelledBy);
         notificationRepository.save(notification);
+        // CMP-261002-1602 マスター裁定: 全受信者のベルの通知の行を既読にする（同じ TX で同期に走るリスナー）。
+        eventPublisher.publishEvent(
+                new ConfirmableNotificationClosedEvent(notificationId, ConfirmableNotificationStatus.CANCELLED));
 
-        log.info("確認通知キャンセル: notificationId={}, cancelledByUserId={}",
+        log.info("確認通知キャンセル:notificationId={}, cancelledByUserId={}",
                 notificationId, cancelledByUserId);
     }
 

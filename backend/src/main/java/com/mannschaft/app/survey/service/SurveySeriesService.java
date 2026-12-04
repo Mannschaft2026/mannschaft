@@ -2,6 +2,7 @@ package com.mannschaft.app.survey.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.survey.QuestionType;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.dto.SurveyComparisonResponse;
@@ -45,6 +46,8 @@ public class SurveySeriesService {
     private final SurveyOptionRepository optionRepository;
     private final SurveyResponseRepository responseRepository;
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 指定シリーズの時系列比較データを構築する。
@@ -54,7 +57,12 @@ public class SurveySeriesService {
      * @return シリーズ比較レスポンス
      */
     public SurveyComparisonResponse compareSeries(String seriesId, Long currentUserId) {
-        List<SurveyEntity> surveys = surveyRepository.findBySeriesIdOrderByCreatedAtDesc(seriesId);
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは比較の対象から外す
+        // （全件がそうなら不在と同一の SERIES_NOT_FOUND）。
+        List<SurveyEntity> surveys = new ArrayList<>(
+                surveyRepository.findBySeriesIdOrderByCreatedAtDesc(seriesId).stream()
+                        .filter(s -> !SurveyDraftVisibility.isHidden(s, currentUserId, scopeContentAccessGate))
+                        .toList());
         if (surveys.isEmpty()) {
             throw new BusinessException(SurveyErrorCode.SERIES_NOT_FOUND);
         }
