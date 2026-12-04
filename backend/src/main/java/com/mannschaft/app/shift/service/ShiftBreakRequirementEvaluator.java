@@ -1,9 +1,8 @@
 package com.mannschaft.app.shift.service;
 
-import java.time.Duration;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -27,7 +26,7 @@ import java.util.Map;
  *       （§11.3.3 の時間計算と同じ）。日をまたいで<b>隙間なく続く</b>翌日の枠は、継続勤務として開始日の勤務に
  *       連結する（継続勤務が2暦日にわたる場合は始業日の勤務とする通達の扱い。昭和63年1月1日基発第1号）。
  *       隙間のある翌日の枠は翌日の勤務。</li>
- *   <li>区間は半開区間 {@code [start, end)}。終了時刻の展開は {@link ShiftAssignmentOverlapDetector} と同じ
+ *   <li>区間は半開区間 {@code [start, end)}。終了時刻の解釈は {@link ShiftAssignmentOverlapDetector} と同じ
  *       （{@code endsNextDay}、または移行前の {@code end <= start} の行は翌日終了）。</li>
  * </ol>
  *
@@ -99,7 +98,9 @@ public final class ShiftBreakRequirementEvaluator {
     private static List<WorkDay> splitIntoWorkDays(List<AssignedShift> userShifts) {
         List<Interval> intervals = userShifts.stream()
                 .map(Interval::of)
-                .sorted(Comparator.comparing(Interval::start).thenComparing(Interval::end)
+                .sorted(Comparator.comparing((Interval i) -> i.shift().slotDate())
+                        .thenComparingInt(Interval::startMinute)
+                        .thenComparingInt(Interval::endMinute)
                         .thenComparing(i -> i.shift().slotId()))
                 .toList();
         List<WorkDay> days = new ArrayList<>();
@@ -107,7 +108,7 @@ public final class ShiftBreakRequirementEvaluator {
         for (Interval interval : intervals) {
             boolean sameDay = current != null
                     && (interval.shift().slotDate().equals(current.workDate)
-                    || !interval.start().isAfter(current.end));
+                    || interval.startOn(current.workDate) <= current.endMinute);
             if (!sameDay) {
                 current = new WorkDay(interval.shift().slotDate());
                 days.add(current);
@@ -145,22 +146,44 @@ public final class ShiftBreakRequirementEvaluator {
                                 int requiredBreakMinutes, List<Long> slotIds) {
     }
 
-    private record Interval(AssignedShift shift, LocalDateTime start, LocalDateTime end) {
+    /**
+     * 枠の時間帯を、壁時計のまま「枠の日付」と「その日の 0:00 からの分数」で表す
+     * （ゾーンの無い日時型は使わない。docs/architecture/datetime_policy_utc_instant_vs_wallclock.md）。
+     * 終了は翌日終了なら 1440 を足した分数。{@code endsNextDay}、または移行前の {@code end <= start} の行は翌日終了と
+     * みなす（重なり判定 {@link ShiftAssignmentOverlapDetector} と同じ解釈）。
+     */
+    private record Interval(AssignedShift shift, int startMinute, int endMinute) {
+
+        private static final int MINUTES_PER_DAY = 24 * 60;
 
         static Interval of(AssignedShift shift) {
-            LocalDateTime start = LocalDateTime.of(shift.slotDate(), shift.startTime());
-            LocalDateTime end = ShiftAssignmentOverlapDetector.endDateTimeOf(
-                    shift.slotDate(), shift.startTime(), shift.endTime(), shift.endsNextDay());
-            return new Interval(shift, start, end);
+            int start = minuteOfDay(shift.startTime());
+            int end = minuteOfDay(shift.endTime());
+            boolean nextDay = shift.endsNextDay() || !shift.endTime().isAfter(shift.startTime());
+            return new Interval(shift, start, end + (nextDay ? MINUTES_PER_DAY : 0));
+        }
+
+        private static int minuteOfDay(LocalTime time) {
+            return time.getHour() * 60 + time.getMinute();
+        }
+
+        /** 基準の勤務日の 0:00 からの開始分数。 */
+        long startOn(LocalDate base) {
+            return ChronoUnit.DAYS.between(base, shift.slotDate()) * MINUTES_PER_DAY + startMinute;
+        }
+
+        /** 基準の勤務日の 0:00 からの終了分数。 */
+        long endOn(LocalDate base) {
+            return ChronoUnit.DAYS.between(base, shift.slotDate()) * MINUTES_PER_DAY + endMinute;
         }
     }
 
-    /** 1人の1勤務日。区間は始業順に追加される。 */
+    /** 1人の1勤務日。区間は始業順に追加され、分数はすべて勤務日の 0:00 起点で数える。 */
     private static final class WorkDay {
 
         private final LocalDate workDate;
         private final List<Interval> intervals = new ArrayList<>();
-        private LocalDateTime end;
+        private long endMinute = Long.MIN_VALUE;
 
         WorkDay(LocalDate workDate) {
             this.workDate = workDate;
@@ -168,36 +191,36 @@ public final class ShiftBreakRequirementEvaluator {
 
         void add(Interval interval) {
             intervals.add(interval);
-            if (end == null || interval.end().isAfter(end)) {
-                end = interval.end();
-            }
+            endMinute = Math.max(endMinute, interval.endOn(workDate));
         }
 
         /** 実労働（区間の和集合の長さ）。区間は始業順に並んでいる。 */
         long workMinutes() {
             long total = 0;
-            LocalDateTime mergedStart = null;
-            LocalDateTime mergedEnd = null;
+            long mergedStart = 0;
+            long mergedEnd = Long.MIN_VALUE;
             for (Interval interval : intervals) {
-                if (mergedEnd == null || interval.start().isAfter(mergedEnd)) {
-                    if (mergedEnd != null) {
-                        total += Duration.between(mergedStart, mergedEnd).toMinutes();
+                long start = interval.startOn(workDate);
+                long end = interval.endOn(workDate);
+                if (start > mergedEnd) {
+                    if (mergedEnd != Long.MIN_VALUE) {
+                        total += mergedEnd - mergedStart;
                     }
-                    mergedStart = interval.start();
-                    mergedEnd = interval.end();
-                } else if (interval.end().isAfter(mergedEnd)) {
-                    mergedEnd = interval.end();
+                    mergedStart = start;
+                    mergedEnd = end;
+                } else if (end > mergedEnd) {
+                    mergedEnd = end;
                 }
             }
-            if (mergedEnd != null) {
-                total += Duration.between(mergedStart, mergedEnd).toMinutes();
+            if (mergedEnd != Long.MIN_VALUE) {
+                total += mergedEnd - mergedStart;
             }
             return total;
         }
 
         /** 拘束時間（最初の始業から最後の終業まで）。 */
         long spanMinutes() {
-            return Duration.between(intervals.get(0).start(), end).toMinutes();
+            return endMinute - intervals.get(0).startOn(workDate);
         }
 
         List<Long> slotIds() {

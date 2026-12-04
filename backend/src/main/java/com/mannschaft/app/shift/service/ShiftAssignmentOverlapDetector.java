@@ -39,9 +39,9 @@ public final class ShiftAssignmentOverlapDetector {
             LocalDate leftDate, LocalTime leftStart, LocalTime leftEnd, boolean leftEndsNextDay,
             LocalDate rightDate, LocalTime rightStart, LocalTime rightEnd, boolean rightEndsNextDay) {
         LocalDateTime leftFrom = LocalDateTime.of(leftDate, leftStart);
-        LocalDateTime leftTo = endDateTimeOf(leftDate, leftStart, leftEnd, leftEndsNextDay);
+        LocalDateTime leftTo = endOf(leftDate, leftStart, leftEnd, leftEndsNextDay);
         LocalDateTime rightFrom = LocalDateTime.of(rightDate, rightStart);
-        LocalDateTime rightTo = endDateTimeOf(rightDate, rightStart, rightEnd, rightEndsNextDay);
+        LocalDateTime rightTo = endOf(rightDate, rightStart, rightEnd, rightEndsNextDay);
 
         // 半開区間 [from, to) の交差判定。端点の一致（隣接）は重なりとしない。
         return leftFrom.isBefore(rightTo) && rightFrom.isBefore(leftTo);
@@ -54,16 +54,8 @@ public final class ShiftAssignmentOverlapDetector {
      * フラグが false でも {@code endTime <= startTime} という移行前の行が残りうるため、
      * その場合も翌日終了とみなす（そう解釈しないと長さ 0 以下の区間になり、
      * 実際には重なっている勤務を取りこぼす）。</p>
-     *
-     * <p>休憩の判定（{@link ShiftBreakRequirementEvaluator}）も同じ解釈で区間を作るため公開する。</p>
-     *
-     * @param date        枠の日付（開始日）
-     * @param start       開始時刻
-     * @param end         終了時刻
-     * @param endsNextDay 翌日終了なら true
-     * @return 終了日時
      */
-    public static LocalDateTime endDateTimeOf(LocalDate date, LocalTime start, LocalTime end, boolean endsNextDay) {
+    private static LocalDateTime endOf(LocalDate date, LocalTime start, LocalTime end, boolean endsNextDay) {
         boolean nextDay = endsNextDay || !end.isAfter(start);
         return LocalDateTime.of(date, end).plusDays(nextDay ? 1 : 0);
     }
