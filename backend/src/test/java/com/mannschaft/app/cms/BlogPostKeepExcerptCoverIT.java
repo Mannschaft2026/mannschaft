@@ -104,10 +104,12 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = Scope.class, names = {"TEAM", "ORGANIZATION"})
+    @EnumSource(Scope.class)
     @DisplayName("作者・管理者: 自動保存（title/body/version）も excerpt・cover を保持する")
     void 自動保存は要約とカバーを保持する(Scope scope) throws Exception {
-        for (Long viewer : List.of(authorId, scope == Scope.TEAM ? teamAdminId : orgAdminId)) {
+        List<Long> viewers = scope == Scope.PERSONAL ? List.of(authorId)
+                : List.of(authorId, scope == Scope.TEAM ? teamAdminId : orgAdminId);
+        for (Long viewer : viewers) {
             BlogPostEntity post = newPost(scope);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("title", "自動保存題");
@@ -131,6 +133,34 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
         assertThat(putPost(Scope.TEAM, post, body, authorId).getResponse().getStatus()).isEqualTo(200);
         assertThat(column(post, "excerpt")).isEqualTo("新しい要約");
         assertThat(column(post, "cover_image_url")).isEqualTo("blog/cover/new.png");
+    }
+
+    @Test
+    @DisplayName("自動保存で excerpt に空文字を送ると消える（NULL）。cover は常に保持")
+    void 自動保存の空文字は要約を消す() throws Exception {
+        BlogPostEntity post = newPost(Scope.TEAM);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("title", "自動保存題");
+        body.put("body", "自動保存本文");
+        body.put("excerpt", "");
+        body.put("version", post.getVersion());
+        MvcResult res = mockMvc.perform(patch(POSTS + "/{id}/auto-save", post.getId())
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body))
+                .with(user(authorId.toString()))).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(200);
+        assertThat(column(post, "excerpt")).isNull();
+        assertThat(column(post, "cover_image_url")).isEqualTo(COVER);
+    }
+
+    @Test
+    @DisplayName("PUT で excerpt が空白のみ（\"   \"）なら NULL")
+    void PUTの空白のみ要約はNULL() throws Exception {
+        BlogPostEntity post = newPost(Scope.TEAM);
+        Map<String, Object> body = minimalPut(post);
+        body.put("excerpt", "   ");
+        assertThat(putPost(Scope.TEAM, post, body, authorId).getResponse().getStatus()).isEqualTo(200);
+        assertThat(column(post, "excerpt")).isNull();
+        assertThat(column(post, "cover_image_url")).isEqualTo(COVER);
     }
 
     @Test
