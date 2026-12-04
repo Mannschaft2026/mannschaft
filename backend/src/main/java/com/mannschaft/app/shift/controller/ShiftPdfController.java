@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.service.ShiftPdfFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * F03.5 §PDF出力 — チーム全体表・個人タイムラインの PDF をダウンロードする。
  * SUPPORTER ロールは 403 を返す。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @SupportAccessDenied
 @RequestMapping("/api/v1/shifts/schedules/{scheduleId}/pdf")

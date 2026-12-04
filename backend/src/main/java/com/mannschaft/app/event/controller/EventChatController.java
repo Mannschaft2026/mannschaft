@@ -5,6 +5,7 @@ import com.mannschaft.app.chat.dto.ChannelResponse;
 import com.mannschaft.app.chat.service.EventChatChannelService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * スコープ帰属情報を返すため、
  * {@link EventScopeAccessGuard#requireMemberByEventId} で当該イベントスコープのメンバーのみに限定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events")
 @Tag(name = "イベントチャット", description = "F03.8 イベント専用チャットチャンネル取得")

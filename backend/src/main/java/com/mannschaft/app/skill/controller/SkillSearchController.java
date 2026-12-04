@@ -3,6 +3,7 @@ package com.mannschaft.app.skill.controller;
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.skill.SkillStatus;
 import com.mannschaft.app.skill.dto.SkillSearchItemResponse;
 import com.mannschaft.app.skill.service.SkillCsvService;
@@ -23,6 +24,7 @@ import java.util.List;
  * スキル検索・エクスポートコントローラー。
  * チームスコープのスキル検索とCSVエクスポートを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/skills")
 @RequiredArgsConstructor
