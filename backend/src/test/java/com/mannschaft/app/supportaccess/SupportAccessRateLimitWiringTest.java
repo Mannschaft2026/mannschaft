@@ -17,6 +17,7 @@ import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.type.classreading.MetadataReader;
 import org.springframework.core.type.classreading.MetadataReaderFactory;
+import org.springframework.core.type.filter.AssignableTypeFilter;
 import org.springframework.core.type.filter.TypeFilter;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -25,7 +26,6 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -67,8 +67,8 @@ class SupportAccessRateLimitWiringTest {
             if (reader.getClassMetadata().getClassName().equals(ValkeyRateLimiter.class.getName())) {
                 return true; // Import で登録する
             }
-            return !Arrays.asList(reader.getClassMetadata().getInterfaceNames())
-                    .contains(RateLimitSubjectOverride.class.getName());
+            // 直接の interface だけでなく、親クラス・親 interface 経由の実装も実装とみなす
+            return !new AssignableTypeFilter(RateLimitSubjectOverride.class).match(reader, factory);
         }
     }
 

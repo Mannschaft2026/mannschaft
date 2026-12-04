@@ -97,6 +97,23 @@ public final class SupportAccessPathPolicy {
     private SupportAccessPathPolicy() {
     }
 
+    /**
+     * 本ポリシーが名前を挙げている固定の語（禁止プレフィックス・禁止セグメントの各セグメント）。
+     * 閲覧記録の匿名化（{@code SupportAccessPathRedactor}）が、ルート表に無い拒否パスでも「何を拒否したか」を
+     * 残せるよう、固定語の許可リストの一部として使う。
+     */
+    public static Set<String> fixedWords() {
+        java.util.HashSet<String> words = new java.util.HashSet<>(FORBIDDEN_SEGMENTS);
+        for (String prefix : FORBIDDEN_PREFIXES) {
+            for (String segment : prefix.split("/")) {
+                if (!segment.isEmpty()) {
+                    words.add(segment);
+                }
+            }
+        }
+        return Set.copyOf(words);
+    }
+
     /** 代理閲覧中にこのパスを拒否すべきか（メソッドは問わない）。 */
     public static boolean isForbiddenDuringSupportAccess(String requestPath) {
         if (requestPath == null) {

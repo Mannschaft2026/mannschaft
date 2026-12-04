@@ -1,12 +1,12 @@
 package com.mannschaft.app.supportaccess.service;
 
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
-import com.mannschaft.app.supportaccess.entity.SupportAccessLogEntity;
 import com.mannschaft.app.supportaccess.repository.SupportAccessAuditOutboxRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessGrantRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessLogRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +34,9 @@ public class SupportAccessRetentionService {
             SupportAccessStatus.DENIED, SupportAccessStatus.REVOKED,
             SupportAccessStatus.EXPIRED, SupportAccessStatus.CANCELLED);
 
+    /** 退会時の匿名化で 1 回に読む行数。 */
+    static final int ANONYMIZE_BATCH_SIZE = 500;
+
     /** audit_logs へ反映済みの監査 outbox を残す日数（反映済みの事実は audit_logs が持つ）。 */
     static final int PUBLISHED_OUTBOX_RETENTION_DAYS = 30;
 
@@ -41,17 +44,20 @@ public class SupportAccessRetentionService {
     private final SupportAccessLogRepository logRepository;
     private final SupportAccessAuditOutboxRepository auditOutboxRepository;
     private final SupportAccessNotificationOutboxRepository notificationOutboxRepository;
+    private final SupportAccessPathWordCatalog pathWordCatalog;
     private final Clock clock;
 
     public SupportAccessRetentionService(SupportAccessGrantRepository grantRepository,
                                          SupportAccessLogRepository logRepository,
                                          SupportAccessAuditOutboxRepository auditOutboxRepository,
                                          SupportAccessNotificationOutboxRepository notificationOutboxRepository,
+                                         SupportAccessPathWordCatalog pathWordCatalog,
                                          Clock clock) {
         this.grantRepository = grantRepository;
         this.logRepository = logRepository;
         this.auditOutboxRepository = auditOutboxRepository;
         this.notificationOutboxRepository = notificationOutboxRepository;
+        this.pathWordCatalog = pathWordCatalog;
         this.clock = clock;
     }
 
@@ -71,8 +77,9 @@ public class SupportAccessRetentionService {
      * AccountPurgeService（強匿名化）の supportaccess ドメイン分。
      * <ul>
      *   <li>本人が target の閲覧記録（logs）は<b>消さず</b>、本人・許可との紐付け（target_user_id・grant_id）を外し、
-     *       パスの ID を伏せて残す（運営者・時刻・route・状態・拒否コードは保存期間 1 年まで残る。「紐付けを断って残す」
-     *       退会の二段モデル。マスター決定 2026-12-04）。続けて grants を消す（logs の grant_id を先に外して flush する。
+     *       scope_id を外し、パスは route_pattern への置き換え（無い行は許可リスト方式で固定の語以外を {x} に）で伏せて残す
+     *       （運営者・時刻・scope_type・route・状態・拒否コードは保存期間 1 年まで残る。「紐付けを断って残す」
+     *       退会の二段モデル。マスター決定 2026-12-04）。続けて grants を消す（logs の grant_id を先に UPDATE で外す。
      *       FK のため）。本人宛の監査 outbox は
      *       audit_logs へ反映済みの行だけ消し、<b>未反映の行は本人の userId を外して残す</b>（第2回検分: 未反映まで消すと
      *       代理閲覧の監査が audit_logs に届かないまま失われる。反映後は保存期間の削除が消す）。本人宛・本人に関わる
@@ -92,13 +99,36 @@ public class SupportAccessRetentionService {
         grantRepository.deleteRequestLock(userId);
     }
 
-    /** 本人が target の閲覧記録を、紐付けを断って残す（500 件ずつ。匿名化した行は検索に掛からなくなる）。 */
+    /**
+     * 本人が target の閲覧記録を、紐付けを断って残す（一括 UPDATE。1 行ずつ読んで保存しないので、保存期間の日次削除と
+     * 同じ行を取り合っても StaleStateException にならず、永続化コンテキストも膨らまない）。
+     * <ol>
+     *   <li>route_pattern がある行: 1 文で target_user_id・grant_id・scope_id を NULL にし、request_path を route_pattern にする。</li>
+     *   <li>route_pattern が無い行（DENIED 行など）: 500 件ずつ id と request_path だけ読み、許可リスト方式で伏せた値ごとに
+     *       まとめて id 指定の UPDATE（{@link SupportAccessPathRedactor}）。</li>
+     * </ol>
+     * scope_type は残す（scope_id を外すので、パスで伏せた ID は戻らない）。
+     */
     private void anonymizeLogs(Long userId) {
-        List<SupportAccessLogEntity> rows = logRepository.findTop500ByTargetUserId(userId);
+        logRepository.anonymizeRoutedByTargetUserId(userId);
+        java.util.Set<String> words = pathWordCatalog.words();
+        List<SupportAccessLogRepository.AnonymizationTarget> rows =
+                logRepository.findAnonymizationTargetsWithoutRoute(userId, PageRequest.of(0, ANONYMIZE_BATCH_SIZE));
         while (!rows.isEmpty()) {
-            rows.forEach(SupportAccessLogEntity::anonymizeForWithdrawal);
-            logRepository.saveAllAndFlush(rows);
-            rows = logRepository.findTop500ByTargetUserId(userId);
+            java.util.Map<String, List<java.util.UUID>> idsByPath = new java.util.LinkedHashMap<>();
+            for (SupportAccessLogRepository.AnonymizationTarget row : rows) {
+                String redacted = SupportAccessPathRedactor.redact(row.getRequestPath(), words);
+                idsByPath.computeIfAbsent(redacted, k -> new java.util.ArrayList<>()).add(row.getId());
+            }
+            int updated = 0;
+            for (var entry : idsByPath.entrySet()) {
+                updated += logRepository.anonymizeByIds(entry.getValue(), entry.getKey());
+            }
+            if (updated == 0) {
+                // 読んだ行が全て並行して消えた。次の検索で消えた行は返らないが、無限ループを避けて抜ける
+                break;
+            }
+            rows = logRepository.findAnonymizationTargetsWithoutRoute(userId, PageRequest.of(0, ANONYMIZE_BATCH_SIZE));
         }
     }
 }

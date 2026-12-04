@@ -24,6 +24,7 @@ import com.mannschaft.app.supportaccess.service.SupportAccessAuditRecorder;
 import com.mannschaft.app.supportaccess.service.SupportAccessGrantService;
 import com.mannschaft.app.supportaccess.service.SupportAccessLogRecorder;
 import com.mannschaft.app.supportaccess.service.SupportAccessPersonalDataService;
+import com.mannschaft.app.supportaccess.service.SupportAccessPathWordCatalog;
 import com.mannschaft.app.supportaccess.service.SupportAccessRetentionService;
 import com.mannschaft.app.supportaccess.service.SupportAccessNotificationOutboxStore;
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
@@ -473,7 +474,7 @@ class SupportAccessComponentsTest {
 
     @Test
     @DisplayName("S15 アカウントパージで本人の閲覧記録は紐付けを断って残し（匿名化）、許可を物理削除し、supportaccess ドメインを完了にする")
-    void S15_パージで物理削除() {
+    void S15_パージで匿名化して残す() {
         SupportAccessGrantRepository grants = mock(SupportAccessGrantRepository.class);
         SupportAccessLogRepository logs = mock(SupportAccessLogRepository.class);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -481,34 +482,31 @@ class SupportAccessComponentsTest {
                 mock(com.mannschaft.app.supportaccess.repository.SupportAccessAuditOutboxRepository.class);
         com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository notifications =
                 mock(com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository.class);
-        SupportAccessLogEntity first = SupportAccessLogEntity.builder().grantId(GRANT_ID).operatorUserId(OPERATOR_ID)
-                .targetUserId(TARGET_ID).eventKind(SupportAccessEventKind.VIEW).httpMethod("GET")
-                .requestPath("/api/v1/teams/3/schedules/55").routePattern("/api/v1/teams/{teamId}/schedules/{id}")
-                .httpStatus((short) 200).occurredAt(NOW).build();
-        SupportAccessLogEntity second = SupportAccessLogEntity.builder().grantId(GRANT_ID).operatorUserId(OPERATOR_ID)
-                .targetUserId(TARGET_ID).eventKind(SupportAccessEventKind.DENIED).httpMethod("GET")
-                .requestPath("/api/v1/users/42/profile").denyCode("SUPPORT_ACCESS_004").occurredAt(NOW).build();
-        // 1 回目は 2 件、2 回目は空（匿名化した行は本人の検索に掛からなくなる）
-        given(logs.findTop500ByTargetUserId(TARGET_ID)).willReturn(List.of(first, second)).willReturn(List.of());
+        SupportAccessPathWordCatalog catalog = mock(SupportAccessPathWordCatalog.class);
+        given(catalog.words()).willReturn(java.util.Set.of("api", "v1", "users", "me", "profile"));
+        UUID deniedA = UUID.randomUUID();
+        UUID deniedB = UUID.randomUUID();
+        UUID deniedC = UUID.randomUUID();
+        // route_pattern が無い行（DENIED 行）: 1 回目は 3 件（うち 2 件は同じ伏せ後のパス）、2 回目は空
+        List<SupportAccessLogRepository.AnonymizationTarget> firstBatch = List.of(
+                target(deniedA, "/api/v1/users/me/profile"), target(deniedB, "/api/v1/users/tanaka-fc/profile"),
+                target(deniedC, "/api/v1/users/%E7%94%B0%E4%B8%AD/profile"));
+        given(logs.findAnonymizationTargetsWithoutRoute(eq(TARGET_ID), any(org.springframework.data.domain.Pageable.class)))
+                .willReturn(firstBatch).willReturn(List.of());
+        given(logs.anonymizeByIds(any(), any())).willReturn(1);
 
-        SupportAccessRetentionService retention = new SupportAccessRetentionService(grants, logs, outbox, notifications, clock);
+        SupportAccessRetentionService retention = new SupportAccessRetentionService(grants, logs, outbox, notifications, catalog, clock);
         retention.purgeUser(TARGET_ID);
 
-        // 閲覧記録: 行は消さない。本人・許可との紐付けと本人リソース ID を伏せ、運営者・時刻・route・状態・拒否コードは残す
+        // 閲覧記録: 行は消さない。route_pattern がある行は 1 文の一括 UPDATE、無い行は許可リスト方式で伏せた値ごとの id 指定 UPDATE
         verify(logs, never()).delete(any());
-        assertThat(first.getTargetUserId()).isNull();
-        assertThat(first.getGrantId()).isNull();
-        assertThat(first.getRequestPath()).isEqualTo("/api/v1/teams/{id}/schedules/{id}");
-        assertThat(first.getOperatorUserId()).isEqualTo(OPERATOR_ID);
-        assertThat(first.getOccurredAt()).isEqualTo(NOW);
-        assertThat(first.getRoutePattern()).isEqualTo("/api/v1/teams/{teamId}/schedules/{id}");
-        assertThat(first.getHttpStatus()).isEqualTo((short) 200);
-        assertThat(second.getTargetUserId()).isNull();
-        assertThat(second.getRequestPath()).isEqualTo("/api/v1/users/{id}/profile");
-        assertThat(second.getDenyCode()).isEqualTo("SUPPORT_ACCESS_004");
-        // grant への FK を外してから（flush 済みで）許可を消す
+        verify(logs, never()).saveAllAndFlush(any());
+        verify(logs).anonymizeRoutedByTargetUserId(TARGET_ID);
+        verify(logs).anonymizeByIds(List.of(deniedA), "/api/v1/users/me/profile");
+        verify(logs).anonymizeByIds(List.of(deniedB, deniedC), "/api/v1/users/{x}/profile");
+        // grant への FK を外してから許可を消す
         var order = inOrder(logs, grants);
-        order.verify(logs).saveAllAndFlush(List.of(first, second));
+        order.verify(logs).anonymizeRoutedByTargetUserId(TARGET_ID);
         order.verify(grants).deleteByTargetUserId(TARGET_ID);
         // 保護者としてだけ残る行は保護者の userId を外し、本人宛の監査 outbox・運営者の依頼ロックも消す
         verify(grants).clearGuardianUserId(TARGET_ID);
@@ -534,7 +532,8 @@ class SupportAccessComponentsTest {
 
         new SupportAccessRetentionService(grants, logs,
                 mock(com.mannschaft.app.supportaccess.repository.SupportAccessAuditOutboxRepository.class),
-                mock(com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository.class), clock)
+                mock(com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository.class),
+                mock(SupportAccessPathWordCatalog.class), clock)
                 .purgeExpiredRecords();
 
         verify(logs).deleteByOccurredAtBefore(NOW.atZone(ZoneOffset.UTC).minusYears(1).toInstant());
@@ -570,5 +569,12 @@ class SupportAccessComponentsTest {
             assertThat(v.scopeId()).isEqualTo(3L);
             assertThat(v.toString()).doesNotContain("@");
         });
+    }
+
+    private static SupportAccessLogRepository.AnonymizationTarget target(UUID id, String path) {
+        SupportAccessLogRepository.AnonymizationTarget row = mock(SupportAccessLogRepository.AnonymizationTarget.class);
+        given(row.getId()).willReturn(id);
+        given(row.getRequestPath()).willReturn(path);
+        return row;
     }
 }

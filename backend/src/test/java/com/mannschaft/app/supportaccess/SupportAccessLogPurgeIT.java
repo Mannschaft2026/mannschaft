@@ -10,21 +10,25 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 退会30日後の閲覧記録の匿名化（実 DB。列の NULL 許容・FK・パスの伏せ字を確かめる）。
+ * 退会30日後の閲覧記録の匿名化（実 DB。列の NULL 許容・FK・CHECK・scope_id・パスの許可リスト方式を確かめる）。
  *
- * <p>退会パージ後も logs の行は残り、target_user_id・grant_id が外れ、本人リソース ID を含むパスが伏せられ、
- * 運営者・時刻は残る。許可（grants）は物理削除される。</p>
+ * <p>退会パージ後も logs の行は残り、target_user_id・grant_id・scope_id が外れ、パスは route_pattern（無い行は許可リスト方式）で
+ * 伏せられ、運営者・時刻・scope_type・拒否コードは残る。許可（grants）は物理削除される。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("戦役Z-B 退会パージ後も閲覧記録は紐付けを断って残る IT")
@@ -37,35 +41,114 @@ class SupportAccessLogPurgeIT extends AbstractMySqlIntegrationTest {
     @Autowired private SupportAccessRetentionService retention;
     @Autowired private JdbcTemplate jdbcTemplate;
 
-    @Test
-    @DisplayName("パージ後: logs の行は残り target_user_id・grant_id が NULL、パスの ID は伏せ、運営者・時刻・route は残る。grants は消える")
-    void logsSurvivePurgeWithoutLinkToTarget() {
-        long operatorId = IDS.incrementAndGet();
-        long targetId = IDS.incrementAndGet();
+    private UUID newGrant(long operatorId, long targetId) {
         Instant now = Instant.now();
-        UUID grantId = grantRepository.saveAndFlush(SupportAccessGrantEntity.builder()
+        return grantRepository.saveAndFlush(SupportAccessGrantEntity.builder()
                 .operatorUserId(operatorId).targetUserId(targetId).status(SupportAccessStatus.APPROVED)
                 .requestReason("匿名化の結合テストのため").requestedAt(now.minus(Duration.ofMinutes(10)))
                 .requestExpiresAt(now.plus(Duration.ofHours(71))).decidedAt(now.minus(Duration.ofMinutes(5)))
                 .expiresAt(now.plus(Duration.ofHours(23))).guardianApprovalRequired(false).build()).getId();
-        UUID logId = logRepository.saveAndFlush(SupportAccessLogEntity.builder()
+    }
+
+    private UUID newLog(UUID grantId, long operatorId, long targetId, SupportAccessEventKind kind, String path,
+                        String routePattern, String scopeType, Long scopeId, String denyCode, Instant occurredAt) {
+        return logRepository.saveAndFlush(SupportAccessLogEntity.builder()
                 .grantId(grantId).operatorUserId(operatorId).targetUserId(targetId)
-                .eventKind(SupportAccessEventKind.VIEW).httpMethod("GET")
-                .requestPath("/api/v1/users/" + targetId + "/profile").routePattern("/api/v1/users/{id}/profile")
-                .httpStatus((short) 200).occurredAt(now).build()).getId();
+                .eventKind(kind).httpMethod("GET").requestPath(path).routePattern(routePattern)
+                .scopeType(scopeType).scopeId(scopeId).denyCode(denyCode)
+                .httpStatus((short) (kind == SupportAccessEventKind.DENIED ? 403 : 200)).occurredAt(occurredAt).build()).getId();
+    }
+
+    @Test
+    @DisplayName("パージ後: 複数行・500件超でも logs は残り grant_id・target_user_id・scope_id が NULL、パスは伏せ、運営者・時刻・scope_type・拒否コードは残る。grants は消える")
+    void logsSurvivePurgeWithoutLinkToTarget() {
+        long operatorId = IDS.incrementAndGet();
+        long targetId = IDS.incrementAndGet();
+        long otherTargetId = IDS.incrementAndGet();
+        UUID grantId = newGrant(operatorId, targetId);
+        UUID otherGrantId = newGrant(operatorId, otherTargetId);
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
+        // route_pattern がある行（scope は TEAM/3 から推定されたもの）
+        UUID routed = newLog(grantId, operatorId, targetId, SupportAccessEventKind.VIEW,
+                "/api/v1/teams/3/schedules/55", "/api/v1/teams/{teamId}/schedules/{id}", "TEAM", 3L, null, at);
+        // route_pattern が無い DENIED 行（slug・氏名・トークンを含み得る）
+        UUID denied = newLog(grantId, operatorId, targetId, SupportAccessEventKind.DENIED,
+                "/api/v1/teams/3/tanaka-fc/%E7%94%B0%E4%B8%AD;jsessionid=ABC", null, "TEAM", 3L, "SUPPORT_ACCESS_004", at.minusSeconds(60));
+        // 500 件を超える分（route_pattern 無しの行で、分割して更新される）
+        for (int i = 0; i < 520; i++) {
+            newLog(grantId, operatorId, targetId, SupportAccessEventKind.DENIED,
+                    "/api/v1/users/" + (1000 + i) + "/profile", null, "PERSONAL", null, "SUPPORT_ACCESS_004", at.minusSeconds(120 + i));
+        }
+        // 他人（別の本人）の行は触らない
+        UUID other = newLog(otherGrantId, operatorId, otherTargetId, SupportAccessEventKind.VIEW,
+                "/api/v1/teams/9/schedules/1", "/api/v1/teams/{teamId}/schedules/{id}", "TEAM", 9L, null, at);
 
         retention.purgeUser(targetId);
         logRepository.flush();
 
-        Map<String, Object> row = jdbcTemplate.queryForMap(
-                "select grant_id, target_user_id, operator_user_id, request_path, route_pattern, http_status "
-                        + "from support_access_logs where id = ?", (Object) uuidBytes(logId));
-        assertThat(row.get("grant_id")).isNull();
-        assertThat(row.get("target_user_id")).isNull();
-        assertThat(((Number) row.get("operator_user_id")).longValue()).isEqualTo(operatorId);
-        assertThat(row.get("request_path")).isEqualTo("/api/v1/users/{id}/profile");
-        assertThat(row.get("route_pattern")).isEqualTo("/api/v1/users/{id}/profile");
+        Map<String, Object> routedRow = row(routed);
+        assertThat(routedRow.get("grant_id")).isNull();
+        assertThat(routedRow.get("target_user_id")).isNull();
+        assertThat(routedRow.get("scope_id")).isNull();
+        assertThat(routedRow.get("scope_type")).isEqualTo("TEAM");
+        assertThat(((Number) routedRow.get("operator_user_id")).longValue()).isEqualTo(operatorId);
+        assertThat(routedRow.get("request_path")).isEqualTo("/api/v1/teams/{teamId}/schedules/{id}");
+        assertThat(routedRow.get("route_pattern")).isEqualTo("/api/v1/teams/{teamId}/schedules/{id}");
+        assertThat(routedRow.get("event_kind")).isEqualTo("VIEW");
+        assertThat(routedRow.get("http_status")).isEqualTo((short) 200);
+        assertThat(routedRow.get("occurred_at")).isNotNull();
+
+        Map<String, Object> deniedRow = row(denied);
+        assertThat(deniedRow.get("grant_id")).isNull();
+        assertThat(deniedRow.get("target_user_id")).isNull();
+        assertThat(deniedRow.get("scope_id")).isNull();
+        assertThat(deniedRow.get("scope_type")).isEqualTo("TEAM");
+        assertThat(deniedRow.get("deny_code")).isEqualTo("SUPPORT_ACCESS_004");
+        // slug・パーセントエンコードした氏名・;jsessionid は許可リストに無いので伏せる（teams・api・v1 はルート表の語として残る）
+        assertThat(deniedRow.get("request_path")).isEqualTo("/api/v1/teams/{x}/{x}/{x}");
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from support_access_logs where operator_user_id = ? and target_user_id is null and grant_id is null and scope_id is null",
+                Long.class, operatorId)).isEqualTo(522L);
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from support_access_logs where request_path like '%/1%' and operator_user_id = ? and target_user_id is null",
+                Long.class, operatorId)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(distinct request_path) from support_access_logs where operator_user_id = ? and event_kind = 'DENIED' and deny_code = 'SUPPORT_ACCESS_004' and scope_type = 'PERSONAL'",
+                Long.class, operatorId)).isEqualTo(1L);
         assertThat(grantRepository.findById(grantId)).isEmpty();
+
+        Map<String, Object> otherRow = row(other);
+        assertThat(otherRow.get("target_user_id")).isNotNull();
+        assertThat(((Number) otherRow.get("scope_id")).longValue()).isEqualTo(9L);
+        assertThat(grantRepository.findById(otherGrantId)).isPresent();
+        // 2 回目のパージも成功する（匿名化済みの行は対象外）
+        retention.purgeUser(targetId);
+    }
+
+    @Test
+    @DisplayName("CHECK: 片方だけ NULL の行は DB が拒否する。新規作成の両方 NULL は Entity が拒否する")
+    void checkConstraintRejectsHalfNullRows() {
+        long operatorId = IDS.incrementAndGet();
+        long targetId = IDS.incrementAndGet();
+        UUID grantId = newGrant(operatorId, targetId);
+        UUID logId = newLog(grantId, operatorId, targetId, SupportAccessEventKind.VIEW, "/api/v1/me", null, "PERSONAL", null, null, Instant.now());
+
+        assertThatThrownBy(() -> jdbcTemplate.update("update support_access_logs set target_user_id = null where id = ?", (Object) uuidBytes(logId)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> newLog(null, operatorId, targetId, SupportAccessEventKind.VIEW, "/api/v1/me", null, null, null, null, Instant.now()))
+                .isInstanceOf(RuntimeException.class);
+        List<Map<String, Object>> indexes = jdbcTemplate.queryForList(
+                "select index_name from information_schema.statistics where table_schema = database() "
+                        + "and table_name = 'support_access_logs' and index_name = 'idx_support_access_logs_operator_occurred'");
+        assertThat(indexes).isNotEmpty();
+    }
+
+    private Map<String, Object> row(UUID logId) {
+        return jdbcTemplate.queryForMap(
+                "select grant_id, target_user_id, operator_user_id, request_path, route_pattern, scope_type, scope_id, "
+                        + "event_kind, http_status, deny_code, occurred_at from support_access_logs where id = ?", (Object) uuidBytes(logId));
     }
 
     private static byte[] uuidBytes(UUID id) {

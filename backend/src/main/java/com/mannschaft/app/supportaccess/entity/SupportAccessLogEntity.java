@@ -7,6 +7,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -27,7 +28,7 @@ import java.util.UUID;
 @SuperBuilder(toBuilder = true)
 public class SupportAccessLogEntity extends UuidV7Entity {
 
-    /** 退会30日後の匿名化で NULL になる（許可を物理削除するため。本人との紐付けを断つ）。 */
+    /** 退会30日後の匿名化（SupportAccessRetentionService の一括 UPDATE）で NULL になる（許可を物理削除するため。本人との紐付けを断つ）。 */
     @Column(name = "grant_id", columnDefinition = "BINARY(16)")
     private UUID grantId;
 
@@ -55,6 +56,7 @@ public class SupportAccessLogEntity extends UuidV7Entity {
     @Column(name = "scope_type", length = 20)
     private String scopeType;
 
+    /** 退会30日後の匿名化で NULL になる（パスで伏せた ID が戻る経路を断つ。scope_type は残す）。 */
     @Column(name = "scope_id")
     private Long scopeId;
 
@@ -76,13 +78,15 @@ public class SupportAccessLogEntity extends UuidV7Entity {
     private Instant updatedAt;
 
     /**
-     * 退会30日後の匿名化: 本人・許可との紐付けを断ち、パスの ID を伏せる。
-     * 運営者・時刻・route_pattern・状態・拒否コードは保存期間（1年）まで残す（運営の説明責任）。
+     * 新しく作る行は、本人・許可の紐付けを必ず持つ（NULL は退会30日後の匿名化だけが一括 UPDATE で作る）。
+     * DB の CHECK（chk_support_access_logs_grant_target_pair）は「両方 NULL か両方値あり」までしか見ないため、
+     * 「新規の行が両方 NULL」はここで止める。
      */
-    public void anonymizeForWithdrawal() {
-        this.targetUserId = null;
-        this.grantId = null;
-        this.requestPath = com.mannschaft.app.supportaccess.service.SupportAccessPathRedactor.redact(this.requestPath);
+    @PrePersist
+    void requireLinkOnCreate() {
+        if (grantId == null || targetUserId == null) {
+            throw new IllegalStateException("閲覧記録の新規作成には grantId と targetUserId が必要です（NULL は退会時の匿名化専用）");
+        }
     }
 
     /** chain の後に応答状態と最適一致パターンを書き足す。 */
