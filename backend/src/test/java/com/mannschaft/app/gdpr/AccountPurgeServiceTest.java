@@ -220,7 +220,7 @@ class AccountPurgeServiceTest {
         }
 
         @Test
-        @DisplayName("CMP1243: AccountPurgedEvent 発火前に旧8＋設定27＋公開範囲・牧場・診断domainのPENDINGが登録される")
+        @DisplayName("退会パージの全対象ドメインに PENDING が1件ずつ登録される")
         void PhaseD8_PENDING_レコードがINSERTされる() {
             UserEntity user = buildUser(USER_ID);
             given(userRepository.findPurgeTargets(any(LocalDateTime.class), any(Pageable.class)))
@@ -229,12 +229,7 @@ class AccountPurgeServiceTest {
 
             service.purgeExpiredAccounts();
 
-            // 旧8domainと本人設定27domain、公開範囲・牧場・診断、CMP-260822-1243 第2陣5domain・F06.4.1 effortrecordが重複なくPENDING登録されること
-            // CMP-261126-1558: 確認通知の下書き（confirmabledraft）を加えて45domain
-            verify(completionStatusRepository, org.mockito.Mockito.times(45)).save(any(AccountPurgeCompletionStatusEntity.class));
-
-            // 各ドメイン名の PENDING レコードが INSERT されること（残債1: billing を追加登録）
-            for (String domain : List.of(
+            List<String> expectedDomains = List.of(
                     "role", "team", "payment", "chart", "proxy", "errorreport", "resume", "billing",
                     "actionmemo", "pointcard", "timeline", "search", "dashboard",
                     "scopefolder", "schedule", "quickmemo", "auth", "notification",
@@ -243,7 +238,10 @@ class AccountPurgeServiceTest {
                     "knowledgebase", "favorite", "membership", "weather", "inbox",
                     "timetable.notes", "seal", "visibility", "ranch", "diagnosis",
                     "shift", "parking", "advertising", "property", "village", "effortrecord",
-                    "confirmabledraft")) {
+                    "confirmabledraft", "moduleevent");
+            verify(completionStatusRepository, org.mockito.Mockito.times(expectedDomains.size()))
+                    .save(any(AccountPurgeCompletionStatusEntity.class));
+            for (String domain : expectedDomains) {
                 verify(completionStatusRepository).save(argThat(entity ->
                         entity.getUserId().equals(USER_ID)
                                 && entity.getDomainName().equals(domain)

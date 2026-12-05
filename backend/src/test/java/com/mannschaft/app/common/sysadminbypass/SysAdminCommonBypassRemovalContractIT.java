@@ -116,6 +116,9 @@ class SysAdminCommonBypassRemovalContractIT extends AbstractMySqlIntegrationTest
         MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, deputyId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, deputyId, "DEPUTY_ADMIN", teamAId, null);
+        // main の CMP-261125-2114: シフトの管理・閲覧は ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（在籍も要る）。
+        // AC-兼任の DEPUTY_ADMIN は「シフト管理の権限を持つ副管理者」として置く（無い副管理者の 403 は shift の契約 IT が固定）。
+        MembershipTestHelper.grantTeamDeputyPermission(em, deputyId, teamAId, "MANAGE_SHIFTS");
         MembershipTestHelper.insertMembership(em, memberId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamAId, RoleKind.SUPPORTER);
         // 運営アカウント: プラットフォームロールのみ。テナントには所属しない（PR2 の所属禁止）。

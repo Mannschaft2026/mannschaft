@@ -208,17 +208,34 @@ class BillingCancelResumeAuthzRedIT extends AbstractBillingCancelResumeApiIT {
         Long deputy = insertUser("authz-deputy-roleperm");
         Long role = role("DEPUTY_ADMIN");
         Long permission = permission(TEAM_PERMISSION, PermissionEntity.Scope.TEAM);
-        transactionTemplate.executeWithoutResult(tx -> {
+        // role_permissions は (role_id, permission_id) が一意（uq_role_permissions）でクラスをまたいで共有される。
+        // 元から行が在れば触らず、本テストが足した行だけを後始末で消す（後続クラスの同じ組の投入を妨げない）。
+        Long createdRolePermissionId = transactionTemplate.execute(tx -> {
             entityManager.persist(UserRoleEntity.builder().userId(deputy).roleId(role).teamId(TEAM_ID).build());
-            entityManager.persist(RolePermissionEntity.builder().roleId(role).permissionId(permission)
-                    .isDefault(true).build());
+            boolean exists = !entityManager.createNativeQuery(
+                            "SELECT id FROM role_permissions WHERE role_id = :r AND permission_id = :p")
+                    .setParameter("r", role).setParameter("p", permission).getResultList().isEmpty();
+            RolePermissionEntity created = null;
+            if (!exists) {
+                created = RolePermissionEntity.builder().roleId(role).permissionId(permission).isDefault(true).build();
+                entityManager.persist(created);
+            }
             entityManager.flush();
+            return created == null ? null : created.getId();
         });
-        UUID contractId = insertTeamContract(TEAM_ID, ContractStatus.ACTIVE, PRICE_JPY, SUB_REF, periodEnd, null);
+        try {
+            UUID contractId = insertTeamContract(TEAM_ID, ContractStatus.ACTIVE, PRICE_JPY, SUB_REF, periodEnd, null);
 
-        cancel(deputy, contractId, 0L, newKey())
-                .andExpect(status().isForbidden());
-        cleanupScope(deputy);
+            cancel(deputy, contractId, 0L, newKey())
+                    .andExpect(status().isForbidden());
+        } finally {
+            if (createdRolePermissionId != null) {
+                transactionTemplate.executeWithoutResult(tx -> entityManager
+                        .createNativeQuery("DELETE FROM role_permissions WHERE id = :id")
+                        .setParameter("id", createdRolePermissionId).executeUpdate());
+            }
+            cleanupScope(deputy);
+        }
     }
 
     @Test

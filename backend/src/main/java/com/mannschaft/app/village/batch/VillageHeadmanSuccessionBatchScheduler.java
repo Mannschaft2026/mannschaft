@@ -4,6 +4,7 @@ import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.village.entity.VillageEntity;
 import com.mannschaft.app.village.entity.VillageMembershipEntity;
@@ -15,7 +16,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -72,7 +72,8 @@ public class VillageHeadmanSuccessionBatchScheduler {
         int failed = 0;
         int totalVillages = 0;
 
-        Pageable pageable = PageRequest.of(0, CHUNK_SIZE);
+        // 生のページ要求構築は番人 PageRequestConstructionGuardTest が禁じる（CMP-261204-1815）。共通ヘルパで組み立てる
+        Pageable pageable = PageRequests.of(0, CHUNK_SIZE, CHUNK_SIZE);
         Page<VillageEntity> page;
         do {
             page = villageRepository.findByDeletedAtIsNullAndArchivedAtIsNull(pageable);

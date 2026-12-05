@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.service.ContentGateAccessService;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>エンドポイント数: 1（GET check）</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/content-gates")
 @Tag(name = "ペイウォール判定", description = "F08.9 P4 受益者キー判定（自分自身の閲覧可否）")

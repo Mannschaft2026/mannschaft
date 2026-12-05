@@ -316,16 +316,9 @@ public class ShiftScheduleService {
         ShiftScheduleEntity entity = findScheduleForUpdateOrThrow(id);
         ShiftScheduleStatus previousStatus = entity.getStatus();
 
-        // 許可された運用フロー以外は、公開確認・状態更新・関連依頼・イベントの前に拒否する。
-        boolean allowed = switch (previousStatus) {
-            case DRAFT -> targetStatus == ShiftScheduleStatus.COLLECTING;
-            case COLLECTING -> targetStatus == ShiftScheduleStatus.ADJUSTING;
-            case ADJUSTING -> targetStatus == ShiftScheduleStatus.COLLECTING
-                    || targetStatus == ShiftScheduleStatus.PUBLISHED;
-            case PUBLISHED -> targetStatus == ShiftScheduleStatus.ARCHIVED;
-            case ARCHIVED -> false;
-        };
-        if (!allowed) {
+        // 遷移表（ShiftScheduleStatus#canTransitionTo。CMP-260910-1812）に無い遷移は、
+        // 公開確認・状態更新・関連依頼・イベントの前に拒否する（SHIFT_012・409）。
+        if (!previousStatus.canTransitionTo(targetStatus)) {
             throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
         }
 
@@ -373,6 +366,14 @@ public class ShiftScheduleService {
                     entity.getId(), entity.getTeamId(), userId, entity.getPublicationGeneration()));
         }
 
+        // CMP-260910-1812: 公開取消（PUBLISHED → ADJUSTING）は、公開時に ShiftPublishedEvent を契機として積んだ
+        // シフト予算の PLANNED 消化を取り消す（CMP-260909-1445 の UNPUBLISHED 経路）。取消対象は
+        // 取り消した公開の世代に限る（再公開では世代が進むので、新しい公開の消化は取り消さない）。
+        if (previousStatus == ShiftScheduleStatus.PUBLISHED && targetStatus == ShiftScheduleStatus.ADJUSTING) {
+            eventPublisher.publish(new ShiftScheduleClosedEvent(
+                    entity.getId(), entity.getTeamId(), userId, ShiftScheduleCloseReason.UNPUBLISHED,
+                    entity.getPublicationGeneration()));
+        }
 
         log.info("シフトスケジュールステータス遷移: id={}, status={}", id, targetStatus);
         return shiftMapper.toScheduleResponse(entity);

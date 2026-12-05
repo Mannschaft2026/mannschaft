@@ -224,37 +224,37 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
     }
 
     @Test
-    @DisplayName("ACTIVE 文書: SystemAdmin は recipients 未登録でも閲覧可")
-    void active_visible_to_system_admin() {
+    @DisplayName("ACTIVE 文書: 所属の無い SYSTEM_ADMIN は recipients 未登録の非所属者と同じく不可視（docs/security/03 §3.6）")
+    void active_invisible_to_unaffiliated_system_admin() {
         Long docId = saveDocument("回覧C", authorUserId, CirculationStatus.ACTIVE);
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
-    @DisplayName("DRAFT 文書: 作成者と SystemAdmin のみ閲覧可（recipients 登録があっても弾く）")
-    void draft_visible_only_to_author_or_sysadmin() {
+    @DisplayName("DRAFT 文書: 作成者のみ閲覧可（recipients 登録があっても弾く。所属の無い SYSTEM_ADMIN も §3.6 により不可視）")
+    void draft_visible_only_to_author() {
         Long docId = saveDocument("下書き", authorUserId, CirculationStatus.DRAFT);
         saveRecipient(docId, recipientUserId, 0);
         em.clear();
 
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, nonRecipientUserId)).isFalse();
     }
 
     @Test
-    @DisplayName("CANCELLED 文書: SystemAdmin のみ閲覧可（ARCHIVED 扱い、作成者ですら不可）")
-    void cancelled_visible_only_to_system_admin() {
+    @DisplayName("CANCELLED 文書: ARCHIVED 扱いで所属中の作成者は閲覧可・受信者と所属の無い SYSTEM_ADMIN は不可視（戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ）（§3.6）")
+    void cancelled_visible_to_author_in_scope_only() {
         Long docId = saveDocument("中止", authorUserId, CirculationStatus.CANCELLED);
         saveRecipient(docId, recipientUserId, 0);
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).isFalse();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).as("所属中の作成者は ARCHIVED 扱いでも閲覧可").isTrue();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -290,7 +290,8 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
 
         Set<Long> sysAdminView = checker.filterAccessible(
                 ReferenceType.CIRCULATION_DOCUMENT, List.of(d1, d2, d3), sysAdminUserId);
-        assertThat(sysAdminView).containsExactlyInAnyOrder(d1, d2, d3);
+        // §3.6: 所属の無い SYSTEM_ADMIN は recipients 未登録の非所属者と同じ（何も見えない）。
+        assertThat(sysAdminView).isEmpty();
     }
 
     @Test

@@ -62,6 +62,9 @@ class BlogPostPublicVisibleControllerTest {
     private BlogPostService postService;
 
     @MockitoBean
+    private com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
+
+    @MockitoBean
     private com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade ranchNative;
 
     @MockitoBean

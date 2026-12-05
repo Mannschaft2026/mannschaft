@@ -58,6 +58,12 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     private Long scheduleId;
     private boolean authorOwned;
     private boolean operatorOwned;
+    /** 予定専用権限テストが作った MEMBER ユーザー（後始末で消す）。 */
+    private Long createdMemberId;
+    /** このクラスが新規に足した permissions 行の名前（元から在った行は触らない）。 */
+    private final List<String> createdPermissionNames = new java.util.ArrayList<>();
+    /** このクラスが新規に足した MEMBER の role_permissions 行の権限名（元から在った行は触らない）。 */
+    private final List<String> createdMemberCeilingNames = new java.util.ArrayList<>();
 
     @BeforeEach
     void setup() {
@@ -80,7 +86,20 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     void cleanup() {
         if (!authorOwned && !operatorOwned) return;
         tx.executeWithoutResult(status -> {
+            // 先に足した天井（role_permissions）→ 権限（permissions）の順で、自分が足した行だけを消す。
+            // 残すと後続クラスの天井用意（ON DUPLICATE KEY UPDATE）と組み合わさり、is_default=0 の行が
+            // 他クラスの前提を崩す（CI で AdminScopeControllersAuthzContractIT の member-permissions が 500）。
+            for (String name : createdMemberCeilingNames) {
+                em.createNativeQuery("DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.name='MEMBER' AND p.name=:name")
+                        .setParameter("name", name).executeUpdate();
+            }
+            for (String name : createdPermissionNames) {
+                em.createNativeQuery("DELETE FROM permissions WHERE name=:name").setParameter("name", name).executeUpdate();
+            }
             if (authorOwned) {
+                // member-permissions の PUT が commit したスコープ上書きと認可キャッシュ世代を消す。
+                em.createNativeQuery("DELETE FROM team_role_permissions WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM role_permission_cache_generations WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
                 em.createNativeQuery("DELETE FROM activity_participants WHERE activity_result_id IN (SELECT id FROM activity_results WHERE schedule_id=:id)").setParameter("id", scheduleId).executeUpdate();
                 em.createNativeQuery("DELETE FROM activity_results WHERE schedule_id=:id").setParameter("id", scheduleId).executeUpdate();
                 em.createNativeQuery("DELETE FROM schedules WHERE id=:id").setParameter("id", scheduleId).executeUpdate();
@@ -93,12 +112,18 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                         .setParameter("id", OPERATOR).executeUpdate();
                 em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", OPERATOR).executeUpdate();
             }
+            if (createdMemberId != null) {
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", createdMemberId).executeUpdate();
+            }
             if (authorOwned) {
                 em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", AUTHOR).executeUpdate();
             }
         });
         authorOwned = false;
         operatorOwned = false;
+        createdMemberId = null;
+        createdPermissionNames.clear();
+        createdMemberCeilingNames.clear();
     }
 
     private void insertOwnedUser(long userId) {
@@ -192,13 +217,16 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         JsonNode activity = create();
         long member = 940200102L;
         tx.executeWithoutResult(status -> {
-            MembershipTestHelper.insertActiveUser(em, member);
+            insertOwnedUser(member);
+            createdMemberId = member;
             MembershipTestHelper.insertMembership(em, member, ScopeType.TEAM, teamId, RoleKind.MEMBER);
             for (String permission : List.of("MANAGE_SCHEDULES", "MANAGE_FILES", "MANAGE_POSTS")) {
-                em.createNativeQuery("INSERT INTO permissions(name,display_name,scope,created_at,updated_at) SELECT :name,:name,'TEAM',NOW(),NOW() FROM DUAL WHERE NOT EXISTS(SELECT 1 FROM permissions WHERE name=:name)")
+                int permissionInserted = em.createNativeQuery("INSERT INTO permissions(name,display_name,scope,created_at,updated_at) SELECT :name,:name,'TEAM',NOW(),NOW() FROM DUAL WHERE NOT EXISTS(SELECT 1 FROM permissions WHERE name=:name)")
                         .setParameter("name", permission).executeUpdate();
-                em.createNativeQuery("INSERT INTO role_permissions(role_id,permission_id,is_default,created_at) SELECT r.id,p.id,0,NOW() FROM roles r CROSS JOIN permissions p WHERE r.name='MEMBER' AND p.name=:name AND NOT EXISTS(SELECT 1 FROM role_permissions rp WHERE rp.role_id=r.id AND rp.permission_id=p.id)")
+                if (permissionInserted > 0) createdPermissionNames.add(permission);
+                int ceilingInserted = em.createNativeQuery("INSERT INTO role_permissions(role_id,permission_id,is_default,created_at) SELECT r.id,p.id,0,NOW() FROM roles r CROSS JOIN permissions p WHERE r.name='MEMBER' AND p.name=:name AND NOT EXISTS(SELECT 1 FROM role_permissions rp WHERE rp.role_id=r.id AND rp.permission_id=p.id)")
                         .setParameter("name", permission).executeUpdate();
+                if (ceilingInserted > 0) createdMemberCeilingNames.add(permission);
             }
             activities.findById(activity.path("id").asLong()).orElseThrow().publish();
         });
@@ -243,15 +271,6 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                 .andExpect(status().isOk());
     }
 
-    private long createSystemAdminOperator() {
-        tx.executeWithoutResult(status -> {
-            insertOwnedUser(OPERATOR);
-            MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null);
-        });
-        operatorOwned = true;
-        return OPERATOR;
-    }
-
     @Test
     void 終了処理は所有管理者を回収し別の管理者を残す() throws Exception {
         long operator = 940200103L;
@@ -264,7 +283,7 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
             MembershipTestHelper.insertUserRole(em, sentinel, "SYSTEM_ADMIN", null, null);
         });
         try {
-            活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする();
+            活動スコープ非所属のSYSTEM_ADMINは非所属者と同じく拒否され何もcommitしない();
             cleanup();
             tx.executeWithoutResult(status -> {
                 Number own = (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
@@ -312,24 +331,36 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         }
     }
 
+    /**
+     * docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属者と同じ扱い。
+     * 戦役 Z-A PR4 で所属スナップショットの SYSTEM_ADMIN 素通しを撤去したため、活動スコープ非所属の運営アカウントは
+     * 予定の同期確認（activity-sync-preview）を非所属者と完全に同じ応答で拒否され、予定・活動記録は変わらない。
+     * 予定保存（PATCH）側の素通し（ScheduleService）は戦役 Z-C1 で撤去するので、その照合は Z-C1 で足す。
+     */
     @Test
-    void 活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする() throws Exception {
+    @org.junit.jupiter.api.DisplayName("§3.6: 活動スコープ非所属のSYSTEM_ADMINは同期確認を非所属者と同じ応答で拒否され予定も活動記録も変わらない")
+    void 活動スコープ非所属のSYSTEM_ADMINは非所属者と同じく拒否され何もcommitしない() throws Exception {
         JsonNode activity = create();
-        long operator = createSystemAdminOperator();
         var update = Map.of("title", "運営の予定保存");
-        var preview = mvc.perform(post("/api/v1/teams/{team}/schedules/{schedule}/activity-sync-preview", teamId, scheduleId)
-                .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("scheduleUpdate", update))))
-                .andExpect(status().isOk()).andReturn();
-        assertThat(json.readTree(preview.getResponse().getContentAsString()).path("data").path("activities").size()).isZero();
-        mvc.perform(patch("/api/v1/teams/{team}/schedules/{schedule}", teamId, scheduleId)
-                .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(update))).andExpect(status().isOk());
+        tx.executeWithoutResult(status -> insertOwnedUser(OPERATOR));
+        operatorOwned = true;
+        var outsiderPreview = preview(OPERATOR, update);
+        tx.executeWithoutResult(status -> MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null));
+        var adminPreview = preview(OPERATOR, update);
+        assertThat(outsiderPreview.getStatus()).as("非所属者の同期確認は拒否").isIn(403, 404);
+        assertThat(adminPreview.getStatus()).isEqualTo(outsiderPreview.getStatus());
+        assertThat(adminPreview.getContentAsString()).isEqualTo(outsiderPreview.getContentAsString());
         String scheduleTitle = tx.execute(status -> schedules.findById(scheduleId).orElseThrow().getTitle());
         String activityTitle = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getTitle());
         Long activityVersion = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getVersion());
-        assertThat(scheduleTitle).isEqualTo("運営の予定保存");
+        assertThat(scheduleTitle).isEqualTo("予定由来");
         assertThat(activityTitle).isEqualTo("予定由来");
         assertThat(activityVersion).isEqualTo(activity.path("version").asLong());
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse preview(long userId, Map<String, String> update) throws Exception {
+        return mvc.perform(post("/api/v1/teams/{team}/schedules/{schedule}/activity-sync-preview", teamId, scheduleId)
+                .with(user(Long.toString(userId))).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("scheduleUpdate", update)))).andReturn().getResponse();
     }
 }

@@ -270,8 +270,8 @@ class JobPostingVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, nonMemberUserId)).isFalse();
         // 匿名 → 不可視
         assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, null)).isFalse();
-        // SystemAdmin → 可視（基底高速パス）
-        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, sysAdminUserId)).isTrue();
+        // 所属の無い SYSTEM_ADMIN → 不可視（docs/security/03 §3.6。基底の高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     // =========================================================================
@@ -279,8 +279,8 @@ class JobPostingVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
     // =========================================================================
 
     @Test
-    @DisplayName("DRAFT は作成者本人および SystemAdmin のみ閲覧可（visibility 無関係）")
-    void draft_visible_to_author_or_sysadmin_only() {
+    @DisplayName("DRAFT は作成者本人のみ閲覧可（visibility 無関係。docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ）")
+    void draft_visible_to_author_only() {
         Long postingId = insertPosting("jp-draft", memberUserId, "DRAFT", "JOBBER_PUBLIC_BOARD");
         em.flush();
         em.clear();
@@ -288,20 +288,20 @@ class JobPostingVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, null)).isFalse();
         assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, nonMemberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, memberUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
-    @DisplayName("CANCELLED は SystemAdmin のみ閲覧可（ARCHIVED 扱い）")
-    void cancelled_visible_to_sysadmin_only() {
+    @DisplayName("CANCELLED は ARCHIVED 扱いで、所属中の著者は閲覧可・所属の無い SYSTEM_ADMIN は不可視（戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ）（§3.6）")
+    void cancelled_visible_to_author_in_scope_not_sysadmin() {
         Long postingId = insertPosting("jp-cancelled", memberUserId, "CANCELLED", "JOBBER_PUBLIC_BOARD");
         em.flush();
         em.clear();
 
         assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, null)).isFalse();
-        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, memberUserId)).isFalse();
+        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, memberUserId)).as("所属中の著者は ARCHIVED 扱いでも閲覧可").isTrue();
         assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, nonMemberUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.JOB_POSTING, postingId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -347,8 +347,8 @@ class JobPostingVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         // MEMBER: PUBLIC + MEMBERS（JOBBER_INTERNAL は不可視）
         Set<Long> member = checker.filterAccessible(
                 ReferenceType.JOB_POSTING, all, memberUserId);
-        assertThat(member).containsExactlyInAnyOrder(openPublic, openMembers, draftAuthor);
-        // ↑ draftAuthor は memberUserId が author 自身なので可視
+        assertThat(member).containsExactlyInAnyOrder(openPublic, openMembers, draftAuthor, cancelled);
+        // ↑ draftAuthor は memberUserId が author 自身なので可視。cancelled も ARCHIVED 扱いで、所属中の著者には可視（戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ）
 
         // JOBBER: PUBLIC + JOBBER_INTERNAL のみ
         // JOBBER は F13.1 §2.9 の並行ロール（PRIORITY_MAP 未登録）であり、
@@ -357,11 +357,10 @@ class JobPostingVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
                 ReferenceType.JOB_POSTING, all, jobberUserId);
         assertThat(jobber).containsExactlyInAnyOrder(openPublic, openJobber);
 
-        // SystemAdmin: status=DELETED 以外すべて可視（CANCELLED 含む）
+        // 所属の無い SYSTEM_ADMIN: 非メンバーと同じ（docs/security/03 §3.6。高速パスは戦役 Z-A PR4 で撤去）
         Set<Long> sysAdmin = checker.filterAccessible(
                 ReferenceType.JOB_POSTING, all, sysAdminUserId);
-        assertThat(sysAdmin).containsExactlyInAnyOrder(
-                openPublic, openMembers, openJobber, draftAuthor, cancelled);
+        assertThat(sysAdmin).containsExactly(openPublic);
     }
 
     private void insertRoleIfAbsent(String name, String displayName, int priority, boolean isSystem) {

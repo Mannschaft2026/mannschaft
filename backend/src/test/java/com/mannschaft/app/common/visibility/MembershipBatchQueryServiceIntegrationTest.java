@@ -274,24 +274,34 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("Z-A PR4 AC5: 所属の無い SYSTEM_ADMIN も通常どおり SQL を発行し（7 本以下）、全判定が false")
-    void ZaPr4_所属の無いSystemAdminは通常判定_SQL7本以下() {
+    @DisplayName("Z-A PR4 AC5: 所属の無い SYSTEM_ADMIN も一般利用者と同じ本数の SQL を発行し（8 本以下。CMP-261124-0159 非公開チーム判定 +1）、全判定が false")
+    void ZaPr4_所属の無いSystemAdminは通常判定_一般利用者と同じSQL本数() {
+        Set<ScopeKey> direct = Set.of(new ScopeKey("TEAM", teamId1), new ScopeKey("ORGANIZATION", orgId1));
+        Set<ScopeKey> parentOrgOf = Set.of(new ScopeKey("TEAM", teamId1));
+        Set<ScopeKey> orgChain = Set.of(new ScopeKey("ORGANIZATION", orgId1));
+
+        // 同じ利用者が SYSTEM_ADMIN を持たない状態（一般の非所属者）での SQL 本数を基準にする
+        em.flush();
+        em.clear();
+        Statistics generalStats = statisticsCleared();
+        service.snapshotForUser(userId, direct, parentOrgOf, orgChain);
+        long generalCount = generalStats.getPrepareStatementCount();
+
         insertUserRole(userId, systemAdminRoleId, null, null);
         em.flush();
         em.clear();
 
         Statistics stats = statisticsCleared();
 
-        UserScopeRoleSnapshot snapshot = service.snapshotForUser(
-                userId,
-                Set.of(new ScopeKey("TEAM", teamId1), new ScopeKey("ORGANIZATION", orgId1)),
-                Set.of(new ScopeKey("TEAM", teamId1)),
-                Set.of(new ScopeKey("ORGANIZATION", orgId1)));
+        UserScopeRoleSnapshot snapshot = service.snapshotForUser(userId, direct, parentOrgOf, orgChain);
 
+        // 上限は従来の 7 に、main の CMP-261124-0159（F00 §20.2 規則 5: direct に TEAM があるとき
+        // 非公開チームの判定が 1 本増える）を足した 8。基準は「一般利用者と同じ本数」で締める。
         assertThat(stats.getPrepareStatementCount())
-                .as("SYSTEM_ADMIN も一般利用者と同じ経路。SQL 本数の上限は最大 7 のまま")
+                .as("SYSTEM_ADMIN も一般利用者と同じ経路（同じ SQL 本数）")
+                .isEqualTo(generalCount)
                 .isGreaterThan(1L)
-                .isLessThanOrEqualTo(7L);
+                .isLessThanOrEqualTo(8L);
 
         assertThat(snapshot.isSystemAdmin()).as("値は正しく計算し続ける").isTrue();
         ScopeKey team1 = new ScopeKey("TEAM", teamId1);

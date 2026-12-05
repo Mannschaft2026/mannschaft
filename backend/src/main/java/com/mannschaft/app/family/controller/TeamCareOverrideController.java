@@ -2,6 +2,7 @@ package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.family.dto.TeamCareOverrideRequest;
 import com.mannschaft.app.family.dto.TeamCareOverrideResponse;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
 @AuthorizedInService
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/care-overrides")
 @Tag(name = "チームケア通知上書き", description = "F03.12 チーム別ケア通知上書き設定")
