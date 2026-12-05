@@ -31,7 +31,8 @@ public class BlogShareTargetGuard {
     private final AccessControlService accessControlService;
 
     /**
-     * 共有先を検証する。チーム・組織の両方が指定されたときは両方が適格であること。
+     * 共有先を検証する。チーム・組織のちょうど一方の指定は {@code SharePostRequest} の Bean Validation で
+     * 保証済み（CMP-261202-1738）。ここでは単独の共有先の適否だけを見る（同時指定分岐は防御として残す）。
      *
      * @throws BusinessException 共有先が不適格（チーム {@code CMS_024}・組織 {@code CMS_025}、404）
      */

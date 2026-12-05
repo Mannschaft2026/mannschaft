@@ -27,9 +27,11 @@ public class UpdateBlogPostRequest {
     @Size(max = 50000)
     private final String body;
 
+    /** 要約。null（未送信）は変更なし、空文字は消去（CMP-261204-1335）。 */
     @Size(max = 500)
     private final String excerpt;
 
+    /** カバー画像 URL。null（未送信）は変更なし、空文字は消去（CMP-261204-1335）。 */
     @Size(max = 500)
     private final String coverImageUrl;
 
