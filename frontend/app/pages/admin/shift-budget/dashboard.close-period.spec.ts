@@ -432,14 +432,14 @@ describe('CMP-260909-2152 α Codex 検分 P2 組織切替で締めダイアロ�
 
 /**
  * CMP-260909-2152 Codex 検分 r18 P2-2: 確認ダイアログで表示した期間の境界を締め API へ送り、BE が確認後の境界変更を
- * 409 SHIFT_BUDGET_034 で拒否したら、期間を読み直してダイアログで改めて確認を求める（自動で再送しない）。
+ * 409 SHIFT_BUDGET_040 で拒否したら、期間を読み直してダイアログで改めて確認を求める（自動で再送しない）。
  */
 describe('CMP-260909-2152 r18 P2-2 確認した境界の照合と再確認', () => {
   function boundaryChanged() {
-    return Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_034' } } })
+    return Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_040' } } })
   }
 
-  it('409 SHIFT_BUDGET_034 を受けたら期間を読み直し、ダイアログを閉じずに新しい境界で改めて確認を求める（自動で再送しない）', async () => {
+  it('409 SHIFT_BUDGET_040 を受けたら期間を読み直し、ダイアログを閉じずに新しい境界で改めて確認を求める（自動で再送しない）', async () => {
     executeMonthlyClose.mockRejectedValueOnce(boundaryChanged())
     const wrapper = await openDialog()
     // 確認後に別の管理者が 2026-11 から16日締めへ変更した
@@ -482,7 +482,7 @@ describe('CMP-260909-2152 r18 P2-2 確認した境界の照合と再確認', () 
 describe('CMP-260909-2152 r19 P3 034 後の期間読み直しの失敗', () => {
   it('読み直しに失敗したら実行ボタンを無効にして再読込を案内し、再送させない', async () => {
     executeMonthlyClose.mockRejectedValueOnce(
-      Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_034' } } }),
+      Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_040' } } }),
     )
     const wrapper = await openDialog()
     listClosePeriods.mockRejectedValue(new Error('network'))

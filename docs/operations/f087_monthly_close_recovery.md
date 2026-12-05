@@ -89,7 +89,7 @@ Authorization: Bearer <BUDGET_ADMIN token>
 ```
 
 `expected_period_start`／`expected_period_end` は**必須**（CMP-260909-2152 r18）。締める期間の現在の境界を `GET /api/v1/shift-budget/close-periods?from=YYYY-MM&to=YYYY-MM`
-（`X-Organization-Id`）で確認し、その `period_start`／`period_end` をそのまま送る。境界が食い違う（確認後に締め日が変わった）と HTTP 409 `SHIFT_BUDGET_034` で
+（`X-Organization-Id`）で確認し、その `period_start`／`period_end` をそのまま送る。境界が食い違う（確認後に締め日が変わった）と HTTP 409 `SHIFT_BUDGET_040` で
 何も書き込まずに拒否されるので、期間を取り直して送り直す。手動締めは指定期間より前の未締め期間も古い順に先に締める。
 
 **期待レスポンス**:
@@ -203,6 +203,36 @@ Spring の AOP プロキシを経由しないため `REQUIRES_NEW` が効いて�
 > SQL で仕訳を直接再構成する案も検討したが、scope 判定・title 生成・`recorded_by` の
 > フォールバック・監査ログといった業務ロジックを SQL に二重実装することになり、
 > 監査証跡も残らないため採らなかった。
+
+### 5.5.1 確定額 0 円なのに「確定済みの消化レコードが残存」で割当を削除できない（CMP-260910-1558）
+
+**症状**: `DELETE /api/v1/shift-budget/allocations/{id}` が 409 `SHIFT_BUDGET_013`
+（確定済みの消化レコードが残存しているため割当を削除できません）になるが、以前の画面・API では確定額が 0 円と表示されていた。
+
+**原因**: §5.5 の部分適用で、消化だけ `CONFIRMED` になり、集計列 `allocation.confirmed_amount`（写し）は 0 のまま、
+月次仕訳は無いか 0 円で残った。表示は集計列を、削除判定は消化の状態を読んでいたため、同じ「確定済み」を
+2 つの定義で判定して矛盾が見えていた。現在は表示（一覧・詳細・消化サマリ）も削除判定も**生存 CONFIRMED 消化**
+から導くため、この割当は「確定済み N 件・確定額 X 円」と表示される。
+
+**後始末（締め直したい場合）**: §5.5 の回復 migration と締めの再実行を使う（会計へ正しい金額の月次仕訳が立つ）。
+
+**後始末（割当ごと消したい場合）**: 管理画面 `/admin/shift-budget/allocations` の「確定済み消化を見る」、または API で行う。
+
+```
+GET  /api/v1/shift-budget/allocations/<id>/confirmed-consumptions          # 一覧・posted_amount・releasable
+POST /api/v1/shift-budget/allocations/<id>/confirmed-consumptions/release  # {"reason": "..."}（必須・500 文字以内）
+X-Organization-Id: <org_id>
+Authorization: Bearer <BUDGET_ADMIN token>
+```
+
+- 解除できるのは**会計未計上**（`posted_amount = 0`。生存する月次仕訳が無いか 0 円）の割当だけ。
+  計上済みは 409 `SHIFT_BUDGET_034` で拒否し何も変えない（月次仕訳と消化の帳簿が食い違うため）。
+  締め期間（CMP-260909-2152）の締めイベント（PREPARED／CLOSED。旧締めの取り込み LEGACY_IMPORT を含む）が残る割当も、月次仕訳が 0 円でも同じ 409 `SHIFT_BUDGET_034` で拒否する（締め済み期間は不変。締めイベントの残る割当はそもそも削除も 409 `SHIFT_BUDGET_013`）。
+  複数の期間に跨る割当（締め期間の導入後は月次仕訳が複数ありうる）は、生存する月次仕訳の合計で判定する（どれか 1 件でも金額が立っていれば拒否）
+- 解除すると、対象の消化は `CANCELLED`（`cancel_reason = MANUAL_REVERSE`）になり、`consumed_amount` から差し引かれ、
+  `confirmed_amount` は生存 CONFIRMED 消化の合計（0）で上書きされる。物理削除はしない。0 円の月次仕訳はそのまま残る（金額 0 で会計に影響しない）
+- 監査ログ `SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED`（`allocation_id`・`released_count`・`released_amount`・`consumption_ids`・`reason`）が残る
+- その後 `DELETE /api/v1/shift-budget/allocations/<id>` が 204 で通る（PLANNED 消化が残っていれば従来どおり 409 `SHIFT_BUDGET_012`）
 
 ### 5.6 `shift_budget_consumptions` のロック競合
 
@@ -377,7 +407,7 @@ SELECT e.allocation_id, e.target_month, e.state, e.line_count, e.planned_total, 
 ### 9.2 遅延記録（`shift_budget_record_deferrals`）の回収
 
 締めの PREPARED を理由に記録・取消ができなかったシフトは、遅延行（シフト×イベントごとに PENDING 1件）に入り、Commit／Abort 直後に段取り役が再実行する。
-取りこぼし（再実行前の停止・リース切れ）は15分ごとの遅延記録回収バッチ（`ShiftBudgetDeferralRecoveryBatchJob`。日次締め cron・失敗イベント再試行バッチの有効化とは独立に**常時**動く）と、日次バッチ（有効時）が回収する。
+取りこぼし（再実行前の停止・リース切れ）は15分ごとの遅延記録回収バッチ（`ShiftBudgetDeferralRecoveryBatchJob`。日次締め cron・失敗イベント再試行バッチの有効化とは独立に動く。先行リリースの閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` が無効な間は止まり、PENDING は残って閉鎖の解除後に回収される）と、日次バッチ（有効時）が回収する。
 
 ```sql
 SELECT shift_id, state, attempt_count, last_error, next_attempt_at, claimed_by, lease_until, created_at

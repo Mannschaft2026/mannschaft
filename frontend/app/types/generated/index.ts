@@ -15524,7 +15524,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 期間締めを手動起動 (PLANNED→CONFIRMED 遷移 + F08.6 仕訳生成) */
+        /** 月次締めバッチを手動起動 (PLANNED→CONFIRMED 遷移 + F08.6 仕訳生成) */
         post: operations["close_1"];
         delete?: never;
         options?: never;
@@ -15566,23 +15566,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/shift-budget/closing-settings/changes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 締め日を変更（適用開始は今日を含む期間・最後の締めより後。移行期間を許す） */
-        post: operations["changeClosingDay"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/shift-budget/calc/required-slots": {
         parameters: {
             query?: never;
@@ -15615,6 +15598,23 @@ export interface paths {
         put?: never;
         /** シフト予算割当を作成 */
         post: operations["createAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 会計未計上の確定済み消化を解除（BUDGET_ADMIN・理由必須・監査ログ記録） */
+        post: operations["releaseConfirmedConsumptions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -40019,57 +40019,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/shift-budget/closing-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 締め日設定を取得（設定なしは末日・revision 0） */
-        get: operations["getClosingSetting"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/shift-budget/close-periods": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 組織の締め期間一覧（期間キー from〜to。from>to または36か月超は 400） */
-        get: operations["listClosePeriodsByOrganization"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/shift-budget/allocations/{id}/monthly-closes/{period}/uncounted-shifts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 締め済み期間の未計上勤務（未締めの期間キーは 409） */
-        get: operations["uncountedShifts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/shift-budget/allocations/{id}/consumption-summary": {
         parameters: {
             query?: never;
@@ -40087,15 +40036,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/shift-budget/allocations/{id}/close-periods": {
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 割当と重なる締め期間の一覧 */
-        get: operations["listByAllocation"];
+        /** 割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN） */
+        get: operations["listConfirmedConsumptions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -56136,10 +56085,6 @@ export interface components {
         AllocationUpdateRequest: {
             allocated_amount: number;
             note?: string;
-            /** Format: date */
-            period_end?: string;
-            /** Format: date */
-            period_start?: string;
             /** Format: int64 */
             version: number;
         };
@@ -56148,6 +56093,8 @@ export interface components {
             /** Format: int64 */
             budget_category_id?: number;
             confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_consumption_count?: number;
             consumed_amount?: number;
             /** Format: date-time */
             created_at?: string;
@@ -67377,10 +67324,6 @@ export interface components {
             note?: string;
         };
         MonthlyCloseRequest: {
-            /** Format: date */
-            expected_period_end: string;
-            /** Format: date */
-            expected_period_start: string;
             /** Format: int64 */
             organization_id: number;
             year_month: string;
@@ -67396,17 +67339,9 @@ export interface components {
             closed_allocations?: number;
             /** Format: int32 */
             closed_consumptions?: number;
-            /** Format: int32 */
-            closing_day?: number;
-            /** Format: int32 */
-            failed_allocations?: number;
             failed_organization_ids?: number[];
             /** Format: int64 */
             organization_id?: number;
-            /** Format: date */
-            period_end?: string;
-            /** Format: date */
-            period_start?: string;
             processed_organization_ids?: number[];
             year_month?: string;
         };
@@ -67431,38 +67366,6 @@ export interface components {
             status?: string;
             /** Format: date-time */
             updated_at?: string;
-        };
-        ClosingDayChangeRequest: {
-            closing_day?: components["schemas"]["JsonNode"];
-            effective_period_key: string;
-            /** Format: int64 */
-            expected_revision: number;
-            reason?: string;
-        };
-        ApiResponseClosingSettingResponse: {
-            data?: components["schemas"]["ClosingSettingResponse"];
-        };
-        Change: {
-            /** Format: int64 */
-            actor_user_id?: number;
-            /** Format: int32 */
-            closing_day?: number;
-            /** Format: date-time */
-            created_at?: string;
-            effective_period_key?: string;
-            /** Format: int32 */
-            previous_closing_day?: number;
-            reason?: string;
-            /** Format: int32 */
-            revision?: number;
-        };
-        ClosingSettingResponse: {
-            changes?: components["schemas"]["Change"][];
-            /** Format: int32 */
-            closing_day?: number;
-            min_effective_period_key?: string;
-            /** Format: int32 */
-            revision?: number;
         };
         PositionRequiredCount: {
             /** Format: int64 */
@@ -67518,6 +67421,19 @@ export interface components {
             project_id?: number;
             /** Format: int64 */
             team_id?: number;
+        };
+        ConfirmedConsumptionReleaseRequest: {
+            reason?: string;
+        };
+        ApiResponseConfirmedConsumptionReleaseResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionReleaseResponse"];
+        };
+        ConfirmedConsumptionReleaseResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            released_amount?: number;
+            /** Format: int32 */
+            released_count?: number;
         };
         AlertAcknowledgeRequest: {
             comment?: string;
@@ -82238,22 +82154,6 @@ export interface components {
         ApiResponseListFailedEventResponse: {
             data?: components["schemas"]["FailedEventResponse"][];
         };
-        ApiResponseClosePeriodListResponse: {
-            data?: components["schemas"]["ClosePeriodListResponse"];
-        };
-        ClosePeriodItem: {
-            /** Format: int32 */
-            closing_day?: number;
-            ended?: boolean;
-            /** Format: date */
-            period_end?: string;
-            period_key?: string;
-            /** Format: date */
-            period_start?: string;
-        };
-        ClosePeriodListResponse: {
-            items?: components["schemas"]["ClosePeriodItem"][];
-        };
         AllocationListResponse: {
             items?: components["schemas"]["AllocationResponse"][];
             /** Format: int32 */
@@ -82266,26 +82166,41 @@ export interface components {
         ApiResponseAllocationListResponse: {
             data?: components["schemas"]["AllocationListResponse"];
         };
-        ApiResponseUncountedShiftListResponse: {
-            data?: components["schemas"]["UncountedShiftListResponse"];
-        };
-        UncountedShiftItem: {
-            /** Format: int64 */
-            shift_schedule_id?: number;
-            /** Format: int64 */
-            slot_id?: number;
-            /** Format: int64 */
-            user_id?: number;
-            /** Format: date */
-            work_date?: string;
-        };
-        UncountedShiftListResponse: {
-            items?: components["schemas"]["UncountedShiftItem"][];
-        };
         FilterProvider: Record<string, never>;
         MappingJacksonValue: {
             filters?: components["schemas"]["FilterProvider"];
             value?: Record<string, never>;
+        };
+        ApiResponseConfirmedConsumptionListResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionListResponse"];
+        };
+        ConfirmedConsumptionItem: {
+            amount?: number;
+            /** Format: date-time */
+            confirmed_at?: string;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            recorded_at?: string;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+        };
+        ConfirmedConsumptionListResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_count?: number;
+            items?: components["schemas"]["ConfirmedConsumptionItem"][];
+            posted_amount?: number;
+            releasable?: boolean;
         };
         ApiResponseShiftBudgetAllocationOptionsResponse: {
             data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
@@ -87191,6 +87106,7 @@ export interface components {
         RequiredItem: {
             faceAmount?: number;
             name?: string;
+            payable?: boolean;
             /** Format: int64 */
             paymentItemId?: number;
             satisfied?: boolean;
@@ -124513,32 +124429,6 @@ export interface operations {
             };
         };
     };
-    changeClosingDay: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-Organization-Id": number;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ClosingDayChangeRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseClosingSettingResponse"];
-                };
-            };
-        };
-    };
     calculateRequiredSlots: {
         parameters: {
             query?: never;
@@ -124612,6 +124502,34 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseAllocationResponse"];
+                };
+            };
+        };
+    };
+    releaseConfirmedConsumptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmedConsumptionReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionReleaseResponse"];
                 };
             };
         };
@@ -167807,78 +167725,6 @@ export interface operations {
             };
         };
     };
-    getClosingSetting: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-Organization-Id": number;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseClosingSettingResponse"];
-                };
-            };
-        };
-    };
-    listClosePeriodsByOrganization: {
-        parameters: {
-            query: {
-                from: string;
-                to: string;
-            };
-            header: {
-                "X-Organization-Id": number;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseClosePeriodListResponse"];
-                };
-            };
-        };
-    };
-    uncountedShifts: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-Organization-Id": number;
-            };
-            path: {
-                id: number;
-                period: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseUncountedShiftListResponse"];
-                };
-            };
-        };
-    };
     getConsumptionSummary: {
         parameters: {
             query?: never;
@@ -167903,7 +167749,7 @@ export interface operations {
             };
         };
     };
-    listByAllocation: {
+    listConfirmedConsumptions: {
         parameters: {
             query?: never;
             header: {
@@ -167922,7 +167768,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseClosePeriodListResponse"];
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionListResponse"];
                 };
             };
         };

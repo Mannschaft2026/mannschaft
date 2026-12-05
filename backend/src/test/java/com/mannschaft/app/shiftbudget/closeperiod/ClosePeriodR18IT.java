@@ -168,7 +168,7 @@ class ClosePeriodR18IT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("r18 P2-2 確認ダイアログの表示後に締め日が変わったら、何も書き込まずに 409 SHIFT_BUDGET_034。読み直した境界で送り直せば締まる")
+    @DisplayName("r18 P2-2 確認ダイアログの表示後に締め日が変わったら、何も書き込まずに 409 SHIFT_BUDGET_040。読み直した境界で送り直せば締まる")
     void 確認後に締め日が変わったら034で何も書き込まない() throws Exception {
         fifteenthClosing();
         Long allocationId = allocation(d("2026-04-16"), d("2026-05-31"));
@@ -179,7 +179,7 @@ class ClosePeriodR18IT extends ClosePeriodTestBase {
 
         closeExpecting(adminId, orgId, "2026-05", d("2026-04-16"), d("2026-05-15"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_034"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_040"));
 
         assertThat(liveStatus(s[1], workerId)).isEqualTo("PLANNED");
         assertThat(closeEvents(allocationId)).isEmpty();
@@ -192,7 +192,7 @@ class ClosePeriodR18IT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("r18 P2-2 締め日変更と直列化する期間の確定の直前に変更が割り込んでも、境界の照合で 409 SHIFT_BUDGET_034（書き込み0）")
+    @DisplayName("r18 P2-2 締め日変更と直列化する期間の確定の直前に変更が割り込んでも、境界の照合で 409 SHIFT_BUDGET_040（書き込み0）")
     void 確定直前の締め日変更割り込みも034() throws Exception {
         fifteenthClosing();
         Long allocationId = allocation(d("2026-04-16"), d("2026-05-31"));
@@ -208,7 +208,7 @@ class ClosePeriodR18IT extends ClosePeriodTestBase {
 
         closeExpecting(adminId, orgId, "2026-05", d("2026-04-16"), d("2026-05-15"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_034"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_040"));
 
         assertThat(interrupted.get()).as("割り込みフックが呼ばれた").isPositive();
         assertThat(liveStatus(s[1], workerId)).isEqualTo("PLANNED");

@@ -1,5 +1,6 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
@@ -71,7 +72,7 @@ public class TodoService {
                                                   TodoStatus status, int page, int size,
                                                   String sortType) {
         Sort sort = buildSort(sortType);
-        PageRequest pageable = PageRequest.of(page, size, sort);
+        PageRequest pageable = PageRequests.of(page, size, sort);
 
         Page<TodoEntity> pageResult;
         if (status != null) {

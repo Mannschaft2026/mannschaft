@@ -124,7 +124,7 @@ const catchUpPeriods = computed(() => {
 })
 
 /**
- * BE が 409 SHIFT_BUDGET_034（確認後に締め期間の境界が変わった）で拒否した期間キー（CMP-260909-2152 r18 P2-2）。
+ * BE が 409 SHIFT_BUDGET_040（確認後に締め期間の境界が変わった）で拒否した期間キー（CMP-260909-2152 r18 P2-2）。
  * 期間を読み直し、ダイアログ内に理由を出して、新しい境界で改めて確認を求める（自動で再送しない）。
  */
 const boundaryChangedKey = ref<string | null>(null)
@@ -287,7 +287,7 @@ async function executeMonthlyClose() {
   monthlyCloseExecuting.value = true
   try {
     // 確認ダイアログが表示している境界を送る。BE は締め日変更と直列化する期間の確定でこれと照合し、
-    // 食い違えば何も書き込まずに 409 SHIFT_BUDGET_034 を返す（CMP-260909-2152 r18 P2-2）
+    // 食い違えば何も書き込まずに 409 SHIFT_BUDGET_040 を返す（CMP-260909-2152 r18 P2-2）
     const request: MonthlyCloseRequest = {
       organization_id: orgId,
       year_month: yearMonth,
@@ -332,7 +332,7 @@ async function executeMonthlyClose() {
   }
   catch (error) {
     const code = parseApiError(error).code
-    if (code === 'SHIFT_BUDGET_034') {
+    if (code === 'SHIFT_BUDGET_040') {
       // 確認後に締め期間の境界が変わった（何も締めていない）。期間を読み直し、新しい境界でもう一度確認してもらう
       notification.warn(t('shiftBudget.monthlyClose.boundaryChanged'))
       if (isCurrentScope()) {

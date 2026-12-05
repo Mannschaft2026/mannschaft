@@ -33,7 +33,7 @@ public class MonthlyShiftBudgetCloseFacade {
     /**
      * 指定組織×期間キーを締める（各割当の未締め終了済みの過去期間を古い順に先に締める）。
      *
-     * @param expected 利用者が確認した期間の境界（食い違えば 409 SHIFT_BUDGET_034・書き込み0）
+     * @param expected 利用者が確認した期間の境界（食い違えば 409 SHIFT_BUDGET_040・書き込み0）
      */
     public CloseOutcome close(Long organizationId, YearMonth periodKey,
                               ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {

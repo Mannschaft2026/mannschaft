@@ -35,7 +35,7 @@ public class MonthlyShiftBudgetCloseBatchJob {
 
     /** 毎日 02:00 JST に実行する。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_SHIFT_ENABLED",
+            gateKeys = {"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "殿の裁定: 既定では ConditionalOnProperty により Bean 自体が生成されず、締め処理は BatchEndpoint 経由の手動再実行経路を持つため一回性は障害にならない")
     @BatchEndpoint(name = "shiftbudget-monthly-close", description = "前日までに終了した締め期間のシフト予算 allocation を毎日 02:00 に全組織横断で締める")
     @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Tokyo")

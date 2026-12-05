@@ -73,9 +73,9 @@ public class MonthlyShiftBudgetCloseCoordinator {
      * 手動締めの本体（認可済み前提）。指定の期間キー M を締め、各割当の M 以前の未締め終了済み期間を古い順に先に締める（追いつき）。
      *
      * <p>{@code expected} は利用者が確認ダイアログで見た期間 M の境界（必須）。選定時と、締め日変更と直列化する M の期間行の確定時の
-     * 両方で照合し、食い違えば何も書き込まずに 409 SHIFT_BUDGET_034 で中断する（CMP-260909-2152 r18 P2-2）。</p>
+     * 両方で照合し、食い違えば何も書き込まずに 409 SHIFT_BUDGET_040 で中断する（CMP-260909-2152 r18 P2-2）。</p>
      *
-     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）、確認した境界と食い違う（SHIFT_BUDGET_034）
+     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）、確認した境界と食い違う（SHIFT_BUDGET_040）
      */
     public CloseResult close(Long organizationId, YearMonth periodKey,
                              ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {
@@ -279,7 +279,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
 
     /**
      * 締め日履歴を読み直して対象を選ぶ（書き込みなし）。指定期間 M が未終了なら 409 SHIFT_BUDGET_032、確認した境界と食い違えば
-     * 409 SHIFT_BUDGET_034（書き込みの前に止める。確定時にもロックの下で照合し直す）。
+     * 409 SHIFT_BUDGET_040（書き込みの前に止める。確定時にもロックの下で照合し直す）。
      */
     private Selection select(Long organizationId, YearMonth periodKey, boolean catchUp, LocalDate today,
                              ShiftBudgetClosePeriodResolver.ExpectedBoundary expected) {

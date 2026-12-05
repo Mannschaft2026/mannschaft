@@ -199,7 +199,7 @@ class MonthlyShiftBudgetCloseControllerTest {
     }
 
     @Test
-    @DisplayName("CMP-260909-2152 r18 P2-2 確認後に境界が変わった → 409 (CLOSE_PERIOD_BOUNDARY_CHANGED, SHIFT_BUDGET_034)")
+    @DisplayName("CMP-260909-2152 r18 P2-2 確認後に境界が変わった → 409 (CLOSE_PERIOD_BOUNDARY_CHANGED, SHIFT_BUDGET_040)")
     void close_境界変更_409() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_BOUNDARY_CHANGED))
                 .given(closeFacade).close(any(), any(), any());
@@ -214,7 +214,7 @@ class MonthlyShiftBudgetCloseControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_034"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_040"));
     }
 
     @Test

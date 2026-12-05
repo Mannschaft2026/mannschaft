@@ -12,6 +12,8 @@ import type {
   ClosePeriodListResponse,
   ClosingSettingChangeRequest,
   ClosingSettingsResponse,
+  ConfirmedConsumptionListResponse,
+  ConfirmedConsumptionReleaseResponse,
   ConsumptionSummaryResponse,
   FailedEventResponse,
   FailedEventStatus,
@@ -167,6 +169,36 @@ export function useShiftBudgetApi() {
       method: 'DELETE',
       headers: orgHeaders(organizationId),
     })
+  }
+
+  /**
+   * 割当の確定済み消化の一覧と解除可否を取得する（BUDGET_ADMIN。CMP-260910-1558）。
+   */
+  async function listConfirmedConsumptions(
+    organizationId: number,
+    allocationId: number,
+  ): Promise<ConfirmedConsumptionListResponse> {
+    const res = await api<{ data: ConfirmedConsumptionListResponse }>(
+      `${BASE}/allocations/${allocationId}/confirmed-consumptions`,
+      { headers: orgHeaders(organizationId) },
+    )
+    return res.data
+  }
+
+  /**
+   * 会計未計上の確定済み消化を解除する（BUDGET_ADMIN・理由必須。CMP-260910-1558）。
+   * 会計計上済みの割当は 409 SHIFT_BUDGET_034 で拒否される。
+   */
+  async function releaseConfirmedConsumptions(
+    organizationId: number,
+    allocationId: number,
+    reason: string,
+  ): Promise<ConfirmedConsumptionReleaseResponse> {
+    const res = await api<{ data: ConfirmedConsumptionReleaseResponse }>(
+      `${BASE}/allocations/${allocationId}/confirmed-consumptions/release`,
+      { method: 'POST', headers: orgHeaders(organizationId), body: { reason } },
+    )
+    return res.data
   }
 
   /**
@@ -368,6 +400,8 @@ export function useShiftBudgetApi() {
     getAllocation,
     updateAllocation,
     deleteAllocation,
+    listConfirmedConsumptions,
+    releaseConfirmedConsumptions,
     getConsumptionSummary,
     // TODO 紐付
     createTodoBudgetLink,

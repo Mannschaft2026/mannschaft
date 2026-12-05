@@ -17,6 +17,9 @@ import org.springframework.stereotype.Component;
  * （再実行前の停止・リース切れ）を 15 分ごとに回収する。日次締め cron（{@code monthly-close-cron-enabled}）・失敗イベント
  * 再試行バッチ（{@code retry-batch-enabled}）はいずれも既定 false なので、それらの有効化には依存させず常に起動する
  * （手動締め運用でも PENDING が残り続けない）。ShedLock により複数インスタンスでも 1 回だけ実行される。</p>
+ *
+ * <p>先行リリースの閉鎖キー {@code FEATURE_EXTENDED_SCOPE_ENABLED} が無効な間は止まる（範囲外の背景処理は閉鎖キーで止める。
+ * 陣 A2・番人 {@code EarlyReleaseBackgroundClosureGuardTest}）。PENDING は DB に残り、閉鎖の解除後の回収で再実行される。</p>
  */
 @Slf4j
 @Component
@@ -26,8 +29,10 @@ public class ShiftBudgetDeferralRecoveryBatchJob {
     private final MonthlyShiftBudgetCloseCoordinator coordinator;
 
     /** 15 分ごとに実行する。 */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "遅延記録は記録・取消の対の保留分であり、止めると予算残高が壊れたまま残る（記録・取消のリスナーと同じく常時実行）")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = "FEATURE_EXTENDED_SCOPE_ENABLED",
+            reason = "遅延記録は shift_budget_record_deferrals に PENDING として永続化され消えず、止めても再開後の回収で同じ行を拾い直せる。"
+                    + "先行リリースの閉鎖中（範囲外の背景処理は閉鎖キーで止める。陣 A2）は止め、機能別の cron・再試行バッチの有効化には依存させない")
     @BatchEndpoint(name = "shiftbudget-deferral-recovery", description = "締めの PREPARED で保留したシフト予算の記録・取消を 15 分毎に回収する")
     @Scheduled(cron = "0 5/15 * * * ?", zone = "Asia/Tokyo")
     @SchedulerLock(name = "ShiftBudgetDeferralRecoveryBatchJob",

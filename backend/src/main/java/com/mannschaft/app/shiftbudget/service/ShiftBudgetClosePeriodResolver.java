@@ -71,7 +71,7 @@ public class ShiftBudgetClosePeriodResolver {
         }
     }
 
-    /** 確認した境界が null でなく、解決した期間と食い違えば 409 SHIFT_BUDGET_034（書き込みの前に呼ぶ）。 */
+    /** 確認した境界が null でなく、解決した期間と食い違えば 409 SHIFT_BUDGET_040（書き込みの前に呼ぶ）。 */
     public static ResolvedPeriod requireBoundary(ResolvedPeriod period, ExpectedBoundary expected) {
         if (expected != null && !expected.matches(period)) {
             throw new BusinessException(ShiftBudgetErrorCode.CLOSE_PERIOD_BOUNDARY_CHANGED);
@@ -143,11 +143,11 @@ public class ShiftBudgetClosePeriodResolver {
      * 409 SHIFT_BUDGET_032 で中断する（期間行も作らない）。</p>
      *
      * <p>{@code expected}（手動締めの指定期間 M だけが渡す）があれば、同じロックの下で確定する（または確定済みの）境界と照合し、
-     * 食い違えば TX をロールバックして 409 SHIFT_BUDGET_034 で中断する（期間行も作らない。r18 P2-2）。終了の判定を先に行う。</p>
+     * 食い違えば TX をロールバックして 409 SHIFT_BUDGET_040 で中断する（期間行も作らない。r18 P2-2）。終了の判定を先に行う。</p>
      *
      * @param latestEnd 期間の終了日として許す最新日（手動締めは今日、日次バッチは昨日）
      * @param expected  利用者が確認した境界（照合しないときは null）
-     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）、確認した境界と食い違う（SHIFT_BUDGET_034）
+     * @throws BusinessException 期間が未終了（SHIFT_BUDGET_032）、確認した境界と食い違う（SHIFT_BUDGET_040）
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ResolvedPeriod ensureFixed(Long organizationId, YearMonth periodKey, LocalDate latestEnd,

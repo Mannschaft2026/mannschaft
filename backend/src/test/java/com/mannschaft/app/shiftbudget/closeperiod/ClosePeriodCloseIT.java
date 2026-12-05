@@ -237,7 +237,7 @@ class ClosePeriodCloseIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("試練114c AC44 対象選定の後・期間確定の前に締め日変更（月末→15日）が割り込んだら、確認した境界（5/1〜5/31）と確定する境界が食い違うので 409 SHIFT_BUDGET_034 で何も書き込まない（r18 P2-2）")
+    @DisplayName("試練114c AC44 対象選定の後・期間確定の前に締め日変更（月末→15日）が割り込んだら、確認した境界（5/1〜5/31）と確定する境界が食い違うので 409 SHIFT_BUDGET_040 で何も書き込まない（r18 P2-2）")
     void 試練114c_選定後の締め日変更割り込みは確認した境界との不一致で中断する() throws Exception {
         // 月末締めの 2026-05 を 5/31 に締める。画面は 5/1〜5/31 を確認した。確定の前に 2026-05 から15日締めへ変更が受理される
         Long inside = allocation(d("2026-05-01"), d("2026-05-10"));
@@ -255,7 +255,7 @@ class ClosePeriodCloseIT extends ClosePeriodTestBase {
 
         closeExpecting(adminId, orgId, "2026-05", d("2026-05-01"), d("2026-05-31"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_034"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_040"));
 
         assertThat(interrupted.get()).as("割り込みフックが呼ばれた").isPositive();
         assertThat(fixedPeriods(orgId)).as("期間行を確定しない").isEmpty();

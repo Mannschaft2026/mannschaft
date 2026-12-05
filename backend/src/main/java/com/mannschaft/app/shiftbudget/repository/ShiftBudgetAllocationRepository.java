@@ -223,6 +223,36 @@ public interface ShiftBudgetAllocationRepository
                                  @Param("delta") BigDecimal delta);
 
     /**
+     * CMP-260910-1558: {@code confirmed_amount} を指定値で上書きする（確定済み消化の解除後の再計算用）。
+     *
+     * <p>呼び出し側は割当行を {@link #findByIdForUpdate} で排他ロックした上で、生存 CONFIRMED 消化の合計を
+     * 求めてから渡すこと。加減算ではなく上書きにするのは、解除の対象が「集計列が実態からずれた」割当であり、
+     * ずれた値へ差分を足し引きしても正しい値に戻らないため。</p>
+     *
+     * @return 更新行数
+     */
+    @Modifying
+    @Query("UPDATE ShiftBudgetAllocationEntity a "
+            + "SET a.confirmedAmount = :amount "
+            + "WHERE a.id = :allocationId")
+    int overwriteConfirmedAmount(@Param("allocationId") Long allocationId,
+                                 @Param("amount") BigDecimal amount);
+
+    /**
+     * CMP-260910-1558: 割当の生存する月次集計仕訳（会計へ計上済みの確定額）の金額合計を返す。仕訳が無ければ 0。
+     *
+     * <p><b>ドメイン越境について</b>: budget ドメインの {@code budget_transactions} を read-only で参照する。
+     * 確定済み消化の解除可否は「消化の確定（shiftbudget）」と「会計の計上（budget）」のずれそのものを見る判定で、
+     * 片側だけでは表現できない（{@code ShiftBudgetConsumptionRepository} が shift ドメインの表を
+     * 整合検出のために読む前例に倣う）。書き込みは行わない。</p>
+     */
+    @Query(value = "SELECT COALESCE(SUM(t.amount), 0) FROM budget_transactions t "
+            + "WHERE t.source_type = 'SHIFT_BUDGET_MONTHLY' AND t.source_id = :allocationId "
+            + "AND t.deleted_at IS NULL",
+            nativeQuery = true)
+    BigDecimal sumLiveMonthlyJournalAmount(@Param("allocationId") Long allocationId);
+
+    /**
      * 月次締めのために割当 1 件を<b>排他ロック付きで</b>取得する（CMP-260910-1556）。
      *
      * <p>{@code MonthlyShiftBudgetCloseService#closeOneAllocation} は
@@ -267,4 +297,12 @@ public interface ShiftBudgetAllocationRepository
     @Query(value = "SELECT e.id FROM shift_budget_monthly_close_events e WHERE e.allocation_id = :allocationId "
             + "AND e.state IN ('PREPARED', 'CLOSED') FOR SHARE", nativeQuery = true)
     List<byte[]> lockLiveCloseEventIds(@Param("allocationId") Long allocationId);
+
+    /**
+     * CMP-260910-1558 × CMP-260909-2152: 割当の PREPARED／CLOSED の締めイベントの件数（ロックなし。確定済み消化の一覧の解除可否表示用）。
+     * 解除そのものは割当行ロックの下で {@link #lockLiveCloseEventIds} を使って判定し直す。
+     */
+    @Query(value = "SELECT COUNT(*) FROM shift_budget_monthly_close_events e WHERE e.allocation_id = :allocationId "
+            + "AND e.state IN ('PREPARED', 'CLOSED')", nativeQuery = true)
+    long countLiveCloseEvents(@Param("allocationId") Long allocationId);
 }

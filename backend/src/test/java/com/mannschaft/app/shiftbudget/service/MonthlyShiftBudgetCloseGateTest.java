@@ -228,7 +228,7 @@ class MonthlyShiftBudgetCloseGateTest {
         }
 
         @Test
-        @DisplayName("r18 P2-2 確認した境界（10/16〜11/16）が現在の期間（10/16〜11/15）と食い違えば 409 SHIFT_BUDGET_034 で、期間行の確定も締めもしない")
+        @DisplayName("r18 P2-2 確認した境界（10/16〜11/16）が現在の期間（10/16〜11/15）と食い違えば 409 SHIFT_BUDGET_040 で、期間行の確定も締めもしない")
         void 確認した境界と食い違えば034() {
             when(dateProvider.today()).thenReturn(LocalDate.of(2026, 11, 16));
             periodOf(NOV, LocalDate.of(2026, 10, 16), LocalDate.of(2026, 11, 15));
@@ -237,7 +237,7 @@ class MonthlyShiftBudgetCloseGateTest {
                     new ShiftBudgetClosePeriodResolver.ExpectedBoundary(LocalDate.of(2026, 10, 16), LocalDate.of(2026, 11, 16))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
-                            .isEqualTo("SHIFT_BUDGET_034"));
+                            .isEqualTo("SHIFT_BUDGET_040"));
 
             verify(periodResolver, never()).ensureFixed(any(), any(), any(), any());
             verifyNoInteractions(stage, journalService, failedEventService, auditLogService, deferralService);

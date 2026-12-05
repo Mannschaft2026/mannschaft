@@ -16,7 +16,7 @@ import java.time.LocalDate;
  * 500 にならないよう事前に弾く）。</p>
  *
  * <p>CMP-260909-2152 r18 P2-2: {@code expected_period_start}／{@code expected_period_end} は利用者が確認ダイアログで見た期間の
- * 開始日・終了日（必須）。締め日変更と直列化する期間行の確定で照合し、食い違えば何も書き込まずに 409 SHIFT_BUDGET_034 を返す。</p>
+ * 開始日・終了日（必須）。締め日変更と直列化する期間行の確定で照合し、食い違えば何も書き込まずに 409 SHIFT_BUDGET_040 を返す。</p>
  */
 public record MonthlyCloseRequest(
 
