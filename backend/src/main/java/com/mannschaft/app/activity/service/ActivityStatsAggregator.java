@@ -6,8 +6,8 @@ import com.mannschaft.app.activity.repository.ActivityParticipantRepository;
 import com.mannschaft.app.activity.repository.ActivityResultRepository;
 import com.mannschaft.app.activity.repository.ActivityTemplateRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.paging.PageRequests;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,7 +77,7 @@ public class ActivityStatsAggregator {
                 scopeType, scopeId, from, to, templateId);
         List<Object[]> topRows = topLimit > 0
                 ? participantRepository.findStatsTopParticipants(scopeType, scopeId, from, to, templateId,
-                        PageRequest.of(0, topLimit))
+                        PageRequests.of(0, topLimit))
                 : null;
         return new Snapshot(templateRows, dateRows, participantRows, topRows);
     }
