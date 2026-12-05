@@ -588,12 +588,14 @@ class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlInteg
                 confirmService.confirmByToken(token);
                 return null;
             });
-            await("confirmByToken は取消が親ロックを保持している間は完了しないはず")
-                    .pollDelay(Duration.ofMillis(150))
-                    .pollInterval(Duration.ofMillis(150))
-                    .during(Duration.ofMillis(700))
-                    .atMost(Duration.ofMillis(1500))
-                    .until(() -> !futureConfirm.isDone());
+            // 固定時間の待機（!isDone() が続くこと）ではなく、確認側が親行（confirmable_notifications の当該 id）の
+            // ロック待ちに入ったことを performance_schema.data_lock_waits で観測してから取消をコミットする
+            // （確認側がまだトークンを読んでいない段階で取消が先にコミットし、旧実装でも通ってしまうのを防ぐ）。
+            await("確認側が親行のロック待ちに入る（performance_schema.data_lock_waits）")
+                    .pollInterval(Duration.ofMillis(50))
+                    .atMost(Duration.ofSeconds(20))
+                    .until(() -> parentRowLockWaiters(notificationId) >= 1);
+            assertThat(futureConfirm.isDone()).as("確認側は親行のロック待ちのまま（取消のコミット前に終わらない）").isFalse();
 
             cancelMayCommit.countDown();
             futureCancel.get(10, TimeUnit.SECONDS);
@@ -617,6 +619,21 @@ class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlInteg
     // =====================================================================
     // ヘルパー
     // =====================================================================
+
+    /**
+     * 親行（confirmable_notifications の主キー = {@code id}）の行ロックを待っているロック待ちの数。
+     * {@code performance_schema.data_lock_waits} の待つ側のロックを {@code data_locks} で引き、対象の表・主キー索引・
+     * 行の値（LOCK_DATA）まで絞る（読み取り権限は AbstractMySqlIntegrationTest が付与する）。
+     */
+    private int parentRowLockWaiters(Long id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits w "
+                + "JOIN performance_schema.data_locks r ON r.ENGINE = w.ENGINE "
+                + "AND r.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
+                + "WHERE r.OBJECT_SCHEMA = DATABASE() AND r.OBJECT_NAME = 'confirmable_notifications' "
+                + "AND r.LOCK_TYPE = 'RECORD' AND r.INDEX_NAME = 'PRIMARY' AND r.LOCK_DATA = ?",
+                Integer.class, String.valueOf(id));
+        return n == null ? 0 : n;
+    }
 
     private void seedRecipients(List<Long> userIds) {
         ConfirmableNotificationEntity notification = notificationRepository.findById(notificationId).orElseThrow();

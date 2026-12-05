@@ -48,7 +48,20 @@ public record ScopeContentMatrixTable(String packageName, List<Route> routes) {
 
     /** 1 経路の期待値。 */
     public record Route(String id, String method, String path, Map<String, String> params,
-                        Map<Viewer, String> expect) {
+                        Map<Viewer, String> expect, String hides, String absentPath) {
+
+        public Route(String id, String method, String path, Map<String, String> params, Map<Viewer, String> expect) {
+            this(id, method, path, params, expect, null, null);
+        }
+
+        /**
+         * 公開経路（匿名でも到達できる経路）か。{@code hides}（上限で隠れる目印の文字列。{@code @} 始まりは派生クラスが解決）か
+         * {@code absent}（不在データへの同じ経路。上限で隠れた応答がこれと同一であること）のどちらかを持つ。
+         * 8 区分すべてで、公開チームなら成功・非公開チームなら隠れる、を検証する（F00 §20.6）。
+         */
+        public boolean isPublicRoute() {
+            return hides != null || absentPath != null;
+        }
 
         public String expectationOf(Viewer viewer) {
             return expect.getOrDefault(viewer, "OUTSIDER");
@@ -89,7 +102,9 @@ public record ScopeContentMatrixTable(String packageName, List<Route> routes) {
                     m.forEach((k, v) -> params.put(String.valueOf(k), String.valueOf(v)));
                 }
                 routes.add(new Route(String.valueOf(r.get("id")),
-                        String.valueOf(r.getOrDefault("method", "GET")), String.valueOf(r.get("path")), params, expect));
+                        String.valueOf(r.getOrDefault("method", "GET")), String.valueOf(r.get("path")), params, expect,
+                        r.get("hides") == null ? null : String.valueOf(r.get("hides")),
+                        r.get("absent") == null ? null : String.valueOf(r.get("absent"))));
             }
         }
         return new ScopeContentMatrixTable(pkg, routes);
