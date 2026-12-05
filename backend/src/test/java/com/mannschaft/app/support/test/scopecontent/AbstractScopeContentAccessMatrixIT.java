@@ -212,7 +212,7 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
                 && java.util.Objects.equals(actual.message(), outsider.message());
     }
 
-    /** 応答の要約。 */
+    /** 応答の要約（body は HTTP 応答本文そのもの。本文に出てはならない値の検査に使う）。 */
     public record Response(int status, String code, String message, String body) {
         public Response(int status, String code, String message) {
             this(status, code, message, "");
@@ -223,6 +223,28 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
     protected void setTeamVisibility(String visibility) {
         new TransactionTemplate(transactionManager).executeWithoutResult(
                 t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, visibility));
+    }
+
+    /**
+     * 公開チーム（{@code SUPPORTERS_AND_ABOVE}）では、在籍サポーターの結果が本戦役前と同一（= 在籍確認を通る）であることを
+     * 表の MEMBER が ALLOW の全経路で固定する（F00 §20 D. 共通: 公開チームでは本戦役前と同一）。
+     * 門は非公開チームだけを上限で絞るため、ここが 403 になれば公開チームのサポーターの回帰。
+     */
+    protected Stream<DynamicTest> publicTeamSupporterKeepsAccess() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(t ->
+                ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
+        ScopeContentMatrixTable table = ScopeContentMatrixTable.load(matrixFile());
+        List<DynamicTest> tests = new ArrayList<>();
+        for (Route route : table.routes()) {
+            if (!"ALLOW".equals(route.expectationOf(Viewer.MEMBER))) {
+                continue;
+            }
+            tests.add(DynamicTest.dynamicTest("公開チーム " + route.id() + " SUPPORTER は本戦役前どおり 2xx", () -> {
+                Response actual = perform(route, Actor.SUPPORTER);
+                assertThat(actual.status()).as("%s 公開チームのサポーター: %s", route.id(), actual).isBetween(200, 299);
+            }));
+        }
+        return tests.stream();
     }
 
     protected Response perform(Route route, Actor actor) throws Exception {
