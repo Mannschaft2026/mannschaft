@@ -1,0 +1,36 @@
+# CMP-261124-0159 PR-P: 公開経路（匿名でも到達できる経路）の親チーム上限（F00 §20.5.3・§20.6）。
+# 公開チームなら 8 区分とも成功（目印が見える）、非公開チーム（MEMBERS_AND_ABOVE）なら 8 区分とも目印を返さず、
+# absent があれば不在データと同一応答。公開経路は閲覧者の所属に依らず上限が掛かる（述語・ガードで別経路適用）。
+package: public
+routes:
+  - id: R-public-11
+    method: GET
+    path: /api/v1/public/market/listings/{listingId}
+    params: { listingId: "@listing" }
+    hides: "@marker"
+    absent: /api/v1/public/market/listings/9223372036854775807
+  - id: R-public-13
+    method: GET
+    path: /api/v1/public/market/summary
+    hides: "@cityCode"
+  - id: R-public-14
+    method: GET
+    path: /api/v1/public/market/listings?size=50&keyword={keyword}
+    params: { keyword: "@marker" }
+    hides: "@marker"
+  - id: R-public-22
+    method: GET
+    path: /api/v1/public/blog-posts/{postId}/comments
+    params: { postId: "@post" }
+    absent: /api/v1/public/blog-posts/9223372036854775807/comments
+  - id: R-public-29
+    method: GET
+    path: /api/v1/public/users/{userId}/posts
+    params: { userId: "@author" }
+    hides: "@postTitle"
+  - id: R-public-31
+    method: GET
+    path: /signage/{token}
+    params: { token: "@token" }
+    hides: "@screenName"
+    absent: /signage/00000000-0000-0000-0000-000000000000

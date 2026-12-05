@@ -102,7 +102,45 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
         return tests.stream();
     }
 
+    /**
+     * 公開経路: 公開チームなら成功（目印が見える）、非公開チーム（MEMBERS_AND_ABOVE）では 8 区分の全員に対し、
+     * 目印を返さず、不在データと同一応答（absent があれば status・code・message 完全一致）であること。
+     */
+    private void verifyPublicRoute(String pkg, Route route, Viewer viewer) throws Exception {
+        Actor actor = Actor.valueOf(viewer.name());
+        String hides = route.hides() == null ? null
+                : (route.hides().startsWith("@") ? resolveParam("hides", route.hides()) : route.hides());
+        setTeamVisibility("PUBLIC");
+        Response control;
+        try {
+            control = perform(route, actor);
+        } finally {
+            setTeamVisibility("MEMBERS_AND_ABOVE");
+        }
+        assertThat(control.status()).as("%s %s 公開中は 2xx（対照）: %s", route.id(), viewer, control).isBetween(200, 299);
+        if (hides != null) {
+            assertThat(control.body()).as("%s %s 公開中は目印が見える（対照）", route.id(), viewer).contains(hides);
+        }
+        Response capped = perform(route, actor);
+        snapshot.add(String.join("\t", pkg, route.id(), viewer.name(), String.valueOf(capped.status()),
+                String.valueOf(capped.code())));
+        if (hides != null) {
+            assertThat(capped.body()).as("%s %s 非公開チームでは目印を返さない", route.id(), viewer).doesNotContain(hides);
+        }
+        if (route.absentPath() != null) {
+            Route absentRoute = new Route(route.id(), route.method(), route.absentPath(), route.params(), route.expect());
+            Response absent = perform(absentRoute, actor);
+            assertThat(sameAsOutsider(capped, absent))
+                    .as("%s %s 非公開チームでは不在データと同一応答: capped=%s absent=%s", route.id(), viewer, capped, absent)
+                    .isTrue();
+        }
+    }
+
     private void verify(String pkg, Route route, Viewer viewer) throws Exception {
+        if (route.isPublicRoute()) {
+            verifyPublicRoute(pkg, route, viewer);
+            return;
+        }
         Response actual = perform(route, Actor.valueOf(viewer.name()));
         Response outsider = viewer == Viewer.OUTSIDER ? actual : perform(route, Actor.OUTSIDER);
         snapshot.add(String.join("\t", pkg, route.id(), viewer.name(), String.valueOf(actual.status()),
@@ -137,7 +175,17 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
     }
 
     /** 応答の要約。 */
-    public record Response(int status, String code, String message) { }
+    public record Response(int status, String code, String message, String body) {
+        public Response(int status, String code, String message) {
+            this(status, code, message, "");
+        }
+    }
+
+    /** チームの公開範囲を（コミットして）切り替える。公開経路の対照（公開中は見える）に使う。 */
+    protected void setTeamVisibility(String visibility) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(
+                t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, visibility));
+    }
 
     protected Response perform(Route route, Actor actor) throws Exception {
         String path = route.path()
@@ -162,7 +210,7 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
             code = error.path("code").isMissingNode() ? null : error.path("code").asText();
             message = error.path("message").isMissingNode() ? null : error.path("message").asText();
         }
-        return new Response(result.getResponse().getStatus(), code, message);
+        return new Response(result.getResponse().getStatus(), code, message, body);
     }
 
     private void writeSnapshot() {
