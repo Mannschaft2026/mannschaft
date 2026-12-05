@@ -32,6 +32,8 @@ import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
 import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.storage.StorageService;
 import lombok.RequiredArgsConstructor;
@@ -72,9 +74,12 @@ public class ChartRecordService {
     private final NameResolverService nameResolverService;
     private final StorageService storageService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ChartResponseBuilder responseBuilder;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
+    private static final String MANAGE_CHARTS = "MANAGE_CHARTS";
 
     /**
      * カルテ一覧をフィルタ付きでページング取得する。
@@ -115,7 +120,12 @@ public class ChartRecordService {
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
         // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
         accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
-        return buildChartResponse(entity);
+        boolean staff = canManagePhotos(actorUserId, entity);
+        if (!staff && !(actorUserId.equals(entity.getCustomerUserId())
+                && Boolean.TRUE.equals(entity.getIsSharedToCustomer()))) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        return responseBuilder.buildChartResponse(entity, staff, actorUserId);
     }
 
     /**
@@ -168,7 +178,7 @@ public class ChartRecordService {
         }
 
         log.info("カルテ作成: teamId={}, chartId={}, customerUserId={}", teamId, saved.getId(), request.getCustomerUserId());
-        return buildChartResponse(saved);
+        return responseBuilder.buildChartResponse(saved, canManagePhotos(actorUserId, saved), actorUserId);
     }
 
     /**
@@ -205,7 +215,7 @@ public class ChartRecordService {
         }
 
         log.info("カルテ更新: chartId={}", chartId);
-        return buildChartResponse(saved);
+        return responseBuilder.buildChartResponse(saved, canManagePhotos(actorUserId, saved), actorUserId);
     }
 
     /**
@@ -309,7 +319,7 @@ public class ChartRecordService {
         });
 
         log.info("カルテコピー: sourceId={}, newId={}", chartId, saved.getId());
-        return buildChartResponse(saved);
+        return responseBuilder.buildChartResponse(saved, canManagePhotos(actorUserId, saved), actorUserId);
     }
 
     /**
@@ -365,14 +375,20 @@ public class ChartRecordService {
      * 実際の PDF 生成はコントローラー層で {@link PdfGeneratorService} を使って行う。
      */
     public ChartRecordResponse getChartForPdf(Long teamId, Long chartId, Long actorUserId) {
-        return getChart(teamId, chartId, actorUserId);
+        ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
+        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requirePhotoManager(actorUserId, entity);
+        return responseBuilder.buildChartResponse(entity, true, actorUserId);
     }
 
     /**
      * PDF埋め込み用に写真をS3からダウンロードしBase64変換したリストを返す。
      * 各要素は contentType, base64Data, originalFilename, photoType, note を持つMapである。
      */
-    public List<Map<String, String>> getPhotoBase64List(Long chartId) {
+    public List<Map<String, String>> getPhotoBase64List(Long teamId, Long chartId, Long actorUserId) {
+        ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requirePhotoManager(actorUserId, entity);
         List<ChartPhotoEntity> photos = photoRepository.findByChartRecordIdOrderBySortOrder(chartId);
         return photos.stream()
                 .map(photo -> {
@@ -406,48 +422,14 @@ public class ChartRecordService {
     /**
      * カルテの全セクションデータを組み立てて完全なレスポンスを構築する。
      */
-    private ChartRecordResponse buildChartResponse(ChartRecordEntity entity) {
-        // セクション設定
-        List<ChartSectionSettingEntity> sectionSettings = sectionSettingRepository.findByTeamId(entity.getTeamId());
-        Map<String, Boolean> sectionsEnabled = new HashMap<>();
-        sectionSettings.forEach(s -> sectionsEnabled.put(s.getSectionType(), s.getIsEnabled()));
-
-        // カスタムフィールド値
-        List<ChartCustomValueEntity> values = customValueRepository.findByChartRecordId(entity.getId());
-        List<CustomFieldValueResponse> customFieldValues = values.stream()
-                .map(v -> {
-                    ChartCustomFieldEntity field = customFieldRepository.findById(v.getFieldId()).orElse(null);
-                    if (field == null) return null;
-                    return chartMapper.toCustomFieldValueResponse(v, field);
-                })
-                .filter(v -> v != null)
-                .collect(Collectors.toList());
-
-        // 写真
-        List<ChartPhotoEntity> photos = photoRepository.findByChartRecordIdOrderBySortOrder(entity.getId());
-        List<ChartPhotoResponse> photoResponses = photos.stream()
-                .map(p -> chartMapper.toPhotoResponse(p,
-                        photoUrlProvider.generateSignedUrl(p.getS3Key()),
-                        photoUrlProvider.getExpiresAt()))
-                .collect(Collectors.toList());
-
-        // 薬剤レシピ
-        List<ChartFormulaEntity> formulas = formulaRepository.findByChartRecordIdOrderBySortOrder(entity.getId());
-        List<ChartFormulaResponse> formulaResponses = chartMapper.toFormulaResponseList(formulas);
-
-        // 身体チャート
-        List<ChartBodyMarkEntity> bodyMarks = bodyMarkRepository.findByChartRecordId(entity.getId());
-        List<ChartBodyMarkResponse> bodyMarkResponses = chartMapper.toBodyMarkResponseList(bodyMarks);
-
-        return chartMapper.toChartRecordResponse(
-                entity,
-                nameResolverService.resolveUserDisplayName(entity.getCustomerUserId()),
-                nameResolverService.resolveUserDisplayName(entity.getStaffUserId()),
-                sectionsEnabled,
-                customFieldValues,
-                photoResponses,
-                formulaResponses,
-                bodyMarkResponses
-        );
+    private boolean canManagePhotos(Long actorUserId, ChartRecordEntity entity) {
+        return scopeContentAccessGate.hasScopeAdminOrPermission(actorUserId, entity.getTeamId(), SCOPE_TEAM, MANAGE_CHARTS);
     }
+
+    private void requirePhotoManager(Long actorUserId, ChartRecordEntity entity) {
+        if (!canManagePhotos(actorUserId, entity)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
 }

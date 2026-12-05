@@ -150,10 +150,11 @@ export function useChartApi() {
     const formData = new FormData()
     formData.append('file', file)
     formData.append('photoType', photoType)
-    return api<{ data: { photoUrl: string } }>(`/api/v1/teams/${teamId}/charts/${chartId}/photos`, {
-      method: 'POST',
-      body: formData,
-    })
+    return api<{ data: { signedUrl: string, signedUrlExpiresAt: string } }>(
+      `/api/v1/teams/${teamId}/charts/${chartId}/photos`, {
+        method: 'POST',
+        body: formData,
+      })
   }
 
   async function deletePhoto(teamId: string, photoId: number) {

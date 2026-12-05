@@ -12,6 +12,8 @@ const totalRecords = ref(0)
 const loading = ref(true)
 const selectedChart = ref<Chart | null>(null)
 const showDetail = ref(false)
+// 署名URLを持つ写真だけを表示する。未署名の保存先URLを代替表示しない。
+const displayablePhotos = computed(() => selectedChart.value?.photos.filter(photo => photo.signedUrl) ?? [])
 
 async function loadData(page = 0) {
   loading.value = true
@@ -92,13 +94,13 @@ onMounted(() => loadData())
             <p class="text-sm text-surface-500">次回推奨</p>
             <p>{{ selectedChart.nextVisitRecommendation }}</p>
           </div>
-          <div v-if="selectedChart.photos.length > 0">
+          <div v-if="displayablePhotos.length > 0">
             <p class="text-sm text-surface-500">写真</p>
             <div class="mt-2 grid grid-cols-3 gap-2">
               <img
-                v-for="p in selectedChart.photos"
+                v-for="p in displayablePhotos"
                 :key="p.id"
-                :src="p.photoUrl"
+                :src="p.signedUrl ?? undefined"
                 :alt="p.caption ?? ''"
                 class="h-24 w-full rounded-lg object-cover"
               >
