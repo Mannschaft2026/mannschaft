@@ -71787,6 +71787,9 @@ export interface components {
             /** Format: int64 */
             sealId?: number;
             sealVariant?: string;
+            skipReason?: string;
+            /** Format: int64 */
+            skippedBy?: number;
             /** Format: int32 */
             sortOrder?: number;
             /** Format: date-time */
