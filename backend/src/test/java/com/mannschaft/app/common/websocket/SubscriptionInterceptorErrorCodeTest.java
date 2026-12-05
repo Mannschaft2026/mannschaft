@@ -205,5 +205,29 @@ class SubscriptionInterceptorErrorCodeTest {
             assertRejected(() -> interceptor.preSend(subscribe("/topic/channels/99999999999999999999999", 77L), channel),
                     StompErrorCode.INVALID_DESTINATION, "不正");
         }
+
+        @Test
+        @DisplayName("チャネル名前空間のワイルドカード・非正規形 → INVALID_DESTINATION（多重防御・リポジトリを引かない）")
+        void 名前空間内の不正宛先() {
+            var interceptor = new ChatChannelSubscriptionInterceptor(chatChannelRepository, chatChannelMemberRepository);
+            for (String destination : new String[] {
+                    "/topic/channels/*", "/topic/channels/**", "/topic/channels/1?", "/topic/channels",
+                    "/topic/channels/", "/topic/channels/5/", "/topic/channels/*/events", "/topic/channels/5/other"}) {
+                assertRejected(() -> interceptor.preSend(subscribe(destination, 77L), channel),
+                        StompErrorCode.INVALID_DESTINATION, "チャネルの購読先が不正です");
+            }
+            verifyNoInteractions(chatChannelRepository, chatChannelMemberRepository);
+        }
+
+        @Test
+        @DisplayName("events 宛先と名前空間外の宛先は従来どおり素通し")
+        void events宛先と名前空間外は素通し() {
+            var interceptor = new ChatChannelSubscriptionInterceptor(chatChannelRepository, chatChannelMemberRepository);
+            for (String destination : new String[] {"/topic/channels/5/events", "/topic/corkboard/5", "/topic/channelsX"}) {
+                Message<byte[]> msg = subscribe(destination, 77L);
+                assertThat(interceptor.preSend(msg, channel)).as(destination).isSameAs(msg);
+            }
+            verifyNoInteractions(chatChannelRepository, chatChannelMemberRepository);
+        }
     }
 }

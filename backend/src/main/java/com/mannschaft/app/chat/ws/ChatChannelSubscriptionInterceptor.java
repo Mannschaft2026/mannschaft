@@ -38,6 +38,9 @@ import java.util.regex.Pattern;
  *       サブ destination は巻き込まない（events の SUBSCRIBE 認可は設計書に従い本スコープ対象外・既知課題）。</li>
  *   <li><b>チャネル以外の宛先（match live / emergency-closure / corkboard / signage 等）は素通し</b>する
  *       （パターン不一致＝認可対象外）。既存購読を壊さない。</li>
+ *   <li><b>チャネル名前空間（{@code /topic/channels} 配下）に入るのに本体・events のどちらにも一致しない宛先は
+ *       {@code INVALID_DESTINATION} で拒否</b>する（ワイルドカード購読による本認可の迂回を防ぐ多重防御・§2.7。
+ *       一次防御は {@code StompDestinationPolicyInterceptor}）。</li>
  *   <li><b>未認証（session userId=null）は拒否</b>する。チャットは非公開前提であり、未ログイン観覧は許容しない。</li>
  *   <li><b>チャネル不在／論理削除済みは拒否</b>する（存在を漏らさず安全側に倒す）。</li>
  *   <li><b>メンバー行でメンバーシップが定義される種別のみ</b>を認可対象とする（{@link com.mannschaft.app.chat.ChannelType#isMembershipGated()}）。
@@ -71,6 +74,12 @@ public class ChatChannelSubscriptionInterceptor implements ChannelInterceptor {
      */
     private static final Pattern CHANNEL_DESTINATION = Pattern.compile("^/topic/channels/(\\d+)$");
 
+    /** チャネルのイベント宛先（{@code /topic/channels/{channelId}/events}）。本インターセプタの認可対象外（既知課題）。 */
+    private static final Pattern CHANNEL_EVENTS_DESTINATION = Pattern.compile("^/topic/channels/\\d+/events$");
+
+    /** チャネル名前空間のプレフィックス。 */
+    private static final String CHANNEL_NAMESPACE = "/topic/channels";
+
     private final ChatChannelRepository chatChannelRepository;
     private final ChatChannelMemberRepository chatChannelMemberRepository;
 
@@ -89,8 +98,14 @@ public class ChatChannelSubscriptionInterceptor implements ChannelInterceptor {
         }
 
         Matcher matcher = CHANNEL_DESTINATION.matcher(destination);
-        // チャットチャネル以外（match live / emergency-closure / corkboard / signage / events 等）は素通し。
         if (!matcher.matches()) {
+            // 多重防御（§2.7）: チャネル名前空間に入るのに既知の形（本体・events）に一致しない宛先
+            // （ワイルドカード・非正規形等）は、後段で購読が成立すると本認可を迂回されるため拒否する。
+            if (inChannelNamespace(destination) && !CHANNEL_EVENTS_DESTINATION.matcher(destination).matches()) {
+                log.debug("チャネル購読を拒否（名前空間内の不正な宛先）");
+                throw new StompRejectedException(StompErrorCode.INVALID_DESTINATION, "チャネルの購読先が不正です");
+            }
+            // チャットチャネル以外（match live / emergency-closure / corkboard / signage 等）と events は素通し。
             return message;
         }
 
@@ -137,6 +152,11 @@ public class ChatChannelSubscriptionInterceptor implements ChannelInterceptor {
 
         log.debug("チャネル購読を許可: userId={}, channelId={}", userId, channelId);
         return message;
+    }
+
+    /** 宛先がチャネル名前空間（{@code /topic/channels} またはその配下）に入るか。 */
+    private static boolean inChannelNamespace(String destination) {
+        return destination.equals(CHANNEL_NAMESPACE) || destination.startsWith(CHANNEL_NAMESPACE + "/");
     }
 
     /**

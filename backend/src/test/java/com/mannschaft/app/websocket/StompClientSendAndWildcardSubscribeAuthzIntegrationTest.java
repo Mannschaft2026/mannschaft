@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * STOMP 認可の疑い2件を実接続で裏取りする統合テスト（修正前の欠陥実証・red 想定）。
+ * STOMP 認可の欠陥2件（クライアント SEND の broker 直送・ワイルドカード購読）を実接続で検証する統合テスト。
  *
  * <ul>
  *   <li><b>疑い1（クライアント SEND の直送）</b>: SimpleBroker は {@code /topic}・{@code /queue} 宛ての
@@ -61,9 +61,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 掲示（signage）は inbound SEND 拒否＋outbound 配送照合（{@code SignageDeliveryInterceptor}）の二段で
  * 守られているため、対照群として緑を期待する。</p>
  *
- * <p><b>実行結果（origin/main 6d10813f・2026-12-04）</b>: 12 件中 11 件が red（攻撃成立）。
- * 掲示の対照 1 件のみ green。修正（inbound の SEND 宛先制限・SUBSCRIBE のワイルドカード拒否）投入で green 化する。
- * 本ブランチは裏取り専用で、red のまま main へ入れない。</p>
+ * <p><b>経緯</b>: 修正前（origin/main 6d10813f・2026-12-04）は 12 件中 11 件が red（攻撃成立）で、
+ * 掲示の対照 1 件のみ green だった。inbound の宛先ポリシー {@code StompDestinationPolicyInterceptor}
+ * （SEND の {@code /app/} 限定・SUBSCRIBE の許可リスト）と各購読認可の多重防御で全件 green 化した
+ * （設計書 websocket_external_broker_valkey.md §2.7・CMP-261205-1531）。</p>
  *
  * <p>作法は {@code ChatChannelSubscriptionAuthzIntegrationTest} に揃える（RANDOM_PORT・実 STOMP クライアント・
  * 実 JWT・Testcontainers MySQL・モックなし・使い捨てデータ）。</p>

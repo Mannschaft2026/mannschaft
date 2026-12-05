@@ -2,7 +2,6 @@ package com.mannschaft.app.config.websocket;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
+import com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor;
 import com.mannschaft.app.common.websocket.StompErrorCode;
 import com.mannschaft.app.config.WebSocketAuthChannelInterceptor;
 import com.mannschaft.app.match.live.MatchLiveSubscriptionInterceptor;
@@ -103,6 +103,7 @@ class WebSocketTerminalLifecycleIT extends AbstractMySqlIntegrationTest {
         List<ChannelInterceptor> interceptors = ((AbstractMessageChannel) inbound).getInterceptors();
         WebSocketAuthChannelInterceptor auth = context.getBean(WebSocketAuthChannelInterceptor.class);
         assertThat(interceptors).contains(gate).containsSubsequence(auth,
+                context.getBean(StompDestinationPolicyInterceptor.class),
                 context.getBean(MatchLiveSubscriptionInterceptor.class),
                 context.getBean(EmergencyClosureSubscriptionInterceptor.class),
                 context.getBean(ChatChannelSubscriptionInterceptor.class));
@@ -139,7 +140,7 @@ class WebSocketTerminalLifecycleIT extends AbstractMySqlIntegrationTest {
     @Test
     void fatal拒否後に実broker購読とSimpUserRegistryが片付く() throws Exception {
         long userId = USER_IDS.incrementAndGet();
-        String topic = "/topic/stomp-terminal-cleanup/" + UUID.randomUUID();
+        String topic = cleanupTopic();
         try (Connection connection = connect("/ws/websocket", userId)) {
             String serverSession = subscribeAndObserve(connection, userId, topic);
             connection.session.subscribe("/topic/teams/99999999999999999999999/emergency-closures/1/confirmations",
@@ -153,7 +154,7 @@ class WebSocketTerminalLifecycleIT extends AbstractMySqlIntegrationTest {
     @Test
     void fatal属性付きsyntheticDISCONNECTも実brokerとsessionを片付ける() throws Exception {
         long userId = USER_IDS.incrementAndGet();
-        String topic = "/topic/stomp-terminal-cleanup/" + UUID.randomUUID();
+        String topic = cleanupTopic();
         try (Connection connection = connect("/ws/websocket", userId)) {
             String serverSession = subscribeAndObserve(connection, userId, topic);
             SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.DISCONNECT);
@@ -237,5 +238,13 @@ class WebSocketTerminalLifecycleIT extends AbstractMySqlIntegrationTest {
                                               @NonNull Throwable failure) {
             error.completeExceptionally(failure);
         }
+    }
+
+    /**
+     * 後片付け観察用の購読先。宛先ポリシーの許可リストに載り、購読認可インターセプタを持たない実在の宛先
+     * （コルクボード）を、seed と衝突しない大きな ID で使う。
+     */
+    private static String cleanupTopic() {
+        return "/topic/corkboard/" + (9_000_000_000L + USER_IDS.incrementAndGet());
     }
 }
