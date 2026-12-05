@@ -10,9 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
-import jakarta.persistence.EntityManagerFactory;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -55,7 +53,6 @@ class ActivityStatsRateLimitIT extends AbstractMySqlIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
-    @Autowired private EntityManagerFactory emf;
     @Autowired private StringRedisTemplate redisTemplate;
 
     private TransactionTemplate tx;
@@ -93,13 +90,15 @@ class ActivityStatsRateLimitIT extends AbstractMySqlIntegrationTest {
         }
 
         // 構成キーを増やさず（Mock/Spy を足さず）集計が走らないことを確かめる:
-        // (1) 31 件目はハンドラ（コントローラー）に到達しない  (2) 31 件目で DB へ発行された SQL が 0 本
-        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
-        stats.setStatisticsEnabled(true);
-        long statementsBefore = stats.getPrepareStatementCount();
-        MvcResult limited = call("/api/v1/activities/stats", member);
+        // (1) 31 件目はハンドラ（コントローラー）に到達しない
+        // (2) 31 件目の MockMvc 呼び出しの間にこのスレッドが発行した SQL が 0 件
+        //     （全体カウントではなく呼び出しスレッド限定の捕捉なので、非同期リスナーの SQL を拾わず設定も残さない）
+        MvcResult limited;
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            limited = call("/api/v1/activities/stats", member);
+            assertThat(capture.capturedSqls()).as("31 件目で集計クエリが実行されない").isEmpty();
+        }
         assertThat(limited.getHandler()).as("31 件目はコントローラー到達前に拒否される").isNull();
-        assertThat(stats.getPrepareStatementCount()).as("31 件目で集計クエリが実行されない").isEqualTo(statementsBefore);
         assertThat(limited.getResponse().getStatus()).isEqualTo(429);
         assertThat(limited.getResponse().getHeader("Retry-After")).isNotNull();
         assertThat(limited.getResponse().getHeader("X-RateLimit-Limit")).isEqualTo(String.valueOf(LIMIT));

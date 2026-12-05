@@ -15622,6 +15622,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 会計未計上の確定済み消化を解除（BUDGET_ADMIN・理由必須・監査ログ記録） */
+        post: operations["releaseConfirmedConsumptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
         parameters: {
             query?: never;
@@ -40037,6 +40054,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN） */
+        get: operations["listConfirmedConsumptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/allocations/options": {
         parameters: {
             query?: never;
@@ -56077,6 +56111,8 @@ export interface components {
             /** Format: int64 */
             budget_category_id?: number;
             confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_consumption_count?: number;
             consumed_amount?: number;
             /** Format: date-time */
             created_at?: string;
@@ -67425,6 +67461,19 @@ export interface components {
             project_id?: number;
             /** Format: int64 */
             team_id?: number;
+        };
+        ConfirmedConsumptionReleaseRequest: {
+            reason?: string;
+        };
+        ApiResponseConfirmedConsumptionReleaseResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionReleaseResponse"];
+        };
+        ConfirmedConsumptionReleaseResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            released_amount?: number;
+            /** Format: int32 */
+            released_count?: number;
         };
         AlertAcknowledgeRequest: {
             comment?: string;
@@ -82162,6 +82211,37 @@ export interface components {
             filters?: components["schemas"]["FilterProvider"];
             value?: Record<string, never>;
         };
+        ApiResponseConfirmedConsumptionListResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionListResponse"];
+        };
+        ConfirmedConsumptionItem: {
+            amount?: number;
+            /** Format: date-time */
+            confirmed_at?: string;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            recorded_at?: string;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+        };
+        ConfirmedConsumptionListResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_count?: number;
+            items?: components["schemas"]["ConfirmedConsumptionItem"][];
+            posted_amount?: number;
+            releasable?: boolean;
+        };
         ApiResponseShiftBudgetAllocationOptionsResponse: {
             data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
         };
@@ -87066,6 +87146,7 @@ export interface components {
         RequiredItem: {
             faceAmount?: number;
             name?: string;
+            payable?: boolean;
             /** Format: int64 */
             paymentItemId?: number;
             satisfied?: boolean;
@@ -124539,6 +124620,34 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseAllocationResponse"];
+                };
+            };
+        };
+    };
+    releaseConfirmedConsumptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmedConsumptionReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionReleaseResponse"];
                 };
             };
         };
@@ -167754,6 +167863,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["MappingJacksonValue"];
+                };
+            };
+        };
+    };
+    listConfirmedConsumptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionListResponse"];
                 };
             };
         };
