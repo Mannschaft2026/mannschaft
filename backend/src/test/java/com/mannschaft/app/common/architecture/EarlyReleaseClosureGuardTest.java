@@ -1,0 +1,487 @@
+package com.mannschaft.app.common.architecture;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static com.mannschaft.app.common.architecture.JavaSourceScanningUtils.maskCommentsAndLiterals;
+import static com.mannschaft.app.common.architecture.JavaSourceScanningUtils.maskCommentsOnly;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 先行リリースの範囲外 API 閉鎖の番人（陣 A1・受け入れ条件 AC10）。
+ *
+ * <h2>何を守るか</h2>
+ * <p>先行リリースでは「範囲内」と定めたパッケージ以外の API を、1つの閉鎖キー
+ * {@value #CLOSURE_KEY} で閉じる。範囲内パッケージの一覧は
+ * {@code docs/features/early_release/scope-in.txt} を正本とし、棚卸しスクリプト
+ * （{@code docs/features/early_release/scripts/extract_inventory.py}）と本番人が共通に読む。
+ * 新しいトップレベルパッケージは scope-in.txt に載せない限り<b>既定で範囲外（閉鎖側）</b>になる。</p>
+ *
+ * <ul>
+ *   <li>(a) 範囲外（全トップレベルパッケージ − scope-in.txt）の全 {@code @RestController} が、
+ *       <b>クラス単位</b>の {@code @RequireFeature} に閉鎖キーを文字列リテラルで含む
+ *       （メソッド単位だけでは足りない。新しく足したメソッドが素通りするため）。</li>
+ *   <li>(b) 範囲内の Controller（範囲内パッケージ、および Controller 単位の例外）は閉鎖キーを使わない。</li>
+ *   <li>(c) Controller 単位の例外一覧（scope-in.txt の {@code /} を含む行。例:
+ *       {@code matching/controller/MasterDataController.java}）の各要素が実在する
+ *       {@code @RestController} で、かつ範囲外パッケージに属する（範囲内パッケージの中に例外を書いても意味が無い）。</li>
+ *   <li>(d) 走査件数の下限（範囲外 {@code @RestController} が {@value #MIN_OUT_OF_SCOPE_CONTROLLERS} 件以上）。
+ *       走査の退行（パス解決の誤り・正規表現の崩れ）で 0 件になり「違反 0 = 緑」になるのを防ぐ。
+ *       合成入力の陽性/陰性対照は {@link SyntheticControls}。</li>
+ *   <li>(e) {@code docs/features/early_release/inventory.md} の「(a) 範囲外 {@code @RestController} ファイル数」
+ *       （全体合計表）が実測と一致する（棚卸しの再生成漏れを検出する）。</li>
+ * </ul>
+ *
+ * <h2>scope-in.txt の書式</h2>
+ * <ul>
+ *   <li>1 行 1 要素。{@code #} 以降はコメント、空行は無視。</li>
+ *   <li>{@code /} を含まない行: 範囲内のトップレベルパッケージ名（{@code com.mannschaft.app.<名前>}）。</li>
+ *   <li>{@code /} を含む行: パッケージ単位では範囲外のまま、Controller 単位だけ範囲内にする例外。
+ *       {@code backend/src/main/java/com/mannschaft/app/} からの相対パス（{@code .java} まで）。</li>
+ * </ul>
+ */
+@DisplayName("先行リリース 範囲外 API 閉鎖の番人（AC10）")
+class EarlyReleaseClosureGuardTest {
+
+    static final String CLOSURE_KEY = "FEATURE_EXTENDED_SCOPE_ENABLED";
+    static final int MIN_OUT_OF_SCOPE_CONTROLLERS = 500;
+
+    private static final Path SCOPE_IN = Paths.get("docs/features/early_release/scope-in.txt");
+    private static final Path INVENTORY = Paths.get("docs/features/early_release/inventory.md");
+    private static final Path APP_ROOT = Paths.get("backend/src/main/java/com/mannschaft/app");
+
+    /** トップレベル型宣言の先頭（ここより前がクラス注釈の領域）。 */
+    private static final Pattern TYPE_DECLARATION = Pattern.compile(
+            "(?<![\\w.$])(?:class|interface|enum|record)\\s+[A-Za-z_$][\\w$]*");
+    private static final Pattern REST_CONTROLLER = Pattern.compile("@(?:[\\w.]+\\.)?RestController\\b");
+    private static final Pattern REQUIRE_FEATURE = Pattern.compile(
+            "@(?:[\\w.]+\\.)?RequireFeature\\s*\\(([^)]*)\\)", Pattern.DOTALL);
+    private static final Pattern STRING_LITERAL = Pattern.compile("\"([^\"\\\\]*)\"");
+    private static final Pattern INVENTORY_TOTAL = Pattern.compile(
+            "\\|\\s*\\(a\\) 範囲外 `@RestController` ファイル数\\s*\\|\\s*(\\d+)\\s*\\|");
+
+    // =====================================================================
+    // 実ファイルに対する判定 (a)〜(e)
+    // =====================================================================
+
+    @Test
+    @DisplayName("(a) 範囲外の全 @RestController がクラス単位 @RequireFeature に閉鎖キーを含む")
+    void a_範囲外の全RestControllerがクラス単位で閉鎖キーを含む() {
+        Result result = analyze(readSources(), readScopeIn());
+
+        assertThat(result.missingClosure())
+                .as("クラス単位の @RequireFeature に \"%s\" を持たない範囲外 @RestController（%d 件）。"
+                                + "範囲内にするなら docs/features/early_release/scope-in.txt に足す",
+                        CLOSURE_KEY, result.missingClosure().size())
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("(b) 範囲内の Controller（範囲内パッケージ・Controller 単位の例外）は閉鎖キーを使わない")
+    void b_範囲内のControllerは閉鎖キーを使わない() {
+        Result result = analyze(readSources(), readScopeIn());
+
+        assertThat(result.inScopeUsingClosure())
+                .as("範囲内なのに閉鎖キー \"%s\" を使っているファイル", CLOSURE_KEY)
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("(c) Controller 単位の例外一覧の要素が実在し、範囲外パッケージの @RestController である")
+    void c_例外一覧の要素が実在する() {
+        ScopeIn scopeIn = readScopeIn();
+        Result result = analyze(readSources(), scopeIn);
+
+        assertThat(scopeIn.controllerExceptions())
+                .as("scope-in.txt の Controller 単位の例外（少なくとも matching/controller/MasterDataController.java）")
+                .contains("matching/controller/MasterDataController.java");
+        assertThat(result.invalidExceptions())
+                .as("実在しない・@RestController でない・範囲内パッケージに属する例外")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("(d) 走査件数の下限: 範囲外 @RestController を 500 件以上走査している")
+    void d_走査件数が下限以上() {
+        Map<String, String> sources = readSources();
+        Result result = analyze(sources, readScopeIn());
+
+        assertThat(sources.size()).as("走査した .java の総数").isGreaterThan(5_000);
+        assertThat(result.outOfScopeControllers())
+                .as("範囲外 @RestController の走査件数（退行で 0 件→違反 0 で緑、を防ぐ下限）")
+                .hasSizeGreaterThanOrEqualTo(MIN_OUT_OF_SCOPE_CONTROLLERS);
+        assertThat(result.inScopeControllers())
+                .as("範囲内 @RestController の走査件数（範囲内側も走査できていること）")
+                .isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("(e) inventory.md の (a) 範囲外 @RestController 件数が実測と一致する")
+    void e_inventoryの件数が実測と一致する() throws IOException {
+        Result result = analyze(readSources(), readScopeIn());
+        String inventory = Files.readString(resolve(INVENTORY), StandardCharsets.UTF_8);
+        Matcher matcher = INVENTORY_TOTAL.matcher(inventory);
+
+        assertThat(matcher.find()).as("inventory.md の全体合計表に (a) の行がある").isTrue();
+        assertThat(Integer.parseInt(matcher.group(1)))
+                .as("inventory.md の (a) 合計（Controller 単位の例外を除く）と実測。"
+                        + "ずれたら extract_inventory.py で再生成する")
+                .isEqualTo(result.outOfScopeControllers().size());
+    }
+
+    @Test
+    @DisplayName("(AC10) 実ファイルから閉鎖キーを1つ外した合成入力は (a) で赤になる")
+    void 実ファイルから注釈を1つ外すと赤になる() {
+        Map<String, String> sources = readSources();
+        ScopeIn scopeIn = readScopeIn();
+        Result before = analyze(sources, scopeIn);
+        assertThat(before.outOfScopeControllers()).as("対照に使う範囲外 Controller がある").isNotEmpty();
+
+        String victim = before.outOfScopeControllers().iterator().next();
+        assertThat(before.missingClosure())
+                .as("対照の前提: 外す前の %s は閉鎖キーを持っている", victim)
+                .doesNotContain(victim);
+
+        Map<String, String> mutated = new TreeMap<>(sources);
+        mutated.put(victim, sources.get(victim).replace("\"" + CLOSURE_KEY + "\"", "\"FEATURE_SHIFT_ENABLED\""));
+        Result after = analyze(mutated, scopeIn);
+
+        assertThat(after.missingClosure())
+                .as("閉鎖キーを外した %s を (a) が検出する", victim)
+                .contains(victim);
+    }
+
+    // =====================================================================
+    // 合成入力の陽性/陰性対照（判定ロジックそのものの試験。実ファイルの状態に依らず緑）
+    // =====================================================================
+
+    @Nested
+    @DisplayName("合成入力の陽性/陰性対照")
+    class SyntheticControls {
+
+        private final ScopeIn scope = new ScopeIn(
+                Set.of("team", "auth"),
+                Set.of("matching/controller/MasterDataController.java"));
+
+        @Test
+        @DisplayName("陽性: クラス単位に閉鎖キー（単独・配列・FQCN 注釈）を持つ範囲外 Controller は違反にならない")
+        void 陽性_クラス単位の閉鎖キーは合格() {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("event/controller/A.java", """
+                    package x;
+                    @RestController
+                    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                    @RequestMapping("/a")
+                    public class A { @GetMapping public void get() {} }
+                    """);
+            sources.put("shiftbudget/controller/B.java", """
+                    @RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
+                    @RestController
+                    public class B { @GetMapping public void get() {} }
+                    """);
+            sources.put("market/controller/C.java", """
+                    @org.springframework.web.bind.annotation.RestController
+                    @com.mannschaft.app.common.featuregate.RequireFeature(value = {
+                            "FEATURE_EXTENDED_SCOPE_ENABLED"
+                    })
+                    public final class C {
+                      @RequireFeature("FEATURE_MARKET_ENABLED") @GetMapping public void get() {}
+                    }
+                    """);
+            sources.put("team/controller/InScope.java", """
+                    @RestController public class InScope { @GetMapping public void get() {} }
+                    """);
+            sources.put("matching/controller/MasterDataController.java", """
+                    @RestController public class MasterDataController { @GetMapping public void get() {} }
+                    """);
+            sources.put("event/service/NotAController.java", """
+                    @Service public class NotAController { }
+                    """);
+
+            Result result = analyze(sources, scope);
+
+            assertThat(result.missingClosure()).isEmpty();
+            assertThat(result.inScopeUsingClosure()).isEmpty();
+            assertThat(result.invalidExceptions()).isEmpty();
+            assertThat(result.outOfScopeControllers())
+                    .containsExactlyInAnyOrder("event/controller/A.java", "shiftbudget/controller/B.java",
+                            "market/controller/C.java");
+            assertThat(result.inScopeControllers())
+                    .containsExactlyInAnyOrder("team/controller/InScope.java",
+                            "matching/controller/MasterDataController.java");
+        }
+
+        @Test
+        @DisplayName("陰性(a): 注釈なし・メソッド単位のみ・別キー・コメント内・クラス本体内の注釈は違反")
+        void 陰性_閉鎖キーが無い範囲外Controllerは違反() {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("event/controller/NoAnnotation.java", """
+                    @RestController public class NoAnnotation { @GetMapping public void get() {} }
+                    """);
+            sources.put("event/controller/MethodOnly.java", """
+                    @RestController public class MethodOnly {
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void get() {}
+                    }
+                    """);
+            sources.put("event/controller/OtherKey.java", """
+                    @RestController @RequireFeature("FEATURE_SHIFT_ENABLED") public class OtherKey { }
+                    """);
+            sources.put("event/controller/Commented.java", """
+                    @RestController
+                    // @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                    /* @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") */
+                    public class Commented { }
+                    """);
+            sources.put("event/controller/ConstantRef.java", """
+                    @RestController @RequireFeature(Keys.EXTENDED_SCOPE) public class ConstantRef { }
+                    """);
+            sources.put("brandnewpkg/controller/NewPackage.java", """
+                    @RestController public class NewPackage { }
+                    """);
+
+            Result result = analyze(sources, scope);
+
+            assertThat(result.missingClosure()).containsExactlyInAnyOrder(
+                    "event/controller/NoAnnotation.java",
+                    "event/controller/MethodOnly.java",
+                    "event/controller/OtherKey.java",
+                    "event/controller/Commented.java",
+                    "event/controller/ConstantRef.java",
+                    "brandnewpkg/controller/NewPackage.java");
+        }
+
+        @Test
+        @DisplayName("陰性(b): 範囲内パッケージ・Controller 単位の例外が閉鎖キーを使うと違反")
+        void 陰性_範囲内が閉鎖キーを使うと違反() {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("team/controller/ClassLevel.java", """
+                    @RestController @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") public class ClassLevel { }
+                    """);
+            sources.put("auth/controller/MethodLevel.java", """
+                    @RestController public class MethodLevel {
+                      @RequireFeature({"FEATURE_X_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"}) @GetMapping public void g() {}
+                    }
+                    """);
+            sources.put("matching/controller/MasterDataController.java", """
+                    @RestController @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                    public class MasterDataController { }
+                    """);
+
+            Result result = analyze(sources, scope);
+
+            assertThat(result.inScopeUsingClosure()).containsExactlyInAnyOrder(
+                    "team/controller/ClassLevel.java",
+                    "auth/controller/MethodLevel.java",
+                    "matching/controller/MasterDataController.java");
+        }
+
+        @Test
+        @DisplayName("陰性(c): 実在しない・@RestController でない・範囲内パッケージの例外は違反")
+        void 陰性_例外一覧の不正() {
+            ScopeIn badScope = new ScopeIn(
+                    Set.of("team"),
+                    Set.of("matching/controller/Missing.java",
+                            "matching/service/NotController.java",
+                            "team/controller/AlreadyInScope.java"));
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("matching/service/NotController.java", "@Service public class NotController { }");
+            sources.put("team/controller/AlreadyInScope.java", "@RestController public class AlreadyInScope { }");
+
+            Result result = analyze(sources, badScope);
+
+            assertThat(result.invalidExceptions()).containsExactlyInAnyOrder(
+                    "matching/controller/Missing.java",
+                    "matching/service/NotController.java",
+                    "team/controller/AlreadyInScope.java");
+        }
+
+        @Test
+        @DisplayName("scope-in.txt の書式: コメント・空行を無視し、/ を含む行を Controller 単位の例外として読む")
+        void scopeInの書式() {
+            ScopeIn parsed = parseScopeIn("""
+                    # 範囲内パッケージ
+                    auth
+                      team   # 末尾コメント
+
+                    matching/controller/MasterDataController.java
+                    """);
+
+            assertThat(parsed.packages()).containsExactlyInAnyOrder("auth", "team");
+            assertThat(parsed.controllerExceptions())
+                    .containsExactly("matching/controller/MasterDataController.java");
+        }
+    }
+
+    // =====================================================================
+    // 判定ロジック（実ファイル・合成入力で共通）
+    // =====================================================================
+
+    record ScopeIn(Set<String> packages, Set<String> controllerExceptions) {
+    }
+
+    record Result(Set<String> outOfScopeControllers,
+                  Set<String> inScopeControllers,
+                  List<String> missingClosure,
+                  List<String> inScopeUsingClosure,
+                  List<String> invalidExceptions) {
+    }
+
+    /**
+     * @param sources {@code com/mannschaft/app/} からの相対パス（{@code /} 区切り）→ ソース本文
+     */
+    static Result analyze(Map<String, String> sources, ScopeIn scope) {
+        Set<String> outOfScope = new LinkedHashSet<>();
+        Set<String> inScope = new LinkedHashSet<>();
+        List<String> missing = new ArrayList<>();
+        List<String> inScopeUsing = new ArrayList<>();
+        List<String> invalidExceptions = new ArrayList<>();
+
+        for (Map.Entry<String, String> e : new TreeMap<>(sources).entrySet()) {
+            String rel = e.getKey();
+            String masked = maskCommentsOnly(e.getValue());
+            String header = classHeader(masked);
+            boolean controller = REST_CONTROLLER.matcher(header).find();
+            boolean inScopeFile = scope.packages().contains(topLevelPackage(rel))
+                    || scope.controllerExceptions().contains(rel);
+
+            if (inScopeFile) {
+                if (controller) {
+                    inScope.add(rel);
+                }
+                if (anyRequireFeatureContains(masked, CLOSURE_KEY)) {
+                    inScopeUsing.add(rel);
+                }
+                continue;
+            }
+            if (!controller) {
+                continue;
+            }
+            outOfScope.add(rel);
+            if (!anyRequireFeatureContains(header, CLOSURE_KEY)) {
+                missing.add(rel);
+            }
+        }
+
+        for (String exception : new TreeSet<>(scope.controllerExceptions())) {
+            String source = sources.get(exception);
+            boolean valid = source != null
+                    && REST_CONTROLLER.matcher(classHeader(maskCommentsOnly(source))).find()
+                    && !scope.packages().contains(topLevelPackage(exception));
+            if (!valid) {
+                invalidExceptions.add(exception);
+            }
+        }
+        return new Result(outOfScope, inScope, missing, inScopeUsing, invalidExceptions);
+    }
+
+    /**
+     * 最初のトップレベル型宣言より前（＝クラス注釈の領域）を返す。
+     * 型宣言の位置は文字列リテラルも伏せた版で探す（注釈の説明文に "class Foo" 等があっても誤って切らない）。
+     * 両マスクは長さ・位置を保つので、同じ添字で切り出せる。
+     */
+    private static String classHeader(String commentMasked) {
+        Matcher m = TYPE_DECLARATION.matcher(maskCommentsAndLiterals(commentMasked));
+        return m.find() ? commentMasked.substring(0, m.start()) : commentMasked;
+    }
+
+    private static boolean anyRequireFeatureContains(String text, String key) {
+        Matcher m = REQUIRE_FEATURE.matcher(text);
+        while (m.find()) {
+            Matcher lit = STRING_LITERAL.matcher(m.group(1));
+            while (lit.find()) {
+                if (key.equals(lit.group(1))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String topLevelPackage(String rel) {
+        int slash = rel.indexOf('/');
+        return slash < 0 ? "" : rel.substring(0, slash);
+    }
+
+    static ScopeIn parseScopeIn(String text) {
+        Set<String> packages = new LinkedHashSet<>();
+        Set<String> exceptions = new LinkedHashSet<>();
+        for (String raw : text.split("\\R")) {
+            int hash = raw.indexOf('#');
+            String line = (hash >= 0 ? raw.substring(0, hash) : raw).strip();
+            if (line.isEmpty()) {
+                continue;
+            }
+            if (line.contains("/")) {
+                exceptions.add(line);
+            } else {
+                packages.add(line);
+            }
+        }
+        return new ScopeIn(packages, exceptions);
+    }
+
+    // =====================================================================
+    // 実ファイルの読み込み
+    // =====================================================================
+
+    private static ScopeIn readScopeIn() {
+        Path path = resolve(SCOPE_IN);
+        assertThat(path).as("範囲内パッケージ一覧の正本 %s が存在する", SCOPE_IN).exists();
+        try {
+            return parseScopeIn(Files.readString(path, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Map<String, String> readSources() {
+        Path root = resolve(APP_ROOT);
+        Map<String, String> sources = new TreeMap<>();
+        try (Stream<Path> paths = Files.walk(root)) {
+            paths.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".java"))
+                    .forEach(p -> {
+                        String rel = root.relativize(p).toString().replace('\\', '/');
+                        try {
+                            sources.put(rel, Files.readString(p, StandardCharsets.UTF_8));
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return sources;
+    }
+
+    /** リポジトリルート基準のパスを、Gradle の作業ディレクトリ（backend/）からでもルートからでも解決する。 */
+    private static Path resolve(Path fromRepoRoot) {
+        for (Path base : List.of(Paths.get(".."), Paths.get("."))) {
+            Path candidate = base.resolve(fromRepoRoot).normalize();
+            if (Files.exists(candidate)) {
+                return candidate;
+            }
+        }
+        // 見つからなければ backend/ 基準の候補を返す（呼び出し側の exists 検査で明示的に落とす）
+        return Paths.get("..").resolve(fromRepoRoot).normalize();
+    }
+}

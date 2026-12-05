@@ -1,6 +1,7 @@
 package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.recruitment.dto.RecruitmentCategoryResponse;
 import com.mannschaft.app.recruitment.service.RecruitmentCategoryService;
@@ -17,6 +18,7 @@ import java.util.List;
 /**
  * F03.11 募集型予約: カテゴリマスタ Controller (§9.7)。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/recruitment-categories")
 @Tag(name = "F03.11 募集型予約 / カテゴリ", description = "募集の固定カテゴリマスタ取得")

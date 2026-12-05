@@ -194,6 +194,12 @@
       "startAdjusting": "Anpassung starten",
       "publish": "Veröffentlichen",
       "archive": "Archivieren",
+      "unpublish": "Veröffentlichung zurücknehmen",
+      "unpublishConfirmHeader": "Veröffentlichung dieses Schichtplans zurücknehmen?",
+      "unpublishConfirmMessage": "Der Schichtplan kehrt zu „Anpassung“ zurück. Mitglieder sehen ihre Zuteilungen nicht mehr, und der geplante Verbrauch des Schichtbudgets wird storniert. Wenn du ihn nach der Anpassung erneut veröffentlichst, werden die Mitglieder erneut benachrichtigt.",
+      "backToCollecting": "Zurück zur Sammlung",
+      "backToCollectingConfirmHeader": "Zurück zur Wunschsammlung?",
+      "backToCollectingConfirmMessage": "Der Schichtplan kehrt zu „Sammlung“ zurück. Begonnene Zuteilungen und bereits eingereichte Wünsche bleiben erhalten. Mitglieder können ihre Wünsche wieder einreichen und ändern. Die Einreichungsfrist ändert sich nicht. Ist sie bereits abgelaufen, verlängere sie zuerst.",
       "transitionSuccess": "Status geändert",
       "saveSuccess": "Gespeichert",
       "deleteTitle": "Schichtplan löschen",
@@ -424,7 +430,8 @@
       "errorLoad": "Daten konnten nicht geladen werden",
       "errorSubmit": "Einreichung fehlgeschlagen",
       "errorDelete": "Löschen fehlgeschlagen",
-      "errorUpdate": "Aktualisierung fehlgeschlagen"
+      "errorUpdate": "Aktualisierung fehlgeschlagen",
+      "errorSubmitPartial": "{failed} von {total} Wünschen konnten nicht übermittelt werden. Deine Eingaben bleiben erhalten. Sende erneut, um nur die offenen zu übermitteln."
     },
     "view": {
       "monthly": "Monatsansicht",
@@ -554,6 +561,12 @@
       "slotId": "Slot-ID",
       "userId": "Benutzer-ID",
       "score": "Punktzahl"
+    },
+    "requestWizard": {
+      "unsavedNotice": "Du hast nicht gesendete Änderungen. Deine Wünsche werden erst beim Einreichen gespeichert.",
+      "unsavedBadge": "Nicht gesendet",
+      "loadFailed": "Laden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
+      "noSlots": "Dieser Dienstplan hat keine Schichten, für die Wünsche eingereicht werden können"
     }
   },
   "my_shift_guide": {

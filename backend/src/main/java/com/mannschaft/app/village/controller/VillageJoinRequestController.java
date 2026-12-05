@@ -5,6 +5,7 @@ import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.village.dto.JoinRequestCreateRequest;
@@ -47,6 +48,7 @@ import java.util.UUID;
  * <p>SYSTEM_ADMIN 経路を含まないため、{@code AccessControlService} は使用しない。
  * 審査権限（HEADMAN / ELDER）の検証は Service 層が村ドメイン内の membership を参照して行う。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "F17.1 村機能 - 村参加申請", description = "APPROVAL 村への参加申請の受付・審査API")

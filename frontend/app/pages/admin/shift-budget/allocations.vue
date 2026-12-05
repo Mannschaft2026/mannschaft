@@ -24,13 +24,16 @@ import type {
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
+const route = useRoute()
 const scopeStore = useScopeStore()
 const notification = useNotification()
 const api = useShiftBudgetApi()
 
+// ストアの組織 ID は数値 ID（文字列）。BE のヘッダ X-Organization-Id は数値のみ受けるため number で扱う（CMP-261126-1100）
 const organizationId = computed(() => {
   if (scopeStore.current.type !== 'organization') return null
-  return scopeStore.current.id
+  const id = Number(scopeStore.current.id)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
 })
 
 // 入口ガード（CMP-261121-2127）。BE の閲覧系 API と同じく「組織に在籍し BUDGET_VIEW を持つ」利用者だけを通す
@@ -78,6 +81,30 @@ function reportSaveError(error: unknown, fallbackKey: string) {
   notification.error(parsed.message || Object.values(parsed.fieldErrors)[0] || t(fallbackKey))
 }
 
+/**
+ * 通知（閾値超過警告）の遷移先 `?allocationId={id}` で指された割当。一覧のその行を強調する。
+ * クエリが無い・数値でない・一覧に無いときは何も強調せず、一覧は普通に表示する。
+ */
+const highlightedAllocationId = computed<number | null>(() => {
+  const raw = route.query.allocationId
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
+  return Number(value)
+})
+
+function allocationRowClass(row: AllocationResponse): string {
+  if (highlightedAllocationId.value === null || row.id !== highlightedAllocationId.value) return ''
+  return `allocation-row-highlight allocation-row-${row.id} bg-yellow-50 dark:bg-yellow-900/20`
+}
+
+/** 強調対象の行が描画されたら、画面内へスクロールする（無ければ何もしない）。 */
+async function scrollToHighlighted() {
+  if (highlightedAllocationId.value === null || typeof document === 'undefined') return
+  await nextTick()
+  document.querySelector(`.allocation-row-${highlightedAllocationId.value}`)
+    ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+}
+
 const deleteConfirmVisible = ref(false)
 const deleteTarget = ref<AllocationResponse | null>(null)
 
@@ -99,6 +126,7 @@ async function load() {
     if (request !== loadRequest || organizationId.value !== loadOrganizationId) return
     allocations.value = res.items
     total.value = res.total
+    await scrollToHighlighted()
   }
   catch (error) {
     if (request !== loadRequest || organizationId.value !== loadOrganizationId) return
@@ -246,6 +274,7 @@ whenAdminGuardReady(ready, load)
       :total-records="total"
       :first="page * pageSize"
       lazy
+      :row-class="allocationRowClass"
       @page="onPage"
     >
       <template #empty>

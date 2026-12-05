@@ -53,7 +53,7 @@ import org.springframework.web.bind.annotation.RestController;
  * </ul>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget/allocations")
 @Tag(name = "シフト予算割当 (F08.7)",
      description = "Phase 9-β: シフト予算割当 CRUD API")

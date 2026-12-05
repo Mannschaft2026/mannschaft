@@ -80,6 +80,7 @@
 | 3 | 予約枠テンプレートの開始時刻（毎週の繰り返しルール） | `backend/src/main/java/com/mannschaft/app/reservation/entity/ReservationSlotTemplateEntity.java:66` | `private LocalTime startTime;`。「毎週月曜9:00から枠を作る」という繰り返しルール自体が方針が名指しした典型例（サマータイム越境で崩れる代表）。 |
 | 4 | 臨時休業の部分休業時間帯 `startTime`/`endTime` | `backend/src/main/java/com/mannschaft/app/reservation/entity/EmergencyClosureEntity.java:43` | `private LocalTime startTime;`。DB上も `TIME` 型（`V3.069__add_time_range_to_emergency_closures.sql:6-7`）。営業時間の一部を休むという土地の約束。 |
 | 5 | シフト希望締切 `requestDeadline` の判定 | `backend/src/main/java/com/mannschaft/app/shift/service/ShiftRequestService.java:330`（棚卸し文書 B-4 に引用） | `LocalDateTime.now().isAfter(schedule.getRequestDeadline())`。方針が名指しした「締切」の典型例。締切は「その拠点の壁時計で何月何日何時まで」という約束であり、UTCの1点として固定すると理由2.1で述べたTZ変更・DST越境で壊れる。 |
+| 6 | 年齢（18歳未満か）の判定の「今日」 | `backend/src/main/java/com/mannschaft/app/common/util/AgeGroupCalculator.java`（`isMinorInUserZone`） | 生年月日も「今日」も**その本人が暮らす土地の暦日**であり、瞬間ではない（CMP-261122-2356、マスター裁可）。現在時刻は注入 `Clock` の `Instant` で取り、本人の `users.timezone`（未設定・不正値は `SERVER_ZONE`）で `LocalDate` へ直して判定する。JST 固定・UTC・リクエスト文脈 TZ（未認証・バッチでは UTC）に寄せると、日付変更線をまたぐ TZ の利用者で誕生日の判定が丸一日ずれる。バッチは利用者ごとの TZ を同じ行から読む（N+1 にしない）。 |
 
 （判定に迷う中間例が存在すること自体は棚卸し文書 B-2・D-4 に記載済みであり、本文書では重複させない。特に「保存側は絶対時刻を固定JSTに変換して壁時計として保持し、読み出し側は素の `now()` と比較する」構造（`ScheduleAttendanceService.java:913` の出欠回答締切等）は、性質としては「締切」＝壁時計寄りだが、現状の実装は瞬間の型（`OffsetDateTime`）で入力を受けた後にJST固定で壁時計化しており、どちらの型を最終的に選ぶべきかは D 章の未解決論点として引き継ぐ。）
 

@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261014-1422",
+  "scope": "app",
+  "implementation": {
+    "pr": 5137,
+    "sha": "89146f184394f95576096d0c31d40656e7464ba4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同じ確認依頼と送信者への未確認アラートは反復・並行処理でも1件だけ作られる",
+      "tests": [
+        {
+          "name": "反復claimと並行claim",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "新規依頼を画面から送信し定期バッチを複数回観測",
+          "evidence": "docs/evidence/CMP-261014-1422-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "履歴不明の既存依頼へ送らず、既知の送信済み依頼を再送しない",
+      "tests": [
+        {
+          "name": "既存行のfalse既定値",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "旧スキーマ移行リハーサルと再起動後の自然バッチ",
+          "evidence": "docs/evidence/CMP-261014-1422-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "送信者アラートの保存が失敗した回はフラグを消費せず、次の正常処理で1件だけ確定する",
+      "tests": [
+        {
+          "name": "通知INSERT失敗のロールバックと再試行",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "受信者リマインドの独立性と既存の通知閲覧境界を維持する",
+      "tests": [
+        {
+          "name": "受信者1人の失敗と他の受信者・送信者通知",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "送信者・受信者・非所属者の画面とURL境界",
+          "evidence": "docs/evidence/CMP-261014-1422-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47235171224
+    },
+    {
+      "runId": 47235171203
+    },
+    {
+      "runId": 47235171287
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1422-validation.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1422-validation.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1422-validation.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "Hibernate生成スキーマで既定値がなく既存の宛先展開テストが失敗した",
+      "test": "ConfirmableTargetsFanoutRecipientSourceIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46830040786/job/143296863886",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47235171224/job/144891929045"
+    },
+    {
+      "description": "既存の受信者リマインド検査が送信者アラートも計上していた",
+      "test": "ConfirmableNotificationReminderBatchTransactionIT.oneRecipientFailureDoesNotRollBackOthers",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46830040786/job/143296864064",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47235171224/job/144891928747"
+    }
+  ]
+}

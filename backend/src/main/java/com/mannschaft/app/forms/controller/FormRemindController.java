@@ -2,6 +2,7 @@ package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.FormRemindResponse;
 import com.mannschaft.app.forms.dto.FormRemindSpecificRequest;
 import com.mannschaft.app.forms.service.FormReminderService;
@@ -32,6 +33,7 @@ import java.util.List;
  * <p>双方ともリマインド配信そのものは {@code FormTemplateRemindEvent} を発火するだけ。
  * 実通知は notification ドメインのリスナーで実装する（モジュラーモノリス境界保持）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/form-templates/{templateId}")
 @Tag(name = "フォームリマインド", description = "F05.7 未提出者・特定者向けリマインド送信")

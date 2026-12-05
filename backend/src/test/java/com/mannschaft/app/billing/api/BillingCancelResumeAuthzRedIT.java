@@ -9,6 +9,8 @@ import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.visibility.RolePriority;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.entity.PermissionGroupEntity;
 import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
@@ -16,6 +18,7 @@ import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.RolePermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +27,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -54,6 +59,8 @@ class BillingCancelResumeAuthzRedIT extends AbstractBillingCancelResumeApiIT {
     private Long ownerId;
     private Long strangerId;
     private LocalDateTime periodEnd;
+    /** 本クラスが memberships へ入れた利用者（固定 TEAM_ID の在籍数を後続 IT へ持ち越さないよう後始末する）。 */
+    private final List<Long> joinedMemberIds = new ArrayList<>();
 
     @org.springframework.beans.factory.annotation.Autowired
     private BillingContractOperationRepository operationRepository;
@@ -79,6 +86,7 @@ class BillingCancelResumeAuthzRedIT extends AbstractBillingCancelResumeApiIT {
         // 跨いで蓄積していた。以前は Entity 側に UNIQUE 宣言が無く schema にも制約が無かったため
         // 実害が出ず気付けなかった（production の実制約とは乖離した状態でテストが緑だった）。
         cleanupScope(TEAM_ID);
+        leaveJoinedMemberships();
     }
 
     // ═════════ AC-50: 未認証は401 ═════════
@@ -159,7 +167,7 @@ class BillingCancelResumeAuthzRedIT extends AbstractBillingCancelResumeApiIT {
     @DisplayName("AC-52: TEAM契約に対しMEMBERロールのcancelは403")
     void AC52_MEMBERロールは403() throws Exception {
         Long member = insertUser("authz-member");
-        grantRole(member, "MEMBER", TEAM_ID);
+        joinTeamAsMember(member, TEAM_ID);
         UUID contractId = insertTeamContract(TEAM_ID, ContractStatus.ACTIVE, PRICE_JPY, SUB_REF, periodEnd, null);
 
         cancel(member, contractId, 0L, newKey())
@@ -248,7 +256,7 @@ class BillingCancelResumeAuthzRedIT extends AbstractBillingCancelResumeApiIT {
     @DisplayName("AC-54: 他人の契約への403応答時、冪等台帳(begin/complete/fail)には一切書き込まない")
     void AC54_認可失敗時は冪等台帳に触れない() throws Exception {
         Long member = insertUser("authz-order-member");
-        grantRole(member, "MEMBER", TEAM_ID);
+        joinTeamAsMember(member, TEAM_ID);
         UUID contractId = insertTeamContract(TEAM_ID, ContractStatus.ACTIVE, PRICE_JPY, SUB_REF, periodEnd, null);
 
         cancel(member, contractId, 0L, newKey()).andExpect(status().isForbidden());
@@ -325,13 +333,32 @@ class BillingCancelResumeAuthzRedIT extends AbstractBillingCancelResumeApiIT {
         });
     }
 
+    /**
+     * TEAM の在籍（MEMBER）を正準の memberships 一本で表現する（CMP-260919-1504）。
+     *
+     * <p>所属ロール（MEMBER/SUPPORTER）は V60.010 以降 memberships へ完全移行済みで、user_roles に
+     * MEMBER を張る状態は本番で成立しない。課金の 403/404 撃ち分け（{@code BillingAccessGuard.isScopeMember}）
+     * が memberships を見るようになったので、AC-52/AC-54 の「scope 内・権限不足 → 403」も本番と同じ形で固定する。</p>
+     */
+    private void joinTeamAsMember(Long userId, long teamId) {
+        transactionTemplate.executeWithoutResult(tx -> MembershipTestHelper.insertMembership(
+                entityManager, userId, ScopeType.TEAM, teamId, RoleKind.MEMBER));
+        joinedMemberIds.add(userId);
+    }
+
+    private void leaveJoinedMemberships() {
+        if (joinedMemberIds.isEmpty()) {
+            return;
+        }
+        transactionTemplate.executeWithoutResult(tx -> entityManager
+                .createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)")
+                .setParameter("ids", joinedMemberIds)
+                .executeUpdate());
+        joinedMemberIds.clear();
+    }
+
+    /** 権限ロール（ADMIN / DEPUTY_ADMIN）を user_roles へ付与する。所属は {@link #joinTeamAsMember}。 */
     private void grantRole(Long userId, String roleName, long teamId) {
-        // 【付随是正は見送り】MEMBER を memberships へ寄せる案は実測で却下した（PR6b-1側の
-        // BillingPlanChangeAuthzRedIT と同じ理由）: BillingAccessGuard.isScopeMember
-        // （実体は BillingAccessRepository.existsScopeRole）は TEAM/ORG のスコープ内構成員判定を
-        // user_roles のみで行っており memberships-only の所属を見ない（billing 側が F00.5 の
-        // memberships 移行に未追従）。ここを insertMembership に差し替えると AC-52 が期待する
-        // 「scope 内・権限不足 → 403」が「scope 外扱い → 404」に化けて回帰する（実測で確認済み）。
         transactionTemplate.executeWithoutResult(tx -> {
             entityManager.persist(UserRoleEntity.builder().userId(userId).roleId(role(roleName)).teamId(teamId).build());
             entityManager.flush();

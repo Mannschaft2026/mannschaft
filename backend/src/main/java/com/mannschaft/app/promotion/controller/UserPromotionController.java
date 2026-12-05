@@ -2,6 +2,7 @@ package com.mannschaft.app.promotion.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.promotion.dto.RedeemCouponRequest;
 import com.mannschaft.app.promotion.dto.UserCouponResponse;
 import com.mannschaft.app.promotion.dto.UserPromotionResponse;
@@ -28,6 +29,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * ユーザー用プロモーション・クーポンコントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "ユーザー用プロモーション・クーポン", description = "F09.2 ユーザー向けプロモーション・クーポンAPI")
 @RequiredArgsConstructor
