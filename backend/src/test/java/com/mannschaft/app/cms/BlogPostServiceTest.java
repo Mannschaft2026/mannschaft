@@ -670,7 +670,7 @@ class BlogPostServiceTest {
         void 更新_正常_記事保存() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
@@ -688,7 +688,7 @@ class BlogPostServiceTest {
         void 更新_新ラダー可視性_500にならず反映() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, "MEMBERS_AND_ABOVE",
                     null, null, null, null, null, null, 1);
@@ -708,7 +708,7 @@ class BlogPostServiceTest {
         void 更新_公開済み_リビジョン委譲() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
@@ -726,7 +726,7 @@ class BlogPostServiceTest {
         void 更新_非所有者非ADMIN_例外() {
             // Given: entity.authorId=USER_ID, teamId=TEAM_ID。非所有者かつ非ADMINで、記事は閲覧できる（assertCanView 通過）。
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
             given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
@@ -747,7 +747,7 @@ class BlogPostServiceTest {
         @DisplayName("異常系(CMP-261125-2033): 閲覧できない記事を非所有者かつ非ADMINが更新すると不存在と同一の404(CMS_001)")
         void 更新_非所有者非ADMIN_閲覧不可は404() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
             given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
             // 閲覧判定（canView）は既定で false＝閲覧不可。
@@ -782,7 +782,7 @@ class BlogPostServiceTest {
         void 更新_大文字小文字だけの変更は自分を除いて判定() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             ReflectionTestUtils.setField(entity, "id", POST_ID);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             given(postRepository.existsByTeamIdAndSlugAndIdNot(TEAM_ID, "TEST-ARTICLE", POST_ID)).willReturn(false);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
@@ -801,7 +801,7 @@ class BlogPostServiceTest {
         void 更新_別記事のslugは409() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             ReflectionTestUtils.setField(entity, "id", POST_ID);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             given(postRepository.existsByTeamIdAndSlugAndIdNot(TEAM_ID, "taken", POST_ID)).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "タイトル", "taken", "本文", null, null, null, null, null, null, null, null, null, 1);

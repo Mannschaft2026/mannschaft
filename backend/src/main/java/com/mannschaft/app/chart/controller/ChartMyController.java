@@ -1,5 +1,6 @@
 package com.mannschaft.app.chart.controller;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.chart.dto.ChartRecordSummaryResponse;
 import com.mannschaft.app.chart.service.ChartRecordService;
 import com.mannschaft.app.common.PagedResponse;
@@ -8,7 +9,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -44,7 +44,7 @@ public class ChartMyController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Page<ChartRecordSummaryResponse> result = chartRecordService.listMyCharts(
-                SecurityUtils.getCurrentUserId(), teamId, PageRequest.of(page, Math.min(size, 100)));
+                SecurityUtils.getCurrentUserId(), teamId, PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));

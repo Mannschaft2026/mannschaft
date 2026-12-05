@@ -118,7 +118,7 @@ class BlogPostRevisionServiceTest {
         @DisplayName("異常系: リビジョン不在でCMS_004例外")
         void 復元_リビジョン不在_例外() {
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             given(revisionRepository.findById(99L)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.restoreRevision(POST_ID, 99L, USER_ID))
@@ -131,11 +131,11 @@ class BlogPostRevisionServiceTest {
         @DisplayName("正常系: リビジョンから記事が復元されDRAFTに戻る")
         void 復元_正常_DRAFT化() {
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             BlogPostRevisionEntity revision = BlogPostRevisionEntity.builder()
                     .blogPostId(POST_ID).revisionNumber(2).title("旧タイトル").body("旧本文").editorId(USER_ID).build();
             given(revisionRepository.findById(5L)).willReturn(Optional.of(revision));
-            given(revisionRepository.countByBlogPostId(any())).willReturn(1L);
+            given(revisionRepository.findMaxRevisionNumberByBlogPostId(any())).willReturn(Optional.of(1));
             given(postRepository.save(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -144,14 +144,19 @@ class BlogPostRevisionServiceTest {
             assertThat(result).isNotNull();
             assertThat(entity.getStatus()).isEqualTo(PostStatus.DRAFT);
             // 復元前に現状をリビジョン保存する
-            verify(revisionRepository).save(any(BlogPostRevisionEntity.class));
+            verify(revisionRepository).saveAndFlush(any(BlogPostRevisionEntity.class));
+            // 記事行は FOR UPDATE（findForPublicationUpdate）で最初に読み、採番より前にロックする。非ロック読みは使わない
+            org.mockito.InOrder lockOrder = org.mockito.Mockito.inOrder(postRepository, revisionRepository);
+            lockOrder.verify(postRepository).findForPublicationUpdate(POST_ID);
+            lockOrder.verify(revisionRepository).findMaxRevisionNumberByBlogPostId(any());
+            verify(postRepository, never()).findById(any());
         }
 
         @Test
         @DisplayName("異常系(認可根治Wave3-B7・BOLA): リビジョンが他postID配下でCMS_004例外（存在秘匿）")
         void 復元_他post配下のリビジョン_例外() {
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             // revision.blogPostId=999（POST_ID=10 とは別記事）＝越境アクセス
             BlogPostRevisionEntity otherPostRevision = BlogPostRevisionEntity.builder()
                     .blogPostId(999L).revisionNumber(1).title("他post").body("他post本文").editorId(USER_ID).build();
@@ -172,7 +177,7 @@ class BlogPostRevisionServiceTest {
                     .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
                     .priority(PostPriority.NORMAL).status(PostStatus.PUBLISHED)
                     .readingTimeMinutes((short) 1).build();
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
                     org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
@@ -193,7 +198,7 @@ class BlogPostRevisionServiceTest {
                     .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
                     .priority(PostPriority.NORMAL).status(PostStatus.DRAFT)
                     .readingTimeMinutes((short) 1).build();
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             // 閲覧判定（canView）は既定で false＝閲覧不可。
 
             assertThatThrownBy(() -> service.restoreRevision(POST_ID, 5L, 999L))
@@ -209,30 +214,44 @@ class BlogPostRevisionServiceTest {
     class SaveRevision {
 
         @Test
-        @DisplayName("正常系: 1件のリビジョンが保存される")
+        @DisplayName("正常系: リビジョンが無ければ番号1で保存される")
         void リビジョン保存_正常() {
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
-            given(revisionRepository.countByBlogPostId(any())).willReturn(0L);
+            given(revisionRepository.findMaxRevisionNumberByBlogPostId(any())).willReturn(Optional.empty());
+            given(revisionRepository.findByBlogPostIdOrderByRevisionNumberDesc(any())).willReturn(List.of());
 
             service.saveRevision(entity, USER_ID);
 
-            verify(revisionRepository).save(any(BlogPostRevisionEntity.class));
+            org.mockito.ArgumentCaptor<BlogPostRevisionEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostRevisionEntity.class);
+            verify(revisionRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getRevisionNumber()).isEqualTo(1);
         }
 
         @Test
-        @DisplayName("正常系: リビジョン数が10件以上の場合、最古が物理削除される")
-        void リビジョン保存_10件超_最古削除() {
+        @DisplayName("正常系: 採番は最大番号+1で、上限超過分は古い順に削除される")
+        void リビジョン保存_最大番号採番_超過削除() {
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
-            given(revisionRepository.countByBlogPostId(any())).willReturn(10L);
-            BlogPostRevisionEntity oldest = BlogPostRevisionEntity.builder()
-                    .blogPostId(POST_ID).revisionNumber(1).title("旧").body("旧本文").build();
-            given(revisionRepository.findFirstByBlogPostIdOrderByRevisionNumberAsc(any()))
-                    .willReturn(Optional.of(oldest));
+            given(revisionRepository.findMaxRevisionNumberByBlogPostId(any())).willReturn(Optional.of(25));
+            List<BlogPostRevisionEntity> newestFirst = new java.util.ArrayList<>();
+            for (int n = 26; n >= 15; n--) {
+                newestFirst.add(BlogPostRevisionEntity.builder()
+                        .blogPostId(POST_ID).revisionNumber(n).title("t").body("b").build());
+            }
+            given(revisionRepository.findByBlogPostIdOrderByRevisionNumberDesc(any())).willReturn(newestFirst);
 
             service.saveRevision(entity, USER_ID);
 
-            verify(revisionRepository).delete(oldest);
-            verify(revisionRepository).save(any(BlogPostRevisionEntity.class));
+            org.mockito.ArgumentCaptor<BlogPostRevisionEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostRevisionEntity.class);
+            verify(revisionRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getRevisionNumber()).isEqualTo(26);
+            // 採番は最大番号の読み取り → 保存 → 一覧取得 → 刈り込みの順（保存の前に刈り込まない）
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(revisionRepository);
+            order.verify(revisionRepository).findMaxRevisionNumberByBlogPostId(any());
+            order.verify(revisionRepository).saveAndFlush(any(BlogPostRevisionEntity.class));
+            order.verify(revisionRepository).findByBlogPostIdOrderByRevisionNumberDesc(any());
+            order.verify(revisionRepository).deleteAll(newestFirst.subList(10, 12));
         }
     }
 }
