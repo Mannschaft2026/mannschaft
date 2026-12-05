@@ -61,13 +61,22 @@
     },
     "visualReview": {
       "title": "目视确认",
-      "check1": "所有班次均已分配负责人",
+      "check1": "已检查建议的成员和时段",
       "check2": "休假成员未被分配班次",
       "check3": "未违反连续工作天数限制",
       "check4": "未超过月度工作时间上限",
       "check5": "尽可能考虑了成员的意愿",
       "note": "确认备注（可选）",
-      "submit": "完成目视确认"
+      "submit": "完成目视确认",
+      "resume": "已完成目视确认。可以确认剩余的分配建议。",
+      "empty": "没有需要检查的分配建议。",
+      "proposals": "分配建议",
+      "submitConfirm": "检查并确认",
+      "confirmRemaining": "确认剩余建议",
+      "memberId": "成员 ID {id}",
+      "slotId": "时段 ID {id}",
+      "changed": "分配建议已更新，请检查最新列表。",
+      "versionUnavailable": "无法获取排班表版本，请重试确认。"
     },
     "constraint": {
       "warning": "请注意工作限制",

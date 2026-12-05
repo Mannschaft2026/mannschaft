@@ -203721,6 +203721,10 @@
           "teamId": {
             "type": "integer",
             "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -204418,7 +204422,9 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
           }
         }
       },

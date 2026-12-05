@@ -287,7 +287,7 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 }
 ```
 
-- `version`: 楽観的ロックバージョン。PUT / PATCH リクエスト時にこの値を送信する
+- `version`（`integer` / `int64`）はスケジュールの行バージョン。PUT / PATCH で使用し、ボードは自動割当の確定要求の `scheduleVersion` にもこの値を送信する。
 - `slots[].request_summary`: スロット別の希望集計（ADMIN/DEPUTY_ADMIN のみ表示。MEMBER には非表示）
 - `slots[].assigned_users`: `PUBLISHED` 状態の場合のみ割り当て済みユーザーを返却。それ以外は `null`（ADMIN は `ADJUSTING` 以降で閲覧可能）
 - `request_stats`: 希望提出の進捗（ADMIN/DEPUTY_ADMIN のみ表示）
@@ -357,7 +357,13 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 
 #### `POST /api/v1/shifts/schedules/{id}/transition`
 
-> ※ 旧設計は `PATCH /status` + `PATCH /publish` の 2 本。Phase 2 で `POST /transition` 1 本に統合し、リクエストボディの `target_status` で遷移先を指定する方式に変更。以降のサブセクションは旧設計の参考情報として残す。
+クエリパラメータ `status` で遷移先を指定する。公開は `POST /api/v1/shifts/schedules/{id}/transition?status=PUBLISHED` を使用する。
+
+**公開時の自動割当ガード（CMP-261202-1610）**
+
+`SUCCEEDED`・`CONFIRMED`・`REVOKED` の実行履歴から開始日時が最新の実行を選ぶ。同時刻は ID が大きい実行を選ぶ。目視未確認の `SUCCEEDED`、または割当が未反映の `PROPOSED` を持つ `CONFIRMED` では、`409 SHIFT_025`（`VISUAL_REVIEW_REQUIRED`）を返す。この場合は枠・公開状態を変更せず、公開イベントも発行しない。
+
+最新の実行が `REVOKED`、または `PROPOSED` が残っていない `CONFIRMED` であれば、このガードを通過する。該当する実行がない場合も通過する。失敗した `FAILED` と実行中の `RUNNING` は選択の対象外とする。
 
 **公開時の時給必須ガード（CMP-261115-1821）**
 
@@ -479,11 +485,6 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 
 - `notified_count`: 通知を送信したメンバー数
 - `warnings`: 公開はブロックしないが注意が必要な事項。複数チーム兼務メンバーの時間帯重複チェック結果。重複がない場合は空配列
-
-**【v2.1】目視確認ゲート**
-- 対象スケジュールで自動割当（`POST /auto-assign`）を**1回でも実行した履歴**がある場合、最新成功 run の `visual_review_confirmed_at IS NOT NULL` を必須チェック
-- 条件を満たさない場合は **409 Conflict** を返し、`error.code = "VISUAL_REVIEW_REQUIRED"` でクライアントに目視確認 API (`POST /assignment-runs/{runId}/confirm-visual-review`) を案内
-- 自動割当を使わず完全手動で組んだスケジュール（`shift_assignment_runs` が 0 件）は本チェックをスキップ。ただし UI は常に「目視で確認しましたか？」の確認ダイアログを表示（`visual_review_acknowledged=true` の送信は常に必須）
 
 **エラーレスポンス**
 | ステータス | 条件 |
@@ -1569,7 +1570,7 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 
 #### `POST /api/v1/shifts/schedules/{id}/auto-assign`【v2 新規】
 
-自動割当を実行する。`ADJUSTING` 状態のみ実行可能。戦略（`strategy`）を指定し、結果を `shift_assignments` に `PROPOSED` 状態で書き込む。**既存の `PROPOSED` レコードがあれば REVOKED に遷移させてから新規提案を書き込む**（1実行 = 1提案セット）。
+自動割当は `ADJUSTING` のシフト表で実行する。新しい実行が成功すると、新規提案の保存と同じトランザクションで旧実行の未反映提案を `REVOKED` にする。新規提案が0件の場合も同様。失敗した実行や実行中の処理が既存の有効な提案セットを置換することはない。確定済みの割当と手動の担当は保持する。
 
 **リクエストボディ**
 ```json
@@ -1593,7 +1594,7 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
   - `respect_work_constraints`: true = ハード制約として扱う（デフォルト true）。false = ソフト制約（警告のみ）
   - `overwrite_existing`: true = 既存の `CONFIRMED` 割当も提案対象に含める（上書き）。false = 空きスロットのみ対象（デフォルト）
 
-**レスポンス（200 OK / 同期完了時）**
+**レスポンス（201 Created / 同期完了時）**
 ```json
 {
   "data": {
@@ -1624,7 +1625,7 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 }
 ```
 
-- 実行は同期処理（MVP）。100スロット×100名規模なら3秒以内で `200 OK` を返却。詳細な割当結果は `GET /shifts/assignment-runs/{runId}` で取得
+- 実行は同期処理（MVP）。100スロット×100名規模なら3秒以内で `201 Created` を返却。詳細な割当結果は `GET /shifts/assignment-runs/{runId}` で取得
 - 将来 CSP ソルバ等で処理が長引く場合は `202 Accepted` を返して非同期化。クライアントは `status` フィールドで分岐（`SUCCEEDED` / `RUNNING`）
 
 **エラーレスポンス**
@@ -1640,173 +1641,109 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 
 #### `POST /api/v1/shifts/schedules/{id}/auto-assign/confirm`【v2 新規】
 
-自動割当の提案を確定する。`shift_assignments` の `PROPOSED` レコードを `CONFIRMED` に遷移させ、同時に `shift_slots.assigned_user_ids` を一括更新する。
+目視確認済みの実行（`CONFIRMED`）について、指定された `PROPOSED` の提案を `CONFIRMED` に変更し、対象枠の現在の担当に追加する。確定はスケジュール単位のロック内で行い、手動の担当と既存の確定済み割当を保持する。
 
 **リクエストボディ**
 ```json
 {
-  "run_id": 1024,
-  "assignment_ids": null,
-  "schedule_version": 3
+  "runId": 1024,
+  "assignmentIds": [50001],
+  "scheduleVersion": 3
 }
 ```
 
-- `run_id`: 必須。確定対象の実行 ID
-- `assignment_ids`: 任意。特定の `shift_assignments.id` 配列を指定すると部分確定（例: 一部のみ採用）。NULL / 空配列の場合は run_id 配下の全 PROPOSED を確定
-- `schedule_version`: 必須。スケジュールの楽観的ロック
+3項目とも必須。対象実行の詳細 GET から確定する提案 ID を選び、1件以上を `assignmentIds` に指定する。ボードはスケジュール詳細 GET の `version` を `scheduleVersion` として送る。確定対象が0件ならボードはこの要求を送らない。
 
 **レスポンス（200 OK）**
-```json
-{
-  "data": {
-    "run_id": 1024,
-    "confirmed_count": 85,
-    "skipped_count": 5,
-    "affected_slots": 90,
-    "schedule_version": 4
-  }
-}
-```
 
-- `skipped_count`: 既に CONFIRMED 状態の割当により上書きが必要だがスキップされた件数（将来の競合チェック用）
-- 確定後、影響スロットの `shift_slots.version` もインクリメント
-- **楽観的ロックの範囲**: 本 API は `schedule_version` のみ検証する（複数スロットを一括更新するため、スロット個別の version チェックは行わない）。複数管理者が同時に confirm しないよう、**スケジュール単位のロック**で競合検出。個別スロットの手動編集と衝突した場合は、confirm 実行直前に `shift_slots.version` の最新値を取得して更新するため、手動編集は失われない（自動割当確定 → 手動微調整の順序が前提）
+ボディなし。既に確定した提案を再送しても担当の追加は行わない。確定後に手動で外した担当もそのままとする。
 
 **エラーレスポンス**
+
 | ステータス | 条件 |
 |-----------|------|
-| 400 | バリデーションエラー |
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | 実行 ID が存在しない / 他スケジュールの run_id |
-| 409 | 楽観的ロック競合 / run_id の status が SUCCEEDED ではない / **`SHIFT_042`**（【CMP-261125-2115】今回確定する提案が、同じシフト表の既存の割当、または選んだ提案どうしと時間が重なる。`error.details.conflicts` を返し、提案の状態も枠の割当も変えない） |
-
-- 【CMP-261125-2115】再確定は冪等。既に CONFIRMED の提案は何もせず、手動で外した人は戻らない。判定の対象は今回新たに確定する PROPOSED だけ。
+| 400 | 必須項目の欠落、空の `assignmentIds` などのバリデーションエラー |
+| 404 | 対象実行が存在しない、パスのシフト表と一致しない、または対象の管理権限がない |
+| 409 | 実行が目視確認済みの `CONFIRMED` 状態にない（`SHIFT_025`）。今回確定する提案が同じシフト表の既存割当や他の確定対象提案と時間帯で重なる場合は `SHIFT_042` と `error.details.conflicts` を返し、提案の状態と枠の割当を保持する |
 
 ---
 
 #### `DELETE /api/v1/shifts/schedules/{id}/auto-assign`【v2 新規】
 
-未確定の自動割当提案を破棄する。`PROPOSED` 状態の全 `shift_assignments` を `REVOKED` に遷移させる（物理削除しない = 監査証跡）。
+対象実行を明示的に破棄し、その実行に残る `PROPOSED` の提案を `REVOKED` にする。確定済みの割当と手動の担当は保持し、以前の実行の提案は復活しない。
 
-**クエリパラメータ**
-| パラメータ | 型 | 必須 | 説明 |
-|-----------|---|------|------|
-| `run_id` | Long | — | 特定の実行のみ破棄。省略時はスケジュール内の全 PROPOSED を破棄 |
+**リクエストボディ**
 
-**レスポンス（200 OK）**
+実行 ID を JSON の数値で指定する。
+
 ```json
-{
-  "data": {
-    "revoked_count": 90
-  }
-}
+1024
 ```
 
-**エラーレスポンス**
-| ステータス | 条件 |
-|-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | シフトスケジュールが存在しない |
+**レスポンス（204 No Content）**
+
+対象実行が存在しない、パスのシフト表と一致しない、または対象の管理権限がない場合は 404。
 
 ---
 
 #### `GET /api/v1/shifts/schedules/{id}/assignment-runs`【v2 新規】
 
-自動割当の実行履歴を取得する。
-
-**クエリパラメータ**
-| パラメータ | 型 | 必須 | 説明 |
-|-----------|---|------|------|
-| `limit` | Integer | — | 取得件数（デフォルト 20、最大 50） |
+自動割当の実行履歴を開始日時と ID の降順で取得する。割当明細は対象の実行を選んだ時点で詳細 GET から取得する。
 
 **レスポンス（200 OK）**
+
 ```json
 {
   "data": [
     {
       "id": 1024,
+      "scheduleId": 1,
       "strategy": "GREEDY_V1",
       "status": "SUCCEEDED",
-      "triggered_by": { "id": 10, "display_name": "田中太郎" },
-      "started_at": "2026-04-23T10:00:00+09:00",
-      "finished_at": "2026-04-23T10:00:02+09:00",
-      "duration_ms": 2150,
-      "slots_total": 100,
-      "slots_filled": 95,
-      "warnings_summary": { "vacancy": 5, "constraint_violations": 2 }
+      "triggeredBy": 10,
+      "startedAt": "2026-04-23T10:00:00",
+      "completedAt": "2026-04-23T10:00:02",
+      "slotsTotal": 100,
+      "slotsFilled": 95
     }
   ]
 }
 ```
 
-**エラーレスポンス**
-| ステータス | 条件 |
-|-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | シフトスケジュールが存在しない |
+対象シフト表が存在しない、または対象の管理権限がない場合は 404。
 
 ---
 
 #### `GET /api/v1/shifts/assignment-runs/{runId}`【v2 新規】
 
-自動割当実行の詳細（スコアリング内訳・警告・提案の全リスト）を取得する。
+対象実行の詳細を取得する。`assignments` は `PROPOSED`・`CONFIRMED`・`REVOKED` の明細を含む。ボードはこの明細で担当者と枠の目視確認を行い、確定時には `PROPOSED` の提案 ID だけを送る。途中から再開する場合は目視確認日時も参照する。
 
 **レスポンス（200 OK）**
+
 ```json
 {
   "data": {
     "id": 1024,
-    "schedule_id": 1,
+    "scheduleId": 1,
     "strategy": "GREEDY_V1",
-    "status": "SUCCEEDED",
-    "parameters": {
-      "preference_weight": 1.0,
-      "fairness_weight": 0.5,
-      "consecutive_penalty_weight": 0.8,
-      "respect_work_constraints": true,
-      "overwrite_existing": false
-    },
+    "status": "CONFIRMED",
+    "visualReviewConfirmedBy": 10,
+    "visualReviewConfirmedAt": "2026-04-23T10:15:00",
+    "visualReviewNote": "担当者の配置を確認",
     "assignments": [
       {
         "id": 50001,
-        "slot_id": 101,
-        "user": { "id": 10, "display_name": "田中太郎" },
+        "slotId": 101,
+        "userId": 10,
         "status": "PROPOSED",
-        "score": 45,
-        "score_breakdown": {
-          "preference": 50,
-          "fairness": -5,
-          "consecutive": 0
-        }
-      }
-    ],
-    "warnings": [
-      {
-        "type": "VACANCY",
-        "slot_id": 102,
-        "required": 3,
-        "assigned": 2
-      },
-      {
-        "type": "CONSTRAINT_VIOLATION",
-        "user": { "id": 11, "display_name": "佐藤花子" },
-        "constraint": "MAX_CONSECUTIVE_DAYS",
-        "expected": 5,
-        "actual": 6
+        "score": 45
       }
     ]
   }
 }
 ```
 
-- `score_breakdown`: 各スコア成分の値。デバッグ用に内訳を公開
-- `assignments` は `PROPOSED` / `CONFIRMED` / `REVOKED` 全て含む
-
-**エラーレスポンス**
-| ステータス | 条件 |
-|-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | 実行 ID が存在しない |
+対象実行が存在しない、または対象の管理権限がない場合は 404。
 
 ---
 
@@ -2211,41 +2148,29 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 #### `POST /api/v1/shifts/assignment-runs/{runId}/confirm-visual-review`【v2.1 新規】
 
-自動割当結果の**目視確認**を記録する。`shift_assignment_runs.visual_review_confirmed_by` / `visual_review_confirmed_at` を更新し、以降の `PATCH /publish` を可能にする。
+対象実行の目視確認を記録する。`SUCCEEDED` の実行を `CONFIRMED` にし、確認者・確認日時・任意のメモを保存する。枠への反映は後続の確定操作で行う。
 
 **リクエストボディ**
+
+ボディは任意。メモを残すときは最大500文字の `note` を指定する。
+
 ```json
 {
-  "visual_review_note": "有資格者が17時台に不在だったため2名を手動差替済。繁忙対応も目視確認OK"
+  "note": "17時台の有資格者の配置と繁忙時の担当を確認"
 }
 ```
-
-- `visual_review_note`: 任意・最大500文字。目視で気づいた調整内容や外部文脈（`§1 概要` の注意喚起に挙げた「人間関係・季節要因・スキルバランス等」）をメモとして残せる
 
 **レスポンス（200 OK）**
-```json
-{
-  "data": {
-    "run_id": 1024,
-    "schedule_id": 1,
-    "visual_review_confirmed_by": { "id": 10, "display_name": "田中太郎" },
-    "visual_review_confirmed_at": "2026-04-23T11:00:00+09:00",
-    "visual_review_note": "…"
-  }
-}
-```
 
-- **ApplicationEvent**: `ShiftAssignmentVisualReviewConfirmedEvent`
-- **監査ログ**: `SHIFT_SCHEDULE_VISUAL_REVIEW_CONFIRMED`（`run_id`, `schedule_id`, `visual_review_confirmed_by`, `visual_review_note` を記録）
-- **運用ルール**: 目視確認は冪等に再実行可能（`visual_review_confirmed_at` は直近実行時刻で上書き）。自動割当の再実行（`POST /auto-assign`）を行うと新 run が作成されるため、再度の目視確認が必要になる
-- **PUBLISHED 遷移との連動**: 自動割当を 1 回でも実行したスケジュールは、`PATCH /publish` 実行時に「**最新成功 run** の `visual_review_confirmed_at IS NOT NULL`」を必須チェック（§5 ビジネスロジック参照）
+ボディなし。成功の応答を受け取れなかった場合や画面を再読込した場合は、対象実行の詳細で目視確認の状態を確認する。既に目視確認済みなら、残存する `PROPOSED` の確定から再開する。
 
 **エラーレスポンス**
+
 | ステータス | 条件 |
 |-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | run_id が存在しない |
-| 409 | run の `status != 'SUCCEEDED'`（FAILED / CANCELLED は目視確認不要・拒否） |
+| 400 | メモが500文字を超えるなどのバリデーションエラー |
+| 404 | 対象実行が存在しない、または対象の管理権限がない |
+| 409 | 対象実行の状態が `SUCCEEDED` 以外（`SHIFT_026`） |
 
 #### `GET /api/v1/shifts/schedules/{id}/pdf`【v2.2 新規】
 

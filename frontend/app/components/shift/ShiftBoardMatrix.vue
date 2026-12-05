@@ -2,8 +2,9 @@
   <div class="flex flex-col h-full min-w-0 overflow-hidden">
     <!-- 自動割当結果バナー -->
     <ShiftAutoAssignResultBanner
-      :pending-run="pendingRun"
-      @confirm="onConfirmAutoAssign"
+      :pending-run="canAssign ? pendingRun : null"
+      :busy="autoAssignBusy"
+      @review="$emit('reviewAutoAssign')"
       @revoke="$emit('revokeAutoAssign')"
     />
 
@@ -83,7 +84,7 @@ interface Props {
   localAssignments: Record<number, number[]>
   memberMap: Record<number, { userId: number; displayName: string; avatarUrl: string | null }>
   pendingRun: AssignmentRun | null
-  scheduleVersion?: number
+  autoAssignBusy?: boolean
   /** 割当操作（追加・外す・ドロップ）をしてよいか。false なら閲覧のみ */
   canAssign?: boolean
   /** 割当操作を処理中の枠 ID（二度押し防止） */
@@ -91,16 +92,16 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  scheduleVersion: 0,
+  autoAssignBusy: false,
   canAssign: false,
   busySlotIds: () => [],
 })
 
-const emit = defineEmits<{
+defineEmits<{
   dropUser: [payload: { fromSlotId: number | null; toSlotId: number; userId: number }]
   removeUser: [payload: { slotId: number; userId: number }]
   addUser: [slotId: number]
-  confirmAutoAssign: [note: string | undefined]
+  reviewAutoAssign: []
   revokeAutoAssign: []
 }>()
 
@@ -184,7 +185,4 @@ function formatSlotDate(dateStr: string): string {
   return formatDate(dateStr)
 }
 
-function onConfirmAutoAssign(note: string | undefined): void {
-  emit('confirmAutoAssign', note)
-}
 </script>

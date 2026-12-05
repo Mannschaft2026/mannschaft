@@ -15,6 +15,7 @@ public class ShiftScheduleResponse {
 
     Long id;
     Long teamId;
+    Long version;
 
     ShiftContentDto  content;  // title, periodType, note
     ShiftPeriodDto   period;   // startDate, endDate, requestDeadline
