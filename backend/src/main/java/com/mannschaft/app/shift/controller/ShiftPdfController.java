@@ -1,5 +1,6 @@
 package com.mannschaft.app.shift.controller;
 
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.service.ShiftPdfFacade;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
+@SupportAccessDenied
 @RequestMapping("/api/v1/shifts/schedules/{scheduleId}/pdf")
 @Tag(name = "シフト PDF エクスポート", description = "F03.5 シフト PDF ダウンロード")
 @RequiredArgsConstructor

@@ -141,6 +141,7 @@ erDiagram
 | [_unmapped](_unmapped.md) | `direct_mail_recipients_archive` | `user_id` | ID参照 | `users` |
 | [_unmapped](_unmapped.md) | `notifications_archive` | `user_id` | ID参照 | `users` |
 | [_unmapped](_unmapped.md) | `report_actions_archive` | `action_by` | ID参照 | `users` |
+| [_unmapped](_unmapped.md) | `support_access_request_locks` | `operator_user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memo_daily_posts` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memo_tags` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memos` | `user_id` | ID参照 | `users` |
@@ -677,6 +678,15 @@ erDiagram
 | [succession](succession.md) | `unseal_requests` | `rejected_by` | ID参照 | `users` |
 | [succession](succession.md) | `unseal_requests` | `requested_by` | ID参照 | `users` |
 | [succession](succession.md) | `unseal_requests` | `second_approver_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_audit_outbox` | `operator_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_audit_outbox` | `target_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_grants` | `guardian_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_grants` | `operator_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_grants` | `target_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_logs` | `operator_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_logs` | `target_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_notification_outbox` | `recipient_user_id` | ID参照 | `users` |
+| [supportaccess](supportaccess.md) | `support_access_notification_outbox` | `target_user_id` | ID参照 | `users` |
 | [supporter](supporter.md) | `supporter_applications` | `user_id` | ID参照 | `users` |
 | [survey](survey.md) | `survey_responses` | `user_id` | ID参照 | `users` |
 | [survey](survey.md) | `survey_result_viewers` | `user_id` | ID参照 | `users` |

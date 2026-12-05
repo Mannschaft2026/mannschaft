@@ -93,5 +93,9 @@ public enum EmailTemplateKind {
     /** 子への「同意が得られず期限切れでアカウントを削除した」通知 */
     PARENTAL_CONSENT_EXPIRED_ACCOUNT_DELETED,
     /** 子への「成人到達により保護者との連携を自動解除した」通知 */
-    PARENTAL_CONSENT_RELEASED
+    PARENTAL_CONSENT_RELEASED,
+
+    // サポート閲覧系 (F10.9・スルー方式)
+    /** F10.9 本人・保護者へのサポート閲覧の依頼・閲覧開始の通知（安全上必須。理由はプレーンテキスト・リンクは設定画面のみ） */
+    SUPPORT_ACCESS_NOTICE
 }

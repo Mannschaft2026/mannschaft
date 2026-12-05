@@ -474,7 +474,7 @@ public class AuthWebAuthnService {
     @Transactional
     public ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthenticate(
             Long userId, String sessionHash, ReauthPurpose purpose) {
-        if (sessionHash == null || sessionHash.isBlank() || purpose != ReauthPurpose.POINTCARD_PRESENT) {
+        if (sessionHash == null || sessionHash.isBlank() || purpose == null) {
             throw new BusinessException(AuthErrorCode.AUTH_024);
         }
         UserEntity user = findUserOrThrow(userId);
@@ -517,10 +517,50 @@ public class AuthWebAuthnService {
      * @param req    再認証完了リクエスト
      * @return 期限 (verifiedUntil) のみを含むレスポンス
      */
-    @SuppressWarnings("deprecation")
     @Transactional
     public ApiResponse<WebAuthnReauthenticateCompleteResponse> completeReauthenticate(
             Long userId, String sessionHash, WebAuthnReauthenticateCompleteRequest req) {
+        // 1〜4. チャレンジ・credential 所有者・署名（UV・UP 必須）・sign_count の検証
+        verifyReauthAssertion(userId, sessionHash, req, ReauthPurpose.POINTCARD_PRESENT);
+
+        // 5. 再認証済みフラグを 5 分 TTL で記録
+        markReauthenticated(userId, sessionHash, ReauthPurpose.POINTCARD_PRESENT);
+
+        OffsetDateTime verifiedUntil =
+                OffsetDateTime.now().plusMinutes(REAUTH_VERIFIED_TTL_MINUTES);
+        return ApiResponse.of(new WebAuthnReauthenticateCompleteResponse(verifiedUntil));
+    }
+
+    /**
+     * WebAuthn 再認証の署名検証だけを行う（再認証済みフラグは書かない）。<b>本人確認（UV）と在席（UP）を必須</b>にする。
+     *
+     * <p>F10.9 サポート閲覧の許可のように、F18 提示モードの再認証フラグとは用途を分けたい呼び出し元が使う。
+     * チャレンジは {@link #beginReauthenticate} が {@link ReauthPurpose#SUPPORT_ACCESS_GRANT} で発行し、
+     * ログインセッションに束縛したものを1回限りで消費する。F18 のチャレンジでサポート閲覧を許可することも、
+     * その逆も起きない（用途ごとに別キー）。sign_count は署名検証済みの authenticatorData の値で判定し、
+     * カウンタを実装しない同期パスキーの 0/0 は許す。</p>
+     *
+     * <p>失敗は {@link BusinessException}（AUTH_024: 署名・UV/UP 不備 / AUTH_026: カウンタ不正 / AUTH_027: チャレンジ無し）。</p>
+     *
+     * @param userId      現在のユーザー ID
+     * @param sessionHash 現在のログインセッションのハッシュ（チャレンジの束縛先）
+     * @param req         再認証完了リクエスト（署名検証の材料）
+     */
+    @Transactional
+    public void verifyReauthenticationAssertionOnly(
+            Long userId, String sessionHash, WebAuthnReauthenticateCompleteRequest req) {
+        verifyReauthAssertion(userId, sessionHash, req, ReauthPurpose.SUPPORT_ACCESS_GRANT);
+    }
+
+    /**
+     * 再認証の署名検証（credential 所有者確認・チャレンジ消費・WebAuthn4J 検証・sign_count 更新）。
+     * {@link #completeReauthenticate} と {@link #verifyReauthenticationAssertionOnly} が共有する。
+     *
+     * @param expectedPurpose 期待する用途。別用途で発行されたチャレンジは消費できない（AUTH_027）
+     */
+    @SuppressWarnings("deprecation")
+    private void verifyReauthAssertion(Long userId, String sessionHash,
+                                       WebAuthnReauthenticateCompleteRequest req, ReauthPurpose expectedPurpose) {
         if (sessionHash == null || sessionHash.isBlank()) {
             throw new BusinessException(AuthErrorCode.AUTH_024);
         }
@@ -536,7 +576,7 @@ public class AuthWebAuthnService {
 
         // 2. challenge を原子的に 1 回だけ消費し、用途を復元する。
         String stored = redisTemplate.opsForValue().getAndDelete(
-                reauthenticationChallengeKey(userId, sessionHash, ReauthPurpose.POINTCARD_PRESENT));
+                reauthenticationChallengeKey(userId, sessionHash, expectedPurpose));
         if (stored == null) {
             throw new BusinessException(AuthErrorCode.AUTH_027);
         }
@@ -548,6 +588,9 @@ public class AuthWebAuthnService {
             storedChallenge = stored.substring(separator + 1);
         } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
             throw new BusinessException(AuthErrorCode.AUTH_027, e);
+        }
+        if (purpose != expectedPurpose) {
+            throw new BusinessException(AuthErrorCode.AUTH_027);
         }
 
         // 3. WebAuthn4J 署名検証
@@ -589,6 +632,8 @@ public class AuthWebAuthnService {
             AuthenticationData authenticationData = webAuthnManager.parse(authenticationRequest);
             webAuthnManager.validate(authenticationData, authenticationParameters);
             verifiedSignCount = authenticationData.getAuthenticatorData().getSignCount();
+        } catch (MaliciousCounterValueException e) {
+            throw new BusinessException(AuthErrorCode.AUTH_026, e);
         } catch (DataConversionException | VerificationException | IllegalArgumentException e) {
             log.warn("WebAuthn 再認証署名検証失敗: userId={}, credentialId={}",
                     userId, req.getCredentialId(), e);
@@ -607,13 +652,6 @@ public class AuthWebAuthnService {
                 .build();
         updated.updateLastUsedAt();
         webAuthnCredentialRepository.save(updated);
-
-        // 5. 再認証済みフラグを 5 分 TTL で記録
-        markReauthenticated(userId, sessionHash, purpose);
-
-        OffsetDateTime verifiedUntil =
-                OffsetDateTime.now().plusMinutes(REAUTH_VERIFIED_TTL_MINUTES);
-        return ApiResponse.of(new WebAuthnReauthenticateCompleteResponse(verifiedUntil));
     }
 
     /**

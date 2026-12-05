@@ -132,6 +132,9 @@ class PersonalDataCollectorTest {
     // F06.4.1 個人の頑張り記録
     @Mock
     private com.mannschaft.app.effortrecord.service.EffortPersonalDataService effortPersonalDataService;
+    // F10.9 サポート閲覧の閲覧記録（戦役Z-B）: 収集依頼の同期イベントを担当ドメインのリスナーが返す
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private PersonalDataCollector collector;
@@ -141,7 +144,7 @@ class PersonalDataCollectorTest {
     class Collect {
 
         @Test
-        @DisplayName("正常系: nullカテゴリで全カテゴリが収集される（22カテゴリ）")
+        @DisplayName("正常系: nullカテゴリで全カテゴリが収集される（24カテゴリ）")
         void 正常_nullカテゴリ_全カテゴリ収集() {
             given(userRepository.findById(anyLong())).willReturn(Optional.empty());
             given(oAuthAccountRepository.findByUserId(anyLong())).willReturn(List.of());
@@ -190,6 +193,12 @@ class PersonalDataCollectorTest {
 
             given(ranchPersonalDataExportService.exportUser(anyLong())).willReturn("{}");
             given(effortPersonalDataService.collectForGdpr(anyLong())).willReturn(List.of());
+            // コンストラクタ注入が成立するため、フィールド注入（@Autowired）の publisher は明示的に差し込む
+            org.springframework.test.util.ReflectionTestUtils.setField(collector, "eventPublisher", eventPublisher);
+            org.mockito.Mockito.doAnswer(inv -> {
+                ((com.mannschaft.app.gdpr.event.PersonalDataCategoryCollectEvent) inv.getArgument(0)).respond(List.of());
+                return null;
+            }).when(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.any(Object.class));
 
             // ドメイン横断カテゴリは取得済みの空データを渡す。
             Map<String, String> result = collector.collect(1L, null,
@@ -202,7 +211,8 @@ class PersonalDataCollectorTest {
                     "audit_logs.json", "module_event_resume_audits.json", "module_event_resume_actor_states.json", "notifications.json", "action_memos.json",
                     "error_reports.json", "proxy_input_consents.json", "proxy_input_records.json",
                     "weather_locations.json", "point_cards.json", "resumes.json", "inbox.json",
-                    "scheduleComments", "ranch.json", "effort_records.json", "recruitment_no_show_waivers.json"
+                    "scheduleComments", "ranch.json", "effort_records.json", "support_access_logs.json",
+                    "support_access_grants.json", "recruitment_no_show_waivers.json"
             );
             assertThat(result).as("F03.16 予定コメントスレッド（AC-35）が全カテゴリ収集に含まれること")
                     .containsKey("scheduleComments");
@@ -264,17 +274,17 @@ class PersonalDataCollectorTest {
     class GetCategoryKeys {
 
         @Test
-        @DisplayName("正常系: 22カテゴリキーが返る")
-        void 正常_22カテゴリキー返却() {
+        @DisplayName("正常系: 24カテゴリキーが返る")
+        void 正常_24カテゴリキー返却() {
             Set<String> keys = collector.getCategoryKeys();
 
-            assertThat(keys).hasSize(22);
+            assertThat(keys).hasSize(24);
             assertThat(keys).containsExactlyInAnyOrder(
                     "account", "oauth", "memberships", "profiles", "payments",
                     "charts", "chat_messages", "timeline", "audit_logs", "notifications",
                     "action_memos", "error_reports", "proxy_consents", "proxy_records",
-                    "location_preference", "point_cards", "resumes", "inbox", "scheduleComments", "ranch", "effort_records",
-                    "recruitment_no_show_waivers"
+                    "location_preference", "point_cards", "resumes", "inbox", "scheduleComments", "ranch", "effort_records", "support_access_logs",
+                    "support_access_grants", "recruitment_no_show_waivers"
             );
             assertThat(keys).as("F03.16 予定コメントスレッド（AC-35）のカテゴリキーが含まれること")
                     .contains("scheduleComments");
