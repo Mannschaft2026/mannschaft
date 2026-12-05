@@ -98,6 +98,8 @@ public class VillageNewsletterDispatchBatchService {
      * <ul>
      *   <li>配信予定が 1 周期（WEEKLY=1週・MONTHLY=1か月）より古い FROZEN 号は配信せず {@code CANCELED} にする。
      *       停止・閉鎖明けに、期限の過ぎた村だよりを遅れて配らないため。</li>
+     *   <li>同一村×頻度で、それより新しい号（集計期間の終端が後）が既に PUBLISHED 済みの FROZEN 号は配信せず
+     *       {@code CANCELED} にする。</li>
      *   <li>同一村×頻度で複数の号が到来していれば、配信予定が最も新しい 1 号だけを配信し、他は
      *       {@code CANCELED} にする（同じ村へ一度に何通も届けない）。</li>
      * </ul>
@@ -119,6 +121,11 @@ public class VillageNewsletterDispatchBatchService {
                 toCancel.add(issue);
                 continue;
             }
+            if (hasNewerPublishedIssue(issue)) {
+                // 同一村×頻度でこの号より新しい号が既に PUBLISHED 済み（再開前に先に配られた）。古い号は配らない。
+                toCancel.add(issue);
+                continue;
+            }
             String key = issue.getVillageId() + "|" + issue.getFrequency();
             VillageNewsletterIssueEntity current = latestByVillageAndFrequency.get(key);
             if (current == null) {
@@ -132,7 +139,7 @@ public class VillageNewsletterDispatchBatchService {
         }
         for (VillageNewsletterIssueEntity issue : toCancel) {
             try {
-                publishService.cancelIssue(issue);
+                publishService.cancelIssue(issue.getId());
             } catch (Exception e) {
                 log.error("ニュースレター号の取り消し失敗（次回再判定）: issueId={} villageId={}",
                         issue.getId(), issue.getVillageId(), e);
@@ -151,6 +158,17 @@ public class VillageNewsletterDispatchBatchService {
             }
         }
         return published;
+    }
+
+    /** 同一村×頻度で、この号より新しい（集計期間の終端が後の）号が既に PUBLISHED 済みか。 */
+    private boolean hasNewerPublishedIssue(VillageNewsletterIssueEntity issue) {
+        if (issue.getFrequency() == null || issue.getPeriodEnd() == null) {
+            return false;
+        }
+        return issueRepository
+                .existsByVillageIdAndFrequencyAndStatusAndPeriodEndGreaterThanAndDeletedAtIsNull(
+                        issue.getVillageId(), issue.getFrequency(),
+                        VillageNewsletterIssueStatus.PUBLISHED, issue.getPeriodEnd());
     }
 
     /** 頻度 1 周期ぶん前の時刻（配信の下限）。 */

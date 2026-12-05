@@ -264,14 +264,9 @@ class TicketExpiryNotificationTransactionIT extends AbstractMySqlIntegrationTest
         return r != null && bookId.equals(r.sourceId());
     }
 
-    /**
-     * 期限が過去の ACTIVE なチケット（所有者つき）を commit 済みで作る。
-     *
-     * <p>期限は 1 時間前にする。陣 A2b（再開時の下限）で期限切れ通知は「期限から 24 時間以内に遷移した冊」に
-     * 限ったため、ちょうど 1 日前だとバッチ実行時点で 24 時間を超えて通知対象から外れる。</p>
-     */
+    /** 期限が過去の ACTIVE なチケット（所有者つき）を commit 済みで作る。 */
     private Book expiredBook(String tag) {
-        return book(tag, LocalDateTime.now(JST).minusHours(1));
+        return book(tag, LocalDateTime.now(JST).minusDays(1));
     }
 
     /** 期限が 7 日後の暦日に入る ACTIVE なチケットを作る（事前通知の 7 日前窓）。 */

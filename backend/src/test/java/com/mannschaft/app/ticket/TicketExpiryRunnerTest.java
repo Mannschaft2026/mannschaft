@@ -127,4 +127,21 @@ class TicketExpiryRunnerTest {
         verify(eventPublisher, org.mockito.Mockito.times(1))
                 .publishEvent(any(TicketExpiredNotificationEvent.class));
     }
+
+    @Test
+    @DisplayName("窓の境界: expiresAt が now−47h なら通知1件、now−49h なら EXPIRED にするが通知しない")
+    void 窓の境界_47時間は通知_49時間は通知しない() {
+        TicketBookEntity within = book(TicketBookStatus.ACTIVE, NOW.minusHours(47));
+        given(bookRepository.findById(7L)).willReturn(Optional.of(within));
+        assertThat(runner.expireOne(7L, NOW)).isTrue();
+        verify(eventPublisher, org.mockito.Mockito.times(1))
+                .publishEvent(any(TicketExpiredNotificationEvent.class));
+
+        org.mockito.Mockito.clearInvocations(eventPublisher);
+        TicketBookEntity outside = book(TicketBookStatus.ACTIVE, NOW.minusHours(49));
+        given(bookRepository.findById(7L)).willReturn(Optional.of(outside));
+        assertThat(runner.expireOne(7L, NOW)).isTrue();
+        assertThat(outside.getStatus()).isEqualTo(TicketBookStatus.EXPIRED);
+        verify(eventPublisher, never()).publishEvent(any(TicketExpiredNotificationEvent.class));
+    }
 }

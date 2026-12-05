@@ -33,8 +33,13 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class TicketExpiryRunner {
 
-    /** 期限切れ通知を出す窓（期限からこの時間以内に遷移した冊にだけ通知する）。 */
-    static final Duration EXPIRED_NOTICE_WINDOW = Duration.ofHours(24);
+    /**
+     * 期限切れ通知を出す窓（期限からこの時間以内に遷移した冊にだけ通知する）。
+     *
+     * <p>日次バッチ（00:30 JST）の周期と同じ 24 時間では平常運用でも余裕がなく通知が落ちるため 48 時間とする。
+     * 閉鎖中に溜まった冊は 48 時間より古いものとして黙って失効する。</p>
+     */
+    static final Duration EXPIRED_NOTICE_WINDOW = Duration.ofHours(48);
 
     private final TicketBookRepository bookRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -58,7 +63,7 @@ public class TicketExpiryRunner {
         }
         book.expire();
         bookRepository.save(book);
-        // 陣 A2b（再開時の下限）: 期限から 24 時間を超えて遷移した冊（停止・閉鎖明けの追いつき）は
+        // 陣 A2b（再開時の下限）: 期限から 48 時間を超えて遷移した冊（停止・閉鎖明けの追いつき）は
         // 黙って EXPIRED にし、とうに過ぎた期限切れ通知は送らない（マスター裁可 2026-12-05）。
         if (book.getExpiresAt().isBefore(now.minus(EXPIRED_NOTICE_WINDOW))) {
             log.info("期限から時間が経っているため期限切れ通知は送らない: bookId={}, expiresAt={}",

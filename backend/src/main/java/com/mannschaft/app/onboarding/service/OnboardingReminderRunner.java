@@ -89,7 +89,7 @@ public class OnboardingReminderRunner {
             }
             if (progress.getLastRemindedAt() != null
                     && !progress.getLastRemindedAt().isBefore(progress.getDeadlineAt())) {
-                // 1回限り（仕様 F02.4）: 期限後に既に超過通知（または手動リマインド）を送っている。
+                // 1回限り（仕様 F02.4）: 期限後に既に日次バッチが超過通知を送り、last_reminded_at を記録している。
                 return false;
             }
         } else {

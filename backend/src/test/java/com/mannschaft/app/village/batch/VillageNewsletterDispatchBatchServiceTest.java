@@ -274,7 +274,7 @@ class VillageNewsletterDispatchBatchServiceTest {
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
         verify(publishService, never()).publishIssue(any(), org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
-        verify(publishService).cancelIssue(stale);
+        verify(publishService).cancelIssue(stale.getId());
     }
 
     @Test
@@ -299,7 +299,7 @@ class VillageNewsletterDispatchBatchServiceTest {
         verify(publishService).publishIssue(eq(newer), eq(1), eq(1), eq(0));
         verify(publishService, never()).publishIssue(eq(older), org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
-        verify(publishService).cancelIssue(older);
+        verify(publishService).cancelIssue(older.getId());
     }
 
     @Test
@@ -317,6 +317,25 @@ class VillageNewsletterDispatchBatchServiceTest {
 
         assertThat(published).isEqualTo(2);
         verify(publishService, never()).cancelIssue(any());
+    }
+
+    @Test
+    @DisplayName("同一村×頻度でそれより新しい号が PUBLISHED 済みの FROZEN 号は配信せず CANCELED にする")
+    void 新しい号が公開済みのFROZEN号_送信せずCANCELED() {
+        VillageNewsletterIssueEntity behind = frozenIssueAt(ISSUE_ID, VILLAGE_ID, NOW.minusDays(2));
+        givenDueIssues(behind);
+        given(issueRepository.existsByVillageIdAndFrequencyAndStatusAndPeriodEndGreaterThanAndDeletedAtIsNull(
+                VILLAGE_ID, VillageNewsletterFrequency.WEEKLY, VillageNewsletterIssueStatus.PUBLISHED,
+                behind.getPeriodEnd())).willReturn(true);
+
+        int published = batchService.dispatchForDate(NOW);
+
+        assertThat(published).isZero();
+        verify(notificationHelper, never()).notifyPreAuthorized(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(publishService, never()).publishIssue(any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+        verify(publishService).cancelIssue(behind.getId());
     }
 
     // ========================================================================
