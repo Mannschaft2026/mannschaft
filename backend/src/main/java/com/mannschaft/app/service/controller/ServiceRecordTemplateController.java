@@ -1,6 +1,7 @@
 package com.mannschaft.app.service.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.service.dto.CreateTemplateRequest;
 import com.mannschaft.app.service.dto.TemplateResponse;
 import com.mannschaft.app.service.dto.UpdateTemplateRequest;
@@ -27,6 +28,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * テンプレートコントローラー。チーム・組織テンプレートのCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "サービス履歴テンプレート", description = "F07.1 テンプレートCRUD（チーム・組織）")

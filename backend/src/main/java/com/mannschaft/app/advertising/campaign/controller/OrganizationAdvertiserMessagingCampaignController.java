@@ -17,6 +17,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +47,7 @@ import java.util.UUID;
  * <p>テナント越境制御は {@link AccessControlService#checkAdminOrAbove(Long, Long, String)} と
  * Service 層の scope_type/scope_id フィルタの 2 段構えで担保する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/advertiser/campaigns/messaging")
 @RequiredArgsConstructor
