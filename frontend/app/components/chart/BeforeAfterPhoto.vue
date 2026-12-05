@@ -5,6 +5,8 @@ const props = defineProps<{
   photos: ChartPhoto[]
   /** 写真追加の入口を出すか（ADMIN/DEPUTY_ADMIN のみ） */
   canUpload?: boolean
+  /** アップロード中（ALIC-1）。追加の入口を無効にする */
+  uploading?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -59,9 +61,19 @@ function handleUpload(event: Event, type: ChartPhotoType) {
             type="file"
             accept="image/*"
             class="hidden"
+            :disabled="props.uploading"
             @change="handleUpload($event, group.type)"
           >
-          <Button :label="group.addLabel" icon="pi pi-camera" size="small" severity="secondary" outlined as="span" />
+          <Button
+            :label="group.addLabel"
+            icon="pi pi-camera"
+            size="small"
+            severity="secondary"
+            outlined
+            as="span"
+            :loading="props.uploading"
+            :disabled="props.uploading"
+          />
         </label>
       </div>
     </div>

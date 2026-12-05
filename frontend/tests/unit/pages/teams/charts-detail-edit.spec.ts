@@ -350,6 +350,101 @@ describe('ピン・写真（AC-6・AC-7・AC-14）', () => {
   })
 })
 
+/** 外から解決できる保留中の Promise（送信中の状態を作る） */
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((r) => { resolve = r })
+  return { promise, resolve }
+}
+
+describe('連打による二重送信の防止（ALIC-1）', () => {
+  it('作成: 送信中に再度押しても POST は 1 回だけで、送信中はボタンを無効にする', async () => {
+    const pending = deferred<{ data: ChartRecordDetail }>()
+    mocks.create.mockReturnValue(pending.promise)
+    const wrapper = await mountPage()
+    wrapper.findComponent({ name: 'ChartList' }).vm.$emit('create')
+    await flush()
+    const form = wrapper.findComponent({ name: 'ChartForm' })
+    const body = { customerUserId: 10, visitDate: '2026-08-20' }
+    form.vm.$emit('create', body)
+    form.vm.$emit('create', body)
+    form.vm.$emit('create', body)
+    await flush()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="chart-form-submit"]').attributes('disabled')).toBeDefined()
+    pending.resolve({ data: detail({ id: 8 }) })
+    await flush()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('作成: 失敗しても送信中を解除し、再送できる', async () => {
+    mocks.create.mockRejectedValueOnce(businessError(400, 'COMMON_001', 'x'))
+    const wrapper = await mountPage()
+    wrapper.findComponent({ name: 'ChartList' }).vm.$emit('create')
+    await flush()
+    const body = { customerUserId: 10, visitDate: '2026-08-20' }
+    wrapper.findComponent({ name: 'ChartForm' }).vm.$emit('create', body)
+    await flush()
+    wrapper.findComponent({ name: 'ChartForm' }).vm.$emit('create', body)
+    await flush()
+    expect(mocks.create).toHaveBeenCalledTimes(2)
+  })
+
+  it('更新: 送信中に再度押しても PUT・PATCH /share は 1 回だけで、送信中はボタンを無効にする', async () => {
+    const pending = deferred<{ data: ChartRecordDetail }>()
+    mocks.update.mockReturnValue(pending.promise)
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    await wrapper.get('[data-testid="chart-detail-edit"]').trigger('click')
+    await flush()
+    const form = wrapper.findComponent({ name: 'ChartForm' })
+    const body = { version: 4, visitDate: '2026-08-20' }
+    form.vm.$emit('update', body, true)
+    form.vm.$emit('update', body, true)
+    form.vm.$emit('update', body, true)
+    await flush()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="chart-form-submit"]').attributes('disabled')).toBeDefined()
+    pending.resolve({ data: detail({ version: 5 }) })
+    await flush()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(mocks.share).toHaveBeenCalledTimes(1)
+  })
+
+  it('ピン: 送信中に再度押しても PATCH は 1 回だけで、送信中はピンを押せない', async () => {
+    const pending = deferred<{ data: { id: number; isPinned: boolean } }>()
+    mocks.togglePin.mockReturnValue(pending.promise)
+    const wrapper = await mountPage()
+    const list = wrapper.findComponent({ name: 'ChartList' })
+    list.vm.$emit('pin', { ...SUMMARY, isPinned: true })
+    list.vm.$emit('pin', { ...SUMMARY, isPinned: true })
+    list.vm.$emit('pin', { ...SUMMARY, isPinned: true })
+    await flush()
+    expect(mocks.togglePin).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="chart-pin-7"]').attributes('disabled')).toBeDefined()
+    pending.resolve({ data: { id: 7, isPinned: false } })
+    await flush()
+    expect(wrapper.get('[data-testid="chart-pin-7"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('写真: アップロード中に再度選んでも POST は 1 回だけ', async () => {
+    const pending = deferred<{ data: { id: number } }>()
+    mocks.uploadPhoto.mockReturnValue(pending.promise)
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    const file = new File(['x'], 'a.png', { type: 'image/png' })
+    const photo = wrapper.findComponent({ name: 'BeforeAfterPhoto' })
+    photo.vm.$emit('upload', file, 'BEFORE')
+    photo.vm.$emit('upload', file, 'BEFORE')
+    await flush()
+    expect(mocks.uploadPhoto).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent({ name: 'BeforeAfterPhoto' }).props('uploading')).toBe(true)
+    pending.resolve({ data: { id: 9 } })
+    await flush()
+    expect(wrapper.findComponent({ name: 'BeforeAfterPhoto' }).props('uploading')).toBe(false)
+  })
+})
+
 describe('権限による出し分け（AC-13）', () => {
   it('管理者でなければ編集ボタンと写真追加を出さない', async () => {
     mocks.canManage.value = false

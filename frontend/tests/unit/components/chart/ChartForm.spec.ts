@@ -215,3 +215,16 @@ describe('ChartForm — 編集（AC-5・AC-19）', () => {
     expect(body.staffUserId).toBe(99)
   })
 })
+
+describe('ChartForm — 送信中（ALIC-1）', () => {
+  it('submitting 中は保存ボタンを無効にし、押しても通知しない', async () => {
+    const wrapper = await mountSuspended(ChartForm, {
+      props: { chart: DETAIL, members: MEMBERS, defaultStaffUserId: 2, submitting: true },
+      global: { stubs: { Select: SelectStub, DatePicker: DatePickerStub, ToggleSwitch: ToggleSwitchStub } },
+    })
+    const submit = wrapper.get('[data-testid="chart-form-submit"]')
+    expect(submit.attributes('disabled')).toBeDefined()
+    await submit.trigger('click')
+    expect(wrapper.emitted('update')).toBeUndefined()
+  })
+})

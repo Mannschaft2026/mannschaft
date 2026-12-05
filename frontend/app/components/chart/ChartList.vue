@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ChartRecordSummary as Chart } from '~/types/chart'
-import { CHART_CAN_MANAGE_KEY } from '~/utils/chartRecord'
+import { CHART_CAN_MANAGE_KEY, CHART_PIN_BUSY_KEY } from '~/utils/chartRecord'
 
 defineProps<{
   charts: Chart[]
@@ -20,6 +20,8 @@ const { t } = useI18n()
 const { formatCalendarDay } = useDatetime()
 // 管理操作（新規・ピン）は ADMIN/DEPUTY_ADMIN だけ。ページが provide しないときは出さない
 const canManage = inject(CHART_CAN_MANAGE_KEY, computed(() => false))
+// ピン送信中は押せなくする（二重送信の防止。ページが provide する）
+const pinBusy = inject(CHART_PIN_BUSY_KEY, computed(() => false))
 </script>
 
 <template>
@@ -56,6 +58,7 @@ const canManage = inject(CHART_CAN_MANAGE_KEY, computed(() => false))
             :data-testid="`chart-pin-${data.id}`"
             :icon="data.isPinned ? 'pi pi-star-fill' : 'pi pi-star'"
             :aria-label="t('chartRecord.list.pinToggle')"
+            :disabled="pinBusy"
             size="small"
             text
             :severity="data.isPinned ? 'warn' : 'secondary'"

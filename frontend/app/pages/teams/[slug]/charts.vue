@@ -7,7 +7,7 @@ import type {
   UpdateChartRecordRequest,
 } from '~/types/chart'
 import type { MemberResponse } from '~/types/member'
-import { CHART_CAN_MANAGE_KEY, isChartSectionEnabled } from '~/utils/chartRecord'
+import { CHART_CAN_MANAGE_KEY, CHART_PIN_BUSY_KEY, isChartSectionEnabled } from '~/utils/chartRecord'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -38,6 +38,11 @@ const editingChart = ref<ChartRecordDetail | undefined>()
 const selectedChart = ref<ChartRecordDetail | null>(null)
 const members = ref<MemberResponse[] | null>(null)
 const formKey = ref(0)
+// ALIC-1: 連打による二重送信の防止。送信中は入口で弾き、ボタンを loading 兼 disabled にする（失敗時も finally で戻す）
+const saving = ref(false)
+const pinning = ref(false)
+const uploading = ref(false)
+provide(CHART_PIN_BUSY_KEY, computed(() => pinning.value))
 
 async function loadData(page = 0) {
   loading.value = true
@@ -99,20 +104,38 @@ async function handleSelect(chart: Chart) {
 }
 
 async function handleCreate(body: CreateChartRecordRequest) {
+  if (saving.value) return
+  saving.value = true
   try {
     await chartApi.create(teamSlug.value, body)
     notification.success(t('chartRecord.toast.created'))
     showFormDialog.value = false
-    await loadData()
   } catch (e) {
     handleApiError(e)
+    return
+  } finally {
+    saving.value = false
   }
+  await loadData()
 }
 
 async function handleUpdate(body: UpdateChartRecordRequest, isSharedToCustomer: boolean) {
   const chart = editingChart.value
-  if (chart?.id == null) return
-  const chartId = chart.id
+  if (chart?.id == null || saving.value) return
+  saving.value = true
+  try {
+    await saveUpdate(chart, chart.id, body, isSharedToCustomer)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function saveUpdate(
+  chart: ChartRecordDetail,
+  chartId: number,
+  body: UpdateChartRecordRequest,
+  isSharedToCustomer: boolean,
+) {
   try {
     const updated = (await chartApi.update(teamSlug.value, chartId, body)).data
     if (updated) {
@@ -148,7 +171,8 @@ async function handleUpdate(body: UpdateChartRecordRequest, isSharedToCustomer: 
 }
 
 async function handlePin(chart: Chart) {
-  if (chart.id == null) return
+  if (chart.id == null || pinning.value) return
+  pinning.value = true
   try {
     // AC-6: BE は isPinned を必須で受けるため、現在値を反転して送る
     await chartApi.togglePin(teamSlug.value, chart.id, !(chart.isPinned ?? false))
@@ -156,12 +180,15 @@ async function handlePin(chart: Chart) {
   } catch (e) {
     // AC-14: PIN_LIMIT_EXCEEDED などは業務エラーとして出す
     handleApiError(e)
+  } finally {
+    pinning.value = false
   }
 }
 
 async function handlePhotoUpload(file: File, type: ChartPhotoType) {
   const chartId = selectedChart.value?.id
-  if (chartId == null) return
+  if (chartId == null || uploading.value) return
+  uploading.value = true
   try {
     await chartApi.uploadPhoto(teamSlug.value, chartId, file, type)
     notification.success(t('chartRecord.toast.photoUploaded'))
@@ -169,6 +196,8 @@ async function handlePhotoUpload(file: File, type: ChartPhotoType) {
     // AC-14: PHOTO_LIMIT_EXCEEDED・形式違反などは業務エラーとして出す
     handleApiError(e)
     return
+  } finally {
+    uploading.value = false
   }
   try {
     await refreshDetail(chartId)
@@ -209,6 +238,7 @@ onMounted(loadData)
         :chart="editingChart"
         :members="members ?? []"
         :default-staff-user-id="authStore.user?.id"
+        :submitting="saving"
         @create="handleCreate"
         @update="handleUpdate"
         @cancel="showFormDialog = false"
@@ -280,6 +310,7 @@ onMounted(loadData)
             v-if="isChartSectionEnabled(selectedChart.sectionsEnabled, 'PHOTOS')"
             :photos="selectedChart.photos ?? []"
             :can-upload="canManage"
+            :uploading="uploading"
             @upload="handlePhotoUpload"
           />
         </div>

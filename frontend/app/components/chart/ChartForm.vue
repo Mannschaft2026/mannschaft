@@ -19,6 +19,8 @@ const props = defineProps<{
   members: MemberResponse[]
   /** 作成時の担当の既定値（ログイン中の利用者） */
   defaultStaffUserId?: number
+  /** 送信中（ALIC-1）。保存ボタンを loading 兼 disabled にし、押下を通知しない */
+  submitting?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -88,7 +90,7 @@ function commonFields() {
 }
 
 function submit() {
-  if (!canSave.value) return
+  if (!canSave.value || props.submitting) return
   const chart = props.chart
   if (chart) {
     if (!chart.visitDate || chart.version == null) return
@@ -247,7 +249,8 @@ function submit() {
         data-testid="chart-form-submit"
         :label="isEdit ? t('chartRecord.form.update') : t('chartRecord.form.create')"
         icon="pi pi-check"
-        :disabled="!canSave"
+        :loading="props.submitting"
+        :disabled="!canSave || props.submitting"
         @click="submit"
       />
     </div>

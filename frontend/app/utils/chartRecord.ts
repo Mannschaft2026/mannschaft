@@ -21,3 +21,8 @@ export function isChartSectionEnabled(
  * 未提供のときは安全側（出さない）に倒す。
  */
 export const CHART_CAN_MANAGE_KEY: InjectionKey<ComputedRef<boolean>> = Symbol('chartCanManage')
+
+/**
+ * ピン留めの送信中か（ALIC-1: 連打による二重送信の防止）。ページが provide し、一覧部品はその間ピンを押せなくする。
+ */
+export const CHART_PIN_BUSY_KEY: InjectionKey<ComputedRef<boolean>> = Symbol('chartPinBusy')
