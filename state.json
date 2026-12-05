@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "fbd4acf3-c5c3-4d11-97d5-7cbe10da059a",
+  "operation": "a09762d1-be31-4fb7-b8e6-b2d1ebd97ec0",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1318,7 +1318,7 @@
     "wave-pointcard": "",
     "pattern-pointcard": "",
     "wave-postal": "CMP-261023-2301 第1波へ L2-postal を追加裁可・固定。親Issue https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7368921344 / 登録PR https://github.com/Mannschaft2026/mannschaft/pull/5211 / main 8bd5cff672a1ebd8d4715e3b877b3e43a5b0b7ec の実効行と合成CI合格を確認。",
-    "pattern-postal": "",
+    "pattern-postal": "同期読み取りA。公開HTTPアダプターから既存postal公開ポリシー読取を利用し、公開マーカーと認可契約を維持する。L1-A完了を照合。波は#5211採用。限定着手宣言 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7433259120 。完全循環0は出口で確認。",
     "wave-profile": "",
     "pattern-profile": "",
     "wave-promotion": "",
