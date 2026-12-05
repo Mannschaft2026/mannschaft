@@ -299,8 +299,8 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
                             .param("updateScope", "THIS_ONLY"))
                     .andExpect(status().isForbidden());
-            em.flush();
-            em.clear();
+            // commitRestoreFixtures() でテスト TX は終わっている（以後の HTTP は各自 commit する）ため、ここで
+            // em.flush()/clear() は呼ばない（TX 外の flush は TransactionRequiredException）。読み出しは新しい TX で行われる。
             assertThat(scheduleRepository.findById(scheduleId)).isPresent();
             // SYS単独にチーム再削除権限を拡張しない。最後の再削除は元スコープADMINが行う。
             mockMvc.perform(delete("/api/v1/teams/{slug}", teamASlug)).andExpect(status().isForbidden());

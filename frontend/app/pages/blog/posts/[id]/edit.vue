@@ -5,6 +5,8 @@ const { t: $t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const postId = Number(route.params.id)
+// 著者本人かの判定（CMP-261202-1046）に現在のユーザー ID を使う。管理者レビュー欄は戦役 Z-C1 で撤去済み
+const authStore = useAuthStore()
 
 const { getEditablePost, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
 const { success, info, error: showError } = useNotification()
