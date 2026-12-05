@@ -7,7 +7,13 @@ import type {
 
 const { t } = useI18n()
 const TABLE_PT = {
-  table: { class: 'max-md:table-fixed max-md:[&_th]:[padding-inline:0.25rem] max-md:[&_td]:[padding-inline:0.25rem] max-md:[overflow-wrap:anywhere]' },
+  table: {
+    class: [
+      'max-md:table-fixed max-md:[overflow-wrap:anywhere]',
+      'max-md:[&_th]:!px-1 max-md:[&_td]:!px-1',
+      'max-md:[&_th]:text-sm max-md:[&_td]:text-sm max-md:[&_th:first-child]:w-[32%]',
+    ].join(' '),
+  },
 }
 
 defineProps<{
