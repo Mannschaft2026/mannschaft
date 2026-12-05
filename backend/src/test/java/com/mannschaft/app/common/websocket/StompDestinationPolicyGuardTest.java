@@ -2,12 +2,15 @@ package com.mannschaft.app.common.websocket;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.messaging.core.MessageSendingOperations;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +30,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ul>
  *   <li>(a) 配信元の網羅: {@code src/main/java} で STOMP 宛先リテラル（{@code "/topic/}・{@code "/queue/}）か
  *       {@code convertAndSend} を持つファイルは、下の配信元表か除外表のどちらかに載っていること（新しい配信元の書き忘れ検出）。</li>
+ *   <li>(a') 配信部品の注入からの網羅: 配信部品（{@link MessageSendingOperations}。{@code SimpMessagingTemplate}・
+ *       {@code SimpMessageSendingOperations} を含む）をフィールド・コンストラクタ引数・メソッド引数で受け取るクラスは、
+ *       配信元表か除外表に載っていること。文字列の書き方（定数の連結・別名の呼び出し）に依らず、型から配信元を見つける。</li>
+ *   <li>(a'') 死んだ行なし: 配信元表・除外表の各ファイルは、(a) か (a') のどちらかに当たること。</li>
  *   <li>(b) 配信元表の実在: 表の各ファイルが、記載した宛先リテラルの断片を今も含むこと。</li>
  *   <li>(c) 死んだ行・欠けた行なし: 許可リストのテンプレート集合と配信元表のテンプレート集合が一致すること。</li>
  *   <li>(d) 許可リストの正しさ: 配信元表の各テンプレートを具体値に展開した宛先が、ポリシーの SUBSCRIBE を通ること。</li>
@@ -70,28 +77,134 @@ class StompDestinationPolicyGuardTest {
             new Publisher("notification/service/NotificationDispatchService.java", "\"/queue/notifications\"",
                     "/user/queue/notifications"));
 
-    /** 宛先リテラル・配信呼び出しを持つが、具体的な配信先を持たないファイル（理由つき）。 */
+    /** 宛先リテラル・配信呼び出し・配信部品の受け取りを持つが、具体的な配信先を持たないファイル（理由つき）。 */
     private static final Map<String, String> EXCLUDED = Map.of(
             "common/websocket/StompDestinationPolicyInterceptor.java", "許可リスト本体",
             "chat/ws/ChatChannelSubscriptionInterceptor.java", "購読認可（名前空間の判定。配信しない）",
             "match/live/MatchLiveSubscriptionInterceptor.java", "購読認可（名前空間の判定。配信しない）",
             "signage/websocket/SignageSocketDestination.java", "掲示の宛先解析（配信しない）",
             "websocket/relay/WebSocketRelayPublisher.java", "ノード間中継の捕捉（宛先は元の配信をそのまま運ぶ）",
-            "websocket/relay/WebSocketRelaySubscriber.java", "ノード間中継の再注入（宛先は元の配信をそのまま運ぶ）");
+            "websocket/relay/WebSocketRelaySubscriber.java", "ノード間中継の再注入（宛先は元の配信をそのまま運ぶ）",
+            "websocket/relay/WebSocketRelayConfig.java", "ノード間中継の Bean 組み立て（配信部品を受け渡すだけで配信しない）");
 
     @Test
     @DisplayName("(a) 宛先リテラル・convertAndSend を持つ main のファイルはすべて配信元表か除外表に載っている")
     void 配信元の網羅() {
-        Set<String> found = mainSources().entrySet().stream()
+        assertThat(declaredFiles())
+                .as("新しい STOMP 配信元は StompDestinationPolicyInterceptor の許可リストと本番人の配信元表へ同時に載せること")
+                .containsAll(filesWithDestinationLiterals());
+    }
+
+    @Test
+    @DisplayName("(a') 配信部品（MessageSendingOperations）を受け取る main のクラスはすべて配信元表か除外表に載っている")
+    void 配信部品の注入からの網羅() {
+        Set<String> injecting = filesReceivingSendingOperations();
+        assertThat(injecting).as("配信部品を受け取るクラスを 1 つも見つけられない（走査の故障）").isNotEmpty();
+        assertThat(declaredFiles())
+                .as("配信部品を受け取るクラスは、配信元表（配信する）か除外表（理由つき）に載せること")
+                .containsAll(injecting);
+    }
+
+    @Test
+    @DisplayName("(a') の対照: 定数連結の宛先でも、配信部品を受け取るだけで検出し、受け取らない型は検出しない")
+    void 配信部品の検出の対照() {
+        assertThat(receivesSendingOperations(ConcatenatedPublisherSample.class)).isTrue();
+        assertThat(receivesSendingOperations(OuterWithNestedPublisherSample.class)).as("入れ子の型も辿る").isTrue();
+        assertThat(receivesSendingOperations(NonPublisherSample.class)).isFalse();
+    }
+
+    /** 宛先リテラルを持たない（定数の連結で組み立てる）配信元の見本。 */
+    @SuppressWarnings("unused")
+    private static final class ConcatenatedPublisherSample {
+        private static final String PREFIX = "/to" + "pic";
+        private final org.springframework.messaging.simp.SimpMessageSendingOperations operations;
+
+        ConcatenatedPublisherSample(org.springframework.messaging.simp.SimpMessageSendingOperations operations) {
+            this.operations = operations;
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final class OuterWithNestedPublisherSample {
+        private static final class Inner {
+            private org.springframework.messaging.simp.SimpMessagingTemplate template;
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final class NonPublisherSample {
+        private String name;
+    }
+
+    @Test
+    @DisplayName("(a'') 配信元表・除外表に、(a)(a') のどちらにも当たらない死んだ行が無い")
+    void 表に死んだ行が無い() {
+        Set<String> live = new TreeSet<>(filesWithDestinationLiterals());
+        live.addAll(filesReceivingSendingOperations());
+        assertThat(live).as("配信元表・除外表の行は、宛先リテラルか配信部品の受け取りのどちらかを今も持つこと")
+                .containsAll(declaredFiles());
+    }
+
+    private static Set<String> declaredFiles() {
+        Set<String> declared = new TreeSet<>(EXCLUDED.keySet());
+        PUBLISHERS.forEach(p -> declared.add(p.file()));
+        return declared;
+    }
+
+    private static Set<String> filesWithDestinationLiterals() {
+        return mainSources().entrySet().stream()
                 .filter(e -> DESTINATION_SOURCE.matcher(withoutComments(e.getValue())).find())
                 .map(Map.Entry::getKey)
                 .collect(Collectors.toCollection(TreeSet::new));
-        Set<String> declared = new TreeSet<>(EXCLUDED.keySet());
-        PUBLISHERS.forEach(p -> declared.add(p.file()));
+    }
 
-        assertThat(found)
-                .as("新しい STOMP 配信元は StompDestinationPolicyInterceptor の許可リストと本番人の配信元表へ同時に載せること")
-                .isEqualTo(declared);
+    /** 型宣言の名前（クラス・インタフェース・列挙・レコード・注釈型）。 */
+    private static final Pattern TYPE_DECLARATION =
+            Pattern.compile("\\b(?:class|interface|enum|record)\\s+([A-Z][A-Za-z0-9_]*)");
+
+    /**
+     * 配信部品を受け取る型を宣言している main のファイル。1 ファイルに複数のトップレベル型を置く書き方もあるため、
+     * ファイル名でなく、ファイル中の型宣言の名前ごとにクラスを読み込んで調べる（入れ子の型は外側から辿る）。
+     */
+    private static Set<String> filesReceivingSendingOperations() {
+        ClassLoader loader = StompDestinationPolicyGuardTest.class.getClassLoader();
+        Set<String> injecting = new TreeSet<>();
+        int loaded = 0;
+        for (Map.Entry<String, String> source : mainSources().entrySet()) {
+            String file = source.getKey();
+            int slash = file.lastIndexOf('/');
+            String pkg = "com.mannschaft.app" + (slash < 0 ? "" : "." + file.substring(0, slash).replace('/', '.'));
+            Matcher declaration = TYPE_DECLARATION.matcher(withoutComments(source.getValue()));
+            while (declaration.find()) {
+                Class<?> type;
+                try {
+                    type = Class.forName(pkg + "." + declaration.group(1), false, loader);
+                } catch (ClassNotFoundException e) {
+                    // 入れ子の型（外側のクラスから辿る）か、文字列中の語。トップレベルの型ではない。
+                    continue;
+                }
+                loaded++;
+                if (receivesSendingOperations(type)) {
+                    injecting.add(file);
+                }
+            }
+        }
+        assertThat(loaded).as("main の型を 1 つも読み込めない（走査の故障）").isPositive();
+        return injecting;
+    }
+
+    /** フィールド・コンストラクタ引数・メソッド引数のいずれかで配信部品を受け取るか（入れ子クラスを含む）。 */
+    private static boolean receivesSendingOperations(Class<?> type) {
+        Stream<Class<?>> fields = Arrays.stream(type.getDeclaredFields()).map(Field::getType);
+        Stream<Class<?>> constructorParams = Arrays.stream(type.getDeclaredConstructors())
+                .flatMap(c -> Arrays.stream(c.getParameterTypes()));
+        Stream<Class<?>> methodParams = Arrays.stream(type.getDeclaredMethods())
+                .flatMap(m -> Arrays.stream(m.getParameterTypes()));
+        boolean direct = Stream.of(fields, constructorParams, methodParams)
+                .flatMap(stream -> stream)
+                .anyMatch(MessageSendingOperations.class::isAssignableFrom);
+        return direct || Arrays.stream(type.getDeclaredClasses())
+                .anyMatch(StompDestinationPolicyGuardTest::receivesSendingOperations);
     }
 
     @Test

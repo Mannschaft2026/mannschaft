@@ -9,6 +9,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
@@ -21,7 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * {@link StompDestinationPolicyInterceptor} の単体テスト。
  *
- * <p>SEND は {@code /app/} 宛てのみ、SUBSCRIBE は正規形かつ許可リストの宛先のみを通すこと
+ * <p>クライアント由来のサーバ専用コマンド（MESSAGE 等）は拒否し、配信型は SEND かつ {@code /app/} 宛てのみ、
+ * SUBSCRIBE は正規形かつ許可リストの宛先のみを通すこと
  * （設計書 websocket_external_broker_valkey.md §2.7）。実接続での攻撃不成立は
  * {@code StompClientSendAndWildcardSubscribeAuthzIntegrationTest} が担う。</p>
  */
@@ -151,10 +154,87 @@ class StompDestinationPolicyInterceptorTest {
         }
     }
 
+    @Nested
+    @DisplayName("サーバ専用コマンド（クライアントからの偽造）")
+    class ServerOnlyCommand {
+
+        @ParameterizedTest
+        @EnumSource(value = StompCommand.class, names = {"MESSAGE", "CONNECTED", "RECEIPT", "ERROR"})
+        @DisplayName("ブローカー・ユーザー宛て・/app/ 宛て・宛先なしのいずれでも FORBIDDEN")
+        void サーバ専用コマンドはFORBIDDEN(StompCommand command) {
+            for (String destination : new String[] {
+                    "/topic/channels/1", "/user/990201/queue/notifications", "/queue/notifications-userabc",
+                    "/topic/signage/1/update", "/app/chat.typing", null}) {
+                assertRejected(command, destination, StompErrorCode.FORBIDDEN);
+            }
+        }
+
+        @Test
+        @DisplayName("全コマンドを分類し漏れが無い（サーバ専用は拒否、配信型・購読は検査、それ以外は素通し）")
+        void 全コマンドの分類() {
+            for (StompCommand command : StompCommand.values()) {
+                boolean serverOnly = command == StompCommand.MESSAGE || command == StompCommand.CONNECTED
+                        || command == StompCommand.RECEIPT || command == StompCommand.ERROR;
+                boolean inspected = command == StompCommand.SEND || command == StompCommand.SUBSCRIBE;
+                if (serverOnly) {
+                    assertRejected(command, "/app/chat.typing", StompErrorCode.FORBIDDEN);
+                } else if (inspected) {
+                    assertRejected(command, "/topic/**",
+                            command == StompCommand.SEND ? StompErrorCode.FORBIDDEN : StompErrorCode.INVALID_DESTINATION);
+                } else {
+                    assertPassed(command, "/topic/**");
+                }
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("判定はコマンドでなくメッセージ型（SimpMessageType）で行う")
+    class ByMessageType {
+
+        @Test
+        @DisplayName("配信型（MESSAGE）なのにコマンドが SEND でないフレームは、/app/ 宛てでも FORBIDDEN")
+        void SEND以外の配信型はFORBIDDEN() {
+            SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+            accessor.setDestination("/app/chat.typing");
+            accessor.setSessionAttributes(new HashMap<>());
+            Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+            assertThatThrownBy(() -> interceptor.preSend(message, channel))
+                    .isInstanceOfSatisfying(StompRejectedException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.FORBIDDEN));
+        }
+
+        @Test
+        @DisplayName("コマンドの無い購読型（SUBSCRIBE）も許可リストで検査する")
+        void コマンドの無い購読型も検査する() {
+            SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.SUBSCRIBE);
+            accessor.setDestination("/topic/**");
+            accessor.setSessionAttributes(new HashMap<>());
+            Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+            assertThatThrownBy(() -> interceptor.preSend(message, channel))
+                    .isInstanceOfSatisfying(StompRejectedException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
+        }
+    }
+
     @ParameterizedTest
-    @EnumSource(value = StompCommand.class, names = {"CONNECT", "STOMP", "UNSUBSCRIBE", "DISCONNECT", "ACK", "NACK"})
-    @DisplayName("SEND・SUBSCRIBE 以外のコマンドは対象外（素通し）")
+    @EnumSource(value = StompCommand.class, names = {"CONNECT", "STOMP", "UNSUBSCRIBE", "DISCONNECT", "ACK", "NACK",
+            "BEGIN", "COMMIT", "ABORT"})
+    @DisplayName("配信型・購読型でもサーバ専用でもないコマンドは対象外（素通し）")
     void その他のコマンドは素通し(StompCommand command) {
         assertPassed(command, "/topic/**");
+    }
+
+    @Test
+    @DisplayName("許可リストのテンプレートは接頭辞定数との連結で書かれ、正規表現はテンプレートから作られる")
+    void テンプレートから正規表現を作る() {
+        assertThat(StompDestinationPolicyInterceptor.SUBSCRIBABLE_DESTINATIONS)
+                .extracting(StompDestinationPolicyInterceptor.SubscribableDestination::template)
+                .contains("/topic/channels/{id}", "/topic/matches/{uuid}/live", "/user/queue/notifications");
+        assertThat(StompDestinationPolicyInterceptor.isSubscribable("/topic/channels/12")).isTrue();
+        assertThat(StompDestinationPolicyInterceptor.isSubscribable("/topic/channels/{id}")).isFalse();
+        assertThat(StompDestinationPolicyInterceptor.isSubscribable("/topic/channelsX12")).isFalse();
     }
 }

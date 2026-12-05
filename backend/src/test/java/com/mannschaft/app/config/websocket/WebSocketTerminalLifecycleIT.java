@@ -140,23 +140,21 @@ class WebSocketTerminalLifecycleIT extends AbstractMySqlIntegrationTest {
     @Test
     void fatal拒否後に実broker購読とSimpUserRegistryが片付く() throws Exception {
         long userId = USER_IDS.incrementAndGet();
-        String topic = cleanupTopic();
         try (Connection connection = connect("/ws/websocket", userId)) {
-            String serverSession = subscribeAndObserve(connection, userId, topic);
-            connection.session.subscribe("/topic/teams/99999999999999999999999/emergency-closures/1/confirmations",
-                    new StompSessionHandlerAdapter() { });
+            String serverSession = subscribeAndObserve(connection, userId);
+            // 宛先ポリシー（§2.7）が拒否するワイルドカード購読で fatal 拒否を起こす（機能の閉鎖状態に依らない）。
+            connection.session.subscribe("/topic/channels/*", new StompSessionHandlerAdapter() { });
             StompHeaders error = connection.handler.error.get(WAIT_SECONDS, TimeUnit.SECONDS);
             assertThat(error.getFirst(StompErrorCode.HEADER)).isEqualTo("INVALID_DESTINATION");
-            assertCleanedUp(connection, userId, serverSession, topic);
+            assertCleanedUp(connection, userId, serverSession);
         }
     }
 
     @Test
     void fatal属性付きsyntheticDISCONNECTも実brokerとsessionを片付ける() throws Exception {
         long userId = USER_IDS.incrementAndGet();
-        String topic = cleanupTopic();
         try (Connection connection = connect("/ws/websocket", userId)) {
-            String serverSession = subscribeAndObserve(connection, userId, topic);
+            String serverSession = subscribeAndObserve(connection, userId);
             SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.DISCONNECT);
             accessor.setSessionId(serverSession);
             accessor.setUser(() -> String.valueOf(userId));
@@ -165,25 +163,30 @@ class WebSocketTerminalLifecycleIT extends AbstractMySqlIntegrationTest {
             accessor.setSessionAttributes(attributes);
             assertThat(inbound.send(MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders())))
                     .as("内部cleanupのDISCONNECTをfatal gateが拒否しない").isTrue();
-            assertCleanedUp(connection, userId, serverSession, topic);
+            assertCleanedUp(connection, userId, serverSession);
         }
     }
 
-    private String subscribeAndObserve(Connection connection, long userId, String topic) {
+    /**
+     * ユーザー宛通知（{@code /user/queue/notifications}）を購読し、実 broker に載ったことを確かめる。
+     * 先行リリースの範囲内で必ず残り、購読認可を要しない実在の宛先で、broker 上は接続ごとの宛先に解決される。
+     */
+    private String subscribeAndObserve(Connection connection, long userId) {
         String user = String.valueOf(userId);
         await().atMost(WAIT_SECONDS, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(users.getUser(user)).isNotNull());
-        connection.session.subscribe(topic, new StompSessionHandlerAdapter() { });
+        connection.session.subscribe(USER_NOTIFICATIONS, new StompSessionHandlerAdapter() { });
         await().atMost(WAIT_SECONDS, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(users.getUser(user).getSessions()).hasSize(1));
         String serverSession = users.getUser(user).getSessions().iterator().next().getId();
         await().atMost(WAIT_SECONDS, TimeUnit.SECONDS).untilAsserted(() ->
-                assertThat(broker.getSubscriptionRegistry().findSubscriptions(publication(topic)))
+                assertThat(broker.getSubscriptionRegistry().findSubscriptions(publication(brokerTopic(serverSession))))
                         .containsKey(serverSession));
         return serverSession;
     }
 
-    private void assertCleanedUp(Connection connection, long userId, String serverSession, String topic) {
+    private void assertCleanedUp(Connection connection, long userId, String serverSession) {
+        String topic = brokerTopic(serverSession);
         await().atMost(WAIT_SECONDS, TimeUnit.SECONDS).untilAsserted(() -> {
             assertThat(connection.handler.closed.isDone()).isTrue();
             assertThat(users.getUser(String.valueOf(userId))).isNull();
@@ -240,11 +243,11 @@ class WebSocketTerminalLifecycleIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    /**
-     * 後片付け観察用の購読先。宛先ポリシーの許可リストに載り、購読認可インターセプタを持たない実在の宛先
-     * （コルクボード）を、seed と衝突しない大きな ID で使う。
-     */
-    private static String cleanupTopic() {
-        return "/topic/corkboard/" + (9_000_000_000L + USER_IDS.incrementAndGet());
+    /** 観察用の購読先（クライアントが購読する形）。 */
+    private static final String USER_NOTIFICATIONS = "/user/queue/notifications";
+
+    /** {@link #USER_NOTIFICATIONS} が broker 上で解決される接続ごとの宛先（{@code DefaultUserDestinationResolver}）。 */
+    private static String brokerTopic(String serverSession) {
+        return "/queue/notifications-user" + serverSession;
     }
 }

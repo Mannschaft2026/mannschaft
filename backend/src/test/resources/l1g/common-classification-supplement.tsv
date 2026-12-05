@@ -18,3 +18,5 @@ com.mannschaft.app.common.visibility.MembersOnlyTeamQueryService	業務返却
 com.mannschaft.app.common.websocket.StompErrorCode	kernel
 com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler	kernel
 com.mannschaft.app.common.websocket.StompRejectedException	kernel
+com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor	kernel
+com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor$SubscribableDestination	kernel

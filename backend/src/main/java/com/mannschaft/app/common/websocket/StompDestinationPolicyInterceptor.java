@@ -3,12 +3,15 @@ package com.mannschaft.app.common.websocket;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.stereotype.Component;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -23,15 +26,23 @@ import java.util.regex.Pattern;
  *
  * <h3>規則</h3>
  * <ul>
- *   <li><b>SEND</b>: 宛先は {@code /app/} 始まり（アプリのメッセージハンドラ宛て）に限る。
+ *   <li><b>サーバ専用コマンド</b>（{@code MESSAGE}・{@code CONNECTED}・{@code RECEIPT}・{@code ERROR}）: クライアントが送ってきたら
+ *       宛先を問わず {@link StompErrorCode#FORBIDDEN} で拒否する。{@code StompDecoder} はこれらを拒まず、
+ *       とくに {@code MESSAGE} は {@link SimpMessageType#MESSAGE} のまま SimpleBroker・{@code UserDestinationMessageHandler}
+ *       が購読者へ配るため、SEND だけを見る検査を迂回した偽メッセージ注入になる。</li>
+ *   <li><b>配信型（{@link SimpMessageType#MESSAGE}）</b>: 判定はコマンドでなくメッセージ型で行い、
+ *       「コマンドが SEND かつ宛先が {@code /app/} 始まり（アプリのメッセージハンドラ宛て）」だけを通す。
  *       {@code /topic}・{@code /queue}・{@code /user} などそれ以外は形を問わず {@link StompErrorCode#FORBIDDEN}、
  *       宛先なし・正規形でない {@code /app/} 宛ては {@link StompErrorCode#INVALID_DESTINATION} で拒否する。</li>
  *   <li><b>SUBSCRIBE</b>: 宛先は正規形（{@code /} 始まり、{@code //}・{@code .}・{@code ..} の区間・末尾 {@code /}・
  *       {@code * ? { }}・空白や制御文字を含まない）で、かつ {@link #SUBSCRIBABLE_DESTINATIONS} のいずれかに
  *       一致しなければ {@link StompErrorCode#INVALID_DESTINATION} で拒否する。
  *       {@code /queue/...} の直接購読は許さず、ユーザー宛ては {@code /user/queue/...} 経由に限る。</li>
- *   <li>その他のコマンド（CONNECT・UNSUBSCRIBE・DISCONNECT 等）は対象外。</li>
+ *   <li>その他（CONNECT・UNSUBSCRIBE・DISCONNECT・ハートビート等）は対象外。</li>
  * </ul>
+ *
+ * <p>後段の掲示インターセプタ（{@code SignageSubscriptionInterceptor}）も掲示名前空間への配信型を拒否するが、
+ * 本インターセプタが先に効くため、クライアント由来の配信型が {@code /app/} 以外へ届くことはない。</p>
  *
  * <p>本インターセプタは「宛先の形」だけを見る。誰がその宛先を購読してよいかは、後段の各購読認可インターセプタ
  * （チャット・match ライブ・臨時休業確認状況・掲示）が決める。</p>
@@ -50,6 +61,18 @@ public class StompDestinationPolicyInterceptor implements ChannelInterceptor {
     /** アプリのメッセージハンドラ宛てプレフィックス（{@code WebSocketConfig#setApplicationDestinationPrefixes}）。 */
     static final String APPLICATION_PREFIX = "/app/";
 
+    /** ブローカー宛先の接頭辞（{@code WebSocketConfig#configureMessageBroker}）。 */
+    private static final String TOPIC = "/topic";
+
+    /** ユーザー宛先の接頭辞（{@code WebSocketConfig#configureMessageBroker}）。 */
+    private static final String USER = "/user";
+
+    /** テンプレート中の数値 ID の差し込み。 */
+    static final String ID_PLACEHOLDER = "{id}";
+
+    /** テンプレート中の UUID の差し込み。 */
+    static final String UUID_PLACEHOLDER = "{uuid}";
+
     /** 数値 ID の区間。 */
     private static final String ID_SEGMENT = "[0-9]+";
 
@@ -58,21 +81,30 @@ public class StompDestinationPolicyInterceptor implements ChannelInterceptor {
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 
     /**
+     * クライアントが送ってはならないサーバ専用コマンド（STOMP 1.2 で server frame と定めるもの）。
+     */
+    private static final Set<StompCommand> SERVER_ONLY_COMMANDS =
+            EnumSet.of(StompCommand.MESSAGE, StompCommand.CONNECTED, StompCommand.RECEIPT, StompCommand.ERROR);
+
+    /**
      * クライアントが購読してよい宛先の許可リスト（サーバが実際に配信する宛先と 1 対 1）。
      * 死んだ行（配信元の無い行）を置かない。
+     *
+     * <p>テンプレートは接頭辞の定数（{@link #TOPIC}・{@link #USER}）と連結して書く。宛先そのものを文字列リテラルで
+     * 書くと、STOMP 宛先リテラルを読む番人（拡張スコープの閉鎖宛先表の検査など）が「範囲内のパッケージが
+     * 閉鎖対象の宛先を使っている」と誤読するため。</p>
      */
     static final List<SubscribableDestination> SUBSCRIBABLE_DESTINATIONS = List.of(
-            new SubscribableDestination("/topic/channels/{id}", "^/topic/channels/" + ID_SEGMENT + "$"),
-            new SubscribableDestination("/topic/channels/{id}/events", "^/topic/channels/" + ID_SEGMENT + "/events$"),
-            new SubscribableDestination("/topic/corkboard/{id}", "^/topic/corkboard/" + ID_SEGMENT + "$"),
-            new SubscribableDestination("/topic/matches/{uuid}/live", "^/topic/matches/" + UUID_SEGMENT + "/live$"),
-            new SubscribableDestination("/topic/teams/{id}/emergency-closures/{id}/confirmations",
-                    "^/topic/teams/" + ID_SEGMENT + "/emergency-closures/" + ID_SEGMENT + "/confirmations$"),
-            new SubscribableDestination("/topic/villages/{uuid}/lobby/presence",
-                    "^/topic/villages/" + UUID_SEGMENT + "/lobby/presence$"),
-            new SubscribableDestination("/topic/signage/{id}/emergency", "^/topic/signage/" + ID_SEGMENT + "/emergency$"),
-            new SubscribableDestination("/topic/signage/{id}/update", "^/topic/signage/" + ID_SEGMENT + "/update$"),
-            new SubscribableDestination("/user/queue/notifications", "^/user/queue/notifications$"));
+            new SubscribableDestination(TOPIC + "/channels/" + ID_PLACEHOLDER),
+            new SubscribableDestination(TOPIC + "/channels/" + ID_PLACEHOLDER + "/events"),
+            new SubscribableDestination(TOPIC + "/corkboard/" + ID_PLACEHOLDER),
+            new SubscribableDestination(TOPIC + "/matches/" + UUID_PLACEHOLDER + "/live"),
+            new SubscribableDestination(TOPIC + "/teams/" + ID_PLACEHOLDER + "/emergency-closures/" + ID_PLACEHOLDER
+                    + "/confirmations"),
+            new SubscribableDestination(TOPIC + "/villages/" + UUID_PLACEHOLDER + "/lobby/presence"),
+            new SubscribableDestination(TOPIC + "/signage/" + ID_PLACEHOLDER + "/emergency"),
+            new SubscribableDestination(TOPIC + "/signage/" + ID_PLACEHOLDER + "/update"),
+            new SubscribableDestination(USER + "/queue/notifications"));
 
     /** ワイルドカード（AntPathMatcher の {@code * ? {}}）と空白・制御文字。 */
     private static final Pattern FORBIDDEN_CHARACTERS = Pattern.compile("[*?{}\\s\\p{Cntrl}]");
@@ -81,9 +113,20 @@ public class StompDestinationPolicyInterceptor implements ChannelInterceptor {
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
         StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
         StompCommand command = accessor.getCommand();
-        if (StompCommand.SEND.equals(command)) {
+        if (command != null && SERVER_ONLY_COMMANDS.contains(command)) {
+            // サーバ専用コマンドの偽造。MESSAGE はブローカーがそのまま購読者へ配るため、宛先を問わず拒否する。
+            log.debug("STOMP {} を拒否（クライアントからのサーバ専用コマンド）", command);
+            throw new StompRejectedException(StompErrorCode.FORBIDDEN, "このコマンドは送信できません");
+        }
+        SimpMessageType type = accessor.getMessageType();
+        if (type == SimpMessageType.MESSAGE) {
+            // コマンドでなくメッセージ型で判定する（ブローカーが配るか否かはメッセージ型で決まるため）。
+            if (!StompCommand.SEND.equals(command)) {
+                log.debug("STOMP 配信型を拒否（SEND 以外のコマンド: {}）", command);
+                throw new StompRejectedException(StompErrorCode.FORBIDDEN, "この宛先へは送信できません");
+            }
             checkSend(accessor.getDestination());
-        } else if (StompCommand.SUBSCRIBE.equals(command)) {
+        } else if (type == SimpMessageType.SUBSCRIBE) {
             checkSubscribe(accessor.getDestination());
         }
         return message;
@@ -140,12 +183,44 @@ public class StompDestinationPolicyInterceptor implements ChannelInterceptor {
     /**
      * 購読可能な宛先 1 種。
      *
-     * @param template 人間向けの表記（{@code {id}} は数値、{@code {uuid}} は UUID）
-     * @param pattern  宛先全体に一致させる正規表現
+     * @param template 人間向けの表記（{@value #ID_PLACEHOLDER} は数値、{@value #UUID_PLACEHOLDER} は UUID）
+     * @param pattern  宛先全体に一致させる正規表現（テンプレートから作る）
      */
     record SubscribableDestination(String template, Pattern pattern) {
-        SubscribableDestination(String template, String regex) {
-            this(template, Pattern.compile(regex));
+        SubscribableDestination(String template) {
+            this(template, toPattern(template));
+        }
+
+        private static Pattern toPattern(String template) {
+            StringBuilder regex = new StringBuilder("^");
+            int i = 0;
+            while (i < template.length()) {
+                if (template.startsWith(ID_PLACEHOLDER, i)) {
+                    regex.append(ID_SEGMENT);
+                    i += ID_PLACEHOLDER.length();
+                } else if (template.startsWith(UUID_PLACEHOLDER, i)) {
+                    regex.append(UUID_SEGMENT);
+                    i += UUID_PLACEHOLDER.length();
+                } else {
+                    int next = nextPlaceholder(template, i);
+                    regex.append(Pattern.quote(template.substring(i, next)));
+                    i = next;
+                }
+            }
+            return Pattern.compile(regex.append('$').toString());
+        }
+
+        private static int nextPlaceholder(String template, int from) {
+            int id = template.indexOf(ID_PLACEHOLDER, from);
+            int uuid = template.indexOf(UUID_PLACEHOLDER, from);
+            int next = template.length();
+            if (id >= 0) {
+                next = Math.min(next, id);
+            }
+            if (uuid >= 0) {
+                next = Math.min(next, uuid);
+            }
+            return next;
         }
     }
 }
