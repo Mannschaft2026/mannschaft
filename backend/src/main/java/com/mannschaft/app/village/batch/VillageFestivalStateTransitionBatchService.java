@@ -11,12 +11,12 @@ import com.mannschaft.app.village.entity.enums.VillageFestivalStatus;
 import com.mannschaft.app.village.repository.VillageFestivalRepository;
 import com.mannschaft.app.village.service.VillageEventArchiveService;
 import com.mannschaft.app.village.service.VillageEventFeedRefluxService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,7 +37,7 @@ import java.util.List;
  *   <li>原則5: 本バッチは village ドメイン内に閉じる。AuditLogService は非同期 @Async の
  *       監査ログ専用で副作用書き込みなし。</li>
  *   <li>ShedLock により複数インスタンス起動時の二重実行を防ぐ。</li>
- *   <li>1 件失敗しても次のお祭りは続行する（@Transactional は 1 件単位の更新メソッドで限定）。</li>
+ *   <li>1 件失敗しても次のお祭りは続行する（TransactionTemplate で 1 件単位の更新に限定）。</li>
  * </ul>
  *
  * <h2>タイムゾーン</h2>
@@ -45,7 +45,6 @@ import java.util.List;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class VillageFestivalStateTransitionBatchService {
 
     private final VillageFestivalRepository festivalRepository;
@@ -54,6 +53,24 @@ public class VillageFestivalStateTransitionBatchService {
     private final VillageEventFeedRefluxService refluxService;
     /** F17.2 Wave2 ③: 祭 ENDED 時の村史（行事アーカイブ）自動編纂（設計書 §5.5）。 */
     private final VillageEventArchiveService eventArchiveService;
+    /**
+     * 1 件ごとの独立トランザクション境界。同一クラス内の {@code @Transactional} 自己呼出しは
+     * プロキシを経由せず属性が効かないため、{@link TransactionTemplate} で明示的に境界を張る。
+     */
+    private final TransactionTemplate transitionTx;
+
+    public VillageFestivalStateTransitionBatchService(
+            VillageFestivalRepository festivalRepository,
+            AuditLogService auditLogService,
+            VillageEventFeedRefluxService refluxService,
+            VillageEventArchiveService eventArchiveService,
+            PlatformTransactionManager transactionManager) {
+        this.festivalRepository = festivalRepository;
+        this.auditLogService = auditLogService;
+        this.refluxService = refluxService;
+        this.eventArchiveService = eventArchiveService;
+        this.transitionTx = new TransactionTemplate(transactionManager);
+    }
 
     /**
      * 15 分ごとに状態遷移を実行する。
@@ -166,8 +183,11 @@ public class VillageFestivalStateTransitionBatchService {
     /**
      * 個別の SCHEDULED → ACTIVE 遷移（テストから直接呼べるよう package-private）。
      */
-    @Transactional
     public void transitionToActive(VillageFestivalEntity entity) {
+        transitionTx.executeWithoutResult(status -> applyActive(entity));
+    }
+
+    private void applyActive(VillageFestivalEntity entity) {
         entity.setStatus(VillageFestivalStatus.ACTIVE);
         festivalRepository.save(entity);
         auditLogService.record(
@@ -184,8 +204,11 @@ public class VillageFestivalStateTransitionBatchService {
     /**
      * 個別の ACTIVE → ENDED 遷移（テストから直接呼べるよう package-private）。
      */
-    @Transactional
     public void transitionToEnded(VillageFestivalEntity entity) {
+        transitionTx.executeWithoutResult(status -> applyEnded(entity));
+    }
+
+    private void applyEnded(VillageFestivalEntity entity) {
         entity.setStatus(VillageFestivalStatus.ENDED);
         festivalRepository.save(entity);
         auditLogService.record(

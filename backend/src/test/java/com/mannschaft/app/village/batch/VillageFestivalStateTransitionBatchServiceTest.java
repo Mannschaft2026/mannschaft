@@ -55,6 +55,10 @@ class VillageFestivalStateTransitionBatchServiceTest {
     @Mock
     private com.mannschaft.app.village.service.VillageEventArchiveService eventArchiveService;
 
+    /** 1 件ごとの TransactionTemplate 用（モックでも execute は commit(null) まで素通りする）。 */
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     @InjectMocks
     private VillageFestivalStateTransitionBatchService batch;
 
