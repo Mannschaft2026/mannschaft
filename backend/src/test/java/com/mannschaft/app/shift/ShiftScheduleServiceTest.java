@@ -701,8 +701,39 @@ class ShiftScheduleServiceTest {
                             .isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS));
         }
 
+        @Test
+        @DisplayName("公開取消_PUBLISHED→ADJUSTING_消化取消イベントを取り消した世代で出し公開日時は残す（CMP-260910-1812）")
+        void 公開取消は消化取消イベントを出し公開日時を残す() {
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
+                    .publishedBy(USER_ID).publicationGeneration(4L).build();
+            LocalDateTime publishedAt = entity.getPublishedAt();
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toScheduleResponse(entity)).willReturn(createScheduleResponse());
+
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ADJUSTING", 99L);
+
+            assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ADJUSTING);
+            assertThat(entity.getPublishedAt()).as("公開日時は残す").isEqualTo(publishedAt);
+            assertThat(entity.getPublishedBy()).as("公開者は残す").isEqualTo(USER_ID);
+            assertThat(entity.getPublicationGeneration()).as("世代は再公開で進める（取消では進めない）").isEqualTo(4L);
+            ArgumentCaptor<com.mannschaft.app.common.event.DomainEvent> captor =
+                    ArgumentCaptor.forClass(com.mannschaft.app.common.event.DomainEvent.class);
+            verify(eventPublisher).publish(captor.capture());
+            assertThat(captor.getAllValues()).singleElement()
+                    .isInstanceOfSatisfying(com.mannschaft.app.shift.event.ShiftScheduleClosedEvent.class, e -> {
+                        assertThat(e.getScheduleId()).isEqualTo(entity.getId());
+                        assertThat(e.getTeamId()).isEqualTo(TEAM_ID);
+                        assertThat(e.getActorUserId()).isEqualTo(99L);
+                        assertThat(e.getReason())
+                                .isEqualTo(com.mannschaft.app.shift.event.ShiftScheduleCloseReason.UNPUBLISHED);
+                        assertThat(e.getPublicationGeneration()).isEqualTo(4L);
+                    });
+            org.mockito.Mockito.verifyNoInteractions(autoAssignService, changeRequestRepository, hourlyRateVerifier);
+        }
+
         @ParameterizedTest(name = "{0} → {1}: 保存・公開確認・関連依頼・イベントを実行しない")
-        @CsvSource({"DRAFT,ARCHIVED", "PUBLISHED,ADJUSTING"})
+        @CsvSource({"DRAFT,ARCHIVED", "PUBLISHED,COLLECTING", "ARCHIVED,ADJUSTING"})
         void 不許可遷移は外部副作用を呼ばない(ShiftScheduleStatus from, ShiftScheduleStatus to) {
             ShiftScheduleEntity entity = createScheduleEntity().toBuilder().status(from).build();
             var publishedAt = entity.getPublishedAt();
