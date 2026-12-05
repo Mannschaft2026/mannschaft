@@ -18,10 +18,9 @@ import java.time.LocalDateTime;
 /**
  * ロール−パーミッション関連エンティティ。ロールに紐づくパーミッションを管理する。
  *
- * <p>一意制約 {@code uq_role_permissions (role_id, permission_id)} は本番スキーマ（V2.005）と同じものを宣言する。
- * test プロファイルは ddl-auto: create でエンティティからスキーマを作るため、宣言が無いと一意制約が無いまま
- * 同じ (role, permission) の行が重複して入り、{@code ON DUPLICATE KEY UPDATE} の seed が上書きにならず
- * 重複行を作る（MEMBER 天井の読み出しが Duplicate key で 500 になった CI 事故の根本原因）。</p>
+ * <p>(role_id, permission_id) の一意制約は Flyway {@code V2.005__create_role_permissions_table.sql} の
+ * {@code uq_role_permissions} と同じものを宣言する。test プロファイルは schema を Entity から作るため、
+ * 宣言が無いと本番では入り得ない重複行が入り、権限解決（{@code Collectors.toMap}）が 500 になる。</p>
  */
 @Entity
 @Table(name = "role_permissions", uniqueConstraints = @UniqueConstraint(
