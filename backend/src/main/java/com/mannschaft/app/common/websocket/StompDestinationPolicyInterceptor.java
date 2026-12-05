@@ -49,7 +49,8 @@ import java.util.regex.Pattern;
  *
  * <h3>登録順（{@code WebSocketConfig}）</h3>
  * <p>認証（{@code WebSocketAuthChannelInterceptor}）の直後、各購読認可より前に置く。
- * 拡張スコープの閉鎖インターセプタが加わる場合も「認証 → 本ポリシー → 閉鎖 → 各購読認可」の順とする。</p>
+ * 拡張スコープの閉鎖インターセプタ（{@code ExtendedScopeStompClosureInterceptor}）は本ポリシーの直後に置き、
+ * 「認証 → 本ポリシー → 閉鎖 → 各購読認可」の順とする。</p>
  *
  * <p>許可リストと実在する配信先・FE の購読先の一致は番人 {@code StompDestinationPolicyGuardTest} が検査する。
  * 配信先を足すときは本表と番人の表を同時に更新すること。</p>

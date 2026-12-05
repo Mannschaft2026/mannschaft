@@ -20,3 +20,5 @@ com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler	kernel
 com.mannschaft.app.common.websocket.StompRejectedException	kernel
 com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor	kernel
 com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor$SubscribableDestination	kernel
+# CMP-261204-1815: ページング引数の検証ヘルパ。依存は kernel 型（BusinessException / CommonErrorCode / CommonConstants / ErrorResponse）と Spring Data の PageRequest / Sort だけで、業務パッケージを参照しない（EnumInputParser と同じ入力検証部品）。
+com.mannschaft.app.common.paging.PageRequests	kernel
