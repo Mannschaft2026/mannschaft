@@ -165,6 +165,20 @@ public class RoleService {
     }
 
     /**
+     * F01.2.1 5-A（AC-P11）: ロール変更で外れる割当に ADMIN 専用権限を含むグループがあれば ADMIN のみ許可。
+     * 剥奪は権限グループ割当の解除と等価なので、副作用（delete / 割当除去）より前に判定する。
+     * AccessControlService は RoleService に依存するため注入できない（循環）。ADMIN 判定は
+     * AccessControlService#checkScopeAdminOnly と同じ意味（ADMIN ロールのみ・同じ COMMON_002）を本クラスで行う。
+     */
+    private void requireActorScopeAdminIfWouldRemoveAdminOnly(Long scopeId, String scopeType, Long targetUserId,
+                                                              RoleEntity requestedRole, Long changedBy) {
+        if (rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
+                targetUserId, scopeId, scopeType, requestedRole.getName())) {
+            requireActorScopeAdminOnly(scopeId, scopeType, changedBy);
+        }
+    }
+
+    /**
      * ユーザーにロールを割り当てる。
      */
     @Transactional
@@ -307,16 +321,14 @@ public class RoleService {
         if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
         }
-        // 公開範囲の関所より先に判定する（操作権限のない利用者へ TEAM_073 で公開範囲を示さない。従来どおり COMMON_002）。
-        // F01.2.1 5-A（AC-P11）: ロール変更で外れる割当に ADMIN 専用権限を含むグループがあれば ADMIN のみ許可。
-        // 剥奪は権限グループ割当の解除と等価なので、副作用（delete / 割当除去）より前に判定する。
-        // AccessControlService は RoleService に依存するため注入できない（循環）。ADMIN 判定は
-        // AccessControlService#checkScopeAdminOnly と同じ意味（ADMIN ロールのみ・同じ COMMON_002）を本クラスで行う。
-        if (rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
-                targetUserId, scopeId, scopeType, requestedRole.getName())) {
-            requireActorScopeAdminOnly(scopeId, scopeType, changedBy);
+        // 公開範囲の関所の対象（TEAM の SUPPORTER / GUEST への変更）に限り、関所より先に剥奪権限を判定する
+        // （操作権限のない利用者へ TEAM_073 で公開範囲を示さない。従来どおり COMMON_002）。
+        // 関所の対象外のロール変更は、従来どおり対象の生存確認（ROLE_001）の後に判定する（下記）。
+        boolean entryGated = "TEAM".equals(scopeType)
+                && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName());
+        if (entryGated) {
+            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
         }
-
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, requestedRole.getName());
 
         UserRoleEntity current = currentOpt.orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
@@ -337,6 +349,10 @@ public class RoleService {
         // 理由・ErrorCode を ROLE_001 に畳む方針・配置場所は assignRole のコメント参照。
         if (!userRoleRepository.isActiveUser(targetUserId)) {
             throw new BusinessException(RoleErrorCode.ROLE_001);
+        }
+
+        if (!entryGated) {
+            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
         }
 
         // 既存を削除して新規作成
