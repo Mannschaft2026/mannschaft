@@ -6,7 +6,7 @@ import com.mannschaft.app.supportaccess.entity.SupportAccessGrantEntity;
 import com.mannschaft.app.supportaccess.repository.SupportAccessGrantRepository;
 import com.mannschaft.app.supportaccess.service.SupportAccessGrantService;
 import com.mannschaft.app.supportaccess.service.SupportAccessGrantTransitionService;
-import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -33,10 +33,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>先に動く側（A）を外側のトランザクションの中で遷移させ、ロックを持ったままにする。その間に後の側（B）を
  * 別スレッドで開始し、A のコミット後に B が最新の状態で検証し直すことを確かめる。ロックなしの読み取りだと、
  * B は A のコミット前の古い状態を読んで書き戻し、A の遷移を消してしまう。</p>
+ *
+ * <p>実スキーマ（Flyway 適用済み）で動かす: 依頼の排他表 {@code support_access_request_locks}・開いている依頼の一意制約
+ * （生成列 {@code open_flag}）・logs の CHECK は migration にしか無く、{@code ddl-auto=create} のスキーマでは再現できない。</p>
  */
-@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
 @DisplayName("戦役Z-B 状態遷移の排他 IT（取消・撤回・同時許可・1日の上限）")
-class SupportAccessGrantConcurrencyIT extends AbstractMySqlIntegrationTest {
+class SupportAccessGrantConcurrencyIT extends AbstractFlywaySchemaIntegrationTest {
 
     private static final AtomicLong IDS = new AtomicLong(970_000_000L + (System.nanoTime() % 1_000_000L) * 10);
     private static final long HOLD_MILLIS = 400;

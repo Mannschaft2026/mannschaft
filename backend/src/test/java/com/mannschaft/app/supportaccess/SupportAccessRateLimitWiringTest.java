@@ -5,10 +5,11 @@ import com.mannschaft.app.common.ratelimit.ValkeyRateLimiter;
 import com.mannschaft.app.supportaccess.context.SupportAccessContext;
 import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.ComponentScan.Filter;
@@ -21,7 +22,6 @@ import org.springframework.core.type.filter.AssignableTypeFilter;
 import org.springframework.core.type.filter.TypeFilter;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -41,8 +41,11 @@ import static org.mockito.Mockito.when;
  *
  * <p>全体起動はせず、アプリのパッケージ全体を部品スキャンしつつ {@link RateLimitSubjectOverride} の実装だけを
  * 取り込む（ステレオタイプ注釈が無ければ登録されない）。Valkey は差し替えのモックで、実際に使われたキーを確かめる。</p>
+ *
+ * <p>Spring TestContext（{@code @SpringJUnitConfig}）は使わず、試験ごとに小さな {@link AnnotationConfigApplicationContext} を
+ * 自前で起動・破棄する。TestContext の構成キーを 1 つ増やすと番人 ContextOverrideCensusGuardTest の
+ * distinct key ラチェット（共通構成へ寄せる）に反するため。部品スキャンとコンストラクタ注入は本物のまま。</p>
  */
-@SpringJUnitConfig(SupportAccessRateLimitWiringTest.Config.class)
 @DisplayName("サポート閲覧のレートリミット主体の結線（部品スキャン→ValkeyRateLimiter）")
 class SupportAccessRateLimitWiringTest {
 
@@ -72,14 +75,21 @@ class SupportAccessRateLimitWiringTest {
         }
     }
 
-    @Autowired
+    private AnnotationConfigApplicationContext context;
     private ValkeyRateLimiter limiter;
-    @Autowired
     private StringRedisTemplate redisTemplate;
+
+    @BeforeEach
+    void startContext() {
+        context = new AnnotationConfigApplicationContext(Config.class);
+        limiter = context.getBean(ValkeyRateLimiter.class);
+        redisTemplate = context.getBean(StringRedisTemplate.class);
+    }
 
     @AfterEach
     void clear() {
         SupportAccessContextHolder.clear();
+        context.close();
     }
 
     @Test

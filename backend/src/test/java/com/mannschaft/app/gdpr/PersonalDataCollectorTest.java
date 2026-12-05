@@ -204,7 +204,8 @@ class PersonalDataCollectorTest {
             Map<String, String> result = collector.collect(1L, null,
                     new PrefetchedPersonalData(List.of(), List.of(), List.of(), List.of(), List.of(), List.of()));
 
-            assertThat(result).hasSize(24);
+            // main の 24 ファイル（22 カテゴリ＋ドメイン横断の 2 ファイル）に F10.9 サポート閲覧の 2 カテゴリを足した 26
+            assertThat(result).hasSize(26);
             assertThat(result.keySet()).containsExactlyInAnyOrder(
                     "account.json", "oauth_accounts.json", "memberships.json", "profiles.json",
                     "payments.json", "charts.json", "chat_messages.json", "timeline_posts.json",

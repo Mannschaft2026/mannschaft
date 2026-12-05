@@ -8,6 +8,7 @@ import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
 import com.mannschaft.app.supportaccess.dto.MySupportAccessGrantResponse;
@@ -47,6 +48,7 @@ import java.util.UUID;
  */
 @AuthorizedInService
 @SupportAccessDenied
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/support-access")
 @Tag(name = "マイページ - サポート閲覧", description = "F10.9 本人承認制のサポート閲覧（代理ログイン）の本人側 API")

@@ -99,7 +99,9 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             "confirmabledraft");
     private static final List<String> EXISTING_DOMAINS = List.of(
             "role", "team", "payment", "chart", "proxy", "errorreport", "resume", "billing", "ranch", "diagnosis",
-            "effortrecord", "moduleevent");
+            "effortrecord", "moduleevent",
+            // 戦役Z-B（F10.9）: サポート閲覧の閲覧記録の匿名化・依頼の物理削除も 30 日後パージの完了状態を登録する
+            "supportaccess");
     private static final List<String> RETAINED_UNTIL_STRONG = Stream.concat(
             TABLES.stream().filter(table -> !table.equals("dashboard_scope_tab_order")),
             Stream.of("user_action_memo_settings", "action_memo_tags", "point_card_user_settings",

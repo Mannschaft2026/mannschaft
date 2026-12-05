@@ -2,6 +2,7 @@ package com.mannschaft.app.skill.service;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.skill.SkillStatus;
 import com.mannschaft.app.skill.dto.SkillSearchItemResponse;
 import com.mannschaft.app.skill.entity.MemberSkillEntity;
@@ -94,7 +95,9 @@ public class SkillSearchService {
                             s.getAcquiredOn(),
                             s.getExpiresAt(),
                             s.getStatus().name(),
-                            s.getVerifiedAt(),
+                            // 保存値はサーバ基準ゾーンの壁時計（UserZoneLocalDateTimeParser.SERVER_ZONE）。瞬間として返す
+                            s.getVerifiedAt() == null ? null
+                                    : s.getVerifiedAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime(),
                             hasCertificate,
                             isExpiringSoon);
                 })

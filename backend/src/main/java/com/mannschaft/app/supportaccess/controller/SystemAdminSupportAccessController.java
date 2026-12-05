@@ -8,6 +8,7 @@ import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
 import com.mannschaft.app.supportaccess.dto.CreateSupportAccessGrantRequest;
@@ -46,6 +47,7 @@ import java.util.UUID;
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
 @SupportAccessDenied
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/support-access")
 @Tag(name = "システム管理 - サポート閲覧", description = "F10.9 本人承認制のサポート閲覧（代理ログイン）の運営側 API")

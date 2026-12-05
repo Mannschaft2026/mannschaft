@@ -1,6 +1,6 @@
 package com.mannschaft.app.supportaccess;
 
-import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import com.mannschaft.app.supportaccess.entity.SupportAccessGrantEntity;
 import com.mannschaft.app.supportaccess.entity.SupportAccessLogEntity;
 import com.mannschaft.app.supportaccess.repository.SupportAccessGrantRepository;
@@ -10,7 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Duration;
@@ -29,10 +29,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>退会パージ後も logs の行は残り、target_user_id・grant_id・scope_id が外れ、パスは route_pattern（無い行は許可リスト方式）で
  * 伏せられ、運営者・時刻・scope_type・拒否コードは残る。許可（grants）は物理削除される。</p>
+ *
+ * <p>実スキーマ（Flyway 適用済み）で動かす: 依頼の排他表 {@code support_access_request_locks}・開いている依頼の一意制約
+ * （生成列 {@code open_flag}）・logs の CHECK は migration にしか無く、{@code ddl-auto=create} のスキーマでは再現できない。</p>
  */
-@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
 @DisplayName("戦役Z-B 退会パージ後も閲覧記録は紐付けを断って残る IT")
-class SupportAccessLogPurgeIT extends AbstractMySqlIntegrationTest {
+class SupportAccessLogPurgeIT extends AbstractFlywaySchemaIntegrationTest {
 
     private static final AtomicLong IDS = new AtomicLong(980_000_000L + (System.nanoTime() % 1_000_000L) * 10);
 
@@ -96,7 +99,8 @@ class SupportAccessLogPurgeIT extends AbstractMySqlIntegrationTest {
         assertThat(routedRow.get("request_path")).isEqualTo("/api/v1/teams/{teamId}/schedules/{id}");
         assertThat(routedRow.get("route_pattern")).isEqualTo("/api/v1/teams/{teamId}/schedules/{id}");
         assertThat(routedRow.get("event_kind")).isEqualTo("VIEW");
-        assertThat(routedRow.get("http_status")).isEqualTo((short) 200);
+        // SMALLINT は MySQL Connector/J の getObject で Integer になる（Short ではない）。値で比べる
+        assertThat(((Number) routedRow.get("http_status")).intValue()).isEqualTo(200);
         assertThat(routedRow.get("occurred_at")).isNotNull();
 
         Map<String, Object> deniedRow = row(denied);
@@ -136,7 +140,10 @@ class SupportAccessLogPurgeIT extends AbstractMySqlIntegrationTest {
         UUID logId = newLog(grantId, operatorId, targetId, SupportAccessEventKind.VIEW, "/api/v1/me", null, "PERSONAL", null, null, Instant.now());
 
         assertThatThrownBy(() -> jdbcTemplate.update("update support_access_logs set target_user_id = null where id = ?", (Object) uuidBytes(logId)))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                // MySQL 8 の CHECK 違反（エラー 3819）は Spring の SQL エラーコード表で DataIntegrityViolationException に
+                // 写像されず UncategorizedSQLException になる。型ではなく、違反した制約の名前で DB が拒否したことを確かめる
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("chk_support_access_logs_grant_target_pair");
         assertThatThrownBy(() -> newLog(null, operatorId, targetId, SupportAccessEventKind.VIEW, "/api/v1/me", null, null, null, null, Instant.now()))
                 .isInstanceOf(RuntimeException.class);
         List<Map<String, Object>> indexes = jdbcTemplate.queryForList(

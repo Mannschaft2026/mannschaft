@@ -8,7 +8,7 @@ import com.mannschaft.app.supportaccess.entity.SupportAccessGrantEntity;
 import com.mannschaft.app.supportaccess.entity.SupportAccessLogEntity;
 import com.mannschaft.app.supportaccess.repository.SupportAccessGrantRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessLogRepository;
-import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,11 +38,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>S1（無効・取消直後は 403）、S2（未開始は 403）、S3（書込は 003・DB 不変）、S4（/me/support-access・
  * /system-admin は代理中 GET でも 004）、S5（本人の視点・本人の状態ゲート）、S6（他の運営者は 404・DENIED 記録）、
  * S8（理由必須）、S9（再認証なしは許可不可）、S10（閲覧記録）、S13（旧ヘッダー 400）。</p>
+ *
+ * <p>実スキーマ（Flyway 適用済み）で動かす: 依頼の排他表 {@code support_access_request_locks}・開いている依頼の一意制約
+ * （生成列 {@code open_flag}）・logs の CHECK は migration にしか無く、{@code ddl-auto=create} のスキーマでは再現できない。</p>
  */
 @AutoConfigureMockMvc
-@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
 @DisplayName("戦役Z-B サポート閲覧 HTTP IT")
-class SupportAccessHttpIT extends AbstractMySqlIntegrationTest {
+class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
 
     private static final String HEADER = SupportAccessHeaders.GRANT_ID;
     private static final String PASSWORD = "Correct-Horse-9";
@@ -53,16 +56,37 @@ class SupportAccessHttpIT extends AbstractMySqlIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private SupportAccessGrantRepository grants;
     @Autowired private SupportAccessLogRepository logs;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager em;
 
     private Long operatorId;
     private Long otherOperatorId;
     private Long targetId;
+
+    /**
+     * 基底（Flyway 実スキーマ）の Redis は素のモックで {@code opsForValue()} が null を返す。再認証の失敗回数などを
+     * Valkey で数える本番コードが NPE（500）にならないよう、{@code AbstractMySqlIntegrationTest} と同じく
+     * {@code ValueOperations} のモックを返す（get/increment は null＝キー無し）。構成キーは増やさない。
+     */
+    @BeforeEach
+    void stubRedisValueOperations() {
+        @SuppressWarnings("unchecked")
+        org.springframework.data.redis.core.ValueOperations<String, String> ops =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        org.mockito.Mockito.when(redisTemplate.opsForValue()).thenReturn(ops);
+    }
 
     @BeforeEach
     void setUp() {
         operatorId = saveUser("運営担当", UserEntity.UserStatus.ACTIVE).getId();
         otherOperatorId = saveUser("別の運営", UserEntity.UserStatus.ACTIVE).getId();
         targetId = saveUser("本人", UserEntity.UserStatus.ACTIVE).getId();
+        // 検証側（SupportAccessGrantValidator）は JWT のロールに頼らず、運営者が今も SYSTEM_ADMIN かを DB（user_roles）で
+        // 毎回確かめる。運営者には JWT だけでなく実際の SYSTEM_ADMIN 行を張る（本番の運営アカウントと同じ状態）。
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, operatorId, "SYSTEM_ADMIN", null, null);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, otherOperatorId, "SYSTEM_ADMIN", null, null);
+        });
     }
 
     private UserEntity saveUser(String displayName, UserEntity.UserStatus status) {
@@ -131,7 +155,8 @@ class SupportAccessHttpIT extends AbstractMySqlIntegrationTest {
         // S5: 本人の視点で閲覧できる
         mvc.perform(get("/api/v1/users/me").with(operator()).header(HEADER, grantId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.displayName").value("本人"));
+                // プロフィール応答（UserProfileResponse）に displayName は無い。返るのが本人（運営者ではない）の id であることで確かめる
+                .andExpect(jsonPath("$.data.id").value(targetId));
 
         // S10: 閲覧記録が残り、本人が自分の設定画面で見られる（運営者は表示名のみ・メールなし）
         assertThat(logs.findByGrantIdOrderByOccurredAtAsc(UUID.fromString(grantId)))
