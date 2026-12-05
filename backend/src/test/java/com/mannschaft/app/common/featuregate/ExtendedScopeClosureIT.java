@@ -11,6 +11,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,8 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
             "line_message_logs", "incoming_webhook_tokens", "webhook_delivery_logs");
 
     private static Fixture fixture;
+    /** {@link #deleteFixtureRows()} が static な @AfterAll から使う（ensureFixture で最初に束ねる）。 */
+    private static JdbcTemplate cleanupJdbc;
 
     @Autowired
     private MockMvc mockMvc;
@@ -110,10 +113,47 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void ensureFixture() {
+        cleanupJdbc = jdbc;
         if (fixture != null && rowExists("teams", fixture.teamId())) {
             return;
         }
         fixture = new TransactionTemplate(transactionManager).execute(tx -> createFixture());
+    }
+
+    /**
+     * static fixture（コミット済み）が作った行を、クラスの最後に外部キーの子から順に消す（CMP-261206-0124）。
+     *
+     * <p>消さないと、同じ Spring コンテキストで後に走る {@code MembershipUserRoleConsistencyRepositoryIntegrationTest}
+     * （memberships / user_roles をテーブル全体で数える）が、この試験の行を数えて落ちる。消す対象はこの試験が作った
+     * 固定 ID の認証主体と、fixture に記録したチーム・組織の ID だけで、他の試験の行には触れない。</p>
+     */
+    @AfterAll
+    static void deleteFixtureRows() {
+        if (cleanupJdbc == null) {
+            return;
+        }
+        String userIds = SCOPE_ADMIN_ID + "," + SCOPE_MEMBER_ID + "," + OUTSIDER_ID + ","
+                + OTHER_TENANT_ADMIN_ID + "," + SYSTEM_ADMIN_ID;
+        // 子: memberships / user_roles（固定 ID の認証主体の行。対象スコープの行も同じ主体のものだけ）
+        cleanupJdbc.update("DELETE FROM memberships WHERE user_id IN (" + userIds + ")");
+        cleanupJdbc.update("DELETE FROM user_roles WHERE user_id IN (" + userIds + ")");
+        if (fixture != null) {
+            // スコープ側に他の列が付いた行（上の主体以外）は、この試験が作ったスコープ ID でだけ消す
+            for (Long teamId : new Long[]{fixture.teamId(), fixture.otherTeamId()}) {
+                cleanupJdbc.update("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = ?", teamId);
+                cleanupJdbc.update("DELETE FROM user_roles WHERE team_id = ?", teamId);
+            }
+            for (Long orgId : new Long[]{fixture.orgId(), fixture.otherOrgId()}) {
+                cleanupJdbc.update("DELETE FROM memberships WHERE scope_type = 'ORGANIZATION' AND scope_id = ?", orgId);
+                cleanupJdbc.update("DELETE FROM user_roles WHERE organization_id = ?", orgId);
+            }
+        }
+        cleanupJdbc.update("DELETE FROM users WHERE id IN (" + userIds + ")");
+        if (fixture != null) {
+            cleanupJdbc.update("DELETE FROM teams WHERE id IN (?, ?)", fixture.teamId(), fixture.otherTeamId());
+            cleanupJdbc.update("DELETE FROM organizations WHERE id IN (?, ?)", fixture.orgId(), fixture.otherOrgId());
+        }
+        fixture = null;
     }
 
     // =====================================================================
