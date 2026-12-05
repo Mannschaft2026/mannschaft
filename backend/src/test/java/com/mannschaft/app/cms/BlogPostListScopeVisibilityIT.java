@@ -1050,12 +1050,14 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "team {0}")
         @ValueSource(strings = {"ARCHIVED", "DELETED", "PROVISIONED"})
-        @DisplayName("R3/R5: チームがアーカイブ済み・論理削除済み・PROVISIONED（記事は未削除）なら 作者本人を含め POST/DELETE は不存在 ID と同一")
+        @DisplayName("R3/R5: チームがアーカイブ済み・論理削除済み・PROVISIONED（記事は未削除）なら 作者本人を含め POST/DELETE は不存在 ID と同一。ただしアーカイブ済みは SYSTEM_ADMIN のみ 201（DELETED・PROVISIONED は SYSTEM_ADMIN でも不存在と同一）")
         void r3_使えないチームの記事へのみたよは作者も不存在と同一(String state) throws Exception {
             BlogPostEntity target = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
             em.flush();
             em.persist(BlogPostReactionEntity.builder().blogPostId(target.getId()).userId(authorId).build());
             em.persist(BlogPostReactionEntity.builder().blogPostId(target.getId()).userId(outsiderId).build());
+            Long systemAdminId = saveUser("sysadmin-r3-" + state);
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
             String update = switch (state) {
                 case "ARCHIVED" -> "UPDATE teams SET archived_at = NOW() WHERE id = :id";
                 case "DELETED" -> "UPDATE teams SET deleted_at = NOW() WHERE id = :id";
@@ -1067,6 +1069,13 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
 
             for (Long viewer : List.of(authorId, memberId, outsiderId)) {
                 assertReactionHidden(viewer, target.getId(), "R3 team " + state + " viewer=" + viewer);
+            }
+            // docs（F06.1・security/01 §3.3.2）: アーカイブ済みは SYSTEM_ADMIN のみ。削除済み・PROVISIONED は SYSTEM_ADMIN でも不在と同一。
+            if ("ARCHIVED".equals(state)) {
+                assertThat(reactionStatus(post(LIST + "/{postId}/reactions", target.getId()), systemAdminId))
+                        .as("R3 team ARCHIVED SYSTEM_ADMIN").isEqualTo(201);
+            } else {
+                assertReactionHidden(systemAdminId, target.getId(), "R3 team " + state + " SYSTEM_ADMIN");
             }
         }
 

@@ -151,7 +151,7 @@ public class BlogPostIdReadGate {
         try {
             gate = paymentGateService.checkAccess(ContentGateType.POST, post.getId(), viewerUserId,
                     new ContentGateTarget(post.getId(), post.getTeamId(), post.getOrganizationId()));
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             log.warn("ペイウォール判定失敗（記事の ID 経路）: postId={} → fail-closed", post.getId(), e);
             return true;
         }
