@@ -244,12 +244,14 @@ class WebSocketRelayMultiNodeIntegrationTest {
         // 注記: 従来は /topic/channels/999 を用いていたが、後続の #2228（AC-11・§2.6）で
         // /topic/channels/{id} 宛の未認証 SUBSCRIBE が正しく拒否されるようになり、
         // relay 到達以前に購読自体が不成立となって恒常 fail していた（本修正で中立トピックへ変更）。
-        sessionA.subscribe("/topic/relay-broadcast-test", frameHandler(inbox));
+        // 宛先ポリシー（§2.7）の許可リスト内で購読認可を持たない実在の宛先（コルクボード）を seed と衝突しない ID で使う。
+        String broadcastDestination = "/topic/corkboard/9400000001";
+        sessionA.subscribe(broadcastDestination, frameHandler(inbox));
         Thread.sleep(300); // SUBSCRIBE 伝播待ち
 
         // ノード B（別コンテキスト）から配信
         SimpMessagingTemplate templateB = nodeBContext.getBean(SimpMessagingTemplate.class);
-        templateB.convertAndSend("/topic/relay-broadcast-test", Map.of("type", "MESSAGE_CREATED", "text", "跨ノード"));
+        templateB.convertAndSend(broadcastDestination, Map.of("type", "MESSAGE_CREATED", "text", "跨ノード"));
 
         assertThat(inbox.poll(4, TimeUnit.SECONDS))
                 .as("ノード B 発のブロードキャストがノード A のクライアントに届くこと（relay 実装後に成立）")

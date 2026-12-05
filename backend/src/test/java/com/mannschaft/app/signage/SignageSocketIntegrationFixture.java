@@ -48,6 +48,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -150,7 +151,8 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
     }
 
     void assertNonSignageDelivery() throws Exception {
-        String destination = "/topic/contract-signage-control/" + UUID.randomUUID();
+        // 掲示以外の実在 topic（宛先ポリシーの許可リスト内・購読認可なしのコルクボード）を seed と衝突しない ID で使う。
+        String destination = "/topic/corkboard/" + (9_100_000_000L + ThreadLocalRandom.current().nextLong(1_000_000_000L));
         Inbox inbox = subscribe(connect("/ws", null, null, null), destination);
         String marker = UUID.randomUUID().toString();
         messaging.convertAndSend(destination, Map.of("message", marker));

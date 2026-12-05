@@ -10,6 +10,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessagingException;
+import com.mannschaft.app.common.websocket.StompErrorCode;
+import com.mannschaft.app.common.websocket.StompRejectedException;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
@@ -37,9 +39,9 @@ import static org.mockito.Mockito.when;
  *   <li>確認状況トピックの SUBSCRIBE で当該チーム DEPUTY_ADMIN（{@code isAdminOrAbove=true}）→ 許可。</li>
  *   <li>非 ADMIN/DEPUTY（{@code isAdminOrAbove=false}）→ 拒否。他チーム管理者は teamId 違いで isAdminOrAbove=false に委譲され拒否（IDOR 遮断）。</li>
  *   <li>未認証（session userId=null）→ isAdminOrAbove を呼ばずに拒否（チーム管理者専用）。</li>
- *   <li>確認状況トピック以外（chat/lobby/match live、確認状況以外の emergency-closures 配下）→ 素通し（isAdminOrAbove を呼ばない）。</li>
+ *   <li>確認状況トピック以外（chat/lobby/match live）→ 素通し（isAdminOrAbove を呼ばない）。</li>
+ *   <li>臨時休業の名前空間に入るのに確認状況の厳密形に一致しない宛先（confirm・非数値 ID・ワイルドカード）→ INVALID_DESTINATION で拒否（多重防御）。</li>
  *   <li>SUBSCRIBE 以外のコマンド（CONNECT/SEND）→ 素通し。</li>
- *   <li>teamId/closureId が数値でない宛先 → 本機能対象外として素通し。</li>
  * </ul>
  */
 @ExtendWith(MockitoExtension.class)
@@ -180,38 +182,38 @@ class EmergencyClosureSubscriptionInterceptorTest {
     }
 
     @Test
-    @DisplayName("emergency-closures 配下でも confirmations 以外（confirm 等）の宛先は素通し")
-    void confirmations以外は素通し() {
+    @DisplayName("emergency-closures 配下でも confirmations 以外（confirm 等）の宛先は INVALID_DESTINATION で拒否（多重防御）")
+    void confirmations以外は拒否() {
         Message<byte[]> msg = subscribeMessage(
                 "/topic/teams/" + TEAM_ID + "/emergency-closures/" + CLOSURE_ID + "/confirm", ADMIN_USER_ID);
 
-        Message<?> result = interceptor.preSend(msg, channel);
-
-        assertThat(result).isSameAs(msg);
+        assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                .isInstanceOfSatisfying(StompRejectedException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
         verifyNoInteractions(accessControlService);
     }
 
     @Test
-    @DisplayName("teamId が数値でない confirmations 宛先 → 本機能対象外として素通し（isAdmin を呼ばない）")
-    void 非数値teamIdは素通し() {
+    @DisplayName("teamId が数値でない confirmations 宛先 → INVALID_DESTINATION で拒否（isAdmin を呼ばない）")
+    void 非数値teamIdは拒否() {
         Message<byte[]> msg = subscribeMessage(
                 "/topic/teams/abc/emergency-closures/" + CLOSURE_ID + "/confirmations", ADMIN_USER_ID);
 
-        Message<?> result = interceptor.preSend(msg, channel);
-
-        assertThat(result).isSameAs(msg);
+        assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                .isInstanceOfSatisfying(StompRejectedException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
         verifyNoInteractions(accessControlService);
     }
 
     @Test
-    @DisplayName("closureId が数値でない confirmations 宛先 → 本機能対象外として素通し（isAdmin を呼ばない）")
-    void 非数値closureIdは素通し() {
+    @DisplayName("closureId が数値でない confirmations 宛先 → INVALID_DESTINATION で拒否（isAdmin を呼ばない）")
+    void 非数値closureIdは拒否() {
         Message<byte[]> msg = subscribeMessage(
                 "/topic/teams/" + TEAM_ID + "/emergency-closures/xyz/confirmations", ADMIN_USER_ID);
 
-        Message<?> result = interceptor.preSend(msg, channel);
-
-        assertThat(result).isSameAs(msg);
+        assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                .isInstanceOfSatisfying(StompRejectedException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
         verifyNoInteractions(accessControlService);
     }
 
@@ -247,6 +249,34 @@ class EmergencyClosureSubscriptionInterceptorTest {
         Message<byte[]> msg = subscribeMessage(null, ADMIN_USER_ID);
 
         assertThatCode(() -> interceptor.preSend(msg, channel)).doesNotThrowAnyException();
+        verifyNoInteractions(accessControlService);
+    }
+
+    @Test
+    @DisplayName("ワイルドカード宛先 /topic/teams/*/emergency-closures/*/confirmations 等は INVALID_DESTINATION で拒否（isAdmin を呼ばない）")
+    void ワイルドカードは拒否() {
+        for (String destination : new String[] {
+                "/topic/teams/*/emergency-closures/*/confirmations",
+                "/topic/teams/" + TEAM_ID + "/emergency-closures/**",
+                "/topic/teams/**/emergency-closures"}) {
+            Message<byte[]> msg = subscribeMessage(destination, ADMIN_USER_ID);
+
+            assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                    .as(destination)
+                    .isInstanceOfSatisfying(StompRejectedException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
+        }
+        verifyNoInteractions(accessControlService);
+    }
+
+    @Test
+    @DisplayName("臨時休業の名前空間外の teams 配下（将来の別トピック）は素通し（isAdmin を呼ばない）")
+    void 臨時休業名前空間外のteams配下は素通し() {
+        Message<byte[]> msg = subscribeMessage("/topic/teams/" + TEAM_ID + "/other", ADMIN_USER_ID);
+
+        Message<?> result = interceptor.preSend(msg, channel);
+
+        assertThat(result).isSameAs(msg);
         verifyNoInteractions(accessControlService);
     }
 }

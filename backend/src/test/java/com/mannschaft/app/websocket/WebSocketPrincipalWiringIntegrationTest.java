@@ -43,11 +43,11 @@ import java.lang.reflect.Type;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -235,7 +235,7 @@ class WebSocketPrincipalWiringIntegrationTest {
         StompSession session = connect(null, null);
         assertThat(session.isConnected()).as("匿名でも CONNECT は成立する（匿名接続許容）").isTrue();
 
-        String probeDestination = "/topic/principal-probe/" + UUID.randomUUID();
+        String probeDestination = probeDestination();
         session.subscribe(probeDestination, new StompSessionHandlerAdapter() { });
         SubscribeObservation observed = SubscribeEventRecorder.await(probeDestination, Duration.ofSeconds(30));
 
@@ -246,7 +246,7 @@ class WebSocketPrincipalWiringIntegrationTest {
 
     /** 任意の /topic を SUBSCRIBE し、サーバ側で観測した Principal 名と session userId が同一ソースであることを検証する。 */
     private void assertSubscribeSeesSameSource(StompSession session, long expectedUserId) throws InterruptedException {
-        String probeDestination = "/topic/principal-probe/" + UUID.randomUUID();
+        String probeDestination = probeDestination();
         session.subscribe(probeDestination, new StompSessionHandlerAdapter() { });
         SubscribeObservation observed = SubscribeEventRecorder.await(probeDestination, Duration.ofSeconds(30));
 
@@ -282,6 +282,19 @@ class WebSocketPrincipalWiringIntegrationTest {
         assertThat(inbox.poll(10, TimeUnit.SECONDS)).as("Cookie 認証セッションへユーザー宛通知が届く").isNotNull();
     }
 
+    /**
+     * 観測用の購読先。宛先ポリシー（websocket_external_broker_valkey.md §2.7）の許可リスト内で購読認可を持たない
+     * 実在の宛先（コルクボード）を、seed と衝突しない大きな ID で使う。
+     */
+    private static String probeDestination() {
+        return PROBE_PREFIX + PROBE_IDS.incrementAndGet();
+    }
+
+    /** 観測用購読先のプレフィックス（{@code /topic/corkboard/93...}）。 */
+    private static final String PROBE_PREFIX = "/topic/corkboard/93";
+
+    private static final AtomicLong PROBE_IDS = new AtomicLong(1_000_000_000L);
+
     /** サーバ側 SUBSCRIBE 時点の Principal 名と session 属性 userId。 */
     record SubscribeObservation(String principalName, Object sessionUserId) { }
 
@@ -299,7 +312,7 @@ class WebSocketPrincipalWiringIntegrationTest {
         public void onSubscribe(SessionSubscribeEvent event) {
             SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.wrap(event.getMessage());
             String destination = accessor.getDestination();
-            if (destination == null || !destination.startsWith("/topic/principal-probe/")) {
+            if (destination == null || !destination.startsWith(PROBE_PREFIX)) {
                 return;
             }
             Map<String, Object> attrs = accessor.getSessionAttributes();

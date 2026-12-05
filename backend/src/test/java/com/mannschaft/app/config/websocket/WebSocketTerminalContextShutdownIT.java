@@ -103,7 +103,9 @@ class WebSocketTerminalContextShutdownIT extends AbstractMySqlIntegrationTest {
         stubEmptyExternalLobbyMemberships(context.getBean(StringRedisTemplate.class));
 
         long userId = USER_IDS.incrementAndGet();
-        String topic = "/topic/stomp-context-cleanup/" + UUID.randomUUID();
+        // 宛先ポリシー（websocket_external_broker_valkey.md §2.7）の許可リスト内で購読認可を持たない実在の宛先を、
+        // seed と衝突しない大きな ID で使う。
+        String topic = "/topic/corkboard/" + (9_000_000_000L + userId);
         ControlledTransport transport = new ControlledTransport(handler);
         AtomicReference<Throwable> shutdownFailure = new AtomicReference<>();
         Thread shutdownThread = null;
