@@ -200,14 +200,14 @@ class MembershipSubscriptionControllerTest {
     }
 
     @Test
-    @DisplayName("cancel 無権原 → 403（MEMBERSHIP_BILLING_018）")
-    void cancel_notAuthorized_403() throws Exception {
+    @DisplayName("cancel 無権原 → 不在と同じ 404（MEMBERSHIP_BILLING_015・存在秘匿）")
+    void cancel_notAuthorized_404() throws Exception {
         given(service.cancel(eq(SUB_ID), eq(PAYER)))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
+                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", SUB_ID))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_018"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_015"));
     }
 
     @Test
@@ -253,14 +253,14 @@ class MembershipSubscriptionControllerTest {
     }
 
     @Test
-    @DisplayName("skip 無権原 → 403（MEMBERSHIP_BILLING_018）")
-    void skip_notAuthorized_403() throws Exception {
+    @DisplayName("skip 無権原 → 不在と同じ 404（MEMBERSHIP_BILLING_015・存在秘匿）")
+    void skip_notAuthorized_404() throws Exception {
         given(service.skip(eq(SUB_ID), eq(PAYER)))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
+                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", SUB_ID))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_018"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_015"));
     }
 
     @Test
