@@ -244,13 +244,13 @@ class CirculationCommentVisibilityResolverIntegrationTest extends AbstractMySqlI
     }
 
     @Test
-    @DisplayName("SystemAdmin はコメントを閲覧可")
-    void system_admin_can_view_comment() {
+    @DisplayName("所属の無い SYSTEM_ADMIN はコメントを閲覧できない（docs/security/03 §3.6。素通しは戦役 Z-A PR4 で撤去）")
+    void unaffiliated_system_admin_cannot_view_comment() {
         Long docId = saveDocument("回覧コメントテスト4", authorUserId, CirculationStatus.ACTIVE);
         Long commentId = saveComment(docId, recipientUserId);
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.COMMENT, commentId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.COMMENT, commentId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test

@@ -243,15 +243,6 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                 .andExpect(status().isOk());
     }
 
-    private long createSystemAdminOperator() {
-        tx.executeWithoutResult(status -> {
-            insertOwnedUser(OPERATOR);
-            MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null);
-        });
-        operatorOwned = true;
-        return OPERATOR;
-    }
-
     @Test
     void 終了処理は所有管理者を回収し別の管理者を残す() throws Exception {
         long operator = 940200103L;
@@ -264,7 +255,7 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
             MembershipTestHelper.insertUserRole(em, sentinel, "SYSTEM_ADMIN", null, null);
         });
         try {
-            活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする();
+            活動スコープ非所属のSYSTEM_ADMINは非所属者と同じく拒否され何もcommitしない();
             cleanup();
             tx.executeWithoutResult(status -> {
                 Number own = (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
@@ -312,24 +303,36 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         }
     }
 
+    /**
+     * docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属者と同じ扱い。
+     * 戦役 Z-A PR4 で所属スナップショットの SYSTEM_ADMIN 素通しを撤去したため、活動スコープ非所属の運営アカウントは
+     * 予定の同期確認（activity-sync-preview）を非所属者と完全に同じ応答で拒否され、予定・活動記録は変わらない。
+     * 予定保存（PATCH）側の素通し（ScheduleService）は戦役 Z-C1 で撤去するので、その照合は Z-C1 で足す。
+     */
     @Test
-    void 活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする() throws Exception {
+    @org.junit.jupiter.api.DisplayName("§3.6: 活動スコープ非所属のSYSTEM_ADMINは同期確認を非所属者と同じ応答で拒否され予定も活動記録も変わらない")
+    void 活動スコープ非所属のSYSTEM_ADMINは非所属者と同じく拒否され何もcommitしない() throws Exception {
         JsonNode activity = create();
-        long operator = createSystemAdminOperator();
         var update = Map.of("title", "運営の予定保存");
-        var preview = mvc.perform(post("/api/v1/teams/{team}/schedules/{schedule}/activity-sync-preview", teamId, scheduleId)
-                .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("scheduleUpdate", update))))
-                .andExpect(status().isOk()).andReturn();
-        assertThat(json.readTree(preview.getResponse().getContentAsString()).path("data").path("activities").size()).isZero();
-        mvc.perform(patch("/api/v1/teams/{team}/schedules/{schedule}", teamId, scheduleId)
-                .with(user(Long.toString(operator))).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(update))).andExpect(status().isOk());
+        tx.executeWithoutResult(status -> insertOwnedUser(OPERATOR));
+        operatorOwned = true;
+        var outsiderPreview = preview(OPERATOR, update);
+        tx.executeWithoutResult(status -> MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null));
+        var adminPreview = preview(OPERATOR, update);
+        assertThat(outsiderPreview.getStatus()).as("非所属者の同期確認は拒否").isIn(403, 404);
+        assertThat(adminPreview.getStatus()).isEqualTo(outsiderPreview.getStatus());
+        assertThat(adminPreview.getContentAsString()).isEqualTo(outsiderPreview.getContentAsString());
         String scheduleTitle = tx.execute(status -> schedules.findById(scheduleId).orElseThrow().getTitle());
         String activityTitle = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getTitle());
         Long activityVersion = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getVersion());
-        assertThat(scheduleTitle).isEqualTo("運営の予定保存");
+        assertThat(scheduleTitle).isEqualTo("予定由来");
         assertThat(activityTitle).isEqualTo("予定由来");
         assertThat(activityVersion).isEqualTo(activity.path("version").asLong());
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse preview(long userId, Map<String, String> update) throws Exception {
+        return mvc.perform(post("/api/v1/teams/{team}/schedules/{schedule}/activity-sync-preview", teamId, scheduleId)
+                .with(user(Long.toString(userId))).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("scheduleUpdate", update)))).andReturn().getResponse();
     }
 }

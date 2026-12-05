@@ -203,13 +203,17 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Scope.class)
-    @DisplayName("SYSTEM_ADMIN だけを持つ人（スコープの ADMIN ではない）は 200 にならない（下書きを閲覧できるので 403 COMMON_002）")
+    @DisplayName("SYSTEM_ADMIN だけを持つ人（スコープの ADMIN ではない）は 200 にならず、部外者と同じく不在と同じ 404 CMS_001"
+            + "（docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は下書きを閲覧できない。素通しは戦役 Z-A PR4 で撤去）")
     void システム管理者だけでは取得できない(Scope scope) throws Exception {
         BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
         MvcResult res = perform(draft.getId(), sysAdminId);
-        assertThat(res.getResponse().getStatus()).isEqualTo(403);
-        assertThat(code(res)).isEqualTo("COMMON_002");
+        MvcResult missing = perform(MISSING_ID, sysAdminId);
+        assertThat(res.getResponse().getStatus()).isEqualTo(404);
+        assertThat(code(res)).isEqualTo("CMS_001");
         assertThat(res.getResponse().getContentAsString()).doesNotContain(draft.getBody());
+        assertThat(res.getResponse().getStatus()).isEqualTo(missing.getResponse().getStatus());
+        assertThat(code(res)).isEqualTo(code(missing));
     }
 
     @Test
