@@ -111,6 +111,19 @@ ARCHIVED のシフト表を PUBLISHED に戻せる。`POST /api/v1/shifts/schedu
 - **予算の再計上**: `ShiftBudgetConsumptionRecordListener#onShiftUnarchived` が、公開時と同じ計上（`onShiftPublished` の本体）を、解除で進めた新しい公開世代でやり直す。二重計上にならないのは、`recordSingleConsumption` が同じ (slot, user) に同じ世代の PLANNED があれば記録せず、親行ロックの下で現在の公開世代・PUBLISHED かを確かめるため。
 - **影響件数の照会**: `GET /api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE|UNARCHIVE`（権限は解除と同じ）。ARCHIVE は PUBLISHED のシフト表について取り消される ToDo の件数、UNARCHIVE は ARCHIVED のシフト表について OPEN に戻る ToDo の件数を、実行時と同じ述語で数えて返す。予算の影響は返さない（未対応）。
 
+#### 画面（FE）: 公開・アーカイブ・アーカイブ解除の確認（CMP-261203-1211 PR-3 / CMP-261203-1212）
+
+詳細画面（`/shift/{id}`）とチーム画面の一覧（`ShiftScheduleList`）は、同じ composable `useShiftScheduleTransitionConfirm` の確認を通す。確認で承認されたときだけ遷移 API を呼び、キャンセル・確認の準備（枠・影響件数の取得）の失敗では呼ばない。失敗は握りつぶさず `handleApiError` で利用者に見せる。
+
+| 操作 | 確認の内容 |
+|------|------------|
+| 確定公開（ADJUSTING → PUBLISHED） | 全員への通知と ToDo 作成は公開を取り消しても戻らないことを示す。人員不足の枠（FE の `isSlotUnderStaffed`）があれば件数を警告として添える。一覧は枠を取得して判定する（CMP-261203-1212） |
+| アーカイブ（PUBLISHED → ARCHIVED） | `status-impact?action=ARCHIVE` の `todoCancelCount`（取り消される ToDo）を示し、期間終了から7日以内なら解除できることを案内する。承認ボタンは危険色 |
+| アーカイブ解除（ARCHIVED → PUBLISHED） | `status-impact?action=UNARCHIVE` の `todoReopenCount`（再開される ToDo）を示し、**予算が計上し直されること・メンバーへの通知は送られないこと**を明示する |
+
+- 詳細画面は ARCHIVED のとき「アーカイブを解除」ボタンを出す（専用 API `POST /unarchive`。汎用の遷移表 `shiftStatusTransition.ts` は ARCHIVED を終端のまま変えない）。期間終了から7日を過ぎた（`endDate` が JST の今日の7日前より前）とき、一度も公開されていない（`publishedAt` が NULL）ときは、ボタンを無効にして理由を表示する。最終判定は BE（409 `SHIFT_051` / `SHIFT_052`）で、FE の判定は事前表示に過ぎない。BE が 409 を返したときは理由を6言語の文言で表示する。400 `SHIFT_047` は公開時と同じ案内ダイアログを出す。
+- 詳細画面のアーカイブボタンは主ボタンではなく、危険な操作の見た目（danger・outlined）にする。
+
 ### 希望収集リマインド
 
 ```

@@ -99,7 +99,9 @@
       "editDialogTitle": "シフトを編集",
       "accessDeniedRedirect": "このページを表示する権限がありません",
       "tabBoard": "シフトボード",
-      "tabChangeRequests": "変更依頼"
+      "tabChangeRequests": "変更依頼",
+      "unarchive": "アーカイブを解除",
+      "unarchiveSuccess": "アーカイブを解除しました"
     },
     "slot": {
       "createTitle": "スロットを作成",
@@ -581,11 +583,10 @@
     "scheduleList": {
       "fetchContext": "シフト表取得",
       "publishContext": "シフト公開",
-      "publishConfirmMessage": "このシフトを公開しますか？メンバーに通知されます。",
-      "publishConfirmHeader": "シフト公開の確認",
-      "publishAccept": "公開する",
       "archived": "アーカイブしました",
-      "tooltipPublish": "公開"
+      "tooltipPublish": "公開",
+      "tooltipArchive": "アーカイブ",
+      "archiveContext": "シフト表のアーカイブ"
     },
     "runHistory": {
       "strategy": "戦略",
@@ -603,6 +604,35 @@
       "loadFailed": "読み込みに失敗しました。通信状況を確認して再試行してください。",
       "noSlots": "このシフト表には希望を出せる枠がありません",
       "adminInput": "この希望はシフト管理者が入力しました"
+    },
+    "transitionConfirm": {
+      "slotsContext": "シフト枠取得",
+      "impactContext": "影響件数の取得",
+      "publishHeader": "シフトを確定公開しますか？",
+      "publishMessage": "確定公開すると、メンバー全員に通知が送られ、担当者の ToDo が作成されます。送られた通知と作成された ToDo は、公開を取り消しても元には戻りません。",
+      "publishUnderstaffedWarning": "人員が足りていない枠が {count} 件あります。このまま公開してよいか確認してください。",
+      "publishAccept": "公開する",
+      "archiveHeader": "シフト表をアーカイブしますか？",
+      "archiveMessage": "このシフト表をアーカイブします。",
+      "archiveTodoCancel": "まだ先の日付の担当者の ToDo {count} 件が取り消されます。",
+      "archiveTodoNone": "取り消される ToDo はありません。",
+      "archiveUndoNote": "アーカイブは、期間の終了から7日以内であれば解除できます。",
+      "archiveAccept": "アーカイブする",
+      "unarchiveHeader": "アーカイブを解除しますか？",
+      "unarchiveMessage": "このシフト表を公開中の状態に戻します。",
+      "unarchiveTodoReopen": "アーカイブで取り消された担当者の ToDo のうち {count} 件が再開されます。",
+      "unarchiveTodoNone": "再開される ToDo はありません。",
+      "unarchiveBudget": "シフト予算は計上し直されます。",
+      "unarchiveNoNotice": "メンバーへの通知は送られません。",
+      "unarchiveAccept": "解除する",
+      "unarchiveError": {
+        "periodExpired": "期間の終了から7日を過ぎたシフト表は、アーカイブを解除できません",
+        "neverPublished": "一度も公開されていないシフト表は、アーカイブを解除して公開に戻せません"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "期間の終了から7日を過ぎているため、アーカイブを解除できません。",
+        "neverPublished": "一度も公開されていないため、アーカイブを解除できません。"
+      }
     }
   },
   "my_shift_guide": {
