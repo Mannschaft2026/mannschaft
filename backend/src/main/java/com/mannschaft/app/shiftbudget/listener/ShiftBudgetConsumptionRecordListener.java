@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
+import com.mannschaft.app.shift.event.ShiftUnarchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
@@ -78,6 +79,29 @@ public class ShiftBudgetConsumptionRecordListener {
      * （CMP-056 / Issue #2990 の正規形。配送 Runner を業務側から直接呼ばない）。</p>
      */
     private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * CMP-261203-1211 PR-2: アーカイブ解除（ARCHIVED → PUBLISHED）で、公開時と同じ計上をやり直す。
+     *
+     * <p>アーカイブで取り消された消化（{@code ShiftBudgetConsumptionCancelListener}）を、解除で進めた新しい公開世代で
+     * 計上し直す。計上の本体は公開時と同じ {@link #onShiftPublished}（同じ解決・同じ時給の扱い・同じ失敗の記録）で、
+     * 解除のイベントから同じ 4 つの値（シフト表・チーム・操作者・公開世代）を渡して呼ぶ。本体を別メソッドへ切り出さないのは、
+     * 本体が持つ他ドメイン参照の凍結済み違反（D-1・D-5）が、メソッド名を含む記述で凍結ストアに載っており、切り出すと
+     * 同じ違反が新規として検出されるため（凍結ストアへは行を足さない）。</p>
+     *
+     * <p>二重計上にならないのは、{@code recordSingleConsumption} が「同じ (slot, user) に同じ世代の PLANNED があれば
+     * 記録しない」冪等で、親行ロックの下で現在の公開世代・PUBLISHED かを確かめるため（イベントが重複しても、解除の後に
+     * 再アーカイブされても計上しない）。{@code publishedAt} は本体が使わない（通知の冪等キー用）ので null を渡す。
+     * 本メソッドは {@code ShiftPublishedEvent} を発行しない（公開通知は出さない）。</p>
+     */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "殿の裁定: 記録と取消は対であり、片方だけ止まれば予算残高が壊れる。対になっているものを別々に扱ってはならず、いずれも常時実行とする")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onShiftUnarchived(ShiftUnarchivedEvent event) {
+        onShiftPublished(new ShiftPublishedEvent(event.getScheduleId(), event.getTeamId(),
+                event.getUnarchivedByUserId(), null, event.getPublicationGeneration()));
+    }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "殿の裁定: 記録と取消は対であり、片方だけ止まれば予算残高が壊れる。対になっているものを別々に扱ってはならず、いずれも常時実行とする")
