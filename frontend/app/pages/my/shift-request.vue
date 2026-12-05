@@ -214,7 +214,8 @@ function showTeamSelect() {
 /** URL（履歴）の段階と対象を、本人の提出対象一覧と受付状態で確かめてから画面へ反映する */
 async function syncFromRoute() {
   const generation = ++syncGeneration
-  const isCurrent = () => generation === syncGeneration
+  const actorId = currentUserId.value
+  const isCurrent = () => generation === syncGeneration && actorId === currentUserId.value
   const fromUrl = !navigatingInPage
   navigatingInPage = false
 
@@ -501,6 +502,7 @@ async function submitAll() {
     return
   }
 
+  const submittedState = serializeShiftRequestDraftState(draft.slots, draft)
   submittingKeys.add(key)
   try {
     // 変更のない既存希望は送信しない（CMP-261120-1051）
@@ -521,24 +523,40 @@ async function submitAll() {
     const failedCount = results.length - submitted.length
 
     if (failedCount === 0) {
-      // 提出済みになった下書きは捨てる。履歴で戻ったときは提出済みの内容を読み直して表示する
-      drafts.delete(key)
+      // 切替後の利用者や新しい下書きには古い送信結果を反映しない。
+      if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
       showSuccess(t('shift.notification.submitSuccess'))
-      if (activeDraftKey.value === key) {
-        activeDraftKey.value = null
-        await navigate({ step: 'schedule-select', teamId: draft.teamId }, 'replace')
+      if (serializeShiftRequestDraftState(draft.slots, draft) !== submittedState) {
+        // 送信中の再編集は残し、成功した希望を次回更新の基準にする。
+        mergeSubmitted(draft, submitted)
+        for (const result of submitted) {
+          if (result.slotId !== null) draft.touched.add(result.slotId)
+        }
+        draft.baseline = serializeShiftRequestDraftState(
+          draft.slots,
+          buildInitialDraftState(draft.slots, draft.existingRequests, draft.defaultProfiles, UNTOUCHED_PREFERENCE),
+        )
+      } else {
+        drafts.delete(key)
+        if (activeDraftKey.value === key) {
+          activeDraftKey.value = null
+          await navigate({ step: 'schedule-select', teamId: draft.teamId }, 'replace')
+        }
       }
       return
     }
 
     // 一部（または全部）失敗: 入力は残したまま、提出済みと照合して未完了分だけを再送できる状態にする
+    if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
     mergeSubmitted(draft, submitted)
     try {
       const latest = await listMyRequests()
+      if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
       draft.existingRequests = latest.filter((r) => r.scheduleId === draft.scheduleId)
     } catch {
       // 失敗の通知は下で出す。照合は送信の応答で得た結果だけで行う（応答の無かった分は次の送信で再送する）
     }
+    if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
     for (const r of draft.existingRequests) {
       if (r.slotId !== null) draft.touched.add(r.slotId)
     }
@@ -592,13 +610,15 @@ watch(
 // アカウントが切り替わったら、前の利用者の下書き・一覧を捨てて読み直す
 watch(currentUserId, async (next, prev) => {
   if (next === prev) return
+  ++syncGeneration
   drafts.clear()
-  activeDraftKey.value = null
+  showTeamSelect()
   loadedScheduleTeamId.value = null
   schedules.value = []
   await loadTeams()
+  if (currentUserId.value !== next) return
   await syncFromRoute()
-})
+}, { flush: 'sync' })
 </script>
 
 <template>
