@@ -340,6 +340,30 @@ class CommitteeExistenceOracleLockOrderTest {
         }
 
         @Test
+        @DisplayName("N4: 不可視・非存在の委員会への招集状送付は、運営アカウントが宛先でも404で、運営アカウント判定（user_roles）に触れない")
+        void N4_招集状送付は認可が先で運営アカウント判定に触れない() {
+            com.mannschaft.app.committee.dto.CommitteeInviteRequest request =
+                    new com.mannschaft.app.committee.dto.CommitteeInviteRequest();
+            request.setInviteeUserIds(List.of(INVITEE_ID, 9_999L));
+
+            // 他テナント（不可視）
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> invitationController.sendInvitations(COMMITTEE_ID, request),
+                    CommitteeErrorCode.NOT_FOUND);
+            // 組織の一般メンバーで HIDDEN の委員会の非委員（不可視）
+            loginAs(HIDDEN_NON_MEMBER_ID);
+            assertNotFound(() -> invitationController.sendInvitations(HIDDEN_COMMITTEE_ID, request),
+                    CommitteeErrorCode.NOT_FOUND);
+            // 非存在の委員会
+            loginAs(CHAIR_ID);
+            assertNotFound(() -> invitationController.sendInvitations(COMMITTEE_ID + 12_345, request),
+                    CommitteeErrorCode.NOT_FOUND);
+
+            verifyNoInteractions(userRoleRepository);
+            verify(committeeInvitationRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("N4: 残存所属の招集者（招集者本人）の取り下げは招集状不在と同じ404で、保存しない")
         void N4_残存所属の招集者の取り下げは404() {
             CommitteeInvitationEntity own = CommitteeInvitationEntity.builder()
