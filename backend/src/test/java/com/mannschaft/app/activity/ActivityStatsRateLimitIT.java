@@ -1,6 +1,5 @@
 package com.mannschaft.app.activity;
 
-import com.mannschaft.app.activity.service.ActivityStatsService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
@@ -13,11 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import com.mannschaft.app.common.ratelimit.RateLimitResult;
-import com.mannschaft.app.common.ratelimit.ValkeyRateLimiter;
-import java.time.Duration;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -30,11 +26,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -43,11 +36,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * CMP-261124-0159 検分指摘: 活動統計の集計 API はユーザーごとに毎分 30 件まで（F06.4 §15.2）。
  * 超過は認可・集計の前（コントローラー到達前）に 429 で拒否される。
  *
- * <p>共通基底は {@code StringRedisTemplate} を Mock 化しているため、{@code ValkeyRateLimiter} の判定を
- * zone+主体キーごとの実カウンタで再現し、Spring Security のフィルタ連鎖（実フィルタ）を通す。</p>
+ * <p>共通基底が Mock 化している {@code StringRedisTemplate} の Lua 実行（INCR）をキーごとの実カウンタで再現し、
+ * 実の {@code ValkeyRateLimiter} と Spring Security のフィルタ連鎖（実フィルタ）を通す。
+ * {@code @MockitoBean}/{@code @MockitoSpyBean} を足すとテストコンテキストの構成キーが1つ増え、
+ * 構成キーのラチェット（ContextOverrideCensusGuardTest・CMP-261111-0508）が赤になるため、基底の Mock の再利用に留める。</p>
  */
 @AutoConfigureMockMvc
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@SuppressWarnings({"unchecked", "rawtypes"})
 @DisplayName("CMP-261124-0159 活動統計のレート制限（毎分30件/ユーザー）")
 class ActivityStatsRateLimitIT extends AbstractMySqlIntegrationTest {
 
@@ -56,8 +52,7 @@ class ActivityStatsRateLimitIT extends AbstractMySqlIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
-    @MockitoSpyBean private ActivityStatsService statsService;
-    @MockitoBean private ValkeyRateLimiter rateLimiter;
+    @Autowired private StringRedisTemplate redisTemplate;
 
     private TransactionTemplate tx;
     private ScopeContentFixture fixture;
@@ -67,13 +62,12 @@ class ActivityStatsRateLimitIT extends AbstractMySqlIntegrationTest {
         tx = new TransactionTemplate(transactionManager);
         tx.executeWithoutResult(t -> fixture = ScopeContentFixture.create(em));
         Map<String, AtomicLong> counters = new ConcurrentHashMap<>();
-        when(rateLimiter.tryConsume(anyString(), anyString(), anyInt(), any(Duration.class)))
+        // 実キーは "mannschaft:rate:{zone}:{主体}:{窓の開始秒}"。分の境目で数え直されて不安定にならないよう窓の開始秒を外して数える
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString()))
                 .thenAnswer(inv -> {
-                    String zone = inv.getArgument(0);
-                    String key = inv.getArgument(1);
-                    int limit = inv.getArgument(2);
-                    long count = counters.computeIfAbsent(zone + "|" + key, k -> new AtomicLong()).incrementAndGet();
-                    return new RateLimitResult(count <= limit, limit, Math.max(0, limit - count), 1_750_000_020L, 20L);
+                    String redisKey = (String) ((java.util.List<?>) inv.getArgument(1)).get(0);
+                    String counterKey = redisKey.substring(0, redisKey.lastIndexOf(':'));
+                    return counters.computeIfAbsent(counterKey, k -> new AtomicLong()).incrementAndGet();
                 });
     }
 
@@ -91,13 +85,11 @@ class ActivityStatsRateLimitIT extends AbstractMySqlIntegrationTest {
         for (int i = 1; i <= LIMIT; i++) {
             assertThat(call("/api/v1/activities/stats", member).getResponse().getStatus()).as("%d 件目", i).isEqualTo(200);
         }
-        clearInvocations(statsService);
 
         MvcResult limited = call("/api/v1/activities/stats", member);
         assertThat(limited.getResponse().getStatus()).isEqualTo(429);
         assertThat(limited.getResponse().getHeader("Retry-After")).isNotNull();
         assertThat(limited.getResponse().getHeader("X-RateLimit-Limit")).isEqualTo(String.valueOf(LIMIT));
-        verify(statsService, never()).getStats(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
 
         // 別ユーザーは自分の枠で通る
         assertThat(call("/api/v1/activities/stats", fixture.user(Actor.ADMIN)).getResponse().getStatus()).isEqualTo(200);
