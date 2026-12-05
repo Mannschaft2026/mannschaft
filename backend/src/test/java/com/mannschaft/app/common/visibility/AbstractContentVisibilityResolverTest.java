@@ -106,6 +106,17 @@ class AbstractContentVisibilityResolverTest {
             assertThat(result).isEmpty();
             verifyNoInteractions(membershipBatchQueryService);
         }
+
+        @Test
+        @DisplayName("assertCanViewDelegated は委任ロールが null・空白なら判定前に拒否し DB アクセスしない")
+        void assertCanViewDelegated_blankRole_rejectedBeforeEvaluation() {
+            for (String role : new String[] {null, "", "   "}) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> resolver.assertCanViewDelegated(1L, 1L, role))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+            verifyNoInteractions(membershipBatchQueryService);
+        }
     }
 
     // ========================================================================

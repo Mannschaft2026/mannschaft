@@ -298,6 +298,22 @@ class TournamentVisibilityResolverTest {
             assertThat(resolver.filterAccessible(List.of(1L), 5L)).containsExactly(1L);
             verifyNoInteractions(participantRepository);
         }
+
+        @Test
+        @DisplayName("非公開状態（下書き・中止）の PARTICIPANTS_ONLY だけなら集合照会を呼ばない")
+        void nonPublishedParticipantsOnly_noSetQuery() {
+            TournamentVisibilityProjection draft = projection(1L, 100L, 99L,
+                    TournamentStatus.DRAFT, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection cancelled = projection(2L, 100L, 99L,
+                    TournamentStatus.CANCELLED, TournamentVisibility.PARTICIPANTS_ONLY);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(draft, cancelled));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+
+            assertThat(resolver.filterAccessible(List.of(1L, 2L), 5L)).isEmpty();
+            verifyNoInteractions(participantRepository);
+        }
     }
 
     // -------------------------------------------------------------------------

@@ -134,7 +134,10 @@ public class TournamentVisibilityResolver
         }
         Set<Long> customIds = new HashSet<>();
         for (TournamentVisibilityProjection row : rows) {
+            // 基底の status ガード（visibleByStatus / DRAFT・SCHEDULED は可視性評価を省略 / ARCHIVED は SystemAdmin のみ）で
+            // 可視性評価へ進むのは PUBLISHED 相当だけ。それ以外の CUSTOM 行は照会しない（F00 §4.6）。
             if (row != null && row.id() != null
+                    && toContentStatus(row) == ContentStatus.PUBLISHED
                     && TournamentVisibilityMapper.toStandard(row.tournamentVisibility()) == StandardVisibility.CUSTOM) {
                 customIds.add(row.id());
             }

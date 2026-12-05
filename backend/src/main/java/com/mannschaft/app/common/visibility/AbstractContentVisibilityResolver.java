@@ -224,7 +224,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      */
     @Override
     public final Set<Long> filterAccessible(Collection<Long> contentIds, Long viewerUserId) {
-        return filterAccessibleInternal(contentIds, viewerUserId, this::prepareAdditionalAxisContext);
+        return filterAccessibleInternal(contentIds, viewerUserId, snapshot -> (rows, viewer) -> prepareAdditionalAxisContext(rows, viewer, snapshot));
     }
 
     /**
@@ -235,17 +235,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             Collection<Long> contentIds, Long viewerUserId,
             java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
         return filterAccessibleInternal(contentIds, viewerUserId,
-                (rows, viewer, snapshot) -> additionalAxisLoader.apply(rows, viewer));
-    }
-
-    /** snapshot 構築後に呼ばれる追加軸の先読み（snapshot 付き）。 */
-    @FunctionalInterface
-    private interface SnapshotAxisLoader<R> {
-        Object load(List<R> rows, Long viewerUserId, UserScopeRoleSnapshot snapshot);
+                snapshot -> additionalAxisLoader);
     }
 
     private Set<Long> filterAccessibleInternal(Collection<Long> contentIds, Long viewerUserId,
-                                               SnapshotAxisLoader<P> additionalAxisLoader) {
+                                               java.util.function.Function<UserScopeRoleSnapshot, java.util.function.BiFunction<List<P>, Long, Object>> additionalAxisLoader) {
         if (contentIds == null || contentIds.isEmpty()) {
             return Set.of();
         }
@@ -268,7 +262,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
 
         // 3.5) 追加軸がスナップショット外の情報を要する場合の一括取得（バッチ全体で 1 回）。
         //      これをループ内で行うと件数比例の N+1 になり §9 の SQL 本数上限に反する。
-        Object additionalAxisContext = additionalAxisLoader.load(rows, viewerUserId, snapshot);
+        Object additionalAxisContext = additionalAxisLoader.apply(snapshot).apply(rows, viewerUserId);
 
         // 4) 各 row の判定（DB アクセスなし、純メモリ）。
         Set<Long> result = new HashSet<>();
@@ -315,7 +309,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      */
     @Override
     public final VisibilityDecision decide(Long contentId, Long viewerUserId) {
-        return decideInternal(contentId, viewerUserId, this::prepareAdditionalAxisContext, null);
+        return decideInternal(contentId, viewerUserId, snapshot -> (rows, viewer) -> prepareAdditionalAxisContext(rows, viewer, snapshot), null);
     }
 
     /**
@@ -326,7 +320,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             Long contentId, Long viewerUserId,
             java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
         return decideInternal(contentId, viewerUserId,
-                (rows, viewer, snapshot) -> additionalAxisLoader.apply(rows, viewer), null);
+                snapshot -> additionalAxisLoader, null);
     }
 
     /**
@@ -349,7 +343,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             throw new IllegalArgumentException("delegatedRole must not be blank");
         }
         return decideInternal(contentId, viewerUserId,
-                (rows, viewer, snapshot) -> additionalAxisLoader.apply(rows, viewer), delegatedRole);
+                snapshot -> additionalAxisLoader, delegatedRole);
     }
 
     /**
@@ -357,8 +351,12 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      * 追加軸は通常の {@link #prepareAdditionalAxisContext} を使う（課金を持たないコンテンツ向け。掲示板スレッド等）。
      */
     public final void assertCanViewDelegated(Long contentId, Long viewerUserId, String delegatedRole) {
+        if (delegatedRole == null || delegatedRole.isBlank()) {
+            throw new IllegalArgumentException("delegatedRole must not be blank");
+        }
         VisibilityDecision decision = decideInternal(
-                contentId, viewerUserId, this::prepareAdditionalAxisContext, delegatedRole);
+                contentId, viewerUserId,
+                snapshot -> (rows, viewer) -> prepareAdditionalAxisContext(rows, viewer, snapshot), delegatedRole);
         if (!decision.allowed()) {
             throw new com.mannschaft.app.common.BusinessException(
                     decision.denyReason() == DenyReason.NOT_FOUND
@@ -368,7 +366,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
 
     private VisibilityDecision decideInternal(
             Long contentId, Long viewerUserId,
-            SnapshotAxisLoader<P> additionalAxisLoader,
+            java.util.function.Function<UserScopeRoleSnapshot, java.util.function.BiFunction<List<P>, Long, Object>> additionalAxisLoader,
             String delegatedRole) {
         if (contentId == null) {
             return VisibilityDecision.deny(referenceType(), null, DenyReason.NOT_FOUND,
@@ -459,7 +457,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         //    単票経路でも filterAccessible と同一の追加軸コンテキストを用いる（判定の一貫性）。
         //    rows は 1 件なので一括取得のクエリ本数は従来（行ごと 1 本）と変わらない。
         boolean allowed = visibleByVisibility(
-                row, viewerUserId, snapshot, additionalAxisLoader.load(rows, viewerUserId, snapshot));
+                row, viewerUserId, snapshot, additionalAxisLoader.apply(snapshot).apply(rows, viewerUserId));
         DenyReason denyReason = allowed ? null : classifyDenyReason(level, row, viewerUserId, snapshot);
         VisibilityDecision decision = decisionWithLevel(allowed, contentId, denyReason, level, null);
         recordAudit(decision, viewerUserId);
