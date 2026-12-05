@@ -102,7 +102,10 @@ export interface AllocationResponse {
   period_end: string
   allocated_amount: number | null
   consumed_amount: number | null
+  /** 確定額 = 生存 CONFIRMED 消化の合計（割当削除の可否判定と同じ定義。CMP-260910-1558） */
   confirmed_amount: number | null
+  /** 生存 CONFIRMED 消化の件数。1 件以上なら割当は削除できない（CMP-260910-1558） */
+  confirmed_consumption_count?: number | null
   currency: string
   note: string | null
   created_by: number | null
@@ -128,6 +131,17 @@ export type AllocationProjectScope = NonNullable<AllocationOptionsQuery['project
 export type AllocationOptionStatus = NonNullable<AllocationOptionsQuery['status']>
 export type AllocationOption = components['schemas']['ShiftBudgetAllocationOptionItem']
 export type AllocationOptionsResponse = components['schemas']['ShiftBudgetAllocationOptionsResponse']
+
+// ===== 確定済み消化の一覧・解除（CMP-260910-1558） =====
+
+/** 確定済み消化 1 件（BUDGET_ADMIN のみ取得可）。 */
+export type ConfirmedConsumptionItem = components['schemas']['ConfirmedConsumptionItem']
+/** 割当の確定済み消化の一覧と、確定合計・会計計上額・解除可否。 */
+export type ConfirmedConsumptionListResponse = components['schemas']['ConfirmedConsumptionListResponse']
+/** 確定済み消化の解除リクエスト（理由必須）。 */
+export type ConfirmedConsumptionReleaseRequest = components['schemas']['ConfirmedConsumptionReleaseRequest']
+/** 確定済み消化の解除結果。 */
+export type ConfirmedConsumptionReleaseResponse = components['schemas']['ConfirmedConsumptionReleaseResponse']
 
 // ===== 消化サマリ（§6.2.3） =====
 
