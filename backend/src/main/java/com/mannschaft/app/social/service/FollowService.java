@@ -116,6 +116,20 @@ public class FollowService {
                         FollowerType.USER, userId, PageRequest.of(0, followSize)));
     }
 
+    /** 指定利用者がフォローしている対象の ID を種別で絞り込む。 */
+    public List<Long> listFollowedIds(Long userId, FollowerType followedType) {
+        return followRepository.findFollowedIdsByFollowerAndType(FollowerType.USER, userId, followedType);
+    }
+
+    /** 指定対象の新着フォローから、通知先となる利用者の ID を取得する。 */
+    public List<Long> listUserFollowerIds(FollowerType followedType, Long followedId, int limit) {
+        return followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
+                        followedType, followedId, PageRequest.of(0, limit)).stream()
+                .filter(follow -> follow.getFollowerType() == FollowerType.USER)
+                .map(FollowEntity::getFollowerId)
+                .toList();
+    }
+
     /**
      * フォロー状態を確認する。
      *
