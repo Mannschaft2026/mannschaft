@@ -120,14 +120,17 @@ public class TournamentVisibilityResolver
     }
 
     /**
-     * 一括判定（{@code filterAccessible}）用: CUSTOM（PARTICIPANTS_ONLY）行の大会 ID を集め、閲覧者が
-     * 参加チームのアクティブメンバーである大会 ID 集合を 1 クエリで先読みする（大会数比例の SQL を避ける）。
-     * 閲覧者が null、または CUSTOM 行が 0 件ならクエリを打たない（空集合を返す）。
+     * 一括判定（{@code filterAccessible}）用の CUSTOM 先読みコンテキストを作る。
+     *
+     * <p>基底は先読み（本メソッド）→ 行ごとの判定の順で、先読み時点では snapshot が渡らない。SystemAdmin は
+     * 行ごとの判定で visibility 評価より前に短絡する（§15 D-13）ため、先読みを即時に打つと SystemAdmin でも
+     * 不要な SQL が走る。そこで集合の取得は {@link #evaluateCustom} が最初に必要になった時点まで遅延し
+     * （1 バッチにつき最大 1 回）、SystemAdmin・CUSTOM 行 0 件・未認証ではクエリを打たない。</p>
      */
     @Override
     protected Object prepareAdditionalAxisContext(List<TournamentVisibilityProjection> rows, Long viewerUserId) {
         if (viewerUserId == null || rows == null) {
-            return Set.<Long>of();
+            return null;
         }
         Set<Long> customIds = new HashSet<>();
         for (TournamentVisibilityProjection row : rows) {
@@ -137,24 +140,52 @@ public class TournamentVisibilityResolver
             }
         }
         if (customIds.isEmpty()) {
-            return Set.<Long>of();
+            return null;
         }
-        return new HashSet<>(participantRepository
-                .findTournamentIdsWithActiveMemberOfAnyParticipantTeam(customIds, viewerUserId));
+        return new ParticipantMembershipLookup(participantRepository, customIds, viewerUserId);
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     protected boolean evaluateCustom(
             TournamentVisibilityProjection row, Long viewerUserId, UserScopeRoleSnapshot snapshot,
             Object additionalAxisContext) {
         if (viewerUserId == null || row == null || row.id() == null) {
             return false;
         }
-        if (additionalAxisContext instanceof Set<?> memberTournamentIds) {
-            return ((Set<Long>) memberTournamentIds).contains(row.id());
+        if (additionalAxisContext instanceof ParticipantMembershipLookup lookup) {
+            return lookup.contains(row.id());
         }
         // コンテキスト無し（単発経路など）は単件判定へフォールバック（同一条件）
         return evaluateCustom(row, viewerUserId, snapshot);
+    }
+
+    /**
+     * 閲覧者が参加チームのアクティブメンバーである大会 ID 集合の遅延ロード（呼び出しごとのローカル値）。
+     * 戻り値の ID 型は JDBC 依存のため {@link Number#longValue()} で Long に正規化する（fail-closed で見えなくなるのを防ぐ）。
+     */
+    private static final class ParticipantMembershipLookup {
+        private final TournamentParticipantRepository repository;
+        private final Set<Long> customIds;
+        private final Long viewerUserId;
+        private Set<Long> memberTournamentIds;
+
+        ParticipantMembershipLookup(TournamentParticipantRepository repository,
+                                    Set<Long> customIds, Long viewerUserId) {
+            this.repository = repository;
+            this.customIds = customIds;
+            this.viewerUserId = viewerUserId;
+        }
+
+        boolean contains(Long tournamentId) {
+            if (memberTournamentIds == null) {
+                Set<Long> loaded = new HashSet<>();
+                for (Number n : repository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(
+                        customIds, viewerUserId)) {
+                    loaded.add(n.longValue());
+                }
+                memberTournamentIds = loaded;
+            }
+            return memberTournamentIds.contains(tournamentId);
+        }
     }
 }

@@ -210,7 +210,7 @@ class TournamentVisibilityResolverTest {
                     .thenReturn(UserScopeRoleSnapshot.empty());
             // 大会 1 の参加チームに user 5 がアクティブメンバーとして所属している
             when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
-                    .thenReturn(List.of(1L));
+                    .thenReturn(List.<Number>of(1L));
 
             assertThat(resolver.canView(1L, 5L)).isTrue();
         }
@@ -225,7 +225,7 @@ class TournamentVisibilityResolverTest {
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
             when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
-                    .thenReturn(List.of());
+                    .thenReturn(List.<Number>of());
 
             assertThat(resolver.canView(1L, 5L)).isFalse();
         }
@@ -274,7 +274,7 @@ class TournamentVisibilityResolverTest {
                     .thenReturn(UserScopeRoleSnapshot.empty());
             // 大会 1・3 の参加チームに所属（SUPPORTER を含めロールでは絞らない）。大会 2 は他チームのみ
             when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
-                    .thenReturn(List.of(1L, 3L));
+                    .thenReturn(List.<Number>of(1L, java.math.BigInteger.valueOf(3L)));
 
             Set<Long> result = resolver.filterAccessible(List.of(1L, 2L, 3L), 5L);
 

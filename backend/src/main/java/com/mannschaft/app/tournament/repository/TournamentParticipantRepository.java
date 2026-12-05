@@ -137,7 +137,8 @@ public interface TournamentParticipantRepository extends JpaRepository<Tournamen
      *
      * @param tournamentIds 判定対象の大会 ID 集合（空は呼び出し側で除外すること）
      * @param userId        閲覧者 user_id
-     * @return 該当する大会 ID（重複なし）
+     * @return 該当する大会 ID（重複なし）。ネイティブ SQL のため BIGINT 系の戻り型は JDBC 依存（Long/BigInteger）で、
+     *         呼び出し側で {@link Number#longValue()} へ正規化すること（List&lt;Long&gt; 直受けは ClassCastException/不一致の恐れ）
      */
     @Query(value = "SELECT DISTINCT d.tournament_id FROM tournament_participants p " +
             "JOIN tournament_divisions d ON p.division_id = d.id " +
@@ -146,7 +147,7 @@ public interface TournamentParticipantRepository extends JpaRepository<Tournamen
             "  AND p.status IN ('REGISTERED', 'ACTIVE') " +
             "  AND m.user_id = :userId AND m.left_at IS NULL",
             nativeQuery = true)
-    List<Long> findTournamentIdsWithActiveMemberOfAnyParticipantTeam(
+    List<Number> findTournamentIdsWithActiveMemberOfAnyParticipantTeam(
             @Param("tournamentIds") Collection<Long> tournamentIds,
             @Param("userId") Long userId);
 
