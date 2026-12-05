@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect } from 'vitest'
+import { useNuxtApp } from '#imports'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import BeforeAfterPhoto from '~/components/chart/BeforeAfterPhoto.vue'
 import type { ChartPhoto } from '~/types/chart'
@@ -12,6 +13,11 @@ const PHOTOS: ChartPhoto[] = [
   { id: 2, photoType: 'AFTER', signedUrl: 'https://cdn.example.test/after.png' },
   { id: 3, photoType: 'DURING', signedUrl: 'https://cdn.example.test/during.png' },
 ]
+
+beforeEach(async () => {
+  // 訳文を ja で照合する（テスト環境のブラウザ言語検出に依存させない）
+  await useNuxtApp().$i18n.setLocale('ja')
+})
 
 describe('BeforeAfterPhoto — BE 形式の写真', () => {
   it('AC-7: img の src は signedUrl、alt は note（無ければ種別名）', async () => {

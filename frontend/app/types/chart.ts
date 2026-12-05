@@ -1,41 +1,89 @@
-export type ChartStatus = 'DRAFT' | 'FINALIZED'
+/**
+ * F07.4 カルテ — 型エイリアス（生成型優先・CLAUDE.md）
+ *
+ * カルテ本体・写真・作成／更新リクエストは、生成型 `app/types/generated/index.ts`（openapi-typescript 自動生成）の
+ * `components['schemas']['*']` を薄く再エクスポートする（生成型が正本。手本は types/match.ts）。
+ * かつての手書き型（clientName・staffName・status・notes・sections・photoUrl など）は BE の DTO と食い違い、
+ * 作成 400・ピン 400・写真 400・詳細の例外を招いていた（CMP-261204-1816）。
+ * 生成型は全項目 optional なので、表示側は `??` で欠損を扱うこと。
+ *
+ * BE API パス（ChartRecordController / ChartPhotoController / ChartMyController）:
+ *   GET    /api/v1/teams/{teamId}/charts                 listCharts（PagedResponse<ChartRecordSummaryResponse>）
+ *   POST   /api/v1/teams/{teamId}/charts                 createChart
+ *   GET    /api/v1/teams/{teamId}/charts/{id}            getChart（ChartRecordResponse）
+ *   PUT    /api/v1/teams/{teamId}/charts/{id}            updateChart（visitDate・version 必須）
+ *   PATCH  /api/v1/teams/{teamId}/charts/{id}/pin        { isPinned }
+ *   PATCH  /api/v1/teams/{teamId}/charts/{id}/share      { isSharedToCustomer }
+ *   POST   /api/v1/teams/{teamId}/charts/{id}/photos     multipart（file・photo_type・note・is_shared_to_customer）
+ *   GET    /api/v1/charts/me                             listMyCharts
+ */
+import type { components } from '~/types/generated'
 
-export interface Chart {
-  id: number
-  teamId: number
-  clientUserId: number | null
-  clientName: string
-  staffUserId: number
-  staffName: string
-  visitDate: string
-  status: ChartStatus
-  chiefComplaint: string | null
-  notes: string | null
-  nextVisitRecommendation: string | null
-  isPinned: boolean
-  sections: ChartSectionConfig
-  photos: ChartPhoto[]
-  version: number
-  createdAt: string
-  updatedAt: string
+type Schemas = components['schemas']
+
+/** カルテ一覧の 1 行（listCharts / listMyCharts / listCustomerCharts）。写真・version は持たない */
+export type ChartRecordSummary = Schemas['ChartRecordSummaryResponse']
+/** カルテ詳細（getChart / createChart / updateChart / copyChart の応答） */
+export type ChartRecordDetail = Schemas['ChartRecordResponse']
+/** カルテ写真（表示は signedUrl、説明は note） */
+export type ChartPhoto = Schemas['ChartPhotoResponse']
+/** カルテ作成リクエスト（customerUserId・visitDate が必須） */
+export type CreateChartRecordRequest = Schemas['CreateChartRecordRequest']
+/** カルテ更新リクエスト（visitDate・version が必須。未送信の項目は BE で null に上書きされる） */
+export type UpdateChartRecordRequest = Schemas['UpdateChartRecordRequest']
+/** カルテ複製リクエスト */
+export type CopyChartRequest = Schemas['CopyChartRequest']
+/** ページング付きカルテ一覧 */
+export type ChartRecordPage = Schemas['PagedResponseChartRecordSummaryResponse']
+/** カルテ詳細の応答本体 */
+export type ChartRecordDetailResponse = Schemas['ApiResponseChartRecordResponse']
+/** 写真アップロードの応答本体 */
+export type ChartPhotoUploadResponse = Schemas['ApiResponseChartPhotoResponse']
+/** 共有設定の応答本体 */
+export type ChartShareResponse = Schemas['ApiResponseShareResponse']
+
+/**
+ * ピン留めの応答本体（BE: ApiResponse<chart.dto.PinResponse>）。
+ * 生成型の `PinResponse` は別ドメイン（村のピン）と OpenAPI スキーマ名が衝突しており、カルテの形を表していないため手書きで持つ。
+ */
+export interface ChartPinResponse {
+  data?: { id?: number; isPinned?: boolean }
 }
 
+/** カルテセクション種別（BE: chart.SectionType）。sectionsEnabled のキー。生成型は Record<string, boolean> のため UX 用に手書きで持つ */
+export type ChartSectionType =
+  | 'INTAKE_FORM'
+  | 'ALLERGY'
+  | 'PHOTOS'
+  | 'STAFF'
+  | 'BODY_CHART'
+  | 'FORMULA'
+  | 'PATCH_TEST'
+  | 'PROGRESS_GRAPH'
+  | 'NEXT_MEMO'
+
+/** 写真種別（BE: chart.PhotoType）。アップロード時の photo_type */
+export type ChartPhotoType = 'BEFORE' | 'AFTER' | 'DURING' | 'REFERENCE'
+
+/** カルテ一覧の検索条件（BE: listCharts の @RequestParam 名） */
+export interface ChartListParams {
+  page?: number
+  size?: number
+  customerUserId?: number
+  staffUserId?: number
+  visitDateFrom?: string
+  visitDateTo?: string
+  isSharedToCustomer?: boolean
+  keyword?: string
+}
+
+/** 旧テンプレート（legacy chart-templates）のセクション設定。ChartTemplate が参照するため残す */
 export interface ChartSectionConfig {
   bodyChart: boolean
   colorRecipe: boolean
   beforeAfter: boolean
   questionnaire: boolean
   consent: boolean
-}
-
-export interface ChartPhoto {
-  id: number
-  chartId: number
-  photoType: 'BEFORE' | 'AFTER' | 'GENERAL'
-  photoUrl: string
-  caption: string | null
-  sortOrder: number
-  createdAt: string
 }
 
 export interface ChartTemplate {
@@ -52,26 +100,6 @@ export interface QuestionnaireItem {
   type: 'TEXT' | 'SELECT' | 'CHECKBOX'
   options?: string[]
   required: boolean
-}
-
-export interface CreateChartRequest {
-  clientUserId?: number
-  clientName: string
-  visitDate: string
-  chiefComplaint?: string
-  notes?: string
-  nextVisitRecommendation?: string
-  sections: ChartSectionConfig
-  templateId?: number
-}
-
-export interface ChartListParams {
-  page?: number
-  size?: number
-  staffId?: number
-  clientName?: string
-  dateFrom?: string
-  dateTo?: string
 }
 
 export interface ChartFormula {

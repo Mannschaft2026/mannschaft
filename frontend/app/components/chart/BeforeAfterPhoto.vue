@@ -1,59 +1,67 @@
 <script setup lang="ts">
-import type { ChartPhoto } from '~/types/chart'
+import type { ChartPhoto, ChartPhotoType } from '~/types/chart'
 
 const props = defineProps<{
-  chartId: number
   photos: ChartPhoto[]
+  /** 写真追加の入口を出すか（ADMIN/DEPUTY_ADMIN のみ） */
+  canUpload?: boolean
 }>()
 
 const emit = defineEmits<{
-  upload: [file: File, type: string]
+  upload: [file: File, type: ChartPhotoType]
 }>()
 
-const beforePhotos = computed(() => props.photos.filter(p => p.photoType === 'BEFORE'))
-const afterPhotos = computed(() => props.photos.filter(p => p.photoType === 'AFTER'))
+const { t } = useI18n()
 
-function handleUpload(event: Event, type: string) {
+const groups = computed(() => [
+  {
+    type: 'BEFORE' as const,
+    label: t('chartRecord.photo.before'),
+    addLabel: t('chartRecord.photo.addBefore'),
+    photos: props.photos.filter(p => p.photoType === 'BEFORE'),
+  },
+  {
+    type: 'AFTER' as const,
+    label: t('chartRecord.photo.after'),
+    addLabel: t('chartRecord.photo.addAfter'),
+    photos: props.photos.filter(p => p.photoType === 'AFTER'),
+  },
+])
+
+function handleUpload(event: Event, type: ChartPhotoType) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (file) emit('upload', file, type)
+  // 同じファイルを選び直しても change が発火するよう選択を消す
+  input.value = ''
 }
 </script>
 
 <template>
-  <div>
-    <h4 class="mb-3 text-sm font-medium">ビフォーアフター</h4>
+  <div data-testid="chart-photos">
+    <h4 class="mb-3 text-sm font-medium">{{ t('chartRecord.photo.title') }}</h4>
     <div class="grid gap-4 md:grid-cols-2">
-      <div>
-        <p class="mb-2 text-xs font-medium text-surface-500">ビフォー</p>
+      <div v-for="group in groups" :key="group.type" class="min-w-0">
+        <p class="mb-2 text-xs font-medium text-surface-500">{{ group.label }}</p>
         <div class="grid grid-cols-2 gap-2">
           <img
-            v-for="photo in beforePhotos"
+            v-for="photo in group.photos"
             :key="photo.id"
-            :src="photo.photoUrl"
-            alt="ビフォー"
+            :data-testid="`chart-photo-${photo.id}`"
+            :src="photo.signedUrl"
+            :alt="photo.note || group.label"
             class="h-32 w-full rounded-lg object-cover"
           >
         </div>
-        <label class="mt-2 inline-block cursor-pointer">
-          <input type="file" accept="image/*" class="hidden" @change="handleUpload($event, 'BEFORE')" >
-          <Button label="ビフォー追加" icon="pi pi-camera" size="small" severity="secondary" outlined as="span" />
-        </label>
-      </div>
-      <div>
-        <p class="mb-2 text-xs font-medium text-surface-500">アフター</p>
-        <div class="grid grid-cols-2 gap-2">
-          <img
-            v-for="photo in afterPhotos"
-            :key="photo.id"
-            :src="photo.photoUrl"
-            alt="アフター"
-            class="h-32 w-full rounded-lg object-cover"
+        <label v-if="props.canUpload" class="mt-2 inline-block cursor-pointer">
+          <input
+            :data-testid="`chart-photo-input-${group.type}`"
+            type="file"
+            accept="image/*"
+            class="hidden"
+            @change="handleUpload($event, group.type)"
           >
-        </div>
-        <label class="mt-2 inline-block cursor-pointer">
-          <input type="file" accept="image/*" class="hidden" @change="handleUpload($event, 'AFTER')" >
-          <Button label="アフター追加" icon="pi pi-camera" size="small" severity="secondary" outlined as="span" />
+          <Button :label="group.addLabel" icon="pi pi-camera" size="small" severity="secondary" outlined as="span" />
         </label>
       </div>
     </div>

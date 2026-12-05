@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, it, expect, expectTypeOf, vi } from 'vitest'
+import { beforeEach, afterAll, beforeAll, describe, it, expect, expectTypeOf, vi } from 'vitest'
+import { useNuxtApp } from '#imports'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { defineComponent, h, nextTick } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
@@ -92,6 +93,11 @@ beforeAll(() => {
 })
 afterAll(() => {
   vi.useRealTimers()
+})
+
+beforeEach(async () => {
+  // 訳文を ja で照合する（テスト環境のブラウザ言語検出に依存させない）
+  await useNuxtApp().$i18n.setLocale('ja')
 })
 
 describe('ChartForm — 作成（AC-4・AC-20）', () => {

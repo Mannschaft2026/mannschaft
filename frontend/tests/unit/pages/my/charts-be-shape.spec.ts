@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useNuxtApp } from '#imports'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h, nextTick } from 'vue'
 import Page from '~/pages/my/charts.vue'
@@ -66,6 +67,11 @@ beforeEach(() => {
   mocks.get.mockReset().mockResolvedValue({ data: DETAIL })
   mocks.notifyError.mockReset()
   mocks.handleApiError.mockReset()
+})
+
+beforeEach(async () => {
+  // 訳文を ja で照合する（テスト環境のブラウザ言語検出に依存させない）
+  await useNuxtApp().$i18n.setLocale('ja')
 })
 
 describe('pages/my/charts.vue — BE 形式での表示（AC-8）', () => {

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect } from 'vitest'
+import { useNuxtApp } from '#imports'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { computed } from 'vue'
 import ChartList from '~/components/chart/ChartList.vue'
@@ -40,6 +41,11 @@ async function mountList(canManage: boolean, charts: ChartRecordSummary[] = ROWS
     global: { provide: { [CHART_CAN_MANAGE_KEY as symbol]: computed(() => canManage) } },
   })
 }
+
+beforeEach(async () => {
+  // 訳文を ja で照合する（テスト環境のブラウザ言語検出に依存させない）
+  await useNuxtApp().$i18n.setLocale('ja')
+})
 
 describe('ChartList — BE 形式の一覧表示', () => {
   it('AC-2: 顧客名と担当名を出し、status バッジ（確定・下書き）を出さない', async () => {

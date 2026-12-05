@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useNuxtApp } from '#imports'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { computed, defineComponent, h, nextTick } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
@@ -149,8 +150,13 @@ beforeEach(() => {
   mocks.uploadPhoto.mockResolvedValue({ data: { id: 9 } })
 })
 
+beforeEach(async () => {
+  // 訳文を ja で照合する（テスト環境のブラウザ言語検出に依存させない）
+  await useNuxtApp().$i18n.setLocale('ja')
+})
+
 describe('詳細（AC-3・AC-12・AC-15）', () => {
-  it.each([
+  it.each<{ label: string; sectionsEnabled: Record<string, boolean>; photosShown: boolean }>([
     { label: '{}（キーなし＝有効）', sectionsEnabled: {}, photosShown: true },
     { label: '{PHOTOS:true}', sectionsEnabled: { PHOTOS: true }, photosShown: true },
     { label: '{PHOTOS:false}', sectionsEnabled: { PHOTOS: false }, photosShown: false },

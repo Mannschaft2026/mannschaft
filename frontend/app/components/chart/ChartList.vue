@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { Chart } from '~/types/chart'
+import type { ChartRecordSummary as Chart } from '~/types/chart'
+import { CHART_CAN_MANAGE_KEY } from '~/utils/chartRecord'
 
 defineProps<{
   charts: Chart[]
@@ -10,22 +11,29 @@ defineProps<{
 const emit = defineEmits<{
   select: [chart: Chart]
   create: []
-  pin: [chartId: number]
+  /** ピンの切り替え。反転後の値を決められるよう、現在の isPinned を含む行ごと渡す */
+  pin: [chart: Chart]
   page: [event: { page: number }]
 }>()
 
-const statusLabel = (s: string) => s === 'DRAFT' ? '下書き' : '確定'
-const statusSeverity = (s: string) => s === 'DRAFT' ? 'warn' : 'success'
-const { formatDate } = useDatetime()
+const { t } = useI18n()
+const { formatCalendarDay } = useDatetime()
+// 管理操作（新規・ピン）は ADMIN/DEPUTY_ADMIN だけ。ページが provide しないときは出さない
+const canManage = inject(CHART_CAN_MANAGE_KEY, computed(() => false))
 </script>
 
 <template>
-  <div>
-    <div class="mb-4 flex items-center justify-between">
-      <h3 class="text-lg font-semibold">カルテ一覧</h3>
-      <Button label="新規カルテ" icon="pi pi-plus" @click="emit('create')" />
+  <div class="min-w-0">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h3 class="text-lg font-semibold">{{ t('chartRecord.list.title') }}</h3>
+      <Button
+        v-if="canManage"
+        data-testid="chart-list-create"
+        :label="t('chartRecord.list.create')"
+        icon="pi pi-plus"
+        @click="emit('create')"
+      />
     </div>
-
     <DataTable
       :value="charts"
       :loading="loading"
@@ -39,34 +47,45 @@ const { formatDate } = useDatetime()
       @row-click="(e: { data: Chart }) => emit('select', e.data)"
     >
       <template #empty>
-        <div class="py-8 text-center text-surface-500">カルテがありません</div>
+        <div data-testid="chart-list-empty" class="py-8 text-center text-surface-500">{{ t('chartRecord.list.empty') }}</div>
       </template>
-      <Column header="ピン" style="width: 50px">
+      <Column :header="t('chartRecord.list.pin')" style="width: 50px">
         <template #body="{ data }">
           <Button
+            v-if="canManage"
+            :data-testid="`chart-pin-${data.id}`"
             :icon="data.isPinned ? 'pi pi-star-fill' : 'pi pi-star'"
+            :aria-label="t('chartRecord.list.pinToggle')"
             size="small"
             text
             :severity="data.isPinned ? 'warn' : 'secondary'"
-            @click.stop="emit('pin', data.id)"
+            @click.stop="emit('pin', data)"
+          />
+          <i
+            v-else-if="data.isPinned"
+            class="pi pi-star-fill text-yellow-500"
+            :aria-label="t('chartRecord.list.pinned')"
           />
         </template>
       </Column>
-      <Column field="clientName" header="顧客名" />
-      <Column header="来店日">
+      <Column :header="t('chartRecord.list.customer')">
         <template #body="{ data }">
-          {{ formatDate(data.visitDate) }}
+          <span :data-testid="`chart-customer-${data.id}`">{{ data.customerDisplayName || t('chartRecord.fallback.customer') }}</span>
         </template>
       </Column>
-      <Column field="staffName" header="担当スタッフ" />
-      <Column header="ステータス">
+      <Column :header="t('chartRecord.list.visitDate')">
         <template #body="{ data }">
-          <Badge :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+          {{ formatCalendarDay(data.visitDate) }}
         </template>
       </Column>
-      <Column header="主訴">
+      <Column :header="t('chartRecord.list.staff')">
         <template #body="{ data }">
-          <span class="line-clamp-1 text-sm">{{ data.chiefComplaint ?? '-' }}</span>
+          <span :data-testid="`chart-staff-${data.id}`">{{ data.staffDisplayName || t('chartRecord.fallback.staff') }}</span>
+        </template>
+      </Column>
+      <Column :header="t('chartRecord.list.chiefComplaint')">
+        <template #body="{ data }">
+          <span class="line-clamp-1 text-sm">{{ data.chiefComplaint || '-' }}</span>
         </template>
       </Column>
     </DataTable>
