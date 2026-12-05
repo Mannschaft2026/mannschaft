@@ -18,7 +18,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * F00 Phase C — {@link ReferenceType#TOURNAMENT} 用 {@link AbstractContentVisibilityResolver} 実装。
@@ -115,5 +117,44 @@ public class TournamentVisibilityResolver
         }
         return participantRepository
                 .countActiveMemberOfAnyParticipantTeam(row.id(), viewerUserId) > 0;
+    }
+
+    /**
+     * 一括判定（{@code filterAccessible}）用: CUSTOM（PARTICIPANTS_ONLY）行の大会 ID を集め、閲覧者が
+     * 参加チームのアクティブメンバーである大会 ID 集合を 1 クエリで先読みする（大会数比例の SQL を避ける）。
+     * 閲覧者が null、または CUSTOM 行が 0 件ならクエリを打たない（空集合を返す）。
+     */
+    @Override
+    protected Object prepareAdditionalAxisContext(List<TournamentVisibilityProjection> rows, Long viewerUserId) {
+        if (viewerUserId == null || rows == null) {
+            return Set.<Long>of();
+        }
+        Set<Long> customIds = new HashSet<>();
+        for (TournamentVisibilityProjection row : rows) {
+            if (row != null && row.id() != null
+                    && TournamentVisibilityMapper.toStandard(row.tournamentVisibility()) == StandardVisibility.CUSTOM) {
+                customIds.add(row.id());
+            }
+        }
+        if (customIds.isEmpty()) {
+            return Set.<Long>of();
+        }
+        return new HashSet<>(participantRepository
+                .findTournamentIdsWithActiveMemberOfAnyParticipantTeam(customIds, viewerUserId));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    protected boolean evaluateCustom(
+            TournamentVisibilityProjection row, Long viewerUserId, UserScopeRoleSnapshot snapshot,
+            Object additionalAxisContext) {
+        if (viewerUserId == null || row == null || row.id() == null) {
+            return false;
+        }
+        if (additionalAxisContext instanceof Set<?> memberTournamentIds) {
+            return ((Set<Long>) memberTournamentIds).contains(row.id());
+        }
+        // コンテキスト無し（単発経路など）は単件判定へフォールバック（同一条件）
+        return evaluateCustom(row, viewerUserId, snapshot);
     }
 }

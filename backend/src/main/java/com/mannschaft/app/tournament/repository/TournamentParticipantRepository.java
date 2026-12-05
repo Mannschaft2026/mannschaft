@@ -131,6 +131,26 @@ public interface TournamentParticipantRepository extends JpaRepository<Tournamen
                                               @Param("userId") Long userId);
 
     /**
+     * 複数大会について、{@link #countActiveMemberOfAnyParticipantTeam} と同一条件（参加チーム REGISTERED/ACTIVE、
+     * TEAM スコープの未脱退メンバーシップ、ロールでは絞らない＝SUPPORTER も該当）を満たす大会 ID を 1 クエリで返す。
+     * F00 Resolver の一括判定（filterAccessible）で大会数比例の SQL を避けるための集合版。
+     *
+     * @param tournamentIds 判定対象の大会 ID 集合（空は呼び出し側で除外すること）
+     * @param userId        閲覧者 user_id
+     * @return 該当する大会 ID（重複なし）
+     */
+    @Query(value = "SELECT DISTINCT d.tournament_id FROM tournament_participants p " +
+            "JOIN tournament_divisions d ON p.division_id = d.id " +
+            "JOIN memberships m ON m.scope_type = 'TEAM' AND m.scope_id = p.team_id " +
+            "WHERE d.tournament_id IN (:tournamentIds) " +
+            "  AND p.status IN ('REGISTERED', 'ACTIVE') " +
+            "  AND m.user_id = :userId AND m.left_at IS NULL",
+            nativeQuery = true)
+    List<Long> findTournamentIdsWithActiveMemberOfAnyParticipantTeam(
+            @Param("tournamentIds") Collection<Long> tournamentIds,
+            @Param("userId") Long userId);
+
+    /**
      * @deprecated existsActiveMemberOfAnyParticipantTeam は MySQL 8 の nativeQuery で boolean 変換時に
      *             ClassCastException が発生する。{@link #countActiveMemberOfAnyParticipantTeam} を使うこと。
      */
