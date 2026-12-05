@@ -49,6 +49,7 @@ mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: mocks.getAllMembers }
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: computed(() => mocks.canManage.value),
   isAdminOrDeputy: computed(() => mocks.canManage.value),
+  canManageScope: computed(() => mocks.canManage.value),
   can: () => mocks.canManage.value,
   loadPermissions: vi.fn().mockResolvedValue(undefined),
 }))
@@ -241,6 +242,32 @@ describe('編集（AC-5・AC-5b・AC-18）', () => {
     expect(mocks.notifySuccess).toHaveBeenCalled()
     // AC-18: 取り直した詳細（version 6）が表示され、次の編集に渡る
     expect(detailDialog(wrapper).text()).toContain('更新')
+    await wrapper.get('[data-testid="chart-detail-edit"]').trigger('click')
+    await flush()
+    expect(wrapper.findComponent({ name: 'ChartForm' }).props('chart')).toMatchObject({ version: 6 })
+  })
+
+  it('PUT は成功・PATCH /share は失敗: フォームを閉じ、詳細・一覧と version を取り直してからエラーを出す', async () => {
+    const shareErr = businessError(400, 'COMMON_001', 'share failed')
+    mocks.share.mockRejectedValue(shareErr)
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    await wrapper.get('[data-testid="chart-detail-edit"]').trigger('click')
+    await flush()
+    const listCallsBefore = mocks.list.mock.calls.length
+    mocks.get.mockResolvedValue({ data: detail({ version: 6, treatmentNote: '更新後' }) })
+    wrapper.findComponent({ name: 'ChartForm' }).vm.$emit('update', { version: 4, visitDate: '2026-08-20' }, true)
+    await flush()
+    expect(mocks.update).toHaveBeenCalled()
+    expect(mocks.share).toHaveBeenCalledWith('team-a', 7, true)
+    // 更新は反映済みなので、フォームは閉じて詳細へ戻る（失敗に見せない）
+    expect(wrapper.findComponent({ name: 'ChartForm' }).exists()).toBe(false)
+    expect(mocks.get).toHaveBeenCalledTimes(2)
+    expect(mocks.list.mock.calls.length).toBeGreaterThan(listCallsBefore)
+    expect(detailDialog(wrapper).text()).toContain('更新後')
+    // share の失敗は握りつぶさず通知する
+    expect(mocks.handleApiError).toHaveBeenCalledWith(shareErr)
+    // 次の編集は取り直した version を使う
     await wrapper.get('[data-testid="chart-detail-edit"]').trigger('click')
     await flush()
     expect(wrapper.findComponent({ name: 'ChartForm' }).props('chart')).toMatchObject({ version: 6 })

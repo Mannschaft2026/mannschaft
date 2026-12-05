@@ -20,11 +20,13 @@ const authStore = useAuthStore()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const { markIfDenied } = useScopeNotFound()
-const { loadPermissions, isAdminOrDeputy } = useRoleAccess('team', teamSlug)
+const { loadPermissions, canManageScope } = useRoleAccess('team', teamSlug)
 const { formatCalendarDay } = useDatetime()
 
-// AC-13: 新規・編集・ピン・写真追加は ADMIN/DEPUTY_ADMIN にだけ出す（一覧部品へは provide で渡す）
-const canManage = computed(() => isAdminOrDeputy.value)
+// AC-13: 新規・編集・ピン・写真追加は、このチームのロールが ADMIN/DEPUTY_ADMIN のときだけ出す（一覧部品へは provide で渡す）。
+// isAdminOrDeputy は SYSTEM_ADMIN でも真になるが、BE の checkAdminOrAbove は SYSTEM_ADMIN を通さないため、
+// チームのロールで判定する canManageScope（BE の scopeAdminOrDeputy。旧 BE では roleName が ADMIN/DEPUTY_ADMIN）を使う
+const canManage = computed(() => canManageScope.value)
 provide(CHART_CAN_MANAGE_KEY, canManage)
 
 const charts = ref<Chart[]>([])
@@ -112,17 +114,27 @@ async function handleUpdate(body: UpdateChartRecordRequest, isSharedToCustomer: 
   if (chart?.id == null) return
   const chartId = chart.id
   try {
-    await chartApi.update(teamSlug.value, chartId, body)
-    // AC-5b: 共有は PUT に含まれないため、変わったときだけ PATCH /share を呼ぶ
-    if (isSharedToCustomer !== (chart.isSharedToCustomer ?? false)) {
-      await chartApi.share(teamSlug.value, chartId, isSharedToCustomer)
+    const updated = (await chartApi.update(teamSlug.value, chartId, body)).data
+    if (updated) {
+      editingChart.value = updated
+      selectedChart.value = updated
     }
-    notification.success(t('chartRecord.toast.updated'))
   } catch (e) {
     // AC-14: 409 などは業務エラーとして出し、フォームは開いたままにする
     handleApiError(e)
     return
   }
+  // AC-5b: 共有は PUT に含まれないため、変わったときだけ PATCH /share を呼ぶ。
+  // PUT は反映済みなので、share が失敗してもフォームを閉じて取り直し、その後にエラーを出す（失敗に見せない）
+  let shareError: unknown = null
+  if (isSharedToCustomer !== (chart.isSharedToCustomer ?? false)) {
+    try {
+      await chartApi.share(teamSlug.value, chartId, isSharedToCustomer)
+    } catch (e) {
+      shareError = e
+    }
+  }
+  if (shareError === null) notification.success(t('chartRecord.toast.updated'))
   showFormDialog.value = false
   // AC-18: 保存後に詳細（version を含む）を取り直し、次の編集が最新の version を使うようにする
   try {
@@ -132,6 +144,7 @@ async function handleUpdate(body: UpdateChartRecordRequest, isSharedToCustomer: 
     handleApiError(e)
   }
   await loadData()
+  if (shareError !== null) handleApiError(shareError)
 }
 
 async function handlePin(chart: Chart) {

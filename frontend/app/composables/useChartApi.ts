@@ -6,6 +6,7 @@ import type {
   ChartPinResponse,
   ChartShareResponse,
   CopyChartRequest,
+  PinChartRequest,
   CreateChartRecordRequest,
   UpdateChartRecordRequest,
   ChartTemplate,
@@ -163,10 +164,11 @@ export function useChartApi() {
 
   // === Pin & Share ===
   /** ピン留めの設定。BE は PinChartRequest（isPinned が @NotNull）を要求するため、反転後の値を明示して送る */
-  async function togglePin(teamId: string, chartId: number, isPinned: boolean) {
+  async function togglePin(teamId: string, chartId: number, isPinned: PinChartRequest['isPinned']) {
+    const body: PinChartRequest = { isPinned }
     return api<ChartPinResponse>(`/api/v1/teams/${teamId}/charts/${chartId}/pin`, {
       method: 'PATCH',
-      body: { isPinned },
+      body,
     })
   }
 

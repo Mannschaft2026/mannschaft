@@ -31,6 +31,8 @@ export type ChartPhoto = Schemas['ChartPhotoResponse']
 export type CreateChartRecordRequest = Schemas['CreateChartRecordRequest']
 /** カルテ更新リクエスト（visitDate・version が必須。未送信の項目は BE で null に上書きされる） */
 export type UpdateChartRecordRequest = Schemas['UpdateChartRecordRequest']
+/** ピン留めリクエスト（isPinned は @NotNull） */
+export type PinChartRequest = Schemas['PinChartRequest']
 /** カルテ複製リクエスト */
 export type CopyChartRequest = Schemas['CopyChartRequest']
 /** ページング付きカルテ一覧 */
