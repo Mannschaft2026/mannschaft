@@ -3,7 +3,7 @@ package com.mannschaft.app.chart;
 import com.mannschaft.app.common.storage.StorageService;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import com.mannschaft.app.common.timezone.TimezoneContextHolder;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -22,6 +22,6 @@ public class DefaultChartPhotoUrlProvider implements ChartPhotoUrlProvider {
 
     @Override
     public LocalDateTime getExpiresAt() {
-        return LocalDateTime.now(TimezoneContextHolder.get()).plus(TTL);
+        return LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE).plus(TTL);
     }
 }
