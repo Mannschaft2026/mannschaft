@@ -198,12 +198,15 @@ public class ConfirmableNotificationReminderRunner {
                                      NotificationScopeType scopeType, Long scopeId, String actionUrl) {
     }
 
+    public record SenderAlertCommit(NotificationEntity notification) {
+    }
+
     /**
      * 確認率が閾値を下回っているかを判定する（読み取りのみ）。
      *
      * <p>確認率 = 確認済み件数 / 除外を除いた受信者数 × 100。ロケール解決（auth ドメインの
-     * {@code UserLocaleCache}）と通知の作成は、トランザクションを持たない呼び出し元が行う
-     * （トランザクション入口から他ドメイン Repository へ到達させない）。</p>
+     * {@code UserLocaleCache}）と文面作成はトランザクションを持たない呼び出し元が行い、通知行の
+     * 作成は {@link #commitSenderAlert(SenderAlertContext, String, String)} が行う。</p>
      *
      * @param notificationId 確認通知ID
      * @return 閾値を下回っていればアラートの素材
@@ -211,7 +214,8 @@ public class ConfirmableNotificationReminderRunner {
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public Optional<SenderAlertContext> evaluateSenderAlert(Long notificationId) {
         ConfirmableNotificationEntity notification = notificationRepository.findById(notificationId).orElse(null);
-        if (notification == null || notification.getStatus() != ConfirmableNotificationStatus.ACTIVE
+        if (notification == null || !notification.isSenderAlertPending()
+                || notification.getStatus() != ConfirmableNotificationStatus.ACTIVE
                 || notification.getCreatedByUserId() == null) {
             return Optional.empty();
         }
@@ -236,6 +240,58 @@ public class ConfirmableNotificationReminderRunner {
                 notification.getCreatedByUserId(), notification.getId(), notification.getTitle(),
                 confirmRate, alertThreshold,
                 toNotificationScopeType(notification), notification.getScopeId(), notification.getActionUrl()));
+    }
+
+    /** claim と通知行 INSERT を同じ TX で確定し、失敗時は両方を rollback する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<SenderAlertCommit> commitSenderAlert(SenderAlertContext context, String title, String body) {
+        ConfirmableNotificationEntity notification = notificationRepository
+                .findByIdForUpdate(context.notificationId()).orElse(null);
+        if (notification == null || !notification.isSenderAlertPending()
+                || notification.getStatus() != ConfirmableNotificationStatus.ACTIVE
+                || notification.getCreatedByUserId() == null
+                || !notification.getCreatedByUserId().equals(context.senderId())) {
+            return Optional.empty();
+        }
+        if (notificationRepository.claimSenderAlert(notification.getId()) != 1) {
+            return Optional.empty();
+        }
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        int insertedRows = jdbcTemplate.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement(
+                    "INSERT INTO notifications (user_id, organization_id, notification_type, priority, title, body, "
+                            + "source_type, source_id, scope_type, scope_id, action_url, actor_id, is_read, created_at) "
+                            + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,UTC_TIMESTAMP())", Statement.RETURN_GENERATED_KEYS);
+            ps.setObject(1, context.senderId());
+            ps.setObject(2, null);
+            ps.setString(3, "CONFIRMABLE_NOTIFICATION_SENDER_ALERT");
+            ps.setString(4, NotificationPriority.HIGH.name());
+            ps.setString(5, title);
+            ps.setString(6, body);
+            ps.setString(7, "CONFIRMABLE_NOTIFICATION");
+            ps.setObject(8, notification.getId());
+            ps.setString(9, context.scopeType().name());
+            ps.setObject(10, context.scopeId());
+            ps.setString(11, context.actionUrl());
+            ps.setObject(12, null);
+            return ps;
+        }, keyHolder);
+        if (insertedRows != 1 || keyHolder.getKey() == null) {
+            throw new IllegalStateException("送信者アラート通知の INSERT 採番に失敗しました");
+        }
+        Number generatedKey = keyHolder.getKey();
+        LocalDateTime persistedCreatedAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM notifications WHERE id = ?",
+                (resultSet, rowNum) -> resultSet.getObject(1, LocalDateTime.class), generatedKey.longValue());
+        if (persistedCreatedAt == null) {
+            throw new IllegalStateException("送信者アラート通知の作成日時を取得できませんでした");
+        }
+        return Optional.of(new SenderAlertCommit(NotificationEntity.builder()
+                .id(generatedKey.longValue()).userId(context.senderId())
+                .notificationType("CONFIRMABLE_NOTIFICATION_SENDER_ALERT").priority(NotificationPriority.HIGH)
+                .title(title).body(body).sourceType("CONFIRMABLE_NOTIFICATION").sourceId(notification.getId())
+                .scopeType(context.scopeType()).scopeId(context.scopeId()).actionUrl(context.actionUrl())
+                .isRead(false).createdAt(persistedCreatedAt).build()));
     }
 
     private NotificationScopeType toNotificationScopeType(ConfirmableNotificationEntity notification) {

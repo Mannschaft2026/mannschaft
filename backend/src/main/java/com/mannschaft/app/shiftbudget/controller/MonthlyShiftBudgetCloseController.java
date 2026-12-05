@@ -38,7 +38,7 @@ import java.util.List;
  * （application.yml の {@code feature.shift-budget.monthly-close-cron-enabled=true} で有効化。既定は無効）。</p>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget/monthly-close")
 @Tag(name = "シフト予算 月次締め (F08.7)",
      description = "期間締めの手動起動 API (組織 BUDGET_ADMIN 必須。SYSTEM_ADMIN 単独は 403)")

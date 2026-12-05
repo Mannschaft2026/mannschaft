@@ -1,6 +1,7 @@
 package com.mannschaft.app.matching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.matching.dto.CreateNgTeamRequest;
 import com.mannschaft.app.matching.dto.NgTeamResponse;
 import com.mannschaft.app.matching.service.NgTeamService;
@@ -24,6 +25,7 @@ import java.util.List;
 /**
  * NGチームコントローラー。NGチームの追加・削除・一覧APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/matching/ng-teams")
 @Tag(name = "NGチーム", description = "F08.1 NGチーム管理")

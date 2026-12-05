@@ -1,6 +1,7 @@
 package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.CreateInviteTokenRequest;
 import com.mannschaft.app.event.dto.InviteTokenIssuedResponse;
 import com.mannschaft.app.event.dto.InviteTokenResponse;
@@ -29,6 +30,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * トークン文字列を非管理者が閲覧できると招待経路を乗っ取れる（登録バイパス）ため、
  * 一覧・作成・無効化のいずれも当該イベントスコープの ADMIN/DEPUTY_ADMIN 専用とする。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events/{eventId}/invite-tokens")
 @Tag(name = "イベント招待トークン", description = "F03.8 ゲスト招待トークン管理")

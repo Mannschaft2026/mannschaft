@@ -45166,6 +45166,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自分が出した参加申請の一覧（チーム・組織横断・新しい順・最大200件） */
+        get: operations["listAllMine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/invitable-scopes": {
         parameters: {
             query?: never;
@@ -47774,6 +47791,23 @@ export interface paths {
         };
         /** リビジョン一覧 */
         get: operations["listRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blog/posts/{id}/edit-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 記事の編集用ソース取得 */
+        get: operations["getEditSource"];
         put?: never;
         post?: never;
         delete?: never;
@@ -85469,6 +85503,26 @@ export interface components {
             statusChangedAt?: string;
             /** Format: int32 */
             waitlistPosition?: number;
+        };
+        ApiResponseListMyJoinRequestSummaryResponse: {
+            data?: components["schemas"]["MyJoinRequestSummaryResponse"][];
+        };
+        MyJoinRequestSummaryResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            scopeSlug?: string;
+            scopeType?: string;
+            /** @enum {string} */
+            status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+            /** Format: date-time */
+            withdrawnAt?: string;
         };
         ApiResponseInvitableScopesResponse: {
             data?: components["schemas"]["InvitableScopesResponse"];
@@ -174931,6 +174985,26 @@ export interface operations {
             };
         };
     };
+    listAllMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMyJoinRequestSummaryResponse"];
+                };
+            };
+        };
+    };
     getInvitableScopes: {
         parameters: {
             query?: never;
@@ -178565,6 +178639,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListRevisionResponse"];
+                };
+            };
+        };
+    };
+    getEditSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogPostResponse"];
                 };
             };
         };
