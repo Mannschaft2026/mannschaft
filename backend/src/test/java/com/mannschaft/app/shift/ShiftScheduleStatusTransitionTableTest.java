@@ -23,8 +23,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * CMP-260910-1812: シフトスケジュールの遷移表を固定する。
  *
  * <p>2026-12-04 マスター判断: 前進（1段ずつ）とアーカイブ（PUBLISHED から）を許し、
- * 後戻りは PUBLISHED → ADJUSTING（公開取消）の1段だけ。PUBLISHED → COLLECTING などの大きな後戻り、
- * ADJUSTING → COLLECTING 等のその他の後戻り、飛び越し、同一状態への再遷移、ARCHIVED からの遷移は不可。</p>
+ * 後戻りは PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけ。
+ * PUBLISHED → COLLECTING などの大きな後戻り、その他の後戻り、飛び越し、同一状態への再遷移、
+ * ARCHIVED からの遷移は不可。</p>
  *
  * <p>API 経由の拒否（409 SHIFT_012・副作用なし）は {@code ShiftScheduleTransitionContractIT} が実DBで固定する。</p>
  */
@@ -37,7 +38,7 @@ class ShiftScheduleStatusTransitionTableTest {
             "DRAFT,PUBLISHED,false", "DRAFT,ARCHIVED,false",
             "COLLECTING,DRAFT,false", "COLLECTING,COLLECTING,false", "COLLECTING,ADJUSTING,true",
             "COLLECTING,PUBLISHED,false", "COLLECTING,ARCHIVED,false",
-            "ADJUSTING,DRAFT,false", "ADJUSTING,COLLECTING,false", "ADJUSTING,ADJUSTING,false",
+            "ADJUSTING,DRAFT,false", "ADJUSTING,COLLECTING,true", "ADJUSTING,ADJUSTING,false",
             "ADJUSTING,PUBLISHED,true", "ADJUSTING,ARCHIVED,false",
             "PUBLISHED,DRAFT,false", "PUBLISHED,COLLECTING,false", "PUBLISHED,ADJUSTING,true",
             "PUBLISHED,PUBLISHED,false", "PUBLISHED,ARCHIVED,true",
@@ -58,14 +59,15 @@ class ShiftScheduleStatusTransitionTableTest {
     }
 
     @Test
-    @DisplayName("許可は5組だけ（表の外に許可が紛れ込まない）")
-    void 許可は5組だけ() {
+    @DisplayName("許可は6組だけ（表の外に許可が紛れ込まない）")
+    void 許可は6組だけ() {
         Set<String> allowed = Arrays.stream(ShiftScheduleStatus.values())
                 .flatMap(from -> from.allowedTransitions().stream().map(to -> from + "->" + to))
                 .collect(Collectors.toSet());
         assertThat(allowed).containsExactlyInAnyOrder(
                 "DRAFT->COLLECTING", "COLLECTING->ADJUSTING",
-                "ADJUSTING->PUBLISHED", "PUBLISHED->ADJUSTING", "PUBLISHED->ARCHIVED");
+                "ADJUSTING->PUBLISHED", "ADJUSTING->COLLECTING",
+                "PUBLISHED->ADJUSTING", "PUBLISHED->ARCHIVED");
     }
 
     @Test
@@ -135,6 +137,26 @@ class ShiftScheduleStatusTransitionTableTest {
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.PUBLISHED);
             assertThat(entity.getPublishedAt()).isAfter(LocalDateTime.of(2026, 2, 20, 10, 0));
             assertThat(entity.getPublishedBy()).isEqualTo(20L);
+        }
+
+        @Test
+        @DisplayName("希望収集への差し戻し（ADJUSTING → COLLECTING）は提出期限・リマインド送信済みの印・公開履歴を変えない")
+        void 差し戻しは期限とリマインド印を変えない() {
+            LocalDateTime deadline = LocalDateTime.of(2026, 2, 25, 23, 59);
+            ShiftScheduleEntity entity = ShiftScheduleEntity.builder()
+                    .teamId(1L).title("CMP1812").periodType(ShiftPeriodType.WEEKLY)
+                    .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 3, 7))
+                    .status(ShiftScheduleStatus.ADJUSTING).createdBy(10L)
+                    .requestDeadline(deadline).isReminderSent(true).isReminderSent48h(true)
+                    .build();
+
+            entity.startCollecting();
+
+            assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.COLLECTING);
+            assertThat(entity.getRequestDeadline()).isEqualTo(deadline);
+            assertThat(entity.getIsReminderSent()).isTrue();
+            assertThat(entity.getIsReminderSent48h()).isTrue();
+            assertThat(entity.getPublishedAt()).isNull();
         }
 
         private void invoke(ShiftScheduleEntity entity, ShiftScheduleStatus to) {

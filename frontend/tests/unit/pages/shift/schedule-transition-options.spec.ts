@@ -14,6 +14,7 @@ const notifySuccess = vi.fn()
 const handleApiError = vi.fn()
 let role = 'ADMIN'
 let acceptConfirm: (() => void | Promise<void>) | null = null
+let lastConfirmOptions: { header?: string, message?: string } | null = null
 
 const teamStore = {
   get myTeams() {
@@ -46,11 +47,19 @@ mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo'), fo
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError }))
 mockNuxtImport('useNotification', () => () => ({ success: notifySuccess }))
 mockNuxtImport('useConfirm', () => () => ({
-  require: (options: { accept: () => void | Promise<void> }) => {
+  require: (options: { accept: () => void | Promise<void>, header?: string, message?: string }) => {
     acceptConfirm = options.accept
+    lastConfirmOptions = { header: options.header, message: options.message }
   },
 }))
 mockNuxtImport('navigateTo', () => (...args: unknown[]) => navigateTo(...args))
+
+// テスト環境の表示言語は en（locales/en/shift.json の shift.detail.backToCollecting*）。
+// ロケール JSON を import すると i18n プラグインがメッセージ AST に変換するため、文言は直接照合する。
+const detailText = {
+  backToCollecting: 'Back to Collecting',
+  backToCollectingConfirmHeader: 'Return to collecting preferences?',
+}
 
 const schedule: ShiftScheduleResponse = {
   id: 91,
@@ -72,6 +81,7 @@ async function mountPage(status: ShiftScheduleStatus, publishedAt: string | null
 beforeEach(() => {
   role = 'ADMIN'
   acceptConfirm = null
+  lastConfirmOptions = null
   getSchedule.mockReset()
   updateSchedule.mockReset()
   transitionStatus.mockReset()
@@ -85,7 +95,7 @@ beforeEach(() => {
 
 /**
  * CMP-260910-1812: 詳細画面の状態変更ボタンは BE の遷移表で許可された遷移だけを出す。
- * 後戻り（公開取消）は確認ダイアログを経てから BE を呼ぶ。
+ * 後戻り（公開取消・希望収集への差し戻し）は確認ダイアログを経てから BE を呼ぶ。
  */
 describe('シフト表詳細 — 状態変更ボタンは遷移表に従う', () => {
   function shownTargets(wrapper: Awaited<ReturnType<typeof mountPage>>): string[] {
@@ -96,7 +106,7 @@ describe('シフト表詳細 — 状態変更ボタンは遷移表に従う', ()
   it.each([
     ['DRAFT', ['COLLECTING']],
     ['COLLECTING', ['ADJUSTING']],
-    ['ADJUSTING', ['PUBLISHED']],
+    ['ADJUSTING', ['PUBLISHED', 'COLLECTING']],
     ['PUBLISHED', ['ARCHIVED', 'ADJUSTING']],
     ['ARCHIVED', []],
   ] as const)('%s では %j だけを出す', async (status, expected) => {
@@ -121,6 +131,45 @@ describe('シフト表詳細 — 状態変更ボタンは遷移表に従う', ()
 
     expect(transitionStatus).toHaveBeenCalledWith(91, 'ADJUSTING')
     expect(notifySuccess).toHaveBeenCalled()
+  })
+
+  it('調整中では「希望収集に戻す」ボタンを後戻りの見た目で出す', async () => {
+    const wrapper = await mountPage('ADJUSTING')
+    const button = wrapper.get('[data-testid="shift-transition-COLLECTING"]')
+    expect(button.text()).toContain(detailText.backToCollecting)
+  })
+
+  it.each(['DRAFT', 'COLLECTING', 'PUBLISHED', 'ARCHIVED'] as const)(
+    '%s では「希望収集に戻す」ボタンを出さない',
+    async (status) => {
+      const wrapper = await mountPage(status, status === 'PUBLISHED' || status === 'ARCHIVED' ? '2026-10-01T09:00:00' : null)
+      // DRAFT の COLLECTING ボタンは前進（希望収集を開始）なので、差し戻しの文言ではない
+      const labels = wrapper.findAll('[data-testid^="shift-transition-"]').map(b => b.text())
+      expect(labels.some(label => label.includes(detailText.backToCollecting))).toBe(false)
+    },
+  )
+
+  it('希望収集への差し戻しは、割当と提出済み希望が残る旨の確認を経て COLLECTING へ遷移する', async () => {
+    transitionStatus.mockResolvedValue({ ...schedule, status: { status: 'COLLECTING', publishedAt: null, publishedBy: null } })
+    const wrapper = await mountPage('ADJUSTING')
+
+    await wrapper.get('[data-testid="shift-transition-COLLECTING"]').trigger('click')
+    expect(transitionStatus).not.toHaveBeenCalled()
+    expect(acceptConfirm).toBeTypeOf('function')
+    expect(lastConfirmOptions?.header).toBe(detailText.backToCollectingConfirmHeader)
+    expect(lastConfirmOptions?.message).toContain('submitted preferences will remain')
+
+    await acceptConfirm?.()
+
+    expect(transitionStatus).toHaveBeenCalledWith(91, 'COLLECTING')
+    expect(notifySuccess).toHaveBeenCalled()
+  })
+
+  it('希望収集への差し戻しを取り消すと API を呼ばない', async () => {
+    const wrapper = await mountPage('ADJUSTING')
+    await wrapper.get('[data-testid="shift-transition-COLLECTING"]').trigger('click')
+    // 確認ダイアログで accept を呼ばない（キャンセル）
+    expect(transitionStatus).not.toHaveBeenCalled()
   })
 
   it('前進は確認なしでそのまま遷移する', async () => {

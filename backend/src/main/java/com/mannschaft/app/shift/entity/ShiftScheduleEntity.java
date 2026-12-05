@@ -203,7 +203,10 @@ public class ShiftScheduleEntity extends BaseEntity {
     }
 
     /**
-     * ステータスを希望収集中に遷移する（DRAFT からのみ）。
+     * ステータスを希望収集中に遷移する（DRAFT から、または ADJUSTING からの差し戻し。CMP-260910-1812）。
+     *
+     * <p>差し戻しでも status 以外（提出期限・リマインド送信済みの印）は変えない。割当・提出済みの希望は別テーブルで、
+     * ここでは触らない。期限を過ぎていればメンバーは提出できないので、管理者が期限を延ばす（既存の更新 API）。</p>
      */
     public void startCollecting() {
         requireTransitionTo(ShiftScheduleStatus.COLLECTING);

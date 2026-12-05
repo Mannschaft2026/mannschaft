@@ -46,7 +46,9 @@ describe('シフト表の遷移表（CMP-260910-1812）', () => {
     ['DRAFT', 'ARCHIVED', false],
     ['COLLECTING', 'ADJUSTING', true],
     ['ADJUSTING', 'PUBLISHED', true],
-    ['ADJUSTING', 'COLLECTING', false],
+    ['ADJUSTING', 'COLLECTING', true],
+    ['ADJUSTING', 'DRAFT', false],
+    ['COLLECTING', 'DRAFT', false],
     ['PUBLISHED', 'ADJUSTING', true],
     ['PUBLISHED', 'COLLECTING', false],
     ['PUBLISHED', 'ARCHIVED', true],
@@ -57,7 +59,7 @@ describe('シフト表の遷移表（CMP-260910-1812）', () => {
   })
 
   it('前進を先、後戻りを後に並べる', () => {
-    expect(allowedShiftScheduleTransitions('ADJUSTING')).toEqual(['PUBLISHED'])
+    expect(allowedShiftScheduleTransitions('ADJUSTING')).toEqual(['PUBLISHED', 'COLLECTING'])
     expect(allowedShiftScheduleTransitions('PUBLISHED')).toEqual(['ARCHIVED', 'ADJUSTING'])
     expect(allowedShiftScheduleTransitions('ARCHIVED')).toEqual([])
   })
@@ -67,6 +69,9 @@ describe('シフト表の遷移表（CMP-260910-1812）', () => {
     expect(isBackwardShiftScheduleTransition('COLLECTING', 'ADJUSTING')).toBe(false)
     expect(shiftScheduleTransitionLabelKey('PUBLISHED', 'ADJUSTING')).toBe('shift.detail.unpublish')
     expect(shiftScheduleTransitionLabelKey('COLLECTING', 'ADJUSTING')).toBe('shift.detail.startAdjusting')
+    expect(isBackwardShiftScheduleTransition('ADJUSTING', 'COLLECTING')).toBe(true)
+    expect(shiftScheduleTransitionLabelKey('ADJUSTING', 'COLLECTING')).toBe('shift.detail.backToCollecting')
+    expect(shiftScheduleTransitionLabelKey('DRAFT', 'COLLECTING')).toBe('shift.detail.startCollecting')
   })
 
   it('許可された全遷移の文言キーがロケールに存在する', () => {
