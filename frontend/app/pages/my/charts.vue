@@ -100,7 +100,7 @@ onMounted(() => loadData())
               <img
                 v-for="p in displayablePhotos"
                 :key="p.id"
-                :src="p.signedUrl"
+                :src="p.signedUrl ?? undefined"
                 :alt="p.caption ?? ''"
                 class="h-24 w-full rounded-lg object-cover"
               >

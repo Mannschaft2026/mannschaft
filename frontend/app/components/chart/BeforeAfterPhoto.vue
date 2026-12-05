@@ -31,7 +31,7 @@ function handleUpload(event: Event, type: string) {
           <img
             v-for="photo in beforePhotos"
             :key="photo.id"
-            :src="photo.signedUrl"
+            :src="photo.signedUrl ?? undefined"
             alt="ビフォー"
             class="h-32 w-full rounded-lg object-cover"
           >
@@ -47,7 +47,7 @@ function handleUpload(event: Event, type: string) {
           <img
             v-for="photo in afterPhotos"
             :key="photo.id"
-            :src="photo.signedUrl"
+            :src="photo.signedUrl ?? undefined"
             alt="アフター"
             class="h-32 w-full rounded-lg object-cover"
           >
