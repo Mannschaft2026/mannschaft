@@ -53,7 +53,7 @@
       "description": "詳細が sectionsEnabled={}・{PHOTOS:true}・{PHOTOS:false} のどれでも例外なく開く。キーが無ければ写真・アレルギー欄は有効、明示的に false のときだけ隠す（軍議検分で M5 を逆転）",
       "tests": [
         {
-          "name": "sectionsEnabled=$label でも例外なく開き、写真欄の表示は $photosShown（{} / {PHOTOS:true} / {PHOTOS:false}）",
+          "name": "sectionsEnabled=$label でも例外なく開き、写真欄の表示は $photosShown",
           "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
         },
         {
@@ -193,11 +193,15 @@
           "evidence": "frontend/tests/unit/i18n/chart-record-locale-parity.spec.ts"
         },
         {
-          "name": "CRL-04: カルテ画面の日本語直書き番人（各ファイルに日本語の直書きが無い）",
+          "name": "${file} に日本語の直書きが無い",
           "evidence": "frontend/tests/unit/i18n/chart-record-locale-parity.spec.ts"
         },
         {
-          "name": "日本語残りの番人",
+          "name": "AC-1: en/de/es/ko の全文字列値に仮名・漢字が無い（許容リストを除く）",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "AC-2: zh の全文字列値に仮名が無い",
           "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
         }
       ]
@@ -207,7 +211,7 @@
       "description": "e2e の charts.spec.ts の fixture が BE の DTO の形になり、satisfies で生成型を当てている",
       "tests": [
         {
-          "name": "fixture を satisfies Schemas['ChartRecordSummaryResponse'] / ['ChartRecordResponse'] / ['PagedResponseChartRecordSummaryResponse'] で型検査（Frontend CI の typecheck と E2E 6 件が success）",
+          "name": "CHART-001: カルテページが表示される",
           "evidence": "frontend/tests/e2e/charts/charts.spec.ts"
         }
       ]
@@ -241,7 +245,11 @@
       "description": "新規・編集・ピン・写真追加は ADMIN と DEPUTY_ADMIN（canManageScope）にだけ出す。MEMBER には出さない",
       "tests": [
         {
-          "name": "AC-13: 管理者には新規作成とピン操作を出す / 管理者でなければ出さない",
+          "name": "AC-13: 管理者には新規作成とピン操作を出す",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        },
+        {
+          "name": "AC-13: 管理者でなければ新規作成とピン操作を出さない",
           "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
         },
         {
@@ -249,7 +257,11 @@
           "evidence": "frontend/tests/unit/components/chart/BeforeAfterPhoto.spec.ts"
         },
         {
-          "name": "管理者でなければ編集ボタンと写真追加を出さない / 管理者には編集ボタンと写真追加を出す",
+          "name": "管理者でなければ編集ボタンと写真追加を出さない",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "管理者には編集ボタンと写真追加を出す",
           "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
         }
       ]
@@ -271,7 +283,7 @@
           "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
         },
         {
-          "name": "AC-14: 写真の %s は業務エラーとして handleApiError に渡す（PHOTO_LIMIT_EXCEEDED・INVALID_FILE_TYPE）",
+          "name": "AC-14: 写真の %s は業務エラーとして handleApiError に渡す",
           "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
         }
       ]
@@ -295,11 +307,11 @@
       "description": "チームのカルテ一覧とマイカルテで、0 件のとき i18n の空表示を出す",
       "tests": [
         {
-          "name": "AC-16: 0件は i18n の空表示を出す（チームのカルテ一覧）",
+          "name": "AC-16: 0件は i18n の空表示を出す",
           "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
         },
         {
-          "name": "AC-16: 0件は i18n の空表示を出す（マイカルテ）",
+          "name": "AC-16: 0件は i18n の空表示を出す",
           "evidence": "frontend/tests/unit/pages/my/charts-be-shape.spec.ts"
         }
       ]
@@ -433,8 +445,8 @@
   },
   "regressions": [
     {
-      "description": "ALIC-1: カルテの作成・保存・ピン・写真で、ボタンの連打により二重送信された。作成は連打でカルテが 3 件重複作成され、保存は 2 回目の PUT が 409 になってエラーのトーストが出た（アリシゼーションで発見、PR #5362 の中で是正。修正前は回帰テスト 5 件が red）",
-      "test": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts（連打による二重送信の防止（ALIC-1））と frontend/tests/unit/components/chart/ChartForm.spec.ts（送信中（ALIC-1））",
+      "description": "ALIC-1: カルテの作成・保存・ピン・写真で、ボタンの連打により二重送信された。作成は連打でカルテが 3 件重複作成され、保存は連打の 2 回目が同時に走った更新どうしの楽観ロックの衝突で 409 になり、エラーのトーストが出た（アリシゼーションで発見、PR #5362 の中で是正）。red の根拠: テストと修正が同じ commit（546c8c38）に入っており red の CI run は残っていない。修正前の実装（6a3e5143）に新しいテストを当てると 5 件 red になる（独立検分で再現を確認）",
+      "test": "作成: 送信中に再度押しても POST は 1 回だけで、送信中はボタンを無効にする / 更新: 送信中に再度押しても PUT・PATCH /share は 1 回だけで、送信中はボタンを無効にする / ピン: 送信中に再度押しても PATCH は 1 回だけで、送信中はピンを押せない / 写真: アップロード中に再度選んでも POST は 1 回だけ（frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts）、submitting 中は保存ボタンを無効にし、押しても通知しない（frontend/tests/unit/components/chart/ChartForm.spec.ts）",
       "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5362",
       "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47543093452"
     }
