@@ -5,6 +5,7 @@ import com.mannschaft.app.joinrequest.entity.JoinRequestStatus;
 import com.mannschaft.app.joinrequest.repository.JoinRequestRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -92,29 +93,13 @@ class JoinRequestWithdrawReviewRaceIT extends AbstractMySqlIntegrationTest {
     void 取消と審査の同時実行は片方だけが成功する(String scopeType, String action) throws Exception {
         String uniq = Long.toString(System.nanoTime(), 36);
         Long adminId = transactionTemplate.execute(s -> insertUser("jrrace-admin-" + uniq + "@example.com"));
-        Long scopeId = transactionTemplate.execute(s -> {
-            Long id = "TEAM".equals(scopeType)
-                    ? insertTeam("JRRACE チーム " + uniq, "jr-race-" + uniq)
-                    : insertOrganization("JRRACE 組織 " + uniq);
-            MembershipTestHelper.insertUserRole(em, adminId,
-                    "ADMIN", "TEAM".equals(scopeType) ? id : null, "TEAM".equals(scopeType) ? null : id);
-            return id;
-        });
-        (("TEAM".equals(scopeType)) ? createdTeamIds : createdOrganizationIds).add(scopeId);
-
-        String base = "/api/v1/" + ("TEAM".equals(scopeType) ? "teams/" : "organizations/") + scopeId
-                + "/join-requests/";
+        Long scopeId = createScopeWithAdmin(scopeType, uniq, adminId);
+        String base = basePath(scopeType, scopeId);
 
         for (int round = 0; round < ROUNDS; round++) {
             String email = "jrrace-applicant-" + uniq + "-" + round + "@example.com";
             Long applicantId = transactionTemplate.execute(s -> insertUser(email));
-            JoinRequestEntity pending = joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
-                    .teamId("TEAM".equals(scopeType) ? scopeId : null)
-                    .organizationId("TEAM".equals(scopeType) ? null : scopeId)
-                    .requesterUserId(applicantId)
-                    .status(JoinRequestStatus.PENDING)
-                    .build());
-            UUID requestId = pending.getId();
+            UUID requestId = createPending(scopeType, scopeId, applicantId);
 
             CyclicBarrier startLine = new CyclicBarrier(2);
             ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -165,9 +150,101 @@ class JoinRequestWithdrawReviewRaceIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    /**
+     * 競合の両方向を決定的に固定する（スレッドの到着順に依存しない）。先着の操作を完了させてから後着を送り、
+     * 後着が 409 {@code JOIN_REQUEST_004} になること、先着の結果（最終状態・メンバーシップ）が残ることを確かめる。
+     *
+     * <p>同時実行版（{@link #取消と審査の同時実行は片方だけが成功する}）は取消が先にロックを取る回が多く、
+     * 「承認が先着」の側はたまにしか通らない。そのため承認経路の前提（roles の MEMBER 行）が欠けていても
+     * 稀にしか顕在化せず、merge queue で {@code [200, 404]} として不安定に落ちていた。ここで先着の順序を
+     * 固定し、どちらが先着でも後着が 409 になることを毎回確かめる。</p>
+     */
+    @ParameterizedTest(name = "{0} スコープで 先着={1} → 後着={2}")
+    @CsvSource({
+            "TEAM,withdraw,approve", "TEAM,approve,withdraw", "TEAM,withdraw,reject", "TEAM,reject,withdraw",
+            "ORGANIZATION,withdraw,approve", "ORGANIZATION,approve,withdraw",
+            "ORGANIZATION,withdraw,reject", "ORGANIZATION,reject,withdraw"})
+    @DisplayName("AC-8 先着が確定した申請へ後着の取消・審査が届くと 409 JOIN_REQUEST_004（先着の結果は変わらない）")
+    void 先着が確定した申請への後着は409(String scopeType, String first, String second) throws Exception {
+        String uniq = Long.toString(System.nanoTime(), 36);
+        Long adminId = transactionTemplate.execute(s -> insertUser("jrseq-admin-" + uniq + "@example.com"));
+        Long scopeId = createScopeWithAdmin(scopeType, uniq, adminId);
+        String base = basePath(scopeType, scopeId);
+        Long applicantId = transactionTemplate.execute(s -> insertUser("jrseq-applicant-" + uniq + "@example.com"));
+        UUID requestId = createPending(scopeType, scopeId, applicantId);
+
+        int firstStatus = perform(base, requestId, first, "withdraw".equals(first) ? applicantId : adminId);
+        int secondStatus = perform(base, requestId, second, "withdraw".equals(second) ? applicantId : adminId);
+
+        assertThat(firstStatus).as("先着 %s は成功する", first).isEqualTo(200);
+        assertThat(secondStatus).as("後着 %s は 409（404 にしない）", second).isEqualTo(409);
+
+        String finalStatus = joinRequestRepository.findById(requestId).orElseThrow().getStatus().name();
+        Long memberships = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = ? AND scope_id = ?"
+                        + " AND left_at IS NULL",
+                Long.class, applicantId, scopeType, scopeId);
+        String expectedStatus = switch (first) {
+            case "withdraw" -> "WITHDRAWN";
+            case "approve" -> "APPROVED";
+            default -> "REJECTED";
+        };
+        assertThat(finalStatus).as("先着 %s の結果が残る", first).isEqualTo(expectedStatus);
+        assertThat(memberships).as("承認が先着のときだけメンバーになる")
+                .isEqualTo("approve".equals(first) ? 1L : 0L);
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // ヘルパー（フィクスチャは TransactionTemplate 内で commit させる）
     // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * スコープを作り、管理者を ADMIN にする。
+     *
+     * <p>承認は {@code MembershipGrantService#grantMemberRole} が {@code roles} の MEMBER 行を引いて付与するため、
+     * 本番の Flyway seed（V2.014）と同じく MEMBER 行を用意する。IT は {@code ddl-auto=create} で seed が無く、
+     * 他クラスが先に MEMBER 行を作ったかどうかに依存すると、承認が先着した回だけ 404 {@code ROLE_001}
+     * （ロール不在）で巻き戻り、後着の取消が成功して {@code [200, 404]} になる。</p>
+     */
+    private Long createScopeWithAdmin(String scopeType, String uniq, Long adminId) {
+        Long scopeId = transactionTemplate.execute(s -> {
+            RoleSeedSupport.ensureCanonical(em, "MEMBER");
+            Long id = "TEAM".equals(scopeType)
+                    ? insertTeam("JRRACE チーム " + uniq, "jr-race-" + uniq)
+                    : insertOrganization("JRRACE 組織 " + uniq);
+            MembershipTestHelper.insertUserRole(em, adminId,
+                    "ADMIN", "TEAM".equals(scopeType) ? id : null, "TEAM".equals(scopeType) ? null : id);
+            return id;
+        });
+        (("TEAM".equals(scopeType)) ? createdTeamIds : createdOrganizationIds).add(scopeId);
+        return scopeId;
+    }
+
+    private static String basePath(String scopeType, Long scopeId) {
+        return "/api/v1/" + ("TEAM".equals(scopeType) ? "teams/" : "organizations/") + scopeId + "/join-requests/";
+    }
+
+    private UUID createPending(String scopeType, Long scopeId, Long applicantId) {
+        return joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
+                .teamId("TEAM".equals(scopeType) ? scopeId : null)
+                .organizationId("TEAM".equals(scopeType) ? null : scopeId)
+                .requesterUserId(applicantId)
+                .status(JoinRequestStatus.PENDING)
+                .build()).getId();
+    }
+
+    private int perform(String base, UUID requestId, String action, Long actorId) throws Exception {
+        setAuth(actorId);
+        try {
+            var request = post(base + requestId + "/" + action);
+            if (!"withdraw".equals(action)) {
+                request = request.contentType(MediaType.APPLICATION_JSON).content("{}");
+            }
+            return mockMvc.perform(request).andReturn().getResponse().getStatus();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
 
     private void setAuth(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(

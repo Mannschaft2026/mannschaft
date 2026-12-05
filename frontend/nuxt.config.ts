@@ -591,6 +591,7 @@ export default defineNuxtConfig({
           'ja/global_nav.json',
           'ja/receipt.json',
           'ja/parking.json',
+          'ja/chart_record.json',
         ],
       },
       {
@@ -676,6 +677,7 @@ export default defineNuxtConfig({
           'en/global_nav.json',
           'en/receipt.json',
           'en/parking.json',
+          'en/chart_record.json',
         ],
       },
       {
@@ -761,6 +763,7 @@ export default defineNuxtConfig({
           'zh/global_nav.json',
           'zh/receipt.json',
           'zh/parking.json',
+          'zh/chart_record.json',
         ],
       },
       {
@@ -846,6 +849,7 @@ export default defineNuxtConfig({
           'ko/global_nav.json',
           'ko/receipt.json',
           'ko/parking.json',
+          'ko/chart_record.json',
         ],
       },
       {
@@ -931,6 +935,7 @@ export default defineNuxtConfig({
           'es/global_nav.json',
           'es/receipt.json',
           'es/parking.json',
+          'es/chart_record.json',
         ],
       },
       {
@@ -1016,6 +1021,7 @@ export default defineNuxtConfig({
           'de/global_nav.json',
           'de/receipt.json',
           'de/parking.json',
+          'de/chart_record.json',
         ],
       },
     ],
