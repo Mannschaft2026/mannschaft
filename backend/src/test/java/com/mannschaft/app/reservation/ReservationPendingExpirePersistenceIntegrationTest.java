@@ -429,6 +429,61 @@ class ReservationPendingExpirePersistenceIntegrationTest extends AbstractMySqlIn
                         .containsExactly("RESERVATION_WAITLIST_OPENING"));
     }
 
+    // ────────────────────────────────────────────────────────────
+    // 陣 A2b AC9・AC14: 再開時の下限（遷移は追いつかせ、過去枠への通知は出さない）
+    // ────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("AC9: 終了済み枠の期限切れ PENDING は CANCELLED・枠復帰するが、申込者通知0・キャンセル待ち空き通知0")
+    void 終了済み枠の失効は遷移だけ追いつかせ通知しない() {
+        Long teamId = nextId();
+        Long applicant = nextId();
+        Long waiter = nextId();
+        seedPolicy(teamId, 24);
+        // 停止明けの再開を模す: 枠は 3 日前に終了済み、仮押さえは 4 日前（(a)(b) とも満たす）。
+        ReservationSlotEntity pastSlot =
+                seedSlot(teamId, LocalDate.now().minusDays(3), LocalTime.of(10, 0), SlotStatus.FULL, 1, 1);
+        ReservationEntity pending = seedPending(
+                teamId, applicant, pastSlot.getId(), LocalDateTime.now().minusDays(4), null, true);
+        waitlistRepository.save(ReservationWaitlistEntryEntity.builder()
+                .teamId(teamId).slotId(pastSlot.getId()).userId(waiter)
+                .status(WaitlistStatus.WAITING).build());
+
+        batchService.expirePendingReservations();
+
+        ReservationEntity after = reload(pending.getId());
+        assertThat(after.getStatus()).as("遷移は従来どおり追いつかせる").isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(after.getCancelledBy()).isEqualTo(CancelledBy.SYSTEM);
+        ReservationSlotEntity slotAfter = slotRepository.findById(pastSlot.getId()).orElseThrow();
+        assertThat(slotAfter.getBookedCount()).as("枠の予約数は戻る").isZero();
+        assertThat(slotAfter.getSlotStatus()).as("枠は FULL→AVAILABLE へ戻る").isEqualTo(SlotStatus.AVAILABLE);
+        assertThat(notificationsOf(applicant))
+                .as("枠開始を過ぎた仮押さえの失効は申込者へ通知しない（黙って失効）").isEmpty();
+        Awaitility.await()
+                .during(Duration.ofSeconds(2))
+                .atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(notificationsOf(waiter))
+                        .as("過去枠の空き復帰はキャンセル待ちへ通知しない").isEmpty());
+    }
+
+    @Test
+    @DisplayName("AC9(対照): 枠開始が未来の期限切れ PENDING は従来どおり申込者通知1")
+    void 未来枠の失効は従来どおり通知する() {
+        Long teamId = nextId();
+        Long applicant = nextId();
+        seedPolicy(teamId, 24);
+        ReservationSlotEntity slot = seedSlot(teamId, FUTURE, LocalTime.of(21, 0), SlotStatus.AVAILABLE, 5, 1);
+        ReservationEntity pending = seedPending(
+                teamId, applicant, slot.getId(), LocalDateTime.now().minusHours(25), null, true);
+
+        batchService.expirePendingReservations();
+
+        assertThat(reload(pending.getId()).getStatus()).isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(notificationsOf(applicant))
+                .extracting(NotificationEntity::getNotificationType)
+                .containsExactly("RESERVATION_PENDING_EXPIRED");
+    }
+
     @Test
     @DisplayName("AC-6-7(境界): FULL でなかった枠では reopen イベントが出ずキャンセル待ちへ通知しない")
     void 満席でない枠では待ち通知が飛ばない() {
