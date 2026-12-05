@@ -189,6 +189,9 @@ class AuthzTxFacadeRegistryArchTest {
                 "listSlots", "createSlot", "bulkCreateSlots", "updateSlot", "deleteSlot", "patchSlotAssignments",
                 "moveSlotAssignment"); // moveSlotAssignment: CMP-261010-1432 枠間移動
         add(list, "W6a", SHIFT + "controller.ShiftPdfController", SHIFT + "service.ShiftPdfFacade", "exportPdf");
+        // 2155: CMP-260909-2155 労基法34条の休憩不足の警告（閲覧。充足サマリーと同じ認可の作り分け）
+        add(list, "2155", SHIFT + "controller.ShiftBreakWarningController", SHIFT + "service.ShiftBreakWarningFacade",
+                "listBreakWarnings");
         // W7: 資格 API（個別 ID の取得・更新・削除・証明書 URL。CMP-261010-2226）
         add(list, "W7", SKL + "controller.SkillController", SKL + "service.MemberSkillFacade",
                 "getSkill", "updateSkill", "deleteSkill", "getCertificateUrl");
@@ -241,6 +244,10 @@ class AuthzTxFacadeRegistryArchTest {
                 method(REC + "service.RecruitmentListingService"),
                 method(REC + "service.RecruitmentParticipantService"),
                 method(REC + "service.RecruitmentTemplateService")));
+        // scope 解決（readOnly・認可なし）に ShiftSlotService#resolveScheduleScope を使うため、それも tx 本体として固定する
+        map.put(SHIFT + "service.ShiftBreakWarningFacade", List.of(
+                cls(SHIFT + "service.ShiftBreakWarningService"),
+                cls(SHIFT + "service.ShiftSlotService")));
         map.put(SHIFT + "service.ShiftScheduleFacade", List.of(
                 cls(SHIFT + "service.ShiftScheduleService"),
                 cls(SHIFT + "service.ShiftPreferenceReminderBatchService")));
@@ -308,6 +315,7 @@ class AuthzTxFacadeRegistryArchTest {
         assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
                 Map.entry("2114", 5L),
                 Map.entry("2259", 1L),
+                Map.entry("2155", 1L),
                 Map.entry("C09", 4L),
                 Map.entry("W1", 9L),
                 Map.entry("W2", 16L),
@@ -319,8 +327,8 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W6a", 17L),
                 Map.entry("W7", 4L),
                 Map.entry("W8", 22L))); // 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(98);
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(98);
+        assertThat(ENTRIES).hasSize(99); // 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(99);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }
