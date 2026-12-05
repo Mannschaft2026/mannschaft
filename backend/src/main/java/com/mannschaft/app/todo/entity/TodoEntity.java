@@ -214,6 +214,22 @@ public class TodoEntity {
     }
 
     /**
+     * 割当を外されて取り消した ToDo を、同じ枠に戻された人のために開き直す（CMP-261203-1214）。
+     *
+     * <p>不変条件: 開き直せるのは<b>システムが {@link TodoCancelReason#SHIFT_UNASSIGNED} で取り消した</b>ものだけ。
+     * 本人が取り消したもの（理由 NULL）・アーカイブで取り消したもの（{@link TodoCancelReason#SHIFT_ARCHIVED}）・
+     * 取消でないものを開き直そうとすると {@link IllegalStateException}（呼び出し側が先に対象を絞る）。
+     * OPEN へ戻り、取消の理由は NULL に戻る。</p>
+     */
+    public void reopenAfterReassigned() {
+        if (this.status != TodoStatus.CANCELLED || this.cancelReason != TodoCancelReason.SHIFT_UNASSIGNED) {
+            throw new IllegalStateException("開き直せるのは SHIFT_UNASSIGNED で取り消した ToDo だけ: id=" + getId()
+                    + ", status=" + this.status + ", cancelReason=" + this.cancelReason);
+        }
+        changeStatus(TodoStatus.OPEN, null);
+    }
+
+    /**
      * ステータスとカスタムステータスラベルを同時に変更する（F02.3.1）。
      *
      * @param newStatus 新しいステータス
