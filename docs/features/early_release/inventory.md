@@ -7,7 +7,7 @@
 - 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の 51 実在）。`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。
 - 対象: 範囲外パッケージ 71 件。
 - (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。
-- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。
+- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、`ALWAYS` のもの（閉鎖中も動かし続ける。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。
 - (c) 行頭の `@EventListener` / `@TransactionalEventListener` の数。
 - (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの `*Mapping` の連結）とセグメント単位で照合した結果。照合先が範囲外のものだけを範囲外とした（1 本でも範囲内の Controller に照合すれば範囲内）。`/**`（全体共通の OPTIONS）は対象外。
 - 既存 gate_key: 範囲外パッケージの Controller が使う `@RequireFeature("…")` のキーと、`feature-inventory.yaml` 上の `feature_key`。
@@ -164,7 +164,7 @@
 |---|---:|---|
 | 範囲外パッケージ数 | 71 | 補正後の範囲内（実在 51）を除く全 top-level パッケージ |
 | (a) 範囲外 `@RestController` ファイル数 | 505 | クラス単位 `@RequireFeature` 済 505、メソッド単位のみ 0、未付与 0 |
-| (b) 範囲外 `@Scheduled` メソッド数 | 100 | `@BackgroundFeaturePolicy` 済 100（未付与 0） |
+| (b) 範囲外 `@Scheduled` メソッド数 | 100 | `@BackgroundFeaturePolicy` 済 100（未付与 0）。(b'') 閉鎖キー入り SKIP 41、keep-running 59（ALWAYS。[一覧](background-keep-running.txt)） |
 | (c) 範囲外 EventListener 数 | 151 | |
 | (d) permitAll の範囲外パス | 32 | 重複を除いた数。範囲内と判定したパス 51 は除く。照合不能 6 |
 | (e) 範囲外ページディレクトリ | 20 | 判定保留 12 は件数に含めない。範囲内ページ 25 |

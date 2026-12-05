@@ -625,7 +625,7 @@ HTTP|com.mannschaft.app.shift.controller.ShiftSlotController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftSwapController|0|5
 HTTP|com.mannschaft.app.shiftbudget.controller.BudgetThresholdAlertController|0|2
 HTTP|com.mannschaft.app.shiftbudget.controller.MonthlyShiftBudgetCloseController|0|1
-HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|6
+HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|8
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetCalcController|0|1
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetFailedEventController|0|3
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController|0|1
@@ -767,7 +767,7 @@ HTTP|com.mannschaft.app.village.controller.VillageFestivalController|0|10
 HTTP|com.mannschaft.app.village.controller.VillageInvitationController|0|4
 HTTP|com.mannschaft.app.village.controller.VillageJoinRequestController|0|7
 HTTP|com.mannschaft.app.village.controller.VillageLobbyController|0|3
-HTTP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|1|1
+HTTP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|0|1
 HTTP|com.mannschaft.app.village.controller.VillageMatchRecruitController|0|11
 HTTP|com.mannschaft.app.village.controller.VillageMeetupController|0|20
 HTTP|com.mannschaft.app.village.controller.VillageMembershipController|0|5
@@ -797,4 +797,4 @@ HTTP|com.mannschaft.app.workflow.controller.WorkflowTemplateController|0|5
 HTTP|com.mannschaft.app.workflow.controller.WorkflowTemplateStatusController|0|2
 STOMP|com.mannschaft.app.chat.controller.ChatTypingController|1|1
 STOMP|com.mannschaft.app.chat.controller.ChatWebSocketController|1|1
-STOMP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|3|3
+STOMP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|0|3
