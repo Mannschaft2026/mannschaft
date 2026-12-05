@@ -59,9 +59,7 @@
     { "runId": 47506588218, "note": "PR #5304: PR 軽量検査 success" },
     { "runId": 47506588256, "note": "PR #5304: OpenAPI Drift Check success" },
     { "runId": 47506588200, "note": "PR #5304: ER Diagram Drift Check success" },
-    { "runId": 47506588186, "note": "PR #5304: API Drift — Check (PR) success" },
-    { "runId": 47490962293, "note": "関連 PR #5335 head 1705907 に対する Backend — CI (PR Check) が success" },
-    { "runId": 47490962337, "note": "PR #5335: PR 軽量検査 success" }
+    { "runId": 47506588186, "note": "PR #5304: API Drift — Check (PR) success" }
   ],
   "stages": {
     "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5304" },
