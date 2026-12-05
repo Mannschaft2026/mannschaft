@@ -78,7 +78,6 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftSlotRepository slotRepository;
     @Autowired private ShiftAssignmentRepository assignmentRepository;
     @Autowired private ShiftAssignmentRunRepository runRepository;
-    @Autowired private ShiftAssignmentRepository assignmentRepository;
     @Autowired private ShiftRequestRepository requestRepository;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
