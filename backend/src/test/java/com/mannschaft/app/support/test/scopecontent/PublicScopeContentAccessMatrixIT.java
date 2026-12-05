@@ -1,5 +1,7 @@
 package com.mannschaft.app.support.test.scopecontent;
 
+import com.mannschaft.app.admin.entity.FeatureFlagEntity;
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.cms.PostPriority;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
@@ -23,9 +25,13 @@ import com.mannschaft.app.signage.repository.SignageScreenRepository;
 import com.mannschaft.app.signage.service.SignageAccessTokenService;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -57,12 +63,17 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     @Autowired private SignageScreenRepository screenRepository;
     @Autowired private SignageAccessTokenService tokenService;
     @Autowired private PlatformTransactionManager tm;
+    @Autowired private FeatureFlagRepository featureFlagRepository;
+    @Autowired private ObjectProvider<CacheManager> cacheManager;
 
     private String marker;
     private String postTitle;
     private String screenName;
     private String token;
     private Long listingId;
+    /** 公開の対照チーム（fixture の別チーム）の募集。非公開化の前後とも一覧に残り、総件数の比較の基準になる。 */
+    private Long controlListingId;
+    private String listingTitle;
     private Long postId;
     private Long authorId;
     private Long categoryId;
@@ -82,6 +93,7 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             case "@marker" -> marker;
             case "@cityCode" -> CITY_CODE;
             case "@listing" -> String.valueOf(listingId);
+            case "@listingTitle" -> listingTitle;
             case "@post" -> String.valueOf(postId);
             case "@author" -> String.valueOf(authorId);
             case "@postTitle" -> postTitle;
@@ -96,14 +108,17 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
         teamIdForCleanup = fx.teamId;
         marker = "C59PUB" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         postTitle = marker + "-post";
+        listingTitle = marker + " 募集";
         screenName = marker + "-screen";
         authorId = fx.user(Actor.MEMBER);
         Long admin = fx.user(Actor.ADMIN);
 
         // マーケット公開 API の機能フラグ（開始前の値を覚えて後で戻す）
-        List<?> rows = em.createNativeQuery("SELECT is_enabled FROM feature_flags WHERE flag_key = :k")
-                .setParameter("k", FLAG).getResultList();
-        flagBefore = rows.isEmpty() ? null : ((Number) rows.get(0)).intValue() != 0;
+        // is_enabled は BOOLEAN 列でドライバが Boolean を返し得るため、ネイティブ結果を数値へキャストせずエンティティで読む
+        flagBefore = featureFlagRepository.findByFlagKey(FLAG).map(e -> {
+            em.detach(e);
+            return e.getIsEnabled();
+        }).orElse(null);
         em.createNativeQuery("INSERT INTO feature_flags (flag_key, is_enabled, description, created_at, updated_at) "
                 + "VALUES (:k, TRUE, 'market', UTC_TIMESTAMP(), UTC_TIMESTAMP()) "
                 + "ON DUPLICATE KEY UPDATE is_enabled = TRUE").setParameter("k", FLAG).executeUpdate();
@@ -126,12 +141,22 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
         LocalDateTime start = LocalDateTime.now().plusDays(30).withNano(0);
         listingId = listingRepository.save(RecruitmentListingEntity.builder()
                 .scopeType(RecruitmentScopeType.TEAM).scopeId(fx.teamId).categoryId(categoryId)
-                .title(marker + " 募集").participationType(RecruitmentParticipationType.INDIVIDUAL)
+                .title(listingTitle).participationType(RecruitmentParticipationType.INDIVIDUAL)
                 .startAt(start).endAt(start.plusHours(2)).applicationDeadline(start.minusDays(1))
                 .autoCancelAt(start.minusDays(2)).capacity(10).minCapacity(1)
                 .visibility(RecruitmentVisibility.PUBLIC).location("上限試練 会場")
                 .status(RecruitmentListingStatus.OPEN).createdBy(admin).build()).getId();
         regionRepository.save(RecruitmentListingRegionEntity.of(listingId, PREF_CODE, CITY_CODE));
+        // 公開の対照募集（別チーム・公開）。同じキーワードに一致し、開催日時を後ろにして既定の並び（開催日時が近い順）で
+        // 2 件目に置く。一覧は size=1 で引くため、非公開化の前後とも頁が埋まり件数クエリが必ず走る（AC-0159-27）。
+        ScopeContentFixture.setTeamVisibility(em, fx.otherTeamId, "PUBLIC");
+        controlListingId = listingRepository.save(RecruitmentListingEntity.builder()
+                .scopeType(RecruitmentScopeType.TEAM).scopeId(fx.otherTeamId).categoryId(categoryId)
+                .title(marker + " 対照").participationType(RecruitmentParticipationType.INDIVIDUAL)
+                .startAt(start.plusDays(1)).endAt(start.plusDays(1).plusHours(2))
+                .applicationDeadline(start.minusDays(1)).autoCancelAt(start.minusDays(2)).capacity(10).minCapacity(1)
+                .visibility(RecruitmentVisibility.PUBLIC).location("上限試練 対照会場")
+                .status(RecruitmentListingStatus.OPEN).createdBy(admin).build()).getId();
 
         // サイネージ（トークンは公開中にだけ発行できるため、一時的に公開にする）
         screenId = screenRepository.save(SignageScreenEntity.builder().scopeType("TEAM").scopeId(fx.teamId)
@@ -145,7 +170,31 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
         em.flush();
     }
 
-    /** 基底の後始末（フィクスチャ削除）より先に走る。 */
+    /**
+     * 直接 SQL で変えたフラグを、FeatureFlagService.isEnabled のキャッシュへ反映させる（基底のフィクスチャ作成のコミット後に走る）。
+     * 同じコンテキストで無効値が先にキャッシュされていると、公開中の対照まで 403 になる（テストの独立性）。
+     */
+    @BeforeEach
+    void evictFlagCacheAfterSeed() {
+        evictFlagCache();
+    }
+
+    private void evictFlagCache() {
+        CacheManager manager = cacheManager.getIfAvailable();
+        if (manager == null) {
+            return;
+        }
+        Cache flags = manager.getCache("featureFlags");
+        if (flags != null) {
+            flags.evict(FLAG);
+        }
+        Cache publicList = manager.getCache("featureFlagsPublicList");
+        if (publicList != null) {
+            publicList.clear();
+        }
+    }
+
+    /** 基底の後始末（フィクスチャ削除）より先に走る。フラグを戻した後もキャッシュを無効化し、後続の試験へ持ち越さない。 */
     @AfterEach
     void deleteSeededData() {
         if (teamIdForCleanup == null) {
@@ -157,8 +206,8 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             em.createNativeQuery("DELETE FROM signage_screens WHERE id = :id")
                     .setParameter("id", screenId).executeUpdate();
             em.createNativeQuery("DELETE FROM blog_posts WHERE id = :id").setParameter("id", postId).executeUpdate();
-            em.createNativeQuery("DELETE FROM recruitment_listings WHERE id = :id")
-                    .setParameter("id", listingId).executeUpdate();
+            em.createNativeQuery("DELETE FROM recruitment_listings WHERE id IN (:ids)")
+                    .setParameter("ids", List.of(listingId, controlListingId)).executeUpdate();
             em.createNativeQuery("DELETE FROM recruitment_categories WHERE id = :id")
                     .setParameter("id", categoryId).executeUpdate();
             if (flagBefore == null) {
@@ -169,5 +218,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
                         .setParameter("v", flagBefore).setParameter("k", FLAG).executeUpdate();
             }
         });
+        evictFlagCache();
     }
 }

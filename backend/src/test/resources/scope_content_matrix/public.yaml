@@ -15,9 +15,12 @@ routes:
     hides: "@cityCode"
   - id: R-public-14
     method: GET
-    path: /api/v1/public/market/listings?size=50&keyword={keyword}
+    # size=1: 対照募集（別の公開チーム）が同じキーワードに一致するため、非公開化の前後とも頁が埋まり件数クエリが走る
+    path: /api/v1/public/market/listings?size=1&keyword={keyword}
     params: { keyword: "@marker" }
-    hides: "@marker"
+    hides: "@listingTitle"
+    total: /meta/total
+    totalDrop: 1
   - id: R-public-22
     method: GET
     path: /api/v1/public/blog-posts/{postId}/comments

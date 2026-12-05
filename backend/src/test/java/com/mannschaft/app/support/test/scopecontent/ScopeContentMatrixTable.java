@@ -48,10 +48,19 @@ public record ScopeContentMatrixTable(String packageName, List<Route> routes) {
 
     /** 1 経路の期待値。 */
     public record Route(String id, String method, String path, Map<String, String> params,
-                        Map<Viewer, String> expect, String hides, String absentPath) {
+                        Map<Viewer, String> expect, String hides, String absentPath, String totalPointer,
+                        Integer totalDrop) {
 
         public Route(String id, String method, String path, Map<String, String> params, Map<Viewer, String> expect) {
-            this(id, method, path, params, expect, null, null);
+            this(id, method, path, params, expect, null, null, null, null);
+        }
+
+        /**
+         * 公開経路の総件数の検証を持つか。{@code total}（応答 JSON の総件数への JSON Pointer。例 {@code /meta/total}）と
+         * {@code totalDrop}（非公開化で減る件数）を組で持つ（F00 AC-0159-27: 本文だけでなく件数クエリも上限で絞る）。
+         */
+        public boolean checksTotal() {
+            return totalPointer != null;
         }
 
         /**
@@ -104,7 +113,9 @@ public record ScopeContentMatrixTable(String packageName, List<Route> routes) {
                 routes.add(new Route(String.valueOf(r.get("id")),
                         String.valueOf(r.getOrDefault("method", "GET")), String.valueOf(r.get("path")), params, expect,
                         r.get("hides") == null ? null : String.valueOf(r.get("hides")),
-                        r.get("absent") == null ? null : String.valueOf(r.get("absent"))));
+                        r.get("absent") == null ? null : String.valueOf(r.get("absent")),
+                        r.get("total") == null ? null : String.valueOf(r.get("total")),
+                        r.get("totalDrop") == null ? null : Integer.valueOf(String.valueOf(r.get("totalDrop")))));
             }
         }
         return new ScopeContentMatrixTable(pkg, routes);

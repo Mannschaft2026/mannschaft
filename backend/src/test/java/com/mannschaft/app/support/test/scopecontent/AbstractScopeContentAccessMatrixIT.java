@@ -105,6 +105,9 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
     /**
      * 公開経路: 公開チームなら成功（目印が見える）、非公開チーム（MEMBERS_AND_ABOVE）では 8 区分の全員に対し、
      * 目印を返さず、不在データと同一応答（absent があれば status・code・message 完全一致）であること。
+     * absent を持たない経路（一覧・集計）は、API 全体の拒否ではなく対象データの除外が契約なので（F00 §20.5.3）、
+     * 非公開化後も 200 で公開中と同じ形（最上位の項目と data の型）の応答を返すこと。total があれば、
+     * 総件数が totalDrop だけ減ること（F00 AC-0159-27: 件数クエリも上限で絞る）。
      */
     private void verifyPublicRoute(String pkg, Route route, Viewer viewer) throws Exception {
         Actor actor = Actor.valueOf(viewer.name());
@@ -133,7 +136,33 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
             assertThat(sameAsOutsider(capped, absent))
                     .as("%s %s 非公開チームでは不在データと同一応答: capped=%s absent=%s", route.id(), viewer, capped, absent)
                     .isTrue();
+        } else {
+            assertThat(capped.status()).as("%s %s 非公開化後も 200（対象データの除外であり API の拒否ではない）: %s",
+                    route.id(), viewer, capped).isEqualTo(200);
+            JsonNode controlJson = objectMapper.readTree(control.body());
+            JsonNode cappedJson = objectMapper.readTree(capped.body());
+            assertThat(fieldNames(cappedJson)).as("%s %s 非公開化後も公開中と同じ形（最上位の項目）", route.id(), viewer)
+                    .isEqualTo(fieldNames(controlJson));
+            assertThat(cappedJson.path("data").getNodeType())
+                    .as("%s %s 非公開化後も公開中と同じ形（data の型）", route.id(), viewer)
+                    .isEqualTo(controlJson.path("data").getNodeType());
         }
+        if (route.checksTotal()) {
+            JsonNode controlTotal = objectMapper.readTree(control.body()).at(route.totalPointer());
+            JsonNode cappedTotal = objectMapper.readTree(capped.body()).at(route.totalPointer());
+            assertThat(controlTotal.isNumber()).as("%s %s 公開中の総件数 %s が数値", route.id(), viewer,
+                    route.totalPointer()).isTrue();
+            assertThat(cappedTotal.isNumber()).as("%s %s 非公開化後の総件数 %s が数値", route.id(), viewer,
+                    route.totalPointer()).isTrue();
+            assertThat(cappedTotal.asLong()).as("%s %s 総件数は非公開チームの分（%d 件）だけ減る", route.id(), viewer,
+                    route.totalDrop()).isEqualTo(controlTotal.asLong() - route.totalDrop());
+        }
+    }
+
+    private static java.util.Set<String> fieldNames(JsonNode node) {
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        node.fieldNames().forEachRemaining(names::add);
+        return names;
     }
 
     private void verify(String pkg, Route route, Viewer viewer) throws Exception {

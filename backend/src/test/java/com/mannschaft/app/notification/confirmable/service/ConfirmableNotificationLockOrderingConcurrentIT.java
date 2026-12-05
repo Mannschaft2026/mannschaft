@@ -59,6 +59,11 @@ import static org.awaitility.Awaitility.await;
 @DisplayName("確認通知 親行のロック順序と競合の終局状態（AC-45/61/62/64/65a-c/66/67・試練B）")
 class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlIntegrationTest {
 
+    /** 確認側の親行ロック待ちを観測する期限（秒）。 */
+    private static final long LOCK_WAIT_OBSERVE_SECONDS = 20;
+    /** 取消側が親ロックを保持してコミット許可を待つ期限（秒）。観測期限より長くする。 */
+    private static final long LOCK_HOLD_SECONDS = LOCK_WAIT_OBSERVE_SECONDS + 40;
+
     private static final Logger log = LoggerFactory.getLogger(ConfirmableNotificationLockOrderingConcurrentIT.class);
     private static final String EMAIL_PREFIX_BASE = "cfx-lock";
 
@@ -564,6 +569,8 @@ class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlInteg
         TransactionTemplate cancelTx = new TransactionTemplate(transactionManager);
         CountDownLatch cancelHasLock = new CountDownLatch(1);
         CountDownLatch cancelMayCommit = new CountDownLatch(1);
+        // 観測に失敗したときは取消をコミットさせずにロールバックで終わらせる（finally でラッチを外す）
+        java.util.concurrent.atomic.AtomicBoolean waitObserved = new java.util.concurrent.atomic.AtomicBoolean(false);
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
@@ -572,8 +579,13 @@ class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlInteg
                         notificationRepository.findByIdForUpdate(notificationId).orElseThrow();
                 cancelHasLock.countDown();
                 try {
-                    if (!cancelMayCommit.await(10, TimeUnit.SECONDS)) {
+                    // 親ロックの保持期限（LOCK_HOLD_SECONDS）は観測側の期限（LOCK_WAIT_OBSERVE_SECONDS）より長くする。
+                    // 高負荷で観測が遅れても、観測の途中で取消側が先にロールバックして親ロックを外さない。
+                    if (!cancelMayCommit.await(LOCK_HOLD_SECONDS, TimeUnit.SECONDS)) {
                         throw new IllegalStateException("取消へのコミット許可が時間内に来なかった");
+                    }
+                    if (!waitObserved.get()) {
+                        throw new IllegalStateException("確認側のロック待ちを観測できなかったため取消をロールバックする");
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -591,14 +603,19 @@ class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlInteg
             // 固定時間の待機（!isDone() が続くこと）ではなく、確認側が親行（confirmable_notifications の当該 id）の
             // ロック待ちに入ったことを performance_schema.data_lock_waits で観測してから取消をコミットする
             // （確認側がまだトークンを読んでいない段階で取消が先にコミットし、旧実装でも通ってしまうのを防ぐ）。
-            await("確認側が親行のロック待ちに入る（performance_schema.data_lock_waits）")
-                    .pollInterval(Duration.ofMillis(50))
-                    .atMost(Duration.ofSeconds(20))
-                    .until(() -> parentRowLockWaiters(notificationId) >= 1);
-            assertThat(futureConfirm.isDone()).as("確認側は親行のロック待ちのまま（取消のコミット前に終わらない）").isFalse();
-
-            cancelMayCommit.countDown();
-            futureCancel.get(10, TimeUnit.SECONDS);
+            try {
+                await("確認側が親行のロック待ちに入る（performance_schema.data_lock_waits）")
+                        .pollInterval(Duration.ofMillis(50))
+                        .atMost(Duration.ofSeconds(LOCK_WAIT_OBSERVE_SECONDS))
+                        .until(() -> parentRowLockWaiters(notificationId) >= 1);
+                assertThat(futureConfirm.isDone()).as("確認側は親行のロック待ちのまま（取消のコミット前に終わらない）")
+                        .isFalse();
+                waitObserved.set(true);
+            } finally {
+                // 観測に成功したら取消をコミットさせ、失敗したら取消をロールバックで終わらせる（どちらでも取消側を待たせ続けない）
+                cancelMayCommit.countDown();
+            }
+            futureCancel.get(LOCK_HOLD_SECONDS, TimeUnit.SECONDS);
 
             assertThatThrownBy(() -> futureConfirm.get(10, TimeUnit.SECONDS))
                     .as("取消コミット後の確認は ALREADY_CANCELLED（古い ACTIVE を読んで確認済みにしない）")
