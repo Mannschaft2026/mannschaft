@@ -867,6 +867,39 @@ class AbstractContentVisibilityResolverTest {
         }
     }
 
+    @Nested
+    @DisplayName("追加軸の先読みフック")
+    class AdditionalAxisPrefetch {
+
+        @Test
+        @DisplayName("filterAccessible は snapshot 構築後の 3 引数版を 1 回呼び、既定は 2 引数版へ委譲する")
+        void filterAccessible_calls_three_arg_with_snapshot_and_delegates() {
+            resolver.projections = List.of(projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC));
+            UserScopeRoleSnapshot snapshot = UserScopeRoleSnapshot.forSystemAdmin();
+            when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
+                    .thenReturn(snapshot);
+
+            resolver.filterAccessible(List.of(1L), 5L);
+
+            assertThat(resolver.threeArgSnapshot).isSameAs(snapshot);
+            assertThat(resolver.twoArgPrepareCalls).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("decide / canView（単票経路）でも snapshot 付きで 3 引数版が呼ばれる")
+        void decide_calls_three_arg_with_snapshot() {
+            resolver.projections = List.of(projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC));
+            UserScopeRoleSnapshot snapshot = UserScopeRoleSnapshot.empty();
+            when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
+                    .thenReturn(snapshot);
+
+            resolver.decide(1L, 5L);
+
+            assertThat(resolver.threeArgSnapshot).isSameAs(snapshot);
+            assertThat(resolver.twoArgPrepareCalls).isEqualTo(1);
+        }
+    }
+
     // ========================================================================
     // ヘルパ
     // ========================================================================
@@ -916,6 +949,10 @@ class AbstractContentVisibilityResolverTest {
         List<FakeProjection> projections = List.of();
         ContentStatus statusOverride = ContentStatus.PUBLISHED;
         boolean customResult = false;
+        /** 2 引数版の先読みが呼ばれた回数（3 引数版の既定委譲の検証用）。 */
+        int twoArgPrepareCalls = 0;
+        /** 3 引数版が受け取った snapshot（null なら未呼び出し）。 */
+        UserScopeRoleSnapshot threeArgSnapshot;
 
         FakeResolver(MembershipBatchQueryService membershipBatchQueryService,
                      VisibilityTemplateEvaluator templateEvaluator,
@@ -929,6 +966,19 @@ class AbstractContentVisibilityResolverTest {
         @Override
         public ReferenceType referenceType() {
             return REF_TYPE;
+        }
+
+        @Override
+        protected Object prepareAdditionalAxisContext(List<FakeProjection> rows, Long viewerUserId) {
+            twoArgPrepareCalls++;
+            return null;
+        }
+
+        @Override
+        protected Object prepareAdditionalAxisContext(
+                List<FakeProjection> rows, Long viewerUserId, UserScopeRoleSnapshot snapshot) {
+            threeArgSnapshot = snapshot;
+            return super.prepareAdditionalAxisContext(rows, viewerUserId, snapshot);
         }
 
         @Override
