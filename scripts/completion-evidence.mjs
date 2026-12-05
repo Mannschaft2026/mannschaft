@@ -174,13 +174,16 @@ function parseTimestamp(value, label) {
 
 /**
  * 実装PRのマージ時点の世代だけで check/status を要約する。
- * 同じhead SHAから後で開かれた別PRのcheck（マージ後に開始）は無視し、マージ時点で実行中だったcheckは拒否する。
+ * 同じhead SHAから後で開かれた別PRのcheck（マージ後に開始）は無視する。
+ * マージ時点で実行中だったcheck（マージ前に開始し、マージ後に完了）は実装PRの世代なので最終結果で判定し、
+ * まだ未完了なら拒否する（merge queue ではPR自身のcheckの完了前にマージされうる。CMP-261204-1619）。
  */
 export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt } = {}) {
   const mergedTime = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
   if (Number.isNaN(mergedTime)) throw new Error(`実装PRのmergedAtが欠落または不正です: ${mergedAt}`);
   if (!Array.isArray(checkRuns) || !Array.isArray(statuses)) throw new Error('実装PRのcheck/status一覧を取得できません');
   const latestChecks = new Map();
+  const inFlightChecks = [];
   for (const check of checkRuns) {
     const name = check?.name;
     const started = parseTimestamp(check?.started_at, `check ${name}`);
@@ -190,8 +193,16 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt } 
       if (!current || completed > current.completed || (completed === current.completed && (check.id ?? 0) > (current.id ?? 0))) {
         latestChecks.set(name, { completed, id: check.id, conclusion: check.conclusion });
       }
-    } else if (started === null || started <= mergedTime) {
-      throw new Error(`check ${name} はマージ時点で実行中でした（started_at=${check?.started_at}, completed_at=${check?.completed_at}）`);
+    } else if (started !== null && started > mergedTime) {
+      // マージ後に開始したcheckは、同じhead SHAから後で開かれた別PRのものでありうるため採らない。
+      continue;
+    } else if (started === null) {
+      throw new Error(`check ${name} は開始時刻が無く、マージ時点の世代か判定できません（started_at=${check?.started_at}, completed_at=${check?.completed_at}）`);
+    } else if (completed === null) {
+      throw new Error(`check ${name} はマージ時点で実行中で、まだ完了していません。完了後にゲートを再実行すれば最終結果で判定します（started_at=${check?.started_at}）`);
+    } else {
+      // マージ前に開始しマージ後に完了したcheckは、最終結果（conclusion）をそのまま判定に加える。失敗なら呼び出し側が拒否する。
+      inFlightChecks.push({ name, conclusion: check.conclusion });
     }
   }
   const latestStatuses = new Map();
@@ -205,9 +216,10 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt } 
   }
   const summary = [
     ...[...latestChecks.values()].map(check => String(check.conclusion)),
+    ...inFlightChecks.map(check => String(check.conclusion)),
     ...[...latestStatuses.values()].map(status => status.state === 'success' ? 'success' : String(status.state)),
   ];
-  if (summary.length === 0) throw new Error('実装PRのマージ時点までに完了したcheck/statusがありません');
+  if (summary.length === 0) throw new Error('実装PRのマージ時点の世代のcheck/statusがありません');
   return summary;
 }
 

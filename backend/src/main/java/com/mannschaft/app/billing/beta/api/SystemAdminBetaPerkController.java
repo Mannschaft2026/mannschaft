@@ -19,6 +19,7 @@ import com.mannschaft.app.billing.beta.dto.RevokeBetaGrantRequest;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.billing.api.BillingTenantOrganizationResolver;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -52,6 +53,7 @@ import java.util.UUID;
  * DTO enum に含めず API から渡さない（システム専用値・03 §4）。</p>
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/beta-perks")
 @Tag(name = "システム管理 - ベータ特典", description = "F20.3 付与/取消/延長/審査/候補/条件マスタ（SYSTEM_ADMIN専用）")

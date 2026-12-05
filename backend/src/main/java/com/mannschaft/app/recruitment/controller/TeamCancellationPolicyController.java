@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.CancellationPolicyResponse;
 import com.mannschaft.app.recruitment.dto.CreateCancellationPolicyRequest;
@@ -24,6 +25,7 @@ import java.util.List;
 /**
  * F03.11 募集型予約: チームのキャンセルポリシー Controller (§9.9, Phase 5a)。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/cancellation-policies")
 @Tag(name = "F03.11 募集型予約 / キャンセルポリシー (チーム)", description = "チームのキャンセルポリシー作成・一覧")

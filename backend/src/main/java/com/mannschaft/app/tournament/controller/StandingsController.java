@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.service.TournamentViewAccessGate;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.dto.IndividualRankingResponse;
@@ -47,6 +48,7 @@ import java.util.List;
  * チーム横断集計 {@code getTeamHistory}/{@code getTeamStats}（大会単位 tId を持たない）は、
  * {@code StandingsQueryService} 側で per-tournament 可視性フィルタを掛けて非公開大会の成績漏洩を防ぐ（B-2b）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "順位表・ランキング", description = "F08.7 順位表・ランキング参照")
 @RequiredArgsConstructor

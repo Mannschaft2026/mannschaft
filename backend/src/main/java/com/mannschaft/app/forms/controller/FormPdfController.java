@@ -2,6 +2,7 @@ package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.FormPdfDownloadUrlResponse;
 import com.mannschaft.app.forms.dto.FormPdfGenerateResponse;
 import com.mannschaft.app.forms.service.FormPdfService;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 認可は Service 層で「提出者本人 / テンプレート作成者」を検証する。
  * ADMIN+ 経由のアクセスは別途 SecurityUtils / 認可フィルタで対応する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}")
 @Tag(name = "フォーム PDF", description = "F05.7 提出 PDF 生成・ダウンロード")
