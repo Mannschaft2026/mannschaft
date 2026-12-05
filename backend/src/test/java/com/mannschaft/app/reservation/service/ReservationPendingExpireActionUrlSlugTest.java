@@ -108,6 +108,12 @@ class ReservationPendingExpireActionUrlSlugTest {
         given(userLocaleCache.getLocale(any())).willReturn("ja");
         given(reservationRepository.pendingExpireElapsedHours(any(), any())).willReturn(100L);
         given(policyRepository.findPendingExpirePolicyForUpdate(anyLong())).willReturn(Optional.empty());
+        // 枠開始の判定（陣 A2b AC9 の再開時の下限）は実際の壁時計→瞬間の変換で行う（枠は未来なので通知される）。
+        TeamTimezoneResolver realResolver = new TeamTimezoneResolver(null);
+        org.mockito.Mockito.lenient().when(timezoneResolver.toInstant(
+                        any(LocalDate.class), any(LocalTime.class), any(java.time.ZoneId.class)))
+                .thenAnswer(inv -> realResolver.toInstant(
+                        inv.<LocalDate>getArgument(0), inv.<LocalTime>getArgument(1), inv.<java.time.ZoneId>getArgument(2)));
         serviceLogger = (Logger) LoggerFactory.getLogger(ReservationPendingExpireService.class);
         logs = new ListAppender<>();
         logs.start();
