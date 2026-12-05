@@ -6,19 +6,43 @@
 
 ### シフトスケジュール作成・運用フロー
 
-手動ステータス遷移 API は、次の5遷移だけを許可する（CMP-260903-0658）。
+#### ステータス遷移表
 
-| 遷移元 | 許可される遷移先 |
-|---|---|
-| DRAFT | COLLECTING |
-| COLLECTING | ADJUSTING |
-| ADJUSTING | COLLECTING / PUBLISHED |
-| PUBLISHED | ARCHIVED |
-| ARCHIVED | なし |
+シフトスケジュールの状態遷移は次の6遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定。2026-12-04 マスター判断）。
+方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけ」。
+CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING はいったん不可にした（PR #5273。当時は画面の導線が無かった）後、
+管理者が任意で行える希望の差し戻しとして許可に戻し、画面のボタンと確認ダイアログを設けた（同じ戦役の追加 PR）。
 
-同じ状態への再遷移を含む他の20組は `SHIFT_012`（HTTP 409）で拒否する。
-拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
-既存の管理者認可と公開前の目視確認は維持する。
+| 遷移元 | 許可される遷移先 | 種別 |
+|---|---|---|
+| DRAFT | COLLECTING | 前進（希望収集開始） |
+| COLLECTING | ADJUSTING | 前進（希望締切） |
+| ADJUSTING | PUBLISHED | 前進（確定公開） |
+| PUBLISHED | ARCHIVED | 前進（アーカイブ。手動・自動バッチ） |
+| ADJUSTING | COLLECTING | 後戻り（希望収集への差し戻し） |
+| PUBLISHED | ADJUSTING | 後戻り（公開取消） |
+| ARCHIVED | なし | 終端 |
+
+- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・上の2つ以外の後戻り（PUBLISHED→COLLECTING、COLLECTING→DRAFT 等）・ARCHIVED からの遷移を含む他の19組は `SHIFT_012`（HTTP 409）で拒否する。
+- 拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
+- 既存の管理者認可と公開前の目視確認は維持する。
+- 正本は BE の `ShiftScheduleStatus#canTransitionTo`。手動遷移 API（`ShiftScheduleService#transitionStatus`）は副作用の前にこの表で検査し、エンティティの遷移メソッド（`startCollecting` / `startAdjusting` / `publish` / `archive`）も同じ表で検査する（自動アーカイブバッチ等の別経路が表を迂回できない）。FE の `frontend/app/utils/shiftStatusTransition.ts` は同じ表を持ち、シフト詳細画面は許可された遷移のボタンだけを出す（一致は FE 単体テストが BE のソースと照合して検査する）。
+
+**公開取消（PUBLISHED → ADJUSTING）の副作用**
+
+- `published_at` / `published_by` は消さずに残す（最後に公開した記録。`status = PUBLISHED ⇒ published_at IS NOT NULL` の片方向の不変条件と矛盾しない）。非管理者への可視性は status で MASKED に戻る（`05_unpublished_visibility.md`）。
+- 公開時に積んだシフト予算の PLANNED 消化を取り消すため、`ShiftScheduleClosedEvent(reason = UNPUBLISHED)` を取り消した公開の `publication_generation` 付きで発行する（世代は増やさない。再公開で増える）。
+- メンバーへの取消通知は送らない。再公開時は `publishedAt` が変わるため公開通知が改めて配信される。
+- 公開時に自動作成した Todo・PENDING の交代依頼はそのまま残す（交代依頼の承認は PUBLISHED でないと拒否されるため、再公開まで止まる）。
+- 画面では確認ダイアログを経てから実行する。
+
+**希望収集への差し戻し（ADJUSTING → COLLECTING）の副作用**
+
+- 状態だけを COLLECTING に戻す。組みかけの割当（`shift_slots.assigned_user_ids`・`shift_assignments`）と提出済みの希望（`shift_requests`）は消さない。自動割当の実行ログもそのまま残る。
+- 提出期限（`request_deadline`）・希望提出リマインドの送信済みの印（`is_reminder_sent` / `is_reminder_sent_48h`）は変えない。期限を過ぎていればメンバーは提出・修正できない（既存の期限検査。`SHIFT_011`）ので、管理者が先にシフト表の更新で期限を延ばす。確認ダイアログでもそう案内する。
+- COLLECTING に戻るとメンバーは希望の提出・修正・取り下げができる（既存の「COLLECTING かつ期限前」の条件のまま）。
+- 予算消化・公開・アーカイブのイベントは出さない。メンバーへの通知も送らない（必要なら管理者が手動リマインドを送る）。
+- 画面ではシフト詳細の「希望収集に戻す」ボタンから、確認ダイアログを経てから実行する。
 
 作成時は現行のシフト管理認可（在籍中の ADMIN または MANAGE_SHIFTS 付き DEPUTY_ADMIN）を先に行い、Facadeから公開窓口`TeamService.findTeamSummary`で未削除チームの存在を1回確認してから書込Serviceへ進む。不在・論理削除済みなら`403 COMMON_002`で作成しない。認可拒否時には親存在照会をしない。ACTIVE/PROVISIONEDやアーカイブの新条件は加えない。親確認後の同時削除保証は別課題1821の範囲とする。
 
@@ -49,7 +73,7 @@
 5. 管理者がシフトを調整（ADJUSTING）
    a. 希望一覧マトリクスを参照しながら assigned_user_ids を設定
    b. 充足サマリーで欠員を確認、必要に応じてメンバーに個別連絡
-   c. 希望の差し戻し（ADJUSTING → COLLECTING）も可能
+   c. 希望の差し戻し（ADJUSTING → COLLECTING）は管理者が任意で行える（CMP-260910-1812）。割当・提出済みの希望・提出期限は残る（副作用は上の「ステータス遷移表」節）
    d. **【v2】自動割当（オートアサイン）**: POST /auto-assign で貪欲法スコアリング実行 → PROPOSED 状態で shift_assignments に提案 → 管理者が UI で確認 → /confirm で確定、または /auto-assign DELETE で破棄
    e. **【v2】D&D UI**: マトリクス表上でメンバーを枠間でドラッグ移動。PATCH /slots/{id}/assignments で差分反映。ハード制約（ABSOLUTE_REST）は 409 でブロック、ソフト制約（連勤等）は警告のみ
 
@@ -59,6 +83,7 @@
    c. 全メンバーにプッシュ通知 + お知らせ欄で確定通知
      （ApplicationEvent: ShiftPublishedEvent）
    d. 各メンバーのダッシュボードに確定シフトが自動反映
+   e. 公開後に誤りが見つかった場合は公開取消（PUBLISHED → ADJUSTING）で調整中に戻し、直して再公開する（副作用は上の「ステータス遷移表」節）
 
 7. アーカイブ（PUBLISHED → ARCHIVED）
    a. シフト期間終了後、手動または日次バッチで ARCHIVED に遷移
@@ -418,6 +443,13 @@ ADHD 傾向のあるメンバーも入力摩擦なく提出できるよう、以
 8. **オフライン提出**:
    - PWA 起動中は F11.1 `useOfflineQueue` で提出データを IndexedDB に退避
    - オンライン復帰時に自動再送信。失敗時は画面に通知
+9. **段階の履歴と下書き（CMP-260905-1631、`/my/shift-request`）**:
+   - 「チーム選択 → シフト表選択 → 希望入力 → 確認」の各段階を URL のクエリで表し、ブラウザ履歴に積む（`utils/shiftRequestWizard.ts`）。チーム選択は `{}`、シフト表選択は `?step=schedule&teamId=`、希望入力は `?teamId=&scheduleId=`（希望提出リマインド通知のリンクと同じ形）、確認は `?step=preview&teamId=&scheduleId=`。履歴には段階と対象 ID だけを載せ、入力本文は載せない
+   - 利用者の操作で次の段階へ進むときは履歴に積む（戻った先で別の対象を選ぶと進む履歴は分岐する）。所属チームが1件の自動選択、不明な段階・ID 欠落の正規化は履歴を置き換え、通知リンクから開いたときは訪れていない前段を足さない
+   - 画面内の戻るボタンは画面上部の1つだけ（`router.back()`）で、ブラウザの戻ると同じ履歴をたどる。段階ごとの「戻る」「キャンセル」ボタンは置かない
+   - 履歴・通知リンクの ID は、本人の提出対象チーム・受付中のシフト表一覧と照合してから開く。受付状態は開くたび・送信の直前に今の時刻で確かめ直す（締切ちょうどから送信しない）
+   - 未送信の希望・メモ・入力済み扱いの枠は、利用者・チーム・シフト表ごとの下書きとしてページを開いている間だけメモリーに持つ（再読み込み後・別タブ・別端末では復元しない）。同じシフト表に戻ると復元し、未送信の変更があることを入力・確認の段階では注意書き、一覧では「未送信」の印で示す。未送信の変更が残っている間のページ離脱・再読み込みは `useUnsavedChangesGuard` で警告する
+   - 複数枠の送信は全結果を待ってから判断する。一部が失敗したら入力を残し、提出済みと照合して未完了分だけを再送できる状態にする。送信中に別の対象へ移っても結果は送信した下書きにだけ反映する。送信が全件成功したら下書きを捨て、履歴で戻ったときは提出済みの内容を読み直して表示する
 
 ### 連勤・過剰勤務の警告
 

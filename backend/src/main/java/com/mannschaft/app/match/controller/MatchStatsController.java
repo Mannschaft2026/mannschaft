@@ -7,6 +7,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.config.OrgScopeId;
 import com.mannschaft.app.config.TeamScopeId;
 import com.mannschaft.app.match.MatchErrorCode;
@@ -50,6 +51,7 @@ import java.time.LocalDateTime;
  *
  * <p>設計: docs/features/F08.10_match_record_analytics/02_playing_time_and_aggregation.md §F.1 / §F.2 / §F.3</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchStatsController")
 @RequestMapping("/api/v1/organizations/{orgId}")
 @Tag(name = "試合統計", description = "F08.10 個人・チーム集計")

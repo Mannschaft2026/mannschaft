@@ -2,6 +2,7 @@ package com.mannschaft.app.workflow.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.WorkflowTemplateResponse;
 import com.mannschaft.app.workflow.service.WorkflowTemplateService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * ワークフローテンプレートステータスコントローラー。有効化/無効化APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/workflow-templates/{templateId}")
 @Tag(name = "ワークフローテンプレート", description = "F05.6 テンプレート有効化/無効化")

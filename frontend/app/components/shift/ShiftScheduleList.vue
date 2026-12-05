@@ -3,6 +3,7 @@ import ShiftReminderButton from './ShiftReminderButton.vue'
 import ShiftPublishErrorDialog from './ShiftPublishErrorDialog.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
+import { canTransitionShiftSchedule } from '~/utils/shiftStatusTransition'
 import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 
@@ -184,7 +185,7 @@ onMounted(load)
             />
             <div v-if="canManage" class="flex gap-1" @click.stop>
               <Button
-                v-if="s.status.status === 'ADJUSTING'"
+                v-if="canTransitionShiftSchedule(s.status.status, 'PUBLISHED')"
                 v-tooltip="t('shift.scheduleList.tooltipPublish')"
                 icon="pi pi-send"
                 text
@@ -193,7 +194,7 @@ onMounted(load)
                 @click="publish(s.id)"
               />
               <Button
-                v-if="s.status.status === 'PUBLISHED'"
+                v-if="canTransitionShiftSchedule(s.status.status, 'ARCHIVED')"
                 v-tooltip="t('shift.status.archived')"
                 icon="pi pi-box"
                 text

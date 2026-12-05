@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,6 +26,7 @@ import java.util.Map;
  * deny-by-default で担保される。データアクセスを伴う実装時は、subscriptionId が
  * 認証主体の所有物であることを Service 層で検証する構成へ改める必要がある。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment-items/{itemId}/subscriptions")
 @Tag(name = "サブスクリプション", description = "F08.2 サブスクリプション管理（Phase 4）")

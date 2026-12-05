@@ -3,6 +3,7 @@ package com.mannschaft.app.forms.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.FormScopes;
 import com.mannschaft.app.forms.dto.FormPresetResponse;
 import com.mannschaft.app.forms.service.FormPresetService;
@@ -31,6 +32,7 @@ import java.util.List;
  * 無所属ユーザーによる任意 scopeId アクセスは弾く）。
  * SYSTEM_ADMIN 用の CRUD は別途 {@link FormPresetController} で提供する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/form-presets")
 @Tag(name = "フォームプリセットカタログ", description = "F05.7 ADMIN 向けプリセットカタログ参照")
