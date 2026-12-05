@@ -1,6 +1,7 @@
 package com.mannschaft.app.directmail.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.directmail.dto.DirectMailImageUploadResponse;
 import com.mannschaft.app.directmail.service.DirectMailImageService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,6 +20,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ダイレクトメール画像アップロードコントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "DM画像アップロード", description = "F09.6 DM画像アップロード")
 @RequiredArgsConstructor

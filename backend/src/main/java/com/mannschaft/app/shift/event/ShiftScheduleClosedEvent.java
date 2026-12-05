@@ -7,9 +7,9 @@ import lombok.Getter;
  * シフトスケジュールが「公開状態でなくなった」ことを表すイベント（CMP-260909-1445）。
  *
  * <p>{@link ShiftArchivedEvent} が ARCHIVED 遷移だけを表すのに対し、本イベントは
- * <b>アーカイブ以外</b>で公開が失効する経路を表す。現行の生成元は論理削除
- * ({@link ShiftScheduleCloseReason#DELETED}) のみ。公開後の巻き戻しは現行APIで禁止する。
- * {@link ShiftScheduleCloseReason#UNPUBLISHED} は過去に発行済みのイベントの処理に残す。</p>
+ * <b>アーカイブ以外</b>で公開が失効する経路を表す。生成元は論理削除
+ * ({@link ShiftScheduleCloseReason#DELETED}) と、公開取消 PUBLISHED → ADJUSTING
+ * ({@link ShiftScheduleCloseReason#UNPUBLISHED}。CMP-260910-1812 の遷移表で許可した唯一の公開後の後戻り)。</p>
  *
  * <p>いずれの経路でも、公開時に {@code ShiftPublishedEvent} を契機として積まれた
  * シフト予算の PLANNED 消化を残してはならない。残すと当該 allocation が

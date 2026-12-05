@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.AddCardRequest;
 import com.mannschaft.app.repairplan.dto.CreateKanbanRequest;
@@ -54,6 +55,7 @@ import java.util.UUID;
  * </ul>
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan")
 @Tag(name = "相見積もりカンバン", description = "F08.8 Phase 4 — 業者見積管理カンバン")

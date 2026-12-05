@@ -2,6 +2,7 @@ package com.mannschaft.app.succession.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.succession.dto.DelinquencyEscalationResponse;
 import com.mannschaft.app.succession.dto.FreezeEscalationRequest;
 import com.mannschaft.app.succession.dto.ResolveEscalationRequest;
@@ -35,6 +36,7 @@ import java.util.UUID;
  * パスパラメータの組織 ID・escalationId と {@link com.mannschaft.app.common.SecurityUtils#getCurrentUserId()}
  * で解決した操作ユーザー ID の引き渡しのみを行う。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "滞納エスカレーション（F09.15）", description = "F09.15 居住者継承支援 - 滞納エスカレーション管理 API")
 @RequiredArgsConstructor

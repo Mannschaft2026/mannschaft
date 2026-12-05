@@ -22,6 +22,10 @@ const conflict = editVersion.conflict
 
 const title = ref(route.query.title ? String(route.query.title) : '')
 const body = ref('')
+// 取得した要約・カバー画像は画面で編集しないが、保存・自動保存で取得値を送り返して落とさない（CMP-261204-1335）。
+// BE は未送信（null）を「変更なし」と解釈して保持する
+const excerpt = ref<string | null>(null)
+const coverImageUrl = ref<string | null>(null)
 const status = ref('DRAFT')
 const publicVisible = ref(true)
 const scopeType = ref<string | null>(route.query.scopeType ? String(route.query.scopeType) : null)
@@ -71,7 +75,7 @@ async function runAutoSave() {
   if (loadError.value || !autoSaveEnabled.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   try {
-    const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: null })
+    const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: excerpt.value })
     if (result === 'ok') {
       lastAutoSavedAt.value = new Date()
       info($t('blog.autoSave.saved'))
@@ -116,6 +120,8 @@ async function load() {
     title.value = post.content?.title ?? ''
     const rawBody = post.content?.body ?? ''
     body.value = rawBody === '.' ? '' : rawBody
+    excerpt.value = post.content?.excerpt ?? null
+    coverImageUrl.value = post.content?.coverImageUrl ?? null
     status.value = post.meta?.status ?? 'DRAFT'
     publicVisible.value = resolveBlogPublicVisible(post.meta)
     scopeType.value = post.scope?.organizationId ? 'ORGANIZATION' : post.scope?.teamId ? 'TEAM' : null
@@ -159,6 +165,8 @@ async function save(): Promise<boolean> {
     const result = await editVersion.save(postId, {
       title: title.value,
       body: body.value || '.',
+      excerpt: excerpt.value,
+      coverImageUrl: coverImageUrl.value,
     })
     if (result === 'ok') success('保存しました')
     else if (result === 'error') showError('保存に失敗しました')

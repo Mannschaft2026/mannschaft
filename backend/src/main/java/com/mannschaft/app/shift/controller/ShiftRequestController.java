@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.CreateShiftRequestRequest;
 import com.mannschaft.app.shift.dto.ShiftRequestResponse;
 import com.mannschaft.app.shift.dto.ShiftRequestSummaryResponse;
@@ -30,6 +31,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * シフト希望コントローラー。シフト希望の提出・更新・サマリー取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts")
 @Tag(name = "シフト希望管理", description = "F03.5 シフト希望の提出・管理")

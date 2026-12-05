@@ -226,25 +226,25 @@ class BlogShareTargetScopeIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("チームと組織を同時指定してどちらかが不適格なら共有行は作られない")
-        void 同時指定の片方が不適格なら拒否() throws Exception {
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("teamId", memberTeamId);
-            body.put("organizationId", foreignOrgId);
-            assertThat(outcome(share(postId, body, authorId)).status()).isEqualTo(404);
-            assertThat(shareCount(postId)).isZero();
-        }
-
-        @Test
-        @DisplayName("チームが不適格で組織が適格なら、チームの不在と同一の 404 CMS_024 で共有行は作られない")
-        void 同時指定でチームだけ不適格なら404_CMS_024() throws Exception {
-            Outcome missingTeam = outcome(shareTeam(MISSING_ID, authorId));
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("teamId", foreignTeamId);
-            body.put("organizationId", memberOrgId);
-            Outcome actual = outcome(share(postId, body, authorId));
-            assertThat(actual.code()).isEqualTo("CMS_024");
-            assertThat(actual).isEqualTo(missingTeam);
+        @DisplayName("チームと組織を同時指定したら、共有先の適否に関わらず同一の 400 で共有行は作られない（CMP-261202-1738）")
+        void 同時指定は適否に関わらず400() throws Exception {
+            Outcome first = null;
+            for (Long[] pair : List.of(
+                    new Long[]{memberTeamId, memberOrgId},
+                    new Long[]{memberTeamId, foreignOrgId},
+                    new Long[]{foreignTeamId, memberOrgId},
+                    new Long[]{foreignTeamId, foreignOrgId},
+                    new Long[]{MISSING_ID, MISSING_ID})) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("teamId", pair[0]);
+                body.put("organizationId", pair[1]);
+                Outcome actual = outcome(share(postId, body, authorId));
+                assertThat(actual.status()).as("pair " + List.of(pair)).isEqualTo(400);
+                if (first == null) {
+                    first = actual;
+                }
+                assertThat(actual).as("存在オラクルにならない: " + List.of(pair)).isEqualTo(first);
+            }
             assertThat(shareCount(postId)).isZero();
         }
 
