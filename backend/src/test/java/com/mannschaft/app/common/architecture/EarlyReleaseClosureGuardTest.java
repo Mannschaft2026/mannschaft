@@ -49,6 +49,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       合成入力の陽性/陰性対照は {@link SyntheticControls}。</li>
  *   <li>(e) {@code docs/features/early_release/inventory.md} の「(a) 範囲外 {@code @RestController} ファイル数」
  *       （全体合計表）が実測と一致する（棚卸しの再生成漏れを検出する）。</li>
+ *   <li>(g)（陣 A2 で拡張）{@code @RestController} でない素の {@code @Controller} でも、{@code @RequestMapping} 系
+ *       （{@code @GetMapping} 等）を持てば HTTP の入口であり、(a) と同じくクラス単位の閉鎖キーを要する
+ *       （A1 時点で {@code village/controller/VillageLobbyPresenceController} の
+ *       {@code GET /api/v1/villages/{id}/lobby/presence} が素通りしていた）。件数 (d)(e) は
+ *       {@code @RestController} だけを数える（inventory.md の (a) と同じ定義を保つ）。</li>
  * </ul>
  *
  * <h2>scope-in.txt の書式</h2>
@@ -73,6 +78,11 @@ class EarlyReleaseClosureGuardTest {
     private static final Pattern TYPE_DECLARATION = Pattern.compile(
             "(?<![\\w.$])(?:class|interface|enum|record)\\s+[A-Za-z_$][\\w$]*");
     private static final Pattern REST_CONTROLLER = Pattern.compile("@(?:[\\w.]+\\.)?RestController\\b");
+    /** 素の {@code @Controller}（{@code @RestController}・{@code @ControllerAdvice} には当たらない）。 */
+    private static final Pattern MVC_CONTROLLER = Pattern.compile("@(?:[\\w.]+\\.)?Controller\\b(?!\\.)");
+    /** HTTP の入口であることを示す {@code @RequestMapping} 系注釈。 */
+    private static final Pattern REQUEST_MAPPING_FAMILY = Pattern.compile(
+            "@(?:[\\w.]+\\.)?(?:Request|Get|Post|Put|Patch|Delete)Mapping\\b");
     private static final Pattern REQUIRE_FEATURE = Pattern.compile(
             "@(?:[\\w.]+\\.)?RequireFeature\\s*\\(([^)]*)\\)", Pattern.DOTALL);
     private static final Pattern STRING_LITERAL = Pattern.compile("\"([^\"\\\\]*)\"");
@@ -84,12 +94,12 @@ class EarlyReleaseClosureGuardTest {
     // =====================================================================
 
     @Test
-    @DisplayName("(a) 範囲外の全 @RestController がクラス単位 @RequireFeature に閉鎖キーを含む")
+    @DisplayName("(a)(g) 範囲外の全 @RestController と @RequestMapping 系を持つ @Controller がクラス単位 @RequireFeature に閉鎖キーを含む")
     void a_範囲外の全RestControllerがクラス単位で閉鎖キーを含む() {
         Result result = analyze(readSources(), readScopeIn());
 
         assertThat(result.missingClosure())
-                .as("クラス単位の @RequireFeature に \"%s\" を持たない範囲外 @RestController（%d 件）。"
+                .as("クラス単位の @RequireFeature に \"%s\" を持たない範囲外 @RestController／HTTP 入口を持つ @Controller（%d 件）。"
                                 + "範囲内にするなら docs/features/early_release/scope-in.txt に足す",
                         CLOSURE_KEY, result.missingClosure().size())
                 .isEmpty();
@@ -329,6 +339,60 @@ class EarlyReleaseClosureGuardTest {
             assertThat(parsed.controllerExceptions())
                     .containsExactly("matching/controller/MasterDataController.java");
         }
+
+        @Test
+        @DisplayName("(g) 陰性: @RequestMapping 系を持つ範囲外の素の @Controller も、クラス単位の閉鎖キーが無ければ違反")
+        void g_陰性_素のControllerでHTTP入口を持つものは違反() {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("village/controller/LobbyLike.java", """
+                    @Controller
+                    public class LobbyLike {
+                      @GetMapping("/api/v1/villages/{id}/lobby/presence") @ResponseBody public Object get() { return null; }
+                      @MessageMapping("/villages/{id}/lobby/presence/join") public void join() {}
+                    }
+                    """);
+            sources.put("village/controller/MethodOnlyMvc.java", """
+                    @org.springframework.stereotype.Controller
+                    public class MethodOnlyMvc {
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @RequestMapping("/x") public void x() {}
+                    }
+                    """);
+
+            Result result = analyze(sources, scope);
+
+            assertThat(result.missingClosure()).containsExactlyInAnyOrder(
+                    "village/controller/LobbyLike.java", "village/controller/MethodOnlyMvc.java");
+            assertThat(result.outOfScopeMvcControllers()).containsExactlyInAnyOrder(
+                    "village/controller/LobbyLike.java", "village/controller/MethodOnlyMvc.java");
+            assertThat(result.outOfScopeControllers()).as("(d)(e) の件数は @RestController だけ").isEmpty();
+        }
+
+        @Test
+        @DisplayName("(g) 陽性: クラス単位の閉鎖キーを持つ素の @Controller・STOMP 専用 @Controller・@ControllerAdvice は違反にならない")
+        void g_陽性() {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("village/controller/Closed.java", """
+                    @Controller
+                    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                    public class Closed { @GetMapping("/a") @ResponseBody public Object get() { return null; } }
+                    """);
+            sources.put("village/controller/StompOnly.java", """
+                    @Controller
+                    public class StompOnly { @MessageMapping("/villages/{id}/x") public void x() {} }
+                    """);
+            sources.put("village/controller/Advice.java", """
+                    @ControllerAdvice
+                    public class Advice { @ExceptionHandler public Object h(Exception e) { return null; } }
+                    """);
+            sources.put("chat/controller/InScopeStomp.java", """
+                    @Controller public class InScopeStomp { @GetMapping("/b") public void b() {} }
+                    """);
+
+            Result result = analyze(sources, new ScopeIn(Set.of("chat"), Set.of()));
+
+            assertThat(result.missingClosure()).isEmpty();
+            assertThat(result.outOfScopeMvcControllers()).containsExactly("village/controller/Closed.java");
+        }
     }
 
     // =====================================================================
@@ -339,6 +403,7 @@ class EarlyReleaseClosureGuardTest {
     }
 
     record Result(Set<String> outOfScopeControllers,
+                  Set<String> outOfScopeMvcControllers,
                   Set<String> inScopeControllers,
                   List<String> missingClosure,
                   List<String> inScopeUsingClosure,
@@ -350,6 +415,7 @@ class EarlyReleaseClosureGuardTest {
      */
     static Result analyze(Map<String, String> sources, ScopeIn scope) {
         Set<String> outOfScope = new LinkedHashSet<>();
+        Set<String> outOfScopeMvc = new LinkedHashSet<>();
         Set<String> inScope = new LinkedHashSet<>();
         List<String> missing = new ArrayList<>();
         List<String> inScopeUsing = new ArrayList<>();
@@ -372,10 +438,17 @@ class EarlyReleaseClosureGuardTest {
                 }
                 continue;
             }
-            if (!controller) {
+            boolean mvcController = !controller
+                    && MVC_CONTROLLER.matcher(header).find()
+                    && REQUEST_MAPPING_FAMILY.matcher(masked).find();
+            if (!controller && !mvcController) {
                 continue;
             }
-            outOfScope.add(rel);
+            if (controller) {
+                outOfScope.add(rel);
+            } else {
+                outOfScopeMvc.add(rel);
+            }
             if (!anyRequireFeatureContains(header, CLOSURE_KEY)) {
                 missing.add(rel);
             }
@@ -390,7 +463,7 @@ class EarlyReleaseClosureGuardTest {
                 invalidExceptions.add(exception);
             }
         }
-        return new Result(outOfScope, inScope, missing, inScopeUsing, invalidExceptions);
+        return new Result(outOfScope, outOfScopeMvc, inScope, missing, inScopeUsing, invalidExceptions);
     }
 
     /**
