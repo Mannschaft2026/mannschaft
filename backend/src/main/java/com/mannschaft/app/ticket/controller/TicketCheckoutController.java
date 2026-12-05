@@ -1,6 +1,7 @@
 package com.mannschaft.app.ticket.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.ticket.dto.CheckoutResponse;
 import com.mannschaft.app.ticket.service.TicketAccessGuard;
 import com.mannschaft.app.ticket.service.TicketBookService;
@@ -17,6 +18,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * Stripe Checkout コントローラー。チケット購入の決済フローを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/ticket-products")
 @Tag(name = "回数券購入", description = "F08.5 回数券 Stripe Checkout")

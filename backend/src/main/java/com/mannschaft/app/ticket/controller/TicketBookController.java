@@ -3,6 +3,7 @@ package com.mannschaft.app.ticket.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.pdf.PdfResponseHelper;
@@ -54,6 +55,7 @@ import java.util.Map;
  * JavaDoc の「ADMIN」宣言どおりに強制するため、<b>全エンドポイント</b>の入口で
  * {@link TicketAccessGuard#requireTeamAdmin} を通す。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/ticket-books")
 @Tag(name = "回数券管理", description = "F08.5 回数券管理（スタッフ向け）")

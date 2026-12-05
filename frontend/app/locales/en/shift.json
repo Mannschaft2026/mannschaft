@@ -208,6 +208,9 @@
       "startAdjusting": "Start Adjusting",
       "publish": "Publish",
       "archive": "Archive",
+      "unpublish": "Unpublish",
+      "unpublishConfirmHeader": "Unpublish this shift schedule?",
+      "unpublishConfirmMessage": "The schedule will return to \"Adjusting\". Members will no longer see their assignments, and the planned shift budget consumption will be cancelled. Members will be notified again when you publish it after adjusting.",
       "transitionSuccess": "Status changed",
       "saveSuccess": "Saved",
       "deleteTitle": "Delete shift schedule",
@@ -438,7 +441,8 @@
       "errorLoad": "Failed to load data",
       "errorSubmit": "Failed to submit",
       "errorDelete": "Failed to delete",
-      "errorUpdate": "Failed to update"
+      "errorUpdate": "Failed to update",
+      "errorSubmitPartial": "{failed} of {total} preferences failed to submit. Your input is kept. Submit again to send only the remaining ones."
     },
     "view": {
       "monthly": "Monthly View",
@@ -554,6 +558,12 @@
       "slotId": "Slot ID",
       "userId": "User ID",
       "score": "Score"
+    },
+    "requestWizard": {
+      "unsavedNotice": "You have unsent changes. Your preferences are not saved until you submit.",
+      "unsavedBadge": "Unsent",
+      "loadFailed": "Failed to load. Check your connection and try again.",
+      "noSlots": "This schedule has no slots to submit preferences for"
     }
   },
   "my_shift_guide": {

@@ -12,6 +12,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -63,6 +64,7 @@ import java.util.function.Supplier;
  * {@code idempotent} の必須引数にすることで、順序を人手の規律ではなく<b>型</b>で担保する。
  * 403 / 404 の応答では {@code begin} / {@code complete} / {@code fail} のいずれも呼ばれない。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "課金 - 解約", description = "Billing Center PR6a 期末解約の予約と撤回")

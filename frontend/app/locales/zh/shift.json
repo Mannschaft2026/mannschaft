@@ -194,6 +194,9 @@
       "startAdjusting": "开始调整",
       "publish": "发布",
       "archive": "归档",
+      "unpublish": "取消发布",
+      "unpublishConfirmHeader": "要取消发布此排班表吗？",
+      "unpublishConfirmMessage": "排班表将退回到“调整中”。成员将无法再看到分配情况，排班预算的预计支出也会被取消。调整后再次发布时，会重新通知成员。",
       "transitionSuccess": "状态已变更",
       "saveSuccess": "已保存",
       "deleteTitle": "删除排班表",
@@ -424,7 +427,8 @@
       "errorLoad": "数据加载失败",
       "errorSubmit": "提交失败",
       "errorDelete": "删除失败",
-      "errorUpdate": "更新失败"
+      "errorUpdate": "更新失败",
+      "errorSubmitPartial": "{total}条中有{failed}条提交失败。输入内容已保留。再次提交时只会发送未完成的部分。"
     },
     "view": {
       "monthly": "月视图",
@@ -554,6 +558,12 @@
       "slotId": "班次时段ID",
       "userId": "用户ID",
       "score": "得分"
+    },
+    "requestWizard": {
+      "unsavedNotice": "有尚未发送的更改。在提交之前，偏好不会被保存。",
+      "unsavedBadge": "未发送",
+      "loadFailed": "加载失败。请检查网络后重试。",
+      "noSlots": "此排班没有可提交偏好的时段"
     }
   },
   "my_shift_guide": {

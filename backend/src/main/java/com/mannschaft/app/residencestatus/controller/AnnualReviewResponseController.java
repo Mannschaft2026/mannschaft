@@ -2,6 +2,7 @@ package com.mannschaft.app.residencestatus.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.residencestatus.dto.AnnualReviewResponseDto;
 import com.mannschaft.app.residencestatus.dto.SubmitAnnualResponseRequest;
 import com.mannschaft.app.residencestatus.service.AnnualReviewResponseService;
@@ -27,6 +28,7 @@ import java.util.UUID;
  * <p>認可は Service 層に委譲する。Controller はパスパラメータの組織 ID と
  * 現在ユーザー ID の引き渡しのみを行う。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/residence-status/annual-reviews/{reviewId}/responses")
 @Tag(name = "年次更新回答（F09.16）", description = "F09.16 居住実態管理 - 年次更新回答 API")
