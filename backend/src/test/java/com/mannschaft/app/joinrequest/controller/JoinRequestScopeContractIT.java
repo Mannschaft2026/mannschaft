@@ -556,6 +556,101 @@ class JoinRequestScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 4.7 自分の申請一覧（全スコープ横断・CMP-260910-1118）
+    // ═════════════════════════════════════════════════════════════════════
+
+    /**
+     * {@code JoinRequestController#listAllMine}（{@code GET /api/v1/me/join-requests}）の自己スコープ性を固定する。
+     * パス・クエリで対象ユーザーを受け取らず、認証主体の申請だけを返す（他人の申請は混入しない）。
+     */
+    @Nested
+    @DisplayName("4.7 自分の申請一覧（JoinRequestController#listAllMine）")
+    class ListAllMine {
+
+        @Test
+        @DisplayName("AC-1/AC-3 JoinRequestController#listAllMine は自分の申請だけを、スコープ名・状態・申請日時付きで全スコープ横断に返す")
+        void listAllMine_自分の申請だけを返す() throws Exception {
+            Long orgId = insertOrganization("JRAUTHZ 一覧組織-" + System.nanoTime());
+            JoinRequestEntity teamPending = persistPendingRequest(publicTeamAId, applicantId);
+            JoinRequestEntity orgWithdrawn = joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
+                    .organizationId(orgId).requesterUserId(applicantId).status(JoinRequestStatus.WITHDRAWN).build());
+            JoinRequestEntity teamBRejected = joinRequestRepository.saveAndFlush(JoinRequestEntity.builder()
+                    .teamId(publicTeamBId).requesterUserId(applicantId).status(JoinRequestStatus.REJECTED).build());
+            // 他人（adminTeamBId）の申請。自分の一覧に混入してはならない。
+            JoinRequestEntity theirs = persistPendingRequest(publicTeamAId, adminTeamBId);
+
+            setAuth(applicantId);
+            String body = mockMvc.perform(get("/api/v1/me/join-requests"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(3))
+                    .andReturn().getResponse().getContentAsString();
+            var data = objectMapper.readTree(body).path("data");
+            java.util.Map<String, com.fasterxml.jackson.databind.JsonNode> byId = new java.util.HashMap<>();
+            data.forEach(n -> byId.put(n.path("id").asText(), n));
+            assertThat(byId).containsOnlyKeys(teamPending.getId().toString(), orgWithdrawn.getId().toString(),
+                    teamBRejected.getId().toString());
+            assertThat(byId).doesNotContainKey(theirs.getId().toString());
+
+            var team = byId.get(teamPending.getId().toString());
+            assertThat(team.path("scopeType").asText()).isEqualTo("TEAM");
+            assertThat(team.path("scopeId").asLong()).isEqualTo(publicTeamAId);
+            assertThat(team.path("scopeName").asText()).isEqualTo("JRAUTHZ 公開チームA");
+            assertThat(team.path("scopeSlug").asText()).startsWith("jr-ta-");
+            assertThat(team.path("status").asText()).isEqualTo("PENDING");
+            assertThat(team.path("createdAt").asText()).isNotBlank();
+            var org = byId.get(orgWithdrawn.getId().toString());
+            assertThat(org.path("scopeType").asText()).isEqualTo("ORGANIZATION");
+            assertThat(org.path("scopeName").asText()).startsWith("JRAUTHZ 一覧組織-");
+            assertThat(org.path("status").asText()).isEqualTo("WITHDRAWN");
+            assertThat(byId.get(teamBRejected.getId().toString()).path("status").asText()).isEqualTo("REJECTED");
+
+            // 同一 URL で認証主体だけ差し替えると、その主体自身の申請だけが返る。
+            setAuth(adminTeamBId);
+            mockMvc.perform(get("/api/v1/me/join-requests"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].id").value(theirs.getId().toString()));
+        }
+
+        @Test
+        @DisplayName("申請が無ければ空配列（200）")
+        void listAllMine_申請なしは空() throws Exception {
+            setAuth(memberTeamAId);
+            mockMvc.perform(get("/api/v1/me/join-requests"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(0));
+        }
+
+        @Test
+        @DisplayName("未認証は401")
+        void listAllMine_未認証は401() throws Exception {
+            SecurityContextHolder.clearContext();
+            mockMvc.perform(get("/api/v1/me/join-requests"))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("AC-4 一覧に出た申請 ID でそのまま取消でき、一覧の状態も WITHDRAWN になる")
+        void listAllMine_一覧から取消できる() throws Exception {
+            JoinRequestEntity pending = persistPendingRequest(privateTeamId, applicantId);
+
+            setAuth(applicantId);
+            mockMvc.perform(get("/api/v1/me/join-requests"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].id").value(pending.getId().toString()))
+                    .andExpect(jsonPath("$.data[0].status").value("PENDING"));
+            mockMvc.perform(post("/api/v1/teams/{teamId}/join-requests/{id}/withdraw", privateTeamId, pending.getId()))
+                    .andExpect(status().isOk());
+            em.flush();
+            em.clear();
+            mockMvc.perform(get("/api/v1/me/join-requests"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].status").value("WITHDRAWN"))
+                    .andExpect(jsonPath("$.data[0].withdrawnAt").isNotEmpty());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 5. Flyway 実スキーマ検証（UNIQUE制約・照合順序）
     // ═════════════════════════════════════════════════════════════════════
 

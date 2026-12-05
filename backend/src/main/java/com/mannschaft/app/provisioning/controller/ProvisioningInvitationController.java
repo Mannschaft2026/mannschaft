@@ -2,6 +2,7 @@ package com.mannschaft.app.provisioning.controller;
 
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.provisioning.dto.ProvisioningInvitationAcceptRequest;
 import com.mannschaft.app.provisioning.dto.ProvisioningInvitationAcceptResponse;
@@ -28,6 +29,7 @@ import java.util.List;
  *
  * <p>トークンは URL パスへは載せず、POST ボディで受け取る（AC 仕様）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/provisioning/invitations")
 @Tag(name = "販促プロビジョニング招待（承諾者側）")

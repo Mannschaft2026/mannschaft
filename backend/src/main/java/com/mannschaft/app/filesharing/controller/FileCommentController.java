@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CommentResponse;
 import com.mannschaft.app.filesharing.dto.CreateCommentRequest;
 import com.mannschaft.app.filesharing.dto.UpdateCommentRequest;
@@ -26,6 +27,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ファイルコメントコントローラー。ファイルに対するコメントCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/files/{fileId}/comments")
 @Tag(name = "ファイル共有 - コメント", description = "F05.5 ファイルコメント管理")
