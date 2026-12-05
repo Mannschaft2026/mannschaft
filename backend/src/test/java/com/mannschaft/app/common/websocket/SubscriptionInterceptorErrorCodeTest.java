@@ -3,14 +3,18 @@ package com.mannschaft.app.common.websocket;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
+import com.mannschaft.app.chat.service.ChatChannelAccessGuard;
 import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.match.live.MatchLiveSubscriptionInterceptor;
 import com.mannschaft.app.match.repository.MatchRepository;
 import com.mannschaft.app.match.service.MatchAccessService;
 import com.mannschaft.app.match.visibility.MatchVisibilityResolver;
 import com.mannschaft.app.reservation.ws.EmergencyClosureSubscriptionInterceptor;
+import com.mannschaft.app.tournament.service.TournamentContactSpaceAccessGate;
+import com.mannschaft.app.village.service.PostingIdentityService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -234,6 +238,7 @@ class SubscriptionInterceptorErrorCodeTest {
 
             ChatChannelEntity entity = mock(ChatChannelEntity.class);
             when(entity.getDeletedAt()).thenReturn(null);
+            when(entity.getId()).thenReturn(5L);
             when(entity.getChannelType()).thenReturn(com.mannschaft.app.chat.ChannelType.DM);
             when(chatChannelRepository.findById(5L)).thenReturn(Optional.of(entity));
             when(chatChannelMemberRepository.existsByChannelIdAndUserId(5L, 77L)).thenReturn(false);
@@ -246,6 +251,7 @@ class SubscriptionInterceptorErrorCodeTest {
         void events宛先の許可() {
             ChatChannelEntity entity = mock(ChatChannelEntity.class);
             when(entity.getDeletedAt()).thenReturn(null);
+            when(entity.getId()).thenReturn(5L);
             when(entity.getChannelType()).thenReturn(com.mannschaft.app.chat.ChannelType.TEAM_PRIVATE);
             when(chatChannelRepository.findById(5L)).thenReturn(Optional.of(entity));
             when(chatChannelMemberRepository.existsByChannelIdAndUserId(5L, 77L)).thenReturn(true);
@@ -265,8 +271,11 @@ class SubscriptionInterceptorErrorCodeTest {
         }
 
         private ChatChannelSubscriptionInterceptor newChatInterceptor() {
-            return new ChatChannelSubscriptionInterceptor(
-                    new ChatChannelStompAccess(chatChannelRepository, chatChannelMemberRepository));
+            // 判定は REST と同じ ChatChannelAccessGuard へ委譲する（他ドメインの正準判定はここでは引かれない）。
+            ChatChannelAccessGuard guard = new ChatChannelAccessGuard(chatChannelRepository, chatChannelMemberRepository,
+                    mock(AccessControlService.class), mock(TournamentContactSpaceAccessGate.class),
+                    mock(EventScopeAccessGuard.class), mock(PostingIdentityService.class));
+            return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(guard));
         }
     }
 }

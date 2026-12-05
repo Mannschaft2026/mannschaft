@@ -1,7 +1,6 @@
 package com.mannschaft.app.match.live;
 
-import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
-import com.mannschaft.app.chat.repository.ChatChannelRepository;
+import com.mannschaft.app.chat.service.ChatChannelAccessGuard;
 import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.AccessControlService;
@@ -73,8 +72,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
         @Bean
         ChatChannelSubscriptionInterceptor chatChannelSubscriptionInterceptor() {
             return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(
-                    Mockito.mock(ChatChannelRepository.class),
-                    Mockito.mock(ChatChannelMemberRepository.class)));
+                    Mockito.mock(ChatChannelAccessGuard.class)));
         }
 
         @Bean
@@ -129,8 +127,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
                 new EmergencyClosureSubscriptionInterceptor(Mockito.mock(AccessControlService.class));
         ChatChannelSubscriptionInterceptor chatSub =
                 new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(
-                        Mockito.mock(ChatChannelRepository.class),
-                        Mockito.mock(ChatChannelMemberRepository.class)));
+                        Mockito.mock(ChatChannelAccessGuard.class)));
         SignageSubscriptionInterceptor signageSub = Mockito.mock(SignageSubscriptionInterceptor.class);
         StompDestinationPolicyInterceptor policy = new StompDestinationPolicyInterceptor();
         WebSocketConfig config = new WebSocketConfig(auth, policy, sub, closureSub, chatSub, signageSub,

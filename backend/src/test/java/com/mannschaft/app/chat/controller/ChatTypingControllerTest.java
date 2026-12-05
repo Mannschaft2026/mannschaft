@@ -70,7 +70,7 @@ class ChatTypingControllerTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ChatChannelStompAccess.Decision.class, names = {"NOT_MEMBER", "NOT_FOUND", "UNAUTHENTICATED"})
+    @EnumSource(value = ChatChannelStompAccess.Decision.class, names = {"DENIED", "UNAUTHENTICATED"})
     @DisplayName("非メンバー・不在チャネルなど ALLOWED 以外は配信しない")
     void 許可以外は配信しない(ChatChannelStompAccess.Decision decision) {
         when(chatChannelStompAccess.decide(5L, 88L)).thenReturn(decision);

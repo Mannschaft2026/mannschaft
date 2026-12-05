@@ -2,11 +2,18 @@ package com.mannschaft.app.common.websocket;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.core.MessageSendingOperations;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.lang.reflect.Field;
+import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -113,6 +120,89 @@ class StompDestinationPolicyGuardTest {
         assertThat(receivesSendingOperations(NonPublisherSample.class)).isFalse();
     }
 
+    @Test
+    @DisplayName("(a') の対照: 総称型の型引数（ObjectProvider・Optional・ワイルドカード）で受け取る配信部品も検出する")
+    void 総称型で受け取る配信部品の検出() {
+        assertThat(receivesSendingOperations(ProviderPublisherSample.class)).as("ObjectProvider<SimpMessagingTemplate>").isTrue();
+        assertThat(receivesSendingOperations(OptionalCtorPublisherSample.class)).as("コンストラクタ引数の Optional<…>").isTrue();
+        assertThat(receivesSendingOperations(WildcardMethodPublisherSample.class)).as("メソッド引数の List<? extends …>").isTrue();
+        assertThat(receivesSendingOperations(NonPublisherGenericSample.class)).as("無関係な総称型は検出しない").isFalse();
+        assertThat(receivesSendingOperations(SelfReferentialTypeVariableSample.class))
+                .as("自己参照する型変数でも停止し、配信部品でなければ検出しない").isFalse();
+    }
+
+    @Test
+    @DisplayName("(a') の対照: @Qualifier(\"brokerChannel\") 付き・名前が brokerChannel の MessageChannel を検出し、他の MessageChannel は検出しない")
+    void ブローカーチャネルの検出() {
+        assertThat(receivesSendingOperations(QualifiedBrokerChannelFieldSample.class)).as("フィールドの @Qualifier").isTrue();
+        assertThat(receivesSendingOperations(QualifiedBrokerChannelCtorSample.class)).as("コンストラクタ引数の @Qualifier").isTrue();
+        assertThat(receivesSendingOperations(NamedBrokerChannelSample.class)).as("名前 brokerChannel のフィールド").isTrue();
+        assertThat(receivesSendingOperations(ProviderBrokerChannelSample.class))
+                .as("@Qualifier 付き ObjectProvider<MessageChannel>").isTrue();
+        assertThat(receivesSendingOperations(InboundChannelSample.class))
+                .as("clientInboundChannel など brokerChannel 以外の MessageChannel は配信部品ではない").isFalse();
+    }
+
+    @SuppressWarnings("unused")
+    private static final class ProviderPublisherSample {
+        private org.springframework.beans.factory.ObjectProvider<org.springframework.messaging.simp.SimpMessagingTemplate> template;
+    }
+
+    @SuppressWarnings("unused")
+    private static final class OptionalCtorPublisherSample {
+        OptionalCtorPublisherSample(
+                java.util.Optional<org.springframework.messaging.simp.SimpMessageSendingOperations> operations) {
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final class WildcardMethodPublisherSample {
+        void setOperations(List<? extends MessageSendingOperations<String>> operations) {
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final class NonPublisherGenericSample {
+        private org.springframework.beans.factory.ObjectProvider<String> names;
+        private Map<String, List<Integer>> table;
+    }
+
+    @SuppressWarnings("unused")
+    private static final class SelfReferentialTypeVariableSample {
+        <T extends Comparable<T>> void sort(List<T> values) {
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final class QualifiedBrokerChannelFieldSample {
+        @Qualifier("brokerChannel")
+        private MessageChannel channel;
+    }
+
+    @SuppressWarnings("unused")
+    private static final class QualifiedBrokerChannelCtorSample {
+        QualifiedBrokerChannelCtorSample(
+                @Qualifier("brokerChannel") org.springframework.messaging.SubscribableChannel channel) {
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final class NamedBrokerChannelSample {
+        private MessageChannel brokerChannel;
+    }
+
+    @SuppressWarnings("unused")
+    private static final class ProviderBrokerChannelSample {
+        @Qualifier("brokerChannel")
+        private org.springframework.beans.factory.ObjectProvider<MessageChannel> channel;
+    }
+
+    @SuppressWarnings("unused")
+    private static final class InboundChannelSample {
+        @Qualifier("clientInboundChannel")
+        private MessageChannel channel;
+    }
+
     /** 宛先リテラルを持たない（定数の連結で組み立てる）配信元の見本。 */
     @SuppressWarnings("unused")
     private static final class ConcatenatedPublisherSample {
@@ -193,18 +283,74 @@ class StompDestinationPolicyGuardTest {
         return injecting;
     }
 
-    /** フィールド・コンストラクタ引数・メソッド引数のいずれかで配信部品を受け取るか（入れ子クラスを含む）。 */
+    /** ブローカーへ直接載せる inbound 外の配信路（{@code AbstractMessageBrokerConfiguration#brokerChannel}）の Bean 名。 */
+    private static final String BROKER_CHANNEL_BEAN = "brokerChannel";
+
+    /**
+     * フィールド・コンストラクタ引数・メソッド引数のいずれかで配信部品を受け取るか（入れ子クラスを含む）。
+     *
+     * <p>配信部品とみなすもの:</p>
+     * <ul>
+     *   <li>{@link MessageSendingOperations} の実装型。総称型の型引数に現れるもの
+     *       （{@code ObjectProvider<SimpMessagingTemplate>}・{@code Optional<SimpMessageSendingOperations>}・
+     *       {@code List<? extends MessageSendingOperations<String>>} 等）も含む。</li>
+     *   <li>{@code @Qualifier("brokerChannel")} 付き、または名前が {@code brokerChannel} の {@link MessageChannel}
+     *       （テンプレートを経ずにブローカーへ直接載せる経路）。総称型の型引数に現れるものも含む。</li>
+     * </ul>
+     */
     private static boolean receivesSendingOperations(Class<?> type) {
-        Stream<Class<?>> fields = Arrays.stream(type.getDeclaredFields()).map(Field::getType);
-        Stream<Class<?>> constructorParams = Arrays.stream(type.getDeclaredConstructors())
-                .flatMap(c -> Arrays.stream(c.getParameterTypes()));
-        Stream<Class<?>> methodParams = Arrays.stream(type.getDeclaredMethods())
-                .flatMap(m -> Arrays.stream(m.getParameterTypes()));
-        boolean direct = Stream.of(fields, constructorParams, methodParams)
-                .flatMap(stream -> stream)
-                .anyMatch(MessageSendingOperations.class::isAssignableFrom);
+        boolean direct = Arrays.stream(type.getDeclaredFields())
+                        .anyMatch(f -> isSendingPart(f.getGenericType(), isBrokerChannelNamed(f.getName(), f)))
+                || Stream.concat(
+                                Arrays.stream(type.getDeclaredConstructors()).flatMap(c -> Arrays.stream(c.getParameters())),
+                                Arrays.stream(type.getDeclaredMethods()).flatMap(m -> Arrays.stream(m.getParameters())))
+                        .anyMatch(p -> isSendingPart(p.getParameterizedType(),
+                                isBrokerChannelNamed(p.isNamePresent() ? p.getName() : "", p)));
         return direct || Arrays.stream(type.getDeclaredClasses())
                 .anyMatch(StompDestinationPolicyGuardTest::receivesSendingOperations);
+    }
+
+    /** 要素（フィールド・引数）が {@code brokerChannel} を指すか（{@code @Qualifier} の値か名前）。 */
+    private static boolean isBrokerChannelNamed(String name, AnnotatedElement element) {
+        Qualifier qualifier = element.getAnnotation(Qualifier.class);
+        return BROKER_CHANNEL_BEAN.equals(name)
+                || (qualifier != null && BROKER_CHANNEL_BEAN.equals(qualifier.value()));
+    }
+
+    /** 宣言型（総称型の型引数・ワイルドカードの境界・配列の要素型まで辿る）が配信部品か。 */
+    private static boolean isSendingPart(Type declared, boolean brokerChannelNamed) {
+        return isSendingPart(declared, brokerChannelNamed, new java.util.HashSet<>());
+    }
+
+    /**
+     * {@link #isSendingPart(Type, boolean)} の本体。{@code T extends Comparable<T>} のような自己参照する型変数で
+     * 無限に辿らないよう、辿った型変数を {@code visited} に積む。
+     */
+    private static boolean isSendingPart(Type declared, boolean brokerChannelNamed, Set<TypeVariable<?>> visited) {
+        if (declared instanceof Class<?> raw) {
+            if (raw.isArray()) {
+                return isSendingPart(raw.getComponentType(), brokerChannelNamed, visited);
+            }
+            return MessageSendingOperations.class.isAssignableFrom(raw)
+                    || (brokerChannelNamed && MessageChannel.class.isAssignableFrom(raw));
+        }
+        if (declared instanceof ParameterizedType parameterized) {
+            return isSendingPart(parameterized.getRawType(), brokerChannelNamed, visited)
+                    || Arrays.stream(parameterized.getActualTypeArguments())
+                            .anyMatch(arg -> isSendingPart(arg, brokerChannelNamed, visited));
+        }
+        if (declared instanceof WildcardType wildcard) {
+            return Stream.concat(Arrays.stream(wildcard.getUpperBounds()), Arrays.stream(wildcard.getLowerBounds()))
+                    .anyMatch(bound -> isSendingPart(bound, brokerChannelNamed, visited));
+        }
+        if (declared instanceof GenericArrayType array) {
+            return isSendingPart(array.getGenericComponentType(), brokerChannelNamed, visited);
+        }
+        if (declared instanceof TypeVariable<?> variable && visited.add(variable)) {
+            return Arrays.stream(variable.getBounds())
+                    .anyMatch(bound -> isSendingPart(bound, brokerChannelNamed, visited));
+        }
+        return false;
     }
 
     @Test

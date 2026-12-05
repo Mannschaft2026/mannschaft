@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.lang.NonNull;
@@ -27,6 +28,7 @@ import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
@@ -109,6 +111,16 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
 
     @Autowired
     private ChatChannelEventPublisher chatChannelEventPublisher;
+
+    /** inbound（クライアント受信）の実行器。入力中通知の処理完了を待つために使う。 */
+    @Autowired
+    @Qualifier("clientInboundChannelExecutor")
+    private ThreadPoolTaskExecutor clientInboundChannelExecutor;
+
+    /** outbound（クライアント送信）の実行器。配信の書き出し完了を待つために使う。 */
+    @Autowired
+    @Qualifier("clientOutboundChannelExecutor")
+    private ThreadPoolTaskExecutor clientOutboundChannelExecutor;
 
     private WebSocketStompClient stompClient;
 
@@ -415,7 +427,17 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
             Client attacker = connect(token(ATTACKER_USER_ID));
 
             attacker.session().send("/app/chat.typing", Map.of("channelId", channelId));
-            // 陽性対照: メンバー本人の入力中通知は同じチャネルへ配信される。
+            // 順序の担保: 同じ攻撃者セッションで ERROR を返す操作（許可リスト外の SUBSCRIBE）を続けて送り、その ERROR を待つ。
+            // 受信フレームは届いた順に inbound へ載るため、ERROR が返った時点で TYPING は inbound の実行器へ投入済み。
+            attacker.session().subscribe("/topic/not-allowed-" + UUID.randomUUID(), new Inbox());
+            assertThat(attacker.awaitErrorCode()).as("順序の目印: 許可リスト外の購読は拒否される")
+                    .isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
+            // inbound の実行器（@MessageMapping の処理）と outbound の実行器（購読者への書き出し）が空くまで待ち、
+            // 攻撃者の TYPING の処理（配信するならその書き出し）を終わらせてから陽性対照を送る。
+            awaitIdle(clientInboundChannelExecutor);
+            awaitIdle(clientOutboundChannelExecutor);
+
+            // 陽性対照: メンバー本人の入力中通知は同じチャネルへ配信される（攻撃者の TYPING より後に送る）。
             victimClient.session().send("/app/chat.typing", Map.of("channelId", channelId));
 
             await().atMost(WAIT).untilAsserted(() ->
@@ -424,7 +446,12 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
             assertThat(victim.texts())
                     .as("非メンバーの入力中通知がチャネルへ配信されてはならない")
                     .noneSatisfy(t -> assertThat(t).contains("TYPING").contains(String.valueOf(ATTACKER_USER_ID)));
-            assertThat(attacker.session().isConnected()).as("chat.send と同じく黙って捨てる（ERROR にしない）").isTrue();
+        }
+
+        /** 実行器の処理中・待ち行列がともに空になるまで待つ。 */
+        private void awaitIdle(ThreadPoolTaskExecutor executor) {
+            await().atMost(WAIT).pollInterval(Duration.ofMillis(50)).until(() ->
+                    executor.getActiveCount() == 0 && executor.getThreadPoolExecutor().getQueue().isEmpty());
         }
     }
 

@@ -1,8 +1,6 @@
 package com.mannschaft.app.chat.ws;
 
-import com.mannschaft.app.chat.entity.ChatChannelEntity;
-import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
-import com.mannschaft.app.chat.repository.ChatChannelRepository;
+import com.mannschaft.app.chat.service.ChatChannelAccessGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -13,21 +11,20 @@ import org.springframework.stereotype.Component;
  * {@code /topic/channels/{id}}・{@code /topic/channels/{id}/events} の SUBSCRIBE（{@link ChatChannelSubscriptionInterceptor}）と、
  * {@code /app/chat.typing} の配信（{@code ChatTypingController}）が同じ判定を使い、経路ごとに認可がずれないようにする。</p>
  *
+ * <p>閲覧可否は全種別について REST の正準判定 {@link ChatChannelAccessGuard#canViewChannel(long, Long)}
+ * （REST の閲覧認可と同一の述語）へ委譲する。WS 層で独自の述語を持たない。</p>
+ *
  * <ul>
  *   <li>未認証（userId なし）は {@link Decision#UNAUTHENTICATED}。チャットは非公開前提で、未ログイン観覧は許容しない。</li>
- *   <li>チャネル不在／論理削除済みは {@link Decision#NOT_FOUND}（呼び出し側は存在を漏らさないよう拒否と同じ扱いにする）。</li>
- *   <li>メンバー行でメンバーシップが定義される種別（{@link com.mannschaft.app.chat.ChannelType#isMembershipGated()}）は、
- *       {@code chat_channel_members} にいなければ {@link Decision#NOT_MEMBER}。</li>
- *   <li>それ以外の種別（村ロビー・イベント・大会）は別ドメインのアクセスモデルで管理されるため {@link Decision#ALLOWED}
- *       （WS 層での認可は既知課題）。</li>
+ *   <li>閲覧できない（チャネル不在・論理削除済み・メンバーシップ制の非メンバー・大会連絡スペースの閲覧権なし・
+ *       イベントスコープ外・村の非メンバー）は {@link Decision#DENIED}。不在と非該当を区別しない（存在を漏らさない）。</li>
  * </ul>
  */
 @Component
 @RequiredArgsConstructor
 public class ChatChannelStompAccess {
 
-    private final ChatChannelRepository chatChannelRepository;
-    private final ChatChannelMemberRepository chatChannelMemberRepository;
+    private final ChatChannelAccessGuard chatChannelAccessGuard;
 
     /** 判定結果。 */
     public enum Decision {
@@ -35,10 +32,8 @@ public class ChatChannelStompAccess {
         ALLOWED,
         /** 未認証。 */
         UNAUTHENTICATED,
-        /** チャネル不在／論理削除済み。 */
-        NOT_FOUND,
-        /** メンバーシップ制の種別で、メンバーでない。 */
-        NOT_MEMBER
+        /** 閲覧できない（不在・削除済みを含む）。 */
+        DENIED
     }
 
     /**
@@ -52,15 +47,6 @@ public class ChatChannelStompAccess {
         if (userId == null) {
             return Decision.UNAUTHENTICATED;
         }
-        ChatChannelEntity chatChannel = chatChannelRepository.findById(channelId).orElse(null);
-        if (chatChannel == null || chatChannel.getDeletedAt() != null) {
-            return Decision.NOT_FOUND;
-        }
-        if (!chatChannel.getChannelType().isMembershipGated()) {
-            return Decision.ALLOWED;
-        }
-        return chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, userId)
-                ? Decision.ALLOWED
-                : Decision.NOT_MEMBER;
+        return chatChannelAccessGuard.canViewChannel(channelId, userId) ? Decision.ALLOWED : Decision.DENIED;
     }
 }

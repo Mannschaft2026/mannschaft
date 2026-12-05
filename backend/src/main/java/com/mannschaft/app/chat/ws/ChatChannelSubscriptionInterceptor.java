@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * <p>設計書 {@code docs/architecture/websocket_external_broker_valkey.md} §2.6 / AC-11。
  * STOMP {@code SUBSCRIBE} フレームのうち {@code /topic/channels/{channelId}}（本文）と
  * {@code /topic/channels/{channelId}/events}（削除・アーカイブ・kick のイベント）を認可対象とし、
- * <b>チャネルメンバーシップ（{@code chat_channel_members}）を検査</b>して非メンバーの購読を
+ * <b>REST の閲覧認可と同一の述語でチャネルの閲覧可否を検査</b>して、閲覧できない利用者の購読を
  * {@link StompRejectedException} をスローして拒否する（ERROR フレーム返却・購読不成立）。
  * 判定は入力中通知の所属検査と共有する {@link ChatChannelStompAccess} に置く。</p>
  *
@@ -30,7 +30,8 @@ import java.util.regex.Pattern;
  *   <li><b>宛先は末尾厳密一致（{@code ^/topic/channels/(\d+)(/events)?$}）</b>。本文と events は同じメンバーシップで
  *       認可する（events は非公開チャネル・DM の存在、削除・アーカイブ時刻、kick された userId を運ぶため）。</li>
  *   <li><b>認可は SUBSCRIBE 時だけ</b>。kick された本人は、kick 前に成立した events の購読で {@code MEMBER_KICKED} を
- *       受け取れる（FE がチャネルを閉じる合図になる）。</li>
+ *       受け取れる（FE がチャネルを閉じる合図になる）。<b>既知課題</b>: kick・退出後も成立済みの本文購読
+ *       {@code /topic/channels/{id}} が残り、新しい本文を受け続けられる（サーバ側で購読を外す対応は台帳で別戦役）。</li>
  *   <li><b>チャネル以外の宛先（match live / emergency-closure / corkboard / signage 等）は素通し</b>する
  *       （パターン不一致＝認可対象外）。</li>
  *   <li><b>チャネル名前空間（{@code /topic/channels} 配下）に入るのに本体・events のどちらにも一致しない宛先は
@@ -38,10 +39,9 @@ import java.util.regex.Pattern;
  *       一次防御は {@code StompDestinationPolicyInterceptor}）。</li>
  *   <li><b>未認証（session userId=null）は {@code UNAUTHENTICATED} で拒否</b>する。</li>
  *   <li><b>チャネル不在／論理削除済みは {@code FORBIDDEN} で拒否</b>する（存在を漏らさず安全側に倒す）。</li>
- *   <li><b>メンバー行でメンバーシップが定義される種別のみ</b>を認可対象とする（{@link com.mannschaft.app.chat.ChannelType#isMembershipGated()}）。
- *       {@code VILLAGE_LOBBY}／{@code EVENT_CHAT}／{@code TOURNAMENT_CHAT}／{@code TOURNAMENT_DIVISION_CHAT} は
- *       {@code chat_channel_members} 行を持たず別ドメインのアクセスモデルで管理されるため素通しする
- *       （正当な利用者の購読まで一律拒否する機能破壊を避ける。WS 層での購読認可は既知課題）。</li>
+ *   <li><b>全種別を REST と同じ述語で認可</b>する（{@code ChatChannelAccessGuard#canViewChannel}）。メンバーシップ制の種別は
+ *       {@code chat_channel_members} 行、{@code TOURNAMENT_CHAT}／{@code TOURNAMENT_DIVISION_CHAT} は大会連絡スペースの閲覧権、
+ *       {@code EVENT_CHAT} はイベントスコープのメンバー、{@code VILLAGE_LOBBY} は村の現役メンバーを要求する。</li>
  * </ul>
  *
  * <p>登録は {@link com.mannschaft.app.config.WebSocketConfig} の inbound channel に
@@ -113,12 +113,8 @@ public class ChatChannelSubscriptionInterceptor implements ChannelInterceptor {
                 // 未認証は FORBIDDEN と区別する（x-error-code・設計書 §2.3.2）。文言は従来どおり。
                 throw new StompRejectedException(StompErrorCode.UNAUTHENTICATED, "チャネルの購読権限がありません");
             }
-            case NOT_FOUND -> {
-                log.debug("チャネル購読を拒否（不在/削除済み）: userId={}, channelId={}", userId, channelId);
-                throw new StompRejectedException(StompErrorCode.FORBIDDEN, "チャネルの購読権限がありません");
-            }
-            case NOT_MEMBER -> {
-                log.debug("チャネル購読を拒否（非メンバー）: userId={}, channelId={}, destination={}",
+            case DENIED -> {
+                log.debug("チャネル購読を拒否（閲覧権なし／不在）: userId={}, channelId={}, destination={}",
                         userId, channelId, destination);
                 // 購読を不成立にする（ERROR フレームが返り SUBSCRIBE は確立しない）。
                 throw new StompRejectedException(StompErrorCode.FORBIDDEN, "チャネルの購読権限がありません");
