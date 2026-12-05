@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -29,7 +30,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -60,7 +64,7 @@ class ReservationReminderDispatchBatchServiceTest {
     private ReservationReminderDispatchRunner reminderRunner;
 
     /** 実 TZ 計算（toInstant）は本物を使い、チームの TZ 解決だけを差し替える。 */
-    private final TeamTimezoneResolver timezoneResolver = org.mockito.Mockito.spy(new TeamTimezoneResolver(null));
+    private final TeamTimezoneResolver timezoneResolver = spy(new TeamTimezoneResolver(null));
 
     /** 現在時刻 = 2026-04-01 09:00 JST（既定の枠 2026-04-02 10:00 JST は未来）。 */
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-04-01T00:00:00Z"), java.time.ZoneOffset.UTC);
@@ -69,7 +73,7 @@ class ReservationReminderDispatchBatchServiceTest {
 
     @BeforeEach
     void setUp() {
-        org.mockito.Mockito.lenient().doReturn(Map.of()).when(timezoneResolver).resolveZones(any());
+        lenient().doReturn(Map.of()).when(timezoneResolver).resolveZones(any());
         batch = new ReservationReminderDispatchBatchService(
                 reminderService, reservationRepository, slotRepository, reminderRunner, timezoneResolver, CLOCK);
     }
@@ -245,7 +249,7 @@ class ReservationReminderDispatchBatchServiceTest {
         @Test
         @DisplayName("AC8: 枠開始はチームの TZ で判定する（UTC チームの 03:30 開始は JST 12:30 で、JST 09:00 時点ではまだ未来）")
         void チームのTZで判定する() {
-            org.mockito.Mockito.doReturn(Map.of(TEAM_ID, java.time.ZoneId.of("UTC")))
+            doReturn(Map.of(TEAM_ID, ZoneId.of("UTC")))
                     .when(timezoneResolver).resolveZones(any());
             given(reminderService.findDueReminders()).willReturn(List.of(pendingReminder(1L, RESERVATION_ID)));
             given(reservationRepository.findAllById(any())).willReturn(List.of(reservation(RESERVATION_ID, SLOT_ID, USER_ID)));

@@ -20,7 +20,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -79,14 +78,12 @@ public class ReservationWaitlistNotifyRunner {
      * @param suppressBefore 抑止期限の基準（これ以前に通知済みの行は再通知してよい。境界は含む）
      */
     @Transactional(readOnly = true)
-    public Targets findTargets(Long slotId, LocalDateTime suppressBefore) {
+    public Targets findTargets(Long slotId, ZoneId zone, LocalDateTime suppressBefore) {
         ReservationSlotEntity slot = slotRepository.findById(slotId).orElse(null);
         if (slot == null || slot.getSlotStatus() != SlotStatus.AVAILABLE) {
             // 枠が消えた / まだ空いていない（CLOSED 化された等）→ 通知しない。
             return null;
         }
-        ZoneId zone = timezoneResolver.resolveZones(Set.of(slot.getTeamId()))
-                .getOrDefault(slot.getTeamId(), ReservationSlotStartBoundary.defaultZone());
         if (!ReservationSlotStartBoundary.startsAfter(timezoneResolver, slot.getSlotDate(), slot.getStartTime(),
                 zone, clock.instant())) {
             log.info("キャンセル待ち空き通知を送らない（枠開始を過ぎている）: slotId={}", slotId);

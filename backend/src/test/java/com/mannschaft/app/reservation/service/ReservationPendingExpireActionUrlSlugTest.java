@@ -38,9 +38,9 @@ import org.springframework.data.domain.Pageable;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +55,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -110,10 +111,10 @@ class ReservationPendingExpireActionUrlSlugTest {
         given(policyRepository.findPendingExpirePolicyForUpdate(anyLong())).willReturn(Optional.empty());
         // 枠開始の判定（陣 A2b AC9 の再開時の下限）は実際の壁時計→瞬間の変換で行う（枠は未来なので通知される）。
         TeamTimezoneResolver realResolver = new TeamTimezoneResolver(null);
-        org.mockito.Mockito.lenient().when(timezoneResolver.toInstant(
-                        any(LocalDate.class), any(LocalTime.class), any(java.time.ZoneId.class)))
+        lenient().when(timezoneResolver.toInstant(
+                        any(LocalDate.class), any(LocalTime.class), any(ZoneId.class)))
                 .thenAnswer(inv -> realResolver.toInstant(
-                        inv.<LocalDate>getArgument(0), inv.<LocalTime>getArgument(1), inv.<java.time.ZoneId>getArgument(2)));
+                        inv.<LocalDate>getArgument(0), inv.<LocalTime>getArgument(1), inv.<ZoneId>getArgument(2)));
         serviceLogger = (Logger) LoggerFactory.getLogger(ReservationPendingExpireService.class);
         logs = new ListAppender<>();
         logs.start();

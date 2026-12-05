@@ -336,6 +336,45 @@ class ReservationPendingExpirePersistenceIntegrationTest extends AbstractMySqlIn
     }
 
     @Test
+    @DisplayName("D-1730-1(開始済み): 論理削除済みの過去枠のPENDINGは失効するが、申込者通知は0")
+    void 削除済みの過去枠のPENDINGは失効するが通知しない() {
+        Long teamId = nextId();
+        Long userId = nextId();
+        seedPolicy(teamId, 24);
+        ReservationSlotEntity slot =
+                seedSlot(teamId, LocalDate.now().minusDays(3), LocalTime.of(10, 0), SlotStatus.FULL, 1, 1);
+        ReservationEntity pending = seedPending(
+                teamId, userId, slot.getId(), LocalDateTime.now().minusDays(4), null, true);
+        softDeleteSlot(slot);
+
+        batchService.expirePendingReservations();
+
+        ReservationEntity after = reload(pending.getId());
+        assertThat(after.getStatus()).isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(after.getCancelledBy()).isEqualTo(CancelledBy.SYSTEM);
+        assertThat(notificationsOf(userId)).as("削除済み枠の開始時刻で判定し、開始済みなら通知しない").isEmpty();
+    }
+
+    @Test
+    @DisplayName("D-1730-1(未来): 論理削除済みの未来枠のPENDINGは失効し、枠なし本文の通知が1通")
+    void 削除済みの未来枠のPENDINGは枠なし本文で通知する() {
+        Long teamId = nextId();
+        Long userId = nextId();
+        seedPolicy(teamId, 24);
+        ReservationSlotEntity slot = seedSlot(teamId, FUTURE, LocalTime.of(19, 0), SlotStatus.FULL, 1, 1);
+        ReservationEntity pending = seedPending(
+                teamId, userId, slot.getId(), LocalDateTime.now().minusHours(25), null, true);
+        softDeleteSlot(slot);
+
+        batchService.expirePendingReservations();
+
+        assertThat(reload(pending.getId()).getStatus()).isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(notificationsOf(userId))
+                .extracting(NotificationEntity::getNotificationType)
+                .containsExactly("RESERVATION_PENDING_EXPIRED");
+    }
+
+    @Test
     @DisplayName("D-1730-1(グループ): 代表行の枠だけ削除済みでも全行CANCELLED。生きている兄弟枠は復帰する")
     void グループの一部の枠が削除済みでも全行が失効し生存枠は復帰する() {
         Long teamId = nextId();
