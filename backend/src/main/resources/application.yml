@@ -144,6 +144,7 @@ spring:
       timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
     web:
       pageable:
+        # 正本は CommonConstants.MAX_PAGE_SIZE（PageRequests の上限）。一致を PageRequestsTest が検査する
         max-page-size: 100
         default-page-size: 20
 
