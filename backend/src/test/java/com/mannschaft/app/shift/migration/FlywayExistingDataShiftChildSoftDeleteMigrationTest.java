@@ -97,7 +97,7 @@ class FlywayExistingDataShiftChildSoftDeleteMigrationTest {
              Statement statement = connection.createStatement()) {
             for (String table : CHILD_TABLES) {
                 // 移行前に存在した列のうち deleted_at 以外の全列（生成列・version・更新日時も含む）を移行前後で照合する。
-                // 後続の migration が足した列（例: V283 の shift_requests.input_source 等）は移行前の既存データに無いので
+                // 後続の migration が足した列（例: V285 の shift_requests.input_source 等）は移行前の既存データに無いので
                 // 照合対象外とし、移行前の列の値が変わらないことだけを見る（列追加のたびに本テストが壊れないように）。
                 List<Map<String, String>> expected = before.get(table);
                 assertThat(projectColumns(snapshotBusinessRows(statement, table), expected)).isEqualTo(expected);

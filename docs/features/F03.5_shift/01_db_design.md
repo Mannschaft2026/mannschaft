@@ -168,7 +168,7 @@ INDEX idx_shift_requests_schedule_date (schedule_id, slot_date)                 
 INDEX idx_shift_requests_admin_input_by (admin_input_by)                             -- 退会者の物理削除時に参照を外す（CMP-261204-2259）
 ```
 
-**管理者入力（CMP-261204-2259 / `V283.20261204140401__add_admin_input_columns_to_shift_requests.sql`）**
+**管理者入力（CMP-261204-2259 / `V285.20261205224809__add_admin_input_columns_to_shift_requests.sql`）**
 - シフト管理者（MANAGE_SHIFTS を持つ者）がメンバーの希望を入力・変更・削除すると `input_source='ADMIN'`・`admin_input_by`・`admin_input_at` を記録する。削除は `delete_reason='ADMIN_DELETED'` の論理削除（本人の履歴には出さない）
 - 自動割当は `input_source` を区別せず、本人の希望と同じ重みで扱う
 - 監査ログは `audit_logs`（`SHIFT_REQUEST_ADMIN_CREATED` / `SHIFT_REQUEST_ADMIN_UPDATED` / `SHIFT_REQUEST_ADMIN_DELETED`、metadata に `request_id` / `schedule_id` / `slot_id` / `slot_date` / `before_preference` / `after_preference`）、本人への通知は `notifications`（`notification_type='SHIFT_REQUEST_ADMIN_INPUT'`、`source_type='SHIFT_REQUEST'`、遷移先 `/my/shifts`）に残す
