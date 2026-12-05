@@ -19,7 +19,12 @@ import java.util.Optional;
  */
 public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> {
 
-    /** Entity初回loadの時点でcurrent native公開行をロックする。 */
+    /**
+     * Entity初回loadの時点で行を排他ロック（SELECT ... FOR UPDATE）する。
+     * current native 公開行のロックと、PUT・リビジョン復元の同一記事の直列化（リビジョン採番の衝突防止。
+     * CMP-261205-0530）に使う。ロック付きの読み取りは待機後に最新のコミット済み行を読むため、
+     * 呼び出し側の version 照合で並行更新の敗者を確実に検出できる。
+     */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.id=:id")
     Optional<BlogPostEntity> findForPublicationUpdate(@Param("id") Long id);
