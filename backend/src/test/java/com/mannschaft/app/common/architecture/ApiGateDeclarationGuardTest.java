@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3789);   // 3789 = 3788 + CMP-260910-1118 申請者本人の参加申請一覧 GET /api/v1/me/join-requests 1本
+                .isEqualTo(3791);   // 3791 = 3789 + CMP-261124-0159 PR-A1b 活動統計の設定 GET/PUT（ActivityStatsController）2本（@AlwaysReachable(CORE) 宣言済み）。
+                                    // 3789 = 3788 + CMP-260910-1118 申請者本人の参加申請一覧 GET /api/v1/me/join-requests 1本
                                     //   （JoinRequestController#listAllMine。@AlwaysReachable(CORE) 宣言済みで未宣言増加0。10|12 → 10|13）。
                                     // 3788 = 3787 + CMP-261202-1046 ブログ編集用の記事取得 GET /api/v1/blog/posts/{id}/edit-source
                                     //   （BlogPostController 15|15 → 16|16。feature gate 未宣言の流儀。認可は @AuthorizedInService＋書込の門 assertWritableOrHide）。
