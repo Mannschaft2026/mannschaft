@@ -44,10 +44,12 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3789);   // 3789 = 3788 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
+                .isEqualTo(3790);   // 3790 = 3789 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
                                     //   （ShiftRequestController。先行リリースの閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED のクラス単位
                                     //   @RequireFeature で既存6本と同じく閉じられ、未宣言増加0で 0|6 → 0|7。
                                     //   認可は ShiftRequestFacade → ShiftManageAccessGate）。
+                                    // 3789 = 3788 + CMP-260910-1118 申請者本人の参加申請一覧 GET /api/v1/me/join-requests 1本
+                                    //   （JoinRequestController#listAllMine。@AlwaysReachable(CORE) 宣言済みで未宣言増加0。10|12 → 10|13）。
                                     // 3788 = 3787 + CMP-261202-1046 ブログ編集用の記事取得 GET /api/v1/blog/posts/{id}/edit-source
                                     //   （BlogPostController 15|15 → 16|16。feature gate 未宣言の流儀。認可は @AuthorizedInService＋書込の門 assertWritableOrHide）。
                                     // 3787 = 3785 + CMP-260909-1033 参加申請の本人取消 POST 2本
