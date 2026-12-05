@@ -8,7 +8,6 @@ com.mannschaft.app.actionmemo.service.ActionMemoService#listMemos×1
 com.mannschaft.app.activity.controller.ActivityController#listActivities×1
 com.mannschaft.app.activity.service.ActivityStatsService#csv×2
 com.mannschaft.app.activity.service.ActivityStatsService#exportCsvWithAutomaticAccess×1
-com.mannschaft.app.activity.service.ActivityStatsService#stats×2
 com.mannschaft.app.activity.service.PublicActivityQueryService#(不明メソッド)×1
 com.mannschaft.app.admin.controller.SystemAdminGdprPurgeController#listPurgeStatus×1
 com.mannschaft.app.admin.service.BatchJobLogService#getLogs×1
