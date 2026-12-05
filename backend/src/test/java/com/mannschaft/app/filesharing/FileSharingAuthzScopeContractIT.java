@@ -728,11 +728,12 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("FILE_SHARING_002"))
                     .andReturn().getResponse().getContentAsString();
+            // JsonPath.read の総称戻り値は value(Matcher) へ解決され ClassCastException になるため、String に受けてから比較する。
+            String absentMessage = com.jayway.jsonpath.JsonPath.read(absent, "$.error.message");
             mockMvc.perform(get("/api/v1/files/{fileId}", teamOpenFileId))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("FILE_SHARING_002"))
-                    .andExpect(jsonPath("$.error.message")
-                            .value(com.jayway.jsonpath.JsonPath.read(absent, "$.error.message")));
+                    .andExpect(jsonPath("$.error.message").value(absentMessage));
         }
 
         @Test
