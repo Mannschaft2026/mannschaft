@@ -3,7 +3,7 @@
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
 - テーブル数: 10
-- ビュー数: 5
+- ビュー数: 8
 
 ## ER 図
 
@@ -321,7 +321,10 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 ## ビュー
 
 - `v_announcement_reads_by_person` （列: id, announcement_feed_id, user_id, read_at）
+- `v_auth_landing_active_user_count` （列: total）
+- `v_organization_landing_organization_count` （列: total）
 - `v_repair_fund_balance` （列: scope_type, scope_id, balance, as_of_date）
 - `v_repair_fund_yearly_summary` （列: scope_type, scope_id, fiscal_year_id, fiscal_year_name, total_income, total_expense）
 - `v_repair_plan_summary` （列: scope_type, scope_id, planned_year, category, planned_count, total_estimated）
 - `v_survey_responses_by_person` （列: id, survey_id, question_id, user_id, option_id, text_response, created_at, updated_at, is_proxy_input, proxy_input_record_id）
+- `v_team_landing_team_count` （列: total）

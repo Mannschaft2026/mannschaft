@@ -45,6 +45,7 @@ import java.util.List;
  *
  * <p>契約は {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/care-links")
 @Tag(name = "ケアリンク", description = "F03.12 ケア対象者イベント参加見守り通知システム")

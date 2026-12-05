@@ -75,7 +75,7 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
 
     private static final BigDecimal AMOUNT = new BigDecimal("10000.00");
     private static final BigDecimal CONFIRMED_AMOUNT = new BigDecimal("5000.00");
-    private static final LocalDate DAY = LocalDate.of(2026, 6, 1);
+    private static final LocalDate DAY = LocalDate.now(java.time.ZoneId.of("Asia/Tokyo")).plusDays(30);
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -480,16 +480,19 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
                 .recordedAt(LocalDateTime.now()).build()).getId();
     }
 
-    /** 公開時の自動作成（ShiftToTaskService）と同じ形の個人 ToDo。 */
+    /**
+     * 公開時の自動作成と同じ形の個人 ToDo。{@code linked_schedule_id} は NULL（CMP-261202-1521: この列は予定
+     * （schedules）連携の専用。シフト表の ID を入れるのは誤用で、補助メソッドも誤りをそのまま写していた）。
+     */
     private Long insertPersonalTodo(Long slotId, Long userId, String status) {
         em.createNativeQuery(
                         "INSERT INTO todos (scope_type, scope_id, milestone_locked, position, depth, "
                                 + "title, status, priority, linked_schedule_id, linked_shift_slot_id, "
                                 + "progress_rate, progress_manual, created_by, sort_order, created_at, updated_at) "
                                 + "VALUES ('PERSONAL', :userId, 0, 0, 0, 'AC38 シフト勤務', :status, 'MEDIUM', "
-                                + ":scheduleId, :slotId, 0, 0, :adminId, 0, NOW(), NOW())")
+                                + "NULL, :slotId, 0, 0, :adminId, 0, NOW(), NOW())")
                 .setParameter("userId", userId).setParameter("status", status)
-                .setParameter("scheduleId", scheduleId).setParameter("slotId", slotId)
+                .setParameter("slotId", slotId)
                 .setParameter("adminId", adminId).executeUpdate();
         em.flush();
         return ((Number) em.createNativeQuery(

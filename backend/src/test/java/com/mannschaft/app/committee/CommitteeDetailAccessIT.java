@@ -40,12 +40,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * その前提となる「組織所属・委員会非所属は NAME_ONLY を 200（myRole=null）で読める一方、
  * メンバー一覧は 403」という BE 契約と、他テナント・匿名・HIDDEN の拒否を直接確かめる。</p>
  *
- * <p>組織所属の必須化（台帳 CMP-260930-0234）は別 PR の対象。ここでは他テナント利用者への
- * 非開示（2xx にならず本文に data を含まない）と匿名拒否を確かめる。</p>
- *
- * <p>既知の欠陥: 他テナント利用者への応答は 403（COMMON_002）、不在 ID は 404（COMMITTEE_NOT_FOUND）で、
- * 両者が区別できる存在オラクルになっている（docs/security/01_authorization_baseline.md §3.3.2 違反）。
- * 本 IT はこの差を正として固定しない。根治は別の台帳行で追跡する（行 ID は起票後に PR 本文へ記載）。</p>
+ * <p>他テナント利用者への応答は、不在 ID と status・code・message が一致する 404 とする
+ * （CMP-261125-2349 X2。旧版は「他テナントへの 403 は不在 ID の 404 と区別できる存在オラクルだが
+ * 根治は別行」と既知の欠陥コメントを置き、拒否の status を固定していなかった。本戦役で根治した）。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
@@ -84,7 +81,12 @@ class CommitteeDetailAccessIT extends AbstractMySqlIntegrationTest {
     void 組織所属の委員会非所属者はNAME_ONLY詳細を200でmyRoleがnullになりメンバー一覧は403() throws Exception {
         JsonNode data = detail(orgOnlyUserId, nameOnlyCommitteeId, 200);
         assertThat(data.path("id").asLong()).isEqualTo(nameOnlyCommitteeId);
-        assertThat(data.path("myRole").isNull()).isTrue();
+        // CMP-261126-1101: 非委員には名前だけの縮小表示を返す。myRole・作成者・default* 等はキーごと出さない
+        // （id/myRole だけを見ていた旧 assert は全項目の漏えいを素通ししていた）。
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        data.fieldNames().forEachRemaining(keys::add);
+        assertThat(keys).isEqualTo(CommitteeNameOnlyProjectionIT.BASE_KEYS);
+        assertThat(data.has("myRole")).isFalse();
 
         mockMvc.perform(get("/api/v1/committees/{id}/members", nameOnlyCommitteeId)
                         .with(as(orgOnlyUserId)))
@@ -95,6 +97,10 @@ class CommitteeDetailAccessIT extends AbstractMySqlIntegrationTest {
     void 委員会の現役所属者は詳細のmyRoleにロールが入りメンバー一覧も200() throws Exception {
         JsonNode data = detail(committeeMemberUserId, nameOnlyCommitteeId, 200);
         assertThat(data.path("myRole").asText()).isEqualTo("MEMBER");
+        // 現役委員（親組織在籍）は全項目を受け取る（CMP-261126-1101）
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        data.fieldNames().forEachRemaining(keys::add);
+        assertThat(keys).containsAll(CommitteeNameOnlyProjectionIT.FULL_DETAIL_KEYS);
 
         mockMvc.perform(get("/api/v1/committees/{id}/members", nameOnlyCommitteeId)
                         .with(as(committeeMemberUserId)))
@@ -103,12 +109,19 @@ class CommitteeDetailAccessIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 他テナントの利用者は組織内委員会の詳細を取得できない() throws Exception {
-        // 拒否の具体的な status は固定しない（現状の 403 は存在オラクルで、不在 ID の 404 との不一致は
-        // 既知の欠陥。別の台帳行で根治予定のため、ここでは「2xx でなく data を返さない」ことだけを確かめる）。
+        // CMP-261125-2349 X2: 他テナントへの応答は不在 ID への応答と status・code・message が一致する 404
+        // （旧期待値は 403 COMMON_002 で、不在 ID の 404 と区別できる存在オラクルだった）。
         var result = mockMvc.perform(get("/api/v1/committees/{id}", nameOnlyCommitteeId).with(as(outsiderUserId)))
                 .andReturn().getResponse();
-        assertThat(result.getStatus()).isGreaterThanOrEqualTo(400);
-        assertThat(objectMapper.readTree(result.getContentAsString()).has("data")).isFalse();
+        var absent = mockMvc.perform(get("/api/v1/committees/{id}", Long.MAX_VALUE).with(as(outsiderUserId)))
+                .andReturn().getResponse();
+        assertThat(result.getStatus()).isEqualTo(404);
+        assertThat(result.getStatus()).isEqualTo(absent.getStatus());
+        assertThat(result.getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                .isEqualTo(absent.getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        JsonNode error = objectMapper.readTree(result.getContentAsString());
+        assertThat(error.has("data")).isFalse();
+        assertThat(error.path("error").path("code").asText()).isEqualTo("COMMITTEE_NOT_FOUND");
     }
 
     @Test

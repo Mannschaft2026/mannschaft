@@ -6,6 +6,7 @@ import com.mannschaft.app.todo.entity.TodoEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -75,10 +76,17 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
 
     /**
      * ユーザーに割り当てられた全TODOを取得する（全スコープ横断）。
+     *
+     * <p>取り消し済み（{@code CANCELLED}）は返さない（CMP-261202-1548 ALZ-1）。CANCELLED はシフト側の都合
+     * （割当解除の後始末・シフト表のアーカイブ）でシステムが付ける状態で、ステータスラベルのバケットにも FE の
+     * ステータス選択にも無いため、利用者がマイ TODO で扱う対象ではない。ダッシュボード（{@code OPEN}/
+     * {@code IN_PROGRESS} に絞る）・マイカレンダー（{@link #findMyCalendarTodos}）が取り消し済みを出さないのとそろえる。
+     * 完了済み（{@code COMPLETED}）は従来どおり返す。</p>
      */
     @Query("""
             SELECT t FROM TodoEntity t
             WHERE t.deletedAt IS NULL
+              AND t.status <> com.mannschaft.app.todo.TodoStatus.CANCELLED
               AND t.id IN (SELECT ta.todoId FROM TodoAssigneeEntity ta WHERE ta.userId = :userId)
             ORDER BY t.dueDate ASC NULLS LAST, t.priority DESC
             """)
@@ -257,8 +265,13 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      *
      * <p>F02.7 設計書 §5.2 に基づき {@code milestone_locked = FALSE} を条件に含める。</p>
      *
+     * <p>CMP-261202-1548（検分 中1）: シフト枠連動の ToDo（{@code linked_shift_slot_id IS NOT NULL}）は対象にしない。
+     * シフト ToDo は勤務終了で自動完了する設計（F03.5 マスター裁定 R1）で、期限超過を出し続けないための裁定である。
+     * {@code due_date} は勤務日なので、日跨ぎ枠は翌朝まだ勤務中でも超過に見え、シフト機能の停止中（自動完了が止まる）にも
+     * 届いていた。明日期限の事前通知（{@link #findDueTomorrowForReminder}）はシフト ToDo も対象のまま。</p>
+     *
      * @param today 今日の日付（due_date &lt; today を超過とみなす）
-     * @return 期限超過かつ未完了・非ロックの TODO 一覧
+     * @return 期限超過かつ未完了・非ロックの TODO 一覧（シフト ToDo を除く）
      */
     @Query("""
             SELECT t FROM TodoEntity t
@@ -267,27 +280,121 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
               AND t.status IN (com.mannschaft.app.todo.TodoStatus.OPEN,
                                com.mannschaft.app.todo.TodoStatus.IN_PROGRESS)
               AND t.milestoneLocked = false
+              AND t.linkedShiftSlotId IS NULL
             ORDER BY t.dueDate ASC, t.id ASC
             """)
     List<TodoEntity> findOverdueForReminder(@Param("today") LocalDate today);
 
     /**
-     * 指定スケジュールの、シフト自動作成 Todo（linked_shift_slot_id IS NOT NULL）
-     * かつ未完了（OPEN または IN_PROGRESS）のものを一括取得。
-     * Phase 4-γ: ARCHIVED 遷移時の自動キャンセル用。
+     * 指定シフト表の、シフト枠連動の Todo（linked_shift_slot_id IS NOT NULL）かつ未完了（OPEN または IN_PROGRESS）の
+     * ものを一括取得。Phase 4-γ: ARCHIVED 遷移時の自動キャンセル用。
+     *
+     * <p>CMP-261202-1521: 旧実装は {@code linked_schedule_id = :scheduleId} で絞っていたが、その列は予定
+     * {@code schedules} との連携専用で、シフト表の ID は入れない（入れていたのが欠陥で、補正 migration で NULL に戻す）。
+     * 枠 {@code shift_slots.schedule_id} を JOIN して絞る。論理削除済みの枠の ToDo も取り消す対象なので、枠の
+     * {@code deleted_at} は見ない。</p>
+     *
+     * <p><b>ドメイン越境について</b>: ToDo はシフト表の ID を持たず枠 ID だけを持つため、shift ドメインの
+     * {@code shift_slots} を読み取りで JOIN する（書き込みは自ドメインの TODO だけ）。移設は別台帳課題（R4）。</p>
      *
      * @param scheduleId 対象シフトスケジュールID
      * @return シフト連携かつ未完了の TODO 一覧
      */
-    @Query("""
-            SELECT t FROM TodoEntity t
-            WHERE t.linkedScheduleId = :scheduleId
-              AND t.linkedShiftSlotId IS NOT NULL
-              AND t.status IN (com.mannschaft.app.todo.TodoStatus.OPEN,
-                               com.mannschaft.app.todo.TodoStatus.IN_PROGRESS)
-              AND t.deletedAt IS NULL
-            """)
+    @Query(value = """
+            SELECT t.* FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id
+            WHERE sl.schedule_id = :scheduleId
+              AND t.status IN ('OPEN', 'IN_PROGRESS')
+              AND t.deleted_at IS NULL
+            """, nativeQuery = true)
     List<TodoEntity> findOpenShiftLinkedTodosByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * CMP-261202-1521: 指定の枠・担当者のうち、枠連動の個人 TODO が既に在る組（slot_id, user_id）を返す。
+     * 取消済み・論理削除済みも含める（UNIQUE の対象であり、取り消した ToDo を作り直さないため）。
+     */
+    @Query("""
+            SELECT t.linkedShiftSlotId, t.scopeId FROM TodoEntity t
+            WHERE t.scopeType = com.mannschaft.app.todo.TodoScopeType.PERSONAL
+              AND t.linkedShiftSlotId IN :slotIds
+              AND t.scopeId IN :userIds
+            """)
+    List<Object[]> findExistingShiftSlotPersonalPairs(
+            @Param("slotIds") java.util.Collection<Long> slotIds,
+            @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * CMP-261202-1521: 枠が生存で、その人がまだ割り当てられていて、シフト表が生存かつ ARCHIVED でないときだけ
+     * 枠 ID を返し、枠とシフト表の行を共有ロック（{@code FOR SHARE}）する。
+     *
+     * <ul>
+     *   <li>シフト表の共有ロック: 公開と ARCHIVED の競合で OPEN の ToDo を残さないため（ARCHIVED への遷移はこの TX の
+     *       コミットを待つ）</li>
+     *   <li>枠の共有ロック＋{@code JSON_CONTAINS}: 取消側（{@link #lockOpenPersonalShiftSlotTodosOfUnassignedUsers}）と対称。
+     *       作成の直前に割当から外された人の ToDo を作らない（割当解除はこの TX のコミットを待つ）。割当 JSON の要素は
+     *       数値・文字列のどちらでも読む</li>
+     * </ul>
+     *
+     * <p>勤務の終了時刻はここでは見ない（ロックの目的はシフト表の状態と割当の継続の確認）。終わった枠の判定は
+     * {@code ShiftSlotTodoCreateService#hasEnded} が Hibernate を通した {@code LocalTime} で行う。生 SQL で
+     * {@code end_time} と JST の現在時刻を比べてはならない（{@code hibernate.jdbc.time_zone=UTC} のため、Entity 経由で
+     * 保存した生の列値は 9 時間前にずれている）。</p>
+     *
+     * <p><b>ドメイン越境について</b>: 状態の確認だけのため shift ドメインの表を読み取りで JOIN する。</p>
+     *
+     * @param slotId  シフト枠ID
+     * @param userId  担当者のユーザーID
+     */
+    @Query(value = """
+            SELECT sl.id FROM shift_slots sl
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+            WHERE sl.id = :slotId AND sl.deleted_at IS NULL
+              AND s.deleted_at IS NULL AND s.status <> 'ARCHIVED'
+              AND (COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(:userId AS JSON)), 0) = 1
+                   OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(:userId AS CHAR))), 0) = 1)
+            FOR SHARE OF sl, s
+            """, nativeQuery = true)
+    List<Long> lockAssignedLiveSlotOfNonArchivedSchedule(@Param("slotId") Long slotId, @Param("userId") Long userId);
+
+    /**
+     * CMP-261202-1521: 整合バッチ用。公開済み（PUBLISHED）・生存シフト表の生存枠の担当者で、枠連動の個人 TODO が
+     * 無い（取消済み・論理削除済みも「在る」扱い）組を返す。
+     *
+     * <p>列: slot_id, user_id, slot_date, start_time, end_time, ends_next_day, created_by（公開者。無ければ作成者）。
+     * 割当 JSON の要素は数値・文字列のどちらでも読む（{@code JSON_TABLE}。数値でない要素は除く）。</p>
+     *
+     * <p><b>ドメイン越境について</b>: 作り漏れの検出は shift の割当と ToDo のズレそのものを見る処理なので、
+     * shift ドメインの表を読み取りで JOIN する。</p>
+     *
+     * <p>勤務日が {@code fromDate} 以降の枠だけを返す（日付だけの粗い絞り込み。{@code slot_date} は DATE なので JDBC の
+     * ゾーン変換でずれない）。終わった勤務枠の精密な除外は呼び出し側（{@code ShiftSlotTodoCreateService#hasEnded}）が、
+     * Hibernate を通して得た時刻で行う。生 SQL で {@code end_time} と JST の現在時刻を比べてはならない
+     * （{@code hibernate.jdbc.time_zone=UTC} のため、Entity 経由で保存した生の列値は 9 時間前にずれている）。
+     * 勤務日の新しい順に返し、粗い絞り込みに残る終わった枠（前日・当日）で上限が埋まりにくくする。</p>
+     *
+     * @param limit    1 回の上限（残りは次回が拾う。冪等）
+     * @param fromDate 勤務日の下限（JST の今日の前日。日跨ぎ枠を拾うため）
+     */
+    @Query(value = """
+            SELECT sl.id, jt.user_id, sl.slot_date, sl.start_time, sl.end_time, sl.ends_next_day,
+                   COALESCE(s.published_by, s.created_by) AS created_by
+            FROM shift_slots sl
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+              AND s.deleted_at IS NULL AND s.status = 'PUBLISHED'
+            INNER JOIN JSON_TABLE(sl.assigned_user_ids, '$[*]'
+                COLUMNS (user_id BIGINT PATH '$' NULL ON ERROR NULL ON EMPTY)) jt
+            WHERE sl.deleted_at IS NULL
+              AND jt.user_id IS NOT NULL
+              AND sl.slot_date >= :fromDate
+              AND NOT EXISTS (
+                SELECT 1 FROM todos t
+                WHERE t.linked_shift_slot_id = sl.id
+                  AND t.scope_type = 'PERSONAL'
+                  AND t.scope_id = jt.user_id)
+            ORDER BY sl.slot_date DESC, sl.id, jt.user_id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Object[]> findMissingShiftSlotPersonalTodos(@Param("limit") int limit, @Param("fromDate") LocalDate fromDate);
 
     /**
      * 指定の枠に紐づく、指定ユーザーの個人 TODO のうち未完了（OPEN / IN_PROGRESS）のものを取得する。
@@ -346,4 +453,62 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
             FOR UPDATE OF t, sl
             """, nativeQuery = true)
     List<TodoEntity> lockOpenPersonalShiftSlotTodosOfUnassignedUsers(@Param("limit") int limit);
+
+    /**
+     * CMP-261202-1548: 自動完了バッチ用。勤務日が {@code toDate} 以前の、枠連動の個人 TODO のうち未完了
+     * （OPEN / IN_PROGRESS）・論理削除されていないものを、ID の昇順（{@code id > afterId}）で返す。
+     *
+     * <p>列: todo_id, slot_date, end_time, ends_next_day。<b>終了の判定は SQL でしない</b>（{@code hibernate.jdbc.time_zone=UTC}
+     * のため生の {@code end_time} は 9 時間ずれる）。SQL は勤務日（DATE・ずれない）の粗い絞り込みと状態・削除の条件だけで、
+     * 精密な判定は呼び出し側が {@code ShiftSlotWorkTime#hasEnded}（Hibernate 経由の {@code LocalTime}）で行う。</p>
+     *
+     * <p><b>ドメイン越境について</b>: 勤務の終了時刻は shift の枠にあるので、shift_slots を読み取りだけで JOIN する
+     * （書き込みは自ドメインの TODO のみ）。</p>
+     *
+     * <p>索引 {@code idx_todos_status_shift_slot (status, linked_shift_slot_id)}（V279）で、未完了のシフト ToDo だけを
+     * 範囲で読む（完了済みのシフト ToDo・シフト以外の ToDo を走査しない）。日付の下限は付けない（機能停止中の追いつき）。</p>
+     */
+    @Query(value = """
+            SELECT t.id, sl.slot_date, sl.end_time, sl.ends_next_day
+            FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id
+            WHERE t.id > :afterId
+              AND t.linked_shift_slot_id IS NOT NULL
+              AND t.scope_type = 'PERSONAL'
+              AND t.deleted_at IS NULL
+              AND t.status IN ('OPEN', 'IN_PROGRESS')
+              AND sl.slot_date <= :toDate
+            ORDER BY t.id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Object[]> findShiftSlotTodoCompletionCandidates(@Param("afterId") long afterId,
+                                                         @Param("toDate") LocalDate toDate,
+                                                         @Param("limit") int limit);
+
+    /**
+     * CMP-261202-1548（検分 軽微1）: 自動完了バッチ用。シフト ToDo を、いまも未完了（OPEN / IN_PROGRESS）・未削除の
+     * ときだけ COMPLETED にする条件付き UPDATE。{@code completed_by} は NULL（システムによる完了）。
+     *
+     * <p>{@link TodoEntity} に {@code @Version} が無いため、読んでから {@code save} すると、その間に本人が取り消した・
+     * 編集した内容を読んだ時点の値で書き戻してしまう（lost update）。条件付き UPDATE は行ロックを取ってから最新の行で
+     * 条件を評価するので、本人の操作が先にコミットされていれば 0 件で何も変えない。{@code updated_at} は
+     * {@code @PreUpdate} の代わりに呼び出し側の時刻で更新する（一括 UPDATE ではエンティティのコールバックが走らない）。
+     * 時刻はパラメータで渡し、Entity 経由の保存と同じ格納基準（{@code hibernate.jdbc.time_zone}）で書く。</p>
+     *
+     * @return 更新した件数（0 または 1）
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE TodoEntity t
+            SET t.status = com.mannschaft.app.todo.TodoStatus.COMPLETED,
+                t.completedAt = :now,
+                t.completedBy = NULL,
+                t.updatedAt = :now
+            WHERE t.id = :id
+              AND t.linkedShiftSlotId IS NOT NULL
+              AND t.status IN (com.mannschaft.app.todo.TodoStatus.OPEN,
+                               com.mannschaft.app.todo.TodoStatus.IN_PROGRESS)
+              AND t.deletedAt IS NULL
+            """)
+    int completeShiftSlotTodoIfOpen(@Param("id") long id, @Param("now") java.time.LocalDateTime now);
 }

@@ -11,6 +11,7 @@ import com.mannschaft.app.chart.dto.UpdateSectionSettingsRequest;
 import com.mannschaft.app.chart.service.ChartSettingsService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -31,6 +32,7 @@ import java.util.List;
 /**
  * カルテ設定コントローラー。セクション設定・カスタムフィールド・カルテテンプレートAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/charts/settings")
 @Tag(name = "カルテ設定", description = "F07.4 セクション設定・カスタムフィールド・テンプレート管理")

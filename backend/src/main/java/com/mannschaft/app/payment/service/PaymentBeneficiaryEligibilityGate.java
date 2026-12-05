@@ -66,6 +66,24 @@ public class PaymentBeneficiaryEligibilityGate {
      * @param organizationId    項目の organization_id（チームスコープの項目は {@code null}）
      */
     public boolean isBeneficiaryEligible(Long beneficiaryUserId, Long teamId, Long organizationId) {
+        if (beneficiaryUserId == null || resolveScopeType(teamId, organizationId) == null) {
+            // 判定不能（4 引数版が警告ログを出して false を返す。設定は引かない）。
+            return isBeneficiaryEligible(beneficiaryUserId, teamId, organizationId, true);
+        }
+        return isBeneficiaryEligible(beneficiaryUserId, teamId, organizationId,
+                paymentBeneficiarySettingService.isMemberOnly(teamId, organizationId));
+    }
+
+    /**
+     * {@link #isBeneficiaryEligible(Long, Long, Long)} の、「会員のみ」設定を呼び出し側が解決済みの版。
+     *
+     * <p>同じスコープの契約を多数評価する再判定（適格喪失の日次バッチ・CMP-261203-1520）が、契約ごとに設定を
+     * 引き直さない（N+1）ためのもの。判定内容は 3 引数版と同一で、設定値だけを引数で受ける。</p>
+     *
+     * @param memberOnly スコープの「受益者は会員のみ」設定（{@link PaymentBeneficiarySettingService#isMemberOnly}）
+     */
+    public boolean isBeneficiaryEligible(Long beneficiaryUserId, Long teamId, Long organizationId,
+                                         boolean memberOnly) {
         String scopeType = resolveScopeType(teamId, organizationId);
         Long scopeId = teamId != null ? teamId : organizationId;
         if (beneficiaryUserId == null || scopeType == null || scopeId == null) {
@@ -74,7 +92,6 @@ public class PaymentBeneficiaryEligibilityGate {
             return false;
         }
 
-        boolean memberOnly = paymentBeneficiarySettingService.isMemberOnly(teamId, organizationId);
         if (!memberOnly) {
             // 設定 OFF: 従来挙動（応援者も受益者可。TEAM は SUPPORTER 許容・ORG は配下 SUPPORTER 除外）。
             return accessControlService.isMemberOrDescendant(beneficiaryUserId, scopeId, scopeType, false);

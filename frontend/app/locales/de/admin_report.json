@@ -23,7 +23,9 @@
       "content_hidden": "Inhalt ausgeblendet",
       "hide_failed": "Ausblenden fehlgeschlagen",
       "content_restored": "Inhalt wiederhergestellt",
-      "restore_failed": "Wiederherstellen fehlgeschlagen"
+      "restore_failed": "Wiederherstellen fehlgeschlagen",
+      "content_unhidden": "Der Inhalt ist wieder sichtbar",
+      "unhide_failed": "Der Inhalt konnte nicht wieder eingeblendet werden"
     },
     "stats": {
       "pending": "Offen",
@@ -55,11 +57,14 @@
       "reported_at": "Gemeldet am",
       "description": "Beschreibung",
       "hide_content": "Inhalt ausblenden",
-      "restore_content": "Inhalt wiederherstellen",
+      "restore_content": "Lösung rückgängig machen und wiederherstellen",
       "internal_notes": "Interne Notizen",
       "no_notes": "Keine Notizen",
       "note_placeholder": "Notiz eingeben...",
-      "add_note": "Hinzufügen"
+      "add_note": "Hinzufügen",
+      "unhide_content": "Wieder einblenden",
+      "notes_load_failed": "Interne Notizen konnten nicht geladen werden. Bitte den Dialog später erneut öffnen.",
+      "hidden_badge": "Ausgeblendet"
     },
     "resolve": {
       "header": "Meldung lösen",

@@ -8,6 +8,8 @@ import type {
 } from '~/types/recruitment'
 
 const route = useRoute()
+// 種類が変数のパス（/scopes/{scopeType}/{scopeId}）は BE が数値 ID のみ受けるため、URL の識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const { t } = useI18n()
 const api = useRecruitmentApi()
 const { success, error } = useNotification()
@@ -38,7 +40,7 @@ const penaltiesTotalElements = ref(0)
 async function loadSetting() {
   settingLoading.value = true
   try {
-    const result = await api.getPenaltySetting(scopeType.value, scopeId.value)
+    const result = await api.getPenaltySetting(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value))
     setting.value = result.data
     syncFormFromSetting(result.data)
   }
@@ -70,7 +72,7 @@ async function saveSetting() {
       autoNoShowDetection: formAutoNoShowDetection.value,
       disputeAllowedDays: formDisputeAllowedDays.value,
     }
-    const result = await api.upsertPenaltySetting(scopeType.value, scopeId.value, body)
+    const result = await api.upsertPenaltySetting(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), body)
     setting.value = result.data
     success(t('recruitment.penalty.saveButton'))
   }
@@ -87,7 +89,7 @@ async function loadPenalties() {
   try {
     const result = await api.getScopePenalties(
       scopeType.value,
-      scopeId.value,
+      await resolveScopeNumericId(scopeType.value, scopeId.value),
       penaltiesPage.value,
       penaltiesPageSize.value,
     )

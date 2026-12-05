@@ -3,6 +3,7 @@ package com.mannschaft.app.cms.controller;
 import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleRequest;
+import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.dto.BlogReactionResponse;
 import com.mannschaft.app.cms.dto.BulkActionRequest;
 import com.mannschaft.app.cms.dto.BulkActionResponse;
@@ -51,6 +52,7 @@ import org.springframework.lang.Nullable;
 public class BlogPostController {
 
     private final BlogPostService postService;
+    private final com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
     private final com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade ranchNative;
     private final BlogScopeAccessGuard scopeAccessGuard;
     private final BlogFeedService feedService;
@@ -129,6 +131,22 @@ public class BlogPostController {
         // リアクション情報（みたよ！）を付与する
         BlogReactionResponse reactionStatus = reactionService.getReactionStatus(response.getId(), currentUserId);
         response = response.withReaction(reactionStatus.isMitayo(), reactionStatus.getMitayoCount());
+        return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
+    }
+
+    /**
+     * 編集画面用に記事の生ソースを取得する（CMP-261202-1046）。
+     *
+     * <p>作者本人とそのスコープの ADMIN/DEPUTY_ADMIN だけが取得できる（書込 API と同じ書込の門）。本文の署名 URL は
+     * 解決しない（編集して保存すると期限付き URL が本文へ永続保存されるため）。応答の {@code audit.version} を
+     * 次の PUT へ送る。</p>
+     */
+    @GetMapping("/posts/{id}/edit-source")
+    @Operation(summary = "記事の編集用ソース取得")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @AuthorizedInService // BlogPostEditSourceService#getEditablePostById が書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    public ResponseEntity<ApiResponse<BlogPostResponse>> getEditSource(@PathVariable Long id) {
+        BlogPostResponse response = editSourceService.getEditablePostById(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
@@ -304,13 +322,12 @@ public class BlogPostController {
      */
     @PatchMapping("/posts/{id}/public-visible")
     @Operation(summary = "投稿公開設定変更", description = "投稿者本人が public_visible フラグを切り替える（F19.1 Phase 7）。")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "更新成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功（加算後の version を返す）")
     @AuthorizedInService // BlogPostService#patchPublicVisible が post.getAuthorId() との一致を書込の門（BlogPostViewAccessGuard）で検証する（本メソッド上部の javadoc 参照）
-    public ResponseEntity<Void> patchPublicVisible(
+    public ResponseEntity<ApiResponse<UpdatePublicVisibleResponse>> patchPublicVisible(
             @PathVariable Long id,
             @Valid @RequestBody UpdatePublicVisibleRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postService.patchPublicVisible(id, userId, req.getPublicVisible());
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiResponse.of(postService.patchPublicVisible(id, userId, req.getPublicVisible())));
     }
 }

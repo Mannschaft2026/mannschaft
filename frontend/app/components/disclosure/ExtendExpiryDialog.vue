@@ -20,7 +20,7 @@ import type { DisclosureExport } from '~/types/disclosure'
  */
 
 const props = defineProps<{
-  organizationId: string
+  organizationId: number
   export: DisclosureExport
   open: boolean
 }>()

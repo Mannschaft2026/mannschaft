@@ -3,6 +3,7 @@ import ShiftReminderButton from './ShiftReminderButton.vue'
 import ShiftPublishErrorDialog from './ShiftPublishErrorDialog.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
+import { canTransitionShiftSchedule } from '~/utils/shiftStatusTransition'
 import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 
@@ -68,7 +69,7 @@ async function load() {
   } catch (error) {
     schedules.value = []
     loadFailed.value = true
-    handleApiError(error, 'シフト表取得')
+    handleApiError(error, t('shift.scheduleList.fetchContext'))
   } finally {
     loading.value = false
   }
@@ -76,18 +77,18 @@ async function load() {
 
 async function publish(id: number) {
   confirm.require({
-    message: 'このシフトを公開しますか？メンバーに通知されます。',
-    header: 'シフト公開の確認',
+    message: t('shift.scheduleList.publishConfirmMessage'),
+    header: t('shift.scheduleList.publishConfirmHeader'),
     icon: 'pi pi-send',
-    acceptLabel: '公開する',
-    rejectLabel: 'キャンセル',
+    acceptLabel: t('shift.scheduleList.publishAccept'),
+    rejectLabel: t('common.cancel'),
     accept: async () => {
       try {
         await shiftApi.transitionStatus(id, 'PUBLISHED')
       } catch (error) {
         const info = parseShiftPublishError(error)
         if (!info) {
-          handleApiError(error, 'シフト公開')
+          handleApiError(error, t('shift.scheduleList.publishContext'))
           return
         }
         publishError.value = info
@@ -95,7 +96,7 @@ async function publish(id: number) {
         if (info.kind === 'conflict') await load()
         return
       }
-      notification.success('シフトを公開しました')
+      notification.success(t('shift.notification.publishSuccess'))
       await load()
     },
   })
@@ -103,7 +104,7 @@ async function publish(id: number) {
 
 async function archive(id: number) {
   await shiftApi.transitionStatus(id, 'ARCHIVED')
-  notification.success('アーカイブしました')
+  notification.success(t('shift.scheduleList.archived'))
   await load()
 }
 
@@ -140,10 +141,10 @@ onMounted(load)
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <h3 class="text-lg font-semibold">シフト表</h3>
+      <h3 class="text-lg font-semibold">{{ t('shift.page.tabSchedules') }}</h3>
       <Button
         v-if="canManage"
-        label="新規作成"
+        :label="t('shift.index.createNew')"
         icon="pi pi-plus"
         size="small"
         @click="emit('create')"
@@ -184,8 +185,8 @@ onMounted(load)
             />
             <div v-if="canManage" class="flex gap-1" @click.stop>
               <Button
-                v-if="s.status.status === 'ADJUSTING'"
-                v-tooltip="'公開'"
+                v-if="canTransitionShiftSchedule(s.status.status, 'PUBLISHED')"
+                v-tooltip="t('shift.scheduleList.tooltipPublish')"
                 icon="pi pi-send"
                 text
                 rounded
@@ -193,8 +194,8 @@ onMounted(load)
                 @click="publish(s.id)"
               />
               <Button
-                v-if="s.status.status === 'PUBLISHED'"
-                v-tooltip="'アーカイブ'"
+                v-if="canTransitionShiftSchedule(s.status.status, 'ARCHIVED')"
+                v-tooltip="t('shift.status.archived')"
                 icon="pi pi-box"
                 text
                 rounded

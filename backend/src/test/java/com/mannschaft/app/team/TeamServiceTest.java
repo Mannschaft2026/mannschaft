@@ -335,6 +335,24 @@ class TeamServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261203-1520: チーム自身のアーカイブ API も TeamArchivedEvent を発行する（会費契約の期末解約のきっかけ）")
+        void 自身のアーカイブもイベントを発行する() {
+            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
+                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
+
+            service.archiveTeam(TEAM_ID);
+
+            org.mockito.ArgumentCaptor<Object> event = org.mockito.ArgumentCaptor.forClass(Object.class);
+            org.mockito.Mockito.verify(eventPublisher, org.mockito.Mockito.atLeastOnce()).publishEvent(event.capture());
+            assertThat(event.getAllValues())
+                    .filteredOn(value -> value instanceof com.mannschaft.app.team.event.TeamArchivedEvent)
+                    .singleElement().isInstanceOfSatisfying(
+                            com.mannschaft.app.team.event.TeamArchivedEvent.class,
+                            e -> assertThat(e.getTeamId()).isEqualTo(TEAM_ID));
+        }
+
+        @Test
         @DisplayName("F01.2.1 2-D: 他ドメインの tx からのアーカイブは、加盟の片付けを持ち込まず TeamArchivedEvent を発行する")
         void 他ドメインからのアーカイブはイベントを発行する() {
             TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
