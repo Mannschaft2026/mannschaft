@@ -29,7 +29,7 @@ import java.time.YearMonth;
  * <p>共通: {@code X-Organization-Id} ヘッダで組織スコープを指定する。SYSTEM_ADMIN 単独・他組織は 403。履歴の更新・削除の経路は無い。</p>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget/closing-settings")
 @Tag(name = "シフト予算 締め日設定 (F08.7)", description = "組織ごとの締め日（1〜28・0＝末日）の参照と変更")
 @RequiredArgsConstructor

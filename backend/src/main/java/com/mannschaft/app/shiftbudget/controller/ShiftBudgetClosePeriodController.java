@@ -31,7 +31,7 @@ import java.time.format.DateTimeParseException;
  * </ul>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget")
 @Tag(name = "シフト予算 締め期間 (F08.7)", description = "組織の締め期間一覧と未計上勤務の参照")
 @RequiredArgsConstructor
