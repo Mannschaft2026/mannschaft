@@ -1,10 +1,10 @@
 package com.mannschaft.app.supportaccess.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.supportaccess.entity.SupportAccessNotificationOutboxEntity;
 import com.mannschaft.app.supportaccess.event.SupportAccessNotificationRelayRequestedEvent;
 import com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,7 +61,7 @@ public class SupportAccessNotificationOutboxStore {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<PendingNotification> leaseDue(int limit) {
         Instant now = Instant.now(clock);
-        return lease(repository.findDueForUpdate(now, PageRequest.of(0, limit)), now);
+        return lease(repository.findDueForUpdate(now, PageRequests.of(0, limit, limit)), now);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

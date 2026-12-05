@@ -1,5 +1,6 @@
 package com.mannschaft.app.supportaccess.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.supportaccess.SupportAccessErrorCode;
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
@@ -10,7 +11,6 @@ import com.mannschaft.app.supportaccess.entity.SupportAccessGrantEntity;
 import com.mannschaft.app.supportaccess.port.SupportAccessUserDirectory;
 import com.mannschaft.app.supportaccess.port.SupportAccessUserSnapshot;
 import com.mannschaft.app.supportaccess.repository.SupportAccessGrantRepository;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -50,7 +50,7 @@ public class SupportAccessGrantQueryService {
     public List<SupportAccessGrantResponse> listForOperator(Long operatorUserId, SupportAccessStatus status,
                                                             Long targetUserId, Instant before, int limit) {
         List<SupportAccessGrantEntity> rows = grantRepository.findByOperatorUserIdAndRequestedAtBeforeOrderByRequestedAtDesc(
-                operatorUserId, before != null ? before : FAR_FUTURE, PageRequest.of(0, OPERATOR_SCAN_LIMIT));
+                operatorUserId, before != null ? before : FAR_FUTURE, PageRequests.of(0, OPERATOR_SCAN_LIMIT, OPERATOR_SCAN_LIMIT));
         Map<Long, String> names = new HashMap<>();
         return rows.stream()
                 .filter(g -> status == null || g.getStatus() == status)
@@ -77,7 +77,7 @@ public class SupportAccessGrantQueryService {
     public List<MySupportAccessGrantResponse> listForUser(Long userId, SupportAccessStatus status,
                                                           Instant before, int limit) {
         List<SupportAccessGrantEntity> rows = grantRepository.findVisibleToUser(
-                userId, before != null ? before : FAR_FUTURE, PageRequest.of(0, OPERATOR_SCAN_LIMIT));
+                userId, before != null ? before : FAR_FUTURE, PageRequests.of(0, OPERATOR_SCAN_LIMIT, OPERATOR_SCAN_LIMIT));
         Map<Long, String> names = new HashMap<>();
         Instant now = Instant.now(clock);
         return rows.stream()

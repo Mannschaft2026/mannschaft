@@ -1,9 +1,9 @@
 package com.mannschaft.app.supportaccess.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.supportaccess.context.SupportAccessWritable;
 import com.mannschaft.app.supportaccess.entity.SupportAccessAuditOutboxEntity;
 import com.mannschaft.app.supportaccess.repository.SupportAccessAuditOutboxRepository;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,7 +66,7 @@ public class SupportAccessAuditOutboxStore {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<PendingAudit> leaseDue(int limit) {
         Instant now = Instant.now(clock);
-        return lease(repository.findDueForUpdate(now, PageRequest.of(0, limit)), now);
+        return lease(repository.findDueForUpdate(now, PageRequests.of(0, limit, limit)), now);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

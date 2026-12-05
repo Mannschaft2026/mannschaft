@@ -1,5 +1,6 @@
 package com.mannschaft.app.supportaccess.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.supportaccess.dto.SupportAccessGrantExportView;
 import com.mannschaft.app.supportaccess.dto.SupportAccessLogView;
 import com.mannschaft.app.supportaccess.entity.SupportAccessGrantEntity;
@@ -81,7 +82,7 @@ public class SupportAccessPersonalDataService {
      */
     public List<SupportAccessLogView> listLogsForTarget(Long targetUserId, UUID grantId, Instant before, int limit) {
         Instant cursor = before != null ? before : Instant.parse("9999-01-01T00:00:00Z");
-        PageRequest page = PageRequest.of(0, limit);
+        PageRequest page = PageRequests.of(0, limit, limit);
         List<SupportAccessLogEntity> rows = grantId == null
                 ? logRepository.findByTargetUserIdAndOccurredAtBeforeOrderByOccurredAtDesc(targetUserId, cursor, page)
                 : logRepository.findByTargetUserIdAndGrantIdAndOccurredAtBeforeOrderByOccurredAtDesc(
@@ -93,7 +94,7 @@ public class SupportAccessPersonalDataService {
     public List<SupportAccessLogView> listLogsForGrant(UUID grantId, Instant before, int limit) {
         Instant cursor = before != null ? before : Instant.parse("9999-01-01T00:00:00Z");
         return toViews(logRepository.findByGrantIdAndOccurredAtBeforeOrderByOccurredAtDesc(
-                grantId, cursor, PageRequest.of(0, limit)));
+                grantId, cursor, PageRequests.of(0, limit, limit)));
     }
 
     private List<SupportAccessLogView> toViews(List<SupportAccessLogEntity> rows) {

@@ -1,12 +1,12 @@
 package com.mannschaft.app.supportaccess.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
 import com.mannschaft.app.supportaccess.repository.SupportAccessAuditOutboxRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessGrantRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessLogRepository;
 import com.mannschaft.app.supportaccess.repository.SupportAccessNotificationOutboxRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -113,7 +113,7 @@ public class SupportAccessRetentionService {
         logRepository.anonymizeRoutedByTargetUserId(userId);
         java.util.Set<String> words = pathWordCatalog.words();
         List<SupportAccessLogRepository.AnonymizationTarget> rows =
-                logRepository.findAnonymizationTargetsWithoutRoute(userId, PageRequest.of(0, ANONYMIZE_BATCH_SIZE));
+                logRepository.findAnonymizationTargetsWithoutRoute(userId, PageRequests.of(0, ANONYMIZE_BATCH_SIZE, ANONYMIZE_BATCH_SIZE));
         while (!rows.isEmpty()) {
             java.util.Map<String, List<java.util.UUID>> idsByPath = new java.util.LinkedHashMap<>();
             for (SupportAccessLogRepository.AnonymizationTarget row : rows) {
@@ -128,7 +128,7 @@ public class SupportAccessRetentionService {
                 // 読んだ行が全て並行して消えた。次の検索で消えた行は返らないが、無限ループを避けて抜ける
                 break;
             }
-            rows = logRepository.findAnonymizationTargetsWithoutRoute(userId, PageRequest.of(0, ANONYMIZE_BATCH_SIZE));
+            rows = logRepository.findAnonymizationTargetsWithoutRoute(userId, PageRequests.of(0, ANONYMIZE_BATCH_SIZE, ANONYMIZE_BATCH_SIZE));
         }
     }
 }
