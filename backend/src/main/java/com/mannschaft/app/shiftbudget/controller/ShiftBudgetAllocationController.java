@@ -3,10 +3,14 @@ package com.mannschaft.app.shiftbudget.controller;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationCreateRequest;
+import com.mannschaft.app.shiftbudget.dto.ConfirmedConsumptionListResponse;
+import com.mannschaft.app.shiftbudget.dto.ConfirmedConsumptionReleaseRequest;
+import com.mannschaft.app.shiftbudget.dto.ConfirmedConsumptionReleaseResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationListResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationUpdateRequest;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetConfirmedConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationOptionsService;
 import com.mannschaft.app.shiftbudget.dto.ShiftBudgetAllocationOptionsResponse;
 import com.mannschaft.app.todo.ProjectStatus;
@@ -39,6 +43,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET    /api/v1/shift-budget/allocations/{id}} — 詳細</li>
  *   <li>{@code PUT    /api/v1/shift-budget/allocations/{id}} — 更新（楽観ロック）</li>
  *   <li>{@code DELETE /api/v1/shift-budget/allocations/{id}} — 論理削除</li>
+ *   <li>{@code GET    /api/v1/shift-budget/allocations/{id}/confirmed-consumptions} — 確定済み消化の一覧（CMP-260910-1558）</li>
+ *   <li>{@code POST   /api/v1/shift-budget/allocations/{id}/confirmed-consumptions/release} — 会計未計上の確定済み消化の解除（CMP-260910-1558）</li>
  * </ul>
  *
  * <p>Phase 9-δ 第3段で {@code consumption-summary} は責務分離のため
@@ -62,6 +68,7 @@ public class ShiftBudgetAllocationController {
 
     private final ShiftBudgetAllocationService allocationService;
     private final ShiftBudgetAllocationOptionsService optionsService;
+    private final ShiftBudgetConfirmedConsumptionService confirmedConsumptionService;
 
     @GetMapping("/options")
     @Operation(summary = "シフト予算割当作成候補を取得")
@@ -124,5 +131,22 @@ public class ShiftBudgetAllocationController {
             @PathVariable("id") Long id) {
         allocationService.deleteAllocation(organizationId, id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{id}/confirmed-consumptions")
+    @Operation(summary = "割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN）")
+    public ApiResponse<ConfirmedConsumptionListResponse> listConfirmedConsumptions(
+            @RequestHeader("X-Organization-Id") Long organizationId,
+            @PathVariable("id") Long id) {
+        return ApiResponse.of(confirmedConsumptionService.list(organizationId, id));
+    }
+
+    @PostMapping("/{id}/confirmed-consumptions/release")
+    @Operation(summary = "会計未計上の確定済み消化を解除（BUDGET_ADMIN・理由必須・監査ログ記録）")
+    public ApiResponse<ConfirmedConsumptionReleaseResponse> releaseConfirmedConsumptions(
+            @RequestHeader("X-Organization-Id") Long organizationId,
+            @PathVariable("id") Long id,
+            @Valid @RequestBody ConfirmedConsumptionReleaseRequest request) {
+        return ApiResponse.of(confirmedConsumptionService.release(organizationId, id, request.reason()));
     }
 }
