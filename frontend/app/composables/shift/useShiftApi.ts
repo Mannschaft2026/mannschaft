@@ -2,6 +2,8 @@ import type {
   CreateShiftScheduleRequest,
   ManualRemindResponse,
   ShiftScheduleResponse,
+  ShiftStatusImpactAction,
+  ShiftStatusImpactResponse,
   UpdateShiftScheduleRequest,
 } from '~/types/shift'
 
@@ -106,6 +108,36 @@ export function useShiftApi() {
   }
 
   /**
+   * アーカイブ済みシフト表を公開に戻す（ARCHIVED → PUBLISHED。CMP-261203-1211）。
+   * 汎用の遷移 API は ARCHIVED → PUBLISHED を 409 で拒否するため、解除は専用 API で行う。
+   * 期間終了から7日以内（409 SHIFT_050）・公開履歴あり（409 SHIFT_051）のときだけ成功する。通知は出ない。
+   * @param scheduleId スケジュール ID
+   */
+  async function unarchiveSchedule(scheduleId: number): Promise<ShiftScheduleResponse> {
+    const res = await api<{ data: ShiftScheduleResponse }>(`${BASE}/${scheduleId}/unarchive`, {
+      method: 'POST',
+    })
+    return res.data
+  }
+
+  /**
+   * アーカイブ／アーカイブ解除の影響件数（ToDo の取消・再開件数）を取得する。確認ダイアログ用の見込み値。
+   * @param scheduleId スケジュール ID
+   * @param action     ARCHIVE（PUBLISHED のシフト表）または UNARCHIVE（ARCHIVED のシフト表）
+   */
+  async function getStatusImpact(
+    scheduleId: number,
+    action: ShiftStatusImpactAction,
+  ): Promise<ShiftStatusImpactResponse> {
+    const query = new URLSearchParams()
+    query.set('action', action)
+    const res = await api<{ data: ShiftStatusImpactResponse }>(
+      `${BASE}/${scheduleId}/status-impact?${query.toString()}`,
+    )
+    return res.data
+  }
+
+  /**
    * シフトスケジュールを複製する。
    * @param scheduleId 複製元スケジュール ID
    */
@@ -132,6 +164,8 @@ export function useShiftApi() {
     updateSchedule,
     deleteSchedule,
     transitionStatus,
+    unarchiveSchedule,
+    getStatusImpact,
     duplicateSchedule,
     remindUnsubmitted,
   }

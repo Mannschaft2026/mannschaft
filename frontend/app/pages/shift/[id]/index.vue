@@ -15,6 +15,7 @@ import {
   shiftScheduleTransitionLabelKey,
 } from '~/utils/shiftStatusTransition'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
+import { parseShiftUnarchiveError, shiftUnarchiveBlockReason } from '~/utils/shiftUnarchive'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
 
@@ -23,10 +24,11 @@ definePageMeta({ middleware: 'auth' })
 const { t, locale } = useI18n()
 const route = useRoute()
 const teamStore = useTeamStore()
-const { getSchedule, updateSchedule, transitionStatus, deleteSchedule } = useShiftApi()
+const { getSchedule, updateSchedule, transitionStatus, unarchiveSchedule, deleteSchedule } = useShiftApi()
+const { confirmPublish, confirmArchive, confirmUnarchive } = useShiftScheduleTransitionConfirm()
 const { listSlots } = useShiftSlotApi()
 const { handleApiError } = useErrorHandler()
-const { success } = useNotification()
+const { success, error: notifyError } = useNotification()
 const confirm = useConfirm()
 
 const scheduleId = computed(() => Number(route.params.id))
@@ -91,6 +93,12 @@ const changeRequestPath = computed(() =>
  * いまの状態から出してよい遷移（CMP-260910-1812）。BE の遷移表と同じ表（utils/shiftStatusTransition）から作るので、
  * 押せば 409 で弾かれる遷移はボタンに出ない。前進が先、後戻り（公開取消・希望収集への差し戻し）が後。
  */
+/** アーカイブは取り消せない影響が大きいので、主ボタン（primary）ではなく危険な操作の見た目にする。 */
+function transitionSeverity(option: { to: ShiftScheduleStatus, backward: boolean }): 'secondary' | 'danger' | undefined {
+  if (option.to === 'ARCHIVED') return 'danger'
+  return option.backward ? 'secondary' : undefined
+}
+
 const transitionOptions = computed(() => {
   if (!schedule.value) return []
   const from = schedule.value.status.status
@@ -110,10 +118,33 @@ const backwardConfirmKeys: Partial<Record<ShiftScheduleStatus, { header: string,
   COLLECTING: { header: 'shift.detail.backToCollectingConfirmHeader', message: 'shift.detail.backToCollectingConfirmMessage' },
 }
 
-function requestTransition(to: ShiftScheduleStatus) {
-  if (!schedule.value || transitioning.value) return
+/** 公開・アーカイブ・解除の確認ダイアログの準備中（枠・影響件数の取得中）。二重押下を防ぐ。 */
+const confirming = ref(false)
+
+/**
+ * 公開とアーカイブは取り消せない・影響が大きいので、共通の確認（useShiftScheduleTransitionConfirm）を通す（CMP-261203-1211 / 1212）。
+ * 公開は人員不足の枠の警告、アーカイブは取り消される ToDo の件数を見せる。
+ */
+async function confirmForward(to: ShiftScheduleStatus): Promise<boolean> {
+  if (to !== 'PUBLISHED' && to !== 'ARCHIVED') return true
+  confirming.value = true
+  try {
+    return to === 'PUBLISHED'
+      ? await confirmPublish(scheduleId.value, slots.value)
+      : await confirmArchive(scheduleId.value)
+  } finally {
+    confirming.value = false
+  }
+}
+
+async function requestTransition(to: ShiftScheduleStatus) {
+  if (!schedule.value || transitioning.value || confirming.value) return
   const from = schedule.value.status.status
-  const keys = isBackwardShiftScheduleTransition(from, to) ? backwardConfirmKeys[to] : undefined
+  if (!isBackwardShiftScheduleTransition(from, to)) {
+    if (await confirmForward(to)) await handleTransition(to)
+    return
+  }
+  const keys = backwardConfirmKeys[to]
   if (!keys) {
     void handleTransition(to)
     return
@@ -126,6 +157,45 @@ function requestTransition(to: ShiftScheduleStatus) {
     rejectLabel: t('common.cancel'),
     accept: () => handleTransition(to),
   })
+}
+
+/** ARCHIVED のシフト表をいま解除できない理由（事前表示）。最終判定は BE。 */
+const unarchiveBlockReason = computed(() =>
+  schedule.value?.status.status === 'ARCHIVED' ? shiftUnarchiveBlockReason(schedule.value) : null,
+)
+
+/** アーカイブ解除（専用 API。汎用の遷移 API は ARCHIVED → PUBLISHED を拒否する）。 */
+async function handleUnarchive() {
+  if (!schedule.value || transitioning.value || confirming.value || unarchiveBlockReason.value) return
+  confirming.value = true
+  let confirmed = false
+  try {
+    confirmed = await confirmUnarchive(scheduleId.value)
+  } finally {
+    confirming.value = false
+  }
+  if (!confirmed) return
+  transitioning.value = true
+  try {
+    schedule.value = await unarchiveSchedule(scheduleId.value)
+    success(t('shift.detail.unarchiveSuccess'))
+  } catch (error) {
+    const kind = parseShiftUnarchiveError(error)
+    if (kind) {
+      notifyError(t('dialog.error'), t(`shift.transitionConfirm.unarchiveError.${kind}`))
+      return
+    }
+    // 時給の検証落ち（400 SHIFT_047）は公開時と同じ案内を出す。それ以外は通常のエラー処理。
+    const info = parseShiftPublishError(error)
+    if (!info) {
+      handleApiError(error)
+      return
+    }
+    publishError.value = info
+    if (info.kind === 'conflict') await load()
+  } finally {
+    transitioning.value = false
+  }
 }
 
 async function handleTransition(to: ShiftScheduleStatus) {
@@ -318,12 +388,23 @@ const currentStep = computed(() =>
             :data-testid="`shift-transition-${option.to}`"
             :icon="option.backward ? 'pi pi-undo' : 'pi pi-arrow-right'"
             :label="t(option.labelKey)"
-            :severity="option.backward ? 'secondary' : undefined"
-            :outlined="option.backward"
+            :severity="transitionSeverity(option)"
+            :outlined="option.backward || option.to === 'ARCHIVED'"
             size="small"
             class="whitespace-nowrap"
-            :loading="transitioning"
+            :loading="transitioning || confirming"
             @click="requestTransition(option.to)"
+          />
+          <Button
+            v-if="schedule.status.status === 'ARCHIVED'"
+            data-testid="shift-unarchive"
+            icon="pi pi-replay"
+            :label="t('shift.detail.unarchive')"
+            size="small"
+            class="whitespace-nowrap"
+            :disabled="unarchiveBlockReason !== null"
+            :loading="transitioning || confirming"
+            @click="handleUnarchive"
           />
           <ShiftReminderButton :schedule="schedule" :can-manage="canManage" />
           <Button
@@ -338,6 +419,13 @@ const currentStep = computed(() =>
             @click="confirmDelete"
           />
         </div>
+        <p
+          v-if="canManage && unarchiveBlockReason"
+          data-testid="shift-unarchive-block-reason"
+          class="mt-2 text-sm text-surface-500"
+        >
+          {{ t(unarchiveBlockReason === 'PERIOD_EXPIRED' ? 'shift.transitionConfirm.unarchiveBlocked.periodExpired' : 'shift.transitionConfirm.unarchiveBlocked.neverPublished') }}
+        </p>
       </div>
 
       <!-- ステッパー -->

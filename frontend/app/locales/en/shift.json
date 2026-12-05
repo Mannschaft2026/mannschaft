@@ -237,7 +237,9 @@
       "editDialogTitle": "Edit Shift",
       "accessDeniedRedirect": "You do not have permission to view this page",
       "tabBoard": "Shift board",
-      "tabChangeRequests": "Change requests"
+      "tabChangeRequests": "Change requests",
+      "unarchive": "Unarchive",
+      "unarchiveSuccess": "Unarchived the shift schedule"
     },
     "slot": {
       "createTitle": "Create Slot",
@@ -557,11 +559,10 @@
     "scheduleList": {
       "fetchContext": "Loading schedules",
       "publishContext": "Publishing shifts",
-      "publishConfirmMessage": "Publish this schedule? Members will be notified.",
-      "publishConfirmHeader": "Confirm publishing",
-      "publishAccept": "Publish",
       "archived": "Archived",
-      "tooltipPublish": "Publish"
+      "tooltipPublish": "Publish",
+      "tooltipArchive": "Archive",
+      "archiveContext": "Archiving the schedule"
     },
     "runHistory": {
       "strategy": "Strategy",
@@ -578,6 +579,35 @@
       "unsavedBadge": "Unsent",
       "loadFailed": "Failed to load. Check your connection and try again.",
       "noSlots": "This schedule has no slots to submit preferences for"
+    },
+    "transitionConfirm": {
+      "slotsContext": "Loading shift slots",
+      "impactContext": "Loading the impact count",
+      "publishHeader": "Publish this shift schedule?",
+      "publishMessage": "Publishing notifies all members and creates ToDos for assignees. Notifications already sent and ToDos already created are not undone, even if you unpublish later.",
+      "publishUnderstaffedWarning": "{count} slot(s) are understaffed. Please confirm you want to publish as is.",
+      "publishAccept": "Publish",
+      "archiveHeader": "Archive this shift schedule?",
+      "archiveMessage": "This shift schedule will be archived.",
+      "archiveTodoCancel": "{count} assignee ToDo(s) with upcoming dates will be cancelled.",
+      "archiveTodoNone": "No ToDos will be cancelled.",
+      "archiveUndoNote": "You can unarchive it within 7 days after the period ends.",
+      "archiveAccept": "Archive",
+      "unarchiveHeader": "Unarchive this shift schedule?",
+      "unarchiveMessage": "This shift schedule will return to the published state.",
+      "unarchiveTodoReopen": "{count} assignee ToDo(s) cancelled by the archive will be reopened.",
+      "unarchiveTodoNone": "No ToDos will be reopened.",
+      "unarchiveBudget": "The shift budget will be recorded again.",
+      "unarchiveNoNotice": "Members will not be notified.",
+      "unarchiveAccept": "Unarchive",
+      "unarchiveError": {
+        "periodExpired": "A shift schedule cannot be unarchived more than 7 days after its period ended",
+        "neverPublished": "A shift schedule that was never published cannot be unarchived back to published"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "It cannot be unarchived because more than 7 days have passed since the period ended.",
+        "neverPublished": "It cannot be unarchived because it was never published."
+      }
     }
   },
   "my_shift_guide": {

@@ -223,7 +223,9 @@
       "editDialogTitle": "Editar turno",
       "accessDeniedRedirect": "No tienes permiso para ver esta página",
       "tabBoard": "Tablero de turnos",
-      "tabChangeRequests": "Solicitudes de cambio"
+      "tabChangeRequests": "Solicitudes de cambio",
+      "unarchive": "Desarchivar",
+      "unarchiveSuccess": "Cuadrante desarchivado"
     },
     "slot": {
       "createTitle": "Crear franja",
@@ -557,11 +559,10 @@
     "scheduleList": {
       "fetchContext": "Carga de planes de turnos",
       "publishContext": "Publicación de turnos",
-      "publishConfirmMessage": "¿Publicar este plan de turnos? Se notificará a los miembros.",
-      "publishConfirmHeader": "Confirmar publicación",
-      "publishAccept": "Publicar",
       "archived": "Archivado",
-      "tooltipPublish": "Publicar"
+      "tooltipPublish": "Publicar",
+      "tooltipArchive": "Archivar",
+      "archiveContext": "Archivado del cuadrante"
     },
     "runHistory": {
       "strategy": "Estrategia",
@@ -578,6 +579,35 @@
       "unsavedBadge": "Sin enviar",
       "loadFailed": "No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.",
       "noSlots": "Este horario no tiene turnos para enviar preferencias"
+    },
+    "transitionConfirm": {
+      "slotsContext": "Carga de los turnos",
+      "impactContext": "Carga del número de afectados",
+      "publishHeader": "¿Publicar este cuadrante?",
+      "publishMessage": "Al publicarlo se notificará a todos los miembros y se crearán tareas para las personas asignadas. Las notificaciones enviadas y las tareas creadas no se deshacen, aunque anules la publicación después.",
+      "publishUnderstaffedWarning": "Hay {count} turno(s) con personal insuficiente. Confirma que quieres publicar así.",
+      "publishAccept": "Publicar",
+      "archiveHeader": "¿Archivar este cuadrante?",
+      "archiveMessage": "Este cuadrante se archivará.",
+      "archiveTodoCancel": "Se cancelarán {count} tarea(s) de personas asignadas con fechas aún por llegar.",
+      "archiveTodoNone": "No se cancelará ninguna tarea.",
+      "archiveUndoNote": "Puedes desarchivarlo hasta 7 días después de que termine el periodo.",
+      "archiveAccept": "Archivar",
+      "unarchiveHeader": "¿Desarchivar este cuadrante?",
+      "unarchiveMessage": "Este cuadrante volverá al estado publicado.",
+      "unarchiveTodoReopen": "Se reabrirán {count} tarea(s) de personas asignadas canceladas por el archivado.",
+      "unarchiveTodoNone": "No se reabrirá ninguna tarea.",
+      "unarchiveBudget": "El presupuesto de turnos se volverá a registrar.",
+      "unarchiveNoNotice": "No se notificará a los miembros.",
+      "unarchiveAccept": "Desarchivar",
+      "unarchiveError": {
+        "periodExpired": "No se puede desarchivar un cuadrante cuyo periodo terminó hace más de 7 días",
+        "neverPublished": "Un cuadrante que nunca se publicó no se puede desarchivar para volver a publicarlo"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "No se puede desarchivar porque han pasado más de 7 días desde que terminó el periodo.",
+        "neverPublished": "No se puede desarchivar porque nunca se publicó."
+      }
     }
   },
   "my_shift_guide": {
