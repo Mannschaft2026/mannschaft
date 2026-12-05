@@ -86,6 +86,8 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                 em.createNativeQuery("DELETE FROM schedules WHERE id=:id").setParameter("id", scheduleId).executeUpdate();
                 em.createNativeQuery("DELETE FROM memberships WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
                 em.createNativeQuery("DELETE FROM user_roles WHERE team_id=:id").setParameter("id", teamId).executeUpdate();
+                // PUT /admin/member-permissions がこのチームに書いた MEMBER 既定権限の上書き行（チーム削除後の孤児を残さない）。
+                em.createNativeQuery("DELETE FROM team_role_permissions WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
                 em.createNativeQuery("DELETE FROM teams WHERE id=:id").setParameter("id", teamId).executeUpdate();
             }
             if (operatorOwned) {
