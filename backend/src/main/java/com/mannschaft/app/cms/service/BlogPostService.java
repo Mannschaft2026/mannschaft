@@ -423,8 +423,11 @@ public class BlogPostService {
             revisionService.saveRevision(entity, userId);
         }
 
-        entity.update(request.getTitle(), slug, request.getBody(), request.getExcerpt(),
-                request.getCoverImageUrl(), visibility, priority, readingTime);
+        // 部分更新（CMP-261204-1335）: excerpt / coverImageUrl は未送信（null）なら変更なし、空文字なら明示的に消去
+        entity.update(request.getTitle(), slug, request.getBody(),
+                resolveOptionalText(request.getExcerpt(), entity.getExcerpt()),
+                resolveOptionalText(request.getCoverImageUrl(), entity.getCoverImageUrl()),
+                visibility, priority, readingTime);
         // タグだけの変更や同一内容の PUT でも version を必ず進める（entity が dirty にならないと @Version が加算されない）
         entity.forceVersionIncrement();
 
@@ -440,6 +443,17 @@ public class BlogPostService {
         log.info("記事更新: postId={}", id);
         mediaAclService.bindBodyMedia(saved, userId);
         return cmsMapper.toBlogPostResponse(saved);
+    }
+
+    /**
+     * 任意テキスト項目（要約・カバー画像 URL）の部分更新の解決（CMP-261204-1335）。
+     * 未送信（null）は「変更なし」で現在値を保持し、空文字（空白のみを含む）は「明示的に消す」として null にする。
+     */
+    private static String resolveOptionalText(String requested, String current) {
+        if (requested == null) {
+            return current;
+        }
+        return requested.isBlank() ? null : requested;
     }
 
     /**
@@ -559,12 +573,12 @@ public class BlogPostService {
         if (request.getTitle() != null) {
             entity.update(request.getTitle(), entity.getSlug(),
                     request.getBody() != null ? request.getBody() : entity.getBody(),
-                    request.getExcerpt() != null ? request.getExcerpt() : entity.getExcerpt(),
+                    resolveOptionalText(request.getExcerpt(), entity.getExcerpt()),
                     entity.getCoverImageUrl(), entity.getVisibility(), entity.getPriority(),
                     request.getBody() != null ? calculateReadingTime(request.getBody()) : entity.getReadingTimeMinutes());
         } else if (request.getBody() != null) {
             entity.update(entity.getTitle(), entity.getSlug(), request.getBody(),
-                    request.getExcerpt() != null ? request.getExcerpt() : entity.getExcerpt(),
+                    resolveOptionalText(request.getExcerpt(), entity.getExcerpt()),
                     entity.getCoverImageUrl(), entity.getVisibility(), entity.getPriority(),
                     calculateReadingTime(request.getBody()));
         }
