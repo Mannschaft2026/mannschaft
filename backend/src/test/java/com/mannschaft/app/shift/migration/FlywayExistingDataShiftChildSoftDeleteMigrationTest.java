@@ -45,7 +45,7 @@ class FlywayExistingDataShiftChildSoftDeleteMigrationTest {
 
     @Test
     void 削除親だけに削除日時をコピーして全行と業務値を保持する() throws Exception {
-        Map<String, List<List<String>>> before = new LinkedHashMap<>();
+        Map<String, List<Map<String, String>>> before = new LinkedHashMap<>();
         String deletedParentTimestamp;
         Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .locations("classpath:db/migration")
@@ -96,8 +96,11 @@ class FlywayExistingDataShiftChildSoftDeleteMigrationTest {
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
              Statement statement = connection.createStatement()) {
             for (String table : CHILD_TABLES) {
-                // deleted_at 以外の全列（生成列・version・更新日時も含む）を移行前後で照合する。
-                assertThat(snapshotBusinessRows(statement, table)).isEqualTo(before.get(table));
+                // 移行前に存在した列のうち deleted_at 以外の全列（生成列・version・更新日時も含む）を移行前後で照合する。
+                // 後続の migration が足した列（例: V283 の shift_requests.input_source 等）は移行前の既存データに無いので
+                // 照合対象外とし、移行前の列の値が変わらないことだけを見る（列追加のたびに本テストが壊れないように）。
+                List<Map<String, String>> expected = before.get(table);
+                assertThat(projectColumns(snapshotBusinessRows(statement, table), expected)).isEqualTo(expected);
                 try (ResultSet rows = statement.executeQuery(
                         "SELECT id, deleted_at FROM " + table + " ORDER BY id")) {
                     assertThat(rows.next()).isTrue();
@@ -146,20 +149,42 @@ class FlywayExistingDataShiftChildSoftDeleteMigrationTest {
     }
 
     /** テーブル名は本クラスの固定リストのみ。日時も含め、SQL値のまま業務列を比較する。 */
-    private static List<List<String>> snapshotBusinessRows(Statement statement, String table) throws Exception {
-        List<List<String>> snapshot = new ArrayList<>();
+    private static List<Map<String, String>> snapshotBusinessRows(Statement statement, String table) throws Exception {
+        List<Map<String, String>> snapshot = new ArrayList<>();
         try (ResultSet rows = statement.executeQuery("SELECT * FROM " + table + " ORDER BY id")) {
             while (rows.next()) {
-                List<String> values = new ArrayList<>();
+                Map<String, String> values = new LinkedHashMap<>();
                 for (int column = 1; column <= rows.getMetaData().getColumnCount(); column++) {
                     String columnName = rows.getMetaData().getColumnName(column);
                     if (!List.of("deleted_at", "delete_reason", "active_uq").contains(columnName)) {
-                        values.add(rows.getString(column));
+                        values.put(columnName, rows.getString(column));
                     }
                 }
                 snapshot.add(values);
             }
         }
         return snapshot;
+    }
+
+    /**
+     * 移行後の行を、移行前に存在した列だけへ射影する。移行前の列が移行後に消えていれば値 null ではなく
+     * 列の欠落として不一致にするため、{@code containsKey} で欠落を区別する。
+     */
+    private static List<Map<String, String>> projectColumns(List<Map<String, String>> after,
+                                                            List<Map<String, String>> before) {
+        List<Map<String, String>> projected = new ArrayList<>();
+        for (int i = 0; i < after.size(); i++) {
+            Map<String, String> row = after.get(i);
+            Map<String, String> keep = new LinkedHashMap<>();
+            if (i < before.size()) {
+                for (String column : before.get(i).keySet()) {
+                    keep.put(column, row.containsKey(column) ? row.get(column) : "<列が消えた>");
+                }
+            } else {
+                keep.putAll(row);
+            }
+            projected.add(keep);
+        }
+        return projected;
     }
 }
