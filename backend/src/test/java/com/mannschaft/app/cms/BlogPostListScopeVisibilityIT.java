@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
+import com.mannschaft.app.cms.entity.BlogPostReactionEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.PayerRelationship;
@@ -384,12 +385,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         private void assertSameAsMissing(Outcome missing, Outcome actual, String description) throws Exception {
-            assertThat(missing).as(description + " (missing)").isEqualTo(new Outcome(404, "CMS_001"));
-            String missingMessage = objectMapper.readTree(missing.body()).path("error").path("message").asText();
-            assertThat(missingMessage).as(description + " (missing message)").isNotBlank();
-            assertThat(actual).as(description).isEqualTo(missing);
-            assertThat(objectMapper.readTree(actual.body()).path("error").path("message").asText())
-                    .as(description + " message").isEqualTo(missingMessage);
+            assertSameAsMissingWith(new Outcome(404, "CMS_001"), missing, actual, description);
         }
     }
 
@@ -1009,6 +1005,337 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // CMP-261125-2120: みたよ！（ID 指定経路）の存在オラクル — スコープ・有料ゲートも slug 詳細と同じ判定
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("CMP-261125-2120 みたよ！の ID 経路: スコープ不可視・titleHidden 未課金は不存在と同一応答")
+    class ReactionIdRouteOracle {
+
+        @Test
+        @DisplayName("R1/R5: チーム可視性 MEMBERS_AND_ABOVE の PUBLIC 記事 — 非所属者・他テナント所属者の POST/DELETE は不存在 ID と同一、行数は不変。所属メンバーは 201")
+        void r1_チーム可視性を満たさない者のみたよは不存在と同一() throws Exception {
+            BlogPostEntity target = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            // DELETE の拒否も行数で確かめるため、非所属者が過去に付けた みたよ！ を置いておく。
+            em.persist(BlogPostReactionEntity.builder().blogPostId(target.getId()).userId(outsiderId).build());
+            setTeamVisibility(teamId, "MEMBERS_AND_ABOVE");
+
+            for (Long viewer : List.of(outsiderId, foreignId)) {
+                assertReactionHidden(viewer, target.getId(), "R1 team viewer=" + viewer);
+            }
+            assertThat(reactionStatus(post(LIST + "/{postId}/reactions", target.getId()), memberId))
+                    .isEqualTo(201);
+            assertThat(reactionStatus(delete(LIST + "/{postId}/reactions", target.getId()), memberId))
+                    .isEqualTo(200);
+        }
+
+        @Test
+        @DisplayName("R2/R5: 組織が PRIVATE の PUBLIC 記事 — 非所属者・他テナント所属者の POST/DELETE は不存在 ID と同一、所属メンバーは 201")
+        void r2_組織可視性を満たさない者のみたよは不存在と同一() throws Exception {
+            BlogPostEntity target = orgPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            em.persist(BlogPostReactionEntity.builder().blogPostId(target.getId()).userId(outsiderId).build());
+            em.createNativeQuery("UPDATE organizations SET visibility = 'PRIVATE' WHERE id = :id")
+                    .setParameter("id", orgId).executeUpdate();
+            em.flush();
+            em.clear();
+
+            for (Long viewer : List.of(outsiderId, foreignId)) {
+                assertReactionHidden(viewer, target.getId(), "R2 organization viewer=" + viewer);
+            }
+            assertThat(reactionStatus(post(LIST + "/{postId}/reactions", target.getId()), memberId))
+                    .isEqualTo(201);
+        }
+
+        @ParameterizedTest(name = "team {0}")
+        @ValueSource(strings = {"ARCHIVED", "DELETED", "PROVISIONED"})
+        @DisplayName("R3/R5: チームがアーカイブ済み・論理削除済み・PROVISIONED（記事は未削除）なら 作者本人を含め POST/DELETE は不存在 ID と同一")
+        void r3_使えないチームの記事へのみたよは作者も不存在と同一(String state) throws Exception {
+            BlogPostEntity target = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            em.persist(BlogPostReactionEntity.builder().blogPostId(target.getId()).userId(authorId).build());
+            em.persist(BlogPostReactionEntity.builder().blogPostId(target.getId()).userId(outsiderId).build());
+            String update = switch (state) {
+                case "ARCHIVED" -> "UPDATE teams SET archived_at = NOW() WHERE id = :id";
+                case "DELETED" -> "UPDATE teams SET deleted_at = NOW() WHERE id = :id";
+                default -> "UPDATE teams SET lifecycle_status = 'PROVISIONED' WHERE id = :id";
+            };
+            em.createNativeQuery(update).setParameter("id", teamId).executeUpdate();
+            em.flush();
+            em.clear();
+
+            for (Long viewer : List.of(authorId, memberId, outsiderId)) {
+                assertReactionHidden(viewer, target.getId(), "R3 team " + state + " viewer=" + viewer);
+            }
+        }
+
+        @Test
+        @DisplayName("R4/R5: titleHidden の有料ゲートで未課金なら POST/DELETE は不存在 ID と同一。課金済みは 201、titleHidden=false でロック中は 201（現状維持）、SYSTEM_ADMIN は 201")
+        void r4_タイトル秘匿の未課金記事へのみたよは不存在と同一() throws Exception {
+            BlogPostEntity hidden = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            BlogPostEntity paidHidden = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            BlogPostEntity locked = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            addGate(hidden.getId(), teamId, null, true);
+            pay(outsiderId, addGate(paidHidden.getId(), teamId, null, true));
+            addGate(locked.getId(), teamId, null, false);
+            em.persist(BlogPostReactionEntity.builder().blogPostId(hidden.getId()).userId(outsiderId).build());
+            Long systemAdminId = saveUser("sysadmin-r4");
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
+            em.flush();
+            em.clear();
+
+            assertReactionHidden(outsiderId, hidden.getId(), "R4 titleHidden unpaid");
+            assertThat(reactionStatus(post(LIST + "/{postId}/reactions", paidHidden.getId()), outsiderId))
+                    .as("R4 titleHidden paid").isEqualTo(201);
+            assertThat(reactionStatus(post(LIST + "/{postId}/reactions", locked.getId()), outsiderId))
+                    .as("R4 titleHidden=false locked").isEqualTo(201);
+            assertThat(reactionStatus(post(LIST + "/{postId}/reactions", hidden.getId()), systemAdminId))
+                    .as("R4 SYSTEM_ADMIN").isEqualTo(201);
+        }
+
+        @Test
+        @DisplayName("ロール横断（チーム可視性 MEMBERS_AND_ABOVE の PUBLIC 記事）: 未ログインは不存在 ID と同一の未認証応答／非所属・他テナントは 404 CMS_001／MEMBER・作者・スコープ ADMIN・SYSTEM_ADMIN は 201")
+        void ロール横断の許可拒否表() throws Exception {
+            BlogPostEntity target = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            Long scopeAdminId = saveUser("scope-admin-rt");
+            MembershipTestHelper.insertMembership(em, scopeAdminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, scopeAdminId, "ADMIN", teamId, null);
+            Long systemAdminId = saveUser("sysadmin-rt");
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
+            em.flush();
+            setTeamVisibility(teamId, "MEMBERS_AND_ABOVE");
+
+            // 未ログイン: 実在 ID と不存在 ID の応答が同一（認証の門で止まり、記事の有無を漏らさない）
+            Outcome anonymousMissing = outcome(mockMvc.perform(post(LIST + "/{postId}/reactions", MISSING_ID))
+                    .andReturn());
+            Outcome anonymousActual = outcome(mockMvc.perform(post(LIST + "/{postId}/reactions", target.getId()))
+                    .andReturn());
+            assertThat(anonymousActual.status()).as("未ログイン").isIn(401, 403);
+            assertThat(anonymousActual).as("未ログイン").isEqualTo(anonymousMissing);
+
+            for (Long viewer : List.of(outsiderId, foreignId)) {
+                assertReactionHidden(viewer, target.getId(), "role table viewer=" + viewer);
+            }
+            Map<String, Long> allowed = new LinkedHashMap<>();
+            allowed.put("MEMBER", memberId);
+            allowed.put("作者", authorId);
+            allowed.put("スコープ ADMIN", scopeAdminId);
+            allowed.put("SYSTEM_ADMIN", systemAdminId);
+            for (Map.Entry<String, Long> e : allowed.entrySet()) {
+                assertThat(reactionStatus(post(LIST + "/{postId}/reactions", target.getId()), e.getValue()))
+                        .as("role table " + e.getKey()).isEqualTo(201);
+            }
+        }
+
+        /** POST・DELETE の双方が 同じ閲覧者の不存在 ID と同一応答（404 CMS_001・同一メッセージ）で、行数が変わらないこと。 */
+        private void assertReactionHidden(Long viewer, Long postId, String description) throws Exception {
+            long before = countReactions(postId);
+            for (String method : List.of("POST", "DELETE")) {
+                Outcome missing = outcome(mockMvc.perform(reactionRequest(method, MISSING_ID)
+                        .with(user(viewer.toString()))).andReturn());
+                Outcome actual = outcome(mockMvc.perform(reactionRequest(method, postId)
+                        .with(user(viewer.toString()))).andReturn());
+                assertSameAsMissingWith(new Outcome(404, "CMS_001"), missing, actual, description + " " + method);
+            }
+            assertThat(countReactions(postId)).as(description + " 行数").isEqualTo(before);
+        }
+
+        private MockHttpServletRequestBuilder reactionRequest(String method, Long postId) {
+            return "POST".equals(method)
+                    ? post(LIST + "/{postId}/reactions", postId)
+                    : delete(LIST + "/{postId}/reactions", postId);
+        }
+
+        private int reactionStatus(MockHttpServletRequestBuilder request, Long viewer) throws Exception {
+            return mockMvc.perform(request.with(user(viewer.toString()))).andReturn().getResponse().getStatus();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261125-2120（公開コメント側の兄弟行）: 公開コメントの ID 経路は 公開ページの記事詳細と同じ判定
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("公開コメント /api/v1/public/blog-posts/{postId}/comments: 公開ページの記事詳細で見えない記事は不存在と同一応答（404 PUBLIC_008）")
+    class PublicCommentIdRouteOracle {
+
+        private static final String COMMENTS = "/api/v1/public/blog-posts/{postId}/comments";
+
+        @Test
+        @DisplayName("C1/C5: 論理削除・下書き・予約公開中・PUBLIC 以外・public_visible=false は GET/POST とも不存在 ID と同一（既存挙動の固定）、コメント行は増えない")
+        void c1_記事自体が公開でなければ不存在と同一() throws Exception {
+            Map<String, Long> cases = new LinkedHashMap<>();
+            BlogPostEntity deleted = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            cases.put("論理削除", deleted.getId());
+            cases.put("下書き", teamPost(Visibility.PUBLIC, PostStatus.DRAFT).getId());
+            // 予約公開中は status=DRAFT のまま published_at に未来時刻を持つ（BlogScheduledPublishBatchService）。
+            BlogPostEntity scheduled = teamPost(Visibility.PUBLIC, PostStatus.DRAFT);
+            cases.put("予約公開中", scheduled.getId());
+            cases.put("PUBLIC 以外", teamPost(Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED).getId());
+            BlogPostEntity hiddenFromPublic = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            hiddenFromPublic.updatePublicVisible(false);
+            cases.put("public_visible=false", hiddenFromPublic.getId());
+            em.flush();
+            em.createNativeQuery("UPDATE blog_posts SET deleted_at = NOW() WHERE id = :id")
+                    .setParameter("id", deleted.getId()).executeUpdate();
+            em.createNativeQuery("UPDATE blog_posts SET published_at = :at WHERE id = :id")
+                    .setParameter("at", LocalDateTime.now().plusDays(3))
+                    .setParameter("id", scheduled.getId()).executeUpdate();
+            em.flush();
+            em.clear();
+
+            for (Map.Entry<String, Long> e : cases.entrySet()) {
+                assertCommentHidden(e.getValue(), List.of(outsiderId), "C1 " + e.getKey());
+            }
+        }
+
+        @ParameterizedTest(name = "{0} {1}")
+        @MethodSource("com.mannschaft.app.cms.BlogPostListScopeVisibilityIT#commentScopeCases")
+        @DisplayName("C2/C5: チーム・組織が 非公開・アーカイブ・論理削除・PROVISIONED なら 記事が公開でも GET/POST とも不存在 ID と同一、コメント行は増えない")
+        void c2_スコープが公開でなければ不存在と同一(String scope, String state) throws Exception {
+            boolean team = "TEAM".equals(scope);
+            BlogPostEntity target = team
+                    ? teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED)
+                    : orgPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            String table = team ? "teams" : "organizations";
+            String update = switch (state) {
+                case "NOT_PUBLIC" -> "UPDATE " + table + " SET visibility = '"
+                        + (team ? "MEMBERS_AND_ABOVE" : "PRIVATE") + "' WHERE id = :id";
+                case "ARCHIVED" -> "UPDATE " + table + " SET archived_at = NOW() WHERE id = :id";
+                case "DELETED" -> "UPDATE " + table + " SET deleted_at = NOW() WHERE id = :id";
+                default -> "UPDATE " + table + " SET lifecycle_status = 'PROVISIONED' WHERE id = :id";
+            };
+            em.createNativeQuery(update).setParameter("id", team ? teamId : orgId).executeUpdate();
+            em.flush();
+            em.clear();
+
+            assertCommentHidden(target.getId(), List.of(outsiderId, memberId, authorId),
+                    "C2 " + scope + " " + state);
+        }
+
+        @Test
+        @DisplayName("C3/C5: titleHidden の有料ゲートで未課金なら GET/POST とも不存在 ID と同一。課金済みは 200/201、titleHidden=false は 200/201（現状維持）")
+        void c3_タイトル秘匿の未課金記事は不存在と同一() throws Exception {
+            BlogPostEntity hidden = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            BlogPostEntity locked = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            PaymentItemEntity hiddenItem = addGate(hidden.getId(), teamId, null, true);
+            addGate(locked.getId(), teamId, null, false);
+            pay(memberId, hiddenItem);
+            em.flush();
+            em.clear();
+
+            // 未ログイン（GET のみ）と未課金のログイン者は不存在と同一
+            assertCommentHidden(hidden.getId(), List.of(outsiderId), "C3 titleHidden unpaid");
+            // 課金済みの閲覧者には見える
+            assertThat(commentGet(hidden.getId(), memberId).status()).as("C3 paid GET").isEqualTo(200);
+            assertThat(commentPost(hidden.getId(), memberId).status()).as("C3 paid POST").isEqualTo(201);
+            // titleHidden=false のロック中記事は公開ページでもタイトルを出すので、コメントも従来どおり
+            assertThat(commentGet(locked.getId(), null).status()).as("C3 locked GET").isEqualTo(200);
+            assertThat(commentPost(locked.getId(), outsiderId).status()).as("C3 locked POST").isEqualTo(201);
+        }
+
+        @Test
+        @DisplayName("C4/C5: 個人記事（チームも組織も持たない）は 公開状態でも GET/POST とも不存在 ID と同一、コメント行は増えない")
+        void c4_個人記事は不存在と同一() throws Exception {
+            BlogPostEntity personal = BlogPostEntity.builder()
+                    .userId(authorId).authorId(authorId)
+                    .title("個人の公開記事").slug("c4-personal-" + key).body("個人の公開本文")
+                    .postType(PostType.BLOG).visibility(Visibility.PUBLIC).status(PostStatus.PUBLISHED)
+                    .readingTimeMinutes((short) 1)
+                    .build();
+            em.persist(personal);
+            em.flush();
+            em.clear();
+
+            assertCommentHidden(personal.getId(), List.of(outsiderId, authorId), "C4 personal");
+        }
+
+        @Test
+        @DisplayName("C6: 公開チーム・公開組織の公開記事は GET 200・POST 201（コメント行が1件増える）")
+        void c6_正常な公開記事は読めて書ける() throws Exception {
+            BlogPostEntity teamTarget = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            BlogPostEntity orgTarget = orgPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            em.clear();
+
+            for (BlogPostEntity target : List.of(teamTarget, orgTarget)) {
+                assertThat(commentGet(target.getId(), null).status()).as("C6 anonymous GET").isEqualTo(200);
+                long before = countComments(target.getId());
+                assertThat(commentPost(target.getId(), outsiderId).status()).as("C6 POST").isEqualTo(201);
+                assertThat(countComments(target.getId())).as("C6 行数").isEqualTo(before + 1);
+            }
+        }
+
+        @Test
+        @DisplayName("ロール横断: 非公開チームの公開記事は 未ログイン・非所属・他テナント・MEMBER・作者・スコープ ADMIN・SYSTEM_ADMIN のすべてで不存在と同一。公開チームの記事は全員 GET 200・ログイン者は POST 201")
+        void ロール横断の許可拒否表() throws Exception {
+            Long scopeAdminId = saveUser("scope-admin-c");
+            MembershipTestHelper.insertMembership(em, scopeAdminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, scopeAdminId, "ADMIN", teamId, null);
+            Long systemAdminId = saveUser("sysadmin-c");
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
+            String privateTeamSlug = "c-private-team-" + key;
+            Long privateTeamId = TeamOrgFixtureHelper.insertTeam(em, "非公開チーム", privateTeamSlug);
+            for (Long user : List.of(authorId, memberId, scopeAdminId)) {
+                MembershipTestHelper.insertMembership(em, user, ScopeType.TEAM, privateTeamId, RoleKind.MEMBER);
+            }
+            MembershipTestHelper.insertUserRole(em, scopeAdminId, "ADMIN", privateTeamId, null);
+            BlogPostEntity hidden = savePost(privateTeamId, null, Visibility.PUBLIC, PostStatus.PUBLISHED,
+                    "c-role-hidden-" + key);
+            BlogPostEntity open = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            setTeamVisibility(privateTeamId, "MEMBERS_AND_ABOVE");
+
+            List<Long> everyone = List.of(outsiderId, foreignId, memberId, authorId, scopeAdminId, systemAdminId);
+            assertCommentHidden(hidden.getId(), everyone, "role table hidden");
+
+            assertThat(commentGet(open.getId(), null).status()).as("role table open anonymous").isEqualTo(200);
+            for (Long viewer : everyone) {
+                assertThat(commentGet(open.getId(), viewer).status()).as("role table open GET " + viewer)
+                        .isEqualTo(200);
+                assertThat(commentPost(open.getId(), viewer).status()).as("role table open POST " + viewer)
+                        .isEqualTo(201);
+            }
+        }
+
+        /**
+         * 未ログインの GET と、各ログイン者の GET・POST が すべて同じ条件の不存在 ID と同一応答
+         * （404 PUBLIC_008・同一メッセージ）で、コメント行が増えないこと。
+         */
+        private void assertCommentHidden(Long postId, List<Long> viewers, String description) throws Exception {
+            long before = countComments(postId);
+            assertSameAsMissingWith(new Outcome(404, "PUBLIC_008"), commentGet(MISSING_ID, null),
+                    commentGet(postId, null), description + " anonymous GET");
+            for (Long viewer : viewers) {
+                assertSameAsMissingWith(new Outcome(404, "PUBLIC_008"), commentGet(MISSING_ID, viewer),
+                        commentGet(postId, viewer), description + " GET viewer=" + viewer);
+                assertSameAsMissingWith(new Outcome(404, "PUBLIC_008"), commentPost(MISSING_ID, viewer),
+                        commentPost(postId, viewer), description + " POST viewer=" + viewer);
+            }
+            assertThat(countComments(postId)).as(description + " 行数").isEqualTo(before);
+        }
+
+        private Outcome commentGet(Long postId, Long viewer) throws Exception {
+            MockHttpServletRequestBuilder request = get(COMMENTS, postId);
+            if (viewer != null) {
+                request.with(user(viewer.toString()));
+            }
+            return outcome(mockMvc.perform(request).andReturn());
+        }
+
+        private Outcome commentPost(Long postId, Long viewer) throws Exception {
+            return outcome(mockMvc.perform(post(COMMENTS, postId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"content\":\"コメント " + key + "\"}")
+                    .with(user(viewer.toString()))).andReturn());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
@@ -1032,6 +1359,47 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
         public String toString() {
             return status + " " + code;
         }
+    }
+
+    /**
+     * 拒否応答が 同じ条件の不存在 ID の応答と status・error.code・error.message まで一致すること
+     * （docs/security/01 §3.3.2）。{@code expected} は不存在 ID の応答として期待する status・code。
+     */
+    private void assertSameAsMissingWith(Outcome expected, Outcome missing, Outcome actual, String description)
+            throws Exception {
+        assertThat(missing).as(description + " (missing)").isEqualTo(expected);
+        String missingMessage = objectMapper.readTree(missing.body()).path("error").path("message").asText();
+        assertThat(missingMessage).as(description + " (missing message)").isNotBlank();
+        assertThat(actual).as(description).isEqualTo(missing);
+        assertThat(objectMapper.readTree(actual.body()).path("error").path("message").asText())
+                .as(description + " message").isEqualTo(missingMessage);
+    }
+
+    static Stream<Arguments> commentScopeCases() {
+        List<Arguments> cases = new ArrayList<>();
+        for (String scope : List.of("TEAM", "ORGANIZATION")) {
+            for (String state : List.of("NOT_PUBLIC", "ARCHIVED", "DELETED", "PROVISIONED")) {
+                cases.add(Arguments.of(scope, state));
+            }
+        }
+        return cases.stream();
+    }
+
+    private void setTeamVisibility(Long team, String visibility) {
+        em.createNativeQuery("UPDATE teams SET visibility = :v WHERE id = :id")
+                .setParameter("v", visibility).setParameter("id", team).executeUpdate();
+        em.flush();
+        em.clear();
+    }
+
+    private long countReactions(Long postId) {
+        return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM blog_post_reactions WHERE blog_post_id = :id")
+                .setParameter("id", postId).getSingleResult()).longValue();
+    }
+
+    private long countComments(Long postId) {
+        return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM public_post_comments WHERE post_id = :id")
+                .setParameter("id", postId).getSingleResult()).longValue();
     }
 
     private Outcome outcome(MvcResult result) throws Exception {
