@@ -14,6 +14,8 @@ export interface Chart {
   nextVisitRecommendation: string | null
   isPinned: boolean
   sections: ChartSectionConfig
+  /** 詳細APIの実DTO。写真表示は `PHOTOS` の有効時だけ許可される。 */
+  sectionsEnabled?: Record<string, boolean>
   photos: ChartPhoto[]
   version: number
   createdAt: string

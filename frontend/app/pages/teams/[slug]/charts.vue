@@ -18,6 +18,9 @@ const showFormDialog = ref(false)
 const showDetailDialog = ref(false)
 const editingChart = ref<Chart | undefined>()
 const selectedChart = ref<Chart | null>(null)
+// 詳細APIは sectionsEnabled を SectionType 名（PHOTOS 等）で返す。旧sectionsを参照して
+// 未定義アクセスすると写真コンポーネントに到達できないため、写真だけ実DTOに合わせる。
+const canShowPhotos = computed(() => selectedChart.value?.sectionsEnabled?.PHOTOS === true)
 
 async function loadData(page = 0) {
   loading.value = true
@@ -152,7 +155,7 @@ onMounted(loadData)
             <p>{{ selectedChart.notes }}</p>
           </div>
           <BeforeAfterPhoto
-            v-if="selectedChart.sections.beforeAfter"
+            v-if="canShowPhotos"
             :chart-id="selectedChart.id"
             :photos="selectedChart.photos"
             @upload="handlePhotoUpload"

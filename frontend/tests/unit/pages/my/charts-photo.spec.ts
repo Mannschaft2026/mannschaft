@@ -22,7 +22,7 @@ const detail = {
   notes: null,
   nextVisitRecommendation: null,
   isPinned: false,
-  sections: { bodyChart: false, colorRecipe: false, beforeAfter: true, questionnaire: false, consent: false },
+  sectionsEnabled: { PHOTOS: true },
   photos: [
     { id: 1, chartId: 10, photoType: 'BEFORE', signedUrl: 'https://storage.example.test/chart.jpg?signature=trusted', signedUrlExpiresAt: '2026-12-05T12:15:00Z', caption: null, sortOrder: 0, createdAt: '2026-12-05T12:00:00Z' },
     { id: 2, chartId: 10, photoType: 'AFTER', signedUrl: null, photoUrl: 'https://public.example.test/should-not-render.jpg', caption: null, sortOrder: 1, createdAt: '2026-12-05T12:00:00Z' },
