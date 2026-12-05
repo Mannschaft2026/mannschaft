@@ -1,5 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
+import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.reservation.SlotStatus;
 import com.mannschaft.app.reservation.WaitlistStatus;
@@ -12,9 +13,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -50,6 +53,8 @@ public class ReservationWaitlistNotifyRunner {
 
     private final ReservationSlotRepository slotRepository;
     private final ReservationWaitlistEntryRepository waitlistRepository;
+    private final TeamTimezoneResolver timezoneResolver;
+    private final Clock clock;
 
     /** 通知候補の 1 行。{@code prevNotifiedAt} は失敗時に戻す値。 */
     public record Target(UUID entryId, Long userId, Instant prevNotifiedAt) {
@@ -60,7 +65,12 @@ public class ReservationWaitlistNotifyRunner {
     }
 
     /**
-     * 通知対象を読む。枠が消えた／まだ空いていない（CLOSED 化・満席のまま等）／WAITING が 0 件なら {@code null}。
+     * 通知対象を読む。枠が消えた／まだ空いていない（CLOSED 化・満席のまま等）／枠開始を過ぎた／WAITING が 0 件なら {@code null}。
+     *
+     * <p><b>再開時の下限（陣 A2b AC9）</b>: 空き通知は「これから来る枠に空きが出た」知らせなので、枠開始
+     * （チームの TZ の {@code slot_date + start_time}）がまだ未来の枠に限る。停止明けに仮押さえ失効が過去枠を
+     * まとめて空きへ戻しても、キャンセル待ちへは送らない（印も立てない）。過去枠の WAITING は
+     * {@link ReservationWaitlistService#purgeExpiredWaiting} が日次で片付ける。</p>
      *
      * <p>抑止期限内に通知済みの行はここで除外する（claim 側でも同じ条件で再判定する）。</p>
      *
@@ -68,10 +78,15 @@ public class ReservationWaitlistNotifyRunner {
      * @param suppressBefore 抑止期限の基準（これ以前に通知済みの行は再通知してよい。境界は含む）
      */
     @Transactional(readOnly = true)
-    public Targets findTargets(Long slotId, LocalDateTime suppressBefore) {
+    public Targets findTargets(Long slotId, ZoneId zone, LocalDateTime suppressBefore) {
         ReservationSlotEntity slot = slotRepository.findById(slotId).orElse(null);
         if (slot == null || slot.getSlotStatus() != SlotStatus.AVAILABLE) {
             // 枠が消えた / まだ空いていない（CLOSED 化された等）→ 通知しない。
+            return null;
+        }
+        if (!ReservationSlotStartBoundary.startsAfter(timezoneResolver, slot.getSlotDate(), slot.getStartTime(),
+                zone, clock.instant())) {
+            log.info("キャンセル待ち空き通知を送らない（枠開始を過ぎている）: slotId={}", slotId);
             return null;
         }
         List<Target> targets = waitlistRepository.findBySlotIdAndStatus(slotId, WaitlistStatus.WAITING).stream()

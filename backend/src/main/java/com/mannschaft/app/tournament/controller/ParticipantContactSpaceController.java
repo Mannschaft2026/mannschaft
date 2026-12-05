@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.dto.ParticipantContactSpacesResponse;
 import com.mannschaft.app.tournament.service.ParticipantContactSpaceFacade;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>{@code GET /api/v1/teams/{teamSlug}/tournaments/{tournamentId}/contact-spaces}。
  * 認可・存在秘匿は {@link ParticipantContactSpaceFacade} に委譲する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamSlug}/tournaments/{tournamentId}")
 @Tag(name = "大会連絡スペース", description = "F08.7.1 参加者向け連絡スペース一覧")

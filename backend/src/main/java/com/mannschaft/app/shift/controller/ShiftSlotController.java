@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.BulkCreateShiftSlotRequest;
 import com.mannschaft.app.shift.dto.CreateShiftSlotRequest;
 import com.mannschaft.app.shift.dto.ShiftSlotResponse;
@@ -38,6 +39,7 @@ import java.util.List;
  * {@code isAuthenticated()} に留め、真の per-scope 認可は {@link ShiftSlotFacade} 内で
  * 強制する（参照=メンバー かつ SUPPORTER 不可 / 更新・割当=ADMIN 以上）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts")
 @Tag(name = "シフト枠管理", description = "F03.5 シフト枠のCRUD・一括操作")

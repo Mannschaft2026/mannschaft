@@ -8,7 +8,8 @@
         "toggleAriaLabel": "Cambiar visibilidad de la publicación",
         "enableConfirm": "¿Publicar esta entrada?",
         "disableConfirm": "¿Hacer privada esta entrada?",
-        "saveFailed": "Error al cambiar. Por favor intente nuevamente"
+        "saveFailed": "Error al cambiar. Por favor intente nuevamente",
+        "authorOnlyNotice": "Solo el autor puede cambiar la visibilidad pública"
       },
       "nameDisclosure": {
         "title": "Modo de identificación del autor",

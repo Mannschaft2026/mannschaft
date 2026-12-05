@@ -2,6 +2,7 @@ package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.family.dto.CareLinkResponse;
 import com.mannschaft.app.family.service.CareLinkService;
@@ -38,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
 @AuthorizedInService
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/care-links/invitations")
 @Tag(name = "ケアリンク（招待）", description = "F03.12 招待トークンを使ったケアリンク承認/拒否")

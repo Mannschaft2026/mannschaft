@@ -22,11 +22,15 @@ const Dialog = defineComponent({
     return () => h('section', [h('h2', props.header), slots.default?.(), slots.footer?.()])
   },
 })
+// PrimeVue Button のスタブ。PaywallLock の案内リンクは Button（as="router-link" + to）なので、to があればリンク（a）として描画する。
+// PaywallLock 内の Button は data-testid（paywall-unlock / paywall-scope-link）が透過属性で上書きされるため、そちらで取得する。
 const ButtonStub = defineComponent({
-  props: { label: { type: String, default: '' } },
+  props: { label: { type: String, default: '' }, to: { type: String, default: '' } },
   emits: ['click'],
   setup(props, { emit }) {
-    return () => h('button', { type: 'button', 'data-testid': 'btn', onClick: () => emit('click') }, props.label)
+    return () => props.to
+      ? h('a', { 'data-testid': 'link', href: props.to }, props.label)
+      : h('button', { type: 'button', 'data-testid': 'btn', onClick: () => emit('click') }, props.label)
   },
 })
 const NuxtLinkStub = defineComponent({
@@ -63,7 +67,7 @@ describe('CMP-261205-0005: プレビューの LOCKED にロック表示を出す
     expect(area.text()).toContain('月会費')
     expect(area.text()).toMatch(/1,000/)
     expect(view.find('[data-testid="announcement-preview-locked"]').exists()).toBe(false)
-    const buttons = area.findAll('[data-testid="btn"]')
+    const buttons = area.findAll('[data-testid="paywall-unlock"]')
     expect(buttons).toHaveLength(1)
     await buttons[0]!.trigger('click')
     expect(navigate).toHaveBeenCalledWith('/payments/subscribe/5')
@@ -74,15 +78,15 @@ describe('CMP-261205-0005: プレビューの LOCKED にロック表示を出す
     const text = view.get('[data-testid="announcement-preview-paywall"]').text()
     expect(text).toContain('月会費')
     expect(text).toContain('記事購読')
-    expect(view.findAll('[data-testid="announcement-preview-paywall"] [data-testid="btn"]')).toHaveLength(2)
+    expect(view.findAll('[data-testid="announcement-preview-paywall"] [data-testid="paywall-unlock"]')).toHaveLength(2)
   })
 
   it('購入できない閲覧者（純 SUPPORTER・非所属の保護者）: ボタンを出さず案内文とスコープのリンクを出す', async () => {
     const view = await render('LOCKED', lock([item({ payable: false })]), { scopeLink: '/teams/alpha', scopeKind: 'TEAM' })
     const area = view.get('[data-testid="announcement-preview-paywall"]')
-    expect(area.findAll('[data-testid="btn"]')).toHaveLength(0)
+    expect(area.findAll('[data-testid="paywall-unlock"]')).toHaveLength(0)
     expect(area.find('[data-testid="paywall-not-payable"]').exists()).toBe(true)
-    expect(area.get('[data-testid="link"]').attributes('href')).toBe('/teams/alpha')
+    expect(area.get('[data-testid="paywall-scope-link"]').attributes('href')).toBe('/teams/alpha')
   })
 
   it('ロック表示の無い LOCKED（旧 BE）は従来の固定文言にフォールバックする', async () => {
