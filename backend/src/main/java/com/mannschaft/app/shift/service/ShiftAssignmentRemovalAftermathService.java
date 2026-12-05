@@ -27,7 +27,7 @@ import java.util.Set;
  * <p><b>越境の理由</b>: 予算消化と ToDo は別ドメイン（{@code shiftbudget}・{@code todo}）の業務データで、
  * 整合（残高と消化行の対・ToDo のステータス遷移）の定義はそれぞれのドメインの Service にある。
  * SQL で直接書き換えると残高が壊れ監査も残らないため、各ドメインの Service を呼ぶ
- * （前例: {@code ShiftArchivedTodoCancelService}。こちらは Repository を直接参照していた）。</p>
+ * （アーカイブ時の取消も同じく ToDo ドメインの {@code ShiftScheduleTodoArchiveService}）。</p>
  *
  * <p>本クラスは {@code @Transactional} を持たない。各 Service が自分の TX を持ち、呼び出し元の TX には参加しない。
  * よって呼び出し元は、枠の割当を外す TX が<b>コミットされた後</b>に呼ぶこと。</p>
