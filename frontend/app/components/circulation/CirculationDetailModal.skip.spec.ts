@@ -21,7 +21,7 @@ const Textarea = defineComponent({ props: ['modelValue'], emits: ['update:modelV
 async function setup(canManage = false, status = 'ACTIVE') {
   mocks.detail.mockResolvedValue({ data: { status, title: 'Test', createdAt: '2026-01-01' } })
   mocks.recipients.mockResolvedValue({ data: [{ id: 1, userId: 9, status: 'PENDING' }, { id: 2, userId: 10, status: 'PENDING' }] })
-  const w = mount(CirculationDetailModal, { props: { documentId: 55, scopeType: 'team', scopeId: '5', scopeSlug: 'team', visible: true, canManage }, global: { plugins: [createI18n({ legacy: false, locale: 'ja', messages: { ja } })], stubs: { Dialog, Button, Textarea, LoadingBounce: true } } })
+  const w = mount(CirculationDetailModal, { props: { documentId: 55, scopeType: 'team', scopeId: '5', scopeSlug: 'team', visible: true, canManage }, global: { plugins: [createI18n({ legacy: false, locale: 'ja', messages: { ja, en: {}, zh: {}, ko: {}, es: {}, de: {} } })], stubs: { Dialog, Button, Textarea, LoadingBounce: true } } })
   await flushPromises()
   return w
 }

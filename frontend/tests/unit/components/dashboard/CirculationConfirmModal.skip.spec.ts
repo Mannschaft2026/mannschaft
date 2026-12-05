@@ -49,7 +49,7 @@ describe('CirculationConfirmModal の本人スキップ', () => {
 
     await wrapper.get('[data-testid="circulation-skip-self"]').trigger('click')
 
-    expect(wrapper.get('[data-testid="circulation-skip-confirm"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="circulation-skip-confirm"]').exists()).toBe(true)
     expect(mockSkipStamp).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="circulation-skip-cancel"]').trigger('click')
     expect(wrapper.find('[data-testid="circulation-skip-confirm"]').exists()).toBe(false)
