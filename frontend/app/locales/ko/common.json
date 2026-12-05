@@ -2932,6 +2932,26 @@
     "withdrawCancel": "유지",
     "withdrawn": "신청을 취소했습니다",
     "withdrawSuccess": "가입 신청을 취소했습니다",
+    "mine": {
+      "title": "내 가입 신청",
+      "description": "팀과 조직에 보낸 가입 신청과 심사 상태를 확인할 수 있습니다.",
+      "fetchError": "가입 신청 목록을 불러오지 못했습니다",
+      "empty": "팀이나 조직에 보낸 가입 신청이 없습니다",
+      "submittedAt": "신청 일시",
+      "reviewedAt": "심사 일시",
+      "withdrawnAt": "취소 일시",
+      "unknownScope": "삭제되어 이름을 표시할 수 없습니다",
+      "scopeType": {
+        "TEAM": "팀",
+        "ORGANIZATION": "조직"
+      },
+      "status": {
+        "PENDING": "승인 대기",
+        "APPROVED": "승인됨",
+        "REJECTED": "거절됨",
+        "WITHDRAWN": "취소됨"
+      }
+    },
     "admin": {
       "pendingTitle": "승인 대기 중인 가입 신청",
       "empty": "승인 대기 중인 가입 신청이 없습니다",

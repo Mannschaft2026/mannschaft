@@ -8,9 +8,10 @@
 
 #### ステータス遷移表
 
-シフトスケジュールの状態遷移は次の5遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定。2026-12-04 マスター判断）。
-方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは PUBLISHED → ADJUSTING（公開取消）の1段だけ」。
-CMP-260910-1812 で公開取消を許可に変え、それまで許していた ADJUSTING → COLLECTING（希望の差し戻し。画面の導線は無かった）を不可に変えた。
+シフトスケジュールの状態遷移は次の6遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定。2026-12-04 マスター判断）。
+方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけ」。
+CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING はいったん不可にした（PR #5273。当時は画面の導線が無かった）後、
+管理者が任意で行える希望の差し戻しとして許可に戻し、画面のボタンと確認ダイアログを設けた（同じ戦役の追加 PR）。
 
 | 遷移元 | 許可される遷移先 | 種別 |
 |---|---|---|
@@ -18,10 +19,11 @@ CMP-260910-1812 で公開取消を許可に変え、それまで許していた 
 | COLLECTING | ADJUSTING | 前進（希望締切） |
 | ADJUSTING | PUBLISHED | 前進（確定公開） |
 | PUBLISHED | ARCHIVED | 前進（アーカイブ。手動・自動バッチ） |
-| PUBLISHED | ADJUSTING | 後戻り（公開取消）。唯一の後戻り |
+| ADJUSTING | COLLECTING | 後戻り（希望収集への差し戻し） |
+| PUBLISHED | ADJUSTING | 後戻り（公開取消） |
 | ARCHIVED | なし | 終端 |
 
-- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・公開取消以外の後戻り（PUBLISHED→COLLECTING、ADJUSTING→COLLECTING 等）・ARCHIVED からの遷移を含む他の20組は `SHIFT_012`（HTTP 409）で拒否する。
+- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・上の2つ以外の後戻り（PUBLISHED→COLLECTING、COLLECTING→DRAFT 等）・ARCHIVED からの遷移を含む他の19組は `SHIFT_012`（HTTP 409）で拒否する。
 - 拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
 - 既存の管理者認可と公開前の目視確認は維持する。
 - 正本は BE の `ShiftScheduleStatus#canTransitionTo`。手動遷移 API（`ShiftScheduleService#transitionStatus`）は副作用の前にこの表で検査し、エンティティの遷移メソッド（`startCollecting` / `startAdjusting` / `publish` / `archive`）も同じ表で検査する（自動アーカイブバッチ等の別経路が表を迂回できない）。FE の `frontend/app/utils/shiftStatusTransition.ts` は同じ表を持ち、シフト詳細画面は許可された遷移のボタンだけを出す（一致は FE 単体テストが BE のソースと照合して検査する）。
@@ -33,6 +35,14 @@ CMP-260910-1812 で公開取消を許可に変え、それまで許していた 
 - メンバーへの取消通知は送らない。再公開時は `publishedAt` が変わるため公開通知が改めて配信される。
 - 公開時に自動作成した Todo・PENDING の交代依頼はそのまま残す（交代依頼の承認は PUBLISHED でないと拒否されるため、再公開まで止まる）。
 - 画面では確認ダイアログを経てから実行する。
+
+**希望収集への差し戻し（ADJUSTING → COLLECTING）の副作用**
+
+- 状態だけを COLLECTING に戻す。組みかけの割当（`shift_slots.assigned_user_ids`・`shift_assignments`）と提出済みの希望（`shift_requests`）は消さない。自動割当の実行ログもそのまま残る。
+- 提出期限（`request_deadline`）・希望提出リマインドの送信済みの印（`is_reminder_sent` / `is_reminder_sent_48h`）は変えない。期限を過ぎていればメンバーは提出・修正できない（既存の期限検査。`SHIFT_011`）ので、管理者が先にシフト表の更新で期限を延ばす。確認ダイアログでもそう案内する。
+- COLLECTING に戻るとメンバーは希望の提出・修正・取り下げができる（既存の「COLLECTING かつ期限前」の条件のまま）。
+- 予算消化・公開・アーカイブのイベントは出さない。メンバーへの通知も送らない（必要なら管理者が手動リマインドを送る）。
+- 画面ではシフト詳細の「希望収集に戻す」ボタンから、確認ダイアログを経てから実行する。
 
 作成時は現行のシフト管理認可（在籍中の ADMIN または MANAGE_SHIFTS 付き DEPUTY_ADMIN）を先に行い、Facadeから公開窓口`TeamService.findTeamSummary`で未削除チームの存在を1回確認してから書込Serviceへ進む。不在・論理削除済みなら`403 COMMON_002`で作成しない。認可拒否時には親存在照会をしない。ACTIVE/PROVISIONEDやアーカイブの新条件は加えない。親確認後の同時削除保証は別課題1821の範囲とする。
 
@@ -63,7 +73,7 @@ CMP-260910-1812 で公開取消を許可に変え、それまで許していた 
 5. 管理者がシフトを調整（ADJUSTING）
    a. 希望一覧マトリクスを参照しながら assigned_user_ids を設定
    b. 充足サマリーで欠員を確認、必要に応じてメンバーに個別連絡
-   c. 希望の差し戻し（ADJUSTING → COLLECTING）は不可（CMP-260910-1812。後戻りは公開取消の1段だけ）
+   c. 希望の差し戻し（ADJUSTING → COLLECTING）は管理者が任意で行える（CMP-260910-1812）。割当・提出済みの希望・提出期限は残る（副作用は上の「ステータス遷移表」節）
    d. **【v2】自動割当（オートアサイン）**: POST /auto-assign で貪欲法スコアリング実行 → PROPOSED 状態で shift_assignments に提案 → 管理者が UI で確認 → /confirm で確定、または /auto-assign DELETE で破棄
    e. **【v2】D&D UI**: マトリクス表上でメンバーを枠間でドラッグ移動。PATCH /slots/{id}/assignments で差分反映。ハード制約（ABSOLUTE_REST）は 409 でブロック、ソフト制約（連勤等）は警告のみ
 

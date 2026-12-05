@@ -2932,6 +2932,26 @@
     "withdrawCancel": "保留",
     "withdrawn": "已撤回申请",
     "withdrawSuccess": "已撤回加入申请",
+    "mine": {
+      "title": "我的加入申请",
+      "description": "查看你向团队和组织发送的加入申请及审核状态。",
+      "fetchError": "无法获取加入申请列表",
+      "empty": "你还没有向团队或组织发送加入申请",
+      "submittedAt": "申请时间",
+      "reviewedAt": "审核时间",
+      "withdrawnAt": "撤回时间",
+      "unknownScope": "已被删除，无法显示名称",
+      "scopeType": {
+        "TEAM": "团队",
+        "ORGANIZATION": "组织"
+      },
+      "status": {
+        "PENDING": "等待批准",
+        "APPROVED": "已批准",
+        "REJECTED": "已拒绝",
+        "WITHDRAWN": "已撤回"
+      }
+    },
     "admin": {
       "pendingTitle": "待审批的加入申请",
       "empty": "没有待审批的加入申请",

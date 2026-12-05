@@ -2932,6 +2932,26 @@
     "withdrawCancel": "やめる",
     "withdrawn": "申請を取り消しました",
     "withdrawSuccess": "参加申請を取り消しました",
+    "mine": {
+      "title": "自分の参加申請",
+      "description": "チーム・組織へ送った参加申請と審査状況を確認できます。",
+      "fetchError": "参加申請の一覧を取得できませんでした",
+      "empty": "チーム・組織へ送った参加申請はありません",
+      "submittedAt": "申請日時",
+      "reviewedAt": "審査日時",
+      "withdrawnAt": "取消日時",
+      "unknownScope": "削除されたため名前を表示できません",
+      "scopeType": {
+        "TEAM": "チーム",
+        "ORGANIZATION": "組織"
+      },
+      "status": {
+        "PENDING": "承認待ち",
+        "APPROVED": "承認済み",
+        "REJECTED": "却下",
+        "WITHDRAWN": "取消済み"
+      }
+    },
     "admin": {
       "pendingTitle": "承認待ちの参加申請",
       "empty": "承認待ちの参加申請はありません",
