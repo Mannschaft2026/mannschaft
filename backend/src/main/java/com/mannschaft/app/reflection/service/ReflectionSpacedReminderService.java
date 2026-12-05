@@ -195,7 +195,11 @@ public class ReflectionSpacedReminderService {
      * </ul>
      */
     public void processDueReminders() {
-        LocalDateTime now = LocalDateTime.now(STORAGE_ZONE);
+        processDueReminders(LocalDateTime.now(STORAGE_ZONE));
+    }
+
+    /** 骨組み（試練）。 */
+    public void processDueReminders(LocalDateTime now) {
         List<ReflectionSpacedReminderEntity> due = reflectionSpacedReminderRepository
                 .findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, now);
         // Issue #2715 CMP-055 ロットC-6: 受信者ごとに locale が異なるため、ループの外で一括解決する（N+1 防止）。

@@ -10,6 +10,7 @@ import com.mannschaft.app.notification.service.NotificationDeliveryResult;
 import com.mannschaft.app.notification.service.NotificationDeliveryRunner;
 import com.mannschaft.app.onboarding.entity.OnboardingProgressEntity;
 import com.mannschaft.app.onboarding.repository.OnboardingProgressRepository;
+import com.mannschaft.app.role.service.RoleService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
@@ -59,6 +60,7 @@ public class OnboardingReminderNotificationListener {
     private final OnboardingProgressRepository progressRepository;
     private final UserLocaleCache userLocaleCache;
     private final MessageSource messageSource;
+    private final RoleService roleService;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "オンボーディングは棚卸し台帳に独立した gate_key を持たない常時提供の導入導線であり、リマインド通知だけを止める停止条件が存在しないため常時実行する")

@@ -45,6 +45,11 @@ public class VillageNewsletterPublishService {
      * @param successCount   通知に成功した件数
      * @param failureCount   通知に失敗した件数（AC-13: 1 件失敗しても号は PUBLISHED 化する）
      */
+    /** 骨組み（試練）。 */
+    @Transactional
+    public void cancelIssue(VillageNewsletterIssueEntity issue) {
+    }
+
     @Transactional
     public void publishIssue(VillageNewsletterIssueEntity issue,
                              int recipientCount, int successCount, int failureCount) {

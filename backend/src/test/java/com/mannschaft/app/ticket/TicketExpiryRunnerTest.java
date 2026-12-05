@@ -99,4 +99,32 @@ class TicketExpiryRunnerTest {
         verify(bookRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any(TicketExpiredNotificationEvent.class));
     }
+
+    // ─── 陣 A2b（再開時の下限）AC10: 古い期限切れは黙って EXPIRED ─────────────
+
+    @Test
+    @DisplayName("AC10: expiresAt が now−10日の ACTIVE は EXPIRED に遷移するが、期限切れ通知は出さない")
+    void 期限から10日経過_EXPIREDにするが通知しない() {
+        TicketBookEntity book = book(TicketBookStatus.ACTIVE, NOW.minusDays(10));
+        given(bookRepository.findById(7L)).willReturn(Optional.of(book));
+
+        assertThat(runner.expireOne(7L, NOW)).isTrue();
+
+        assertThat(book.getStatus()).isEqualTo(TicketBookStatus.EXPIRED);
+        verify(bookRepository).save(book);
+        verify(eventPublisher, never()).publishEvent(any(TicketExpiredNotificationEvent.class));
+    }
+
+    @Test
+    @DisplayName("AC10: expiresAt が now−1h の ACTIVE は EXPIRED に遷移し、期限切れ通知を1件出す")
+    void 期限から1時間_EXPIREDにして通知1件() {
+        TicketBookEntity book = book(TicketBookStatus.ACTIVE, NOW.minusHours(1));
+        given(bookRepository.findById(7L)).willReturn(Optional.of(book));
+
+        assertThat(runner.expireOne(7L, NOW)).isTrue();
+
+        assertThat(book.getStatus()).isEqualTo(TicketBookStatus.EXPIRED);
+        verify(eventPublisher, org.mockito.Mockito.times(1))
+                .publishEvent(any(TicketExpiredNotificationEvent.class));
+    }
 }

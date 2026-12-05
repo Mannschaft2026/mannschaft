@@ -69,11 +69,16 @@ public class OnboardingReminderBatchService {
     public void processReminders() {
         log.info("オンボーディングリマインダーバッチ開始");
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Tokyo"));
+        processRemindersAt(now);
+    }
+
+    /** 骨組み（試練）。 */
+    public void processRemindersAt(LocalDateTime now) {
 
         // 対象抽出はオーケストレータ側（TX 外）。以降の更新はここには参加しない。
         // 期限超過通知: deadline_at < now かつ IN_PROGRESS
         List<Long> overdueIds = progressRepository
-                .findByStatusAndDeadlineAtBefore(OnboardingProgressStatus.IN_PROGRESS, now)
+                .findOverdueReminderTargets(OnboardingProgressStatus.IN_PROGRESS, now, now)
                 .stream().map(OnboardingProgressEntity::getId).toList();
         // 期限前リマインダー: テンプレートの reminder_days_before の判定は Runner が独立TX内で行う
         List<Long> upcomingIds = progressRepository

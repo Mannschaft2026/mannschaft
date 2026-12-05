@@ -35,6 +35,12 @@ public interface OnboardingProgressRepository extends JpaRepository<OnboardingPr
      */
     List<OnboardingProgressEntity> findByStatusAndDeadlineAtBefore(OnboardingProgressStatus status, LocalDateTime deadline);
 
+    /** 骨組み（試練）: 期限超過通知の対象抽出。 */
+    default List<OnboardingProgressEntity> findOverdueReminderTargets(
+            OnboardingProgressStatus status, LocalDateTime now, LocalDateTime freshnessFrom) {
+        return findByStatusAndDeadlineAtBefore(status, now);
+    }
+
     /**
      * ステータスと期限日時の範囲で進捗を取得する。
      */

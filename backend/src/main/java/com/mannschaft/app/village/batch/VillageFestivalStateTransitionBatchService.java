@@ -69,7 +69,11 @@ public class VillageFestivalStateTransitionBatchService {
             lockAtLeastFor = "PT30S",
             lockAtMostFor = "PT30M")
     public void runBatch() {
-        LocalDateTime now = LocalDateTime.now();
+        runBatchAt(LocalDateTime.now());
+    }
+
+    /** 骨組み（試練）。 */
+    public void runBatchAt(LocalDateTime now) {
         log.info("村お祭り状態遷移バッチ開始: now={}", now);
 
         int activated = 0;

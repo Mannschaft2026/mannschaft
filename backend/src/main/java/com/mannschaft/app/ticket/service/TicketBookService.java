@@ -35,11 +35,13 @@ import com.mannschaft.app.ticket.repository.TicketPaymentRepository;
 import com.mannschaft.app.ticket.repository.TicketProductRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -67,6 +69,8 @@ public class TicketBookService {
     private final TicketMapper ticketMapper;
     private final NameResolverService nameResolverService;
     private final TicketAccessGuard ticketAccessGuard;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     // ==================== チケット購入 ====================
 
