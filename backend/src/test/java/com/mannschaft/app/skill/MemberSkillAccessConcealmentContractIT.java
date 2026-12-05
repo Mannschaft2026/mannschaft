@@ -291,13 +291,12 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
         }
 
         @ParameterizedTest(name = "AC-7: {0} は他人の資格に GET/PUT 200・certificate-url 200・DELETE 204")
-        @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN"})
-        @DisplayName("AC-7: ADMIN・DEPUTY_ADMIN・SYSTEM_ADMIN は他人の資格に GET/PUT 200・certificate-url 200・DELETE 204")
-        void AC7_管理者とSYSTEM_ADMINは他人の資格を操作できる(String role) throws Exception {
+        @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN"})
+        @DisplayName("AC-7: ADMIN・DEPUTY_ADMIN は他人の資格に GET/PUT 200・certificate-url 200・DELETE 204")
+        void AC7_管理者は他人の資格を操作できる(String role) throws Exception {
             Long actor = switch (role) {
                 case "ADMIN" -> adminAId;
                 case "DEPUTY_ADMIN" -> deputyAId;
-                case "SYSTEM_ADMIN" -> sysAdminId;
                 default -> throw new IllegalArgumentException(role);
             };
 
@@ -313,6 +312,27 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
             assertThat(call(actor, "DELETE", teamAId, skillAId).status()).isEqualTo(204);
             assertThat(isDeleted(skillAId)).isTrue();
+        }
+
+        /**
+         * docs/security/03 §3.6（SYSTEM_ADMIN とテナント業務情報の分離）: 所属の無い SYSTEM_ADMIN はテナントの EP で
+         * 部外者と同じく不在と同じ 404 になる（運営アカウントはテナントに所属できない。戦役 Z-A PR3 で共通の素通しを撤去）。
+         * 旧 AC-7 の「SYSTEM_ADMIN でも 200/204」はこの方針で反転し、不在 ID と完全一致・資格不変・storage 未呼び出しを確かめる。
+         */
+        @ParameterizedTest(name = "AC-7（§3.6）: 所属の無い SYSTEM_ADMIN の{0}は不在と完全一致で資格不変")
+        @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
+        @DisplayName("AC-7（§3.6）: 所属の無い SYSTEM_ADMIN は他人の資格に対し不在と同じ404 SKILL_002、資格不変・storage未呼び出し")
+        void AC7_所属の無いSYSTEM_ADMINは不在と完全一致で資格不変(String operation) throws Exception {
+            String before = snapshot(skillAId);
+
+            Resp missing = call(sysAdminId, operation, teamAId, MISSING_SKILL_ID);
+            Resp existing = call(sysAdminId, operation, teamAId, skillAId);
+
+            assertThat(missing).isEqualTo(CONCEALED);
+            assertThat(existing).isEqualTo(missing);
+            assertThat(snapshot(skillAId)).isEqualTo(before);
+            assertThat(isDeleted(skillAId)).isFalse();
+            verify(r2StorageService, never()).generateDownloadUrl(any(), any());
         }
 
         @Test
