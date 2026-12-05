@@ -73,6 +73,8 @@
         "resumeIneligible": "This fee no longer applies to you, so it cannot be resumed",
         "resumeNotActive": "This recurring payment is not active, so it cannot be resumed",
         "resumeEnding": "This recurring payment is scheduled to end at the end of the period, so it cannot be resumed",
+        "cancelUncertain": "Your cancellation may have been accepted. Please check the list again in a little while",
+        "cancelInProgress": "This recurring payment is being cancelled, so it cannot be skipped or resumed. Please check the list again in a little while",
         "pastDue": "Payment required",
         "pastDueGuide": "Your card payment failed. Please update your payment method.",
         "confirmAction": "Confirm",
