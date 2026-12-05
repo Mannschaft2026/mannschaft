@@ -196,6 +196,12 @@ class ScheduleMaterializeIntegrationTest extends AbstractMySqlIntegrationTest {
                 em.createNativeQuery("DELETE FROM schedules WHERE id = :sid")
                         .setParameter("sid", sid).executeUpdate();
             }
+            // アンケート作成の AFTER_COMMIT リスナーが自動生成した専用スレッド（source_type='SURVEY'）。
+            // surveys より先に消す（残すと親アンケート不在のスレッドが共有 DB に残り、同 JVM の後続 IT の
+            // お知らせ元公開判定（BULLETIN_THREAD）に影響する）
+            em.createNativeQuery(
+                    "DELETE FROM bulletin_threads WHERE scope_type = 'TEAM' AND scope_id = :tid AND source_type = 'SURVEY'")
+                    .setParameter("tid", TEAM_ID).executeUpdate();
             // surveys（scope_type=TEAM, scope_id=TEAM_ID で絞り込み）
             em.createNativeQuery(
                     "DELETE FROM surveys WHERE scope_type = 'TEAM' AND scope_id = :tid")
