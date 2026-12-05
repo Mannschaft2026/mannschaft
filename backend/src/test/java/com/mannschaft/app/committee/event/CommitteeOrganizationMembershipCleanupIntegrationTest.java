@@ -18,6 +18,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -33,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -61,6 +63,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
     @Autowired private CommitteeInvitationService committeeInvitationService;
     @Autowired private UserRowLockService userRowLockService;
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @PersistenceContext private EntityManager entityManager;
 
     private final Set<Long> committeeIds = new LinkedHashSet<>();
@@ -222,7 +225,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             Future<Throwable> acceptance = executor.submit(() -> {
                 acceptanceStarted.countDown();
                 try {
-                    committeeInvitationService.acceptInvitation(fixture.token(), fixture.userId());
+                    acceptAsController(fixture.token(), fixture.userId());
                     return null;
                 } catch (Throwable failure) {
                     return failure;
@@ -290,7 +293,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             Future<Throwable> acceptance = executor.submit(() -> {
                 acceptanceStarted.countDown();
                 try {
-                    committeeInvitationService.acceptInvitation(fixture.token(), fixture.userId());
+                    acceptAsController(fixture.token(), fixture.userId());
                     return null;
                 } catch (Throwable failure) {
                     return failure;
@@ -325,7 +328,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             committeeRepository.save(committee);
         });
 
-        assertThatThrownBy(() -> committeeInvitationService.acceptInvitation(
+        assertThatThrownBy(() -> acceptAsController(
                 fixture.token(), fixture.userId()))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
@@ -365,6 +368,18 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             return new Fixture(organizationId, committee.getId(), removedUserId, successorUserId,
                     removed.getId(), successor.getId(), invitation == null ? null : invitation.getId());
         });
+    }
+
+    /**
+     * 招集受諾を Controller と同じ二段で呼ぶ（戦役 Z-A PR2）。運営アカウントの判定は取引の外で
+     * {@link PlatformAccountAffiliationPolicy#judge} し、{@link PlatformAccountAffiliationPolicy#callJudged} の範囲で
+     * 取引の入口を呼ぶ（{@code CommitteeInvitationController#acceptInvitation} と同じ）。判定結果が無いまま
+     * Service を直に呼ぶと、取引の中の判定が判定漏れとして IllegalStateException で止まる。
+     */
+    private void acceptAsController(String token, Long userId) {
+        PlatformAccountAffiliationPolicy.callJudged(
+                platformAccountAffiliationPolicy.judge(List.of(userId)),
+                () -> committeeInvitationService.acceptInvitation(token, userId));
     }
 
     private AcceptanceFixture createAcceptanceFixture() {
