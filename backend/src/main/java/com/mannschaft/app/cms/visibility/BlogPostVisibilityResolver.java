@@ -248,9 +248,8 @@ public class BlogPostVisibilityResolver
     }
 
     private static boolean isScopeAdmin(BlogPostVisibilityProjection row, UserScopeRoleSnapshot snapshot) {
-        if (snapshot == null || snapshot.isSystemAdmin() || row == null
-                || row.scopeType() == null || row.scopeId() == null) {
-            return snapshot != null && snapshot.isSystemAdmin();
+        if (snapshot == null || row == null || row.scopeType() == null || row.scopeId() == null) {
+            return false;
         }
         String role = snapshot.roleByScope().get(
                 new com.mannschaft.app.common.visibility.ScopeKey(row.scopeType(), row.scopeId()));
@@ -272,7 +271,7 @@ public class BlogPostVisibilityResolver
      *   <li>{@code PUBLISHED} → {@link ContentStatus#PUBLISHED}</li>
      *   <li>{@code ARCHIVED} → {@link ContentStatus#ARCHIVED}</li>
      *   <li>{@code DRAFT} / {@code PENDING_REVIEW} / {@code PENDING_SELF_REVIEW} / {@code REJECTED}
-     *       → {@link ContentStatus#DRAFT}（公開前 / 取り下げ → 作成者と SystemAdmin のみ可視）</li>
+     *       → {@link ContentStatus#DRAFT}（公開前 / 取り下げ → 作成者本人のみ可視）</li>
      * </ul>
      *
      * <p>論理削除 ({@code deleted_at IS NOT NULL}) は射影段階の WHERE 句で除外されるため、
@@ -280,7 +279,7 @@ public class BlogPostVisibilityResolver
      */
     private static ContentStatus mapStatus(PostStatus status) {
         if (status == null) {
-            // fail-closed: status 不明は DRAFT 扱い (基底側で SystemAdmin/作成者のみ可視)
+            // fail-closed: status 不明は DRAFT 扱い (基底側で作成者のみ可視)
             return ContentStatus.DRAFT;
         }
         return switch (status) {

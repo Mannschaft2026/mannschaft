@@ -217,13 +217,13 @@ class BulletinThreadVisibilityResolverIntegrationTest extends AbstractMySqlInteg
     }
 
     @Test
-    @DisplayName("TEAM スコープのスレッドは SystemAdmin にも閲覧可（§15 D-13）")
-    void team_thread_visible_to_system_admin() {
+    @DisplayName("TEAM スコープのスレッドは所属の無い SYSTEM_ADMIN には不可視（docs/security/03 §3.6。旧 §15 D-13 の素通しは戦役 Z-A PR4 で撤去）")
+    void team_thread_invisible_to_unaffiliated_system_admin() {
         Long threadId = insertThread("bul-team-thread-sysadmin", memberUserId, "TEAM", teamId);
         em.flush();
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -254,13 +254,13 @@ class BulletinThreadVisibilityResolverIntegrationTest extends AbstractMySqlInteg
     }
 
     @Test
-    @DisplayName("PERSONAL スコープでも SystemAdmin には可視（§15 D-13）")
-    void personal_scope_visible_to_system_admin() {
+    @DisplayName("PERSONAL スコープは所属の無い SYSTEM_ADMIN にも fail-closed で不可視（docs/security/03 §3.6。旧 §15 D-13 の素通しは戦役 Z-A PR4 で撤去）")
+    void personal_scope_invisible_to_system_admin() {
         Long threadId = insertThread("bul-personal-thread-sysadmin", memberUserId, "PERSONAL", memberUserId);
         em.flush();
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -289,7 +289,8 @@ class BulletinThreadVisibilityResolverIntegrationTest extends AbstractMySqlInteg
 
         Set<Long> sysAdmin = checker.filterAccessible(
                 ReferenceType.BULLETIN_THREAD, List.of(t1, t2, t3), sysAdminUserId);
-        assertThat(sysAdmin).containsExactlyInAnyOrder(t1, t2, t3);
+        // §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ（何も見えない）。
+        assertThat(sysAdmin).isEmpty();
     }
 
     @Test
