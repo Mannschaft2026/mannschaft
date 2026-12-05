@@ -303,19 +303,6 @@ class BlogPostServiceAdditionalTest {
         }
 
         @Test
-        @DisplayName("AC-21: previewToken 付きの個人経路も同じ判定（user_id 一致・team_id 付きは CMS_001）")
-        void プレビュー付きユーザースコープ_チーム記事はCMS_001() {
-            BlogPostEntity teamPost = createPostEntity(PostStatus.PUBLISHED).toBuilder()
-                    .teamId(TEAM_ID).organizationId(null).userId(USER_ID).build();
-            given(postRepository.findByUserIdAndSlug(USER_ID, "team-post")).willReturn(Optional.of(teamPost));
-
-            assertThatThrownBy(() -> service.getBySlugWithPreviewToken(null, null, USER_ID, "team-post", "tok"))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
-        }
-
-        @Test
         @DisplayName("AC-20: スコープ指定がすべて未指定なら検索に進まず CMS_001")
         void スコープ未指定はCMS_001() {
             assertThatThrownBy(() -> service.getBySlug(null, null, null, "any-slug"))
@@ -834,27 +821,6 @@ class BlogPostServiceAdditionalTest {
             service.duplicatePost(POST_ID, USER_ID);
 
             verify(postTagRepository, org.mockito.Mockito.atLeastOnce()).save(any(BlogPostTagEntity.class));
-        }
-    }
-
-    // ========================================
-    // getBySlugWithPreviewToken
-    // ========================================
-
-    @Nested
-    @DisplayName("getBySlugWithPreviewToken")
-    class GetBySlugWithPreviewToken {
-
-        @Test
-        @DisplayName("正常系: プレビュートークン付きでslug検索_記事が返却される")
-        void プレビュートークン付きslug検索_正常() {
-            BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "preview-post")).willReturn(Optional.of(entity));
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
-
-            BlogPostResponse result = service.getBySlugWithPreviewToken(TEAM_ID, null, null, "preview-post", "token123");
-
-            assertThat(result).isNotNull();
         }
     }
 }

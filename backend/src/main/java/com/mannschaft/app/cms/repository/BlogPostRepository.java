@@ -25,6 +25,12 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
     Optional<BlogPostEntity> findForPublicationUpdate(@Param("id") Long id);
 
 
+    /**
+     * プレビュートークンのハッシュ（{@code SecretTokenVault#hash}）で記事を引く。
+     * {@code preview_token_hash} の一意索引の等値検索 1 本で引き、論理削除済みは {@code @SQLRestriction} が除外する。
+     */
+    Optional<BlogPostEntity> findByPreviewTokenHash(String previewTokenHash);
+
     boolean existsByIdAndTeamId(Long id, Long teamId);
 
     /** 指定状態の未削除記事が存在するか（{@code BlogPostPublicationStatusService} 用）。 */
