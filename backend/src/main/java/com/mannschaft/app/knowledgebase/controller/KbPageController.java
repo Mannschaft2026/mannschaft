@@ -3,6 +3,7 @@ package com.mannschaft.app.knowledgebase.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.CreateKbPageRequest;
 import com.mannschaft.app.knowledgebase.dto.KbPageResponse;
@@ -29,6 +30,7 @@ import java.util.List;
  * ナレッジベースページコントローラー。
  * ページのCRUD・ツリー操作・公開/アーカイブ・ピン留めAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor

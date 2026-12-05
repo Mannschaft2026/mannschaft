@@ -2,6 +2,7 @@ package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.dto.CreateEventRequest;
 import com.mannschaft.app.event.dto.EventDetailResponse;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チームイベントコントローラー。チームスコープのイベントCRUD・ステータス管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/events")
 @Tag(name = "チームイベント管理", description = "F03.8 チームスコープのイベントCRUD・ステータス管理")

@@ -193,13 +193,13 @@ class PersonalDataCollectorTest {
 
             // ドメイン横断カテゴリは取得済みの空データを渡す。
             Map<String, String> result = collector.collect(1L, null,
-                    new PrefetchedPersonalData(List.of(), List.of(), List.of(), List.of()));
+                    new PrefetchedPersonalData(List.of(), List.of(), List.of(), List.of(), List.of(), List.of()));
 
-            assertThat(result).hasSize(22);
+            assertThat(result).hasSize(24);
             assertThat(result.keySet()).containsExactlyInAnyOrder(
                     "account.json", "oauth_accounts.json", "memberships.json", "profiles.json",
                     "payments.json", "charts.json", "chat_messages.json", "timeline_posts.json",
-                    "audit_logs.json", "notifications.json", "action_memos.json",
+                    "audit_logs.json", "module_event_resume_audits.json", "module_event_resume_actor_states.json", "notifications.json", "action_memos.json",
                     "error_reports.json", "proxy_input_consents.json", "proxy_input_records.json",
                     "weather_locations.json", "point_cards.json", "resumes.json", "inbox.json",
                     "scheduleComments", "ranch.json", "effort_records.json", "recruitment_no_show_waivers.json"

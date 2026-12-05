@@ -333,17 +333,6 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             assertParentSelectCount("shift_schedules", 2);
             callRun(role, "revoke", scheduleId, runId).andExpect(status().isNoContent());
         }
-        // SYSTEM_ADMIN 単独（所属なし）の確定・破棄は共通ゲートが越境者と同一の404（SHIFT_024）で拒否する（戦役 Z-A PR3）。
-        // detail は run 専用の直書き短絡（requireRunAdminConcealed）が残るため従来どおり 200 で通る。これは残存する素通しを
-        // そのまま固定している期待値であり、Z-C で 404 に反転予定（台帳で追跡）。反転時はこの期待値を isNotFound() へ変える。
-        Long systemAdminRunId = run(scheduleId);
-        callRun("SYSTEM_ADMIN", "detail", scheduleId, systemAdminRunId).andExpect(status().isOk());
-        for (String operation : List.of("confirm", "revoke")) {
-            Map<String, String> before = snapshot();
-            callRun("SYSTEM_ADMIN", operation, scheduleId, systemAdminRunId).andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
-            assertThat(snapshot()).isEqualTo(before);
-        }
         Long runId = run(scheduleId);
         // CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN は run の確定・破棄・詳細・目視確認とも部外者と同じ 404。
         for (String operation : List.of("confirm", "revoke", "detail", "visual")) {
@@ -457,7 +446,8 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
                     .title("作成資格試験").periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.now())
                     .endDate(LocalDate.now().plusDays(7)).status(scheduleStatus)
                     // 過去に公開済みのARCHIVEDも作成不可。閲覧可否と作成資格を混同しない。
-                    .publishedAt(scheduleStatus == ShiftScheduleStatus.ARCHIVED ? LocalDateTime.now() : null)
+                    .publishedAt(scheduleStatus == ShiftScheduleStatus.ARCHIVED || scheduleStatus == ShiftScheduleStatus.PUBLISHED
+                            ? LocalDateTime.now() : null)
                     .build());
             scheduleIds.add(schedule.getId());
             return slots.save(ShiftSlotEntity.builder().scheduleId(schedule.getId()).slotDate(LocalDate.now().plusDays(1))
