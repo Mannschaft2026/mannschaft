@@ -8,7 +8,8 @@
 # 未観測/削除/arch/perf/skipと現在sourceとの差は別manifestで検分する。
 # historical runと現在HEADの一致は要求しない。割当と4profile guardは既存のまま。
 set -euo pipefail
-REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+# GITHUB_REPOSITORY（owner/repo）があれば優先する。gh repo view は GraphQL を使うため、GraphQL を通せない環境（プロキシ越し等）で落ちる。
+REPO="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_FILE="${SCRIPT_DIR}/../src/test/resources/shard-weights.properties"
 python3 - "$REPO" "${1:-}" "${2:-nightly-full}" "$OUT_FILE" <<'PYEOF'
