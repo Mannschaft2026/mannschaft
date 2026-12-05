@@ -6,6 +6,7 @@ import com.mannschaft.app.advertising.service.AdConversionService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,6 +20,7 @@ import java.util.List;
 /**
  * 広告コンバージョンコントローラー（広告主ダッシュボード用）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/advertiser/campaigns/{campaignId}/conversions")
 @RequiredArgsConstructor

@@ -5,6 +5,7 @@ import com.mannschaft.app.budget.dto.BulkAllocationRequest;
 import com.mannschaft.app.budget.dto.BulkAllocationResponse;
 import com.mannschaft.app.budget.service.BudgetAllocationService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +21,7 @@ import java.util.List;
  * 予算配分コントローラー。
  * 会計年度単位での予算配分の一覧取得・一括更新APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/budget/fiscal-years/{fiscalYearId}/allocations")
 @RequiredArgsConstructor

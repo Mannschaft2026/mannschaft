@@ -895,6 +895,20 @@ records:
       - "β公開前に FEATURE_GAMIFICATION_ENABLED を無効化する（Gate基盤工事② は既定 TRUE で seed。閉栓は運用操作）。閉栓より前に Issue #2888（slug 配下は SSR で隔離されない）を解消すること"
     notes: null
 
+  - feature_key: extended-scope
+    name: 先行リリースの範囲外 API 全体（閉鎖キー）
+    layer: ドメイン
+    design_docs:
+      - "docs/features/early_release/README.md"
+    release:
+      beta: 停止
+      deploy_safety: 不明
+      gate_key: FEATURE_EXTENDED_SCOPE_ENABLED
+      route_keywords: []
+    blockers:
+      - "先行リリースの範囲外（docs/features/early_release/scope-in.txt に載らないパッケージ）の全 @RestController をクラス単位で閉じるキー。seed は既定 OFF（閉鎖）。FE route への束縛は陣 A4"
+    notes: "基本機能の先行リリース戦役の陣 A1（マスター裁可 2026-12-04）。既存の機能別キーとは AND で評価される（FeatureGateAspect がクラス・メソッド両方の value を合わせて評価）。番人 EarlyReleaseClosureGuardTest が範囲外 Controller の付与漏れを検出する。自動テストは全体の TestExecutionListener で既定 ON、閉鎖を検証するテストだけ @ExtendedScopeClosed で OFF。"
+
 # ============================================================================
 # route ガードの除外ページ（隔離対象機能に属するが、意図的に束縛しないもの）
 # ============================================================================
@@ -932,3 +946,8 @@ route_binding_exclusions:
       GATE_ROUTE_MAP へ束縛すると /teams/*/shifts 全体が巻き添えで遮断されるため束縛しない。
       入口の遮断は BE のクラスレベル @RequireFeature（ShiftAutoAssignController）が担い、
       FE の出し分けはコンポーネント層で行う（設計書 docs/features/F03.5_shift/06_manual_authoring.md §11.1.2-5）。"
+  - gate_key: FEATURE_EXTENDED_SCOPE_ENABLED
+    reason: "先行リリースの範囲外 API 全体を1キーで閉じる BE 専用ゲート（陣 A1）。範囲外の画面は多数の
+      top-level route と teams/[slug] 配下に散っており、FE route への束縛は陣 A4 で行う予定。
+      A4 までは BE のクラスレベル @RequireFeature（範囲外の全 @RestController）が入口を塞ぎ、
+      範囲外画面は API が 403 を返すだけになる。A4 で束縛したらこの除外を消す。"

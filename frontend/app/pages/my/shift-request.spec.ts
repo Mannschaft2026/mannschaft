@@ -740,6 +740,58 @@ describe('シフト希望提出ページ: 段階を履歴に積み、入力を�
     }
   })
 
+  it('送信待ちに戻って同じ下書きを編集したら成功後も編集を保持し、次回は既存希望を更新する', async () => {
+    let finish: () => void = () => {}
+    mocks.submitRequest.mockImplementation((payload: { scheduleId: number, slotId: number, preference: string }) => new Promise((resolve) => {
+      finish = () => resolve({ id: 961, scheduleId: payload.scheduleId, slotId: payload.slotId, preference: payload.preference, note: null })
+    }))
+    const wrapper = await mountSuspended(ShiftRequestPage)
+    try {
+      await flushPromises()
+      await clickCard(wrapper, 'チームA')
+      await clickCard(wrapper, '1月シフト')
+      await choose(wrapper, 0, 'PREFERRED')
+      await goPreview(wrapper)
+      await submitFromPreview(wrapper)
+      await browserBack()
+      await choose(wrapper, 0, 'AVAILABLE')
+      finish()
+      await flushPromises()
+      expect(step(wrapper)).toBe('slot-fill')
+      expect(radios(wrapper)[0]!.props('modelValue')).toBe('AVAILABLE')
+      expect(unloadPrevented()).toBe(true)
+      await goPreview(wrapper)
+      mocks.updateRequest.mockResolvedValue({ id: 961, scheduleId: 6, slotId: 61, preference: 'AVAILABLE', note: null })
+      await submitFromPreview(wrapper)
+      expect(mocks.updateRequest).toHaveBeenCalledWith(961, expect.objectContaining({ preference: 'AVAILABLE' }))
+      expect(mocks.submitRequest).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('利用者切替のチーム再取得待ちに旧利用者の枠応答を表示しない', async () => {
+    let resolveSlots: (value: typeof slotsOf5) => void = () => {}
+    let resolveTeams: (value: { ok: boolean }) => void = () => {}
+    mocks.listSlots.mockImplementationOnce(() => new Promise(resolve => { resolveSlots = resolve }))
+    const wrapper = await mountSuspended(ShiftRequestPage)
+    try {
+      await flushPromises()
+      await clickCard(wrapper, 'チームA')
+      await clickCard(wrapper, '12月シフト')
+      mocks.fetchMyTeamsWithResult.mockImplementationOnce(() => new Promise(resolve => { resolveTeams = resolve }))
+      teamState.auth.user = { id: 2 }
+      await flushPromises()
+      resolveSlots(slotsOf5)
+      await flushPromises()
+      expect(radios(wrapper)).toHaveLength(0)
+      resolveTeams({ ok: true })
+      await flushPromises()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('AC4 送信中に別のシフト表へ移っても、送信結果を元の対象にだけ反映する', async () => {
     let finish: () => void = () => {}
     mocks.submitRequest.mockImplementation((payload: { scheduleId: number, slotId: number, preference: string }) => new Promise((resolve) => {

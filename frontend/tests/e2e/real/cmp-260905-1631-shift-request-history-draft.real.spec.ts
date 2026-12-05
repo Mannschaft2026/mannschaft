@@ -223,17 +223,23 @@ async function expectStep(page: Page, step: string) {
   await expect(stepOf(page)).toHaveAttribute('data-step', step, { timeout: 30_000 })
 }
 
+/** 単一チームの自動選択と手動選択のどちらでもシフト表選択を待つ。 */
+async function reachScheduleSelect(page: Page): Promise<void> {
+  await expect(async () => {
+    const step = await stepOf(page).getAttribute('data-step', { timeout: 1_000 })
+    // 読み取り直後に自動選択されても、短い期限で再試行して次の段階を確認する。
+    if (step === 'team-select') await page.getByText(teamName, { exact: true }).first().click({ timeout: 1_000 })
+    await expect(stepOf(page)).toHaveAttribute('data-step', 'schedule-select', { timeout: 5_000 })
+  }).toPass({ timeout: 90_000 })
+}
+
 /** /my/shifts のリンクから /my/shift-request を開き、シフト表選択まで画面で進む（所属が1チームなら自動選択される） */
 async function openScheduleSelect(page: Page): Promise<void> {
   await page.goto('/my/shifts')
   await waitForHydration(page)
   await page.locator('a[href="/my/shift-request"]').first().click()
   await expect(page).toHaveURL(/\/my\/shift-request/, { timeout: 30_000 })
-  await expect(async () => {
-    const step = await stepOf(page).getAttribute('data-step')
-    if (step === 'team-select') await page.getByText(teamName, { exact: true }).first().click()
-    await expect(stepOf(page)).toHaveAttribute('data-step', 'schedule-select', { timeout: 5_000 })
-  }).toPass({ timeout: 90_000 })
+  await reachScheduleSelect(page)
   await expect(page.getByText(TITLE).first()).toBeVisible({ timeout: 30_000 })
 }
 
@@ -321,9 +327,7 @@ test('H2 離脱して戻ってきても入力が失われない（同じ日の2�
   page.off('dialog', onDialog)
   expect(dialogs, '離脱の確認が1回出る').toHaveLength(1)
   await expect(page).toHaveURL(/\/my\/shift-request/)
-  const stepAfterCancel = await stepOf(page).getAttribute('data-step')
-  if (stepAfterCancel === 'team-select') await page.getByText(teamName, { exact: true }).first().click()
-  await expectStep(page, 'schedule-select')
+  await reachScheduleSelect(page)
   await openSchedule(page)
   await expectChecked(page, 0, 'PREFERRED')
   await expectChecked(page, 1, 'ABSOLUTE_REST')
