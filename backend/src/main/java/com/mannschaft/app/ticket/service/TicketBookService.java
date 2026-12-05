@@ -699,9 +699,20 @@ public class TicketBookService {
                 .orElseThrow(() -> new BusinessException(TicketErrorCode.BOOK_NOT_FOUND));
     }
 
+    /**
+     * 消化可否を検証する（手動消化・QR 消化・一括消化の共通入口）。
+     *
+     * <p>陣 A2b（再開時の下限）: 期限切れバッチ（日次 00:30）が EXPIRED へ遷移させるまでの間、
+     * 期限を過ぎた冊が ACTIVE のまま残る。停止・閉鎖中はバッチが動かないためこの窓が長くなる。
+     * 状態だけで判定すると期限後にも消化できてしまうため、{@code expires_at < now} を状態と独立に拒否する
+     * （マスター裁可 2026-12-05「閉鎖中に期限を迎えたものは延長せず失効」）。</p>
+     */
     private void validateBookForConsumption(TicketBookEntity book) {
         if (book.getStatus() != TicketBookStatus.ACTIVE) {
             throw new BusinessException(TicketErrorCode.TICKET_NOT_ACTIVE);
+        }
+        if (book.getExpiresAt() != null && book.getExpiresAt().isBefore(LocalDateTime.now(wallClock))) {
+            throw new BusinessException(TicketErrorCode.TICKET_EXPIRED);
         }
         if (book.getUsedTickets() >= book.getTotalTickets()) {
             throw new BusinessException(TicketErrorCode.TICKET_EXHAUSTED);

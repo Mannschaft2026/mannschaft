@@ -72,7 +72,17 @@ public class VillageFestivalStateTransitionBatchService {
         runBatchAt(LocalDateTime.now());
     }
 
-    /** 骨組み（試練）。 */
+    /**
+     * 指定時刻を「今」として状態遷移を実行する（テスト・再実行用に時刻を注入可能にした委譲先）。
+     *
+     * <h3>再開時の下限（陣 A2b）</h3>
+     * <p>開幕（{@code FESTIVAL_STARTED} の投稿・通知 fanout）を告げるのは {@code ends_at > now} の祭だけ。
+     * 停止・閉鎖中に開始も終了も過ぎてしまった SCHEDULED の祭は、開幕を告げずに 1 回の実行で
+     * ACTIVE → ENDED まで進める（監査は既存どおり ACTIVATED / ENDED の 2 行、村史編纂は行う）。
+     * 終わった祭の「始まりました」を村へ流さないため。</p>
+     *
+     * @param now 判定基準時刻
+     */
     public void runBatchAt(LocalDateTime now) {
         log.info("村お祭り状態遷移バッチ開始: now={}", now);
 
@@ -85,6 +95,21 @@ public class VillageFestivalStateTransitionBatchService {
                 festivalRepository.findByStatusAndDeletedAtIsNull(VillageFestivalStatus.SCHEDULED);
         for (VillageFestivalEntity f : scheduled) {
             if (f.getStartsAt() == null || f.getStartsAt().isAfter(now)) {
+                continue;
+            }
+            if (f.getEndsAt() != null && !f.getEndsAt().isAfter(now)) {
+                // 開始も終了も過ぎた祭（停止・閉鎖明けの追いつき）: 開幕を告げずに ENDED まで進める。
+                try {
+                    transitionToActive(f);
+                    activated++;
+                    transitionToEnded(f);
+                    ended++;
+                } catch (Exception e) {
+                    failed++;
+                    log.error("終了済みのお祭りの追いつき遷移失敗: festivalId={}", f.getId(), e);
+                    continue;
+                }
+                archiveAfterEnded(f);
                 continue;
             }
             boolean transitioned = false;
@@ -122,15 +147,20 @@ public class VillageFestivalStateTransitionBatchService {
             }
             // §5.5: ENDED コミット後に村史編纂。編纂失敗は握って次の祭へ継続（状態は既に確定・AC-17b）。
             if (transitioned) {
-                try {
-                    eventArchiveService.archiveFestival(f);
-                } catch (Exception e) {
-                    log.error("祭の村史編纂失敗（祭は ENDED 確定済み・継続）: festivalId={}", f.getId(), e);
-                }
+                archiveAfterEnded(f);
             }
         }
 
         log.info("村お祭り状態遷移バッチ完了: ACTIVE化={} ENDED化={} 失敗={}", activated, ended, failed);
+    }
+
+    /** ENDED 確定後の村史編纂（§5.5）。編纂失敗は ERROR を残して次の祭へ継続する（状態は確定済み・AC-17b）。 */
+    private void archiveAfterEnded(VillageFestivalEntity f) {
+        try {
+            eventArchiveService.archiveFestival(f);
+        } catch (Exception e) {
+            log.error("祭の村史編纂失敗（祭は ENDED 確定済み・継続）: festivalId={}", f.getId(), e);
+        }
     }
 
     /**

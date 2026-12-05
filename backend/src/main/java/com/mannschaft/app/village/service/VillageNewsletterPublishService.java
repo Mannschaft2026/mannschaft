@@ -45,9 +45,19 @@ public class VillageNewsletterPublishService {
      * @param successCount   通知に成功した件数
      * @param failureCount   通知に失敗した件数（AC-13: 1 件失敗しても号は PUBLISHED 化する）
      */
-    /** 骨組み（試練）。 */
+    /**
+     * 配信しない号を取り消す（FROZEN → CANCELED）。陣 A2b（再開時の下限）で、配信予定が 1 周期より古い号と、
+     * 同一村×頻度で最新でない号に使う。送信ログは作らない（送っていないため）。
+     *
+     * @param issue 取り消す凍結済み号（呼び出し元がトランザクション外でロード済み）
+     */
     @Transactional
     public void cancelIssue(VillageNewsletterIssueEntity issue) {
+        // detached entity のため save で merge して確実に反映する（publishIssue と同じ）。
+        issue.cancel();
+        issueRepository.save(issue);
+        log.info("ニュースレター号を配信せずに取り消し: villageId={} issueId={} frequency={} scheduledPublishAt={}",
+                issue.getVillageId(), issue.getId(), issue.getFrequency(), issue.getScheduledPublishAt());
     }
 
     @Transactional

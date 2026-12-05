@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -45,6 +46,8 @@ public class ReflectionSpacedReminderService {
     /** 保存時刻の基準 TZ（{@code ScheduleReminderService} と一致）。 */
     private static final ZoneId STORAGE_ZONE = ZoneId.of("Asia/Tokyo");
     private static final ZoneId ZONE_FALLBACK = ZoneId.of("Asia/Tokyo");
+    /** SPACED の再開時の下限（remind_at がこれより古いものは送らずに取り消す・陣 A2b）。 */
+    static final Duration SPACED_STALE_AFTER = Duration.ofHours(24);
 
     private final ReflectionSpacedReminderRepository reflectionSpacedReminderRepository;
     private final ReflectionEntryRepository reflectionEntryRepository;
@@ -193,12 +196,26 @@ public class ReflectionSpacedReminderService {
      *       通知を落とさないことを優先する。是正前も、1 件でも失敗すると全体が巻き戻って次回再送されていた。</li>
      *   <li>SENT 済みの項目は次回の走査対象（PENDING）に入らないため、部分成功の後に再実行しても再送しない。</li>
      * </ul>
+     *
+     * <h3>再開時の下限（陣 A2b）</h3>
+     * <p>停止・閉鎖明けの初回実行で、溜まった古い PENDING を一斉に送らない。下限より古いものは送らずに
+     * {@code CANCELLED} にする（PENDING 総数 {@link #countPendingReminders} からも外れる）。</p>
+     * <ul>
+     *   <li>SPACED: {@code remind_at >= now − 24h}（{@link #SPACED_STALE_AFTER}）。想起の間隔は日単位であり、
+     *       1日を超えて遅れた想起テストは間隔反復として意味を失う。</li>
+     *   <li>PRE_EXAM: 考査日 {@code exam_date} が<b>利用者 TZ（users.timezone、既定 Asia/Tokyo）の今日</b>以降。
+     *       考査が終わった後の「考査前リマインド」は送らない。</li>
+     * </ul>
      */
     public void processDueReminders() {
         processDueReminders(LocalDateTime.now(STORAGE_ZONE));
     }
 
-    /** 骨組み（試練）。 */
+    /**
+     * 指定時刻を「今」として due を処理する（テスト・再実行用に時刻を注入可能にした委譲先）。
+     *
+     * @param now 判定基準時刻（{@link #STORAGE_ZONE} の壁時計。remind_at と同じ軸）
+     */
     public void processDueReminders(LocalDateTime now) {
         List<ReflectionSpacedReminderEntity> due = reflectionSpacedReminderRepository
                 .findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, now);
@@ -219,6 +236,14 @@ public class ReflectionSpacedReminderService {
                     // 親不在 or 論理削除済み → 孤児 fail-safe（§5.2）。
                     r.cancel();
                     reflectionSpacedReminderRepository.save(r);
+                    continue;
+                }
+                if (isStale(r, theme.get(), now)) {
+                    // 再開時の下限より古い → 送らずに CANCELLED（陣 A2b）。
+                    r.cancel();
+                    reflectionSpacedReminderRepository.save(r);
+                    log.info("下限より古いリマインダーを送らずに取り消し: reminderId={}, kind={}",
+                            r.getId(), r.getKind());
                     continue;
                 }
                 Locale locale = Locale.forLanguageTag(locales.getOrDefault(r.getUserId(), "ja"));
@@ -253,6 +278,23 @@ public class ReflectionSpacedReminderService {
     }
 
     // ─── 内部ヘルパ ───────────────────────────────────────────────
+
+    /**
+     * 再開時の下限より古いか（陣 A2b）。SPACED は remind_at が now−24h より前、PRE_EXAM は考査日が
+     * 利用者 TZ の今日より前なら古い。
+     */
+    private boolean isStale(ReflectionSpacedReminderEntity r, ReflectionThemeEntity theme, LocalDateTime now) {
+        if (r.getKind() == ReflectionReminderKind.PRE_EXAM) {
+            if (theme.getExamDate() == null) {
+                return false;
+            }
+            LocalDate userToday = now.atZone(STORAGE_ZONE)
+                    .withZoneSameInstant(resolveUserZone(r.getUserId()))
+                    .toLocalDate();
+            return theme.getExamDate().isBefore(userToday);
+        }
+        return r.getRemindAt() != null && r.getRemindAt().isBefore(now.minus(SPACED_STALE_AFTER));
+    }
 
     /** リマインダーの親（テーマ）を解決する。SPACED は entry→theme、PRE_EXAM は theme 直参照。 */
     private Optional<ReflectionThemeEntity> resolveTheme(ReflectionSpacedReminderEntity r) {

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
@@ -31,6 +32,9 @@ import java.time.LocalDateTime;
 @Component
 @RequiredArgsConstructor
 public class TicketExpiryRunner {
+
+    /** 期限切れ通知を出す窓（期限からこの時間以内に遷移した冊にだけ通知する）。 */
+    static final Duration EXPIRED_NOTICE_WINDOW = Duration.ofHours(24);
 
     private final TicketBookRepository bookRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -54,6 +58,13 @@ public class TicketExpiryRunner {
         }
         book.expire();
         bookRepository.save(book);
+        // 陣 A2b（再開時の下限）: 期限から 24 時間を超えて遷移した冊（停止・閉鎖明けの追いつき）は
+        // 黙って EXPIRED にし、とうに過ぎた期限切れ通知は送らない（マスター裁可 2026-12-05）。
+        if (book.getExpiresAt().isBefore(now.minus(EXPIRED_NOTICE_WINDOW))) {
+            log.info("期限から時間が経っているため期限切れ通知は送らない: bookId={}, expiresAt={}",
+                    book.getId(), book.getExpiresAt());
+            return true;
+        }
         eventPublisher.publishEvent(new TicketExpiredNotificationEvent(book.getId(), book.getUserId()));
         return true;
     }
