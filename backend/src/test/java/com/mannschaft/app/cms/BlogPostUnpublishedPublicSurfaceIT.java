@@ -26,6 +26,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
@@ -57,7 +58,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p><b>クラスに {@code @Transactional} を付けない</b> — 非公開化・再公開は本番と同じく Controller と同じ入口
  * （{@link BlogRanchNativeOperationFacade}、取引の外でだけ働く）から呼び、各経路をコミット後に観測するため。
  * 作ったデータは {@link #cleanUp()} で消す。</p>
+ *
+ * <p>牧場の受付キューは既定で容量 0（無効）であり、そのままでは outbox が一度も書かれず AC-5 が空振りする。
+ * 本クラスだけ容量を与え、初公開で outbox が増えること（陽性対照）を同じテストで示す。</p>
  */
+@TestPropertySource(properties = "ranch.source.blog.queue-capacity=16")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261202-1047 非公開記事の公開面（試練）")
 class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
@@ -102,6 +107,8 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM public_post_comments WHERE post_id = ?", id);
             jdbc.update("DELETE FROM blog_posts WHERE id = ?", id);
         }
+        jdbc.update("DELETE FROM blog_ranch_outboxes WHERE recipient_user_id = ?", authorId);
+        jdbc.update("DELETE FROM blog_ranch_witnesses WHERE recipient_user_id = ?", authorId);
         jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
         jdbc.update("DELETE FROM organizations WHERE id = ?", orgId);
         jdbc.update("DELETE FROM users WHERE id = ?", authorId);
@@ -161,16 +168,22 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-5: 非公開化・再公開で牧場の報酬（outbox）は増えない（一度公開を観測した記事は報酬なし）")
+    @DisplayName("AC-5: 初公開で牧場の報酬（outbox）は1件作られ、その後の非公開化・再公開では増えない")
     void ac5_再公開で報酬は二重に作られない() {
-        Long postId = seedPublished(teamId, null);
-        long before = outboxCount();
+        // 陽性対照: DRAFT からの初公開では、この記事の outbox が +1 される（受付キュー経由の非同期書込み）
+        Long postId = seedDraft(teamId);
+        long beforeFirst = outboxCount(postId);
+        changeStatus(postId, "PUBLISHED");
+        long afterFirst = awaitOutbox(postId, beforeFirst + 1);
+        assertThat(afterFirst).as("初公開で outbox が増える（陽性対照）").isEqualTo(beforeFirst + 1);
 
         changeStatus(postId, UNPUBLISHED);
         changeStatus(postId, "PUBLISHED");
 
         assertThat(postRepository.findById(postId).orElseThrow().getStatus()).isEqualTo(PostStatus.PUBLISHED);
-        assertThat(outboxCount()).isEqualTo(before);
+        // 書込みは非同期のため、増えないことは猶予の後に確かめる
+        sleepQuietly(2000);
+        assertThat(outboxCount(postId)).as("非公開化・再公開では増えない").isEqualTo(afterFirst);
     }
 
     // ── ヘルパー ──
@@ -204,9 +217,43 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    private long outboxCount() {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM blog_ranch_outboxes", Long.class);
+    /** outbox の非同期書込みを最大 15 秒待つ。到達しなければ最後の件数を返す。 */
+    private long awaitOutbox(Long postId, long expected) {
+        long deadline = System.currentTimeMillis() + 15_000;
+        long count = outboxCount(postId);
+        while (count < expected && System.currentTimeMillis() < deadline) {
+            sleepQuietly(200);
+            count = outboxCount(postId);
+        }
+        return count;
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** 対象記事の初公開報酬（canonical_key = BLOG_FIRST_PUBLISH|LONG|{記事ID}）の outbox 件数。 */
+    private long outboxCount(Long postId) {
+        byte[] canonicalKey = ("BLOG_FIRST_PUBLISH|LONG|" + postId).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        Long count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM blog_ranch_outboxes WHERE canonical_key = ?", Long.class, (Object) canonicalKey);
         return count == null ? 0 : count;
+    }
+
+    private Long seedDraft(Long team) {
+        BlogPostEntity saved = postRepository.saveAndFlush(BlogPostEntity.builder()
+                .teamId(team).authorId(authorId)
+                .title("初公開の記事 " + key).slug("unpub-draft-" + UUID.randomUUID()).body("本文")
+                .postType(PostType.BLOG).visibility(Visibility.PUBLIC).priority(PostPriority.NORMAL)
+                .status(PostStatus.DRAFT)
+                .readingTimeMinutes((short) 1)
+                .build());
+        postIds.add(saved.getId());
+        return saved.getId();
     }
 
     private Long seedPublished(Long team, Long org) {

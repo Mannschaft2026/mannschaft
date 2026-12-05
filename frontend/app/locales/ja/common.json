@@ -917,7 +917,6 @@
       "createNew": "新規記事",
       "editPost": "編集",
       "deletePost": "削除",
-      "togglePublish": "公開/非公開",
       "myPosts": "自分の投稿",
       "allPosts": "みんなの投稿",
       "latestCount": "最新 {count}件 / 全 {total}件",

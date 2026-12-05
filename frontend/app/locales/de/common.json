@@ -917,7 +917,6 @@
       "createNew": "Neuer Beitrag",
       "editPost": "Bearbeiten",
       "deletePost": "Löschen",
-      "togglePublish": "Veröffentlichen/Zurückziehen",
       "myPosts": "Meine Beiträge",
       "allPosts": "Alle Beiträge",
       "latestCount": "Neueste {count} / {total} insgesamt",

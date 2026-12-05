@@ -917,7 +917,6 @@
       "createNew": "새 게시글",
       "editPost": "편집",
       "deletePost": "삭제",
-      "togglePublish": "공개/비공개",
       "myPosts": "내 게시물",
       "allPosts": "모든 게시물",
       "latestCount": "최신 {count}개 / 전체 {total}개",

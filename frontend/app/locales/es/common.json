@@ -917,7 +917,6 @@
       "createNew": "Nuevo artículo",
       "editPost": "Editar",
       "deletePost": "Eliminar",
-      "togglePublish": "Publicar/Despublicar",
       "myPosts": "Mis publicaciones",
       "allPosts": "Todas las publicaciones",
       "latestCount": "Últimas {count} / {total} en total",

@@ -917,7 +917,6 @@
       "createNew": "New Post",
       "editPost": "Edit",
       "deletePost": "Delete",
-      "togglePublish": "Publish/Unpublish",
       "myPosts": "My Posts",
       "allPosts": "All Posts",
       "latestCount": "Latest {count} / {total} total",

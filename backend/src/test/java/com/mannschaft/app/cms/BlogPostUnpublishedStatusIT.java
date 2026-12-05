@@ -174,6 +174,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
             assertThat(row.get("status")).isEqualTo(UNPUBLISHED);
             assertThat(row.get("published_at")).isEqualTo(ORIGINAL_PUBLISHED_AT);
             assertThat(row.get("first_published_at")).isNotNull();
+            assertThat(em.find(BlogPostEntity.class, post.getId()).getFirstPublishedAt()).isEqualTo(FIRST_PUBLISHED_AT);
             assertThat(versionOf(post.getId())).isEqualTo(before + 1);
         }
 
@@ -446,6 +447,8 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
                 JsonNode item = bySlug(body, hidden.getSlug());
                 assertThat(item).as("viewer=%s", viewer).isNotNull();
                 assertThat(item.path("accessState").asText()).isEqualTo("FULL");
+                JsonNode listBody = item.path("content").path("body");
+                assertThat(listBody.isMissingNode() || listBody.isNull()).as("一覧に本文を含めない viewer=%s: %s", viewer, item).isTrue();
                 assertThat(body.path("meta").path("total").asLong()).isEqualTo(1);
             }
         }
@@ -525,6 +528,27 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
         assertThat(row.get("published_at")).isEqualTo(ORIGINAL_PUBLISHED_AT);
         assertThat(row.get("title")).isEqualTo("旧題");
         assertThat(slugs(okList(teamAdminId, "teamId", teamId.toString()))).contains(post.getSlug());
+    }
+
+    @ParameterizedTest(name = "一括 {0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PUBLISH", "ARCHIVE"})
+    @DisplayName("一括操作: UNPUBLISHED は PUBLISH・ARCHIVE ともに skip され、行は変わらない")
+    void bulk_非公開記事は一括操作でスキップされる(String action) throws Exception {
+        BlogPostEntity post = newPost(Scope.TEAM, unpublished());
+        int before = versionOf(post.getId());
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("ids", List.of(post.getId()));
+        body.put("action", action);
+        MvcResult res = perform(patch(LIST + "/bulk").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)), teamAdminId);
+
+        assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
+        JsonNode data = json(res).path("data");
+        assertThat(data.path("processedCount").asInt()).isZero();
+        assertThat(data.path("skippedIds").get(0).asLong()).isEqualTo(post.getId());
+        assertThat(row(post.getId()).get("status")).isEqualTo(UNPUBLISHED);
+        assertThat(versionOf(post.getId())).isEqualTo(before);
     }
 
     @Test

@@ -917,7 +917,6 @@
       "createNew": "新建文章",
       "editPost": "编辑",
       "deletePost": "删除",
-      "togglePublish": "发布/取消发布",
       "myPosts": "我的文章",
       "allPosts": "全部文章",
       "latestCount": "最新 {count}篇 / 共 {total}篇",
