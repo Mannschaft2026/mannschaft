@@ -119,10 +119,15 @@ abstract class FriendRequestContractFixture extends AbstractMySqlIntegrationTest
                 .orElseGet(() -> permissions.save(PermissionEntity.builder().name(PERMISSION)
                         .displayName("フレンド管理").scope(PermissionEntity.Scope.TEAM).build()));
         RoleEntity adminRole = role("ADMIN");
-        if (rolePermissions.findByRoleId(adminRole.getId()).stream()
-                .noneMatch(row -> row.getPermissionId().equals(permission.getId()) && row.getIsDefault())) {
+        // (role_id, permission_id) は一意（uq_role_permissions）。既存行が is_default=false なら既定化し、無ければ足す。
+        var existingCeiling = rolePermissions.findByRoleId(adminRole.getId()).stream()
+                .filter(row -> row.getPermissionId().equals(permission.getId())).findFirst();
+        if (existingCeiling.isEmpty()) {
             rolePermissions.save(RolePermissionEntity.builder().roleId(adminRole.getId())
                     .permissionId(permission.getId()).isDefault(true).build());
+        } else if (!Boolean.TRUE.equals(existingCeiling.get().getIsDefault())) {
+            em.createQuery("UPDATE RolePermissionEntity rp SET rp.isDefault = true WHERE rp.id = :id")
+                    .setParameter("id", existingCeiling.get().getId()).executeUpdate();
         }
         admin = actor("ADMIN", own.getId(), false);
         em.flush();
