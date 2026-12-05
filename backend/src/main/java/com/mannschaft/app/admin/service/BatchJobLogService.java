@@ -84,6 +84,21 @@ public class BatchJobLogService {
     }
 
     /**
+     * ジョブ名の実行履歴をページングで取得する（成功・失敗・実行中・スキップを含む。開始日時の新しい順）。
+     *
+     * <p>成功履歴は {@link #completeJob} が書く。completeJob の書き込みに失敗した場合、その実行は
+     * RUNNING のまま残る（Aspect は失敗扱いにも通知にもしない）。履歴では RUNNING として見える。</p>
+     *
+     * @param jobName ジョブ名
+     * @param page    0 始まりのページ番号
+     * @param size    ページサイズ
+     */
+    public Page<BatchJobLogResponse> getHistoryByJobName(String jobName, int page, int size) {
+        return batchJobLogRepository.findByJobNameOrderByStartedAtDescIdDesc(jobName, PageRequest.of(page, size))
+                .map(adminMapper::toBatchJobLogResponse);
+    }
+
+    /**
      * バッチジョブの開始を記録する（BatchJobLogger）。
      *
      * @param jobName ジョブ名
