@@ -59,7 +59,7 @@ public class ChartPhotoService {
         ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, record.getTeamId(), SCOPE_TEAM, "MANAGE_CHARTS");
 
         // ファイルバリデーション
         validateFile(file);
@@ -100,9 +100,9 @@ public class ChartPhotoService {
         ChartPhotoEntity saved = photoRepository.save(entity);
         log.info("写真アップロード: chartId={}, photoId={}", chartId, saved.getId());
 
+        var expiresAt = photoUrlProvider.getExpiresAt();
         return chartMapper.toPhotoResponse(saved,
-                photoUrlProvider.generateSignedUrl(saved.getS3Key()),
-                photoUrlProvider.getExpiresAt());
+                photoUrlProvider.generateSignedUrl(saved.getS3Key()), expiresAt);
     }
 
     /**
