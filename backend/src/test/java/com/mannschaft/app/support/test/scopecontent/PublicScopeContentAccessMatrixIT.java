@@ -78,7 +78,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     private Long authorId;
     private Long categoryId;
     private Long screenId;
-    private Long teamIdForCleanup;
     /** 開始前のフラグ値（null = 行なし）。 */
     private Boolean flagBefore;
 
@@ -94,6 +93,7 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             case "@cityCode" -> CITY_CODE;
             case "@listing" -> String.valueOf(listingId);
             case "@listingTitle" -> listingTitle;
+            case "@controlListing" -> String.valueOf(controlListingId);
             case "@post" -> String.valueOf(postId);
             case "@author" -> String.valueOf(authorId);
             case "@postTitle" -> postTitle;
@@ -105,7 +105,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
 
     @Override
     protected void seed(ScopeContentFixture fx) {
-        teamIdForCleanup = fx.teamId;
         marker = "C59PUB" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         postTitle = marker + "-post";
         listingTitle = marker + " 募集";
@@ -197,7 +196,9 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     /** 基底の後始末（フィクスチャ削除）より先に走る。フラグを戻した後もキャッシュを無効化し、後続の試験へ持ち越さない。 */
     @AfterEach
     void deleteSeededData() {
-        if (teamIdForCleanup == null) {
+        // 基底の fixture はシードのコミット成功後にだけ代入される。シード失敗（ロールバック済み）では後始末をせず、
+        // 元のセットアップ失敗だけを報告する（未設定の ID で別の例外を起こして原因を隠さない）。
+        if (fixture == null) {
             return;
         }
         new TransactionTemplate(tm).executeWithoutResult(t -> {

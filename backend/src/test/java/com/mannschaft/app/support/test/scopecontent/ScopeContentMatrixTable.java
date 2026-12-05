@@ -49,16 +49,24 @@ public record ScopeContentMatrixTable(String packageName, List<Route> routes) {
     /** 1 経路の期待値。 */
     public record Route(String id, String method, String path, Map<String, String> params,
                         Map<Viewer, String> expect, String hides, String absentPath, String totalPointer,
-                        Integer totalDrop) {
+                        Integer totalDrop, String keepsId) {
 
         public Route(String id, String method, String path, Map<String, String> params, Map<Viewer, String> expect) {
-            this(id, method, path, params, expect, null, null, null, null);
+            this(id, method, path, params, expect, null, null, null, null, null);
         }
 
         /**
          * 公開経路の総件数の検証を持つか。{@code total}（応答 JSON の総件数への JSON Pointer。例 {@code /meta/total}）と
          * {@code totalDrop}（非公開化で減る件数）を組で持つ（F00 AC-0159-27: 本文だけでなく件数クエリも上限で絞る）。
          */
+        /**
+         * 非公開化後も {@code data} に残るべき対照データの ID（{@code keeps}。{@code @} 始まりは派生クラスが解決）。
+         * 上限で対照まで消える回帰を検出する（F00 AC-0159-27: 他チームの募集は不変）。
+         */
+        public boolean checksKeeps() {
+            return keepsId != null;
+        }
+
         public boolean checksTotal() {
             return totalPointer != null;
         }
@@ -115,7 +123,8 @@ public record ScopeContentMatrixTable(String packageName, List<Route> routes) {
                         r.get("hides") == null ? null : String.valueOf(r.get("hides")),
                         r.get("absent") == null ? null : String.valueOf(r.get("absent")),
                         r.get("total") == null ? null : String.valueOf(r.get("total")),
-                        r.get("totalDrop") == null ? null : Integer.valueOf(String.valueOf(r.get("totalDrop")))));
+                        r.get("totalDrop") == null ? null : Integer.valueOf(String.valueOf(r.get("totalDrop"))),
+                        r.get("keeps") == null ? null : String.valueOf(r.get("keeps"))));
             }
         }
         return new ScopeContentMatrixTable(pkg, routes);

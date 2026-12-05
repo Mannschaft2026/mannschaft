@@ -19,6 +19,7 @@ routes:
     path: /api/v1/public/market/listings?size=1&keyword={keyword}
     params: { keyword: "@marker" }
     hides: "@listingTitle"
+    keeps: "@controlListing"
     total: /meta/total
     totalDrop: 1
   - id: R-public-22

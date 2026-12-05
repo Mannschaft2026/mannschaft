@@ -147,6 +147,15 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
                     .as("%s %s 非公開化後も公開中と同じ形（data の型）", route.id(), viewer)
                     .isEqualTo(controlJson.path("data").getNodeType());
         }
+        if (route.checksKeeps()) {
+            String keeps = route.keepsId().startsWith("@") ? resolveParam("keeps", route.keepsId()) : route.keepsId();
+            JsonNode cappedData = objectMapper.readTree(capped.body()).path("data");
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            cappedData.forEach(item -> ids.add(item.path("id").asText()));
+            assertThat(cappedData.isArray()).as("%s %s 非公開化後の data は配列", route.id(), viewer).isTrue();
+            // 対照（別の公開チーム）が残ることで、非公開化後も頁が埋まり件数クエリが走る前提も保証する
+            assertThat(ids).as("%s %s 非公開化後も対照データ（他チーム）は残る", route.id(), viewer).contains(keeps);
+        }
         if (route.checksTotal()) {
             JsonNode controlTotal = objectMapper.readTree(control.body()).at(route.totalPointer());
             JsonNode cappedTotal = objectMapper.readTree(capped.body()).at(route.totalPointer());
