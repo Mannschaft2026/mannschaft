@@ -277,6 +277,12 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 **ブログ記事の書込系への適用（CMP-261125-2033）**: ブログ記事の書込系 ID 経路（更新・削除・公開・自動保存・複製・リビジョン復元・プレビュートークン・public-visible・共有・セルフレビュー・一括操作）は、`BlogPostViewAccessGuard#assertWritableOrHide`（書込の門）で「書込可（作者本人・スコープ ADMIN/DEPUTY_ADMIN）→ 通す（閲覧判定はしない。管理者は閲覧できない他人の下書きも編集できる）／書込不可で閲覧不可（F00）→ 不存在と同一の 404 `CMS_001`／書込不可で閲覧可 → 403」の順に判定する（閲覧可は記事の属するチーム・組織と記事自体の両方を F00 で閲覧できること。論理削除されたスコープの記事は閲覧不可）。閲覧判定は監査ログを書かない `ContentVisibilityChecker#canView` を使う（cms の書込トランザクションから auth ドメインの監査 Repository に届かせない・D-3T）。一括操作は閲覧できない ID を不存在 ID と同じく skip する。契約は `BlogPostWriteOracleIT` が固定する。
 
+**ブログ記事の読取の ID 経路への適用（CMP-261125-2120）**: 記事 ID を直打ちする読取系の経路は、記事を slug で引く詳細と**同じ判定**で読めない記事を不存在と完全一致（status・`error.code`・`error.message`）させる。判定部品は `BlogPostIdReadGate`（cms・tx なし。他ドメインの Service をそれぞれの取引で呼ぶため、`@Transactional` の外で呼ぶ）。fail-closed（課金判定の null・例外は拒否）。
+
+- みたよ！（`POST`/`DELETE /api/v1/blog/posts/{postId}/reactions`）: `assertReadableById`＝スコープの門（slug 詳細の `BlogScopeAccessGuard#resolveVisibleScopeForDetail` そのもの。スコープの実在・ACTIVE〔PROVISIONED でない〕・未削除と F00 TEAM/ORGANIZATION。アーカイブは SYSTEM_ADMIN のみ）→ 記事の F00 → titleHidden の有料ゲート（SYSTEM_ADMIN のみ迂回。titleHidden=false のロック中は許可）。拒否は 404 `CMS_001`。作者本人もスコープを見られなければ拒否する。拒否時は行を増減しない。
+- 公開コメント（`GET`/`POST /api/v1/public/blog-posts/{postId}/comments`）: `isPublicCommentTarget`＝公開ページの記事詳細と同じ条件（記事が PUBLIC・PUBLISHED・public_visible、スコープが公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲート。個人記事は対象外）。拒否は閲覧者・ロールによらず 404 `PUBLIC_008`。判定は Controller で行う（`PublicPostCommentService` の取引の外）。
+- 契約は `BlogPostListScopeVisibilityIT` の `ReactionIdRouteOracle` / `PublicCommentIdRouteOracle`（実在 ID と不在 ID の応答を並べて比較し、絶対値も固定。ロール横断表を含む）。有料ゲート判定 `GET /api/v1/content-gates/check` へのスコープ判定の追加は後続（同戦役の範囲B）。
+
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。
 
@@ -394,6 +400,7 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-05 | §3.3.2 にブログ記事の読取の ID 経路（みたよ！・公開コメント）の適用を追記（CMP-261125-2120）。slug 詳細・公開ページ詳細と同じ判定（スコープ・記事の F00・titleHidden の有料ゲート）を `BlogPostIdReadGate` に置き、拒否を不存在と完全一致させる |
 | 2026-12-02 | §3.3.2 に committee 軸（`CommitteeAccessGuard`）の行と、委員会（F04.10）の EP 別許可主体表を確定（CMP-261125-2349）。不可視（他テナント・組織非所属の SYSTEM_ADMIN・残存所属・HIDDEN の非関係者）と不在を同一の 404 にし、委員会の非メンバーの書込を 404、役職不足を 403 とする。委員会では SYSTEM_ADMIN の短絡を置かない（戦役Z） |
 | 2026-06-12 | **ステータス追従**: §1 の「移行する（予定）」記述を「移行した（実施済み）」に更新。解決済み課題に取り消し線と根治済み注記を追記。§7 チェックリストを `[x]` 済みに更新。裏取り根拠（`SecurityConfig.java` への `anyRequest().authenticated()` 確認）を記載 |
 | 2026-11-04 | §5 WebSocket: 実装と乖離していた記述（`setAllowedOriginPatterns("*")`・ERROR ネイティブヘッダ）を実態へ是正し、CONNECT の認証ソース優先順位（有効 Bearer ＞ Cookie 認証ハンドシェイク ＞ 匿名、無効 Bearer は拒否）と ERROR フレームの `x-error-code` 約束事を追記（CMP-261104-0337） |
