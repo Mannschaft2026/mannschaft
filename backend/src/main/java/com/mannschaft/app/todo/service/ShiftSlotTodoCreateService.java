@@ -4,7 +4,9 @@ import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.entity.TodoAssigneeEntity;
 import com.mannschaft.app.todo.entity.TodoEntity;
+import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -57,12 +59,14 @@ import java.util.Set;
 public class ShiftSlotTodoCreateService {
 
     private final TodoRepository todoRepository;
+    private final TodoAssigneeRepository todoAssigneeRepository;
     private final Clock clock;
     private final TransactionTemplate requiresNewTx;
 
-    public ShiftSlotTodoCreateService(TodoRepository todoRepository, PlatformTransactionManager txManager,
-                                      Clock clock) {
+    public ShiftSlotTodoCreateService(TodoRepository todoRepository, TodoAssigneeRepository todoAssigneeRepository,
+                                      PlatformTransactionManager txManager, Clock clock) {
         this.todoRepository = todoRepository;
+        this.todoAssigneeRepository = todoAssigneeRepository;
         this.clock = clock;
         this.requiresNewTx = new TransactionTemplate(txManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -86,7 +90,7 @@ public class ShiftSlotTodoCreateService {
 
         /** 勤務の終了日時（JST の壁時計）。日跨ぎなら勤務日の翌日の終了時刻。 */
         public LocalDateTime shiftEndAt() {
-            return slotDate.plusDays(endsNextDay ? 1 : 0).atTime(endTime);
+            return ShiftSlotWorkTime.shiftEndAt(slotDate, endTime, endsNextDay);
         }
     }
 
@@ -170,7 +174,7 @@ public class ShiftSlotTodoCreateService {
         if (todoRepository.lockAssignedLiveSlotOfNonArchivedSchedule(a.slotId(), a.userId()).isEmpty()) {
             return PairOutcome.SKIPPED;
         }
-        todoRepository.saveAndFlush(TodoEntity.builder()
+        TodoEntity todo = todoRepository.saveAndFlush(TodoEntity.builder()
                 .scopeType(TodoScopeType.PERSONAL)
                 .scopeId(a.userId())
                 .title("シフト勤務: " + a.slotDate() + " " + a.startTime() + "〜" + a.endTime())
@@ -180,6 +184,13 @@ public class ShiftSlotTodoCreateService {
                 .status(TodoStatus.OPEN)
                 .linkedShiftSlotId(a.slotId())
                 .createdBy(createdBy)
+                .build());
+        // 本人の担当者行を同じ TX で作る（CMP-261202-1548 AC-1）。マイ TODO・詳細・状態変更・期限通知は担当者行を経由する。
+        // 失敗すれば例外がこの REQUIRES_NEW の TX ごと ToDo をロールバックし、呼び出し元が failed として数える
+        todoAssigneeRepository.saveAndFlush(TodoAssigneeEntity.builder()
+                .todoId(todo.getId())
+                .userId(a.userId())
+                .assignedBy(createdBy)
                 .build());
         return PairOutcome.CREATED;
     }
@@ -197,7 +208,7 @@ public class ShiftSlotTodoCreateService {
      * Hibernate を通して得た {@link LocalTime}（JST の壁時計）で判定する。</p>
      */
     static boolean hasEnded(SlotAssignee a, LocalDateTime nowJst) {
-        return !a.shiftEndAt().isAfter(nowJst);
+        return ShiftSlotWorkTime.hasEnded(a.slotDate(), a.endTime(), a.endsNextDay(), nowJst);
     }
 
     private Set<String> existingPairs(Set<Long> slotIds, Set<Long> userIds) {
@@ -233,7 +244,8 @@ public class ShiftSlotTodoCreateService {
         for (Object[] r : rows) {
             byCreator.computeIfAbsent(((Number) r[6]).longValue(), k -> new ArrayList<>()).add(new SlotAssignee(
                     ((Number) r[0]).longValue(), ((Number) r[1]).longValue(),
-                    toLocalDate(r[2]), toLocalTime(r[3]), toLocalTime(r[4]), toBoolean(r[5])));
+                    ShiftSlotWorkTime.toLocalDate(r[2]), ShiftSlotWorkTime.toLocalTime(r[3]),
+                    ShiftSlotWorkTime.toLocalTime(r[4]), ShiftSlotWorkTime.toBoolean(r[5])));
         }
         for (Map.Entry<Long, List<SlotAssignee>> entry : byCreator.entrySet()) {
             CreateResult result = createMissingPersonalTodos(entry.getValue(), entry.getKey());
@@ -245,27 +257,5 @@ public class ShiftSlotTodoCreateService {
             log.warn("シフト ToDo 整合: 作り漏れを作成 作成={}, スキップ={}, 失敗={}", created, skipped, failed);
         }
         return new CreateResult(created, skipped, failed);
-    }
-
-    private static LocalDate toLocalDate(Object v) {
-        if (v instanceof LocalDate d) {
-            return d;
-        }
-        return ((java.sql.Date) v).toLocalDate();
-    }
-
-    private static boolean toBoolean(Object v) {
-        if (v instanceof Boolean b) {
-            return b;
-        }
-        return ((Number) v).intValue() != 0;
-    }
-
-    private static LocalTime toLocalTime(Object v) {
-        // Hibernate を通した値（ゾーン変換で JST の壁時計に戻っている）を使う。生の列値はずれている
-        if (v instanceof LocalTime t) {
-            return t;
-        }
-        return ((java.sql.Time) v).toLocalTime();
     }
 }

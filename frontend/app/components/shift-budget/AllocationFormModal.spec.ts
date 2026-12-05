@@ -17,7 +17,7 @@ vi.mock('~/composables/useShiftBudgetApi', () => ({
 }))
 
 function setDefaultOptions() {
-  getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string) => ({
+  getAllocationOptions.mockImplementation(async (_organizationId: number, kind: string) => ({
       items: kind === 'fiscalYears' ? [{ id: 1, name: 'FY 2026' }]
         : kind === 'categories' ? [{ id: 1, name: 'Supplies' }]
           : [],
@@ -51,7 +51,7 @@ const stubs = {
 }
 
 function mountModal(props: Record<string, unknown> = {}) {
-  return mount(AllocationFormModal, { props: { visible: true, organizationId: '1', ...props }, global: { stubs } })
+  return mount(AllocationFormModal, { props: { visible: true, organizationId: 1, ...props }, global: { stubs } })
 }
 
 async function clickSave(wrapper: ReturnType<typeof mountModal>) {
@@ -155,7 +155,7 @@ describe('AllocationFormModal 候補取得の状態管理', () => {
 
   it('候補取得失敗時に欄の再試行で復旧する', async () => {
     let fiscalAttempts = 0
-    getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string) => {
+    getAllocationOptions.mockImplementation(async (_organizationId: number, kind: string) => {
       if (kind === 'fiscalYears' && fiscalAttempts++ === 0) throw new Error('offline')
       return { items: kind === 'fiscalYears' ? [{ id: 1, name: 'FY 2026' }] : [], total: 1 }
     })
@@ -169,7 +169,7 @@ describe('AllocationFormModal 候補取得の状態管理', () => {
   })
 
   it('候補取得が403なら再試行ではなく権限メッセージを表示する', async () => {
-    getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string) => {
+    getAllocationOptions.mockImplementation(async (_organizationId: number, kind: string) => {
       if (kind === 'fiscalYears') throw Object.assign(new Error('Forbidden'), { statusCode: 403 })
       return { items: [], total: 0 }
     })
@@ -180,7 +180,7 @@ describe('AllocationFormModal 候補取得の状態管理', () => {
   })
 
   it('プロジェクト候補の後続403では旧候補と選択を保持しない', async () => {
-    getAllocationOptions.mockImplementation(async (_organizationId: string, kind: string, options?: { status?: string }) => {
+    getAllocationOptions.mockImplementation(async (_organizationId: number, kind: string, options?: { status?: string }) => {
       if (kind === 'projects' && options?.status === 'COMPLETED') throw Object.assign(new Error('Forbidden'), { status: 403 })
       if (kind === 'projects') return { items: [{ id: 11, name: 'Active project', status: 'ACTIVE' }], total: 1 }
       return { items: [], total: 0 }
@@ -199,14 +199,14 @@ describe('AllocationFormModal 候補取得の状態管理', () => {
   it('組織変更後に遅れて届く旧年度応答を採用しない', async () => {
     let resolveOld: ((value: { items: Array<{ id: number; name: string }>; total: number }) => void) | undefined
     let fiscalCalls = 0
-    getAllocationOptions.mockImplementation((_organizationId: string, kind: string) => {
+    getAllocationOptions.mockImplementation((_organizationId: number, kind: string) => {
       if (kind !== 'fiscalYears') return Promise.resolve({ items: [], total: 0 })
       fiscalCalls++
       if (fiscalCalls === 1) return new Promise(resolve => { resolveOld = resolve })
       return Promise.resolve({ items: [{ id: 2, name: 'FY new' }], total: 1 })
     })
-    const wrapper = mountModal({ organizationId: 'old' })
-    await wrapper.setProps({ organizationId: 'new' })
+    const wrapper = mountModal({ organizationId: 11 })
+    await wrapper.setProps({ organizationId: 12 })
     await flushPromises()
     resolveOld!({ items: [{ id: 1, name: 'FY old' }], total: 1 })
     await flushPromises()

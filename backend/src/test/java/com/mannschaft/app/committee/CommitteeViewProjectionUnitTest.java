@@ -268,18 +268,21 @@ class CommitteeViewProjectionUnitTest {
     }
 
     @Test
-    void 親組織に在籍しない委員長のPATCHは403で何も保存しない() throws Exception {
+    void 親組織に在籍しない委員長のPATCHは不在と同じ404で何も保存しない() throws Exception {
+        // CMP-261125-2349 X2/X9: 旧期待値は 403（COMMON_002）。親組織に在籍しない委員（残存所属。PR #4424）は
+        // 委員会に「見えない」利用者なので、不在 ID と同じ 404 にする（403 だと委員会の実在が判別できる）。
         committee(COMMITTEE_ID, CommitteeVisibility.NAME_ONLY, CommitteeStatus.ACTIVE);
         activeMember(COMMITTEE_ID);
-        // 親組織の中身の門（ScopeContentAccessGate）は isMember を見る。組織を離れた委員長は偽
         when(accessControlService.isMember(eq(ACTIVE_MEMBER), eq(ORG_ID), anyString())).thenReturn(false);
 
         login(ACTIVE_MEMBER);
         MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/committees/{id}", COMMITTEE_ID)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"description\":\"書換え\"}"))
                 .andReturn().getResponse();
-        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(403);
-        assertThat(objectMapper.readTree(response.getContentAsString()).has("data")).isFalse();
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(404);
+        JsonNode error = objectMapper.readTree(response.getContentAsString());
+        assertThat(error.has("data")).isFalse();
+        assertThat(error.path("error").path("code").asText()).isEqualTo("COMMITTEE_NOT_FOUND");
         verify(committeeRepository, never()).save(any());
     }
 

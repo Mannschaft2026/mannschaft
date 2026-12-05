@@ -42,6 +42,13 @@ class FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest {
     /** 本 CMP の補正 migration が入る直前の最新 migration（V277）。これ以降が補正の対象。 */
     private static final String BEFORE_REPAIR = "277.20261202030245";
 
+    /**
+     * 本 CMP の補正 migration（V278）。適用をここで止める。後続の V279（CMP-261202-1548: 終了済みシフト ToDo の完了・
+     * 担当者行の補正）は status と todo_assignees を変えるため、本テストの「status 不変・担当者行を作らない」の検証範囲外
+     * （V279 の検証は FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest）。
+     */
+    private static final String REPAIR = "278.20261203005220";
+
     @SuppressWarnings("resource")
     private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
             .withDatabaseName("shift_todo_repair").withUsername("test").withPassword("test")
@@ -120,7 +127,7 @@ class FlywayExistingDataShiftTodoLinkedScheduleRepairMigrationTest {
         }
 
         Flyway latest = Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
-                .locations("classpath:db/migration").load();
+                .locations("classpath:db/migration").target(MigrationVersion.fromVersion(REPAIR)).load();
         assertThat(latest.migrate().success).isTrue();
 
         try (Connection connection = DriverManager.getConnection(

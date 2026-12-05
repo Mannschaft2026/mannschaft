@@ -24,6 +24,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -61,6 +62,7 @@ import java.util.List;
  * Service 内部の {@code findCampaignWithAuth(campaignId, TEAM, teamId)} で campaign→account→scope の
  * 帰属を検証する。他チームのリソースは存在有無を問わず 403。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/advertiser")
 @RequiredArgsConstructor

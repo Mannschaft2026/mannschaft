@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.dto.BulkPeriodTemplateRequest;
 import com.mannschaft.app.timetable.dto.PeriodTemplateResponse;
 import com.mannschaft.app.timetable.service.TimetablePeriodTemplateService;
@@ -19,6 +20,7 @@ import com.mannschaft.app.common.SecurityUtils;
 
 import java.util.List;
 
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/timetable-periods")
 @Tag(name = "時間割コマテンプレート管理", description = "F03.9 組織レベルのコマ定義管理")

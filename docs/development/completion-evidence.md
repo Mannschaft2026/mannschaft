@@ -39,16 +39,21 @@ PR 側ゲート（受付の `pull_request` → `workflow_run`）は `merge_group
 }
 ```
 
-実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点のcheck/statusに失敗・未完了がなく少なくとも成功checkを含むことを検査する。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
+実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
 
 ### checkの世代規則
 
 check runとcommit statusはhead SHA単位でしか取得できず、`check_run.pull_requests` はopenのPRしか返さないため、PR番号では絞れない。マージ後に同じhead SHAから別PRが開かれると、その別PRのcheck（例: 重複PRのTask-List PR Gateのfailure）が同じSHAに積まれる。そこでworkflowは `checks.listForRef` を `filter: 'all'` と `github.paginate` で全件取得し、実装PRの `merged_at` とともに `summarizeImplementationChecks` へ渡す。規則は次のとおり。
 
 - `mergedAt` が欠落・不正なら拒否する。
-- check runは `completed_at <= mergedAt` のものだけを候補にし、名前ごとに最新（`completed_at` 降順、同時刻なら `id` 降順）を採る。
-- `started_at <= mergedAt` なのに未完了、またはマージ後に完了したcheckは「マージ時点で実行中」として拒否する。
-- マージ後に開始したcheckは無視する（マージ前にfailure、マージ後の再実行でsuccessなら、failureが採られて拒否される）。
+- check runは `completed_at <= mergedAt` のものから、名前ごとに最新の1件（`completed_at` 降順、同時刻なら `id` 降順）を採る。
+- マージ時点で実行中だったcheck（`started_at <= mergedAt` で、未完了またはマージ後に完了）は、実装PRの世代のcheckとして最終結果で判定する（CMP-261204-1619）。merge queue では、PR自身のcheck（PR 軽量検査・Install・Smoke E2E など）が完了する前に `merge_group` のCIだけでマージされうるためである（実例: #5255 は 01:44:42Z にマージされ、PR自身のcheckは 01:46〜02:20 に success で完了した）。
+  - 完了済みなら、その `conclusion` を判定に加える。success / skipped / neutral 以外（failure・cancelled・timed_out など）なら拒否される。
+  - 未完了なら拒否する。完了後にゲートを再実行すれば最終結果で判定される。
+  - 同じ名前でマージ前に完了したcheck（最新の1件）とマージ時点で実行中だったcheckがあれば、両方の結果を判定に加え、どれかが失敗なら拒否する。
+  - `started_at` が無く `completed_at <= mergedAt` でもないcheckは、世代を判定できないため拒否する。
+- マージ後に開始したcheckは無視する（同じhead SHAから後で開かれた別PRのcheckを除くため。マージ前にfailure、マージ後に開始した再実行でsuccessなら、failureが採られて拒否される）。
+- `merge_group` のCI成功を実装PRの証拠に代えることはしない。merge_group のrunは合成コミット（`gh-readonly-queue/...`）に付き、実装PRとの対応はブランチ名の慣習でしか取れず、キュー内の先行PRも含みうるため、APIで確実に対応づけられない。
 - commit statusは `created_at <= mergedAt` のものだけを使い、contextごとに最新を採る。
 - 候補が0件なら拒否する。
 

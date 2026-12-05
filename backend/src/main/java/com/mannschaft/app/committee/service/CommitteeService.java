@@ -257,43 +257,28 @@ public class CommitteeService {
     /**
      * 委員会詳細を閲覧段階に応じた表示（全項目 / 縮小）で取得する。
      *
+     * <p>「見える」利用者（{@link CommitteeAccessGuard#requireVisible}）にだけ返す。見えない利用者
+     * （他テナント・SYSTEM_ADMIN を含む親組織の非所属者、親組織に在籍しない委員、HIDDEN・草案の非関係者）には、
+     * 不在 ID と同一の 404 を返す（CMP-261125-2349 X2。存在オラクルの封鎖）。</p>
+     *
      * <ul>
      *   <li>HIDDEN・草案（DRAFT / CANCELLED_DRAFT）は、現役委員でも組織 ADMIN / DEPUTY_ADMIN でも
-     *       （草案の）作成者でもない人には不在 ID と同じ 404（存在漏洩防止）。</li>
-     *   <li>ADMIN 以外は親組織への在籍が必須（在籍しない委員も拒否する）。</li>
+     *       （草案の）作成者でもない人には 404。</li>
+     *   <li>ADMIN 以外は親組織への在籍が必須（在籍しない委員も 404）。</li>
      *   <li>現役委員・ADMIN・自分が作成した草案の作成者は全項目＋myRole、それ以外の組織メンバー（退会済み委員を含む）は縮小表示。</li>
      * </ul>
      */
     public CommitteeDetailView getCommittee(Long committeeId, Long currentUserId) {
         CommitteeEntity committee = getCommitteeOrThrow(committeeId);
 
-        CommitteeRole myRole = getCommitteeRole(committeeId, currentUserId);
-        boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, committee.getOrganizationId(), "ORGANIZATION");
+        // 不可視は不在と同じ 404（判定の本体は CommitteeAccessGuard。ほかの EP は Controller が tx の外で通す）
+        CommitteeAccessGuard.Viewer viewer = committeeAccessGuard.requireVisible(committeeId, currentUserId);
 
-        // HIDDEN・草案は、現役委員でも ADMIN でも（草案の）作成者でもない人には 404
-        boolean ownDraft = isOwnDraft(committee, currentUserId);
-        boolean privileged = myRole != null || isAdmin || ownDraft;
-        if (!privileged && (CommitteeVisibility.HIDDEN.equals(committee.getVisibilityToOrg()) || isDraft(committee))) {
-            throw new BusinessException(CommitteeErrorCode.NOT_FOUND);
-        }
-
-        // 親組織に在籍しない人（他組織・組織を離れた委員）にはデータを返さない
-        if (!isAdmin) {
-            accessControlService.checkMembership(currentUserId, committee.getOrganizationId(), "ORGANIZATION");
-        }
-
-        if (CommitteeViewLevel.resolve(isAdmin, myRole, ownDraft) == CommitteeViewLevel.LIMITED) {
+        if (CommitteeViewLevel.resolve(viewer.orgAdmin(), viewer.myRole(), viewer.ownDraft())
+                == CommitteeViewLevel.LIMITED) {
             return CommitteeLimitedResponse.of(committee);
         }
-        return CommitteeResponse.of(committee).toBuilder().myRole(myRole).build();
-    }
-
-    /**
-     * 委員会の所属組織 ID を返す（コントローラーが、TX の外で親組織への在籍を確認するために使う）。
-     * 存在しない委員会は NOT_FOUND。
-     */
-    public Long getOrganizationId(Long committeeId) {
-        return getCommitteeOrThrow(committeeId).getOrganizationId();
+        return CommitteeResponse.of(committee).toBuilder().myRole(viewer.myRole()).build();
     }
 
     /**
@@ -304,7 +289,7 @@ public class CommitteeService {
     public CommitteeEntity updateCommittee(Long committeeId, CommitteeUpdateRequest request, Long currentUserId) {
         CommitteeEntity committee = getCommitteeOrThrow(committeeId);
 
-        // 認可チェック: CHAIR or VICE_CHAIR
+        // 認可: CHAIR or VICE_CHAIR（書込の入口の判定＝不可視・非委員は 404 は、Controller が tx の外で通す）
         committeeAccessGuard.requireCommitteeRole(
                 committeeId, currentUserId, CommitteeRole.CHAIR, CommitteeRole.VICE_CHAIR);
 
@@ -361,7 +346,7 @@ public class CommitteeService {
                                              Long currentUserId) {
         CommitteeEntity committee = getCommitteeOrThrow(committeeId);
 
-        // 認可チェック: CHAIR または ORG_ADMIN
+        // 認可チェック: CHAIR または ORG_ADMIN（不可視・非委員の 404 は、Controller が tx の外で通す）
         boolean isChair = committeeAccessGuard.hasCommitteeRole(committeeId, currentUserId, CommitteeRole.CHAIR);
         boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, committee.getOrganizationId(), "ORGANIZATION");
         if (!isChair && !isAdmin) {
@@ -419,6 +404,7 @@ public class CommitteeService {
     @Transactional
     public CommitteeMemberEntity updateMemberRole(Long committeeId, Long targetUserId,
                                                    CommitteeRole newRole, Long currentUserId) {
+        // 書込の入口（不可視・非委員の 404）は、行ロックより前に Controller が tx の外で通している（CMP-261125-2349 X5）。
         LockedCommittee locked = lockCommitteeAndActiveMembers(committeeId);
 
         // ロック後の最新行で認可を再判定する。
@@ -444,6 +430,7 @@ public class CommitteeService {
      */
     @Transactional
     public void removeMember(Long committeeId, Long targetUserId, Long currentUserId) {
+        // 書込の入口（不可視・非委員の 404）は、行ロックより前に Controller が tx の外で通している（CMP-261125-2349 X5）。
         LockedCommittee locked = lockCommitteeAndActiveMembers(committeeId);
 
         // ロック後の最新行で認可を再判定する。
@@ -468,6 +455,7 @@ public class CommitteeService {
      */
     @Transactional
     public void leaveCommittee(Long committeeId, Long currentUserId) {
+        // 書込の入口（不可視・非委員の 404）は、行ロックより前に Controller が tx の外で通している（CMP-261125-2349 X5）。
         LockedCommittee locked = lockCommitteeAndActiveMembers(committeeId);
 
         // ロック後の最新行で、当該委員会の現役メンバー本人であることを再判定する。
@@ -487,7 +475,7 @@ public class CommitteeService {
 
     /**
      * メンバー一覧を取得する。
-     * 認可: 委員会メンバーのみ。
+     * 認可: 委員会メンバーのみ（403）。委員会が見えない利用者への 404 は、Controller が tx の外で通す。
      */
     public List<CommitteeMemberEntity> listMembers(Long committeeId, Long currentUserId) {
         getCommitteeOrThrow(committeeId);

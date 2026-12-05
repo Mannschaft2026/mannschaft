@@ -121,6 +121,10 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 
 確認通知の各アイテムを押すと、受信者のページ `/confirmations/{id}`（F04.9）へ移る。確認すると次の集計から消え、件数も減る。個人横断「要対応」（`GET /api/v1/dashboard/action-required`）には `item_type = CONFIRMABLE`（`item_id` = 確認通知 ID）で載る。
 
+FE（CMP-261002-1602 PR2）:
+- チーム／組織パネル（`ScopeActionRequiredWidget.vue`）: 確認通知の区分は `ScopeActionRequiredConfirmableSection.vue` が描く。未確認が 1 件以上のときだけ区分を出す（受信者向けの一覧画面は無いので、区分の見出しは遷移しない）。確認通知はモジュールの表示設定に依らないので、`DashboardSwipeWidgetGrid.vue` は `sections.confirmable = true` を常に渡し、回覧板・アンケート・出席確認の表示が全部 OFF でも要対応ウィジェットを残す。表示中の件数（空状態の判定に使う `visibleActionCount`）にも確認通知を含める。応答に `confirmable` が無い（古い BE・縮退）ときは 0 件として受け取る（`useScopeTabApi.getActionRequired`）。
+- 個人ダッシュボードの司令塔「今やること」（`WidgetCommandCenter.vue`）とお知らせの「要対応」タブ（`WidgetNotices.vue`）: `item_type = CONFIRMABLE` を区分「確認通知」（アイコン `pi pi-verified`、司令塔は内訳チップ `chipConfirmable` も出す）として扱い、押すと `/confirmations/{id}` へ移る（既存 3 区分はモーダルのまま）。締切は `deadline`（基準ゾーンの壁時計）で「期限切れ / 今日 / 今後」に分ける。区分アイコンは `frontend/app/utils/confirmableReceiver.ts` の `ACTION_REQUIRED_KIND_ICON` を 3 か所で共有する。
+
 ### 5.2 表示仕様（UI）
 
 ```
@@ -131,12 +135,14 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 │   ・懇親会の出欠（〜6/1）               │
 │ ✅ 出席確認      3件未回答            > │
 │   ・定例ミーティング（6/3 10:00）       │
+│ ✔ 確認通知      2件未確認              │
+│   ・避難訓練のお知らせ                  │
 └────────────────────────────────────────┘
   各区分の「>」タップ → 各機能の一覧ページへ遷移（回覧板/アンケート/カレンダー）
   ウィジェット「もっと見る」→ GET .../action-required（遅延取得・ページング）
 ```
 
-- 3 区分すべて 0 件の場合: 「対応が必要な項目はありません」の空状態（チェックマーク）。
+- 表示中の区分がすべて 0 件の場合: 「対応が必要な項目はありません」の空状態（チェックマーク）。確認通知の区分は未確認があるときだけ出し、項目を押すと `/confirmations/{id}` へ移る。
 - 各区分の見出し・件数ラベルは i18n（03 §4）。
 
 ### 5.3 認可・集約の原則（再掲・厳守）

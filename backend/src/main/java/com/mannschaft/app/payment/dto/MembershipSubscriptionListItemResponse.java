@@ -25,6 +25,9 @@ import java.util.UUID;
  *
  * <p>PCI 禁則（client_secret 等）は含めない（設計書 03 §1）。</p>
  *
+ * <p>期末解約の予約中（{@code cancelAtPeriodEnd=true}）は次回課金が無いため {@code nextBillingDate} は null
+ * （利用できる期限は {@code validUntil}。CMP-261203-1520）。</p>
+ *
  * <p>設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §4.1 / 04_ui_i18n.md §2</p>
  */
 @Getter
@@ -75,7 +78,8 @@ public class MembershipSubscriptionListItemResponse {
      *
      * <p>通常（スキップなし）は {@code current_period_end}（サイクル終了=次回課金日）。
      * スキップ中（{@code skip_until} セット済）は {@code skip_until}（スキップ解除後の次サイクル開始日）。
-     * {@code current_period_end} が null（PENDING 等）の場合は null。</p>
+     * {@code current_period_end} が null（PENDING 等）の場合は null。<b>期末解約の予約中（{@code cancelAtPeriodEnd=true}）は
+     * 次回課金が無いため null</b>（利用できる期限は {@code validUntil}。CMP-261203-1520）。</p>
      */
     private final LocalDate nextBillingDate;
 
@@ -88,6 +92,12 @@ public class MembershipSubscriptionListItemResponse {
 
     /** 期末解約予約フラグ（true の場合 UI に「○月○日まで利用可」と解約予告を表示）。 */
     private final Boolean cancelAtPeriodEnd;
+
+    /**
+     * 期末解約の由来（USER / PAYER_WITHDRAWAL / ELIGIBILITY_LOST・予約なしは null）。
+     * ELIGIBILITY_LOST のとき UI は「所属終了により○月○日で終了」と表示し、期末後の再加入へ導く（CMP-261203-1520）。
+     */
+    private final com.mannschaft.app.payment.MembershipSubscriptionCancelReason cancelReason;
 
     /** スキップ中の再開予定日（null=スキップなし）。 */
     private final LocalDate skipUntil;
@@ -103,7 +113,10 @@ public class MembershipSubscriptionListItemResponse {
             MembershipSubscriptionEntity e, String itemName, String beneficiaryDisplayName) {
 
         // nextBillingDate: スキップ中=skip_until、通常=current_period_end（02 §4.3 UX）。
-        LocalDate nextBillingDate = (e.getSkipUntil() != null) ? e.getSkipUntil() : e.getCurrentPeriodEnd();
+        // 期末解約の予約中は次回課金が無いため null（「次回課金日」を出すと、終わる契約に請求があるように見える）。
+        LocalDate nextBillingDate = Boolean.TRUE.equals(e.getCancelAtPeriodEnd())
+                ? null
+                : (e.getSkipUntil() != null) ? e.getSkipUntil() : e.getCurrentPeriodEnd();
 
         return MembershipSubscriptionListItemResponse.builder()
                 .id(e.getId())
@@ -121,6 +134,7 @@ public class MembershipSubscriptionListItemResponse {
                 .nextBillingDate(nextBillingDate)
                 .validUntil(e.getCurrentPeriodEnd())
                 .cancelAtPeriodEnd(e.getCancelAtPeriodEnd())
+                .cancelReason(e.getCancelReason())
                 .skipUntil(e.getSkipUntil())
                 .build();
     }

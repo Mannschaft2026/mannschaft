@@ -1,6 +1,7 @@
 package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.CreateTimetableItemRequest;
 import com.mannschaft.app.event.dto.ReorderTimetableRequest;
 import com.mannschaft.app.event.dto.TimetableItemResponse;
@@ -32,6 +33,7 @@ import java.util.List;
  * <p>認可: 一覧はプログラムとして参加者（スコープメンバー）が閲覧する必要があるためメンバー権限で
  * 許可し、作成・更新・削除・並び替えは当該イベントスコープの ADMIN/DEPUTY_ADMIN 専用とする。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events/{eventId}/timetable")
 @Tag(name = "イベントタイムテーブル", description = "F03.8 タイムテーブルCRUD・並び替え")

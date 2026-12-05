@@ -194,7 +194,7 @@ GET /api/v1/shifts/schedules/{scheduleId}/authoring-view?date=YYYY-MM-DD
 
 **`dayPreference`**（`preference` ＋ `note`）は日単位の希望であり、`slotPreferences[]` と**併存しうる**。同一枠に枠指定と日指定の希望が両方ある場合、**枠指定を優先**して表示する（日指定は補助情報として併記する。**どちらかを黙って捨てない**）。
 
-> **なぜ単一値にしないか**: 同一日に枠 A へ `PREFERRED`・枠 B へ `STRONG_REST` を出せる設計（§11.5.1）にした以上、候補ごとに 1 つの `preference` しか返さない契約は**構造的に情報を落とす**。これは停止した `GreedyShiftAssignmentStrategy#buildPreferenceMap` が日付キーで希望を潰していたのと同じ欠陥であり、それを表示側で再演することになる。
+> **なぜ単一値にしないか**: 同一日に枠 A へ `PREFERRED`・枠 B へ `STRONG_REST` を出せる設計（§11.5.1）にした以上、候補ごとに 1 つの `preference` しか返さない契約は**構造的に情報を落とす**。これは是正前の `GreedyShiftAssignmentStrategy#buildPreferenceMap` が日付キーで希望を潰していたのと同じ欠陥であり、それを表示側で再演することになる。
 
 **`counters`**:
 
@@ -412,9 +412,14 @@ ALTER TABLE shift_requests
 - 希望の一括更新後に枠の保存が失敗した場合は両方を rollback する。公開済み人件費の再計算・既存データの一括補正は行わない。
 - 枠編集画面は旧日付→新日付（ロケール整形・曜日付き）と「提出済みの希望があれば一緒に移動する」説明（FE は希望の有無を持たないため断定しない）を表示し、キャンセルはテキストボタンで強調せず、キャンセル時はAPIを呼ばず、承認後の1回の更新だけに確認フラグを付ける。確認フラグによる認可の追加は行わない。
 
-### 11.5.2 `GreedyShiftAssignmentStrategy` は触らない
+### 11.5.2 `GreedyShiftAssignmentStrategy` の希望参照は枠単位（CMP-260909-1143 残件で是正済み）
 
-`GreedyShiftAssignmentStrategy#buildPreferenceMap` の「日付キーで希望が潰れる」問題は**触らない**（停止中の経路であり、いま直しても検証手段が無い）。**フラグを戻す際の前提条件**として §11.8 に記す。
+旧 `buildPreferenceMap` は希望を `userId → 日付` で引いており、同じ日の2枠に別々の希望を出すと後勝ちで片方が消えていた。現在は希望を「枠指定（`slotId` 非 null。`userId → slotId`）」と「日単位（`slotId` null。`userId → 日付`）」の2つの索引に分け、枠ごとに次の順で引く。
+
+1. その枠を直接指定した希望（枠指定）
+2. 無ければ、枠の日付の日単位希望
+
+枠指定が日単位より優先するのは、提出側が両者を独立した希望として扱う（枠指定は同一枠で一意、日単位は同一日で一意。§11.5.1・`ShiftRequestService#findDuplicateRequest`）ためで、より具体的な意思表示を日単位で上書きしないという趣旨である。単体テスト: `GreedyShiftAssignmentStrategySlotPreferenceTest`。なお §11.8 の #5 のうち「日付重複計上と時刻無視」は別件として残る。
 
 ### 11.5.3 希望に時刻カラムは追加しない（旧設計からの方針転換）
 
@@ -494,7 +499,7 @@ ALTER TABLE shift_requests
 | 2 | 時給未設定者が**黙って 0 円**で計上される | `backend/src/main/java/com/mannschaft/app/shiftbudget/listener/ShiftBudgetConsumptionRecordListener.java:127`（`orElse(BigDecimal.ZERO)`） |
 | 3 | `ShiftScheduleController` の **8 エンドポイントに `@RequireFeature` が無い**（マッピングは 9 本あり、`:53` の `listSchedules` にのみ付与。`:71,83,96,110,122,144,168,182` は無し） | `backend/src/main/java/com/mannschaft/app/shift/controller/ShiftScheduleController.java` |
 | 4 | 月次締め後に `CANCELLED` になった消費が `budget_transactions` の仕訳とズレる | `ShiftBudgetConsumptionService` / `budget_transactions` |
-| 5 | `GreedyShiftAssignmentStrategy` の日付重複計上と時刻無視（**自動割当を再開する場合の前提条件**） | `GreedyShiftAssignmentStrategy#buildPreferenceMap` |
+| 5 | `GreedyShiftAssignmentStrategy` の日付重複計上と時刻無視（**自動割当を再開する場合の前提条件**。希望の日付キー潰れは CMP-260909-1143 残件で是正済み） | `GreedyShiftAssignmentStrategy#assign` |
 | 6 | **`ShiftHourlyRateService#deleteHourlyRate(rateId)` に認可が無い**。他 3 メソッド（`listHourlyRates`=`:45` / `getEffectiveRate`=`:61` / `createHourlyRate`=`:77`）は `checkHourlyRateAccess` を通すが、**削除だけ素通り**。実測で確認: 呼び出し元ゼロ・API 未公開のため現時点の悪用経路は無いが、**エンドポイントを生やした瞬間に無認可で他人の時給を消せる** | `backend/src/main/java/com/mannschaft/app/shift/service/ShiftHourlyRateService.java:96` |
 | 7 | 枠の物理削除で希望も CASCADE 消滅する | `fk_sr_slot ON DELETE CASCADE`（`V3.073__create_shift_requests_table.sql`） |
 | 8 | 労基法の休憩（6h 超 45 分 / 8h 超 60 分）の検証が無い（§11.3.6） | — |

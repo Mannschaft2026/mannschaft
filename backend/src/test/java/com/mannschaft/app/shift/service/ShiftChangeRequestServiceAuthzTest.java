@@ -362,7 +362,9 @@ class ShiftChangeRequestServiceAuthzTest {
     void create_SUPPORTERは状態に依らず403() {
         for (com.mannschaft.app.shift.ShiftScheduleStatus status : new com.mannschaft.app.shift.ShiftScheduleStatus[] {com.mannschaft.app.shift.ShiftScheduleStatus.DRAFT, com.mannschaft.app.shift.ShiftScheduleStatus.PUBLISHED}) {
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                    ShiftScheduleEntity.builder().teamId(TEAM_ID).status(status).build()));
+                    ShiftScheduleEntity.builder().teamId(TEAM_ID).status(status)
+                            .publishedAt(status == com.mannschaft.app.shift.ShiftScheduleStatus.PUBLISHED
+                                    ? java.time.LocalDateTime.of(2026, 2, 20, 10, 0) : null).build()));
             given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isSupporter(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
 

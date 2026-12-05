@@ -81,6 +81,8 @@ jobs:
         run: >-
           node --test
           scripts/harness-doctor.test.mjs
+          .claude/hooks/block-honjin-git.test.mjs
+          scripts/honjin-guard-bench.test.mjs
           scripts/harness-benchmark.test.mjs
           scripts/completion-evidence.test.mjs
           scripts/guard-coverage.test.mjs

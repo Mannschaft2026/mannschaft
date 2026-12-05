@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
 import com.mannschaft.app.shift.dto.SwapRequestResponse;
@@ -26,6 +27,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * シフト交代リクエストコントローラー。交代申請・承諾・承認フローAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/swap-requests")
 @Tag(name = "シフト交代リクエスト管理", description = "F03.5 シフト交代リクエストの申請・承認フロー")
