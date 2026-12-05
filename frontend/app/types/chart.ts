@@ -32,7 +32,9 @@ export interface ChartPhoto {
   id: number
   chartId: number
   photoType: 'BEFORE' | 'AFTER' | 'GENERAL'
-  photoUrl: string
+  /** 認可済みカルテ写真だけに発行される短期署名付き表示URL。生の保存先キーや公開URLは保持しない。 */
+  signedUrl: string | null
+  signedUrlExpiresAt: string | null
   caption: string | null
   sortOrder: number
   createdAt: string

@@ -10,8 +10,9 @@ const emit = defineEmits<{
   upload: [file: File, type: string]
 }>()
 
-const beforePhotos = computed(() => props.photos.filter(p => p.photoType === 'BEFORE'))
-const afterPhotos = computed(() => props.photos.filter(p => p.photoType === 'AFTER'))
+// 署名URLを発行できなかった写真を生URLへフォールバックして表示してはならない。
+const beforePhotos = computed(() => props.photos.filter(p => p.photoType === 'BEFORE' && p.signedUrl))
+const afterPhotos = computed(() => props.photos.filter(p => p.photoType === 'AFTER' && p.signedUrl))
 
 function handleUpload(event: Event, type: string) {
   const input = event.target as HTMLInputElement
@@ -30,7 +31,7 @@ function handleUpload(event: Event, type: string) {
           <img
             v-for="photo in beforePhotos"
             :key="photo.id"
-            :src="photo.photoUrl"
+            :src="photo.signedUrl"
             alt="ビフォー"
             class="h-32 w-full rounded-lg object-cover"
           >
@@ -46,7 +47,7 @@ function handleUpload(event: Event, type: string) {
           <img
             v-for="photo in afterPhotos"
             :key="photo.id"
-            :src="photo.photoUrl"
+            :src="photo.signedUrl"
             alt="アフター"
             class="h-32 w-full rounded-lg object-cover"
           >
