@@ -1087,7 +1087,8 @@ class RoleServiceTest {
             given(roleRepository.findById(DEPUTY_ROLE_ID)).willReturn(Optional.of(
                     RoleEntity.builder().id(DEPUTY_ROLE_ID).name("DEPUTY_ADMIN").displayName("副管理者").priority(2)
                             .isSystem(true).build()));
-            given(roleRepository.findById(GUEST_ROLE_ID)).willReturn(Optional.of(
+            // GUEST への変更を扱わないケース（関所の対象外の変更）でも共通で使うため lenient。
+            lenient().when(roleRepository.findById(GUEST_ROLE_ID)).thenReturn(Optional.of(
                     RoleEntity.builder().id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6)
                             .isSystem(true).build()));
         }
