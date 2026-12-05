@@ -20,7 +20,7 @@ import com.mannschaft.app.auth.repository.ParentalConsentLinkRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.UuidV7;
-import com.mannschaft.app.common.timezone.TimezoneContextHolder;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.common.util.AgeGroupCalculator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -53,6 +54,8 @@ public class BirthProfileRunner {
     private final BirthProfileProofCodec proof;
     private final BirthStyleCalculator calculator;
     private final ObjectMapper mapper;
+    /** 年齢判定の現在時刻（{@code ClockConfig#utcClock}）。暦日は本人の users.timezone で決める。 */
+    private final Clock clock;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public BirthProfileResponse read(Long userId) {
@@ -78,7 +81,9 @@ public class BirthProfileRunner {
         }
         LocalDate date = date(request.birthDate(), BirthProfileErrorCode.INVALID_INPUT);
         // live入力の既存日付範囲は成功再送の後。年月経過で旧ACKを無効化しない。
-        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        // 「今日」は本人の users.timezone の暦日（未設定・不正値は Asia/Tokyo。CMP-261122-2356）。
+        LocalDate today = LocalDate.ofInstant(clock.instant(),
+                UserZoneLocalDateTimeParser.userZoneOrDefault(user.getTimezone()));
         if (date.isAfter(today) || date.isBefore(today.minusYears(100))) throw invalid();
         validateNames(request.lastName(), request.firstName(), request.lastNameKana(), request.firstNameKana());
         try { calculator.calculate(date, request.lastNameKana(), request.firstNameKana()); }

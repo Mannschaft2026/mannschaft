@@ -2,6 +2,7 @@ package com.mannschaft.app.pointcard.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.pointcard.dto.CreateUserPointCardRequest;
@@ -44,6 +45,7 @@ import java.util.UUID;
  * <p>IDOR 対策は Service 層 {@code findByIdAndUserId} で実施し、
  * 他人のカードへの参照には {@code POINT_CARD_006 CARD_NOT_FOUND} (404) を返す。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/point-cards")
 @Tag(name = "ポイントカード CRUD", description = "F18 個人ポイントカードウォレット — カード追加/取得/更新/削除/利用記録")

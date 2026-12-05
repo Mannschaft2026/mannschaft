@@ -3,6 +3,7 @@ import type { MonthlyStatisticsResponse, StudentTermStatisticsResponse } from '~
 
 export function useAttendanceStatistics(teamId: Ref<string>) {
   const api = useAttendanceStatisticsApi()
+  const { resolveTeamNumericId } = useScopeNumericId()
   const { error: notifyError } = useNotification()
   const { t } = useI18n()
 
@@ -26,7 +27,7 @@ export function useAttendanceStatistics(teamId: Ref<string>) {
   async function loadTermStatistics(from: string, to: string): Promise<void> {
     loadingTerm.value = true
     try {
-      termStats.value = await api.getTermStatistics(teamId.value, from, to)
+      termStats.value = await api.getTermStatistics(await resolveTeamNumericId(teamId.value), from, to)
     } catch {
       notifyError(t('school.statistics.title'))
     } finally {

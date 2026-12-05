@@ -2,6 +2,7 @@ package com.mannschaft.app.resident.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.resident.dto.CreateInquiryRequest;
 import com.mannschaft.app.resident.dto.CreatePropertyListingRequest;
 import com.mannschaft.app.resident.dto.InquiryResponse;
@@ -31,6 +32,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム物件掲示板コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "物件掲示板（チーム）", description = "F09.1 チーム物件掲示板CRUD")
 @RequiredArgsConstructor

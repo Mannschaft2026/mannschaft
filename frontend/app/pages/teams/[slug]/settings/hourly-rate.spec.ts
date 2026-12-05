@@ -114,7 +114,7 @@ describe('CMP-260910-1557 時給の適用開始日', () => {
       await input.setValue('2026-12-30')
       await wrapper.get('form').trigger('submit')
       await flushPromises()
-      expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith('10', {
+      expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, {
         userId: 7,
         hourlyRate: 1200,
         effectiveFrom: '2026-12-30',

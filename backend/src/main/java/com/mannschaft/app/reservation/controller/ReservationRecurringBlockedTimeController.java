@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.ReservationDayOfWeek;
 import com.mannschaft.app.reservation.dto.CreateRecurringBlockedTimeRequest;
 import com.mannschaft.app.reservation.dto.RecurringBlockedTimeImpactResponse;
@@ -37,6 +38,7 @@ import java.util.UUID;
  * （{@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")}・親 §6 方針・機能B/週間テンプレートと同一）。
  * IDOR: {@code ruleId} は {@code findByIdAndTeamId} 解決・他チームは 404（RESERVATION_051）で秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-recurring-blocked-times")
 @Tag(name = "予約管理", description = "F03.4.5 定期予約不可枠（週次繰り返し）")

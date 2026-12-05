@@ -23,6 +23,10 @@
       "description": "F12.5 フロントエンドエラー追跡API"
     },
     {
+      "name": "柱③-A 参加申請",
+      "description": "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査・本人取消API"
+    },
+    {
       "name": "備品ランキング管理（SYSTEM_ADMIN）",
       "description": "F09.12 備品ランキング管理API"
     },
@@ -1013,10 +1017,6 @@
     {
       "name": "行事カテゴリ共通管理",
       "description": "F03.10 スコープ共通の行事カテゴリ更新・削除"
-    },
-    {
-      "name": "柱③-A 参加申請",
-      "description": "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査API"
     },
     {
       "name": "村紋 (F17.1 Phase 2)",
@@ -48997,7 +48997,8 @@
               "enum": [
                 "PENDING",
                 "APPROVED",
-                "REJECTED"
+                "REJECTED",
+                "WITHDRAWN"
               ]
             }
           },
@@ -49061,6 +49062,47 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseJoinRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/join-requests/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分のチーム参加申請を取り消す（申請者本人・PENDING のみ）",
+        "operationId": "withdrawForTeam",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -67681,7 +67723,8 @@
               "enum": [
                 "PENDING",
                 "APPROVED",
-                "REJECTED"
+                "REJECTED",
+                "WITHDRAWN"
               ]
             }
           },
@@ -67745,6 +67788,47 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseJoinRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分の組織参加申請を取り消す（申請者本人・PENDING のみ）",
+        "operationId": "withdrawForOrganization",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -77981,6 +78065,7 @@
           "組織委員会"
         ],
         "summary": "委員会一覧取得",
+        "description": "現役委員・組織 ADMIN/DEPUTY_ADMIN の行は全項目（viewLevel\u003dFULL）、それ以外の組織メンバーの行は名前と開示を選んだ項目だけの縮小表示（viewLevel\u003dLIMITED）。",
         "operationId": "listCommittees",
         "parameters": [
           {
@@ -78022,7 +78107,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponsePageCommitteeSummaryResponse"
+                  "$ref": "#/components/schemas/ApiResponsePageCommitteeListItem"
                 }
               }
             }
@@ -113029,6 +113114,7 @@
           "組織委員会"
         ],
         "summary": "委員会詳細取得",
+        "description": "現役委員・組織 ADMIN/DEPUTY_ADMIN には全項目（viewLevel\u003dFULL）、それ以外の組織メンバーには名前と開示を選んだ項目だけの縮小表示（viewLevel\u003dLIMITED）を返す。",
         "operationId": "getCommittee",
         "parameters": [
           {
@@ -113047,7 +113133,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseCommitteeResponse"
+                  "$ref": "#/components/schemas/ApiResponseCommitteeDetailView"
                 }
               }
             }
@@ -114159,8 +114245,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "更新成功"
+          "200": {
+            "description": "更新成功（加算後の version を返す）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUpdatePublicVisibleResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -147099,6 +147192,27 @@
         }
       }
     },
+    "/api/v1/me/join-requests": {
+      "get": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分が出した参加申請の一覧（チーム・組織横断・新しい順・最大200件）",
+        "operationId": "listAllMine",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMyJoinRequestSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/invitable-scopes": {
       "get": {
         "tags": [
@@ -147923,6 +148037,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseJobContractResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/confirmable-notifications/{notificationId}": {
+      "get": {
+        "tags": [
+          "確認通知（個人）"
+        ],
+        "summary": "自分宛ての確認通知を1件取得",
+        "operationId": "getMyConfirmableNotification",
+        "parameters": [
+          {
+            "name": "notificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyConfirmableNotificationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyConfirmableNotificationResponse"
                 }
               }
             }
@@ -152729,6 +152885,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListRevisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/blog/posts/{id}/edit-source": {
+      "get": {
+        "tags": [
+          "ブログ"
+        ],
+        "summary": "記事の編集用ソース取得",
+        "operationId": "getEditSource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPostResponse"
                 }
               }
             }
@@ -162853,7 +163041,10 @@
           "visibility": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "ApiResponseBlogPostResponse": {
         "type": "object",
@@ -206400,6 +206591,14 @@
           "cancelAtPeriodEnd": {
             "type": "boolean"
           },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
+          },
           "cancelledAt": {
             "type": "string",
             "format": "date-time"
@@ -209903,6 +210102,18 @@
             "maxLength": 500,
             "minLength": 0
           },
+          "discloseDescription": {
+            "type": "boolean"
+          },
+          "disclosePeriod": {
+            "type": "boolean"
+          },
+          "disclosePurposeTag": {
+            "type": "boolean"
+          },
+          "discloseStatus": {
+            "type": "boolean"
+          },
           "endDate": {
             "type": "string",
             "format": "date"
@@ -209991,6 +210202,18 @@
           "description": {
             "type": "string"
           },
+          "discloseDescription": {
+            "type": "boolean"
+          },
+          "disclosePeriod": {
+            "type": "boolean"
+          },
+          "disclosePurposeTag": {
+            "type": "boolean"
+          },
+          "discloseStatus": {
+            "type": "boolean"
+          },
           "endDate": {
             "type": "string",
             "format": "date"
@@ -210043,6 +210266,12 @@
             "type": "string",
             "format": "date-time"
           },
+          "viewLevel": {
+            "type": "string",
+            "enum": [
+              "FULL"
+            ]
+          },
           "visibilityToOrg": {
             "type": "string",
             "enum": [
@@ -210051,7 +210280,10 @@
               "NAME_AND_PURPOSE"
             ]
           }
-        }
+        },
+        "required": [
+          "viewLevel"
+        ]
       },
       "AudiencePreviewRequestDto": {
         "type": "object",
@@ -226873,6 +227105,18 @@
             "maxLength": 500,
             "minLength": 0
           },
+          "discloseDescription": {
+            "type": "boolean"
+          },
+          "disclosePeriod": {
+            "type": "boolean"
+          },
+          "disclosePurposeTag": {
+            "type": "boolean"
+          },
+          "discloseStatus": {
+            "type": "boolean"
+          },
           "endDate": {
             "type": "string",
             "format": "date"
@@ -227173,6 +227417,26 @@
           "publicVisible"
         ]
       },
+      "ApiResponseUpdatePublicVisibleResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UpdatePublicVisibleResponse"
+          }
+        }
+      },
+      "UpdatePublicVisibleResponse": {
+        "type": "object",
+        "properties": {
+          "publicVisible": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AutoSaveRequest": {
         "type": "object",
         "properties": {
@@ -227195,7 +227459,10 @@
             "type": "integer",
             "format": "int32"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "BulkActionRequest": {
         "type": "object",
@@ -234332,6 +234599,14 @@
           },
           "cancelAtPeriodEnd": {
             "type": "boolean"
+          },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
           },
           "currency": {
             "type": "string"
@@ -250606,11 +250881,83 @@
           }
         }
       },
-      "ApiResponsePageCommitteeSummaryResponse": {
+      "ApiResponsePageCommitteeListItem": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/PageCommitteeSummaryResponse"
+            "$ref": "#/components/schemas/PageCommitteeListItem"
+          }
+        }
+      },
+      "CommitteeLimitedResponse": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "purposeTag": {
+            "type": "string",
+            "enum": [
+              "TOURNAMENT",
+              "GOVERNANCE",
+              "ELECTION",
+              "PROJECT",
+              "OTHER"
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "CLOSED",
+              "ARCHIVED",
+              "CANCELLED_DRAFT"
+            ]
+          },
+          "viewLevel": {
+            "type": "string",
+            "enum": [
+              "LIMITED"
+            ]
+          }
+        },
+        "required": [
+          "viewLevel"
+        ]
+      },
+      "CommitteeListItem": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CommitteeSummaryResponse"
+          },
+          {
+            "$ref": "#/components/schemas/CommitteeLimitedResponse"
+          }
+        ],
+        "properties": {
+          "viewLevel": {
+            "type": "string"
           }
         }
       },
@@ -250669,6 +251016,12 @@
               "CANCELLED_DRAFT"
             ]
           },
+          "viewLevel": {
+            "type": "string",
+            "enum": [
+              "FULL"
+            ]
+          },
           "visibilityToOrg": {
             "type": "string",
             "enum": [
@@ -250677,15 +251030,18 @@
               "NAME_AND_PURPOSE"
             ]
           }
-        }
+        },
+        "required": [
+          "viewLevel"
+        ]
       },
-      "PageCommitteeSummaryResponse": {
+      "PageCommitteeListItem": {
         "type": "object",
         "properties": {
           "content": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CommitteeSummaryResponse"
+              "$ref": "#/components/schemas/CommitteeListItem"
             }
           },
           "empty": {
@@ -253351,6 +253707,60 @@
           }
         }
       },
+      "ApiResponseListMyJoinRequestSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyJoinRequestSummaryResponse"
+            }
+          }
+        }
+      },
+      "MyJoinRequestSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeSlug": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "WITHDRAWN"
+            ]
+          },
+          "withdrawnAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ApiResponseInvitableScopesResponse": {
         "type": "object",
         "properties": {
@@ -253934,6 +254344,80 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ApiResponseMyConfirmableNotificationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MyConfirmableNotificationResponse"
+          }
+        }
+      },
+      "MyConfirmableNotificationResponse": {
+        "type": "object",
+        "properties": {
+          "actionUrl": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "confirmedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isConfirmed": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "HIGH",
+              "URGENT"
+            ]
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "PLATFORM",
+              "TEAM",
+              "ORGANIZATION",
+              "COMMITTEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "COMPLETED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -256414,6 +256898,9 @@
           "circulation": {
             "$ref": "#/components/schemas/CirculationSection"
           },
+          "confirmable": {
+            "$ref": "#/components/schemas/ConfirmableSection"
+          },
           "survey": {
             "$ref": "#/components/schemas/SurveySection"
           },
@@ -256489,6 +256976,44 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CirculationItem"
+            }
+          },
+          "unconfirmed_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ConfirmableItem": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ConfirmableSection": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmableItem"
             }
           },
           "unconfirmed_count": {
@@ -257525,6 +258050,30 @@
           "usedCount": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ApiResponseCommitteeDetailView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CommitteeDetailView"
+          }
+        }
+      },
+      "CommitteeDetailView": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CommitteeResponse"
+          },
+          {
+            "$ref": "#/components/schemas/CommitteeLimitedResponse"
+          }
+        ],
+        "properties": {
+          "viewLevel": {
+            "type": "string"
           }
         }
       },

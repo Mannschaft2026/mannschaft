@@ -2,6 +2,7 @@ package com.mannschaft.app.pointcard.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.pointcard.dto.ResolveTokenResponse;
 import com.mannschaft.app.pointcard.service.PointCardShareTokenService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,6 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
  * resolve は「カード特定だけを担当して直後の押印 / 残高操作は別エンドポイント」という
  * 責務境界を明確にするため。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/point-cards")
 @Tag(name = "ポイントカード 店主 QR 自動特定",
