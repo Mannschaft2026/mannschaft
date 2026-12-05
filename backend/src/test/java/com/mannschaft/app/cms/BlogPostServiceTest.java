@@ -672,7 +672,7 @@ class BlogPostServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -691,7 +691,7 @@ class BlogPostServiceTest {
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, "MEMBERS_AND_ABOVE",
-                    null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -710,7 +710,7 @@ class BlogPostServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -733,7 +733,7 @@ class BlogPostServiceTest {
                     org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
+                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, 1);
 
             // When / Then
             assertThatThrownBy(() -> service.updatePost(POST_ID, otherUserId, request))
@@ -752,7 +752,7 @@ class BlogPostServiceTest {
             given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
             // 閲覧判定（canView）は既定で false＝閲覧不可。
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
+                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, 1);
 
             assertThatThrownBy(() -> service.updatePost(POST_ID, otherUserId, request))
                     .isInstanceOf(BusinessException.class)
@@ -787,7 +787,7 @@ class BlogPostServiceTest {
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "タイトル", "TEST-ARTICLE", "本文", null, null, null, null, null, null, null, null, null, null);
+                    "タイトル", "TEST-ARTICLE", "本文", null, null, null, null, null, null, null, null, null, 1);
 
             service.updatePost(POST_ID, USER_ID, request);
 
@@ -804,7 +804,7 @@ class BlogPostServiceTest {
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             given(postRepository.existsByTeamIdAndSlugAndIdNot(TEAM_ID, "taken", POST_ID)).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "タイトル", "taken", "本文", null, null, null, null, null, null, null, null, null, null);
+                    "タイトル", "taken", "本文", null, null, null, null, null, null, null, null, null, 1);
 
             assertThatThrownBy(() -> service.updatePost(POST_ID, USER_ID, request))
                     .isInstanceOf(BusinessException.class)

@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.service.PaymentCsvExportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,6 +27,7 @@ import java.nio.charset.StandardCharsets;
  *
  * <p>設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §P8</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/payment-items/{itemId}")
 @Tag(name = "支払い明細 CSV エクスポート", description = "F08.9 P8 支払い明細ダウンロード（チーム ADMIN 専用）")

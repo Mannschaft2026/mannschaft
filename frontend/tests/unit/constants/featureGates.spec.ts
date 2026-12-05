@@ -99,8 +99,10 @@ describe('featureGates 定数と純関数', () => {
     const staticOnly = all.filter((p) => !p.includes('*'))
 
     // 欠席免除は静的と動的の入口、受信応募管理は動的の入口を追加する。
-    expect(all).toHaveLength(97)
-    expect(staticOnly).toHaveLength(48)
+    // /admin/moderation は /admin/reports への転送ページになりゲート対象外とした（CMP-260924-0011）ため、
+    // 静的は 1 件減って全体 96・静的 47。
+    expect(all).toHaveLength(96)
+    expect(staticOnly).toHaveLength(47)
     expect(dynamic).toHaveLength(49)
 
     const rules = buildGateRouteRules()

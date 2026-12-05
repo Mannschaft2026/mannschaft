@@ -1,6 +1,7 @@
 package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.CategoryResponse;
 import com.mannschaft.app.queue.dto.QueueStatusResponse;
@@ -25,6 +26,7 @@ import java.util.List;
  * <p>認可根治戦役 Wave5: read のため membership を {@link QueueAccessGuard} で要求する。
  * 集計対象の categoryId は URL パスの scope 内カテゴリのみから導出されるため、追加の ID 束縛は不要。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue/status")
 @Tag(name = "順番待ちステータス", description = "F03.7 順番待ちリアルタイムステータス・統計")

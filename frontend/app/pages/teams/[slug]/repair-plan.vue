@@ -10,6 +10,8 @@ const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const { getTimeline } = useRepairPlanTimelineApi()
+// BE は /{scope}/{scopeId}/repair-plan（種類が変数のパス）で数値 ID のみ受けるため、チーム slug を数値へ解決して渡す
+const { resolveTeamNumericId } = useScopeNumericId()
 const { listKanbans, createKanban, moveCard } = useRepairPlanKanbanApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
@@ -70,7 +72,7 @@ watch(
 async function loadTimeline() {
   timelineLoading.value = true
   try {
-    timelineData.value = await getTimeline('teams', teamSlug.value, {
+    timelineData.value = await getTimeline('teams', await resolveTeamNumericId(teamSlug.value), {
       yearFrom: yearFrom.value,
       yearTo: yearTo.value,
     })
@@ -87,7 +89,7 @@ async function loadKanbans() {
   if (organizationId.value === null) return
   kanbanLoading.value = true
   try {
-    kanbans.value = await listKanbans('teams', teamSlug.value, organizationId.value)
+    kanbans.value = await listKanbans('teams', await resolveTeamNumericId(teamSlug.value), organizationId.value)
   } catch {
     notification.error(t('tournament.submission.error_load'))
   } finally {
@@ -131,7 +133,7 @@ function openCreateDialog() {
 async function handleCreateKanban() {
   if (!organizationId.value) return
   try {
-    await createKanban('teams', teamSlug.value, organizationId.value, createForm)
+    await createKanban('teams', await resolveTeamNumericId(teamSlug.value), organizationId.value, createForm)
     showCreateDialog.value = false
     await loadKanbans()
     notification.success(t('repair_plan.kanban.created'))
@@ -143,9 +145,9 @@ async function handleCreateKanban() {
 async function handleCardMoved(cardId: string, newStage: KanbanStage) {
   if (!organizationId.value || !selectedKanban.value) return
   try {
-    await moveCard('teams', teamSlug.value, cardId, organizationId.value, { newStage })
+    await moveCard('teams', await resolveTeamNumericId(teamSlug.value), cardId, organizationId.value, { newStage })
     // カンバンを再取得して表示を更新
-    const updated = await listKanbans('teams', teamSlug.value, organizationId.value)
+    const updated = await listKanbans('teams', await resolveTeamNumericId(teamSlug.value), organizationId.value)
     kanbans.value = updated
     // 選択中のカンバンも更新
     const refreshed = updated.find((k) => k.id === selectedKanban.value!.id)

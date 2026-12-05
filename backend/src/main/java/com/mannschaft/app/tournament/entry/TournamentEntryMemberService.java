@@ -1,6 +1,6 @@
 package com.mannschaft.app.tournament.entry;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -58,7 +58,7 @@ public class TournamentEntryMemberService {
     private final TournamentParticipantRepository participantRepository;
     private final TournamentDivisionRepository divisionRepository;
     private final MemberQueryDispatcher memberQueryDispatcher;
-    private final UserRepository userRepository;
+    private final UserStatusLookupService userStatusLookupService;
     private final PdfGeneratorService pdfGeneratorService;
     private final AccessControlService accessControlService;
 
@@ -198,25 +198,6 @@ public class TournamentEntryMemberService {
     }
 
     // =========================================================
-    // ユーザー名解決ヘルパー
-    // =========================================================
-
-    /**
-     * userIdのリストから displayName を一括解決する。
-     * TODO: UserRepository に findMemberSummaryByIdIn を追加して N+1 を解消すること
-     */
-    private Map<Long, String> resolveDisplayNames(List<Long> userIds) {
-        Map<Long, String> result = new HashMap<>();
-        for (Long userId : userIds) {
-            String displayName = userRepository.findMemberSummaryById(userId)
-                    .map(UserRepository.MemberSummary::getDisplayName)
-                    .orElse("userId=" + userId); // TODO: UserQueryService で解決するまでのプレースホルダー
-            result.put(userId, displayName);
-        }
-        return result;
-    }
-
-    // =========================================================
     // エントリーメンバー → DTO 変換
     // =========================================================
 
@@ -263,7 +244,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> entities =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> userIds = entities.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         List<EntryMemberResponse> entryMemberResponses = entities.stream()
                 .map(e -> toResponse(e, displayNames))
@@ -279,10 +260,10 @@ public class TournamentEntryMemberService {
             // TODO: memberQueryDispatcher はチームスコープのメンバーを返すが、
             //  memberNumber/position はチームメンバーのみ保持する情報のため、
             //  将来的に TeamMemberRepository 経由で解決すること
-            List<MemberDto> teamMembers = memberQueryDispatcher.queryMembers(
+            List<MemberDto> teamMemberIdentities = memberQueryDispatcher.queryMemberIdentities(
                     participant.getTeamId(), ScopeType.TEAM, null);
 
-            candidates = teamMembers.stream()
+            candidates = memberQueryDispatcher.hydrate(teamMemberIdentities).stream()
                     .map(m -> TeamMemberCandidateResponse.builder()
                             .userId(m.userId())
                             .displayName(m.displayName())
@@ -388,7 +369,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> allEntries =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> allUserIds = allEntries.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(allUserIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(allUserIds);
 
         return EntryLoadResponse.builder()
                 .added(added)
@@ -444,7 +425,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> savedEntries =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> userIds = savedEntries.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         List<EntryMemberResponse> entryMemberResponses = savedEntries.stream()
                 .map(e -> toResponse(e, displayNames))
@@ -510,7 +491,7 @@ public class TournamentEntryMemberService {
         List<TournamentEntryMemberEntity> entities =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> userIds = entities.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         List<EntryMemberResponse> entryMembers = entities.stream()
                 .map(e -> toResponse(e, displayNames))

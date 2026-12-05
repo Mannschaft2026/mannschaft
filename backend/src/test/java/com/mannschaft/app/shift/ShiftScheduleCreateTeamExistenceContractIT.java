@@ -177,9 +177,12 @@ class ShiftScheduleCreateTeamExistenceContractIT extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("AC-07 文字列nullは既存teamId解決の404 COMMON_005")
-    void query文字列nullの404を維持する() throws Exception {
-        assertRejected(request("SYSTEM_ADMIN", "null"), 404, "COMMON_005");
+    @DisplayName("AC-07 文字列nullは非数値としてクエリ段で400 COMMON_001")
+    void query文字列nullは非数値で400にする() throws Exception {
+        // teamId はクエリ（@RequestParam）。スコープ slug の解決はパス上で直前リテラルが teams / organizations の
+        // @PathVariable だけに許す規則（CMP-261126-1100・2026-12-02 マスター決定）で、クエリは数値のみ。
+        // 文字列 "null" は非数値なので ScopeSlugIdConverter が拒否し 400 COMMON_001（TeamService は呼ばれず、行も増えない）。
+        assertRejected(request("SYSTEM_ADMIN", "null"), 400, "COMMON_001");
     }
 
     @Test

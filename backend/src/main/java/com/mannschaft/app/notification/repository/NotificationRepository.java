@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -55,6 +56,45 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Modifying
     @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.userId = :userId AND n.isRead = false")
     int markAllAsReadByUserId(@Param("userId") Long userId);
+
+    /**
+     * 本人宛ての、指定ソース（種別・ID）かつ指定の通知種別の未読通知を既読にする（CMP-261002-1602 AC1-3）。
+     *
+     * <p>確認通知を確認したとき、配信・リマインドで本人に作られた通知の行（同じソースキー）を
+     * まとめて既読にし、インボックスのカードが未読のまま残らないようにする。既読の行は触らない（read_at を保つ）。</p>
+     *
+     * @return 既読にした件数
+     */
+    @Modifying
+    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = function('UTC_TIMESTAMP')"
+            + " WHERE n.userId = :userId AND n.sourceType = :sourceType AND n.sourceId = :sourceId"
+            + " AND n.notificationType IN :notificationTypes AND n.isRead = false")
+    int markAsReadByUserIdAndSource(
+            @Param("userId") Long userId,
+            @Param("sourceType") String sourceType,
+            @Param("sourceId") Long sourceId,
+            @Param("notificationTypes") Collection<String> notificationTypes);
+
+    /**
+     * 全ユーザー分の、指定ソース（種別・ID）かつ指定の通知種別の未読通知を既読にする（CMP-261002-1602 マスター裁定）。
+     *
+     * <p>確認通知が取り消し（CANCELLED）・期限切れ（EXPIRED）になったとき、配信・リマインドで全受信者に作られた
+     * 通知の行をまとめて既読にし、もう確認できない通知のカードがインボックスに未読のまま残らないようにする。
+     * 既読の行は触らない（read_at を保つ）。</p>
+     *
+     * <p>{@code idx_notifications_source (source_type, source_id)} で 1 つの確認通知の行だけに絞った 1 文で足りる
+     * （行数は受信者数 × 受信者向け種別の数で頭打ち。チャンクに分けても同じトランザクションの中ではロック量は減らない）。</p>
+     *
+     * @return 既読にした件数
+     */
+    @Modifying
+    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = function('UTC_TIMESTAMP')"
+            + " WHERE n.sourceType = :sourceType AND n.sourceId = :sourceId"
+            + " AND n.notificationType IN :notificationTypes AND n.isRead = false")
+    int markAsReadBySource(
+            @Param("sourceType") String sourceType,
+            @Param("sourceId") Long sourceId,
+            @Param("notificationTypes") Collection<String> notificationTypes);
 
     /**
      * 全ユーザーの未読通知件数を取得する（管理者統計用）。
@@ -216,4 +256,22 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      * @return 削除された行数
      */
     int deleteByUserId(Long userId);
+
+    /**
+     * 本人宛ての、指定ソース種別・ソース ID 群・通知種別の通知の行を物理削除する（CMP-261002-1602 AC1-11）。
+     *
+     * <p>チーム・組織を脱退した人に、そのスコープの確認通知のベルの行を見せないために使う。
+     * {@code NotificationEntity} は論理削除カラムを持たないため、利用者から消す手段は物理削除
+     * （{@link #deleteByUserId} と同じ扱い）。</p>
+     *
+     * @return 削除した件数
+     */
+    @Modifying
+    @Query("DELETE FROM NotificationEntity n WHERE n.userId = :userId AND n.sourceType = :sourceType"
+            + " AND n.sourceId IN :sourceIds AND n.notificationType IN :notificationTypes")
+    int deleteByUserIdAndSource(
+            @Param("userId") Long userId,
+            @Param("sourceType") String sourceType,
+            @Param("sourceIds") Collection<Long> sourceIds,
+            @Param("notificationTypes") Collection<String> notificationTypes);
 }
