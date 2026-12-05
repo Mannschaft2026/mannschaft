@@ -64,7 +64,7 @@ public class SystemAdminSupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "運営者のサポート閲覧は個別機能の購入状態に依存しないプラットフォーム運営の基盤機能のため")
     @PostMapping("/grants")
-    @Operation(summary = "サポート閲覧の依頼", description = "対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。")
+    @Operation(operationId = "supportAccessAdminCreateGrant", summary = "サポート閲覧の依頼", description = "対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。")
     public ResponseEntity<ApiResponse<SupportAccessGrantResponse>> createGrant(
             @Valid @RequestBody CreateSupportAccessGrantRequest request) {
         Long operatorId = SecurityUtils.getCurrentUserId();
@@ -75,7 +75,7 @@ public class SystemAdminSupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "運営者のサポート閲覧は個別機能の購入状態に依存しないプラットフォーム運営の基盤機能のため")
     @GetMapping("/grants")
-    @Operation(summary = "自分の依頼一覧", description = "自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。")
+    @Operation(operationId = "supportAccessAdminListGrants", summary = "自分の依頼一覧", description = "自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。")
     public ResponseEntity<CursorPagedResponse<SupportAccessGrantResponse>> listGrants(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long targetUserId,
@@ -93,7 +93,7 @@ public class SystemAdminSupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "運営者のサポート閲覧は個別機能の購入状態に依存しないプラットフォーム運営の基盤機能のため")
     @GetMapping("/grants/{id}")
-    @Operation(summary = "依頼の詳細")
+    @Operation(operationId = "supportAccessAdminGetGrant", summary = "依頼の詳細")
     public ResponseEntity<ApiResponse<SupportAccessGrantResponse>> getGrant(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.of(queryService.getForOperator(SecurityUtils.getCurrentUserId(), id)));
     }
@@ -101,7 +101,7 @@ public class SystemAdminSupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "運営者のサポート閲覧は個別機能の購入状態に依存しないプラットフォーム運営の基盤機能のため")
     @PostMapping("/grants/{id}/cancel")
-    @Operation(summary = "依頼・許可の撤回", description = "PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。")
+    @Operation(operationId = "supportAccessAdminCancel", summary = "依頼・許可の撤回", description = "PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。")
     public ResponseEntity<ApiResponse<SupportAccessGrantResponse>> cancel(@PathVariable UUID id) {
         Long operatorId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.of(queryService.toOperatorResponse(grantService.cancel(operatorId, id))));
@@ -110,7 +110,7 @@ public class SystemAdminSupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "運営者のサポート閲覧は個別機能の購入状態に依存しないプラットフォーム運営の基盤機能のため")
     @PostMapping("/grants/{id}/sessions")
-    @Operation(summary = "代理閲覧の開始", description = "承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。")
+    @Operation(operationId = "supportAccessAdminStartSession", summary = "代理閲覧の開始", description = "承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。")
     public ResponseEntity<ApiResponse<SupportAccessSessionResponse>> startSession(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.of(grantService.startSession(SecurityUtils.getCurrentUserId(), id)));
     }
@@ -118,7 +118,7 @@ public class SystemAdminSupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "運営者のサポート閲覧は個別機能の購入状態に依存しないプラットフォーム運営の基盤機能のため")
     @PostMapping("/grants/{id}/sessions/end")
-    @Operation(summary = "代理閲覧の終了")
+    @Operation(operationId = "supportAccessAdminEndSession", summary = "代理閲覧の終了")
     public ResponseEntity<Void> endSession(@PathVariable UUID id) {
         grantService.endSession(SecurityUtils.getCurrentUserId(), id);
         return ResponseEntity.noContent().build();
@@ -127,7 +127,7 @@ public class SystemAdminSupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "運営者のサポート閲覧は個別機能の購入状態に依存しないプラットフォーム運営の基盤機能のため")
     @GetMapping("/grants/{id}/logs")
-    @Operation(summary = "閲覧記録", description = "この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。")
+    @Operation(operationId = "supportAccessAdminListLogs", summary = "閲覧記録", description = "この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。")
     public ResponseEntity<CursorPagedResponse<SupportAccessLogView>> listLogs(
             @PathVariable UUID id,
             @RequestParam(required = false) String cursor,

@@ -65,7 +65,7 @@ public class MySupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人がサポート閲覧を許可・拒否・取消できる権利は個別機能の購入状態に依存せず常時提供するため")
     @GetMapping("/grants")
-    @Operation(summary = "自分宛のサポート閲覧の依頼・許可の一覧", description = "運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。")
+    @Operation(operationId = "supportAccessMyListGrants", summary = "自分宛のサポート閲覧の依頼・許可の一覧", description = "運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。")
     public ResponseEntity<CursorPagedResponse<MySupportAccessGrantResponse>> listGrants(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String cursor,
@@ -84,7 +84,7 @@ public class MySupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人がサポート閲覧を許可・拒否・取消できる権利は個別機能の購入状態に依存せず常時提供するため")
     @PostMapping("/grants/{id}/approve")
-    @Operation(summary = "サポート閲覧の許可", description = "再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。")
+    @Operation(operationId = "supportAccessMyApprove", summary = "サポート閲覧の許可", description = "再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。")
     public ResponseEntity<ApiResponse<MySupportAccessGrantResponse>> approve(
             @PathVariable UUID id, @RequestBody(required = false) SupportAccessApproveRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
@@ -94,7 +94,7 @@ public class MySupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人がサポート閲覧を許可・拒否・取消できる権利は個別機能の購入状態に依存せず常時提供するため")
     @PostMapping("/grants/{id}/deny")
-    @Operation(summary = "サポート閲覧の拒否")
+    @Operation(operationId = "supportAccessMyDeny", summary = "サポート閲覧の拒否")
     public ResponseEntity<ApiResponse<MySupportAccessGrantResponse>> deny(
             @PathVariable UUID id, @Valid @RequestBody(required = false) SupportAccessDenyRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
@@ -105,7 +105,7 @@ public class MySupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人がサポート閲覧を許可・拒否・取消できる権利は個別機能の購入状態に依存せず常時提供するため")
     @PostMapping("/grants/{id}/revoke")
-    @Operation(summary = "サポート閲覧の許可の取消", description = "いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。")
+    @Operation(operationId = "supportAccessMyRevoke", summary = "サポート閲覧の許可の取消", description = "いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。")
     public ResponseEntity<ApiResponse<MySupportAccessGrantResponse>> revoke(@PathVariable UUID id) {
         Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.of(queryService.toMyResponse(grantService.revoke(userId, id), userId)));
@@ -114,7 +114,7 @@ public class MySupportAccessController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人がサポート閲覧を許可・拒否・取消できる権利は個別機能の購入状態に依存せず常時提供するため")
     @GetMapping("/logs")
-    @Operation(summary = "自分の画面が閲覧された記録", description = "日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。")
+    @Operation(operationId = "supportAccessMyListLogs", summary = "自分の画面が閲覧された記録", description = "日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。")
     public ResponseEntity<CursorPagedResponse<SupportAccessLogView>> listLogs(
             @RequestParam(required = false) UUID grantId,
             @RequestParam(required = false) String cursor,

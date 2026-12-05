@@ -57466,7 +57466,7 @@
         ],
         "summary": "自分の依頼一覧",
         "description": "自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。",
-        "operationId": "listGrants",
+        "operationId": "supportAccessAdminListGrants",
         "parameters": [
           {
             "name": "status",
@@ -57523,7 +57523,7 @@
         ],
         "summary": "サポート閲覧の依頼",
         "description": "対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。",
-        "operationId": "createGrant",
+        "operationId": "supportAccessAdminCreateGrant",
         "requestBody": {
           "content": {
             "application/json": {
@@ -57555,7 +57555,7 @@
         ],
         "summary": "代理閲覧の開始",
         "description": "承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。",
-        "operationId": "startSession",
+        "operationId": "supportAccessAdminStartSession",
         "parameters": [
           {
             "name": "id",
@@ -57587,7 +57587,7 @@
           "システム管理 - サポート閲覧"
         ],
         "summary": "代理閲覧の終了",
-        "operationId": "endSession",
+        "operationId": "supportAccessAdminEndSession",
         "parameters": [
           {
             "name": "id",
@@ -57613,7 +57613,7 @@
         ],
         "summary": "依頼・許可の撤回",
         "description": "PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。",
-        "operationId": "cancel_5",
+        "operationId": "supportAccessAdminCancel",
         "parameters": [
           {
             "name": "id",
@@ -58219,7 +58219,7 @@
           "販促プロビジョニング（SYSTEM_ADMIN）"
         ],
         "summary": "招待を取消す",
-        "operationId": "cancel_6",
+        "operationId": "cancel_5",
         "parameters": [
           {
             "name": "invitationId",
@@ -59506,7 +59506,7 @@
         ],
         "summary": "付与一覧",
         "description": "grantKind/betaPhase/reviewFlag/scopeKind/scopeId で絞り込み・grantedAt 降順。",
-        "operationId": "listGrants_1",
+        "operationId": "listGrants",
         "parameters": [
           {
             "name": "grantKind",
@@ -59599,7 +59599,7 @@
         ],
         "summary": "手動付与",
         "description": "TEAM_ORG の正規経路（INDIVIDUAL も可）。organizationId は本層で解決して渡す。",
-        "operationId": "createGrant_1",
+        "operationId": "createGrant",
         "requestBody": {
           "content": {
             "application/json": {
@@ -63712,7 +63712,7 @@
           "F03.11 募集型予約 / 募集枠"
         ],
         "summary": "募集枠 主催者キャンセル",
-        "operationId": "cancel_7",
+        "operationId": "cancel_6",
         "parameters": [
           {
             "name": "id",
@@ -69316,7 +69316,7 @@
         "tags": [
           "organization-ad-messaging-campaign-transition-controller"
         ],
-        "operationId": "cancel_8",
+        "operationId": "cancel_7",
         "parameters": [
           {
             "name": "organizationId",
@@ -73293,7 +73293,7 @@
           "封緘解除申請（F09.15）"
         ],
         "summary": "封緘解除申請のキャンセル（申請者本人または ADMIN）",
-        "operationId": "cancel_9",
+        "operationId": "cancel_8",
         "parameters": [
           {
             "name": "orgId",
@@ -75021,7 +75021,7 @@
           "プロモーション管理（組織）"
         ],
         "summary": "配信キャンセル",
-        "operationId": "cancel_10",
+        "operationId": "cancel_9",
         "parameters": [
           {
             "name": "orgId",
@@ -76252,7 +76252,7 @@
         ],
         "summary": "送り出し取消",
         "description": "手放す側 org ADMIN のみ（応答前 DISPATCHED のみ）→ CANCELLED",
-        "operationId": "cancel_11",
+        "operationId": "cancel_10",
         "parameters": [
           {
             "name": "orgId",
@@ -80325,7 +80325,7 @@
         ],
         "summary": "サポート閲覧の許可の取消",
         "description": "いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。",
-        "operationId": "revoke",
+        "operationId": "supportAccessMyRevoke",
         "parameters": [
           {
             "name": "id",
@@ -80357,7 +80357,7 @@
           "マイページ - サポート閲覧"
         ],
         "summary": "サポート閲覧の拒否",
-        "operationId": "deny",
+        "operationId": "supportAccessMyDeny",
         "parameters": [
           {
             "name": "id",
@@ -80399,7 +80399,7 @@
         ],
         "summary": "サポート閲覧の許可",
         "description": "再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。",
-        "operationId": "approve_8",
+        "operationId": "supportAccessMyApprove",
         "parameters": [
           {
             "name": "id",
@@ -81122,7 +81122,7 @@
         "tags": [
           "recall-session-controller"
         ],
-        "operationId": "cancel_12",
+        "operationId": "cancel_11",
         "parameters": [
           {
             "name": "sessionId",
@@ -82371,7 +82371,7 @@
           "personal-market-listing-controller"
         ],
         "summary": "個人札の取消",
-        "operationId": "cancel_13",
+        "operationId": "cancel_12",
         "parameters": [
           {
             "name": "id",
@@ -82710,7 +82710,7 @@
         "tags": [
           "diagnosis-controller"
         ],
-        "operationId": "startSession_1",
+        "operationId": "startSession",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -83304,7 +83304,7 @@
         ],
         "summary": "契約の解約（期末解約の予約）",
         "description": "有償契約は current_period_end までの利用を残したまま解約を予約する。Idempotency-Key 必須。",
-        "operationId": "cancel_14",
+        "operationId": "cancel_13",
         "parameters": [
           {
             "name": "contractId",
@@ -92364,7 +92364,7 @@
         "tags": [
           "ad-messaging-campaign-transition-controller"
         ],
-        "operationId": "cancel_15",
+        "operationId": "cancel_14",
         "parameters": [
           {
             "name": "id",
@@ -92583,7 +92583,7 @@
           "F17.1 村機能 - 村作成申請"
         ],
         "summary": "運営: 村作成申請を承認",
-        "operationId": "approve_9",
+        "operationId": "approve_8",
         "parameters": [
           {
             "name": "id",
@@ -100303,7 +100303,7 @@
           "チームサブリース"
         ],
         "summary": "チームサブリース承認",
-        "operationId": "approve_10",
+        "operationId": "approve_9",
         "parameters": [
           {
             "name": "teamId",
@@ -100548,7 +100548,7 @@
           "チーム区画申請"
         ],
         "summary": "チーム申請承認",
-        "operationId": "approve_11",
+        "operationId": "approve_10",
         "parameters": [
           {
             "name": "teamId",
@@ -102354,7 +102354,7 @@
           "チーム確認通知"
         ],
         "summary": "確認通知キャンセル",
-        "operationId": "cancel_16",
+        "operationId": "cancel_15",
         "parameters": [
           {
             "name": "teamId",
@@ -105261,7 +105261,7 @@
         "tags": [
           "system-admin-ad-creative-controller"
         ],
-        "operationId": "approve_12",
+        "operationId": "approve_11",
         "parameters": [
           {
             "name": "adId",
@@ -105366,7 +105366,7 @@
         "tags": [
           "システム管理 - 運用型キャンペーン審査"
         ],
-        "operationId": "approve_13",
+        "operationId": "approve_12",
         "parameters": [
           {
             "name": "id",
@@ -108277,7 +108277,7 @@
           "組織サブリース"
         ],
         "summary": "組織サブリース承認",
-        "operationId": "approve_14",
+        "operationId": "approve_13",
         "parameters": [
           {
             "name": "organizationId",
@@ -108522,7 +108522,7 @@
           "組織区画申請"
         ],
         "summary": "組織申請承認",
-        "operationId": "approve_15",
+        "operationId": "approve_14",
         "parameters": [
           {
             "name": "organizationId",
@@ -110645,7 +110645,7 @@
           "協会請求（協会視点）"
         ],
         "summary": "協会請求の取消（CANCELLED）",
-        "operationId": "cancel_17",
+        "operationId": "cancel_16",
         "parameters": [
           {
             "name": "orgId",
@@ -111153,7 +111153,7 @@
           "組織確認通知"
         ],
         "summary": "確認通知キャンセル（組織）",
-        "operationId": "cancel_18",
+        "operationId": "cancel_17",
         "parameters": [
           {
             "name": "orgId",
@@ -130676,7 +130676,7 @@
           "システム管理 - サポート閲覧"
         ],
         "summary": "依頼の詳細",
-        "operationId": "getGrant",
+        "operationId": "supportAccessAdminGetGrant",
         "parameters": [
           {
             "name": "id",
@@ -130709,7 +130709,7 @@
         ],
         "summary": "閲覧記録",
         "description": "この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。",
-        "operationId": "listLogs_1",
+        "operationId": "supportAccessAdminListLogs",
         "parameters": [
           {
             "name": "id",
@@ -146329,7 +146329,7 @@
         ],
         "summary": "自分の画面が閲覧された記録",
         "description": "日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。",
-        "operationId": "listLogs_2",
+        "operationId": "supportAccessMyListLogs",
         "parameters": [
           {
             "name": "grantId",
@@ -146380,7 +146380,7 @@
         ],
         "summary": "自分宛のサポート閲覧の依頼・許可の一覧",
         "description": "運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。",
-        "operationId": "listGrants_2",
+        "operationId": "supportAccessMyListGrants",
         "parameters": [
           {
             "name": "status",
@@ -156330,7 +156330,7 @@
           "村代表委任 (F17.1 Phase 2)"
         ],
         "summary": "村代表委任の取消し（HEADMAN/ELDER）",
-        "operationId": "revoke_1",
+        "operationId": "revoke",
         "parameters": [
           {
             "name": "villageId",
@@ -156500,7 +156500,7 @@
           "村招待 (F17.1)"
         ],
         "summary": "招待を失効させる（冪等）",
-        "operationId": "revoke_2",
+        "operationId": "revoke_1",
         "parameters": [
           {
             "name": "villageId",
@@ -157222,7 +157222,7 @@
           "チーム区画申請"
         ],
         "summary": "チーム申請取消",
-        "operationId": "cancel_19",
+        "operationId": "cancel_18",
         "parameters": [
           {
             "name": "teamId",
@@ -157671,7 +157671,7 @@
         ],
         "summary": "転送取消",
         "description": "指定転送履歴の is_revoked を TRUE にし、転送先投稿を論理削除する。取消後は同一投稿を再度転送可能。",
-        "operationId": "revoke_3",
+        "operationId": "revoke_2",
         "parameters": [
           {
             "name": "id",
@@ -158289,7 +158289,7 @@
           "組織からの加盟招待"
         ],
         "summary": "招待の取消（組織 ADMIN）",
-        "operationId": "cancel_20",
+        "operationId": "cancel_19",
         "parameters": [
           {
             "name": "slug",
@@ -158526,7 +158526,7 @@
           "組織区画申請"
         ],
         "summary": "組織申請取消",
-        "operationId": "cancel_21",
+        "operationId": "cancel_20",
         "parameters": [
           {
             "name": "organizationId",
@@ -159043,7 +159043,7 @@
           "継続課金"
         ],
         "summary": "継続課金 期末解約（F08.9 P5）",
-        "operationId": "cancel_22",
+        "operationId": "cancel_21",
         "parameters": [
           {
             "name": "id",

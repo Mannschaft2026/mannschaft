@@ -13898,13 +13898,13 @@ export interface paths {
          * 自分の依頼一覧
          * @description 自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。
          */
-        get: operations["listGrants"];
+        get: operations["supportAccessAdminListGrants"];
         put?: never;
         /**
          * サポート閲覧の依頼
          * @description 対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。
          */
-        post: operations["createGrant"];
+        post: operations["supportAccessAdminCreateGrant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13924,7 +13924,7 @@ export interface paths {
          * 代理閲覧の開始
          * @description 承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。
          */
-        post: operations["startSession"];
+        post: operations["supportAccessAdminStartSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13941,7 +13941,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 代理閲覧の終了 */
-        post: operations["endSession"];
+        post: operations["supportAccessAdminEndSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13961,7 +13961,7 @@ export interface paths {
          * 依頼・許可の撤回
          * @description PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。
          */
-        post: operations["cancel_5"];
+        post: operations["supportAccessAdminCancel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14194,7 +14194,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 招待を取消す */
-        post: operations["cancel_6"];
+        post: operations["cancel_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14730,13 +14730,13 @@ export interface paths {
          * 付与一覧
          * @description grantKind/betaPhase/reviewFlag/scopeKind/scopeId で絞り込み・grantedAt 降順。
          */
-        get: operations["listGrants_1"];
+        get: operations["listGrants"];
         put?: never;
         /**
          * 手動付与
          * @description TEAM_ORG の正規経路（INDIVIDUAL も可）。organizationId は本層で解決して渡す。
          */
-        post: operations["createGrant_1"];
+        post: operations["createGrant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16199,7 +16199,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 募集枠 主催者キャンセル */
-        post: operations["cancel_7"];
+        post: operations["cancel_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17923,7 +17923,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["cancel_8"];
+        post: operations["cancel_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18953,7 +18953,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 封緘解除申請のキャンセル（申請者本人または ADMIN） */
-        post: operations["cancel_9"];
+        post: operations["cancel_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19447,7 +19447,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 配信キャンセル */
-        post: operations["cancel_10"];
+        post: operations["cancel_9"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19802,7 +19802,7 @@ export interface paths {
          * 送り出し取消
          * @description 手放す側 org ADMIN のみ（応答前 DISPATCHED のみ）→ CANCELLED
          */
-        post: operations["cancel_11"];
+        post: operations["cancel_10"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21155,7 +21155,7 @@ export interface paths {
          * サポート閲覧の許可の取消
          * @description いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。
          */
-        post: operations["revoke"];
+        post: operations["supportAccessMyRevoke"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21172,7 +21172,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** サポート閲覧の拒否 */
-        post: operations["deny"];
+        post: operations["supportAccessMyDeny"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21192,7 +21192,7 @@ export interface paths {
          * サポート閲覧の許可
          * @description 再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。
          */
-        post: operations["approve_8"];
+        post: operations["supportAccessMyApprove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21443,7 +21443,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["cancel_12"];
+        post: operations["cancel_11"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21954,7 +21954,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 個人札の取消 */
-        post: operations["cancel_13"];
+        post: operations["cancel_12"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22107,7 +22107,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["startSession_1"];
+        post: operations["startSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22342,7 +22342,7 @@ export interface paths {
          * 契約の解約（期末解約の予約）
          * @description 有償契約は current_period_end までの利用を残したまま解約を予約する。Idempotency-Key 必須。
          */
-        post: operations["cancel_14"];
+        post: operations["cancel_13"];
         /**
          * 解約予約の撤回
          * @description 期末を跨ぐ前に限り、cancel_at_period_end を解除して契約を継続させる。Idempotency-Key 必須。
@@ -25703,7 +25703,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @deprecated */
-        post: operations["cancel_15"];
+        post: operations["cancel_14"];
         delete?: never;
         options?: never;
         head?: never;
@@ -25794,7 +25794,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 運営: 村作成申請を承認 */
-        post: operations["approve_9"];
+        post: operations["approve_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28089,7 +28089,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チームサブリース承認 */
-        patch: operations["approve_10"];
+        patch: operations["approve_9"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/parking/spaces/{id}/maintenance": {
@@ -28174,7 +28174,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チーム申請承認 */
-        patch: operations["approve_11"];
+        patch: operations["approve_10"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/teams/{teamId}/matches/{matchId}/status": {
@@ -28641,7 +28641,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 確認通知キャンセル */
-        patch: operations["cancel_16"];
+        patch: operations["cancel_15"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/circulations/{documentId}": {
@@ -29634,7 +29634,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["approve_12"];
+        patch: operations["approve_11"];
         trace?: never;
     };
     "/api/v1/system-admin/ad-campaigns-operational/{id}/unsuspend": {
@@ -29686,7 +29686,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["approve_13"];
+        patch: operations["approve_12"];
         trace?: never;
     };
     "/api/v1/sync/conflicts/{id}/resolve": {
@@ -30663,7 +30663,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織サブリース承認 */
-        patch: operations["approve_14"];
+        patch: operations["approve_13"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/spaces/{id}/maintenance": {
@@ -30748,7 +30748,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織申請承認 */
-        patch: operations["approve_15"];
+        patch: operations["approve_14"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/facilities/bookings/{bookingId}": {
@@ -31281,7 +31281,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 協会請求の取消（CANCELLED） */
-        patch: operations["cancel_17"];
+        patch: operations["cancel_16"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/matches/{matchId}/events/{eventId}": {
@@ -31404,7 +31404,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 確認通知キャンセル（組織） */
-        patch: operations["cancel_18"];
+        patch: operations["cancel_17"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/circulations/{documentId}": {
@@ -38423,7 +38423,7 @@ export interface paths {
             cookie?: never;
         };
         /** 依頼の詳細 */
-        get: operations["getGrant"];
+        get: operations["supportAccessAdminGetGrant"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38443,7 +38443,7 @@ export interface paths {
          * 閲覧記録
          * @description この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。
          */
-        get: operations["listLogs_1"];
+        get: operations["supportAccessAdminListLogs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44658,7 +44658,7 @@ export interface paths {
          * 自分の画面が閲覧された記録
          * @description 日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。
          */
-        get: operations["listLogs_2"];
+        get: operations["supportAccessMyListLogs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44678,7 +44678,7 @@ export interface paths {
          * 自分宛のサポート閲覧の依頼・許可の一覧
          * @description 運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。
          */
-        get: operations["listGrants_2"];
+        get: operations["supportAccessMyListGrants"];
         put?: never;
         post?: never;
         delete?: never;
@@ -49120,7 +49120,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 村代表委任の取消し（HEADMAN/ELDER） */
-        delete: operations["revoke_1"];
+        delete: operations["revoke"];
         options?: never;
         head?: never;
         patch?: never;
@@ -49188,7 +49188,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 招待を失効させる（冪等） */
-        delete: operations["revoke_2"];
+        delete: operations["revoke_1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -49513,7 +49513,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** チーム申請取消 */
-        delete: operations["cancel_19"];
+        delete: operations["cancel_18"];
         options?: never;
         head?: never;
         patch?: never;
@@ -49745,7 +49745,7 @@ export interface paths {
          * 転送取消
          * @description 指定転送履歴の is_revoked を TRUE にし、転送先投稿を論理削除する。取消後は同一投稿を再度転送可能。
          */
-        delete: operations["revoke_3"];
+        delete: operations["revoke_2"];
         options?: never;
         head?: never;
         patch?: never;
@@ -50101,7 +50101,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 招待の取消（組織 ADMIN） */
-        delete: operations["cancel_20"];
+        delete: operations["cancel_19"];
         options?: never;
         head?: never;
         patch?: never;
@@ -50220,7 +50220,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 組織申請取消 */
-        delete: operations["cancel_21"];
+        delete: operations["cancel_20"];
         options?: never;
         head?: never;
         patch?: never;
@@ -50432,7 +50432,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 継続課金 期末解約（F08.9 P5） */
-        delete: operations["cancel_22"];
+        delete: operations["cancel_21"];
         options?: never;
         head?: never;
         patch?: never;
@@ -121654,7 +121654,7 @@ export interface operations {
             };
         };
     };
-    listGrants: {
+    supportAccessAdminListGrants: {
         parameters: {
             query?: {
                 status?: string;
@@ -121679,7 +121679,7 @@ export interface operations {
             };
         };
     };
-    createGrant: {
+    supportAccessAdminCreateGrant: {
         parameters: {
             query?: never;
             header?: never;
@@ -121703,7 +121703,7 @@ export interface operations {
             };
         };
     };
-    startSession: {
+    supportAccessAdminStartSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -121725,7 +121725,7 @@ export interface operations {
             };
         };
     };
-    endSession: {
+    supportAccessAdminEndSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -121745,7 +121745,7 @@ export interface operations {
             };
         };
     };
-    cancel_5: {
+    supportAccessAdminCancel: {
         parameters: {
             query?: never;
             header?: never;
@@ -122178,7 +122178,7 @@ export interface operations {
             };
         };
     };
-    cancel_6: {
+    cancel_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -123042,7 +123042,7 @@ export interface operations {
             };
         };
     };
-    listGrants_1: {
+    listGrants: {
         parameters: {
             query?: {
                 grantKind?: "INDIVIDUAL" | "TEAM_ORG";
@@ -123070,7 +123070,7 @@ export interface operations {
             };
         };
     };
-    createGrant_1: {
+    createGrant: {
         parameters: {
             query?: never;
             header?: never;
@@ -125771,7 +125771,7 @@ export interface operations {
             };
         };
     };
-    cancel_7: {
+    cancel_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -129215,7 +129215,7 @@ export interface operations {
             };
         };
     };
-    cancel_8: {
+    cancel_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -131313,7 +131313,7 @@ export interface operations {
             };
         };
     };
-    cancel_9: {
+    cancel_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -132307,7 +132307,7 @@ export interface operations {
             };
         };
     };
-    cancel_10: {
+    cancel_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -133004,7 +133004,7 @@ export interface operations {
             };
         };
     };
-    cancel_11: {
+    cancel_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -135457,7 +135457,7 @@ export interface operations {
             };
         };
     };
-    revoke: {
+    supportAccessMyRevoke: {
         parameters: {
             query?: never;
             header?: never;
@@ -135479,7 +135479,7 @@ export interface operations {
             };
         };
     };
-    deny: {
+    supportAccessMyDeny: {
         parameters: {
             query?: never;
             header?: never;
@@ -135505,7 +135505,7 @@ export interface operations {
             };
         };
     };
-    approve_8: {
+    supportAccessMyApprove: {
         parameters: {
             query?: never;
             header?: never;
@@ -135962,7 +135962,7 @@ export interface operations {
             };
         };
     };
-    cancel_12: {
+    cancel_11: {
         parameters: {
             query?: never;
             header: {
@@ -136799,7 +136799,7 @@ export interface operations {
             };
         };
     };
-    cancel_13: {
+    cancel_12: {
         parameters: {
             query?: never;
             header?: never;
@@ -137079,7 +137079,7 @@ export interface operations {
             };
         };
     };
-    startSession_1: {
+    startSession: {
         parameters: {
             query?: never;
             header: {
@@ -137460,7 +137460,7 @@ export interface operations {
             };
         };
     };
-    cancel_14: {
+    cancel_13: {
         parameters: {
             query?: never;
             header: {
@@ -143428,7 +143428,7 @@ export interface operations {
             };
         };
     };
-    cancel_15: {
+    cancel_14: {
         parameters: {
             query: {
                 organizationId: number;
@@ -143572,7 +143572,7 @@ export interface operations {
             };
         };
     };
-    approve_9: {
+    approve_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -148109,7 +148109,7 @@ export interface operations {
             };
         };
     };
-    approve_10: {
+    approve_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -148240,7 +148240,7 @@ export interface operations {
             };
         };
     };
-    approve_11: {
+    approve_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -149235,7 +149235,7 @@ export interface operations {
             };
         };
     };
-    cancel_16: {
+    cancel_15: {
         parameters: {
             query?: never;
             header?: never;
@@ -151132,7 +151132,7 @@ export interface operations {
             };
         };
     };
-    approve_12: {
+    approve_11: {
         parameters: {
             query?: never;
             header?: never;
@@ -151202,7 +151202,7 @@ export interface operations {
             };
         };
     };
-    approve_13: {
+    approve_12: {
         parameters: {
             query?: never;
             header?: never;
@@ -153126,7 +153126,7 @@ export interface operations {
             };
         };
     };
-    approve_14: {
+    approve_13: {
         parameters: {
             query?: never;
             header?: never;
@@ -153257,7 +153257,7 @@ export interface operations {
             };
         };
     };
-    approve_15: {
+    approve_14: {
         parameters: {
             query?: never;
             header?: never;
@@ -154405,7 +154405,7 @@ export interface operations {
             };
         };
     };
-    cancel_17: {
+    cancel_16: {
         parameters: {
             query?: never;
             header?: never;
@@ -154676,7 +154676,7 @@ export interface operations {
             };
         };
     };
-    cancel_18: {
+    cancel_17: {
         parameters: {
             query?: never;
             header?: never;
@@ -165888,7 +165888,7 @@ export interface operations {
             };
         };
     };
-    getGrant: {
+    supportAccessAdminGetGrant: {
         parameters: {
             query?: never;
             header?: never;
@@ -165910,7 +165910,7 @@ export interface operations {
             };
         };
     };
-    listLogs_1: {
+    supportAccessAdminListLogs: {
         parameters: {
             query?: {
                 cursor?: string;
@@ -174501,7 +174501,7 @@ export interface operations {
             };
         };
     };
-    listLogs_2: {
+    supportAccessMyListLogs: {
         parameters: {
             query?: {
                 grantId?: string;
@@ -174525,7 +174525,7 @@ export interface operations {
             };
         };
     };
-    listGrants_2: {
+    supportAccessMyListGrants: {
         parameters: {
             query?: {
                 status?: string;
@@ -180641,7 +180641,7 @@ export interface operations {
             };
         };
     };
-    revoke_1: {
+    revoke: {
         parameters: {
             query?: never;
             header?: never;
@@ -180733,7 +180733,7 @@ export interface operations {
             };
         };
     };
-    revoke_2: {
+    revoke_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -181200,7 +181200,7 @@ export interface operations {
             };
         };
     };
-    cancel_19: {
+    cancel_18: {
         parameters: {
             query?: never;
             header?: never;
@@ -181477,7 +181477,7 @@ export interface operations {
             };
         };
     };
-    revoke_3: {
+    revoke_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -181922,7 +181922,7 @@ export interface operations {
             };
         };
     };
-    cancel_20: {
+    cancel_19: {
         parameters: {
             query?: never;
             header?: never;
@@ -182103,7 +182103,7 @@ export interface operations {
             };
         };
     };
-    cancel_21: {
+    cancel_20: {
         parameters: {
             query?: never;
             header?: never;
@@ -182368,7 +182368,7 @@ export interface operations {
             };
         };
     };
-    cancel_22: {
+    cancel_21: {
         parameters: {
             query?: never;
             header?: never;
