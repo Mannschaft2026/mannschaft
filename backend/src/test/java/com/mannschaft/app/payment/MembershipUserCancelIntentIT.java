@@ -60,6 +60,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * CMP-261203-2043（P2）: 会費契約の期末解約（利用者の解約）を「意図の記録（tx1）→ Stripe → 確定（tx2）」にし、
@@ -94,6 +95,8 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     private static final String FAIL_TRIGGER = "trg_cmp2043_fail_cancel_flag";
     private static final String DRIFT_METRIC = "membership.subscription.stripe_drift";
     private static final String NOT_FOUND = "MEMBERSHIP_BILLING_015";
+    /** 利用者の期末解約を処理中（意図が残っている）のためスキップ・再開できない（409）。 */
+    private static final String CANCEL_IN_PROGRESS = "MEMBERSHIP_BILLING_027";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
@@ -629,6 +632,89 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // AC11・AC12: 解約処理中（意図が残っている）の契約へのスキップ・再開は 409 027。無権原は 404 015 のまま
+    // （アリシゼーション欠陥1: tx2 失敗の後もスキップ・再開が成功し、後で updated が無通知で解約予定を確定していた）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC11: tx2 が失敗して意図が残る契約の「今月スキップ」は 409 027 で、Stripe を呼ばず skip_until も立たない")
+    void AC11_解約処理中のスキップは409() throws Exception {
+        String stripeId = "sub_uci_ac11s_" + System.nanoTime();
+        UUID sub = newContract(child, parent, stripeId);
+        createFailTrigger(stripeId);
+        assertThat(cancel(parent, sub).getStatus()).isEqualTo(500);
+        dropFailTrigger();
+        assertThat(find(sub).getUserCancelIntentId()).as("前提: 意図が残っている").isNotNull();
+
+        MockHttpServletResponse skipped = operate(parent, sub, "skip");
+
+        assertThat(skipped.getStatus()).as(skipped.getContentAsString()).isEqualTo(409);
+        assertThat(objectMapper.readTree(skipped.getContentAsString()).at("/error/code").asText())
+                .isEqualTo(CANCEL_IN_PROGRESS);
+        MembershipSubscriptionEntity after = find(sub);
+        assertThat(after.getSkipUntil()).isNull();
+        assertThat(after.getUserCancelIntentId()).as("拒否しても意図は消さない（収束経路に任せる）").isNotNull();
+        verify(stripePaymentProvider, never()).pauseSubscriptionCollection(anyString(), Mockito.anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("AC11: 意図が残るスキップ中の契約の「再開」は 409 027（022 より先）で、Stripe を呼ばず skip_until も残る")
+    void AC11_解約処理中の再開は409() throws Exception {
+        String stripeId = "sub_uci_ac11r_" + System.nanoTime();
+        UUID sub = newContract(child, parent, stripeId);
+        UUID noSkip = newContract(child, parent, "sub_uci_ac11n_" + System.nanoTime());
+        transactionTemplate.executeWithoutResult(tx -> {
+            MembershipSubscriptionEntity entity = membershipSubscriptionRepository.findById(sub).orElseThrow();
+            entity.applySkipUntil(LocalDate.of(2027, 1, 31));
+            entity.recordUserCancelIntent(com.mannschaft.app.common.UuidV7.generate());
+            membershipSubscriptionRepository.saveAndFlush(entity);
+            MembershipSubscriptionEntity other = membershipSubscriptionRepository.findById(noSkip).orElseThrow();
+            other.recordUserCancelIntent(com.mannschaft.app.common.UuidV7.generate());
+            membershipSubscriptionRepository.saveAndFlush(other);
+        });
+
+        for (UUID target : List.of(sub, noSkip)) {
+            MockHttpServletResponse resumed = operate(parent, target, "resume");
+            assertThat(resumed.getStatus()).as(resumed.getContentAsString()).isEqualTo(409);
+            assertThat(objectMapper.readTree(resumed.getContentAsString()).at("/error/code").asText())
+                    .as("スキップ未適用（022）より解約処理中を先に返す").isEqualTo(CANCEL_IN_PROGRESS);
+        }
+        assertThat(find(sub).getSkipUntil()).isEqualTo(LocalDate.of(2027, 1, 31));
+        verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("AC12: 解約処理中の契約でも、第三者・受益者の子・他テナント会員のスキップ・再開は 404 015（処理中を漏らさない）")
+    void AC12_解約処理中でも無権原は404() throws Exception {
+        String stripeId = "sub_uci_ac12_" + System.nanoTime();
+        UUID sub = newContract(child, parent, stripeId);
+        transactionTemplate.executeWithoutResult(tx -> {
+            MembershipSubscriptionEntity entity = membershipSubscriptionRepository.findById(sub).orElseThrow();
+            entity.applySkipUntil(LocalDate.of(2027, 1, 31));
+            entity.recordUserCancelIntent(com.mannschaft.app.common.UuidV7.generate());
+            membershipSubscriptionRepository.saveAndFlush(entity);
+        });
+        List<Long> actors = transactionTemplate.execute(tx -> {
+            Long outsider = insertUser("uci-outsider12@example.com");
+            Long otherTenantAdmin = insertUser("uci-other-admin12@example.com");
+            MembershipTestHelper.insertMembership(em, otherTenantAdmin, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, otherTenantAdmin, "ADMIN", otherTeamId, null);
+            return List.of(outsider, otherTenantAdmin, child);
+        });
+
+        for (Long actor : actors) {
+            for (String op : List.of("skip", "resume")) {
+                MockHttpServletResponse denied = operate(actor, sub, op);
+                assertThat(denied.getStatus()).as(op + " " + denied.getContentAsString()).isEqualTo(404);
+                assertThat(objectMapper.readTree(denied.getContentAsString()).at("/error/code").asText())
+                        .isEqualTo(NOT_FOUND);
+            }
+        }
+        verify(stripePaymentProvider, never()).pauseSubscriptionCollection(anyString(), Mockito.anyLong(), anyString());
+        verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 補助
     // ═════════════════════════════════════════════════════════════════════
 
@@ -636,6 +722,14 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(actor.toString(), null, List.of()));
         return mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
+                .andReturn().getResponse();
+    }
+
+    /** 今月スキップ（{@code skip}）・再開（{@code resume}）を操作者として呼ぶ。 */
+    private MockHttpServletResponse operate(Long actor, UUID subscriptionId, String operation) throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(actor.toString(), null, List.of()));
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/" + operation, subscriptionId))
                 .andReturn().getResponse();
     }
 

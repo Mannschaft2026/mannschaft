@@ -73,6 +73,8 @@
         "resumeIneligible": "此会费已不适用，无法恢复",
         "resumeNotActive": "此持续付款已失效，无法恢复",
         "resumeEnding": "此持续付款已预约在当前周期结束时终止，无法恢复",
+        "cancelUncertain": "您的解约申请可能已被受理。请稍后再查看列表",
+        "cancelInProgress": "此持续付款正在办理解约，无法跳过或恢复。请稍后再查看列表",
         "pastDue": "需要付款",
         "pastDueGuide": "卡付款失败。请更新您的付款方式。",
         "confirmAction": "确认执行",

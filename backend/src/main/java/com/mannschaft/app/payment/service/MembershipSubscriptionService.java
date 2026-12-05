@@ -787,6 +787,7 @@ public class MembershipSubscriptionService {
      *       {@code SUBSCRIPTION_NOT_FOUND}。</li>
      *   <li>状態検証: ACTIVE のみ（他→{@code SUBSCRIPTION_NOT_ACTIVE} 409）。</li>
      *   <li>期末解約の予約中→{@code SUBSCRIPTION_ENDING_AT_PERIOD_END} 409（MEMBERSHIP_BILLING_026）。</li>
+     *   <li>利用者の期末解約を処理中（意図が残存）→{@code SUBSCRIPTION_CANCEL_IN_PROGRESS} 409（MEMBERSHIP_BILLING_027）。</li>
      *   <li>二重スキップ防止: skip_until 設定済→{@code SUBSCRIPTION_ALREADY_SKIPPED} 409。</li>
      *   <li>resumes_at 算出: {@code current_period_end + 1 billing_interval}（period_end 起点・Clock 不要）。</li>
      *   <li>Stripe 先（{@code pause_collection={behavior:void, resumes_at}}）・DB 後。</li>
@@ -823,6 +824,7 @@ public class MembershipSubscriptionService {
         if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
             throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
         }
+        requireNoUserCancelInProgress(subscription);
 
         // 二重スキップ防止（Entity 側でも検証済みだが Service 層で先に 409 を返す）。
         if (subscription.getSkipUntil() != null) {
@@ -866,6 +868,8 @@ public class MembershipSubscriptionService {
      * <p>フロー:</p>
      * <ol>
      *   <li>404 確認・認可（{@link #isOwnerOrGuardian}。無権原も不在と同一の 404 {@code SUBSCRIPTION_NOT_FOUND}）。</li>
+     *   <li>ACTIVE 以外→{@code SUBSCRIPTION_NOT_ACTIVE}、期末解約の予約中→{@code SUBSCRIPTION_ENDING_AT_PERIOD_END}、
+     *       利用者の期末解約を処理中（意図が残存）→{@code SUBSCRIPTION_CANCEL_IN_PROGRESS}（いずれも 409）。</li>
      *   <li>スキップ未適用の場合→{@code SUBSCRIPTION_NOT_SKIPPED}（409・MEMBERSHIP_BILLING_022）。</li>
      *   <li>Stripe 先（pause_collection 解除）・DB 後（{@link MembershipSubscriptionEntity#clearSkip}）。</li>
      * </ol>
@@ -895,6 +899,7 @@ public class MembershipSubscriptionService {
         if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
             throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
         }
+        requireNoUserCancelInProgress(subscription);
 
         // スキップ未適用の場合は 409（MEMBERSHIP_BILLING_022）。
         if (subscription.getSkipUntil() == null) {
@@ -918,6 +923,22 @@ public class MembershipSubscriptionService {
         log.info("継続課金 再開（スキップ解除）: subscriptionId={}, stripeSub={}",
                 subscriptionId, subscription.getStripeSubscriptionId());
         return subscription;
+    }
+
+    /**
+     * 利用者の期末解約を処理中（{@code user_cancel_intent_id} が残っている）なら 409
+     * {@code SUBSCRIPTION_CANCEL_IN_PROGRESS}（MEMBERSHIP_BILLING_027）で拒否する（CMP-261203-2043・アリシゼーション欠陥1）。
+     *
+     * <p>tx2（DB 確定）が失敗すると Stripe は期末解約を予約済みのまま、DB は予約なしで意図だけが残る。その間のスキップ・
+     * 再開を受け付けると、後で {@code customer.subscription.updated}・再試行・日次整合が無通知で解約予定を確定させ、
+     * 利用者の操作が上書きされる。呼び出しは必ず認可（不在と同一の 404）の後に置き、無権原に処理中を漏らさない。</p>
+     */
+    private static void requireNoUserCancelInProgress(MembershipSubscriptionEntity subscription) {
+        if (subscription.getUserCancelIntentId() != null) {
+            log.info("継続課金 操作 拒否（利用者の期末解約を処理中）: subscriptionId={}, intent={}",
+                    subscription.getId(), subscription.getUserCancelIntentId());
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_CANCEL_IN_PROGRESS);
+        }
     }
 
     /**
