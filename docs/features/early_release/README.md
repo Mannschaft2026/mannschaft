@@ -4,6 +4,7 @@
 - 依存: `CMP-260826-2129`（本番構築）。**本番構築は保留のまま**であり、本戦役では本番へ触れない。
 - 完了条件: 下表の陣がすべて完了すること。
 - 範囲の正本: [`scope-in.txt`](scope-in.txt)（範囲内パッケージと Controller 単位の例外。抽出スクリプト・閉鎖キーの一括付与スクリプト・番人テストが共通に読む）
+- 画面（FE ページ）の範囲の正本: [`scope-in-routes.txt`](scope-in-routes.txt)（範囲内ルートパターン）と [`scope-out-routes.txt`](scope-out-routes.txt)（範囲外ルートパターン。陣 A4-1 の閉鎖プレフィクス）。陣 A4-0 で全ページを棚卸しして生成した（[`inventory.md`](inventory.md) の (g)）
 - 範囲の機械抽出結果: [`inventory.md`](inventory.md)（再生成: `python3 docs/features/early_release/scripts/extract_inventory.py > docs/features/early_release/inventory.md`）
 
 ## 目的
@@ -66,7 +67,8 @@
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
-| A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
+| A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外／要判断を付け、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 本 PR で実装 |
+| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -102,4 +104,5 @@
 - 抽出スクリプトは [`scripts/extract_inventory.py`](scripts/extract_inventory.py)（標準ライブラリのみ）。範囲を変えるときは [`scope-in.txt`](scope-in.txt) を直して再生成する。
 - 範囲外 Controller への閉鎖キーの一括付与は [`scripts/apply_closure_annotation.py`](scripts/apply_closure_annotation.py)（冪等。`--check` で付与漏れの列挙だけ）。付与漏れは番人 `EarlyReleaseClosureGuardTest` が CI で検出する。
 - 注釈の検出は行頭一致で行う。Javadoc の記述は対象外。
+- FE 全ページの棚卸しは [`scripts/page_inventory.py`](scripts/page_inventory.py)（`--write` で正本 2 ファイルを再生成、`--check` で一致検査、`--report` でページ単位の根拠）。機械判定はページが呼ぶ API の BE パッケージ、人手判定（裁可・用途）は [`scripts/page_route_rules.py`](scripts/page_route_rules.py) に理由つきで置く。ページを足した・消したら再生成する。全ページがちょうど一方に属すること・範囲外パターンが範囲内パターンの前置きにならないことは `scripts/test_page_inventory.py`（PR 軽量検査）が検出する。
 - 範囲外の `SKIP_WHEN_DISABLED` への閉鎖キーの一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)（冪等。`--check` で追記漏れの列挙だけ）。範囲外 `@Scheduled` の閉鎖・keep-running 一覧・STOMP 宛先表の整合は番人 `EarlyReleaseBackgroundClosureGuardTest` が CI で検出する。

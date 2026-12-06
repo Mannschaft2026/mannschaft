@@ -12,6 +12,7 @@
 - (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの `*Mapping` の連結）とセグメント単位で照合した結果。照合先が範囲外のものだけを範囲外とした（1 本でも範囲内の Controller に照合すれば範囲内）。`/**`（全体共通の OPTIONS）は対象外。
 - 既存 gate_key: 範囲外パッケージの Controller が使う `@RequireFeature("…")` のキーと、`feature-inventory.yaml` 上の `feature_key`。
 - (e) `frontend/app/pages/` 直下のディレクトリを名前から対応パッケージへ写像した結果。確信が持てないものは「要確認」に分け、件数に含めない。`e2e/` はテスト用のため除外。
+- (g) `frontend/app/pages/` の全ページをルートパターン単位で判定した結果（陣 A4-0。`scripts/page_inventory.py`）。規則は (g) 節に書く。
 
 ## (a)〜(c)（範囲外パッケージ別）
 
@@ -158,6 +159,57 @@
 
 判定保留（件数に含めない）: `pages/blog/`（要確認（パッケージ不明））, `pages/care-links/`（要確認（パッケージ不明））, `pages/confirmations/`（未分類）, `pages/discover/`（要確認（パッケージ不明））, `pages/features/`（要確認（パッケージ不明））, `pages/help/`（要確認（静的ページ））, `pages/invite/`（要確認（招待系 推定））, `pages/me/`（要確認（profile 推定））, `pages/my/`（要確認（profile 推定））, `pages/shared/`（要確認（パッケージ不明））, `pages/use-cases/`（要確認（静的ページ））, `pages/wallet/`（要確認（パッケージ不明））
 
+(e) は A0 のディレクトリ名からの写像で、保留を含む。ページ単位の判定の正本は (g)（陣 A4-0）。
+
+## (g) frontend/app/pages の全ページ棚卸し（陣 A4-0）
+
+- 対象: `frontend/app/pages/` の全 `.vue`（`e2e/` を除く）。ファイルパスから Nuxt のルートを作り、動的セグメントを `*`、catch-all を `**` に正規化したルートパターンごとに判定した。生成は [`scripts/page_inventory.py`](scripts/page_inventory.py)。
+- 機械判定: ページ本体と、そこから辿る composable（推移的）・コンポーネント（基盤 API しか見つからないときだけ 1〜2 段）の `/api/v1/...` リテラルを、BE の全 `@RestController` のエンドポイントとセグメント単位で照合して BE パッケージを得る。範囲外 API だけ→範囲外、範囲内 API だけ→範囲内、混在・API なし→人手判定。
+- 人手判定: [`scripts/page_route_rules.py`](scripts/page_route_rules.py)（マスター裁可・用途による判定。理由つき）。機械判定より優先する。
+- 正本: [`scope-in-routes.txt`](scope-in-routes.txt)（範囲内）と [`scope-out-routes.txt`](scope-out-routes.txt)（範囲外。A4-1 の閉鎖プレフィクス）。全ページがどちらか一方にだけ属することを `scripts/test_page_inventory.py` が検査する（PR 軽量検査で実行）。
+
+| 区分 | 範囲内 | 範囲外 | 要判断 | 計 |
+|---|---:|---:|---:|---:|
+| 全ページ | 223 | 334 | 5 | 562 |
+| うちチーム・組織配下（`teams/`・`organizations/`） | 92 | 167 | 5 | 264 |
+| うちその他 | 131 | 167 | 0 | 298 |
+| ルートパターン | 221 | 334 | 5 | 560 |
+
+判定の出どころ（ページ数）: 機械判定 327、人手判定 235。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
+
+### (e) の判定保留 12 件の確定
+
+| ディレクトリ | 範囲内 | 範囲外 | 要判断 | 確定内容 |
+|---|---:|---:|---:|---|
+| `pages/blog/` | 3 | 0 | 0 | ブログ（cms）。範囲内 |
+| `pages/care-links/` | 1 | 0 | 0 | CareLink 招待の受諾。裁可5 で範囲内 |
+| `pages/confirmations/` | 1 | 0 | 0 | 確認通知（notification）。範囲内 |
+| `pages/discover/` | 2 | 0 | 0 | チーム・組織の公開検索（publicview・team）。範囲内 |
+| `pages/features/` | 1 | 0 | 0 | LP の機能紹介。範囲内。範囲外の slug 4 件は具体値で閉じる |
+| `pages/help/` | 2 | 0 | 0 | 静的ヘルプ。範囲内 |
+| `pages/invite/` | 1 | 0 | 0 | 招待トークンの受諾（role）。範囲内 |
+| `pages/me/` | 7 | 19 | 0 | ページ単位に判定（Guardianship・CareLink・ブログは範囲内。決済・募集・村・学校出欠・時間割・広告・市場・求人・大会・試合分析は範囲外） |
+| `pages/my/` | 7 | 28 | 0 | ページ単位に判定（トップ・参加申請・活動記録・プロジェクト・会員証・代理依頼は範囲内、他は範囲外） |
+| `pages/shared/` | 0 | 1 | 0 | ファイル共有リンク（filesharing）。範囲外 |
+| `pages/use-cases/` | 1 | 0 | 0 | LP の業種事例。範囲内。範囲外の事例 5 件は具体値で閉じる |
+| `pages/wallet/` | 0 | 8 | 0 | ポイントカード財布（pointcard）。範囲外 |
+
+### 要判断
+
+| ルートパターン | 理由 |
+|---|---|
+| `/teams/*/friend-feed` | rule: フレンドチームの投稿フィード。/teams/*/nav と同じ論点 |
+| `/teams/*/friend-folders` | rule: フレンドチームのフォルダ。/teams/*/nav と同じ論点 |
+| `/teams/*/friend-forward-exports` | rule: フレンドチーム投稿の転送履歴。/teams/*/nav と同じ論点 |
+| `/teams/*/friends` | rule: チーム間フレンドの旧 URL（nav.vue への救済リダイレクト）。/teams/*/nav と同じ論点 |
+| `/teams/*/nav` | rule: チーム間フレンド（social の TeamFriends。相互フォローで成立）が裁可2 の follow に含まれるか未確定 |
+
+### 注意事項
+
+- 裁可1 の `scopefolder` は `/api/v1/me/scope-folders`（チーム・組織一覧のフォルダ分け）で、`/teams`・`/organizations` の一覧が使う。`pages/scopes/`（A0 の (e) で `scopefolder(推定)` とした）は実際には `recruitment` の無断欠席・ペナルティ画面で、範囲外と判定した。
+- 範囲内のページでも、範囲外の要素（ウィジェット・併記・決済ゲート・FAQ 欄）を含むものがある。画面内の要素の除去は A3-3・A4-2 で扱う（本棚卸しはページ単位）。
+- facade composable（`useTeamApi`・`useUserSettingsApi`・`useSystemAdminApi` など）は使わない関数の API まで巻き込むため、混在の多くは見かけ上のもの。人手判定の理由に明記した。
+
 ## 全体合計
 
 | 項目 | 件数 | 内訳・備考 |
@@ -168,6 +220,7 @@
 | (c) 範囲外 EventListener 数 | 150 | |
 | (d) permitAll の範囲外パス | 32 | 重複を除いた数。範囲内と判定したパス 51 は除く。照合不能 6 |
 | (e) 範囲外ページディレクトリ | 20 | 判定保留 12 は件数に含めない。範囲内ページ 25 |
+| (g) ページ棚卸し（ページ数） | 562 | 範囲内 223・範囲外 334・要判断 5（チーム・組織配下 264: 範囲内 92・範囲外 167・要判断 5） |
 
 ### 注意事項
 

@@ -1,0 +1,228 @@
+# 先行リリースの範囲内ルートパターン（戦役 CMP-261201-2347・陣 A4-0。マスター裁可 2026-12-01／2026-12-06）
+#
+# 生成: python3 docs/features/early_release/scripts/page_inventory.py --write（手で書き換えない。判定を変えるときは scripts/page_route_rules.py を直す）
+# 書式: 1 行 1 パターン。# 以降はコメント、空行は無視。パターンは frontend/app/pages のルートで、
+#   動的セグメントは `*`（1 セグメント）、catch-all は `**`。行末コメントは判定の根拠（api: 呼ぶ API の BE パッケージによる機械判定／rule: 人手判定）。
+# 全ページはこのファイルか scope-out-routes.txt のどちらか一方にだけ属する（番人 test_page_inventory.py）。
+
+/                                                                # rule: LP（landing）。範囲外の紹介は A4-2 で外す
+/2fa-recovery                                                    # api: auth, role
+/2fa-verify                                                      # api: auth, role
+/account-restore                                                 # rule: 退会取消（auth）
+/account/sessions                                                # rule: ログインセッション管理（auth）
+/action-memo                                                     # rule: 行動メモ（actionmemo）
+/action-memo/closing                                             # rule: 行動メモ（actionmemo）
+/action-memo/dashboard                                           # rule: 行動メモ（actionmemo）
+/action-memo/settings                                            # rule: 行動メモ（actionmemo）
+/action-memo/tags                                                # rule: 行動メモ（actionmemo）
+/action-memo/team/*                                              # rule: 行動メモ（actionmemo）
+/action-memo/weekly                                              # rule: 行動メモ（actionmemo）
+/activities/*                                                    # rule: 活動記録（activity）
+/activity/*                                                      # api: activity
+/admin/announcements                                             # rule: 運営のお知らせ（admin）。useSystemAdminApi の巻き込みで範囲外 API が混ざる
+/admin/audit-logs                                                # api: auth
+/admin/bulletin-categories                                       # rule: 掲示板カテゴリ（bulletin）
+/admin/dashboard                                                 # api: admin, organization, role, team, template
+/admin/feature-flags                                             # rule: 機能フラグ（admin）。閉鎖キーの操作画面
+/admin/feedbacks                                                 # rule: フィードバック（admin）
+/admin/maintenance                                               # rule: メンテナンス（admin）
+/admin/member-permissions                                        # api: admin, role
+/admin/modules                                                   # rule: モジュール管理（admin）
+/admin/organizations                                             # rule: 組織管理（admin）
+/admin/permission-groups                                         # api: admin, role
+/admin/proxy-desk                                                # rule: 裁可5: 代理操作（proxy）の窓口は範囲内
+/admin/proxy/consents                                            # rule: 裁可5: 代理操作（proxy）の同意・記録は範囲内
+/admin/proxy/records                                             # rule: 裁可5: 代理操作（proxy）の同意・記録は範囲内
+/admin/schedule-settings                                         # rule: スケジュール設定（schedule）
+/admin/seasonal-wallpapers                                       # rule: 季節の壁紙（admin・appearance）
+/admin/templates                                                 # rule: テンプレート（admin・template）
+/admin/users                                                     # rule: ユーザー管理（admin）
+/auth/oauth/callback                                             # api: auth, role
+/blog                                                            # rule: 保留確定: ブログ（cms）は範囲内（有料記事の決済ゲートは A3-2 で無料扱い）
+/blog/posts/*                                                    # rule: 保留確定: ブログ（cms）は範囲内（有料記事の決済ゲートは A3-2 で無料扱い）
+/blog/posts/*/edit                                               # rule: 保留確定: ブログ（cms）は範囲内（有料記事の決済ゲートは A3-2 で無料扱い）
+/calendar                                                        # rule: 個人カレンダー（schedule）。シフト・成績の重ね表示は範囲外側で閉じる
+/care-links/invitations/*                                        # rule: 裁可5: CareLink 招待の受諾（子アカウント切替・代理操作の前提）
+/chat                                                            # api: chat
+/commerce-disclosure                                             # rule: 特定商取引法に基づく表記（静的。法定表示）
+/confirmations/*                                                 # rule: 確認通知（notification）。facade の巻き込みで範囲外 API が混ざる
+/contact-invite/*                                                # api: contact
+/dashboard                                                       # rule: 個人ダッシュボード（範囲外ウィジェットは A3-3 で非表示）
+/discover/organizations                                          # api: publicview, team
+/discover/teams                                                  # api: publicview, team
+/features/*                                                      # rule: 機能紹介（landing）。範囲外の slug は「具体値の閉鎖」で範囲外
+/forgot-password                                                 # api: auth
+/help/projects                                                   # rule: ヘルプ（静的）
+/help/qa                                                         # rule: ヘルプ（静的）
+/inbox                                                           # rule: 受信箱（inbox）
+/invite/*                                                        # rule: 保留確定: 招待トークンの受諾（role の InviteController）
+/login                                                           # api: auth, role
+/me/blog/settings                                                # rule: ブログ（cms）の個人設定
+/me/care-links                                                   # rule: 裁可5: 子アカウント切替・代理操作が使う family CareLink の画面部分は範囲内
+/me/care-links/invite-recipient                                  # rule: 裁可5: 子アカウント切替・代理操作が使う family CareLink の画面部分は範囲内
+/me/care-links/invite-watcher                                    # rule: 裁可5: 子アカウント切替・代理操作が使う family CareLink の画面部分は範囲内
+/me/guardianship/children/*/independence                         # rule: 裁可5: Guardianship の子アカウント切替・見守り・自立手続きは残す
+/me/guardianship/children/*/watch                                # rule: 裁可5: Guardianship の子アカウント切替・見守り・自立手続きは残す
+/me/guardianship/switch                                          # rule: 裁可5: Guardianship の子アカウント切替・見守り・自立手続きは残す
+/mentions                                                        # api: mention
+/my                                                              # rule: 保留確定: マイページのトップ（範囲外ウィジェットは A3-3 で非表示）
+/my/effort-records                                               # api: effortrecord
+/my/join-requests                                                # rule: 参加申請（joinrequest）。村の参加申請の併記は範囲外側で閉じる
+/my/member-qr                                                    # api: membership
+/my/projects                                                     # api: todo
+/my/projects/*                                                   # api: todo
+/my/proxy-requests                                               # rule: 裁可5: 代理操作（proxy）の依頼一覧は範囲内
+/notifications                                                   # rule: 通知一覧（notification）。facade の巻き込みで範囲外 API が混ざる
+/organizations                                                   # rule: 組織一覧（organization・scopefolder。裁可1）
+/organizations/*                                                 # rule: 組織のトップ（範囲外ウィジェットは A3-3 で非表示）
+/organizations/*/activities                                      # api: activity, organization, role, team
+/organizations/*/admin                                           # rule: 組織管理のトップ（範囲外の管理項目は A4-2 で外す）
+/organizations/*/admin/settings                                  # api: dashboard, organization, team
+/organizations/*/annual-plan                                     # api: organization, schedule, team
+/organizations/*/audit-logs                                      # api: auth, organization, team
+/organizations/*/blog                                            # api: cms, organization, team
+/organizations/*/bulletin                                        # rule: 掲示板（bulletin）
+/organizations/*/chat                                            # api: chat, organization, team
+/organizations/*/children                                        # rule: 下位組織タブ（organization）
+/organizations/*/circulation                                     # rule: 回覧板（circulation）。電子印鑑の併記は範囲外側で閉じる
+/organizations/*/extended-profile                                # api: organization, team
+/organizations/*/gallery                                         # api: contact, gallery, organization, publicview, role, team
+/organizations/*/guide                                           # api: admin, common, organization, team, template
+/organizations/*/info                                            # rule: 組織情報（organization）
+/organizations/*/invites                                         # api: organization, role, team
+/organizations/*/join-requests                                   # rule: 参加申請（joinrequest）
+/organizations/*/member-cards                                    # api: contact, membership, organization, publicview, role, team
+/organizations/*/member-profiles                                 # api: contact, member, organization, publicview, role, team
+/organizations/*/member-teams                                    # api: organization, publicview, team
+/organizations/*/members                                         # rule: メンバー（member）。帰省・滞在予定の併記は範囲外側で閉じる
+/organizations/*/modules                                         # api: admin, organization, team, template
+/organizations/*/permission-groups                               # api: contact, organization, publicview, role, team
+/organizations/*/projects                                        # api: organization, team, todo
+/organizations/*/projects/*                                      # api: organization, team, todo
+/organizations/*/safety                                          # api: contact, organization, publicview, role, safetycheck, team
+/organizations/*/schedule                                        # rule: スケジュール（schedule）。シフト・成績の併記は範囲外側で閉じる
+/organizations/*/schedule-attendance                             # rule: 出欠（schedule）
+/organizations/*/schedule-attendance/*                           # rule: 出欠（schedule）
+/organizations/*/settings/confirmable-notifications              # api: contact, notification, organization, publicview, role
+/organizations/*/settings/notification-credits                   # api: notification
+/organizations/*/settings/public-settings                        # api: contact, organization, publicview, role, team
+/organizations/*/settings/team-affiliation                       # api: organization, team
+/organizations/*/settings/todo-status-labels                     # api: organization, team, todo
+/organizations/*/surveys                                         # api: survey
+/organizations/*/teams/search                                    # rule: 組織内チーム検索（team ＋都道府県マスタ。matching の範囲内例外）
+/organizations/*/timeline                                        # api: digest, organization, social, team, timeline
+/organizations/*/timeline-digest                                 # api: digest
+/organizations/*/todos                                           # api: organization, team, todo
+/organizations/*/todos/*                                         # api: organization, team, todo
+/organizations/*/translations                                    # api: translation
+/organizations/*/voting                                          # api: proxyvote
+/organizations/search                                            # rule: 組織のトップ（範囲外ウィジェットは A3-3 で非表示）
+/parental-consent/approve                                        # api: auth
+/parental-consent/manage                                         # api: auth
+/parental-consent/pending                                        # api: auth
+/privacy                                                         # rule: プライバシーポリシー（静的）
+/product                                                         # rule: 製品紹介（landing）。範囲外の紹介は A4-2 で外す
+/public/organizations/*                                          # rule: 公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）
+/public/organizations/*/posts/*                                  # api: publicview, team
+/public/teams/*                                                  # rule: 公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）
+/public/teams/*/posts/*                                          # api: publicview, team
+/public/users/*                                                  # api: publicview, team
+/quick-memos                                                     # api: quickmemo
+/quick-memos/settings                                            # api: quickmemo
+/quick-memos/trash                                               # api: quickmemo
+/register                                                        # api: auth, postal, role
+/reset-password                                                  # api: auth
+/search                                                          # api: search
+/settings                                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/account                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/appearance                                             # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/calendar-sync                                          # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/contact-invite-tokens                                  # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/contact-privacy                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/contact-request-blocks                                 # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/dashboard-widgets                                      # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/email                                                  # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/language                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/linked-accounts                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/login-history                                          # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/member-cards                                           # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/navigation                                             # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/notifications                                          # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/password                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/profile                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/profile-visibility                                     # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/security                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/social-profiles                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/storage                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/todo-status-labels                                     # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/visibility-templates                                   # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/visibility-templates/create                            # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/social/*                                                        # api: social
+/surveys/*                                                       # api: contact, organization, publicview, role, survey, team
+/system-admin                                                    # rule: システム管理のトップ（admin）。範囲外の KPI は A4-2 で外す
+/system-admin/batches                                            # api: admin
+/system-admin/beta-restriction                                   # rule: β 制限（admin）
+/system-admin/email-outbox                                       # rule: メール送信箱（admin。mail は keep-running）
+/system-admin/email-outbox/*                                     # rule: メール送信箱（admin。mail は keep-running）
+/system-admin/error-reports                                      # api: errorreport
+/system-admin/error-reports/*                                    # api: errorreport
+/system-admin/feedbacks                                          # api: admin
+/system-admin/gdpr                                               # api: admin
+/system-admin/logs                                               # api: admin
+/system-admin/nav-features                                       # api: navsettings
+/system-admin/teams/deleted                                      # rule: 削除済みチーム（admin）
+/teams                                                           # rule: チーム一覧（team・scopefolder。裁可1）
+/teams/*                                                         # rule: チームのトップ（範囲外ウィジェットは A3-3 で非表示）
+/teams/*/activities                                              # api: activity, organization, role, team
+/teams/*/activity-stats                                          # api: activity, contact, organization, publicview, role, team
+/teams/*/activity-templates                                      # api: activity, organization, role, team
+/teams/*/admin                                                   # rule: チーム管理のトップ（範囲外の管理項目は A4-2 で外す）
+/teams/*/admin/settings                                          # api: dashboard, organization, team
+/teams/*/affiliations                                            # api: organization, team
+/teams/*/announcements                                           # rule: 告知（bulletin・social）。広告・決済ゲートの併記は範囲外側で閉じる
+/teams/*/annual-plan                                             # api: organization, schedule, team
+/teams/*/audit-logs                                              # api: auth, organization, team
+/teams/*/blog                                                    # api: cms, organization, team
+/teams/*/bulletin                                                # rule: 掲示板（bulletin）
+/teams/*/chat                                                    # api: chat, organization, team
+/teams/*/circulation                                             # rule: 回覧板（circulation）。電子印鑑の併記は範囲外側で閉じる
+/teams/*/extended-profile                                        # api: organization, team
+/teams/*/gallery                                                 # api: contact, gallery, organization, publicview, role, team
+/teams/*/guide                                                   # api: admin, common, organization, team, template
+/teams/*/info                                                    # rule: チーム情報（team）
+/teams/*/invites                                                 # api: organization, role, team
+/teams/*/join-requests                                           # rule: 参加申請（joinrequest）
+/teams/*/member-cards                                            # api: contact, membership, organization, publicview, role, team
+/teams/*/member-fields                                           # api: contact, member, organization, publicview, role, team
+/teams/*/member-info                                             # api: memberinfo
+/teams/*/member-profiles                                         # api: member, organization, publicview, role, team
+/teams/*/members                                                 # rule: メンバー（member）。帰省・滞在予定の併記は範囲外側で閉じる
+/teams/*/modules                                                 # api: admin, organization, team, template
+/teams/*/permission-groups                                       # api: contact, organization, publicview, role, team
+/teams/*/projects                                                # api: organization, team, todo
+/teams/*/projects/*                                              # api: organization, team, todo
+/teams/*/safety                                                  # api: contact, organization, publicview, role, safetycheck, team
+/teams/*/schedule                                                # rule: スケジュール（schedule）。シフト・成績の併記は範囲外側で閉じる
+/teams/*/schedule-attendance                                     # rule: 出欠（schedule）
+/teams/*/schedule-attendance/*                                   # rule: 出欠（schedule）
+/teams/*/schedule-keeps                                          # api: organization, schedule, team
+/teams/*/settings/confirmable-notifications                      # api: contact, notification, organization, publicview, role, team
+/teams/*/settings/member-info                                    # api: memberinfo, organization, team
+/teams/*/settings/public-settings                                # api: contact, organization, publicview, role, team
+/teams/*/settings/todo-status-labels                             # api: organization, team, todo
+/teams/*/surveys                                                 # api: survey
+/teams/*/timeline                                                # api: digest, organization, social, team, timeline
+/teams/*/timeline-digest                                         # api: digest
+/teams/*/todos                                                   # api: organization, team, todo
+/teams/*/todos/*                                                 # api: organization, team, todo
+/teams/*/voting                                                  # api: proxyvote
+/teams/search                                                    # rule: チームのトップ（範囲外ウィジェットは A3-3 で非表示）
+/terms                                                           # rule: 規約（静的）
+/timeline                                                        # api: digest, timeline
+/timeline/*                                                      # api: digest, timeline
+/todos                                                           # api: organization, team, todo
+/todos/*                                                         # api: organization, team, todo
+/use-cases/*                                                     # rule: 業種事例（landing）。範囲外の事例は「具体値の閉鎖」で範囲外
+/users/*/blog                                                    # rule: ブログ（cms）の個人公開ページ
+/users/*/blog/posts/*                                            # rule: ブログ（cms）の個人公開ページ
+/verify-email                                                    # api: auth, role

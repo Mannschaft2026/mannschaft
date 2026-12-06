@@ -1,0 +1,360 @@
+# 先行リリースの範囲外ルートパターン（戦役 CMP-261201-2347・陣 A4-0。マスター裁可 2026-12-01／2026-12-06）
+#
+# 生成: python3 docs/features/early_release/scripts/page_inventory.py --write（手で書き換えない。判定を変えるときは scripts/page_route_rules.py を直す）
+# 書式: scope-in-routes.txt と同じ。陣 A4-1 で閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED のルート閉鎖に使う。
+#   - パターンはセグメント単位の前置きとして使ってよい（範囲内パターンの真の前置きになる範囲外パターンは無い。番人が検査）。
+#   - 「具体値の閉鎖」節は、範囲内の動的ページ（例: /features/*）のうち特定の値だけを閉じるもの。
+#   - 「要判断」節は行頭 `#?` のコメント（閉鎖対象に入れない）。解消したら page_route_rules.py の判定を直して再生成する。
+
+/admin/ad-credit-limit-requests                                  # api: advertising
+/admin/ad-rate-cards                                             # api: advertising
+/admin/advertiser-accounts                                       # api: advertising
+/admin/affiliate-settings                                        # rule: アフィリエイト（advertising）は範囲外
+/admin/appeals                                                   # api: moderation
+/admin/campaigns                                                 # rule: 割引キャンペーン・クーポン（課金）。照合する BE API が無い
+/admin/line-settings                                             # api: line
+/admin/moderation                                                # rule: 通報・モデレーション（moderation）は範囲外
+/admin/module-pricing                                            # rule: モジュール価格（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
+/admin/packages                                                  # rule: 販売パッケージ（課金）。照合する BE API が無い
+/admin/point-card-synonyms                                       # api: pointcard
+/admin/promotions                                                # api: promotion
+/admin/receipt-settings                                          # api: receipt
+/admin/receipts                                                  # api: receipt
+/admin/reports                                                   # rule: 通報（moderation）は範囲外
+/admin/shift-budget/alerts                                       # api: shiftbudget
+/admin/shift-budget/allocations                                  # api: shiftbudget
+/admin/shift-budget/dashboard                                    # api: shiftbudget
+/admin/shift-budget/failed-events                                # api: shiftbudget
+/admin/sns-settings                                              # api: line
+/admin/storage-plans                                             # rule: ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
+/admin/tax-settings                                              # rule: 税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
+/admin/vendors                                                   # api: property
+/admin/villages/creation-requests                                # api: village
+/ads/unsubscribe                                                 # api: advertising
+/billing/plans                                                   # api: billing
+/committee-invitations/*                                         # api: committee
+/committees/*                                                    # api: committee
+/committees/*/distributions                                      # api: committee
+/contracts/*/qr                                                  # api: jobmatching
+/contracts/*/scan                                                # api: jobmatching
+/corkboard                                                       # api: corkboard
+/corkboard/*                                                     # api: corkboard
+/families/*/members/*/personal-timetable                         # api: timetable
+/families/*/members/*/personal-timetable/*                       # api: timetable
+/jobs                                                            # api: jobmatching
+/jobs/*                                                          # api: jobmatching
+/market                                                          # api: market, moderation
+/market/listings/*                                               # api: market, moderation, recruitment
+/matching                                                        # api: matching
+/me/ad-deliveries                                                # api: advertising
+/me/attendance/notices                                           # api: school
+/me/attendance/timeline                                          # api: school
+/me/guardianship/bulk-payment                                    # rule: 決済（payment）。決済は使わない
+/me/jobs                                                         # api: jobmatching
+/me/market                                                       # api: market, moderation, recruitment
+/me/match-analytics                                              # rule: 試合分析（match）は範囲外
+/me/payments/receipts                                            # api: payment
+/me/payments/subscriptions                                       # api: payment
+/me/personal-timetable                                           # api: timetable
+/me/personal-timetable/*                                         # api: timetable
+/me/personal-timetable/*/edit                                    # api: timetable
+/me/recruitment-cancellation-fees                                # api: recruitment
+/me/recruitment-feed                                             # api: recruitment
+/me/recruitment-listings                                         # api: recruitment
+/me/recruitment-payments                                         # api: payment
+/me/tournament-fees                                              # api: tournament
+/me/village-nickname                                             # api: village
+/me/village-pins                                                 # api: village
+/my/charts                                                       # api: chart
+/my/corkboard                                                    # api: corkboard
+/my/files                                                        # api: filesharing
+/my/no-shows                                                     # api: recruitment
+/my/onboarding                                                   # api: onboarding
+/my/performance                                                  # rule: 成績（performance）は範囲外
+/my/ranch                                                        # rule: 牧場（ranch）は範囲外
+/my/ranch/assignment                                             # rule: 牧場（ranch）は範囲外
+/my/ranch/birth-profile                                          # rule: 牧場（ranch）は範囲外
+/my/ranch/decorations                                            # rule: 牧場（ranch）は範囲外
+/my/ranch/diagnosis                                              # rule: 牧場（ranch）は範囲外
+/my/ranch/records                                                # rule: 牧場（ranch）は範囲外
+/my/ranch/results                                                # rule: 牧場（ranch）は範囲外
+/my/ranch/results/*                                              # rule: 牧場（ranch）は範囲外
+/my/reservations                                                 # api: reservation
+/my/resume                                                       # api: resume
+/my/resume/*                                                     # api: resume
+/my/resume/*/preview                                             # api: resume
+/my/service-records                                              # api: service
+/my/shift                                                        # api: shift
+/my/shift-availability                                           # api: shift
+/my/shift-request                                                # api: shift
+/my/shifts                                                       # api: shift
+/my/team-point-requests                                          # api: loyalty
+/my/team-point-requests/*                                        # api: loyalty
+/my/team-points/*                                                # api: loyalty
+/my/team-points/receive                                          # api: loyalty
+/my/village-join-requests                                        # api: village
+/notifications/recruitment-waivers/*                             # api: recruitment
+/organizations/*/admin/point-cards                               # api: pointcard
+/organizations/*/admin/point-cards/history                       # api: pointcard
+/organizations/*/admin/point-cards/providers/*                   # api: pointcard
+/organizations/*/admin/point-cards/providers/new                 # api: pointcard
+/organizations/*/admin/point-cards/stamp                         # api: pointcard
+/organizations/*/advertiser                                      # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/campaigns/*                          # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/creatives                            # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/credit-limit-requests                # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/invoices                             # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/messaging-campaigns                  # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/messaging-campaigns/*                # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/messaging-campaigns/*/report         # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/messaging-campaigns/new              # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/operational-campaigns                # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/operational-campaigns/*/edit         # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/operational-campaigns/new            # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/rate-simulator                       # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/register                             # rule: 広告主（advertising）は範囲外
+/organizations/*/advertiser/report-schedules                     # rule: 広告主（advertising）は範囲外
+/organizations/*/analytics                                       # api: analytics
+/organizations/*/budget                                          # api: budget, recruitment
+/organizations/*/committees                                      # api: committee
+/organizations/*/direct-mail                                     # api: directmail
+/organizations/*/equipment                                       # api: equipment
+/organizations/*/events                                          # api: event
+/organizations/*/events/*                                        # api: event
+/organizations/*/facilities                                      # api: facility
+/organizations/*/files                                           # api: filesharing
+/organizations/*/forms                                           # api: forms
+/organizations/*/forms/templates                                 # api: forms
+/organizations/*/incidents                                       # api: incident
+/organizations/*/kb                                              # rule: ナレッジベース（knowledgebase）は範囲外
+/organizations/*/league-transfers                                # api: tournament
+/organizations/*/market                                          # api: recruitment
+/organizations/*/onboarding                                      # api: onboarding
+/organizations/*/parking                                         # api: parking
+/organizations/*/payment-requests                                # api: payment
+/organizations/*/payment-requests/new                            # api: payment
+/organizations/*/payments                                        # api: payment
+/organizations/*/queue                                           # api: queue
+/organizations/*/recruitment-listings                            # api: recruitment
+/organizations/*/recruitment-listings/new                        # api: recruitment
+/organizations/*/residence-status/committee-management           # api: residencestatus
+/organizations/*/residence-status/dashboard                      # api: residencestatus
+/organizations/*/residence-status/monitoring-visit-form          # api: residencestatus
+/organizations/*/residence-status/monitoring-visits-review       # api: residencestatus
+/organizations/*/residents                                       # api: resident
+/organizations/*/settings/billing                                # api: billing
+/organizations/*/settings/faq-settings                           # rule: A1 裁可 11-5: 公開 FAQ は閉じる
+/organizations/*/signage                                         # api: signage
+/organizations/*/succession/legal-filings                        # api: succession
+/organizations/*/succession/unseal-requests                      # api: succession
+/organizations/*/supporters                                      # rule: 裁可2: supporter は範囲外
+/organizations/*/timetable                                       # api: timetable
+/organizations/*/tournaments                                     # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*                                   # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/communication                     # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/fees                              # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/files                             # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/fixtures                          # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/matrix                            # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/rankings                          # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/rosters                           # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/score-entry                       # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/standings                         # rule: 大会（tournament）は範囲外
+/organizations/*/tournaments/*/submissions                       # rule: 大会（tournament）は範囲外
+/organizations/*/webhooks                                        # rule: Webhook（webhook）は範囲外
+/organizations/*/workflows                                       # api: workflow
+/organizations/*/workflows/*                                     # api: workflow
+/organizations/*/workflows/templates                             # api: workflow
+/payments/subscribe/*                                            # api: payment
+/pricing                                                         # rule: A1 裁可 11-6: 公開プラン一覧（billing）は閉じる
+/profile/followers                                               # rule: 裁可2: follow は範囲外
+/profile/following                                               # rule: 裁可2: follow は範囲外
+/property-disclosure                                             # api: disclosure
+/property-disclosure/*                                           # api: disclosure
+/property-disclosure/exports                                     # api: disclosure
+/property-history                                                # rule: 物件履歴（property）は範囲外
+/property-history/*                                              # rule: 物件履歴（property）は範囲外
+/provisioning/accept                                             # api: provisioning
+/recruitment-listings                                            # api: recruitment
+/recruitment-listings/*                                          # api: recruitment
+/reflections                                                     # rule: 振り返り（reflection）は範囲外
+/reflections/archive                                             # rule: 振り返り（reflection）は範囲外
+/reflections/entries/*                                           # rule: 振り返り（reflection）は範囲外
+/reflections/recall                                              # rule: 振り返り（reflection）は範囲外
+/reflections/recall-session/*                                    # rule: 振り返り（reflection）は範囲外
+/reflections/settings                                            # rule: 振り返り（reflection）は範囲外
+/reflections/themes                                              # rule: 振り返り（reflection）は範囲外
+/reflections/themes/*                                            # rule: 振り返り（reflection）は範囲外
+/reflections/vocab                                               # rule: 振り返り（reflection）は範囲外
+/scopes/*/*/no-show-waivers                                      # api: recruitment
+/scopes/*/*/no-shows                                             # api: recruitment
+/scopes/*/*/penalty-settings                                     # api: recruitment
+/scopes/*/*/waiver-audit/*                                       # api: recruitment
+/settings/ad-preferences                                         # rule: 広告（advertising）は範囲外
+/settings/billing                                                # rule: 課金（billing）は範囲外
+/settings/seals                                                  # rule: 電子印鑑（seal）は範囲外
+/shared/*                                                        # api: filesharing
+/shift                                                           # api: shift
+/shift/*                                                         # api: shift
+/shift/*/edit                                                    # api: shift
+/shift/*/requests                                                # api: shift
+/shift/*/work-constraints                                        # api: shift
+/sync/conflicts                                                  # api: sync
+/system-admin/advertising                                        # api: advertising
+/system-admin/advertising/moderation-queue                       # api: advertising
+/system-admin/advertising/moderation-queue/*                     # api: advertising
+/system-admin/advertising/operational-queue                      # api: advertising
+/system-admin/advertising/user-reports                           # api: advertising
+/system-admin/analytics                                          # api: analytics
+/system-admin/beta-perks                                         # api: billing
+/system-admin/billing                                            # api: billing
+/system-admin/incident-banners                                   # api: incidentbanner
+/system-admin/price-revisions                                    # api: billing
+/system-admin/price-revisions/*                                  # api: billing
+/system-admin/provisioning                                       # api: provisioning
+/system-admin/ranch                                              # rule: 牧場（ranch）は範囲外
+/system-admin/recruitment-waivers                                # rule: 募集（recruitment）の免除操作は範囲外
+/system-admin/village-categories                                 # api: village
+/system-admin/waiver-audit/*                                     # api: recruitment
+/teams/*/admin/matching                                          # api: matching
+/teams/*/admin/reservations                                      # api: reservation
+/teams/*/advertiser                                              # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/campaigns/*                                  # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/creatives                                    # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/credit-limit-requests                        # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/invoices                                     # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/messaging-campaigns                          # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/messaging-campaigns/*                        # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/messaging-campaigns/*/report                 # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/messaging-campaigns/new                      # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/operational-campaigns                        # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/operational-campaigns/*/edit                 # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/operational-campaigns/new                    # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/rate-simulator                               # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/register                                     # rule: 広告主（advertising）は範囲外
+/teams/*/advertiser/report-schedules                             # rule: 広告主（advertising）は範囲外
+/teams/*/analytics                                               # api: analytics
+/teams/*/anniversaries                                           # api: family
+/teams/*/billing/fee-statements                                  # api: payment
+/teams/*/budget                                                  # api: budget, recruitment
+/teams/*/charts                                                  # api: chart
+/teams/*/coin-toss                                               # api: family
+/teams/*/direct-mail                                             # api: directmail
+/teams/*/duties                                                  # api: family
+/teams/*/equipment                                               # api: equipment
+/teams/*/events                                                  # api: event
+/teams/*/events/*                                                # api: event
+/teams/*/events/*/roll-call                                      # api: event
+/teams/*/facilities                                              # api: facility
+/teams/*/files                                                   # api: filesharing
+/teams/*/forms                                                   # api: forms
+/teams/*/forms/templates                                         # api: forms
+/teams/*/gamification                                            # api: gamification
+/teams/*/homerooms                                               # api: school
+/teams/*/incidents                                               # api: incident
+/teams/*/jobs                                                    # api: jobmatching
+/teams/*/jobs/*                                                  # api: jobmatching
+/teams/*/jobs/*/edit                                             # api: jobmatching
+/teams/*/jobs/new                                                # api: jobmatching
+/teams/*/kb                                                      # rule: ナレッジベース（knowledgebase）は範囲外
+/teams/*/league-transfers                                        # api: tournament
+/teams/*/loyalty                                                 # api: loyalty
+/teams/*/market                                                  # api: recruitment
+/teams/*/match-analytics                                         # rule: 試合分析（match）は範囲外
+/teams/*/matches                                                 # rule: 試合（match）は範囲外
+/teams/*/matches/*/live                                          # rule: 試合（match）は範囲外
+/teams/*/matches/new                                             # rule: 試合（match）は範囲外
+/teams/*/matching                                                # api: matching
+/teams/*/members/*/match-analytics                               # rule: 試合分析（match）は範囲外
+/teams/*/onboarding                                              # api: onboarding
+/teams/*/parking                                                 # api: parking
+/teams/*/payment-requests                                        # api: payment
+/teams/*/payment-requests/*                                      # api: payment
+/teams/*/payments                                                # api: payment
+/teams/*/payments/advances                                       # api: payment
+/teams/*/performance                                             # rule: 成績（performance）は範囲外
+/teams/*/presence                                                # api: family
+/teams/*/queue                                                   # api: queue
+/teams/*/recruitment-listings                                    # api: recruitment
+/teams/*/recruitment-listings/new                                # api: recruitment
+/teams/*/repair-plan                                             # api: repairplan
+/teams/*/reservations                                            # api: reservation
+/teams/*/residents                                               # api: resident
+/teams/*/school-attendance/daily-roll-call                       # api: school
+/teams/*/school-attendance/disclosed                             # api: school
+/teams/*/school-attendance/notices                               # api: school
+/teams/*/school-attendance/period-attendance                     # api: school
+/teams/*/school-attendance/requirements                          # api: school
+/teams/*/school-attendance/statistics                            # api: school
+/teams/*/school-attendance/transition-alerts                     # api: school
+/teams/*/service-records                                         # api: service
+/teams/*/settings/billing                                        # api: billing
+/teams/*/settings/care-overrides                                 # api: family
+/teams/*/settings/faq-settings                                   # rule: A1 裁可 11-5: 公開 FAQ は閉じる
+/teams/*/settings/hourly-rate                                    # api: shift
+/teams/*/settings/loyalty                                        # api: loyalty
+/teams/*/settings/shift                                          # rule: シフト設定（shift）は範囲外
+/teams/*/shifts                                                  # api: shift
+/teams/*/shifts/*/board                                          # api: shift
+/teams/*/shifts/*/change-requests                                # api: shift
+/teams/*/shopping-lists                                          # api: family
+/teams/*/signage                                                 # api: signage
+/teams/*/skills                                                  # api: skill
+/teams/*/supporters                                              # rule: 裁可2: supporter は範囲外
+/teams/*/tickets                                                 # api: event, ticket
+/teams/*/timetable                                               # api: timetable
+/teams/*/tournaments                                             # api: tournament
+/teams/*/tournaments/*/communication                             # api: tournament
+/teams/*/tournaments/*/fees                                      # api: tournament
+/teams/*/tournaments/*/roster                                    # api: tournament
+/teams/*/tournaments/*/submissions                               # api: tournament
+/teams/*/webhooks                                                # rule: Webhook（webhook）は範囲外
+/teams/*/workflows                                               # api: workflow
+/teams/*/workflows/*                                             # api: workflow
+/teams/*/workflows/templates                                     # api: workflow
+/users/*/followers                                               # rule: 裁可2: follow は範囲外
+/users/*/following                                               # rule: 裁可2: follow は範囲外
+/villages                                                        # rule: 村（village）は範囲外
+/villages/*                                                      # rule: 村（village）は範囲外
+/villages/*/admin                                                # rule: 村（village）は範囲外
+/villages/*/admin/recruit-categories                             # rule: 村（village）は範囲外
+/villages/*/admin/representatives                                # rule: 村（village）は範囲外
+/villages/*/bulletin                                             # rule: 村（village）は範囲外
+/villages/*/calendar                                             # rule: 村（village）は範囲外
+/villages/*/charter                                              # rule: 村（village）は範囲外
+/villages/*/chronicles                                           # rule: 村（village）は範囲外
+/villages/*/festivals                                            # rule: 村（village）は範囲外
+/villages/*/join-request                                         # rule: 村（village）は範囲外
+/villages/*/lobby                                                # rule: 村（village）は範囲外
+/villages/*/match-recruits                                       # rule: 村（village）は範囲外
+/villages/*/meetups                                              # rule: 村（village）は範囲外
+/villages/*/members                                              # rule: 村（village）は範囲外
+/villages/*/newsletter-settings                                  # rule: 村（village）は範囲外
+/villages/*/timeline                                             # rule: 村（village）は範囲外
+/villages/create-request                                         # rule: 村（village）は範囲外
+/wallet                                                          # api: pointcard
+/wallet/add-from-qr                                              # api: pointcard
+/wallet/cards/*                                                  # api: pointcard
+/wallet/cards/new                                                # api: pointcard
+/wallet/groups/*                                                 # api: pointcard
+/wallet/groups/*/show                                            # api: pointcard
+/wallet/groups/new                                               # api: pointcard
+/wallet/settings                                                 # api: pointcard
+
+# --- 具体値の閉鎖（範囲内の動的ページのうち、この値だけ範囲外）---
+/features/shift                                                  # 裁可: LP の範囲外機能紹介（shift）を外す（親 /features/*）
+/features/billing                                                # 裁可: LP の範囲外機能紹介（billing）を外す（親 /features/*）
+/features/matching                                               # 裁可: LP の範囲外機能紹介（matching・tournament）を外す（親 /features/*）
+/features/forms                                                  # 裁可: LP の範囲外機能紹介（forms）を外す（親 /features/*）
+/use-cases/clinic                                                # 範囲外事例: 主機能（予約・カルテ・順番待ち・サービス履歴）が範囲外（親 /use-cases/*）
+/use-cases/salon                                                 # 範囲外事例: 主機能（予約・サービス履歴・シフト）が範囲外（親 /use-cases/*）
+/use-cases/gym                                                   # 範囲外事例: 主機能（予約・決済・シフト）が範囲外（親 /use-cases/*）
+/use-cases/restaurant                                            # 範囲外事例: 主機能（シフト・順番待ち・予約）が範囲外（親 /use-cases/*）
+/use-cases/mansion                                               # 範囲外事例: 主機能（住民台帳・駐車場・共用施設予約・電子印鑑）が範囲外（親 /use-cases/*）
+
+# --- 要判断（閉鎖対象に入れない。件数 5）---
+#? /teams/*/friend-feed                                          # rule: フレンドチームの投稿フィード。/teams/*/nav と同じ論点
+#? /teams/*/friend-folders                                       # rule: フレンドチームのフォルダ。/teams/*/nav と同じ論点
+#? /teams/*/friend-forward-exports                               # rule: フレンドチーム投稿の転送履歴。/teams/*/nav と同じ論点
+#? /teams/*/friends                                              # rule: チーム間フレンドの旧 URL（nav.vue への救済リダイレクト）。/teams/*/nav と同じ論点
+#? /teams/*/nav                                                  # rule: チーム間フレンド（social の TeamFriends。相互フォローで成立）が裁可2 の follow に含まれるか未確定
