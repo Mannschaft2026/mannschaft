@@ -29,10 +29,4 @@ public interface RecruitmentDistributionTargetRepository
      */
     int countByListingId(Long listingId);
 
-    /**
-     * 募集の配信対象を全削除する (再設定時に使用)。
-     *
-     * @param listingId 募集ID
-     */
-    void deleteByListingId(Long listingId);
 }
