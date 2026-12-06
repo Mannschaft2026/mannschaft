@@ -50,8 +50,6 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class ConfirmableNotificationReminderRunner {
 
-    private static final long SENDER_ALERT_GRACE_MINUTES = 5;
-
     private final ConfirmableNotificationRepository notificationRepository;
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final ConfirmableNotificationSettingsRepository settingsRepository;
@@ -220,8 +218,7 @@ public class ConfirmableNotificationReminderRunner {
         if (notification == null || !notification.isSenderAlertPending()
                 || notification.getStatus() != ConfirmableNotificationStatus.ACTIVE
                 || notification.getCreatedByUserId() == null
-                || notification.getCreatedAt() == null
-                || notification.getCreatedAt().plusMinutes(SENDER_ALERT_GRACE_MINUTES).isAfter(now)) {
+                || !ConfirmableNotificationSenderAlertPolicy.isGracePeriodElapsed(notification, now)) {
             return Optional.empty();
         }
 
