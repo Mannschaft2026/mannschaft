@@ -140,6 +140,11 @@ public class ParkingSubleaseService {
 
     /**
      * サブリースに申し込む。
+     *
+     * <p>{@code userId} は入口（Controller）が {@code ParkingApplicationAccessPolicy} で解決した申込者
+     * （通常は操作者、代理入力時は代理対象者）で、車両の所有照合も入口で済ませてから渡す。
+     * 代理入力の記録（proxy・auth ドメイン）は本メソッドでは行わない。{@link ParkingSubleaseApplyFacade} が
+     * 本メソッドのコミット後に proxy の窓口を呼ぶ（D-3 / D-3T。越境 {@code @Transactional} を作らない）。</p>
      */
     @Transactional
     public SubleaseApplicationResponse apply(List<Long> spaceIds, Long subleaseId,
@@ -159,6 +164,20 @@ public class ParkingSubleaseService {
         ParkingSubleaseApplicationEntity saved = subleaseApplicationRepository.save(entity);
         log.info("サブリース申込: subleaseId={}, userId={}", subleaseId, userId);
         return parkingMapper.toSubleaseApplicationResponse(saved);
+    }
+
+    /**
+     * 代理入力の記録に失敗したサブリース申込を取り消す（{@link ParkingSubleaseApplyFacade} の補償。CMP-261124-2329）。
+     *
+     * <p>申込はまだ誰にも処理されていない（PENDING のまま・承認や通知の副作用なし）ので、行ごと削除して
+     * 「代理記録の無い代理申込」を残さない。対象が既に無ければ何もしない。</p>
+     */
+    @Transactional
+    public void discardApplication(Long applicationId) {
+        subleaseApplicationRepository.findById(applicationId).ifPresent(application -> {
+            subleaseApplicationRepository.delete(application);
+            log.warn("代理入力の記録に失敗したためサブリース申込を取り消しました: applicationId={}", applicationId);
+        });
     }
 
     /**

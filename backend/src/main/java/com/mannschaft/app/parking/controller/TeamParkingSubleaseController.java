@@ -6,7 +6,9 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAccessGuard;
+import com.mannschaft.app.parking.service.ParkingApplicationAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
+import com.mannschaft.app.parking.service.ParkingSubleaseApplyFacade;
 import com.mannschaft.app.parking.service.ParkingSubleaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,6 +37,8 @@ public class TeamParkingSubleaseController {
     private final ParkingSubleaseService subleaseService;
     private final ParkingSpaceService spaceService;
     private final ParkingAccessGuard parkingAccessGuard;
+    private final ParkingApplicationAccessPolicy accessPolicy;
+    private final ParkingSubleaseApplyFacade subleaseApplyFacade;
 
     private static final String SCOPE_TYPE = ParkingScopeType.TEAM.name();
 
@@ -100,9 +104,11 @@ public class TeamParkingSubleaseController {
     public ResponseEntity<ApiResponse<SubleaseApplicationResponse>> apply(
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody ApplySubleaseRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        Long applicantId = accessPolicy.resolveApplicantWithinConsentOrganization(
+                SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireOwnedVehicle(applicantId, request.getVehicleId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
-        SubleaseApplicationResponse result = subleaseService.apply(spaceIds, id, SecurityUtils.getCurrentUserId(), request);
+        SubleaseApplicationResponse result = subleaseApplyFacade.apply(SCOPE_TYPE, teamId, spaceIds, id, applicantId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
 
