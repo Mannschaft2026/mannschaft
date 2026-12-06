@@ -237,7 +237,7 @@ class AccountPurgeServiceTest {
                     "gamification", "reflection", "timetable.personal", "cms", "chat",
                     "knowledgebase", "favorite", "membership", "weather", "inbox",
                     "timetable.notes", "seal", "visibility", "ranch", "diagnosis",
-                    "shift", "parking", "advertising", "property", "village", "effortrecord",
+                    "shift", "parking", "advertising", "property", "village", "effortrecord", "supportaccess",
                     "confirmabledraft", "moduleevent");
             verify(completionStatusRepository, org.mockito.Mockito.times(expectedDomains.size()))
                     .save(any(AccountPurgeCompletionStatusEntity.class));

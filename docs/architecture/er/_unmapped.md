@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 10
+- テーブル数: 11
 - ビュー数: 8
 
 ## ER 図
@@ -62,6 +62,9 @@ erDiagram
     shedlock {
         varchar name PK
     }
+    support_access_request_locks {
+        bigint operator_user_id PK "ID参照"
+    }
     billing_contract_operations
     billing_contracts
     billing_customers
@@ -86,6 +89,7 @@ erDiagram
     organizations |o..o{ notifications_archive : "ID参照(FKなし) organization_id"
     users ||..o{ notifications_archive : "ID参照(FKなし) user_id"
     users ||..o{ report_actions_archive : "ID参照(FKなし) action_by"
+    users ||..o| support_access_request_locks : "ID参照(FKなし) operator_user_id"
 ```
 
 ## 被参照（他ドメインから）
@@ -317,6 +321,14 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `lock_until` | `timestamp(3)` | NO | （なし） |  |
 | `locked_at` | `timestamp(3)` | NO | `CURRENT_TIMESTAMP(3)` （式） |  |
 | `locked_by` | `varchar(255)` | NO | （なし） |  |
+
+### `support_access_request_locks`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `operator_user_id` | `bigint unsigned` | NO | （なし） | 依頼する運営者(users.id・FKなし) |
+| `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+| `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
 ## ビュー
 

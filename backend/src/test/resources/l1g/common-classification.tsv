@@ -96,6 +96,7 @@ com.mannschaft.app.common.featuregate.FeatureGateAspect	業務返却
 com.mannschaft.app.common.featuregate.FeatureGateErrorCode	業務返却
 com.mannschaft.app.common.featuregate.RequireFeature	業務返却
 com.mannschaft.app.common.i18n.DeliveryLocales	kernel
+com.mannschaft.app.common.i18n.SupportedLocaleResponse	業務返却
 com.mannschaft.app.common.i18n.SupportedLocalesController	業務返却
 com.mannschaft.app.common.i18n.UserLocaleCache	業務返却
 com.mannschaft.app.common.i18n.UserLocaleFilter	業務返却
@@ -141,6 +142,7 @@ com.mannschaft.app.common.ranchsource.api.SourceRewardReference	業務返却
 com.mannschaft.app.common.ratelimit.AbstractRateLimitFilter	kernel
 com.mannschaft.app.common.ratelimit.RateLimitResult	kernel
 com.mannschaft.app.common.ratelimit.RateLimitRule	kernel
+com.mannschaft.app.common.ratelimit.RateLimitSubjectOverride	kernel
 com.mannschaft.app.common.ratelimit.ValkeyRateLimiter	kernel
 com.mannschaft.app.common.repository.AbstractTenantAwareRepository	kernel
 com.mannschaft.app.common.repository.AbstractUserOwnedRepository	kernel

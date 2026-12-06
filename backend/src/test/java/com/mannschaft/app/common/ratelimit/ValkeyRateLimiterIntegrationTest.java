@@ -119,7 +119,7 @@ class ValkeyRateLimiterIntegrationTest {
             return null;
         }).when(meterProvider).ifAvailable(any());
 
-        limiter = new ValkeyRateLimiter(redisProvider, meterProvider);
+        limiter = new ValkeyRateLimiter(redisProvider, meterProvider, new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(com.mannschaft.app.common.ratelimit.RateLimitSubjectOverride.class));
         setClockAt(BASE_EPOCH_SECONDS);
     }
 

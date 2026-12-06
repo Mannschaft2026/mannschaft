@@ -1095,6 +1095,11 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `student_attendance_summaries` | `student_user_id` | 保持 | 学校・出欠の業務記録（学籍・法定保存の根拠） |
 | `succession_covenants` | `signer_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `succession_pre_registrations` | `owner_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
+| `support_access_audit_outbox` | `operator_user_id` / `target_user_id` | 強消去 | 戦役Z-B・F10.9 サポート閲覧。本人が target の行のうち audit_logs へ反映済みのものを退会30日後の強匿名化で物理削除する。未反映の行は代理閲覧の監査が失われないよう本人の userId を外して残し、保存期間の削除が消す。supportaccess ドメイン `SupportAccessPurgeEventListener` が担う |
+| `support_access_grants` | `operator_user_id` / `target_user_id` / `guardian_user_id` | 強消去 | 戦役Z-B・F10.9 サポート閲覧。本人が target の依頼・許可を退会30日後の強匿名化で物理削除する（閲覧記録の削除の後。FK 順）。保護者としてだけ記録された行は子の記録を残したまま guardian_user_id を外す。運営者の operator_user_id は ID 参照のまま残す。`SupportAccessPurgeEventListener` が担う |
+| `support_access_logs` | `operator_user_id` / `target_user_id` | 匿名化 | 戦役Z-B・F10.9 サポート閲覧。本人が target の閲覧記録は**消さず**、退会30日後の強匿名化で `target_user_id`・`grant_id`・`scope_id` を NULL にし（`scope_type` は残す）、`request_path` を `route_pattern` への置き換え（無い行は許可リスト方式で固定の語以外を `{x}`）で伏せて残す（一括 UPDATE。許可より先に外す。FK 順）。**紐付けが断たれるのは `support_access_logs` の中だけ**: 保持する `audit_logs` は `target_user_id` と `metadata.supportAccessGrantId` を持ち続ける（運営の説明責任のための別系統の記録）。運営者・時刻・route・状態・拒否コードは保存期間（1年）まで残る（運営の説明責任を、audit_logs だけでなく閲覧記録の側でも持つ。「紐付けを断って残す」退会の二段モデル。マスター決定 2026-12-04）。`SupportAccessPurgeEventListener` が担う |
+| `support_access_notification_outbox` | `recipient_user_id` / `target_user_id` | 強消去 | 戦役Z-B・F10.9 サポート閲覧。本人宛・本人に関わる通知 outbox を退会30日後の強匿名化で物理削除する（本文を持たず、宛先が居ない通知は配送しない）。`SupportAccessPurgeEventListener` が担う |
+| `support_access_request_locks` | `operator_user_id` | 強消去 | 戦役Z-B・F10.9 サポート閲覧。運営者としての依頼ロック行（二重依頼の排他用）を退会30日後の強匿名化で物理削除する。`SupportAccessPurgeEventListener` が担う |
 | `supporter_applications` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `survey_responses` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `survey_result_viewers` | `user_id` | 要裁可 | 既知の境界案件: 結果閲覧者の指定（調査主催者側の権限設定か本人データか） |

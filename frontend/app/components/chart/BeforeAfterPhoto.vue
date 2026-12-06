@@ -46,14 +46,26 @@ function handleUpload(event: Event, type: ChartPhotoType) {
       <div v-for="group in groups" :key="group.type" class="min-w-0">
         <p class="mb-2 text-xs font-medium text-surface-500">{{ group.label }}</p>
         <div class="grid grid-cols-2 gap-2">
-          <img
+          <template
             v-for="photo in group.photos"
             :key="photo.id"
-            :data-testid="`chart-photo-${photo.id}`"
-            :src="photo.signedUrl"
-            :alt="photo.note || group.label"
-            class="h-32 w-full rounded-lg object-cover"
           >
+            <!-- 代理（サポート閲覧）中は BE が signedUrl を返さない（null）。画像の代わりに非表示の案内を出す -->
+            <img
+              v-if="photo.signedUrl"
+              :data-testid="`chart-photo-${photo.id}`"
+              :src="photo.signedUrl"
+              :alt="photo.note || group.label"
+              class="h-32 w-full rounded-lg object-cover"
+            >
+            <div
+              v-else
+              :data-testid="`chart-photo-hidden-${photo.id}`"
+              class="flex h-32 w-full items-center justify-center rounded-lg bg-surface-100 p-2 text-center text-xs text-surface-500"
+            >
+              {{ t('supportAccess.photoHidden') }}
+            </div>
+          </template>
         </div>
         <label v-if="props.canUpload" class="mt-2 inline-block cursor-pointer">
           <input

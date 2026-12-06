@@ -26,7 +26,7 @@
 
 上記以外の全パッケージ。境界上の `event`、`corkboard`、`moderation`、`committee`、`incident`、`webhook`、`payment`、`line` なども範囲外とする。
 
-件数: 71 パッケージ。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
+件数: 72 パッケージ（戦役 Z-B の `supportaccess` を新パッケージの既定どおり範囲外に加えた）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
 
 ## 決定事項
 

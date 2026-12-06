@@ -32,7 +32,7 @@ export interface MfaValidateRequest {
 }
 
 /** WebAuthn 再認証の用途。challenge と検証済み結果に束縛する。 */
-export type ReauthPurpose = 'POINTCARD_PRESENT'
+export type ReauthPurpose = 'POINTCARD_PRESENT' | 'SUPPORT_ACCESS_GRANT'
 
 export function useAuthApi() {
   const api = useApi()

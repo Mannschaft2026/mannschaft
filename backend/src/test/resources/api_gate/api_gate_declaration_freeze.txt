@@ -659,6 +659,8 @@ HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|0|
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|0|6
 HTTP|com.mannschaft.app.succession.controller.SuccessionCovenantController|0|5
 HTTP|com.mannschaft.app.succession.controller.UnsealRequestController|0|6
+HTTP|com.mannschaft.app.supportaccess.controller.MySupportAccessController|0|5
+HTTP|com.mannschaft.app.supportaccess.controller.SystemAdminSupportAccessController|0|7
 HTTP|com.mannschaft.app.survey.controller.SurveyController|12|12
 HTTP|com.mannschaft.app.survey.controller.SurveyQuestionController|2|2
 HTTP|com.mannschaft.app.survey.controller.SurveyResponseController|3|3
