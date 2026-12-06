@@ -238,6 +238,7 @@ Query: contentType, contentId   # 受益者はログインユーザー本人に�
 - 判定：`contentType,contentId` に紐づく全 `content_payment_gates` の payment_items について `existsValidPaidPayment(beneficiaryUserId, itemId)`。全充足で `accessible=true`。
 - F00 連結：blog/お知らせのリゾルバ（`evaluateCustom`）が `PaymentGateService.isAccessibleByBeneficiary(viewerUserId, ref)` を内部呼び。可視性(visibility) と ペイウォール の **AND**。
 - 既存の content gate 設定 API（`Team/OrganizationContentPaymentGateController`）は流用、受益者キー判定に統一。
+- **先行リリース中（決済無効＝閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` OFF）は無料扱い（戦役 CMP-261201-2347 陣 A3-2）**：`PaymentGateService` の全入口（`checkAccess`・`checkAccessForPreview`・`checkAccessBatch`・`checkAccessBatchForPreview`・`findGatedContentIds`・`hasGate`）は、閉鎖中はゲートが無いコンテンツと同じ `accessible=true, titleHidden=false, requiredItems=[]` を返し、決済系テーブルを読まない（対象が不正なときの HIDDEN・可視性の 404 はそのまま）。gate-check は範囲内のブログ・お知らせの閲覧判定なので閉じない（`@AlwaysReachable`）。閉鎖キー ON では本節の契約どおり。
 
 ---
 

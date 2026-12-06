@@ -104,7 +104,7 @@ class NotificationCreditAlertSenderTest {
         NotificationHelper.LocalizedMessage ja = builderCaptor.getValue().build(5L, Locale.JAPANESE);
         assertThat(ja.body()).contains("-500").contains("72時間").doesNotContain("購入");
         NotificationHelper.LocalizedMessage en = builderCaptor.getValue().build(5L, Locale.ENGLISH);
-        assertThat(en.body()).contains("-500").contains("72 hours").doesNotContainIgnoringCase("purchase");
+        assertThat(en.body()).contains("-500").contains("72-hour").doesNotContainIgnoringCase("purchase");
     }
 
     @Test

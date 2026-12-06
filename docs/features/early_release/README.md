@@ -88,6 +88,7 @@
 - `mail`（`EmailOutbox`。MFA・確認メール）と `health` は範囲外パッケージだが基盤で、閉鎖中も動かす（keep-running の K1/K2）。scope-in への編入を A3 で確定する。
 - `ranch` の源 outbox に範囲内（`timeline`・`schedule`・`cms`）が閉鎖中も書き続ける。配達側 `RanchRewardDeliveryScheduler` は K2 で動かしているが、範囲内からの書込みの切り離しを A3 で扱う。
 - `PlatformReceiptIssueListener` の到達性（閉鎖中に範囲内の起点から呼ばれ得るか）を A3 で確認する。
+  → A3-2 で確認済み: 範囲内の起点は通知クレジットの Checkout だけで、A3-2 でメソッド単位に閉じたため到達しない（`ExtendedScopeClosureIT` の `NOTIFICATION_CREDIT_CHECKOUT`）。
 - `/topic/corkboard/{id}` には購読認可が無い（既存の穴。閉鎖中は A2 の STOMP 閉鎖で誰も購読できないが、閉鎖キーを開ける前に購読認可を入れる必要がある）。別起票する。
 
 - 範囲外の受信口（補正 2）は A1 で閉じた（裁可 11-8）。閉鎖中は外部サービスからの通知が 403 で失敗するため、決済・LINE を使い始めるときは閉鎖キーを開ける前に各サービス側の再送設定を確認する。
@@ -106,6 +107,13 @@
   - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
   - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
 - 画面の範囲判定は近似（(f) 節の規則）。全ページの精密な棚卸しは A4-0 で行う。
+
+## A3-2（決済無効＝閉鎖中は無料扱い）
+
+- **有料コンテンツの判定**: `payment/service/PaymentGateService` の全入口（プレビュー判定・旧 `checkAccess`・一括判定・`findGatedContentIds`・`hasGate`）は、閉鎖中は「誰でも閲覧可・題名を隠さない・必要な支払いなし」を返し、決済系テーブルを読まない（対象が不正なときの HIDDEN はそのまま）。閉鎖キー ON では従来どおり。`ContentGateCheckController` は範囲内のブログ・お知らせの閲覧可否判定のため閉じない（[`scope-in.txt`](scope-in.txt) の例外節に載せ、`@AlwaysReachable` を付けた）。
+- **通知クレジット**（マスター裁可 3）: 範囲内 Controller のうち購入導線（パッケージ一覧・Checkout）だけをメソッド単位で閉じる。メソッド単位の閉鎖は [`scope-in-method-closures.txt`](scope-in-method-closures.txt) に `パス#メソッド名 理由` で載せ、番人 `EarlyReleaseClosureGuardTest` (b) が「範囲内ファイルの閉鎖キーはこの一覧のメソッドにだけ付く」こと、(h) が一覧の実在を照合する。無料枠の予告（90% と上限到達＝72 時間後に停止）と画面表示は [F09.13](../F09.13_notification_prepaid_credits.md) の「先行リリース中の扱い」。
+- **退会**: 退会の同期処理は Stripe を呼ばず、`WithdrawalStripeHandler` は AFTER_COMMIT の非同期で失敗を握って記録するだけなので、Stripe 未設定・閉鎖中でも退会は成功する（`PaymentDisabledClosureIT`）。コード変更は無し。
+- **抽出の扱い**: メソッド単位で閉じた API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API は `extract_screen_api_deps.py` の `CLOSURE_GUARDED_CALLS` に画面ごとに載せて (f) から外す（画面が `useExtendedScope(` を含むことを抽出時に確かめ、使われなくなった項目は抽出を止める）。`pages/me/recruitment-payments.vue` は範囲内ディレクトリにあるが募集（`FEATURE_RECRUITMENT_ENABLED`）の画面なので `OUT_SCREENS` で範囲外の画面として扱う。
 
 ## 機械抽出について
 

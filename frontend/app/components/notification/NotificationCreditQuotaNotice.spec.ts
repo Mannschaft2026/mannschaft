@@ -1,5 +1,6 @@
-import { describe, expect, it, vi, afterEach } from 'vitest'
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { useNuxtApp } from '#imports'
 import NotificationCreditQuotaNotice from './NotificationCreditQuotaNotice.vue'
 import type { NotificationCreditBalance } from '~/types/notification-credit'
 
@@ -25,6 +26,11 @@ async function mountNotice(b: NotificationCreditBalance, purchasable = false) {
 }
 
 describe('NotificationCreditQuotaNotice', () => {
+  beforeEach(async () => {
+    // 文言の検証は日本語ロケールで行う（テスト環境の既定ロケールに依存しない）。
+    await useNuxtApp().$i18n.setLocale('ja')
+  })
+
   afterEach(() => {
     vi.useRealTimers()
   })

@@ -69,3 +69,6 @@ postal
 
 # --- Controller 単位の例外（都道府県マスタ API /api/v1/master/prefectures のみ）---
 matching/controller/MasterDataController.java
+
+# --- Controller 単位の例外（陣 A3-2: 決済無効＝無料扱い。範囲内のブログ・お知らせ画面が叩くペイウォール判定）---
+payment/controller/ContentGateCheckController.java

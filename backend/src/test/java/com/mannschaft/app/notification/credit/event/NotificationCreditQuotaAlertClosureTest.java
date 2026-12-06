@@ -75,7 +75,7 @@ class NotificationCreditQuotaAlertClosureTest {
         assertThat(ja.notificationType()).isEqualTo("NOTIFICATION_CREDIT_ALERT");
         assertThat(ja.body()).contains("90%").contains("72時間").doesNotContain("クレジットから消費").doesNotContain("購入");
         NotificationDeliveryRequest en = requests.get(1);
-        assertThat(en.body()).contains("90%").contains("72 hours").doesNotContain("deducted from credits")
+        assertThat(en.body()).contains("90%").contains("72-hour").doesNotContain("deducted from credits")
                 .doesNotContainIgnoringCase("purchase");
     }
 
@@ -105,7 +105,7 @@ class NotificationCreditQuotaAlertClosureTest {
         assertThat(ja.actionUrl()).isEqualTo("/organizations/1/settings/notification-credits");
         assertThat(ja.title()).isNotBlank().doesNotContain("{");
         assertThat(ja.body()).contains("72時間").contains("停止").contains("1日").doesNotContain("購入");
-        assertThat(requests.get(1).body()).contains("72 hours").doesNotContainIgnoringCase("purchase");
+        assertThat(requests.get(1).body()).contains("72-hour").doesNotContainIgnoringCase("purchase");
     }
 
     @Test
