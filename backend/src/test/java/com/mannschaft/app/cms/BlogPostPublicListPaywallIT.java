@@ -101,13 +101,13 @@ class BlogPostPublicListPaywallIT extends AbstractMySqlIntegrationTest {
                 .as("公開一覧を本番と同じく取引の外で動かすため、テストは取引を張らない").isFalse();
         tx = new TransactionTemplate(transactionManager);
         key = UUID.randomUUID().toString().substring(0, 8);
-        orgSlug = "blog-public-list-org-" + key;
+        orgSlug = "bpl-o-" + key;
         tx.executeWithoutResult(status -> {
-            teamId = TeamOrgFixtureHelper.insertTeam(em, "公開一覧のチーム", "blog-public-list-team-" + key);
+            teamId = TeamOrgFixtureHelper.insertTeam(em, "公開一覧のチーム", "bpl-t-" + key);
             orgId = TeamOrgFixtureHelper.insertOrganization(em, "公開一覧の組織", orgSlug);
-            otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "別テナントのチーム", "blog-public-list-other-team-" + key);
+            otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "別テナントのチーム", "bpl-ot-" + key);
             otherOrgId = TeamOrgFixtureHelper.insertOrganization(em, "別テナントの組織",
-                    "blog-public-list-other-org-" + key);
+                    "bpl-oo-" + key);
 
             authorId = saveUser("author");
             memberId = saveUser("member");
