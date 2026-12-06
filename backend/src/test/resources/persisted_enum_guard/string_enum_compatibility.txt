@@ -5,6 +5,7 @@
 # 本人診断6定数: 読取り互換性を全taskへ先配布し、旧task0の証跡後に別releaseで書込み開始。実展開済みの証明ではない。
 # CMP-261203-1520 MembershipSubscriptionCancelReason 3定数: 新設列 membership_subscriptions.cancel_reason のみ（NULL許容・V279）。旧バイナリはこの列をマッピングしないため未知値を読まない（読取り互換性の問題なし）。配布済みの証明ではない。
 # F06.4.1 PR-3a 6定数（EffortTeamShareState・EffortShareDisposition）: 新設表 effort_team_shares と memberships の新列のみ。旧mainのEntityは列を写像せず読取経路なし。書込み開始は同PRの実装。配布済みの証明ではない。
+# CMP-261203-1211 TodoCancelReason 2定数: 新設列 todos.cancel_reason のみ（NULL許容・V284）。旧バイナリはこの列をマッピングしないため未知値を読まない（読取り互換性の問題なし）。書込み開始は同PRの実装。配布済みの証明ではない。
 com.mannschaft.app.actionmemo.ActionMemoMood#BAD
 com.mannschaft.app.actionmemo.ActionMemoMood#GOOD
 com.mannschaft.app.actionmemo.ActionMemoMood#GREAT
@@ -1983,6 +1984,8 @@ com.mannschaft.app.todo.ProjectStatus#COMPLETED
 com.mannschaft.app.todo.ProjectVisibility#MEMBERS_ONLY
 com.mannschaft.app.todo.ProjectVisibility#PRIVATE
 com.mannschaft.app.todo.ProjectVisibility#PUBLIC
+com.mannschaft.app.todo.TodoCancelReason#SHIFT_ARCHIVED
+com.mannschaft.app.todo.TodoCancelReason#SHIFT_UNASSIGNED
 com.mannschaft.app.todo.TodoPriority#HIGH
 com.mannschaft.app.todo.TodoPriority#LOW
 com.mannschaft.app.todo.TodoPriority#MEDIUM

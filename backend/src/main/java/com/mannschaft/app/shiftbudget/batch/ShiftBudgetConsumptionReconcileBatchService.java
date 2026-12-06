@@ -62,7 +62,7 @@ import java.util.Map;
  *       {@code ShiftAssignmentRemovalAftermathService} が対で扱っている）</li>
  * </ul>
  * <p>対象の範囲は既存の孤児整合と相補的にする: こちらは「生存して ARCHIVED でないシフト表の、生存している枠」だけ
- * （ARCHIVED・論理削除済みのシフト表は上の孤児整合と {@code ShiftArchivedTodoCancelService} が扱う）。
+ * （ARCHIVED・論理削除済みのシフト表は上の孤児整合と {@code ShiftScheduleTodoArchiveService} が扱う）。
  * PLANNED は締め前の月にしか残らないので、締め済みの月には触れない。</p>
  *
  * <h2>手動起動口</h2>
