@@ -394,7 +394,7 @@ class WebSocketRelayMultiNodeIntegrationTest {
             connectHeaders.add("Authorization", "Bearer " + jwtOrNull);
         }
         if (signageToken != null) {
-            connectHeaders.add("X-Signage-Token", signageToken);
+            connectHeaders.setPasscode(signageToken);
         }
 
         String url = "http://localhost:" + port + "/ws";

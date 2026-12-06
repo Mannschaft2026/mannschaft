@@ -917,7 +917,6 @@
       "createNew": "New Post",
       "editPost": "Edit",
       "deletePost": "Delete",
-      "togglePublish": "Publish/Unpublish",
       "myPosts": "My Posts",
       "allPosts": "All Posts",
       "latestCount": "Latest {count} / {total} total",
@@ -953,7 +952,20 @@
       "deleteFailed": "Failed to delete",
       "publishButton": "Publish",
       "unpublishButton": "Unpublish",
-      "updatedAt": "Updated"
+      "updatedAt": "Updated",
+      "unpublished": "Unpublished",
+      "republishButton": "Republish",
+      "republishSuccess": "Post republished",
+      "status": {
+        "draft": "Draft",
+        "published": "Published",
+        "scheduled": "Scheduled",
+        "pendingSelfReview": "Awaiting self-review",
+        "pendingReview": "Awaiting review",
+        "rejected": "Rejected",
+        "archived": "Archived",
+        "unpublished": "Unpublished"
+      }
     },
     "autoSave": {
       "label": "Auto-save",
