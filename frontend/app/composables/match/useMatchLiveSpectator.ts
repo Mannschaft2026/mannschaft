@@ -29,7 +29,7 @@
  */
 import type { Client, IFrame, StompSubscription } from '@stomp/stompjs'
 import { Client as StompClient } from '@stomp/stompjs'
-import { buildStompConnectHeaders, handleStompErrorFrame, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { buildStompConnectHeaders, handleStompErrorFrame, isFeatureDisabledRejection, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
 import type {
   MatchEventResponse,
   MatchLiveEventView,
@@ -295,7 +295,7 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
 
   /** 再接続しても解消しない確定状態か（DENIED / UNAUTHENTICATED）。 */
   function isTerminalState(): boolean {
-    return connectionState.value === 'DENIED' || connectionState.value === 'UNAUTHENTICATED'
+    return connectionState.value === 'DENIED' || connectionState.value === 'CLOSED' || connectionState.value === 'UNAUTHENTICATED'
   }
 
   /** STOMP 購読を確立する（接続済み時のみ）。 */
@@ -355,8 +355,8 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
         //  - UNAUTHENTICATED: トークン更新 1 回 → 再接続。回復不能なら UNAUTHENTICATED にして止める
         //  - 未知: 従来どおり自動再接続（onWebSocketClose が RECONNECTING を示す）
         const recovery = handleStompErrorFrame(frame, authRecovery, {
-          onDenied: () => {
-            connectionState.value = 'DENIED'
+          onDenied: (code) => {
+            connectionState.value = isFeatureDisabledRejection(code) ? 'CLOSED' : 'DENIED'
             void client?.deactivate()
           },
           onUnauthenticated: () => {

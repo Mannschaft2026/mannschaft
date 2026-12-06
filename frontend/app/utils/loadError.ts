@@ -1,6 +1,7 @@
 export type LoadErrorKind =
   | 'generic'
   | 'forbidden'
+  | 'featureDisabled'
   | 'notFoundOrForbidden'
   | 'network'
   | 'server'
@@ -27,13 +28,21 @@ export function getApiErrorCode(error: unknown): string | undefined {
   return candidate.data?.error?.code
 }
 
+/** 範囲外機能の閉鎖キーが閉じているときに BE が返す業務エラーコード（403）。 */
+export const FEATURE_GATE_CLOSED_CODE = 'FEATURE_GATE_001'
+
+/** 機能の閉鎖（FEATURE_GATE_001）による拒否か。権限拒否（他の 403）とは別物として扱う。 */
+export function isFeatureDisabledError(error: unknown): boolean {
+  return getLoadErrorHttpStatus(error) === 403 && getApiErrorCode(error) === FEATURE_GATE_CLOSED_CODE
+}
+
 /**
  * 取得失敗を利用者向けの表示種別へ変換する。
  * 404 はリソース存在の漏えいを避けるため、常に「不存在または表示範囲外」として扱う。
  */
 export function classifyLoadError(error: unknown): LoadErrorKind {
   const status = getLoadErrorHttpStatus(error)
-  if (status === 403) return 'forbidden'
+  if (status === 403) return getApiErrorCode(error) === FEATURE_GATE_CLOSED_CODE ? 'featureDisabled' : 'forbidden'
   if (status === 404) return 'notFoundOrForbidden'
   if (status !== undefined && status >= 500) return 'server'
   if (status !== undefined) return 'generic'

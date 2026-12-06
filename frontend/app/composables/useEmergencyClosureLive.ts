@@ -36,7 +36,7 @@
  */
 import type { Client, IFrame, StompSubscription } from '@stomp/stompjs'
 import { Client as StompClient } from '@stomp/stompjs'
-import { buildStompConnectHeaders, handleStompErrorFrame, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { buildStompConnectHeaders, handleStompErrorFrame, isFeatureDisabledRejection, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
 import type { ClosureConfirmationItem } from '~/composables/useEmergencyClosureApi'
 
 // ============================================================
@@ -66,6 +66,7 @@ export interface EmergencyClosureConfirmationUpdate {
  * - LIVE:         WS 接続済み・差分追従中
  * - RECONNECTING: 切断 → 自動再接続中
  * - OFFLINE:      ブラウザの offline 通知、または再同期 HTTP の失敗（最後の確認状況を保持）
+ * - CLOSED:       機能の閉鎖（`x-error-code: FEATURE_DISABLED`）。権限なしの DENIED とは表示を分け、再接続しない
  * - DENIED:       購読拒否（非 ADMIN/DEPUTY＝可視性なし・`x-error-code: FORBIDDEN`）。再接続しない
  * - UNAUTHENTICATED: 未認証（`x-error-code: UNAUTHENTICATED`）で、トークン更新でも回復しなかった。再接続しない
  */
@@ -75,6 +76,7 @@ export type EmergencyClosureConnectionState =
   | 'RECONNECTING'
   | 'OFFLINE'
   | 'DENIED'
+  | 'CLOSED'
   | 'UNAUTHENTICATED'
 
 // ============================================================
@@ -218,7 +220,7 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
 
   /** 再接続しても解消しない確定状態か（DENIED / UNAUTHENTICATED）。 */
   function isTerminalState(): boolean {
-    return connectionState.value === 'DENIED' || connectionState.value === 'UNAUTHENTICATED'
+    return connectionState.value === 'DENIED' || connectionState.value === 'CLOSED' || connectionState.value === 'UNAUTHENTICATED'
   }
 
   /** STOMP 購読を確立する（接続済み・teamId 解決済みの時のみ）。 */
@@ -283,8 +285,8 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
         //  - UNAUTHENTICATED: トークン更新 1 回 → 再接続。回復不能なら UNAUTHENTICATED にして止める
         //  - 未知: 従来どおり自動再接続（onWebSocketClose が RECONNECTING を示す）
         const recovery = handleStompErrorFrame(frame, authRecovery, {
-          onDenied: () => {
-            connectionState.value = 'DENIED'
+          onDenied: (code) => {
+            connectionState.value = isFeatureDisabledRejection(code) ? 'CLOSED' : 'DENIED'
             void client?.deactivate()
           },
           onUnauthenticated: () => {
