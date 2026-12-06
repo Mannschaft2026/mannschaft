@@ -83,6 +83,9 @@ class ActivityStatsRateLimitIT extends AbstractMySqlIntegrationTest {
     @DisplayName("/stats は同一ユーザー 30 件目まで 200、31 件目は集計に入る前に 429。他ユーザーは影響を受けない")
     void 統計は毎分30件を超えると集計前に429() throws Exception {
         Long member = fixture.user(Actor.MEMBER);
+        // 初回呼び出しはクラスロード・接続確立で重く、集計の 3 秒タイムアウト（F06.4 §15.2）に掛かり得るため、
+        // 別ユーザー（別の枠）で一度温めてから数える。結果は検証しない（検証対象は MEMBER の 30/31 件目）
+        call("/api/v1/activities/stats", fixture.user(Actor.ADMIN));
         for (int i = 1; i <= LIMIT; i++) {
             MvcResult ok = call("/api/v1/activities/stats", member);
             assertThat(ok.getResponse().getStatus()).as("%d 件目", i).isEqualTo(200);
