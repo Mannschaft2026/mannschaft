@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.event;
 
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.notification.service.NotificationDeliveryRunner;
 import com.mannschaft.app.reservation.service.ReservationWaitlistNotifyRunner;
 import com.mannschaft.app.team.service.TeamService;
@@ -73,6 +74,11 @@ class ReservationWaitlistNotificationEventListenerContextTest {
         }
 
         @Bean
+        TeamTimezoneResolver teamTimezoneResolver() {
+            return Mockito.mock(TeamTimezoneResolver.class);
+        }
+
+        @Bean
         Clock clock() {
             return Clock.systemUTC();
         }
@@ -84,9 +90,10 @@ class ReservationWaitlistNotificationEventListenerContextTest {
                 UserLocaleCache userLocaleCache,
                 MessageSource messageSource,
                 Clock clock,
-                TeamService teamService) {
+                TeamService teamService,
+                TeamTimezoneResolver timezoneResolver) {
             return new ReservationWaitlistNotificationEventListener(
-                    notifyRunner, deliveryRunner, userLocaleCache, messageSource, clock, teamService);
+                    notifyRunner, deliveryRunner, userLocaleCache, messageSource, clock, teamService, timezoneResolver);
         }
     }
 

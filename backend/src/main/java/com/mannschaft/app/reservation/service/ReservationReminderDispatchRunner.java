@@ -67,6 +67,20 @@ public class ReservationReminderDispatchRunner {
     }
 
     /**
+     * 枠開始を過ぎた PENDING リマインダーを、送らずに {@code CANCELLED} へ送る（陣 A2b AC8・再開時の下限）。
+     *
+     * <p>条件付き UPDATE（{@code WHERE status = PENDING}）なので、既に配送リスナーが先取り（SENT）したものや
+     * 取消済みのものは動かさない。</p>
+     *
+     * @param reminderId リマインダーID
+     * @return 取り消した場合 {@code true}
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean cancelStale(Long reminderId) {
+        return reminderRepository.cancelPending(reminderId) == 1;
+    }
+
+    /**
      * 配送の前に送信済みの印（SENT）を先取りする（配送リスナーから呼ぶ）。
      *
      * @param reminderId リマインダーID

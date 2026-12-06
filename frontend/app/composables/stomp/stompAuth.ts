@@ -13,6 +13,7 @@
  * 拒否は STOMP ERROR フレームのネイティブヘッダ `x-error-code` で届き、ERROR 後はサーバが接続を閉じる。
  * - `UNAUTHENTICATED`: トークン更新を 1 回試みてから再接続する（{@link createStompAuthRecovery}）
  * - `FORBIDDEN` / `INVALID_DESTINATION`: 再接続しても解消しない → 再接続を止める
+ * - `FEATURE_DISABLED`: 宛先の機能が閉じている（先行リリースの範囲外機能の閉鎖）。再接続しても解消しない → 再接続を止める
  * - それ以外（ヘッダなし）: 未知のエラー → 従来どおり自動再接続に任せる
  */
 import type { IFrame, StompHeaders } from '@stomp/stompjs'
@@ -22,8 +23,13 @@ import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/a
 /** BE `StompErrorCode.HEADER` と一致させる ERROR フレームのネイティブヘッダ名。 */
 export const STOMP_ERROR_CODE_HEADER = 'x-error-code'
 
-/** ERROR フレームの拒否理由（BE の 3 コード＋未知）。 */
-export type StompRejectCode = 'UNAUTHENTICATED' | 'FORBIDDEN' | 'INVALID_DESTINATION' | 'UNKNOWN'
+/** ERROR フレームの拒否理由（BE の 4 コード＋未知）。 */
+export type StompRejectCode =
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'INVALID_DESTINATION'
+  | 'FEATURE_DISABLED'
+  | 'UNKNOWN'
 
 /**
  * CONNECT ヘッダを組み立てる（4 composable 共通・空 Bearer 禁止）。
@@ -38,13 +44,23 @@ export function buildStompConnectHeaders(accessToken: string | null | undefined)
 /** ERROR フレームから拒否理由コードを読む。知らない値・ヘッダなしは UNKNOWN。 */
 export function readStompErrorCode(frame: Pick<IFrame, 'headers'>): StompRejectCode {
   const raw = frame.headers[STOMP_ERROR_CODE_HEADER]
-  if (raw === 'UNAUTHENTICATED' || raw === 'FORBIDDEN' || raw === 'INVALID_DESTINATION') return raw
+  if (
+    raw === 'UNAUTHENTICATED' ||
+    raw === 'FORBIDDEN' ||
+    raw === 'INVALID_DESTINATION' ||
+    raw === 'FEATURE_DISABLED'
+  )
+    return raw
   return 'UNKNOWN'
 }
 
-/** 再接続しても解消しない拒否か（FORBIDDEN / INVALID_DESTINATION）。 */
+/**
+ * 再接続しても解消しない拒否か（FORBIDDEN / INVALID_DESTINATION / FEATURE_DISABLED）。
+ * FEATURE_DISABLED を未知として自動再接続に任せると、閉じた宛先へ購読・送信し直すたびに拒否されて
+ * 再接続を繰り返す（共有接続ではチャット・通知まで巻き込む）ため、権限なしと同じく止める。
+ */
 export function isPermanentRejection(code: StompRejectCode): boolean {
-  return code === 'FORBIDDEN' || code === 'INVALID_DESTINATION'
+  return code === 'FORBIDDEN' || code === 'INVALID_DESTINATION' || code === 'FEATURE_DISABLED'
 }
 
 /**
@@ -131,7 +147,7 @@ export type StompAuthRecovery = ReturnType<typeof createStompAuthRecovery>
 
 /** {@link handleStompErrorFrame} の呼び出し側処理。 */
 export interface StompRejectionHandlers {
-  /** FORBIDDEN / INVALID_DESTINATION（閲覧権限なし）。呼び出し側は再接続を止める。 */
+  /** FORBIDDEN / INVALID_DESTINATION（閲覧権限なし）・FEATURE_DISABLED（機能の閉鎖）。呼び出し側は再接続を止める。 */
   onDenied: (code: StompRejectCode) => void
   /** 回復できない未認証（匿名・ログアウト済み・更新しても未認証）。呼び出し側は再接続を止める。 */
   onUnauthenticated: (outcome: StompAuthRecoveryOutcome) => void

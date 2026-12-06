@@ -104,6 +104,9 @@ abstract class FriendRequestDatabaseFixture extends AbstractMySqlIntegrationTest
     protected PermissionEntity permission;
     protected final java.util.Set<Long> systemActors = new HashSet<>();
 
+    private Long changedAdminPermissionId;
+    private boolean adminPermissionCreated;
+
     @BeforeEach
     void 実権限と所有fixtureを作成する() {
         SecurityContextHolder.clearContext();
@@ -124,10 +127,21 @@ abstract class FriendRequestDatabaseFixture extends AbstractMySqlIntegrationTest
                 .orElseGet(() -> permissions.save(PermissionEntity.builder().name(PERMISSION)
                         .displayName("フレンド管理").scope(PermissionEntity.Scope.TEAM).build()));
         RoleEntity adminRole = role("ADMIN");
-        if (rolePermissions.findByRoleId(adminRole.getId()).stream()
-                .noneMatch(row -> row.getPermissionId().equals(permission.getId()) && row.getIsDefault())) {
-            rolePermissions.save(RolePermissionEntity.builder().roleId(adminRole.getId())
-                    .permissionId(permission.getId()).isDefault(true).build());
+        // ロールと権限の組は一意。既存の天井行は追加せず、試験中だけ既定化する。
+        var existingCeiling = rolePermissions.findByRoleId(adminRole.getId()).stream()
+                .filter(row -> row.getPermissionId().equals(permission.getId())).findFirst();
+        if (existingCeiling.isEmpty()) {
+            changedAdminPermissionId = rolePermissions.save(RolePermissionEntity.builder().roleId(adminRole.getId())
+                    .permissionId(permission.getId()).isDefault(true).build()).getId();
+            adminPermissionCreated = true;
+        } else {
+            var ceiling = existingCeiling.get();
+            if (!Boolean.TRUE.equals(ceiling.getIsDefault())) {
+                changedAdminPermissionId = ceiling.getId();
+                em.createQuery("UPDATE RolePermissionEntity rp SET rp.isDefault = true WHERE rp.id = :id")
+                        .setParameter("id", changedAdminPermissionId).executeUpdate();
+                em.refresh(ceiling);
+            }
         }
         admin = actor("ADMIN", own.getId(), false);
         em.flush();
@@ -279,5 +293,13 @@ abstract class FriendRequestDatabaseFixture extends AbstractMySqlIntegrationTest
                 """, own.getId(), own.getId());
         jdbc.update("DELETE FROM team_friend_pair_states WHERE team_a_id = ? OR team_b_id = ?",
                 own.getId(), own.getId());
+        // fixture をコミットする試験では、共有 DB の既定権限も元に戻す。
+        if (changedAdminPermissionId != null) {
+            if (adminPermissionCreated) {
+                jdbc.update("DELETE FROM role_permissions WHERE id = ?", changedAdminPermissionId);
+            } else {
+                jdbc.update("UPDATE role_permissions SET is_default = false WHERE id = ?", changedAdminPermissionId);
+            }
+        }
     }
 }
