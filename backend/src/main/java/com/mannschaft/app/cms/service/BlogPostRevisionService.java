@@ -71,9 +71,12 @@ public class BlogPostRevisionService {
      *
      * <p>復元後の状態: 復元は題名・本文だけを選んだ版に戻す操作であり、どの状態でも status・published_at・
      * first_published_at を変えない（CMP-261206-2116。殿の裁可 2026-12-06。以前は UNPUBLISHED 以外を DRAFT へ
-     * 戻しており、公開中の記事を古い版へ戻すだけで公開が止まっていた）。副作用は公開中の記事への PUT
-     * （{@link BlogPostService#updatePost}）と揃える: 上書き前の版をリビジョンに保存し、version を必ず 1 進め、
-     * flush して応答の audit.version を加算後の値にする。</p>
+     * 戻しており、公開中の記事を古い版へ戻すだけで公開が止まっていた）。版の保存・version 加算・flush を
+     * PUT（{@link BlogPostService#updatePost}）と同様に行う: 上書き前の版をリビジョンに保存し、version を必ず 1 進め、
+     * flush して応答の audit.version を加算後の値にする。PUT と異なる点は 2 つ: ①リビジョンは記事の状態を問わず
+     * 保存する（PUT は PUBLISHED のときだけ）。②本文媒体の紐付け（bindBodyMedia）と楽観ロック例外の CMS_009 への
+     * 写像は通らない（記事行を FOR UPDATE で先に読むので並行更新との衝突は起きず、旧版本文の媒体はその版を
+     * 保存した PUT の時点で紐付け済み）。</p>
      */
     @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
