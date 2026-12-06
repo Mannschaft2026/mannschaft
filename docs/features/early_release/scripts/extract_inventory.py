@@ -266,7 +266,7 @@ def emit(d):
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
     o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。"
              "(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、"
-             "`ALWAYS` のもの（閉鎖中も動かし続ける。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。")
+             "`ALWAYS` のもの（閉鎖中も動かし続ける。陣 A2b で F 区分 25 件を監査し、21 件を前者へ切り替え 4 件を K2 へ移したため、区分 F の行は 0。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。")
     o.append("- (c) 行頭の `@EventListener` / `@TransactionalEventListener` の数。")
     o.append("- (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの `*Mapping` の連結）とセグメント単位で照合した結果。"
              "照合先が範囲外のものだけを範囲外とした（1 本でも範囲内の Controller に照合すれば範囲内）。`/**`（全体共通の OPTIONS）は対象外。")

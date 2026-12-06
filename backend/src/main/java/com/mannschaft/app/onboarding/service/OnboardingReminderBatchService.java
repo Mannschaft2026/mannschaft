@@ -61,8 +61,9 @@ public class OnboardingReminderBatchService {
     /**
      * 毎日9時（JST）に実行。期限前リマインダーと期限超過通知を送信する。
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。オンボーディングの期限リマインド送信。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中はオンボーディングの期限前リマインドと超過通知が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 超過通知は期限から 7 日以内かつ 1 回限り（last_reminded_at が期限より前）に限り、停止明けにとうに過ぎた期限の通知をまとめて送ることはない")
     @BatchEndpoint(name = "onboarding-reminder-daily", description = "オンボーディング期限前リマインドと超過通知を毎日 09:00 に送信する")
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "onboardingReminderBatch", lockAtMostFor = "30m", lockAtLeastFor = "5m")
