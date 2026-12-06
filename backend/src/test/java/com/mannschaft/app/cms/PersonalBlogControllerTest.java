@@ -68,6 +68,9 @@ class PersonalBlogControllerTest {
     @Mock
     private BlogPostScopeSlugResolver scopeSlugResolver;
 
+    @Mock
+    private com.mannschaft.app.cms.service.BlogShareTargetGuard shareTargetGuard;
+
     @InjectMocks
     private PersonalBlogController controller;
 
@@ -179,7 +182,7 @@ class PersonalBlogControllerTest {
         @DisplayName("正常系: 記事が更新される")
         void 記事更新_正常() {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postService.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.updatePost(POST_ID, request);
@@ -245,6 +248,7 @@ class PersonalBlogControllerTest {
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
             assertThat(result.getBody().getData().getShareId()).isEqualTo(SHARE_ID);
+            org.mockito.Mockito.verify(shareTargetGuard).assertShareable(USER_ID, 10L, null);
         }
     }
 

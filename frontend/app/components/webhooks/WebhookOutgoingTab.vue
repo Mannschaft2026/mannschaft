@@ -11,6 +11,7 @@ const props = defineProps<{
 }>()
 
 const webhookApi = useWebhookApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
 
@@ -72,7 +73,7 @@ const retryingDeliveryId = ref<number | null>(null)
 async function loadEndpoints() {
   endpointsLoading.value = true
   try {
-    const res = await webhookApi.getEndpoints(props.scopeType, props.scopeId)
+    const res = await webhookApi.getEndpoints(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     endpoints.value = res.data
   } catch {
     showError('Webhookエンドポイントの取得に失敗しました')

@@ -1,7 +1,9 @@
 package com.mannschaft.app.event.controller;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.TicketResponse;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.event.service.EventTicketService;
@@ -9,7 +11,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +23,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * イベントチケットコントローラー。チケットの照会・キャンセルAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/events/{eventId}/tickets")
 @Tag(name = "イベントチケット", description = "F03.8 チケット照会・キャンセル")
@@ -42,7 +44,7 @@ public class EventTicketController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         eventScopeAccessGuard.requireMemberByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        Page<TicketResponse> result = ticketService.listTickets(eventId, PageRequest.of(page, size));
+        Page<TicketResponse> result = ticketService.listTickets(eventId, PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));

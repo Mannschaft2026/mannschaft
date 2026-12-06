@@ -298,6 +298,27 @@ const isScopeAdmin = computed(
 
 **記録時点の状態と範囲**: 本更新は方針の記録のみであり、§3.3.1・§3.5などに記載した既存の SYSTEM_ADMIN 短絡や UI を変更していない。新たな例外機能・バイパスの追加や、認可コード・UI の移行は実施していない。
 
+### 3.7 テナント管理画面 4 系統（フィードバック・ダッシュボード・権限グループ・MEMBER 既定権限）の最低ロール（CMP-261121-2126）
+
+`/api/v1/admin/**` のうちテナント（チーム・組織）単位で動く 4 系統の最低ロールを次のとおり定める。強制は Controller／Service 内の `AccessControlService`（`checkAdminOrAbove`・`checkScopeAdminOnly`）で行う（`@PreAuthorize` ではなく明示呼出。認可番人 `AuthzControllerGuardArchTest` の白名簿・`@AuthorizedInService` の対象）。
+
+| 系統 | エンドポイント | 最低ロール | 権限なし・越境時の応答 |
+|---|---|---|---|
+| フィードバック | `GET /admin/feedbacks`（scopeType・scopeId 指定） | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
+| フィードバック | `PATCH /admin/feedbacks/{id}/respond`・`/status`（ID のみ） | 同上（フィードバックの所属スコープで判定） | 404（存在を隠す） |
+| ダッシュボード | `GET /admin/dashboard`・`/users`、`PATCH /admin/dashboard/users/{userId}/role` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
+| 権限グループ | `GET`・`POST /admin/permission-groups`、`assign`・`unassign` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403（`assign` で別スコープの権限グループ ID を指す場合は不在と同一の 404 `ROLE_006`） |
+| 権限グループ | `PUT`・`DELETE /{id}`、`POST /{id}/duplicate` | グループの所属スコープの ADMIN または DEPUTY_ADMIN（ADMIN 専用権限を含む変更は ADMIN のみ） | ADMIN/DEPUTY_ADMIN でない者（他テナント・一般メンバー）の実在 ID は不在 ID と同一の 404 `ROLE_006`（status・error.code・message が一致）。ADMIN 専用権限を含む変更をする DEPUTY_ADMIN は 403 |
+| MEMBER 既定権限 | `GET`・`PUT /admin/member-permissions` | 対象スコープの ADMIN のみ（DEPUTY_ADMIN は不可。SYSTEM_ADMIN を併有するチーム ADMIN も不可。下記「MEMBER 既定権限の SYSTEM_ADMIN 併有」参照）（仕様確定） | 403 |
+
+- 判断の根拠: 権限グループ・MEMBER 既定権限は「誰が何をできるか」の設計そのもので、昇格の足場になるため、既存の書込系（`assign` 等の `checkAdminOrAbove`）と同水準以上とした。MEMBER 既定権限は天井の範囲内で全メンバーの権限を変えるため ADMIN 限定（`checkScopeAdminOnly`、既存実装を維持）。
+- 権限グループの `PUT`・`DELETE`・`duplicate` は、グループが他テナントのものか不在かを応答から区別させない（§3.3.2 の存在秘匿。`PermissionGroupService#concealUnlessScopeAdmin` が不在時と同じ `ROLE_006` を返す。`ScopeConcealingAccessGate` は、SYSTEM_ADMIN 素通しが §3.6 に反し、在籍判定が `@Transactional` 層から membership ドメインへ届いて D-3T 番人に違反するため使わない。チームロールの無い SYSTEM_ADMIN も他の部外者と同じ 404 になる）。同スコープの一般メンバーへの応答も 404 `ROLE_006` とし、これをマスター裁可（2026-12-02）による確定仕様とする（Gate のような在籍者 403 の作り分けはしない）。他テナントの実在 ID に 403 を返すと、ID の総当たりで他テナントのグループの実在が割れるため（マスター裁可 2026-12-02）。
+- MEMBER 既定権限の SYSTEM_ADMIN 併有: `checkScopeAdminOnly` は SYSTEM_ADMIN を監査 read-only として扱い、チーム ADMIN でも SYSTEM_ADMIN を併有する操作者を拒否する（`DefaultAccessControlService#canActAsScopeAdminOnly`）。SYSTEM_ADMIN はシステム管理専用アカウントで通常作業をしないため、併有者の拒否を仕様として確定する（マスター裁可 2026-12-02）。
+- 併有拒否の適用範囲: MEMBER 既定権限（`/admin/member-permissions`、`checkScopeAdminOnly`）と、ADMIN 専用権限を含む権限グループの変更（ADMIN のみに許す判定）に適用する。権限グループ・ダッシュボード・フィードバック等の `isAdminOrAbove`／`checkAdminOrAbove` 系の判定は、CMP-260920-1043 による現行判定のままとし、本項で変えない。
+- 認可はリクエスト検証より前に効かせる。ただし scopeType が不正値・必須パラメータ欠落・`@Valid` 違反は認可対象を決められないため 400 のまま（権限の有無とは無関係な入力不備）。
+- 権限なしで 400 に見える既知の原因: 管理画面の FE が scopeType・scopeId を付けずに `/admin/permission-groups` 等を呼ぶと、BE の必須パラメータ欠落で 400 になる（認可の欠落ではない）。FE 側の修正課題。
+- 試験: `AdminScopeControllersAuthzContractIT`（権限あり・権限なし・他テナント・未認証を実フィルタで網羅）。SYSTEM_ADMIN の素通しは本項で追加しない（§3.6）。
+
 ---
 
 ## 4. 多層防御の全体像
@@ -598,6 +619,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-02 | §3.7 を新設（テナント管理画面 4 系統の最低ロール）。マスター裁可により、(1) 権限グループの `PUT`・`DELETE`・`duplicate` で同スコープの一般メンバーへの応答も不在と同じ 404 `ROLE_006` とすること、(2) SYSTEM_ADMIN を併有するチーム ADMIN を MEMBER 既定権限で拒否すること（SYSTEM_ADMIN はシステム管理専用アカウントで通常作業をしない）を確定仕様とした。 |
 | 2026-11-15 | §3.6に最新のマスター判断を記録。SYSTEM_ADMIN の運営管理権限とテナント業務情報へのアクセスを分離し、通常の所属・役割・担当権限に従う基本方針を明記。§3.3.1・§3.5の旧方針には注記を付し、認可コード・UI は未変更、CMP-260930-0233 の実装・完了とは区別。 |
 | 2026-06-12 | **ステータス追従**: Phase 1〜3 完了（#1266・2026-06-02 点火）を反映。冒頭ステータス・§1 概要・§5 カタログの「現状挙動」列・§8 段階計画の実装状態列を更新。根治済みの病巣記述に「根治済み注記」を追記。ShiftPdf 負論理(E)・出席開示(D)の根治（#1263・点火前の前哨修正）、統合テスト 11 シナリオ（#1266 `AuthorizationIntegrationTest`）の完了を実機コード（`ShiftPdfController.java:43` / `ShiftPdfService.checkMemberAndNotSupporter`）で裏取りして反映。残課題は Phase 6（性能最適化）のみ。 |
 | 2026-05-31 | §15 を F08.7.1 最新版に**改訂**: (a) §15.2 に**ファイル置き場の PUBLIC 露出方針**を追加（連絡スペースの `is_public` に追従・PUBLIC は VIEW/DOWNLOAD のみ・書込は代表＋主催者・`TournamentContactAccessService.canView/canPost` 流用）。(b) §15.3 リーグ移籍を**プッシュ＋承認の対称モデル**に改訂（昇格=下位 org 送り出し／降格=上位 org 送り出し → 受け入れ側 org が承認。送り先は親系列/子孫 ASSOCIATION に限定。チームは閲覧のみ）。(c) §15.4 **試合メンバー表**の認可を新設（提出=自チーム ADMIN/DEPUTY・閲覧/締切=主催組織 ADMIN・代理入力なし・締切後 409）。 |

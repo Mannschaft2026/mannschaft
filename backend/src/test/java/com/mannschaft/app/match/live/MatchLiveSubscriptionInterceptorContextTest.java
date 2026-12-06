@@ -1,11 +1,14 @@
 package com.mannschaft.app.match.live;
 
-import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
-import com.mannschaft.app.chat.repository.ChatChannelRepository;
+import com.mannschaft.app.admin.service.FeatureFlagService;
+import com.mannschaft.app.chat.service.ChatChannelAccessGuard;
+import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor;
 import com.mannschaft.app.config.WebSocketAuthChannelInterceptor;
 import com.mannschaft.app.config.WebSocketConfig;
+import com.mannschaft.app.config.websocket.ExtendedScopeStompClosureInterceptor;
 import com.mannschaft.app.match.service.MatchAccessService;
 import com.mannschaft.app.reservation.ws.EmergencyClosureSubscriptionInterceptor;
 import com.mannschaft.app.signage.websocket.SignageSubscriptionInterceptor;
@@ -54,6 +57,16 @@ class MatchLiveSubscriptionInterceptorContextTest {
         }
 
         @Bean
+        StompDestinationPolicyInterceptor destinationPolicyInterceptor() {
+            return new StompDestinationPolicyInterceptor();
+        }
+
+        @Bean
+        ExtendedScopeStompClosureInterceptor extendedScopeStompClosureInterceptor() {
+            return new ExtendedScopeStompClosureInterceptor(Mockito.mock(FeatureFlagService.class));
+        }
+
+        @Bean
         MatchLiveSubscriptionInterceptor matchLiveSubscriptionInterceptor() {
             return new MatchLiveSubscriptionInterceptor(Mockito.mock(MatchAccessService.class));
         }
@@ -65,9 +78,8 @@ class MatchLiveSubscriptionInterceptorContextTest {
 
         @Bean
         ChatChannelSubscriptionInterceptor chatChannelSubscriptionInterceptor() {
-            return new ChatChannelSubscriptionInterceptor(
-                    Mockito.mock(ChatChannelRepository.class),
-                    Mockito.mock(ChatChannelMemberRepository.class));
+            return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(
+                    Mockito.mock(ChatChannelAccessGuard.class)));
         }
 
         @Bean
@@ -87,13 +99,16 @@ class MatchLiveSubscriptionInterceptorContextTest {
 
         @Bean
         WebSocketConfig webSocketConfig(WebSocketAuthChannelInterceptor auth,
+                                        StompDestinationPolicyInterceptor policy,
+                                        ExtendedScopeStompClosureInterceptor extendedScope,
                                         MatchLiveSubscriptionInterceptor sub,
                                         EmergencyClosureSubscriptionInterceptor closureSub,
                                         ChatChannelSubscriptionInterceptor chatSub,
                                         SignageSubscriptionInterceptor signageSub,
                                         SignageDeliveryInterceptor signageDelivery,
                                         SignagePeerHandshakeInterceptor signagePeer) {
-            return new WebSocketConfig(auth, sub, closureSub, chatSub, signageSub, signageDelivery, signagePeer);
+            return new WebSocketConfig(auth, policy, extendedScope, sub, closureSub, chatSub, signageSub,
+                    signageDelivery, signagePeer);
         }
     }
 
@@ -112,7 +127,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
     }
 
     @Test
-    @DisplayName("inbound channel に認証 → match live認可 → 臨時休業認可 → チャット → 掲示認可の順で5つが登録される")
+    @DisplayName("inbound channel に認証 → 宛先ポリシー → 範囲外閉鎖 → match live認可 → 臨時休業認可 → チャット → 掲示認可の順で7つが登録される")
     void inboundChannelに認証の後段で購読認可が登録される() {
         WebSocketAuthChannelInterceptor auth = Mockito.mock(WebSocketAuthChannelInterceptor.class);
         MatchLiveSubscriptionInterceptor sub =
@@ -120,24 +135,56 @@ class MatchLiveSubscriptionInterceptorContextTest {
         EmergencyClosureSubscriptionInterceptor closureSub =
                 new EmergencyClosureSubscriptionInterceptor(Mockito.mock(AccessControlService.class));
         ChatChannelSubscriptionInterceptor chatSub =
-                new ChatChannelSubscriptionInterceptor(
-                        Mockito.mock(ChatChannelRepository.class),
-                        Mockito.mock(ChatChannelMemberRepository.class));
+                new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(
+                        Mockito.mock(ChatChannelAccessGuard.class)));
         SignageSubscriptionInterceptor signageSub = Mockito.mock(SignageSubscriptionInterceptor.class);
-        WebSocketConfig config = new WebSocketConfig(auth, sub, closureSub, chatSub, signageSub,
+        StompDestinationPolicyInterceptor policy = new StompDestinationPolicyInterceptor();
+        ExtendedScopeStompClosureInterceptor extendedScope =
+                new ExtendedScopeStompClosureInterceptor(Mockito.mock(FeatureFlagService.class));
+        WebSocketConfig config = new WebSocketConfig(auth, policy, extendedScope, sub, closureSub, chatSub, signageSub,
                 Mockito.mock(SignageDeliveryInterceptor.class), Mockito.mock(SignagePeerHandshakeInterceptor.class));
 
         ChannelRegistration registration = new ChannelRegistration();
         config.configureClientInboundChannel(registration);
 
         List<ChannelInterceptor> interceptors = extractInterceptors(registration);
-        assertThat(interceptors).hasSize(5);
-        // 認証（CONNECT で userId 確定）が先、購読認可（SUBSCRIBE）が後段に並ぶ。
+        assertThat(interceptors).hasSize(7);
+        // 認証（CONNECT で userId 確定）が先、宛先ポリシー（宛先の形の許可リスト）が次、範囲外閉鎖（陣 A2）が
+        // 各購読認可より前、購読認可（SUBSCRIBE）が後段に並ぶ。
         assertThat(interceptors.get(0)).isSameAs(auth);
-        assertThat(interceptors.get(1)).isSameAs(sub);
-        assertThat(interceptors.get(2)).isSameAs(closureSub);
-        assertThat(interceptors.get(3)).isSameAs(chatSub);
-        assertThat(interceptors.get(4)).isSameAs(signageSub);
+        assertThat(interceptors.get(1)).isSameAs(policy);
+        assertThat(interceptors.get(2)).isSameAs(extendedScope);
+        assertThat(interceptors.get(3)).isSameAs(sub);
+        assertThat(interceptors.get(4)).isSameAs(closureSub);
+        assertThat(interceptors.get(5)).isSameAs(chatSub);
+        assertThat(interceptors.get(6)).isSameAs(signageSub);
+    }
+
+    @Test
+    @DisplayName("outbound channel は範囲外閉鎖（陣 A2）が先頭、サイネージ配信が後段に登録される")
+    void outboundChannelは範囲外閉鎖が先頭() {
+        ExtendedScopeStompClosureInterceptor extendedScope =
+                new ExtendedScopeStompClosureInterceptor(Mockito.mock(FeatureFlagService.class));
+        SignageDeliveryInterceptor signageDelivery = Mockito.mock(SignageDeliveryInterceptor.class);
+        WebSocketConfig config = new WebSocketConfig(Mockito.mock(WebSocketAuthChannelInterceptor.class),
+                new StompDestinationPolicyInterceptor(),
+                extendedScope, new MatchLiveSubscriptionInterceptor(Mockito.mock(MatchAccessService.class)),
+                new EmergencyClosureSubscriptionInterceptor(Mockito.mock(AccessControlService.class)),
+                Mockito.mock(ChatChannelSubscriptionInterceptor.class),
+                Mockito.mock(SignageSubscriptionInterceptor.class), signageDelivery,
+                Mockito.mock(SignagePeerHandshakeInterceptor.class));
+
+        ChannelRegistration registration = new ChannelRegistration();
+        config.configureClientOutboundChannel(registration);
+
+        List<ChannelInterceptor> interceptors = extractInterceptors(registration);
+        assertThat(interceptors).hasSize(2);
+        // outbound には向きが OUTBOUND の閉鎖インスタンス（inbound の Bean とは別）が先頭に入る
+        assertThat(interceptors.get(0)).isInstanceOf(ExtendedScopeStompClosureInterceptor.class).isNotSameAs(extendedScope);
+        assertThat(((ExtendedScopeStompClosureInterceptor) interceptors.get(0)).direction())
+                .isEqualTo(ExtendedScopeStompClosureInterceptor.Direction.OUTBOUND);
+        assertThat(extendedScope.direction()).isEqualTo(ExtendedScopeStompClosureInterceptor.Direction.INBOUND);
+        assertThat(interceptors.get(1)).isSameAs(signageDelivery);
     }
 
     /** {@link ChannelRegistration#getInterceptors()}（protected）を反射で呼び出して登録済み一覧を取り出す。 */

@@ -194,6 +194,14 @@ public class BlogPostEntity extends BaseEntity {
     private LocalDateTime deletedAt;
 
     /**
+     * 他に変更する列が無くても（タグだけの変更など）、次の flush で必ず version が加算されるようにする。
+     * 記事を書き換える PUT は、結果が同じ内容でも version を進めて並行する更新を検知できるようにする。
+     */
+    public void forceVersionIncrement() {
+        markUpdated();
+    }
+
+    /**
      * 記事のタイトル・本文・要約を更新する。
      */
     public void update(String title, String slug, String body, String excerpt,
@@ -301,6 +309,37 @@ public class BlogPostEntity extends BaseEntity {
             return;
         }
 
+        this.status = PostStatus.PUBLISHED;
+        this.previewToken = null;
+        this.previewTokenExpiresAt = null;
+    }
+
+    /**
+     * 公開中の記事を非公開（{@link PostStatus#UNPUBLISHED}）にする（CMP-261202-1047）。
+     *
+     * <p>{@code published_at}・{@code first_published_at} は公開の履歴として保持する（下書きへ戻す
+     * {@link #unpublish} と違い NULL にしない。予約公開バッチは {@code status = DRAFT} しか走査しないため
+     * 勝手に再公開されることはない）。公開面から下げる操作なので、発行済みのプレビュートークンは消す。
+     * 遷移元の検証（PUBLISHED からのみ）は呼び出し側の規則が行う。</p>
+     */
+    public void markUnpublished() {
+        this.status = PostStatus.UNPUBLISHED;
+        this.previewToken = null;
+        this.previewTokenExpiresAt = null;
+    }
+
+    /**
+     * 非公開の記事を再公開する（CMP-261202-1047）。即時公開で、予約はしない。
+     *
+     * <p>{@code published_at} は元の値のまま。元の値が無いときだけ基準時刻を公開日時にする。
+     * 基準時刻は引数で受け取る（エンティティは現在時刻を自ら取得しない）。</p>
+     *
+     * @param baseTime {@code published_at} が無いときに公開日時とする基準時刻
+     */
+    public void republish(LocalDateTime baseTime) {
+        if (this.publishedAt == null) {
+            this.publishedAt = baseTime;
+        }
         this.status = PostStatus.PUBLISHED;
         this.previewToken = null;
         this.previewTokenExpiresAt = null;

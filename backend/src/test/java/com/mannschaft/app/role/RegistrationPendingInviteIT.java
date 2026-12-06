@@ -16,7 +16,7 @@ import com.mannschaft.app.auth.service.PendingInviteService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
-import com.mannschaft.app.common.timezone.TimezoneContextHolder;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -124,12 +124,15 @@ class RegistrationPendingInviteIT extends InviteAcceptanceItSupport {
     // 登録・確認・承認の手順
     // ------------------------------------------------------------------
 
+    /** register() で登録する利用者の users.timezone（年齢判定の「今日」の基準）。 */
+    private static final String REGISTERED_TIMEZONE = "Asia/Tokyo";
+
     record Registered(Long userId, String email, String verifyToken) { }
 
     private Registered register(String inviteToken, LocalDate birthDate) {
         String email = "pending-" + UUID.randomUUID() + "@example.com";
         RegisterRequest req = new RegisterRequest(email, "Passw0rd!Passw0rd", "招待", "登録", "保留試練", "100-0001",
-                "ja", "Asia/Tokyo", inviteToken, birthDate.toString(), true, "2026-01-01");
+                "ja", REGISTERED_TIMEZONE, inviteToken, birthDate.toString(), true, "2026-01-01");
         AtomicReference<String> verifyToken = new AtomicReference<>();
         ApplicationListener<PayloadApplicationEvent<?>> listener = event -> {
             if (event.getPayload() instanceof UserRegisteredEvent registered && email.equals(registered.getEmail())) {
@@ -160,9 +163,10 @@ class RegistrationPendingInviteIT extends InviteAcceptanceItSupport {
     }
 
     private static LocalDate today() {
-        // 本番コード（AuthRegistrationService#verifyEmail）は年齢判定の「今日」を TimezoneContextHolder.get() で取る。
-        // メール認証は未認証リクエストで、ホルダー未セット時は UTC。JST 固定にすると JST 0〜9 時台に 18 歳境界がずれる。
-        return LocalDate.now(TimezoneContextHolder.get());
+        // 本番コード（AuthRegistrationService#verifyEmail）は年齢判定の「今日」を登録者本人の users.timezone の
+        // 暦日で取る（CMP-261122-2356）。register() は timezone=Asia/Tokyo で登録するので、文脈 TZ（未認証で UTC）
+        // で取ると JST 0〜9 時台に 18 歳境界が1日ずれる。
+        return LocalDate.now(UserZoneLocalDateTimeParser.userZoneOrDefault(REGISTERED_TIMEZONE));
     }
 
     private PendingInviteService pending() {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.inbox.service.adapter.AnnouncementInboxAdapter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -78,6 +79,7 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private AnnouncementFeedRepository feedRepository;
+    @Autowired private AnnouncementCreationService creationService;
     @Autowired private AnnouncementInboxAdapter inboxAdapter;
     @Autowired private AnnouncementFeedVisibilityResolver visibilityResolver;
     @PersistenceContext private EntityManager em;
@@ -207,6 +209,52 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
             Long liveFeed = json(l).path("data").path("id").asLong();
 
             assertThat(listIds(authorId, teamList(50))).contains(liveFeed).doesNotContain(surveyFeed, circulationFeed);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // お知らせ化の Service 層（Controller のガードを経ない呼び出し）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("CMP-261126-2258 M-2: Service 層でも、隠すべき下書きは権限・重複判定より前に不在と同一（ANNOUNCE_006）")
+    class ResolverDraftGate {
+
+        @ParameterizedTest(name = "M-2: {0} DRAFT × TEAM/ORGANIZATION × 非著者・他テナント → 不在と同一")
+        @CsvSource({"SURVEY", "CIRCULATION_DOCUMENT"})
+        @DisplayName("M-2: 他人の下書きは、非著者 MEMBER・他テナントが Service を直接呼んでも不在の sourceId と同一の例外"
+                + "（ANNOUNCE_002 / ANNOUNCE_003 / ANNOUNCE_005 で存在を悟らせない）・行を作らない")
+        void hiddenDraft_sameAsMissing_atService(String sourceType) {
+            AnnouncementSourceType type = AnnouncementSourceType.valueOf(sourceType);
+            for (AnnouncementScopeType scope : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
+                Long sourceId = source(sourceType, "DRAFT", scope, ownScopeId(scope), null);
+                // 既存のお知らせ行がある（重複判定 ANNOUNCE_003 が先に出れば存在が漏れる）状態も固定する
+                Long duplicatedId = source(sourceType, "DRAFT", scope, ownScopeId(scope), null);
+                feed(scope, ownScopeId(scope), sourceType, duplicatedId);
+                for (Actor actor : List.of(Actor.NON_AUTHOR, Actor.OTHER_TENANT)) {
+                    Long pathScopeId = pathScopeId(actor, scope);
+                    BusinessException missing = serviceError(scope, pathScopeId, type, MISSING_ID, actorId(actor));
+                    assertThat(missing.getErrorCode().getCode()).isEqualTo("ANNOUNCE_006");
+                    for (Long target : List.of(sourceId, duplicatedId)) {
+                        BusinessException actual = serviceError(scope, pathScopeId, type, target, actorId(actor));
+                        String label = sourceType + " " + scope + " " + actor + " id=" + target;
+                        assertThat(actual.getErrorCode()).as(label + ": error.code は不在と同一")
+                                .isEqualTo(missing.getErrorCode());
+                        assertThat(actual.getMessage()).as(label + ": message は不在と同一")
+                                .isEqualTo(missing.getMessage());
+                    }
+                }
+                assertThat(feedCount(sourceType, sourceId)).as(sourceType + " " + scope + ": 行を作らない").isZero();
+            }
+        }
+
+        private BusinessException serviceError(AnnouncementScopeType scope, Long scopeId, AnnouncementSourceType type,
+                                               Long sourceId, Long actorId) {
+            BusinessException e = org.assertj.core.api.Assertions.catchThrowableOfType(
+                    () -> creationService.createAnnouncement(scope, scopeId, type, sourceId, actorId),
+                    BusinessException.class);
+            assertThat(e).as("BusinessException で拒否されること").isNotNull();
+            return e;
         }
     }
 

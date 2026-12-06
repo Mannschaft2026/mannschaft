@@ -5,7 +5,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
+import DatePicker from 'primevue/datepicker'
+import PrimeVue from 'primevue/config'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import BudgetPage from './budget.vue'
 import jaCommonRaw from '~/locales/ja/common.json?raw'
 import BudgetGuideModal from '~/components/budget/BudgetGuideModal.vue'
@@ -15,6 +18,7 @@ const jaCommon = JSON.parse(jaCommonRaw) as { budget_guide: { description: strin
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
+applyDatePickerManualInputFix(DatePicker)
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -97,12 +101,14 @@ const stubs = {
     template: '<button data-testid="retry" @click="$emit(\'retry\')">error</button>',
   },
 }
-async function render() {
+async function render(realDatePicker = false) {
   const wrapper = mount(BudgetPage, {
+    attachTo: realDatePicker ? document.body : undefined,
     global: {
-      stubs,
+      stubs: realDatePicker ? { ...stubs, DatePicker: false } : stubs,
       mocks: { $t: (key: string) => key },
       components: { BudgetGuideModal, BudgetGuideContent },
+      plugins: realDatePicker ? [PrimeVue] : [],
     },
   })
   await flushPromises()
@@ -123,6 +129,42 @@ beforeEach(() => {
   mocks.create.mockResolvedValue({ data: fy(2) })
 })
 describe('チーム予算画面', () => {
+  it.each([
+    ['start', false, '2026/05/01'],
+    ['end', true, '2027/04/30'],
+  ])('不正な年度 %s で初期日付を送らない（送信開始後の編集=%s）', async (field, duringSubmit, corrected) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-02T03:00:00Z'))
+    try {
+      const wrapper = await render(true)
+      await wrapper.get('[data-testid="add-fiscal-year"]').trigger('click')
+      await wrapper.get('#fiscal-year-name').setValue('  新年度  ')
+      const form = wrapper.get('form')
+      const input = wrapper.get<HTMLInputElement>(`#fiscal-year-${field}`)
+      input.element.focus()
+      const pending = duringSubmit ? form.trigger('submit') : undefined
+      await input.setValue('2026/02/30')
+      expect(input.element.value).toBe('2026/02/30')
+      input.element.blur()
+      await (pending ?? form.trigger('submit'))
+      await flushPromises()
+      expect(mocks.create).not.toHaveBeenCalled()
+      expect(input.element.value).toBe('2026/02/30')
+      expect(wrapper.get(`#fiscal-year-${field}-error`).text()).toBe('common.dateInputInvalid')
+
+      input.element.focus()
+      await input.setValue(corrected)
+      await form.trigger('submit')
+      await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledExactlyOnceWith('team', 'team-a', {
+        name: '新年度',
+        startDate: field === 'start' ? '2026-05-01' : '2026-04-01',
+        endDate: field === 'end' ? '2027-04-30' : '2027-03-31',
+      }))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('直URLで開いてもヘッダーの戻り先はチームトップになる', async () => {
     const wrapper = await render()
     expect(wrapper.getComponent(stubs.PageHeader).props('backTo')).toBe('/teams/team-a')

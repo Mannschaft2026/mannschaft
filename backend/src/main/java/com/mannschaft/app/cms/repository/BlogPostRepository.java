@@ -19,7 +19,12 @@ import java.util.Optional;
  */
 public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> {
 
-    /** Entity初回loadの時点でcurrent native公開行をロックする。 */
+    /**
+     * Entity初回loadの時点で行を排他ロック（SELECT ... FOR UPDATE）する。
+     * current native 公開行のロックと、PUT・リビジョン復元の同一記事の直列化（リビジョン採番の衝突防止。
+     * CMP-261205-0530）に使う。ロック付きの読み取りは待機後に最新のコミット済み行を読むため、
+     * 呼び出し側の version 照合で並行更新の敗者を確実に検出できる。
+     */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.id=:id")
     Optional<BlogPostEntity> findForPublicationUpdate(@Param("id") Long id);
@@ -337,6 +342,23 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             """)
     List<Object[]> findMaxCreatedAtByTeamIdIn(@Param("teamIds") Collection<Long> teamIds);
 
+    /**
+     * 公開コメントの対象にできる記事か（CMP-261124-0159・F00 §20.5.3）。
+     *
+     * <p>{@code visibility = PUBLIC} かつ {@code status = PUBLISHED} かつ {@code public_visible = true} で未削除、
+     * かつ非公開チーム（メンバー限定）のスコープの記事ではないこと。非公開チームの判定は
+     * {@link #findPublicPostsByAuthorId} と同じ理由で、論理削除状態を問わず公開範囲だけで決まる SQL 断片で書く
+     * （{@code TeamEntity} の {@code @SQLRestriction} で述語が反転して再公開されるのを防ぐ）。</p>
+     * TODO: publicview → cms のクロスドメイン参照。将来はイベント駆動化候補。
+     */
+    @Query("SELECT COUNT(bp) > 0 FROM BlogPostEntity bp "
+            + "WHERE bp.id = :postId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "AND (bp.teamId IS NULL OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', bp.teamId) as integer) = 0)")
+    boolean isPubliclyCommentable(@Param("postId") Long postId);
+
     // ========================================================================
     // F19.1 Phase 6: 公開ユーザープロフィール — 著者単位の公開投稿一覧
     // 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.6
@@ -365,6 +387,11 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
             + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
             + "AND bp.publicVisible = true "
+            // CMP-261124-0159: 非公開チーム（メンバー限定）のスコープの投稿は公開プロフィールに出さない（F00 §20.5.3）
+            // TeamEntity は @SQLRestriction("deleted_at IS NULL") で論理削除済みの行を JPQL のサブクエリからも隠すため、
+            // TeamEntity で書くと非公開チームを論理削除した瞬間に述語が反転して再公開される。削除状態を問わず公開範囲だけで
+            // 判定するよう、teams を直接引く SQL 断片（Hibernate の sql() 関数）で書く（MembersOnlyTeamQuery と同じ意味）。
+            + "AND (bp.teamId IS NULL OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', bp.teamId) as integer) = 0) "
             + "ORDER BY bp.createdAt DESC, bp.id DESC")
     Page<BlogPostEntity> findPublicPostsByAuthorId(@Param("authorId") Long authorId, Pageable pageable);
 

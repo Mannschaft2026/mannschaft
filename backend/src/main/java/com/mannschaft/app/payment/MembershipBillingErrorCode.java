@@ -197,7 +197,10 @@ public enum MembershipBillingErrorCode implements ErrorCode {
     /**
      * 継続課金（membership_subscriptions）が見つからない。404。
      *
-     * <p>存在しない／論理削除済み／IDOR（他人のサブスク）を秘匿して 404 で返す。</p>
+     * <p>存在しない／論理削除済み／IDOR（他人のサブスク）を秘匿して 404 で返す。解約・スキップ・再開の無権原
+     * （払い手本人でも受益者の後見保護者でもない。払い手でない受益者本人を含む）もこのコードで返し、
+     * status・{@code error.code}・{@code error.message} を不在と完全一致させる（CMP-261203-2305・
+     * {@code docs/security/01_authorization_baseline.md} §3.3.2）。</p>
      *
      * <p>設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §4。</p>
      */
@@ -229,11 +232,17 @@ public enum MembershipBillingErrorCode implements ErrorCode {
             Severity.WARN),
 
     /**
-     * 継続課金の操作者がサブスクの所有者（払い手 / 後見保護者）でない。403。
+     * 【非推奨・未使用】継続課金の操作者がサブスクの所有者（払い手 / 後見保護者）でない。旧 403。
      *
-     * <p>解約/スキップ/再開は {@code payer_user_id} 本人または後見保護者のみ（03_security §1）。
-     * IDOR を秘匿して 403 で返す。</p>
+     * <p>CMP-261203-2305 で、解約・スキップ・再開の無権原は不在と完全一致の {@link #SUBSCRIPTION_NOT_FOUND}（404）へ
+     * 統一したため、本コードはどこからも投げられない。無権原と不在を別コードにすると、応答の差から契約 ID の実在が
+     * 判る存在オラクルになる（{@code docs/security/01_authorization_baseline.md} §3.3.2）。</p>
+     *
+     * <p>enum 定数は互換のため残している（GlobalExceptionHandler の写像・messages も同様）。新規に使ってはならない。</p>
+     *
+     * @deprecated 無権原は {@link #SUBSCRIPTION_NOT_FOUND} を使う（CMP-261203-2305）。
      */
+    @Deprecated
     SUBSCRIPTION_NOT_AUTHORIZED(
             "MEMBERSHIP_BILLING_018",
             "この継続課金を操作する権限がありません",
@@ -313,6 +322,19 @@ public enum MembershipBillingErrorCode implements ErrorCode {
     MEMBERSHIP_CHECKOUT_NOT_FOUND(
             "MEMBERSHIP_BILLING_025",
             "支払い状況が見つかりません",
+            Severity.WARN),
+
+    /**
+     * 継続課金が期末解約の予約中（所属終了などで {@code cancel_at_period_end=true}）のため、加入し直し・再開ができない。409。
+     *
+     * <p>CMP-261203-1520: 受益者が適格を失うと会費契約は「今の請求期間の終わり」で解約され、期末までは ACTIVE のまま残る。
+     * その間の新規加入（subscribe）は二重加入判定に当たるため、{@code SUBSCRIPTION_ALREADY_EXISTS} とは別の本コードで
+     * 返し、期末日（{@code {0}}）を文言に含めて「○月○日の終了後にあらためて加入してください」と案内する。
+     * スキップ解除（resume）も予約中の契約には行えず、同じコードで拒否する。</p>
+     */
+    SUBSCRIPTION_ENDING_AT_PERIOD_END(
+            "MEMBERSHIP_BILLING_026",
+            "この継続課金は{0}で終了する予定のため、現在は新たに加入・再開・スキップできません。終了後にあらためてお申し込みください",
             Severity.WARN);
 
     private final String code;

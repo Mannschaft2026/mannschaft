@@ -62,7 +62,7 @@ describe('ペナルティ設定の解除操作', () => {
     })
     try {
       await flushPromises()
-      expect(api.getScopePenalties).toHaveBeenCalledWith('TEAM', '42', 0, 20)
+      expect(api.getScopePenalties).toHaveBeenCalledWith('TEAM', 42, 0, 20)
       const liftButtons = wrapper.findAll('button').filter(button =>
         button.text() === 'recruitment.penalty.liftButton',
       )

@@ -17,6 +17,7 @@
       "close": "关闭",
       "cancel": "取消",
       "forbidden": "您没有查看此传阅的权限（您不是收件人）。",
+      "not_found": "未找到此传阅，或您无权查看（草稿仅创建者和管理员可见）。",
       "load_failed": "加载传阅失败",
       "unknown_user": "未知用户",
       "created_by": "{name}",
@@ -41,6 +42,15 @@
         "placeholder": "输入评论",
         "submit": "发表评论",
         "failed": "评论发表失败"
+      },
+      "skip": {
+        "button": "跳过",
+        "confirm_self": "跳过您自己的传阅吗？",
+        "confirm_admin": "跳过 {name} 的传阅吗？",
+        "reason": "原因（1–255 个字符）",
+        "confirm": "确认跳过",
+        "success": "已跳过",
+        "failed": "跳过失败"
       }
     },
     "create": {

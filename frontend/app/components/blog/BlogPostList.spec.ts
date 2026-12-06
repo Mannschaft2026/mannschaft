@@ -86,12 +86,12 @@ function makeTag(overrides: Partial<BlogTag> = {}): BlogTag {
   return { id: 1, name: 'お知らせ', postCount: 0, ...overrides }
 }
 
-async function mountPosts(posts: unknown[], canManage = false) {
+async function mountPosts(posts: unknown[], canManage = false, scopeType: 'TEAM' | 'ORGANIZATION' = 'TEAM') {
   apiMock.mockImplementation((url: string) => Promise.resolve({
     data: url.startsWith('/api/v1/blog/posts') ? posts : [],
   }))
   const wrapper = await mountSuspended(BlogPostList, {
-    props: { scopeType: 'TEAM', scopeId: 'public-team-slug', canCreate: true, canManage },
+    props: { scopeType, scopeId: 'public-team-slug', canCreate: true, canManage },
     global: { stubs },
   })
   await flushPromises()
@@ -291,10 +291,49 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
     expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(false)
   })
 
-  it('管理者は他人・著者欠損記事をモデレーションできるが、本人専用編集へは入らない', async () => {
+  // CMP-261202-1046: 編集画面は編集用取得 API（書込の門）で開くため、管理者も他人の記事の編集へ入れる
+  it('管理者（canManage）は他人・著者欠損記事を編集・公開切替・削除できる', async () => {
     const wrapper = await mountPosts([makePost({ scope: { teamId: 42, organizationId: null, userId: null, authorId: null, teamSlug: null, organizationSlug: null } })], true)
     expect(wrapper.find('[data-testid="blog-post-toggle-publish-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="blog-post-edit-1"]').trigger('click')
+    expect(navigateMock).toHaveBeenCalledExactlyOnceWith('/blog/posts/1/edit')
+  })
+
+  it('管理者（canManage）は他人が書いた公開記事にも編集ボタンが出る', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: 42, organizationId: null, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+      meta: { status: 'PUBLISHED', visibility: 'MEMBERS_ONLY', postType: 'BLOG', publicVisible: true },
+    })], true)
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(true)
+  })
+
+  // BE の canWrite はチームを先に見る（team_id があればチームの ADMIN で判定し、組織の ADMIN は通さない）
+  it('組織一覧の管理者でも、team_id と organization_id を両方持つ記事は編集ボタンを出さない（BE はチームの ADMIN で判定）', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: 42, organizationId: 7, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], true, 'ORGANIZATION')
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
+  })
+
+  it('組織一覧の管理者は、組織だけの記事に編集ボタンが出る', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: null, organizationId: 7, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], true, 'ORGANIZATION')
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(true)
+  })
+
+  it('チーム一覧の管理者は、記事がチームに属さない（teamId なし）なら編集ボタンを出さない', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: null, organizationId: 7, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], true, 'TEAM')
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
+  })
+
+  it('管理者でない他人の記事には編集ボタンを出さない', async () => {
+    const wrapper = await mountPosts([makePost({
+      scope: { teamId: 42, organizationId: null, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], false)
     expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
   })
 
@@ -506,5 +545,78 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
     const [, options] = createCall!
     expect(options).toMatchObject({ method: 'POST', body: { name: '新しいタグ2', organizationId: '9' } })
     expect(options.body).not.toHaveProperty('teamId')
+  })
+})
+
+// CMP-261202-1047 AC-20: 「非公開」は下書き（DRAFT）ではなく UNPUBLISHED を送る。非公開の記事は「再公開」で戻す。
+describe('BlogPostList 非公開（UNPUBLISHED）と再公開（CMP-261202-1047）', () => {
+  beforeEach(() => {
+    apiMock.mockReset()
+    navigateMock.mockReset()
+    auth.currentUser = { id: 100 }
+  })
+
+  function publishCalls() {
+    return apiMock.mock.calls.filter(([url]) => /\/api\/v1\/blog\/posts\/\d+\/publish$/.test(String(url)))
+  }
+
+  it('公開中の記事のトグルは「非公開」で、押すと UNPUBLISHED を送る（DRAFT は送らない）', async () => {
+    const wrapper = await mountPosts([makePost({ meta: { status: 'PUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true } })])
+    const toggle = wrapper.get('[data-testid="blog-post-toggle-publish-1"]')
+    expect(toggle.text()).toBe('blog.post.unpublishButton')
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(publishCalls()).toEqual([['/api/v1/blog/posts/1/publish', { method: 'PATCH', body: { status: 'UNPUBLISHED' } }]])
+  })
+
+  it('非公開の記事のトグルは「再公開」で、押すと PUBLISHED を送る', async () => {
+    const wrapper = await mountPosts([makePost({ meta: { status: 'UNPUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true } })])
+    const toggle = wrapper.get('[data-testid="blog-post-toggle-publish-1"]')
+    expect(toggle.text()).toBe('blog.post.republishButton')
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(publishCalls()).toEqual([['/api/v1/blog/posts/1/publish', { method: 'PATCH', body: { status: 'PUBLISHED' } }]])
+  })
+
+  it('下書きのトグルは従来どおり「公開」で PUBLISHED を送る', async () => {
+    const wrapper = await mountPosts([makePost()])
+    const toggle = wrapper.get('[data-testid="blog-post-toggle-publish-1"]')
+    expect(toggle.text()).toBe('blog.post.publishButton')
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(publishCalls()).toEqual([['/api/v1/blog/posts/1/publish', { method: 'PATCH', body: { status: 'PUBLISHED' } }]])
+  })
+
+  it('非公開の記事はバッジが「非公開」で、タイトルは閲覧リンクにしない', async () => {
+    const wrapper = await mountPosts([makePost({ meta: { status: 'UNPUBLISHED', visibility: 'PUBLIC', postType: 'BLOG', publicVisible: true } })])
+    const card = wrapper.get('[data-testid="blog-post-card"]')
+    expect(card.text()).toContain('blog.post.unpublished')
+    expect(card.text()).not.toContain('UNPUBLISHED')
+    expect(wrapper.find('[data-testid="blog-post-read-1"]').exists()).toBe(false)
+  })
+
+  it('管理者（canManage）には他人の非公開記事にも編集・再公開・削除が出る', async () => {
+    const wrapper = await mountPosts([makePost({
+      meta: { status: 'UNPUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true },
+      scope: { teamId: 42, organizationId: null, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })], true)
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="blog-post-toggle-publish-1"]').text()).toBe('blog.post.republishButton')
+    expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(true)
+  })
+
+  it('管理者でない他人の非公開記事には操作を出さない', async () => {
+    const wrapper = await mountPosts([makePost({
+      meta: { status: 'UNPUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true },
+      scope: { teamId: 42, organizationId: null, userId: null, authorId: 999, teamSlug: null, organizationSlug: null },
+    })])
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="blog-post-toggle-publish-1"]').exists()).toBe(false)
   })
 })

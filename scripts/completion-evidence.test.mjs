@@ -81,7 +81,13 @@ async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = o
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   // 先頭に最新 PR 取得ステップがあるため、対象ステップ名で抽出する（CMP-261124-1222）。
   const stepBlock = workflow.replaceAll('\r\n', '\n').split(/\n(?=      - name: )/).find(block => block.startsWith('      - name: Validate registration and completion evidence'));
-  const script = stepBlock.split('          script: |\n')[1].split('\n').map(line => line.replace(/^            /, '')).join('\n');
+  // script ブロックは字下げ12桁の行が続く範囲だけ（後続ステップの前のコメント行を含めない。CMP-261203-1110 で報告ステップが後ろに付いた）。
+  const scriptLines = [];
+  for (const line of stepBlock.split('          script: |\n')[1].split('\n')) {
+    if (line.trim() !== '' && !line.startsWith('            ')) break;
+    scriptLines.push(line.replace(/^            /, ''));
+  }
+  const script = scriptLines.join('\n');
   const refs = { ['a'.repeat(40)]: completed, ['b'.repeat(40)]: head, ['c'.repeat(40)]: ancestor };
   const calls = [];
   const github = {
@@ -108,12 +114,19 @@ async function runCompletionWorkflow(action, { ancestor = oldCompleted, head = o
       return { repository: { commit: { __typename: 'Commit', oid: commit }, index, dir: null } };
     },
   };
-  const context = { eventName: 'pull_request_target', repo: { owner: 'owner', repo: 'repo' }, payload: {
-    action, pull_request: { number: 1957, changed_files: changedFiles, created_at: '2026-11-15T00:00:00Z', base: { sha: 'a'.repeat(40), ref: 'main' }, head: { sha: 'b'.repeat(40) } },
+  // CMP-261203-1110: ゲートは受付 workflow（pull_request の action）の完了を workflow_run で受け、取得ステップが API から取り直した PR を LATEST_PULL で渡す。
+  const context = { eventName: 'workflow_run', repo: { owner: 'owner', repo: 'repo' }, payload: {
+    workflow_run: { event: 'pull_request', action, head_sha: 'b'.repeat(40) },
   } };
-  const core = { info() {}, notice() {}, warning() {}, error() {}, setFailed(message) { throw new Error(message); } };
+  const latestPull = { number: 1957, changed_files: changedFiles, created_at: '2026-11-15T00:00:00Z', base: { sha: 'a'.repeat(40), ref: 'main' }, head: { sha: 'b'.repeat(40) } };
+  const core = { info() {}, notice() {}, warning() {}, error() {}, setOutput() {}, setFailed(message) { throw new Error(message); } };
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  await new AsyncFunction('require', 'github', 'context', 'core', script)(createRequire(import.meta.url), github, context, core);
+  process.env.LATEST_PULL = JSON.stringify(latestPull);
+  try {
+    await new AsyncFunction('require', 'github', 'context', 'core', script)(createRequire(import.meta.url), github, context, core);
+  } finally {
+    delete process.env.LATEST_PULL;
+  }
   assert.deepEqual(calls, [`${'a'.repeat(40)}...${'b'.repeat(40)}`]);
 }
 
@@ -229,11 +242,13 @@ test('検証対象の証拠だけを選び、数百件の無関係な完了証�
   assert.deepEqual(selectEvidencePaths(linked, linked, ['docs/evidence/CMP-260101-0101.json']), ['docs/evidence/CMP-260101-0101.json']);
 });
 
-test('pull_request_targetはbase trusted validatorだけを実行しPR headを実行しない', () => {
+test('workflow_run のゲートは main の trusted validatorだけを実行しPR headを実行しない', () => {
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /pull_request_target:/);
+  // CMP-261203-1110: pull_request_target は public リポジトリで既定停止されたため、workflow_run（既定ブランチの定義で動く）へ移した。
+  assert.match(workflow, /^  workflow_run:$/m);
+  assert.doesNotMatch(workflow, /^  pull_request_target:$/m);
   assert.match(workflow, /actions: read/);
-  assert.match(workflow, /ref: \$\{\{ steps\.latest\.outputs\.base_sha \|\| github\.sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
   assert.doesNotMatch(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha/);
   assert.match(workflow, /latest\.base\.ref !== 'main'/);
   assert.match(workflow, /persist-credentials: false/);
@@ -483,9 +498,9 @@ test('AC-7: マージ時点の世代でcheckを判定し、#3847の重複PRに�
   const mergedAt = '2026-10-13T04:12:10Z';
   const summarize = (checkRuns) => summarizeChecks({ checkRuns, statuses: [], mergedAt });
   const run = (id, conclusion, started_at, completed_at, suite = 1) => ({ id, name: 'ci', status: completed_at ? 'completed' : 'in_progress', conclusion, started_at, completed_at, check_suite: { id: suite } });
-  // マージ時点で実行中（マージ前に開始し、未完了またはマージ後に完了）
+  // マージ時点で実行中（マージ前に開始）で、まだ未完了なら拒否する。マージ後にsuccessで完了したものは AC-9（CMP-261204-1619）で認める
   assert.throws(() => summarize([run(1, null, '2026-10-13T04:00:00Z', null)]), /実行中/);
-  assert.throws(() => summarize([run(1, 'success', '2026-10-13T04:00:00Z', '2026-10-13T04:20:00Z')]), /実行中/);
+  assert.deepEqual(summarize([run(1, 'success', '2026-10-13T04:00:00Z', '2026-10-13T04:20:00Z')]), ['success']);
   // マージ前failure → マージ前の再実行success
   assert.deepEqual(summarize([run(1, 'failure', '2026-10-13T03:00:00Z', '2026-10-13T03:10:00Z'), run(2, 'success', '2026-10-13T03:20:00Z', '2026-10-13T03:30:00Z')]), ['success']);
   // マージ前failure → マージ後success（同一suite・別suite）はfailureを採って拒否
@@ -502,6 +517,55 @@ test('AC-7: マージ時点の世代でcheckを判定し、#3847の重複PRに�
   const gate = (id, conclusion, started_at, completed_at) => ({ id, name: 'Task-List PR Gate', status: 'completed', conclusion, started_at, completed_at });
   const fixture = [gate(10, 'success', '2026-10-13T02:35:30Z', '2026-10-13T02:36:00Z'), gate(11, 'failure', '2026-10-13T08:22:00Z', '2026-10-13T08:22:40Z')];
   assert.deepEqual(summarize(fixture), ['success']);
+});
+
+test('AC-9: マージ時点で実行中だったcheckは最終結果で判定する（#5255 merge queue 型。CMP-261204-1619）', () => {
+  const mergedAt = '2026-12-04T01:44:42Z';
+  const summarize = (checkRuns) => summarizeChecks({ checkRuns, statuses: [], mergedAt });
+  const run = (id, name, conclusion, started_at, completed_at) => ({ id, name, status: completed_at ? 'completed' : 'in_progress', conclusion, started_at, completed_at });
+  const withChecks = (checks) => ({ ...validationOptions, implementation: { ...validationOptions.implementation, checks } });
+  // #5255 の実データ（head 6f74744c…）: 01:42 に開始し、マージ（01:44:42Z）後の 01:46〜02:20 に success で完了した
+  const fixture5255 = [
+    run(144748770460, 'Non-JST timezone contract', 'skipped', '2026-12-04T01:43:10Z', '2026-12-04T01:43:10Z'),
+    run(144748768126, 'Compile & Test', 'success', '2026-12-04T01:43:13Z', '2026-12-04T01:43:17Z'),
+    run(144748572428, 'Task-List PR Gate', 'success', '2026-12-04T01:42:45Z', '2026-12-04T01:43:06Z'),
+    run(144748455300, 'generate:types 差分チェック', 'success', '2026-12-04T01:42:34Z', '2026-12-04T01:44:04Z'),
+    run(144748454534, 'PR 軽量検査', 'success', '2026-12-04T01:42:34Z', '2026-12-04T01:46:39Z'),
+    run(144748454379, 'Smoke E2E (F15.4 + F22.1 + 拡大予定)', 'success', '2026-12-04T01:42:34Z', '2026-12-04T01:56:58Z'),
+    run(144748454269, 'Lighthouse パフォーマンスチェック', 'success', '2026-12-04T01:42:34Z', '2026-12-04T01:48:08Z'),
+    run(144748454038, 'Install', 'success', '2026-12-04T01:42:33Z', '2026-12-04T02:20:26Z'),
+  ];
+  const checks5255 = summarize(fixture5255);
+  assert.ok(checks5255.includes('success'));
+  assert.ok(checks5255.every(conclusion => ['success', 'skipped'].includes(conclusion)), checks5255.join(','));
+  assert.doesNotThrow(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(checks5255)));
+  // マージ前に開始し、マージ後に failure・cancelled・timed_out などで完了したものは拒否する
+  for (const conclusion of ['failure', 'cancelled', 'timed_out', 'action_required', 'stale', 'startup_failure']) {
+    const checks = summarize([...fixture5255, run(1, 'late', conclusion, '2026-12-04T01:42:34Z', '2026-12-04T01:50:00Z')]);
+    assert.ok(checks.includes(conclusion), conclusion);
+    assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(checks)), /check/, conclusion);
+  }
+  // マージ前に開始し、まだ実行中なら拒否し、完了後に再実行すれば判定できる旨を出す
+  assert.throws(() => summarize([...fixture5255, run(1, 'pending', null, '2026-12-04T01:42:34Z', null)]), /実行中.*再実行/s);
+  // started_at が無く、マージ後に完了したものは世代を判定できないので拒否する
+  assert.throws(() => summarize([...fixture5255, run(1, 'unknown', 'success', null, '2026-12-04T01:50:00Z')]), /check unknown/);
+  // 同名で、マージ前に完了したもの（最新を採る）と、マージ時点で実行中だったものの最終結果を合わせて評価する
+  const sameName = (before, inFlight) => summarize([
+    run(1, 'ci', before, '2026-12-04T01:30:00Z', '2026-12-04T01:35:00Z'),
+    run(2, 'ci', inFlight, '2026-12-04T01:40:00Z', '2026-12-04T01:50:00Z'),
+  ]);
+  assert.deepEqual(sameName('success', 'success'), ['success', 'success']);
+  for (const [before, inFlight] of [['success', 'failure'], ['failure', 'success']]) {
+    const checks = sameName(before, inFlight);
+    assert.ok(checks.includes('failure'), `${before}/${inFlight}`);
+    assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(checks)), /check/);
+  }
+  // マージ前に failure で完了し、マージ後に開始した再実行の success は従来どおり無視して failure を採る
+  const rerun = summarize([run(1, 'ci', 'failure', '2026-12-04T01:30:00Z', '2026-12-04T01:35:00Z'), run(2, 'ci', 'success', '2026-12-04T01:50:00Z', '2026-12-04T02:00:00Z')]);
+  assert.deepEqual(rerun, ['failure']);
+  assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(rerun)), /check/);
+  // マージ後に開始した別PRのcheck（failure・実行中）は従来どおり無視する
+  assert.deepEqual(summarize([...fixture5255, run(1, 'Task-List PR Gate', 'failure', '2026-12-04T03:00:00Z', '2026-12-04T03:01:00Z'), run(2, 'other', null, '2026-12-04T03:00:00Z', null)]), checks5255);
 });
 
 test('AC-8: files 3000件の分類が100ms未満', () => {

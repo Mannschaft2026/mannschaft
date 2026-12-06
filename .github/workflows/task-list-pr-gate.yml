@@ -1,9 +1,23 @@
+# Task-List PR Gate（PR 側）。必須チェック "Task-List PR Gate" を PR の head に報告する。
+#
+# 2段構成（CMP-261203-1110）: GitHub が public リポジトリでの pull_request_target を既定で止める方針に変え、
+# 本 workflow が 2026-12-02T23:22Z 以降すべて startup_failure になったため、次の2段に作り直した。
+#   1. 受付（.github/workflows/task-list-pr-gate-trigger.yml, name: "Task-List PR Gate (trigger)"）:
+#      on: pull_request。permissions: {}。checkout もコード実行もせず、合図（完了した run）を出すだけ。
+#   2. 本 workflow: on: workflow_run（受付の completed）。workflow_run は常に既定ブランチ（main）の workflow 定義で動き、
+#      checkout も main（github.sha）の検査器だけ。PR 側のコードは checkout・import・実行しない（データは API で読む）。
+#      対象 PR は workflow_run.pull_requests（fork の PR では空）→ head_sha に関連付いた PR → head ブランチの open PR の順で特定し、
+#      pulls.get で取り直した最新の PR（title/body/base/head）で判定する。PR の現在の head が workflow_run.head_sha と違えば古い起動なので何もしない。
+#      結果は checks API で PR の head_sha に "Task-List PR Gate" のチェックランとして報告する（開始時 in_progress、終了時 success / failure と要約）。
+#      必須チェックは integration_id 15368（GitHub Actions）なので、GITHUB_TOKEN で作ったチェックランで条件を満たす。
+#      ジョブ名は "Task-List PR Gate" にしない（workflow_run のジョブのチェックランは main の SHA に付くため、同名だと紛らわしい）。
+# merge queue の経路は別 workflow（task-list-pr-gate-merge-group.yml）。本 workflow には merge queue のイベントを入れない。
 name: Task-List PR Gate
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_run:
+    workflows: ["Task-List PR Gate (trigger)"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -13,59 +27,107 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: task-list-pr-gate-${{ github.event.pull_request.number || github.ref }}
+  group: task-list-pr-gate-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   task-list-pr-gate:
-    name: Task-List PR Gate
+    name: Task-List PR Gate (evaluate)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # rerun は古いペイロード（title/body/base.sha）で走る既知事象があるため、最初に pulls.get で最新の PR を取り、
-      # その最新 base.sha を checkout する（ペイロードの base.sha で先に checkout しない）。
+      # workflow_run のペイロードは PR の本文を持たず、rerun では古い値のこともあるため、最初に対象 PR を特定して pulls.get で最新の PR を取る。
       - name: Fetch latest pull request
         id: latest
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'workflow_run'
         uses: actions/github-script@v9
         with:
           script: |
-            const payloadPull = context.payload.pull_request;
-            if (!payloadPull) throw new Error('pull_request payload is missing');
-            const { owner, repo } = context.repo;
-            const maxAttempts = 6;
-            let latest;
-            for (let attempt = 1; ; attempt++) {
-              latest = (await github.rest.pulls.get({ owner, repo, pull_number: payloadPull.number })).data;
-              // 実行コードの取得元は、この repo の保護された main に限る（base を未レビューの別ブランチへ変えた PR のコードを実行しない）。
-              if (latest.base.repo?.full_name !== `${owner}/${repo}` || latest.base.ref !== 'main') {
-                throw new Error(`The PR base must be main of ${owner}/${repo} (got ${latest.base.repo?.full_name}:${latest.base.ref}); the trusted checker is never loaded from another branch.`);
+            try {
+              const run = context.payload.workflow_run;
+              if (!run) throw new Error('workflow_run payload is missing');
+              if (run.event !== 'pull_request') throw new Error(`The trigger run must come from a pull_request event (got ${run.event}).`);
+              const headSha = run.head_sha;
+              if (!/^[0-9a-f]{40}$/i.test(headSha || '')) throw new Error(`The trigger run has no valid head SHA (${headSha}).`);
+              core.setOutput('head_sha', headSha);
+              const { owner, repo } = context.repo;
+              // workflow_run.pull_requests の repo は full_name を持たず url だけを持つ。fork 側の PR 番号を取り違えないよう、base の repo を照合する。
+              const baseRepoOf = (pr) => pr?.base?.repo?.full_name ?? pr?.base?.repo?.url?.replace(/^.*\/repos\//, '');
+              const isMainOfThisRepo = (pr) => pr?.base?.ref === 'main' && baseRepoOf(pr) === `${owner}/${repo}`;
+              // 対象 PR の特定: ペイロードの pull_requests（同じ repo の head のときだけ入る）→ head_sha に関連付いた PR → head ブランチの open PR。
+              let numbers = [...new Set((run.pull_requests || []).filter(isMainOfThisRepo).map(pr => pr.number))];
+              if (numbers.length === 0) {
+                const associated = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, { owner, repo, commit_sha: headSha, per_page: 100 });
+                numbers = [...new Set(associated.filter(pr => pr.state === 'open' && isMainOfThisRepo(pr) && pr.head?.sha === headSha).map(pr => pr.number))];
               }
-              if (latest.head.sha === payloadPull.head.sha) break;
-              // head が食い違う。実際のブランチ ref で「payload が古い run」と「API の反映遅れ」を区別する。
-              const headRepo = payloadPull.head.repo;
-              if (!headRepo) throw new Error('The PR head repository is unavailable; the head ref cannot be verified.');
-              const refResponse = await github.rest.git.getRef({ owner: headRepo.owner.login, repo: headRepo.name, ref: `heads/${payloadPull.head.ref}` });
-              if (refResponse.data.object.sha !== payloadPull.head.sha) {
-                core.notice(`PR head moved (${payloadPull.head.sha} -> ${refResponse.data.object.sha}); this run is stale and a newer run decides.`);
+              if (numbers.length === 0 && run.head_repository?.owner?.login && run.head_branch) {
+                const byBranch = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', base: 'main', head: `${run.head_repository.owner.login}:${run.head_branch}`, per_page: 100 });
+                numbers = [...new Set(byBranch.filter(pr => isMainOfThisRepo(pr) && pr.head?.sha === headSha).map(pr => pr.number))];
+              }
+              if (numbers.length === 0) {
+                core.notice(`No open pull request into main has head ${headSha}; nothing to check (the PR was closed or its head moved).`);
                 core.setOutput('stale', 'true');
                 return;
               }
-              // ref は payload と同じ head のまま、pulls.get だけが旧 head を返している（反映遅れ）。上限付きで取り直す。
-              if (attempt >= maxAttempts) throw new Error(`pulls.get kept returning a different head (${latest.head.sha}) than the branch ref (${payloadPull.head.sha}) after ${maxAttempts} attempts; the PR cannot be verified.`);
-              await new Promise(resolve => setTimeout(resolve, 10000));
+              if (numbers.length > 1) throw new Error(`Head ${headSha} belongs to several pull requests (#${numbers.join(', #')}); the target PR is ambiguous.`);
+              const pullNumber = numbers[0];
+              core.setOutput('number', String(pullNumber));
+              const maxAttempts = 6;
+              let latest;
+              for (let attempt = 1; ; attempt++) {
+                latest = (await github.rest.pulls.get({ owner, repo, pull_number: pullNumber })).data;
+                // 判定の対象は、この repo の保護された main へ向けた PR に限る（base を未レビューの別ブランチへ変えた PR は判定しない）。
+                if (latest.base.repo?.full_name !== `${owner}/${repo}` || latest.base.ref !== 'main') {
+                  throw new Error(`The PR base must be main of ${owner}/${repo} (got ${latest.base.repo?.full_name}:${latest.base.ref}); the trusted checker is never loaded from another branch.`);
+                }
+                if (latest.head.sha === headSha) break;
+                // head が食い違う。実際のブランチ ref で「古い起動（PR の head が先へ進んだ）」と「API の反映遅れ」を区別する。
+                const headRepo = latest.head.repo;
+                if (!headRepo) throw new Error('The PR head repository is unavailable; the head ref cannot be verified.');
+                const refResponse = await github.rest.git.getRef({ owner: headRepo.owner.login, repo: headRepo.name, ref: `heads/${latest.head.ref}` });
+                if (refResponse.data.object.sha !== headSha) {
+                  core.notice(`PR head moved (${headSha} -> ${refResponse.data.object.sha}); this run is stale and a newer run decides.`);
+                  core.setOutput('stale', 'true');
+                  return;
+                }
+                // ref は起動時の head のまま、pulls.get だけが旧 head を返している（反映遅れ）。上限付きで取り直す。
+                if (attempt >= maxAttempts) throw new Error(`pulls.get kept returning a different head (${latest.head.sha}) than the branch ref (${headSha}) after ${maxAttempts} attempts; the PR cannot be verified.`);
+                await new Promise(resolve => setTimeout(resolve, 10000));
+              }
+              core.setOutput('pull', JSON.stringify({ number: latest.number, title: latest.title, body: latest.body, created_at: latest.created_at, changed_files: latest.changed_files, user: latest.user ? { login: latest.user.login, type: latest.user.type } : null, base: { sha: latest.base.sha, ref: latest.base.ref }, head: { sha: latest.head.sha } }));
+            } catch (error) {
+              core.setOutput('error', `対象 PR を確定できなかった: ${error.message}`);
+              throw error;
             }
-            core.setOutput('base_sha', latest.base.sha);
-            core.setOutput('pull', JSON.stringify({ number: latest.number, title: latest.title, body: latest.body, created_at: latest.created_at, changed_files: latest.changed_files, user: latest.user ? { login: latest.user.login, type: latest.user.type } : null, base: { sha: latest.base.sha, ref: latest.base.ref }, head: { sha: latest.head.sha } }));
 
-      # pull_request_target では必ず信頼 base SHA（最新）をcheckoutする。PRのソースはcheckout/import/実行しない。
+      # 必須チェック "Task-List PR Gate" を PR の head に in_progress で立てる（ジョブのチェックランは main の SHA に付くため、API で作る）。
+      - name: Start check run
+        id: start
+        if: github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'
+        uses: actions/github-script@v9
+        env:
+          HEAD_SHA: ${{ steps.latest.outputs.head_sha }}
+          PULL_NUMBER: ${{ steps.latest.outputs.number }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const response = await github.rest.checks.create({
+              owner, repo, name: 'Task-List PR Gate', head_sha: process.env.HEAD_SHA, status: 'in_progress', started_at: new Date().toISOString(),
+              details_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              output: { title: 'Task-List PR Gate: 検査中', summary: `PR #${process.env.PULL_NUMBER} の台帳登録・完了証拠を検査している。` },
+            });
+            core.setOutput('check_run_id', String(response.data.id));
+
+      # workflow_run は既定ブランチ（main）で動く。検査器は main（github.sha）だけから checkout する。PRのソースはcheckout/import/実行しない。
       - name: Checkout trusted base
+        if: steps.latest.outputs.stale != 'true'
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.latest.outputs.base_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Validate registration and completion evidence
+        id: validate
         if: steps.latest.outputs.stale != 'true'
         uses: actions/github-script@v9
         env:
@@ -101,215 +163,262 @@ jobs:
               return;
             }
 
-            const payloadPull = context.payload.pull_request;
-            if (!payloadPull) throw new Error('pull_request payload is missing');
-            // 判定は取得ステップで確認済みの最新の PR（title/body/base.sha/head.sha）で行う。base.sha は checkout 済みの信頼 base と同じ。
-            const pull = process.env.LATEST_PULL ? JSON.parse(process.env.LATEST_PULL) : payloadPull;
-            const { pathToFileURL } = require('node:url');
-            const validatorPath = path.join(process.cwd(), 'scripts', 'completion-evidence.mjs');
-            const validatorAvailable = fs.existsSync(validatorPath);
-            // 台帳の両配置（旧: docs/task-list.md 1ファイル / 新: 索引＋docs/task-list/YYYY-MM.md・legacy.md）と変更申告（docs/task-list/changes/）は
-            // 信頼 base の scripts/task-list-ledger.mjs（readLedger）で実効台帳として読む。取得は scripts/task-list-pr-gate.mjs の GraphQL Tree entries 一括取得
-            // （1参照1回・blob は oid でキャッシュ）で、呼び出し数は申告の件数に依らない。null・取得失敗（5xx 等）は不在とせず例外にする（CMP-261124-1222 ④）。
-            const ledgerLibPath = path.join(process.cwd(), 'scripts', 'task-list-ledger.mjs');
-            if (!fs.existsSync(ledgerLibPath)) throw new Error('The trusted ledger reader scripts/task-list-ledger.mjs is absent from the base checkout.');
-            const ledgerLib = await import(pathToFileURL(ledgerLibPath).href);
-            const gateLibPath = path.join(process.cwd(), 'scripts', 'task-list-pr-gate.mjs');
-            if (!fs.existsSync(gateLibPath)) throw new Error('The trusted ledger gate library scripts/task-list-pr-gate.mjs is absent from the base checkout.');
-            const gateLib = await import(pathToFileURL(gateLibPath).href);
-            const ledgerSource = gateLib.createGraphqlLedgerSource({ github, owner, repo });
-            async function readContent(filePath, ref) {
-              try {
-                const response = await github.rest.repos.getContent({ owner, repo, path: filePath, ref });
-                if (Array.isArray(response.data) || response.data.type !== 'file') throw new Error(`Expected a file: ${filePath}@${ref}`);
-                if (response.data.encoding === 'base64') return Buffer.from(response.data.content, 'base64').toString('utf8');
-                // 1MiB 超のファイルは contents API が encoding:"none" で本文を返さない。blob API（100MB まで）で読む。
-                if (response.data.encoding !== 'none' || !response.data.sha) throw new Error(`Expected a base64 file: ${filePath}@${ref}`);
-                const blob = await github.rest.git.getBlob({ owner, repo, file_sha: response.data.sha });
-                if (blob.data.encoding !== 'base64') throw new Error(`Expected a base64 blob: ${filePath}@${ref}`);
-                return Buffer.from(blob.data.content, 'base64').toString('utf8');
-              } catch (error) {
-                if (error.status === 404) return null;
-                throw error;
-              }
-            }
-            async function readLedgerAt(ref, label) {
-              try {
-                return await ledgerSource.read(ref);
-              } catch (error) {
-                throw new Error(`The task list could not be read from ${label} (${ref}): ${error.message}`);
-              }
-            }
-            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pull.number, per_page: 100 });
-            if (!Number.isSafeInteger(pull.changed_files) || pull.changed_files < 0 || files.length !== pull.changed_files) {
-              throw new Error(`PR file list is incomplete or its count is invalid (${files.length}/${pull.changed_files}); evidence changes cannot be determined.`);
-            }
-            const validatorPathInBase = 'scripts/completion-evidence.mjs';
-            const validatorRemoval = files.find(file =>
-              file.filename === validatorPathInBase && file.status === 'removed'
-              || file.previous_filename === validatorPathInBase
-            );
-            if (validatorRemoval) throw new Error('The trusted completion validator cannot be deleted or renamed.');
-            const ledgerLibPathInBase = 'scripts/task-list-ledger.mjs';
-            const ledgerLibRemoval = files.find(file =>
-              file.filename === ledgerLibPathInBase && file.status === 'removed'
-              || file.previous_filename === ledgerLibPathInBase
-            );
-            if (ledgerLibRemoval) throw new Error('The trusted ledger reader cannot be deleted or renamed.');
-            const trustedPathsInBase = ['scripts/task-list-pr-gate.mjs', 'scripts/task-list-structure-check.mjs'];
-            const gateLibRemoval = files.find(file =>
-              trustedPathsInBase.includes(file.filename) && file.status === 'removed'
-              || trustedPathsInBase.includes(file.previous_filename)
-            );
-            if (gateLibRemoval) throw new Error('The trusted ledger gate library cannot be deleted or renamed.');
-
-            // base・head・分岐点それぞれの実効台帳（取得失敗・索引不在・0件は例外）。
-            const baseRef = pull.base.sha;
-            const headRef = pull.head.sha;
-            const comparison = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${baseRef}...${headRef}` });
-            const ancestorRef = comparison.data.merge_base_commit?.sha;
-            if (!/^[0-9a-f]{40}$/i.test(ancestorRef || '')) throw new Error('A valid common ancestor SHA could not be read.');
-            const baseTaskList = await readLedgerAt(baseRef, 'base');
-            const headTaskList = await readLedgerAt(headRef, 'PR head');
-            const ancestorTaskList = await readLedgerAt(ancestorRef, 'the common ancestor');
-
-            // 仮想 head の等式・連鎖（Codex 軍議検分 P1-1）。申告の改変・削除（畳み込み以外）と PR が足した申告の fork・孤児・重複・形式違反は赤。
-            // 月別ファイルの直接編集は段3（施行）から赤（作者が台帳 bot mannschaft-ledger-bot[bot] でない月別ファイルの変更も赤）。
-            // 赤の理由に申告 CLI（node scripts/task-list-ledger.mjs add / update）と自動修復（task-list-conflict-autofix）の案内を含める。
-            const ledgerChange = gateLib.evaluateLedgerChanges({ mergeBase: ancestorTaskList, base: baseTaskList, head: headTaskList, pull });
-            for (const message of ledgerChange.notices) core.warning(message);
-            if (ledgerChange.violations.length) {
-              core.setFailed('Task list change check failed (申告は追加のみ・base 連鎖を保つこと。行の追加・更新は node scripts/task-list-ledger.mjs add / update で申告を作る):\n' + ledgerChange.violations.join('\n'));
-              return;
-            }
-            if (ledgerChange.fold) core.info(`Ledger fold (畳み込み): ${ledgerChange.removedChanges.length} change file(s) folded into the month files by ${pull.user?.login ?? 'unknown'}${ledgerChange.botAuthor ? ' (ledger bot)' : ''}.`);
-            core.info(`Ledger changes: +${ledgerChange.addedChanges.length} / -${ledgerChange.removedChanges.length} change file(s); ledger fetched with ${ledgerSource.stats.graphql} GraphQL call(s).`);
-
-            let trustedValidator = null;
-            if (validatorAvailable) {
-              // 完了証拠の検査にも実効台帳（申告適用後）を渡す。完了 update 申告は証拠 JSON が要り、畳み込み PR は実効台帳が変わらないので選定0件。
-              trustedValidator = await import(pathToFileURL(validatorPath).href);
-              const evidencePathPattern = /^docs\/evidence\/CMP-(?:\d{6}-\d{4}|\d{3})\.json$/;
-              const changedEvidencePaths = [...new Set(files.flatMap(file => [file.filename, file.previous_filename]).filter(filePath => evidencePathPattern.test(filePath)))];
-              // 生の PR head（月別の直接編集による完了遷移）と仮想 head（最新 base＋PR が追加した申告。古い枝が最新 base の行から作った申告も適用）の両方で選ぶ。
-              const virtualHeadTaskList = ledgerChange.virtualHead;
-              const selectedEvidencePaths = [...new Set([
-                ...trustedValidator.selectEvidencePaths(baseTaskList, headTaskList, changedEvidencePaths, { ancestorTaskList }),
-                ...trustedValidator.selectEvidencePaths(baseTaskList, virtualHeadTaskList, changedEvidencePaths),
-              ])];
-              const evidenceByPath = {};
-              const evidenceChanged = new Set(changedEvidencePaths.filter(filePath => selectedEvidencePaths.includes(filePath)));
-              const evidenceDeleted = new Set(files.flatMap(file => file.status === 'removed' ? [file.filename] : file.previous_filename ? [file.previous_filename] : []).filter(filePath => selectedEvidencePaths.includes(filePath)));
-              const evidenceObjects = [];
-              for (const filePath of selectedEvidencePaths) {
-                const after = await readContent(filePath, headRef);
-                if (after !== null) {
-                  let parsed;
-                  try { parsed = JSON.parse(after); } catch { parsed = null; }
-                  evidenceByPath[filePath] = parsed;
-                  if (parsed) evidenceObjects.push(parsed);
-                } else evidenceByPath[filePath] = null;
-              }
-              for (const item of evidenceObjects) trustedValidator.validateEvidence(item, item.cmpId, { repository: `${owner}/${repo}` });
-              const existingFiles = new Set();
-              const evidenceRefs = [];
-              for (const item of evidenceObjects) {
-                for (const ac of item.acceptanceCriteria || []) for (const check of ac.tests || []) evidenceRefs.push(check.evidence);
-                for (const stage of Object.values(item.stages || {})) if (stage && stage.status === 'passed') evidenceRefs.push(stage.evidence);
-                for (const regression of item.regressions || []) evidenceRefs.push(regression.redEvidence, regression.greenEvidence);
-              }
-              const localEvidenceRefs = [...new Set(evidenceRefs.filter(ref => typeof ref === 'string' && !/^https:\/\//i.test(ref)))];
-              if (localEvidenceRefs.length) {
-                const treeResponse = await github.rest.git.getTree({ owner, repo, tree_sha: headRef, recursive: '1' });
-                if (treeResponse.data.truncated) throw new Error('PR head tree was truncated; evidence file existence cannot be verified.');
-                const headFiles = new Set(treeResponse.data.tree.filter(entry => entry.type === 'blob').map(entry => entry.path));
-                for (const ref of localEvidenceRefs) {
-                  if (!ref.startsWith('/') && !ref.startsWith('\\') && !/^[A-Za-z]:/.test(ref) && !ref.split(/[\\/]/).includes('..') && headFiles.has(ref)) existingFiles.add(ref);
+            // 不合格の理由は出力 failure にも残し、報告ステップがチェックランの要約に載せる。例外も握りつぶさず failure として報告させる（再送出する）。
+            const fail = (message) => { core.setOutput('failure', String(message)); core.setFailed(message); };
+            try {
+              // 判定は取得ステップで API から取り直した最新の PR（title/body/base.sha/head.sha）で行う（workflow_run のペイロードは PR の本文を持たない）。
+              if (!process.env.LATEST_PULL) throw new Error('The latest pull request was not resolved; the gate cannot run.');
+              const pull = JSON.parse(process.env.LATEST_PULL);
+              const { pathToFileURL } = require('node:url');
+              const validatorPath = path.join(process.cwd(), 'scripts', 'completion-evidence.mjs');
+              const validatorAvailable = fs.existsSync(validatorPath);
+              // 台帳の両配置（旧: docs/task-list.md 1ファイル / 新: 索引＋docs/task-list/YYYY-MM.md・legacy.md）と変更申告（docs/task-list/changes/）は
+              // 信頼 base の scripts/task-list-ledger.mjs（readLedger）で実効台帳として読む。取得は scripts/task-list-pr-gate.mjs の GraphQL Tree entries 一括取得
+              // （1参照1回・blob は oid でキャッシュ）で、呼び出し数は申告の件数に依らない。null・取得失敗（5xx 等）は不在とせず例外にする（CMP-261124-1222 ④）。
+              const ledgerLibPath = path.join(process.cwd(), 'scripts', 'task-list-ledger.mjs');
+              if (!fs.existsSync(ledgerLibPath)) throw new Error('The trusted ledger reader scripts/task-list-ledger.mjs is absent from the base checkout.');
+              const ledgerLib = await import(pathToFileURL(ledgerLibPath).href);
+              const gateLibPath = path.join(process.cwd(), 'scripts', 'task-list-pr-gate.mjs');
+              if (!fs.existsSync(gateLibPath)) throw new Error('The trusted ledger gate library scripts/task-list-pr-gate.mjs is absent from the base checkout.');
+              const gateLib = await import(pathToFileURL(gateLibPath).href);
+              const ledgerSource = gateLib.createGraphqlLedgerSource({ github, owner, repo });
+              async function readContent(filePath, ref) {
+                try {
+                  const response = await github.rest.repos.getContent({ owner, repo, path: filePath, ref });
+                  if (Array.isArray(response.data) || response.data.type !== 'file') throw new Error(`Expected a file: ${filePath}@${ref}`);
+                  if (response.data.encoding === 'base64') return Buffer.from(response.data.content, 'base64').toString('utf8');
+                  // 1MiB 超のファイルは contents API が encoding:"none" で本文を返さない。blob API（100MB まで）で読む。
+                  if (response.data.encoding !== 'none' || !response.data.sha) throw new Error(`Expected a base64 file: ${filePath}@${ref}`);
+                  const blob = await github.rest.git.getBlob({ owner, repo, file_sha: response.data.sha });
+                  if (blob.data.encoding !== 'base64') throw new Error(`Expected a base64 blob: ${filePath}@${ref}`);
+                  return Buffer.from(blob.data.content, 'base64').toString('utf8');
+                } catch (error) {
+                  if (error.status === 404) return null;
+                  throw error;
                 }
               }
-
-              const implementations = {};
-              for (const item of evidenceObjects) {
-                const prNumber = item.implementation?.pr;
-                if (!Number.isInteger(prNumber) || implementations[prNumber]) continue;
-                const response = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
-                const implementationPr = response.data;
-                // 同じhead SHAから後で開かれた別PRのcheckを混ぜないよう、全check suiteを取得してマージ時点の世代だけで判定する。
-                const checkRuns = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: implementationPr.head.sha, filter: 'all', per_page: 100 });
-                const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, { owner, repo, ref: implementationPr.head.sha, per_page: 100 });
-                const implementationFiles = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: prNumber, per_page: 100 });
-                if (implementationFiles.length !== implementationPr.changed_files) {
-                  throw new Error(`Implementation PR #${prNumber} file list is incomplete (${implementationFiles.length}/${implementationPr.changed_files}); scope cannot be inferred.`);
+              async function readLedgerAt(ref, label) {
+                try {
+                  return await ledgerSource.read(ref);
+                } catch (error) {
+                  throw new Error(`The task list could not be read from ${label} (${ref}): ${error.message}`);
                 }
-                implementations[prNumber] = {
-                  repository: implementationPr.base.repo?.full_name,
-                  merged: Boolean(implementationPr.merged_at),
-                  sha: implementationPr.head.sha,
-                  checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at }) : [],
-                  files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status, patch: file.patch, additions: file.additions, deletions: file.deletions })),
+              }
+              const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pull.number, per_page: 100 });
+              if (!Number.isSafeInteger(pull.changed_files) || pull.changed_files < 0 || files.length !== pull.changed_files) {
+                throw new Error(`PR file list is incomplete or its count is invalid (${files.length}/${pull.changed_files}); evidence changes cannot be determined.`);
+              }
+              const validatorPathInBase = 'scripts/completion-evidence.mjs';
+              const validatorRemoval = files.find(file =>
+                file.filename === validatorPathInBase && file.status === 'removed'
+                || file.previous_filename === validatorPathInBase
+              );
+              if (validatorRemoval) throw new Error('The trusted completion validator cannot be deleted or renamed.');
+              const ledgerLibPathInBase = 'scripts/task-list-ledger.mjs';
+              const ledgerLibRemoval = files.find(file =>
+                file.filename === ledgerLibPathInBase && file.status === 'removed'
+                || file.previous_filename === ledgerLibPathInBase
+              );
+              if (ledgerLibRemoval) throw new Error('The trusted ledger reader cannot be deleted or renamed.');
+              const trustedPathsInBase = ['scripts/task-list-pr-gate.mjs', 'scripts/task-list-structure-check.mjs'];
+              const gateLibRemoval = files.find(file =>
+                trustedPathsInBase.includes(file.filename) && file.status === 'removed'
+                || trustedPathsInBase.includes(file.previous_filename)
+              );
+              if (gateLibRemoval) throw new Error('The trusted ledger gate library cannot be deleted or renamed.');
+
+              // base・head・分岐点それぞれの実効台帳（取得失敗・索引不在・0件は例外）。
+              const baseRef = pull.base.sha;
+              const headRef = pull.head.sha;
+              const comparison = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${baseRef}...${headRef}` });
+              const ancestorRef = comparison.data.merge_base_commit?.sha;
+              if (!/^[0-9a-f]{40}$/i.test(ancestorRef || '')) throw new Error('A valid common ancestor SHA could not be read.');
+              const baseTaskList = await readLedgerAt(baseRef, 'base');
+              const headTaskList = await readLedgerAt(headRef, 'PR head');
+              const ancestorTaskList = await readLedgerAt(ancestorRef, 'the common ancestor');
+
+              // 仮想 head の等式・連鎖（Codex 軍議検分 P1-1）。申告の改変・削除（畳み込み以外）と PR が足した申告の fork・孤児・重複・形式違反は赤。
+              // 月別ファイルの直接編集は段3（施行）から赤（作者が台帳 bot mannschaft-ledger-bot[bot] でない月別ファイルの変更も赤）。
+              // 赤の理由に申告 CLI（node scripts/task-list-ledger.mjs add / update）と自動修復（task-list-conflict-autofix）の案内を含める。
+              const ledgerChange = gateLib.evaluateLedgerChanges({ mergeBase: ancestorTaskList, base: baseTaskList, head: headTaskList, pull });
+              for (const message of ledgerChange.notices) core.warning(message);
+              if (ledgerChange.violations.length) {
+                fail('Task list change check failed (申告は追加のみ・base 連鎖を保つこと。行の追加・更新は node scripts/task-list-ledger.mjs add / update で申告を作る):\n' + ledgerChange.violations.join('\n'));
+                return;
+              }
+              if (ledgerChange.fold) core.info(`Ledger fold (畳み込み): ${ledgerChange.removedChanges.length} change file(s) folded into the month files by ${pull.user?.login ?? 'unknown'}${ledgerChange.botAuthor ? ' (ledger bot)' : ''}.`);
+              core.info(`Ledger changes: +${ledgerChange.addedChanges.length} / -${ledgerChange.removedChanges.length} change file(s); ledger fetched with ${ledgerSource.stats.graphql} GraphQL call(s).`);
+
+              let trustedValidator = null;
+              if (validatorAvailable) {
+                // 完了証拠の検査にも実効台帳（申告適用後）を渡す。完了 update 申告は証拠 JSON が要り、畳み込み PR は実効台帳が変わらないので選定0件。
+                trustedValidator = await import(pathToFileURL(validatorPath).href);
+                const evidencePathPattern = /^docs\/evidence\/CMP-(?:\d{6}-\d{4}|\d{3})\.json$/;
+                const changedEvidencePaths = [...new Set(files.flatMap(file => [file.filename, file.previous_filename]).filter(filePath => evidencePathPattern.test(filePath)))];
+                // 生の PR head（月別の直接編集による完了遷移）と仮想 head（最新 base＋PR が追加した申告。古い枝が最新 base の行から作った申告も適用）の両方で選ぶ。
+                const virtualHeadTaskList = ledgerChange.virtualHead;
+                const selectedEvidencePaths = [...new Set([
+                  ...trustedValidator.selectEvidencePaths(baseTaskList, headTaskList, changedEvidencePaths, { ancestorTaskList }),
+                  ...trustedValidator.selectEvidencePaths(baseTaskList, virtualHeadTaskList, changedEvidencePaths),
+                ])];
+                const evidenceByPath = {};
+                const evidenceChanged = new Set(changedEvidencePaths.filter(filePath => selectedEvidencePaths.includes(filePath)));
+                const evidenceDeleted = new Set(files.flatMap(file => file.status === 'removed' ? [file.filename] : file.previous_filename ? [file.previous_filename] : []).filter(filePath => selectedEvidencePaths.includes(filePath)));
+                const evidenceObjects = [];
+                for (const filePath of selectedEvidencePaths) {
+                  const after = await readContent(filePath, headRef);
+                  if (after !== null) {
+                    let parsed;
+                    try { parsed = JSON.parse(after); } catch { parsed = null; }
+                    evidenceByPath[filePath] = parsed;
+                    if (parsed) evidenceObjects.push(parsed);
+                  } else evidenceByPath[filePath] = null;
+                }
+                for (const item of evidenceObjects) trustedValidator.validateEvidence(item, item.cmpId, { repository: `${owner}/${repo}` });
+                const existingFiles = new Set();
+                const evidenceRefs = [];
+                for (const item of evidenceObjects) {
+                  for (const ac of item.acceptanceCriteria || []) for (const check of ac.tests || []) evidenceRefs.push(check.evidence);
+                  for (const stage of Object.values(item.stages || {})) if (stage && stage.status === 'passed') evidenceRefs.push(stage.evidence);
+                  for (const regression of item.regressions || []) evidenceRefs.push(regression.redEvidence, regression.greenEvidence);
+                }
+                const localEvidenceRefs = [...new Set(evidenceRefs.filter(ref => typeof ref === 'string' && !/^https:\/\//i.test(ref)))];
+                if (localEvidenceRefs.length) {
+                  const treeResponse = await github.rest.git.getTree({ owner, repo, tree_sha: headRef, recursive: '1' });
+                  if (treeResponse.data.truncated) throw new Error('PR head tree was truncated; evidence file existence cannot be verified.');
+                  const headFiles = new Set(treeResponse.data.tree.filter(entry => entry.type === 'blob').map(entry => entry.path));
+                  for (const ref of localEvidenceRefs) {
+                    if (!ref.startsWith('/') && !ref.startsWith('\\') && !/^[A-Za-z]:/.test(ref) && !ref.split(/[\\/]/).includes('..') && headFiles.has(ref)) existingFiles.add(ref);
+                  }
+                }
+
+                const implementations = {};
+                for (const item of evidenceObjects) {
+                  const prNumber = item.implementation?.pr;
+                  if (!Number.isInteger(prNumber) || implementations[prNumber]) continue;
+                  const response = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+                  const implementationPr = response.data;
+                  // 同じhead SHAから後で開かれた別PRのcheckを混ぜないよう、全check suiteを取得してマージ時点の世代だけで判定する。
+                  const checkRuns = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: implementationPr.head.sha, filter: 'all', per_page: 100 });
+                  const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, { owner, repo, ref: implementationPr.head.sha, per_page: 100 });
+                  const implementationFiles = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: prNumber, per_page: 100 });
+                  if (implementationFiles.length !== implementationPr.changed_files) {
+                    throw new Error(`Implementation PR #${prNumber} file list is incomplete (${implementationFiles.length}/${implementationPr.changed_files}); scope cannot be inferred.`);
+                  }
+                  implementations[prNumber] = {
+                    repository: implementationPr.base.repo?.full_name,
+                    merged: Boolean(implementationPr.merged_at),
+                    sha: implementationPr.head.sha,
+                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at }) : [],
+                    files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status, patch: file.patch, additions: file.additions, deletions: file.deletions })),
+                  };
+                }
+                const runs = [];
+                for (const item of evidenceObjects) for (const ci of item.ci || []) {
+                  if (runs.some(run => run.runId === ci.runId)) continue;
+                  const response = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: ci.runId });
+                  runs.push({ runId: ci.runId, repository: response.data.repository?.full_name, sha: response.data.head_sha, conclusion: response.data.conclusion });
+                }
+                const input = {
+                  repository: `${owner}/${repo}`, baseTaskList, headTaskList, ancestorTaskList, evidenceByPath,
+                  evidenceChanged: [...evidenceChanged], evidenceDeleted: [...evidenceDeleted], existingFiles: [...existingFiles],
+                  implementations, runs,
                 };
+                const runsById = Object.fromEntries(input.runs.map(run => [run.runId, run]));
+                const implementationsByPr = input.implementations;
+                trustedValidator.validateCompletionChanges(input.baseTaskList, input.headTaskList, input.evidenceByPath, {
+                  repository: input.repository,
+                  ancestorTaskList: input.ancestorTaskList,
+                  fileExists: filePath => input.existingFiles.includes(filePath),
+                  evidenceChanged: new Set(input.evidenceChanged),
+                  evidenceDeleted: new Set(input.evidenceDeleted),
+                  implementations: implementationsByPr,
+                  runs: runsById,
+                });
+                // 仮想 head でも同じく検証する（PR が追加した申告による完了遷移を必ず拾う。最新 base との差なので分岐点は使わない）。
+                trustedValidator.validateCompletionChanges(input.baseTaskList, virtualHeadTaskList, input.evidenceByPath, {
+                  repository: input.repository,
+                  fileExists: filePath => input.existingFiles.includes(filePath),
+                  evidenceChanged: new Set(input.evidenceChanged),
+                  evidenceDeleted: new Set(input.evidenceDeleted),
+                  implementations: implementationsByPr,
+                  runs: runsById,
+                });
+                core.info(`Completion evidence validated for ${selectedEvidencePaths.length} changed/new completion proof(s).`);
+              } else {
+                core.notice('Completion validator is absent from the trusted base (bootstrap PR); completion evidence validation starts after this PR lands. Registration checks still run.');
               }
-              const runs = [];
-              for (const item of evidenceObjects) for (const ci of item.ci || []) {
-                if (runs.some(run => run.runId === ci.runId)) continue;
-                const response = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: ci.runId });
-                runs.push({ runId: ci.runId, repository: response.data.repository?.full_name, sha: response.data.head_sha, conclusion: response.data.conclusion });
+
+              // 登録検査はvalidatorのbootstrap・既存の移行猶予より前に完了証拠検査を通した後に行う。
+              if (Date.parse(pull.created_at) < rolloutAt) {
+                core.info(`Legacy PR #${pull.number} predates the registration rollout; migration grace applies after completion validation.`);
+                return;
               }
-              const input = {
-                repository: `${owner}/${repo}`, baseTaskList, headTaskList, ancestorTaskList, evidenceByPath,
-                evidenceChanged: [...evidenceChanged], evidenceDeleted: [...evidenceDeleted], existingFiles: [...existingFiles],
-                implementations, runs,
-              };
-              const runsById = Object.fromEntries(input.runs.map(run => [run.runId, run]));
-              const implementationsByPr = input.implementations;
-              trustedValidator.validateCompletionChanges(input.baseTaskList, input.headTaskList, input.evidenceByPath, {
-                repository: input.repository,
-                ancestorTaskList: input.ancestorTaskList,
-                fileExists: filePath => input.existingFiles.includes(filePath),
-                evidenceChanged: new Set(input.evidenceChanged),
-                evidenceDeleted: new Set(input.evidenceDeleted),
-                implementations: implementationsByPr,
-                runs: runsById,
-              });
-              // 仮想 head でも同じく検証する（PR が追加した申告による完了遷移を必ず拾う。最新 base との差なので分岐点は使わない）。
-              trustedValidator.validateCompletionChanges(input.baseTaskList, virtualHeadTaskList, input.evidenceByPath, {
-                repository: input.repository,
-                fileExists: filePath => input.existingFiles.includes(filePath),
-                evidenceChanged: new Set(input.evidenceChanged),
-                evidenceDeleted: new Set(input.evidenceDeleted),
-                implementations: implementationsByPr,
-                runs: runsById,
-              });
-              core.info(`Completion evidence validated for ${selectedEvidencePaths.length} changed/new completion proof(s).`);
-            } else {
-              core.notice('Completion validator is absent from the trusted base (bootstrap PR); completion evidence validation starts after this PR lands. Registration checks still run.');
+              const codeExtensions = /\.(java|kt|kts|gradle|sql|ts|tsx|js|jsx|vue|mjs|cjs|tf|tfvars|hcl|sh|ps1|go|py|rb|php|html|css|scss|sass|less|xml|yml|yaml|json|jsonc|json5|toml|properties|conf|ini|config|env|lock|proto|graphql|bzl|bazel|mk)$/i;
+              const codeBasenames = /(^|\/)(Dockerfile(?:\.[^/]*)?|Containerfile(?:\.[^/]*)?|Makefile|GNUmakefile|Justfile|Procfile|\.env(?:\..*)?|\.npmrc|\.nvmrc|\.editorconfig|\.dockerignore|\.gitignore|\.gitattributes|\.gitmodules)$/i;
+              const codeFiles = files.map(file => file.filename).filter(filePath => !/^docs\/evidence\/CMP-(?:\d{6}-\d{4}|\d{3})\.json$/.test(filePath) && (codeExtensions.test(filePath) || codeBasenames.test(filePath)));
+              if (codeFiles.length === 0) {
+                core.info('No code or configuration files changed; Task-List registration is not required.');
+                return;
+              }
+              const references = [...new Set(`${pull.title}\n${pull.body || ''}`.match(/\bCMP-(?:\d{6}-\d{4}|\d{3})\b/g) || [])];
+              if (references.length !== 1) {
+                fail(`Code PR must contain exactly one CMP-ID in its title or body; found ${references.length}.`);
+                return;
+              }
+              const cmpId = references[0];
+              // 実装 PR は base の実効台帳（申告適用後）で登録済み・実装中であること（申告だけで実装中になった CMP も可。台帳の配置は base 側で判別する）。
+              const taskList = await readLedgerAt(pull.base.ref, 'the PR base branch');
+              const ledgerRow = taskList.rows.find(item => item.id === cmpId);
+              const matchedRow = trustedValidator
+                ? trustedValidator.parseTaskList(taskList).byId.get(cmpId)
+                : ledgerRow && ledgerLib.splitTableRow(ledgerRow.line).map(cell => cell.trim());
+              if (!matchedRow) throw new Error(`${cmpId} must appear exactly once in the task list (docs/task-list.md or docs/task-list/*.md) on ${pull.base.ref}; found 0.`);
+              const state = trustedValidator ? matchedRow.state : matchedRow[3]?.replace(/^\*\*(.*)\*\*$/, '$1').trim().replace(/^P[1-5]\s+/, '');
+              if (state !== '\u5b9f\u88c5\u4e2d') throw new Error(`${cmpId} must be registered as 実装中 on ${pull.base.ref} (state: ${state || 'missing'}).`);
+              core.info(`${cmpId} is registered as 実装中 on ${pull.base.ref}; checked ${codeFiles.length} code/configuration file(s).`);
+            } catch (error) {
+              core.setOutput('failure', `検査中に例外が起きた: ${error.message}`);
+              throw error;
             }
 
-            // 登録検査はvalidatorのbootstrap・既存の移行猶予より前に完了証拠検査を通した後に行う。
-            if (Date.parse(pull.created_at) < rolloutAt) {
-              core.info(`Legacy PR #${pull.number} predates the registration rollout; migration grace applies after completion validation.`);
+      # 結果を PR の head の "Task-List PR Gate" へ報告する。検査中の例外（PR の特定・checkout の失敗を含む）も握りつぶさず failure として報告する。
+      # 取り消し（同じ PR の新しい起動に置き換えられた等）は cancelled で閉じる（in_progress のまま残すと、完了証拠の検査がマージ時点で実行中と判定する）。
+      - name: Report check run
+        if: always() && github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'
+        uses: actions/github-script@v9
+        env:
+          CHECK_RUN_ID: ${{ steps.start.outputs.check_run_id }}
+          HEAD_SHA: ${{ steps.latest.outputs.head_sha || github.event.workflow_run.head_sha }}
+          PULL_NUMBER: ${{ steps.latest.outputs.number }}
+          VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
+          FAILURE: ${{ steps.validate.outputs.failure || steps.latest.outputs.error }}
+          JOB_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const detailsUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const cancelled = process.env.JOB_STATUS === 'cancelled';
+            const checkRunId = process.env.CHECK_RUN_ID ? Number(process.env.CHECK_RUN_ID) : null;
+            if (cancelled && !checkRunId) {
+              core.info('The run was cancelled before the check run was created; nothing to report.');
               return;
             }
-            const codeExtensions = /\.(java|kt|kts|gradle|sql|ts|tsx|js|jsx|vue|mjs|cjs|tf|tfvars|hcl|sh|ps1|go|py|rb|php|html|css|scss|sass|less|xml|yml|yaml|json|jsonc|json5|toml|properties|conf|ini|config|env|lock|proto|graphql|bzl|bazel|mk)$/i;
-            const codeBasenames = /(^|\/)(Dockerfile(?:\.[^/]*)?|Containerfile(?:\.[^/]*)?|Makefile|GNUmakefile|Justfile|Procfile|\.env(?:\..*)?|\.npmrc|\.nvmrc|\.editorconfig|\.dockerignore|\.gitignore|\.gitattributes|\.gitmodules)$/i;
-            const codeFiles = files.map(file => file.filename).filter(filePath => !/^docs\/evidence\/CMP-(?:\d{6}-\d{4}|\d{3})\.json$/.test(filePath) && (codeExtensions.test(filePath) || codeBasenames.test(filePath)));
-            if (codeFiles.length === 0) {
-              core.info('No code or configuration files changed; Task-List registration is not required.');
-              return;
+            const headSha = process.env.HEAD_SHA;
+            if (!/^[0-9a-f]{40}$/i.test(headSha || '')) throw new Error(`No valid head SHA to report the check run on (${headSha}).`);
+            const passed = !cancelled && process.env.VALIDATE_OUTCOME === 'success';
+            const conclusion = passed ? 'success' : cancelled ? 'cancelled' : 'failure';
+            const target = process.env.PULL_NUMBER ? `PR #${process.env.PULL_NUMBER}` : `head ${headSha}`;
+            const reason = process.env.FAILURE || `検査ステップが成功しなかった（outcome: ${process.env.VALIDATE_OUTCOME || 'not run'}）。`;
+            const title = passed ? 'Task-List PR Gate: 合格' : cancelled ? 'Task-List PR Gate: 取り消し' : 'Task-List PR Gate: 不合格';
+            const body = passed ? `${target} の台帳登録・完了証拠の検査に合格した。`
+              : cancelled ? `${target} の検査は取り消された（新しい起動に置き換えられた等）。新しい起動の結果が判定する。`
+              : `${target} の検査に失敗した。\n\n${reason}`;
+            const output = { title, summary: `${body}\n\n詳細: ${detailsUrl}`.slice(0, 60000) };
+            const completedAt = new Date().toISOString();
+            if (checkRunId) {
+              await github.rest.checks.update({ owner, repo, check_run_id: checkRunId, status: 'completed', conclusion, completed_at: completedAt, output });
+            } else {
+              await github.rest.checks.create({ owner, repo, name: 'Task-List PR Gate', head_sha: headSha, status: 'completed', conclusion, completed_at: completedAt, details_url: detailsUrl, output });
             }
-            const references = [...new Set(`${pull.title}\n${pull.body || ''}`.match(/\bCMP-(?:\d{6}-\d{4}|\d{3})\b/g) || [])];
-            if (references.length !== 1) {
-              core.setFailed(`Code PR must contain exactly one CMP-ID in its title or body; found ${references.length}.`);
-              return;
-            }
-            const cmpId = references[0];
-            // 実装 PR は base の実効台帳（申告適用後）で登録済み・実装中であること（申告だけで実装中になった CMP も可。台帳の配置は base 側で判別する）。
-            const taskList = await readLedgerAt(pull.base.ref, 'the PR base branch');
-            const ledgerRow = taskList.rows.find(item => item.id === cmpId);
-            const matchedRow = trustedValidator
-              ? trustedValidator.parseTaskList(taskList).byId.get(cmpId)
-              : ledgerRow && ledgerLib.splitTableRow(ledgerRow.line).map(cell => cell.trim());
-            if (!matchedRow) throw new Error(`${cmpId} must appear exactly once in the task list (docs/task-list.md or docs/task-list/*.md) on ${pull.base.ref}; found 0.`);
-            const state = trustedValidator ? matchedRow.state : matchedRow[3]?.replace(/^\*\*(.*)\*\*$/, '$1').trim().replace(/^P[1-5]\s+/, '');
-            if (state !== '\u5b9f\u88c5\u4e2d') throw new Error(`${cmpId} must be registered as 実装中 on ${pull.base.ref} (state: ${state || 'missing'}).`);
-            core.info(`${cmpId} is registered as 実装中 on ${pull.base.ref}; checked ${codeFiles.length} code/configuration file(s).`);
+            core.info(`Reported Task-List PR Gate (${conclusion}) on ${headSha} for ${target}.`);

@@ -92,9 +92,11 @@ public class OnboardingProgressEntity extends BaseEntity {
     }
 
     /**
-     * 最終リマインド日時を更新する。
+     * 最終リマインド日時を指定時刻で更新する（日次バッチ用。判定基準時刻と同じ軸で記録する）。
+     *
+     * @param remindedAt 送信日時（JST の壁時計）
      */
-    public void updateLastRemindedAt() {
-        this.lastRemindedAt = LocalDateTime.now();
+    public void updateLastRemindedAt(LocalDateTime remindedAt) {
+        this.lastRemindedAt = remindedAt;
     }
 }

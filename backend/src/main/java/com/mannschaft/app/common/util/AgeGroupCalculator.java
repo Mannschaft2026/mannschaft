@@ -1,7 +1,10 @@
 package com.mannschaft.app.common.util;
 
 import com.mannschaft.app.auth.AgeGroup;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 
 /**
@@ -49,6 +52,38 @@ public final class AgeGroupCalculator {
      */
     public static boolean isMinor(LocalDate birthDate, LocalDate baseDate) {
         return birthDate.isAfter(adultBirthDateThreshold(baseDate));
+    }
+
+    /**
+     * ある時刻を指定タイムゾーンの暦日へ直してから、カレンダー年齢で18歳未満かを判定する。
+     *
+     * <p>「今日」の取り方で境界が丸一日ずれるのを防ぐため、呼び出し側はゾーンを明示する。
+     * 利用者の年齢判定では {@link #isMinorInUserZone(LocalDate, Instant, String)} を使う。</p>
+     *
+     * @param birthDate 生年月日
+     * @param now       判定時刻
+     * @param zone      暦日を決めるタイムゾーン
+     * @return true if 18歳未満
+     */
+    public static boolean isMinorAt(LocalDate birthDate, Instant now, ZoneId zone) {
+        return isMinor(birthDate, LocalDate.ofInstant(now, zone));
+    }
+
+    /**
+     * 利用者本人のタイムゾーン（{@code users.timezone}）で「今日」を決め、18歳未満かを判定する。
+     *
+     * <p>年齢は利用者が暮らす土地の暦日で数える（マスター裁可。CMP-261122-2356）。UTC やサーバー基準の
+     * JST では前日・翌日でも、利用者の TZ で誕生日になった瞬間に年齢が上がる。{@code timezone} が
+     * 未設定・不正なら {@link UserZoneLocalDateTimeParser#SERVER_ZONE}（Asia/Tokyo）とみなす。
+     * 2月29日生まれは平年では2月28日に満年齢へ到達する（{@link #adultBirthDateThreshold(LocalDate)}）。</p>
+     *
+     * @param birthDate    生年月日
+     * @param now          判定時刻
+     * @param userTimezone 利用者の {@code users.timezone}（null 可）
+     * @return true if 18歳未満
+     */
+    public static boolean isMinorInUserZone(LocalDate birthDate, Instant now, String userTimezone) {
+        return isMinorAt(birthDate, now, UserZoneLocalDateTimeParser.userZoneOrDefault(userTimezone));
     }
 
     /**

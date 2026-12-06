@@ -437,6 +437,7 @@
     "notFound": "No se ha encontrado",
     "TEAM_001": "No se ha encontrado el equipo.",
     "TEAM_006": "Este equipo no se puede restaurar porque no se ha eliminado.",
+    "TODO_090": "Esta tarea fue cancelada desde el turno, por lo que no se puede cambiar su estado ni restaurarla.",
     "COMMON_001": "Hay errores en los datos ingresados",
     "COMMON_002": "No tiene permiso para realizar esta acción",
     "COMMON_003": "Actualizado por otro usuario. Por favor, actualice la página",
@@ -785,6 +786,22 @@
         "description": "Úsalas para documentos que requieren sellos u orden de circulación. Para un mensaje breve y su confirmación, usa Confirmación rápida.",
         "link": "Abrir Confirmación rápida"
       }
+    },
+    "receiver": {
+      "page_title": "Aviso de confirmación",
+      "scope": "Remitente",
+      "scope_team": "Equipo",
+      "scope_organization": "Organización",
+      "deadline_none": "Sin fecha límite",
+      "confirm_success": "Confirmado",
+      "confirmed_message": "Confirmado el {at}",
+      "cancelled_message": "Este aviso de confirmación se canceló. No es necesario confirmarlo.",
+      "expired_message": "La fecha límite ya pasó, por lo que no se puede confirmar.",
+      "completed_message": "Este aviso de confirmación está cerrado.",
+      "related_link": "Abrir la página relacionada",
+      "not_found": "No se encontró el aviso de confirmación",
+      "not_found_hint": "Comprueba que la URL sea correcta. También es posible que este aviso no esté disponible para ti.",
+      "load_error": "No se pudo cargar el aviso de confirmación"
     }
   },
   "timeline": {
@@ -900,7 +917,6 @@
       "createNew": "Nuevo artículo",
       "editPost": "Editar",
       "deletePost": "Eliminar",
-      "togglePublish": "Publicar/Despublicar",
       "myPosts": "Mis publicaciones",
       "allPosts": "Todas las publicaciones",
       "latestCount": "Últimas {count} / {total} en total",
@@ -914,6 +930,9 @@
       "loadFailed": "No se pudo cargar el artículo",
       "notFound": "No se encontró la publicación o no se puede mostrar",
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
+      "versionConflict": "La entrada se actualizó en otro lugar, por lo que no se pudieron guardar sus cambios. Lo que escribió sigue en esta pantalla. El guardado automático se ha detenido.",
+      "versionConflictReload": "Recargar la última versión",
+      "versionConflictReloadConfirm": "Lo que está escribiendo se reemplazará por la última versión. ¿Recargar?",
       "listHeading": "Artículos",
       "createButton": "Crear nuevo",
       "createDialogTitle": "Crear nuevo artículo",
@@ -933,7 +952,20 @@
       "deleteFailed": "No se pudo eliminar",
       "publishButton": "Publicar",
       "unpublishButton": "Retirar",
-      "updatedAt": "Actualizado el"
+      "updatedAt": "Actualizado el",
+      "unpublished": "No publicado",
+      "republishButton": "Volver a publicar",
+      "republishSuccess": "Entrada publicada de nuevo",
+      "status": {
+        "draft": "Borrador",
+        "published": "Publicado",
+        "scheduled": "Programado",
+        "pendingSelfReview": "Pendiente de autorrevisión",
+        "pendingReview": "Pendiente de revisión",
+        "rejected": "Rechazado",
+        "archived": "Archivado",
+        "unpublished": "No publicado"
+      }
     },
     "autoSave": {
       "label": "Guardado automático",
@@ -1049,6 +1081,7 @@
         "IN_PROGRESS": "En progreso",
         "COMPLETED": "Completado"
       },
+      "cancelled": "Cancelada",
       "error": {
         "duplicate": "Ya existe una etiqueta con el mismo nombre",
         "limitExceeded": "Puedes crear hasta 20 etiquetas",
@@ -1066,7 +1099,8 @@
       "confirmBody": "Cambiar estado de \"{from}\" a \"{to}\". ¿Continuar?",
       "confirmButton": "Aplicar",
       "cancelButton": "Cancelar",
-      "success": "Estado cambiado a \"{name}\""
+      "success": "Estado cambiado a \"{name}\"",
+      "cancelledNote": "Esta tarea ha sido cancelada, por lo que no se puede cambiar su estado."
     },
     "enhancement": {
       "gantt": {
@@ -1894,6 +1928,9 @@
     }
   },
   "common": {
+    "timeInputInvalid": "Introduce una hora válida.",
+    "dateInputInvalid": "Introduce una fecha válida.",
+    "dateTimeInputInvalid": "Introduce una fecha y una hora válidas.",
     "back": "Volver",
     "cancel": "Cancelar",
     "search": "Buscar",
@@ -2901,6 +2938,32 @@
     "rejected": "Rechazada",
     "fetchError": "Error al cargar",
     "retry": "Reintentar",
+    "withdraw": "Retirar solicitud",
+    "withdrawConfirm": "¿Retirar esta solicitud de ingreso?",
+    "withdrawAccept": "Retirar",
+    "withdrawCancel": "Mantener",
+    "withdrawn": "Retiraste tu solicitud",
+    "withdrawSuccess": "Solicitud de ingreso retirada",
+    "mine": {
+      "title": "Mis solicitudes de ingreso",
+      "description": "Consulta las solicitudes que enviaste a equipos y organizaciones y su estado de revisión.",
+      "fetchError": "No se pudieron cargar tus solicitudes de ingreso",
+      "empty": "No has enviado solicitudes de ingreso a equipos ni organizaciones",
+      "submittedAt": "Fecha de solicitud",
+      "reviewedAt": "Fecha de revisión",
+      "withdrawnAt": "Fecha de retiro",
+      "unknownScope": "Nombre no disponible porque fue eliminado",
+      "scopeType": {
+        "TEAM": "Equipo",
+        "ORGANIZATION": "Organización"
+      },
+      "status": {
+        "PENDING": "Pendiente de aprobación",
+        "APPROVED": "Aprobada",
+        "REJECTED": "Rechazada",
+        "WITHDRAWN": "Retirada"
+      }
+    },
     "admin": {
       "pendingTitle": "Solicitudes de ingreso pendientes de aprobación",
       "empty": "No hay solicitudes de ingreso pendientes de aprobación",
@@ -3034,6 +3097,7 @@
       "title": "Lista de miembros",
       "add": "Añadir miembro",
       "edit": "Editar miembro",
+      "showInIntroduction": "Mostrar en la presentación de miembros",
       "empty": "No hay miembros registrados",
       "bulkRegister": "Registro masivo",
       "bulkRegisterHelp": "Introduce una persona por línea con el formato «nombre visible,número» (el número es opcional)",
