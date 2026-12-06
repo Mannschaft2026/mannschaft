@@ -37,6 +37,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
@@ -294,8 +295,9 @@ class PublicPostQueryServiceTest {
             Pageable pageable = PageRequest.of(0, 10);
             // excerpt=null の有料記事。旧実装では body 先頭200字が excerpt として露出していた。
             BlogPostEntity noExcerpt = post(null);
-            Page<BlogPostEntity> page = new PageImpl<>(List.of(noExcerpt));
-            given(blogPostRepository.findPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class))).willReturn(page);
+            given(paymentGateService.hasHidingGateInScope(ContentGateType.POST, TEAM_ID, null)).willReturn(true);
+            given(blogPostRepository.scanPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class)))
+                    .willReturn(new SliceImpl<>(List.of(noExcerpt)));
             given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), any(), isNull(), any()))
                     .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, false, List.of())));
             given(userRepository.findByIdIn(Set.of(AUTHOR_ID))).willReturn(List.of(author()));
@@ -317,8 +319,9 @@ class PublicPostQueryServiceTest {
             given(teamRepository.findPublicTeamById(TEAM_ID)).willReturn(Optional.of(publicTeam()));
             Pageable pageable = PageRequest.of(0, 10);
             BlogPostEntity hidden = post(null);
-            given(blogPostRepository.findPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class)))
-                    .willReturn(new PageImpl<>(List.of(hidden)));
+            given(paymentGateService.hasHidingGateInScope(ContentGateType.POST, TEAM_ID, null)).willReturn(true);
+            given(blogPostRepository.scanPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class)))
+                    .willReturn(new SliceImpl<>(List.of(hidden)));
             given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), any(), eq(5L), any()))
                     .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, true, List.of())));
 
@@ -355,8 +358,9 @@ class PublicPostQueryServiceTest {
                     org.mockito.Mockito.mock(com.mannschaft.app.organization.entity.OrganizationEntity.class);
             given(organizationRepository.findPublicOrganizationById(30L)).willReturn(Optional.of(organization));
             Pageable pageable = PageRequest.of(0, 10);
-            given(blogPostRepository.findPublicPostsByOrganizationId(eq(30L), any(Pageable.class)))
-                    .willReturn(new PageImpl<>(List.of(post(null))));
+            given(paymentGateService.hasHidingGateInScope(ContentGateType.POST, null, 30L)).willReturn(true);
+            given(blogPostRepository.scanPublicPostsByOrganizationId(eq(30L), any(Pageable.class)))
+                    .willReturn(new SliceImpl<>(List.of(post(null))));
             given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), any(), isNull(), any()))
                     .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, true, List.of())));
 
@@ -364,6 +368,28 @@ class PublicPostQueryServiceTest {
                     30L, pageable, ViewerContext.anonymous());
 
             assertThat(result.getTotalElements()).isZero();
+        }
+
+        @Test
+        @DisplayName("ALIC-1: スコープに隠しうるゲートが無ければ、走査も課金の一括判定もせずリポジトリのページを使う")
+        void ALIC1_隠しうるゲートが無ければページを素通し() {
+            given(teamRepository.findPublicTeamById(TEAM_ID)).willReturn(Optional.of(publicTeam()));
+            Pageable pageable = PageRequest.of(0, 10);
+            given(paymentGateService.hasHidingGateInScope(ContentGateType.POST, TEAM_ID, null)).willReturn(false);
+            given(blogPostRepository.findPublicPostsByTeamId(TEAM_ID, pageable))
+                    .willReturn(new PageImpl<>(List.of(post(null)), pageable, 1));
+            given(userRepository.findByIdIn(Set.of(AUTHOR_ID))).willReturn(List.of(author()));
+            lenient().when(mediaUrlResolver.resolve(any())).thenReturn(null);
+            lenient().when(identityVisibilityResolver.resolveIdentityForViewer(any(), any(), any(), any()))
+                    .thenReturn(new DisplayIdentity("投稿者", null, false, true));
+
+            Page<PublicPostSummary> result = service.listPublicPostsByTeam(
+                    TEAM_ID, pageable, ViewerContext.anonymous());
+
+            assertThat(result.getContent()).hasSize(1);
+            assertThat(result.getTotalElements()).isEqualTo(1);
+            verify(paymentGateService, never()).checkAccessBatch(any(), any(), any(), any());
+            verify(blogPostRepository, never()).scanPublicPostsByTeamId(any(), any());
         }
     }
 }

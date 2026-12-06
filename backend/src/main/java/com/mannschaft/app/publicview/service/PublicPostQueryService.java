@@ -69,6 +69,10 @@ import java.util.stream.Collectors;
  * （本クラスが既に持つ記事リポジトリと課金判定を渡して都度生成する。理由は同クラスの Javadoc）を使い、
  * publicview の取引を張らずに呼ぶ（取引をドメインの外へ越境させない。D-3T 番人・CLAUDE.md DB 設計の原則 #5）。
  * 一覧で読むのは記事・チーム/組織・投稿者の単純な列だけで、遅延読込の関連は無い。</p>
+ *
+ * <p>TODO(CMP-261125-2120): {@link BlogPostPublicListReader} は一覧の各呼び出しで都度 new している（本クラスの
+ * コンストラクタは凍結番人 D-3・D-5 の照合キーに入っており、依存を足すと凍結行が新規違反に化けるため）。
+ * 本クラスの凍結行を chip-away する際に同クラスを Bean 化し、コンストラクタ注入へ切り替える。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -98,6 +102,9 @@ public class PublicPostQueryService {
      * <p>titleHidden の有料ゲートを満たさない記事は、公開詳細（404 {@code PUBLIC_003}）と同じ範囲で一覧から除き、
      * 件数にも数えない（{@link BlogPostPublicListReader}。SYSTEM_ADMIN は公開詳細と同じく迂回する）。</p>
      *
+     * <p>取引を張らずに動く（クラスの Javadoc）ため、走査・ページ取得の最中に記事が公開・非公開化されると、
+     * ページの境目で記事が重複・欠落したり件数（totalElements）が並びとずれたりしうる。</p>
+     *
      * @param teamId      対象チーム ID
      * @param pageable    ページネーション
      * @param viewerContext 閲覧者コンテキスト（{@link ViewerContextBuilder} で構築済み）
@@ -111,6 +118,7 @@ public class PublicPostQueryService {
         ScopeSettings settings = scopeSettingsOfTeam(team);
         PublicScopeRef scopeRefDto = PublicScopeRef.ofTeam(teamId, team.getName());
 
+        // TODO(CMP-261125-2120): 凍結行の chip-away の際に BlogPostPublicListReader を Bean 化して注入に切り替える（都度 new をやめる）
         Page<BlogPostEntity> page = new BlogPostPublicListReader(blogPostRepository, paymentGateService)
                 .findPublicPostsByTeam(teamId, viewerContext.userId(), bypassesPaywall(viewerContext), pageable);
         Map<Long, UserEntity> authors = bulkLoadAuthors(
@@ -123,7 +131,8 @@ public class PublicPostQueryService {
     /**
      * 組織の公開投稿一覧を取得する。
      *
-     * <p>有料ゲートの扱いは {@link #listPublicPostsByTeam} と同じ。</p>
+     * <p>有料ゲートの扱いは {@link #listPublicPostsByTeam} と同じ。取引外で動くため、走査中の公開・非公開化で
+     * ページの境目の重複・欠落や件数のずれがありうる点も同じ。</p>
      *
      * @param orgId       対象組織 ID
      * @param pageable    ページネーション
@@ -137,6 +146,7 @@ public class PublicPostQueryService {
         ScopeSettings settings = scopeSettingsOfOrganization(org);
         PublicScopeRef scopeRefDto = PublicScopeRef.ofOrganization(orgId, org.getName());
 
+        // TODO(CMP-261125-2120): 凍結行の chip-away の際に BlogPostPublicListReader を Bean 化して注入に切り替える（都度 new をやめる）
         Page<BlogPostEntity> page = new BlogPostPublicListReader(blogPostRepository, paymentGateService)
                 .findPublicPostsByOrganization(orgId, viewerContext.userId(), bypassesPaywall(viewerContext), pageable);
         Map<Long, UserEntity> authors = bulkLoadAuthors(

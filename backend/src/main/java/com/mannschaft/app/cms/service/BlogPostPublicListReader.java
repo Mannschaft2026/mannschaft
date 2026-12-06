@@ -2,6 +2,7 @@ package com.mannschaft.app.cms.service;
 
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.service.PaymentGateService;
@@ -9,13 +10,14 @@ import com.mannschaft.app.payment.spi.ContentGateTarget;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -35,6 +37,13 @@ import java.util.stream.Collectors;
  *   <li>SYSTEM_ADMIN は公開詳細と同じく有料ゲートを迂回する（呼び出し側が {@code bypassPaywall} で渡す）。</li>
  * </ul>
  *
+ * <p><b>走査の費用を抑える早期判定</b>: 未ログインでも叩ける API なので、まずスコープ（チーム／組織）に
+ * 未課金者から記事を隠しうるゲート（titleHidden、または判定で不整合になる課金項目）があるかを
+ * {@link PaymentGateService#hasHidingGateInScope} の 1 本の問い合わせで調べる。無ければ一括判定はどの記事も隠さないので、
+ * 走査せずリポジトリのページ（{@code findPublicPostsBy*}）をそのまま返す。有る（または早期判定が例外で分からない）ときだけ
+ * 全件を走査する。走査は件数（count）を発行しない {@code scanPublicPostsBy*}（{@link Slice}）で {@value #SCAN_SIZE} 件ずつ読み、
+ * 1 回ごとに課金の一括判定（問い合わせ 3 本）を行う。</p>
+ *
  * <p><b>なぜ {@code @Transactional} を付けないのか</b>: 判定は payment ドメインの {@link PaymentGateService} を
  * その取引で呼ぶ。publicview の取引の中から呼ぶと取引がドメインの外へ越境する（D-3T 番人、CLAUDE.md DB 設計の原則 #5）。
  * 呼び出し側（{@code PublicPostQueryService} の一覧）は取引を張らずに本クラスを呼ぶ。{@link BlogPostIdReadGate} と同じ方式である。</p>
@@ -42,7 +51,8 @@ import java.util.stream.Collectors;
  * <p><b>なぜ Spring の部品にせず呼び出し側が生成するのか</b>: 呼び出し側の {@code PublicPostQueryService} は
  * コンストラクタの引数型の並びが凍結番人（D-3・D-5）の照合キーに入っており、依存を1つ足すだけで既存の凍結行が
  * 新規違反に化ける。番人を緩めず・凍結行を付け替えずに済むよう、呼び出し側が既に持つ {@link BlogPostRepository} と
- * {@link PaymentGateService} を受け取って都度生成する（状態を持たないので生成の費用は無視できる）。</p>
+ * {@link PaymentGateService} を受け取って都度生成する（状態を持たないので生成の費用は無視できる）。
+ * 呼び出し側の凍結行を chip-away（違反の解消で凍結行を外す）する際に Spring の部品（Bean）へ改め、注入に切り替える。</p>
  */
 @Slf4j
 public final class BlogPostPublicListReader {
@@ -74,6 +84,8 @@ public final class BlogPostPublicListReader {
     public Page<BlogPostEntity> findPublicPostsByTeam(Long teamId, Long viewerUserId, boolean bypassPaywall,
                                                       Pageable pageable) {
         return read(request -> postRepository.findPublicPostsByTeamId(teamId, request),
+                request -> postRepository.scanPublicPostsByTeamId(teamId, request),
+                () -> paymentGateService.hasHidingGateInScope(ContentGateType.POST, teamId, null),
                 viewerUserId, bypassPaywall, pageable);
     }
 
@@ -85,21 +97,32 @@ public final class BlogPostPublicListReader {
     public Page<BlogPostEntity> findPublicPostsByOrganization(Long organizationId, Long viewerUserId,
                                                               boolean bypassPaywall, Pageable pageable) {
         return read(request -> postRepository.findPublicPostsByOrganizationId(organizationId, request),
+                request -> postRepository.scanPublicPostsByOrganizationId(organizationId, request),
+                () -> paymentGateService.hasHidingGateInScope(ContentGateType.POST, null, organizationId),
                 viewerUserId, bypassPaywall, pageable);
     }
 
-    private Page<BlogPostEntity> read(Function<Pageable, Page<BlogPostEntity>> source, Long viewerUserId,
+    /**
+     * @param pageSource  隠す記事が無いときにそのまま返すページの取得（件数付き）
+     * @param scanSource  除外のための走査（件数を発行しない）
+     * @param hidingProbe スコープに隠しうるゲートがあるかの早期判定
+     */
+    private Page<BlogPostEntity> read(Function<Pageable, Page<BlogPostEntity>> pageSource,
+                                      Function<Pageable, Slice<BlogPostEntity>> scanSource,
+                                      BooleanSupplier hidingProbe, Long viewerUserId,
                                       boolean bypassPaywall, Pageable pageable) {
-        if (bypassPaywall) {
-            return source.apply(pageable);
+        if (bypassPaywall || !mayHide(hidingProbe)) {
+            return pageSource.apply(pageable);
         }
         int scanSize = Math.max(SCAN_SIZE, pageable.getPageSize());
         long offset = pageable.getOffset();
         long visibleTotal = 0;
         List<BlogPostEntity> result = new ArrayList<>();
-        for (int scanPage = 0; ; scanPage++) {
-            Page<BlogPostEntity> page = source.apply(PageRequest.of(scanPage, scanSize));
-            List<BlogPostEntity> content = page.getContent();
+        // 走査の位置は断片の nextPageable で進める（ページ要求の生の構築をしない。PageRequestConstructionGuardTest）
+        Pageable request = PageRequests.of(0, scanSize);
+        while (true) {
+            Slice<BlogPostEntity> slice = scanSource.apply(request);
+            List<BlogPostEntity> content = slice.getContent();
             if (content.isEmpty()) {
                 break;
             }
@@ -113,11 +136,25 @@ public final class BlogPostPublicListReader {
                     result.add(post);
                 }
             }
-            if (!page.hasNext()) {
+            if (!slice.hasNext()) {
                 break;
             }
+            request = slice.nextPageable();
         }
         return new PageImpl<>(result, pageable, visibleTotal);
+    }
+
+    /**
+     * スコープに隠しうるゲートがあるか。早期判定が例外で分からないときは「有る」として走査に回し、
+     * 記事ごとの一括判定で除外させる（fail-closed。早期判定の失敗で秘匿記事を素通しさせない）。
+     */
+    private static boolean mayHide(BooleanSupplier hidingProbe) {
+        try {
+            return hidingProbe.getAsBoolean();
+        } catch (RuntimeException e) {
+            log.warn("ペイウォールの早期判定失敗（公開一覧）→ fail-closed で全件を走査して記事ごとに判定する", e);
+            return true;
+        }
     }
 
     /**
