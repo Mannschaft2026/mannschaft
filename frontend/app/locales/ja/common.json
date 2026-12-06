@@ -917,7 +917,6 @@
       "createNew": "新規記事",
       "editPost": "編集",
       "deletePost": "削除",
-      "togglePublish": "公開/非公開",
       "myPosts": "自分の投稿",
       "allPosts": "みんなの投稿",
       "latestCount": "最新 {count}件 / 全 {total}件",
@@ -953,7 +952,20 @@
       "deleteFailed": "削除に失敗しました",
       "publishButton": "公開",
       "unpublishButton": "非公開",
-      "updatedAt": "更新日"
+      "updatedAt": "更新日",
+      "unpublished": "非公開",
+      "republishButton": "再公開",
+      "republishSuccess": "記事を再公開しました",
+      "status": {
+        "draft": "下書き",
+        "published": "公開中",
+        "scheduled": "予約",
+        "pendingSelfReview": "セルフレビュー待ち",
+        "pendingReview": "レビュー待ち",
+        "rejected": "却下",
+        "archived": "アーカイブ",
+        "unpublished": "非公開"
+      }
     },
     "tag": {
       "heading": "タグ",

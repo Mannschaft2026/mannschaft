@@ -129,9 +129,7 @@ public class CirculationStampService {
         }
 
         document.incrementStampedCount();
-        if (document.isAllStamped()) {
-            document.complete();
-        }
+        completeIfNoPending(document, documentId);
         documentRepository.save(document);
 
         log.info("押印完了: documentId={}, userId={}", documentId, userId);
@@ -162,6 +160,9 @@ public class CirculationStampService {
 
         recipient.skip();
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
+        if (completeIfNoPending(document, documentId)) {
+            documentRepository.save(document);
+        }
 
         log.info("スキップ: documentId={}, userId={}", documentId, userId);
         return circulationMapper.toRecipientResponse(saved);
@@ -378,10 +379,7 @@ public class CirculationStampService {
         recipient.adminSkip(adminUserId, request.reason());
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
 
-        // 文書の押印完了判定（スキップにより残全員確定の場合は COMPLETED）
-        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
-        if (pending == 0) {
-            document.complete();
+        if (completeIfNoPending(document, documentId)) {
             documentRepository.save(document);
         }
 
@@ -392,7 +390,19 @@ public class CirculationStampService {
         log.info("ADMIN 強制スキップ: documentId={}, targetUserId={}, adminUserId={}, reason={}",
                 documentId, targetUserId, adminUserId, request.reason());
 
-        return circulationMapper.toRecipientResponse(saved);
+        RecipientResponse response = circulationMapper.toRecipientResponse(saved);
+        response.setSkipReason(saved.getSkipReason());
+        response.setSkippedBy(saved.getSkippedBy());
+        return response;
+    }
+
+    private boolean completeIfNoPending(CirculationDocumentEntity document, Long documentId) {
+        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
+        if (pending != 0) {
+            return false;
+        }
+        document.complete();
+        return true;
     }
 
     /**

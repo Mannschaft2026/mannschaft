@@ -1,6 +1,7 @@
 package com.mannschaft.app.cms.service;
 
 import com.mannschaft.app.cms.CmsErrorCode;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -31,6 +32,8 @@ public class BlogScopeAccessGuard {
     private final TeamService teamService;
     private final OrganizationService organizationService;
     private final ContentVisibilityChecker contentVisibilityChecker;
+    /** スコープ管理者の判定（CMP-261202-1047。書込の門 {@code BlogPostViewAccessGuard#canWrite} と同じ判定）。 */
+    private final AccessControlService accessControlService;
 
     /** 詳細用に解決したスコープ。チーム・組織のどちらか一方、または両方 null（個人記事）。 */
     public record ResolvedScope(Long teamId, Long organizationId) {
@@ -89,6 +92,25 @@ public class BlogScopeAccessGuard {
             throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
         }
         return id;
+    }
+
+    /**
+     * 一覧用: 閲覧者がチーム（{@code team=true}）または組織の ADMIN/DEPUTY_ADMIN か（CMP-261202-1047）。
+     *
+     * <p>書込の門（{@code BlogPostViewAccessGuard#canWrite}）と同じ {@link AccessControlService#isAdminOrAbove} で
+     * 判定する。SYSTEM_ADMIN だけを持つ人は false（書込の門と同じく、スコープの管理者ではない）。
+     * {@code BlogPostService} の取引の中でロールを引くと、取引が role ドメインの Repository へ越境する（D-3T）ため、
+     * 取引の外の本部品で判定して結果の真偽だけを渡す。</p>
+     *
+     * @param viewerUserId 閲覧者（未ログインは null → false）
+     * @param team         チームなら true、組織なら false
+     * @param scopeId      門で解決済みの内部 ID
+     */
+    public boolean isScopeManager(Long viewerUserId, boolean team, Long scopeId) {
+        if (viewerUserId == null || scopeId == null) {
+            return false;
+        }
+        return accessControlService.isAdminOrAbove(viewerUserId, scopeId, team ? "TEAM" : "ORGANIZATION");
     }
 
     private Long resolveVisible(String idStr, boolean team, Long viewerUserId, CmsErrorCode notFound) {

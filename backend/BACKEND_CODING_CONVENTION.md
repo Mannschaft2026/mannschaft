@@ -344,7 +344,7 @@ CI/CD パイプラインの詳細設定（ワークフロー YAML、JaCoCo 集�
 
 **WebSocket (STOMP) 認証**
 - 利用者の JWT と掲示端末 capability を区別し、WebSocket URL の query を資格情報として受け付けない。
-- JWT は STOMP `CONNECT` の `Authorization`、掲示端末 token は専用 native header `X-Signage-Token` で渡す。Bearer/Cookie/匿名の優先順位は `docs/security/01_authorization_baseline.md` §5 に従う。
+- JWT は STOMP `CONNECT` の `Authorization`、掲示端末 token は STOMP 標準の `passcode` header（Spring がフレームのデコード時点で平文を資格情報へ退避し、ログ表現を `PROTECTED` に伏字化する。独自 header だと `StompDecoder` の TRACE ログに平文が出るため使わない）で渡す。Bearer/Cookie/匿名の優先順位は `docs/security/01_authorization_baseline.md` §5 に従う。
 - 明示した無効資格は拒否し、資格なし CONNECT は匿名として各 topic の購読・配送境界で認可する。掲示端末は購読時と recipient ごとの配送時に token・画面の現在状態を検証する。
 - 詳細なヘッダー処理・保持情報・HTTP upgrade の契約は [§8 詳細](../docs/conventions/backend/08-security.md#websocket-stomp-認証規約) を正本とする。
 

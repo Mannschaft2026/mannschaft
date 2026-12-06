@@ -24,7 +24,7 @@ mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
 mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: vi.fn() }))
 mockNuxtImport('useSpotlightApi', () => () => ({ fetchContent: vi.fn().mockResolvedValue([]) }))
 mockNuxtImport('useAnnouncementPreview', () => () => ({
-  state: ref('closed'), preview: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
+  state: ref('closed'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
 }))
 mockNuxtImport('useAnnouncementFeed', () => () => ({
