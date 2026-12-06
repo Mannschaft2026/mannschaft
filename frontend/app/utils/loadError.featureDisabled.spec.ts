@@ -29,7 +29,13 @@ describe('classifyLoadError: 機能の閉鎖と権限拒否の区別', () => {
     expect(isFeatureDisabledError(forbiddenWith('COMMON_002'))).toBe(false)
     expect(isFeatureDisabledError({ statusCode: 500, data: { error: { code: 'FEATURE_GATE_001' } } })).toBe(false)
   })
-  it('閉鎖の 403 も「見つかりません」扱いの判定は従来どおり', () => {
-    expect(isScopeNotFound(forbiddenWith('FEATURE_GATE_001'))).toBe(true)
+  it('閉鎖の 403 は「見つかりません」にせず共通の閉鎖表示へ流す（isScopeNotFound=false）', () => {
+    expect(isScopeNotFound(forbiddenWith('FEATURE_GATE_001'))).toBe(false)
+  })
+  it('権限拒否の 403・404 は従来どおり isScopeNotFound=true、5xx は false', () => {
+    expect(isScopeNotFound(forbiddenWith('COMMON_002'))).toBe(true)
+    expect(isScopeNotFound(forbiddenWith())).toBe(true)
+    expect(isScopeNotFound({ statusCode: 404 })).toBe(true)
+    expect(isScopeNotFound({ statusCode: 500 })).toBe(false)
   })
 })

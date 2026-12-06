@@ -37,6 +37,7 @@
 import type { Client, IFrame, StompSubscription } from '@stomp/stompjs'
 import { Client as StompClient } from '@stomp/stompjs'
 import { buildStompConnectHeaders, handleStompErrorFrame, isFeatureDisabledRejection, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { isFeatureDisabledError } from '~/utils/loadError'
 import type { ClosureConfirmationItem } from '~/composables/useEmergencyClosureApi'
 
 // ============================================================
@@ -202,7 +203,12 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
       recomputeCounts()
       hasSnapshot.value = true
       return true
-    } catch {
+    } catch (error) {
+      // 機能の閉鎖（403 + FEATURE_GATE_001）は通信断ではない。OFFLINE を挟まず即 CLOSED にし、STOMP も張らない。
+      if (isFeatureDisabledError(error)) {
+        connectionState.value = 'CLOSED'
+        return false
+      }
       // HTTP 不通。最後のスナップショットを保持し OFFLINE を示す（症状は隠さず useApi 側でトースト済み）。
       return false
     }
@@ -243,6 +249,8 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
     // まず初期スナップショットを取得（HTTP 正本）。失敗は OFFLINE 表示で継続。
     const ok = await fetchSnapshot()
     if (disposed) return
+    // 機能の閉鎖（CLOSED）は確定状態。通信断の OFFLINE にせず、STOMP も張らない。
+    if (connectionState.value === 'CLOSED') return
     if (!ok) connectionState.value = 'OFFLINE'
 
     // teamId 未解決ならスナップショット表示のみで WS は張らない（解決後に restart で接続する）。

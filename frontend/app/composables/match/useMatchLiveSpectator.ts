@@ -30,6 +30,7 @@
 import type { Client, IFrame, StompSubscription } from '@stomp/stompjs'
 import { Client as StompClient } from '@stomp/stompjs'
 import { buildStompConnectHeaders, handleStompErrorFrame, isFeatureDisabledRejection, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { isFeatureDisabledError } from '~/utils/loadError'
 import type {
   MatchEventResponse,
   MatchLiveEventView,
@@ -272,7 +273,12 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
       }
       hasSnapshot.value = true
       return true
-    } catch {
+    } catch (error) {
+      // 機能の閉鎖（403 + FEATURE_GATE_001）は通信断ではない。OFFLINE を挟まず即 CLOSED にし、STOMP も張らない。
+      if (isFeatureDisabledError(error)) {
+        connectionState.value = 'CLOSED'
+        return false
+      }
       // HTTP 不通（端末オフライン等）。最後のスナップショットを保持し OFFLINE を示す（04 §G.17）。
       // useMatchApi/useMatchEventApi が握り潰さずトースト済み（症状は隠さない）。
       return false
@@ -316,6 +322,8 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
     // まず初期スナップショットを取得（HTTP 正本・07 §J.4）。失敗は OFFLINE 表示で継続。
     const ok = await fetchSnapshot()
     if (disposed) return
+    // 機能の閉鎖（CLOSED）は確定状態。通信断の OFFLINE にせず、STOMP も張らない。
+    if (connectionState.value === 'CLOSED') return
     if (!ok) connectionState.value = 'OFFLINE'
 
     // BE の /ws は SockJS 登録のみのため、生 WebSocket は /ws/websocket でしか接続できない

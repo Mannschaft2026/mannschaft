@@ -3143,7 +3143,7 @@
       },
       "featureDisabled": {
         "title": "Esta función no está disponible actualmente",
-        "message": "Esta función no está disponible actualmente. Espera hasta que se ofrezca."
+        "message": "Esta función no está disponible actualmente. Espere hasta que se ofrezca."
       },
       "notFoundOrForbidden": {
         "title": "No pudimos mostrar la información que busca",

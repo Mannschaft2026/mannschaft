@@ -63,9 +63,11 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
 
 /**
  * 主 API の失敗を共通の「見つかりません」表示へ置き換えるか（CMP-261125-1108）。
- * 403/404（非所属・権限なし・不存在）だけ true。5xx・通信断・ステータス無しは従来の汎用エラーへ残す。
+ * 403/404（非所属・権限なし・不存在）だけ true。ただし閉鎖の 403（FEATURE_GATE_001）は false。5xx・通信断・ステータス無しは従来の汎用エラーへ残す。
  */
 export function isScopeNotFound(error: unknown): boolean {
+  // 機能の閉鎖（FEATURE_GATE_001）は「見つかりません」にせず、共通の閉鎖表示（featureDisabled）へ流す。
+  if (isFeatureDisabledError(error)) return false
   const status = getLoadErrorHttpStatus(error)
   return status === 403 || status === 404
 }
