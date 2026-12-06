@@ -110,7 +110,7 @@ class ShiftBudgetThresholdAlertNotificationListenerTest {
         assertThat(requests.get(0).sourceId()).isEqualTo(ALLOCATION_ID);
         assertThat(requests.get(0).scopeType()).isEqualTo(NotificationScopeType.ORGANIZATION);
         assertThat(requests.get(0).scopeId()).isEqualTo(ORG_ID);
-        assertThat(requests.get(0).actionUrl()).isEqualTo("/shift-budget/allocations/" + ALLOCATION_ID);
+        assertThat(requests.get(0).actionUrl()).isEqualTo("/admin/shift-budget/allocations?allocationId=" + ALLOCATION_ID);
 
         verify(userLocaleCache, times(1)).getLocales(any());
         verifyNoInteractions(failedEventService);
@@ -165,7 +165,7 @@ class ShiftBudgetThresholdAlertNotificationListenerTest {
                 .containsEntry("user_ids", List.of(10L, 11L))
                 .containsEntry("threshold_percent", 100)
                 .containsEntry("scope_id", ORG_ID)
-                .containsEntry("action_url", "/shift-budget/allocations/" + ALLOCATION_ID);
+                .containsEntry("action_url", "/admin/shift-budget/allocations?allocationId=" + ALLOCATION_ID);
         // 運用ログ用の title / body は受信者 locale と独立に ja で確定させる契約。
         assertThat(payload.getValue().get("title")).isEqualTo("シフト予算 警告 (100%)");
         assertThat(payload.getValue().get("body")).isEqualTo("予算を超過しました");

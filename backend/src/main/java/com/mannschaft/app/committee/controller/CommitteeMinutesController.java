@@ -2,9 +2,11 @@ package com.mannschaft.app.committee.controller;
 
 import com.mannschaft.app.activity.entity.ActivityResultEntity;
 import com.mannschaft.app.committee.dto.MinutesConfirmResponse;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeMinutesService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  * F04.10 議事録確定コントローラー。
  * 委員会の議事録（活動記録）を CONFIRMED ステータスに遷移させるエンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/committees/{committeeId}/activity-records")
 @Tag(name = "組織委員会 — 議事録", description = "F04.10 委員会議事録の確定操作")
@@ -25,6 +28,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CommitteeMinutesController {
 
     private final CommitteeMinutesService committeeMinutesService;
+    /** 不可視・非委員の 404 を、tx の外で（活動記録の読取・保存より前に）通す門。CMP-261125-2349。 */
+    private final CommitteeAccessGuard committeeAccessGuard;
 
     /**
      * 議事録を確定する。
@@ -48,6 +53,7 @@ public class CommitteeMinutesController {
             @PathVariable Long recordId) {
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         ActivityResultEntity record = committeeMinutesService.confirmMinutes(committeeId, recordId, currentUserId);
 
         MinutesConfirmResponse response = MinutesConfirmResponse.builder()

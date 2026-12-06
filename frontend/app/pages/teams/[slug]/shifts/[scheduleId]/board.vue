@@ -91,6 +91,17 @@
          シフト表の取得中・取得失敗のときは操作対象が無いので出さない -->
     <ShiftManageNotice v-if="isDeputyWithoutManage && !scheduleLoading && scheduleError === undefined" variant="deputy" class="mx-4 mt-2 flex-shrink-0" />
 
+    <!-- 労基法34条の休憩不足（CMP-260909-2155）。警告のみで、保存・公開は止めない。
+         判定は BE。管理者の形で閲覧できる人だけに出す（BE も同じ範囲に限る） -->
+    <ShiftBreakWarningPanel
+      v-if="breakWarningsEnabled && !scheduleLoading && scheduleError === undefined"
+      :warnings="breakWarnings"
+      :member-map="memberMap"
+      :error="breakWarningsError"
+      class="mx-4 mt-2 flex-shrink-0"
+      @retry="reloadBreakWarnings"
+    />
+
     <!-- シフト表の取得中 -->
     <PageLoading v-if="scheduleLoading" />
 
@@ -120,6 +131,7 @@
           :schedule-version="scheduleVersion"
           :can-assign="canAssign"
           :busy-slot-ids="busySlotIds"
+          :break-warnings="breakWarnings"
           @drop-user="onDropUser"
           @remove-user="onRemoveUser"
           @add-user="onOpenAddDialog"
@@ -229,6 +241,7 @@ const shiftApi = useShiftApi()
 const teamApi = useTeamApi()
 const { t } = useI18n()
 const { handleApiError } = useErrorHandler()
+const { conflictMessage, dropOverlapMessage } = useShiftOverlapMessage()
 const { showError } = useNotification()
 const { captureQuiet } = useErrorReport()
 const { runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fetchRuns } =
@@ -237,7 +250,15 @@ const { runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fet
 // データ
 const schedule = ref<ShiftScheduleResponse | null>(null)
 const slots = ref<ShiftSlotResponse[]>([])
-const { localAssignments, loadSlots, moveUser, addUser, removeUser } = useShiftBoard(scheduleId, slots)
+const { localAssignments, loadSlots, moveUser, findDropConflict, addUser, removeUser } = useShiftBoard(scheduleId, slots)
+// 休憩不足の警告。枠一覧が置き換わるたびに BE から取り直す（割当・移動・解除・自動割当の確定に追従）。
+// 割当を伏せずに読める人（管理者の形の閲覧）だけが取得できる API のため、その人だけに限る。
+const breakWarningsEnabled = computed(() => canViewShift.value && schedule.value !== null)
+const {
+  warnings: breakWarnings,
+  error: breakWarningsError,
+  reload: reloadBreakWarnings,
+} = useShiftBreakWarnings(scheduleId, slots, breakWarningsEnabled)
 const positions = ref<ShiftPositionResponse[]>([])
 const allMembers = ref<Array<{ userId: number; displayName: string; avatarUrl: string | null }>>([])
 const membersLoading = ref(true)
@@ -327,10 +348,10 @@ async function initialize(): Promise<void> {
     scheduleLoading.value = false
   }
   // 枠・ポジション・権限のどれかが取れないボードは、枠が無いボードと見分けがつかず、
-  // 権限不明のまま操作できてしまう。例外を伝播させず、取得失敗の状態として持つ。
+  // 権限不明のまま操作できてしまう。これらは fail-closed のまま取得失敗状態として持つ。
   scheduleLoading.value = true
   try {
-    const [, , , permissionResult] = await Promise.all([loadSlots(), loadPositions(), loadMembers(), loadPermissions()])
+    const [, , permissionResult] = await Promise.all([loadSlots(), loadPositions(), loadPermissions()])
     // loadPermissions は失敗しても例外を投げず ok:false を返す。権限不明のままボードを出さない。
     if (!permissionResult.ok) throw permissionResult.error
     // 認可根治 Wave7: 実行履歴 API は管理者専用になったため、権限解決後に管理者のときだけ取得する。
@@ -341,6 +362,10 @@ async function initialize(): Promise<void> {
     if (canAssign.value && autoAssignEnabled.value) {
       await fetchRuns()
     }
+    // メンバー欄はボード本体の可用性とは独立している。core preflight が成功してから
+    // 開始すれば、失敗した初期化からの重複 GET を避けつつ、遅い取得中はプール自身の
+    // loading を描画できる。loadMembers は例外を membersError に保持して解決する。
+    void loadMembers()
   } catch (error) {
     scheduleError.value = error
     captureQuiet(error, { context: 'ShiftBoard: ボード構成データ取得' })
@@ -370,7 +395,7 @@ async function loadPositions(): Promise<void> {
   // teamSlug はスラッグであり teamId ではないため、schedule.teamId（数値）を使う
   // （isSupporter の判定 [schedule.value!.teamId] と同じ既存パターンに倣う）。
   if (!schedule.value) return
-  const res = await shiftApi.getPositions(String(schedule.value.teamId))
+  const res = await shiftApi.getPositions(schedule.value.teamId)
   positions.value = (res as { data: ShiftPositionResponse[] }).data
 }
 
@@ -404,6 +429,13 @@ async function loadMembers(): Promise<void> {
  * ロールバックされるだけで画面には何も出ない（errorReport には載るが UI 表示は無い）。
  */
 function notifyAssignmentError(e: unknown, context: string): void {
+  // 時間が重なる割当（SHIFT_042）は、重なる枠の日時を含む文言で出す。
+  // 枠一覧の取り直しは useShiftBoard が失敗時に行う（addUser / moveUser / removeUser 共通）。
+  const overlapMessage = conflictMessage(e, { members: allMembers.value })
+  if (overlapMessage) {
+    showError(overlapMessage)
+    return
+  }
   const apiError = e as { data?: { error?: { code?: string } } }
   if (apiError?.data?.error?.code) {
     handleApiError(e, context)
@@ -436,6 +468,13 @@ async function onDropUser(payload: {
   if (!canAssign.value) return
   const { fromSlotId, toSlotId, userId } = payload
   const involved = fromSlotId !== null ? [fromSlotId, toSlotId] : [toSlotId]
+
+  // 時間が重なる枠へのドロップは、BE を呼ばずに理由を出す（移動元の枠は判定から除く）
+  const conflicting = findDropConflict(fromSlotId, toSlotId, userId)
+  if (conflicting) {
+    showError(dropOverlapMessage(conflicting))
+    return
+  }
 
   try {
     await runExclusive(involved, async () => {
@@ -494,8 +533,13 @@ async function onConfirmAutoAssignWithNote(_note: string | undefined): Promise<v
   const run = pendingRun.value
   if (!run) return
   const assignmentIds = (run.assignments ?? []).map((a) => a.id)
-  await confirmAutoAssign(run.id, assignmentIds, scheduleVersion.value)
-  // スロット情報を再取得
+  try {
+    await confirmAutoAssign(run.id, assignmentIds, scheduleVersion.value)
+  } catch (e) {
+    // 確定で時間の重なり（SHIFT_042）・版競合になり得る。握りつぶさず、割当操作と同じ作法で通知する
+    notifyAssignmentError(e, 'shift-board:confirm-auto-assign')
+  }
+  // スロット情報を再取得（失敗時も、手元の盤面を最新にして次の操作に備える）
   await loadSlots()
 }
 

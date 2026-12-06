@@ -261,6 +261,7 @@
       "titlePlaceholder": "z. B. Sommercamp",
       "memoLabel": "Notiz (optional)",
       "candidateDatesLabel": "Terminvorschläge (optional)",
+      "candidateDatesInvalid": "Gib gültige Terminvorschläge ein.",
       "submit": "Vormerken"
     },
     "action": {
@@ -268,6 +269,7 @@
       "convertFromCandidate": "Diesen Tag festlegen",
       "pickDate": "Datum wählen",
       "specifyTime": "Uhrzeit festlegen",
+      "invalidTime": "Gib eine gültige Uhrzeit ein.",
       "archive": "Zurückstellen",
       "restore": "Wiederherstellen",
       "revert": "Termin zurücknehmen",

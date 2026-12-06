@@ -1,6 +1,7 @@
 package com.mannschaft.app.tournament.entry;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -12,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -30,6 +33,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * 認可根治戦役 Wave7 — tournament エントリー表／エントリーテンプレート API 契約テスト。
@@ -74,6 +79,15 @@ class TournamentEntryScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private TournamentEntryMemberRepository entryMemberRepository;
+
+    @Autowired
+    private TournamentEntryTemplateService templateService;
+
+    @Autowired
+    private TournamentEntryMemberService entryMemberService;
+
+    @Autowired
+    private TournamentEntryTemplateMemberRepository templateMemberRepository;
 
     @PersistenceContext
     private EntityManager em;
@@ -170,6 +184,137 @@ class TournamentEntryScopeContractIT extends AbstractMySqlIntegrationTest {
 
         em.flush();
         em.clear();
+    }
+
+    @Test
+    @DisplayName("テンプレート一覧は件数が増えても SQL 発行数が増えない")
+    void テンプレート一覧のSQL発行数は件数に依存しない() {
+        addTemplateMember(teamMemberAId, (short) 0);
+        em.flush();
+        em.clear();
+        templateService.getTemplates(orgAId, teamAId, teamMemberAId); // キャッシュを温める
+        em.clear();
+        int oneQueries;
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            var one = templateService.getTemplates(orgAId, teamAId, teamMemberAId);
+            oneQueries = capture.totalCount();
+            assertThat(one).hasSize(1);
+            assertThat(one.get(0).getMemberCount()).isEqualTo(1);
+        }
+
+        for (short i = 1; i < 5; i++) {
+            templateRepository.save(TournamentEntryTemplateEntity.builder()
+                    .teamId(teamAId).name("SQL件数テンプレート" + i).sortOrder(i)
+                    .createdBy(orgAdminAId).build());
+        }
+        em.flush();
+        em.clear();
+        templateService.getTemplates(orgAId, teamAId, teamMemberAId);
+        em.clear();
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            var many = templateService.getTemplates(orgAId, teamAId, teamMemberAId);
+            assertThat(many).hasSize(5);
+            assertThat(many).extracting(t -> t.getMemberCount()).containsExactly(1L, 0L, 0L, 0L, 0L);
+            assertThat(oneQueries).as("SQL 捕捉が有効").isPositive();
+            assertThat(capture.totalCount()).as("テンプレート1件と5件の SQL 発行数").isEqualTo(oneQueries);
+        }
+    }
+
+    @Test
+    @DisplayName("テンプレート詳細はメンバー数が増えても SQL 発行数が増えず表示順を保つ")
+    void テンプレート詳細のSQL発行数はメンバー数に依存しない() {
+        em.createNativeQuery("UPDATE users SET display_name = :name WHERE id = :id")
+                .setParameter("name", "先頭").setParameter("id", teamMemberAId).executeUpdate();
+        em.createNativeQuery("UPDATE users SET display_name = :name WHERE id = :id")
+                .setParameter("name", "二番目").setParameter("id", orgAdminAId).executeUpdate();
+        em.createNativeQuery("UPDATE users SET display_name = :name WHERE id = :id")
+                .setParameter("name", "三番目").setParameter("id", outsiderId).executeUpdate();
+        addTemplateMember(teamMemberAId, (short) 0);
+        em.flush();
+        em.clear();
+        templateService.getTemplate(orgAId, teamAId, templateAId, teamMemberAId);
+        em.clear();
+        int oneQueries;
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            var one = templateService.getTemplate(orgAId, teamAId, templateAId, teamMemberAId);
+            oneQueries = capture.totalCount();
+            assertThat(one.getMembers()).extracting(m -> m.getDisplayName()).containsExactly("先頭");
+        }
+
+        // 挿入順と表示順を変え、sort_order が維持されることも検証する。
+        addTemplateMember(outsiderId, (short) 2);
+        addTemplateMember(orgAdminAId, (short) 1);
+        em.flush();
+        em.clear();
+        templateService.getTemplate(orgAId, teamAId, templateAId, teamMemberAId);
+        em.clear();
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            var many = templateService.getTemplate(orgAId, teamAId, templateAId, teamMemberAId);
+            assertThat(many.getMembers()).extracting(m -> m.getUserId())
+                    .containsExactly(teamMemberAId, orgAdminAId, outsiderId);
+            assertThat(many.getMembers()).extracting(m -> m.getDisplayName())
+                    .containsExactly("先頭", "二番目", "三番目");
+            assertThat(oneQueries).as("SQL 捕捉が有効").isPositive();
+            assertThat(capture.totalCount()).as("メンバー1件と3件の SQL 発行数").isEqualTo(oneQueries);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("エントリーメンバー取得は人数が増えても SQL 発行数が増えない")
+    void エントリーメンバー取得のSQL発行数は人数に依存しない(boolean includeTeamMembers) {
+        em.createNativeQuery("UPDATE users SET display_name = :name WHERE id = :id")
+                .setParameter("name", "先頭").setParameter("id", teamMemberAId).executeUpdate();
+        em.createNativeQuery("UPDATE users SET display_name = :name WHERE id = :id")
+                .setParameter("name", "二番目").setParameter("id", orgAdminAId).executeUpdate();
+        em.createNativeQuery("UPDATE users SET display_name = :name WHERE id = :id")
+                .setParameter("name", "三番目").setParameter("id", outsiderId).executeUpdate();
+        em.flush();
+        em.clear();
+        entryMemberService.getEntryMembers(orgAId, tAId, divAId, pAId, includeTeamMembers, teamMemberAId);
+        em.clear();
+        int oneQueries;
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            var one = entryMemberService.getEntryMembers(orgAId, tAId, divAId, pAId, includeTeamMembers, teamMemberAId);
+            oneQueries = capture.totalCount();
+            assertThat(one.getEntryMembers()).extracting(m -> m.getDisplayName()).containsExactly("先頭");
+            if (includeTeamMembers) {
+                assertThat(one.getTeamMemberCandidates())
+                        .extracting(c -> c.getUserId(), c -> c.getDisplayName(), c -> c.isAlreadyEntered())
+                        .contains(tuple(teamMemberAId, "先頭", true), tuple(teamAdminAId, "W7ENTRY契約テスト", false));
+            }
+        }
+
+        MembershipTestHelper.insertMembership(em, orgAdminAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, outsiderId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        entryMemberRepository.save(TournamentEntryMemberEntity.builder()
+                .participantId(pAId).userId(outsiderId).sortOrder((short) 2).build());
+        entryMemberRepository.save(TournamentEntryMemberEntity.builder()
+                .participantId(pAId).userId(orgAdminAId).sortOrder((short) 1).build());
+        em.flush();
+        em.clear();
+        entryMemberService.getEntryMembers(orgAId, tAId, divAId, pAId, includeTeamMembers, teamMemberAId);
+        em.clear();
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            var many = entryMemberService.getEntryMembers(orgAId, tAId, divAId, pAId, includeTeamMembers, teamMemberAId);
+            assertThat(many.getEntryMembers()).extracting(m -> m.getUserId())
+                    .containsExactly(teamMemberAId, orgAdminAId, outsiderId);
+            assertThat(many.getEntryMembers()).extracting(m -> m.getDisplayName())
+                    .containsExactly("先頭", "二番目", "三番目");
+            if (includeTeamMembers) {
+                assertThat(many.getTeamMemberCandidates())
+                        .extracting(c -> c.getUserId(), c -> c.getDisplayName(), c -> c.isAlreadyEntered())
+                        .contains(tuple(teamMemberAId, "先頭", true), tuple(orgAdminAId, "二番目", true),
+                                tuple(outsiderId, "三番目", true), tuple(teamAdminAId, "W7ENTRY契約テスト", false));
+            }
+            assertThat(oneQueries).as("SQL 捕捉が有効").isPositive();
+            assertThat(capture.totalCount()).as("メンバー1名と3名の SQL 発行数").isEqualTo(oneQueries);
+        }
+    }
+
+    private void addTemplateMember(Long userId, short sortOrder) {
+        templateMemberRepository.save(TournamentEntryTemplateMemberEntity.builder()
+                .templateId(templateAId).userId(userId).sortOrder(sortOrder).build());
     }
 
     // ═════════════════════════════════════════════════════════════════════

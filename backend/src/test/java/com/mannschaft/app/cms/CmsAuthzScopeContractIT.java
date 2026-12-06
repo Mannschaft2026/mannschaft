@@ -9,7 +9,11 @@ import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
 import com.mannschaft.app.cms.repository.BlogPostShareRepository;
 import com.mannschaft.app.cms.repository.UserBlogSettingsRepository;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -95,6 +99,8 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
     private Long authorId;
     private Long outsiderId;
+    /** 作者・非著者がともに MEMBER で所属するチーム（共有先の門 CMP-261202-1737 を通し、記事の門の判定を見る）。 */
+    private Long sharedTeamId;
 
     /** author の個人ブログ記事（DRAFT）。プレビュートークン発行対象。 */
     private Long draftPostId;
@@ -110,6 +116,9 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
         authorId = insertUser("cmsauthz-author-" + uniq + "@example.com");
         outsiderId = insertUser("cmsauthz-outsider-" + uniq + "@example.com");
+        sharedTeamId = TeamOrgFixtureHelper.insertTeam(em, "CMSAUTHZ共有先", "cmsaz-" + uniq);
+        MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, sharedTeamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, outsiderId, ScopeType.TEAM, sharedTeamId, RoleKind.MEMBER);
 
         draftPostId = postRepository.save(BlogPostEntity.builder()
                 .userId(authorId)
@@ -215,11 +224,12 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非著者の発行は403（トークンは発行されない）")
-        void 非著者の発行は403() throws Exception {
+        @DisplayName("非著者が閲覧できない下書きへの発行は不存在と同一の404 CMS_001（トークンは発行されない・CMP-261125-2033）")
+        void 非著者の発行は404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/blog/posts/{id}/preview-token", draftPostId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
             assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNull();
         }
@@ -252,13 +262,14 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非著者の無効化は403（既存トークンは残る）")
-        void 非著者の無効化は403() throws Exception {
+        @DisplayName("非著者が閲覧できない下書きの無効化は不存在と同一の404 CMS_001（既存トークンは残る・CMP-261125-2033）")
+        void 非著者の無効化は404() throws Exception {
             issueTokenAsAuthor();
 
             setAuth(outsiderId);
             mockMvc.perform(delete("/api/v1/blog/posts/{id}/preview-token", draftPostId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
             assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewToken()).isNotNull();
         }
@@ -319,7 +330,7 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/public-visible", publishedPostId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("publicVisible", false))))
-                    .andExpect(status().isNoContent());
+                    .andExpect(status().isOk());
 
             assertThat(postRepository.findById(publishedPostId).orElseThrow().isPublicVisible()).isFalse();
         }
@@ -406,20 +417,34 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             SecurityContextHolder.clearContext();
             mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", draftPostId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("teamId", 555555L))))
+                            .content(json(Map.of("teamId", sharedTeamId))))
                     .andExpect(status().isUnauthorized());
         }
 
         @Test
-        @DisplayName("非著者の共有は403（共有行は作られない）")
-        void 非著者の共有は403() throws Exception {
+        @DisplayName("非著者が閲覧できない下書きの共有は不存在と同一の404 CMS_001（共有行は作られない・CMP-261125-2033）")
+        void 非著者の共有は404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", draftPostId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("teamId", 555555L))))
-                    .andExpect(status().isForbidden());
+                            .content(json(Map.of("teamId", sharedTeamId))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
 
-            assertThat(shareRepository.findByBlogPostIdAndTeamId(draftPostId, 555555L)).isEmpty();
+            assertThat(shareRepository.findByBlogPostIdAndTeamId(draftPostId, sharedTeamId)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("非著者が閲覧できる公開記事の共有は403（共有行は作られない）")
+        void 非著者の公開記事共有は403() throws Exception {
+            setAuth(outsiderId);
+            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", publishedPostId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("teamId", sharedTeamId))))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+
+            assertThat(shareRepository.findByBlogPostIdAndTeamId(publishedPostId, sharedTeamId)).isEmpty();
         }
 
         @Test
@@ -428,10 +453,10 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(authorId);
             mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", draftPostId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("teamId", 555555L))))
+                            .content(json(Map.of("teamId", sharedTeamId))))
                     .andExpect(status().isCreated());
 
-            assertThat(shareRepository.findByBlogPostIdAndTeamId(draftPostId, 555555L)).isPresent();
+            assertThat(shareRepository.findByBlogPostIdAndTeamId(draftPostId, sharedTeamId)).isPresent();
         }
     }
 

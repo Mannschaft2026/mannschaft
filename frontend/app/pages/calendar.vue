@@ -147,7 +147,7 @@ const {
   currentYear, currentMonth, loading, calendarLoading, loadError, refresh,
   onPrevMonth: calPrevMonth, onNextMonth: calNextMonth, goToToday, navigateTo,
   extendedEvents, todosFailed, layersFailed, layers, availableScopes, allScopeOptions, selectedScopes,
-  filteredEvents, toggleScope, initialize, view,
+  filteredEvents, toggleScope, setSelectedScopes, initialize, view,
   setLayerColor, resetLayerColor,
 } = useMyCalendarData()
 
@@ -452,7 +452,8 @@ function onShowHiddenLayer() {
   const scopeKey = hiddenLayerNoticeScopeKey.value
   if (!scopeKey) return
   if (!selectedScopes.value.includes(scopeKey)) {
-    selectedScopes.value = [...selectedScopes.value, scopeKey]
+    // チップ操作と同じ入口を通し、表示にしたことをサーバーの hidden へも保存する（CMP-260901-1247）。
+    setSelectedScopes([...selectedScopes.value, scopeKey])
   }
   hiddenLayerNoticeScopeKey.value = null
 }
@@ -550,7 +551,8 @@ async function loadGantt() {
 }
 
 // レイヤーチップでの表示絞り込みは filteredEvents（手元データのみ）で完結し、再取得を伴わない
-// （AC-12c: 全画面スピナーを一度も出さない・ネットワークリクエストも発生しない）。
+// （AC-12c: 全画面スピナーを一度も出さない・予定の再取得も発生しない）。表示/非表示の保存
+// （PATCH /me/calendar-layers の hidden・CMP-260901-1247）は裏で送り、画面の切替は待たせない。
 // 疑似的な calendarLoading 演出（旧 withScopeLoading）は撤去した。calendarLoading 自体は
 // 月移動（本物の通信）のためだけに使う。
 function onToggleScope(value: string) {
@@ -558,7 +560,7 @@ function onToggleScope(value: string) {
 }
 
 function onMultiSelectChange(vals: string[]) {
-  selectedScopes.value = vals
+  setSelectedScopes(vals)
 }
 
 /**

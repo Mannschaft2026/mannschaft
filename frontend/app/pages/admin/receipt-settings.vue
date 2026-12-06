@@ -14,6 +14,8 @@ const { success, error: showError } = useNotification()
 const { getSettings, updateSettings, uploadLogo, deleteLogo } = useReceiptApi()
 
 const scopeStore = useScopeStore()
+// 領収書 API はクエリ scopeId に数値 ID のみ受ける（slug は 400）。ストアの識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const scopeId = computed(() => scopeStore.current.id ?? '')
 const scopeType = computed((): 'TEAM' | 'ORGANIZATION' =>
   scopeStore.current.type === 'organization' ? 'ORGANIZATION' : 'TEAM',
@@ -118,7 +120,7 @@ async function load() {
   if (!scopeId.value) return
   loading.value = true
   try {
-    const res = await getSettings(scopeType.value, scopeId.value)
+    const res = await getSettings(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value))
     applyResponse(res.data)
   } catch (err) {
     // 未作成スコープ（RECEIPT_001）はエラーではなく初期値表示（D-4・AC-2・AC-31）
@@ -190,7 +192,7 @@ async function save() {
       autoResetNumber: form.value.autoResetNumber,
       customFooter: form.value.customFooter.trim(),
     }
-    const res = await updateSettings(scopeType.value, scopeId.value, body)
+    const res = await updateSettings(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), body)
     applyResponse(res.data)
     success(t('receipt.settings.toast.saved'))
     if (form.value.isQualifiedInvoicer || form.value.invoiceRegistrationNumber) {
@@ -248,7 +250,7 @@ async function onLogoSelected(event: Event) {
   formData.append('file', file)
   logoUploading.value = true
   try {
-    const res = await uploadLogo(scopeType.value, scopeId.value, formData)
+    const res = await uploadLogo(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), formData)
     applyResponse(res.data)
     success(t('receipt.settings.toast.logoUploaded'))
   } catch {
@@ -266,7 +268,7 @@ async function handleDeleteLogo() {
   if (!scopeId.value) return
   logoDeleting.value = true
   try {
-    await deleteLogo(scopeType.value, scopeId.value)
+    await deleteLogo(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value))
     logoUrl.value = null
     confirmDeleteLogo.value = false
     success(t('receipt.settings.toast.logoDeleted'))

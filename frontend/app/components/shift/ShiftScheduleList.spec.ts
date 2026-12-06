@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { createI18n } from 'vue-i18n'
 import ShiftScheduleList from './ShiftScheduleList.vue'
+import ShiftScheduleCard from './ShiftScheduleCard.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
 import jaShift from '~/locales/ja/shift.json'
 
@@ -162,10 +163,21 @@ describe('ShiftScheduleList 手動リマインド', () => {
 })
 
 describe('期間の日付書式', () => {
-  it('ハイフンの ISO 文字列のまま出さない（詳細画面と同じ formatDate）', async () => {
-    const wrapper = await mountList(false)
-    expect(wrapper.text()).not.toContain('2026-10-01')
-    expect(wrapper.text()).not.toContain('2026-10-07')
+  const period = { startDate: '2026-09-30', endDate: '2026-10-02', requestDeadline: '2026-10-02T19:00:00Z' }
+
+  it('月末をまたぐ期間の暦日を日本語の数値書式で表示する', async () => {
+    const wrapper = await mountList(false, [{ ...schedule(), period }])
+    expect(wrapper.text()).toContain('2026/09/30 〜 2026/10/02')
+    wrapper.unmount()
+  })
+
+  it('カードでは期間の暦日とプロフィールTZで整形する締切を区別する', async () => {
+    const wrapper = await mountSuspended(ShiftScheduleCard, {
+      props: { schedule: { ...schedule(), period } },
+    })
+    expect(wrapper.text()).toContain('09/30/2026 〜 10/02/2026')
+    expect(wrapper.text()).toContain('10/03/2026')
+    wrapper.unmount()
   })
 })
 

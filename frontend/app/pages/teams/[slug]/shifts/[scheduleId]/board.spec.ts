@@ -12,6 +12,7 @@ import DashboardErrorState from '~/components/DashboardErrorState.vue'
 const mocks = vi.hoisted(() => ({
   getShiftSchedule: vi.fn(),
   getPositions: vi.fn(),
+  getBreakWarnings: vi.fn(),
   getTeam: vi.fn(),
   getMembers: vi.fn(),
   loadPermissions: vi.fn(),
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   addUser: vi.fn(),
   removeUser: vi.fn(),
   moveUser: vi.fn(),
+  findDropConflict: vi.fn(),
 }))
 const params = reactive({ slug: 'team-a', scheduleId: '425' })
 mockNuxtImport('useRoute', () => () => ({ params }))
@@ -30,6 +32,7 @@ mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useShiftApi', () => () => ({
   getShiftSchedule: mocks.getShiftSchedule,
   getPositions: mocks.getPositions,
+  getBreakWarnings: mocks.getBreakWarnings,
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam, getMembers: mocks.getMembers }))
 const roleState = vi.hoisted(() => ({ roleName: 'MEMBER' as string, scopeAdmin: false, permissions: [] as string[] }))
@@ -58,8 +61,13 @@ mockNuxtImport('useShiftBoard', () => () => ({
   localAssignments: ref({}),
   loadSlots: mocks.loadSlots,
   moveUser: mocks.moveUser,
+  findDropConflict: mocks.findDropConflict,
   addUser: mocks.addUser,
   removeUser: mocks.removeUser,
+}))
+mockNuxtImport('useShiftOverlapMessage', () => () => ({
+  conflictMessage: (e: { data?: { error?: { code?: string } } }) => (e?.data?.error?.code === 'SHIFT_042' ? 'overlap-conflict-text' : null),
+  dropOverlapMessage: () => 'drop-overlap-text',
 }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError }))
 mockNuxtImport('useNotification', () => () => ({ showError: mocks.showError }))
@@ -86,6 +94,7 @@ function renderPage(): VueWrapper {
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         BackButton: { props: ['to'], template: '<a :href="to"><i class="pi pi-arrow-left" /></a>' },
         ShiftBoardMatrix: true,
+        ShiftBreakWarningPanel: true,
         ShiftAddMemberDialog: true,
         ShiftPdfExportButton: true,
         ShiftAutoAssignModal: true,
@@ -111,11 +120,13 @@ beforeEach(() => {
     data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'DRAFT' } },
   })
   mocks.getPositions.mockResolvedValue({ data: [] })
+  mocks.getBreakWarnings.mockResolvedValue({ data: [] })
   // URL の slug のチーム（numericId）はシフト表の teamId と同じ（board.vue の所属照合を通る前提のデータ）
   mocks.getTeam.mockResolvedValue({ data: { numericId: 9 } })
   mocks.getMembers.mockResolvedValue({ data: [{ userId: 2, displayName: 'メンバーB', avatarUrl: null }] })
   mocks.loadPermissions.mockResolvedValue({ ok: true })
   mocks.loadSlots.mockResolvedValue(undefined)
+  mocks.findDropConflict.mockReturnValue(null)
 })
 afterEach(() => {
   wrapper?.unmount()
@@ -406,5 +417,62 @@ describe('シフトボード: 権限なし副管理者への案内（CMP-261125-
     resolveSchedule({ data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'DRAFT' } } })
     await flushPromises()
     expect(w.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(true)
+  })
+})
+
+describe('シフトボード: 時間が重なる割当 (CMP-261125-2115)', () => {
+  async function drop(payload: { fromSlotId: number | null; toSlotId: number; userId: number }): Promise<void> {
+    renderPage()
+    await flushPromises()
+    wrapper!.findComponent(ShiftBoardMatrix).vm.$emit('dropUser', payload)
+    await flushPromises()
+  }
+
+  it('AC-27: 重なる枠へのドロップは BE を呼ばず、理由を表示する', async () => {
+    mocks.findDropConflict.mockReturnValue({ id: 7 })
+    await drop({ fromSlotId: 5, toSlotId: 6, userId: 9 })
+    expect(mocks.findDropConflict).toHaveBeenCalledWith(5, 6, 9)
+    expect(mocks.moveUser).not.toHaveBeenCalled()
+    expect(mocks.addUser).not.toHaveBeenCalled()
+    expect(mocks.showError).toHaveBeenCalledWith('drop-overlap-text')
+  })
+
+  it('AC-29: SHIFT_042 は汎用のエラー処理ではなく、枠の日時入りの文言で通知する', async () => {
+    mocks.moveUser.mockRejectedValueOnce({ statusCode: 409, data: { error: { code: 'SHIFT_042' } } })
+    await drop({ fromSlotId: 5, toSlotId: 6, userId: 9 })
+    expect(mocks.moveUser).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).toHaveBeenCalledWith('overlap-conflict-text')
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
+  })
+})
+
+describe('シフトボード: 労基法34条の休憩不足の警告（CMP-260909-2155）', () => {
+  const shortage = {
+    code: 'BREAK_TIME_SHORTAGE', userId: 2, workDate: '2026-11-02',
+    workMinutes: 480, breakMinutes: 30, requiredBreakMinutes: 45, slotIds: [11, 12],
+  }
+
+  it('管理者の形で閲覧できる人には、BE の判定結果を警告一覧と盤面（該当メンバーのチップ）の両方へ渡す', async () => {
+    mocks.getBreakWarnings.mockResolvedValue({ data: [shortage] })
+    const w = renderPage()
+    await flushPromises()
+
+    expect(mocks.getBreakWarnings).toHaveBeenCalledWith(425)
+    expect(w.find('shift-break-warning-panel-stub').exists()).toBe(true)
+    expect(w.findComponent({ name: 'ShiftBreakWarningPanel' }).props('warnings')).toEqual([shortage])
+    expect(w.findComponent(ShiftBoardMatrix).props('breakWarnings')).toEqual([shortage])
+  })
+
+  it('一般メンバーには出さず、API も呼ばない（BE も管理者の形の閲覧に限る）', async () => {
+    roleState.roleName = 'MEMBER'
+    roleState.scopeAdmin = false
+    mocks.getShiftSchedule.mockResolvedValue({
+      data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'PUBLISHED', publishedAt: '2026-10-01T00:00:00Z' } },
+    })
+    const w = renderPage()
+    await flushPromises()
+
+    expect(mocks.getBreakWarnings).not.toHaveBeenCalled()
+    expect(w.find('shift-break-warning-panel-stub').exists()).toBe(false)
   })
 })

@@ -3,7 +3,6 @@ package com.mannschaft.app.circulation.controller;
 import com.mannschaft.app.circulation.dto.AddRecipientsRequest;
 import com.mannschaft.app.circulation.dto.AdminSkipRecipientRequest;
 import com.mannschaft.app.circulation.dto.RecipientResponse;
-import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.circulation.service.CirculationStampService;
 import com.mannschaft.app.common.ApiResponse;
@@ -62,9 +61,9 @@ public class CirculationRecipientController {
         // （添付ファイル F13 Phase 5-a と同じ手本）。0L 直書きでは findDocumentOrThrow が
         // 実 teamId≠0 でヒットせず必ず DOCUMENT_NOT_FOUND になっていた。
         // per-scope の ADMIN/DEPUTY 認可は Service 側で実施する。
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
         List<RecipientResponse> recipients = circulationService.addRecipients(
-                doc.getScopeType(), doc.getScopeId(), documentId, request);
+                doc.scopeType(), doc.scopeId(), documentId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(recipients));
     }
 
@@ -79,8 +78,8 @@ public class CirculationRecipientController {
             @PathVariable Long recipientId) {
         // 受信者削除 scopeId=0L バグ修正: ドキュメントから動的に scopeType/scopeId を解決する。
         // per-scope の ADMIN/DEPUTY 認可は Service 側で実施する。
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
-        circulationService.removeRecipient(doc.getScopeType(), doc.getScopeId(), documentId, recipientId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
+        circulationService.removeRecipient(doc.scopeType(), doc.scopeId(), documentId, recipientId);
         return ResponseEntity.noContent().build();
     }
 

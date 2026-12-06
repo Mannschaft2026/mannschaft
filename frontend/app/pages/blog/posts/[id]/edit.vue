@@ -6,19 +6,37 @@ const route = useRoute()
 const router = useRouter()
 const postId = Number(route.params.id)
 
-const { getMyPost, updateMyPost, publishMyPost, selfReviewPost, autoSave } = useBlogApi()
+const { getEditablePost, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
 const { success, info, error: showError } = useNotification()
 const authStore = useAuthStore()
 const api = useApi()
 const { buildOffsetDateTimeStr } = useDatetime()
 
+// 楽観ロック（CMP-261202-1739）: PUT・自動保存は version 必須。409 は競合として通知し、自動保存を止める
+const editVersion = useBlogEditVersion({
+  update: updateMyPost,
+  autoSave,
+  onConflict: () => showError($t('blog.post.versionConflict')),
+})
+const conflict = editVersion.conflict
+
 const title = ref(route.query.title ? String(route.query.title) : '')
 const body = ref('')
+// 取得した要約・カバー画像は画面で編集しないが、保存・自動保存で取得値を送り返して落とさない（CMP-261204-1335）。
+// BE は未送信（null）を「変更なし」と解釈して保持する
+const excerpt = ref<string | null>(null)
+const coverImageUrl = ref<string | null>(null)
 const status = ref('DRAFT')
 const publicVisible = ref(true)
 const scopeType = ref<string | null>(route.query.scopeType ? String(route.query.scopeType) : null)
 const scopeId = ref<string | null>(route.query.scopeId ? String(route.query.scopeId) : null)
 const rejectionReason = ref<string | null>(null)
+/**
+ * 記事の投稿者本人か（load() で記事の scope.authorId と現在のユーザーを比べる）。
+ * 編集画面はスコープ管理者も開けるが、公開表示の切替（BE は作者のみ・PUBLIC_011）とセルフレビュー
+ * （投稿者本人による最終確認）は作者だけの操作なので、作者でなければ出さない（CMP-261202-1046）。
+ */
+const isAuthor = ref(false)
 const loading = ref(true)
 const loadError = ref(false)
 const saving = ref(false)
@@ -57,9 +75,13 @@ async function runAutoSave() {
   if (loadError.value || !autoSaveEnabled.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   try {
-    await autoSave(postId, { title: title.value, body: body.value || '.', excerpt: null, version: null })
-    lastAutoSavedAt.value = new Date()
-    info($t('blog.autoSave.saved'))
+    const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: excerpt.value })
+    if (result === 'ok') {
+      lastAutoSavedAt.value = new Date()
+      info($t('blog.autoSave.saved'))
+    } else if (result === 'error') {
+      console.warn('[blog] 自動保存に失敗しました')
+    }
   } catch {
     console.warn('[blog] 自動保存に失敗しました')
   }
@@ -93,11 +115,13 @@ async function load() {
   loading.value = true
   loadError.value = false
   try {
-    const res = await getMyPost(postId)
+    const res = await getEditablePost(postId)
     const post = res.data
     title.value = post.content?.title ?? ''
     const rawBody = post.content?.body ?? ''
     body.value = rawBody === '.' ? '' : rawBody
+    excerpt.value = post.content?.excerpt ?? null
+    coverImageUrl.value = post.content?.coverImageUrl ?? null
     status.value = post.meta?.status ?? 'DRAFT'
     publicVisible.value = resolveBlogPublicVisible(post.meta)
     scopeType.value = post.scope?.organizationId ? 'ORGANIZATION' : post.scope?.teamId ? 'TEAM' : null
@@ -105,7 +129,12 @@ async function load() {
     scopeId.value = rawScopeId != null ? String(rawScopeId) : null
     teamSlug.value = post.scope?.teamSlug ?? null
     organizationSlug.value = post.scope?.organizationSlug ?? null
+    const authorId = post.scope?.authorId
+    const currentUserId = authStore.currentUser?.id
+    isAuthor.value = typeof authorId === 'number' && authorId > 0 && authorId === currentUserId
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
+    editVersion.adopt(res)
+    editVersion.clearConflict()
   } catch (err) {
     console.error('[blog] 記事読み込みに失敗しました:', err)
     loadError.value = true
@@ -115,18 +144,33 @@ async function load() {
   }
 }
 
-async function save() {
-  if (loading.value || loadError.value) return
-  if (!title.value.trim()) return
+/** 競合中は公開系の操作を止める（他で更新された記事を、古い内容のまま公開してしまわないため）。 */
+function blockedByConflict(): boolean {
+  if (!conflict.value) return false
+  showError($t('blog.post.versionConflict'))
+  return true
+}
+
+/** 「最新の内容を読み込み直す」: 入力中の内容が消えるので、確認してから読み込む。 */
+async function reloadLatest() {
+  if (!confirm($t('blog.post.versionConflictReloadConfirm'))) return
+  await load()
+}
+
+async function save(): Promise<boolean> {
+  if (loading.value || loadError.value) return false
+  if (!title.value.trim()) return false
   saving.value = true
   try {
-    await updateMyPost(postId, {
+    const result = await editVersion.save(postId, {
       title: title.value,
       body: body.value || '.',
+      excerpt: excerpt.value,
+      coverImageUrl: coverImageUrl.value,
     })
-    success('保存しました')
-  } catch {
-    showError('保存に失敗しました')
+    if (result === 'ok') success('保存しました')
+    else if (result === 'error') showError('保存に失敗しました')
+    return result === 'ok'
   } finally {
     saving.value = false
   }
@@ -134,12 +178,14 @@ async function save() {
 
 // 今すぐ公開 / 予約公開
 async function publish() {
-  await save()
+  if (blockedByConflict()) return
+  // 競合・保存失敗のまま公開すると、保存されていない内容で公開してしまう
+  if (!(await save())) return
   publishing.value = true
   try {
     // status は BE 側 @NotBlank。ボディ無しで呼ぶと 400 になる。
     // 予約公開は BE 未実装のため即時公開のみ（UI からも導線を外している）。
-    await publishMyPost(postId, buildBlogPublishBody(null, (d) => buildOffsetDateTimeStr(d)))
+    await editVersion.patch(() => publishMyPost(postId, buildBlogPublishBody(null, (d) => buildOffsetDateTimeStr(d))))
     status.value = 'PUBLISHED'
 
     // お知らせウィジェットに表示する場合、公開後に登録
@@ -164,11 +210,31 @@ async function publish() {
   }
 }
 
+// 再公開（CMP-261202-1047）: 非公開（UNPUBLISHED）の記事を、保存してから即時に公開へ戻す。
+// 公開日時は BE が元の値を保つ（予約再公開は不可なので publishedAt は送らない）。お知らせは再登録しない
+// （元の登録が公開状態に連動して再び出る）。
+async function republish() {
+  if (blockedByConflict()) return
+  if (!(await save())) return
+  publishing.value = true
+  try {
+    await editVersion.patch(() => publishMyPost(postId, { status: 'PUBLISHED' }))
+    status.value = 'PUBLISHED'
+    success($t('blog.post.republishSuccess'))
+    await navigateTo(publishRedirectPath())
+  } catch {
+    showError($t('blog.post.publishStatusFailed'))
+  } finally {
+    publishing.value = false
+  }
+}
+
 // セルフレビュー: 公開申請
 async function selfReviewPublish() {
+  if (blockedByConflict()) return
   selfReviewing.value = true
   try {
-    await selfReviewPost(postId, { action: 'PUBLISH' })
+    await editVersion.patch(() => selfReviewPost(postId, { action: 'PUBLISH' }))
     status.value = 'PENDING_REVIEW'
     success('公開申請しました')
   } catch {
@@ -182,7 +248,7 @@ async function selfReviewPublish() {
 async function selfReviewDraft() {
   selfReviewing.value = true
   try {
-    await selfReviewPost(postId, { action: 'DRAFT' })
+    await editVersion.patch(() => selfReviewPost(postId, { action: 'DRAFT' }))
     status.value = 'DRAFT'
     success('下書きに戻しました')
   } catch {
@@ -197,7 +263,7 @@ async function selfReviewDelete() {
   if (!confirm('この投稿を削除してよろしいですか？この操作は取り消せません。')) return
   selfReviewing.value = true
   try {
-    await selfReviewPost(postId, { action: 'DELETE' })
+    await editVersion.patch(() => selfReviewPost(postId, { action: 'DELETE' }))
     success('投稿を削除しました')
     await navigateTo(publishRedirectPath())
   } catch {
@@ -209,13 +275,14 @@ async function selfReviewDelete() {
 
 // 管理者承認: 承認して公開
 async function adminApprove() {
+  if (blockedByConflict()) return
   adminReviewing.value = true
   try {
     // TODO: adminPublishPost が useBlogApi に追加されたら差し替えること
-    await api(`/api/v1/blog/posts/${postId}/publish`, {
+    await editVersion.patch(() => api<{ data: { audit?: { version?: number | null } } }>(`/api/v1/blog/posts/${postId}/publish`, {
       method: 'PATCH',
       body: { status: 'PUBLISHED' },
-    })
+    }))
     status.value = 'PUBLISHED'
     success('記事を承認・公開しました')
     await navigateTo(publishRedirectPath())
@@ -235,10 +302,10 @@ async function adminReject() {
   adminReviewing.value = true
   try {
     // TODO: adminPublishPost が useBlogApi に追加されたら差し替えること
-    await api(`/api/v1/blog/posts/${postId}/publish`, {
+    await editVersion.patch(() => api<{ data: { audit?: { version?: number | null } } }>(`/api/v1/blog/posts/${postId}/publish`, {
       method: 'PATCH',
       body: { status: 'REJECTED', rejection_reason: rejectionReasonInput.value.trim() },
-    })
+    }))
     status.value = 'REJECTED'
     rejectionReason.value = rejectionReasonInput.value.trim()
     showRejectionInput.value = false
@@ -262,13 +329,14 @@ function onKeydown(e: KeyboardEvent) {
 // ステータス表示用
 const statusLabel = computed(() => {
   switch (status.value) {
-    case 'PUBLISHED': return '公開中'
-    case 'SCHEDULED': return '予約'
-    case 'PENDING_SELF_REVIEW': return 'セルフレビュー待ち'
-    case 'PENDING_REVIEW': return 'レビュー待ち'
-    case 'REJECTED': return '却下'
-    case 'ARCHIVED': return 'アーカイブ'
-    default: return '下書き'
+    case 'PUBLISHED': return $t('blog.post.status.published')
+    case 'SCHEDULED': return $t('blog.post.status.scheduled')
+    case 'PENDING_SELF_REVIEW': return $t('blog.post.status.pendingSelfReview')
+    case 'PENDING_REVIEW': return $t('blog.post.status.pendingReview')
+    case 'REJECTED': return $t('blog.post.status.rejected')
+    case 'ARCHIVED': return $t('blog.post.status.archived')
+    case 'UNPUBLISHED': return $t('blog.post.status.unpublished')
+    default: return $t('blog.post.status.draft')
   }
 })
 
@@ -280,6 +348,7 @@ const statusSeverity = computed(() => {
     case 'PENDING_REVIEW': return 'warn'
     case 'REJECTED': return 'danger'
     case 'ARCHIVED': return 'secondary'
+    case 'UNPUBLISHED': return 'warn'
     default: return 'secondary'
   }
 })
@@ -333,7 +402,18 @@ onUnmounted(() => {
           icon="pi pi-send"
           size="small"
           :loading="publishing"
+          data-testid="blog-publish-now-button"
           @click="publish"
+        />
+        <!-- 再公開ボタン: 非公開（UNPUBLISHED）時に表示（CMP-261202-1047） -->
+        <Button
+          v-if="status === 'UNPUBLISHED'"
+          :label="$t('blog.post.republishButton')"
+          icon="pi pi-replay"
+          size="small"
+          :loading="publishing"
+          data-testid="blog-republish-button"
+          @click="republish"
         />
       </div>
     </div>
@@ -350,6 +430,21 @@ onUnmounted(() => {
     </Message>
 
     <div v-else class="flex flex-col gap-4">
+      <!-- 競合（他で更新済み）: 再読込は自動ではせず、入力中の内容を残したままユーザー操作に委ねる -->
+      <Message v-if="conflict" data-testid="blog-version-conflict" severity="warn" :closable="false">
+        <div class="flex flex-col gap-2">
+          <span>{{ $t('blog.post.versionConflict') }}</span>
+          <Button
+            :label="$t('blog.post.versionConflictReload')"
+            icon="pi pi-refresh"
+            size="small"
+            outlined
+            class="self-start"
+            @click="reloadLatest"
+          />
+        </div>
+      </Message>
+
       <!-- 却下理由表示 (REJECTED ステータス時) -->
       <div v-if="status === 'REJECTED' && rejectionReason" class="rounded-lg border border-red-200 bg-red-50 p-4">
         <p class="mb-1 font-semibold text-red-700">■ 却下理由</p>
@@ -372,7 +467,7 @@ onUnmounted(() => {
       </Message>
 
       <!-- セルフレビューセクション (PENDING_SELF_REVIEW 時) -->
-      <div v-if="status === 'PENDING_SELF_REVIEW'" class="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
+      <div v-if="status === 'PENDING_SELF_REVIEW' && isAuthor" data-testid="blog-self-review" class="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
         <p class="mb-1 font-semibold text-yellow-800">■ セルフレビュー</p>
         <p class="mb-3 text-sm text-yellow-700">投稿者本人による最終確認が必要です。</p>
         <div class="flex flex-wrap gap-2">
@@ -472,7 +567,7 @@ onUnmounted(() => {
           type="checkbox"
           class="h-4 w-4 cursor-pointer rounded"
           @change="onAutoSaveToggle"
-        />
+        >
         <label for="autosave-toggle" class="cursor-pointer select-none">
           {{ $t('blog.autoSave.label') }}
         </label>
@@ -498,10 +593,15 @@ onUnmounted(() => {
           {{ $t('public.admin.publicVisible.toggleAriaLabel') }}
         </p>
         <PublicVisibleToggle
-          :post-id="postId"
+          v-if="isAuthor"
           v-model:public-visible="publicVisible"
+          :post-id="postId"
+          :submit="(value: boolean) => editVersion.patch(() => patchPublicVisible(postId, value))"
           @error="showError"
         />
+        <p v-else class="text-sm text-surface-500" data-testid="blog-public-visible-author-only">
+          {{ $t('public.admin.publicVisible.authorOnlyNotice') }}
+        </p>
       </div>
 
       <!-- お知らせウィジェット表示フラグ（チーム/組織スコープのみ） -->

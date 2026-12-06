@@ -6,6 +6,7 @@ import com.mannschaft.app.joinrequest.JoinRequestErrorCode;
 import com.mannschaft.app.joinrequest.dto.JoinRequestCreateRequest;
 import com.mannschaft.app.joinrequest.dto.JoinRequestResponse;
 import com.mannschaft.app.joinrequest.dto.JoinRequestReviewRequest;
+import com.mannschaft.app.joinrequest.dto.MyJoinRequestSummaryResponse;
 import com.mannschaft.app.joinrequest.entity.JoinRequestEntity;
 import com.mannschaft.app.joinrequest.entity.JoinRequestStatus;
 import com.mannschaft.app.joinrequest.event.JoinRequestCreatedEvent;
@@ -357,6 +358,218 @@ class JoinRequestServiceTest {
 
             assertThat(result).hasSize(1);
             assertThat(result.get(0).requesterUserId()).isEqualTo(USER_ID);
+        }
+    }
+
+    // ========================================================================
+    // withdraw（CMP-260909-1033）
+    // ========================================================================
+
+    @Nested
+    @DisplayName("withdraw（申請者本人による取消・CMP-260909-1033）")
+    class Withdraw {
+
+        @Test
+        @DisplayName("AC-1 正常系: 申請者本人は自分の PENDING 申請を WITHDRAWN にでき、取消日時が記録される")
+        void 正常_本人がチーム申請を取消() {
+            UUID requestId = UUID.randomUUID();
+            JoinRequestEntity req = pendingTeamRequest();
+            req.setId(requestId);
+            given(joinRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.of(req));
+            given(joinRequestRepository.save(any(JoinRequestEntity.class)))
+                    .willAnswer(inv -> inv.getArgument(0));
+
+            JoinRequestResponse response = service.withdraw("TEAM", TEAM_ID, requestId, USER_ID);
+
+            assertThat(response.status()).isEqualTo(JoinRequestStatus.WITHDRAWN);
+            assertThat(response.withdrawnAt()).isNotNull();
+            assertThat(response.reviewerUserId()).as("取消は審査ではないため審査者を記録しない").isNull();
+            verify(membershipGrantService, never()).grantMemberRole(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("AC-1 正常系: 組織スコープでも本人は取消できる")
+        void 正常_本人が組織申請を取消() {
+            UUID requestId = UUID.randomUUID();
+            JoinRequestEntity req = JoinRequestEntity.builder()
+                    .organizationId(ORG_ID).requesterUserId(USER_ID).status(JoinRequestStatus.PENDING).build();
+            req.setId(requestId);
+            given(joinRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.of(req));
+            given(joinRequestRepository.save(any(JoinRequestEntity.class)))
+                    .willAnswer(inv -> inv.getArgument(0));
+
+            JoinRequestResponse response = service.withdraw("ORGANIZATION", ORG_ID, requestId, USER_ID);
+
+            assertThat(response.status()).isEqualTo(JoinRequestStatus.WITHDRAWN);
+        }
+
+        @Test
+        @DisplayName("AC-2 異常系: 他人の申請は存在秘匿のため不在と同一の 404 REQUEST_NOT_FOUND（状態は変えない）")
+        void 異常_他人の申請は404() {
+            UUID requestId = UUID.randomUUID();
+            JoinRequestEntity req = pendingTeamRequest();
+            req.setId(requestId);
+            given(joinRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.of(req));
+
+            assertThatThrownBy(() -> service.withdraw("TEAM", TEAM_ID, requestId, ADMIN_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> {
+                        BusinessException be = (BusinessException) e;
+                        assertThat(be.getErrorCode()).isEqualTo(JoinRequestErrorCode.REQUEST_NOT_FOUND);
+                        assertThat(be.getHttpStatusOverride()).isEqualTo(HttpStatus.NOT_FOUND);
+                    });
+            assertThat(req.getStatus()).isEqualTo(JoinRequestStatus.PENDING);
+            verify(joinRequestRepository, never()).save(any(JoinRequestEntity.class));
+        }
+
+        @Test
+        @DisplayName("AC-3 異常系: URL のスコープと申請のスコープが異なれば 404 REQUEST_NOT_FOUND")
+        void 異常_別スコープの申請IDは404() {
+            UUID requestId = UUID.randomUUID();
+            JoinRequestEntity req = pendingTeamRequest();
+            req.setId(requestId);
+            given(joinRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.of(req));
+
+            assertThatThrownBy(() -> service.withdraw("TEAM", 999L, requestId, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(JoinRequestErrorCode.REQUEST_NOT_FOUND));
+            assertThatThrownBy(() -> service.withdraw("ORGANIZATION", TEAM_ID, requestId, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(JoinRequestErrorCode.REQUEST_NOT_FOUND));
+            verify(joinRequestRepository, never()).save(any(JoinRequestEntity.class));
+        }
+
+        @Test
+        @DisplayName("AC-3 異常系: 申請が存在しなければ 404 REQUEST_NOT_FOUND")
+        void 異常_不存在は404() {
+            UUID requestId = UUID.randomUUID();
+            given(joinRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.withdraw("TEAM", TEAM_ID, requestId, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(JoinRequestErrorCode.REQUEST_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("AC-4 異常系: PENDING でない（APPROVED/REJECTED/WITHDRAWN）申請は 409 ALREADY_REVIEWED")
+        void 異常_非PENDINGは409() {
+            for (JoinRequestStatus status : List.of(
+                    JoinRequestStatus.APPROVED, JoinRequestStatus.REJECTED, JoinRequestStatus.WITHDRAWN)) {
+                UUID requestId = UUID.randomUUID();
+                JoinRequestEntity req = pendingTeamRequest();
+                req.setId(requestId);
+                req.setStatus(status);
+                given(joinRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.of(req));
+
+                assertThatThrownBy(() -> service.withdraw("TEAM", TEAM_ID, requestId, USER_ID))
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(e -> {
+                            BusinessException be = (BusinessException) e;
+                            assertThat(be.getErrorCode()).isEqualTo(JoinRequestErrorCode.ALREADY_REVIEWED);
+                            assertThat(be.getHttpStatusOverride()).isEqualTo(HttpStatus.CONFLICT);
+                        });
+                assertThat(req.getStatus()).isEqualTo(status);
+            }
+            verify(joinRequestRepository, never()).save(any(JoinRequestEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系: 不正なスコープ種別は 400 INVALID_SCOPE_TYPE")
+        void 異常_不正スコープ種別() {
+            assertThatThrownBy(() -> service.withdraw("VILLAGE", TEAM_ID, UUID.randomUUID(), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(JoinRequestErrorCode.INVALID_SCOPE_TYPE));
+        }
+
+        @Test
+        @DisplayName("AC-5 取消済みの申請は承認できない（409 ALREADY_REVIEWED・メンバー付与なし）")
+        void 取消済みは承認不可() {
+            UUID requestId = UUID.randomUUID();
+            JoinRequestEntity req = pendingTeamRequest();
+            req.setId(requestId);
+            req.setStatus(JoinRequestStatus.WITHDRAWN);
+            given(teamService.findJoinabilitySummary(TEAM_ID)).willReturn(Optional.of(publicActiveTeam()));
+            given(joinRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.of(req));
+
+            assertThatThrownBy(() -> service.approve("TEAM", TEAM_ID, requestId, ADMIN_ID, null))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(JoinRequestErrorCode.ALREADY_REVIEWED));
+            verify(membershipGrantService, never()).grantMemberRole(any(), any(), any(), any(), any());
+        }
+    }
+
+    // ========================================================================
+    // listAllMine（申請者の申請一覧・CMP-260910-1118）
+    // ========================================================================
+
+    @Nested
+    @DisplayName("listAllMine（自分が出した全スコープの申請一覧・CMP-260910-1118）")
+    class ListAllMine {
+
+        @Test
+        @DisplayName("AC-1 認証ユーザーの申請だけを新しい順に、スコープ名・slug・状態・申請日時付きで返す")
+        void 正常_スコープ名付きで返す() {
+            JoinRequestEntity team = JoinRequestEntity.builder().teamId(TEAM_ID).requesterUserId(USER_ID)
+                    .status(JoinRequestStatus.PENDING).createdAt(java.time.Instant.parse("2026-09-03T00:00:00Z")).build();
+            team.setId(UUID.randomUUID());
+            JoinRequestEntity org = JoinRequestEntity.builder().organizationId(ORG_ID).requesterUserId(USER_ID)
+                    .status(JoinRequestStatus.WITHDRAWN).createdAt(java.time.Instant.parse("2026-09-02T00:00:00Z"))
+                    .withdrawnAt(java.time.Instant.parse("2026-09-02T01:00:00Z")).build();
+            org.setId(UUID.randomUUID());
+            given(joinRequestRepository.findTop200ByRequesterUserIdOrderByCreatedAtDesc(USER_ID))
+                    .willReturn(List.of(team, org));
+            given(teamService.getNamesByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of(TEAM_ID, "チームA"));
+            given(teamService.getSlugsByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of(TEAM_ID, "team-a"));
+            given(organizationService.getNamesByIds(java.util.Set.of(ORG_ID))).willReturn(java.util.Map.of(ORG_ID, "組織A"));
+            given(organizationService.getSlugsByIds(java.util.Set.of(ORG_ID))).willReturn(java.util.Map.of(ORG_ID, "org-a"));
+
+            List<MyJoinRequestSummaryResponse> result = service.listAllMine(USER_ID);
+
+            assertThat(result).hasSize(2);
+            assertThat(result.get(0).scopeType()).isEqualTo("TEAM");
+            assertThat(result.get(0).scopeName()).isEqualTo("チームA");
+            assertThat(result.get(0).scopeSlug()).isEqualTo("team-a");
+            assertThat(result.get(0).status()).isEqualTo(JoinRequestStatus.PENDING);
+            assertThat(result.get(0).createdAt()).isEqualTo(java.time.Instant.parse("2026-09-03T00:00:00Z"));
+            assertThat(result.get(1).scopeType()).isEqualTo("ORGANIZATION");
+            assertThat(result.get(1).scopeName()).isEqualTo("組織A");
+            assertThat(result.get(1).status()).isEqualTo(JoinRequestStatus.WITHDRAWN);
+            assertThat(result.get(1).withdrawnAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("削除済みスコープ（名前を引けない）は名前・slug を null で返し、申請自体は落とさない")
+        void 削除済みスコープは名前なし() {
+            JoinRequestEntity team = JoinRequestEntity.builder().teamId(TEAM_ID).requesterUserId(USER_ID)
+                    .status(JoinRequestStatus.REJECTED).build();
+            team.setId(UUID.randomUUID());
+            given(joinRequestRepository.findTop200ByRequesterUserIdOrderByCreatedAtDesc(USER_ID))
+                    .willReturn(List.of(team));
+            given(teamService.getNamesByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of());
+            given(teamService.getSlugsByIds(java.util.Set.of(TEAM_ID))).willReturn(java.util.Map.of());
+
+            List<MyJoinRequestSummaryResponse> result = service.listAllMine(USER_ID);
+
+            assertThat(result).singleElement().satisfies(r -> {
+                assertThat(r.scopeName()).isNull();
+                assertThat(r.scopeSlug()).isNull();
+                assertThat(r.status()).isEqualTo(JoinRequestStatus.REJECTED);
+            });
+        }
+
+        @Test
+        @DisplayName("申請が無ければ空で、スコープ名の照会もしない")
+        void 申請なしは空() {
+            given(joinRequestRepository.findTop200ByRequesterUserIdOrderByCreatedAtDesc(USER_ID)).willReturn(List.of());
+
+            assertThat(service.listAllMine(USER_ID)).isEmpty();
+            verify(teamService, never()).getNamesByIds(any());
+            verify(organizationService, never()).getNamesByIds(any());
         }
     }
 }

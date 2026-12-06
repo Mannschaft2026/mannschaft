@@ -50,11 +50,13 @@ vi.mock('~/stores/useAuthStore', () => ({
   }),
 }))
 
+const mockNotifyError = vi.fn()
+
 mockNuxtImport('useNotification', () => () => ({
   success: vi.fn(),
   info: vi.fn(),
   warn: vi.fn(),
-  error: vi.fn(),
+  error: mockNotifyError,
 }))
 
 async function flush() {
@@ -173,5 +175,61 @@ describe('ShiftSwapList.vue', () => {
   it('AC-10: 申請者でない行には取り下げボタンを出さない', async () => {
     const wrapper = await mount([swap({ id: 8, requesterId: 10, status: 'PENDING' })])
     expect(wrapper.find('[data-testid="swap-cancel-8"]').exists()).toBe(false)
+  })
+
+  // CMP-261125-2115: 重なり拒否（409 SHIFT_042）の理由を、汎用の失敗文言ではなく日時入りで出す
+  describe('SHIFT_042（時間の重なり）', () => {
+    const overlapError = {
+      statusCode: 409,
+      data: {
+        error: {
+          code: 'SHIFT_042',
+          message: 'overlap',
+          fieldErrors: [],
+          details: {
+            conflicts: [
+              { userId: 9, slotId: 11, slotDate: '2027-03-09', startTime: '12:00:00', endTime: '15:00:00', endsNextDay: false },
+            ],
+          },
+        },
+      },
+    }
+
+    it('承認が SHIFT_042 で失敗したら、重なる枠の日時入りの理由を出し、一覧を取り直す', async () => {
+      mockResolveSwap.mockRejectedValue(overlapError)
+      const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30 })], true)
+      mockListSwapRequests.mockClear()
+
+      await wrapper.find('[data-testid="swap-approve-5"]').trigger('click')
+      await flush()
+
+      expect(mockNotifyError).toHaveBeenCalledTimes(1)
+      const message = String(mockNotifyError.mock.calls[0]![0])
+      expect(message).toContain('2027')
+      expect(message).toContain('12:00')
+      expect(message).toContain('15:00')
+      expect(message).not.toContain('{slots}')
+      expect(mockListSwapRequests).toHaveBeenCalled()
+    })
+
+    it('承諾が SHIFT_042 で失敗したときも日時入りの理由を出す', async () => {
+      mockAcceptSwap.mockRejectedValue(overlapError)
+      const wrapper = await mount([swap({ id: 7 })])
+
+      await wrapper.find('[data-testid="swap-accept-7"]').trigger('click')
+      await flush()
+
+      expect(String(mockNotifyError.mock.calls[0]![0])).toContain('12:00')
+    })
+
+    it('SHIFT_042 以外の失敗は従来の汎用文言のまま', async () => {
+      mockResolveSwap.mockRejectedValue({ statusCode: 500, data: { error: { code: 'COMMON_999' } } })
+      const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30 })], true)
+
+      await wrapper.find('[data-testid="swap-approve-5"]').trigger('click')
+      await flush()
+
+      expect(String(mockNotifyError.mock.calls[0]![0])).not.toContain('12:00')
+    })
   })
 })

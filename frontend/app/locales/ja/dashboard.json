@@ -211,6 +211,7 @@
       "chipCirculation": "回覧",
       "chipSurvey": "アンケート",
       "chipAttendance": "出欠",
+      "chipConfirmable": "確認通知",
       "chipOverdueTodo": "期限切れTODO",
       "deadlineOverdue": "期限切れ",
       "deadlineToday": "今日",
@@ -329,7 +330,8 @@
         "status": {
           "draft": "下書き",
           "published": "公開",
-          "scheduled": "予約"
+          "scheduled": "予約",
+          "unpublished": "非公開"
         }
       },
       "myCalendar": {
@@ -444,6 +446,8 @@
       "circulation": "回覧板",
       "survey": "アンケート",
       "attendance": "出席確認",
+      "confirmable": "確認通知",
+      "confirmableViewAll": "確認通知をすべて見る",
       "unconfirmed": "{count}件未確認",
       "unanswered": "{count}件未回答",
       "empty": "対応が必要な項目はありません",

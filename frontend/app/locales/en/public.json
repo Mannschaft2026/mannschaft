@@ -23,7 +23,8 @@
         "toggleAriaLabel": "Toggle post visibility",
         "enableConfirm": "Make this post public?",
         "disableConfirm": "Hide this post from public view?",
-        "saveFailed": "Failed to update. Please try again."
+        "saveFailed": "Failed to update. Please try again.",
+        "authorOnlyNotice": "Only the author can change public visibility"
       }
     },
     "layout": {

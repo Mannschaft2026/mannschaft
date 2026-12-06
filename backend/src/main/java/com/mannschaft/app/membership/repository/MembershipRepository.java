@@ -192,6 +192,16 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("scopeId") Long scopeId);
 
     /**
+     * CMP-261002-1602: 指定ユーザーが、指定時刻以降（{@code left_at >= :since}）に脱退したスコープ（種別・ID）を返す。
+     * 投影は {@code [scopeType, scopeId]}。重複は除く。
+     */
+    @Query("SELECT DISTINCT m.scopeType, m.scopeId FROM MembershipEntity m " +
+            "WHERE m.userId = :userId AND m.leftAt IS NOT NULL AND m.leftAt >= :since")
+    List<Object[]> findScopesLeftSince(
+            @Param("userId") Long userId,
+            @Param("since") LocalDateTime since);
+
+    /**
      * 指定スコープ × 指定 {@link RoleKind} のアクティブメンバー数を返す（集計用）。
      */
     @Query("SELECT COUNT(m) FROM MembershipEntity m " +
