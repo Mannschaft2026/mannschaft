@@ -1,15 +1,18 @@
 package com.mannschaft.app.chat.controller;
 
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.chat.dto.ChatMessageBroadcast;
 import com.mannschaft.app.chat.dto.TypingPayload;
 import com.mannschaft.app.chat.dto.WsTypingRequest;
+import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
+import com.mannschaft.app.common.NameResolverService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
+
+import java.util.List;
 
 /**
  * タイピングインジケーター WebSocket コントローラー。
@@ -19,7 +22,10 @@ import org.springframework.stereotype.Controller;
  * タイピング中ユーザー情報をブロードキャストする。</p>
  *
  * <p>セッション属性の {@code userId} が null（未認証）の場合は無視する。
- * ユーザー表示名は {@link UserRepository} から取得し、
+ * 送信者がそのチャネルへ触れてよいか（購読認可と同じ述語 {@link ChatChannelStompAccess}）を配信前に確かめ、
+ * 非メンバー・不在チャネルへの入力中通知は配信しない（{@code /app/chat.send} と同じく ERROR にせず処理をやめ、
+ * 理由をログに残す）。非メンバーが任意チャネルの購読者へ TYPING を配れると、なりすましの足場になるため。
+ * ユーザー表示名は {@link NameResolverService} から取得し（他ドメインのリポジトリを直接引かない）、
  * ユーザーが見つからない場合は空文字列を使用する。</p>
  */
 @Controller
@@ -31,7 +37,8 @@ public class ChatTypingController {
     private static final String EVENT_TYPE_TYPING = "TYPING";
 
     private final SimpMessagingTemplate messagingTemplate;
-    private final UserRepository userRepository;
+    private final NameResolverService nameResolverService;
+    private final ChatChannelStompAccess chatChannelStompAccess;
 
     /**
      * タイピングインジケーターを受信し、チャンネル購読者全員にブロードキャストする。
@@ -58,9 +65,14 @@ public class ChatTypingController {
             return;
         }
 
-        String displayName = userRepository.findById(userId)
-                .map(user -> user.getDisplayName())
-                .orElse("");
+        ChatChannelStompAccess.Decision decision = chatChannelStompAccess.decide(channelId, userId);
+        if (decision != ChatChannelStompAccess.Decision.ALLOWED) {
+            log.warn("タイピングインジケーター: チャネルへの配信権限が無いため配信しない (userId={}, channelId={}, reason={})",
+                    userId, channelId, decision);
+            return;
+        }
+
+        String displayName = nameResolverService.resolveUserDisplayNames(List.of(userId)).getOrDefault(userId, "");
 
         TypingPayload payload = new TypingPayload(userId, displayName);
         ChatMessageBroadcast broadcast = new ChatMessageBroadcast(EVENT_TYPE_TYPING, payload);
