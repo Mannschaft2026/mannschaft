@@ -39,6 +39,17 @@
       "overlapConflictName": "{name}",
       "overlapConflictNameSeparator": "、"
     },
+    "breakWarning": {
+      "title": "有休息时间不足的班次（{count}条）",
+      "note": "根据《劳动基准法》，劳动时间超过6小时须休息45分钟以上，超过8小时须休息60分钟以上。同一天班次之间的空档计为休息。这只是警告，仍可保存和发布。",
+      "item": "{name}，{date}：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "chip": "休息不足：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "loadError": "无法获取休息检查结果",
+      "retry": "重试",
+      "durationHours": "{hours}小时",
+      "durationMinutes": "{minutes}分钟",
+      "durationHoursMinutes": "{hours}小时{minutes}分钟"
+    },
     "autoAssign": {
       "button": "自动分配",
       "strategy": "分配策略",
