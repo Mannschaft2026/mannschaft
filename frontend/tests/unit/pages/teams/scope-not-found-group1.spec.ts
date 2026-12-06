@@ -27,6 +27,7 @@ const notifyError = vi.fn()
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({ team: { value: null } }),
 }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {}, path: '/teams/team-a/x' }))
 mockNuxtImport('useAnalyticsApi', () => () => ({ getAnalytics }))
 mockNuxtImport('useAuditLogApi', () => () => ({ listByTeam }))
