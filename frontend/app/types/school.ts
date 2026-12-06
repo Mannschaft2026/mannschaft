@@ -176,6 +176,20 @@ export interface StudentTimelineResponse {
   periods: PeriodTimelineItem[]
 }
 
+/** 保護者向けAPIの生成型が連携されるまでの応答契約。 */
+export interface ChildSchoolAttendanceTimeline {
+  studentUserId: number
+  attendanceDate: string
+  classes: { teamId: number; teamName: string }[]
+  periods: {
+    teamId: number
+    periodNumber: number
+    status: AttendanceStatus
+    subjectName: string | null
+    lateMinutes: number | null
+  }[]
+}
+
 // --- FamilyAttendanceNotice ---
 
 export type FamilyNoticeType = 'ABSENCE' | 'LATE' | 'EARLY_LEAVE' | 'OTHER'

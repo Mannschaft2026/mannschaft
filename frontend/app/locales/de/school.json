@@ -152,6 +152,13 @@
       "exportCsv": "CSV exportieren",
       "noData": "Keine Daten verfügbar"
     },
+    "guardianAttendance": {
+      "title": "Schulanwesenheit der Kinder",
+      "cardDescription": "Anwesenheit je Unterrichtsstunde ansehen und Fehlen oder Verspätung melden",
+      "writeNotice": "Fehlen oder Verspätung melden",
+      "selectClass": "Klasse für die Meldung auswählen",
+      "noClasses": "Für keine der belegten Klassen kann eine Meldung gesendet werden."
+    },
     "timeline": {
       "title": "Tägliche Anwesenheitszeitachse",
       "date": "Datum",

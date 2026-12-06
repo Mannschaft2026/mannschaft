@@ -152,6 +152,13 @@
       "exportCsv": "CSVエクスポート",
       "noData": "データがありません"
     },
+    "guardianAttendance": {
+      "title": "子どもの学校出欠",
+      "cardDescription": "時限別出欠と欠席・遅刻連絡",
+      "writeNotice": "欠席・遅刻を連絡",
+      "selectClass": "送信先のクラスを選択",
+      "noClasses": "連絡を送れる在籍クラスはありません。"
+    },
     "timeline": {
       "title": "1日の出欠タイムライン",
       "date": "日付",
