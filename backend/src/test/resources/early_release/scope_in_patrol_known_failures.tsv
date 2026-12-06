@@ -6,26 +6,6 @@ GET	/api/v1/committees/{committeeId}/members	FEATURE_GATE_001	A3-1	告知の com
 GET	/api/v1/content-gates/check	FEATURE_GATE_001	A3-2	決済無効＝無料扱い（範囲内画面が決済の API を叩く）（payment）
 GET	/api/v1/payment/connect/status	FEATURE_GATE_001	A3-2	決済無効＝無料扱い（範囲内画面が決済の API を叩く）（payment）
 GET	/api/v1/payment/escrow/received	FEATURE_GATE_001	A3-2	決済無効＝無料扱い（範囲内画面が決済の API を叩く）（payment）
-GET	/api/v1/users/me/corkboards/pinned-cards	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（corkboard）
-GET	/api/v1/me/market/listings/{id}/matches	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/me/recruitment-feed	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/me/recruitment-listings	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-cancellation-records	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-categories	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-listings/search	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-listings/{id}/cancellation-fee-estimate	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-listings/{listingId}/participants	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment/no-shows/me	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment/penalties/me	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/scopes/{scopeType}/{scopeId}/no-shows	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/scopes/{scopeType}/{scopeId}/penalties	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/teams/{teamId}/recruitment-listings	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/organizations/{orgId}/tournaments/summary	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/standings	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/teams/{teamId}/tournament-history	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/teams/{teamId}/tournament-stats	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/me/village-feed	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（village）
-GET	/api/v1/villages/{villageId}/lobby/presence	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（village）
 GET	/api/v1/me/care-links/recipients	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（family）
 GET	/api/v1/organizations/{orgId}/proxy-input-consents	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（proxy）
 GET	/api/v1/proxy-input-consents/active	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（proxy）

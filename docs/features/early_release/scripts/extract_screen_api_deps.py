@@ -53,6 +53,22 @@ CAMP_RULES = [
 ]
 DEFAULT_CAMP = ("A4", "画面側の導線・要素の非表示")
 
+# 範囲外ウィジェットの部品表（陣 A3-3）。範囲外の機能に属するダッシュボードウィジェットは、ここで遅延読み込み
+# （`import('~/components/...vue')`）にまとめ、`DashboardExtendedScopeWidget` 経由で、BE のウィジェット一覧
+# （閉鎖中は範囲外キーを載せない）に載ったときだけ描画する。範囲内画面からは静的に到達しないので本抽出の到達にも
+# 入らないが、黙って消えないよう別掲し（inventory.md (f) の「BE のウィジェット一覧で閉鎖中は描画しない部品」）、
+# 範囲内画面から静的に到達していないことを test_screen_api_deps.py で確かめる。
+GATED_WIDGET_REGISTRY = "utils/extendedScopeWidgets.ts"
+GATED_WIDGET_RE = re.compile(r"""['"]?([\w-]+)['"]?\s*:\s*defineAsyncComponent\(\s*\(\)\s*=>\s*import\(\s*['"]~/([^'"]+\.vue)['"]\s*\)""")
+
+
+def gated_widgets():
+    """部品表の (FE ウィジェットキー, FE の絶対パス) の一覧。"""
+    path = os.path.join(FE, GATED_WIDGET_REGISTRY)
+    if not os.path.isfile(path):
+        return []
+    return [(m.group(1), os.path.join(FE, m.group(2))) for m in GATED_WIDGET_RE.finditer(rd(path))]
+
 KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
             "do", "try", "with", "super", "this", "constructor", "get", "set"}
 
@@ -586,9 +602,10 @@ def analyze():
     shell += [os.path.join(FE, "middleware", f) for f in os.listdir(os.path.join(FE, "middleware"))
               if f.endswith(".global.ts")]
 
-    def reach(entry, skip_widgets=False):
+    def reach(entry, skip_widgets=False, seen_out=None):
         """entry から到達する API 呼び出し。skip_widgets ならダッシュボードのウィジェット（components/widgets/ と
-        Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。"""
+        Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。
+        seen_out を渡すと、到達した .vue をそこへ足す（部品表の部品が範囲内画面から静的に届かないことの確認用）。"""
         vue_seen, ts_seen = set(), set()
         names = set()
         stack = [entry]
@@ -648,6 +665,8 @@ def analyze():
                         names |= new
                         changed = True
                     want |= (ids & fn_names) - inc
+        if seen_out is not None:
+            seen_out |= vue_seen
         calls = []
         for p in vue_seen:
             calls += [(p, c) for c in files[p].api_calls]
@@ -666,12 +685,14 @@ def analyze():
         return parts[0] if len(parts) > 1 else None
 
     results = []  # (screen_rel, scope_class, calls)
+    in_static_vue = set()  # 範囲内画面・共通シェルから静的に届く .vue
     for sp in sorted(screens):
         rel = os.path.relpath(sp, FE_PAGES).replace(os.sep, "/")
         d = page_dir(rel)
         if d == "e2e":
             continue
-        calls = reach(sp)
+        seen = set()
+        calls = reach(sp, seen_out=seen)
         direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
         hit_eps = [ep for _, c in calls for ep in c[3]]
         has_in = any(ep["in_scope"] for ep in hit_eps)
@@ -688,8 +709,10 @@ def analyze():
         else:
             cls = "in"
         results.append(("pages/" + rel, cls, calls, direct))
+        if cls == "in":
+            in_static_vue.update(seen)
     for sp in shell:
-        calls = reach(sp)
+        calls = reach(sp, seen_out=in_static_vue)
         direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
         results.append((os.path.relpath(sp, FE).replace(os.sep, "/"), "in", calls, direct))
 
@@ -706,7 +729,18 @@ def analyze():
                 a["sources"].add(files[src_path].rel)
                 if (ep["method"], ep["path"]) in direct:
                     a["direct_screens"].add(screen)
-    return dict(results=results, api=api, unresolved=unresolved, n_eps=len(eps), n_files=len(files))
+    # 部品表の部品（BE のウィジェット一覧で閉鎖中は描画しない）。部品から届く範囲外 API と、範囲内画面から静的に
+    # 届いていないか（届いていれば部品表の意味が無い＝閉鎖中も読み込まれ得る）を記録する。
+    gated = []
+    for key, comp in gated_widgets():
+        out_eps = {}
+        for _, (owner, segs, method, hits) in reach(comp):
+            for ep in hits:
+                if not ep["in_scope"]:
+                    out_eps[(ep["method"] if ep["method"] != "*" else (method or "*"), ep["path"])] = ep["pkg"]
+        gated.append(dict(key=key, comp=os.path.relpath(comp, FE).replace(os.sep, "/"), out=out_eps,
+                          static=comp in in_static_vue))
+    return dict(results=results, api=api, unresolved=unresolved, n_eps=len(eps), n_files=len(files), gated=gated)
 
 
 def annex_of(ep):
@@ -801,6 +835,21 @@ def emit_section(d):
         so = ", ".join(f"`{x}`" for x in r["sources"][:2]) + (" ほか" if len(r["sources"]) > 2 else "")
         o.append(f"| {r['camp']} | {r['annex']} | {r['method']} | `{r['path']}` | `{r['pkg']}`（{r['cls']}） | {len(r['screens'])} | {sc} | {so} |")
     o.append("")
+    gated = d.get("gated", [])
+    if gated:
+        o.append("### BE のウィジェット一覧で閉鎖中は描画しない部品（陣 A3-3）\n")
+        o.append(f"部品表 [`frontend/app/{GATED_WIDGET_REGISTRY}`](../../../frontend/app/{GATED_WIDGET_REGISTRY}) の範囲外ウィジェット。"
+                 "BE は閉鎖中これらをウィジェット一覧（`GET /api/v1/dashboard/widgets`）から外し（`WidgetKey#isExtendedScope`）、"
+                 "FE は一覧に載ったときだけ `DashboardExtendedScopeWidget` で遅延読み込みして描画する。範囲内画面からは静的に到達しないので"
+                 "上の表には出ないが、開けば下の範囲外 API を叩く（閉鎖中は部品の読み込みも API 呼び出しも起きない）。"
+                 "範囲内画面から静的に到達していないことは `test_screen_api_deps.py` が確かめる。\n")
+        o.append("| ウィジェット（FE キー） | 部品 | 範囲外 API 数 | パッケージ | 範囲内画面から静的に到達 |")
+        o.append("|---|---|---:|---|---|")
+        for g in gated:
+            pk = sorted(set(g["out"].values()))
+            o.append(f"| `{g['key']}` | `{g['comp']}` | {len(g['out'])} | {', '.join(f'`{x}`' for x in pk) or '—'} | "
+                     f"{'**到達する（要修正）**' if g['static'] else 'しない'} |")
+        o.append("")
     return "\n".join(o)
 
 

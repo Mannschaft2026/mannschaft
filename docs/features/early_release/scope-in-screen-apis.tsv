@@ -415,7 +415,7 @@ GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
 GET	/api/v1/me/organizations	in	role	MeController		25
-GET	/api/v1/me/teams	in	role	MeController		34
+GET	/api/v1/me/teams	in	role	MeController		32
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers	in	role	OwnershipTransferOfferController		2
 GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	in	role	OwnershipTransferOfferController		2
 DELETE	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}	in	role	OwnershipTransferOfferController		2
@@ -630,8 +630,6 @@ POST	/api/v1/organizations/{orgId}/billing/contracts	out	billing	BillingContract
 POST	/api/v1/teams/{teamId}/billing/contracts	out	billing	BillingContractController	A3-2	1
 GET	/api/v1/committees/{committeeId}/members	out	committee	CommitteeController	A3-1	7
 DELETE	/api/v1/committees/{committeeId}/members/{userId}	out	committee	CommitteeController	A3-1	2
-PATCH	/api/v1/corkboards/{boardId}/cards/{cardId}/pin	out	corkboard	CorkboardCardController	A3-3	2
-GET	/api/v1/users/me/corkboards/pinned-cards	out	corkboard	MyPinnedCardsController	A3-3	2
 POST	/api/v1/events/checkin	out	event	EventCheckinController	A4	1
 GET	/api/v1/events/{eventId}/channel	out	event	EventChatController	A4	1
 GET	/api/v1/events/{eventId}/checkins	out	event	EventCheckinController	A4	1
@@ -691,10 +689,10 @@ POST	/api/v1/teams/{teamId}/sns/feeds	out	line	SnsFeedConfigController	A4	1
 DELETE	/api/v1/users/me/line/link	out	line	UserLineController	A4	2
 GET	/api/v1/users/me/line/status	out	line	UserLineController	A4	2
 POST	/api/v1/loyalty/award-requests/{requestId}/cancel/me	out	loyalty	LoyaltyController	A4	2
-GET	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordController	A4	5
-POST	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordController	A4	5
-GET	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	5
-POST	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	5
+GET	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordController	A4	3
+POST	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordController	A4	3
+GET	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	3
+POST	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	3
 GET	/api/v1/matching/requests/{id}/proposals	out	matching	MatchProposalController	A4	7
 POST	/api/v1/teams/{teamId}/matching/requests	out	matching	MatchRequestController	A4	7
 GET	/api/v1/system-admin/reports	out	moderation	SystemAdminReportController	A4	1
@@ -716,44 +714,6 @@ GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A
 PUT	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	8
 GET	/api/v1/organizations/{orgId}/proxy-input-consents	out	proxy	ProxyInputConsentController	A3-6	1
 GET	/api/v1/proxy-input-consents/active	out	proxy	ProxyInputConsentController	A3-6	1
-PATCH	/api/v1/cancellation-policies/{id}	out	recruitment	CancellationPolicyController	A3-3	2
-POST	/api/v1/cancellation-policies/{id}/archive	out	recruitment	CancellationPolicyController	A3-3	2
-POST	/api/v1/me/market/listings	out	recruitment	PersonalMarketListingController	A3-3	2
-PATCH	/api/v1/me/market/listings/{id}	out	recruitment	PersonalMarketListingController	A3-3	2
-POST	/api/v1/me/market/listings/{id}/cancel	out	recruitment	PersonalMarketListingController	A3-3	2
-GET	/api/v1/me/market/listings/{id}/matches	out	recruitment	PersonalMarketListingController	A3-3	2
-POST	/api/v1/me/market/listings/{id}/publish	out	recruitment	PersonalMarketListingController	A3-3	2
-GET	/api/v1/me/recruitment-feed	out	recruitment	MyRecruitmentController	A3-3	2
-GET	/api/v1/me/recruitment-listings	out	recruitment	MyRecruitmentController	A3-3	2
-POST	/api/v1/organizations/{orgId}/recruitment-listings	out	recruitment	OrganizationRecruitmentListingController	A3-3	2
-GET	/api/v1/recruitment-cancellation-records	out	recruitment	RecruitmentCancellationRecordController	A3-3	2
-POST	/api/v1/recruitment-cancellation-records/{recordId}/waive	out	recruitment	RecruitmentCancellationRecordController	A3-3	2
-GET	/api/v1/recruitment-categories	out	recruitment	RecruitmentCategoryController	A3-3	2
-GET	/api/v1/recruitment-listings/search	out	recruitment	RecruitmentListingController	A3-3	2
-PATCH	/api/v1/recruitment-listings/{id}	out	recruitment	RecruitmentListingController	A3-3	2
-POST	/api/v1/recruitment-listings/{id}/archive	out	recruitment	RecruitmentListingController	A3-3	2
-POST	/api/v1/recruitment-listings/{id}/cancel	out	recruitment	RecruitmentListingController	A3-3	2
-GET	/api/v1/recruitment-listings/{id}/cancellation-fee-estimate	out	recruitment	RecruitmentListingController	A3-3	2
-PUT	/api/v1/recruitment-listings/{id}/distribution-targets	out	recruitment	RecruitmentListingController	A3-3	2
-POST	/api/v1/recruitment-listings/{id}/publish	out	recruitment	RecruitmentListingController	A3-3	2
-POST	/api/v1/recruitment-listings/{listingId}/applications	out	recruitment	RecruitmentApplicationController	A3-3	2
-DELETE	/api/v1/recruitment-listings/{listingId}/applications/me	out	recruitment	RecruitmentApplicationController	A3-3	2
-GET	/api/v1/recruitment-listings/{listingId}/participants	out	recruitment	RecruitmentApplicationController	A3-3	2
-PATCH	/api/v1/recruitment-listings/{listingId}/participants/{participantId}/attend	out	recruitment	RecruitmentApplicationController	A3-3	2
-POST	/api/v1/recruitment-listings/{listingId}/participants/{participantId}/confirm	out	recruitment	RecruitmentListingController	A3-3	2
-GET	/api/v1/recruitment/no-shows/me	out	recruitment	RecruitmentNoShowController	A3-3	2
-POST	/api/v1/recruitment/no-shows/{noShowId}/dispute	out	recruitment	RecruitmentNoShowController	A3-3	2
-GET	/api/v1/recruitment/penalties/me	out	recruitment	RecruitmentPenaltyController	A3-3	2
-GET	/api/v1/scopes/{scopeType}/{scopeId}/no-shows	out	recruitment	RecruitmentNoShowController	A3-3	2
-PATCH	/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{noShowId}/dispute	out	recruitment	RecruitmentNoShowController	A3-3	2
-GET	/api/v1/scopes/{scopeType}/{scopeId}/penalties	out	recruitment	RecruitmentPenaltyController	A3-3	2
-PUT	/api/v1/scopes/{scopeType}/{scopeId}/penalty-settings	out	recruitment	RecruitmentPenaltyController	A3-3	2
-POST	/api/v1/scopes/{scopeType}/{scopeId}/recruitment-listings/{listingId}/participants/{participantId}/no-show	out	recruitment	RecruitmentNoShowController	A3-3	2
-POST	/api/v1/teams/{teamId}/cancellation-policies	out	recruitment	TeamCancellationPolicyController	A3-3	2
-GET	/api/v1/teams/{teamId}/recruitment-listings	out	recruitment	TeamRecruitmentListingController	A3-3	2
-POST	/api/v1/teams/{teamId}/recruitment-listings	out	recruitment	TeamRecruitmentListingController	A3-3	2
-POST	/api/v1/teams/{teamId}/recruitment-subcategories	out	recruitment	TeamRecruitmentSubcategoryController	A3-3	2
-POST	/api/v1/teams/{teamId}/recruitment-subcategories/{subcategoryId}/archive	out	recruitment	TeamRecruitmentSubcategoryController	A3-3	2
 DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
@@ -774,14 +734,6 @@ POST	/api/v1/shifts/hourly-rate	out	shift	ShiftAvailabilityController	A4	1
 GET	/api/v1/shifts/hourly-rates	out	shift	ShiftAvailabilityController	A4	1
 GET	/api/v1/shifts/positions	out	shift	ShiftPositionController	A4	1
 GET	/api/v1/shifts/schedules/{scheduleId}/slots	out	shift	ShiftSlotController	A4	1
-GET	/api/v1/organizations/{orgId}/tournaments/summary	out	tournament	OrganizationTournamentSummaryController	A3-3	2
-GET	/api/v1/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/standings	out	tournament	StandingsController	A3-3	2
-GET	/api/v1/teams/{teamId}/tournament-history	out	tournament	StandingsController	A3-3	2
-GET	/api/v1/teams/{teamId}/tournament-stats	out	tournament	StandingsController	A3-3	2
-POST	/api/v1/me/pilgrimage/{recommendationId}/visit	out	village	VillagePilgrimageController	A3-3	2
-GET	/api/v1/me/village-feed	out	village	VillageFeedController	A3-3	2
-GET	/api/v1/villages/{villageId}/lobby/presence	out	village	VillageLobbyPresenceController	A3-3	2
-POST	/api/v1/villages/{villageId}/reports	out	village	VillageReportController	A3-3	2
 POST	/api/v1/{scopeType}/{scopeId}/workflow-requests	out	workflow	WorkflowRequestController	A4	13
 DELETE	/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}	out	workflow	WorkflowRequestController	A4	8
 GET	/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}	out	workflow	WorkflowRequestController	A4	8
