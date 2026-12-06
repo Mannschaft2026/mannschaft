@@ -9,16 +9,21 @@ import type {
 } from '~/types/shift'
 import dayjs from 'dayjs'
 import { statusToStep } from '~/utils/shiftStatus'
+import {
+  allowedShiftScheduleTransitions,
+  isBackwardShiftScheduleTransition,
+  shiftScheduleTransitionLabelKey,
+} from '~/utils/shiftStatusTransition'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
+import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const teamStore = useTeamStore()
 const { getSchedule, updateSchedule, transitionStatus, deleteSchedule } = useShiftApi()
-const { userTimezone, formatDate } = useDatetime()
 const { listSlots } = useShiftSlotApi()
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
@@ -82,34 +87,55 @@ const changeRequestPath = computed(() =>
     : null,
 )
 
-const nextStatusMap: Record<ShiftScheduleStatus, ShiftScheduleStatus | null> = {
-  DRAFT: 'COLLECTING',
-  COLLECTING: 'ADJUSTING',
-  ADJUSTING: 'PUBLISHED',
-  PUBLISHED: 'ARCHIVED',
-  ARCHIVED: null,
+/**
+ * いまの状態から出してよい遷移（CMP-260910-1812）。BE の遷移表と同じ表（utils/shiftStatusTransition）から作るので、
+ * 押せば 409 で弾かれる遷移はボタンに出ない。前進が先、後戻り（公開取消・希望収集への差し戻し）が後。
+ */
+const transitionOptions = computed(() => {
+  if (!schedule.value) return []
+  const from = schedule.value.status.status
+  return allowedShiftScheduleTransitions(from).map(to => ({
+    to,
+    labelKey: shiftScheduleTransitionLabelKey(from, to),
+    backward: isBackwardShiftScheduleTransition(from, to),
+  }))
+})
+
+/**
+ * 後戻りは影響が大きいので確認してから実行する。公開取消はメンバーから割当が見えなくなる。
+ * 希望収集への差し戻しは、組みかけの割当と提出済みの希望を残したままメンバーの希望提出・修正を再開する。
+ */
+const backwardConfirmKeys: Partial<Record<ShiftScheduleStatus, { header: string, message: string }>> = {
+  ADJUSTING: { header: 'shift.detail.unpublishConfirmHeader', message: 'shift.detail.unpublishConfirmMessage' },
+  COLLECTING: { header: 'shift.detail.backToCollectingConfirmHeader', message: 'shift.detail.backToCollectingConfirmMessage' },
 }
 
-const nextStatusLabelMap: Record<ShiftScheduleStatus, string> = {
-  DRAFT: 'shift.detail.startCollecting',
-  COLLECTING: 'shift.detail.startAdjusting',
-  ADJUSTING: 'shift.detail.publish',
-  PUBLISHED: 'shift.detail.archive',
-  ARCHIVED: '',
+function requestTransition(to: ShiftScheduleStatus) {
+  if (!schedule.value || transitioning.value) return
+  const from = schedule.value.status.status
+  const keys = isBackwardShiftScheduleTransition(from, to) ? backwardConfirmKeys[to] : undefined
+  if (!keys) {
+    void handleTransition(to)
+    return
+  }
+  confirm.require({
+    header: t(keys.header),
+    message: t(keys.message),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t(shiftScheduleTransitionLabelKey(from, to)),
+    rejectLabel: t('common.cancel'),
+    accept: () => handleTransition(to),
+  })
 }
 
-const nextStatus = computed(() =>
-  schedule.value ? nextStatusMap[schedule.value.status.status] : null,
-)
-
-async function handleTransition() {
-  if (!schedule.value || !nextStatus.value || transitioning.value) return
+async function handleTransition(to: ShiftScheduleStatus) {
+  if (!schedule.value || transitioning.value) return
   transitioning.value = true
   try {
-    schedule.value = await transitionStatus(scheduleId.value, nextStatus.value)
+    schedule.value = await transitionStatus(scheduleId.value, to)
     success(t('shift.detail.transitionSuccess'))
   } catch (error) {
-    const info = nextStatus.value === 'PUBLISHED' ? parseShiftPublishError(error) : null
+    const info = to === 'PUBLISHED' ? parseShiftPublishError(error) : null
     if (!info) {
       handleApiError(error)
       return
@@ -131,13 +157,15 @@ async function handleTransition() {
  */
 const dateList = computed<string[]>(() => {
   if (!schedule.value) return []
+  const cur = ymdToUtcDate(schedule.value.period.startDate)
+  const end = ymdToUtcDate(schedule.value.period.endDate)
+  if (!cur || !end) return []
+
   const dates: string[] = []
-  const start = new Date(schedule.value.period.startDate)
-  const end = new Date(schedule.value.period.endDate)
-  const cur = new Date(start)
   while (cur <= end && dates.length <= 60) {
-    dates.push(dayjs(cur).tz(userTimezone.value).format('YYYY-MM-DD'))
-    cur.setDate(cur.getDate() + 1)
+    // cur は列挙専用の UTC 暦日。端末で夏時間が始まる日も UTC 内で翌日へ進める。
+    dates.push(cur.toISOString().slice(0, 10))
+    cur.setUTCDate(cur.getUTCDate() + 1)
   }
   return dates
 })
@@ -264,10 +292,8 @@ const currentStep = computed(() =>
         <PageHeader :title="schedule.content.title" back-to="/shift">
           <ShiftStatusBadge :status="schedule.status.status" />
         </PageHeader>
-        <!-- 注: formatDate は instant を userTimezone で整形する。日付のみ（YYYY-MM-DD）を渡すと
-             ブラウザ TZ と userTimezone の差で 1 日ずれ得る既存パターンの限界がある（一覧カードと同じ扱い） -->
         <p class="mb-3 text-sm text-surface-500">
-          {{ formatDate(schedule.period.startDate) }} 〜 {{ formatDate(schedule.period.endDate) }}
+          {{ formatNumericLocalDate(schedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(schedule.period.endDate, locale) }}
         </p>
         <NuxtLink
           v-if="changeRequestPath"
@@ -287,13 +313,17 @@ const currentStep = computed(() =>
             @click="openEdit"
           />
           <Button
-            v-if="nextStatus"
-            icon="pi pi-arrow-right"
-            :label="t(nextStatusLabelMap[schedule.status.status])"
+            v-for="option in transitionOptions"
+            :key="option.to"
+            :data-testid="`shift-transition-${option.to}`"
+            :icon="option.backward ? 'pi pi-undo' : 'pi pi-arrow-right'"
+            :label="t(option.labelKey)"
+            :severity="option.backward ? 'secondary' : undefined"
+            :outlined="option.backward"
             size="small"
             class="whitespace-nowrap"
             :loading="transitioning"
-            @click="handleTransition"
+            @click="requestTransition(option.to)"
           />
           <ShiftReminderButton :schedule="schedule" :can-manage="canManage" />
           <Button

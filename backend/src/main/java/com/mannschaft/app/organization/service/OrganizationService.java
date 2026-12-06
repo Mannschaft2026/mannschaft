@@ -243,6 +243,33 @@ public class OrganizationService {
     }
 
     /**
+     * 論理削除済みを含めて、組織名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
+     *
+     * <p>会費の通知（CMP-261203-1520）が、組織削除をきっかけにした通知でも団体名を出すために使う
+     * （{@link #findOrganizationSummary(Long)} は {@code @SQLRestriction} で削除済みを返さない）。
+     * 通常の存在確認・認可には使わない。行が無ければ空。</p>
+     *
+     * @param organizationId 組織 ID
+     * @return 名前と終了状態。行が無ければ空
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<OrganizationClosureSummary> findOrganizationClosureSummaryIncludingDeleted(
+            Long organizationId) {
+        return organizationRepository.findByIdIncludingDeleted(organizationId)
+                .map(org -> new OrganizationClosureSummary(
+                        org.getName(), org.getArchivedAt() != null || org.getDeletedAt() != null));
+    }
+
+    /**
+     * 組織の名前と終了状態（他ドメイン公開用）。
+     *
+     * @param name   組織表示名
+     * @param closed アーカイブ済みまたは論理削除済みか
+     */
+    public record OrganizationClosureSummary(String name, boolean closed) {
+    }
+
+    /**
      * 組織の軽量サマリ（他ドメイン公開用）。
      *
      * @param name     組織表示名
@@ -306,6 +333,23 @@ public class OrganizationService {
         if (org.getLifecycleStatus() != OrganizationEntity.LifecycleStatus.ACTIVE) {
             throw new BusinessException(OrgErrorCode.ORG_001);
         }
+    }
+
+    /**
+     * スラッグから組織の内部 ID を引く（論理削除済みは除く。ライフサイクル状態は問わない）。
+     *
+     * <p>他ドメイン（cms）が OrganizationRepository を直接注入せず、
+     * 本 Service 経由でスラッグを内部 ID へ解決するための窓口（番人 D-5・D-3）。
+     * 判定条件は {@code findBySlugAndDeletedAtIsNull} と同一。</p>
+     *
+     * @param slug 組織のスラッグ
+     * @return 組織の内部 ID。不在・論理削除済み・slug が null なら空
+     */
+    public Optional<Long> findIdBySlug(String slug) {
+        if (slug == null) {
+            return Optional.empty();
+        }
+        return organizationRepository.findBySlugAndDeletedAtIsNull(slug).map(e -> e.getId());
     }
 
     /**

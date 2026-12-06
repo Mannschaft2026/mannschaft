@@ -19,13 +19,15 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -57,6 +59,13 @@ import java.util.stream.Collectors;
  * 成人到達者が未成年に埋もれて永久に解放されない飢餓が発生する（未成年保護の
  * 法的要件に直結する）。</p>
  *
+ * <h2>「今日」は子ユーザーごとの {@code users.timezone} で決める（CMP-261122-2356）</h2>
+ * <p>18歳到達は本人の TZ の暦日で数える（マスター裁可。JST 一律ではない）。バッチは 02:00 JST に 1 日 1 回
+ * 走るため、日付変更線の東西どちらの TZ でも現地の誕生日当日中に解放される（例: Pacific/Kiritimati は
+ * 現地 07:00、Pacific/Pago_Pago は現地 06:00 の回）。SQL の生年の粗い絞り込みは、最も暦日が進んだ
+ * オフセット（{@link ZoneOffset#MAX}）の今日を基準にし、年またぎで東端の TZ の成人到達者を取りこぼさない。
+ * 子ユーザーはページ単位で {@code findAllById} により一括取得し、{@code timezone} もその行から読む（N+1 にしない）。</p>
+ *
  * <p>ページングサイズ: 500件。個別ユーザーの処理失敗は継続する（1ユーザーの失敗で全体停止しない）。</p>
  */
 @Slf4j
@@ -67,23 +76,14 @@ public class ParentalConsentReleaseBatchService {
     /** ページングサイズ（1バッチあたりの取得件数）*/
     private static final int PAGE_SIZE = 500;
 
-    /**
-     * 日付判定の基準タイムゾーン。
-     *
-     * <p>{@code @Scheduled(zone = "Asia/Tokyo")} と同一に固定する。バッチスレッドは
-     * {@code UserTimezoneFilter} を通らないため {@code TimezoneContextHolder.get()} は
-     * 既定の UTC を返す（同クラスの Javadoc に明記のとおり）。JVM 既定 TZ も運用環境では
-     * UTC になり得る。いずれの場合も「今日」が JST とずれ、18歳到達日の判定が
-     * 丸一日前後する。ユーザー文脈を持たないバッチではサービス基準時刻である JST に固定する。</p>
-     */
-    private static final ZoneId BATCH_ZONE = ZoneId.of("Asia/Tokyo");
-
     /** キーセットページングの初期カーソル（全 UUID の下限）。*/
     private static final UUID MIN_UUID = new UUID(0L, 0L);
 
     private final ParentalConsentLinkRepository parentalConsentLinkRepository;
     private final UserRepository userRepository;
     private final EmailOutboxService emailOutboxService;
+    /** バッチの現在時刻（{@code ClockConfig#utcClock}）。暦日は子ユーザーごとの users.timezone で決める。 */
+    private final Clock clock;
 
     /**
      * 18歳到達した子ユーザーの保護者同意リンクを自動解放するバッチ処理。
@@ -98,11 +98,13 @@ public class ParentalConsentReleaseBatchService {
     public void execute() {
         log.info("18歳到達保護者同意自動解放バッチ開始");
 
-        LocalDate today = LocalDate.now(BATCH_ZONE);
+        Instant now = clock.instant();
         // 成人判定の閾値は AgeGroupCalculator が唯一の算出元（年齢判定を二重実装しない）。
-        // その「生年」を SQL の粗い絞り込みに使う。閾値以前に生まれた者の生年は必ずこの年以下なので、
+        // その「生年」を SQL の粗い絞り込みに使う。暦日は子ユーザーごとの TZ で異なるため、最も暦日が進んだ
+        // オフセット（UTC+18）の今日を基準にする。どの TZ の閾値以前に生まれた者の生年も必ずこの年以下なので、
         // 成人を取りこぼすことはない（境界年に混ざる未成年は後段の復号判定で除外する）。
-        LocalDate adultBirthDateThreshold = AgeGroupCalculator.adultBirthDateThreshold(today);
+        LocalDate latestToday = LocalDate.ofInstant(now, ZoneOffset.MAX);
+        LocalDate adultBirthDateThreshold = AgeGroupCalculator.adultBirthDateThreshold(latestToday);
         int maxBirthYear = adultBirthDateThreshold.getYear();
 
         int successCount = 0;
@@ -132,22 +134,29 @@ public class ParentalConsentReleaseBatchService {
                     .collect(Collectors.groupingBy(ParentalConsentLinkEntity::getChildUserId,
                             LinkedHashMap::new, Collectors.toList()));
 
+            // 子ユーザーはページ単位で一括取得する（timezone も同じ行から読む。N+1 にしない）。
+            Map<Long, UserEntity> usersById = new HashMap<>();
+            for (UserEntity found : userRepository.findAllById(linksByChildUserId.keySet())) {
+                usersById.put(found.getId(), found);
+            }
+
             for (Map.Entry<Long, List<ParentalConsentLinkEntity>> entry : linksByChildUserId.entrySet()) {
                 Long childUserId = entry.getKey();
                 List<ParentalConsentLinkEntity> childLinks = entry.getValue();
 
                 try {
-                    Optional<UserEntity> userOpt = userRepository.findById(childUserId);
-                    if (userOpt.isEmpty()) {
+                    UserEntity user = usersById.get(childUserId);
+                    if (user == null) {
                         log.warn("取得済みリンクの子ユーザーが参照できないためスキップ: childUserId={}", childUserId);
                         continue;
                     }
-                    UserEntity user = userOpt.get();
 
                     // 成人判定の確定: 復号済み birthDate を AgeGroupCalculator に掛ける。
                     // SQL 側は生年での粗い絞り込みでしかないため、ここを省くと境界年の未成年を解放してしまう。
+                    // 「今日」は子ユーザー本人の users.timezone の暦日（未設定・不正値は Asia/Tokyo）。
                     LocalDate birthDate = parseBirthDate(user);
-                    if (birthDate == null || AgeGroupCalculator.isMinor(birthDate, today)) {
+                    if (birthDate == null
+                            || AgeGroupCalculator.isMinorInUserZone(birthDate, now, user.getTimezone())) {
                         // 生年月日が解決できない場合も解放しない（安全側）。
                         skippedMinorCount++;
                         continue;

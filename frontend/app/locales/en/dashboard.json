@@ -213,6 +213,7 @@
       "chipCirculation": "Circulation",
       "chipSurvey": "Survey",
       "chipAttendance": "Attendance",
+      "chipConfirmable": "Confirmations",
       "chipOverdueTodo": "Overdue TODO",
       "deadlineOverdue": "Overdue",
       "deadlineToday": "Today",
@@ -331,7 +332,8 @@
         "status": {
           "draft": "Draft",
           "published": "Published",
-          "scheduled": "Scheduled"
+          "scheduled": "Scheduled",
+          "unpublished": "Unpublished"
         }
       },
       "myCalendar": {
@@ -455,6 +457,8 @@
       "circulation": "Circulation",
       "survey": "Survey",
       "attendance": "Attendance",
+      "confirmable": "Confirmation notices",
+      "confirmableViewAll": "View all confirmation notices",
       "unconfirmed": "{count} unconfirmed",
       "unanswered": "{count} unanswered",
       "empty": "No action items",

@@ -23,6 +23,10 @@
       "description": "F12.5 フロントエンドエラー追跡API"
     },
     {
+      "name": "柱③-A 参加申請",
+      "description": "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査・本人取消API"
+    },
+    {
       "name": "備品ランキング管理（SYSTEM_ADMIN）",
       "description": "F09.12 備品ランキング管理API"
     },
@@ -1013,10 +1017,6 @@
     {
       "name": "行事カテゴリ共通管理",
       "description": "F03.10 スコープ共通の行事カテゴリ更新・削除"
-    },
-    {
-      "name": "柱③-A 参加申請",
-      "description": "PUBLIC な TEAM/ORGANIZATION への MEMBER 参加申請の受付・審査API"
     },
     {
       "name": "村紋 (F17.1 Phase 2)",
@@ -48997,7 +48997,8 @@
               "enum": [
                 "PENDING",
                 "APPROVED",
-                "REJECTED"
+                "REJECTED",
+                "WITHDRAWN"
               ]
             }
           },
@@ -49061,6 +49062,47 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseJoinRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/join-requests/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分のチーム参加申請を取り消す（申請者本人・PENDING のみ）",
+        "operationId": "withdrawForTeam",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -56464,7 +56506,7 @@
           "フレンドチーム管理"
         ],
         "summary": "他チームをフォロー",
-        "description": "相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。NOWAIT 競合時は 202 Accepted + retryAfterSeconds を返す。",
+        "description": "相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。発行済みの操作IDは競合時に202で同じIDの再送を案内する。取消済み・不明な操作ID、取消後のキーなし要求、通常の重複は409。",
         "operationId": "follow",
         "parameters": [
           {
@@ -56488,12 +56530,85 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "フォロー確定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowTeamConfirmedApiResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "再送待機",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowTeamWaitingApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "操作失効・競合・重複",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{id}/friends/follow-operations": {
+      "post": {
+        "tags": [
+          "フレンドチーム管理"
+        ],
+        "summary": "フレンド操作IDを発行",
+        "description": "現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。",
+        "operationId": "prepareFollow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowTeamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "操作ID発行",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFollowTeamResponse"
+                  "$ref": "#/components/schemas/ApiResponseFollowOperationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ペア初期化の競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -60985,6 +61100,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "承認時に、受諾者が同じシフト表の時間が重なる別の枠にいる、またはその枠にすでにいる（SHIFT_042）。重なる相手の枠を error.details.conflicts で返し、交代依頼・枠・履歴のどれも変えない。ほかに状態競合の 409 もある（その場合 details は conflicts を持たない）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -61061,11 +61186,11 @@
             }
           },
           "409": {
-            "description": "競合（楽観ロック・移動元に不在・重複）",
+            "description": "競合。移動先の枠が同じシフト表の別の枠（移動元以外）と時間が重なる、または移動先にすでにいる（SHIFT_042）ときは、重なる相手の枠を error.details.conflicts で返し、どちらの枠も変えない。ほかに楽観ロック・移動元に不在の 409 もある（その場合 details は conflicts を持たない）",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSlotAssignmentMoveResponse"
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
                 }
               }
             }
@@ -61498,6 +61623,16 @@
         "responses": {
           "200": {
             "description": "確定成功"
+          },
+          "409": {
+            "description": "同じシフト表内で時間が重なる割当（SHIFT_042）。新たに確定する提案（PROPOSED）が、既存の割当または同時に確定する別の提案と重なるとき。重なる相手の枠を error.details.conflicts で返し、提案の状態も枠の割当も変えない（すでに CONFIRMED の提案の再確定は判定せず冪等）。SHIFT_042 以外の 409 では details は conflicts を持たない",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -62061,6 +62196,57 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseAllocationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions/release": {
+      "post": {
+        "tags": [
+          "シフト予算割当 (F08.7)"
+        ],
+        "summary": "会計未計上の確定済み消化を解除（BUDGET_ADMIN・理由必須・監査ログ記録）",
+        "operationId": "releaseConfirmedConsumptions",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedConsumptionReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseConfirmedConsumptionReleaseResponse"
                 }
               }
             }
@@ -67661,7 +67847,8 @@
               "enum": [
                 "PENDING",
                 "APPROVED",
-                "REJECTED"
+                "REJECTED",
+                "WITHDRAWN"
               ]
             }
           },
@@ -67725,6 +67912,47 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseJoinRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分の組織参加申請を取り消す（申請者本人・PENDING のみ）",
+        "operationId": "withdrawForOrganization",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -77961,6 +78189,7 @@
           "組織委員会"
         ],
         "summary": "委員会一覧取得",
+        "description": "現役委員・組織 ADMIN/DEPUTY_ADMIN の行は全項目（viewLevel\u003dFULL）、それ以外の組織メンバーの行は名前と開示を選んだ項目だけの縮小表示（viewLevel\u003dLIMITED）。",
         "operationId": "listCommittees",
         "parameters": [
           {
@@ -78002,7 +78231,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponsePageCommitteeSummaryResponse"
+                  "$ref": "#/components/schemas/ApiResponsePageCommitteeListItem"
                 }
               }
             }
@@ -91001,6 +91230,22 @@
             "name": "code",
             "in": "query",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "oauth_login_state",
+            "in": "cookie",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -105132,6 +105377,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "同じシフト表内で時間が重なる割当（SHIFT_042）。割当を置換して新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と重なるとき。重なる相手の枠を error.details.conflicts で返し、何も保存しない。ほかに変更依頼の確認要求（SHIFT_048）などの 409 もある（その場合 details は conflicts を持たない）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -105176,11 +105431,11 @@
             }
           },
           "409": {
-            "description": "競合（楽観ロック）",
+            "description": "競合。同じシフト表内で時間が重なる割当（SHIFT_042）は、重なる相手の枠を error.details.conflicts で返し何も保存しない（部分重なり・包含・日またぎを含む。端点が接するだけは重ならない）。ほかに楽観ロック（SHIFT_018）・必要人数超過（SHIFT_017）の 409 もある（その場合 details は conflicts を持たない）",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseShiftSlotResponse"
+                  "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorResponse"
                 }
               }
             }
@@ -112983,6 +113238,7 @@
           "組織委員会"
         ],
         "summary": "委員会詳細取得",
+        "description": "現役委員・組織 ADMIN/DEPUTY_ADMIN には全項目（viewLevel\u003dFULL）、それ以外の組織メンバーには名前と開示を選んだ項目だけの縮小表示（viewLevel\u003dLIMITED）を返す。",
         "operationId": "getCommittee",
         "parameters": [
           {
@@ -113001,7 +113257,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseCommitteeResponse"
+                  "$ref": "#/components/schemas/ApiResponseCommitteeDetailView"
                 }
               }
             }
@@ -114113,8 +114369,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "更新成功"
+          "200": {
+            "description": "更新成功（加算後の version を返す）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUpdatePublicVisibleResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -128054,6 +128317,82 @@
         }
       }
     },
+    "/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates": {
+      "get": {
+        "tags": [
+          "学校出欠管理"
+        ],
+        "summary": "時限点呼開始候補取得",
+        "description": "記録権限を持つ利用者へ通常名簿と保存済み状態を返す。",
+        "operationId": "getPeriodStartCandidates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "periodNumber",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 15,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePeriodAttendanceStartCandidatesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/candidates": {
       "get": {
         "tags": [
@@ -128277,6 +128616,71 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseDailyAttendanceListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/attendance/daily/start-candidates": {
+      "get": {
+        "tags": [
+          "学校出欠管理"
+        ],
+        "summary": "朝点呼開始候補取得",
+        "description": "記録権限を持つ利用者へ通常名簿と保存済み状態を返す。",
+        "operationId": "getDailyStartCandidates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDailyAttendanceStartCandidatesResponse"
                 }
               }
             }
@@ -133790,6 +134194,38 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/break-warnings": {
+      "get": {
+        "tags": [
+          "シフト枠管理"
+        ],
+        "summary": "休憩不足の警告一覧（労働基準法34条。警告のみで保存・公開は止めない）",
+        "operationId": "listBreakWarnings",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功（不足が無ければ空配列）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListShiftBreakWarningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
       "get": {
         "tags": [
@@ -134137,6 +134573,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/MappingJacksonValue"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions": {
+      "get": {
+        "tags": [
+          "シフト予算割当 (F08.7)"
+        ],
+        "summary": "割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN）",
+        "operationId": "listConfirmedConsumptions",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseConfirmedConsumptionListResponse"
                 }
               }
             }
@@ -146912,6 +147389,27 @@
         }
       }
     },
+    "/api/v1/me/join-requests": {
+      "get": {
+        "tags": [
+          "柱③-A 参加申請"
+        ],
+        "summary": "自分が出した参加申請の一覧（チーム・組織横断・新しい順・最大200件）",
+        "operationId": "listAllMine",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMyJoinRequestSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/invitable-scopes": {
       "get": {
         "tags": [
@@ -147736,6 +148234,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseJobContractResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/confirmable-notifications/{notificationId}": {
+      "get": {
+        "tags": [
+          "確認通知（個人）"
+        ],
+        "summary": "自分宛ての確認通知を1件取得",
+        "operationId": "getMyConfirmableNotification",
+        "parameters": [
+          {
+            "name": "notificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyConfirmableNotificationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyConfirmableNotificationResponse"
                 }
               }
             }
@@ -152549,6 +153089,38 @@
         }
       }
     },
+    "/api/v1/blog/posts/{id}/edit-source": {
+      "get": {
+        "tags": [
+          "ブログ"
+        ],
+        "summary": "記事の編集用ソース取得",
+        "operationId": "getEditSource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPostResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/blog/feed": {
       "get": {
         "tags": [
@@ -156719,7 +157291,7 @@
           "フレンドチーム管理"
         ],
         "summary": "フォロー解除（フレンド関係も連動解除）",
-        "description": "相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。",
+        "description": "相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。operationIdを指定するとその操作に限って取消する。",
         "operationId": "unfollow_1",
         "parameters": [
           {
@@ -156751,8 +157323,28 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "取消確定"
+          },
+          "404": {
+            "description": "従来の取消対象が不在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "操作失効または競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -162666,7 +163258,10 @@
           "visibility": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "ApiResponseBlogPostResponse": {
         "type": "object",
@@ -173241,6 +173836,10 @@
           },
           "confirmed_amount": {
             "type": "number"
+          },
+          "confirmed_consumption_count": {
+            "type": "integer",
+            "format": "int64"
           },
           "consumed_amount": {
             "type": "number"
@@ -199567,6 +200166,10 @@
             "maxLength": 300,
             "minLength": 0
           },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "targetTeamId": {
             "type": "integer",
             "format": "int64"
@@ -199576,7 +200179,7 @@
           }
         }
       },
-      "ApiResponseFollowTeamResponse": {
+      "FollowTeamConfirmedApiResponse": {
         "type": "object",
         "properties": {
           "data": {
@@ -199613,15 +200216,112 @@
           "mutual": {
             "type": "boolean"
           },
+          "teamFriendId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "createdAt",
+          "followId"
+        ]
+      },
+      "FollowTeamWaitingApiResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FollowTeamWaitingResponse"
+          }
+        }
+      },
+      "FollowTeamWaitingResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "establishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "followId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "followedTeamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "followerTeamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isPublic": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mutual": {
+            "type": "boolean"
+          },
           "retryAfterSeconds": {
             "type": "integer",
             "format": "int32"
           },
           "teamFriendId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "required": [
+          "createdAt",
+          "followId",
+          "retryAfterSeconds"
+        ]
+      },
+      "ApiResponseFollowOperationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FollowOperationResponse"
+          }
+        }
+      },
+      "FollowOperationResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetTeamId": {
             "type": "integer",
             "format": "int64"
           }
-        }
+        },
+        "required": [
+          "expiresAt",
+          "operationId",
+          "targetTeamId"
+        ]
       },
       "FriendNotificationSendRequest": {
         "type": "object",
@@ -203022,6 +203722,76 @@
           "action"
         ]
       },
+      "ShiftAssignmentOverlapConflict": {
+        "type": "object",
+        "description": "重なる相手の枠（同じシフト表の枠）。userId は重なっているメンバー",
+        "properties": {
+          "endTime": {
+            "type": "string",
+            "example": "14:30:00"
+          },
+          "endsNextDay": {
+            "type": "boolean"
+          },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "slotId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "14:30:00"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShiftAssignmentOverlapErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorDetails"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ShiftAssignmentOverlapErrorDetails": {
+        "type": "object",
+        "properties": {
+          "conflicts": {
+            "type": "array",
+            "description": "重なる相手の枠（同じシフト表の枠だけ。slotId 昇順）",
+            "items": {
+              "$ref": "#/components/schemas/ShiftAssignmentOverlapConflict"
+            }
+          }
+        }
+      },
+      "ShiftAssignmentOverlapErrorResponse": {
+        "type": "object",
+        "description": "同じシフト表内で時間が重なる割当の 409 応答（SHIFT_042）",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ShiftAssignmentOverlapErrorDetail"
+          }
+        }
+      },
       "SlotAssignmentMoveRequest": {
         "type": "object",
         "properties": {
@@ -204260,6 +205030,40 @@
           "period_start"
         ]
       },
+      "ConfirmedConsumptionReleaseRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          }
+        }
+      },
+      "ApiResponseConfirmedConsumptionReleaseResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmedConsumptionReleaseResponse"
+          }
+        }
+      },
+      "ConfirmedConsumptionReleaseResponse": {
+        "type": "object",
+        "properties": {
+          "allocation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "released_amount": {
+            "type": "number"
+          },
+          "released_count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AlertAcknowledgeRequest": {
         "type": "object",
         "properties": {
@@ -204391,7 +205195,8 @@
             "type": "string"
           },
           "downloadDisabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "このリンクでダウンロードできないか。リンクが閲覧専用（downloadAllowed\u003dfalse）またはファイル/フォルダがダウンロード禁止なら true（download-url が 403 になる条件と一致）"
           },
           "fileSize": {
             "type": "integer",
@@ -206141,6 +206946,14 @@
           },
           "cancelAtPeriodEnd": {
             "type": "boolean"
+          },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
           },
           "cancelledAt": {
             "type": "string",
@@ -209645,6 +210458,18 @@
             "maxLength": 500,
             "minLength": 0
           },
+          "discloseDescription": {
+            "type": "boolean"
+          },
+          "disclosePeriod": {
+            "type": "boolean"
+          },
+          "disclosePurposeTag": {
+            "type": "boolean"
+          },
+          "discloseStatus": {
+            "type": "boolean"
+          },
           "endDate": {
             "type": "string",
             "format": "date"
@@ -209733,6 +210558,18 @@
           "description": {
             "type": "string"
           },
+          "discloseDescription": {
+            "type": "boolean"
+          },
+          "disclosePeriod": {
+            "type": "boolean"
+          },
+          "disclosePurposeTag": {
+            "type": "boolean"
+          },
+          "discloseStatus": {
+            "type": "boolean"
+          },
           "endDate": {
             "type": "string",
             "format": "date"
@@ -209785,6 +210622,12 @@
             "type": "string",
             "format": "date-time"
           },
+          "viewLevel": {
+            "type": "string",
+            "enum": [
+              "FULL"
+            ]
+          },
           "visibilityToOrg": {
             "type": "string",
             "enum": [
@@ -209793,7 +210636,10 @@
               "NAME_AND_PURPOSE"
             ]
           }
-        }
+        },
+        "required": [
+          "viewLevel"
+        ]
       },
       "AudiencePreviewRequestDto": {
         "type": "object",
@@ -216556,6 +217402,13 @@
           },
           "sealVariant": {
             "type": "string"
+          },
+          "skipReason": {
+            "type": "string"
+          },
+          "skippedBy": {
+            "type": "integer",
+            "format": "int64"
           },
           "sortOrder": {
             "type": "integer",
@@ -226615,6 +227468,18 @@
             "maxLength": 500,
             "minLength": 0
           },
+          "discloseDescription": {
+            "type": "boolean"
+          },
+          "disclosePeriod": {
+            "type": "boolean"
+          },
+          "disclosePurposeTag": {
+            "type": "boolean"
+          },
+          "discloseStatus": {
+            "type": "boolean"
+          },
           "endDate": {
             "type": "string",
             "format": "date"
@@ -226915,6 +227780,26 @@
           "publicVisible"
         ]
       },
+      "ApiResponseUpdatePublicVisibleResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UpdatePublicVisibleResponse"
+          }
+        }
+      },
+      "UpdatePublicVisibleResponse": {
+        "type": "object",
+        "properties": {
+          "publicVisible": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AutoSaveRequest": {
         "type": "object",
         "properties": {
@@ -226937,7 +227822,10 @@
             "type": "integer",
             "format": "int32"
           }
-        }
+        },
+        "required": [
+          "version"
+        ]
       },
       "BulkActionRequest": {
         "type": "object",
@@ -234075,6 +234963,14 @@
           "cancelAtPeriodEnd": {
             "type": "boolean"
           },
+          "cancelReason": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "PAYER_WITHDRAWAL",
+              "ELIGIBILITY_LOST"
+            ]
+          },
           "currency": {
             "type": "string"
           },
@@ -237657,6 +238553,114 @@
           }
         }
       },
+      "ApiResponsePeriodAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PeriodAttendanceStartCandidatesResponse"
+          }
+        }
+      },
+      "PeriodAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodStartCandidate"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ]
+      },
+      "PeriodStartCandidate": {
+        "type": "object",
+        "properties": {
+          "dailyStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "対象日の日次状態。未記録なら null",
+                "enum": [
+                  "ATTENDING",
+                  "PARTIAL",
+                  "ABSENT",
+                  "UNDECIDED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousPeriodStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "直前時限の状態。第1時限または未記録なら null",
+                "enum": [
+                  "ATTENDING",
+                  "PARTIAL",
+                  "ABSENT",
+                  "UNDECIDED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodAttendanceResponse",
+                "description": "対象時限の保存済み記録。未記録なら null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "studentUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "dailyStatus",
+          "displayName",
+          "previousPeriodStatus",
+          "record",
+          "studentUserId"
+        ]
+      },
       "ApiResponsePeriodCandidatesResponse": {
         "type": "object",
         "properties": {
@@ -237835,6 +238839,78 @@
             "format": "int32"
           }
         }
+      },
+      "ApiResponseDailyAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DailyAttendanceStartCandidatesResponse"
+          }
+        }
+      },
+      "DailyAttendanceStartCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyStartCandidate"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ]
+      },
+      "DailyStartCandidate": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyAttendanceResponse",
+                "description": "対象日の保存済み日次記録。未記録なら null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "studentUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "displayName",
+          "record",
+          "studentUserId"
+        ]
       },
       "ApiResponseListAttendanceStatsResponse": {
         "type": "object",
@@ -239245,6 +240321,16 @@
             "type": "integer",
             "format": "int64"
           },
+          "paywall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateCheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
@@ -239298,6 +240384,7 @@
           "blogPost",
           "bulletinThread",
           "feedId",
+          "paywall",
           "scopeId",
           "scopeType",
           "sourceId",
@@ -239310,6 +240397,44 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/AnnouncementPreviewResponse"
+          }
+        }
+      },
+      "GateCheckResponse": {
+        "type": "object",
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "requiredItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequiredItem"
+            }
+          },
+          "titleHidden": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequiredItem": {
+        "type": "object",
+        "properties": {
+          "faceAmount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payable": {
+            "type": "boolean"
+          },
+          "paymentItemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "satisfied": {
+            "type": "boolean"
           }
         }
       },
@@ -244331,6 +245456,52 @@
           }
         }
       },
+      "ApiResponseListShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftBreakWarningResponse"
+            }
+          }
+        }
+      },
+      "ShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "breakMinutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "requiredBreakMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "slotIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "workMinutes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApiResponseListAssignmentRunResponse": {
         "type": "object",
         "properties": {
@@ -244541,6 +245712,83 @@
           },
           "value": {
             "type": "object"
+          }
+        }
+      },
+      "ApiResponseConfirmedConsumptionListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmedConsumptionListResponse"
+          }
+        }
+      },
+      "ConfirmedConsumptionItem": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "hourly_rate_snapshot": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slot_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ConfirmedConsumptionListResponse": {
+        "type": "object",
+        "properties": {
+          "allocation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "confirmed_amount": {
+            "type": "number"
+          },
+          "confirmed_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedConsumptionItem"
+            }
+          },
+          "posted_amount": {
+            "type": "number"
+          },
+          "releasable": {
+            "type": "boolean"
           }
         }
       },
@@ -250168,11 +251416,83 @@
           }
         }
       },
-      "ApiResponsePageCommitteeSummaryResponse": {
+      "ApiResponsePageCommitteeListItem": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/PageCommitteeSummaryResponse"
+            "$ref": "#/components/schemas/PageCommitteeListItem"
+          }
+        }
+      },
+      "CommitteeLimitedResponse": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "purposeTag": {
+            "type": "string",
+            "enum": [
+              "TOURNAMENT",
+              "GOVERNANCE",
+              "ELECTION",
+              "PROJECT",
+              "OTHER"
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "CLOSED",
+              "ARCHIVED",
+              "CANCELLED_DRAFT"
+            ]
+          },
+          "viewLevel": {
+            "type": "string",
+            "enum": [
+              "LIMITED"
+            ]
+          }
+        },
+        "required": [
+          "viewLevel"
+        ]
+      },
+      "CommitteeListItem": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CommitteeSummaryResponse"
+          },
+          {
+            "$ref": "#/components/schemas/CommitteeLimitedResponse"
+          }
+        ],
+        "properties": {
+          "viewLevel": {
+            "type": "string"
           }
         }
       },
@@ -250231,6 +251551,12 @@
               "CANCELLED_DRAFT"
             ]
           },
+          "viewLevel": {
+            "type": "string",
+            "enum": [
+              "FULL"
+            ]
+          },
           "visibilityToOrg": {
             "type": "string",
             "enum": [
@@ -250239,15 +251565,18 @@
               "NAME_AND_PURPOSE"
             ]
           }
-        }
+        },
+        "required": [
+          "viewLevel"
+        ]
       },
-      "PageCommitteeSummaryResponse": {
+      "PageCommitteeListItem": {
         "type": "object",
         "properties": {
           "content": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CommitteeSummaryResponse"
+              "$ref": "#/components/schemas/CommitteeListItem"
             }
           },
           "empty": {
@@ -252913,6 +254242,60 @@
           }
         }
       },
+      "ApiResponseListMyJoinRequestSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyJoinRequestSummaryResponse"
+            }
+          }
+        }
+      },
+      "MyJoinRequestSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeSlug": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "WITHDRAWN"
+            ]
+          },
+          "withdrawnAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ApiResponseInvitableScopesResponse": {
         "type": "object",
         "properties": {
@@ -253496,6 +254879,80 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ApiResponseMyConfirmableNotificationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MyConfirmableNotificationResponse"
+          }
+        }
+      },
+      "MyConfirmableNotificationResponse": {
+        "type": "object",
+        "properties": {
+          "actionUrl": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "confirmedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isConfirmed": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "HIGH",
+              "URGENT"
+            ]
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "PLATFORM",
+              "TEAM",
+              "ORGANIZATION",
+              "COMMITTEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "COMPLETED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -255976,6 +257433,9 @@
           "circulation": {
             "$ref": "#/components/schemas/CirculationSection"
           },
+          "confirmable": {
+            "$ref": "#/components/schemas/ConfirmableSection"
+          },
           "survey": {
             "$ref": "#/components/schemas/SurveySection"
           },
@@ -256051,6 +257511,44 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CirculationItem"
+            }
+          },
+          "unconfirmed_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ConfirmableItem": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ConfirmableSection": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmableItem"
             }
           },
           "unconfirmed_count": {
@@ -256889,41 +258387,6 @@
           }
         }
       },
-      "GateCheckResponse": {
-        "type": "object",
-        "properties": {
-          "accessible": {
-            "type": "boolean"
-          },
-          "requiredItems": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RequiredItem"
-            }
-          },
-          "titleHidden": {
-            "type": "boolean"
-          }
-        }
-      },
-      "RequiredItem": {
-        "type": "object",
-        "properties": {
-          "faceAmount": {
-            "type": "number"
-          },
-          "name": {
-            "type": "string"
-          },
-          "paymentItemId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "satisfied": {
-            "type": "boolean"
-          }
-        }
-      },
       "ApiResponseListContactResponse": {
         "type": "object",
         "properties": {
@@ -257087,6 +258550,30 @@
           "usedCount": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ApiResponseCommitteeDetailView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CommitteeDetailView"
+          }
+        }
+      },
+      "CommitteeDetailView": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CommitteeResponse"
+          },
+          {
+            "$ref": "#/components/schemas/CommitteeLimitedResponse"
+          }
+        ],
+        "properties": {
+          "viewLevel": {
+            "type": "string"
           }
         }
       },
@@ -259751,6 +261238,10 @@
               "SOFT_DELETE",
               "ARCHIVE"
             ]
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
           },
           "pastForwardHandling": {
             "type": "string",

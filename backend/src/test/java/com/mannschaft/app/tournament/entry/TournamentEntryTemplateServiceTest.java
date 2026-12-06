@@ -1,13 +1,12 @@
 package com.mannschaft.app.tournament.entry;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MemberDto;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
-import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
-import com.mannschaft.app.team.repository.TeamOrgMembershipRepository;
+import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.TournamentStatus;
 import com.mannschaft.app.tournament.entry.dto.ApplyTemplateRequest;
@@ -31,6 +30,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -68,9 +69,9 @@ class TournamentEntryTemplateServiceTest {
     @Mock
     private MemberQueryDispatcher memberQueryDispatcher;
     @Mock
-    private TeamOrgMembershipRepository teamOrgMembershipRepository;
+    private TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     @Mock
-    private UserRepository userRepository;
+    private UserStatusLookupService userStatusLookupService;
     @Mock
     private AccessControlService accessControlService;
 
@@ -94,15 +95,6 @@ class TournamentEntryTemplateServiceTest {
     // =========================================================
     // テストフィクスチャ生成ヘルパー
     // =========================================================
-
-    private TeamOrgMembershipEntity buildActiveMembership() {
-        return TeamOrgMembershipEntity.builder()
-                .teamId(TEAM_ID)
-                .organizationId(ORG_ID)
-                .status(TeamOrgMembershipEntity.Status.ACTIVE)
-                .invitedAt(java.time.LocalDateTime.now())
-                .build();
-    }
 
     private TournamentEntryTemplateEntity buildTemplate(Long teamId, String name) {
         return TournamentEntryTemplateEntity.builder()
@@ -144,8 +136,8 @@ class TournamentEntryTemplateServiceTest {
     }
 
     private void setupTeamOrgMocks() {
-        given(teamOrgMembershipRepository.findByTeamIdAndOrganizationId(TEAM_ID, ORG_ID))
-                .willReturn(Optional.of(buildActiveMembership()));
+        given(teamOrgMembershipQueryService.findActiveMembershipsInOrganization(ORG_ID, List.of(TEAM_ID)))
+                .willReturn(List.of(new TeamOrgMembershipQueryService.ActiveGroupMembership(TEAM_ID, null)));
     }
 
     // =========================================================
@@ -168,14 +160,19 @@ class TournamentEntryTemplateServiceTest {
             );
             given(templateRepository.findByTeamIdAndDeletedAtIsNullOrderBySortOrderAsc(TEAM_ID))
                     .willReturn(templates);
-            given(templateMemberRepository.countByTemplateId(any())).willReturn(5L);
+            templates.forEach(template -> template.setId(UUID.randomUUID()));
+            var count = mock(TournamentEntryTemplateMemberRepository.TemplateMemberCount.class);
+            given(count.getTemplateId()).willReturn(templates.get(0).getId());
+            given(count.getMemberCount()).willReturn(5L);
+            given(templateMemberRepository.findMemberCountsByTemplateIds(any())).willReturn(List.of(count));
 
             // when
             List<EntryTemplateResponse> result = service.getTemplates(ORG_ID, TEAM_ID, USER_ID);
 
             // then
             assertThat(result).hasSize(3);
-            assertThat(result.get(0).getMemberCount()).isEqualTo(5L);
+            assertThat(result).extracting(EntryTemplateResponse::getMemberCount)
+                    .containsExactly(5L, 0L, 0L);
         }
     }
 
@@ -204,7 +201,7 @@ class TournamentEntryTemplateServiceTest {
                     .build();
             given(templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(templateId))
                     .willReturn(List.of(member));
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(Map.of());
 
             // when
             EntryTemplateDetailResponse result = service.getTemplate(ORG_ID, TEAM_ID, templateId, USER_ID);

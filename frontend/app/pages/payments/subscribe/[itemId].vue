@@ -3,6 +3,7 @@ import type { SwitchableChild } from '~/types/guardianship'
 import type { SubscribeRequest } from '~/types/membershipSubscription'
 import type { PaymentItemResponse } from '~/types/payment'
 import { formatLocalDateOnly } from '~/utils/localDate'
+import { isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
 
 /**
  * F08.9 P5/P6 継続課金・期別課金 加入ページ（専用ページ方式・殿裁定 / 設計書 04 §2）。
@@ -30,6 +31,7 @@ import { formatLocalDateOnly } from '~/utils/localDate'
 definePageMeta({ middleware: 'auth' })
 
 const { t, locale } = useI18n()
+const { formatDate } = useDatetime()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
@@ -58,19 +60,60 @@ const termEndsOnFormatted = computed<string | null>(() => {
   return formatLocalDateOnly(d, locale.value)
 })
 
+/** 項目取得中フラグ。取得が終わるまで受益者選択・子一覧取得を始めない。 */
+const itemLoading = ref(false)
 /**
- * 支払い項目を取得する（TERM 型の有効期間表示に使用）。
- * Issue #2657 で BE エンドポイント（GET /api/v1/payment-items/{itemId}）を実装済み。
- * 取得失敗時（権限なし・削除済み等）は加入フロー自体を止めず、UI 上は期間表示のみ省略する。
- * 症状を隠さない原則：エラー時は WARN でログに出す（ユーザー向けエラー表示はしない）。
+ * 加入フローを止めるか（項目を取得できない）。
+ * BE は受益者スコープ所属を fail-closed で検証し、非適格・不在はどちらも 404 PAYMENT_001 で応答する
+ * （保護者が所属の子のために開く場合は取得できる）。したがって GET が 404/403 なら加入対象外として停止する。
+ * ただし GET 可否と購入可否は完全には一致しない: BE の GET は SYSTEM_ADMIN・スコープ ADMIN も通すが、
+ * 非所属の管理者は購入時に 404 になる。その場合は subscribe 応答の PAYMENT_001 を
+ * itemUnavailable で表示する（mapSubscribeError）。
  */
-async function loadPaymentItem() {
-  if (itemId.value === null) return
+const itemBlocked = ref(false)
+/** 停止理由が一時失敗（5xx・通信断）で、再試行すれば進める可能性があるか。 */
+const itemRetryable = ref(false)
+/** 期末解約予約中の契約があるため止めている状態（受益者を選び直せる）。 */
+const endingBlocked = ref(false)
+
+/** ofetch 由来のエラーから HTTP ステータスを取り出す。 */
+function errorStatus(err: unknown): number | undefined {
+  const e = err as { statusCode?: number, status?: number, response?: { status?: number } } | null
+  return e?.response?.status ?? e?.statusCode ?? e?.status
+}
+
+/** BE 共通エラー形（data.error.code）からエラーコードを取り出す。 */
+function errorCode(err: unknown): string | undefined {
+  return (err as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
+}
+
+/**
+ * 支払い項目を取得する（TERM 型の有効期間表示と、加入資格の確認を兼ねる）。
+ * Issue #2657 で BE エンドポイント（GET /api/v1/payment-items/{itemId}）を実装済み。
+ * 取得できない場合は加入フローを止める（成功時のみ true を返す）:
+ *   - 404（PAYMENT_001）/ 403: 加入対象外 → itemUnavailable を表示
+ *   - それ以外（5xx・通信断など）: 握りつぶさず genericError を表示（再読み込みで再試行できる）
+ */
+async function loadPaymentItem(): Promise<boolean> {
+  if (itemId.value === null) return false
+  itemLoading.value = true
   try {
     const res = await paymentApi.getPaymentItemById(itemId.value)
     paymentItem.value = res.data
+    return true
   } catch (err) {
-    console.warn('[subscribe] 支払い項目の取得に失敗（TERM 型表示は省略）', { itemId: itemId.value, err })
+    itemBlocked.value = true
+    const status = errorStatus(err)
+    if (status === 404 || status === 403) {
+      pageError.value = t('payment.membership.subscribe.itemUnavailable')
+    } else {
+      console.warn('[subscribe] 支払い項目の取得に失敗したため加入フローを停止', { itemId: itemId.value, status, err })
+      pageError.value = t('payment.membership.subscribe.genericError')
+      itemRetryable.value = true
+    }
+    return false
+  } finally {
+    itemLoading.value = false
   }
 }
 
@@ -121,12 +164,60 @@ const returnUrl = computed(() => {
 })
 
 /**
+ * 受益者・項目が同じで期末解約予約中の契約を契約一覧から探す。取得失敗は null（BE の 409 が最後の砦）。
+ * 期末日はエラー応答に構造化して載らないため、ここ（一覧の validUntil）から取る。
+ */
+async function findEndingContract(): Promise<{ validUntil: string | null } | null> {
+  try {
+    const res = await subscriptionApi.listMySubscriptions()
+    const found = res.data.find(
+      (s) =>
+        s.paymentItemId === itemId.value
+        && s.beneficiaryUserId === beneficiaryUserId.value
+        && s.cancelAtPeriodEnd === true
+        // 期末を過ぎた CANCELLED にも cancelAtPeriodEnd=true が残るため、有効な契約（BE の ACTIVE_LIKE）だけを対象にする。
+        && (s.status === 'PENDING' || s.status === 'ACTIVE' || s.status === 'PAST_DUE'),
+    )
+    return found ? { validUntil: found.validUntil } : null
+  } catch (listErr) {
+    console.warn('[subscribe] 契約一覧の取得に失敗したため事前検知をスキップ', listErr)
+    return null
+  }
+}
+
+/** 期末解約予約中の案内文言（期末日が取れなければ日付なし）。 */
+function endingMessage(validUntil: string | null | undefined): string {
+  const date = formatDate(validUntil)
+  return date
+    ? t('payment.membership.subscribe.errorEndingAtPeriodEnd', { date })
+    : t('payment.membership.subscribe.errorEndingAtPeriodEndNoDate')
+}
+
+/** 期末解約予約中のため加入できない状態にし、契約一覧への導線のみ出す。 */
+function blockForEnding(message: string) {
+  endingBlocked.value = true
+  clientSecret.value = null
+  pageError.value = message
+  itemBlocked.value = true
+  itemRetryable.value = false
+}
+
+async function endingAtPeriodEndMessage(): Promise<string> {
+  const found = await findEndingContract()
+  return endingMessage(found?.validUntil)
+}
+
+/**
  * BE の継続課金 409 エラーコードをユーザー向け文言にマップする。
  * 未知コードは genericError にフォールバックする（症状を隠さず一般文言で表示）。
  */
 function mapSubscribeError(err: unknown): string {
-  const code = (err as { data?: { error?: { code?: string } } })?.data?.error?.code
+  const code = errorCode(err)
   switch (code) {
+    case 'PAYMENT_001':
+      return t('payment.membership.subscribe.itemUnavailable')
+    case 'MEMBERSHIP_BILLING_001':
+      return t('payment.membership.subscribe.errorPayerNotAuthorized')
     case 'MEMBERSHIP_BILLING_019':
       return t('payment.membership.subscribe.errorNotRecurring')
     case 'MEMBERSHIP_BILLING_020':
@@ -178,6 +269,12 @@ async function startCardStep() {
   processing.value = true
   pageError.value = null
   try {
+    // カード入力・SetupIntent 作成の前に、期末解約予約中の契約を検知する（ALC-5）。
+    const ending = await findEndingContract()
+    if (ending) {
+      blockForEnding(endingMessage(ending.validUntil))
+      return
+    }
     const res = await subscriptionApi.createSetupIntent()
     const secret = res.data.clientSecret
     if (!secret) {
@@ -215,6 +312,11 @@ async function finalizeSubscription(paymentMethodId: string) {
     await subscriptionApi.subscribe(itemId.value, body)
     step.value = 'done'
   } catch (err) {
+    if (isEndingAtPeriodEndError(err)) {
+      // 最後の砦（BE の 409）。今は加入できないので、カード入力に戻さず導線のみ出す。
+      blockForEnding(await endingAtPeriodEndMessage())
+      return
+    }
     pageError.value = mapSubscribeError(err)
     // カード入力からやり直せるよう card ステップへ戻す（SetupIntent は再作成）。
     clientSecret.value = null
@@ -346,20 +448,40 @@ async function handleRedirectReturn() {
   }
 }
 
-onMounted(async () => {
+/** 初期化（項目取得 → 3DS 復帰 or 子一覧取得）。再試行ボタンからも呼ぶ。 */
+async function initialize() {
   if (itemId.value === null) {
     pageError.value = t('payment.membership.subscribe.invalidItem')
     return
   }
-  // 支払い項目情報（TERM 型の有効期間表示用）を並行で取得する。失敗しても加入フローは続行可能。
-  void loadPaymentItem()
+  // 項目を先に取得する。取得できない（加入対象外）場合は子一覧取得も含め以降のフローを始めない。
+  if (!(await loadPaymentItem())) return
   // 3DS 復帰クエリがある場合は復帰処理を優先する。
   if (route.query.setup_intent_client_secret) {
     await handleRedirectReturn()
     return
   }
   await loadSwitchableChildren()
-})
+}
+
+/** 一時失敗（5xx・通信断）後の再試行。項目取得からやり直す（3DS 復帰クエリは未除去のため復帰も続行できる）。 */
+/** 期末解約予約中で止まったとき、受益者の選択に戻る（別の子を選び直せる）。 */
+function reselectBeneficiary() {
+  endingBlocked.value = false
+  itemBlocked.value = false
+  pageError.value = null
+  clientSecret.value = null
+  step.value = 'beneficiary'
+}
+
+async function retryInitialize() {
+  itemBlocked.value = false
+  itemRetryable.value = false
+  pageError.value = null
+  await initialize()
+}
+
+onMounted(initialize)
 </script>
 
 <template>
@@ -367,7 +489,7 @@ onMounted(async () => {
     <PageHeader :title="$t('payment.membership.subscribe.pageTitle')" class="mb-4" />
 
     <!-- ステップ表示（記号併用でアクセシビリティ配慮） -->
-    <ol class="mb-6 flex flex-wrap gap-2 text-sm text-surface-500" aria-label="steps">
+    <ol v-if="!itemBlocked" class="mb-6 flex flex-wrap gap-2 text-sm text-surface-500" aria-label="steps">
       <li :class="{ 'font-semibold text-primary': step === 'beneficiary' }">
         1. {{ $t('payment.membership.subscribe.stepBeneficiary') }}
       </li>
@@ -397,8 +519,47 @@ onMounted(async () => {
       {{ pageError }}
     </Message>
 
+    <!-- 加入対象外（項目を取得できない）のときは所属団体へ戻る導線のみ出す -->
+    <div v-if="itemBlocked" class="flex flex-wrap justify-start gap-2">
+      <Button
+        v-if="itemRetryable"
+        :label="$t('payment.membership.subscribe.retry')"
+        icon="pi pi-refresh"
+        data-testid="subscribe-retry"
+        @click="retryInitialize"
+      />
+      <Button
+        v-if="endingBlocked"
+        :label="$t('payment.membership.subscribe.reselectBeneficiary')"
+        icon="pi pi-users"
+        severity="secondary"
+        data-testid="subscribe-reselect"
+        @click="reselectBeneficiary"
+      />
+      <NuxtLink v-if="!itemRetryable" to="/me/payments/subscriptions" data-testid="subscribe-subscriptions-link">
+        <Button
+          :label="$t('payment.membership.subscribe.toSubscriptionsList')"
+          icon="pi pi-list"
+          severity="secondary"
+        />
+      </NuxtLink>
+      <NuxtLink to="/dashboard" data-testid="subscribe-back-link">
+        <Button
+          :label="$t('payment.membership.subscribe.backToDashboard')"
+          icon="pi pi-arrow-left"
+          severity="secondary"
+          outlined
+        />
+      </NuxtLink>
+    </div>
+
+    <!-- 項目取得中 -->
+    <div v-else-if="itemLoading" class="flex justify-center p-4">
+      <LoadingBounce />
+    </div>
+
     <!-- 不正な itemId のときは以降のフォームを描画しない -->
-    <template v-if="itemId !== null">
+    <template v-else-if="itemId !== null">
       <!-- ① 受益者選択 -->
       <section v-if="step === 'beneficiary'" class="flex flex-col gap-4">
         <h2 class="text-lg font-semibold">

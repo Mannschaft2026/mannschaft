@@ -41,6 +41,12 @@ public interface JoinRequestRepository extends JpaRepository<JoinRequestEntity, 
 
     List<JoinRequestEntity> findByTeamIdAndRequesterUserIdOrderByCreatedAtDesc(Long teamId, Long requesterUserId);
 
+    /**
+     * 申請者本人の申請を全スコープ横断で新しい順に取得する（CMP-260910-1118・上限 200 件）。
+     * {@code idx_jr_requester} を使う。
+     */
+    List<JoinRequestEntity> findTop200ByRequesterUserIdOrderByCreatedAtDesc(Long requesterUserId);
+
     List<JoinRequestEntity> findByOrganizationIdAndRequesterUserIdOrderByCreatedAtDesc(
             Long organizationId, Long requesterUserId);
 }

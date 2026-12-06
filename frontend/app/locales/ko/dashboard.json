@@ -213,6 +213,7 @@
       "chipCirculation": "회람판",
       "chipSurvey": "설문",
       "chipAttendance": "출석 확인",
+      "chipConfirmable": "확인 알림",
       "chipOverdueTodo": "기한 초과 TODO",
       "deadlineOverdue": "기한 초과",
       "deadlineToday": "오늘",
@@ -331,7 +332,8 @@
         "status": {
           "draft": "임시 저장",
           "published": "공개",
-          "scheduled": "예약"
+          "scheduled": "예약",
+          "unpublished": "비공개"
         }
       },
       "myCalendar": {
@@ -455,6 +457,8 @@
       "circulation": "회람판",
       "survey": "설문",
       "attendance": "출석 확인",
+      "confirmable": "확인 알림",
+      "confirmableViewAll": "확인 알림 모두 보기",
       "unconfirmed": "{count}건 미확인",
       "unanswered": "{count}건 미응답",
       "empty": "처리가 필요한 항목이 없습니다",

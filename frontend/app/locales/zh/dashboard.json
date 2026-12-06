@@ -213,6 +213,7 @@
       "chipCirculation": "传阅板",
       "chipSurvey": "问卷",
       "chipAttendance": "出席确认",
+      "chipConfirmable": "确认通知",
       "chipOverdueTodo": "逾期待办",
       "deadlineOverdue": "已逾期",
       "deadlineToday": "今天",
@@ -331,7 +332,8 @@
         "status": {
           "draft": "草稿",
           "published": "已发布",
-          "scheduled": "已预约"
+          "scheduled": "已预约",
+          "unpublished": "未公开"
         }
       },
       "myCalendar": {
@@ -455,6 +457,8 @@
       "circulation": "传阅板",
       "survey": "问卷",
       "attendance": "出席确认",
+      "confirmable": "确认通知",
+      "confirmableViewAll": "查看全部确认通知",
       "unconfirmed": "{count}件未确认",
       "unanswered": "{count}件未回答",
       "empty": "没有需要处理的项目",

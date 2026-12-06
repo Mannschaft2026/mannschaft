@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-0824",
+  "scope": "app",
+  "implementation": {
+    "pr": 5145,
+    "sha": "14a005d15de851d102c7ce1089a50282097a7754"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-0824-1",
+      "description": "チーム・組織の未確認の確認通知が、個人ダッシュボードの要対応・今やることと、チーム／組織の要対応ウィジェットに出る（BE の集計）",
+      "tests": [
+        { "name": "ScopeActionRequiredFacadeConfirmableTest", "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/service/ScopeActionRequiredFacadeConfirmableTest.java" },
+        { "name": "PersonalActionRequiredConfirmableIT", "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/service/PersonalActionRequiredConfirmableIT.java" }
+      ]
+    },
+    {
+      "id": "AC-0824-2",
+      "description": "FE の今やること・お知らせ・要対応ウィジェットに確認通知が出て、押すと /confirmations/{id} へ移る",
+      "tests": [
+        { "name": "WidgetCommandCenter.confirmable.spec.ts", "evidence": "frontend/tests/unit/components/widgets/WidgetCommandCenter.confirmable.spec.ts" },
+        { "name": "WidgetNotices.confirmable.spec.ts", "evidence": "frontend/tests/unit/components/widgets/WidgetNotices.confirmable.spec.ts" },
+        { "name": "ScopeActionRequiredWidget.spec.ts", "evidence": "frontend/app/components/dashboard/ScopeActionRequiredWidget.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-0824-3",
+      "description": "確認通知の集計だけが失敗しても、ほかの区分は出す（縮退）。単体テストで担保し、実機では未確認",
+      "tests": [
+        { "name": "ActionRequiredSummaryConfirmableJsonTest", "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/dto/ActionRequiredSummaryConfirmableJsonTest.java" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47161562729 },
+    { "runId": 47161562913 },
+    { "runId": 47161562828 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5145"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261002-1602-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261002-1602-exploratory.md"
+    }
+  },
+  "regressions": []
+}

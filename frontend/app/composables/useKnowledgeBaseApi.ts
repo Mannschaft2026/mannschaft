@@ -12,8 +12,12 @@ export type KbScopeType = 'teams' | 'organizations'
 export function useKnowledgeBaseApi(scopeType: KbScopeType = 'teams') {
   const api = useApi()
 
+  // BE は /teams/{teamId}/knowledge-base と /organizations/{orgId}/knowledge-base（直前がリテラル）なので slug のまま渡せる。
+  // 種類が変数のパス（/{scope}/{id}）は数値 ID のみになるため、リテラルを明示して組み立てる（CMP-261126-1100）。
   function base(scopeId: string) {
-    return `/api/v1/${scopeType}/${scopeId}/knowledge-base`
+    return scopeType === 'teams'
+      ? `/api/v1/teams/${scopeId}/knowledge-base`
+      : `/api/v1/organizations/${scopeId}/knowledge-base`
   }
 
   // === Pages ===

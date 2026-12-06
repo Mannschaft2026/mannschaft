@@ -9,6 +9,21 @@
         "title": "Berechtigungen konnten nicht geprüft werden",
         "message": "Da die Berechtigungen nicht geprüft werden konnten, sind Aktionen und das Laden von Listen gesperrt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
       },
+      "startCandidates": {
+        "loadErrorTitle": "Klassenliste konnte nicht geladen werden",
+        "loadErrorMessage": "Prüfen Sie die Verbindung und versuchen Sie es erneut.",
+        "conflict": "Eine andere Person hat die Anwesenheit bereits erfasst. Die aktuellen Einträge werden angezeigt; prüfen Sie sie und reichen Sie erneut ein.",
+        "latestRecord": "Zuletzt gespeicherter Eintrag",
+        "unrecorded": "Nicht erfasst",
+        "previousPage": "Vorherige Seite",
+        "nextPage": "Nächste Seite",
+        "page": "Seite {page}"
+      },
+      "navigation": {
+        "title": "Schulanwesenheit",
+        "dailyRollCall": "Morgenappell starten",
+        "periodAttendance": "Stunden-Anwesenheit starten"
+      },
       "status": {
         "ATTENDING": "Anwesend",
         "PARTIAL": "Teilweise anwesend",
@@ -35,12 +50,14 @@
         "leaveTime": "Abgangszeit",
         "loading": "Wird geladen...",
         "noStudents": "Keine Schüler gefunden",
-        "unknownStudent": "Unbekannter Schüler"
+        "unknownStudent": "Unbekannter Schüler",
+        "unknownStudentWithId": "Unbekannter Schüler #{id}"
       },
       "period": {
         "title": "Stunden-Anwesenheit",
         "periodNumber": "Stunde {n}",
         "selectPeriod": "Stunde auswählen",
+        "lateMinutes": "{minutes} Minuten verspätet",
         "submit": "Anwesenheit erfassen",
         "submitSuccess": "Stunden-Anwesenheit wurde aufgezeichnet",
         "previousStatus": "Vorherige Stunde",
