@@ -1075,3 +1075,16 @@ CMP-261124-0159 の検分是正（f44770d12d）で、確認通知の公開トー
 - D-1（`584c3a46-…`）: 削除 10（`DashboardService` 4・`ScopeWidgetSummaryService` 6 の `BulletinThreadEntity` 参照。返済）。`AnnouncementSourceResolver` のメソッド署名の付け替え 14（上記 2 メソッドの引数追加。同じ越境の言い換え）。
 - D-1 サービス API 境界（`93124b52-…`）: 削除 1（`CirculationService.findDocumentById(Long)`（Entity を返す公開メソッド）を、Entity を返さない `resolveDocumentScope(Long, Long)` に置き換えた。返済）。
 - 付け替えはいずれも行数・依存先が不変（2026-11-04 節・2026-11-10 節と同じ型）。PR の検分でオーナーの裁可を得ること。裁可が無い場合は、コンストラクタへの門の注入をやめる代替（呼び出し側で判定して真偽値を渡す等）へ差し戻す。
+
+## 2026-12-04 CMP-261202-1047 ブログ一覧のメソッド署名の付け替え（ユーザー裁可）
+
+CMP-261202-1047（ブログ記事の非公開状態 UNPUBLISHED）。チーム・組織のブログ一覧で、スコープの ADMIN/DEPUTY にだけ非公開記事を含めるため、`BlogPostService.listByTeam` と `listByOrganization` の引数末尾に `boolean viewerManagesScope` を加えた。管理権限の判定はトランザクションの外（`BlogScopeAccessGuard.isScopeManager`）で行い、真偽値だけを渡す（トランザクション内から `RoleRepository` 等へ新しく届く呼び出しは作らない）。D-3T の既存行は `@Transactional` の入口メソッドの署名全体をキーに含むため、依存先が変わらなくても署名が変わっただけで新規違反として扱われる。
+
+ユーザー裁可（2026-12-04）: 範囲は D-3T の 10 行の署名の付け替えだけ。件数は変えず、新しい依存先・クラス対は 0、refreeze はしない。
+
+| ストア | 行（origin/main 時点） | 入口 | 依存先 Repository | 変更 |
+|---|---|---|---|---|
+| D-3T（296295dd） | 1231〜1235 | `BlogPostService.listByOrganization(String, Pageable)` | organization・payment（3）・role の各 Repository | 署名末尾に `boolean` を追加 |
+| D-3T（296295dd） | 1236〜1240 | `BlogPostService.listByTeam(String, Pageable)` | payment（3）・role・team の各 Repository | 同上 |
+
+内部の `scanVisiblePage(Pageable, Long, Function)` は署名を変えていない（管理者に見せる条件は `Function` を実装する private record で渡す）。D-1・D-3・D-5・D-1 API 境界・上限定数・UUID・`stored.rules` は変更していない。
