@@ -334,11 +334,11 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     }
 
     @Test
-    @DisplayName("AC-19: リビジョン復元で DRAFT に戻った記事はバッチに拾われない")
-    void ac19_リビジョン復元後の下書きは再公開されない() {
+    @DisplayName("AC-19（CMP-261206-2116 で改訂）: 公開中の記事をリビジョン復元しても PUBLISHED のまま公開日時を保ち、バッチを回しても変わらない")
+    void ac19_リビジョン復元後も公開のまま() {
         Long teamId = nextId();
         Long authorId = nextId();
-        LocalDateTime past = LocalDateTime.now().minusDays(2);
+        LocalDateTime past = LocalDateTime.now().minusDays(2).withNano(0);
         BlogPostEntity post = seedPost(teamId, authorId, PostStatus.PUBLISHED, past);
         Long postId = post.getId();
 
@@ -350,19 +350,19 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         revisionService.restoreRevision(postId, revisionId, authorId);
 
         BlogPostEntity restored = reload(postId);
-        assertThat(restored.getStatus()).isEqualTo(PostStatus.DRAFT);
+        assertThat(restored.getStatus())
+                .as("リビジョン復元は中身だけを戻す操作であり、公開を止めない（殿の裁可 2026-12-06）")
+                .isEqualTo(PostStatus.PUBLISHED);
         assertThat(restored.getPublishedAt())
-                .as("リビジョン復元は非公開化であり、公開日時を残してはならない")
-                .isNull();
-
-        assertThat(scheduledPublishService.findDuePostIds(LocalDateTime.now()))
-                .as("復元で下書きに戻った記事がバッチに拾われると、意図せず旧内容が再公開される")
-                .doesNotContain(postId);
+                .as("公開日時は復元前のまま")
+                .isEqualTo(past);
 
         batchService.publishScheduledPosts();
-        assertThat(reload(postId).getStatus())
-                .as("バッチ実行後も DRAFT のままでなければならない")
-                .isEqualTo(PostStatus.DRAFT);
+        BlogPostEntity afterBatch = reload(postId);
+        assertThat(afterBatch.getStatus()).isEqualTo(PostStatus.PUBLISHED);
+        assertThat(afterBatch.getPublishedAt())
+                .as("バッチ（DRAFT だけを走査）は公開中の記事の公開日時を書き換えない")
+                .isEqualTo(past);
     }
 
     @Test
