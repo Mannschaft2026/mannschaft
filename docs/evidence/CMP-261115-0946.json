@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261115-0946",
+  "scope": "app",
+  "implementation": {
+    "pr": 4529,
+    "sha": "8693bb37a28d2a8fa5df8306e6e2ce427eae746a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "AC1 既存eventsのPERIOD_START・PERIOD_ENDと競技別状態機械に沿ってperiod・記録済みminuteを復元する。AC2 eventsが0件ならWAITING、COMPLETEDなら停止とし、events取得失敗を初期状態の成功として扱わない。AC3 復元自体は境界イベントをPOSTせず、復元後の次境界操作で重複PERIOD_STARTを作らない。AC4 createdAtとの差を正確な経過秒と扱わず、既存記録に基づく分数復元に限定する。AC5 記録権限・他scope拒否・観戦導線と既存競技分岐を維持する",
+      "tests": [
+        {
+          "name": "複数回OTは最後のSTART以後だけを復元し、STARTが持つ旧period分を流用しない",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        },
+        {
+          "name": "再訪では保存済み後半58分を表示し、復元だけでは境界POSTを送らない",
+          "evidence": "frontend/app/pages/teams/[slug]/matches/[matchId]/live.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "AC1 既存eventsのPERIOD_START・PERIOD_ENDと競技別状態機械に沿ってperiod・記録済みminuteを復元する。AC2 eventsが0件ならWAITING、COMPLETEDなら停止とし、events取得失敗を初期状態の成功として扱わない。AC3 復元自体は境界イベントをPOSTせず、復元後の次境界操作で重複PERIOD_STARTを作らない。AC4 createdAtとの差を正確な経過秒と扱わず、既存記録に基づく分数復元に限定する。AC5 記録権限・他scope拒否・観戦導線と既存競技分岐を維持する",
+      "tests": [
+        {
+          "name": "0件はWAITING、終了済み0件はCOMPLETEDで停止する",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        },
+        {
+          "name": "PKは分概念がなく停止し、終了済みstatusは履歴より優先する",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        },
+        {
+          "name": "終了済みstatusは不完全な境界履歴にも優先して停止する",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        },
+        {
+          "name": "イベント取得失敗を開始前に偽装せず、再試行で同じ初期化を完了する",
+          "evidence": "frontend/app/pages/teams/[slug]/matches/[matchId]/live.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "AC1 既存eventsのPERIOD_START・PERIOD_ENDと競技別状態機械に沿ってperiod・記録済みminuteを復元する。AC2 eventsが0件ならWAITING、COMPLETEDなら停止とし、events取得失敗を初期状態の成功として扱わない。AC3 復元自体は境界イベントをPOSTせず、復元後の次境界操作で重複PERIOD_STARTを作らない。AC4 createdAtとの差を正確な経過秒と扱わず、既存記録に基づく分数復元に限定する。AC5 記録権限・他scope拒否・観戦導線と既存競技分岐を維持する",
+      "tests": [
+        {
+          "name": "再訪そのものは境界をPOSTせず、次の操作も前半開始を重複しない",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        },
+        {
+          "name": "再訪では保存済み後半58分を表示し、復元だけでは境界POSTを送らない",
+          "evidence": "frontend/app/pages/teams/[slug]/matches/[matchId]/live.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "AC1 既存eventsのPERIOD_START・PERIOD_ENDと競技別状態機械に沿ってperiod・記録済みminuteを復元する。AC2 eventsが0件ならWAITING、COMPLETEDなら停止とし、events取得失敗を初期状態の成功として扱わない。AC3 復元自体は境界イベントをPOSTせず、復元後の次境界操作で重複PERIOD_STARTを作らない。AC4 createdAtとの差を正確な経過秒と扱わず、既存記録に基づく分数復元に限定する。AC5 記録権限・他scope拒否・観戦導線と既存競技分岐を維持する",
+      "tests": [
+        {
+          "name": "入力順やcreatedAtではなくsortSeqの境界を優先し、後追いの前半記録で巻き戻さない",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        },
+        {
+          "name": "境界のない旧記録もperiodと0分・追加分から復元する",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "AC1 既存eventsのPERIOD_START・PERIOD_ENDと競技別状態機械に沿ってperiod・記録済みminuteを復元する。AC2 eventsが0件ならWAITING、COMPLETEDなら停止とし、events取得失敗を初期状態の成功として扱わない。AC3 復元自体は境界イベントをPOSTせず、復元後の次境界操作で重複PERIOD_STARTを作らない。AC4 createdAtとの差を正確な経過秒と扱わず、既存記録に基づく分数復元に限定する。AC5 記録権限・他scope拒否・観戦導線と既存競技分岐を維持する",
+      "tests": [
+        {
+          "name": "記録権限がない場合は記録セッションと wake lock を作らず観戦へ進む",
+          "evidence": "frontend/app/pages/teams/[slug]/matches/[matchId]/live.spec.ts"
+        },
+        {
+          "name": "無効な組織指定では既存の組織選択と警告を保持する",
+          "evidence": "frontend/app/pages/teams/[slug]/matches/[matchId]/live.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46544404775
+    },
+    {
+      "runId": 46544404673
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  },
+  "regressions": [
+    {
+      "description": "再入場後に開始前へ戻った旧検体",
+      "test": "複数回OTは最後のSTART以後だけを復元し、STARTが持つ旧period分を流用しない",
+      "redEvidence": "docs/task-list/2026-11.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  ]
+}

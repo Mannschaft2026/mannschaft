@@ -90,6 +90,8 @@ Authorization: Bearer <BUDGET_ADMIN token>
 - 既に締め済: HTTP 409 `MONTHLY_ALREADY_CLOSED`（このエラーが出る場合は復旧完了 — 別経路で締めが走った可能性）
 - 再失敗: `failed_organization_ids: [42]` + ログを確認して原因切り分け
 
+> **注意（当月の再実行は拒否される）**: 締められるのは対象月が終了した月だけ（JST 壁時計で `対象月 < 当月`）。当月・未来月を指定すると HTTP 409 `SHIFT_BUDGET_032` で拒否される。月が替わる（JST の翌月 1 日 0 時を過ぎる）まで待ってから再実行すること。
+
 ### 4.2 失敗イベントの個別再実行（リトライバッチ自動分以外）
 
 リトライバッチが PENDING/RETRYING を 15 分毎に拾うが、即時対応したい場合は管理 API で個別起動。
@@ -101,9 +103,10 @@ Authorization: Bearer <BUDGET_ADMIN token>
 ```
 
 **注意**:
-- `event_type = CONSUMPTION_RECORD` / `CONSUMPTION_CANCEL` の自動リトライは禁止されている（重複 INSERT リスクのため即 EXHAUSTED 化）
-- 月次締め失敗イベントは `event_type = CONSUMPTION_RECORD` で記録されているため、本 API では再実行されず常に EXHAUSTED 化する
+- `event_type = CONSUMPTION_RECORD` / `CONSUMPTION_CANCEL` は再実行非対応。画面に再実行を表示せず、API直呼びは409で元行の全列を保持する。バッチは元診断・試行回数・最終試行日時を保持してEXHAUSTEDへ退避する
+- 月次締め失敗イベントは `event_type = CONSUMPTION_RECORD` のため、本APIは409を返す
 - → 月次締め失敗の復旧は §4.1 の **API #11 再起動** を使うこと。本 API は `THRESHOLD_ALERT` / `WORKFLOW_START` / `NOTIFICATION_SEND` 系の個別再実行用
+- 対応種別のEXHAUSTEDは手動再試行できる。再失敗しても初回診断を保持するため、最新の例外はイベントIDをキーにERRORログから確認する。SUCCEEDED / MANUAL_RESOLVEDは再実行不可
 
 ### 4.3 手動補正済マーク
 
@@ -193,6 +196,35 @@ Spring の AOP プロキシを経由しないため `REQUIRES_NEW` が効いて�
 > SQL で仕訳を直接再構成する案も検討したが、scope 判定・title 生成・`recorded_by` の
 > フォールバック・監査ログといった業務ロジックを SQL に二重実装することになり、
 > 監査証跡も残らないため採らなかった。
+
+### 5.5.1 確定額 0 円なのに「確定済みの消化レコードが残存」で割当を削除できない（CMP-260910-1558）
+
+**症状**: `DELETE /api/v1/shift-budget/allocations/{id}` が 409 `SHIFT_BUDGET_013`
+（確定済みの消化レコードが残存しているため割当を削除できません）になるが、以前の画面・API では確定額が 0 円と表示されていた。
+
+**原因**: §5.5 の部分適用で、消化だけ `CONFIRMED` になり、集計列 `allocation.confirmed_amount`（写し）は 0 のまま、
+月次仕訳は無いか 0 円で残った。表示は集計列を、削除判定は消化の状態を読んでいたため、同じ「確定済み」を
+2 つの定義で判定して矛盾が見えていた。現在は表示（一覧・詳細・消化サマリ）も削除判定も**生存 CONFIRMED 消化**
+から導くため、この割当は「確定済み N 件・確定額 X 円」と表示される。
+
+**後始末（締め直したい場合）**: §5.5 の回復 migration と締めの再実行を使う（会計へ正しい金額の月次仕訳が立つ）。
+
+**後始末（割当ごと消したい場合）**: 管理画面 `/admin/shift-budget/allocations` の「確定済み消化を見る」、または API で行う。
+
+```
+GET  /api/v1/shift-budget/allocations/<id>/confirmed-consumptions          # 一覧・posted_amount・releasable
+POST /api/v1/shift-budget/allocations/<id>/confirmed-consumptions/release  # {"reason": "..."}（必須・500 文字以内）
+X-Organization-Id: <org_id>
+Authorization: Bearer <BUDGET_ADMIN token>
+```
+
+- 解除できるのは**会計未計上**（`posted_amount = 0`。生存する月次仕訳が無いか 0 円）の割当だけ。
+  計上済みは 409 `SHIFT_BUDGET_034` で拒否し何も変えない（月次仕訳と消化の帳簿が食い違うため）。
+  月次締めは期間が 1 か月に収まる割当だけを締めるので、1 つの割当の月次仕訳は高々 1 件であり「一部の月だけ計上済み」は生じない
+- 解除すると、対象の消化は `CANCELLED`（`cancel_reason = MANUAL_REVERSE`）になり、`consumed_amount` から差し引かれ、
+  `confirmed_amount` は生存 CONFIRMED 消化の合計（0）で上書きされる。物理削除はしない。0 円の月次仕訳はそのまま残る（金額 0 で会計に影響しない）
+- 監査ログ `SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED`（`allocation_id`・`released_count`・`released_amount`・`consumption_ids`・`reason`）が残る
+- その後 `DELETE /api/v1/shift-budget/allocations/<id>` が 204 で通る（PLANNED 消化が残っていれば従来どおり 409 `SHIFT_BUDGET_012`）
 
 ### 5.6 `shift_budget_consumptions` のロック競合
 

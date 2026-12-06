@@ -1,20 +1,17 @@
 package com.mannschaft.app.common.architecture;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import org.junit.jupiter.api.Tag;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Arrays;
 import java.util.List;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
@@ -22,29 +19,33 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 認可をトランザクションの外のファサードへ出した型（CMP-260923-0954 W2・W1 / plan4 の AC-15・K7）の固定。
+ * 認可をトランザクションの外のファサードへ出した型（CMP-260923-0954 W2・W1 / plan4 の AC-15・K7）の、<b>W1・W2 に固有の項目</b>の固定。
  *
- * <p>対象は<b>移した shift の交代・変更依頼・自動割当（W2）とシフト希望・ポジション（W1）に限定</b>する
- * （reservation など他ドメインや {@code @SelfScopedEndpoint} の正当な Controller 直呼びは対象外。
- * W6 で番人へ一般化する。{@code ShiftRequestController#listMyRequests} は自己スコープの EP なので
- * {@code ShiftRequestService} の直呼びを許し、それ以外のメソッドだけ Facade を要求する）。</p>
+ * <p>共通の規則（Controller メソッド → Facade、Facade 非 tx、Facade の public メソッドが認可へ届く、tx 本体が認可クラスに
+ * 依存しない、認可の印を残さない、Facade の命名）は W6b で横断の番人 {@link AuthzTxFacadeRegistryArchTest} へ寄せた。
+ * ここには W1・W2 だけの次の項目を残す。</p>
  * <ol>
- *   <li>tx 本体（{@code ShiftSwapService} / {@code ShiftChangeRequestService} / {@code ShiftAutoAssignService} /
- *       {@code ShiftRequestService} / {@code ShiftPositionService}）は
- *       {@code AccessControlService} / {@code ScopeConcealingAccessGate} に依存しない。</li>
- *   <li>Facade に {@code @Transactional} が無い（クラスにもメソッドにも）。</li>
- *   <li>Facade は実際に {@code AccessControlService} / Gate へ届く（認可が空洞化していない）。</li>
- *   <li>Controller は tx 本体を直接呼ばず、指定の Facade を呼ぶ（認可を飛ばして tx 本体へ入れない）。</li>
- *   <li>Facade の名前は {@code *AccessService} / {@code *AccessGuard} / {@code *AccessGate} でない
- *       （呼んだだけで認可シグナル扱いになり、Facade 内の認可漏れを AuthzControllerGuard が見逃すため）。</li>
+ *   <li>W1・W2 の Facade は<b>すべて Gate に</b>届き、{@code ShiftSwapFacade}・{@code ShiftPositionFacade} は {@code AccessControlService} にも届く
+ *       （横断の番人は「Gate か ACS」までしか見ない）。</li>
+ *   <li>Controller は<b>クラスごと</b> tx 本体に依存しない（フィールドにも持たない）。
+ *       {@code ShiftRequestController} だけは自己スコープの {@code listMyRequests}（{@code @SelfScopedEndpoint}）が
+ *       tx 本体を直接呼ぶことを許し、それ以外の public メソッドはすべて Facade を呼び tx 本体を呼ばない
+ *       （登録表に無い public メソッドが増えても赤になる）。</li>
  * </ol>
  */
-@DisplayName("shift の認可ファサード型（W2）の ArchUnit 固定")
+@DisplayName("shift の認可ファサード型（W1・W2）の固有項目の ArchUnit 固定")
+@Tag(ArchUnitTestTag.ARCHUNIT)
 class ShiftTxFacadeArchTest {
 
     private static final String PKG = "com.mannschaft.app.shift";
     private static final String ACCESS_CONTROL = "com.mannschaft.app.common.AccessControlService";
-    private static final String GATE = "com.mannschaft.app.common.ScopeConcealingAccessGate";
+    /**
+     * CMP-261125-2114: shift の Facade が届く秘匿ゲートは shift 専用の {@code ShiftManageAccessGate}。共通の
+     * {@code ScopeConcealingAccessGate} は SYSTEM_ADMIN を素通しするため shift では使わない
+     * （{@code ShiftManageGateReplacementArchTest} が共通ゲートの利用を禁止している）。
+     * 「Facade が秘匿ゲートを通る」意図は保ち、届く先をこの専用ゲートに固定する。
+     */
+    private static final String GATE = "com.mannschaft.app.shift.service.ShiftManageAccessGate";
 
     /** tx 本体 → ファサード → Controller の対応（移した組だけ）。 */
     private static final List<String[]> TRIPLES = List.of(
@@ -63,18 +64,7 @@ class ShiftTxFacadeArchTest {
     private static final String SELF_SCOPED_CONTROLLER = PKG + ".controller.ShiftRequestController";
     private static final String SELF_SCOPED_METHOD = "listMyRequests";
 
-    private static JavaClasses classesUnderTest;
-
-    @BeforeAll
-    static void importClasses() {
-        classesUnderTest = new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("com.mannschaft.app");
-    }
-
-    private static String[] txBodies() {
-        return TRIPLES.stream().map(t -> t[0]).toArray(String[]::new);
-    }
+    private final JavaClasses classesUnderTest = ProductionClasses.get();
 
     private static String[] facades() {
         return TRIPLES.stream().map(t -> t[1]).toArray(String[]::new);
@@ -96,45 +86,22 @@ class ShiftTxFacadeArchTest {
     }
 
     @Test
-    @DisplayName("AC-15: tx 本体は AccessControlService / ScopeConcealingAccessGate に依存しない")
-    void tx本体は認可クラスに依存しない() {
-        noClasses().that(anyOf(txBodies()))
-                .should().dependOnClassesThat().haveFullyQualifiedName(ACCESS_CONTROL)
-                .orShould().dependOnClassesThat().haveFullyQualifiedName(GATE)
-                .because("認可は tx の外の Facade に置く。tx 本体に残すと D-3T が common 経由で越境と数える")
-                .check(classesUnderTest);
-    }
-
-    @Test
-    @DisplayName("AC-15: Facade に @Transactional が無い（クラスにもメソッドにも）")
-    void Facadeにtransactionalが無い() {
-        classes().that(anyOf(facades()))
-                .should(haveNoTransactionalAnywhere())
-                .check(classesUnderTest);
-    }
-
-    @Test
-    @DisplayName("AC-15: Facade は AccessControlService / Gate へ実際に届く（認可が空洞化していない）")
+    @DisplayName("AC-15: W1・W2 の Facade はすべて Gate へ届き、Swap・Position は AccessControlService にも届く")
     void Facadeは認可クラスに届く() {
         // Gate へは全 Facade が届く。AccessControlService へは、Gate だけで足りるシフト希望の Facade 以外が届く
         // （W2 の 3 Facade は従来どおり両方、ポジションは一覧・作成が ACL・更新・削除が Gate）。
         classes().that(anyOf(facades()))
                 .should().dependOnClassesThat().haveFullyQualifiedName(GATE)
                 .check(classesUnderTest);
-        classes().that(anyOf(Arrays.stream(facades())
-                        .filter(f -> !f.equals(PKG + ".service.ShiftRequestFacade")).toArray(String[]::new)))
+        // CMP-261125-2114: ShiftChangeRequestFacade・ShiftAutoAssignFacade も ShiftManageAccessGate に認可を集約して
+        // AccessControlService へ直接届かなくなった（Gate が内部で判定する）。ACS を直接使うのは Swap と Position だけ。
+        classes().that(anyOf(new String[]{PKG + ".service.ShiftSwapFacade", PKG + ".service.ShiftPositionFacade"}))
                 .should().dependOnClassesThat().haveFullyQualifiedName(ACCESS_CONTROL)
-                .check(classesUnderTest);
-        // 各 Facade の public メソッドのうち、tx 本体を呼ぶものは必ずその前に認可クラスへ届く（呼び出し順は
-        // ITs / UT が応答で固定）。ここでは「全 public メソッドが認可クラスか、認可を行う同クラスの
-        // private メソッドを呼ぶ」ことを検査する。
-        classes().that(anyOf(facades()))
-                .should(haveEveryPublicMethodReachAuthorization())
                 .check(classesUnderTest);
     }
 
     @Test
-    @DisplayName("K7: Controller は tx 本体を直接呼ばず、指定の Facade を呼ぶ")
+    @DisplayName("K7: Controller はクラスごと tx 本体に依存せず、指定の Facade を呼ぶ（listMyRequests だけ例外）")
     void Controllerは指定のFacadeだけを呼ぶ() {
         for (String[] triple : TRIPLES) {
             if (triple[2].equals(SELF_SCOPED_CONTROLLER)) {
@@ -154,16 +121,6 @@ class ShiftTxFacadeArchTest {
         }
     }
 
-    @Test
-    @DisplayName("Facade の名前は *AccessService / *AccessGuard / *AccessGate にしない")
-    void Facadeの名前が認可シグナル扱いにならない() {
-        for (String name : facades()) {
-            String simple = name.substring(name.lastIndexOf('.') + 1);
-            assertThat(simple).doesNotEndWith("AccessService").doesNotEndWith("AccessGuard")
-                    .doesNotEndWith("AccessGate").endsWith("Facade");
-        }
-    }
-
     /**
      * 自己スコープの EP（{@value #SELF_SCOPED_METHOD}）以外の Controller メソッドは、tx 本体を直接呼ばず Facade を呼ぶこと。
      * {@value #SELF_SCOPED_METHOD} は tx 本体（listMyRequests）を呼び、Facade は呼ばない（呼び出し元 userId のみを条件にする）。
@@ -178,8 +135,7 @@ class ShiftTxFacadeArchTest {
                             .anyMatch(c -> c.getTargetOwner().getName().equals(txBody));
                     boolean callsFacade = method.getMethodCallsFromSelf().stream()
                             .anyMatch(c -> c.getTargetOwner().getName().equals(facade));
-                    boolean endpoint = method.getModifiers().contains(
-                            com.tngtech.archunit.core.domain.JavaModifier.PUBLIC);
+                    boolean endpoint = method.getModifiers().contains(JavaModifier.PUBLIC);
                     if (!endpoint) {
                         continue;
                     }
@@ -199,64 +155,6 @@ class ShiftTxFacadeArchTest {
                                 method.getFullName() + " が Facade を呼んでいない"));
                     }
                 }
-            }
-        };
-    }
-
-    /** クラス・メソッドのどこにも {@code @Transactional} が付いていないこと。 */
-    private static ArchCondition<JavaClass> haveNoTransactionalAnywhere() {
-        return new ArchCondition<>("have no @Transactional on the class or any method") {
-            @Override
-            public void check(JavaClass item, ConditionEvents events) {
-                if (item.isAnnotatedWith(Transactional.class)
-                        || item.isMetaAnnotatedWith(Transactional.class)) {
-                    events.add(SimpleConditionEvent.violated(item,
-                            item.getName() + " のクラスに @Transactional がある"));
-                }
-                for (JavaMethod method : item.getMethods()) {
-                    if (method.isAnnotatedWith(Transactional.class)
-                            || method.isMetaAnnotatedWith(Transactional.class)) {
-                        events.add(SimpleConditionEvent.violated(method,
-                                method.getFullName() + " に @Transactional がある"));
-                    }
-                }
-            }
-        };
-    }
-
-    /** public メソッドそれぞれが、認可クラス（Gate / AccessControlService）か同クラスの認可 private へ届くこと。 */
-    private static ArchCondition<JavaClass> haveEveryPublicMethodReachAuthorization() {
-        return new ArchCondition<>("have every public method reach an authorization class") {
-            @Override
-            public void check(JavaClass item, ConditionEvents events) {
-                for (JavaMethod method : item.getMethods()) {
-                    if (!method.getModifiers().contains(com.tngtech.archunit.core.domain.JavaModifier.PUBLIC)) {
-                        continue;
-                    }
-                    if (!reachesAuthorization(item, method, 0)) {
-                        events.add(SimpleConditionEvent.violated(method,
-                                method.getFullName() + " は認可クラスへ届かない（認可が空洞化している）"));
-                    }
-                }
-            }
-
-            private boolean reachesAuthorization(JavaClass owner, JavaMethod method, int depth) {
-                if (depth > 2) {
-                    return false;
-                }
-                for (var call : method.getMethodCallsFromSelf()) {
-                    String target = call.getTargetOwner().getName();
-                    if (target.equals(ACCESS_CONTROL) || target.equals(GATE)) {
-                        return true;
-                    }
-                    if (call.getTargetOwner().equals(owner)) {
-                        var resolved = call.getTarget().resolveMember();
-                        if (resolved.isPresent() && reachesAuthorization(owner, resolved.get(), depth + 1)) {
-                            return true;
-                        }
-                    }
-                }
-                return false;
             }
         };
     }

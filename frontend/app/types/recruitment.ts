@@ -409,7 +409,7 @@ export interface RecruitmentUserPenaltyResponse {
   expiresAt: string | null
   liftedAt: string | null
   liftReason: string | null
-  isActive: boolean
+  active: boolean
   createdAt: string
 }
 
@@ -430,11 +430,6 @@ export interface UpsertPenaltySettingRequest {
   applyScope?: string
   autoNoShowDetection?: boolean
   disputeAllowedDays?: number
-}
-
-export interface LiftPenaltyRequest {
-  liftReason: 'AUTO_EXPIRED' | 'ADMIN_MANUAL' | 'DISPUTE_REVOKED'
-  liftNote?: string
 }
 
 // F03.11.1 キャンセル料の免除

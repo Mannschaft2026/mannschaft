@@ -28,8 +28,15 @@
         "periodStart": "开始日期",
         "periodEnd": "结束日期",
         "save": "保存",
-        "cancel": "取消"
+        "cancel": "取消",
+        "fiscalYearRequired": "请输入会计年度ID",
+        "categoryRequired": "请输入费用类别ID",
+        "periodStartRequired": "请输入开始日期",
+        "periodEndRequired": "请输入结束日期",
+        "periodEndBeforeStart": "结束日期不得早于开始日期",
+        "optionsLoading": "正在加载选项", "optionsError": "无法加载选项", "retryOptions": "重试", "organizationScope": "整个组织", "projectScope": "项目范围", "organizationProjects": "组织项目", "teamProjects": "所选团队的项目", "selectPlaceholder": "请选择", "noProject": "无项目", "previousPage": "上一页", "nextPage": "下一页", "optionsRequired": "请选择必填选项", "noFiscalYears": "没有可选的会计年度", "noCategories": "此会计年度没有可选费用类别", "noProjects": "没有符合条件的项目"
       },
+      "categoryType": { "INCOME": "收入", "EXPENSE": "支出" }, "optionStatus": { "ACTIVE": "进行中", "COMPLETED": "已完成", "ARCHIVED": "已归档" }, "fiscalYearStatus": { "OPEN": "开放", "CLOSED": "已关闭" },
       "empty": "没有注册的分配",
       "loadError": "获取分配列表失败",
       "createSuccess": "分配已创建",
@@ -38,6 +45,32 @@
       "updateError": "更新分配失败（可能是乐观锁冲突）",
       "deleteSuccess": "分配已删除",
       "deleteError": "删除分配失败"
+    },
+    "confirmedConsumption": {
+      "column": "已确定",
+      "countAmount": "{count} 条 / {amount}",
+      "open": "查看已确定的消耗",
+      "title": "已确定的消耗",
+      "count": "条数",
+      "confirmedAmount": "确定金额",
+      "postedAmount": "已入账金额",
+      "id": "消耗ID",
+      "user": "用户ID",
+      "hours": "时长",
+      "amount": "金额",
+      "confirmedAt": "确定时间",
+      "empty": "没有已确定的消耗记录",
+      "releasableHint": "该分配的确定尚未计入会计（月度凭证为 0 或不存在）。解除确定后，这些消耗将被取消，分配即可删除。",
+      "postedHint": "该分配的确定已计入会计，无法解除。若解除，月度凭证与消耗账簿将不一致。",
+      "reason": "解除理由",
+      "reasonPlaceholder": "例：月结失败后的清理（500 字以内）",
+      "releaseConfirm": "将解除 {count} 条已确定的消耗（{amount}）。此操作会记录在审计日志中。",
+      "release": "解除确定",
+      "releaseSuccess": "已解除 {count} 条已确定的消耗",
+      "releaseError": "解除已确定的消耗失败",
+      "loadError": "获取已确定的消耗失败",
+      "close": "关闭",
+      "deleteBlocked": "仍有 {count} 条已确定的消耗，因此无法直接删除。请先通过“查看已确定的消耗”解除。"
     },
     "consumption": {
       "summary": "消耗汇总",
@@ -69,6 +102,10 @@
       "acknowledgeConfirm": "承认此警告（ID: {id}）。确定吗？",
       "acknowledgeSuccess": "警告已承认",
       "acknowledgeError": "承认警告失败",
+      "alreadyAcknowledgedHeader": "警告已确认",
+      "alreadyAcknowledgedConfirm": "{name}已于{time}确认过此警告。要覆盖吗？",
+      "unknownAcknowledger": "其他管理员",
+      "overwrite": "覆盖",
       "loadError": "获取警告列表失败",
       "empty": "没有警告"
     },
@@ -111,9 +148,11 @@
       "confirm": "将结算 {month} 的班次预算，确定要继续吗？",
       "success": "月度结算完成：{month}（已确定消耗记录 {count} 条）",
       "alreadyClosed": "该月份已结算",
+      "notEnded": "{month} 尚未结束，无法结账。只能对已结束的月份进行结账。",
       "title": "月度结算",
       "yearMonth": "目标月份",
       "yearMonthHint": "YYYY-MM格式（例: 2026-04）",
+      "invalidFormat": "请按 YYYY-MM 格式输入（例如：2026-10）",
       "execute": "执行",
       "error": "月度结算失败"
     },
@@ -139,7 +178,7 @@
       "id": "ID",
       "eventType": "种别",
       "sourceId": "对象ID",
-      "errorMessage": "错误内容",
+      "summary": "概要",
       "retryCount": "重试次数",
       "lastRetriedAt": "最后重试",
       "status": "状态",
@@ -153,6 +192,7 @@
       "resolveConfirm": "将此失败事件（ID: {id}）标记为手动补正。此操作无法撤销。",
       "retrySuccess": "已重试失败事件",
       "retryError": "重试失败事件失败",
+      "retryConflict": "此重试已不适用，请查看已更新的列表。",
       "resolveSuccess": "已将失败事件标记为已补正",
       "resolveError": "标记失败事件失败",
       "loadError": "获取失败事件列表失败",
@@ -160,8 +200,25 @@
       "statusValue": {
         "PENDING": "未处理",
         "RETRYING": "重试中",
+        "SUCCEEDED": "重试成功",
         "EXHAUSTED": "已达重试上限",
         "MANUAL_RESOLVED": "手动补正完成"
+      },
+      "eventTypeValue": {
+        "CONSUMPTION_RECORD": "消耗记录",
+        "CONSUMPTION_CANCEL": "消耗撤销",
+        "THRESHOLD_ALERT": "阈值警报",
+        "WORKFLOW_START": "审批流程启动",
+        "NOTIFICATION_SEND": "通知发送",
+        "UNKNOWN": "未知类型"
+      },
+      "summaryValue": {
+        "CONSUMPTION_RECORD": "班次消耗记录失败。联系时请提供 ID。",
+        "CONSUMPTION_CANCEL": "班次消耗撤销失败。联系时请提供 ID。",
+        "THRESHOLD_ALERT": "阈值警报处理失败。可以重新执行；若仍未解决，请附上 ID 联系我们。",
+        "WORKFLOW_START": "审批流程启动失败。可以重新执行；若仍未解决，请附上 ID 联系我们。",
+        "NOTIFICATION_SEND": "通知发送失败。可以重新执行；若仍未解决，请附上 ID 联系我们。",
+        "UNKNOWN": "处理失败。联系时请提供 ID。"
       }
     }
   }

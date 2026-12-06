@@ -4,6 +4,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.corkboard.dto.CorkboardDetailResponse;
 import com.mannschaft.app.corkboard.service.CorkboardService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  * を実行する。フロントエンドの一覧画面から「/corkboard/{id}」形式のシンプルな
  * 遷移リンクを生成できるようにするためのもの。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/corkboards")
 @Tag(name = "コルクボード詳細取得 (scope-agnostic)", description = "F09.8 Phase A2 boardId 単独でのボード詳細取得")
@@ -34,8 +36,8 @@ public class CorkboardLookupController {
     /**
      * boardId 単独でボード詳細を取得する（scope-agnostic）。
      *
-     * <p>権限チェック失敗時は 403 ({@code CORKBOARD_009})、ボード未存在時は 404
-     * ({@code CORKBOARD_001}) を返す。</p>
+     * <p>閲覧権限なし・ボード未存在のいずれも 404 ({@code CORKBOARD_001}) を返す
+     * （CMP-260820-1422: 閲覧できない者に boardId の実在を漏らさないため不在と同一応答にする）。</p>
      *
      * @param boardId ボードID
      * @return ボード詳細レスポンス

@@ -1,6 +1,7 @@
 package com.mannschaft.app.timeline.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -106,6 +107,8 @@ class TimelinePostServiceTest {
     private AccessControlService accessControlService;
 
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+    @Mock
     private com.mannschaft.app.membership.service.MembershipService membershipService;
 
     @Mock
@@ -134,6 +137,9 @@ class TimelinePostServiceTest {
 
     @Mock
     private com.mannschaft.app.timeline.repository.UserMuteRepository muteRepository;
+
+    @Mock
+    private TimelineEffortOperationGuard effortOperationGuard;
 
     @InjectMocks
     private TimelinePostService timelinePostService;
@@ -195,7 +201,7 @@ class TimelinePostServiceTest {
                     "TEAM", teamId, null, 42L, 2, USER_ID);
 
             assertThat(result).isEmpty();
-            verify(accessControlService).checkMembership(USER_ID, teamId, "TEAM");
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, teamId, "TEAM");
             verify(postRepository).findFeedPageByScopeType(
                     PostScopeType.TEAM, teamId, 42L, PageRequest.of(0, 3));
         }
@@ -314,6 +320,7 @@ class TimelinePostServiceTest {
         TimelinePostEntity villagePost9 = TimelinePostEntity.builder()
                 .id(9L).scopeType(PostScopeType.VILLAGE).scopeVillageId(villageId).build();
         given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of(1L));
         given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
         given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of(villageId));
         given(villageAccessGate.findActiveVisibleVillages(List.of(villageId), USER_ID)).willReturn(List.of(village));
@@ -333,6 +340,60 @@ class TimelinePostServiceTest {
                 eq(List.of(1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), anyList(),
                 isNull(), eq(PageRequest.of(0, 3)));
         verify(postRepository).findMyVillageFeed(eq(List.of(villageId)), isNull(), eq(PageRequest.of(0, 3)));
+    }
+
+    @Test
+    @DisplayName("配下配信: 閲覧上限で TEAM から外れたチームでも、組織配信の到達計算と空判定には絞り込み前の在籍チームを使う")
+    void myFeed_deliveryReachUsesUnfilteredMemberTeams() {
+        given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of());
+        given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+        given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
+        given(villageAccessGate.findActiveVisibleVillages(List.of(), USER_ID)).willReturn(List.of());
+        given(deliveryScopeResolver.resolve(List.of(1L), List.of()))
+                .willReturn(new TimelineDeliveryScopeResolver.Reach(List.of(9L), List.of()));
+        given(postRepository.findMyFeed(anyList(), anyList(), anyList(), anyList(), anyList(), anyList(), isNull(), any(PageRequest.class)))
+                .willReturn(List.of());
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+        timelinePostService.getMyFeed(USER_ID, null, 2);
+
+        verify(deliveryScopeResolver).resolve(List.of(1L), List.of());
+        // TEAM 述語には絞り込み後（空 → ダミー）を渡し、距離1の到達組織は残る
+        verify(postRepository).findMyFeed(
+                eq(List.of(-1L)), eq(List.of(-1L)), eq(List.of(9L)), anyList(), anyList(), anyList(),
+                isNull(), eq(PageRequest.of(0, 3)));
+    }
+
+    @Test
+    @DisplayName("配下配信: 検索でも絞り込み前の在籍チームで到達計算する")
+    void search_deliveryReachUsesUnfilteredMemberTeams() {
+        given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of());
+        given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+        given(postRepository.searchByKeyword(any(), anyList(), anyList(), anyList(), anyList(), any(), anyInt()))
+                .willReturn(List.of());
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+        timelinePostService.searchPosts("k", 5, USER_ID);
+
+        verify(deliveryScopeResolver).resolve(List.of(1L), List.of());
+    }
+
+    @Test
+    @DisplayName("配下配信: ユーザー投稿一覧でも絞り込み前の在籍チームで到達計算する")
+    void userPosts_deliveryReachUsesUnfilteredMemberTeams() {
+        given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of());
+        given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+        given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
+        given(postRepository.findByUserIdVisibleToCaller(any(), any(), anyList(), anyList(), anyList(), anyList(), anyList(), any(PageRequest.class)))
+                .willReturn(List.of());
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+        timelinePostService.getUserPosts(OTHER_USER_ID, 5, USER_ID);
+
+        verify(deliveryScopeResolver).resolve(List.of(1L), List.of());
     }
 
     // ========================================
@@ -358,7 +419,10 @@ class TimelinePostServiceTest {
             PostResponse result = timelinePostService.createPost(req, USER_ID);
 
             // then
-            assertThat(result).isEqualTo(expected);
+            assertThat(result).usingRecursiveComparison().isEqualTo(expected);
+            assertThat(result.isMitayo()).isFalse();
+            assertThat(result.getMitayoCount()).isZero();
+            then(reactionRepository).shouldHaveNoInteractions();
             verify(postRepository).save(any(TimelinePostEntity.class));
         }
 
@@ -812,7 +876,7 @@ class TimelinePostServiceTest {
             timelinePostService.createPost(req, USER_ID);
 
             // 在籍確認に加えて ADMIN/DEPUTY_ADMIN 確認が課されていること
-            then(accessControlService).should().checkMembership(USER_ID, orgId, "ORGANIZATION");
+            then(scopeContentAccessGate).should().checkMembershipForWrite(USER_ID, orgId, "ORGANIZATION");
             then(accessControlService).should().checkAdminOrAbove(USER_ID, orgId, "ORGANIZATION");
             ArgumentCaptor<TimelinePostEntity> cap = ArgumentCaptor.forClass(TimelinePostEntity.class);
             verify(postRepository).save(cap.capture());
@@ -1037,7 +1101,7 @@ class TimelinePostServiceTest {
             CreatePostRequest req = new CreatePostRequest("非メンバー投稿", "TEAM", teamId,
                     "USER", null, null, null, null, null, null);
             org.mockito.Mockito.doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, teamId, "TEAM");
+                    .when(scopeContentAccessGate).checkMembershipForWrite(USER_ID, teamId, "TEAM");
 
             // when & then
             assertThatThrownBy(() -> timelinePostService.createPost(req, USER_ID))
@@ -1057,7 +1121,7 @@ class TimelinePostServiceTest {
             CreatePostRequest req = new CreatePostRequest("非メンバー投稿", "ORGANIZATION", orgId,
                     "USER", null, null, null, null, null, null);
             org.mockito.Mockito.doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, orgId, "ORGANIZATION");
+                    .when(scopeContentAccessGate).checkMembershipForWrite(USER_ID, orgId, "ORGANIZATION");
 
             // when & then
             assertThatThrownBy(() -> timelinePostService.createPost(req, USER_ID))
@@ -1087,7 +1151,7 @@ class TimelinePostServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(accessControlService).checkMembership(USER_ID, teamId, "TEAM");
+            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, teamId, "TEAM");
             verify(postRepository).save(any(TimelinePostEntity.class));
         }
 
@@ -1109,7 +1173,7 @@ class TimelinePostServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(accessControlService).checkMembership(USER_ID, orgId, "ORGANIZATION");
+            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, orgId, "ORGANIZATION");
             verify(postRepository).save(any(TimelinePostEntity.class));
         }
 
@@ -1130,7 +1194,7 @@ class TimelinePostServiceTest {
             timelinePostService.createPost(req, resolvedTeamId, USER_ID);
 
             // then: 永続化された scopeId は slug ではなく解決済み Long、会員チェックも解決済みIDで
-            verify(accessControlService).checkMembership(USER_ID, resolvedTeamId, "TEAM");
+            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, resolvedTeamId, "TEAM");
             ArgumentCaptor<TimelinePostEntity> cap = ArgumentCaptor.forClass(TimelinePostEntity.class);
             verify(postRepository).save(cap.capture());
             assertThat(cap.getValue().getScopeType()).isEqualTo(PostScopeType.TEAM);
@@ -1146,7 +1210,7 @@ class TimelinePostServiceTest {
                     "非メンバー投稿", "TEAM", "team-000092", "USER", null, null, null,
                     null, null, null, null, null);
             org.mockito.Mockito.doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, resolvedTeamId, "TEAM");
+                    .when(scopeContentAccessGate).checkMembershipForWrite(USER_ID, resolvedTeamId, "TEAM");
 
             // when & then
             assertThatThrownBy(() -> timelinePostService.createPost(req, resolvedTeamId, USER_ID))
@@ -1182,6 +1246,9 @@ class TimelinePostServiceTest {
 
             // then: 正常に投稿が作成される
             assertThat(result).isNotNull();
+            assertThat(result.isMitayo()).isFalse();
+            assertThat(result.getMitayoCount()).isZero();
+            then(reactionRepository).shouldHaveNoInteractions();
             verify(postRepository).save(any(TimelinePostEntity.class));
             // メンバーシップチェックは呼ばれないこと
             then(accessControlService).shouldHaveNoInteractions();
@@ -1205,10 +1272,29 @@ class TimelinePostServiceTest {
 
             // then: 正常に投稿が作成される
             assertThat(result).isNotNull();
+            assertThat(result.isMitayo()).isFalse();
+            assertThat(result.getMitayoCount()).isZero();
+            then(reactionRepository).shouldHaveNoInteractions();
             verify(postRepository).save(any(TimelinePostEntity.class));
             // メンバーシップチェックは呼ばれないこと
             then(accessControlService).shouldHaveNoInteractions();
         }
+    }
+
+    @Test
+    @DisplayName("新規の村行事投稿は未反応0件を返しリアクションを集計しない")
+    void newVillagePostDoesNotQueryReactions() {
+        UUID villageId = UUID.randomUUID();
+        given(postRepository.save(any(TimelinePostEntity.class))).willReturn(createPost());
+        given(timelineMapper.toPostResponse(any(TimelinePostEntity.class))).willReturn(createPostResponse());
+
+        PostResponse result = timelinePostService.createSystemVillagePost(villageId,
+                com.mannschaft.app.village.entity.enums.VillageEventNotificationType.EVENT_UPCOMING,
+                UUID.randomUUID(), "村行事投稿");
+
+        assertThat(result.isMitayo()).isFalse();
+        assertThat(result.getMitayoCount()).isZero();
+        then(reactionRepository).shouldHaveNoInteractions();
     }
 
     // ========================================
@@ -1236,7 +1322,7 @@ class TimelinePostServiceTest {
             PostResponse result = timelinePostService.updatePost(POST_ID, req, USER_ID);
 
             // then
-            assertThat(result).isEqualTo(expected);
+            assertThat(result).usingRecursiveComparison().isEqualTo(expected);
             verify(editRepository).save(any(TimelinePostEditEntity.class));
         }
 
@@ -1500,7 +1586,7 @@ class TimelinePostServiceTest {
             List<PostResponse> result = timelinePostService.getFeed("TEAM", teamId, null, 10, USER_ID);
 
             assertThat(result).hasSize(1);
-            verify(accessControlService).checkMembership(USER_ID, teamId, "TEAM");
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, teamId, "TEAM");
         }
 
         @Test
@@ -1572,7 +1658,7 @@ class TimelinePostServiceTest {
             // given
             Long teamId = 50L;
             org.mockito.Mockito.doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, teamId, "TEAM");
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, teamId, "TEAM");
 
             // when & then
             assertThatThrownBy(() -> timelinePostService.getFeed("TEAM", teamId, null, 20, USER_ID))
@@ -1610,6 +1696,7 @@ class TimelinePostServiceTest {
         /** membership・repo・mapper の共通スタブ（mapper は与えた raw リストをそのまま返す）。 */
         private void givenFeed(List<PostResponse> rawPosts) {
             given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(TEAM_ID));
+            given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(TEAM_ID))).willReturn(Set.of(TEAM_ID));
             given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of(ORG_ID));
             given(postRepository.findMyFeed(anyList(), anyList(), anyList(), anyList(), anyList(), anyList(), any(), any(PageRequest.class)))
                     .willReturn(List.of());
@@ -1825,7 +1912,7 @@ class TimelinePostServiceTest {
             PostResponse result = timelinePostService.togglePin(POST_ID, true, USER_ID);
 
             // then
-            assertThat(result).isEqualTo(expected);
+            assertThat(result).usingRecursiveComparison().isEqualTo(expected);
         }
     }
 
@@ -1846,6 +1933,7 @@ class TimelinePostServiceTest {
             List<PostResponse> expected = List.of(createPostResponse());
 
             given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(teamId));
+            given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(teamId))).willReturn(Set.of(teamId));
             given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of(orgId));
             given(postRepository.searchByKeyword(
                     eq("テスト"), eq(List.of(teamId)), eq(List.of(orgId)), anyList(), anyList(), eq(USER_ID), eq(10)))
@@ -2147,6 +2235,7 @@ class TimelinePostServiceTest {
             // given: OTHER_USER_ID の投稿を USER_ID が閲覧。USER_ID は teamId=50 所属
             Long teamId = 50L;
             given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(teamId));
+            given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(teamId))).willReturn(Set.of(teamId));
             given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
             given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
             given(postRepository.findByUserIdVisibleToCaller(
@@ -2488,7 +2577,7 @@ class TimelinePostServiceTest {
             // given
             Long orgId = 60L;
             org.mockito.Mockito.doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, orgId, "ORGANIZATION");
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, orgId, "ORGANIZATION");
 
             // when & then
             assertThatThrownBy(() -> timelinePostService.getPinnedPosts("ORGANIZATION", orgId, USER_ID))
@@ -2999,4 +3088,205 @@ class TimelinePostServiceTest {
             assertThat(result.getAttachments()).isEmpty();
         }
     }
+    @Test
+    @DisplayName("CMP-261026-1912: feedの実JSONがみたよ状態と件数を必ず持つ")
+    void feedJsonContainsMitayoContract() {
+        given(postRepository.findFeedByScopeType(eq(PostScopeType.PUBLIC), eq(0L), any(PageRequest.class)))
+                .willReturn(List.of(createPost()));
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of(createPostResponse()));
+
+        List<PostResponse> result = timelinePostService.getFeed("PUBLIC", 0L, null, 10, USER_ID);
+        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .findAndRegisterModules().valueToTree(result);
+
+        assertThat(json.get(0).has("mitayo")).isTrue();
+        assertThat(json.get(0).get("mitayo").isBoolean()).isTrue();
+        assertThat(json.get(0).get("mitayo").booleanValue()).isFalse();
+        assertThat(json.get(0).has("mitayoCount")).isTrue();
+        assertThat(json.get(0).get("mitayoCount").isIntegralNumber()).isTrue();
+        assertThat(json.get(0).get("mitayoCount").intValue()).isZero();
+    }
+    @Test
+    @DisplayName("CMP-261026-1912: 混在500投稿のみたよ集計は1回で著者と閲覧者を区別する")
+    void mitayoBatchHandlesFiveHundredPosts() {
+        List<PostResponse> posts = java.util.stream.LongStream.rangeClosed(1, 500)
+                .mapToObj(id -> createPostResponse().toBuilder().id(id).build()).toList();
+        given(postRepository.findPinnedPosts(PostScopeType.PUBLIC, 0L)).willReturn(List.of());
+        given(timelineMapper.toPostResponseList(List.of())).willReturn(posts);
+        given(reactionRepository.summarizeByPostIds(any(), eq(OTHER_USER_ID))).willReturn(List.of(
+                reactionSummary(1L, 3, 1), reactionSummary(2L, 2, 0), reactionSummary(500L, 1, 1)));
+
+        List<PostResponse> result = timelinePostService.getPinnedPosts("PUBLIC", 0L, OTHER_USER_ID);
+
+        assertThat(result).hasSize(500);
+        assertThat(result.get(0).isMitayo()).isTrue();
+        assertThat(result.get(0).getMitayoCount()).isEqualTo(3);
+        assertThat(result.get(1).isMitayo()).isFalse();
+        assertThat(result.get(1).getMitayoCount()).isEqualTo(2);
+        assertThat(result.get(2).isMitayo()).isFalse();
+        assertThat(result.get(2).getMitayoCount()).isZero();
+        assertThat(result.get(499).isMitayo()).isTrue();
+        verify(reactionRepository).summarizeByPostIds(posts.stream().map(PostResponse::getId).toList(), OTHER_USER_ID);
+        verify(reactionRepository, never()).existsByTimelinePostIdAndUserId(any(), any());
+        verify(reactionRepository, never()).countByTimelinePostId(any());
+    }
+
+    @Test
+    @DisplayName("CMP-261026-1912: 空フィードではみたよ集計を呼ばない")
+    void emptyFeedDoesNotQueryMitayo() {
+        given(postRepository.findPinnedPosts(PostScopeType.PUBLIC, 0L)).willReturn(List.of());
+        given(timelineMapper.toPostResponseList(List.of())).willReturn(List.of());
+        assertThat(timelinePostService.getPinnedPosts("PUBLIC", 0L, USER_ID)).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(reactionRepository);
+    }
+
+    @Test
+    @DisplayName("CMP-261026-1912: みたよ集計の失敗を未反応0件として隠さない")
+    void mitayoQueryFailurePropagates() {
+        given(postRepository.findPinnedPosts(PostScopeType.PUBLIC, 0L)).willReturn(List.of());
+        given(timelineMapper.toPostResponseList(List.of())).willReturn(List.of(createPostResponse()));
+        given(reactionRepository.summarizeByPostIds(List.of(POST_ID), USER_ID))
+                .willThrow(new IllegalStateException("集計失敗"));
+        assertThatThrownBy(() -> timelinePostService.getPinnedPosts("PUBLIC", 0L, USER_ID))
+                .isInstanceOf(IllegalStateException.class).hasMessage("集計失敗");
+    }
+
+    @Test
+    @DisplayName("softDeleteOwnPersonalPosts: 自分の PERSONAL 投稿だけ論理削除・取得は1回・save しない")
+    void softDeleteOwnPersonalPosts_deletesOnlyOwnPersonal() {
+        TimelinePostEntity own = createPersonalPost(11L, USER_ID, USER_ID);
+        TimelinePostEntity team = TimelinePostEntity.builder()
+                .scopeType(PostScopeType.TEAM).scopeId(42L).userId(USER_ID).content("t").build();
+        TimelinePostEntity othersPersonal = createPersonalPost(13L, OTHER_USER_ID, OTHER_USER_ID);
+        TimelinePostEntity foreignAuthored = createPersonalPost(14L, USER_ID, OTHER_USER_ID);
+        List<Long> ids = List.of(11L, 12L, 13L, 14L);
+        given(postRepository.findAllById(ids)).willReturn(List.of(own, team, othersPersonal, foreignAuthored));
+
+        timelinePostService.softDeleteOwnPersonalPosts(ids, USER_ID);
+
+        assertThat(own.getDeletedAt()).isNotNull();
+        assertThat(team.getDeletedAt()).isNull();
+        assertThat(othersPersonal.getDeletedAt()).isNull();
+        assertThat(foreignAuthored.getDeletedAt()).isNull();
+        verify(postRepository, org.mockito.Mockito.times(1)).findAllById(ids);
+        verify(postRepository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("softDeleteOwnPersonalPosts: 空・null なら Repository を呼ばない")
+    void softDeleteOwnPersonalPosts_emptyDoesNothing() {
+        timelinePostService.softDeleteOwnPersonalPosts(List.of(), USER_ID);
+        timelinePostService.softDeleteOwnPersonalPosts(null, USER_ID);
+        org.mockito.Mockito.verifyNoInteractions(postRepository);
+    }
+
+    @Test
+    @DisplayName("softDeleteOwnPersonalPosts: 既に削除済み・存在しない ID でも例外にならない")
+    void softDeleteOwnPersonalPosts_missingOrAlreadyDeleted() {
+        TimelinePostEntity deleted = createPersonalPost(21L, USER_ID, USER_ID);
+        deleted.softDelete();
+        given(postRepository.findAllById(List.of(21L, 22L))).willReturn(List.of(deleted));
+
+        timelinePostService.softDeleteOwnPersonalPosts(List.of(21L, 22L), USER_ID);
+
+        assertThat(deleted.getDeletedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("saveActionMemoPost: 指定スコープ・投稿者・本文だけで保存し ID を返す（副作用の Service は呼ばない）")
+    void saveActionMemoPost_savesOnlyGivenValues() {
+        given(postRepository.save(org.mockito.ArgumentMatchers.any(TimelinePostEntity.class)))
+                .willAnswer(inv -> {
+                    TimelinePostEntity p = inv.getArgument(0);
+                    org.springframework.test.util.ReflectionTestUtils.setField(p, "id", 7777L);
+                    return p;
+                });
+
+        Long id = timelinePostService.saveActionMemoPost(PostScopeType.TEAM, 42L, USER_ID, "本文");
+
+        assertThat(id).isEqualTo(7777L);
+        org.mockito.ArgumentCaptor<TimelinePostEntity> captor =
+                org.mockito.ArgumentCaptor.forClass(TimelinePostEntity.class);
+        verify(postRepository, org.mockito.Mockito.times(1)).save(captor.capture());
+        assertThat(captor.getValue().getScopeType()).isEqualTo(PostScopeType.TEAM);
+        assertThat(captor.getValue().getScopeId()).isEqualTo(42L);
+        assertThat(captor.getValue().getUserId()).isEqualTo(USER_ID);
+        assertThat(captor.getValue().getContent()).isEqualTo("本文");
+    }
+
+    private TimelinePostEntity createPersonalPost(Long id, Long scopeId, Long authorId) {
+        TimelinePostEntity post = TimelinePostEntity.builder()
+                .scopeType(PostScopeType.PERSONAL).scopeId(scopeId).userId(authorId).content("p").build();
+        org.springframework.test.util.ReflectionTestUtils.setField(post, "id", id);
+        return post;
+    }
+
+    private TimelinePostReactionRepository.PostReactionSummary reactionSummary(Long postId, long count, long viewerCount) {
+        return new TimelinePostReactionRepository.PostReactionSummary() {
+            public Long getPostId() { return postId; }
+            public long getReactionCount() { return count; }
+            public long getViewerReactionCount() { return viewerCount; }
+        };
+    }
+    // ========================================
+    // 親チーム上限（CMP-261124-0159 AC-0159-12）
+    // ========================================
+
+    @Nested
+    @DisplayName("親チーム上限（非公開チームの中身は正式メンバー以上だけ）")
+    class MembersOnlyCap {
+
+        @Test
+        @DisplayName("AC-0159-12 getMyFeed: 在籍していても上限を越えるチーム（門が除外）の投稿は母集団に入れない")
+        void マイフィードは門が除外したチームを母集団に入れない() {
+            given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L, 2L));
+            given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L, 2L))).willReturn(Set.of(1L));
+            given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+            given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
+            given(postRepository.findMyFeed(eq(List.of(1L)), anyList(), anyList(), anyList(), anyList(), anyList(),
+                    any(), any(PageRequest.class))).willReturn(List.of());
+            given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+            timelinePostService.getMyFeed(USER_ID, null, 20);
+
+            verify(postRepository).findMyFeed(eq(List.of(1L)), anyList(), anyList(), anyList(), anyList(), anyList(),
+                    any(), any(PageRequest.class));
+        }
+
+        @Test
+        @DisplayName("AC-0159-12 getUserPosts: 閲覧者の可視チームは門が除外した後の集合だけを渡す")
+        void ユーザー投稿一覧は門が除外したチームを渡さない() {
+            given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(50L, 51L));
+            given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(50L, 51L))).willReturn(Set.of(50L));
+            given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+            given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
+            given(postRepository.findByUserIdVisibleToCaller(
+                    eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(50L)), eq(List.of(-1L)), anyList(), anyList(), anyList(),
+                    any(PageRequest.class))).willReturn(List.of());
+            given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+            timelinePostService.getUserPosts(OTHER_USER_ID, 10, USER_ID);
+
+            verify(postRepository).findByUserIdVisibleToCaller(
+                    eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(50L)), eq(List.of(-1L)), anyList(), anyList(), anyList(),
+                    any(PageRequest.class));
+        }
+
+        @Test
+        @DisplayName("AC-0159-12 searchPosts: 検索の母集団も門が除外したチームを含まない")
+        void 検索は門が除外したチームを母集団に入れない() {
+            given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(50L, 51L));
+            given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(50L, 51L))).willReturn(Set.of(50L));
+            given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+            given(postRepository.searchByKeyword(eq("テスト"), eq(List.of(50L)), eq(List.of(-1L)), anyList(), anyList(),
+                    eq(USER_ID), eq(10))).willReturn(List.of());
+            given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+            timelinePostService.searchPosts("テスト", 10, USER_ID);
+
+            verify(postRepository).searchByKeyword(eq("テスト"), eq(List.of(50L)), eq(List.of(-1L)), anyList(), anyList(),
+                    eq(USER_ID), eq(10));
+        }
+    }
+
 }

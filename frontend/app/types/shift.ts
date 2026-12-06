@@ -4,6 +4,8 @@
  * v2 対応: 5段階 ShiftPreference / 任意勤務制約 / v1 互換 unavailableCount
  */
 
+import type { components } from '~/types/generated'
+
 // =====================================================
 // Enum 型
 // =====================================================
@@ -95,6 +97,9 @@ export interface ShiftPositionResponse {
  * `assignedUserIds` / `assignmentMasked` / `note` はトップレベルのまま。
  */
 export interface ShiftSlotResponse {
+  version: number
+  /** 割当更新の警告。参照応答では未判定。 */
+  warnings?: { code: string; conflictingSlotIds: number[] }[] | null
   id: number
   scheduleId: number
   time: {
@@ -273,7 +278,6 @@ export interface UpdateShiftScheduleRequest {
   periodType?: ShiftPeriodType
   startDate?: string
   endDate?: string
-  status?: ShiftScheduleStatus
   requestDeadline?: string
   note?: string
 }
@@ -306,6 +310,8 @@ export interface UpdateShiftSlotRequest {
   note?: string
   /** 翌日終了（日跨ぎ）。未指定は現値維持（部分更新） */
   endsNextDay?: boolean
+  /** 日付変更時に提出済みの枠指定希望も移動することを確認済みか。未指定は未確認。 */
+  moveRequestsConfirmed?: boolean
 }
 
 /** シフト希望提出リクエスト */
@@ -477,6 +483,11 @@ export interface ChangeRequest {
     reason: string | null
     requestedBy: number
   }
+  /**
+   * 依頼者の表示名（BE が ChangeRequestResponse のトップレベルに足す契約）。
+   * 名前を解決できない（退会者等）ときは null。BE 反映前の応答では未定義。
+   */
+  requesterName?: string | null
   reviewInfo: {
     status: ChangeRequestStatus
     reviewerId: number | null
@@ -487,7 +498,15 @@ export interface ChangeRequest {
     expiresAt: string | null
     createdAt: string
   }
+  /** 楽観ロック用バージョン（審査時にそのまま送る。BE は不一致を 409 SHIFT_018 にする） */
+  version: number
 }
+
+/** 審査の結果。conflict の latest は 409 後に再取得した最新の依頼（消えていれば null） */
+export type ReviewOutcome =
+  | { status: 'ok' }
+  | { status: 'conflict'; latest: ChangeRequest | null }
+  | { status: 'error' }
 
 export interface CreateChangeRequestPayload {
   scheduleId: number
@@ -504,3 +523,22 @@ export interface ReviewChangeRequestPayload {
 
 // オープンコール
 // SwapRequestStatus は上部（行28付近）で定義済み（重複削除）
+
+/** 枠間移動リクエスト（POST /shifts/slots/{slotId}/assignments/move。パスの slotId が移動元）。生成型を使う。CMP-261125-2115 */
+export type SlotAssignmentMoveRequest = components['schemas']['SlotAssignmentMoveRequest']
+
+/** 枠間移動レスポンス（両枠とも更新後）。 */
+export interface SlotAssignmentMoveResponse {
+  source: ShiftSlotResponse
+  target: ShiftSlotResponse
+}
+
+/** 409 SHIFT_042（時間が重なる割当）の details.conflicts の 1 件（生成型。BE は全項目を必ず返すので必須化）。startTime/endTime は秒付きの場合がある。 */
+export type ShiftOverlapConflict = Required<components['schemas']['ShiftAssignmentOverlapConflict']>
+
+/**
+ * 労働基準法34条の休憩不足の警告（GET /shifts/schedules/{id}/break-warnings。CMP-260909-2155）。
+ * 生成型。BE は全項目を必ず返すので必須化する。警告のみで、保存・公開は止めない。
+ * workDate は勤務日（始業日。YYYY-MM-DD）、workMinutes は実労働、breakMinutes は同じ勤務日の枠どうしの隙間の合計。
+ */
+export type ShiftBreakWarning = Required<components['schemas']['ShiftBreakWarningResponse']>

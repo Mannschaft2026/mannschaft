@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260905-0515",
+  "scope": "app",
+  "implementation": { "pr": 4222, "sha": "31d77e9f3e14f19d4d002e8750ff675cc06511be" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "共有予定と個人予定のネストしたタイトル・日時がカレンダーに表示される",
+      "tests": [{ "name": "WidgetScheduleCalendar の共有・個人予定変換", "evidence": "frontend/app/components/widgets/WidgetScheduleCalendar.spec.ts" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "出席確認が必要な予定の表示と出席集計の取得・エラー処理が機能する",
+      "tests": [{ "name": "useAttendanceResults の選別・集計・再試行", "evidence": "frontend/app/composables/useAttendanceResults.spec.ts" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "対象者に未回答の出欠を表示し、回答後は消し込み、対象外へは表示しない",
+      "tests": [
+        { "name": "個人要対応の取得契約", "evidence": "frontend/tests/unit/composables/personal-action-required-initial.spec.ts" },
+        { "name": "チーム・組織の実機出欠、再読み込みおよび対象外", "evidence": "docs/evidence/CMP-260905-0515/verification-20261203.md" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 44784986532 }, { "runId": 44784986375 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-260905-0515/verification-20261203.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260905-0515/verification-20261203.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260905-0515/verification-20261203.md" }
+  },
+  "regressions": []
+}

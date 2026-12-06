@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.entry;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.entry.dto.EntryLoadResponse;
 import com.mannschaft.app.tournament.entry.dto.EntryMemberListResponse;
 import com.mannschaft.app.tournament.entry.dto.EntryMemberSummaryResponse;
@@ -33,6 +34,7 @@ import java.util.UUID;
  *
  * <p>設計書: docs/features/F08.7_tournament_league.md §Phase9</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "大会エントリー表", description = "F08.7 Phase 9 エントリー表メンバー管理")
 @RequiredArgsConstructor

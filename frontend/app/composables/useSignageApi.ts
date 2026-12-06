@@ -2,6 +2,8 @@ import type {
   SignageScreen,
   SignageSlot,
   SignageToken,
+  SignageTokenIssued,
+  IssueSignageTokenRequest,
   CreateSignageScreenRequest,
   UpdateSignageScreenRequest,
   AddSignageSlotRequest,
@@ -11,7 +13,7 @@ export function useSignageApi() {
   const api = useApi()
 
   // === Screens ===
-  async function getScreens(scopeType: string, scopeId: string) {
+  async function getScreens(scopeType: string, scopeId: number) {
     return api<{ data: SignageScreen[] }>(
       `/api/v1/signage/screens?scopeType=${encodeURIComponent(scopeType)}&scopeId=${scopeId}`,
     )
@@ -78,9 +80,10 @@ export function useSignageApi() {
     return api<{ data: SignageToken[] }>(`/api/v1/signage/screens/${screenId}/tokens`)
   }
 
-  async function issueToken(screenId: number) {
-    return api<{ data: SignageToken }>(`/api/v1/signage/screens/${screenId}/tokens`, {
+  async function issueToken(screenId: number, body: IssueSignageTokenRequest) {
+    return api<{ data: SignageTokenIssued }>(`/api/v1/signage/screens/${screenId}/tokens`, {
       method: 'POST',
+      body,
     })
   }
 

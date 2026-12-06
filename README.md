@@ -1,8 +1,57 @@
 # Mannschaft — 汎用組織管理プラットフォーム（バックエンド）
 
+シフト予算の失敗イベントは対応3種だけを再実行し、非対応種別は元診断を保った手動補正へ案内します。再失敗でも初回診断を保持し、再実行応答には確定済みの更新日時を返します（[仕様](docs/features/F08.7_shift_budget_integration.md)、[復旧手順](docs/operations/f087_monthly_close_recovery.md)）。
+
+シフト予算の新規割当では、会計年度・費目・チーム・プロジェクトを名前で選択できます。候補は現在の組織を対象とし、プロジェクトには通常の閲覧権限が適用されます。[シフト予算割当の仕様](docs/features/F08.7_shift_budget_integration.md#71-予算割当画面管理者向け新規)
+
 あらゆる組織・チーム・個人をシームレスに管理するWebアプリケーション。
 
+確実配信イベントの隔離一覧と理由付き1件再開は SYSTEM_ADMIN 向けAPIで扱う。専用再開監査の保持・匿名化方針と未完了の実装、操作手順、既存通知での遅延・隔離・実復旧の確認と検証境界は[モジュールイベント運用](docs/operations/module-event-operations.md)を参照する。
+
+お気に入りのチーム・組織名称編集は、正準URLの詳細取得時versionを使用します。固定source8afdでformal作成2件＋残12件の分割実機と、その後の新独立3住民探索を範囲採用済みです。探索は部分達成・未実証の気づき2件を含みます。PR #3644の正準URL提供を含む支援成果を検証用に統合し、最終CI・main採用は待機中です（[検証範囲と残務](docs/evidence/CMP-261028-2304-l1r-normalizer.md)、[仕様と制約](docs/features/F02.9_favorites_widget.md#53-クイック編集ダイアログfavoritequickeditdialogvue)）。
+
+チーム・組織ダッシュボードの出席確認状況は、出席（一部出席を含む）・欠席・未定（未回答を含む）の人数を表示し、予定・人数から理由付き詳細へ遷移する。見出しからは出席確認対象の専用一覧を開く。詳細は [F02.2 ダッシュボード](docs/features/F02.2_dashboard.md) の「出席確認状況」を参照。
+
+告知ウィザードは各手順から使い方モーダルを開ける。テンプレートの推奨チャネルも手順2で確認・変更してから内容入力へ進む。詳細は[F02.8 告知ウィザード](docs/features/F02.8_dashboard_announcement.md)を参照。
+
+[チームポイント（F18.1）](docs/features/F18.1_team_loyalty_points.md) を実装し、受け入れ検証中です。本人は共通会員QR・残高・特典・履歴・受付申請を利用し、管理者が設定、管理者と明示委任副管理者が付与・交換・承認を行います。QR期限の位相ずれは単体回帰6件で修正確認済みです。3住民・26観測による対象アリシゼーションと操作域/説明の回帰7件・9画像確認を完了しました。正式19件は18成功・1timeoutで、該当1件の同60秒予算追試は成功しましたが原因は未確定です。ユーザー指示により大規模性能試験を後続へ延期し、timeout調査と最新main統合を進めています。統合前のFE/BE/E2E CIは成功、統合後CIは待ちです。物理iPhone・キーボード・読み上げは別途未実施、全32AC合格とはせず、未実施事項を残して統合後CIと調査結果をもとにマージ判断します（詳細は仕様書§13とPR #3920）。
+
+[本人の恐竜アバター Phase 1](docs/features/F04.7_dinosaur_ranch/05_acceptance_rollout.md) は製造中で、73受け入れ条件・実機・アリシゼーションの全体合格は未完了です。診断64・出生81対応と24問/同点6軸の六言語原稿は採択され、正式16種×4外見のmasterと512tuple素材を明示登録できる構成を追加しています。登録は公開許可と独立し、`mannschaft.ranch.approved-visuals-available` の既定falseと本番公開 gate OFFを維持します。結果identity/対応説明の不変保存と専用検証設定は[正式対応・結果保存契約](docs/features/F04.7_dinosaur_ranch/mapping_runtime_20261108.md)を参照してください。明示した非本番の隔離 fixture は実装検証専用で、正式公開用素材の登録や本番公開準備の証拠には数えません。
+
+隔離開発環境では、明示的な opt-in により開発専用 catalog v3 の16基礎種を牧場とダッシュボードのウィジェットで表示します。孵化後の3成長段階とドット／通常2Dの各表示に、待機・歩行・食事・喜びと同じ個体の静止 fallback を接続します。480 PNG は `frontend/dev-fixtures/ranch/base16-v3/` に置き、開発時だけ配信します。既存 catalog v2 の個体・選定済み卵・保存 ACK を保持し、正式64タイプの割当と512件公開素材ゲートの承認状態は変更しません。検証範囲と公開境界は [受入・展開計画](docs/features/F04.7_dinosaur_ranch/05_acceptance_rollout.md) を参照してください。
+
+隔離開発 catalog v4 は承認済み16種×4外見を3成長段階・2画風・4動作で表示し、384 entry・1920 PNGを持ちます。旧v3の個体は保存identityを変えず同種の外見1を描画します。素材は `frontend/dev-fixtures/ranch/appearance64-v4/` に隔離し、本番公開・正式64/81対応の承認とは別です。
+
+恐竜の部屋の「遊び方」は、ページを移動せず共通ダイアログで確認できます。準備中の素材・対応表や停止中のお世話も区別して案内します。
+
+本人の64タイプ診断結果は、保存した六軸の極ラベルから本人の傾向を表示し、同点時は本人の選択を示します。旧結果は元の本人セッションに保存した定義から表示だけを補足し、保存説明を変更しません。正式質問版は採択済み216翻訳値を保ち、明示登録された新しい結果だけへ当時の対応版・種・外見・catalog版・六言語説明を固定します。旧null結果の表示は維持し、新しい正式割当へは読み替えません。本番公開 gate は引き続き閉じています。
+
+本人の診断結果一覧は1〜100件を取得し、版・本人・診断方式・MICROS時刻・UUIDに束縛した署名付きcursorで続きを指定します。旧無署名cursorや別本人・別方式・改ざんcursorは400で拒否します。0/1/100/101件・limit境界・一定query数の試験コードを追加しましたが、新しい実MySQL試験とCI実証は未実行です。
+
+本人の未完了診断は `GET /api/v1/me/diagnoses/sessions/pending` で最新の途中回答を取得して再開します。未完了がない場合は200の `data: null`、取得失敗は再試行として区別します。既存セッションの質問定義と回答を保持し、牧場参加を必要としません。
+
+承認素材の登録は `frontend/scripts/verify-ranch-production-assets.mjs` に pack directory・manifest SHA256・master file/SHA256 を明示して行います。全512組の実 bytes・hash・PNG atlas/fallback を照合し、隔離 checkout 内へ同じ artifact の BE classpath/FE public と有限 TS registry を配置します。v2は512tuple内に4動作を保持し、PIXEL96/PAINT_2D384の元cellと112/448の描画面を区別します。正式素材は承認済み6144frameを変更せず再利用し、卵128tupleは従来SVG由来の共通PNG2件を参照します。`--frontend-only`で担当外のBE配置を省けます。BEの明示的な素材可用性が無効・未取得・取得失敗なら同梱512件があっても正式描画・新規割当を無効に保ちます。本人結果の保存説明は公開状態に関係なく閲覧できます。[正式素材pack v2](docs/features/F04.7_dinosaur_ranch/approved_visual_pack_v2.md)を参照してください。
+Scene は登録された同個体・同段階の静止 fallback を動き抑制時と atlas 取得失敗時に使用し、静止画像も失敗した場合は状態文字を保ちます。初回非表示では画像を取得せず、公開素材 pack 未登録の現在は本番表示 gate が閉じています。canvas の実画素・実ブラウザ資源停止は別の実機確認対象です。
+運営の源配送集計・明示再予約は現在の SYSTEM_ADMIN/ACTIVE 資格で源の専用窓口へ接続します。4源の実 provider が未閉束の間は利用不可として表示し、正常なゼロ件を捏造しません。保存 ACK を照会できない503では同じ再送 key/body を保持します。実 HTTP のロール横断・4源配送と E2E の全体合格は未証明です。
+ログインはメール＋パスワード、パスキー、Googleの順に利用できる。パスキーはメールだけで開始し、署名・UP/UVと一回限りのチャレンジを検証する。通常ログインと同じ状態確認・セッション管理・認証Cookieを適用する。詳細は[F01.1 認証](docs/features/F01.1_auth.md#webauthn-ログインフロー)を参照。
+
+チーム・組織の参加申請管理一覧は、所属する ADMIN / DEPUTY_ADMIN が公開範囲によらず取得できる。非公開化後の申請履歴と0件の空ページも取得でき、非公開スコープの権限がない利用者には不存在と同じ404を返す。新規申請・承認・却下の公開条件と、削除・アーカイブ・事前作成中のスコープの拒否条件は維持する。
+申請者本人は自分の PENDING 申請を `POST /api/v1/{teams|organizations}/{scopeId}/join-requests/{id}/withdraw` で取り消せる（`WITHDRAWN`）。スコープ一致・申請者本人・PENDING を BE で検証し、他人の申請は不在と同じ404、審査済み・取消済みは409を返す。申請後にスコープが非公開化されても取消はできる。取消と承認・却下が同時に届いた場合は行ロックで直列化し、片方だけが成功する。取消後・却下後は再申請でき、一意制約は PENDING 行だけに掛かる（チーム・組織ヘッダーの「申請を取り消す」から操作する）。
+申請者は自分がチーム・組織へ送った参加申請を `GET /api/v1/me/join-requests`（本人の申請だけ・新しい順・最大200件。スコープ名・slug・状態 PENDING/APPROVED/REJECTED/WITHDRAWN・申請/審査/取消日時）で一覧でき、画面はマイページのカード「自分の参加申請」から開く `/my/join-requests`。一覧から申請先へ戻れ、承認待ちの申請はその場で取り消せる。
+
+活動記録の認証付き詳細と予定連携は、[F06.4 §13](docs/features/F06.4_activity_records.md#13-認証付き詳細と予定連携cmp-261007-1510)で設計する。予定から下書きを作成し、予定由来の未編集項目だけを追従させる。公開済み・手動編集済みの項目は差分を選択して反映し、本文・結果・添付・実参加者を保全する。実装・検証の完了状態は[戦役台帳](docs/task-list.md)を正本とする。
+
+個人の頑張り記録（[F06.4.1](docs/features/F06.4.1_personal_effort_records.md)）は、PR-1 として個人 API（標準プリセット・原本の作成/一覧/詳細/更新/削除・期間別集計 BAR/LINE/PIE、Idempotency-Key、暗号化 cursor）の BE を実装した。PR-2 でチーム定義（`POST /effort-records/me/definition-snapshots` の定義 revision 登録と10分有効 token、TEAM 定義での原本作成、`GET/PUT /teams/{teamId}/effort-records/template-settings/{templateId}` の指標設定）を実装し、チーム側は親組織に依存しない（team_id 基準）。PR-3b でチーム共有の BE（`/effort-records/me/{id}/team-share` の preview・共有・retry・本人取消、`/teams/{teamId}/effort-records` の一覧・定義候補・詳細・管理者非表示、F00 の共有判定、同期の coordinator と保守コマンド）を実装した（タイムラインのガードの残りは同 PR の第二陣）。FE・導線は未実装で、導線は PR-4 まで非表示。完了状態は[戦役台帳](docs/task-list.md)を正本とする。
+
+チーム・組織の具体予定を保存すると活動記録に「予定・未公開」が自動表示され、終了日時経過後の毎分処理で「予定」が外れる。実績を自動公開せず、一般所属には元予定の閲覧範囲内の予定情報だけを表示する。活動記録の削除は元予定を残す。[F06.4 §14](docs/features/F06.4_activity_records.md#14-予定作成時の自動活動記録cmp-261008-1203)に契約と実証範囲を記載し、追加の認可・取消API・JDBC binder性能試験も照合済みで、PR #3729の最終CI・検分・マージ（a41c06d5）を確認した。2026-10-09の稼働反映では既存期限超過予定846件が0件へ収束し、手動活動59件と内容digestを保持した。FEは匿名実Browserでlogin表示・HTTP200と実import経由のcompiled source 5件のGit blob一致も確認した。
+
 ブログ・予定のmultipartメディアは保存済み所有スコープと添付IDへ束縛し、ACL照合後に署名URLを発行する。開始・完了・再試行・旧データの扱いは[ファイル・ストレージセキュリティ](docs/security/07_file_and_storage_security.md#42-cmp-057-multipart-の保存台帳とclaim2026-09)を参照。
+
+お知らせのブログ（通常記事・公告）と掲示板は、[F02.6 本文プレビュー](docs/features/F02.6_announcement_widget.md)で所有スコープ・最新配信対象・元記事の可視性・課金を照合してモーダル表示する。プレビュー GET は既読・閲覧数を変更せず、LOCKED は本文と元参照を秘匿したまま必要なお支払い（項目名・金額・購入可否の `paywall`）を返してモーダルにペイウォールを出し、HIDDEN は404を返す。プレビュー対象外の LOCKED（タイムライン型など）も一覧のクリックでペイウォール判定を呼んでロック表示を出し、判定の失敗では遷移しない（CMP-261205-0005）。課金評価・メディア台帳取得・署名の障害は専用読取入口から500へ伝播させ、正常な本文やHIDDENへ丸めない。通常記事の既存fallback契約は維持する。
+
+タイムラインの投稿レスポンスは閲覧者のみたよ状態と実件数を一括集計して返す（[タイムライン仕様](docs/features/F04.1_timeline.md)）。
+
+組織作成の非公開選択は `PRIVATE` を送信し、タイムラインの通常本人投稿は本文だけを編集して保存後に再取得する（[組織 API 設計](docs/features/F01.2_org_team_member_role/02_api_design.md)、[タイムライン](docs/features/F04.1_timeline.md)）。
 
 ---
 
@@ -46,6 +95,7 @@
 | 正式名称 | Mannschaft |
 | リポジトリ名 | mannschaft |
 | パッケージ名 | com.mannschaft.app |
+| 課題台帳 | 戦役をまたぐ課題の正本。索引 [docs/task-list.md](docs/task-list.md)（規約のみ）＋ 月別の行 `docs/task-list/YYYY-MM.md` ＋ 未畳み込みの変更申告 `docs/task-list/changes/`。行の追加・更新は `node scripts/task-list-ledger.mjs add "<7列行>"` / `update <CMP-ID> --set <列名>=<値>` で申告を作る（月別ファイルの直接編集は PR ゲートが赤にする。反映は台帳 bot の畳み込み）。全体表（申告適用後）: `node scripts/task-list-ledger.mjs render [--open] [--priority P1] [--month YYYY-MM]` |
 
 モジュール式テンプレートにより、スポーツチーム、整骨院、学校、会社、飲食店、美容室、ジム、町内会など業種を問わず柔軟に対応する。
 独自のタイムライン（X風UI）やSlack風チャットを備え、メンバー間のコミュニケーションと外部への情報発信を両立する。
@@ -81,6 +131,8 @@
 | テスト | Testcontainers (MySQL 8.0) |
 | その他 | Lombok, Virtual Threads (Project Loom) |
 
+バックエンドは単一Gradleプロジェクト `app` を維持し、`backend/build.gradle.kts` から included build `backend/build-logic` の `mannschaft.backend-conventions` を適用する。依存定義と共通Test・shard・番人・JaCoCo設定は同conventionへ、shard述語は `ShardAssignment.kt` へ集約する。アプリ固有のBoot・OpenAPI・OWASP設定はroot buildに置く。
+
 ### フロントエンド
 
 | 区分 | 技術 |
@@ -89,11 +141,13 @@
 | レンダリング | SSR + SPA ハイブリッド |
 | 状態管理 | Pinia |
 | スタイリング | Tailwind CSS |
-| フォームバリデーション | Zod + VeeValidate |
+| フォームバリデーション | Zod 4 + VeeValidate 4（平坦なフォーム用の `app/utils/toTypedSchema.ts` で接続） |
 | データ可視化 | Chart.js (vue-chartjs) |
 | テスト | Vitest + Vue Test Utils |
 | SSR対象 | SEOが必要な公開ページ（ブログ、チーム紹介、活動記録等） |
 | SPA対象 | ログイン後のダッシュボード、チャット等のインタラクティブ画面 |
+
+DatePickerの手入力は共通補正で扱う。日付の桁・区切りを保持し、日時欄・時刻のみの欄の24時間表記ではAM/PMを省略して入力できる（[補正と回帰試験](frontend/app/utils/primevueDatePickerManualTime.spec.ts)）。実画面の保存・再取得とロール横断の確認は別工程とし、完了状態は[戦役台帳](docs/task-list.md)を正本とする。
 
 ## アプリケーション形態
 
@@ -124,7 +178,7 @@
 
 ### 紐付けと所属
 
-- **招待URL・QRコード**: チーム/組織が発行した招待URL またはQRコードから個人がスムーズにメンバー加入。QRコードには有効期限（1日/7日/30日/90日/無期限）と使用回数上限（nullable）を設定可能。期限切れ・上限到達・手動無効化で即座に失効する
+- **招待URL・QRコード**: チーム/組織が発行した招待URL またはQRコードから個人がスムーズにメンバー加入。QRコードには有効期限（1日/7日/30日/90日/無期限）と使用回数上限（nullable）を設定可能。期限切れ・上限到達・手動無効化で即座に失効する。招待URLから新規登録した場合は登録時点では参加せず、メール確認（18歳未満は保護者同意）とログインの後に本人が承認して参加する（`/api/v1/me/pending-invite`。宛先付きの招待では新規登録できない。失効していたら公開チーム・組織は参加申し込み、非公開なら招待権限者への再招待要請へ案内する）。招待一覧・作成フォーム・通知は6言語に対応し、作成・条件選択・コピー・無効化・ダイアログ操作は44px以上のタッチ領域を確保する
 - **マルチ所属**: 1つの個人アカウントで複数のチームや組織に同時に所属可能
 - **サポーター枠**: 招待不要で、外部から特定のチームを支援・フォローできる独立した枠組み
 
@@ -133,6 +187,9 @@
 - チーム・組織予定は「全員」またはスコープ内の選択メンバー（1〜500名）を対象にできる。対象指定は公開範囲を拡張せず、閲覧権限を満たす所属者にだけ氏名と色を表示する。
 - メンバーのカレンダー色はチーム・組織ごとに自動決定され、管理者が上書き・リセットできる。色だけでなく氏名・アバターを常に併記する。
 - 個人ダッシュボードとマイカレンダーには、全員予定、自分が対象の予定、および個人・チーム・組織を横断した自分担当の未完了TODOを表示する。予定に連携済みのTODOは予定を正本として重複表示しない。
+- 初期表示が個人ダッシュボードの場合、本人のウィジェット設定をページ初期化時に取得し、個人パネルでも同じ取得結果を使う。保存順・非表示設定の確定後にウィジェットを表示する。
+- 個人パネルのお知らせと司令塔は、本人の同じセッションで初回の要対応取得が重なった場合だけ通信を共有する。結果は保持せず、更新・設定操作後の取得や代理操作は共有しない。
+- ダッシュボードのカレンダーで日付を選ぶと、予定がある日は当日の一覧と新規作成ボタンを、0件の日は当日指定の作成フォームをモーダル表示する。共有予定の作成権限がない場合は一覧・空状態のみ表示し、取得中や取得失敗を0件と判定しない。
 
 ### ロール・パーミッション
 
@@ -175,13 +232,24 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 ### セキュリティ・認証
 
-> 📄 詳細設計: [docs/features/F01.1_auth.md](docs/features/F01.1_auth.md) | [docs/features/F01.2_org_team_member_role.md](docs/features/F01.2_org_team_member_role.md) | [docs/features/F01.2.1_org_team_groups.md](docs/features/F01.2.1_org_team_groups.md)（チーム加盟の双方向化・チームグループ／🟡 実装中: 申請受付設定・申請フォーム・申請ボタン判定・公開 API の受付フラグは実装済み） | [docs/features/F01.5_team_friend_relationships.md](docs/features/F01.5_team_friend_relationships.md)
+- **CSP違反レポート受信**: `POST /api/v1/security/csp-reports` は未認証で `application/csp-report`・`application/reports+json`・`application/json` を受理し、受信処理は204を返す。URL2項目のuserinfo・query・fragmentは集約・保存・ログ出力前に除去し、不正JSONの本文・例外本文もログへ残さない。Reporting API配列の保存は未対応。公開APIレート制限は維持する（[受信契約](docs/security/03_security_headers_and_csp.md)）。
 
-- **2要素認証 (2FA)**: TOTP（Google Authenticator等）対応。SYSTEM_ADMIN・ADMINには必須化
+フレンドチーム申請は管理画面の申請元固定と両プロフィールの申請元選択、受信/フォロー返しを実装済み（PR #4106）。実機44件・3住民探索・最終CIを確認。[完了証拠](docs/evidence/CMP-261024-2051.json)に検証範囲と制限を記録しています。
+
+フレンド申請の再送は発行済みの操作IDを使い、取消が確定した申請を再送しても復活しません。取消後は新しい申請操作でフォローできます。[フレンド関係とAPI仕様](docs/features/F01.5_team_friend_relationships.md)
+
+> 📄 詳細設計: [docs/features/F01.1_auth.md](docs/features/F01.1_auth.md) | [docs/features/F01.2_org_team_member_role.md](docs/features/F01.2_org_team_member_role.md) | [docs/features/F01.2.1_org_team_groups.md](docs/features/F01.2.1_org_team_groups.md)（チーム加盟の双方向化・チームグループ／🟢 実装済み。全部隊が main に着地済みで、実機E2E・アリシゼーションは未実施） | [docs/features/F01.5_team_friend_relationships.md](docs/features/F01.5_team_friend_relationships.md)
+
+- **多要素認証 (2FA)**: TOTP（Google Authenticator等）・メールのワンタイムコード・バックアップコード・WebAuthn対応（SMSは非採用）。ログイン時の試行はセッション単位5回・ユーザー単位10回/30分で制限。SYSTEM_ADMIN・ADMINには必須化
 - **OAuth2ソーシャルログイン**: Google / LINE / Apple によるワンクリック登録・ログイン
 - **パスワードリセット**: メールによるリセットフロー。トークン有効期限は **30分**
+- **本人用パスワード生成**: アカウント作成・リセット・設定のパスワード欄で、英大文字・小文字・数字を含む16文字をブラウザ内で生成できる。確認欄も同時入力し、コピーは本人の明示操作時に行う。
 - **レート制限・ブルートフォース対策**: ログイン試行を IP + アカウント単位で Valkey カウンター管理。5回失敗でアカウントを **30分** ロック。パスワードリセット・2FA検証エンドポイントにも同様のレート制限を適用する
 - **アカウント凍結・退会フロー**: 管理者によるアカウント凍結、ユーザー自身の退会申請。退会申請後30日間は論理削除（猶予期間）、その後個人情報を物理削除。決済履歴は税法に基づき7年間保持。詳細は `.claudecode.md` §8「データ保持・削除規約」を参照
+- **チームの手動アーカイブ・解除**: 対象チームの管理者・副管理者はヘッダー（モバイルでは「その他」）から確認後にアーカイブできる。モバイルメニューとアーカイブ・解除確認の確定／キャンセル／閉じるは44x44px以上の操作領域を確保する。解除はチーム一覧の「アーカイブ済みチーム」から行う。PENDING の加盟申請・招待は取り消され、成立済みの加盟は維持される。解除しても取り消された申請・招待は復元しない。本人の所属チーム一覧 API は表示ロールとは独立した `canManageArchive` を返す（SYSTEM_ADMIN 単独は操作不可）。
+- **チーム加盟の双方向化（F01.2.1）**: 組織からの招待に加え、チームから組織への加盟申請ができる（組織が受付を許可している場合のみ。既定は off）。組織 ADMIN は申請を承認（グループを確定）・拒否（30日の冷却、または無期限ブロック）でき、チーム側は取下げ・招待の承諾／辞退・離脱ができる。チーム側の操作は新権限 `MANAGE_ORG_AFFILIATION`（チーム ADMIN は常に保持、DEPUTY_ADMIN・MEMBER は権限グループで付与）を持つ人が行う。組織側は招待・取消・除名・申請の承認／拒否。1チームは複数の組織に同時に加盟でき、親組織を1つと仮定していた読み手（可視性・行事カテゴリ・契約のテナントなど）は複数親に対応した。組織の設定は `/organizations/{slug}/settings/team-affiliation`、チーム側は `/teams/{slug}/affiliations`・`/teams/{slug}/permission-groups`。PENDING は60日で夜間バッチが取り消し、組織・チームのアーカイブ／削除時も片付ける（`team-org-pending-expiry` / `team-org-group-orphan-repair` / `team-org-lifecycle-cleanup` を `POST /api/v1/system-admin/batch/{name}/trigger?sync=true` で手動起動できる）。加盟の通知は操作と同じトランザクションの outbox 表に書き、通知ドメインの relay が fan-out に取り込む。
+- **チームグループとグループ宛てのお知らせ（F01.2.1）**: 組織は加盟チームを「チームグループ」（平坦・並び順付き・1組織100件まで・1加盟1グループ）に分け、`/organizations/{slug}/member-teams` で作成・並び替え・削除・単体／一括割当ができる。告知ウィザードでは「チームを選ぶ」（500チームまで）に加えて「チームグループで選ぶ」（個別・並び順の範囲・未分類・組織の直属メンバー）を選べ、送信前に宛先をプレビューできる（`POST /api/v1/organizations/{orgId}/broadcast/audience-preview`）。表示は閲覧時の所属で判定し（削除済みグループは送信時スナップショット）、アンケートの push は送信時に宛先チームを固定して宛先チームのメンバーと直属メンバーだけに届く。詳細は [F01.2.1](docs/features/F01.2.1_org_team_groups.md)・[F02.8](docs/features/F02.8_dashboard_announcement.md)。
+- **削除済みチームの復元**: SYSTEM_ADMINは管理ダッシュボードの「削除済みチームの復元」から削除済み一覧を開き、確認して復元できる（`/system-admin/teams/deleted`）。既存 `PATCH /api/v1/teams/{slug}/restore` を使い、未削除・復元済みは409 `TEAM_006`。公開範囲・予定・役割は保持し、削除前の組織加盟は戻さない。既存の孤児予定は復元後にチーム予定UIから削除できる（[API仕様](docs/features/F01.2_org_team_member_role/02_api_design.md)、[システム管理UI](docs/features/F10.1_admin_dashboard.md)）。
 - **非アクティブアーカイブ**: 一定期間ログインがないユーザー・チーム・組織を段階的にアーカイブする。アーカイブ前にメール通知を送り、ログインで即時解除可能
 
   | 対象 | アーカイブトリガー | 根拠 |
@@ -311,7 +379,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 | 11 | カルテ | 問診票・ビフォーアフター写真・身体チャート・薬剤レシピ・経過グラフ（**有料プラン必須**） |
 | 12 | 共用施設予約 | マンション・スポーツ施設・学校等の共用施設（ゲストルーム・集会室・BBQエリア等）の予約管理 |
 | 13 | 順番待ち管理 | 病院・市役所・飲食店等の窓口順番待ち。QRコード受付・ネット予約・リアルタイム待ち状況・呼び出し通知・NO_SHOWペナルティ |
-| 14 | 大会・リーグ管理 | リーグ戦・トーナメント運営、順位表自動計算、得点ランキング、昇降格管理、PDF出力 |
+| 14 | 大会・リーグ管理 | リーグ戦・トーナメント運営、順位表自動計算、得点ランキング、昇降格管理、エントリー表編集・参加チーム名表示、PDF出力 |
 | 15 | 時間割管理 | 曜日×時限の週間パターン定義・学期別切替・教科/担当/教室設定・臨時変更通知・PDF出力 |
 
 ※ 運営側が随時新モジュールを追加予定。選択式モジュールが10個を超えた場合、11個目以降の有効化には有料プランが必要
@@ -411,6 +479,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 ダッシュボードの切替タブ直下には、個人・選択中チーム・選択中組織のストレージ容量サマリーを表示する（使用量、使用率ゲージ、容量枠未設定・未所属・取得失敗の状態を含む）。容量カードはキーボード操作に対応し、通常は容量設定へ遷移、90%以上では有料プラン案内Dialogを表示する。
 
+個人ダッシュボードのチーム/組織パネルでは、予定・掲示板・ブログ・チャット・TODOの項目を選ぶと詳細モーダルで本文や日時・期限等を確認し、そこから所属先の該当ページへ進める。カレンダーは件数・次予定の概要を表示する。詳細取得は選択時だけ行い、取得不可時は本文と遷移リンクを表示しない。操作・API・所属照合の仕様は [F22.1 ウィジェット定義 §4.1](docs/features/F22.1_swipe_scope_dashboard/04_widgets.md#41-所属ウィジェットの詳細モーダルteam--organization-共通) を参照。
+
 **個人ダッシュボード:**
 - 所属チーム/組織のタグは、未選択なら選択し、選択中のタグを再度押すと個別ページへ遷移する。
 - お知らせ欄（重要度付き通知）、直近イベント + 出欠状況、自分の投稿一覧、未読スレッド、最近のアクティビティ
@@ -432,7 +502,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 **組織ダッシュボード:**
 - 傘下チーム一覧と各チームの活動状況
 - 組織TODO（担当者・担当チームの割り振り、期限設定、優先度、進捗ステータス管理）
-- 組織全体のお知らせ、統計サマリー
+- 組織全体のお知らせ（チームグループ宛て・並び順の範囲指定に対応）、統計サマリー
 - **今月の課金サマリー（`BillingAccessGuard.manage=true` の ADMIN または課金権限を明示付与された DEPUTY_ADMIN のみ表示。MEMBER/未許可DEPUTYは非表示）**:
   - 今月の課金合計（税込）をウィジェット上部に表示
   - 内訳: モジュール課金 / パッケージ課金 / ストレージ課金 / 組織数課金（現在のチーム数・無料枠・超過チーム数）をそれぞれ明示
@@ -449,6 +519,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 #### 3. タイムライン・コミュニケーション
 - X（旧Twitter）風UIのチーム内限定投稿・交流（クローズドタイムライン）
+- 非公開投稿（DRAFT/SCHEDULED/HIDDEN）は作成者本人かつ既存スコープの資格を満たす場合だけ参照でき、返信・リポスト・投票・みたよ・ブックマーク追加にも同じ境界を適用する。
+- タイムライン上部の「更新」でフィードだけを再取得できる。投稿フォームの草稿と周辺の画面状態は保持する。
 - プラットフォーム全体のパブリックタイムライン（ソーシャルプロフィールによる匿名投稿 + チーム/組織の公式投稿）— **初回リリースでは無効、アップデートで解放**
 - ソーシャルプロフィール（匿名人格、1ユーザー最大3つ）+ フォロー機能 — パブリックタイムラインと同時解放
 - LINE連携による自動通知（日程更新、出欠督促）
@@ -470,21 +542,26 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **チーム間メッセージング**: 組織を横断したコミュニケーション
 
 #### 6. プッシュ通知
+- 通知の固定文面は日本語・英語・中国語・韓国語・スペイン語・ドイツ語のリソースバンドルで管理。4翻訳辞書は残存日本語・日本語原文のコピーとプレースホルダーを検査する（通知設定ラベル45鍵とシフト予算APIエラー9鍵の既存日本語フォールバックは対象外）。
 - 予約リマインド（予約時間が近づいたら自動通知）
 - 出欠督促、お知らせ配信
 - LINE連携による自動通知
 - WebSocketによるリアルタイムポップアップ通知
+- **通知一覧の絞り込み**: `GET /api/v1/notifications` は `is_read=false` で本人の未読通知、`is_read=true` で既読通知を取得する。マイスコープフォルダ内の通知一覧でも同じ条件を適用する
 - 重要度に応じた通知チャネル自動選択
 - **通知受信設定**: 個人アカウントが所属する組織・チームごとに通知の受け取り ON/OFF を設定可能
 - **募集の無断欠席異議**: 参加者の異議理由を保存して主催者へアプリ内通知し、TEAM/ORGANIZATION の管理者または PERSONAL 募集の作成者が裁定可能
 - **募集ペナルティの発動通知**: 確定した無断欠席が設定回数に達すると本人へ緊急の確認通知を送り、設定に応じて募集スコープ内または全スコープへの応募を制限。拒否応答には解除予定時刻を含む
+- **募集ペナルティの手動解除通知**: 発動元の管理者による解除が確定すると、発動元のチームまたは組織に紐づく通常通知をペナルティを受けた本人へ送る
 - **確認通知の状態**: 通知の既読と本人の確認済みを独立して表示。既読にしても確認待ちは残り、明示確認後に未読へ戻しても確認済みを保持する
+- **確認通知の受信側**: 受信者本人は `GET /api/v1/me/confirmable-notifications/{id}` で1件を読める（受信者でない人・除外・不在IDは同じ404。取り消し・期限切れも200で状態を返す）。受信者のページは `/confirmations/{id}`（題名・本文・締切・スコープ・状態と「確認する」ボタン。取り消し・期限切れは表示だけで確認ボタンを出さず、見つからない・権限なしは区別しない同じ表示）。統合インボックスでは受信者行と通知行を1枚に畳み、関連ページ（actionUrl）があればそちらへ、無ければ受信者のページへ移る。取り消し・期限切れ・完了の確認通知は確認必須に出さない。チーム・組織の「要対応」と個人横断「今やること」にも未確認の確認通知（`confirmable` 区分・`item_type=CONFIRMABLE`）を出す。チーム・組織を抜けた人には、そのスコープと、抜けたことで宛先でなくなった上位の組織スコープの確認通知を見せない（詳細 API・confirm は同じ404、インボックスからも消える。F04.9「脱退した人の扱い」）
 
 #### 7. アンケート・投票
 - カスタム設問作成（単一選択・複数選択・自由記述等）
 - 匿名/記名の切替
 - 集計結果のグラフ表示
 - 回答期限の設定
+- 下書きを見られるのは作成者本人と管理権限者（MANAGE_SURVEYS を持つ DEPUTY_ADMIN。ADMIN を含む）だけ。それ以外（一般メンバー・権限なしの DEPUTY_ADMIN・他テナント）には一覧に出ず、詳細は存在しない ID と同じ 404。下書き中にできた掲示板スレッドも親の公開まで同じ範囲にだけ見える。回覧板は DEPUTY_ADMIN 以上が見られる。詳細は [F05.4](docs/features/F05.4_survey_vote.md)・[F05.2](docs/features/F05.2_circular.md)・[F05.1](docs/features/F05.1_bulletin_board.md)
 
 #### 8. ファイル共有
 - ドキュメント・資料の共有ストレージ
@@ -529,7 +606,9 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 #### 14. 多言語対応 (i18n)
 - 初期対応: 日本語 / 英語
 - メッセージ・ラベルの外部化（Spring MessageSource + フロントエンドi18nプラグイン）
+- 共通の「戻る」ラベルは `common.back` を6言語で解決し、既存の `button.back` と同じ訳を使う（CMP-260930-1535）
 - 将来の言語追加に対応可能な設計
+- フロントエンドの literal `t()` / `$t()` による `common.*` 参照は、[番人](frontend/tests/unit/i18n/common-literal-resolution.spec.ts)で6言語の登録辞書を登録順に統合し、フォールバックなしで検証する。動的キーと同居テストは対象外。任期件数の0・1・2・多件も実際の翻訳で検証する。
 
 #### 15. スケジュール・出欠管理
 
@@ -544,10 +623,12 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 #### 16. 活動記録
 - 活動内容の記録（スコア、参加者、評価等）
+- TEAM/ORG予定作成時の自動活動記録と「予定」表示、終了後の表示解除、元予定を残す活動削除は[F06.4 §14](docs/features/F06.4_activity_records.md#14-予定作成時の自動活動記録cmp-261008-1203)で設計中。未公開内容と元予定の閲覧制限を維持する
 - カスタムフィールドで業種に応じた記録項目を自由定義
 - 統計・集計機能
 
 #### 17. 掲示板
+- **カード一覧**: 本文の先頭100文字をプレーンテキストで表示し、画面幅に応じて1〜4列で並べる。返信は投稿者名と本文を作成直後・再読込後とも表示する
 - **カテゴリ別**: 目的ごとにカテゴリを自由作成（連絡事項、相談、雑談等）
 - **ネスト返信（ツリー構造）**: 特定の発言に返信すると、その下に深くなっていく（LINEのように流れない）
 - **重要度5段階**: CRITICAL → IMPORTANT → WARNING → INFO → LOW
@@ -578,13 +659,17 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - メインページから各詳細ページへ遷移可能
 - **メンバー一覧ページ**（年度ごと作成）: 画像、名前、一言、拡張フィールド対応
 - 管理者が「作成ボタン」でプロフィール項目を自由に追加可能
+- 組織の管理者と副管理者はメンバー編集でプロフィールを非表示にでき、同じ一覧から再表示に戻せる。
+- チーム・組織のページ作成では、保存にURLスラッグが必要な理由を入力欄のそばに表示する。初期権限設定で「あとで」を選ぶと、同じタブのセッション内では同じスコープの案内を再表示しない。
 
 #### 21. 回覧板
 - 文書・お知らせをメンバーに回覧し、全員の確認完了で完結
 - 回覧順序: **順番あり**（前の人が押印後に次の人へ）/ **全員同時**（一斉配布）の2方式
 - 確認 = 電子印鑑を押す操作（電子印鑑機能と連携）
+- 回覧中の未確認項目は、受信者本人が詳細画面からスキップできる。管理者は理由を入力して他の受信者をスキップできる。
 - 未確認者への自動リマインド通知
 - 回覧完了後は自動アーカイブ・押印ログを保持
+- 下書きを見られるのは作成者本人と DEPUTY_ADMIN 以上（一般メンバー・他テナントには見えず、詳細は存在しない ID と同じ 404。アンケートと同じ考え方）
 
 #### 22. 電子印鑑
 - ユーザー登録時の姓を印鑑風フォントで SVG 生成・保持
@@ -735,11 +820,24 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - アルバム管理・閲覧権限設定
 
 #### 7. シフト管理
+
+枠の日付を変更するときは旧日付と新日付、紐付く希望も移動する説明を確認して保存します。キャンセルでは更新せず、保存時は枠と生存する同枠希望の日付をまとめて変更します。日単位の希望や削除済みの希望は変更しません（[詳細](docs/features/F03.5_shift/06_manual_authoring.md#11513-枠と希望の日付の同時移動)）。
 - 管理者が週/月単位のシフト表を作成・編集・確定・公開
+- 割当の現在状態は枠のJSONを正本とし、自動割当の部分確定でも既存の手動担当を保持する。割当履歴から過去の担当を復活させない
+- シフトボードでは、労働基準法34条の休憩（実労働6時間超で45分・8時間超で60分。同じ日の枠と枠の隙間を休憩として数える）が足りないメンバー・日を警告する。警告のみで保存・公開は止めない。判定は BE（`GET /api/v1/shifts/schedules/{id}/break-warnings`。管理者の形の閲覧に限る）（[詳細](docs/features/F03.5_shift/06_manual_authoring.md#1136-労働基準法の休憩の警告cmp-260909-2155)）
+- 充足状況サマリは管理者専用。一般メンバーの未公開シフト照会は不在と同じ404で秘匿し、閲覧可能状態のサマリは従来どおり403とする（[サマリの存在秘匿契約](docs/features/F03.5_shift/05_unpublished_visibility.md#37-充足状況サマリの存在秘匿cmp-260905-1630)）。
+- シフト枠の削除前に、提出済み希望が希望一覧と本人履歴から非表示になり、通常操作では元に戻せないことを確認する
+- 時給の登録・同日訂正は当該チームの ADMIN / DEPUTY_ADMIN（および SYSTEM_ADMIN）に限定し、一般メンバーは本人の時給履歴・有効時給を閲覧できる
 - メンバーが希望日時を事前に提出（希望収集フェーズ）
 - 確定後はメンバーへプッシュ通知、個人ダッシュボードへ自動反映
+- マイシフトの個別交代依頼は所属チームの全メンバーから候補を選択でき、候補0件と取得失敗を区別して再試行できる
+- 交代依頼の作成は公開済み（PUBLISHED）の本人担当枠に限定する。ADMIN・DEPUTY_ADMIN・SYSTEM_ADMINにも同じ作成資格を適用し、状態・担当変更と直列化して確認する
+- 交代依頼の承諾・承認/却下・非本人取消、自動割当runの確定・破棄、枠指定の交代作成は、親スケジュール・枠の削除時も入力リソースの不在と同じ404を返し、子の実在を秘匿する
+- 同じ枠・申請者の未決交代依頼（PENDING / ACCEPTED）は1件に限定し、再送や宛先・募集モードを変えた重複は409で拒否する。別の現在担当者の依頼は共存できる
+- 交代依頼の承認は申請者だけを受諾者へ同位置で差替し、他担当と人数を保持する。承認状態・担当・割当履歴を同時に保存し、資格変更や競合時は全体を拒否する
 - スタッフ別・日付別の一覧表示
 - **Phase 1 MVP 完了**（2026-04-24 / PR #128）: スケジュール・スロット・希望提出・変更依頼・勤務制約の基盤 API 実装、5段階希望強度（PREFERRED=+100 / WEAK_REST=-30 ほか）、マイシフト画面／デフォルト可否プロファイル設定画面を提供。Phase 2 で自動割当本体（Strategy パターン・貪欲法 MVP）と PDF 出力に着手予定
+- ボードの割当移動は 1 トランザクションの移動 API（`POST /api/v1/shifts/slots/{id}/assignments/move`）で行い、枠の応答は楽観ロック用の `version` を返す。変更依頼は公開（PUBLISHED）前のシフト表だけで受け付け、依頼者本人による審査はできない（取り下げで代替）。変更依頼画面の承認・却下は対象チームの ADMIN / DEPUTY_ADMIN に表示する（SYSTEM_ADMIN は運営専用のため非表示）
 
 #### 8. 議決権行使・委任状
 - **2つの決議モード**: 総会決議（MEETING: 当日リアルタイム投票）と書面決議（WRITTEN: 非同期投票期間）
@@ -788,8 +886,11 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 #### AA. 管理者ダッシュボード
 - 全管理機能を `/admin` 配下に集約
+- シフト依頼カードは、変更依頼を対象シフト表の変更依頼一覧、交代申請をシフト交換タブ、一覧リンクをシフト一覧へ案内する（[要対応事項API仕様](docs/features/F10.1.1_team_org_admin_console/03_admin_action_required_api.md#33-フィールド定義)）。
+- **公開設定**: 非公開のチーム・組織も管理 GET で現在値と数値 ID を取得し、既存 PATCH に両設定値を送る。ADMIN/DEPUTY_ADMIN・SYSTEM_ADMIN の既存認可と公開閲覧の拒否条件を維持する（[F19.1 API契約](docs/features/F19.1_public_pages_identity_disclosure.md#62-既存エンドポイント拡張)）。
 - ユーザー管理、ロール・パーミッション管理、モジュール設定、スケジュール管理、ブログ管理、掲示板カテゴリ管理、備品管理、メンバー紹介管理、広告・スポンサー管理（将来: 自チーム/組織の広告出稿申請・クリエイティブ登録）、予約管理設定、Googleカレンダー設定、LINE設定、SNS設定
 - **DEPUTY_ADMIN 権限グループ管理**: パーミッションを個別選択した名前付きグループの作成・編集・複製・削除。グループはテンプレートとして保存でき、DEPUTY_ADMIN ユーザーへ割り当てる。「グループ1（受付・安否確認担当）」「グループ2（スケジュール・ファイル管理担当）」など複数グループの運用が可能。SYSTEM_ADMIN が定めた権限の上限（天井）の範囲内で設定可能
+- **権限グループの更新**: チーム・組織で、同じパーミッションを保持した改名と権限の差し替えを行える。途中失敗時は名前・紐付けをまとめて旧状態へ戻す。
 - **DEPUTY_ADMIN の割り当て**: 複数ユーザーを DEPUTY_ADMIN に任命し、それぞれに権限グループを割り当て
 - **MEMBER の権限調整**: チェックボックスで MEMBER のデフォルト操作を ON/OFF（`team_role_permissions` に保存）
 - **コンテンツ削除ポリシー**: 掲示板・タイムライン・チャット等の他者コンテンツ削除は ADMIN が担う。DEPUTY_ADMIN への削除権限付与は権限グループで明示的に設定した場合のみ有効
@@ -810,6 +911,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 - **消費税設定**: 税名称・税率・表示方式（税込/税抜）の設定
 - **エラーレポート管理（F12.5 Phase 2）**: ユーザーから送信されたエラーレポートの一覧・Kanban・詳細確認（スタックトレース・発生ページ・ユーザーエージェント・任意コメント）。ステータス管理（未対応 / 対応中 / 解決済み）に加え、ワークフロー段階管理（INVESTIGATION_STARTED → ROOT_CAUSE_IDENTIFIED → FIX_IN_PROGRESS → TEST_COMPLETED → RELEASED）、担当者アサイン、操作履歴・コメント、タイムライン（occurrences + activities）、AI 自動分析（Claude Haiku 4.5、月次予算 5,000 円）、GitHub Issue 自動作成（PII 除去 + 内部 URL 付与）に対応。詳細: `docs/features/F12.5_frontend_error_tracking.md` §12
+- 診断URLはFE送信時・BEのFE取込保存前にquery/fragment/userinfoを除去し、capabilityリンク本体と内部HEALTH/BACKENDのpathを維持する。保証範囲は[F12.5の診断URL保存境界](docs/features/F12.5_frontend_error_tracking.md#診断urlの保存境界cmp-261116-1416)を参照。
 - **アフィリエイト設定**: AmazonアソシエイトのタグIDと表示配置（サイドバー右・バナーフッター等）を管理画面から設定・切り替え。将来は楽天アフィリエイト等の追加も対応できる設計とする
 - **広告管理（将来）**: プラットフォーム全体の広告クリエイティブ（画像・タイトル・リンク先・リンク種別）の登録・審査・公開管理。キャンペーン（掲載期間・表示対象プランスコープ・ターゲティング条件）の作成・一覧確認。インプレッション・クリック数の統計確認
 - ユーザーBAN・通報管理
@@ -897,21 +999,27 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 | Phase | 機能領域 | 詳細設計 |
 |-------|---------|---------|
-| 1 | 認証・権限・ユーザー基盤、プラットフォーム設定、チーム・組織・グループ階層、テンプレート・モジュール、プラン・サブスクリプション、チーム間相互フォロー・フレンドチーム | [F01.1](docs/features/F01.1_auth.md), [F01.2](docs/features/F01.2_org_team_member_role.md), [F01.2.1](docs/features/F01.2.1_org_team_groups.md), [F01.3](docs/features/F01.3_template_module.md), [F01.4](docs/features/F01.4_family_team.md), [F01.5](docs/features/F01.5_team_friend_relationships.md) |
-| 2 | QR会員証、ダッシュボード、帰省・滞在予定、TODO・プロジェクト、アクセス解析、外観設定、オンボーディング | [F02.1](docs/features/F02.1_qr_membership.md), [F02.2](docs/features/F02.2_dashboard.md), [F02.11](docs/features/F02.11_return_stay_plan.md), [F02.3](docs/features/F02.3_todo_project.md), [F02.4](docs/features/F02.4_onboarding.md) |
+| 1 | 認証・権限・ユーザー基盤、プラットフォーム設定、チーム・組織・グループ階層、テンプレート・モジュール、プラン・サブスクリプション、チーム間相互フォロー・フレンドチーム（フォロー中一覧・取消/再フォロー、プロフィールから申請元選択・受信申請/フォロー返し） | [F01.1](docs/features/F01.1_auth.md), [F01.2](docs/features/F01.2_org_team_member_role.md), [F01.2.1](docs/features/F01.2.1_org_team_groups.md), [F01.3](docs/features/F01.3_template_module.md), [F01.3.1 一般機能表示設定](docs/features/F01.3.1_scope_feature_display_policy.md), [F01.4](docs/features/F01.4_family_team.md), [F01.5](docs/features/F01.5_team_friend_relationships.md) |
+| 2 | QR会員証（管理一覧・履歴・拠点管理の6言語対応・使い方ガイド）、ダッシュボード、帰省・滞在予定、TODO・プロジェクト、アクセス解析、外観設定、オンボーディング | [F02.1](docs/features/F02.1_qr_membership.md), [F02.2](docs/features/F02.2_dashboard.md), [F02.11](docs/features/F02.11_return_stay_plan.md), [F02.3](docs/features/F02.3_todo_project.md), [F02.4](docs/features/F02.4_onboarding.md) |
 | 3 | スケジュール・出欠、個人スケジュール、Googleカレンダー連携、予約管理、シフト管理、緊急安否確認、順番待ち、イベント管理 | [F03.1](docs/features/F03.1_schedule_shared.md), [F03.2](docs/features/F03.2_schedule_personal.md), [F03.3](docs/features/F03.3_google_calendar.md), [F03.4](docs/features/F03.4_reservation.md)（v2枝番: [F03.4.1 メニュー](docs/features/F03.4.1_reservation_menu.md), [F03.4.2 枠テンプレート](docs/features/F03.4.2_reservation_slot_template.md), [F03.4.3 予約グループ](docs/features/F03.4.3_reservation_group_booking.md), [F03.4.4 マトリックスUI](docs/features/F03.4.4_reservation_matrix_ui.md)）, [F03.5](docs/features/F03.5_shift.md), [F03.6](docs/features/F03.6_safety_check.md), [F03.7](docs/features/F03.7_queue.md), [F03.8](docs/features/F03.8_event_management.md) |
-| 4 | タイムライン、チャット、プッシュ通知、ソーシャルプロフィール・フォロー、通報・モデレーション、グローバル検索、ゲーミフィケーション | [F04.1](docs/features/F04.1_timeline.md), [F04.2](docs/features/F04.2_chat.md), [F04.3](docs/features/F04.3_push_notification.md), [F04.4](docs/features/F04.4_social_profiles.md), [F04.5](docs/features/F04.5_moderation.md), [F04.6](docs/features/F04.6_search.md), [F04.7](docs/features/F04.7_gamification.md) |
+| 4 | タイムライン、チャット（自分の連絡先QR管理への入口）、プッシュ通知、ソーシャルプロフィール・フォロー、通報・モデレーション、グローバル検索、ゲーミフィケーション | [F04.1](docs/features/F04.1_timeline.md), [F04.2](docs/features/F04.2_chat.md), [F04.3](docs/features/F04.3_push_notification.md), [F04.4](docs/features/F04.4_social_profiles.md), [F04.5](docs/features/F04.5_moderation.md), [F04.6](docs/features/F04.6_search.md), [F04.7](docs/features/F04.7_gamification.md), [F04.8](docs/features/F04.8_contact.md) |
 | 5 | 掲示板、回覧板、電子印鑑、アンケート・投票、ファイル共有、ワークフロー・承認、フォームビルダー | [F05.1](docs/features/F05.1_bulletin_board.md), [F05.2](docs/features/F05.2_circular.md), [F05.3](docs/features/F05.3_digital_seal.md), [F05.4](docs/features/F05.4_survey_vote.md), [F05.5](docs/features/F05.5_file_sharing.md), [F05.6](docs/features/F05.6_workflow_approval.md), [F05.7](docs/features/F05.7_form_builder.md) |
-| 6 | CMS・ブログ、メンバー紹介・ギャラリー、タイムラインダイジェスト、活動記録、ナレッジベース | [F06.1](docs/features/F06.1_cms_blog.md), [F06.2](docs/features/F06.2_member_gallery.md), [F06.3](docs/features/F06.3_timeline_digest.md), [F06.4](docs/features/F06.4_activity_records.md), [F06.5](docs/features/F06.5_knowledge_base.md) |
+| 6 | CMS・ブログ、メンバー紹介・ギャラリー、タイムラインダイジェスト（6言語）、活動記録、ナレッジベース | [F06.1](docs/features/F06.1_cms_blog.md), [F06.2](docs/features/F06.2_member_gallery.md), [F06.3](docs/features/F06.3_timeline_digest.md), [F06.4](docs/features/F06.4_activity_records.md), [F06.5](docs/features/F06.5_knowledge_base.md) |
 | 7 | サービス記録、パフォーマンス管理、備品管理、カルテ、スキル・資格管理、インシデント管理 | [F07.1](docs/features/F07.1_service_records.md), [F07.2](docs/features/F07.2_performance.md), [F07.3](docs/features/F07.3_equipment.md), [F07.4](docs/features/F07.4_chart.md), [F07.5](docs/features/F07.5_skill_certification.md), [F07.6](docs/features/F07.6_incident_management.md) |
 | 8 | マッチング、大会・リーグ管理、決済・会費・入退室、議決権行使・委任状、領収書、回数券、予算・会計管理 | [F08.1](docs/features/F08.1_matching.md), [F08.2](docs/features/F08.2_payments_access_control.md), [F08.3](docs/features/F08.3_voting_proxy.md), [F08.4](docs/features/F08.4_receipt.md), [F08.5](docs/features/F08.5_ticket_book.md), [F08.6](docs/features/F08.6_budget_accounting.md), [F08.7](docs/features/F08.7_tournament_league.md) |
 | 9 | 住民台帳、プロモーション配信、駐車場区画、LINE/SNS連携、施設予約、ダイレクトメール、広告、コルクボード、Webhook/外部API、デジタルサイネージ、メール配信基盤 | [F09.1](docs/features/F09.1_resident_registry.md), [F09.2](docs/features/F09.2_promotion_targeting.md), [F09.3](docs/features/F09.3_parking.md), [F09.4](docs/features/F09.4_line_sns.md), [F09.5](docs/features/F09.5_facility_booking.md), [F09.6](docs/features/F09.6_direct_mail.md), [F09.7](docs/features/F09.7_advertising.md), [F09.8](docs/features/F09.8_corkboard.md), [F09.9](docs/features/F09.9_webhook_api.md), [F09.10](docs/features/F09.10_digital_signage.md), [F09.18](docs/features/F09.18_email_delivery_infrastructure.md) |
-| 10 | 管理者ダッシュボード、通報モデレーション、監査ログ、経営分析、パフォーマンス監視、エラー監視 | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md), [F10.5](docs/features/F10.5_performance_monitoring.md), [F10.6](docs/features/F10.6_error_monitoring.md) |
+| 10 | 管理者ダッシュボード（チーム・組織の設定集約）、通報モデレーション、監査ログ、経営分析、パフォーマンス監視、エラー監視 | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.1.1](docs/features/F10.1.1_team_org_admin_console/README.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md), [F10.5](docs/features/F10.5_performance_monitoring.md), [F10.6](docs/features/F10.6_error_monitoring.md) |
 | 11 | オフライン対応/PWA、多言語コンテンツ、ポリッシュ・テスト・Docker化 | [F11.1](docs/features/F11.1_offline_pwa.md), [F11.2](docs/features/F11.2_multilingual_content.md) |
 
 ---
 
 ## API設計
+
+組織の管理向けGETはスコープのADMIN/DEPUTY_ADMINで認可する（CMP-260917-1350）。領収書の管理一覧・詳細・PDF、サイネージの画面一覧・詳細も対象。本人用`/api/v1/my/receipts`、TEAM会員の既存閲覧、端末トークンによる表示は維持する。組織アクセス解析の拒否は、採用済みの存在秘匿契約に従い403ではなく404を返す。
+
+領収書の管理詳細/PDFと画面詳細は、非TXの認可Facadeで、自ドメインのscope解決→既存ACL→業務TXで再取得の順に処理する。scope解決はscalarだけを返し、入力scope不一致・不在の既存404を認可前に維持する。管理一覧の PDF 操作は `application/pdf` の実ファイル保存を開始する。無効化済み領収書の再発行は、発行・送信・採番を伴わない確認用プレビューとして表示する。
+
+組織・TEAMのサイネージ画面はroute slugを既存の正規detail APIのnumericIdへ解決し、一覧queryと作成bodyへ数値で渡す。所属一覧に依存せず、未解決時やルート切替中は管理componentを外し、古い解決応答を破棄する。管理画面は画面・スロットの更新とトークン操作をADMIN/DEPUTY_ADMINにだけ表示し（TEAM会員は一覧・スロットの閲覧のみ）、トークン発行フォームで許可IP（単一IP/CIDR、未入力＝制限なし）を設定できる。チームの入口はサイドバー「施設」のデジタルサイネージ（`digital_signage` モジュール有効時・ADMIN/DEPUTY_ADMIN）（CMP-261127-1814）。
 
 全APIプレフィックス: `/api/v1`
 
@@ -923,12 +1031,13 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - レスポンス形式: `ApiResponse<T>`（単一）/ `PagedResponse<T>`（リスト+meta）/ `ErrorResponse`（error+fieldErrors）
 - スコープ付きリソース: `/teams/{teamId}/...` または `/organizations/{orgId}/...`
 - WebSocket: STOMP over SockJS（`/ws`）
+- サイネージWS（`/ws`・`/ws/signage`）: 端末capabilityはCONNECTの STOMP 標準 `passcode` header（デコード時点でログから伏字化される）で提示し、tokenが許可する画面のemergency/updateだけを購読する。購読時と各配送時に失効・期限・画面/IPを再確認する（[F09.10](docs/features/F09.10_digital_signage.md#6-セキュリティ考慮事項)）。
 
 ### Phase 別 API 概要
 
 | Phase | 機能領域 | 主要エンドポイント例 | 詳細設計 |
 |-------|---------|-------------------|---------|
-| 1 | 認証・権限、チーム・組織、テンプレート・モジュール、プラン・課金、フレンドチーム | `/auth/**`, `/teams/**`, `/organizations/**`, `/templates/**`, `/system-admin/**`, `/teams/{id}/friends/**`, `/teams/{id}/friend-folders/**`, `/teams/{id}/friend-feed/**` | [F01.1](docs/features/F01.1_auth.md), [F01.2](docs/features/F01.2_org_team_member_role.md), [F01.2.1](docs/features/F01.2.1_org_team_groups.md), [F01.3](docs/features/F01.3_template_module.md), [F01.4](docs/features/F01.4_family_team.md), [F01.5](docs/features/F01.5_team_friend_relationships.md) |
+| 1 | 認証・権限、チーム・組織、テンプレート・モジュール、プラン・課金、フレンドチーム | `/auth/**`, `/teams/**`, `/organizations/**`, `/templates/**`, `/system-admin/**`, `/me/friend-request-source-teams`, `/teams/{id}/friends/**`, `/teams/{id}/friend-folders/**`, `/teams/{id}/friend-feed/**` | [F01.1](docs/features/F01.1_auth.md), [F01.2](docs/features/F01.2_org_team_member_role.md), [F01.2.1](docs/features/F01.2.1_org_team_groups.md), [F01.3](docs/features/F01.3_template_module.md), [F01.3.1 一般機能表示設定](docs/features/F01.3.1_scope_feature_display_policy.md), [F01.4](docs/features/F01.4_family_team.md), [F01.5](docs/features/F01.5_team_friend_relationships.md) |
 | 2 | QR会員証、ダッシュボード、帰省・滞在予定（本人管理・TEAM公開）、TODO、オンボーディング | `/members/card/**`, `/dashboard/**`, `/me/return-stay-plans/**`, `/teams/{teamId}/members/**/return-stay-plans`, `/todos/**`, `/onboarding/**` | [F02.1](docs/features/F02.1_qr_membership.md), [F02.2](docs/features/F02.2_dashboard.md), [F02.11](docs/features/F02.11_return_stay_plan.md), [F02.3](docs/features/F02.3_todo_project.md), [F02.4](docs/features/F02.4_onboarding.md) |
 | 3 | スケジュール、予約、シフト、安否確認、順番待ち | `/schedules/**`, `/reservations/**`, `/shifts/**`, `/safety-checks/**`, `/queues/**` | [F03.1](docs/features/F03.1_schedule_shared.md), [F03.2](docs/features/F03.2_schedule_personal.md), [F03.3](docs/features/F03.3_google_calendar.md), [F03.4](docs/features/F03.4_reservation.md), [F03.5](docs/features/F03.5_shift.md), [F03.6](docs/features/F03.6_safety_check.md), [F03.7](docs/features/F03.7_queue.md) |
 | 4 | タイムライン、チャット、通知、クイック確認、ソーシャルプロフィール、検索 | `/timeline/**`, `/chat/**`, `/notifications/**`, `/confirmable-notifications/**`, `/social-profiles/**`, `/search/**` | [F04.1](docs/features/F04.1_timeline.md), [F04.2](docs/features/F04.2_chat.md), [F04.3](docs/features/F04.3_push_notification.md), [F04.9](docs/features/F04.9_confirmable_notification.md), [F04.4](docs/features/F04.4_social_profiles.md), [F04.5](docs/features/F04.5_moderation.md), [F04.6](docs/features/F04.6_search.md) |
@@ -944,6 +1053,10 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 `POST /export/team/{id}`, `GET /export/status/{jobId}`, `GET /export/download/{jobId}`
 
 ---
+
+### 個人データのエクスポート
+
+設定のアカウント画面から本人データを出力できます。新規ZIPはAES-256で保護し、パスワードは完了メールで通知します。展開にはAES対応アプリが必要です（Windows標準機能は暗号化ZIPに非対応、macOS標準機能のAES対応も保証しません）。変更前の作成済みZIPは元の形式・期限を保持し、再暗号化や一括失効は行いません。詳細は[F12.3 GDPR](docs/features/F12.3_gdpr_personal_data.md)を参照してください。
 
 ## 実装フェーズ
 
@@ -976,6 +1089,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 ---
 
 ## 開発環境セットアップ
+
+Linux/WSLの一時検証コピーは Node.js 22以降の scripts/verification-run.mjs を使い、終了時に撤去します。証跡の外部保存と中断時の扱いは [worktree運用](docs/development/worktree_operations.md#wsl検証コピーの寿命管理) を参照してください。
 
 ### 前提条件
 
@@ -1024,6 +1139,10 @@ cd /mnt/c/Claude/mannschaft
 docker compose up -d
 docker ps  # mannschaft-mysql と mannschaft-valkey が Running であれば OK
 ```
+
+### 本番FEコンテナのヘルスチェック
+
+本番FEコンテナは `HOST=0.0.0.0` / `PORT=3000` で待ち受け、healthは `http://127.0.0.1:3000/` をGETする。`localhost` がIPv6を先に解決する環境でもIPv4待受と一致させるためである。main push限定のFrontend CIは公開HTTPを60秒、続いてDocker `healthy` を180秒の期限で待ち、成功時にも公開HTTPを再確認する。状態不正・health欠損・期限超過は失敗とし、コンテナ状態とログを出力して専有コンテナを撤去する。開発用ブラウザURLは下記の `localhost` を使う。
 
 ### application-local.yml の作成（初回のみ・gitignore 対象）
 
@@ -1087,6 +1206,8 @@ npm install  # 初回のみ
 npm run dev  # http://localhost:3000
 ```
 
+Nuxt DevTools の専用パネルは利用方針により全環境で無効化しています。通常の開発サーバー・HMR・Chrome の F12・Playwright は利用できます。DevTools 3 の配布物と simple-git 4 の import を合わせるインストール時の互換パッチは維持しています。再有効化する場合は利用方針を見直し、対応版または互換パッチでの動作を確認してください。
+
 ### よく使うコマンド早見表
 
 ```bash
@@ -1137,6 +1258,9 @@ CI では `openapi.json` と生成型の乖離を自動検出します。`docs/o
 | `/検分` | コードレビュー・品質チェック |
 | `/撤収` | 開発環境の終了 |
 
+開発ハーネスの診断・検査範囲・再現性計測は [`docs/development/harness-engineering.md`](docs/development/harness-engineering.md) を参照。環境準備は [`docs/development/harness-environment.md`](docs/development/harness-environment.md)。
+生SQL時刻列・日時のソース番人は、走査を30秒のプリエンプティブな上限と割込み可能な正規表現入力で打ち切る。凍結件数・検出パターンは維持し、キャンセルを正常な空結果へ変えない。
+
 ---
 
 ## アーキテクチャ・開発ガイドライン
@@ -1151,6 +1275,9 @@ CI では `openapi.json` と生成型の乖離を自動検出します。`docs/o
 > - フロントエンド・バックエンド連携（OpenAPI 型同期）: `BACKEND_CODING_CONVENTION.md` §5 + `FRONTEND_CODING_CONVENTION.md` §7
 > - パフォーマンス最適化（LCP < 2.5s）: `FRONTEND_CODING_CONVENTION.md` §10
 > - Flyway マイグレーション: `.claudecode.md` §18
+> - E-R 図（実スキーマから自動生成・ドメイン単位）: [`docs/architecture/er/README.md`](docs/architecture/er/README.md)。再生成は `cd backend && ./gradlew generateErDiagrams`、仕組みは `.claudecode.md` §10.1。migration／Entity を変更したら再生成してコミットする（CI の ER Diagram Drift Check が検出）。`docs/features` の手描き図は設計意図、`er/` は現実のスキーマ
+
+名称正規化は組織ドメインが所有し、Java公開窓口 `organization.api.DuplicateNameNormalizerApi.trimSpaces` から利用する。既存の `common.duplicatename.DuplicateNameNormalizer` は、呼出側のL2移行・L5撤去まで互換委譲を維持する（[L1-R初回ロットの検証状況](docs/evidence/CMP-261028-2304-l1r-normalizer.md)）。
 
 ### フィーチャーフラグ（Phase 制御）
 
@@ -1167,6 +1294,8 @@ Phase 9 以降で実装される機能（**広告表示 #27・コルクボード
 ---
 
 ## Git運用ルール
+
+境界返済戦役を複数セッションで進める場合は、[複数大名の領地調整手順](docs/development/boundary-coordination.md)を参照する。最新mainの同じ指令から各大名が自領を排他取得し、既存担当・依存条件・共有資産の予約と引継ぎを保持する。
 
 ### ブランチ戦略（GitHub Flow 準拠）
 - **メインブランチ (`main`)**:
@@ -1187,3 +1316,16 @@ Phase 9 以降で実装される機能（**広告表示 #27・コルクボード
 - 開発にあたっては、必ずルートの `.claudecode.md` および `BACKEND_CODING_CONVENTION.md`,`FRONTEND_CODING_CONVENTION.md` に記載された規約を最優先で遵守すること。
 - ディレクトリ構成は機能別（Feature-based）パッケージングを採用すること。
 - 開発フローの制約（AI/人間の区別）は `.claudecode.md` §17 を参照すること。
+
+### モジュールイベントの再開監査と本人データ（実装・検証中）
+
+再開理由は専用監査に保存し、本人の全履歴4項目を開示し、強匿名化時に理由を `[REDACTED]` に置換する設計です。監査はUTCの暦年2年より古い行を削除します。強匿名化後の理由再生を防ぐM所有の `module_event_resume_actor_states`（UUIDv7 id・一意なactor_user_id・不可逆なpurged）は、監査削除後もTTLなしで保持します。本人stateのid/purgedも既存audit_logsカテゴリ内の別JSONへ出力する方針です。M内部の本人監査・state取得、期限削除、再開fenceと強匿名化の本文は接続済みです。新fenceとstate取得の業務REDはCIで確認済みですが、接続後の実DB green、PRIVACY/Cへの正式引渡しと実ZIP検証は未完了です。詳細は[運用仕様](docs/operations/module-event-operations.md)と[個人データ仕様](docs/features/F12.3_gdpr_personal_data.md)を参照してください。
+
+保持削除は毎日03:00 UTCの `module-event-resume-audit-retention-daily` と同じ登録名の手動入口から、既存M privacy APIへ一度だけ委譲します。瞬時TTLではありません。独立TXのquery予算は300秒、leaseは接続取得と取消・rollback/commit・解放の余裕を含めて30分と推定しています。実MySQLの先行4試験で未実装stubによる業務REDをCI確認後に本文を接続しましたが、接続後のgreen・短TX取消試験・実機起動は未測定です。leaseは障害時を含む完走時間の保証ではありません。
+
+### チームの予算・会計画面
+
+`/teams/{slug}/budget` では管理者・副管理者が会計年度を追加し、年度ごとの収入・支出・残高と費目別の予算・実績・消化率を確認できます。選択した年度の開始日・終了日は作成後や年度切替後にも表示し、集計取得に失敗しても確認できます。戻るリンクはチームトップへ移動します。ページ上部の「使い方」には、閲覧権限を持つ利用者向けであることと、一般メンバーの管理者への相談先を案内しています。会計APIでは、費目の削除と取引のない年度の削除は論理削除とし、予算配分・取引の履歴と集計金額を保持します。取引のある年度は削除できません。見出しと操作は画面幅に応じて折り返し、日本語・ドイツ語の360/390px幅でもページを横に広げません。見出しのヘルプ・年度フォーム・日付選択・ガイドの操作領域は44×44px以上を確保しています。費目の作成や収支の直接入力はこの画面の対象外です。
+
+牧場の正式画像はPWA初回登録時に全packを先読みせず、表示に必要な画像を既存の画像cacheへ取得します。production配布検査は生成Service Workerの正式画像precache混入も拒否します。詳しくは[正式画像pack v2](docs/features/F04.7_dinosaur_ranch/approved_visual_pack_v2.md)を参照してください。
+

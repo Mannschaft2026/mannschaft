@@ -24,7 +24,14 @@ import type { ScopeTab } from '~/types/scopeShell'
 import type { TeamResponse } from '~/types/team'
 import TeamSidebar from '~/components/TeamSidebar.vue'
 import { provideTeamShellContext } from '~/composables/useTeamShellContext'
+import { TEAM_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
+import {
+  canManageOrgAffiliation as resolveCanManageOrgAffiliation,
+  canManagePermissionGroups as resolveCanManagePermissionGroups,
+  shouldLeaveGuardedTeamTab,
+} from '~/utils/teamAffiliationAccess'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
+import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -40,14 +47,39 @@ const teamApi = useTeamApi()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const { templateLabel, visibilityLabel } = useScopeLabels()
+// 子ページの主 API が 403/404 だったとき本文を共通「見つかりません」に置き換える（CMP-261125-1108）
+const {
+  notFound: childMarkedNotFound,
+  reset: resetChildNotFound,
+  clear: clearChildNotFound,
+  resetUnlessHydrating: resetChildNotFoundOnSetup,
+  releaseOnUnmount: releaseChildNotFound,
+  isRouteDenied,
+} = useScopeNotFound()
+/**
+ * 子ページ部分を ScopeNotFound に置き換えるか。子ページの主 API の 403/404（markIfDenied）か、
+ * ルートミドルウェア（org-role-guard 等）が描画前にこのパスを拒否したとき。後者では子ページを描画しない
+ * （管理 API を呼ばせず、トーストも出させない）。
+ */
+const childNotFound = computed(() => childMarkedNotFound.value || isRouteDenied(route.path))
+// マウント時にも下ろす（前回シェルを離れた後に届いた古い 403 を持ち越さない。hydration 中は SSR の状態を引き継ぐ）
+resetChildNotFoundOnSetup()
+/** シェル自身の詳細取得が 403/404 だった（slug 変更・取得成功・再試行で解除）。CMP-261125-1108 の裁定どおり 403 も 404 も同じ「見つかりません」。 */
+const shellDenied = ref(false)
+const showScopeNotFound = computed(() => childNotFound.value || shellDenied.value)
 
 const teamSlug = computed(() => String(route.params.slug))
 
 const {
   roleName,
+  roleResolved,
+  roleLoadFailed,
+  permissions,
   loading: roleLoading,
   loadPermissions,
   isAdmin,
+  isScopeAdmin,
+  canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
 } = useRoleAccess('team', teamSlug)
 
@@ -71,65 +103,37 @@ async function fetchReservationEnabled() {
 }
 
 // =============================================================================
-// サポーターフォロー
+// サポーターフォロー（CMP-261001-0835: 共通 composable に一本化。
+// 詳細は useFollowSelfStatus.ts のコメントを参照。
+// 旧実装は `if (roleName.value) return` で SUPPORTER ロール自身の状態を
+// 一度も取得しない fail-open、取得失敗を NONE に潰す fail-open を抱えていた）。
 // =============================================================================
-const followStatus = ref<'NONE' | 'PENDING' | 'APPROVED'>('NONE')
-const followLoading = ref(false)
-const showCancelSupporterConfirm = ref(false)
-
-async function fetchFollowStatus() {
-  if (roleName.value) return
-  try {
-    const res = await teamApi.getFollowStatus(teamSlug.value)
-    followStatus.value = res.data.status
-  }
-  catch {
-    followStatus.value = 'NONE'
-  }
-}
-
-async function applySupporter() {
-  followLoading.value = true
-  try {
-    await teamApi.followTeam(teamSlug.value)
-    const res = await teamApi.getFollowStatus(teamSlug.value)
-    followStatus.value = res.data.status
-    notification.success(
-      followStatus.value === 'APPROVED'
-        ? t('common.scopeShell.supporter_registered')
-        : t('common.scopeShell.supporter_applied'),
-    )
-  }
-  catch (error) {
-    handleApiError(error, 'サポーター申請')
-  }
-  finally {
-    followLoading.value = false
-  }
-}
-
-async function cancelSupporter() {
-  followLoading.value = true
-  try {
-    await teamApi.unfollowTeam(teamSlug.value)
-    followStatus.value = 'NONE'
-    showCancelSupporterConfirm.value = false
-    notification.success(t('common.scopeShell.supporter_canceled'))
-  }
-  catch (error) {
-    handleApiError(error, 'サポーター解除')
-  }
-  finally {
-    followLoading.value = false
-  }
-}
+const {
+  followStatus,
+  followLoading,
+  followPermissionSyncError,
+  showCancelSupporterConfirm,
+  fetchFollowStatus,
+  applySupporter,
+  cancelSupporter,
+  retryFollowStatus,
+  retryFollowPermissionSync,
+} = useScopeFollowWiring({
+  scopeSlug: teamSlug,
+  api: {
+    follow: teamApi.followTeam,
+    unfollow: teamApi.unfollowTeam,
+    getStatus: teamApi.getFollowStatus,
+  },
+  roleAccess: { roleName, loadPermissions },
+  refreshDetail: fetchTeam,
+})
 
 // =============================================================================
 // MEMBER 参加申請（柱③-A・CMP-260901-1538）
 // =============================================================================
 /**
- * PUBLIC & ACTIVE チームへの MEMBER 参加申請。取り下げ API は BE 未実装（PR #3139）のため
- * 対処療法で偽装せず、PENDING 表示のみ提供する（対処療法禁止の原則）。
+ * PUBLIC & ACTIVE チームへの MEMBER 参加申請。申請者本人は PENDING 中に取り消せる（CMP-260909-1033）。
  *
  * 自分の申請状態の取得・送信は `useJoinRequestSelfStatus` に一本化している
  * （Codex 検分 CMP-260901-1538 第1巡 P1-1: 取得失敗を NONE に潰す fail-open を是正）。
@@ -137,8 +141,10 @@ async function cancelSupporter() {
 const {
   joinRequestStatus,
   joinRequestLoading,
+  withdrawLoading: joinRequestWithdrawLoading,
   fetchJoinRequestStatus: fetchJoinRequestStatusRaw,
   applyJoinRequest: applyJoinRequestRaw,
+  withdrawPendingJoinRequest,
 } = useJoinRequestSelfStatus('team')
 
 async function fetchJoinRequestStatus() {
@@ -153,18 +159,31 @@ async function applyJoinRequest() {
   await applyJoinRequestRaw(team.value.numericId)
 }
 
+async function withdrawJoinRequest() {
+  if (!team.value?.numericId) return
+  await withdrawPendingJoinRequest(team.value.numericId)
+}
+
 // =============================================================================
 // チームデータ + slug redirect
 // =============================================================================
 const team = ref<TeamResponse | null>(null)
 const loading = ref(false)
+/**
+ * シェル内遷移時の再判定中か（AC-0159-98）。teamLoaded=true の古いタブでも、遷移のたびにチーム詳細を
+ * 再取得して可否を判定し、終わるまで子ページを描かない（子の API が非公開化後の旧権限で動くのを防ぐ）。
+ */
+const revalidating = ref(false)
+let revalidateSeq = 0
+/** ok=成功 / denied=403・404 で閉じた / failed=5xx・通信失敗 / stale=後発の要求・slug 変更に追い越された */
+type TeamFetchResult = 'ok' | 'denied' | 'failed' | 'stale'
 const showLeaveConfirm = ref(false)
 
 // 管理者レンズ（true=管理者ビュー, false=メンバービュー）。管理者は既定で管理者ビュー。
 const adminLens = ref(true)
 
 const effectiveViewerRole = computed<ViewerRole>(() =>
-  adminLens.value ? ((roleName.value as ViewerRole | null) ?? 'PUBLIC') : 'MEMBER',
+  !adminLens.value && isAdminOrDeputy.value ? 'MEMBER' : ((roleName.value as ViewerRole | null) ?? 'PUBLIC'),
 )
 
 // SUPPORTER/GUEST/未所属は TeamSidebar が項目を表示しないため、
@@ -179,32 +198,71 @@ const displayName = computed(
   () => team.value?.basicInfo?.nickname1 || team.value?.basicInfo?.name || '',
 )
 
-async function fetchTeam() {
-  loading.value = true
+/**
+ * チーム詳細の取得（CMP-261004-1942/1943）。
+ *
+ * - 静かな再取得: 既に team が取得済み（null でない）なら `loading` を立てない。
+ *   応援・解除後の人数取り直しで全画面スピナーを出し、ヘッダ・確認ダイアログを
+ *   一瞬消さないため（AC-1）。
+ * - 世代ガード: 「最後に発行した要求」かつ「slug が要求時と同じ」応答だけを反映する（AC-5）。
+ *   slug 一致だけでは、同一スコープの取り直しが逆順に返ると古い人数で上書きされ、A→B→A でも
+ *   古い A の応答が新しい A を上書きする。403 で閉じた詳細を、それより前の要求の遅延 200 が
+ *   再表示することも防ぐ（連番は useRoleAccess・useOrgDetail と同じ作法）。
+ * - AC-11: 取得失敗が 403（権限喪失）のときは team を null にして保護された詳細表示を閉じる。
+ */
+let fetchTeamSeq = 0
+async function fetchTeam(): Promise<TeamFetchResult> {
+  const seq = ++fetchTeamSeq
+  const requestedSlug = teamSlug.value
+  const isCurrent = () => seq === fetchTeamSeq && teamSlug.value === requestedSlug
+  const quiet = team.value !== null
+  if (!quiet) loading.value = true
   try {
-    const result = await teamApi.getTeam(teamSlug.value)
+    const result = await teamApi.getTeam(requestedSlug)
+    if (!isCurrent()) return 'stale'
     team.value = result.data
+    shellDenied.value = false
+    return 'ok'
   }
   catch (error) {
+    if (!isCurrent()) return 'stale'
     // 404 のときは「旧 slug → 新 slug の 301 移動」かもしれないので解決を試みる（村方式・BE #1542）。
-    if ((error as FetchError)?.response?.status === 404 && await tryRedirectMovedSlug()) {
-      return
+    // 解決は非同期（await）のため、待機中に後発の要求が成功している／別スコープへ
+    // 移動している可能性がある。解決後は isCurrent() を再確認し、古い 404 由来の
+    // 通知・遷移が後発の結果を踏みつけないようにする（検分修繕2・CMP-261004-1942）。
+    if ((error as FetchError)?.response?.status === 404) {
+      const redirected = await tryRedirectMovedSlug(isCurrent)
+      if (!isCurrent()) return 'stale'
+      if (redirected) return 'stale'
+    }
+    // 403/404 は共通の「見つかりません」表示（権限・存在の別を示さない）。トーストは出さない（CMP-261125-1108）。
+    // それ以外（5xx・通信失敗）は従来どおり再試行表示とトースト。
+    if (isScopeNotFound(error)) {
+      team.value = null
+      shellDenied.value = true
+      return 'denied'
     }
     handleApiError(error, 'チーム詳細取得')
+    return 'failed'
   }
   finally {
-    loading.value = false
+    // 後発の要求が無いときだけ解く（後発がある場合はその要求の完了で解く）
+    if (seq === fetchTeamSeq) loading.value = false
   }
 }
 
 /**
  * 現 slug が旧 slug（MOVED）なら新 slug の同一パスへ 301 遷移する。
  * 遷移した場合は true を返す（呼び出し元はそれ以上のエラー表示を行わない）。
+ *
+ * `isCurrent` が渡された場合、解決待ち（await）の間に後発の要求が成功済み／
+ * 別スコープへ移動済みなら、古い 404 由来の遷移を行わない（検分修繕2・CMP-261004-1942）。
  */
-async function tryRedirectMovedSlug(): Promise<boolean> {
+async function tryRedirectMovedSlug(isCurrent?: () => boolean): Promise<boolean> {
   const { resolveSlug } = useSlugRedirect()
   const target = await resolveSlugRedirectPath(useRoute().path, resolveSlug)
   if (!target) return false
+  if (isCurrent && !isCurrent()) return false
   await navigateTo(
     { path: target, query: useRoute().query, hash: useRoute().hash },
     { redirectCode: 301, replace: true },
@@ -240,6 +298,8 @@ async function refresh() {
 const SEGMENT_TO_TAB: Record<string, string> = {
   info: 'info',
   members: 'members',
+  affiliations: 'affiliations',
+  'permission-groups': 'permission-groups',
   invites: 'invites',
   supporters: 'supporters',
   'join-requests': 'join-requests',
@@ -273,6 +333,8 @@ const SHELL_SEGMENTS = new Set([
   'supporters',
   'join-requests',
   'modules',
+  'affiliations',
+  'permission-groups',
   'reservations',
   'nav',
   'guide',
@@ -310,6 +372,8 @@ const pathSegments = computed<string[]>(() =>
  *  slug セグメントがヒットして activeTab が誤る。slice(2) で slug を照合から外す。
  */
 const matchedShellSegment = computed<string | null>(() => {
+  // 管理コンソールは独立ページ。末尾に予約などのタブ名があってもshellで包まない。
+  if (pathSegments.value[2] === 'admin') return null
   for (const seg of pathSegments.value.slice(2)) {
     if (SHELL_SEGMENTS.has(seg)) return seg
   }
@@ -360,6 +424,9 @@ async function loadShellData() {
   }, SHELL_WATCHDOG_MS)
   try {
     await Promise.all([fetchTeam(), loadPermissions()])
+    // 詳細が 403/404（非所属・権限なし・不存在）なら本文は ScopeNotFound で、補助取得の結果は使わない
+    // （組織シェルと同じ。拒否された相手の補助 API を叩いてトースト・エラー報告を出さない）
+    if (shellDenied.value) return
     await fetchFollowStatus()
     await fetchJoinRequestStatus()
     // ウィジェット可視性設定と予約モジュール有効フラグを並列取得。
@@ -386,12 +453,21 @@ async function loadShellData() {
  * teamLoaded を戻して番人を解除してから再ロードする。
  */
 function retryShellData() {
+  shellDenied.value = false
   teamLoaded.value = false
   team.value = null
   void loadShellData()
 }
 
-onBeforeUnmount(clearShellWatchdog)
+onBeforeUnmount(() => {
+  // 破棄されたインスタンスの解決待ち応答を失効させる。
+  ++fetchTeamSeq
+  ++revalidateSeq
+  // 無条件の reset にしない。スコープ切替・ブラウザバックでは新しいシェルと子ページの setup が
+  // 本インスタンスの破棄より先に走るため、reset すると新しい子ページの 403 を捨ててしまう（AC-8）
+  releaseChildNotFound()
+  clearShellWatchdog()
+})
 
 // シェル対象ルート（8 タブ）に居るときだけデータをロードする。
 // 非シェルルート（schedule / chat 等 約 100 ページ）ではロードしない＝従来と同じ挙動。
@@ -404,34 +480,117 @@ watch(isShellRoute, (shell) => {
   if (shell) void loadShellData()
 })
 
+// ルート（タブ・子ページ・slug・クエリ）が変わったら子ページ由来の「見つかりません」を解除する。
+// 子の setup/取得は親の再描画後に走るため、遷移先で再び 403/404 なら改めて立つ。
+// クエリ変更・ブラウザバックも含めて fullPath で見る。同期 flush にして、遷移先の子ページの setup
+// （世代の捕捉）より必ず先に世代を進める。
+// - パスが変わった: 別ページ・別スコープ。世代を進めて下ろす（古い画面の遅延 403 を捨てる）
+// - クエリだけ変わった: 同一ページ（子は再マウントされず取り直す）。世代は進めず下ろすだけにし、
+//   取り直しの 403 を現世代のまま立てられるようにする（同一ページ・同一スコープなので誤置換にならない）
+let lastNotFoundPath = route.path
+watch(() => route.fullPath, () => {
+  if (route.path !== lastNotFoundPath) {
+    lastNotFoundPath = route.path
+    resetChildNotFound()
+  }
+  else {
+    clearChildNotFound()
+  }
+}, { flush: 'sync' })
+
 // 永続シェルを維持したまま別チームへ遷移した場合（同一親ルート record）に再取得する。
 // useRoleAccess / useDashboardWidgetVisibility は内部で teamSlug を watch して再取得するが、
 // team 本体・follow・予約フラグは本ページ側で明示的に再ロードする必要がある。
 watch(teamSlug, () => {
+  shellDenied.value = false
   teamLoaded.value = false
   team.value = null
-  followStatus.value = 'NONE'
+  ++revalidateSeq
+  revalidating.value = false
+  // followStatus の初期化は useScopeFollowWiring が slug 変更時に同期的に行う。
   joinRequestStatus.value = 'UNKNOWN'
   reservationEnabled.value = false
   if (isShellRoute.value) void loadShellData()
 })
 
-/** 管理系タブ key（レンズ OFF・非管理者では滞在させない）。 */
-const ADMIN_ONLY_SEGMENTS = new Set(['invites', 'supporters', 'join-requests', 'modules'])
+/**
+ * 同一チームのシェル内遷移でチーム詳細を再判定する（AC-0159-98）。
+ * teamLoaded=true のまま古いタブから遷移しても、非公開化などで権限を失っていれば 403 になり「見つかりません」表示へ切り替わる。
+ * 再判定が終わるまで <NuxtPage/> は描かない。別 slug への遷移は上の teamSlug watch が担当（二重取得しない）。
+ */
+watch(() => route.path, async (next, prev) => {
+  if (!teamLoaded.value || !isShellRoute.value) return
+  const slugOf = (p: string) => p.split('/').filter(Boolean)[1]
+  if (slugOf(next) !== slugOf(prev)) return
+  const mySeq = ++revalidateSeq
+  revalidating.value = true
+  const result = await fetchTeam()
+  // 後発の再判定があれば、そちらだけがゲートを解除できる（連続遷移で未確定のまま子を描かない）
+  if (mySeq !== revalidateSeq) return
+  // 再判定の通信失敗（5xx 等）は、閲覧可否を確認できていないので古い team で本文を出さず、再試行表示へ倒す
+  if (result === 'failed') team.value = null
+  revalidating.value = false
+})
 
 /**
- * 管理者レンズ OFF、または管理権限を失った状態で管理ルートに滞在している場合は
- * ダッシュボード（/teams/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
+ * チームの加盟操作者か（F01.2.1 8-D）。ADMIN 割当（scopeAdmin。SYSTEM_ADMIN 単独は不可）か、
+ * MANAGE_ORG_AFFILIATION を付与された者で、管理者レンズ ON のとき。
  */
-watch([adminLens, isAdminOrDeputy, () => route.path], () => {
-  if (ADMIN_ONLY_SEGMENTS.has(activeTab.value) && (!adminLens.value || !isAdminOrDeputy.value)) {
-    navigateTo(`/teams/${teamSlug.value}`)
-  }
+const canManageOrgAffiliation = computed(() => resolveCanManageOrgAffiliation({
+  adminLens: adminLens.value,
+  isScopeAdmin: isScopeAdmin.value,
+  permissions: permissions.value,
+}))
+
+/** 権限グループの画面・メンバー一覧の割当を出してよいか（チーム ADMIN 割当・管理者レンズ ON。SYSTEM_ADMIN のみは不可）。 */
+const canManagePermissionGroups = computed(() => resolveCanManagePermissionGroups({
+  adminLens: adminLens.value,
+  isScopeAdmin: isScopeAdmin.value,
+}))
+
+/**
+ * 管理者レンズ OFF、または管理権限が無い状態で管理ルート（招待/サポーター/参加申請/機能設定）に居る場合は
+ * ダッシュボード（/teams/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
+ * フルロードの URL 直打ちでも効くよう、シェルと権限の読み込み完了（ready）になった時点で一度判定し、
+ * 以後はレンズ・権限・タブの変化で再判定する（CMP-260910-1056）。ready 前は判定しない
+ * （roleName 未確定で isAdminOrDeputy=false に見えるため、正当な管理者を追い返さない）。
+ */
+useAdminSegmentGuard({
+  tab: () => activeTab.value,
+  ready: () => teamLoaded.value && roleResolved.value && !roleLoading.value,
+  adminLens: () => adminLens.value,
+  isAdmin: () => isAdmin.value,
+  isAdminOrDeputy: () => isAdminOrDeputy.value,
+  policy: TEAM_ADMIN_SEGMENT_POLICY,
+  // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
+  leave: () => void navigateTo(`/teams/${teamSlug.value}`, { replace: true }),
 })
+
+/**
+ * 「所属組織」「権限グループ」タブ（F01.2.1 8-D）の滞在ガード。
+ * 権限の取得が終わってから、レンズ OFF・権限なし・権限剥奪（AC-P05）のときダッシュボードへ戻す。
+ * 取得前は戻さない（管理者を取得前に誤って追い返さない）。権限が無いまま子ページが管理 API を呼ばないよう、
+ * 子ページ側も canManage* が false の間は描画しない。
+ */
+watch(
+  [adminLens, canManageOrgAffiliation, canManagePermissionGroups, roleLoading, teamLoaded, () => route.path],
+  () => {
+    if (shouldLeaveGuardedTeamTab({
+      tab: activeTab.value,
+      ready: teamLoaded.value && !roleLoading.value,
+      canAffiliate: canManageOrgAffiliation.value,
+      canGroups: canManagePermissionGroups.value,
+    })) {
+      navigateTo(`/teams/${teamSlug.value}`)
+    }
+  },
+)
 
 // =============================================================================
 // タブ定義（権限出し分けは visible に移植）
 // =============================================================================
+const featureVisibility = useScopeFeatureVisibility('team', teamSlug, roleName, () => !adminLens.value)
+
 const tabs = computed<ScopeTab[]>(() => {
   const base = `/teams/${teamSlug.value}`
   return [
@@ -446,12 +605,14 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/info`,
       icon: 'pi pi-info-circle',
       labelKey: 'teamShell.tab.info',
+      visible: featureVisibility.isVisible('info'),
     },
     {
       key: 'members',
       to: `${base}/members`,
       icon: 'pi pi-users',
       labelKey: 'teamShell.tab.members',
+      visible: featureVisibility.isVisible('members'),
     },
     {
       key: 'invites',
@@ -482,18 +643,32 @@ const tabs = computed<ScopeTab[]>(() => {
       visible: isAdmin.value && adminLens.value,
     },
     {
+      key: 'affiliations',
+      to: `${base}/affiliations`,
+      icon: 'pi pi-sitemap',
+      labelKey: 'teamShell.tab.affiliations',
+      visible: canManageOrgAffiliation.value,
+    },
+    {
+      key: 'permission-groups',
+      to: `${base}/permission-groups`,
+      icon: 'pi pi-shield',
+      labelKey: 'teamShell.tab.permissionGroups',
+      visible: canManagePermissionGroups.value,
+    },
+    {
       key: 'reservations',
       to: `${base}/reservations`,
       icon: 'pi pi-calendar-clock',
       labelKey: 'reservation.tab.team_page',
-      visible: !!roleName.value && reservationEnabled.value,
+      visible: (!!roleName.value && reservationEnabled.value) && featureVisibility.isVisible('reservations'),
     },
     {
       key: 'nav',
       to: `${base}/nav`,
       icon: 'pi pi-compass',
       labelKey: 'nav.tab',
-      visible: !!roleName.value,
+      visible: (!!roleName.value) && featureVisibility.isVisible('nav'),
     },
   ]
 })
@@ -525,8 +700,13 @@ provideTeamShellContext({
   team: computed(() => team.value),
   displayName,
   roleName,
+  roleResolved,
+  roleLoadFailed,
   isAdmin,
   isAdminOrDeputy,
+  canManageOrgAffiliation,
+  canManagePermissionGroups,
+  canGrantAdminOnlyPermissions,
   effectiveViewerRole,
   adminLens,
   widgetVisibilitySettings,
@@ -545,7 +725,8 @@ provideTeamShellContext({
       bare <NuxtPage/> を描画する。各ページの layout:'team' の見た目を一切変えない。
       （pageTransition out-in 対応でルートは単一 <div>。）
     -->
-    <NuxtPage v-if="!isShellRoute" />
+    <ScopeNotFound v-if="!isShellRoute && childNotFound" />
+    <NuxtPage v-else-if="!isShellRoute" />
 
     <!-- シェル対象ルート（8 タブ）: 永続シェルで包む -->
     <template v-else>
@@ -571,7 +752,7 @@ provideTeamShellContext({
         :tabs="tabs"
         :active-tab="activeTab"
         :sidebar="TeamSidebar"
-        :sidebar-props="{ teamId: teamSlug }"
+        :sidebar-props="{ teamId: teamSlug, memberLensActive: !adminLens }"
         :show-sidebar="showSidebar"
         :show-lens="isAdminOrDeputy"
         :lens="adminLens"
@@ -586,14 +767,19 @@ provideTeamShellContext({
             :is-admin-or-deputy="isAdminOrDeputy"
             :follow-status="followStatus"
             :follow-loading="followLoading"
+            :follow-permission-sync-error="followPermissionSyncError"
             :join-request-status="joinRequestStatus"
             :join-request-loading="joinRequestLoading"
+            :join-request-withdraw-loading="joinRequestWithdrawLoading"
             :template-label="templateLabel"
             @back="navigateTo('/dashboard')"
             @apply-supporter="applySupporter"
             @cancel-supporter="cancelSupporter"
+            @retry-follow-status="retryFollowStatus"
+            @retry-follow-permission-sync="retryFollowPermissionSync"
             @apply-join-request="applyJoinRequest"
             @retry-join-request-status="fetchJoinRequestStatus"
+            @withdraw-join-request="withdrawJoinRequest"
             @show-cancel-confirm="showCancelSupporterConfirm = true"
             @show-leave-confirm="showLeaveConfirm = true"
             @icon-updated="teamMutators.updateTeamIcon"
@@ -602,11 +788,23 @@ provideTeamShellContext({
         </template>
 
         <!-- タブ本体（子）— 永続シェル下で差し替え -->
-        <NuxtPage />
+        <!-- 子ページの 403/404 は ScopeNotFound だけを出す（機能可視性のエラー表示と二重に出さない） -->
+        <ScopeNotFound v-if="childNotFound" />
+        <template v-else>
+          <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
+          <!-- 再判定（AC-0159-98）が終わるまで子ページを描かない -->
+          <div v-if="revalidating" class="flex justify-center px-6 py-12">
+            <LoadingBounce />
+          </div>
+          <NuxtPage v-else />
+        </template>
       </ScopePageShell>
 
+      <!-- 403/404（非所属・権限なし・不存在）: 共通の「見つかりません」。再試行は出さない -->
+      <ScopeNotFound v-else-if="showScopeNotFound" />
+
       <!--
-        取得失敗フォールバック（loading 完了かつ team=null: 403/404/503 等）。
+        取得失敗フォールバック（loading 完了かつ team=null: 5xx・通信失敗等）。
         村金型 villages/[id].vue に倣い、白画面ではなくエラー文言＋戻り導線を出す。
       -->
       <div v-else class="mx-auto max-w-2xl p-6 text-center">
@@ -621,9 +819,10 @@ provideTeamShellContext({
           <Button
             :label="t('common.scopeShell.retry')"
             icon="pi pi-refresh"
+            class="min-h-11 min-w-11"
             @click="retryShellData"
           />
-          <NuxtLink to="/dashboard" class="inline-block text-primary-600 hover:underline">
+          <NuxtLink to="/dashboard" class="inline-flex min-h-11 items-center text-primary-600 hover:underline">
             <i class="pi pi-arrow-left mr-1" />
             {{ t('common.scopeShell.back_to_dashboard') }}
           </NuxtLink>

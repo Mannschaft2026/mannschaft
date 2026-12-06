@@ -3,7 +3,9 @@ package com.mannschaft.app.dashboard.service;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.dashboard.dto.ActionRequiredSummaryResponse;
+import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationQueryService;
 import com.mannschaft.app.schedule.entity.ScheduleEntity;
 import com.mannschaft.app.schedule.service.ScheduleAttendanceService;
 import com.mannschaft.app.survey.entity.SurveyEntity;
@@ -13,14 +15,17 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 /**
  * F22.1 第二波: 統合「要対応」集計のファサード（dashboard ドメイン）。
  *
- * <p>回覧板（circulation）・アンケート（survey）・出席確認（schedule attendance）の 3 ドメインを
- * 跨ぐ <b>読み取り集計</b>を 1 つのレスポンスに集約する。各ドメインの Service メソッドを呼び、
+ * <p>回覧板（circulation）・アンケート（survey）・出席確認（schedule attendance）・確認通知
+ * （notification.confirmable、CMP-261002-1602）の 4 ドメインを跨ぐ <b>読み取り集計</b>を 1 つのレスポンスに集約する。各ドメインの Service メソッドを呼び、
  * 各メソッド内で per-scope 認可が必ず適用される（集計バイパス禁止）。ファサード自身も、
  * エンドポイントの所属検証とは別に、集約の入口で所属検証を通して二重防御する。</p>
  *
@@ -33,7 +38,11 @@ import java.util.concurrent.ExecutionException;
  * <p><b>原則 5 遵守</b>: {@code @Transactional} をドメイン跨ぎにしない。本ファサードはトランザクション
  * 境界を持たず（読み取り集計）、各ドメイン Service の読み取りメソッドを個別に呼ぶだけ。</p>
  *
- * <p><b>縮退設計</b>: 3 区分を {@link CompletableFuture} で並行集計し、1 ドメインが例外を投げても
+ * <p><b>確認通知区分（CMP-261002-1602）</b>: 確認通知は受信者行（本人宛て・未除外）そのものが ACL のため、
+ * 確認通知の側は認可クラスに依存せず（W3b の tx 本体の規則）、所属の検証は本ファサードの入口が担う。
+ * 確認通知の側は COUNT とスカラー投影だけを返し、並行実行の中で遅延読み込みをしない。</p>
+ *
+ * <p><b>縮退設計</b>: 4 区分を {@link CompletableFuture} で並行集計し、1 ドメインが例外を投げても
  * 当該区分のみ 0 件に縮退し、他区分は返す（02 §3.4 / 04 §5.3）。例外は握り潰さずログに出す
  * （対処療法禁止: 症状を隠さない）。</p>
  *
@@ -49,9 +58,49 @@ public class ScopeActionRequiredFacade {
     private final SurveyService surveyService;
     private final ScheduleAttendanceService scheduleAttendanceService;
     private final AccessControlService accessControlService;
+    /** CMP-261002-1602: 確認通知（未確認）区分の材料（ドメイン間は Service 経由）。 */
+    private final ConfirmableNotificationQueryService confirmableNotificationQueryService;
 
     /** 各区分の直近アイテム最大件数（04 §5.1: 直近 3 件）。 */
     private static final int RECENT_ITEM_LIMIT = 3;
+    private static final int CANDIDATE_BATCH_SIZE = 1000;
+
+    /** 空scopeの集計だけを省く候補集合。実データ取得と認可は従来のfacadeを使う。 */
+    public Set<ScopeKey> findCandidateScopes(Long userId, Set<Long> teamIds, Set<Long> orgIds) {
+        Set<ScopeKey> all = new LinkedHashSet<>();
+        teamIds.forEach(id -> all.add(new ScopeKey("TEAM", id)));
+        orgIds.forEach(id -> all.add(new ScopeKey("ORGANIZATION", id)));
+        Set<ScopeKey> candidates = new LinkedHashSet<>();
+        candidates.addAll(candidateScopes(all, "circulation",
+                (type, ids) -> circulationService.findUnconfirmedScopeIds(type, ids, userId)));
+        candidates.addAll(candidateScopes(all, "survey",
+                (type, ids) -> surveyService.findUnansweredScopeIds(type, ids, userId)));
+        candidates.addAll(candidateScopes(all, "attendance",
+                (type, ids) -> scheduleAttendanceService.findUnansweredScopeIds(type, ids, userId)));
+        candidates.addAll(candidateScopes(all, "confirmable",
+                (type, ids) -> confirmableNotificationQueryService.findUnconfirmedScopeIds(type, ids, userId)));
+        return candidates;
+    }
+
+    private Set<ScopeKey> candidateScopes(Set<ScopeKey> all, String domain,
+            BiFunction<String, List<Long>, List<Long>> query) {
+        Set<ScopeKey> result = new LinkedHashSet<>();
+        try {
+            for (String type : List.of("TEAM", "ORGANIZATION")) {
+                List<Long> ids = all.stream().filter(scope -> type.equals(scope.scopeType()))
+                        .map(ScopeKey::scopeId).toList();
+                for (int offset = 0; offset < ids.size(); offset += CANDIDATE_BATCH_SIZE) {
+                    List<Long> chunk = ids.subList(offset, Math.min(offset + CANDIDATE_BATCH_SIZE, ids.size()));
+                    query.apply(type, chunk).forEach(id -> result.add(new ScopeKey(type, id)));
+                }
+            }
+            return result;
+        } catch (RuntimeException ex) {
+            // 一部chunkの成功を確定ゼロと扱わず、当該domainは元の全所属を従来経路へ渡す。
+            log.warn("ScopeActionRequiredFacade: '{}' の候補取得に失敗。元の全所属で集計します。", domain, ex);
+            return all;
+        }
+    }
 
     /**
      * 指定スコープ・ユーザーの統合「要対応」集計を取得する。
@@ -75,6 +124,8 @@ public class ScopeActionRequiredFacade {
                 CompletableFuture.supplyAsync(() -> buildSurvey(userId, scopeType, scopeId));
         CompletableFuture<ActionRequiredSummaryResponse.AttendanceSection> attendanceFuture =
                 CompletableFuture.supplyAsync(() -> buildAttendance(userId, scopeType, scopeId));
+        CompletableFuture<ActionRequiredSummaryResponse.ConfirmableSection> confirmableFuture =
+                CompletableFuture.supplyAsync(() -> buildConfirmable(userId, scopeType, scopeId));
 
         ActionRequiredSummaryResponse.CirculationSection circulation =
                 join(circulationFuture, "circulation", emptyCirculation());
@@ -82,15 +133,19 @@ public class ScopeActionRequiredFacade {
                 join(surveyFuture, "survey", emptySurvey());
         ActionRequiredSummaryResponse.AttendanceSection attendance =
                 join(attendanceFuture, "attendance", emptyAttendance());
+        ActionRequiredSummaryResponse.ConfirmableSection confirmable =
+                join(confirmableFuture, "confirmable", emptyConfirmable());
 
         long total = circulation.unconfirmedCount()
                 + survey.unansweredCount()
-                + attendance.unansweredCount();
+                + attendance.unansweredCount()
+                + confirmable.unconfirmedCount();
 
         return ActionRequiredSummaryResponse.builder()
                 .circulation(circulation)
                 .survey(survey)
                 .attendance(attendance)
+                .confirmable(confirmable)
                 .totalActionCount(total)
                 .build();
     }
@@ -138,6 +193,20 @@ public class ScopeActionRequiredFacade {
                 .build();
     }
 
+    private ActionRequiredSummaryResponse.ConfirmableSection buildConfirmable(
+            Long userId, String scopeType, Long scopeId) {
+        ConfirmableNotificationQueryService.UnconfirmedConfirmables result =
+                confirmableNotificationQueryService.getUnconfirmedForUserInScope(
+                        scopeType, scopeId, userId, RECENT_ITEM_LIMIT);
+        List<ActionRequiredSummaryResponse.ConfirmableItem> items = result.items().stream()
+                .map(ScopeActionRequiredFacade::toConfirmableItem)
+                .toList();
+        return ActionRequiredSummaryResponse.ConfirmableSection.builder()
+                .unconfirmedCount(result.unconfirmedCount())
+                .items(items)
+                .build();
+    }
+
     // ─────────────────────────────────────────────
     // エンティティ → アイテム DTO 変換
     // ─────────────────────────────────────────────
@@ -148,6 +217,17 @@ public class ScopeActionRequiredFacade {
                 .title(d.getTitle())
                 .circulatedAt(d.getCreatedAt())
                 .deadline(d.getDueDate())
+                .build();
+    }
+
+    private static ActionRequiredSummaryResponse.ConfirmableItem toConfirmableItem(
+            ConfirmableNotificationQueryService.UnconfirmedConfirmableItem c) {
+        return ActionRequiredSummaryResponse.ConfirmableItem.builder()
+                .id(c.id())
+                .title(c.title())
+                .priority(c.priorityName())
+                .deadlineAt(c.deadlineAt())
+                .createdAt(c.createdAt())
                 .build();
     }
 
@@ -201,5 +281,10 @@ public class ScopeActionRequiredFacade {
     private static ActionRequiredSummaryResponse.AttendanceSection emptyAttendance() {
         return ActionRequiredSummaryResponse.AttendanceSection.builder()
                 .unansweredCount(0).items(List.of()).build();
+    }
+
+    private static ActionRequiredSummaryResponse.ConfirmableSection emptyConfirmable() {
+        return ActionRequiredSummaryResponse.ConfirmableSection.builder()
+                .unconfirmedCount(0).items(List.of()).build();
     }
 }

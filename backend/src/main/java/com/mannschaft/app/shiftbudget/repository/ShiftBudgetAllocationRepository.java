@@ -152,6 +152,31 @@ public interface ShiftBudgetAllocationRepository
             @Param("teamId") Long teamId, @Param("date") LocalDate date);
 
     /**
+     * 閉区間 {@code [from, to]} に重なる予算割当候補を一括で返す（CMP-261115-1821 公開時給ガードの公開 TX 外の取得）。
+     *
+     * <p>{@link #findOrganizationIdsWithTeamAllocationContaining}（チーム個別）と
+     * {@link #findOrganizationIdsWithOrgWideAllocationContaining}（組織全体）の和集合を、日付ごとではなく期間で
+     * 1 回に引く。いずれもチームが ACTIVE 加盟している組織の生存割当に限る。日付ごとの採否（チーム個別優先・
+     * 組織全体へのフォールバック）は呼び出し側が値で判定する。</p>
+     *
+     * <p>列は {@code organization_id, team_id(NULL=組織全体), period_start, period_end}。ネイティブのスカラー投影の
+     * DATE は JDBC 既定型（{@code java.sql.Date}）で戻りうるため、呼び出し側で {@code LocalDate} へ変換する。</p>
+     */
+    @Query(value =
+            "SELECT a.organization_id, a.team_id, a.period_start, a.period_end "
+                    + "FROM shift_budget_allocations a "
+                    + "INNER JOIN team_org_memberships tom "
+                    + "   ON tom.organization_id = a.organization_id AND tom.team_id = :teamId "
+                    + "  AND tom.status = 'ACTIVE' "
+                    + "WHERE (a.team_id = :teamId OR a.team_id IS NULL) "
+                    + "  AND a.period_start <= :to AND a.period_end >= :from "
+                    + "  AND a.deleted_at IS NULL "
+                    + "ORDER BY a.organization_id, a.period_start, a.id",
+            nativeQuery = true)
+    List<Object[]> findPublicationCandidatesOverlapping(
+            @Param("teamId") Long teamId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /**
      * {@code consumed_amount} をアトミックに加算する（マスター御裁可 Q4 採用方針）。
      *
      * <p>{@code @Version} を介さない直接 UPDATE のため、楽観ロック競合を発生させずに
@@ -196,6 +221,36 @@ public interface ShiftBudgetAllocationRepository
             + "WHERE a.id = :allocationId")
     int incrementConfirmedAmount(@Param("allocationId") Long allocationId,
                                  @Param("delta") BigDecimal delta);
+
+    /**
+     * CMP-260910-1558: {@code confirmed_amount} を指定値で上書きする（確定済み消化の解除後の再計算用）。
+     *
+     * <p>呼び出し側は割当行を {@link #findByIdForUpdate} で排他ロックした上で、生存 CONFIRMED 消化の合計を
+     * 求めてから渡すこと。加減算ではなく上書きにするのは、解除の対象が「集計列が実態からずれた」割当であり、
+     * ずれた値へ差分を足し引きしても正しい値に戻らないため。</p>
+     *
+     * @return 更新行数
+     */
+    @Modifying
+    @Query("UPDATE ShiftBudgetAllocationEntity a "
+            + "SET a.confirmedAmount = :amount "
+            + "WHERE a.id = :allocationId")
+    int overwriteConfirmedAmount(@Param("allocationId") Long allocationId,
+                                 @Param("amount") BigDecimal amount);
+
+    /**
+     * CMP-260910-1558: 割当の生存する月次集計仕訳（会計へ計上済みの確定額）の金額合計を返す。仕訳が無ければ 0。
+     *
+     * <p><b>ドメイン越境について</b>: budget ドメインの {@code budget_transactions} を read-only で参照する。
+     * 確定済み消化の解除可否は「消化の確定（shiftbudget）」と「会計の計上（budget）」のずれそのものを見る判定で、
+     * 片側だけでは表現できない（{@code ShiftBudgetConsumptionRepository} が shift ドメインの表を
+     * 整合検出のために読む前例に倣う）。書き込みは行わない。</p>
+     */
+    @Query(value = "SELECT COALESCE(SUM(t.amount), 0) FROM budget_transactions t "
+            + "WHERE t.source_type = 'SHIFT_BUDGET_MONTHLY' AND t.source_id = :allocationId "
+            + "AND t.deleted_at IS NULL",
+            nativeQuery = true)
+    BigDecimal sumLiveMonthlyJournalAmount(@Param("allocationId") Long allocationId);
 
     /**
      * 指定月（{@code period_start} と {@code period_end} が指定月内に完全包含される）の

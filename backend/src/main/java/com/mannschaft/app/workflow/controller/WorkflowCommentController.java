@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.WorkflowAttachmentPresignRequest;
 import com.mannschaft.app.workflow.dto.WorkflowAttachmentPresignResponse;
 import com.mannschaft.app.workflow.dto.WorkflowAttachmentRegisterRequest;
@@ -30,6 +31,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ワークフローコメント・添付ファイルコントローラー。コメントCRUD・添付ファイル参照APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/workflow-requests/{requestId}")
 @Tag(name = "ワークフローコメント・添付", description = "F05.6 コメント・添付ファイル管理")

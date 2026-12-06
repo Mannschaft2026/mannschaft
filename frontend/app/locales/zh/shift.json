@@ -12,8 +12,43 @@
     "board": {
       "title": "排班板",
       "memberPool": "未分配成员",
+      "remainingHours": "剩余 {hours} 小时",
+      "noUnassignedMembers": "没有未分配的成员",
+      "noMatchingMembers": "没有符合搜索条件的成员",
       "dragHint": "拖动成员进行分配",
-      "unassignedSlots": "{count}个未分配班次"
+      "unassignedSlots": "{count}个未分配班次",
+      "backToList": "返回班次列表",
+      "colDateTime": "日期 / 时间段",
+      "assignedOfRequired": "{assigned} / {required}人",
+      "full": "已满员",
+      "addMember": "添加",
+      "addMemberTitle": "添加成员",
+      "addMemberSlotLabel": "{slot}",
+      "noAddableMembers": "没有可添加的成员",
+      "removeAssignment": "将{name}移出此班次",
+      "fullReason": "已满员，无法添加",
+      "overlapReason": "与{slot}时间重叠，无法选择",
+      "overlapSlotLabel": "{date} {time}“{position}”",
+      "overlapConflictMessage": "同一成员已被分配到时间重叠的其他班次：{slots}。请选择其他成员，或修改班次时间。",
+      "overlapConflictNoDetail": "同一成员已被分配到时间重叠的其他班次。请选择其他成员，或修改班次时间。",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names}与班次 {slots} 时间重叠。请选择其他成员，或修改班次时间。",
+      "overlapConflictSwapMessage": "同一成员已被分配到时间重叠的其他班次：{slots}。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictSwapMessageNamed": "{names}与班次 {slots} 时间重叠。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictSwapNoDetail": "同一成员已被分配到时间重叠的其他班次。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": "、"
+    },
+    "breakWarning": {
+      "title": "有休息时间不足的班次（{count}条）",
+      "note": "根据《劳动基准法》，劳动时间超过6小时须休息45分钟以上，超过8小时须休息60分钟以上。同一天班次之间的空档计为休息。这只是警告，仍可保存和发布。",
+      "item": "{name}，{date}：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "chip": "休息不足：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "loadError": "无法获取休息检查结果",
+      "retry": "重试",
+      "durationHours": "{hours}小时",
+      "durationMinutes": "{minutes}分钟",
+      "durationHoursMinutes": "{hours}小时{minutes}分钟"
     },
     "autoAssign": {
       "button": "自动分配",
@@ -31,7 +66,9 @@
       "slotsFilled": "{filled}/{total}个班次已填充",
       "warnings": "{count}个警告",
       "disabledBadge": "已停用",
-      "disabledReason": "自动排班目前已停用。请手动编排班次。"
+      "disabledReason": "自动排班目前已停用。请手动编排班次。",
+      "cspV1": "CSP（约束规划）",
+      "comingSoon": "（筹备中）"
     },
     "visualReview": {
       "title": "目视确认",
@@ -50,6 +87,8 @@
     },
     "changeRequest": {
       "title": "变更申请",
+      "typeColumn": "申请类型",
+      "empty": "暂无变更申请",
       "type": {
         "PRE_CONFIRM_EDIT": "确定前变更",
         "INDIVIDUAL_SWAP": "个人替换",
@@ -70,7 +109,16 @@
       "reject": "拒绝",
       "reviewComment": "审核评论",
       "openCallLimit": "公开招募每月最多3次",
-      "fetchError": "获取变更申请失败"
+      "fetchError": "获取变更申请失败",
+      "requester": "申请人",
+      "unknownRequester": "未知用户",
+      "createSuccess": "已提交变更申请",
+      "approveSuccess": "已批准变更申请",
+      "rejectSuccess": "已驳回变更申请",
+      "withdrawSuccess": "已撤回变更申请",
+      "closedForNew": "该排班表已发布，不再接受新的变更申请",
+      "reviewedAt": "审核时间",
+      "reviewConflict": "其他人已先行更新。列表已重新加载，请确认最新状态"
     },
     "pdf": {
       "teamLayout": "团队排班表 PDF",
@@ -95,7 +143,14 @@
       "edit": "编辑",
       "requests": "申请列表",
       "workConstraints": "工作限制",
-      "teamLoadFailed": "获取团队信息失败"
+      "teamLoadFailed": "获取团队信息失败",
+      "tabSchedules": "班次表",
+      "tabSwaps": "班次交换",
+      "tabPositions": "岗位管理",
+      "createDialogTitle": "创建班次表",
+      "createSuccess": "已创建班次表",
+      "createFailed": "创建失败",
+      "titlePlaceholder": "例如：2026年4月第1周"
     },
     "status": {
       "all": "全部",
@@ -111,6 +166,7 @@
       "createDialog": "新建班次",
       "createSuccess": "班次已创建",
       "selectTeam": "选择团队",
+      "statusFilterLabel": "状态",
       "fromDate": "开始日期",
       "toDate": "结束日期",
       "noSchedule": "暂无班次",
@@ -121,18 +177,40 @@
       "formStart": "开始日期",
       "formEnd": "结束日期",
       "formDeadline": "申请截止日",
+      "formDeadlineInvalid": "请以“2026/12/31 23:59”的格式输入有效的申请截止日期和时间",
+      "formDateInvalid": "请输入有效的日期。",
       "formNote": "备注",
       "formNotePlaceholder": "可选"
+    },
+    "publishError": {
+      "hourlyRateMissing": {
+        "title": "因时薪未设置，无法发布",
+        "description": "在与预算关联的工作日中，有负责人尚未设置有效时薪。请先设置下列人员的时薪，然后重新发布。",
+        "unknownUser": "用户ID {id}",
+        "goSettings": "打开时薪设置"
+      },
+      "conflict": {
+        "title": "排班内容已变更",
+        "description": "在确认发布期间排班内容发生了变化。请重新加载页面确认内容后再次发布。"
+      },
+      "close": "关闭"
     },
     "detail": {
       "tabOverview": "概览",
       "tabEdit": "编辑",
       "tabRequests": "申请列表",
       "tabConstraints": "工作限制",
+      "changeRequestLink": "变更申请",
       "startCollecting": "开始收集申请",
       "startAdjusting": "开始调整",
       "publish": "发布",
       "archive": "归档",
+      "unpublish": "取消发布",
+      "unpublishConfirmHeader": "要取消发布此排班表吗？",
+      "unpublishConfirmMessage": "排班表将退回到“调整中”。成员将无法再看到分配情况，排班预算的预计支出也会被取消。调整后再次发布时，会重新通知成员。",
+      "backToCollecting": "退回到收集申请",
+      "backToCollectingConfirmHeader": "要退回到收集申请吗？",
+      "backToCollectingConfirmMessage": "排班表将退回到“收集申请中”。正在调整的分配和已提交的申请都会保留。成员可以再次提交或修改申请。提交截止时间不会改变，如果已过截止时间，请先延长截止时间。",
       "transitionSuccess": "状态已变更",
       "saveSuccess": "已保存",
       "deleteTitle": "删除排班表",
@@ -143,7 +221,9 @@
       "colDate": "日期",
       "colSlots": "时段",
       "editDialogTitle": "编辑班次",
-      "accessDeniedRedirect": "您无权查看此页面"
+      "accessDeniedRedirect": "您无权查看此页面",
+      "tabBoard": "排班看板",
+      "tabChangeRequests": "变更申请"
     },
     "slot": {
       "createTitle": "创建时段",
@@ -152,7 +232,7 @@
       "bulkCreateSuccess": "已创建 {count} 个时段",
       "noSlot": "暂无时段",
       "noPosition": "无职位",
-      "assigned": "已分配",
+      "assigned": "分配人数",
       "date": "日期",
       "startTime": "开始时间",
       "endTime": "结束时间",
@@ -162,10 +242,21 @@
       "notePlaceholder": "可选",
       "dayOfWeek": "星期",
       "dayOfWeekHint": "仅在所选星期创建时段",
+      "moveDateTitle": "确认更改日期",
+      "moveDateMessage": "将日期从 {oldDate} 更改为 {newDate}。如果此班次已有提交的志愿，也会一并移至新日期。",
+      "moveDateAccept": "移动班次和意愿",
       "saveSuccess": "时段已保存",
       "deleteSuccess": "时段已删除",
-      "assignmentMasked": "调整中",
-      "assignmentMaskedHint": "公开前不显示排班分配"
+      "assignmentHidden": "分配未公开",
+      "assignmentMaskedHint": "公开前不显示排班分配",
+      "deleteTitle": "删除排班时段",
+      "deleteConfirmPlain": "确定删除此时段吗？在删除前为此时段提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmBoth": "确定删除此时段吗？为此时段提交的 {requests} 条意愿、在删除前为此时段额外提交的意愿（如有）和 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmRequestsOnly": "确定删除此时段吗？为此时段提交的 {requests} 条意愿以及在删除前为此时段额外提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmAssignmentsOnly": "确定删除此时段吗？此时段的 {assignments} 条分配以及在删除前为此时段提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmUnknown": "确定删除此时段吗？为此时段提交的意愿和分配（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "editAria": "编辑 {date} {time} 的班次",
+      "deleteAria": "删除 {date} {time} 的班次"
     },
     "requests": {
       "submissionRate": "提交率",
@@ -173,6 +264,7 @@
       "matrixTitle": "申请矩阵",
       "noRequests": "暂无申请",
       "colUser": "成员",
+      "unknownMember": "未知成员",
       "legend": "图例"
     },
     "preference": {
@@ -241,7 +333,14 @@
       "userId": "用户ID",
       "userIdPlaceholder": "请输入用户ID",
       "saveSuccess": "工作限制已保存",
-      "deleteSuccess": "工作限制已删除"
+      "deleteSuccess": "工作限制已删除",
+      "unknownMember": "未知用户",
+      "selectMember": "选择成员",
+      "searchMember": "按姓名搜索",
+      "noSelectableMembers": "没有可添加的成员",
+      "membersLoadError": "无法获取成员列表",
+      "deleteTitle": "删除工作限制",
+      "deleteConfirm": "确定要删除此工作限制吗？"
     },
     "validation": {
       "atLeastOneConstraint": "请至少指定一个限制条件"
@@ -273,16 +372,17 @@
         "label": "发送对象",
         "specific": "指定成员",
         "template": "按班次时段",
-        "openCall": "向全体公开"
+        "openCall": "团队内公开招募"
       },
       "targetUsers": {
         "label": "换班候选人",
         "placeholder": "选择成员...",
         "dayShift": "白班成员",
         "nightShift": "夜班成员",
-        "selectedCount": "已选{count}名"
+        "selectedCount": "已选{count}名",
+        "empty": "暂无可选成员"
       },
-      "templateHint": "向同一排班中{period}班次的所有成员批量发送",
+      "templateHint": "向同一排班中的{period}批量发送",
       "list": {
         "title": "排班交换申请",
         "requester": "申请人 #{id}",
@@ -341,7 +441,8 @@
       "errorLoad": "数据加载失败",
       "errorSubmit": "提交失败",
       "errorDelete": "删除失败",
-      "errorUpdate": "更新失败"
+      "errorUpdate": "更新失败",
+      "errorSubmitPartial": "{total}条中有{failed}条提交失败。输入内容已保留。再次提交时只会发送未完成的部分。"
     },
     "view": {
       "monthly": "月视图",
@@ -388,11 +489,14 @@
       }
     },
     "entry": {
+      "notStarted": "排班意愿提交尚未开始。",
       "sectionTitle": "提交排班意愿 / 排班板",
       "bulkRequest": "批量提交意愿",
       "board": "排班板",
+      "edit": "编辑排班时段",
       "weeklyDefault": "设置每周默认",
-      "closed": "意愿提交已截止"
+      "closed": "意愿提交已截止",
+      "changeRequest": "变更申请"
     },
     "submitConfirm": {
       "title": "确认以此内容提交？",
@@ -405,136 +509,179 @@
       "back": "返回修改"
     },
     "hourlyRate": {
-      "title": "時給設定",
-      "description": "メンバーごとの時給を登録します。時給が未設定のメンバーのシフトは、シフト予算の消化額に反映されません。",
-      "missingWarning": "時給が未設定のメンバーが {count} 名います。このままではシフトを公開しても予算の消化額に反映されません。",
-      "unset": "未設定",
-      "setButton": "設定",
-      "perHour": "{amount}円/h",
-      "saved": "時給を保存しました",
-      "saveFailed": "時給の保存に失敗しました",
-      "loadFailed": "時給の取得に失敗しました",
-      "historyLoadFailed": "時給履歴の取得に失敗しました",
-      "permissionLoadFailed": "権限の取得に失敗しました",
-      "forbidden": "この画面を表示する権限がありません",
-      "noMembers": "メンバーがいません",
-      "dialogTitle": "{name} の時給設定",
-      "effectiveFromHint": "指定した日から適用されます。過去の設定は履歴として残ります。同じ日付で登録し直すと、その日の設定を訂正します。",
-      "historyTitle": "時給履歴",
-      "noHistory": "時給の登録履歴はありません",
+      "title": "时薪设置",
+      "description": "登记每位成员的时薪。未设置时薪的成员的班次不会计入班次预算的消耗金额。",
+      "missingWarning": "有 {count} 名成员尚未设置时薪。这样即使发布班次，也不会计入预算的消耗金额。",
+      "unset": "未设置",
+      "setButton": "设置",
+      "perHour": "{amount}日元/小时",
+      "saved": "已保存时薪",
+      "saveFailed": "保存时薪失败",
+      "loadFailed": "获取时薪失败",
+      "historyLoadFailed": "获取时薪历史失败",
+      "permissionLoadFailed": "获取权限失败",
+      "noMembers": "没有成员",
+      "dialogTitle": "{name} 的时薪设置",
+      "effectiveFromHint": "自指定日期起生效。过去的设置会保留为历史记录。以相同日期重新登记，则会更正当天的设置。",
+      "historyTitle": "时薪历史",
+      "noHistory": "暂无时薪登记记录",
       "column": {
-        "member": "メンバー",
-        "rate": "時給",
-        "effectiveFrom": "適用開始日"
+        "member": "成员",
+        "rate": "时薪",
+        "effectiveFrom": "生效日期"
       },
       "validation": {
-        "rateRequired": "時給を入力してください",
-        "ratePositive": "時給は1円以上で入力してください"
-      }
+        "rateRequired": "请输入时薪",
+        "ratePositive": "时薪请输入不少于 1 日元的金额"
+      },
+      "readOnlyNotice": "您只能查看时薪。登记或更改时薪需要“管理排班”权限。"
+    },
+    "permission": {
+      "noManagePermission": "由于没有“管理排班”权限，您只能查看排班。如需创建或编辑，请联系管理员通过权限组为您授予“管理排班”。",
+      "noManageRequestsPermission": "由于没有“管理排班”权限，您无法管理变更申请（批准、驳回等），但仍可提交变更申请。如需管理，请联系管理员通过权限组为您授予“管理排班”。",
+      "adminNotice": "副管理员如果没有通过权限组获得“管理排班”权限，就无法管理排班，且仅在排班设置允许时才能查看。请创建“对象角色”为“副管理员”的权限组并加入“管理排班”，再分配给需要的副管理员。",
+      "adminNoticeLink": "打开权限组"
+    },
+    "positionManager": {
+      "add": "添加",
+      "displayOrder": "显示顺序：{order}",
+      "displayOrderLabel": "显示顺序",
+      "namePlaceholder": "例如：收银员",
+      "empty": "暂无岗位",
+      "editTitle": "编辑岗位",
+      "addTitle": "添加岗位",
+      "saved": "已保存岗位",
+      "saveFailed": "保存失败",
+      "deleteConfirm": "要删除此岗位吗？"
+    },
+    "scheduleList": {
+      "fetchContext": "获取班次表",
+      "publishContext": "发布班次",
+      "publishConfirmMessage": "要发布此班次吗？将通知成员。",
+      "publishConfirmHeader": "确认发布班次",
+      "publishAccept": "发布",
+      "archived": "已归档",
+      "tooltipPublish": "发布"
+    },
+    "runHistory": {
+      "strategy": "策略",
+      "startedAt": "执行时间",
+      "fillRate": "满足率",
+      "detailTitle": "执行详情",
+      "assignmentsTitle": "分配列表（{count}项）",
+      "slotId": "班次时段ID",
+      "userId": "用户ID",
+      "score": "得分"
+    },
+    "requestWizard": {
+      "unsavedNotice": "有尚未发送的更改。在提交之前，偏好不会被保存。",
+      "unsavedBadge": "未发送",
+      "loadFailed": "加载失败。请检查网络后重试。",
+      "noSlots": "此排班没有可提交偏好的时段"
     }
   },
   "my_shift_guide": {
-    "title": "シフトページの使い方",
-    "description": "このページでは、自分にアサインされた確定シフトの確認や、交代依頼の申請ができます。",
+    "title": "班次页面使用方法",
+    "description": "在此页面可以查看分配给自己的已确认班次，并提交换班申请。",
     "view_shifts": {
-      "title": "確定シフトを確認する",
-      "body": "ログインユーザーにアサインされた確定済みシフトを、月次カレンダーまたは週次リストで表示します。シフトがない日付は空欄のまま表示されます。",
+      "title": "查看已确认班次",
+      "body": "以月历或周列表显示分配给当前登录用户的已确认班次。没有班次的日期会保持空白。",
       "steps": {
-        "step1": "「/my/shift」ページを開きます",
-        "step2": "ページが自動的に確定シフトを読み込み、カレンダーまたはリストに表示します",
-        "step3": "シフトがない場合は「シフトがありません」と表示されます"
+        "step1": "打开“/my/shift”页面",
+        "step2": "页面会自动加载已确认班次，并显示在月历或列表中",
+        "step3": "没有班次时会显示“暂无班次”"
       }
     },
     "switch_view": {
-      "title": "表示を切り替える",
-      "body": "月次カレンダー（全体把握向き）と週次リスト（詳細確認向き）の2つのビューを切り替えられます。矢印ボタンで前後の月・週に移動できます。",
+      "title": "切换显示方式",
+      "body": "可以在月历（便于把握整体）和周列表（便于查看详情）两种视图之间切换。使用箭头按钮可前往上一个或下一个月、周。",
       "steps": {
-        "step1": "画面上部の「月ビュー」「週ビュー」ボタンで表示形式を切り替えます",
-        "step2": "◀ ▶ ボタンで前月・次月（または前週・次週）に移動します",
-        "step3": "「今日」ボタンで今日を含む月・週に戻ります"
+        "step1": "使用屏幕顶部的“月视图”“周视图”按钮切换显示形式",
+        "step2": "使用 ◀ ▶ 按钮前往上个月/下个月（或上一周/下一周）",
+        "step3": "点击“今天”按钮即可回到包含今天的月/周"
       }
     },
     "filter_team": {
-      "title": "チームで絞り込む",
-      "body": "複数のチームに所属している場合、特定チームのシフトのみを表示できます。「全て」ボタンを選ぶと全チームのシフトが表示されます。",
+      "title": "按团队筛选",
+      "body": "如果您属于多个团队，可以只显示特定团队的班次。选择“全部”按钮即可显示所有团队的班次。",
       "steps": {
-        "step1": "画面上部「チーム:」欄の「全て」またはチーム名ボタンをタップします",
-        "step2": "選択したチームのシフトのみ表示されます",
-        "step3": "「全て」を再度タップすると絞り込みが解除されます"
+        "step1": "点击屏幕顶部“团队:”栏中的“全部”或团队名称按钮",
+        "step2": "只会显示所选团队的班次",
+        "step3": "再次点击“全部”即可取消筛选"
       }
     },
     "view_detail": {
-      "title": "シフト詳細を確認する",
-      "body": "特定の日付をタップすると、そのシフトのチーム名・ポジション・時刻・スケジュール名などの詳細を確認できます。",
+      "title": "查看班次详情",
+      "body": "点击具体日期，即可查看该班次的团队名称、岗位、时间、排班名称等详情。",
       "steps": {
-        "step1": "【月次ビュー】日付セルをタップすると、画面右側に詳細パネルが開きます",
-        "step2": "【週次ビュー】日付カードのヘッダーをタップすると、カードが展開してシフト一覧が表示されます",
-        "step3": "月次ビューでは同じ日付をもう一度タップすると詳細パネルが閉じます"
+        "step1": "【月视图】点击日期格，打开所选日期的详情面板",
+        "step2": "【周视图】点击日期卡片的标题，卡片会展开并显示班次列表",
+        "step3": "在月视图中再次点击同一日期，详情面板就会关闭"
       }
     },
     "swap_request": {
-      "title": "交代依頼を申請する",
-      "body": "確定シフトを他のメンバーと交代したい場合、3つの方式で依頼を送れます。送信後は自動的にシフト一覧が更新されます。",
+      "title": "提交换班申请",
+      "body": "如果想与其他成员交换已确认的班次，可以通过三种方式发送申请。发送后，班次列表会自动更新。",
       "steps": {
-        "step1": "シフト詳細内の「交代依頼を作成」ボタンをクリックします",
-        "step2": "送信方式を選びます：「メンバーを指定」（1名以上選択）／「シフト帯でまとめて」（同日の昼または夜シフト担当者全員）／「全員に公開」（誰でも立候補可）",
-        "step3": "必要であれば理由を記入します（任意）",
-        "step4": "「提出」ボタンをクリックして送信します"
+        "step1": "点击班次详情中的“创建换班申请”按钮",
+        "step2": "选择发送方式：“指定成员”（至少选择 1 人）／“按班次时段批量发送”（同一天白班或夜班的全部人员）／“团队内公开招募”（团队成员可以报名）",
+        "step3": "如有需要，请填写理由（可选）",
+        "step4": "点击“提交”按钮发送"
       },
-      "note": "提出後は確定シフト一覧が自動的に更新されます。送信中はボタンが無効になりますので、完了するまでそのままお待ちください。"
+      "note": "提交后，已确认班次列表会自动更新。发送期间按钮将处于禁用状态，请等待完成。"
     }
   },
   "shift_guide": {
-    "title": "シフト管理の使い方",
-    "description": "シフト管理では、チームのシフトスケジュールを作成・公開し、メンバーの希望を収集して調整できます。",
+    "title": "班次管理使用方法",
+    "description": "在班次管理中，可以创建并发布团队的排班表，收集并协调成员的班次意愿。",
     "overview": {
-      "title": "シフトスケジュール一覧を確認する",
-      "body": "このページでは、チームのシフトスケジュール一覧を管理します。ステータスバッジで進捗が一目で分かります。",
+      "title": "查看排班表列表",
+      "body": "在此页面管理团队的排班表列表。通过状态标记可一目了然地了解进度。",
       "steps": {
-        "step1": "ステータスフィルタ（下書き・収集中・調整中・公開済みなど）で絞り込む",
-        "step2": "各カードの提出率バーでメンバーの希望提出状況を確認する",
-        "step3": "カードをクリックして詳細ページへ移動する"
+        "step1": "按状态筛选（草稿、收集中、协调中、已发布等）",
+        "step2": "通过每张卡片上的提交率进度条，查看成员的意愿提交情况",
+        "step3": "点击卡片即可进入详情页面"
       }
     },
     "create": {
-      "title": "新しいシフトスケジュールを作成する",
-      "body": "チームの管理者がシフトスケジュールを新規作成できます。タイトルと期間を設定してスタートしましょう。",
+      "title": "创建新的排班表",
+      "body": "团队管理员，以及通过权限组获得“管理排班”的副管理员，可以新建排班表。其他副管理员只有在管理员于排班设置中允许时才能查看（查看其他成员的时薪是另一个开关），不能创建或编辑。先设置标题和周期即可开始。",
       "steps": {
-        "step1": "右上の「新規作成」ボタンをクリックする",
-        "step2": "タイトル・開始日・終了日を入力する（必須）",
-        "step3": "希望締切・メモを必要に応じて入力する",
-        "step4": "「作成」ボタンで確定する（ステータス：下書きで作成）"
+        "step1": "点击右上角的“新建”按钮",
+        "step2": "输入标题、开始日期和结束日期（必填）",
+        "step3": "根据需要输入意愿提交截止时间和备注",
+        "step4": "点击“创建”按钮确认（以“草稿”状态创建）"
       }
     },
     "status": {
-      "title": "ステータスを進めてシフトを確定させる",
-      "body": "シフトは5段階のステータスで管理されます。詳細ページのステッパーで現在のフェーズを確認し、順番に進めましょう。",
+      "title": "推进状态以确定班次",
+      "body": "班次通过五个状态进行管理。请在详情页面的步骤条中确认当前阶段，并依次推进。",
       "steps": {
-        "step1": "「下書き」：スロットや制約を設定する準備段階",
-        "step2": "「収集中」：メンバーにシフト希望の提出を依頼する",
-        "step3": "「調整中」：希望を元にシフトを調整・作成する",
-        "step4": "「公開済み」：確定シフトをメンバーに公開する",
-        "step5": "「完了」：終了したシフトをアーカイブする"
+        "step1": "“草稿”：设置时段和约束条件的准备阶段",
+        "step2": "“收集中”：请成员提交班次意愿",
+        "step3": "“协调中”：根据意愿协调并编排班次",
+        "step4": "“已发布”：向成员公布已确定的班次",
+        "step5": "“已完成”：将已结束的班次归档"
       }
     },
     "requests": {
-      "title": "メンバーのシフト希望を収集・確認する",
-      "body": "「収集中」ステータスになるとメンバーが希望を提出できます。詳細ページの「希望一覧」タブで全員の状況をマトリクスで確認できます。",
+      "title": "收集并查看成员的班次意愿",
+      "body": "进入“收集中”状态后，成员即可提交意愿。管理员可在详情页面的“意愿列表”标签页（仅管理员可见）中用矩阵查看所有人的情况。",
       "steps": {
-        "step1": "詳細ページの「希望一覧」タブをクリックする",
-        "step2": "サマリーカードで提出率・未提出人数を確認する",
-        "step3": "マトリクス表で各メンバーの日付ごとの希望強度を確認する",
-        "step4": "「出勤希望・指定なし・出れなくはない・できれば休み・絶対休み」の5段階で表示される"
+        "step1": "（仅管理员）点击详情页面的“意愿列表”标签页",
+        "step2": "在汇总卡片中查看提交率和未提交人数",
+        "step3": "在矩阵表中查看每位成员在各日期的意愿强度",
+        "step4": "以五个等级显示：“希望上班・无偏好・勉强可以上班・希望休息・必须休息”"
       }
     },
     "slots": {
-      "title": "スロットと勤務制約を設定する",
-      "body": "シフトの時間帯（スロット）を登録し、チーム・メンバー別の勤務制約を設定します。",
+      "title": "设置时段和工作约束",
+      "body": "登记班次的时间段（时段），并设置团队及各成员的工作约束。",
       "steps": {
-        "step1": "「編集」タブでスロット（日付・開始〜終了時刻・ポジション・必要人数）を作成する",
-        "step2": "「一括作成」ボタンで日付範囲・曜日指定による複数スロットの一括登録も可能",
-        "step3": "「制約」タブでチームデフォルトの勤務制約（月最大時間・連続勤務日数など）を設定する",
-        "step4": "特定メンバーには「メンバー別の例外設定」で個別制約を上書き設定できる"
+        "step1": "在“编辑”标签页中创建时段（日期、开始至结束时间、岗位、所需人数）",
+        "step2": "也可以通过“批量创建”按钮，按日期范围和星期一次性登记多个时段",
+        "step3": "在“约束”标签页中设置团队默认的工作约束（每月最长工时、连续工作天数等）",
+        "step4": "对特定成员，可以通过“成员例外设置”单独覆盖约束"
       }
     }
   }

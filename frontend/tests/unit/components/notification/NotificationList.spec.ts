@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { NotificationResponse } from '~/types/notification'
@@ -10,6 +10,10 @@ import NotificationList from '~/components/notification/NotificationList.vue'
 type ConfirmableNotificationFixture = NotificationResponse & { isConfirmed?: boolean | null }
 
 const mocks = vi.hoisted(() => ({
+  authStore: {
+    user: { id: 42, timezone: 'Asia/Tokyo' } as { id: number; timezone: string } | null,
+  },
+  notificationStore: { latestNotification: null as { id: number; userId: number } | null },
   notificationApi: {
     getNotifications: vi.fn(),
     markAsRead: vi.fn(),
@@ -23,6 +27,8 @@ const mocks = vi.hoisted(() => ({
     getNotificationDetail: vi.fn(),
   },
   showError: vi.fn(),
+  confirmClosure: vi.fn(),
+  captureQuiet: vi.fn(),
   toastAdd: vi.fn(),
   routerPush: vi.fn(),
 }))
@@ -34,7 +40,10 @@ vi.mock('~/composables/useConfirmableNotificationApi', () => ({
   useConfirmableNotificationApi: () => mocks.confirmableApi,
 }))
 vi.mock('~/composables/useEmergencyClosureApi', () => ({
-  useEmergencyClosureApi: () => ({ confirmClosure: vi.fn() }),
+  useEmergencyClosureApi: () => ({ confirmClosure: mocks.confirmClosure }),
+}))
+vi.mock('~/composables/useErrorReport', () => ({
+  useErrorReport: () => ({ captureQuiet: mocks.captureQuiet }),
 }))
 vi.mock('~/composables/useNotification', () => ({
   useNotification: () => ({ showError: mocks.showError }),
@@ -43,7 +52,10 @@ vi.mock('~/composables/useRelativeTime', () => ({
   useRelativeTime: () => ({ relativeTime: () => '今' }),
 }))
 vi.mock('~/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ user: { timezone: 'Asia/Tokyo' } }),
+  useAuthStore: () => mocks.authStore,
+}))
+vi.mock('~/stores/useNotificationStore', () => ({
+  useNotificationStore: () => mocks.notificationStore,
 }))
 vi.mock('nuxt/app', async () => {
   const actual = await vi.importActual<typeof import('nuxt/app')>('nuxt/app')
@@ -69,15 +81,18 @@ vi.mock('#imports', () => ({
   ref,
   watch,
   onMounted,
+  onUnmounted,
   useState: (_key: string, init: () => unknown) => ref(init()),
   useNotificationApi: () => mocks.notificationApi,
   useConfirmableNotificationApi: () => mocks.confirmableApi,
-  useEmergencyClosureApi: () => ({ confirmClosure: vi.fn() }),
+  useEmergencyClosureApi: () => ({ confirmClosure: mocks.confirmClosure }),
+  useErrorReport: () => ({ captureQuiet: mocks.captureQuiet }),
   useNotification: () => ({ showError: mocks.showError }),
   useI18n: () => ({ t: (key: string) => key }),
   useRouter: () => ({ push: mocks.routerPush }),
   useRelativeTime: () => ({ relativeTime: () => '今' }),
-  useAuthStore: () => ({ user: { timezone: 'Asia/Tokyo' } }),
+  useAuthStore: () => mocks.authStore,
+  useNotificationStore: () => mocks.notificationStore,
   useToast: () => ({ add: mocks.toastAdd }),
 }))
 
@@ -114,8 +129,8 @@ const stubs = {
     template:
       '<button type="button" :data-label="label" :data-testid="label === \'notification.list.markAllRead\' ? \'mark-all-read\' : undefined" @click="$emit(\'click\', $event)">{{ label }}</button>',
   },
-  SelectButton: { template: '<div />' },
-  Menu: { template: '<div />' },
+  SelectButton: { props: ['modelValue'], emits: ['update:modelValue'], template: '<div />' },
+  Menu: { props: ['model'], template: '<div />' },
   LoadingBounce: { template: '<div />' },
 }
 
@@ -146,6 +161,8 @@ async function mountList(row: ConfirmableNotificationFixture) {
 describe('通知の既読と確認状態', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.authStore = reactive({ user: { id: 42, timezone: 'Asia/Tokyo' } })
+    mocks.notificationStore = reactive({ latestNotification: null })
     mocks.notificationApi.markAsRead.mockResolvedValue(undefined)
     mocks.notificationApi.markAsUnread.mockResolvedValue(undefined)
     mocks.notificationApi.markAllAsRead.mockResolvedValue(undefined)
@@ -317,6 +334,91 @@ describe('通知の既読と確認状態', () => {
     expect(wrapper.findAll(`button[data-label="${confirmButtonLabel}"]`)).toHaveLength(1)
     expect(wrapper.text()).not.toContain(confirmedLabel)
     expect(mocks.notificationApi.markAsRead).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+describe('既読 API の失敗と冪等化（CMP-261030-0652）', () => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason)
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    unhandled.length = 0
+    process.on('unhandledRejection', onUnhandled)
+    mocks.notificationApi.markAsRead.mockResolvedValue(undefined)
+    mocks.confirmClosure.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    process.off('unhandledRejection', onUnhandled)
+  })
+
+  const closureRow = (): ConfirmableNotificationFixture => ({
+    ...notification(null, false),
+    id: 3255970,
+    sourceType: 'EMERGENCY_CLOSURE',
+    sourceId: 12,
+  })
+  const unreadDot = (wrapper: Awaited<ReturnType<typeof mountList>>) =>
+    wrapper.findAll('div.h-2.w-2.rounded-full.bg-primary')
+
+  it('AC-10 行クリックの既読 API が reject しても未処理の reject を出さず、未読のまま再クリックで再試行できる', async () => {
+    mocks.notificationApi.markAsRead.mockRejectedValue(new Error('read failed'))
+    const wrapper = await mountList(notification(null, false))
+    await flushPromises()
+    const rowElement = wrapper.get('[role="button"]')
+
+    await rowElement.trigger('click')
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(unhandled).toHaveLength(0)
+    expect(unreadDot(wrapper)).toHaveLength(1)
+    expect(mocks.captureQuiet).toHaveBeenCalled()
+
+    await rowElement.trigger('click')
+    await flushPromises()
+    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('AC-11 画面は未読・サーバーは既読の緊急休業通知を確認すると、確認失敗にならず成功トーストと再取得が行われる', async () => {
+    const wrapper = await mountList(closureRow())
+    await flushPromises()
+    const callsBefore = mocks.notificationApi.getNotifications.mock.calls.length
+
+    await wrapper.get('button[data-label="emergency_closure.confirm_button"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.confirmClosure).toHaveBeenCalledTimes(1)
+    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).not.toHaveBeenCalledWith('emergency_closure.confirm_failed')
+    expect(mocks.toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'emergency_closure.confirm_success' }),
+    )
+    expect(mocks.notificationApi.getNotifications.mock.calls.length).toBeGreaterThan(callsBefore)
+    wrapper.unmount()
+  })
+
+  it('AC-11b 確認は成功し既読 API だけ失敗した場合、成功トーストを出し、既読の失敗は captureQuiet に記録して未処理の reject を出さない', async () => {
+    mocks.notificationApi.markAsRead.mockRejectedValue(new Error('read failed'))
+    const wrapper = await mountList(closureRow())
+    await flushPromises()
+
+    await wrapper.get('button[data-label="emergency_closure.confirm_button"]').trigger('click')
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(mocks.confirmClosure).toHaveBeenCalledTimes(1)
+    expect(mocks.toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'emergency_closure.confirm_success' }),
+    )
+    expect(mocks.showError).not.toHaveBeenCalledWith('emergency_closure.confirm_failed')
+    expect(mocks.captureQuiet).toHaveBeenCalled()
+    expect(unhandled).toHaveLength(0)
     wrapper.unmount()
   })
 })

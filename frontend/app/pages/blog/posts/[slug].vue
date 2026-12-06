@@ -1,48 +1,63 @@
 <script setup lang="ts">
 import type { BlogPostResponse, BlogSeries, BlogTag } from '~/types/cms'
 import type { GateCheckResponse } from '~/types/payment'
+import { isBlogPostReadQueryInvalid } from '~/utils/blogPostReadQuery'
+import { isScopeNotFound } from '~/utils/loadError'
 
+definePageMeta({ key: route => route.fullPath })
 const route = useRoute()
-const slug = route.params.slug as string
 
 const { getPost, addMitayo, removeMitayo } = useBlogApi()
 const { checkAccess } = useContentGateApi()
 const { handleError } = useErrorHandler()
 
 const post = ref<BlogPostResponse | null>(null)
+const notFound = ref(false)
 const loading = ref(true)
 const mitayoLoading = ref(false)
 const gateLoading = ref(false)
 const gateResult = ref<GateCheckResponse | null>(null)
+let postSequence = 0
 
 async function loadPost() {
+  const request = ++postSequence
   loading.value = true
+  post.value = null
+  notFound.value = false
+  gateResult.value = null
   try {
-    const res = await getPost(slug)
+    const res = await getPost(String(route.params.slug), route.query)
+    if (request !== postSequence) return
     post.value = res.data
     // 記事取得後にペイウォール判定（POST = ブログ記事）
     if (post.value?.id) {
-      await loadGateCheck(post.value.id)
+      await loadGateCheck(post.value.id, request)
     }
   } catch (error) {
+    if (request !== postSequence) return
+    if (isScopeNotFound(error) || isBlogPostReadQueryInvalid(error)) {
+      notFound.value = true
+      return
+    }
     handleError(error)
   } finally {
-    loading.value = false
+    if (request === postSequence) loading.value = false
   }
 }
 
-async function loadGateCheck(postId: number) {
+async function loadGateCheck(postId: number, request: number) {
   gateLoading.value = true
   try {
     const res = await checkAccess('POST', postId)
-    gateResult.value = res.data
+    if (request === postSequence) gateResult.value = res.data
   } catch {
+    if (request !== postSequence) return
     // gate-check API 失敗時のフォールバック: BE が未課金で body をマスク(null)する仕様のため、
     // 本文の有無をアクセス可否の真実として使う（無条件 fail-open を廃止）。
     const hasBody = !!(post.value?.content?.body)
     gateResult.value = { accessible: hasBody, titleHidden: false, requiredItems: [] }
   } finally {
-    gateLoading.value = false
+    if (request === postSequence) gateLoading.value = false
   }
 }
 
@@ -69,6 +84,19 @@ async function handleToggleMitayo() {
     mitayoLoading.value = false
   }
 }
+
+// CMP-261203-1523: 購入できない閲覧者への案内に添えるスコープのページ（チーム/組織記事のみ。個人記事は null）
+const paywallScopeKind = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
+  if (post.value?.scope?.teamSlug) return 'TEAM'
+  if (post.value?.scope?.organizationSlug) return 'ORGANIZATION'
+  return null
+})
+const paywallScopeLink = computed<string | null>(() => {
+  const scope = post.value?.scope
+  if (scope?.teamSlug) return `/teams/${encodeURIComponent(scope.teamSlug)}`
+  if (scope?.organizationSlug) return `/organizations/${encodeURIComponent(scope.organizationSlug)}`
+  return null
+})
 
 // タイトル非表示（titleHidden=true）のときは OGP でも非表示にする
 const effectiveTitle = computed<string>(() => {
@@ -130,6 +158,7 @@ function onTagClick(tag: BlogTag) {
 }
 
 onMounted(() => loadPost())
+onScopeDispose(() => { ++postSequence })
 </script>
 
 <template>
@@ -142,7 +171,12 @@ onMounted(() => loadPost())
 
     <template v-else-if="post">
       <!-- ペイウォール判定中 or ロック時: PaywallLock でコンテンツをラップ -->
-      <PaywallLock :loading="gateLoading" :gate-result="gateResult">
+      <PaywallLock
+        :loading="gateLoading"
+        :gate-result="gateResult"
+        :scope-link="paywallScopeLink"
+        :scope-kind="paywallScopeKind"
+      >
         <BlogPostDetail :post="post" @tag-click="onTagClick" />
 
         <div class="mt-4 flex justify-center">
@@ -168,6 +202,12 @@ onMounted(() => loadPost())
         />
       </PaywallLock>
     </template>
+
+    <DashboardEmptyState
+      v-else-if="notFound"
+      icon="pi pi-book"
+      :message="$t('blog.post.notFound')"
+    />
 
     <DashboardEmptyState
       v-else

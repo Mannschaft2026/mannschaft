@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/utils/toTypedSchema'
 import type { WebhookDelivery } from '~/types/webhook'
 import type { WebhookEndpointResponse } from '~/composables/useWebhookApi'
 
@@ -11,6 +11,7 @@ const props = defineProps<{
 }>()
 
 const webhookApi = useWebhookApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
 
@@ -40,7 +41,7 @@ const endpointSchema = z.object({
   url: z.string().url('有効なURLを入力してください'),
   description: z.string().max(500, '500文字以内').optional(),
   timeoutMs: z
-    .number({ invalid_type_error: 'タイムアウトを入力してください' })
+    .number({ error: (issue) => issue.input === undefined ? undefined : 'タイムアウトを入力してください' })
     .int()
     .min(1000, '1000ms以上を指定してください')
     .max(30000, '30000ms以下を指定してください')
@@ -72,7 +73,7 @@ const retryingDeliveryId = ref<number | null>(null)
 async function loadEndpoints() {
   endpointsLoading.value = true
   try {
-    const res = await webhookApi.getEndpoints(props.scopeType, props.scopeId)
+    const res = await webhookApi.getEndpoints(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     endpoints.value = res.data
   } catch {
     showError('Webhookエンドポイントの取得に失敗しました')

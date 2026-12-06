@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { PasskeyLoginError } from '~/composables/useWebAuthnLogin'
+import { useLoginSession, type LoginResult } from '~/composables/useLoginSession'
+
 definePageMeta({
   layout: 'auth',
   middleware: 'guest',
@@ -28,16 +31,19 @@ const loading = ref(
   && document.getElementById('login-form')?.dataset.preHydrationSubmit === 'pending',
 )
 const googleLoading = ref(false)
+const passkeyLoading = ref(false)
+let passwordPending = false
+const busy = computed(() => loading.value || googleLoading.value || passkeyLoading.value)
+const { loginWithPasskey } = useWebAuthnLogin()
 
 const api = useApi()
-const authStore = useAuthStore()
-// 先回りリフレッシュ武装に渡す runtimeConfig は、必ず setup コンテキストで capture しておく
-// （イベントハンドラ内で useRuntimeConfig() を呼ぶ落とし穴を避ける。armProactiveRefresh 参照）。
-const runtimeConfig = useRuntimeConfig()
+const { completeLogin } = useLoginSession()
 const { getGoogleAuthUrl } = useAuthApi()
 const notification = useNotification()
+// 未確認（AUTH_002）でログインできなかったとき、画面から確認メールを再送できるようにする（CMP-261105-0347）
+const { resend: resendVerification, resending: resendingVerification, cooldownSeconds: resendCooldown } = useResendVerificationEmail()
+const emailUnverified = ref(false)
 const route = useRoute()
-const { applyUserLocale } = useLocale()
 const { t } = useI18n()
 
 onMounted(async () => {
@@ -76,6 +82,7 @@ const sessionNoticeMessage = computed<string | null>(() => {
 })
 
 async function loginWithGoogle() {
+  if (busy.value) return
   googleLoading.value = true
   try {
     const res = await getGoogleAuthUrl()
@@ -86,98 +93,60 @@ async function loginWithGoogle() {
   }
 }
 
+async function handlePasskeyLogin() {
+  if (busy.value) return
+  // パスワード欄のrequiredを評価せず、共用メール欄のみブラウザ検証する。
+  const emailInput = document.getElementById('email') as HTMLInputElement | null
+  if (!emailInput?.reportValidity()) return
+  passkeyLoading.value = true
+  let navigationTarget: string | null = null
+  try {
+    const tokens = await loginWithPasskey(email.value)
+    if (tokens) navigationTarget = await completeLogin(tokens)
+  } catch (error: unknown) {
+    const detail = error instanceof PasskeyLoginError
+      ? error.reason
+      : error instanceof Error && error.message === 'profile' ? 'profile_failed' : 'failed'
+    notification.error(t('auth.login.failed'), t(`auth.login.passkey_${detail}`))
+  }
+  if (!navigationTarget) {
+    passkeyLoading.value = false
+    return
+  }
+  try {
+    await navigateTo(navigationTarget)
+  } finally {
+    passkeyLoading.value = false
+  }
+}
+
 async function handleLogin() {
+  if (passwordPending || passkeyLoading.value || googleLoading.value) return
+  passwordPending = true
   loading.value = true
+  emailUnverified.value = false
   // 遷移先。ログイン処理が成功した経路でのみ設定し、実際の遷移は try/catch の外で行う。
   // try の中で navigateTo すると、遷移側の失敗を catch が拾って
   // 「メールアドレスまたはパスワードが不一致」という誤った文言を出してしまうため。
   let navigationTarget: string | null = null
   try {
-    const data = await api<{
-      data: {
-        accessToken: string
-        refreshToken: string
-        userId: number
-        fullName: string
-        email: string
-        mfaRequired?: boolean
-        mfaSessionToken?: string
-        reactivated?: boolean
+    const loginRequest = api<{
+      data: LoginResult & {
+        // MfaRequiredResponse（CMP-261012-0910 AC-27）。旧 BE 応答では欠落しうる。
+        primaryMethod?: 'TOTP' | 'EMAIL' | 'BACKUP_CODE' | null
+        availableMethods?: Array<'TOTP' | 'EMAIL' | 'BACKUP_CODE'> | null
       }
     }>('/api/v1/auth/login', {
       method: 'POST',
       body: { email: email.value, password: password.value },
     })
+    const data = await loginRequest
     if (data.data.mfaRequired) {
-      navigationTarget = `/2fa-verify?session=${data.data.mfaSessionToken}`
+      // 方式情報（AC-53）とログイン後の遷移先指定（redirect）を 2fa-verify へ引き継ぐ。
+      // 組み立ては OAuth コールバックと共通（utils/mfaVerifyTarget.ts）。
+      navigationTarget = buildMfaVerifyTarget(data.data, route.query.redirect)
     } else {
-      authStore.setTokens(data.data.accessToken, data.data.refreshToken)
-      // ログイン成功直後に先回りリフレッシュタイマーを武装する（capture 済み runtimeConfig を渡す）。
-      armProactiveRefresh(runtimeConfig, authStore)
-
-      // /api/v1/users/me でフルプロフィール（systemRole・locale・avatarUrl 等）を一括取得
-      try {
-        const profile = await api<{
-          data: {
-            id: number
-            email: string
-            lastName: string
-            firstName: string
-            avatarUrl: string | null
-            systemRole: string | null
-            locale: string
-            timezone: string | null
-            status: string | null
-          }
-        }>('/api/v1/users/me')
-        // PENDING_PARENTAL_CONSENT: 保護者同意待ち → 専用ページへリダイレクト
-        // （setUser・設定同期は行わず、遷移先だけを決めて以降の処理を飛ばす）
-        if (profile.data.status === 'PENDING_PARENTAL_CONSENT') {
-          navigationTarget = '/parental-consent/pending'
-        }
-        else {
-          await authStore.setUser({
-            id: profile.data.id,
-            email: profile.data.email,
-            fullName: profile.data.lastName + ' ' + profile.data.firstName,
-            profileImageUrl: profile.data.avatarUrl,
-            systemRole: profile.data.systemRole ?? undefined,
-            timezone: profile.data.timezone ?? undefined,
-            locale: profile.data.locale || undefined,
-          })
-          if (profile.data.locale) {
-            await applyUserLocale(profile.data.locale)
-          }
-        }
-      } catch {
-        // プロフィール取得失敗時はログインレスポンスの基本情報で続行
-        await authStore.setUser({
-          id: data.data.userId,
-          email: data.data.email,
-          fullName: data.data.fullName,
-          profileImageUrl: null,
-        })
-      }
-
-      // 保護者同意待ちで遷移先が既に決まっている場合は、設定同期も遷移先の再決定も行わない。
-      if (!navigationTarget) {
-        // ログイン成立直後にアカウント設定（外観・ナビ）をサーバーから同期する。
-        // 新ブラウザ（シークレット等）で localStorage が空でも BEの保存済み設定が反映される。
-        authStore.syncAccountSettings()
-
-        // 遷移先の決定。
-        //
-        // 一般ユーザーの既定を `/`（ランディング）ではなく `/dashboard` にしている理由:
-        // `/` には `guest` ミドルウェアが付いており、認証済みユーザーは即座に `/dashboard` へ
-        // 弾き返される。`/` 経由にすると「認証済みユーザーが決して見ないランディングページ」を
-        // 読み込んでから捨てることになり、遷移が二段になって待ち時間が伸びるだけで利点がない。
-        navigationTarget = data.data.reactivated
-          ? '/account-restore'
-          : (route.query.redirect as string)
-            || (authStore.isSystemAdmin ? '/system-admin' : '/dashboard')
-
-        notification.success(data.data.reactivated ? 'ログインしました' : 'ログイン成功')
-      }
+      navigationTarget = await completeLogin(data.data, data.data)
     }
   } catch (e: unknown) {
     // backend は AuthErrorCode を { error: { code, message } } 形式で返す。
@@ -188,7 +157,8 @@ async function handleLogin() {
       // アカウントロック（5回失敗で30分ロック）
       notification.error(t('auth.login.account_locked'), t('auth.login.account_locked_detail'))
     } else if (code === 'AUTH_002') {
-      // メール未確認
+      // メール未確認。画面内に再送の導線を出す
+      emailUnverified.value = true
       notification.error(
         t('auth.login.email_not_verified'),
         t('auth.login.email_not_verified_detail'),
@@ -202,6 +172,7 @@ async function handleLogin() {
   if (!navigationTarget) {
     // 認証に失敗した経路。遷移しないのでここで操作可能状態へ戻す。
     loading.value = false
+    passwordPending = false
     return
   }
 
@@ -220,6 +191,7 @@ async function handleLogin() {
     await navigateTo(navigationTarget)
   } finally {
     loading.value = false
+    passwordPending = false
   }
 }
 </script>
@@ -234,7 +206,7 @@ async function handleLogin() {
       <!-- 戻るリンク -->
       <NuxtLink
         to="/"
-        class="inline-flex items-center gap-2 text-sm text-surface-500 transition-colors hover:text-primary"
+        class="inline-flex items-center gap-2 text-sm text-surface-500 transition-colors hover:text-primary max-md:min-h-11 max-md:min-w-11"
       >
         {{ $t('landing.features_detail.back_to_top') }}
       </NuxtLink>
@@ -261,23 +233,26 @@ async function handleLogin() {
         <span>{{ oauthConflictMessage }}</span>
       </div>
 
-      <!-- Google ログインボタン -->
-      <Button
-        type="button"
-        :label="$t('auth.oauth.google_login')"
-        icon="pi pi-google"
-        severity="secondary"
-        outlined
-        class="w-full"
-        :loading="googleLoading"
-        @click="loginWithGoogle"
-      />
-
-      <!-- セパレーター -->
-      <div class="flex items-center gap-3">
-        <div class="flex-1 border-t border-surface-200 dark:border-surface-600" />
-        <span class="text-sm text-surface-400">{{ $t('auth.oauth.or') }}</span>
-        <div class="flex-1 border-t border-surface-200 dark:border-surface-600" />
+      <!-- 未確認（AUTH_002）: 確認メールの再送導線。再送は連打ガード付きで、存在有無は応答に出ない -->
+      <div
+        v-if="emailUnverified"
+        class="flex flex-col items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+        role="alert"
+        data-resend-verification
+      >
+        <span>{{ t('auth.login.resend_verification_hint') }}</span>
+        <Button
+          type="button"
+          :label="resendCooldown > 0 ? t('auth.verify_email.resend_cooldown', { seconds: resendCooldown }) : t('auth.login.resend_verification')"
+          icon="pi pi-envelope"
+          severity="secondary"
+          outlined
+          class="min-h-11"
+          :loading="resendingVerification"
+          :disabled="resendCooldown > 0 || !email.trim()"
+          data-resend-verification-button
+          @click="resendVerification(email)"
+        />
       </div>
 
       <div class="flex flex-col gap-2">
@@ -310,18 +285,58 @@ async function handleLogin() {
         icon="pi pi-sign-in"
         loading-icon="pi pi-spinner pi-spin"
         :loading="loading"
+        :disabled="busy"
         :aria-busy="loading || undefined"
         data-login-submit
-        class="mt-2"
+        class="mt-2 min-h-11"
       />
       <div class="flex flex-col items-center gap-2">
-        <NuxtLink to="/forgot-password" class="text-sm text-primary hover:underline">
+        <NuxtLink
+          to="/forgot-password"
+          class="text-sm text-primary hover:underline max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center max-md:text-center"
+        >
           {{ t('auth.login.forgot_password') }}
         </NuxtLink>
-        <NuxtLink to="/register" class="text-sm text-primary hover:underline">
+        <NuxtLink
+          to="/register"
+          class="text-sm text-primary hover:underline max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center max-md:text-center"
+        >
           {{ t('auth.register.title') }}
         </NuxtLink>
       </div>
+      <!-- セパレーター -->
+      <div class="flex items-center gap-3">
+        <div class="flex-1 border-t border-surface-200 dark:border-surface-600" />
+        <span class="text-sm text-surface-400">{{ $t('auth.oauth.or') }}</span>
+        <div class="flex-1 border-t border-surface-200 dark:border-surface-600" />
+      </div>
+      <Button
+        type="button"
+        :label="t('auth.login.passkey_submit')"
+        icon="pi pi-key"
+        severity="secondary"
+        outlined
+        class="min-h-11 w-full"
+        :loading="passkeyLoading"
+        :disabled="busy"
+        :aria-busy="passkeyLoading || undefined"
+        data-passkey-login
+        @click="handlePasskeyLogin"
+      />
+      <!-- Google ログインボタン -->
+      <Button
+        type="button"
+        :label="$t('auth.oauth.google_login')"
+        icon="pi pi-google"
+        severity="secondary"
+        outlined
+        class="min-h-11 w-full"
+        :loading="googleLoading"
+        :disabled="busy"
+        @click="loginWithGoogle"
+      />
+
+
     </div>
   </form>
 </template>

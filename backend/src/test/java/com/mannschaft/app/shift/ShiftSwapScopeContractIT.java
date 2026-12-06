@@ -30,6 +30,7 @@ import com.jayway.jsonpath.JsonPath;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -133,6 +134,9 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
 
         slotAId = insertSlot(insertSchedule(teamAId, "WAVE6SWAP A シフト"));
         slotBId = insertSlot(insertSchedule(teamBId, "WAVE6SWAP B シフト"));
+        // 承認成功のfixtureは、交代元が現在の担当者である業務条件も満たす。
+        slotRepository.findById(slotAId).orElseThrow()
+                .updateAssignedUserIds("[" + memberTeamAId + "]");
 
         pendingSwapAId = insertSwap(slotAId, memberTeamAId, SwapRequestStatus.PENDING, false);
         pendingSwapBId = insertSwap(slotBId, adminTeamBId, SwapRequestStatus.PENDING, false);
@@ -281,8 +285,11 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当メンバーは201（正常系）")
+        @DisplayName("公開済みの本人担当枠は201（正常系）")
         void 正当メンバーは201() throws Exception {
+            slotRepository.findById(slotAId).orElseThrow().updateAssignedUserIds("[" + member2TeamAId + "]");
+            em.flush();
+            em.clear();
             setAuth(member2TeamAId);
             mockMvc.perform(post("/api/v1/shifts/swap-requests")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -626,16 +633,18 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2/AC-3: user_roles のみの ADMIN は resolve・cancel で許可、member操作(create/accept)は 404 に化けず 403")
+        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は resolve・cancel も member操作(create/accept)も所属者として403（404 に化けない）")
         void AC3_userRolesOnlyAdmin() throws Exception {
             setAuth(userRolesOnlyAdminAId);
             mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
                                     Map.of("action", "APPROVE", "adminNote", "x"))))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
             mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", pendingSwapAId))
-                    .andExpect(status().isNoContent());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
             mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", openCallSwapAId))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
@@ -648,14 +657,15 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-5: 非メンバーの SYSTEM_ADMIN は resolve できる")
-        void AC5_systemAdminは通る() throws Exception {
+        @DisplayName("AC-5（CMP-261125-2114 で改訂）: チームロールを持たない SYSTEM_ADMIN は resolve できず部外者と同じ 404")
+        void AC5_systemAdminは短絡で通らない() throws Exception {
             setAuth(systemAdminId);
             mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
                                     Map.of("action", "APPROVE", "adminNote", "x"))))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
         }
 
         @Test
@@ -713,6 +723,7 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
                 .startDate(LocalDate.of(2026, 3, 1))
                 .endDate(LocalDate.of(2026, 3, 7))
                 .status(ShiftScheduleStatus.PUBLISHED)
+                .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0))
                 .build()).getId();
     }
 

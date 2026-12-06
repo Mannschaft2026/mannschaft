@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.onboarding.OnboardingProgressStatus;
 import com.mannschaft.app.onboarding.dto.OnboardingProgressResponse;
 import com.mannschaft.app.onboarding.dto.RemindResponse;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>
  * チーム管理者がメンバーのオンボーディング進捗を一覧取得し、リマインドを送信するためのエンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/onboarding")
 @RequiredArgsConstructor

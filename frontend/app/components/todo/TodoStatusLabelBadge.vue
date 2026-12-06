@@ -12,11 +12,13 @@ import {
  * ラベル情報がある場合は label.color + label.name を表示。
  * label が null の場合は fallbackBucket（OPEN/IN_PROGRESS/COMPLETED）から
  * SYSTEM 既定の色 + 名前にフォールバック。
- * fallbackBucket も無い場合は「-」を表示。
+ * fallbackBucket が CANCELLED（シフト側の都合でシステムが取り消した状態。ラベルのバケットには無い）の場合は
+ * 「取り消し済み」を表示する（CMP-261202-1548 ALZ-1）。
+ * いずれにも当たらない場合は「-」を表示。
  */
 const props = defineProps<{
   label?: TodoStatusLabel | TodoStatusLabelInfo | null
-  /** ラベル未設定時のフォールバック先 bucket（既存 TODO の status カラム） */
+  /** ラベル未設定時のフォールバック先 bucket（既存 TODO の status カラム。CANCELLED も受ける） */
   fallbackBucket?: string | null
 }>()
 
@@ -28,6 +30,9 @@ const SYSTEM_DEFAULT_LABEL_KEYS: Record<TodoStatusLabelBucket, string> = {
   COMPLETED: 'todo.statusLabel.bucket.COMPLETED',
 }
 
+/** 取り消し済み（CANCELLED）の表示色（バケット既定色と区別できる灰色） */
+const CANCELLED_COLOR = '#6b7280'
+
 const isValidBucket = (v: unknown): v is TodoStatusLabelBucket =>
   v === 'OPEN' || v === 'IN_PROGRESS' || v === 'COMPLETED'
 
@@ -38,6 +43,9 @@ const display = computed(() => {
       name: props.label.name,
       color: props.label.color ?? BUCKET_DEFAULT_COLOR[bucket],
     }
+  }
+  if (props.fallbackBucket === 'CANCELLED') {
+    return { name: t('todo.statusLabel.cancelled'), color: CANCELLED_COLOR }
   }
   if (isValidBucket(props.fallbackBucket)) {
     return {

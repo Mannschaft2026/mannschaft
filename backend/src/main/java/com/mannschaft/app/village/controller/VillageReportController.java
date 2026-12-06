@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.ReportCreateRequest;
 import com.mannschaft.app.village.dto.ReportResolveRequest;
@@ -45,6 +46,7 @@ import java.util.UUID;
  * {@code findActiveByVillageIdAndSubject} に委譲）を検証する。解決では通報エンティティの
  * {@code villageId} とパスの村 ID の一致も照合し、不一致は 404 で存在を秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/reports")
 @Tag(name = "村内通報 + モデレーション (F17.1)",

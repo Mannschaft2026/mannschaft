@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1557",
+  "scope": "app",
+  "implementation": {
+    "pr": 5146,
+    "sha": "23272281ef063ff14dbfdaa3336cb853d061869f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "F1",
+      "description": "逐字入力した年月日・月末・日時が表示、送信、再取得で一致する",
+      "tests": [
+        {
+          "name": "チームシフト表の年月日",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts.create-refresh.spec.ts"
+        },
+        {
+          "name": "全体シフトの締切",
+          "evidence": "frontend/app/pages/shift/index.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "description": "不正・途中の入力は旧値を送信せず、訂正・明示消去・カレンダーから正しく保存できる",
+      "tests": [
+        {
+          "name": "実入力の採否と候補日の境界",
+          "evidence": "frontend/tests/unit/components/datepicker/manualInput.spec.ts"
+        },
+        {
+          "name": "キープ時刻とカレンダー選択の組み合わせ",
+          "evidence": "frontend/app/components/schedule-keep/ScheduleKeepConvertDialog.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "description": "利用箇所の棚卸しと各入力型、ロール境界を検証する",
+      "tests": [
+        {
+          "name": "DatePicker 59ファイル95タグの分類",
+          "evidence": "docs/evidence/CMP-260910-1557-inventory.md"
+        },
+        {
+          "name": "実機での型別保存とロール境界",
+          "evidence": "docs/evidence/CMP-260910-1557-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46863017161
+    },
+    {
+      "runId": 46863017246
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1557-validation.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1557-validation.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1557-validation.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "不正な入力を以前の日付へ置き換えて保存する",
+      "test": "チームシフトと候補日・キープ変換の赤／緑",
+      "redEvidence": "docs/evidence/CMP-260910-1557-validation.md",
+      "greenEvidence": "docs/evidence/CMP-260910-1557-validation.md"
+    },
+    {
+      "description": "正規の24時間締切を逐字入力すると先頭を欠落する",
+      "test": "全体シフトの締切再取得",
+      "redEvidence": "docs/evidence/CMP-260910-1557-validation.md",
+      "greenEvidence": "docs/evidence/CMP-260910-1557-validation.md"
+    },
+    {
+      "description": "端末とプロフィールのタイムゾーン差で前日を保存する",
+      "test": "シフトの開始日と終了日を実機で入力しPOSTと再取得を確認",
+      "redEvidence": "docs/evidence/CMP-260910-1557-validation.md",
+      "greenEvidence": "docs/evidence/CMP-260910-1557-validation.md"
+    },
+    {
+      "description": "確認や下書き予約を待つ間の編集で、以前のリクエストが確定する",
+      "test": "予定確認と委員会配布のモード切替の赤／緑",
+      "redEvidence": "docs/evidence/CMP-260910-1557-validation.md",
+      "greenEvidence": "docs/evidence/CMP-260910-1557-validation.md"
+    }
+  ]
+}

@@ -91,6 +91,8 @@ class PermissionGroupServiceTest {
                     return states;
                 });
         lenient().when(accessControlService.isMember(anyLong(), anyLong(), anyString())).thenReturn(true);
+        // 既定は対象スコープの管理者（by-id 操作の存在秘匿判定 concealUnlessScopeAdmin を通す）。
+        lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).thenReturn(true);
         lenient().when(accessControlService.resolveEffectiveRoleName(anyLong(), anyLong(), anyString()))
                 .thenReturn("DEPUTY_ADMIN");
         lenient().when(permissionGroupRepository.findByIdInForUpdateOrderByIdAsc(anyList()))
@@ -137,6 +139,43 @@ class PermissionGroupServiceTest {
 
     private PermissionGroupRequest createRequest() {
         return new PermissionGroupRequest("管理者グループ", "DEPUTY_ADMIN", List.of(PERM_ID_1, PERM_ID_2));
+    }
+
+    // ========================================
+    // findAssignedGroupsByUser（メンバー一覧の permission_groups・F01.2.1 8-D）
+    // ========================================
+
+    @Nested
+    @DisplayName("findAssignedGroupsByUser")
+    class FindAssignedGroupsByUser {
+
+        private UserPermissionGroupEntity assignment(Long userId, Long groupId) {
+            return UserPermissionGroupEntity.builder().userId(userId).groupId(groupId).build();
+        }
+
+        @Test
+        @DisplayName("対象スコープのグループだけをユーザーごとに返す（他テナントのグループ割当は混ぜない）。クエリは一括")
+        void returnsOnlyInScopeGroupsInBulk() {
+            given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(
+                    createGroupEntity(10L, "加盟担当"), createGroupEntity(11L, "予定担当")));
+            given(userPermissionGroupRepository.findByUserIdIn(List.of(USER_ID, USER_ID_2))).willReturn(List.of(
+                    assignment(USER_ID, 10L), assignment(USER_ID, 999L), assignment(USER_ID_2, 11L)));
+
+            var result = permissionGroupService.findAssignedGroupsByUser(SCOPE_ID, "TEAM", List.of(USER_ID, USER_ID_2));
+
+            assertThat(result.get(USER_ID)).extracting(g -> g.id()).containsExactly(10L);
+            assertThat(result.get(USER_ID)).extracting(g -> g.name()).containsExactly("加盟担当");
+            assertThat(result.get(USER_ID_2)).extracting(g -> g.id()).containsExactly(11L);
+            verify(userPermissionGroupRepository, times(1)).findByUserIdIn(anyList());
+            verify(permissionGroupRepository, times(1)).findByTeamId(SCOPE_ID);
+        }
+
+        @Test
+        @DisplayName("ユーザーが空なら何も検索しない")
+        void emptyUsersSkipsQueries() {
+            assertThat(permissionGroupService.findAssignedGroupsByUser(SCOPE_ID, "TEAM", List.of())).isEmpty();
+            verifyNoInteractions(permissionGroupRepository, userPermissionGroupRepository);
+        }
     }
 
     // ========================================
@@ -203,6 +242,95 @@ class PermissionGroupServiceTest {
     }
 
     // ========================================
+    // 権限カタログと作成・更新の受け付け集合の一致（F01.2.1 8-D・security/README §4.3）
+    // ========================================
+
+    @Nested
+    @DisplayName("作成・更新が受け付ける権限の集合（権限カタログと同じ判定）")
+    class AcceptedPermissionSet {
+
+        private PermissionEntity scoped(Long id, String name, PermissionEntity.Scope scope) {
+            return PermissionEntity.builder().id(id).name(name).displayName(name).scope(scope)
+                    .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build();
+        }
+
+        @Test
+        @DisplayName("PLATFORM 分類の権限は権限グループに含められない（ROLE_007）。権限カタログにも出ない")
+        void createRejectsPlatformScopedPermission() {
+            PermissionGroupRequest req = new PermissionGroupRequest("g", "MEMBER", List.of(PERM_ID_1, PERM_ID_2));
+            given(permissionRepository.findByIdIn(req.getPermissionIds())).willReturn(List.of(
+                    scoped(PERM_ID_1, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM),
+                    scoped(PERM_ID_2, "PLATFORM_ONLY", PermissionEntity.Scope.PLATFORM)));
+
+            assertThatThrownBy(() -> permissionGroupService.createPermissionGroup(SCOPE_ID, "TEAM", req, CREATED_BY))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo("ROLE_007"));
+            verify(permissionGroupRepository, never()).save(any(PermissionGroupEntity.class));
+        }
+
+        @Test
+        @DisplayName("一覧の各グループに containsAdminOnlyPermission を載せる（ADMIN 専用権限を含むか。FE が編集・割当の可否表示に使う）")
+        void listFlagsGroupsContainingAdminOnlyPermission() {
+            given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(
+                    createGroupEntity(10L, "加盟担当"), createGroupEntity(11L, "予定担当")));
+            given(permissionGroupPermissionRepository.findByGroupId(10L)).willReturn(List.of(
+                    PermissionGroupPermissionEntity.builder().groupId(10L).permissionId(PERM_ID_1).build()));
+            given(permissionGroupPermissionRepository.findByGroupId(11L)).willReturn(List.of(
+                    PermissionGroupPermissionEntity.builder().groupId(11L).permissionId(PERM_ID_2).build()));
+            given(permissionRepository.findById(PERM_ID_1)).willReturn(Optional.of(
+                    scoped(PERM_ID_1, "MANAGE_ORG_AFFILIATION", PermissionEntity.Scope.TEAM)));
+            given(permissionRepository.findById(PERM_ID_2)).willReturn(Optional.of(
+                    scoped(PERM_ID_2, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM)));
+
+            List<PermissionGroupResponse> result = permissionGroupService.getPermissionGroups(SCOPE_ID, "TEAM");
+
+            assertThat(result.get(0).isContainsAdminOnlyPermission()).isTrue();
+            assertThat(result.get(1).isContainsAdminOnlyPermission()).isFalse();
+        }
+
+        @Test
+        @DisplayName("課金権限（MANAGE_TEAM_BILLING）を含むグループは対象ロール DEPUTY_ADMIN 専用: MEMBER 向けの作成は 400（誰にも割り当てられないグループを作らせない）")
+        void createRejectsBillingPermissionForMemberTargetRole() {
+            PermissionGroupRequest req = new PermissionGroupRequest("g", "MEMBER", List.of(PERM_ID_1));
+            given(permissionRepository.findByIdIn(req.getPermissionIds())).willReturn(List.of(
+                    scoped(PERM_ID_1, "MANAGE_TEAM_BILLING", PermissionEntity.Scope.TEAM)));
+
+            assertThatThrownBy(() -> permissionGroupService.createPermissionGroup(SCOPE_ID, "TEAM", req, CREATED_BY))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo("COMMON_001"));
+            verify(permissionGroupRepository, never()).save(any(PermissionGroupEntity.class));
+        }
+
+        @Test
+        @DisplayName("課金権限を含むグループでも DEPUTY_ADMIN 向けなら作成できる")
+        void createAcceptsBillingPermissionForDeputyTargetRole() {
+            PermissionGroupRequest req = new PermissionGroupRequest("g", "DEPUTY_ADMIN", List.of(PERM_ID_1));
+            given(permissionRepository.findByIdIn(req.getPermissionIds())).willReturn(List.of(
+                    scoped(PERM_ID_1, "MANAGE_TEAM_BILLING", PermissionEntity.Scope.TEAM)));
+            given(permissionGroupRepository.save(any(PermissionGroupEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            permissionGroupService.createPermissionGroup(SCOPE_ID, "TEAM", req, CREATED_BY);
+
+            verify(permissionGroupRepository).save(any(PermissionGroupEntity.class));
+        }
+
+        @Test
+        @DisplayName("ORGANIZATION 分類の権限もチームの権限グループに含められる（scope は認可判定に使わない分類列）")
+        void createAcceptsOrganizationClassifiedPermissionForTeamGroup() {
+            PermissionGroupRequest req = new PermissionGroupRequest("g", "MEMBER", List.of(PERM_ID_1));
+            given(permissionRepository.findByIdIn(req.getPermissionIds())).willReturn(List.of(
+                    scoped(PERM_ID_1, "MANAGE_CONTENT", PermissionEntity.Scope.ORGANIZATION)));
+            given(permissionGroupRepository.save(any(PermissionGroupEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            permissionGroupService.createPermissionGroup(SCOPE_ID, "TEAM", req, CREATED_BY);
+
+            verify(permissionGroupRepository).save(any(PermissionGroupEntity.class));
+        }
+    }
+
+    // ========================================
     // updatePermissionGroup
     // ========================================
 
@@ -249,6 +377,37 @@ class PermissionGroupServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ROLE_006"));
+        }
+    }
+
+    @Nested
+    @DisplayName("by-id 操作の存在秘匿（update/delete/duplicate）")
+    class ByIdConcealment {
+
+        private void stubGroup() {
+            given(permissionGroupRepository.findByIdForUpdate(GROUP_ID))
+                    .willReturn(Optional.of(createGroupEntity(GROUP_ID, "g")));
+        }
+
+        private void assertCode(Runnable call, String code) {
+            assertThatThrownBy(call::run)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo(code));
+        }
+
+        @Test
+        @DisplayName("管理者でない者（他テナント・一般メンバー）には実在 ID でも不在と同じ ROLE_006。課金ガード・保存より前に拒否する")
+        void nonMember_concealedAsNotFound() {
+            stubGroup();
+            given(accessControlService.isAdminOrAbove(CREATED_BY, SCOPE_ID, "TEAM")).willReturn(false);
+            PermissionGroupRequest req = createRequest();
+
+            assertCode(() -> permissionGroupService.updatePermissionGroup(GROUP_ID, req, CREATED_BY), "ROLE_006");
+            assertCode(() -> permissionGroupService.deletePermissionGroup(GROUP_ID, CREATED_BY), "ROLE_006");
+            assertCode(() -> permissionGroupService.duplicatePermissionGroup(GROUP_ID, CREATED_BY), "ROLE_006");
+            verifyNoInteractions(billingPermissionGroupGuard);
+            verify(permissionGroupRepository, never()).delete(any());
+            verify(permissionGroupRepository, never()).save(any());
         }
     }
 

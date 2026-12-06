@@ -12,6 +12,7 @@ import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.role.dto.InvitableScopesResponse;
 import com.mannschaft.app.role.dto.InviteCardData;
 import com.mannschaft.app.role.dto.MembershipInviteIssuedToken;
+import com.mannschaft.app.role.dto.MembershipInviteTokenCommand;
 import com.mannschaft.app.role.dto.MembershipInviteRequest;
 import com.mannschaft.app.role.dto.MembershipInviteResponse;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
@@ -42,8 +43,8 @@ import java.util.Set;
  * <p><strong>越境トランザクション方針（原則5・§5）:</strong> 発行は role ドメイン（トークン発行=
  * {@link MembershipInviteTokenIssuer}）と chat ドメイン（カード投稿=
  * {@link ChatMembershipInviteCardService}）をそれぞれ独立した {@code @Transactional} に閉じる。
- * 本メソッド自身は {@link Propagation#SUPPORTS} で、周囲に tx があれば参加（契約テスト＝同一 tx で可視）、
- * なければ非 tx で走り各ドメイン書込が独立コミットする Saga を成す。カード投稿失敗時はトークンを
+ * 本メソッド自身は {@link Propagation#NOT_SUPPORTED} で、周囲のtxを停止し、
+ * 各ドメイン書込を独立コミットする Saga を成す。カード投稿失敗時はトークンを
  * 補償失効して宙に浮いた PENDING を残さない。</p>
  */
 @Service
@@ -52,8 +53,6 @@ import java.util.Set;
 @Slf4j
 public class MembershipInviteService {
 
-    private static final String INVITE_MEMBERS_PERMISSION = "INVITE_MEMBERS";
-    private static final Set<String> PRIVILEGED_ROLES = Set.of("ADMIN", "DEPUTY_ADMIN");
     private static final Set<Integer> ALLOWED_EXPIRES_IN_DAYS = Set.of(1, 7, 30, 90);
     private static final int DEFAULT_EXPIRES_IN_DAYS = 7;
     private static final String DEFAULT_ROLE_NAME = "MEMBER";
@@ -76,6 +75,8 @@ public class MembershipInviteService {
     private final MembershipInviteTokenIssuer tokenIssuer;
     private final ChatMembershipInviteCardService cardService;
     private final AuditLogService auditLogService;
+    private final InviteScopeStateService scopeStates;
+    private final InviteIssuerPolicy inviteIssuerPolicy;
 
     /**
      * DM 相手を指定スコープへ招待する（宛先付きトークン発行 ＋ 招待カード投稿）。
@@ -85,7 +86,7 @@ public class MembershipInviteService {
      * @param actorUserId 実行ユーザー ID
      * @return 発行結果
      */
-    @Transactional(propagation = Propagation.SUPPORTS)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public MembershipInviteResponse issueMembershipInvite(
             Long channelId, MembershipInviteRequest request, Long actorUserId) {
         String scopeType = normalizeScopeType(request.scopeType());
@@ -107,6 +108,7 @@ public class MembershipInviteService {
         if (!canIssue(actorUserId, scopeId, scopeType)) {
             throw scopeAdminForbidden(scopeType);
         }
+        var scope = scopeStates.requireAvailable(scopeType, scopeId);
 
         // 6. 【既メンバー】宛先が既に scope メンバーなら発行不可（409）。
         if (accessControlService.isMember(targetUserId, scopeId, scopeType)) {
@@ -114,7 +116,7 @@ public class MembershipInviteService {
         }
 
         // 7. 【重複 PENDING】同一宛先 × 同一スコープの有効 PENDING が既存なら発行不可（409 ROLE_003・③）。
-        if (hasActivePendingInvite(targetUserId, scopeType, scopeId)) {
+        if (hasActivePendingInvite(targetUserId, scopeType, scopeId, scope.closureGeneration())) {
             throw new BusinessException(RoleErrorCode.ROLE_003, HttpStatus.CONFLICT);
         }
 
@@ -122,8 +124,25 @@ public class MembershipInviteService {
         LocalDateTime expiresAt = utcNow().plusDays(expiresInDays)
                 .atZoneSameInstant(UserZoneLocalDateTimeParser.SERVER_ZONE)
                 .toLocalDateTime();
-        MembershipInviteIssuedToken token = tokenIssuer.issue(
-                scopeType, scopeId, roleId, targetUserId, actorUserId, expiresAt);
+        MembershipInviteIssuedToken token = tokenIssuer.issue(new MembershipInviteTokenCommand(
+                scopeType, scopeId, roleId, targetUserId, actorUserId,
+                expiresAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant(), scope.closureGeneration()));
+        // roleの発行commit後だけ親共有lockで再確認する。失敗時はcardを作らず補償失効する。
+        boolean stillCurrent;
+        try {
+            stillCurrent = scopeStates.recheckIssued(scopeType, scopeId, scope.closureGeneration());
+        } catch (RuntimeException failure) {
+            try {
+                tokenIssuer.revokeForCompensation(token.id());
+            } catch (RuntimeException compensationFailure) {
+                failure.addSuppressed(compensationFailure);
+            }
+            throw failure;
+        }
+        if (!stillCurrent) {
+            tokenIssuer.revokeForCompensation(token.id());
+            throw new BusinessException(RoleErrorCode.ROLE_002);
+        }
 
         // 9. 【chat ドメイン tx】DM に INVITE_CARD を投稿。失敗時はトークンを補償失効して再送出（Saga 補償）。
         Long cardMessageId;
@@ -139,7 +158,7 @@ public class MembershipInviteService {
                 token.id(), channelId, scopeType, scopeId, targetUserId);
 
         return new MembershipInviteResponse(
-                token.id(), token.token(), targetUserId,
+                token.id(), targetUserId,
                 scopeType, scopeId, scopeName, "PENDING", toApiTimestamp(expiresAt), cardMessageId);
     }
 
@@ -155,7 +174,7 @@ public class MembershipInviteService {
      */
     @Transactional
     public void revokeMembershipInvite(Long channelId, Long tokenId, Long actorUserId) {
-        InviteTokenEntity token = inviteTokenRepository.findById(tokenId)
+        InviteTokenEntity token = inviteTokenRepository.lockFreshById(tokenId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_002));
 
         // URL の channelId と tokenId を実カードで束縛する。宛先なしの共有リンク型トークンや、
@@ -229,13 +248,9 @@ public class MembershipInviteService {
         boolean isTarget = viewerUserId != null && viewerUserId.equals(token.getTargetUserId());
         String status = deriveCardStatus(token, scopeType, scopeId);
 
-        // 防御多重化（B Low）: accept/decline に使う token(UUID) は宛先本人にのみ返す。
-        // 発行者側（isTarget=false）は「承諾待ち」表示のみで token を要さないため null にし、
-        // 万一の UI 実装ミスや将来のマルチ受信者化でも非宛先へトークンを露出させない（DM は 2 名固定で無害だが多層防御）。
-        String tokenForViewer = isTarget ? token.getToken() : null;
-
+        // 平文トークンはどこにも出さない（DB にはハッシュしか無い）。宛先本人は tokenId で承諾・辞退する。
         return new InviteCardData(
-                token.getId(), tokenForViewer,
+                token.getId(),
                 scopeType, scopeId, scopeName,
                 status, isTarget, toApiTimestamp(token.getExpiresAt()));
     }
@@ -250,7 +265,8 @@ public class MembershipInviteService {
         if (targetUserId != null && accessControlService.isMember(targetUserId, scopeId, scopeType)) {
             return "JOINED";
         }
-        if (token.getRevokedAt() != null) {
+        if (token.getRevokedAt() != null
+                || !scopeStates.isCurrent(scopeType, scopeId, token.getScopeClosureGeneration())) {
             return "REVOKED";
         }
         LocalDateTime expiresAt = token.getExpiresAt();
@@ -290,7 +306,10 @@ public class MembershipInviteService {
         // ADMIN/DEPUTY_ADMIN 所属スコープを一括列挙（N+1 回避）した上で INVITE_MEMBERS 権限で絞り込む。
         for (Long scopeId : accessControlService.findAdminOrAboveScopeIds(userId, scopeType)) {
             String roleName = accessControlService.getRoleName(userId, scopeId, scopeType);
-            if (!canIssueWithRole(userId, scopeId, scopeType, roleName)) {
+            if (!inviteIssuerPolicy.canIssueWithRole(userId, scopeId, scopeType, roleName)) {
+                continue;
+            }
+            if (scopeStates.read(scopeType, scopeId).filter(state -> state.available()).isEmpty()) {
                 continue;
             }
             String name = resolveScopeName(scopeType, scopeId);
@@ -299,20 +318,12 @@ public class MembershipInviteService {
         return result;
     }
 
-    /** 実行ユーザーが当該スコープで招待発行できるか（ADMIN or INVITE_MEMBERS 権限保有 DEPUTY_ADMIN）。 */
+    /**
+     * 実行ユーザーが当該スコープで招待発行できるか（ADMIN or INVITE_MEMBERS 権限保有 DEPUTY_ADMIN）。
+     * 判定は {@link InviteIssuerPolicy}（再招待要請の通知先解決と共有。CMP-261107-1833 §9-2）。
+     */
     private boolean canIssue(Long userId, Long scopeId, String scopeType) {
-        String roleName = accessControlService.getRoleName(userId, scopeId, scopeType);
-        return canIssueWithRole(userId, scopeId, scopeType, roleName);
-    }
-
-    private boolean canIssueWithRole(Long userId, Long scopeId, String scopeType, String roleName) {
-        if ("ADMIN".equals(roleName)) {
-            return true;
-        }
-        if ("DEPUTY_ADMIN".equals(roleName)) {
-            return accessControlService.hasPermission(userId, scopeId, scopeType, INVITE_MEMBERS_PERMISSION);
-        }
-        return false;
+        return inviteIssuerPolicy.canIssue(userId, scopeId, scopeType);
     }
 
     private int resolveExpiresInDays(Integer expiresInDays) {
@@ -328,7 +339,8 @@ public class MembershipInviteService {
 
     /**
      * 付与ロール ID を解決する。null なら当該スコープの MEMBER ロール、
-     * 特権ロール（ADMIN/DEPUTY_ADMIN）指定は 422（ROLE_009・C-1 権限昇格封鎖）。
+     * 招待で付与できないロール（特権 ADMIN/DEPUTY_ADMIN は C-1 権限昇格封鎖、GUEST/SYSTEM_ADMIN は招待参加の書き先が
+     * 設計に無い。CMP-261124-0157・{@link InviteRolePolicy}）の指定は 422（ROLE_009）。
      */
     private Long resolveNonPrivilegedRoleId(Long requestedRoleId) {
         if (requestedRoleId == null) {
@@ -338,7 +350,7 @@ public class MembershipInviteService {
         }
         RoleEntity role = roleRepository.findById(requestedRoleId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
-        if (PRIVILEGED_ROLES.contains(role.getName())) {
+        if (!InviteRolePolicy.isInvitable(role.getName())) {
             throw new BusinessException(RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY);
         }
         return role.getId();
@@ -377,11 +389,13 @@ public class MembershipInviteService {
                 .map(OrganizationService.OrganizationSummary::name).orElse(null);
     }
 
-    private boolean hasActivePendingInvite(Long targetUserId, String scopeType, Long scopeId) {
+    private boolean hasActivePendingInvite(Long targetUserId, String scopeType, Long scopeId, long currentGeneration) {
         List<InviteTokenEntity> candidates = "TEAM".equals(scopeType)
                 ? inviteTokenRepository.findByTargetUserIdAndTeamIdAndRevokedAtIsNull(targetUserId, scopeId)
                 : inviteTokenRepository.findByTargetUserIdAndOrganizationIdAndRevokedAtIsNull(targetUserId, scopeId);
-        return candidates.stream().anyMatch(InviteTokenEntity::isValid);
+        // 親snapshotは発行前に1回取得済み。同scopeの候補ごとに親へN+1読取しない。
+        return candidates.stream().anyMatch(token -> token.isValid()
+                && token.getScopeClosureGeneration() == currentGeneration);
     }
 
     private String normalizeScopeType(String scopeType) {

@@ -1,11 +1,13 @@
 package com.mannschaft.app.recruitment.repository;
 
+import com.mannschaft.app.recruitment.PenaltyLiftReason;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.entity.RecruitmentUserPenaltyEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -21,6 +23,65 @@ public interface RecruitmentUserPenaltyRepository extends JpaRepository<Recruitm
     /** 異なる発動元の ALL_SCOPES 判定もユーザー単位で直列化する。 */
     @Query(value = "SELECT id FROM users WHERE id = :userId FOR UPDATE", nativeQuery = true)
     Long lockUserForPenalty(@Param("userId") Long userId);
+
+    /** 管理中の Entity やトランザクションのスナップショットを使わず、未解除の対象行をロックする。 */
+    @Query(value = """
+            SELECT id FROM recruitment_user_penalties
+            WHERE id = :id AND lifted_at IS NULL
+            FOR UPDATE
+            """, nativeQuery = true)
+    Optional<Long> lockUnliftedPenalty(@Param("id") Long id);
+
+    /** バッチが候補を読んだ後で別の処理が解除していた場合は 0 件のままにする。 */
+    @Modifying
+    @Query("""
+            UPDATE RecruitmentUserPenaltyEntity p
+            SET p.liftedAt = :liftedAt, p.liftedBy = null, p.liftReason = :reason
+            WHERE p.id = :id AND p.liftedAt IS NULL
+            """)
+    int liftUnliftedPenalty(
+            @Param("id") Long id,
+            @Param("liftedAt") LocalDateTime liftedAt,
+            @Param("reason") PenaltyLiftReason reason);
+
+    String APPLICABLE_WAIVER_PENALTY = """
+            FROM RecruitmentUserPenaltyEntity p
+            WHERE p.userId = :userId AND p.penaltyType = 'NO_SHOW' AND p.liftedAt IS NULL
+              AND (p.scopeType = com.mannschaft.app.recruitment.RecruitmentScopeType.GLOBAL
+                   OR (p.scopeType = :scopeType AND p.scopeId = :scopeId))
+            """;
+
+    @Query("SELECT p.id " + APPLICABLE_WAIVER_PENALTY + " ORDER BY p.id")
+    List<Long> findUnliftedWaiverPenaltyIds(
+            @Param("userId") Long userId, @Param("scopeType") RecruitmentScopeType scopeType,
+            @Param("scopeId") Long scopeId);
+
+    @Query("SELECT p " + APPLICABLE_WAIVER_PENALTY + " AND p.expiresAt > :cutoff ORDER BY p.id")
+    List<RecruitmentUserPenaltyEntity> findActiveWaiverPenalties(
+            @Param("userId") Long userId, @Param("scopeType") RecruitmentScopeType scopeType,
+            @Param("scopeId") Long scopeId, @Param("cutoff") LocalDateTime cutoff);
+
+    @Modifying
+    @Query("""
+            UPDATE RecruitmentUserPenaltyEntity p SET p.liftedAt = :cutoff, p.liftedBy = :actorId,
+                p.liftReason = com.mannschaft.app.recruitment.PenaltyLiftReason.NO_SHOW_WAIVER
+            WHERE p.id = :penaltyId AND p.liftedAt IS NULL AND p.expiresAt > :cutoff
+              AND EXISTS (SELECT s.id FROM RecruitmentPenaltySettingEntity s
+                          WHERE s.id = p.triggeredBySettingId AND s.enabled = true
+                            AND s.thresholdCount = :threshold AND s.thresholdPeriodDays = :windowDays)
+            """)
+    int liftForWaiver(
+            @Param("penaltyId") Long penaltyId, @Param("actorId") Long actorId,
+            @Param("cutoff") LocalDateTime cutoff, @Param("threshold") int threshold,
+            @Param("windowDays") int windowDays);
+
+    // 旧列の UTC 値はネイティブ SQL で取得し、新規履歴の Instant とは分けて扱う。
+    @Query(value = """
+            SELECT TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', MAX(lifted_at))
+            FROM recruitment_user_penalties
+            WHERE user_id = :targetId AND lifted_by = :actorId AND lift_reason = 'ADMIN_MANUAL'
+            """, nativeQuery = true)
+    Long findLatestLegacyManualLiftMicros(@Param("targetId") Long targetId, @Param("actorId") Long actorId);
 
     /** アクティブペナルティの取得（liftedAt IS NULL かつ expiresAt 未来）。 */
     @Query("""
@@ -79,11 +140,12 @@ public interface RecruitmentUserPenaltyRepository extends JpaRepository<Recruitm
             @Param("scopeId") Long scopeId,
             @Param("now") LocalDateTime now);
 
-    /** 期限切れかつ未解除のペナルティ（自動解除バッチ用）。 */
+    /** 期限切れかつ未解除のペナルティを再計算バッチと同じ主キー順で取得する。 */
     @Query("""
             SELECT p FROM RecruitmentUserPenaltyEntity p
             WHERE p.liftedAt IS NULL
               AND p.expiresAt <= :now
+            ORDER BY p.id ASC
             """)
     List<RecruitmentUserPenaltyEntity> findExpiredPenalties(@Param("now") LocalDateTime now);
 

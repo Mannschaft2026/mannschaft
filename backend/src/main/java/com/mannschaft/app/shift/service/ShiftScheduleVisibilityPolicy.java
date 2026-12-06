@@ -22,11 +22,14 @@ import java.time.LocalDateTime;
  *       および {@code ARCHIVED} かつ {@code publishedAt} が非 NULL。</li>
  * </ul>
  *
- * <p><b>publishedAt の扱いが非対称である理由</b>: {@code shift_schedules.published_at}（V3.070）には
- * status との整合制約が無く、{@code PUBLISHED} かつ {@code publishedAt IS NULL} の行が実在しうる
- *（{@code ShiftMapperTest} / {@code ShiftSwapScopeContractIT} が実際に作る）。よって PUBLISHED は
- * status だけで公開扱いとする。一方 {@code ARCHIVED} は「PUBLISHED を経たもの」と
- * 「DRAFT から直接アーカイブされたもの」の両方を含みうる（{@code transitionStatus} に遷移元ガードが無い）ため、
+ * <p><b>publishedAt の扱いが非対称である理由</b>: 本規則の制定時（CMP-260826-2127）、
+ * {@code shift_schedules.published_at}（V3.070）には status との整合制約が無く、{@code PUBLISHED} かつ
+ * {@code publishedAt IS NULL} の行が作れた。よって PUBLISHED は status だけで公開扱いとした。
+ * CMP-260903-0659 で {@code PUBLISHED ⇒ publishedAt 非 NULL} が CHECK 制約
+ * {@code chk_shift_schedules_published_at}（V280）とエンティティの永続化前検査で保証されたため、
+ * 現在この区別は実質的に効かないが、判定を status 単独に保つ方が単純で安全なのでそのまま残す。
+ * 一方 {@code ARCHIVED} は「PUBLISHED を経たもの」と
+ * 「遷移元ガードの導入前に DRAFT から直接アーカイブされた歴史データ」の両方を含みうるため、
  * 判別できない側を閉じる方向に倒す（fail-closed）。</p>
  *
  * <p><b>閲覧者の判定は本クラスに含めない。</b> 管理者（SYSTEM_ADMIN／当該チームの ADMIN・DEPUTY_ADMIN）判定は
@@ -71,15 +74,27 @@ public final class ShiftScheduleVisibilityPolicy {
      * @return 可視性
      */
     public static Visibility classify(ShiftScheduleStatus status, LocalDateTime publishedAt) {
+        return classify(status, publishedAt != null);
+    }
+
+    /**
+     * {@link #classify(ShiftScheduleStatus, LocalDateTime)} の公開日時有無版。
+     * 公開日時の値は分類に使わず「有るか否か」だけが要るので、時刻型を持ち回らずに済ませる。
+     *
+     * @param status         ステータス（{@code null} は fail-closed で HIDDEN）
+     * @param hasPublishedAt 公開日時が設定されているか
+     * @return 可視性
+     */
+    public static Visibility classify(ShiftScheduleStatus status, boolean hasPublishedAt) {
         if (status == null) {
             return Visibility.HIDDEN;
         }
         return switch (status) {
             case COLLECTING, ADJUSTING -> Visibility.MASKED;
-            // PUBLISHED は publishedAt を見ない（published_at に整合制約が無いため）。
+            // PUBLISHED は publishedAt を見ない（status 単独で判定。整合は V280 の CHECK 制約が別途保証）。
             case PUBLISHED -> Visibility.FULL;
             // ARCHIVED は publishedAt が唯一の手がかり。NULL は fail-closed。
-            case ARCHIVED -> publishedAt != null ? Visibility.FULL : Visibility.HIDDEN;
+            case ARCHIVED -> hasPublishedAt ? Visibility.FULL : Visibility.HIDDEN;
             case DRAFT -> Visibility.HIDDEN;
         };
     }

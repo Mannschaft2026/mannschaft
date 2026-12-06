@@ -54,6 +54,7 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
     '/me/match-analytics',
     '/teams/*/jobs',
     '/teams/*/matching',
+    '/teams/*/admin/matching',
     '/teams/*/match-analytics',
     '/teams/*/members/*/match-analytics',
   ],
@@ -116,6 +117,8 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
   FEATURE_SKILL_RESUME_ENABLED: ['/my/resume', '/teams/*/skills'],
   FEATURE_RECRUITMENT_ENABLED: [
     '/recruitment-listings',
+    '/scopes/*/*/no-show-waivers',
+    '/system-admin/recruitment-waivers',
     '/me/recruitment-listings',
     '/me/recruitment-feed',
     '/me/recruitment-cancellation-fees',
@@ -126,13 +129,14 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
     '/villages/*/match-recruits',
   ],
   FEATURE_SUCCESSION_PROXY_ENABLED: [
+    '/admin/proxy',
     '/admin/proxy-desk',
     '/my/proxy-requests',
     '/organizations/*/succession',
   ],
   FEATURE_GDPR_DISCLOSURE_ENABLED: ['/system-admin/gdpr'],
+  // 通報対応（/admin/reports。旧 /admin/moderation は転送ページ）はゲート対象外（CMP-260924-0011）。
   FEATURE_MODERATION_INCIDENT_ENABLED: [
-    '/admin/moderation',
     '/system-admin/incident-banners',
     '/organizations/*/incidents',
     '/teams/*/incidents',
@@ -229,10 +233,10 @@ export function matchGateKey(path: string): string | null {
  * 実測の内訳は次のとおりで、<b>およそ半分が抑止の対象外</b>である。
  * <ul>
  *   <li>静的プレフィクス（`ssr: false` を出す） … 48 件</li>
- *   <li>動的プレフィクス（<b>出さない = SSR 抑止なし</b>） … 45 件（`/teams/{slug}/…`・
+ *   <li>動的プレフィクス（<b>出さない = SSR 抑止なし</b>） … 49 件（`/teams/{slug}/…`・
  *       `/organizations/{slug}/…` 系がまるごと該当）</li>
  * </ul>
- * この 45 経路は <b>routeRules による SSR 抑止も middleware 判定も掛からない</b>
+ * この 49 経路は <b>routeRules による SSR 抑止も middleware 判定も掛からない</b>
  * （middleware は SSR では `ssr-defer` で一切判定しないため）。
  * 隔離は<b>ハイドレーション後のクライアント側判定だけに依存する</b>。
  *

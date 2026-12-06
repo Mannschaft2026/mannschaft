@@ -51,6 +51,18 @@ class ParentalConsentServiceTest {
     private StringRedisTemplate redisTemplate;
     @Mock
     private EmailOutboxService emailOutboxService;
+    // CMP-261107-1833: 未確認掃除・保護者全員拒否で招待付き登録の保留を破棄する
+    @Mock
+    private com.mannschaft.app.auth.service.PendingInviteStore pendingInviteStore;
+
+    /** 承認者の年齢判定の現在時刻（境界は ParentalConsentApproverAgeZoneTest で固定）。 */
+    @Mock
+    private java.time.Clock clock;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubClock() {
+        lenient().when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
+    }
 
     // ========================================
     // テストヘルパー
@@ -220,14 +232,16 @@ class ParentalConsentServiceTest {
 
             ParentalConsentLinkEntity link = buildPendingLink(childUserId, null, "parent@example.com");
             given(authTokenService.hashToken(rawToken)).willReturn("tokenHash123");
-            given(parentalConsentLinkRepository.findByTokenHash("tokenHash123"))
+            given(parentalConsentLinkRepository.findChildUserIdByTokenHash("tokenHash123"))
+                    .willReturn(Optional.of(childUserId));
+            given(parentalConsentLinkRepository.findByTokenHashForUpdate("tokenHash123"))
                     .willReturn(Optional.of(link));
 
             UserEntity parentUser = buildAdultParentUser(parentUserId, "parent@example.com");
             given(userRepository.findById(parentUserId)).willReturn(Optional.of(parentUser));
 
             UserEntity childUser = buildChildUser(childUserId, "child@example.com");
-            given(userRepository.findById(childUserId)).willReturn(Optional.of(childUser));
+            given(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).willReturn(Optional.of(childUser));
             given(emailOutboxService.enqueue(any())).willReturn(UUID.randomUUID());
 
             // when
@@ -247,7 +261,7 @@ class ParentalConsentServiceTest {
         void approveParentalConsent_invalidToken_throwsAuth060() {
             // given
             given(authTokenService.hashToken(anyString())).willReturn("invalidHash");
-            given(parentalConsentLinkRepository.findByTokenHash("invalidHash"))
+            given(parentalConsentLinkRepository.findChildUserIdByTokenHash("invalidHash"))
                     .willReturn(Optional.empty());
 
             // when / then
@@ -264,8 +278,13 @@ class ParentalConsentServiceTest {
             Long childUserId = 1L;
             ParentalConsentLinkEntity link = buildPendingLink(childUserId, null, "parent@example.com");
             given(authTokenService.hashToken(anyString())).willReturn("tokenHash123");
-            given(parentalConsentLinkRepository.findByTokenHash("tokenHash123"))
+            given(parentalConsentLinkRepository.findChildUserIdByTokenHash("tokenHash123"))
+                    .willReturn(Optional.of(childUserId));
+            given(parentalConsentLinkRepository.findByTokenHashForUpdate("tokenHash123"))
                     .willReturn(Optional.of(link));
+
+            UserEntity lockedChild = buildChildUser(childUserId, "child@example.com");
+            given(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).willReturn(Optional.of(lockedChild));
 
             // when / then: 保護者IDが子IDと同じ
             assertThatThrownBy(() -> parentalConsentService.approveParentalConsent("rawToken", childUserId, "127.0.0.1"))
@@ -282,7 +301,9 @@ class ParentalConsentServiceTest {
             Long parentUserId = 2L;
             ParentalConsentLinkEntity link = buildPendingLink(childUserId, null, "parent@example.com");
             given(authTokenService.hashToken(anyString())).willReturn("tokenHash123");
-            given(parentalConsentLinkRepository.findByTokenHash("tokenHash123"))
+            given(parentalConsentLinkRepository.findChildUserIdByTokenHash("tokenHash123"))
+                    .willReturn(Optional.of(childUserId));
+            given(parentalConsentLinkRepository.findByTokenHashForUpdate("tokenHash123"))
                     .willReturn(Optional.of(link));
 
             // 保護者が未成年（2015年生まれ）
@@ -298,6 +319,9 @@ class ParentalConsentServiceTest {
                     .birthDate("2015-06-01")
                     .build();
             given(userRepository.findById(parentUserId)).willReturn(Optional.of(minorParent));
+
+            UserEntity lockedChild = buildChildUser(childUserId, "child@example.com");
+            given(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).willReturn(Optional.of(lockedChild));
 
             // when / then
             assertThatThrownBy(() -> parentalConsentService.approveParentalConsent("rawToken", parentUserId, "127.0.0.1"))
@@ -324,17 +348,21 @@ class ParentalConsentServiceTest {
             ParentalConsentLinkEntity approvedLink = buildApprovedLink(childUserId, 3L, "parent2@example.com");
 
             given(authTokenService.hashToken(anyString())).willReturn("tokenHash123");
-            given(parentalConsentLinkRepository.findByTokenHash("tokenHash123"))
+            given(parentalConsentLinkRepository.findChildUserIdByTokenHash("tokenHash123"))
+                    .willReturn(Optional.of(childUserId));
+            given(parentalConsentLinkRepository.findByTokenHashForUpdate("tokenHash123"))
                     .willReturn(Optional.of(pendingLink));
-            given(parentalConsentLinkRepository.findByChildUserId(childUserId))
+            given(parentalConsentLinkRepository.findByChildUserIdForUpdate(childUserId))
                     .willReturn(List.of(pendingLink, approvedLink));
-            given(emailOutboxService.enqueue(any())).willReturn(UUID.randomUUID());
+
             // 子ユーザーを返す（拒否通知メール用）
             UserEntity childUser = buildChildUser(childUserId, "child@example.com");
-            given(userRepository.findById(childUserId)).willReturn(Optional.of(childUser));
+            given(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).willReturn(Optional.of(childUser));
+            // 拒否できるのは招待先メールの確認済みアカウントだけ（CMP-261123-1124）
+            given(userRepository.findById(2L)).willReturn(Optional.of(buildAdultParentUser(2L, "parent1@example.com")));
 
             // when
-            parentalConsentService.rejectParentalConsent("rawToken", "127.0.0.1");
+            parentalConsentService.rejectParentalConsent("rawToken", 2L, "127.0.0.1");
 
             // then: 子ユーザーの論理削除は実行されないこと
             verify(userRepository, never()).save(argThat(u -> u.getDeletedAt() != null));
@@ -351,18 +379,21 @@ class ParentalConsentServiceTest {
             ParentalConsentLinkEntity pendingLink = buildPendingLink(childUserId, 2L, "parent@example.com");
 
             given(authTokenService.hashToken(anyString())).willReturn("tokenHash123");
-            given(parentalConsentLinkRepository.findByTokenHash("tokenHash123"))
+            given(parentalConsentLinkRepository.findChildUserIdByTokenHash("tokenHash123"))
+                    .willReturn(Optional.of(childUserId));
+            given(parentalConsentLinkRepository.findByTokenHashForUpdate("tokenHash123"))
                     .willReturn(Optional.of(pendingLink));
             // 拒否後: pendingLink が REJECTED に変化 → PENDING / APPROVED なし
-            given(parentalConsentLinkRepository.findByChildUserId(childUserId))
+            given(parentalConsentLinkRepository.findByChildUserIdForUpdate(childUserId))
                     .willReturn(List.of(pendingLink)); // status は reject() 後に REJECTED
-            given(emailOutboxService.enqueue(any())).willReturn(UUID.randomUUID());
+
 
             UserEntity childUser = buildChildUser(childUserId, "child@example.com");
-            given(userRepository.findById(childUserId)).willReturn(Optional.of(childUser));
+            given(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).willReturn(Optional.of(childUser));
+            given(userRepository.findById(2L)).willReturn(Optional.of(buildAdultParentUser(2L, "parent@example.com")));
 
             // when
-            parentalConsentService.rejectParentalConsent("rawToken", "127.0.0.1");
+            parentalConsentService.rejectParentalConsent("rawToken", 2L, "127.0.0.1");
 
             // then: 子ユーザーが論理削除されること
             verify(userRepository).save(argThat(u -> u.getDeletedAt() != null));

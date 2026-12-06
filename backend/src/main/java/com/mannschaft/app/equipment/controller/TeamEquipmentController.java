@@ -2,6 +2,7 @@ package com.mannschaft.app.equipment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.equipment.dto.AssignEquipmentRequest;
 import com.mannschaft.app.equipment.dto.AssignmentResponse;
 import com.mannschaft.app.equipment.dto.BulkAssignRequest;
@@ -19,6 +20,7 @@ import com.mannschaft.app.equipment.dto.ReturnEquipmentRequest;
 import com.mannschaft.app.equipment.dto.ReturnResponse;
 import com.mannschaft.app.equipment.dto.UpdateEquipmentItemRequest;
 import com.mannschaft.app.equipment.service.EquipmentAssignmentService;
+import com.mannschaft.app.equipment.service.EquipmentAssignmentViewAccessGuard;
 import com.mannschaft.app.equipment.service.EquipmentItemService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -46,6 +48,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム備品コントローラー。チームスコープの備品CRUD・貸出・返却・消費・画像管理・QRコードAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/equipment")
 @Tag(name = "チーム備品管理", description = "F07.3 チーム備品CRUD・貸出・返却・消費・画像・QR")
@@ -54,6 +57,8 @@ public class TeamEquipmentController {
 
     private final EquipmentItemService itemService;
     private final EquipmentAssignmentService assignmentService;
+    /** 返却対象の貸出記録の閲覧可否の門（見えない記録は不在と同一応答。CMP-260821-1027）。 */
+    private final EquipmentAssignmentViewAccessGuard assignmentViewGuard;
 
 
     // ===================== 備品CRUD =====================
@@ -160,7 +165,9 @@ public class TeamEquipmentController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @Valid @RequestBody ReturnEquipmentRequest request) {
-        ReturnResponse response = assignmentService.returnForTeam(teamId, id, SecurityUtils.getCurrentUserId(), request);
+        Long userId = SecurityUtils.getCurrentUserId();
+        assignmentViewGuard.requireTeamItemAssignments(teamId, id, List.of(request.getAssignmentId()), userId);
+        ReturnResponse response = assignmentService.returnForTeam(teamId, id, userId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -284,7 +291,9 @@ public class TeamEquipmentController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @Valid @RequestBody BulkReturnRequest request) {
-        BulkReturnResponse response = assignmentService.bulkReturnForTeam(teamId, id, SecurityUtils.getCurrentUserId(), request);
+        Long userId = SecurityUtils.getCurrentUserId();
+        assignmentViewGuard.requireTeamItemAssignments(teamId, id, request.getAssignmentIds(), userId);
+        BulkReturnResponse response = assignmentService.bulkReturnForTeam(teamId, id, userId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

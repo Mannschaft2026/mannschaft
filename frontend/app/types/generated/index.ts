@@ -1537,6 +1537,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/loyalty/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ポイント設定の取得 */
+        get: operations["loyaltySettings"];
+        /** ポイント設定の更新 */
+        put: operations["loyaltyUpdateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 付与ルールの更新 */
+        put: operations["loyaltyUpdateRule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/rewards/{rewardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 特典の更新 */
+        put: operations["loyaltyUpdateReward"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/line/config": {
         parameters: {
             query?: never;
@@ -1744,6 +1796,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/effort-records/template-settings/{templateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** テンプレートの指標設定を取得 */
+        get: operations["getEffortTemplateSettings"];
+        /** テンプレートの指標設定を更新（全置換） */
+        put: operations["updateEffortTemplateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/dwelling-units/{id}": {
         parameters: {
             query?: never;
@@ -1873,6 +1943,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/confirmable-notifications/drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下書き取得 */
+        get: operations["get_5"];
+        /** 下書き更新（baseVersion 必須。不一致は 409） */
+        put: operations["update_17"];
+        post?: never;
+        /** 下書き削除 */
+        delete: operations["delete_18"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/confirmable-notification-templates/{templateId}": {
         parameters: {
             query?: never;
@@ -1882,10 +1971,10 @@ export interface paths {
         };
         get?: never;
         /** 確認通知テンプレート更新 */
-        put: operations["update_17"];
+        put: operations["update_18"];
         post?: never;
         /** 確認通知テンプレート削除（論理削除） */
-        delete: operations["delete_18"];
+        delete: operations["delete_19"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2145,10 +2234,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_5"];
-        put: operations["update_18"];
+        get: operations["get_6"];
+        put: operations["update_19"];
         post?: never;
-        delete: operations["delete_19"];
+        delete: operations["delete_20"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2177,8 +2266,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_6"];
-        put: operations["update_19"];
+        get: operations["get_7"];
+        put: operations["update_20"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2194,9 +2283,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_20"];
+        put: operations["update_21"];
         post?: never;
-        delete: operations["delete_20"];
+        delete: operations["delete_21"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2298,6 +2387,30 @@ export interface paths {
         get?: never;
         /** ユーザー権限グループ割当 */
         put: operations["assignUserPermissionGroups"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{slug}/feature-display-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * チームの一般機能表示設定取得
+         * @description 所属SUPPORTER以上。未保存キーはtrue/true。認可には影響しない。
+         */
+        get: operations["getSettings_6"];
+        /**
+         * チームの一般機能表示設定更新
+         * @description 当該ADMINまたはSYSTEM_ADMIN専用。指定キーのみ更新し全件を返す。
+         */
+        put: operations["updateSettings_6"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2500,9 +2613,25 @@ export interface paths {
             cookie?: never;
         };
         /** 運営の発行者設定取得 */
-        get: operations["getSettings_6"];
+        get: operations["getSettings_7"];
         /** 運営の発行者設定更新 */
-        put: operations["updateSettings_6"];
+        put: operations["updateSettings_7"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/ranch/operational-controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["controls"];
+        put: operations["updateControls"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2522,13 +2651,13 @@ export interface paths {
          * ナビ項目更新
          * @description ナビ項目を更新する。is_fixed=TRUEの項目のfixedをFALSEには変更不可。
          */
-        put: operations["update_21"];
+        put: operations["update_22"];
         post?: never;
         /**
          * ナビ項目削除
          * @description ナビ項目を削除する。is_fixed=TRUEの項目は削除不可。
          */
-        delete: operations["delete_21"];
+        delete: operations["delete_22"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2596,12 +2725,12 @@ export interface paths {
             cookie?: never;
         };
         /** 障害告知バナー詳細取得 */
-        get: operations["get_7"];
+        get: operations["get_8"];
         /** 障害告知バナー更新 */
-        put: operations["update_22"];
+        put: operations["update_23"];
         post?: never;
         /** 障害告知バナー削除 */
-        delete: operations["delete_22"];
+        delete: operations["delete_23"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2618,12 +2747,12 @@ export interface paths {
          * 手数料パターン詳細
          * @description 指定 policy_key のパターン詳細を返す。不在は 404。
          */
-        get: operations["get_8"];
+        get: operations["get_9"];
         /**
          * 手数料パターン更新
          * @description 率・固定額・enabled・説明を更新する。改定は新規徴収のみ反映（遡及しない）。DEFAULT の無効化は不可。
          */
-        put: operations["update_23"];
+        put: operations["update_24"];
         post?: never;
         /**
          * 手数料パターン無効化
@@ -2661,10 +2790,10 @@ export interface paths {
         };
         get?: never;
         /** 税コード更新（表示名・stripeTaxCode・validUntil・enabledのみ） */
-        put: operations["update_24"];
+        put: operations["update_25"];
         post?: never;
         /** 税コード論理削除 */
-        delete: operations["delete_23"];
+        delete: operations["delete_24"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2858,9 +2987,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_25"];
+        put: operations["update_26"];
         post?: never;
-        delete: operations["delete_24"];
+        delete: operations["delete_25"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3160,12 +3289,12 @@ export interface paths {
             cookie?: never;
         };
         /** リマインド設定取得 */
-        get: operations["getSettings_7"];
+        get: operations["getSettings_8"];
         /**
          * リマインド設定更新
          * @description apply_to: NEW_ONLY（新規メモのみ）/ UNSENT（未送信枠を再計算）/ ALL（全未整理メモを再計算）
          */
-        put: operations["updateSettings_7"];
+        put: operations["updateSettings_8"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3239,12 +3368,12 @@ export interface paths {
          * ウォレット設定取得
          * @description 自分の設定を返す。レコードが無ければデフォルト（オプトアウト状態）で作成して返却
          */
-        get: operations["getSettings_8"];
+        get: operations["getSettings_9"];
         /**
          * ウォレット設定更新
          * @description オプトイン・規約同意・WebAuthn 要求設定を差分適用で更新
          */
-        put: operations["updateSettings_8"];
+        put: operations["updateSettings_9"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3311,9 +3440,9 @@ export interface paths {
             cookie?: never;
         };
         /** チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ） */
-        get: operations["getSettings_9"];
+        get: operations["getSettings_10"];
         /** チーム加盟の申請受付・グループ設定の更新（組織 ADMIN のみ。全項目の置き換え） */
-        put: operations["updateSettings_9"];
+        put: operations["updateSettings_10"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3438,12 +3567,36 @@ export interface paths {
          * メンバーサブタブ可視性設定一覧
          * @description 指定組織の一覧／紹介サブタブの最低必要ロール一覧を取得する。非メンバーでもデフォルト値で 200。
          */
-        get: operations["getSettings_10"];
+        get: operations["getSettings_11"];
         /**
          * メンバーサブタブ可視性設定更新
          * @description 指定組織の一覧／紹介サブタブの最低必要ロールを一括更新する。ADMIN は無条件、DEPUTY_ADMIN は MEMBER_SUBTAB_VISIBILITY_MANAGE 権限保有時のみ可。一覧タブに PUBLIC を指定すると 422。
          */
-        put: operations["updateSettings_10"];
+        put: operations["updateSettings_11"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/feature-display-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 組織の一般機能表示設定取得
+         * @description 所属SUPPORTER以上。未保存キーはtrue/true。認可には影響しない。
+         */
+        get: operations["getSettings_12"];
+        /**
+         * 組織の一般機能表示設定更新
+         * @description 当該ADMINまたはSYSTEM_ADMIN専用。指定キーのみ更新し全件を返す。
+         */
+        put: operations["updateSettings_12"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3496,10 +3649,10 @@ export interface paths {
         /** 組織サブリース詳細 */
         get: operations["getDetail_2"];
         /** 組織サブリース更新 */
-        put: operations["update_26"];
+        put: operations["update_27"];
         post?: never;
         /** 組織サブリース削除 */
-        delete: operations["delete_25"];
+        delete: operations["delete_26"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3532,9 +3685,9 @@ export interface paths {
             cookie?: never;
         };
         /** 組織駐車場設定取得 */
-        get: operations["getSettings_11"];
+        get: operations["getSettings_13"];
         /** 組織駐車場設定更新 */
-        put: operations["updateSettings_11"];
+        put: operations["updateSettings_13"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3552,10 +3705,10 @@ export interface paths {
         /** 組織譲渡希望詳細 */
         get: operations["getDetail_3"];
         /** 組織譲渡希望更新 */
-        put: operations["update_27"];
+        put: operations["update_28"];
         post?: never;
         /** 組織譲渡希望削除 */
-        delete: operations["delete_26"];
+        delete: operations["delete_27"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3642,9 +3795,9 @@ export interface paths {
             cookie?: never;
         };
         /** 施設予約設定取得 */
-        get: operations["getSettings_12"];
+        get: operations["getSettings_14"];
         /** 施設予約設定更新 */
-        put: operations["updateSettings_12"];
+        put: operations["updateSettings_14"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3660,9 +3813,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_28"];
+        put: operations["update_29"];
         post?: never;
-        delete: operations["delete_27"];
+        delete: operations["delete_28"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3675,10 +3828,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_9"];
-        put: operations["update_29"];
+        get: operations["get_10"];
+        put: operations["update_30"];
         post?: never;
-        delete: operations["delete_28"];
+        delete: operations["delete_29"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3691,10 +3844,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_10"];
-        put: operations["update_30"];
+        get: operations["get_11"];
+        put: operations["update_31"];
         post?: never;
-        delete: operations["delete_29"];
+        delete: operations["delete_30"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3723,8 +3876,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_11"];
-        put: operations["update_31"];
+        get: operations["get_12"];
+        put: operations["update_32"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3740,9 +3893,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_32"];
+        put: operations["update_33"];
         post?: never;
-        delete: operations["delete_30"];
+        delete: operations["delete_31"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3899,10 +4052,10 @@ export interface paths {
         };
         get?: never;
         /** 組織ステータスラベル更新（ADMIN のみ） */
-        put: operations["update_33"];
+        put: operations["update_34"];
         post?: never;
         /** 組織ステータスラベル削除（ADMIN のみ） */
-        delete: operations["delete_31"];
+        delete: operations["delete_32"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4006,10 +4159,10 @@ export interface paths {
         };
         get?: never;
         /** プリセット更新 */
-        put: operations["update_34"];
+        put: operations["update_35"];
         post?: never;
         /** プリセット削除 */
-        delete: operations["delete_32"];
+        delete: operations["delete_33"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4024,10 +4177,10 @@ export interface paths {
         };
         get?: never;
         /** 居住者更新 */
-        put: operations["update_35"];
+        put: operations["update_36"];
         post?: never;
         /** 居住者削除 */
-        delete: operations["delete_33"];
+        delete: operations["delete_34"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4075,12 +4228,12 @@ export interface paths {
             cookie?: never;
         };
         /** 物件詳細 */
-        get: operations["get_12"];
+        get: operations["get_13"];
         /** 物件更新 */
-        put: operations["update_36"];
+        put: operations["update_37"];
         post?: never;
         /** 物件削除 */
-        delete: operations["delete_34"];
+        delete: operations["delete_35"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4094,12 +4247,12 @@ export interface paths {
             cookie?: never;
         };
         /** プロモーション詳細 */
-        get: operations["get_13"];
+        get: operations["get_14"];
         /** プロモーション更新 */
-        put: operations["update_37"];
+        put: operations["update_38"];
         post?: never;
         /** プロモーション削除 */
-        delete: operations["delete_35"];
+        delete: operations["delete_36"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4117,7 +4270,7 @@ export interface paths {
         put: operations["commit_2"];
         post?: never;
         /** 組織プロフィールメディア削除 */
-        delete: operations["delete_36"];
+        delete: operations["delete_37"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4271,12 +4424,12 @@ export interface paths {
             cookie?: never;
         };
         /** 居室詳細 */
-        get: operations["get_14"];
+        get: operations["get_15"];
         /** 居室更新 */
-        put: operations["update_38"];
+        put: operations["update_39"];
         post?: never;
         /** 居室削除 */
-        delete: operations["delete_37"];
+        delete: operations["delete_38"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4326,12 +4479,12 @@ export interface paths {
             cookie?: never;
         };
         /** クーポン詳細 */
-        get: operations["get_15"];
+        get: operations["get_16"];
         /** クーポン更新 */
-        put: operations["update_39"];
+        put: operations["update_40"];
         post?: never;
         /** クーポン削除 */
-        delete: operations["delete_38"];
+        delete: operations["delete_39"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4346,10 +4499,29 @@ export interface paths {
         };
         get?: never;
         /** 宛先グループ更新（組織） */
-        put: operations["update_40"];
+        put: operations["update_41"];
         post?: never;
         /** 宛先グループ削除（組織） */
-        delete: operations["delete_39"];
+        delete: operations["delete_40"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/confirmable-notifications/drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下書き取得 */
+        get: operations["get_17"];
+        /** 下書き更新（baseVersion 必須。不一致は 409） */
+        put: operations["update_42"];
+        post?: never;
+        /** 下書き削除 */
+        delete: operations["delete_41"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4364,10 +4536,10 @@ export interface paths {
         };
         get?: never;
         /** 確認通知テンプレート更新（組織） */
-        put: operations["update_41"];
+        put: operations["update_43"];
         post?: never;
         /** 確認通知テンプレート削除（論理削除）（組織） */
-        delete: operations["delete_40"];
+        delete: operations["delete_42"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4381,9 +4553,9 @@ export interface paths {
             cookie?: never;
         };
         /** 確認通知設定取得（組織） */
-        get: operations["getSettings_13"];
+        get: operations["getSettings_15"];
         /** 確認通知設定更新（組織） */
-        put: operations["updateSettings_13"];
+        put: operations["updateSettings_15"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4501,9 +4673,9 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getById"];
-        put: operations["update_42"];
+        put: operations["update_44"];
         post?: never;
-        delete: operations["delete_41"];
+        delete: operations["delete_43"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4535,9 +4707,9 @@ export interface paths {
             cookie?: never;
         };
         /** グローバル通知設定取得 */
-        get: operations["getSettings_14"];
+        get: operations["getSettings_16"];
         /** グローバル通知設定更新 */
-        put: operations["updateSettings_14"];
+        put: operations["updateSettings_16"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4685,10 +4857,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_16"];
-        put: operations["update_43"];
+        get: operations["get_18"];
+        put: operations["update_45"];
         post?: never;
-        delete: operations["delete_42"];
+        delete: operations["delete_44"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4702,9 +4874,25 @@ export interface paths {
             cookie?: never;
         };
         /** 想起通知設定取得 */
-        get: operations["getSettings_15"];
+        get: operations["getSettings_17"];
         /** 想起通知設定更新 */
-        put: operations["updateSettings_15"];
+        put: operations["updateSettings_17"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reflections/recall-sessions/{sessionId}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["answers"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4722,6 +4910,54 @@ export interface paths {
         get?: never;
         /** エントリ upsert（作成/更新） */
         put: operations["upsertEntry"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/room/slots/{slotKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["place"];
+        post?: never;
+        delete: operations["clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["assign"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4773,9 +5009,9 @@ export interface paths {
             cookie?: never;
         };
         /** 設定取得（未存在時はデフォルトで作成） */
-        get: operations["get_17"];
+        get: operations["get_19"];
         /** 設定更新（UPSERT・部分更新） */
-        put: operations["update_44"];
+        put: operations["update_46"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4811,6 +5047,38 @@ export interface paths {
         get: operations["getPersonalSync"];
         /** 個人カレンダー同期ON/OFF */
         put: operations["togglePersonalSync"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/diagnoses/sessions/{id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["answerSession"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/birth-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_20"];
+        put: operations["update_47"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5000,6 +5268,43 @@ export interface paths {
         put: operations["reorderTimetableItems"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 原本の詳細 */
+        get: operations["get_21"];
+        /** 原本の更新（全置換） */
+        put: operations["update_48"];
+        post?: never;
+        /** 原本の削除 */
+        delete: operations["delete_45"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me/{id}/team-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** チーム共有（202 PENDING） */
+        put: operations["shareEffortRecordToTeam"];
+        post?: never;
+        /** チーム共有の本人取消（200 REVOKED） */
+        delete: operations["revokeEffortTeamShare"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5422,9 +5727,9 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getById_1"];
-        put: operations["update_45"];
+        put: operations["update_49"];
         post?: never;
-        delete: operations["delete_43"];
+        delete: operations["delete_46"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5438,9 +5743,9 @@ export interface paths {
             cookie?: never;
         };
         /** MEMBER既定権限取得 */
-        get: operations["get_18"];
+        get: operations["get_22"];
         /** MEMBER既定権限更新 */
-        put: operations["update_46"];
+        put: operations["update_50"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5479,7 +5784,7 @@ export interface paths {
          * 年齢区分設定更新
          * @description 指定した年齢区分の機能設定・テーマ設定を更新する（SYSTEM_ADMIN のみ）
          */
-        put: operations["update_47"];
+        put: operations["update_51"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8241,6 +8546,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamSlug}/org-invites/{membershipId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 招待の辞退（チームの加盟操作者。block=true でこの組織からの招待を止める） */
+        post: operations["decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamSlug}/org-invites/{membershipId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 招待の承諾（チームの加盟操作者） */
+        post: operations["accept_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamSlug}/org-applications": {
         parameters: {
             query?: never;
@@ -8322,6 +8661,23 @@ export interface paths {
         put?: never;
         /** チームスケジュールキャンセル */
         post: operations["cancelSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activity-sync-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 予定編集時の活動記録同期確認 */
+        post: operations["activitySyncPreview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8713,7 +9069,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** チーム学期一覧（チーム独自＋組織継承） */
+        /**
+         * チーム学期一覧
+         * @description organizationId を省略するとチーム固有の学期だけを返す。指定するとチームの所属組織であることを検証したうえで、チーム固有と組織の学期をマージして返す（非所属の組織は 404）。
+         */
         get: operations["listTeamTerms"];
         put?: never;
         /** チーム学期作成 */
@@ -10396,7 +10755,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** チーム区画割り当て */
-        post: operations["assign"];
+        post: operations["assign_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10698,6 +11057,176 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/loyalty/self-awards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人の受付確定 */
+        post: operations["loyaltySelfAward"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/self-award-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人の受付確認 */
+        post: operations["loyaltySelfPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/scan-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 会員QRの付与前確認 */
+        post: operations["loyaltyScanPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 付与ルールの作成 */
+        post: operations["loyaltyCreateRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/rewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 特典の作成 */
+        post: operations["loyaltyCreateReward"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/redemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 特典交換の確定 */
+        post: operations["loyaltyRedeem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/redemption-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 会員QRの交換前確認 */
+        post: operations["loyaltyRedemptionPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/awards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** スタッフによる付与確定 */
+        post: operations["loyaltyAward"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 申請の却下 */
+        post: operations["loyaltyReject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 照合コードによる申請承認 */
+        post: operations["loyaltyApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/line/test": {
         parameters: {
             query?: never;
@@ -10828,6 +11357,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/join-requests/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 自分のチーム参加申請を取り消す（申請者本人・PENDING のみ） */
+        post: operations["withdrawForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/join-requests/{id}/reject": {
         parameters: {
             query?: never;
@@ -10856,6 +11402,26 @@ export interface paths {
         put?: never;
         /** チーム参加申請を承認（ADMIN/DEPUTY_ADMIN） */
         post: operations["approveForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/invite-tokens/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 招待QRコードPDFダウンロード
+         * @description 発行時に受け取った平文トークンから、チームの招待QRコードをMannschaftブランドのPDFで取得する
+         */
+        post: operations["downloadQrPdf"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11722,6 +12288,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/confirmable-notifications/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下書き一覧（updated_at 降順・本文は冒頭100文字） */
+        get: operations["list_33"];
+        put?: never;
+        /** 下書き作成（スコープ×作成者ごとに10件まで） */
+        post: operations["create_30"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/confirmable-notification-templates": {
         parameters: {
             query?: never;
@@ -11730,10 +12314,10 @@ export interface paths {
             cookie?: never;
         };
         /** 確認通知テンプレート一覧取得 */
-        get: operations["list_33"];
+        get: operations["list_34"];
         put?: never;
         /** 確認通知テンプレート作成 */
-        post: operations["create_30"];
+        post: operations["create_31"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11958,10 +12542,10 @@ export interface paths {
             cookie?: never;
         };
         /** チームのキャンセルポリシー一覧 */
-        get: operations["list_34"];
+        get: operations["list_35"];
         put?: never;
         /** キャンセルポリシー作成 (テンプレート用 or 募集用) */
-        post: operations["create_31"];
+        post: operations["create_32"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11975,9 +12559,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_35"];
+        get: operations["list_36"];
         put?: never;
-        post: operations["create_32"];
+        post: operations["create_33"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12420,9 +13004,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_36"];
+        get: operations["list_37"];
         put?: never;
-        post: operations["create_33"];
+        post: operations["create_34"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12564,9 +13148,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_37"];
+        get: operations["list_38"];
         put?: never;
-        post: operations["create_34"];
+        post: operations["create_35"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12644,9 +13228,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_38"];
+        get: operations["list_39"];
         put?: never;
-        post: operations["create_35"];
+        post: operations["create_36"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12809,6 +13393,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{slug}/invite-reissue-requests/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * チームの再招待依頼に再招待する（招待権限者）
+         * @description 依頼者宛ての 1 回限り・7 日の招待を発行する。在籍済みなら ALREADY_MEMBER
+         */
+        post: operations["reissueForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{slug}/invite-reissue-requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チームの再招待依頼を見送る（招待権限者） */
+        post: operations["declineForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{slug}/follow": {
         parameters: {
             query?: never;
@@ -12961,9 +13582,29 @@ export interface paths {
         put?: never;
         /**
          * 他チームをフォロー
-         * @description 相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。NOWAIT 競合時は 202 Accepted + retryAfterSeconds を返す。
+         * @description 相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。発行済みの操作IDは競合時に202で同じIDの再送を案内する。取消済み・不明な操作ID、取消後のキーなし要求、通常の重複は409。
          */
         post: operations["follow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/friends/follow-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * フレンド操作IDを発行
+         * @description 現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。
+         */
+        post: operations["prepareFollow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13340,7 +13981,7 @@ export interface paths {
          * セキュリティインシデント登録
          * @description 新規セキュリティインシデントを登録する。
          */
-        post: operations["create_36"];
+        post: operations["create_37"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13377,6 +14018,54 @@ export interface paths {
         put?: never;
         /** プリセット作成 */
         post: operations["createPreset_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/ranch/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["policies"];
+        put?: never;
+        post: operations["publishPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/ranch/outboxes/{sourceType}/{eventId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["retrySource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/ranch/care-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["careRules"];
+        put?: never;
+        post: operations["publishCare"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13468,7 +14157,23 @@ export interface paths {
          * ナビ項目追加
          * @description 新しいナビ項目を追加する。key は ^[a-z0-9\-]+$ のみ可。
          */
-        post: operations["create_37"];
+        post: operations["create_38"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/module-events/{publicationId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resumeModuleEventPublication"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13535,10 +14240,10 @@ export interface paths {
             cookie?: never;
         };
         /** 障害告知バナー一覧取得 */
-        get: operations["list_39"];
+        get: operations["list_40"];
         put?: never;
         /** 障害告知バナー作成 */
-        post: operations["create_38"];
+        post: operations["create_39"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13627,13 +14332,13 @@ export interface paths {
          * 手数料パターン割当一覧
          * @description 未削除の割当一覧（source_kind＋sub_key → policy_key）を作成順で返す。
          */
-        get: operations["list_40"];
+        get: operations["list_41"];
         put?: never;
         /**
          * 手数料パターン割当作成
          * @description 割当を作成する。参照先 policy 不在は 404・無効は 422。同条件の既存割当は 409。割当変更は新規課金のみ反映（既存取引は焼き付け済みで不変）。
          */
-        post: operations["create_39"];
+        post: operations["create_40"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13651,13 +14356,13 @@ export interface paths {
          * 手数料パターン一覧
          * @description 全パターンを返す（enabled=false 含む全件・policy_key 昇順・割当数付き）。
          */
-        get: operations["list_41"];
+        get: operations["list_42"];
         put?: never;
         /**
          * 手数料パターン新規
          * @description 新しいパターンを作成する。既存キーは 409（更新は PUT）。率・固定額の業務制約あり。
          */
-        post: operations["create_40"];
+        post: operations["create_41"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13799,10 +14504,10 @@ export interface paths {
             cookie?: never;
         };
         /** 税コード一覧 */
-        get: operations["list_42"];
+        get: operations["list_43"];
         put?: never;
         /** 税コード新規登録 */
-        post: operations["create_41"];
+        post: operations["create_42"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13820,13 +14525,13 @@ export interface paths {
          * 価格改定 revision 一覧
          * @description band明細を含まない要約。既定20件・上限100件。 ソートは effectiveFrom DESC, id DESC 固定。
          */
-        get: operations["list_43"];
+        get: operations["list_44"];
         put?: never;
         /**
          * 価格改定 revision 作成
          * @description DRAFT状態で作成する。Idempotency-Key 必須。
          */
-        post: operations["create_42"];
+        post: operations["create_43"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14147,9 +14852,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_44"];
+        get: operations["list_45"];
         put?: never;
-        post: operations["create_43"];
+        post: operations["create_44"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14585,6 +15290,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/slots/{slotId}/assignments/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** スロット間の割当移動 */
+        post: operations["moveSlotAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules": {
         parameters: {
             query?: never;
@@ -14902,6 +15624,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 会計未計上の確定済み消化を解除（BUDGET_ADMIN・理由必須・監査ログ記録） */
+        post: operations["releaseConfirmedConsumptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
         parameters: {
             query?: never;
@@ -14994,7 +15733,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift": {
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers": {
         parameters: {
             query?: never;
             header?: never;
@@ -15003,8 +15742,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ペナルティ手動解除 (管理者) */
-        post: operations["liftPenalty"];
+        /** 欠席を処分集計から免除して関連する処分を再計算する */
+        post: operations["confirmRecruitmentNoShowWaiver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 選択した欠席を除いた場合の処分結果を試算する */
+        post: operations["previewRecruitmentNoShowWaiver"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15076,13 +15832,13 @@ export interface paths {
          * 代理一覧（ADMIN）
          * @description F03.10 §4.1: 管理者が代理委任の一覧を取得する
          */
-        get: operations["list_45"];
+        get: operations["list_46"];
         put?: never;
         /**
          * 代理指定
          * @description F03.10 §4.1: 委任者が代理人を指定する
          */
-        post: operations["create_44"];
+        post: operations["create_45"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15788,7 +16544,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 招待トークンを承諾する（ADMIN役割+membership付与→スコープACTIVE化） */
-        post: operations["accept_1"];
+        post: operations["accept_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15850,7 +16606,7 @@ export interface paths {
         put?: never;
         /**
          * QR 自動特定用 一時トークン発行
-         * @description 本人のカードに対して 5 分 TTL の UUID トークンを Valkey に発行する。フロントは返却された token を QR コードに変換して店主側に提示し、店主側端末が POST /api/v1/organizations/{orgId}/point-cards/resolve-by-token で消費する。レート制限: 60/h/user。
+         * @description 本人のカードに対して 5 分 TTL の共有トークン（Base64URL 43 字）を発行し、Valkey にはハッシュのキーで置く。フロントは返却された token を QR コードに変換して店主側に提示し、店主側端末が POST /api/v1/organizations/{orgId}/point-cards/resolve-by-token で消費する。レート制限: 60/h/user。
          */
         post: operations["createShareToken"];
         delete?: never;
@@ -16140,6 +16896,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{slug}/team-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 送信済み招待一覧（組織 ADMIN） */
+        get: operations["listSentInvites"];
+        put?: never;
+        /** チームを加盟に招待（組織 ADMIN） */
+        post: operations["invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{slug}/team-groups": {
         parameters: {
             query?: never;
@@ -16148,10 +16922,44 @@ export interface paths {
             cookie?: never;
         };
         /** チームグループ一覧 */
-        get: operations["list_46"];
+        get: operations["list_47"];
         put?: never;
         /** チームグループ作成 */
-        post: operations["create_45"];
+        post: operations["create_46"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/team-applications/{membershipId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 加盟申請の拒否（組織 ADMIN。30日の冷却または無期限ブロック） */
+        post: operations["reject_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/team-applications/{membershipId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 加盟申請の承認（組織 ADMIN。グループを確定する） */
+        post: operations["approve_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16299,6 +17107,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 組織の再招待依頼に再招待する（招待権限者）
+         * @description 依頼者宛ての 1 回限り・7 日の招待を発行する。在籍済みなら ALREADY_MEMBER
+         */
+        post: operations["reissueForOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 組織の再招待依頼を見送る（招待権限者） */
+        post: operations["declineForOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{slug}/follow": {
         parameters: {
             query?: never;
@@ -16361,10 +17206,10 @@ export interface paths {
             cookie?: never;
         };
         /** 組織ウォッチリスト一覧 */
-        get: operations["list_47"];
+        get: operations["list_48"];
         put?: never;
         /** 組織ウォッチリスト追加 */
-        post: operations["create_46"];
+        post: operations["create_47"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16415,10 +17260,10 @@ export interface paths {
             cookie?: never;
         };
         /** 組織サブリース一覧 */
-        get: operations["list_48"];
+        get: operations["list_49"];
         put?: never;
         /** 組織サブリース作成 */
-        post: operations["create_47"];
+        post: operations["create_48"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16487,7 +17332,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 組織区画割り当て */
-        post: operations["assign_1"];
+        post: operations["assign_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16553,10 +17398,10 @@ export interface paths {
             cookie?: never;
         };
         /** 組織譲渡希望一覧 */
-        get: operations["list_49"];
+        get: operations["list_50"];
         put?: never;
         /** 組織譲渡希望作成 */
-        post: operations["create_48"];
+        post: operations["create_49"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16588,10 +17433,10 @@ export interface paths {
             cookie?: never;
         };
         /** 組織申請一覧 */
-        get: operations["list_50"];
+        get: operations["list_51"];
         put?: never;
         /** 組織区画申請 */
-        post: operations["create_49"];
+        post: operations["create_50"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16627,6 +17472,23 @@ export interface paths {
         put?: never;
         /** 組織へ参加申請を行う（PUBLIC な ACTIVE 組織のみ） */
         post: operations["createForOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 自分の組織参加申請を取り消す（申請者本人・PENDING のみ） */
+        post: operations["withdrawForOrganization"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16765,7 +17627,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["create_50"];
+        post: operations["create_51"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16795,9 +17657,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_51"];
+        get: operations["list_52"];
         put?: never;
-        post: operations["create_51"];
+        post: operations["create_52"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16903,9 +17765,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_52"];
+        get: operations["list_53"];
         put?: never;
-        post: operations["create_52"];
+        post: operations["create_53"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17047,9 +17909,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_53"];
+        get: operations["list_54"];
         put?: never;
-        post: operations["create_53"];
+        post: operations["create_54"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17127,9 +17989,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_54"];
+        get: operations["list_55"];
         put?: never;
-        post: operations["create_54"];
+        post: operations["create_55"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17188,6 +18050,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activity-sync-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 予定編集時の活動記録同期確認 */
+        post: operations["activitySyncPreview_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgPublicId}/schedule-keeps": {
         parameters: {
             query?: never;
@@ -17196,10 +18075,10 @@ export interface paths {
             cookie?: never;
         };
         /** 組織キープ一覧 */
-        get: operations["list_55"];
+        get: operations["list_56"];
         put?: never;
         /** 組織キープ作成 */
-        post: operations["create_55"];
+        post: operations["create_56"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17731,7 +18610,7 @@ export interface paths {
          * 受け入れ承認・配属
          * @description 受け入れ側 org ADMIN のみ。target_division_id セット・PLACED・participant 作成（REGISTERED）
          */
-        post: operations["approve_4"];
+        post: operations["approve_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17921,10 +18800,10 @@ export interface paths {
             cookie?: never;
         };
         /** 組織ステータスラベル一覧（SYSTEM 既定 + 組織スコープ） */
-        get: operations["list_56"];
+        get: operations["list_57"];
         put?: never;
         /** 組織ステータスラベル作成（ADMIN/DEPUTY_ADMIN） */
-        post: operations["create_56"];
+        post: operations["create_57"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18047,7 +18926,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 封緘解除申請の一次承認（申請者本人以外の MANAGE_SUCCESSION_UNSEAL または ADMIN） */
-        post: operations["approve_5"];
+        post: operations["approve_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18180,10 +19059,10 @@ export interface paths {
             cookie?: never;
         };
         /** プリセット一覧 */
-        get: operations["list_57"];
+        get: operations["list_58"];
         put?: never;
         /** プリセット作成 */
-        post: operations["create_57"];
+        post: operations["create_58"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18249,7 +19128,7 @@ export interface paths {
             cookie?: never;
         };
         /** 書類一覧 */
-        get: operations["list_58"];
+        get: operations["list_59"];
         put?: never;
         /** 書類アップロード */
         post: operations["upload_1"];
@@ -18361,10 +19240,10 @@ export interface paths {
             cookie?: never;
         };
         /** 組織募集枠一覧 */
-        get: operations["list_59"];
+        get: operations["list_60"];
         put?: never;
         /** 組織募集枠作成 (DRAFT で作成) */
-        post: operations["create_58"];
+        post: operations["create_59"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18434,10 +19313,10 @@ export interface paths {
             cookie?: never;
         };
         /** 物件一覧 */
-        get: operations["list_60"];
+        get: operations["list_61"];
         put?: never;
         /** 物件掲示作成 */
-        post: operations["create_59"];
+        post: operations["create_60"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18470,10 +19349,10 @@ export interface paths {
             cookie?: never;
         };
         /** プロモーション一覧 */
-        get: operations["list_61"];
+        get: operations["list_62"];
         put?: never;
         /** プロモーション作成 */
-        post: operations["create_60"];
+        post: operations["create_61"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18541,7 +19420,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 承認 */
-        post: operations["approve_6"];
+        post: operations["approve_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18641,7 +19520,7 @@ export interface paths {
         put?: never;
         /**
          * 一時トークン resolve
-         * @description 顧客側で発行された 5 分 TTL の UUID トークンから cardId を特定する。GETDEL で原子的に消費するため同じトークンは 1 回しか使えない。暗号化対象（barcodeValue / displayName / nickname / memo）は一切返さない。認可: ADMIN / DEPUTY_ADMIN。レート制限: 600/h/user。
+         * @description 顧客側で発行された 5 分 TTL の共有トークン（Base64URL 43 字）から cardId を特定する。GETDEL で原子的に消費するため同じトークンは 1 回しか使えない。暗号化対象（barcodeValue / displayName / nickname / memo）は一切返さない。認可: ADMIN / DEPUTY_ADMIN。レート制限: 600/h/user。
          */
         post: operations["resolveByToken"];
         delete?: never;
@@ -18682,10 +19561,10 @@ export interface paths {
             cookie?: never;
         };
         /** 協会の発行請求一覧（status フィルタ・ページング） */
-        get: operations["list_62"];
+        get: operations["list_63"];
         put?: never;
         /** 協会請求の発行（DRAFT） */
-        post: operations["create_61"];
+        post: operations["create_62"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18699,9 +19578,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_63"];
+        get: operations["list_64"];
         put?: never;
-        post: operations["create_62"];
+        post: operations["create_63"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18803,7 +19682,7 @@ export interface paths {
             cookie?: never;
         };
         /** 局面写真一覧（閲覧可視性・作成日時昇順） */
-        get: operations["list_64"];
+        get: operations["list_65"];
         put?: never;
         /** 局面写真の確定（メタデータ登録・記録権限） */
         post: operations["confirm_3"];
@@ -18859,7 +19738,7 @@ export interface paths {
          * 受け入れ拒否
          * @description 受け入れ側 org ADMIN のみ → DECLINED
          */
-        post: operations["decline"];
+        post: operations["decline_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19102,10 +19981,10 @@ export interface paths {
             cookie?: never;
         };
         /** 居室一覧 */
-        get: operations["list_65"];
+        get: operations["list_66"];
         put?: never;
         /** 居室作成 */
-        post: operations["create_63"];
+        post: operations["create_64"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19123,7 +20002,7 @@ export interface paths {
         get: operations["listByUnit_1"];
         put?: never;
         /** 居住者登録 */
-        post: operations["create_64"];
+        post: operations["create_65"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19293,10 +20172,10 @@ export interface paths {
             cookie?: never;
         };
         /** クーポン一覧 */
-        get: operations["list_66"];
+        get: operations["list_67"];
         put?: never;
         /** クーポン作成 */
-        post: operations["create_65"];
+        post: operations["create_66"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19329,10 +20208,10 @@ export interface paths {
             cookie?: never;
         };
         /** 宛先グループ一覧取得（組織） */
-        get: operations["list_67"];
+        get: operations["list_68"];
         put?: never;
         /** 宛先グループ作成（組織） */
-        post: operations["create_66"];
+        post: operations["create_67"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19347,7 +20226,7 @@ export interface paths {
             cookie?: never;
         };
         /** 確認通知一覧取得（組織） */
-        get: operations["list_68"];
+        get: operations["list_69"];
         put?: never;
         /** 確認通知送信（組織） */
         post: operations["send_1"];
@@ -19408,6 +20287,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/confirmable-notifications/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下書き一覧（updated_at 降順・本文は冒頭100文字） */
+        get: operations["list_70"];
+        put?: never;
+        /** 下書き作成（スコープ×作成者ごとに10件まで） */
+        post: operations["create_68"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/confirmable-notification-templates": {
         parameters: {
             query?: never;
@@ -19416,10 +20313,10 @@ export interface paths {
             cookie?: never;
         };
         /** 確認通知テンプレート一覧取得（組織） */
-        get: operations["list_69"];
+        get: operations["list_71"];
         put?: never;
         /** 確認通知テンプレート作成（組織） */
-        post: operations["create_67"];
+        post: operations["create_69"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19433,7 +20330,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 委員会一覧取得 */
+        /**
+         * 委員会一覧取得
+         * @description 現役委員・組織 ADMIN/DEPUTY_ADMIN の行は全項目（viewLevel=FULL）、それ以外の組織メンバーの行は名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）。
+         */
         get: operations["listCommittees"];
         put?: never;
         /** 委員会設立 */
@@ -19503,9 +20403,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_70"];
+        get: operations["list_72"];
         put?: never;
-        post: operations["create_68"];
+        post: operations["create_70"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19523,9 +20423,29 @@ export interface paths {
         put?: never;
         /**
          * 組織への告知ウィザード実行
-         * @description F02.8 告知ウィザード。組織スコープでコンテンツ作成 + お知らせフィード登録を一括実行する。targetTeamIds を指定した場合は組織配下チームであることを検証する。
+         * @description F02.8 告知ウィザード。組織スコープでコンテンツ作成 + お知らせフィード登録を一括実行する。targetTeamIds はチームの slug（組織所属チーム一覧の id）で指定し、組織に ACTIVE で加盟しているチームであることを検証する（存在しない・他組織・未加盟は区別せず 400 BROADCAST_002）。
          */
         post: operations["broadcastToOrg"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/broadcast/audience-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 組織告知の宛先プレビュー
+         * @description F01.2.1 §10.9。宛先指定（チーム・グループ個別・範囲・未分類）を解決し、チーム数・直属メンバー数・先頭50件のチーム・展開後のグループ・pushEnabled を返す。組織の非メンバーは 403 COMMON_002。
+         */
+        post: operations["previewOrgAudience"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19614,6 +20534,26 @@ export interface paths {
          * @description 指定したお知らせを既読にする。冪等。既に既読の場合はノーオペレーション。
          */
         post: operations["markAsRead_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/announcements/read-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 表示中の組織お知らせを一括既読
+         * @description 画面に取得済みの組織お知らせの ID（最大50件）を既読にする。宛先チームの現役メンバーも対象。通らない ID は黙って飛ばし、既読になった件数だけ返す。
+         */
+        post: operations["markBatchAsRead"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20033,6 +20973,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/member-cards/platform/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 共通会員証確保 */
+        post: operations["ensureMyPlatformCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/voice-input-consents": {
         parameters: {
             query?: never;
@@ -20113,10 +21070,10 @@ export interface paths {
             cookie?: never;
         };
         /** カスタム項目一覧 */
-        get: operations["list_71"];
+        get: operations["list_73"];
         put?: never;
         /** カスタム項目作成（最大10件） */
-        post: operations["create_69"];
+        post: operations["create_71"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20231,10 +21188,10 @@ export interface paths {
             cookie?: never;
         };
         /** 個人キープ一覧 */
-        get: operations["list_72"];
+        get: operations["list_74"];
         put?: never;
         /** 個人キープ作成 */
-        post: operations["create_70"];
+        post: operations["create_72"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20333,9 +21290,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_73"];
+        get: operations["list_75"];
         put?: never;
-        post: operations["create_71"];
+        post: operations["create_73"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20360,6 +21317,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/reflections/recall-sessions/{sessionId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reflections/recall-sessions/{sessionId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel_11"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/reflections/entries/{entryId}/recall": {
         parameters: {
             query?: never;
@@ -20371,6 +21360,22 @@ export interface paths {
         put?: never;
         /** 想起テスト保存＝開示 */
         post: operations["recordRecall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reflections/entries/{entryId}/recall-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20411,6 +21416,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/ranch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read"];
+        put?: never;
+        post: operations["enroll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resume_5"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["purchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pause_4"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/interactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["touch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/hatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["hatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/feeding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["feed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/collectibles/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sync_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/pilgrimage/{recommendationId}/visit": {
         parameters: {
             query?: never;
@@ -20436,10 +21569,10 @@ export interface paths {
             cookie?: never;
         };
         /** 個人時間割一覧（自分） */
-        get: operations["list_74"];
+        get: operations["list_76"];
         put?: never;
         /** 個人時間割作成（DRAFT） */
-        post: operations["create_72"];
+        post: operations["create_74"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20454,7 +21587,7 @@ export interface paths {
             cookie?: never;
         };
         /** 共有先一覧（自分の個人時間割） */
-        get: operations["list_75"];
+        get: operations["list_77"];
         put?: never;
         /** 共有先追加（最大3、家族チームのみ） */
         post: operations["add"];
@@ -20550,6 +21683,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/pending-invite/reissue-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 失効した招待の再発行を要請
+         * @description 非公開の招待先の招待権限者へ通知する。7 日以内の再要請は通知せず alreadyRequested=true。公開の招待先は 409 AUTH_085
+         */
+        post: operations["requestReissue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 失効した招待の案内を閉じる */
+        post: operations["dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 参加待ちの招待を辞退 */
+        post: operations["decline_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 参加待ちの招待を承認して参加
+         * @description 承認後の状態（JOINED/EXPIRED/UNAVAILABLE）を返す。処理中は 409 AUTH_086、辞退済み等は 409 AUTH_085
+         */
+        post: operations["accept_3"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/payment-methods/setup-intent": {
         parameters: {
             query?: never;
@@ -20609,10 +21816,10 @@ export interface paths {
             cookie?: never;
         };
         /** 個人市で立てた札の履歴を取得 */
-        get: operations["list_76"];
+        get: operations["list_78"];
         put?: never;
         /** 個人市の札を下書きで作成 */
-        post: operations["create_73"];
+        post: operations["create_75"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20646,7 +21853,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 個人札の取消 */
-        post: operations["cancel_11"];
+        post: operations["cancel_12"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20790,6 +21997,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/diagnoses/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/diagnoses/sessions/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/diagnoses/sessions/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/diagnoses/birth-style-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["birthResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/confirmable-notifications/{notificationId}/confirm": {
         parameters: {
             query?: never;
@@ -20835,6 +22106,22 @@ export interface paths {
         put?: never;
         /** ケア対象者招待（見守り者から） */
         post: operations["inviteRecipient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/birth-profile/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20954,12 +22241,12 @@ export interface paths {
          * 契約の解約（期末解約の予約）
          * @description 有償契約は current_period_end までの利用を残したまま解約を予約する。Idempotency-Key 必須。
          */
-        post: operations["cancel_12"];
+        post: operations["cancel_13"];
         /**
          * 解約予約の撤回
          * @description 期末を跨ぐ前に限り、cancel_at_period_end を解除して契約を継続させる。Idempotency-Key 必須。
          */
-        delete: operations["resume_5"];
+        delete: operations["resume_6"];
         options?: never;
         head?: never;
         patch?: never;
@@ -21022,7 +22309,7 @@ export interface paths {
          * 広告を通報する
          * @description campaignId（メッセージ型）/ operationalCampaignId（運用型）を XOR で指定する。両方指定・両方 null は 400 / AD_032、不存在対象は 404。
          */
-        post: operations["create_74"];
+        post: operations["create_76"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21072,6 +22359,40 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["triggerManually"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/loyalty/self-award-bootstrap/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 掲示QRから本人の受付情報を取得 */
+        post: operations["loyaltyBootstrap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/loyalty/award-requests/{requestId}/cancel/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人による申請取消 */
+        post: operations["loyaltyCancel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21234,6 +22555,46 @@ export interface paths {
          * @description 宛先本人が招待を辞退する。revoked_at を立てカードを辞退済み表示にする（F04.12）
          */
         post: operations["declineInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invite/invitations/{tokenId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 承諾型招待の辞退（招待ID指定）
+         * @description 宛先本人が招待IDで辞退する。revoked_at を立てカードを辞退済み表示にする
+         */
+        post: operations["declineInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invite/invitations/{tokenId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 承諾型招待の承諾（招待ID指定）
+         * @description 宛先本人が招待IDで承諾して参加する。ボディの folderId 指定時はそのフォルダへ、未指定時は未分類フォルダへ配置
+         */
+        post: operations["acceptInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21591,7 +22952,7 @@ export interface paths {
         /** 共有リンク一覧 */
         get: operations["listLinks"];
         put?: never;
-        /** 共有リンク作成 */
+        /** 共有リンク作成（平文トークンは発行応答の1回だけ） */
         post: operations["createLink_1"];
         delete?: never;
         options?: never;
@@ -21941,13 +23302,13 @@ export interface paths {
          * 代理一覧（ADMIN）
          * @description F03.10 §4.2: 管理者が代理委任の一覧を取得する
          */
-        get: operations["list_77"];
+        get: operations["list_79"];
         put?: never;
         /**
          * 代理指定
          * @description F03.10 §4.2: 委任者が代理人を指定する
          */
-        post: operations["create_75"];
+        post: operations["create_77"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22018,7 +23379,76 @@ export interface paths {
         get?: never;
         put?: never;
         /** エラーレポート送信 */
-        post: operations["create_76"];
+        post: operations["create_78"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 原本の一覧（カーソルページング） */
+        get: operations["list_80"];
+        put?: never;
+        /** 原本の作成 */
+        post: operations["create_79"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me/{id}/team-share/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チーム共有の再試行（202。FAILED または 60 秒超の PENDING だけ） */
+        post: operations["retryEffortTeamShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me/{id}/team-share/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チーム共有の preview（DB を変えない・10 分有効 token） */
+        post: operations["previewEffortTeamShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me/definition-snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** チーム定義 snapshot の登録（10 分有効 token） */
+        post: operations["registerDefinitionSnapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22261,7 +23691,7 @@ export interface paths {
         /** 発行済みトークン一覧 */
         get: operations["listTokens_3"];
         put?: never;
-        /** 招待トークンを発行する */
+        /** 招待トークンを発行する（平文のトークン・招待URLはこの応答の1回だけ） */
         post: operations["createToken_2"];
         delete?: never;
         options?: never;
@@ -22313,7 +23743,7 @@ export interface paths {
         /** 委員会招集中一覧取得 */
         get: operations["listPendingInvitations"];
         put?: never;
-        /** 委員会招集状送付 */
+        /** 委員会招集状送付（平文トークンは発行応答の1回だけ） */
         post: operations["sendInvitations"];
         delete?: never;
         options?: never;
@@ -22355,7 +23785,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 委員会招集辞退（トークン） */
-        post: operations["declineInvitation"];
+        post: operations["declineInvitation_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22372,7 +23802,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 委員会招集受諾（トークン） */
-        post: operations["acceptInvitation"];
+        post: operations["acceptInvitation_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22423,7 +23853,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 拒否 */
-        post: operations["reject_2"];
+        post: operations["reject_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22983,7 +24413,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 招待承認 */
-        post: operations["acceptInvitation_1"];
+        post: operations["acceptInvitation_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -23239,7 +24669,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["create_77"];
+        post: operations["create_80"];
         delete?: never;
         options?: never;
         head?: never;
@@ -23335,7 +24765,7 @@ export interface paths {
         };
         get: operations["listByFiscalYear_2"];
         put?: never;
-        post: operations["create_78"];
+        post: operations["create_81"];
         delete?: never;
         options?: never;
         head?: never;
@@ -23817,7 +25247,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** TOTPログイン検証 */
+        /** 2FAログイン検証（TOTP / バックアップコード / メールOTP） */
         post: operations["validateTotp"];
         delete?: never;
         options?: never;
@@ -23870,6 +25300,91 @@ export interface paths {
         put?: never;
         /** MFAリカバリー確認 */
         post: operations["confirmMfaRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/2fa/reauth/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人確認用メールOTP送信（無効化・再生成用） */
+        post: operations["sendReauthEmailOtp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/2fa/email/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** メール2FA設定開始（設定用コード送信） */
+        post: operations["startEmailSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/2fa/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 2FAログイン用メールOTP送信 */
+        post: operations["sendLoginEmailOtp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/2fa/email/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** メール2FA有効化 */
+        post: operations["enableEmailTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/2fa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 2FA無効化 */
+        post: operations["disableTwoFactor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24036,7 +25551,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @deprecated */
-        post: operations["resume_6"];
+        post: operations["resume_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24053,7 +25568,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @deprecated */
-        post: operations["pause_4"];
+        post: operations["pause_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24087,7 +25602,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @deprecated */
-        post: operations["cancel_13"];
+        post: operations["cancel_14"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24161,7 +25676,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 運営: 村作成申請を拒否 */
-        post: operations["reject_3"];
+        post: operations["reject_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24178,7 +25693,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 運営: 村作成申請を承認 */
-        post: operations["approve_7"];
+        post: operations["approve_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24495,7 +26010,7 @@ export interface paths {
          * 同義語新規登録
          * @description synonymDisplay をサーバー側で正規化して保存。正規化キー UNIQUE 違反時は 409 SYNONYM_DUPLICATE。
          */
-        post: operations["create_79"];
+        post: operations["create_82"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24546,7 +26061,7 @@ export interface paths {
         };
         get: operations["listAll_2"];
         put?: never;
-        post: operations["create_80"];
+        post: operations["create_83"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24800,6 +26315,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/activities/draft-from-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 予定から活動記録の下書きを作成 */
+        post: operations["draftFromSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/action-memos": {
         parameters: {
             query?: never;
@@ -25035,15 +26567,15 @@ export interface paths {
             cookie?: never;
         };
         /** 計画項目取得 */
-        get: operations["get_19"];
+        get: operations["get_23"];
         put?: never;
         post?: never;
         /** 計画項目削除（ADMIN/DEPUTY_ADMIN、If-Match 必須） */
-        delete: operations["delete_44"];
+        delete: operations["delete_47"];
         options?: never;
         head?: never;
         /** 計画項目更新（ADMIN/DEPUTY_ADMIN、If-Match 必須） */
-        patch: operations["update_48"];
+        patch: operations["update_52"];
         trace?: never;
     };
     "/api/v1/{scopeType}/{scopeId}/bulletin/archive/threads/{threadId}/folder": {
@@ -25088,15 +26620,15 @@ export interface paths {
             cookie?: never;
         };
         /** 村詳細取得 */
-        get: operations["get_20"];
+        get: operations["get_24"];
         put?: never;
         post?: never;
         /** 村論理削除（HEADMAN / SYSTEM_ADMIN） */
-        delete: operations["delete_45"];
+        delete: operations["delete_48"];
         options?: never;
         head?: never;
         /** 村更新（HEADMAN / SYSTEM_ADMIN） */
-        patch: operations["update_49"];
+        patch: operations["update_53"];
         trace?: never;
     };
     "/api/v1/villages/{villageId}/memberships/{membershipId}/role": {
@@ -25141,14 +26673,14 @@ export interface paths {
             cookie?: never;
         };
         /** 寄合詳細を取得する（候補日込み） */
-        get: operations["get_21"];
+        get: operations["get_25"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** 寄合を部分更新する（幹事のみ） */
-        patch: operations["update_50"];
+        patch: operations["update_54"];
         trace?: never;
     };
     "/api/v1/villages/{villageId}/match-recruits/{recruitId}": {
@@ -25159,14 +26691,14 @@ export interface paths {
             cookie?: never;
         };
         /** 練習試合・審判募集の詳細（村人のみ） */
-        get: operations["get_22"];
+        get: operations["get_26"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** 練習試合・審判募集を更新（投稿者本人のみ） */
-        patch: operations["update_51"];
+        patch: operations["update_55"];
         trace?: never;
     };
     "/api/v1/villages/{villageId}/festivals/{festivalId}": {
@@ -25177,14 +26709,14 @@ export interface paths {
             cookie?: never;
         };
         /** 村のお祭り詳細を取得する */
-        get: operations["get_23"];
+        get: operations["get_27"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** 村のお祭りを部分更新する（HEADMAN / ELDER のみ） */
-        patch: operations["update_52"];
+        patch: operations["update_56"];
         trace?: never;
     };
     "/api/v1/villages/{villageId}/charter/articles/order": {
@@ -25212,15 +26744,15 @@ export interface paths {
             cookie?: never;
         };
         /** 歳時記イベントの詳細を取得する（村人のみ） */
-        get: operations["get_24"];
+        get: operations["get_28"];
         put?: never;
         post?: never;
         /** 歳時記イベントを論理削除する（HEADMAN / ELDER のみ） */
-        delete: operations["delete_46"];
+        delete: operations["delete_49"];
         options?: never;
         head?: never;
         /** 歳時記イベントを部分更新する（HEADMAN / ELDER のみ） */
-        patch: operations["update_53"];
+        patch: operations["update_57"];
         trace?: never;
     };
     "/api/v1/users/me/public-profile": {
@@ -25690,15 +27222,15 @@ export interface paths {
             cookie?: never;
         };
         /** チームキープ詳細 */
-        get: operations["get_25"];
+        get: operations["get_29"];
         put?: never;
         post?: never;
         /** チームキープ削除 */
-        delete: operations["delete_47"];
+        delete: operations["delete_50"];
         options?: never;
         head?: never;
         /** チームキープ更新 */
-        patch: operations["update_54"];
+        patch: operations["update_58"];
         trace?: never;
     };
     "/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color": {
@@ -26050,7 +27582,7 @@ export interface paths {
             cookie?: never;
         };
         /** 予約設定（チームポリシー）取得 */
-        get: operations["getSettings_16"];
+        get: operations["getSettings_18"];
         put?: never;
         post?: never;
         delete?: never;
@@ -26175,14 +27707,14 @@ export interface paths {
             cookie?: never;
         };
         /** 設定取得 */
-        get: operations["getSettings_17"];
+        get: operations["getSettings_19"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** 設定更新 */
-        patch: operations["updateSettings_16"];
+        patch: operations["updateSettings_18"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/queue/counters/{counterId}": {
@@ -26388,7 +27920,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チーム来場者予約完了 */
-        patch: operations["complete"];
+        patch: operations["complete_1"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/parking/visitor-reservations/{id}/check-in": {
@@ -26456,7 +27988,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チームサブリース承認 */
-        patch: operations["approve_8"];
+        patch: operations["approve_9"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/parking/spaces/{id}/maintenance": {
@@ -26524,7 +28056,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チーム申請拒否 */
-        patch: operations["reject_4"];
+        patch: operations["reject_5"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/parking/applications/{id}/approve": {
@@ -26541,7 +28073,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チーム申請承認 */
-        patch: operations["approve_9"];
+        patch: operations["approve_10"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/teams/{teamId}/matches/{matchId}/status": {
@@ -27008,7 +28540,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 確認通知キャンセル */
-        patch: operations["cancel_14"];
+        patch: operations["cancel_15"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/circulations/{documentId}": {
@@ -27071,13 +28603,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_26"];
+        get: operations["get_30"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["update_55"];
+        patch: operations["update_59"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/attendance/periods/{recordId}": {
@@ -27197,14 +28729,17 @@ export interface paths {
             cookie?: never;
         };
         /** チームシフト設定取得（メンバー限定） */
-        get: operations["getSettings_18"];
+        get: operations["getSettings_20"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** チームシフト設定更新（ADMIN/DEPUTY のみ） */
-        patch: operations["updateSettings_17"];
+        /**
+         * チームシフト設定更新（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN。時給閲覧の切替は ADMIN のみ）
+         * @description いずれも当該チームに在籍中であることが必要（退会済みでロールだけ残った ADMIN は不可）。`deputyHourlyRateViewEnabled`（副管理者への時給閲覧許可）は金額の開示範囲を決める設定のため、チームの ADMIN だけが変更できる（null 以外を送ると、MANAGE_SHIFTS を持つ DEPUTY_ADMIN でも 403）。他の項目（リマインド・`deputyShiftViewEnabled`）は ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN が変更できる。
+         */
+        patch: operations["updateSettings_19"];
         trace?: never;
     };
     "/api/v1/teams/{slug}/restore": {
@@ -27559,7 +29094,7 @@ export interface paths {
          * セキュリティインシデント更新
          * @description ステータス変更・DPA 通知記録を行う。
          */
-        patch: operations["update_56"];
+        patch: operations["update_60"];
         trace?: never;
     };
     "/api/v1/system-admin/safety-checks/templates/{templateId}": {
@@ -27708,14 +29243,14 @@ export interface paths {
             cookie?: never;
         };
         /** エラーレポート詳細取得 */
-        get: operations["get_27"];
+        get: operations["get_31"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** エラーレポート更新 */
-        patch: operations["update_57"];
+        patch: operations["update_61"];
         trace?: never;
     };
     "/api/v1/system-admin/error-reports/{id}/workflow-stage": {
@@ -27749,7 +29284,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 担当者割り当て/解除 */
-        patch: operations["assign_2"];
+        patch: operations["assign_3"];
         trace?: never;
     };
     "/api/v1/system-admin/error-reports/bulk": {
@@ -27982,7 +29517,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["reject_5"];
+        patch: operations["reject_6"];
         trace?: never;
     };
     "/api/v1/system-admin/ad-creatives/{adId}/approve": {
@@ -27998,7 +29533,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["approve_10"];
+        patch: operations["approve_11"];
         trace?: never;
     };
     "/api/v1/system-admin/ad-campaigns-operational/{id}/unsuspend": {
@@ -28034,7 +29569,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["reject_6"];
+        patch: operations["reject_7"];
         trace?: never;
     };
     "/api/v1/system-admin/ad-campaigns-operational/{id}/approve": {
@@ -28050,7 +29585,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["approve_11"];
+        patch: operations["approve_12"];
         trace?: never;
     };
     "/api/v1/sync/conflicts/{id}/resolve": {
@@ -28286,7 +29821,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** スレッド開閉 */
-        patch: operations["updateSettings_18"];
+        patch: operations["updateSettings_20"];
         trace?: never;
     };
     "/api/v1/schedule-delegations/{delegationId}/reject": {
@@ -28306,7 +29841,7 @@ export interface paths {
          * 代理拒否
          * @description F03.10 §4.1: 代理人が代理を拒否する
          */
-        patch: operations["reject_7"];
+        patch: operations["reject_8"];
         trace?: never;
     };
     "/api/v1/schedule-delegations/{delegationId}/accept": {
@@ -28326,7 +29861,7 @@ export interface paths {
          * 代理承認
          * @description F03.10 §4.1: 代理人が代理を承認する
          */
-        patch: operations["accept_2"];
+        patch: operations["accept_4"];
         trace?: never;
     };
     "/api/v1/safety-checks/templates/{templateId}": {
@@ -28413,14 +29948,14 @@ export interface paths {
             cookie?: never;
         };
         /** 募集枠詳細取得 */
-        get: operations["get_28"];
+        get: operations["get_32"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** 募集枠編集 (§5.7) */
-        patch: operations["update_58"];
+        patch: operations["update_62"];
         trace?: never;
     };
     "/api/v1/quick-memos/{id}/restore": {
@@ -28730,11 +30265,11 @@ export interface paths {
         put?: never;
         post?: never;
         /** チームグループ削除 */
-        delete: operations["delete_48"];
+        delete: operations["delete_51"];
         options?: never;
         head?: never;
         /** チームグループ変更 */
-        patch: operations["update_59"];
+        patch: operations["update_63"];
         trace?: never;
     };
     "/api/v1/organizations/{slug}/restore": {
@@ -28959,7 +30494,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織来場者予約完了 */
-        patch: operations["complete_1"];
+        patch: operations["complete_2"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/visitor-reservations/{id}/check-in": {
@@ -29027,7 +30562,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織サブリース承認 */
-        patch: operations["approve_12"];
+        patch: operations["approve_13"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/spaces/{id}/maintenance": {
@@ -29095,7 +30630,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織申請拒否 */
-        patch: operations["reject_8"];
+        patch: operations["reject_9"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/applications/{id}/approve": {
@@ -29112,7 +30647,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織申請承認 */
-        patch: operations["approve_13"];
+        patch: operations["approve_14"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/facilities/bookings/{bookingId}": {
@@ -29262,15 +30797,15 @@ export interface paths {
             cookie?: never;
         };
         /** 組織キープ詳細 */
-        get: operations["get_29"];
+        get: operations["get_33"];
         put?: never;
         post?: never;
         /** 組織キープ削除 */
-        delete: operations["delete_49"];
+        delete: operations["delete_52"];
         options?: never;
         head?: never;
         /** 組織キープ更新 */
-        patch: operations["update_60"];
+        patch: operations["update_64"];
         trace?: never;
     };
     "/api/v1/organizations/{orgPublicId}/members/{memberUserId}/calendar-color": {
@@ -29645,7 +31180,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 協会請求の取消（CANCELLED） */
-        patch: operations["cancel_15"];
+        patch: operations["cancel_16"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/matches/{matchId}/events/{eventId}": {
@@ -29768,7 +31303,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 確認通知キャンセル（組織） */
-        patch: operations["cancel_16"];
+        patch: operations["cancel_17"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/circulations/{documentId}": {
@@ -29797,13 +31332,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_30"];
+        get: operations["get_34"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["update_61"];
+        patch: operations["update_65"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/announcements/{id}/pin": {
@@ -29924,11 +31459,11 @@ export interface paths {
         put?: never;
         post?: never;
         /** カスタム項目削除 */
-        delete: operations["delete_50"];
+        delete: operations["delete_53"];
         options?: never;
         head?: never;
         /** カスタム項目更新 */
-        patch: operations["update_62"];
+        patch: operations["update_66"];
         trace?: never;
     };
     "/api/v1/me/schedules/{id}": {
@@ -29958,15 +31493,15 @@ export interface paths {
             cookie?: never;
         };
         /** 個人キープ詳細 */
-        get: operations["get_31"];
+        get: operations["get_35"];
         put?: never;
         post?: never;
         /** 個人キープ削除 */
-        delete: operations["delete_51"];
+        delete: operations["delete_54"];
         options?: never;
         head?: never;
         /** 個人キープ更新 */
-        patch: operations["update_63"];
+        patch: operations["update_67"];
         trace?: never;
     };
     "/api/v1/me/reflections/themes/{themeId}": {
@@ -30030,15 +31565,15 @@ export interface paths {
             cookie?: never;
         };
         /** 個人時間割詳細 */
-        get: operations["get_32"];
+        get: operations["get_36"];
         put?: never;
         post?: never;
         /** 個人時間割論理削除 */
-        delete: operations["delete_52"];
+        delete: operations["delete_55"];
         options?: never;
         head?: never;
         /** 個人時間割メタ情報更新 */
-        patch: operations["update_64"];
+        patch: operations["update_68"];
         trace?: never;
     };
     "/api/v1/me/market/listings/{id}": {
@@ -30055,7 +31590,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 個人札のDRAFT編集 */
-        patch: operations["update_65"];
+        patch: operations["update_69"];
         trace?: never;
     };
     "/api/v1/me/favorites/reorder": {
@@ -30324,7 +31859,7 @@ export interface paths {
          * 代理拒否
          * @description F03.10 §4.2: 代理人が代理を拒否する
          */
-        patch: operations["reject_9"];
+        patch: operations["reject_10"];
         trace?: never;
     };
     "/api/v1/event-delegations/{delegationId}/accept": {
@@ -30344,7 +31879,7 @@ export interface paths {
          * 代理承認
          * @description F03.10 §4.2: 代理人が代理を承認する
          */
-        patch: operations["accept_3"];
+        patch: operations["accept_5"];
         trace?: never;
     };
     "/api/v1/event-categories/{categoryId}": {
@@ -30423,7 +31958,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 委員会詳細取得 */
+        /**
+         * 委員会詳細取得
+         * @description 現役委員・組織 ADMIN/DEPUTY_ADMIN には全項目（viewLevel=FULL）、それ以外の組織メンバーには名前と開示を選んだ項目だけの縮小表示（viewLevel=LIMITED）を返す。
+         */
         get: operations["getCommittee"];
         put?: never;
         post?: never;
@@ -30523,7 +32061,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チャンネル個人設定 */
-        patch: operations["updateSettings_19"];
+        patch: operations["updateSettings_21"];
         trace?: never;
     };
     "/api/v1/chat/channels/{channelId}/members/{userId}/role": {
@@ -30609,14 +32147,14 @@ export interface paths {
             cookie?: never;
         };
         /** ポリシー詳細 (段階含む) */
-        get: operations["get_33"];
+        get: operations["get_37"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** ポリシー編集 (is_template_policy=true のみ) */
-        patch: operations["update_66"];
+        patch: operations["update_70"];
         trace?: never;
     };
     "/api/v1/bulletin/threads/{threadId}/priority": {
@@ -30680,10 +32218,10 @@ export interface paths {
         get: operations["getById_2"];
         put?: never;
         post?: never;
-        delete: operations["delete_53"];
+        delete: operations["delete_56"];
         options?: never;
         head?: never;
-        patch: operations["update_67"];
+        patch: operations["update_71"];
         trace?: never;
     };
     "/api/v1/budget/categories/{categoryId}": {
@@ -30696,10 +32234,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete: operations["delete_54"];
+        delete: operations["delete_57"];
         options?: never;
         head?: never;
-        patch: operations["update_68"];
+        patch: operations["update_72"];
         trace?: never;
     };
     "/api/v1/blog/posts/{id}/publish": {
@@ -30910,7 +32448,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * チーム公開設定取得
+         * @description GETのパス識別子はslug。管理認可後に数値IDと現在の2設定を返す。
+         */
+        get: operations["getTeamPublicSettings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -31084,7 +32626,7 @@ export interface paths {
             cookie?: never;
         };
         /** 発行者設定取得 */
-        get: operations["getSettings_19"];
+        get: operations["getSettings_21"];
         put?: never;
         post?: never;
         delete?: never;
@@ -31125,14 +32667,14 @@ export interface paths {
          * 同義語削除
          * @description 物理削除。削除後にキャッシュリビルド。
          */
-        delete: operations["delete_55"];
+        delete: operations["delete_58"];
         options?: never;
         head?: never;
         /**
          * 同義語編集
          * @description synonymDisplay 指定時は再正規化と重複チェックを行う。
          */
-        patch: operations["update_69"];
+        patch: operations["update_73"];
         trace?: never;
     };
     "/api/v1/admin/permission-groups/{id}/unassign/{userId}": {
@@ -31196,7 +32738,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 組織公開設定取得
+         * @description GETのパス識別子はslug。管理認可後に数値IDと現在の2設定を返す。
+         */
+        get: operations["getOrganizationPublicSettings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -31322,14 +32868,14 @@ export interface paths {
             cookie?: never;
         };
         /** 行動メモ設定取得 */
-        get: operations["getSettings_20"];
+        get: operations["getSettings_22"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** 行動メモ設定更新 */
-        patch: operations["updateSettings_20"];
+        patch: operations["updateSettings_22"];
         trace?: never;
     };
     "/sitemap.xml": {
@@ -32131,7 +33677,7 @@ export interface paths {
             cookie?: never;
         };
         /** 村史（行事アーカイブ）一覧を取得する（archived_at 降順・sourceType 絞り込み可） */
-        get: operations["list_78"];
+        get: operations["list_81"];
         put?: never;
         post?: never;
         delete?: never;
@@ -32148,7 +33694,7 @@ export interface paths {
             cookie?: never;
         };
         /** 村の村史一覧（月次ダイジェスト）を取得する */
-        get: operations["list_79"];
+        get: operations["list_82"];
         put?: never;
         post?: never;
         delete?: never;
@@ -32165,7 +33711,7 @@ export interface paths {
             cookie?: never;
         };
         /** 指定月の村史を取得する（YYYY-MM-DD 形式） */
-        get: operations["get_34"];
+        get: operations["get_38"];
         put?: never;
         post?: never;
         delete?: never;
@@ -32182,7 +33728,7 @@ export interface paths {
             cookie?: never;
         };
         /** 村憲章を取得する（read 公開ゲート・PUBLIC は非メンバー可・UNLISTED はメンバー/SYSTEM_ADMIN） */
-        get: operations["get_35"];
+        get: operations["get_39"];
         put?: never;
         post?: never;
         delete?: never;
@@ -32217,6 +33763,23 @@ export interface paths {
         };
         /** 村検索（PUBLIC のみ） */
         get: operations["search_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/village-join-requests/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 認証本人の村参加申請履歴 */
+        get: operations["listMyHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -32753,6 +34316,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tournaments/{tId}/matches/{matchId}/rosters/me/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自チームの選手候補取得（割当可能メンバー） */
+        get: operations["listRosterCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tournament-presets": {
         parameters: {
             query?: never;
@@ -33036,7 +34616,7 @@ export interface paths {
             cookie?: never;
         };
         /** ダイジェスト履歴一覧取得 */
-        get: operations["list_80"];
+        get: operations["list_83"];
         put?: never;
         post?: never;
         delete?: never;
@@ -33096,6 +34676,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamSlug}/tournaments/{tournamentId}/contact-spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 参加者向け連絡スペース一覧（チーム文脈） */
+        get: operations["list_84"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamSlug}/org-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受信した招待の一覧（チームの加盟操作者） */
+        get: operations["listReceivedInvites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamSlug}/org-affiliation-restrictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームが止めている招待の一覧（チームの加盟操作者） */
+        get: operations["list_85"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/attendances": {
         parameters: {
             query?: never;
@@ -33122,6 +34753,23 @@ export interface paths {
         };
         /** チーム出欠CSVエクスポート */
         get: operations["exportAttendancesCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 予定に関連する閲覧可能な活動記録 */
+        get: operations["linkedActivities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -34048,7 +35696,7 @@ export interface paths {
             cookie?: never;
         };
         /** 受信した協会請求の一覧 */
-        get: operations["list_81"];
+        get: operations["list_86"];
         put?: never;
         post?: never;
         delete?: never;
@@ -34099,7 +35747,7 @@ export interface paths {
             cookie?: never;
         };
         /** 立替/精算記録の一覧 */
-        get: operations["list_82"];
+        get: operations["list_87"];
         put?: never;
         post?: never;
         delete?: never;
@@ -34235,7 +35883,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_83"];
+        get: operations["list_88"];
         put?: never;
         post?: never;
         delete?: never;
@@ -34584,6 +36232,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/loyalty/transactions/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人のチーム別履歴 */
+        get: operations["loyaltyTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/operation-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** スタッフ操作対象の取得 */
+        get: operations["loyaltyOperationCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/award-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** スタッフの承認申請一覧 */
+        get: operations["loyaltyStaffRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** スタッフの承認申請詳細 */
+        get: operations["loyaltyStaffRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/loyalty/account/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人のチーム別残高 */
+        get: operations["loyaltyAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/line/logs": {
         parameters: {
             query?: never;
@@ -34733,26 +36466,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/teams/{teamId}/invite-tokens/{tokenId}/pdf": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 招待QRコードPDFダウンロード
-         * @description チームの招待トークンのQRコードをMannschaftブランドのPDFで取得する
-         */
-        get: operations["downloadQrPdf"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/teams/{teamId}/gamification/rankings": {
         parameters: {
             query?: never;
@@ -34825,6 +36538,46 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getMyBadges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/friends/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * フォロー中チーム一覧取得
+         * @description MANAGE_FRIEND_TEAMS実効権限が必要。相互成立済みを除外し、公開有効相手だけ名前とslugを開示する。
+         */
+        get: operations["listPendingFollows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/friends/incoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 受信申請チーム一覧取得
+         * @description MANAGE_FRIEND_TEAMS実効権限が必要。相互成立済みを除外し、公開有効申請元だけ名前とslugを開示する。
+         */
+        get: operations["listIncomingFollows"];
         put?: never;
         post?: never;
         delete?: never;
@@ -35242,6 +36995,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/effort-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームに共有された記録の一覧（カーソルページング） */
+        get: operations["listEffortTeamRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/effort-records/{shareId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームに共有された記録の詳細 */
+        get: operations["getEffortTeamRecord"];
+        put?: never;
+        post?: never;
+        /** チームに共有された記録の管理者非表示（200 MODERATED） */
+        delete: operations["moderateEffortTeamRecord"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/effort-records/definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チーム履歴の定義候補（VISIBLE の履歴がある定義だけ） */
+        get: operations["listEffortTeamDefinitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/duties/today": {
         parameters: {
             query?: never;
@@ -35487,7 +37292,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_84"];
+        get: operations["list_89"];
         put?: never;
         post?: never;
         delete?: never;
@@ -35627,6 +37432,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/attendance/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 学校出欠の権限判定結果取得
+         * @description 自分が当該クラスの出欠を閲覧・日次登録・時限登録できるかを返す。権限なしでも 200 で全項目 false。
+         */
+        get: operations["getPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/attendance/periods": {
         parameters: {
             query?: never;
@@ -35636,6 +37461,26 @@ export interface paths {
         };
         /** 時限別出欠一覧取得 */
         get: operations["getPeriodAttendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 時限点呼開始候補取得
+         * @description 記録権限を持つ利用者へ通常名簿と保存済み状態を返す。
+         */
+        get: operations["getPeriodStartCandidates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -35733,6 +37578,26 @@ export interface paths {
          * @description 指定日のクラス全員の日次出欠一覧を取得する。担任・教科担任・生徒本人・保護者が参照可能。
          */
         get: operations["getDailyAttendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/attendance/daily/start-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 朝点呼開始候補取得
+         * @description 記録権限を持つ利用者へ通常名簿と保存済み状態を返す。
+         */
+        get: operations["getDailyStartCandidates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -36142,6 +38007,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{slug}/invite-reissue-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * チームの再招待依頼一覧（招待権限者）
+         * @description 古い順。size は最大 50。閉鎖中のチームは 0 件
+         */
+        get: operations["listForTeam_3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{slug}/followers": {
         parameters: {
             query?: never;
@@ -36188,6 +38073,23 @@ export interface paths {
          * @description チームの PV 集計を返す。メンバーのみ閲覧可。
          */
         get: operations["getAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{scopeId}/announcements/{feedId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームお知らせ本文プレビュー */
+        get: operations["teamPreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -36500,6 +38402,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/ranch/outbox-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["sourceHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/provisioning/invitations": {
         parameters: {
             query?: never;
@@ -36508,7 +38426,7 @@ export interface paths {
             cookie?: never;
         };
         /** プロビジョニング招待の一覧を取得する */
-        get: operations["list_85"];
+        get: operations["list_90"];
         put?: never;
         post?: never;
         delete?: never;
@@ -36525,7 +38443,7 @@ export interface paths {
             cookie?: never;
         };
         /** 課金状況一覧 */
-        get: operations["list_86"];
+        get: operations["list_91"];
         put?: never;
         post?: never;
         delete?: never;
@@ -36585,6 +38503,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/module-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listQuarantinedModuleEventPublications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/moderation/settings": {
         parameters: {
             query?: never;
@@ -36593,7 +38527,7 @@ export interface paths {
             cookie?: never;
         };
         /** モデレーション設定一覧取得 */
-        get: operations["getSettings_21"];
+        get: operations["getSettings_23"];
         put?: never;
         post?: never;
         delete?: never;
@@ -36775,7 +38709,7 @@ export interface paths {
             cookie?: never;
         };
         /** エラーレポート一覧取得 */
-        get: operations["list_87"];
+        get: operations["list_92"];
         put?: never;
         post?: never;
         delete?: never;
@@ -36997,6 +38931,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/dashboard/teams/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 削除済みチームの復元対象一覧取得
+         * @description 削除日時・IDの降順に固定してDBページングする。size上限は100。外部sort指定は無視する。
+         */
+        get: operations["getDeletedTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/dashboard/organizations": {
         parameters: {
             query?: never;
@@ -37045,7 +38999,7 @@ export interface paths {
          * 価格改定 revision 取得
          * @description band明細を含む。不在・論理削除済みは404。
          */
-        get: operations["get_36"];
+        get: operations["get_40"];
         put?: never;
         post?: never;
         delete?: never;
@@ -37453,7 +39407,7 @@ export interface paths {
          * 通報一覧
          * @description status / reasonCode で任意に絞り込んだ通報を created_at DESC で取得する。campaignId（メッセージ型）/ operationalCampaignId（運用型）を併記する。
          */
-        get: operations["list_88"];
+        get: operations["list_93"];
         put?: never;
         post?: never;
         delete?: never;
@@ -37501,7 +39455,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_89"];
+        get: operations["list_94"];
         put?: never;
         post?: never;
         delete?: never;
@@ -37537,7 +39491,7 @@ export interface paths {
          * 審査キュー一覧
          * @description 運用型キャンペーンを status フィルタ（既定 PENDING_REVIEW）・created_at DESC で取得する。
          */
-        get: operations["list_90"];
+        get: operations["list_95"];
         put?: never;
         post?: never;
         delete?: never;
@@ -37942,6 +39896,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/break-warnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 休憩不足の警告一覧（労働基準法34条。警告のみで保存・公開は止めない） */
+        get: operations["listBreakWarnings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
         parameters: {
             query?: never;
@@ -38021,7 +39992,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * チーム時給一括取得（ADMIN/DEPUTY_ADMIN のみ）
+         * チーム時給一括取得（ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN。時給閲覧切替 ON なら DEPUTY_ADMIN も）
          * @description 基準日時点で有効な時給を、チーム全員ぶん 1 レスポンスで返す。時給が未設定のメンバーは含まれない。
          */
         get: operations["listTeamEffectiveHourlyRates"];
@@ -38076,7 +40047,7 @@ export interface paths {
             cookie?: never;
         };
         /** 失敗イベント一覧を取得 (status で絞り込み可、新しい順) */
-        get: operations["list_91"];
+        get: operations["list_96"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38094,6 +40065,40 @@ export interface paths {
         };
         /** シフト予算消化サマリを取得 (BUDGET_ADMIN なら by_user 込み) */
         get: operations["getConsumptionSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN） */
+        get: operations["listConfirmedConsumptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** シフト予算割当作成候補を取得 */
+        get: operations["options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38214,6 +40219,57 @@ export interface paths {
         };
         /** スコープのNO_SHOW一覧 (管理者, §9.5) */
         get: operations["listNoShows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 同じ本人の免除候補を自スコープから取得する */
+        get: operations["findCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/no-show-waiver-anchors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 免除対象を選ぶために自スコープの欠席記録を一覧する */
+        get: operations["findAnchors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scopes/{scopeType}/{scopeId}/audit-logs/recruitment-waivers/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自スコープの欠席免除監査詳細 */
+        get: operations["getScopeDetail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38603,7 +40659,7 @@ export interface paths {
          * キャンセル料記録の一覧
          * @description 受取先側の管理者・受取先本人・運営管理者が、自分が受け取るべきキャンセル料の記録を一覧する（免除対象を選ぶための一覧）。ページングはカーソル方式で、続きは meta.nextCursor を cursor に渡して取得する。
          */
-        get: operations["list_92"];
+        get: operations["list_97"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39523,6 +41579,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 権限カタログ一覧（スコープの ADMIN+） */
+        get: operations["list_98"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/performance/metric-templates": {
         parameters: {
             query?: never;
@@ -39736,6 +41809,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{slug}/team-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受信した加盟申請の一覧（組織 ADMIN） */
+        get: operations["listApplications_2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{slug}/team-application-form": {
         parameters: {
             query?: never;
@@ -39745,6 +41835,23 @@ export interface paths {
         };
         /** チーム加盟の申請フォームの内容（認証済み・組織が見えること） */
         get: operations["getApplicationForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/team-affiliation-restrictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織が止めている申請の一覧（組織 ADMIN） */
+        get: operations["list_99"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39889,6 +41996,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{slug}/invite-reissue-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 組織の再招待依頼一覧（招待権限者）
+         * @description 古い順。size は最大 50。閉鎖中の組織は 0 件
+         */
+        get: operations["listForOrganization_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{slug}/follow/status": {
         parameters: {
             query?: never;
@@ -39958,6 +42085,23 @@ export interface paths {
          * @description 組織の PV 集計を返す。メンバーのみ閲覧可。
          */
         get: operations["getAnalytics_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{scopeId}/announcements/{feedId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織お知らせ本文プレビュー */
+        get: operations["organizationPreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -40333,6 +42477,23 @@ export interface paths {
         };
         /** 組織出欠CSVエクスポート */
         get: operations["exportAttendancesCsv_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 予定に関連する閲覧可能な活動記録 */
+        get: operations["linkedActivities_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41240,7 +43401,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_93"];
+        get: operations["list_100"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41652,7 +43813,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_94"];
+        get: operations["list_101"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41823,7 +43984,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_95"];
+        get: operations["list_102"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41873,7 +44034,7 @@ export interface paths {
         };
         /**
          * 通知一覧
-         * @description folderId と scopeType を両方指定するとフォルダ内通知のみ取得。未指定時は全件
+         * @description folderId と scopeType を両方指定するとフォルダ内通知に絞り込む。is_read は総件数とページ内容の両方に適用する
          */
         get: operations["listNotifications"];
         put?: never;
@@ -41893,6 +44054,23 @@ export interface paths {
         };
         /** 未読通知件数 */
         get: operations["getUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/recruitment-waivers/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人の欠席免除詳細 */
+        get: operations["getTargetDetail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42203,7 +44381,7 @@ export interface paths {
             cookie?: never;
         };
         /** 村でなれる投稿主体一覧を取得する（村人のみ） */
-        get: operations["list_96"];
+        get: operations["list_103"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42237,7 +44415,7 @@ export interface paths {
             cookie?: never;
         };
         /** ピン留め村の最新動きをダッシュボード向けに集約取得（本文は村人である村のみ） */
-        get: operations["feed"];
+        get: operations["feed_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42271,7 +44449,7 @@ export interface paths {
             cookie?: never;
         };
         /** メモ添付一覧 */
-        get: operations["list_97"];
+        get: operations["list_104"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42510,6 +44688,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/reflections/recall-sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_41"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/reflections/linkable-slots": {
         parameters: {
             query?: never;
@@ -42650,6 +44844,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/ranch/shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["shop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/commands/{commandId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["command"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ranch/collectibles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["collectibles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/pilgrimage/today": {
         parameters: {
             query?: never;
@@ -42710,6 +44968,26 @@ export interface paths {
         };
         /** 今日のコマ（A/B 週適用済み） */
         get: operations["today_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pending-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分の参加待ち招待を取得
+         * @description 招待付きで新規登録した参加待ちの招待を返す。無ければ data は null
+         */
+        get: operations["get_42"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42866,6 +45144,23 @@ export interface paths {
         };
         /** 個人市の札のマッチング状況を取得 */
         get: operations["listMatches_2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自分が出した参加申請の一覧（チーム・組織横断・新しい順・最大200件） */
+        get: operations["listAllMine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43066,6 +45361,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/friend-request-source-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 本人のフレンド申請元候補取得
+         * @description 現在の有効所属とMANAGE_FRIEND_TEAMS実効権限で絞り込んだ候補を返す。相手のlookupは行わない。
+         */
+        get: operations["listSourceTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/form-submissions": {
         parameters: {
             query?: never;
@@ -43147,6 +45462,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/diagnoses/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/diagnoses/sessions/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readPendingSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/diagnoses/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/diagnoses/results/{resultId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResult"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/dashboard/timetable-today": {
         parameters: {
             query?: never;
@@ -43173,6 +45552,23 @@ export interface paths {
         };
         /** 自分の契約一覧 */
         get: operations["listMyContracts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/confirmable-notifications/{notificationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自分宛ての確認通知を1件取得 */
+        get: operations["getMyConfirmableNotification"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43331,7 +45727,7 @@ export interface paths {
          * 請求書一覧
          * @description 指定スコープの請求書を period_end 降順で返す。cursor は不透明値。
          */
-        get: operations["list_98"];
+        get: operations["list_105"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43585,6 +45981,57 @@ export interface paths {
         };
         /** 市区町村一覧 */
         get: operations["listCities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/loyalty/award-requests/{requestId}/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人の申請詳細 */
+        get: operations["loyaltyMyRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/loyalty/award-requests/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人の申請一覧 */
+        get: operations["loyaltyMyRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/loyalty/accounts/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人のチームポイント一覧 */
+        get: operations["loyaltyListAccounts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43862,7 +46309,7 @@ export interface paths {
             cookie?: never;
         };
         /** 家族メンバーの個人時間割一覧（status=ACTIVE のみ、共有設定済みのみ） */
-        get: operations["list_99"];
+        get: operations["list_106"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44119,6 +46566,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/effort-records/me/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人の集計（BAR/LINE/PIE） */
+        get: operations["stats_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/effort-records/me/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 標準プリセット定義の一覧 */
+        get: operations["listPresets_6"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/disclosure-templates": {
         parameters: {
             query?: never;
@@ -44142,7 +46623,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_37"];
+        get: operations["get_43"];
         put?: never;
         post?: never;
         delete?: never;
@@ -44906,23 +47387,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/contact-invite-tokens/{token}/qr": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** QRコード画像を取得する（PNG） */
-        get: operations["getQrCode_1"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/committees/{committeeId}/members": {
         parameters: {
             query?: never;
@@ -45217,7 +47681,7 @@ export interface paths {
         get: operations["getById_7"];
         put?: never;
         post?: never;
-        delete: operations["delete_56"];
+        delete: operations["delete_59"];
         options?: never;
         head?: never;
         patch?: never;
@@ -45313,6 +47777,23 @@ export interface paths {
         };
         /** リビジョン一覧 */
         get: operations["listRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blog/posts/{id}/edit-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 記事の編集用ソース取得 */
+        get: operations["getEditSource"];
         put?: never;
         post?: never;
         delete?: never;
@@ -45438,6 +47919,23 @@ export interface paths {
         };
         /** Google OAuth 認証URL取得 */
         get: operations["getGoogleAuthUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/2fa/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 2FA設定状態取得 */
+        get: operations["getTwoFactorStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -46144,6 +48642,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-logs/recruitment-waivers/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 運営向け欠席免除監査詳細 */
+        get: operations["getSystemDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/age-group-settings": {
         parameters: {
             query?: never;
@@ -46640,6 +49155,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamSlug}/organizations/{orgSlug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 組織からの離脱（チームの加盟操作者） */
+        delete: operations["leave_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamSlug}/org-applications/{membershipId}": {
         parameters: {
             query?: never;
@@ -46652,6 +49184,23 @@ export interface paths {
         post?: never;
         /** 加盟申請の取下げ（チームの加盟操作者） */
         delete: operations["withdraw_5"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamSlug}/org-affiliation-restrictions/{restrictionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** チームが止めている招待の解除（チームの加盟操作者） */
+        delete: operations["lift"];
         options?: never;
         head?: never;
         patch?: never;
@@ -46769,7 +49318,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 書類削除 */
-        delete: operations["delete_57"];
+        delete: operations["delete_60"];
         options?: never;
         head?: never;
         patch?: never;
@@ -46803,7 +49352,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** チームウォッチリスト削除 */
-        delete: operations["delete_58"];
+        delete: operations["delete_61"];
         options?: never;
         head?: never;
         patch?: never;
@@ -46820,7 +49369,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** チーム申請取消 */
-        delete: operations["cancel_17"];
+        delete: operations["cancel_18"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47010,7 +49559,7 @@ export interface paths {
         post?: never;
         /**
          * フォロー解除（フレンド関係も連動解除）
-         * @description 相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。
+         * @description 相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。operationIdを指定するとその操作に限って取消する。
          */
         delete: operations["unfollow_1"];
         options?: never;
@@ -47089,7 +49638,7 @@ export interface paths {
          * 手数料パターン割当解除
          * @description 割当を解除する（論理削除）。既存課金には影響しない（焼き付け済みで不変）。
          */
-        delete: operations["delete_59"];
+        delete: operations["delete_62"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47156,6 +49705,23 @@ export interface paths {
         post?: never;
         /** 交代リクエストキャンセル */
         delete: operations["cancelSwapRequest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search/saved/{savedQueryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 保存済み検索削除 */
+        delete: operations["deleteSavedQuery"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47363,6 +49929,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{slug}/teams/{teamSlug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 加盟チームの除名（組織 ADMIN） */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/team-invites/{teamSlug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 招待の取消（組織 ADMIN） */
+        delete: operations["cancel_19"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/team-affiliation-restrictions/{restrictionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 組織が止めている申請の解除（組織 ADMIN） */
+        delete: operations["lift_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{slug}/members/{userId}": {
         parameters: {
             query?: never;
@@ -47442,7 +50059,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 組織ウォッチリスト削除 */
-        delete: operations["delete_60"];
+        delete: operations["delete_63"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47459,7 +50076,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 組織申請取消 */
-        delete: operations["cancel_18"];
+        delete: operations["cancel_20"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47600,7 +50217,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 書類削除 */
-        delete: operations["delete_61"];
+        delete: operations["delete_64"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47617,7 +50234,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 局面写真の削除（記録権限・R2 ベストエフォート削除） */
-        delete: operations["delete_62"];
+        delete: operations["delete_65"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47671,7 +50288,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 継続課金 期末解約（F08.9 P5） */
-        delete: operations["cancel_19"];
+        delete: operations["cancel_21"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47688,7 +50305,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 個人メモ削除（論理） */
-        delete: operations["delete_63"];
+        delete: operations["delete_66"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47705,7 +50322,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 添付削除（論理） */
-        delete: operations["delete_64"];
+        delete: operations["delete_67"];
         options?: never;
         head?: never;
         patch?: never;
@@ -47759,7 +50376,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** 共有先解除 */
-        delete: operations["remove"];
+        delete: operations["remove_1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -48693,8 +51310,8 @@ export interface components {
             priority?: string;
             title?: string;
         };
-        ApiResponseThreadResponse: {
-            data?: components["schemas"]["ThreadResponse"];
+        ApiResponseBulletinThreadResponse: {
+            data?: components["schemas"]["BulletinThreadResponse"];
         };
         AuthorDto: {
             avatarUrl?: string;
@@ -48702,7 +51319,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
         };
-        ThreadResponse: {
+        BulletinThreadResponse: {
             /** Format: uuid */
             archiveFolderId?: string;
             author?: components["schemas"]["AuthorDto"];
@@ -48747,7 +51364,14 @@ export interface components {
         ApiResponseReplyResponse: {
             data?: components["schemas"]["ReplyResponse"];
         };
+        ReplyAuthorResponse: {
+            avatarUrl?: string | null;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number | null;
+        };
         ReplyResponse: {
+            author?: components["schemas"]["ReplyAuthorResponse"];
             /** Format: int64 */
             authorId?: number;
             body?: string;
@@ -49193,7 +51817,6 @@ export interface components {
             variant?: "LAST_NAME" | "FULL_NAME" | "FIRST_NAME";
         };
         UpdateProfileRequest: {
-            avatarUrl?: string;
             countryCode?: string;
             /** @enum {string} */
             dmReceiveFrom?: "ANYONE" | "TEAM_MEMBERS_ONLY" | "CONTACTS_ONLY";
@@ -49486,7 +52109,7 @@ export interface components {
             tagIds?: number[];
             title?: string;
             /** Format: int32 */
-            version?: number;
+            version: number;
             visibility?: string;
         };
         ApiResponseBlogPostResponse: {
@@ -49535,8 +52158,12 @@ export interface components {
             authorId?: number;
             /** Format: int64 */
             organizationId?: number;
+            /** @description 組織記事の組織 slug（組織記事以外・論理削除済み組織は null） */
+            organizationSlug: string | null;
             /** Format: int64 */
             teamId?: number;
+            /** @description チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null） */
+            teamSlug: string | null;
             /** Format: int64 */
             userId?: number;
         };
@@ -49594,6 +52221,8 @@ export interface components {
             players?: components["schemas"]["RosterPlayerResponse"][];
             /** Format: date-time */
             rosterDeadline?: string;
+            /** Format: int32 */
+            skippedPlayerCount?: number;
             staff?: components["schemas"]["RosterStaffResponse"][];
             /** Format: int64 */
             teamId?: number;
@@ -50976,6 +53605,80 @@ export interface components {
             isEnabled?: boolean;
             prefectureCode?: string;
         };
+        LoyaltyUpdateProgramRequest: {
+            expectedVersion: number | null;
+            isEnabled: boolean;
+            /** @enum {string} */
+            selfAwardMode: "STAFF_APPROVAL" | "AUTO";
+            /** @enum {string} */
+            targetAudience: "ALL_AUTHENTICATED" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE";
+        };
+        ApiResponseLoyaltyProgramSettings: {
+            data?: components["schemas"]["LoyaltyProgramSettings"];
+        };
+        LoyaltyProgramSettings: {
+            id: string | null;
+            isEnabled: boolean;
+            rewards: components["schemas"]["LoyaltyRewardResponse"][];
+            rules: components["schemas"]["LoyaltyRuleResponse"][];
+            /** @enum {string} */
+            selfAwardMode: "STAFF_APPROVAL" | "AUTO";
+            /** @enum {string} */
+            targetAudience: "ALL_AUTHENTICATED" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE";
+            /** Format: int64 */
+            teamId: number;
+            version: number | null;
+        };
+        LoyaltyRewardResponse: {
+            description: string | null;
+            /** Format: uuid */
+            id: string;
+            isActive: boolean;
+            name: string;
+            /** Format: int32 */
+            requiredPoints: number;
+            /** Format: int64 */
+            version: number;
+        };
+        LoyaltyRuleResponse: {
+            /** @enum {string} */
+            frequency: "ONCE_PER_JST_DAY" | "EACH_STAFF_CONFIRMATION";
+            /** Format: uuid */
+            id: string;
+            isActive: boolean;
+            isSelfAwardEnabled: boolean;
+            name: string;
+            /** Format: int32 */
+            points: number;
+            /** Format: int64 */
+            version: number;
+        };
+        LoyaltyUpdateRuleRequest: {
+            /** Format: int64 */
+            expectedVersion: number;
+            /** @enum {string} */
+            frequency: "ONCE_PER_JST_DAY" | "EACH_STAFF_CONFIRMATION";
+            isActive: boolean;
+            isSelfAwardEnabled: boolean;
+            name: string;
+            /** Format: int32 */
+            points: number;
+        };
+        ApiResponseLoyaltyRuleResponse: {
+            data?: components["schemas"]["LoyaltyRuleResponse"];
+        };
+        LoyaltyUpdateRewardRequest: {
+            description: string | null;
+            /** Format: int64 */
+            expectedVersion: number;
+            isActive: boolean;
+            name: string;
+            /** Format: int32 */
+            requiredPoints: number;
+        };
+        ApiResponseLoyaltyRewardResponse: {
+            data?: components["schemas"]["LoyaltyRewardResponse"];
+        };
         UpdateLineBotConfigRequest: {
             botUserId?: string;
             channelAccessToken?: string;
@@ -51367,6 +54070,67 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        FieldSetting: {
+            /** @enum {string} */
+            aggregation: "SUM" | "LATEST" | "NONE";
+            fieldKey: string;
+            /** @enum {string} */
+            semantic: "DURATION" | "WEIGHT" | "INTENSITY" | "SUBJECT" | "MENU" | "NUMBER" | "TEXT" | "DATE" | "DATETIME" | "CHECKBOX";
+            unit: string;
+        };
+        UpdateEffortTemplateSettingsRequest: {
+            durationFieldKey?: string;
+            fields: components["schemas"]["FieldSetting"][];
+            subjectFieldKey?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        ApiResponseEffortTemplateSettingsResponse: {
+            data?: components["schemas"]["EffortTemplateSettingsResponse"];
+        };
+        EffortDefinitionSnapshot: {
+            /** Format: uuid */
+            definitionUuid?: string;
+            durationFieldKey?: string;
+            fields?: components["schemas"]["EffortFieldDefinition"][];
+            presetCode?: string;
+            /** Format: int32 */
+            revision?: number;
+            /** @enum {string} */
+            source?: "PRESET" | "TEAM";
+            subjectFieldKey?: string;
+            /** Format: int64 */
+            teamTemplateId?: number;
+            templateName?: string;
+        };
+        EffortFieldDefinition: {
+            /** @enum {string} */
+            aggregation?: "SUM" | "LATEST" | "NONE";
+            fieldKey?: string;
+            label?: string;
+            labelKey?: string;
+            max?: string;
+            min?: string;
+            options?: components["schemas"]["Option"][];
+            required?: boolean;
+            /** Format: int32 */
+            scale?: number;
+            /** @enum {string} */
+            semantic?: "DURATION" | "WEIGHT" | "INTENSITY" | "SUBJECT" | "MENU" | "NUMBER" | "TEXT" | "DATE" | "DATETIME" | "CHECKBOX";
+            /** @enum {string} */
+            type?: "NUMBER" | "TEXT" | "SELECT" | "DATE" | "DATETIME" | "CHECKBOX";
+            unit?: string;
+        };
+        EffortTemplateSettingsResponse: {
+            definition?: components["schemas"]["EffortDefinitionSnapshot"];
+            /** Format: int64 */
+            version?: number;
+        };
+        Option: {
+            key?: string;
+            label?: string;
+            labelKey?: string;
+        };
         CreateDwellingUnitRequest: {
             areaSqm?: number;
             /** Format: int32 */
@@ -51567,6 +54331,49 @@ export interface components {
             id?: string;
             name?: string;
             targets?: components["schemas"]["ConfirmableTargetSpec"][];
+        };
+        ConfirmableNotificationDraftUpdateRequest: {
+            /** @enum {string} */
+            audienceMode?: "DEFAULT" | "TARGETS" | "GROUP";
+            /** Format: int64 */
+            baseVersion: number;
+            body?: string;
+            /** Format: date-time */
+            deadlineAt?: string;
+            /** @enum {string} */
+            priority?: "NORMAL" | "HIGH" | "URGENT";
+            /** Format: uuid */
+            selectedGroupId?: string;
+            selectedTargets?: components["schemas"]["ConfirmableTargetSpec"][];
+            /** Format: int64 */
+            selectedTemplateId?: number;
+            title?: string;
+        };
+        ApiResponseConfirmableNotificationDraftDetailResponse: {
+            data?: components["schemas"]["ConfirmableNotificationDraftDetailResponse"];
+        };
+        ConfirmableNotificationDraftDetailResponse: {
+            /** @enum {string} */
+            audienceMode?: "DEFAULT" | "TARGETS" | "GROUP";
+            body?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            deadlineAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** @enum {string} */
+            priority?: "NORMAL" | "HIGH" | "URGENT";
+            /** Format: uuid */
+            selectedGroupId?: string;
+            selectedTargets?: components["schemas"]["ConfirmableTargetSpec"][];
+            /** Format: int64 */
+            selectedTemplateId?: number;
+            title?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int64 */
+            version?: number;
         };
         ConfirmableNotificationTemplateUpdateRequest: {
             body?: string;
@@ -51961,12 +54768,23 @@ export interface components {
             status?: string;
         };
         AnnouncementRangeTemplateRequest: {
+            includeUnassigned?: boolean;
             isDefault?: boolean;
             name?: string;
             preferredChannel?: string;
+            targetGroupIds?: string[];
+            targetGroupIdsJson?: string;
+            targetGroupRange?: components["schemas"]["TargetGroupRange"];
+            targetGroupRangeJson?: string;
             targetRole?: string;
-            targetTeamIds?: number[];
-            targetTeamIdsJson?: string;
+            /** @description 組織告知でのチーム絞り込み（チームの slug。組織所属チーム一覧の id と同じ値）。null・空は全チーム */
+            targetTeamIds?: string[];
+        };
+        TargetGroupRange: {
+            /** Format: uuid */
+            fromGroupId?: string;
+            /** Format: uuid */
+            toGroupId?: string;
         };
         ApiResponseTemplateResponseDto: {
             data?: components["schemas"]["TemplateResponseDto"];
@@ -51978,14 +54796,17 @@ export interface components {
             createdBy?: number;
             /** Format: int64 */
             id?: number;
+            includeUnassigned?: boolean;
             isDefault?: boolean;
             name?: string;
             preferredChannel?: string;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
+            targetGroupIds?: string[];
+            targetGroupRange?: components["schemas"]["TargetGroupRange"];
             targetRole?: string;
-            targetTeamIds?: number[];
+            targetTeamIds?: string[];
         };
         AnniversaryRequest: {
             /** Format: date */
@@ -52267,6 +55088,20 @@ export interface components {
         UserPermissionGroupAssignRequest: {
             groupIds: number[];
         };
+        FeatureDisplayPolicyItem: {
+            featureKey: string;
+            memberVisible: boolean;
+            supporterVisible: boolean;
+        };
+        UpdateFeatureDisplayPoliciesRequest: {
+            features: components["schemas"]["FeatureDisplayPolicyItem"][];
+        };
+        ApiResponseFeatureDisplayPoliciesResponse: {
+            data?: components["schemas"]["FeatureDisplayPoliciesResponse"];
+        };
+        FeatureDisplayPoliciesResponse: {
+            features: components["schemas"]["FeatureDisplayPolicyItem"][];
+        };
         /** @description 会費受益者制限設定の更新リクエスト */
         UpdatePaymentBeneficiarySettingRequest: {
             /**
@@ -52528,6 +55363,26 @@ export interface components {
             scopeType?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        RanchOperationalControlsRequest: {
+            isCareEnabled?: boolean;
+            isDeliveryPaused?: boolean;
+            isRewardsPaused?: boolean;
+            isShopEnabled?: boolean;
+            reasonCode?: string;
+            version?: string;
+        };
+        ApiResponseRanchOperationalControlsResponse: {
+            data?: components["schemas"]["RanchOperationalControlsResponse"];
+        };
+        RanchOperationalControlsResponse: {
+            isCareEnabled?: boolean;
+            isDeliveryPaused?: boolean;
+            isRewardsPaused?: boolean;
+            isShopEnabled?: boolean;
+            /** Format: date-time */
+            updatedAt?: string;
+            version?: string;
         };
         NavFeatureUpdateRequest: {
             enabled: boolean;
@@ -53275,6 +56130,8 @@ export interface components {
             /** Format: int64 */
             budget_category_id?: number;
             confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_consumption_count?: number;
             consumed_amount?: number;
             /** Format: date-time */
             created_at?: string;
@@ -53335,7 +56192,7 @@ export interface components {
             autoNoShowDetection?: boolean;
             /** Format: int32 */
             disputeAllowedDays?: number;
-            enabled?: boolean;
+            isEnabled?: boolean;
             /** Format: int32 */
             penaltyDurationDays?: number;
             /** Format: int32 */
@@ -53352,9 +56209,9 @@ export interface components {
             createdAt?: string;
             /** Format: int32 */
             disputeAllowedDays?: number;
-            enabled?: boolean;
             /** Format: int64 */
             id?: number;
+            isEnabled?: boolean;
             /** Format: int32 */
             penaltyDurationDays?: number;
             /** Format: int64 */
@@ -53874,6 +56731,10 @@ export interface components {
             /** Format: int64 */
             version?: number;
         };
+        OrgSocialDto: {
+            /** Format: int64 */
+            supporterCount?: number;
+        };
         OrgTimestampsDto: {
             /** Format: date-time */
             archivedAt?: string;
@@ -53894,6 +56755,7 @@ export interface components {
             /** Format: int64 */
             numericId?: number;
             slug?: string;
+            social?: components["schemas"]["OrgSocialDto"];
             teamApplication?: components["schemas"]["TeamApplicationDto"];
             timestamps?: components["schemas"]["OrgTimestampsDto"];
             visibility?: components["schemas"]["OrgVisibilityDto"];
@@ -54690,17 +57552,8 @@ export interface components {
             /** Format: int32 */
             remindHour?: number;
         };
-        UpsertReflectionEntryRequest: {
-            /** Format: int64 */
-            expectedVersion?: number;
-            structuredContent: components["schemas"]["JsonNode"];
-            /** Format: date */
-            targetDate: string;
-            /** Format: uuid */
-            themeId: string;
-        };
-        ApiResponseReflectionEntryResponse: {
-            data?: components["schemas"]["ReflectionEntryResponse"];
+        ApiResponseRecallSessionResponse: {
+            data?: components["schemas"]["RecallSessionResponse"];
         };
         MaskedHint: {
             cardQuiz?: components["schemas"]["ReflectionMaskedCardQuiz"][];
@@ -54714,6 +57567,46 @@ export interface components {
             /** Format: date */
             targetDate?: string;
             themeTitle?: string;
+        };
+        RecallSessionAnswer: {
+            /** Format: uuid */
+            promptId?: string;
+            /** @enum {string} */
+            state?: "ANSWERED" | "FORGOT";
+            text?: string;
+        };
+        RecallSessionPrompt: {
+            heading?: string;
+            /** Format: uuid */
+            id?: string;
+            /** @enum {string} */
+            kind?: "TERM_CARD" | "FREE_RECALL";
+            /** Format: int32 */
+            maxAnswerLength?: number;
+            promptSide?: string;
+            promptText?: string;
+        };
+        RecallSessionResponse: {
+            answers?: components["schemas"]["RecallSessionAnswer"][];
+            /** Format: date-time */
+            completedAt?: string;
+            /** Format: uuid */
+            entryId?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            id?: string;
+            original?: components["schemas"]["ReflectionEntryResponse"];
+            prompts?: components["schemas"]["RecallSessionPrompt"][];
+            /** Format: date */
+            rewardWeek?: string;
+            /** @enum {string} */
+            selfRating?: "REMEMBERED" | "PARTIAL" | "FORGOT";
+            /** Format: date-time */
+            startedAt?: string;
+            /** @enum {string} */
+            status?: "STARTED" | "COMPLETED" | "CANCELLED";
+            version?: string;
         };
         ReflectionEntryResponse: {
             /** Format: int64 */
@@ -54756,6 +57649,89 @@ export interface components {
         };
         ReflectionMaskedOutlineSection: {
             heading?: string;
+        };
+        UpsertReflectionEntryRequest: {
+            /** Format: int64 */
+            expectedVersion?: number;
+            structuredContent: components["schemas"]["JsonNode"];
+            /** Format: date */
+            targetDate: string;
+            /** Format: uuid */
+            themeId: string;
+        };
+        ApiResponseReflectionEntryResponse: {
+            data?: components["schemas"]["ReflectionEntryResponse"];
+        };
+        RanchSettingsRequest: {
+            isSoundEnabled: boolean;
+            /** @enum {string} */
+            motionMode: "NORMAL" | "REDUCED" | "STOPPED";
+            /** @enum {string} */
+            renderStyle: "PIXEL" | "PAINT_2D";
+            /** Format: int32 */
+            soundVolume: number;
+            version?: string;
+        };
+        ApiResponseRanchSettings: {
+            data?: components["schemas"]["RanchSettings"];
+        };
+        RanchSettings: {
+            isSoundEnabled?: boolean;
+            isVisible?: boolean;
+            /** @enum {string} */
+            motionMode?: "NORMAL" | "REDUCED" | "STOPPED";
+            /** @enum {string} */
+            renderStyle?: "PIXEL" | "PAINT_2D";
+            /** Format: int32 */
+            soundVolume?: number;
+            version?: string;
+            viewMode?: string;
+        };
+        RanchSlotRequest: {
+            /** Format: uuid */
+            inventoryId: string;
+            version?: string;
+        };
+        ApiResponseRoomSlotSummary: {
+            data?: components["schemas"]["RoomSlotSummary"];
+        };
+        Decoration: {
+            assetKey?: string;
+            collectibleKey?: string;
+            labelKey?: string;
+        };
+        RoomSlotSummary: {
+            decoration?: components["schemas"]["Decoration"];
+            inventoryId?: string | null;
+            slotKey?: string;
+            version?: string;
+        };
+        RanchAssignmentRequest: {
+            confirmationRef?: string;
+            /** @enum {string} */
+            habitat?: "LAND" | "SEA" | "AIR";
+            /** @enum {string} */
+            method: "HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS";
+            /** Format: uuid */
+            resultId?: string;
+            version?: string;
+        };
+        ApiResponseAssignmentResult: {
+            data?: components["schemas"]["AssignmentResult"];
+        };
+        AssignmentResult: {
+            /** Format: date-time */
+            confirmedAt?: string;
+            /** Format: uuid */
+            dinosaurId?: string;
+            /** @enum {string} */
+            habitat?: "LAND" | "SEA" | "AIR";
+            /** @enum {string} */
+            method?: "HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS";
+            speciesCatalogVersion?: string;
+            speciesKey?: string;
+            variantKey?: string;
+            version?: string;
         };
         BulkPersonalTimetableSlotRequest: {
             slots: components["schemas"]["PersonalTimetableSlotRequest"][];
@@ -54859,6 +57835,55 @@ export interface components {
             /** Format: int32 */
             backfillCount?: number;
             personalSyncEnabled?: boolean;
+        };
+        ApiResponseDiagnosisSessionResponse: {
+            data?: components["schemas"]["DiagnosisSessionResponse"];
+        };
+        DiagnosisAnswer: {
+            questionId?: string;
+            /** Format: int32 */
+            value?: number;
+        };
+        DiagnosisQuestion: {
+            /** @enum {string} */
+            axis?: "FAMILIAR_NEW" | "FOCUS_VARIETY" | "SPONTANEOUS_PLAN" | "SOLO_TOGETHER" | "EXPRESSION" | "NOTICE";
+            id?: string;
+            /** Format: int32 */
+            polarity?: number;
+            text?: {
+                [key: string]: string;
+            };
+        };
+        DiagnosisSessionResponse: {
+            answerRevision?: string;
+            answers?: components["schemas"]["DiagnosisAnswer"][];
+            /** Format: uuid */
+            id?: string;
+            questionnaireVersion?: string;
+            questions?: components["schemas"]["DiagnosisQuestion"][];
+            /** Format: uuid */
+            resultId?: string;
+            scoringVersion?: string;
+            /** @enum {string} */
+            status?: "STARTED" | "TIE_BREAK_REQUIRED" | "COMPLETED" | "CANCELLED";
+            tieQuestions?: components["schemas"]["DiagnosisTieQuestion"][];
+            version?: string;
+        };
+        DiagnosisTieQuestion: {
+            /** @enum {string} */
+            axisId?: "FAMILIAR_NEW" | "FOCUS_VARIETY" | "SPONTANEOUS_PLAN" | "SOLO_TOGETHER" | "EXPRESSION" | "NOTICE";
+            one?: {
+                [key: string]: string;
+            };
+            zero?: {
+                [key: string]: string;
+            };
+        };
+        ApiResponseBirthProfileUpdateResponse: {
+            data?: components["schemas"]["BirthProfileUpdateResponse"];
+        };
+        BirthProfileUpdateResponse: {
+            revision?: string;
         };
         UpdateUserAdPreferencesRequest: {
             acceptAnnouncementAds?: boolean;
@@ -55164,6 +58189,70 @@ export interface components {
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        EffortFieldValue: {
+            fieldKey: string;
+            value?: string;
+        };
+        UpdateEffortRecordRequest: {
+            privateNote?: string;
+            /** Format: date */
+            recordedOn: string;
+            values: components["schemas"]["EffortFieldValue"][];
+            /** Format: int64 */
+            version: number;
+        };
+        ApiResponseEffortOwnerRecordResponse: {
+            data?: components["schemas"]["EffortOwnerRecordResponse"];
+        };
+        EffortOwnerRecordResponse: {
+            /** Format: int64 */
+            contentRevision?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            definition?: components["schemas"]["EffortDefinitionSnapshot"];
+            /** Format: uuid */
+            id?: string;
+            privateNote?: string;
+            recordTimezone?: string;
+            /** Format: date */
+            recordedOn?: string;
+            share?: components["schemas"]["EffortOwnerShare"];
+            /** Format: date-time */
+            updatedAt?: string;
+            values?: components["schemas"]["EffortFieldValue"][];
+            /** Format: int64 */
+            version?: number;
+        };
+        EffortOwnerShare: {
+            /** Format: int64 */
+            grantMembershipId?: number;
+            /** Format: uuid */
+            id?: string;
+            lastErrorCode?: string;
+            selectedFieldKeys?: string[];
+            /** Format: int64 */
+            sourceVersion?: number;
+            /** @enum {string} */
+            state?: "PENDING" | "VISIBLE" | "FAILED" | "REVOKED" | "MODERATED";
+            /** Format: int64 */
+            teamId?: number;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int64 */
+            version?: number;
+        };
+        EffortShareMapping: {
+            sourceFieldKey?: string;
+            targetFieldKey?: string;
+            valueOverride?: string;
+        };
+        EffortShareRequest: {
+            mappings: components["schemas"]["EffortShareMapping"][];
+            previewToken?: string;
+            selectedFieldKeys: string[];
+            /** Format: int64 */
+            version: number;
         };
         UpdateWidgetSettingsRequest: {
             scopeId?: string;
@@ -55502,6 +58591,7 @@ export interface components {
             data?: components["schemas"]["PermissionGroupResponse"];
         };
         PermissionGroupResponse: {
+            containsAdminOnlyPermission?: boolean;
             /** Format: date-time */
             createdAt?: string;
             /** Format: int64 */
@@ -55631,6 +58721,8 @@ export interface components {
         UpdateActivityRequest: {
             /** Format: date */
             activityDate: string;
+            /** Format: date */
+            activityEndDate?: string;
             /** @example 14:30:00 */
             activityTimeEnd?: string;
             /** @example 14:30:00 */
@@ -55641,26 +58733,33 @@ export interface components {
             };
             fileIds?: number[];
             participantUserIds?: number[];
+            /** Format: int64 */
+            templateId?: number;
             title?: string;
+            /** Format: int64 */
+            version?: number;
             visibility?: string;
         };
         ActivityRecordResponse: {
             /** Format: date */
             activityDate?: string;
             /** @example 14:30:00 */
-            activityTimeEnd?: string;
+            activityTimeEnd?: string | null;
             /** @example 14:30:00 */
-            activityTimeStart?: string;
-            attachments?: string;
+            activityTimeStart?: string | null;
+            attachments?: string | null;
+            autoGeneratedFromSchedule: boolean;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt?: string | null;
             /** Format: int64 */
-            createdBy?: number;
-            description?: string;
-            fieldValues?: string;
+            createdBy?: number | null;
+            description?: string | null;
+            fieldValues?: string | null;
             /** Format: int64 */
             id?: number;
-            location?: string;
+            isPlanned: boolean;
+            location?: string | null;
+            metadataOnly: boolean;
             /** Format: int64 */
             scheduleId?: number;
             /** Format: int64 */
@@ -55668,12 +58767,12 @@ export interface components {
             scopeType?: string;
             status?: string;
             /** Format: int64 */
-            templateId?: number;
+            templateId?: number | null;
             title?: string;
             /** Format: date-time */
-            updatedAt?: string;
+            updatedAt?: string | null;
             /** Format: int64 */
-            venueId?: number;
+            venueId?: number | null;
             visibility?: string;
         };
         ApiResponseActivityRecordResponse: {
@@ -55917,9 +59016,15 @@ export interface components {
             /** @enum {string} */
             distributionMode?: "ALL" | "TARGETED";
             includeSupporters?: boolean;
+            /** Format: date-time */
+            lastRemindedAt?: string;
             /** Format: int32 */
             manualRemindCount?: number;
+            /** Format: date-time */
+            nextRemindableAt?: string;
             remindBeforeHours?: string;
+            /** Format: int32 */
+            remindMaxCount?: number;
             seriesId?: string;
         };
         SurveyPolicyDto: {
@@ -57690,6 +60795,51 @@ export interface components {
             /** Format: int32 */
             videoWidth?: number;
         };
+        Author: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
+        EffortSharedRecord: {
+            author?: components["schemas"]["Author"];
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            definitionUuid?: string;
+            fields?: components["schemas"]["Field"][];
+            /** Format: uuid */
+            id?: string;
+            interactions?: components["schemas"]["Interactions"];
+            recordTimezone?: string;
+            /** Format: date */
+            recordedOn?: string;
+            /** Format: int64 */
+            teamId?: number;
+            templateName?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int64 */
+            version?: number;
+        };
+        Field: {
+            displayValue?: string;
+            fieldKey?: string;
+            label?: string;
+            semantic?: string;
+            /** @enum {string} */
+            type?: "NUMBER" | "TEXT" | "SELECT" | "DATE" | "DATETIME" | "CHECKBOX";
+            unit?: string;
+            value?: string;
+        };
+        Interactions: {
+            canComment?: boolean;
+            canLike?: boolean;
+            canMitayo?: boolean;
+            canQuote?: boolean;
+            canReply?: boolean;
+            canRepost?: boolean;
+        };
         PostAuditDto: {
             /** Format: date-time */
             createdAt?: string;
@@ -57731,10 +60881,24 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
+            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
+            effortShare?: components["schemas"]["EffortSharedRecord"];
             /** Format: int64 */
             id?: number;
+            /** @description 閲覧者がみたよ済みか */
+            mitayo: boolean;
+            /**
+             * Format: int32
+             * @description みたよ実件数
+             */
+            mitayoCount: number;
             postedAs?: components["schemas"]["PostPostedAsDto"];
             scope?: components["schemas"]["PostScopeDto"];
+            /**
+             * @description 投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null
+             * @enum {string}
+             */
+            sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
             /**
              * @description システム自動投稿の種別（村行事の還流）。非nullなら村の行事案内名義のシステム投稿。通常投稿はnull。
@@ -57989,6 +61153,20 @@ export interface components {
             field?: string;
             message?: string;
         };
+        DeclineOrgInviteRequest: {
+            block?: boolean;
+        };
+        ApiResponseTeamOrgRestrictionSummaryResponse: {
+            data?: components["schemas"]["TeamOrgRestrictionSummaryResponse"];
+        };
+        Restriction: {
+            kind?: string;
+            /** Format: date-time */
+            restrictedUntil?: string;
+        };
+        TeamOrgRestrictionSummaryResponse: {
+            restriction?: components["schemas"]["Restriction"];
+        };
         ApplyToOrganizationRequest: {
             /** Format: uuid */
             groupId?: string;
@@ -58009,6 +61187,7 @@ export interface components {
             /** Format: int32 */
             academicYear?: number;
             allDay: boolean;
+            allowProxyAttendance?: boolean;
             /** Format: date-time */
             attendanceDeadline?: string;
             attendanceRequired: boolean;
@@ -58020,6 +61199,7 @@ export interface components {
             eventCategoryId?: number;
             eventType: string;
             includeSupporters?: boolean;
+            isProxyAutoAccept?: boolean;
             location?: string;
             minResponseRole?: string;
             minViewRole?: string;
@@ -58116,10 +61296,12 @@ export interface components {
         };
         ScheduleResponse: {
             academic?: components["schemas"]["ScheduleAcademicDto"];
+            allowProxyAttendance?: boolean;
             audit?: components["schemas"]["ScheduleAuditDto"];
             content?: components["schemas"]["ScheduleContentDto"];
             /** Format: int64 */
             id?: number;
+            isProxyAutoAccept?: boolean;
             myAttendanceStatus?: string;
             recurrenceInfo?: components["schemas"]["ScheduleRecurrenceDto"];
             reminders?: components["schemas"]["ReminderResponse"][];
@@ -58191,6 +61373,108 @@ export interface components {
             /** Format: int64 */
             targetScheduleId?: number;
             targetType?: string;
+        };
+        ActivitySyncConfirmation: {
+            activities: components["schemas"]["ActivitySyncSelection"][];
+            expectedScheduleState: components["schemas"]["ExpectedScheduleState"];
+        };
+        ActivitySyncPreviewRequest: {
+            scheduleUpdate: components["schemas"]["UpdateScheduleRequest"];
+            updateScope?: string;
+        };
+        ActivitySyncSelection: {
+            applyFields: string[];
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            version: number;
+        };
+        ExpectedScheduleEntry: {
+            allDay?: boolean;
+            /** Format: date-time */
+            endAt?: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            startAt?: string;
+            status?: string;
+            title?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        ExpectedScheduleState: {
+            allDay?: boolean;
+            /** Format: date-time */
+            endAt?: string;
+            schedules?: components["schemas"]["ExpectedScheduleEntry"][];
+            /** Format: date-time */
+            startAt?: string;
+            status?: string;
+            title?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        UpdateReminderRequest: {
+            /** Format: date-time */
+            remindAt?: string;
+            remindAtValid?: boolean;
+            /** Format: int32 */
+            remindBeforeMinutes?: number;
+            remindBeforeMinutesValid?: boolean;
+            /** @enum {string} */
+            reminderKind?: "RELATIVE" | "ABSOLUTE";
+        };
+        UpdateScheduleRequest: {
+            /** Format: int32 */
+            academicYear?: number;
+            allDay?: boolean;
+            allowProxyAttendance?: boolean;
+            /** Format: date-time */
+            attendanceDeadline?: string;
+            attendanceRequired?: boolean;
+            commentOption?: string;
+            description?: string;
+            /** Format: date-time */
+            endAt?: string;
+            /** Format: int64 */
+            eventCategoryId?: number;
+            eventType?: string;
+            isProxyAutoAccept?: boolean;
+            location?: string;
+            minResponseRole?: string;
+            minViewRole?: string;
+            reminders?: components["schemas"]["UpdateReminderRequest"][];
+            scheduledAttendance?: components["schemas"]["ScheduledAttendanceRequest"];
+            scheduledSurveys?: components["schemas"]["ScheduledSurveyRequest"][];
+            /** Format: date-time */
+            startAt?: string;
+            syncConfirmation?: components["schemas"]["ActivitySyncConfirmation"];
+            targetMode?: string;
+            targetUserIds?: number[];
+            title?: string;
+            updateScope?: string;
+            visibility?: string;
+        };
+        ActivitySyncChange: {
+            automatic?: boolean;
+            currentValue?: Record<string, never>;
+            field?: string;
+            scheduleValue?: Record<string, never>;
+        };
+        ActivitySyncPreviewEntry: {
+            changes?: components["schemas"]["ActivitySyncChange"][];
+            /** Format: int64 */
+            id?: number;
+            status?: string;
+            /** Format: int64 */
+            version?: number;
+        };
+        ActivitySyncPreviewResponse: {
+            activities?: components["schemas"]["ActivitySyncPreviewEntry"][];
+            expectedScheduleState?: components["schemas"]["ExpectedScheduleState"];
+        };
+        ApiResponseActivitySyncPreviewResponse: {
+            data?: components["schemas"]["ActivitySyncPreviewResponse"];
         };
         CreateScheduleKeepRequest: {
             candidateDates?: string[];
@@ -58389,7 +61673,7 @@ export interface components {
         };
         CreateTermRequest: {
             /** Format: int32 */
-            academicYear?: number;
+            academicYear: number;
             /** Format: date */
             endDate: string;
             name?: string;
@@ -58924,6 +62208,8 @@ export interface components {
             status?: string;
         };
         SlotSummaryDto: {
+            /** Format: date */
+            endDate?: string;
             /** @example 14:30:00 */
             endTime?: string;
             lineName?: string;
@@ -60347,6 +63633,175 @@ export interface components {
             tournamentFixtureId?: number;
             venue?: string;
         };
+        LoyaltySelfAwardRequest: {
+            /** Format: int64 */
+            expectedProgramVersion: number;
+            /** Format: int64 */
+            expectedRuleVersion: number;
+            locationToken: string;
+            /** Format: uuid */
+            ruleId: string;
+        };
+        ApiResponseLoyaltySelfAwardResult: {
+            data?: components["schemas"]["LoyaltySelfAwardResult"];
+        };
+        LoyaltyAwardRequestResponse: {
+            applicantDisplayName: string;
+            /** Format: date */
+            awardOn: string;
+            canApprove: boolean;
+            canCancel: boolean;
+            closedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: uuid */
+            id: string;
+            locationName: string;
+            /** Format: int32 */
+            points: number;
+            reason: ("USER_CANCELLED" | "STAFF_REJECTED" | "TTL_EXPIRED" | "DAY_CHANGED" | "VERSION_CHANGED" | "LOCATION_INACTIVE" | "TEAM_INACTIVE" | "USER_INACTIVE" | "INELIGIBLE" | "DAILY_AWARDED" | "POINT_LIMIT") | null;
+            ruleName: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "CANCELLED" | "REJECTED" | "EXPIRED" | "INVALIDATED" | "SUPERSEDED";
+            /** Format: int64 */
+            teamId: number;
+            teamName: string;
+            transactionId: string | null;
+            verificationCode: string;
+            /** Format: int64 */
+            version: number;
+        };
+        LoyaltySelfAwardResult: {
+            /** @enum {string} */
+            outcome: "AWARDED" | "SUBMITTED";
+            request: components["schemas"]["LoyaltyAwardRequestResponse"] | null;
+            transaction: components["schemas"]["LoyaltyTransactionResponse"] | null;
+        };
+        LoyaltyTransactionResponse: {
+            awardOn: string | null;
+            /** Format: int32 */
+            balanceAfter: number;
+            /** @enum {string} */
+            channel: "STAFF" | "SELF_AUTO" | "SELF_APPROVED";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            delta: number;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "AWARD" | "REDEEM";
+            label: string;
+            rewardId: string | null;
+            ruleId: string | null;
+            /** Format: int64 */
+            teamId: number;
+        };
+        LoyaltySelfAwardPreviewRequest: {
+            locationToken: string;
+            /** Format: uuid */
+            ruleId: string;
+        };
+        ApiResponseLoyaltySelfAwardPreview: {
+            data?: components["schemas"]["LoyaltySelfAwardPreview"];
+        };
+        LoyaltySelfAwardPreview: {
+            /** Format: int32 */
+            balance: number;
+            isAlreadyAwardedToday: boolean;
+            isEligibleForAward: boolean;
+            /** Format: int64 */
+            programVersion: number;
+            rule: components["schemas"]["LoyaltyRuleResponse"];
+            /** @enum {string} */
+            selfAwardMode: "STAFF_APPROVAL" | "AUTO";
+            /** Format: int64 */
+            teamId: number;
+            teamName: string;
+        };
+        LoyaltyScanPreviewRequest: {
+            qrToken: string;
+            /** Format: uuid */
+            ruleId: string;
+        };
+        ApiResponseLoyaltyScanPreview: {
+            data?: components["schemas"]["LoyaltyScanPreview"];
+        };
+        LoyaltyScanPreview: {
+            /** Format: int32 */
+            balance: number;
+            displayName: string;
+            isEligibleForAward: boolean;
+            /** Format: int64 */
+            programVersion: number;
+            rule: components["schemas"]["LoyaltyRuleResponse"];
+        };
+        LoyaltyCreateRuleRequest: {
+            /** @enum {string} */
+            frequency: "ONCE_PER_JST_DAY" | "EACH_STAFF_CONFIRMATION";
+            isSelfAwardEnabled: boolean;
+            name: string;
+            /** Format: int32 */
+            points: number;
+        };
+        LoyaltyCreateRewardRequest: {
+            description: string | null;
+            name: string;
+            /** Format: int32 */
+            requiredPoints: number;
+        };
+        LoyaltyRedeemRequest: {
+            /** Format: int64 */
+            expectedProgramVersion: number;
+            /** Format: int64 */
+            expectedRewardVersion: number;
+            qrToken: string;
+            /** Format: uuid */
+            rewardId: string;
+        };
+        ApiResponseLoyaltyTransactionResponse: {
+            data?: components["schemas"]["LoyaltyTransactionResponse"];
+        };
+        LoyaltyRedemptionPreviewRequest: {
+            qrToken: string;
+            /** Format: uuid */
+            rewardId: string;
+        };
+        ApiResponseLoyaltyRedemptionPreview: {
+            data?: components["schemas"]["LoyaltyRedemptionPreview"];
+        };
+        LoyaltyRedemptionPreview: {
+            /** Format: int32 */
+            balance: number;
+            canRedeem: boolean;
+            displayName: string;
+            /** Format: int64 */
+            programVersion: number;
+            reward: components["schemas"]["LoyaltyRewardResponse"];
+        };
+        LoyaltyStaffAwardRequest: {
+            /** Format: int64 */
+            expectedProgramVersion: number;
+            /** Format: int64 */
+            expectedRuleVersion: number;
+            qrToken: string;
+            /** Format: uuid */
+            ruleId: string;
+        };
+        LoyaltyRequestActionRequest: {
+            /** Format: int64 */
+            expectedRequestVersion: number;
+        };
+        ApiResponseLoyaltyAwardRequestResponse: {
+            data?: components["schemas"]["LoyaltyAwardRequestResponse"];
+        };
+        LoyaltyApproveRequest: {
+            /** Format: int64 */
+            expectedRequestVersion: number;
+            verificationCode: string;
+        };
         TestMessageRequest: {
             lineUserId?: string;
             message?: string;
@@ -60440,6 +63895,9 @@ export interface components {
             version?: number;
             /** Format: int32 */
             viewCount?: number;
+        };
+        InviteQrPdfRequest: {
+            token?: string;
         };
         ClassHomeroomCreateRequest: {
             /** Format: int32 */
@@ -60903,6 +64361,14 @@ export interface components {
             startTime?: string;
             subject?: string;
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
         ApiResponseEmergencyClosureResponse: {
             data?: components["schemas"]["EmergencyClosureResponse"];
         };
@@ -61013,6 +64479,8 @@ export interface components {
             deadlineAt?: string;
             /** Format: date-time */
             deadlineAtAsJst?: string;
+            /** Format: uuid */
+            draftId?: string;
             /** Format: int32 */
             firstReminderMinutes?: number;
             /** @enum {string} */
@@ -61051,6 +64519,21 @@ export interface components {
         ConfirmableRecipientPreviewResponse: {
             /** Format: int64 */
             estimatedRecipientCount?: number;
+        };
+        ConfirmableNotificationDraftSaveRequest: {
+            /** @enum {string} */
+            audienceMode?: "DEFAULT" | "TARGETS" | "GROUP";
+            body?: string;
+            /** Format: date-time */
+            deadlineAt?: string;
+            /** @enum {string} */
+            priority?: "NORMAL" | "HIGH" | "URGENT";
+            /** Format: uuid */
+            selectedGroupId?: string;
+            selectedTargets?: components["schemas"]["ConfirmableTargetSpec"][];
+            /** Format: int64 */
+            selectedTemplateId?: number;
+            title?: string;
         };
         ConfirmableNotificationTemplateCreateRequest: {
             body?: string;
@@ -61255,13 +64738,10 @@ export interface components {
             /** Format: int32 */
             tierOrder?: number;
         };
-        CreateFiscalYearRequest: {
+        ScopedCreateFiscalYearRequest: {
             /** Format: date */
             endDate: string;
-            name?: string;
-            /** Format: int64 */
-            scopeId: number;
-            scopeType?: string;
+            name: string;
             /** Format: date */
             startDate: string;
         };
@@ -61308,9 +64788,13 @@ export interface components {
             content: components["schemas"]["AnnouncementContentRequest"];
             /** Format: date-time */
             expiresAt?: string;
+            includeUnassigned?: boolean;
             priority?: string;
+            targetGroupIds?: string[];
+            targetGroupRange?: components["schemas"]["TargetGroupRange"];
             targetRole: string;
-            targetTeamIds?: number[];
+            /** @description 組織告知でのチーム絞り込み（チームの slug。組織所属チーム一覧の id と同じ値）。null は全チーム */
+            targetTeamIds?: string[];
             /** Format: int64 */
             templateId?: number;
         };
@@ -61327,9 +64811,36 @@ export interface components {
             contentUrl?: string;
             /** Format: date-time */
             createdAt?: string;
+            includeUnassigned?: boolean;
             priority?: string;
+            targetAudience?: components["schemas"]["TargetAudience"];
+            targetGroupIds?: string[];
             targetRole?: string;
-            targetTeamIds?: number[];
+            targetTeamIds?: string[];
+            warnings?: string[];
+        };
+        GroupRef: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+        };
+        RangeRef: {
+            /** Format: uuid */
+            fromGroupId?: string;
+            fromGroupName?: string;
+            /** Format: uuid */
+            toGroupId?: string;
+            toGroupName?: string;
+        };
+        TargetAudience: {
+            /** Format: int32 */
+            directMemberCount?: number;
+            groups?: components["schemas"]["GroupRef"][];
+            includeUnassigned?: boolean;
+            mode?: string;
+            range?: components["schemas"]["RangeRef"];
+            /** Format: int32 */
+            teamCount?: number;
         };
         /** @description 手動介入中の請求担当引継を再開（または失敗確定）する要求 */
         BillingPayerHandoverResumeRequest: {
@@ -61710,28 +65221,30 @@ export interface components {
             sourceType?: string;
         };
         AnnouncementFeedItemDto: {
-            accessState?: string;
+            accessState: string;
             /** Format: int64 */
             authorId?: number;
+            contentPreviewAvailable: boolean;
             createdAt?: string;
-            excerptCache?: string;
+            excerptCache: string;
             expiresAt?: string;
             /** Format: int64 */
-            id?: number;
+            id: number;
             isPinned?: boolean;
             isRead?: boolean;
             pinned?: boolean;
             priority?: string;
             read?: boolean;
             /** Format: int64 */
-            scopeId?: number;
+            scopeId: number;
             scopeName?: string;
-            scopeType?: string;
+            scopeType: string;
             /** Format: int64 */
-            sourceId?: number;
-            sourceType?: string;
+            sourceId: number;
+            sourceType: string;
             startsAt?: string;
-            titleCache?: string;
+            targetAudience?: components["schemas"]["TargetAudience"];
+            titleCache: string;
             updatedAt?: string;
             visibility?: string;
         };
@@ -61940,10 +65453,10 @@ export interface components {
             /** Format: int64 */
             roleId: number;
         };
-        ApiResponseInviteTokenResponse: {
-            data?: components["schemas"]["InviteTokenResponse"];
+        ApiResponseInviteTokenIssuedResponse: {
+            data?: components["schemas"]["InviteTokenIssuedResponse"];
         };
-        InviteTokenResponse: {
+        InviteTokenIssuedResponse: {
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
@@ -61958,6 +65471,29 @@ export interface components {
             token?: string;
             /** Format: int32 */
             usedCount?: number;
+        };
+        InviteTokenResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            maxUses?: number;
+            /** Format: date-time */
+            revokedAt?: string;
+            roleName?: string;
+            /** Format: int32 */
+            usedCount?: number;
+        };
+        ApiResponseInviteReissueResultResponse: {
+            data?: components["schemas"]["InviteReissueResultResponse"];
+        };
+        InviteReissueResultResponse: {
+            /** Format: date-time */
+            expiresAt?: string;
+            status?: string;
         };
         ApiResponseFollowStatusResponse: {
             data?: components["schemas"]["FollowStatusResponse"];
@@ -62130,29 +65666,62 @@ export interface components {
         };
         FollowTeamRequest: {
             comment?: string;
+            /** Format: uuid */
+            operationId?: string;
             /** Format: int64 */
-            targetTeamId: number;
+            targetTeamId?: number;
+            targetTeamSlug?: string;
         };
-        ApiResponseFollowTeamResponse: {
+        FollowTeamConfirmedApiResponse: {
             data?: components["schemas"]["FollowTeamResponse"];
         };
         FollowTeamResponse: {
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             establishedAt?: string;
             /** Format: int64 */
-            followId?: number;
+            followId: number;
             /** Format: int64 */
             followedTeamId?: number;
             /** Format: int64 */
             followerTeamId?: number;
             isPublic?: boolean;
             mutual?: boolean;
-            /** Format: int32 */
-            retryAfterSeconds?: number;
             /** Format: int64 */
             teamFriendId?: number;
+        };
+        FollowTeamWaitingApiResponse: {
+            data?: components["schemas"]["FollowTeamWaitingResponse"];
+        };
+        FollowTeamWaitingResponse: {
+            /** Format: date-time */
+            createdAt: string | null;
+            /** Format: date-time */
+            establishedAt?: string | null;
+            /** Format: int64 */
+            followId: number | null;
+            /** Format: int64 */
+            followedTeamId?: number;
+            /** Format: int64 */
+            followerTeamId?: number;
+            isPublic?: boolean | null;
+            mutual?: boolean;
+            /** Format: int32 */
+            retryAfterSeconds: number;
+            /** Format: int64 */
+            teamFriendId?: number | null;
+        };
+        ApiResponseFollowOperationResponse: {
+            data?: components["schemas"]["FollowOperationResponse"];
+        };
+        FollowOperationResponse: {
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: int64 */
+            targetTeamId: number;
         };
         FriendNotificationSendRequest: {
             body?: string;
@@ -62457,6 +66026,92 @@ export interface components {
             /** Format: int32 */
             sortOrder?: number;
         };
+        Delivery: {
+            /** Format: int32 */
+            batchSize?: number;
+            /** Format: int32 */
+            initialBackoffSeconds?: number;
+            /** Format: int32 */
+            leaseSeconds?: number;
+            /** Format: int32 */
+            maxAttempts?: number;
+            /** Format: int32 */
+            maxBackoffSeconds?: number;
+        };
+        RanchPolicyPublicationRequest: {
+            delivery?: components["schemas"]["Delivery"];
+            /** Format: date-time */
+            effectiveAt?: string;
+            enabled?: boolean;
+            globalWeeklyCap?: string;
+            reasonCode?: string;
+            sources?: components["schemas"]["SourceRule"][];
+        };
+        SourceRule: {
+            amountPoints?: string;
+            /** Format: int32 */
+            countLimit?: number;
+            enabled?: boolean;
+            /** @enum {string} */
+            sourceType?: "ATTENDANCE_RESPONSE" | "TIMELINE_ORIGINAL" | "BLOG_FIRST_PUBLISH" | "PERSONAL_RECALL_COMPLETE";
+        };
+        ApiResponseRanchPolicyPublicationResponse: {
+            data?: components["schemas"]["RanchPolicyPublicationResponse"];
+        };
+        RanchPolicyPublicationResponse: {
+            /** Format: date-time */
+            effectiveAt?: string;
+            hash?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            publishedAt?: string;
+            publishedBy?: string;
+            settings?: components["schemas"]["RanchPolicyPublicationRequest"];
+            version?: string;
+        };
+        SourceOutboxAdminRetryRequest: {
+            reasonCode?: string;
+        };
+        ApiResponseSourceOutboxAdminRetryAck: {
+            data?: components["schemas"]["SourceOutboxAdminRetryAck"];
+        };
+        SourceOutboxAdminRetryAck: {
+            /** Format: uuid */
+            commandId?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            /** @enum {string} */
+            disposition?: "RETRY_SCHEDULED" | "ALREADY_TERMINAL";
+            /** Format: uuid */
+            eventId?: string;
+            /** @enum {string} */
+            sourceType?: "ATTENDANCE_RESPONSE" | "TIMELINE_ORIGINAL" | "BLOG_FIRST_PUBLISH" | "PERSONAL_RECALL_COMPLETE";
+        };
+        RanchCareRulePublicationRequest: {
+            adultXp?: string;
+            amountXp?: string;
+            /** Format: date-time */
+            effectiveAt?: string;
+            juvenileXp?: string;
+            reasonCode?: string;
+            weeklyCapXp?: string;
+        };
+        ApiResponseRanchCareRulePublicationResponse: {
+            data?: components["schemas"]["RanchCareRulePublicationResponse"];
+        };
+        RanchCareRulePublicationResponse: {
+            contentHash?: string;
+            /** Format: date-time */
+            effectiveAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            publishedAt?: string;
+            publishedBy?: string;
+            settings?: components["schemas"]["RanchCareRulePublicationRequest"];
+            version?: string;
+        };
         ProvisioningTeamCreateRequest: {
             confirmDuplicate?: boolean;
             duplicateNameFingerprint?: string;
@@ -62495,6 +66150,9 @@ export interface components {
             sortOrder: number;
             subscriptionRequired: boolean;
         };
+        ResumeModuleEventRequest: {
+            reason?: string;
+        };
         CreateModerationTemplateRequest: {
             actionType?: string;
             isDefault?: boolean;
@@ -62519,6 +66177,7 @@ export interface components {
             domainName?: string;
             message?: string;
             newStatus?: string;
+            queued?: boolean;
             /** Format: int32 */
             retryCount?: number;
             succeeded?: boolean;
@@ -63260,10 +66919,24 @@ export interface components {
             allowedIps?: string[];
             /** Format: date-time */
             expiredAt?: string;
-            name?: string;
+            name: string;
         };
-        ApiResponseSignageAccessTokenResponse: {
-            data?: components["schemas"]["SignageAccessTokenResponse"];
+        ApiResponseSignageAccessTokenIssuedResponse: {
+            data?: components["schemas"]["SignageAccessTokenIssuedResponse"];
+        };
+        SignageAccessTokenIssuedResponse: {
+            allowedIps?: string[];
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiredAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            name?: string;
+            /** Format: int64 */
+            screenId?: number;
+            token?: string;
         };
         SignageAccessTokenResponse: {
             allowedIps?: string[];
@@ -63277,7 +66950,6 @@ export interface components {
             name?: string;
             /** Format: int64 */
             screenId?: number;
-            token?: string;
         };
         BroadcastEmergencyRequest: {
             bgColor?: string;
@@ -63341,6 +67013,85 @@ export interface components {
             action: string;
             adminNote?: string;
         };
+        /** @description 重なる相手の枠（同じシフト表の枠）。userId は重なっているメンバー */
+        ShiftAssignmentOverlapConflict: {
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
+            /** Format: date */
+            slotDate?: string;
+            /** Format: int64 */
+            slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
+        ShiftAssignmentOverlapErrorDetail: {
+            code?: string;
+            details?: components["schemas"]["ShiftAssignmentOverlapErrorDetails"];
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ShiftAssignmentOverlapErrorDetails: {
+            /** @description 重なる相手の枠（同じシフト表の枠だけ。slotId 昇順） */
+            conflicts?: components["schemas"]["ShiftAssignmentOverlapConflict"][];
+        };
+        /** @description 同じシフト表内で時間が重なる割当の 409 応答（SHIFT_042） */
+        ShiftAssignmentOverlapErrorResponse: {
+            error?: components["schemas"]["ShiftAssignmentOverlapErrorDetail"];
+        };
+        SlotAssignmentMoveRequest: {
+            /** Format: int64 */
+            sourceSlotVersion: number;
+            /** Format: int64 */
+            targetSlotId: number;
+            /** Format: int64 */
+            targetSlotVersion: number;
+            /** Format: int64 */
+            userId: number;
+        };
+        ApiResponseSlotAssignmentMoveResponse: {
+            data?: components["schemas"]["SlotAssignmentMoveResponse"];
+        };
+        ShiftAssignmentWarningDto: {
+            code?: string;
+            conflictingSlotIds?: number[];
+        };
+        ShiftSlotPositionDto: {
+            /** Format: int64 */
+            positionId?: number;
+            positionName?: string;
+            /** Format: int32 */
+            requiredCount?: number;
+        };
+        ShiftSlotResponse: {
+            assignedUserIds?: number[];
+            assignmentMasked?: boolean;
+            /** Format: int64 */
+            id?: number;
+            note?: string;
+            position?: components["schemas"]["ShiftSlotPositionDto"];
+            /** Format: int64 */
+            scheduleId?: number;
+            time?: components["schemas"]["ShiftSlotTimeDto"];
+            /** Format: int64 */
+            version?: number;
+            warnings?: components["schemas"]["ShiftAssignmentWarningDto"][];
+        };
+        ShiftSlotTimeDto: {
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
+            /** Format: date */
+            slotDate?: string;
+            /** @example 14:30:00 */
+            startTime?: string;
+        };
+        SlotAssignmentMoveResponse: {
+            source?: components["schemas"]["ShiftSlotResponse"];
+            target?: components["schemas"]["ShiftSlotResponse"];
+        };
         CreateShiftScheduleRequest: {
             /** Format: date */
             endDate: string;
@@ -63393,6 +67144,26 @@ export interface components {
             publishedBy?: number;
             status?: string;
         };
+        Missing: {
+            /** Format: date */
+            slotDate?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
+        ShiftHourlyRateMissingErrorDetail: {
+            code?: string;
+            details?: components["schemas"]["ShiftHourlyRateMissingErrorDetails"];
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ShiftHourlyRateMissingErrorDetails: {
+            /** @description 時給を確認できなかった割当者と勤務日 */
+            missingHourlyRates?: components["schemas"]["Missing"][];
+        };
+        /** @description 公開前の時給欠落 400 応答 */
+        ShiftHourlyRateMissingErrorResponse: {
+            error?: components["schemas"]["ShiftHourlyRateMissingErrorDetail"];
+        };
         CreateShiftSlotRequest: {
             /** @example 14:30:00 */
             endTime: string;
@@ -63409,38 +67180,6 @@ export interface components {
         };
         ApiResponseShiftSlotResponse: {
             data?: components["schemas"]["ShiftSlotResponse"];
-        };
-        ShiftAssignmentWarningDto: {
-            code?: string;
-            conflictingSlotIds?: number[];
-        };
-        ShiftSlotPositionDto: {
-            /** Format: int64 */
-            positionId?: number;
-            positionName?: string;
-            /** Format: int32 */
-            requiredCount?: number;
-        };
-        ShiftSlotResponse: {
-            assignedUserIds?: number[];
-            assignmentMasked?: boolean;
-            /** Format: int64 */
-            id?: number;
-            note?: string;
-            position?: components["schemas"]["ShiftSlotPositionDto"];
-            /** Format: int64 */
-            scheduleId?: number;
-            time?: components["schemas"]["ShiftSlotTimeDto"];
-            warnings?: components["schemas"]["ShiftAssignmentWarningDto"][];
-        };
-        ShiftSlotTimeDto: {
-            /** @example 14:30:00 */
-            endTime?: string;
-            endsNextDay?: boolean;
-            /** Format: date */
-            slotDate?: string;
-            /** @example 14:30:00 */
-            startTime?: string;
         };
         BulkCreateShiftSlotRequest: {
             slots?: components["schemas"]["CreateShiftSlotRequest"][];
@@ -63618,12 +67357,15 @@ export interface components {
             /** Format: int64 */
             id?: number;
             requestInfo?: components["schemas"]["ChangeRequestTypeDto"];
+            requesterName?: string;
             reviewInfo?: components["schemas"]["ChangeRequestStatusDto"];
             /** Format: int64 */
             scheduleId?: number;
             /** Format: int64 */
             slotId?: number;
             timing?: components["schemas"]["ChangeRequestTimingDto"];
+            /** Format: int64 */
+            version?: number;
         };
         ChangeRequestStatusDto: {
             reviewComment?: string;
@@ -63749,8 +67491,46 @@ export interface components {
             /** Format: int64 */
             team_id?: number;
         };
+        ConfirmedConsumptionReleaseRequest: {
+            reason?: string;
+        };
+        ApiResponseConfirmedConsumptionReleaseResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionReleaseResponse"];
+        };
+        ConfirmedConsumptionReleaseResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            released_amount?: number;
+            /** Format: int32 */
+            released_count?: number;
+        };
         AlertAcknowledgeRequest: {
             comment?: string;
+            overwrite?: boolean;
+        };
+        BudgetAlertAlreadyAcknowledgedErrorDetail: {
+            code?: string;
+            details?: components["schemas"]["BudgetAlertAlreadyAcknowledgedErrorDetails"];
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        BudgetAlertAlreadyAcknowledgedErrorDetails: {
+            /**
+             * Format: date-time
+             * @description 既に確認した時刻
+             */
+            acknowledgedAt?: string;
+            /**
+             * Format: int64
+             * @description 既に確認したユーザー ID
+             */
+            acknowledgedBy?: number;
+            /** @description 既に確認したユーザーの氏名（引けない場合は null） */
+            acknowledgedByName?: string;
+        };
+        /** @description 予算警告の確認済み 409 応答 */
+        BudgetAlertAlreadyAcknowledgedErrorResponse: {
+            error?: components["schemas"]["BudgetAlertAlreadyAcknowledgedErrorDetail"];
         };
         AlertResponse: {
             /** Format: date-time */
@@ -63775,28 +67555,16 @@ export interface components {
         AccessLinkRequest: {
             password?: string;
         };
-        ApiResponseFileResponse: {
-            data?: components["schemas"]["FileResponse"];
+        ApiResponsePublicFileLinkResponse: {
+            data?: components["schemas"]["PublicFileLinkResponse"];
         };
-        FileResponse: {
+        PublicFileLinkResponse: {
             contentType?: string;
-            /** Format: date-time */
-            createdAt?: string;
-            /** Format: int64 */
-            createdBy?: number;
-            /** Format: int32 */
-            currentVersion?: number;
             description?: string;
+            /** @description このリンクでダウンロードできないか。リンクが閲覧専用（downloadAllowed=false）またはファイル/フォルダがダウンロード禁止なら true（download-url が 403 になる条件と一致） */
             downloadDisabled?: boolean;
-            fileKey?: string;
             /** Format: int64 */
             fileSize?: number;
-            /** Format: int64 */
-            folderId?: number;
-            /** Format: int64 */
-            id?: number;
-            /** @enum {string} */
-            minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
             name?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -63839,29 +67607,35 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        LiftPenaltyRequest: {
-            liftNote?: string;
+        RecruitmentNoShowWaiverConfirmRequest: {
+            previewFingerprint: string;
+            /** @description 前後の空白を除いて150文字以上4096文字以内の JSON 文字列。文字数は Unicode コードポイントで数える。 */
+            reason: string;
+            selectedNoShowIds: number[];
+        };
+        ApiResponseRecruitmentNoShowWaiverResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverResponse"];
+        };
+        RecruitmentNoShowWaiverResponse: {
+            /** Format: uuid */
+            operationId?: string;
             /** @enum {string} */
-            liftReason: "AUTO_EXPIRED" | "ADMIN_MANUAL" | "DISPUTE_REVOKED";
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            /** Format: int32 */
+            selectedCount?: number;
         };
-        ApiResponseRecruitmentUserPenaltyResponse: {
-            data?: components["schemas"]["RecruitmentUserPenaltyResponse"];
+        RecruitmentNoShowWaiverPreviewRequest: {
+            selectedNoShowIds: number[];
         };
-        RecruitmentUserPenaltyResponse: {
-            active?: boolean;
-            createdAt?: string;
-            expiresAt?: string;
-            /** Format: int64 */
-            id?: number;
-            liftReason?: string;
-            liftedAt?: string;
-            penaltyType?: string;
-            /** Format: int64 */
-            scopeId?: number;
-            scopeType?: string;
-            startedAt?: string;
-            /** Format: int64 */
-            userId?: number;
+        ApiResponseRecruitmentNoShowWaiverPreviewResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverPreviewResponse"];
+        };
+        RecruitmentNoShowWaiverPreviewResponse: {
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            previewFingerprint?: string;
+            /** Format: int32 */
+            selectedCount?: number;
         };
         ScheduleMediaUploadUrlRequest: {
             contentType?: string;
@@ -64422,6 +68196,8 @@ export interface components {
             billingAnchorDay?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            /** @enum {string} */
+            cancelReason?: "USER" | "PAYER_WITHDRAWAL" | "ELIGIBILITY_LOST";
             /** Format: date-time */
             cancelledAt?: string;
             /** Format: date-time */
@@ -64467,7 +68243,6 @@ export interface components {
         };
         InviteParentRequest: {
             parentEmail?: string;
-            parent_email?: string;
         };
         ApproveConsentRequest: {
             token?: string;
@@ -64496,12 +68271,38 @@ export interface components {
             slug?: string;
             visibility?: string;
         };
+        InviteTeamToOrganizationRequest: {
+            /** Format: uuid */
+            groupId?: string;
+            message?: string;
+            teamSlug?: string;
+        };
         CreateOrgTeamGroupRequest: {
             description?: string;
             name: string;
         };
         ApiResponseOrgTeamGroupResponse: {
             data?: components["schemas"]["OrgTeamGroupResponse"];
+        };
+        RejectTeamApplicationRequest: {
+            block?: boolean;
+            reason?: string;
+        };
+        ApiResponseRejectTeamApplicationResponse: {
+            data?: components["schemas"]["RejectTeamApplicationResponse"];
+        };
+        ApplicationRestriction: {
+            kind?: string;
+            /** Format: date-time */
+            restrictedUntil?: string;
+        };
+        RejectTeamApplicationResponse: {
+            restriction?: components["schemas"]["ApplicationRestriction"];
+        };
+        ApproveTeamApplicationRequest: {
+            /** Format: uuid */
+            groupId?: string;
+            overrideGroup?: boolean;
         };
         CreateOfficerRequest: {
             is_visible?: boolean;
@@ -64968,6 +68769,7 @@ export interface components {
             status?: string;
             /** Format: int64 */
             teamId?: number;
+            teamName?: string;
         };
         LoadFromTeamRequest: {
             overwriteExisting?: boolean;
@@ -65668,6 +69470,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             endDateAfterStartDate?: boolean;
@@ -65697,6 +69503,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             /** Format: int64 */
@@ -65715,7 +69525,60 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
             /** @enum {string} */
+            viewLevel: "FULL";
+            /** @enum {string} */
             visibilityToOrg?: "HIDDEN" | "NAME_ONLY" | "NAME_AND_PURPOSE";
+        };
+        AudiencePreviewRequestDto: {
+            /** @enum {string} */
+            channel?: "BULLETIN_THREAD" | "TIMELINE_POST" | "BLOG_POST" | "TODO" | "SCHEDULE" | "SURVEY";
+            includeUnassigned?: boolean;
+            targetGroupIds?: string[];
+            targetGroupRange?: components["schemas"]["TargetGroupRange"];
+            targetRole?: string;
+            /** @description 「チームを選ぶ」のチーム（チームの slug。組織所属チーム一覧の id と同じ値） */
+            targetTeamIds?: string[];
+            /** Format: int64 */
+            templateId?: number;
+        };
+        ApiResponseAudiencePreviewResponseDto: {
+            data?: components["schemas"]["AudiencePreviewResponseDto"];
+        };
+        AudiencePreviewResponseDto: {
+            /** Format: int32 */
+            directMemberCount?: number;
+            groups?: components["schemas"]["GroupItem"][];
+            pushEnabled?: boolean;
+            /** Format: int32 */
+            resolvedTeamCount?: number;
+            sampleTeams?: components["schemas"]["SampleTeam"][];
+            warnings?: string[];
+        };
+        GroupItem: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+        };
+        SampleTeam: {
+            name?: string;
+            slug?: string;
+        };
+        /** @description 組織お知らせの一括既読リクエスト（表示中の未読項目の ID。1〜50件） */
+        AnnouncementReadBatchRequestDto: {
+            /** @description 既読にする組織お知らせの ID（1〜50件・重複は除く） */
+            feedIds: number[];
+        };
+        /** @description 組織お知らせの一括既読の結果 */
+        AnnouncementReadBatchResultDto: {
+            /**
+             * Format: int32
+             * @description 判定を通った ID のうち、このリクエストで新たに既読になった件数（既読済みは数えない）
+             * @example 2
+             */
+            markedCount: number;
+        };
+        ApiResponseAnnouncementReadBatchResultDto: {
+            data?: components["schemas"]["AnnouncementReadBatchResultDto"];
         };
         ActivateTemplateResponse: {
             /** Format: int64 */
@@ -65870,6 +69733,15 @@ export interface components {
             memberCard?: components["schemas"]["MemberCardInfo"];
             message?: string;
             reason?: string;
+        };
+        ApiResponsePlatformCardResponse: {
+            data?: components["schemas"]["PlatformCardResponse"];
+        };
+        PlatformCardResponse: {
+            /** Format: int64 */
+            memberCardId?: number;
+            scopeType?: string;
+            status?: string;
         };
         VoiceInputConsentRequest: {
             /** Format: int32 */
@@ -66084,6 +69956,204 @@ export interface components {
             /** Format: int32 */
             archivedCount?: number;
         };
+        EmptyRanchRequest: Record<string, never>;
+        ApiResponseRanchState: {
+            data?: components["schemas"]["RanchState"];
+        };
+        AssignmentSummary: {
+            availableMethods?: ("HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS")[];
+            confirmedMethod?: ("HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS") | null;
+            selectionConfirmed?: boolean;
+        };
+        CareBudget: {
+            amountXp?: string;
+            awardedXp?: string;
+            remainingXp?: string;
+            ruleVersion?: string;
+            /** Format: date-time */
+            weekEndsAt?: string;
+            /** Format: date */
+            weekStartsOn?: string;
+            weeklyCapXp?: string;
+        };
+        DinosaurSummary: {
+            affinityBand?: string;
+            egg?: components["schemas"]["EggSummary"] | null;
+            habitat?: ("LAND" | "SEA" | "AIR") | null;
+            /** Format: uuid */
+            id?: string;
+            name?: string | null;
+            namedAt?: string | null;
+            nextStageXp?: string | null;
+            speciesCatalogVersion?: string | null;
+            speciesKey?: string | null;
+            /** @enum {string} */
+            stage?: "EGG" | "BABY" | "JUVENILE" | "ADULT";
+            variantKey?: string | null;
+            version?: string;
+            xp?: string;
+        };
+        EggSummary: {
+            /** @enum {string} */
+            crackStage?: "INTACT" | "SMALL_CRACK" | "WIDE_CRACK" | "READY";
+            hatchReady?: boolean;
+            hatchedAt?: string | null;
+            /** Format: date-time */
+            readyAt?: string;
+            /** Format: date-time */
+            startedAt?: string;
+        };
+        OwnerSummary: {
+            balance?: string;
+            /** Format: uuid */
+            id?: string;
+            /** @enum {string} */
+            status?: "ACTIVE" | "PAUSED";
+            version?: string;
+        };
+        RanchState: {
+            /** @description 明示公開許可と正式master/質問/素材登録が揃う時だけtrue。育成・報酬停止とは独立 */
+            approvedVisualsAvailable?: boolean;
+            assignment?: components["schemas"]["AssignmentSummary"] | null;
+            careBudget?: components["schemas"]["CareBudget"] | null;
+            deliveryPaused?: boolean;
+            dinosaur?: components["schemas"]["DinosaurSummary"] | null;
+            featureStatus?: string;
+            owner?: components["schemas"]["OwnerSummary"] | null;
+            policyVersion?: string | null;
+            rewardsStatus?: string;
+            roomSlots?: components["schemas"]["RoomSlotSummary"][];
+            /** Format: date-time */
+            serverTime?: string;
+            settings?: components["schemas"]["RanchSettings"] | null;
+            shopAvailable?: boolean;
+            weekBudget?: components["schemas"]["WeekBudget"] | null;
+        };
+        WeekBudget: {
+            awardedTotal?: string;
+            globalCap?: string;
+            /** Format: int32 */
+            personalCompletedCount?: number;
+            personalRequiredCount?: string;
+            policyVersion?: string;
+            remaining?: string;
+            /** Format: date-time */
+            weekEndsAt?: string;
+            /** Format: date */
+            weekStartsOn?: string;
+        };
+        RanchVersionRequest: {
+            version?: string;
+        };
+        ApiResponseOwnerSummary: {
+            data?: components["schemas"]["OwnerSummary"];
+        };
+        RanchPurchaseRequest: {
+            priceVersion?: string;
+            skuKey?: string;
+            version?: string;
+        };
+        ApiResponseRanchPurchaseResult: {
+            data?: components["schemas"]["RanchPurchaseResult"];
+        };
+        RanchPurchaseResult: {
+            balanceAfter?: string;
+            /** Format: uuid */
+            commandId?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            costPoints?: string;
+            /** Format: uuid */
+            inventoryId?: string;
+            priceVersion?: string;
+            skuKey?: string;
+        };
+        RanchInteractionRequest: {
+            /** @enum {string} */
+            kind: "TOUCH";
+            version?: string;
+        };
+        ApiResponseInteractionResult: {
+            data?: components["schemas"]["InteractionResult"];
+        };
+        InteractionResult: {
+            affinityBand?: string;
+            affinityChanged?: boolean;
+            /** Format: uuid */
+            commandId?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            /** Format: uuid */
+            dinosaurId?: string;
+            reactionKey?: string;
+        };
+        RanchHatchRequest: {
+            name: string;
+            nameConfirmed: boolean;
+            version?: string;
+        };
+        ApiResponseHatchResponse: {
+            data?: components["schemas"]["HatchResponse"];
+        };
+        HatchResponse: {
+            /** @enum {string} */
+            kind?: "HATCH_RESULT" | "CURRENT_STATE";
+            result?: components["schemas"]["HatchResult"] | null;
+            state?: components["schemas"]["RanchState"] | null;
+        };
+        HatchResult: {
+            /** Format: uuid */
+            commandId?: string;
+            /** Format: uuid */
+            dinosaurId?: string;
+            /** Format: date-time */
+            hatchedAt?: string;
+            name?: string;
+            /** Format: date-time */
+            namedAt?: string;
+            /** @enum {string} */
+            stage?: "EGG" | "BABY" | "JUVENILE" | "ADULT";
+            version?: string;
+        };
+        ApiResponseFeedingResult: {
+            data?: components["schemas"]["FeedingResult"];
+        };
+        FeedingResult: {
+            balanceAfter?: string;
+            careKind?: string;
+            /** Format: uuid */
+            commandId?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            costPoints?: string;
+            /** Format: uuid */
+            dinosaurId?: string;
+            gainedXp?: string;
+            isGrowthCapped?: boolean;
+            ruleVersion?: string;
+            /** @enum {string} */
+            stageAfter?: "EGG" | "BABY" | "JUVENILE" | "ADULT";
+            /** @enum {string} */
+            stageBefore?: "EGG" | "BABY" | "JUVENILE" | "ADULT";
+        };
+        RanchLegacySyncRequest: {
+            afterAwardId?: string;
+        };
+        ApiResponseRanchLegacySyncResult: {
+            data?: components["schemas"]["RanchLegacySyncResult"];
+        };
+        RanchLegacySyncResult: {
+            /** Format: uuid */
+            commandId?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            hasNext?: boolean;
+            /** Format: int32 */
+            importedCount?: number;
+            nextAfterAwardId?: string;
+            /** Format: int32 */
+            processedCount?: number;
+        };
         ApiResponsePilgrimageRecommendationResponse: {
             data?: components["schemas"]["PilgrimageRecommendationResponse"];
         };
@@ -66182,6 +70252,18 @@ export interface components {
             effective_until?: string;
             name?: string;
             term_label?: string;
+        };
+        ApiResponsePendingInviteReissueResponse: {
+            data?: components["schemas"]["PendingInviteReissueResponse"];
+        };
+        PendingInviteReissueResponse: {
+            alreadyRequested?: boolean;
+        };
+        ApiResponsePendingInviteAcceptResponse: {
+            data?: components["schemas"]["PendingInviteAcceptResponse"];
+        };
+        PendingInviteAcceptResponse: {
+            status?: string;
         };
         ApiResponseSetupIntentResponse: {
             data?: components["schemas"]["SetupIntentResponse"];
@@ -66289,6 +70371,68 @@ export interface components {
             id?: string;
             pageUrl?: string;
         };
+        ApiResponseDiagnosisResultSummary: {
+            data?: components["schemas"]["DiagnosisResultSummary"];
+        };
+        DiagnosisAxisSelection: {
+            one?: {
+                [key: string]: string;
+            };
+            /** Format: int32 */
+            side?: number;
+            zero?: {
+                [key: string]: string;
+            };
+        };
+        DiagnosisNumberSummary: {
+            /** Format: int32 */
+            dateSum?: number;
+            /** Format: int32 */
+            lifePathNumber?: number;
+            /** Format: int32 */
+            nameNumber?: number;
+            /** Format: int32 */
+            nameSum?: number;
+        };
+        DiagnosisResultSummary: {
+            axes?: {
+                [key: string]: number;
+            };
+            axisDescriptions?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            /** @description 保存時の六軸の極ラベルと本人の選択側。旧結果やBIRTH_STYLEではnullを許す */
+            axisSelections?: {
+                [key: string]: components["schemas"]["DiagnosisAxisSelection"];
+            } | null;
+            /** @description 保存時の種カタログ版。decimal string */
+            catalogVersion?: string | null;
+            /** Format: date-time */
+            completedAt?: string;
+            descriptionSnapshot?: {
+                [key: string]: string;
+            };
+            /** Format: uuid */
+            id?: string;
+            /** @description 保存時の種・外見名を含む六言語の対応説明 */
+            mappingDescriptionSnapshot?: {
+                [key: string]: string;
+            } | null;
+            mappingVersion?: string;
+            /** @enum {string} */
+            method?: "DIAGNOSIS" | "BIRTH_STYLE";
+            normalizationVersion?: string;
+            numberSummary?: components["schemas"]["DiagnosisNumberSummary"];
+            questionnaireVersion?: string;
+            resultSchemaVersion?: string;
+            ruleVersion?: string;
+            scoringVersion?: string;
+            speciesKey?: string | null;
+            typeCode?: string;
+            variantKey?: string | null;
+        };
         InviteWatcherRequest: {
             /** @enum {string} */
             careCategory: "MINOR" | "ELDERLY" | "DISABILITY_SUPPORT" | "GENERAL_FAMILY";
@@ -66336,6 +70480,16 @@ export interface components {
             careRecipientUserId: number;
             /** @enum {string} */
             relationship: "PARENT" | "CHILD" | "SPOUSE" | "GRANDPARENT" | "GRANDCHILD" | "SIBLING" | "LEGAL_GUARDIAN" | "CARETAKER" | "OTHER";
+        };
+        ApiResponseBirthProfileConfirmationResponse: {
+            data?: components["schemas"]["BirthProfileConfirmationResponse"];
+        };
+        BirthProfileConfirmationResponse: {
+            /** Format: uuid */
+            confirmationRef?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            profileRevision?: string;
         };
         CreateBillingQuoteRequest: {
             productKey?: string;
@@ -66536,6 +70690,43 @@ export interface components {
             rating?: number;
             /** Format: int64 */
             revieweeTeamId?: number;
+        };
+        LoyaltySelfAwardBootstrapRequest: {
+            locationToken: string;
+        };
+        ApiResponseLoyaltySelfAwardBootstrap: {
+            data?: components["schemas"]["LoyaltySelfAwardBootstrap"];
+        };
+        LoyaltyAccountDetail: {
+            accountId: string | null;
+            /** Format: int32 */
+            balance: number;
+            isEligibleForAward: boolean;
+            isProgramEnabled: boolean;
+            /** Format: int64 */
+            lifetimeEarned: number;
+            rewards: components["schemas"]["LoyaltyRewardProgress"][];
+            /** Format: int64 */
+            teamId: number;
+            teamName: string;
+        };
+        LoyaltyRewardProgress: {
+            canRedeem: boolean;
+            description: string | null;
+            /** Format: uuid */
+            id: string;
+            isActive: boolean;
+            name: string;
+            /** Format: int32 */
+            remainingPoints: number;
+            /** Format: int32 */
+            requiredPoints: number;
+            /** Format: int64 */
+            version: number;
+        };
+        LoyaltySelfAwardBootstrap: {
+            account: components["schemas"]["LoyaltyAccountDetail"];
+            preview: components["schemas"]["LoyaltySelfAwardPreview"];
         };
         CreateJobPostingRequest: {
             /** Format: date-time */
@@ -66858,6 +71049,32 @@ export interface components {
             minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
             name?: string;
         };
+        ApiResponseFileResponse: {
+            data?: components["schemas"]["FileResponse"];
+        };
+        FileResponse: {
+            contentType?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            /** Format: int32 */
+            currentVersion?: number;
+            description?: string;
+            downloadDisabled?: boolean;
+            fileKey?: string;
+            /** Format: int64 */
+            fileSize?: number;
+            /** Format: int64 */
+            folderId?: number;
+            /** Format: int64 */
+            id?: number;
+            /** @enum {string} */
+            minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
+            name?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
         CreateVersionRequest: {
             comment?: string;
             contentType?: string;
@@ -66913,8 +71130,28 @@ export interface components {
             /** @description 任意の閲覧パスワード（設定するとアクセス時に照合） */
             password?: string;
         };
-        ApiResponseLinkResponse: {
-            data?: components["schemas"]["LinkResponse"];
+        ApiResponseLinkIssuedResponse: {
+            data?: components["schemas"]["LinkIssuedResponse"];
+        };
+        LinkIssuedResponse: {
+            /** Format: int32 */
+            accessCount?: number;
+            active?: boolean;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            downloadAllowed?: boolean;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            fileId?: number;
+            hasPassword?: boolean;
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            lastAccessedAt?: string;
+            token?: string;
         };
         LinkResponse: {
             /** Format: int32 */
@@ -66934,7 +71171,6 @@ export interface components {
             id?: number;
             /** Format: date-time */
             lastAccessedAt?: string;
-            token?: string;
         };
         SharedFilePresignRequest: {
             contentType: string;
@@ -67197,6 +71433,53 @@ export interface components {
             /** Format: int64 */
             ticketTypeId: number;
         };
+        ApiResponseEventInviteTokenIssuedResponse: {
+            data?: components["schemas"]["EventInviteTokenIssuedResponse"];
+        };
+        EventInviteTokenIssuedResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            /** Format: int64 */
+            eventId?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            label?: string;
+            /** Format: int32 */
+            maxUses?: number;
+            token?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int32 */
+            usedCount?: number;
+        };
+        EventInviteTokenResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            /** Format: int64 */
+            eventId?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            label?: string;
+            /** Format: int32 */
+            maxUses?: number;
+            /** Format: date-time */
+            updatedAt?: string;
+            /** Format: int32 */
+            usedCount?: number;
+        };
+        ApiResponseEventInviteTokenResponse: {
+            data?: components["schemas"]["EventInviteTokenResponse"];
+        };
         CreateEventDelegationRequest: {
             /** Format: int64 */
             delegateId: number;
@@ -67281,6 +71564,63 @@ export interface components {
             userComment?: string;
             /** Format: int64 */
             userId?: number;
+        };
+        CreateEffortRecordRequest: {
+            /** Format: int32 */
+            definitionRevision: number;
+            definitionToken?: string;
+            /** Format: uuid */
+            definitionUuid: string;
+            privateNote?: string;
+            recordTimezone: string;
+            /** Format: date */
+            recordedOn: string;
+            values: components["schemas"]["EffortFieldValue"][];
+        };
+        EffortShareRetryRequest: {
+            /** Format: int64 */
+            shareVersion: number;
+            /** Format: int64 */
+            version: number;
+        };
+        EffortSharePreviewRequest: {
+            definitionToken?: string;
+            mappings: components["schemas"]["EffortShareMapping"][];
+            selectedFieldKeys: string[];
+            /** Format: int64 */
+            teamId: number;
+            /** Format: int64 */
+            version: number;
+        };
+        ApiResponseEffortSharePreviewResponse: {
+            data?: components["schemas"]["EffortSharePreviewResponse"];
+        };
+        EffortSharePreviewResponse: {
+            /** Format: int64 */
+            contentRevision?: number;
+            /** Format: int32 */
+            definitionRevision?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+            previewToken?: string;
+            projection?: components["schemas"]["EffortSharedRecord"];
+            /** Format: int64 */
+            recordVersion?: number;
+        };
+        CreateDefinitionSnapshotRequest: {
+            /** Format: int64 */
+            teamId: number;
+            /** Format: int64 */
+            teamTemplateId: number;
+        };
+        ApiResponseEffortDefinitionTokenResponse: {
+            data?: components["schemas"]["EffortDefinitionTokenResponse"];
+        };
+        EffortDefinitionTokenResponse: {
+            definition?: components["schemas"]["EffortDefinitionSnapshot"];
+            definitionToken?: string;
+            /** Format: date-time */
+            expiresAt?: string;
         };
         CreateCardRequest: {
             /** Format: date-time */
@@ -67412,10 +71752,10 @@ export interface components {
             /** Format: int32 */
             maxUses?: number;
         };
-        ApiResponseContactInviteTokenResponse: {
-            data?: components["schemas"]["ContactInviteTokenResponse"];
+        ApiResponseContactInviteIssuedResponse: {
+            data?: components["schemas"]["ContactInviteIssuedResponse"];
         };
-        ContactInviteTokenResponse: {
+        ContactInviteIssuedResponse: {
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
@@ -67426,7 +71766,6 @@ export interface components {
             label?: string;
             /** Format: int32 */
             maxUses?: number;
-            qrCodeUrl?: string;
             token?: string;
             /** Format: int32 */
             usedCount?: number;
@@ -67445,7 +71784,7 @@ export interface components {
         ApiResponseSendInvitationsResponse: {
             data?: components["schemas"]["SendInvitationsResponse"];
         };
-        CommitteeInvitationResponse: {
+        CommitteeInvitationIssuedResponse: {
             /** Format: int64 */
             committeeId?: number;
             /** Format: date-time */
@@ -67465,8 +71804,27 @@ export interface components {
             /** Format: date-time */
             resolvedAt?: string;
         };
+        CommitteeInvitationResponse: {
+            /** Format: int64 */
+            committeeId?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            invitationStatus?: string;
+            /** Format: int64 */
+            inviteeUserId?: number;
+            /** @enum {string} */
+            proposedRole?: "CHAIR" | "VICE_CHAIR" | "SECRETARY" | "MEMBER";
+            /** @enum {string} */
+            resolution?: "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED";
+            /** Format: date-time */
+            resolvedAt?: string;
+        };
         SendInvitationsResponse: {
-            invitations?: components["schemas"]["CommitteeInvitationResponse"][];
+            invitations?: components["schemas"]["CommitteeInvitationIssuedResponse"][];
             /** Format: int32 */
             skippedExistingInvitationCount?: number;
             /** Format: int32 */
@@ -67520,6 +71878,8 @@ export interface components {
             data?: components["schemas"]["CommitteeMemberResponse"];
         };
         CommitteeMemberResponse: {
+            avatarUrl?: string;
+            displayName?: string;
             /** Format: int64 */
             invitedBy?: number;
             /** Format: date-time */
@@ -67545,6 +71905,9 @@ export interface components {
             /** Format: int64 */
             sealId?: number;
             sealVariant?: string;
+            skipReason?: string;
+            /** Format: int64 */
+            skippedBy?: number;
             /** Format: int32 */
             sortOrder?: number;
             /** Format: date-time */
@@ -67637,7 +72000,6 @@ export interface components {
             scopeName?: string;
             scopeType?: string;
             status?: string;
-            token?: string;
             /** Format: int64 */
             tokenId?: number;
         };
@@ -67759,6 +72121,7 @@ export interface components {
         };
         ChannelResponse: {
             audit?: components["schemas"]["ChannelAuditDto"];
+            derivedName?: string;
             dmPartner?: components["schemas"]["DmPartnerDto"];
             /** Format: int64 */
             id?: number;
@@ -67840,7 +72203,6 @@ export interface components {
             status?: string;
             /** Format: int64 */
             targetUserId?: number;
-            token?: string;
             /** Format: int64 */
             tokenId?: number;
         };
@@ -67951,6 +72313,25 @@ export interface components {
             scopeType?: string;
             /** Format: uuid */
             scopeVillageId?: string;
+        };
+        ApiResponseBulletinAttachmentResponse: {
+            data?: components["schemas"]["BulletinAttachmentResponse"];
+        };
+        BulletinAttachmentResponse: {
+            contentType?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            createdBy?: number;
+            fileKey?: string;
+            /** Format: int64 */
+            fileSize?: number;
+            /** Format: int64 */
+            id?: number;
+            originalFilename?: string;
+            /** Format: int64 */
+            targetId?: number;
+            targetType?: string;
         };
         ReverseTransactionRequest: {
             reason?: string;
@@ -68083,6 +72464,10 @@ export interface components {
             /** Format: date-time */
             verifiedUntil?: string;
         };
+        WebAuthnReauthenticateBeginRequest: {
+            /** @enum {string} */
+            purpose: "POINTCARD_PRESENT";
+        };
         ApiResponseWebAuthnReauthenticateBeginResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
         };
@@ -68169,8 +72554,27 @@ export interface components {
             backupCodes?: string[];
         };
         ValidateTotpLoginRequest: {
+            code?: string;
+            /** @enum {string} */
+            method?: "TOTP" | "BACKUP_CODE" | "EMAIL";
             mfaSessionToken?: string;
             totpCode?: string;
+        };
+        ApiResponseMfaLoginTokenResponse: {
+            data?: components["schemas"]["MfaLoginTokenResponse"];
+        };
+        MfaLoginTokenResponse: {
+            accessToken?: string;
+            /** Format: int32 */
+            backupCodesRemaining?: number;
+            /** Format: int64 */
+            expiresIn?: number;
+            /** @enum {string} */
+            method?: "TOTP" | "BACKUP_CODE" | "EMAIL";
+            refreshToken?: string;
+            /** Format: int64 */
+            sessionId?: number;
+            tokenType?: string;
         };
         ApiResponseTotpSetupResponse: {
             data?: components["schemas"]["TotpSetupResponse"];
@@ -68178,6 +72582,40 @@ export interface components {
         TotpSetupResponse: {
             qrCodeUrl?: string;
             secret?: string;
+        };
+        RequestMfaRecoveryRequest: {
+            mfaSessionToken?: string;
+        };
+        ConfirmMfaRecoveryRequest: {
+            token?: string;
+        };
+        ApiResponseMfaEmailSendResponse: {
+            data?: components["schemas"]["MfaEmailSendResponse"];
+        };
+        MfaEmailSendResponse: {
+            /** Format: int64 */
+            expiresInSeconds?: number;
+            maskedEmail?: string;
+            /** Format: int64 */
+            resendAfterSeconds?: number;
+        };
+        MfaEmailSendRequest: {
+            mfaSessionToken?: string;
+        };
+        EnableEmailTwoFactorRequest: {
+            code?: string;
+        };
+        DisableTwoFactorRequest: {
+            code?: string;
+            currentPassword?: string;
+            /** @enum {string} */
+            method: "TOTP" | "BACKUP_CODE" | "EMAIL";
+        };
+        RegenerateBackupCodesRequest: {
+            code?: string;
+            currentPassword?: string;
+            /** @enum {string} */
+            method?: "TOTP" | "BACKUP_CODE" | "EMAIL";
         };
         ResolveEvaluationRequest: {
             resolutionNote?: string;
@@ -68569,6 +73007,10 @@ export interface components {
             title?: string;
             visibility?: string;
         };
+        ActivityVersionRequest: {
+            /** Format: int64 */
+            version?: number;
+        };
         AddParticipantsRequest: {
             roleLabels?: {
                 [key: string]: string;
@@ -68609,6 +73051,69 @@ export interface components {
             templateId?: number;
             title?: string;
             visibility?: string;
+        };
+        CreateDraftFromScheduleRequest: {
+            /** Format: int64 */
+            scheduleId: number;
+        };
+        ActivityDetailResponse: {
+            /** Format: date */
+            activityDate?: string;
+            /** Format: date */
+            activityEndDate?: string | null;
+            /** @example 14:30:00 */
+            activityTimeEnd?: string | null;
+            /** @example 14:30:00 */
+            activityTimeStart?: string | null;
+            attachments?: string | null;
+            autoGeneratedFromSchedule: boolean;
+            canDelete: boolean;
+            canEdit?: boolean;
+            canPublish?: boolean;
+            /** Format: date-time */
+            createdAt?: string | null;
+            /** Format: int64 */
+            createdBy?: number | null;
+            description?: string | null;
+            fieldValues?: string | null;
+            /** Format: int64 */
+            id?: number;
+            isPlanned: boolean;
+            location?: string | null;
+            metadataOnly: boolean;
+            participants?: components["schemas"]["ActivityParticipantResponse"][];
+            /** Format: int64 */
+            scheduleId?: number;
+            /** Format: int64 */
+            scopeId?: number;
+            scopePublicId?: string;
+            scopeType?: string;
+            sourceSchedule?: components["schemas"]["ActivitySourceScheduleResponse"];
+            status?: string;
+            templateFields?: components["schemas"]["TemplateFieldResponse"][];
+            /** Format: int64 */
+            templateId?: number | null;
+            title?: string;
+            /** Format: date-time */
+            updatedAt?: string | null;
+            /** Format: int64 */
+            venueId?: number | null;
+            /** Format: int64 */
+            version?: number | null;
+            visibility?: string;
+        };
+        ActivitySourceScheduleResponse: {
+            canView?: boolean;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            scopeId?: number;
+            scopePublicId?: string;
+            scopeType?: string;
+            state?: string;
+        };
+        ApiResponseActivityDetailResponse: {
+            data?: components["schemas"]["ActivityDetailResponse"];
         };
         CreateActionMemoRequest: {
             /** @enum {string} */
@@ -68655,6 +73160,8 @@ export interface components {
             /** Format: int64 */
             related_todo_id?: number;
             tags?: components["schemas"]["ActionMemoTagSummary"][];
+            /** Format: int64 */
+            team_timeline_post_id?: number;
             /** Format: int64 */
             timeline_post_id?: number;
             /** Format: date-time */
@@ -69120,44 +73627,6 @@ export interface components {
             displayName?: string;
             /** Format: int64 */
             id?: number;
-        };
-        UpdateReminderRequest: {
-            /** Format: date-time */
-            remindAt?: string;
-            remindAtValid?: boolean;
-            /** Format: int32 */
-            remindBeforeMinutes?: number;
-            remindBeforeMinutesValid?: boolean;
-            /** @enum {string} */
-            reminderKind?: "RELATIVE" | "ABSOLUTE";
-        };
-        UpdateScheduleRequest: {
-            /** Format: int32 */
-            academicYear?: number;
-            allDay?: boolean;
-            /** Format: date-time */
-            attendanceDeadline?: string;
-            attendanceRequired?: boolean;
-            commentOption?: string;
-            description?: string;
-            /** Format: date-time */
-            endAt?: string;
-            /** Format: int64 */
-            eventCategoryId?: number;
-            eventType?: string;
-            location?: string;
-            minResponseRole?: string;
-            minViewRole?: string;
-            reminders?: components["schemas"]["UpdateReminderRequest"][];
-            scheduledAttendance?: components["schemas"]["ScheduledAttendanceRequest"];
-            scheduledSurveys?: components["schemas"]["ScheduledSurveyRequest"][];
-            /** Format: date-time */
-            startAt?: string;
-            targetMode?: string;
-            targetUserIds?: number[];
-            title?: string;
-            updateScope?: string;
-            visibility?: string;
         };
         BulkAttendanceItem: {
             comment?: string;
@@ -69915,6 +74384,7 @@ export interface components {
             recordedBy?: number;
             /** @enum {string} */
             status?: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
+            studentDisplayName?: string;
             /** Format: int64 */
             studentUserId?: number;
             /** Format: int64 */
@@ -69948,12 +74418,16 @@ export interface components {
             visibility?: string;
         };
         UpdateTeamShiftSettingsRequest: {
-            atLeastOneEnabled?: boolean;
+            /** @description 副管理者への時給閲覧許可の切替。省略（null）なら変更しない。チームの ADMIN だけが変更できる（null 以外を送ると、MANAGE_SHIFTS を持つ DEPUTY_ADMIN でも 403） */
+            deputyHourlyRateViewEnabled?: boolean;
+            deputyShiftViewEnabled?: boolean;
             reminder12hEnabled?: boolean;
             reminder24hEnabled?: boolean;
             reminder48hEnabled?: boolean;
         };
         TeamShiftSettingsResponse: {
+            deputyHourlyRateViewEnabled?: boolean;
+            deputyShiftViewEnabled?: boolean;
             reminder12hEnabled?: boolean;
             reminder24hEnabled?: boolean;
             reminder48hEnabled?: boolean;
@@ -70269,6 +74743,8 @@ export interface components {
             /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
+            /** @description 枠の日付変更に伴う希望の日付移動を確認したか。省略・null・false は未確認 */
+            moveRequestsConfirmed?: boolean;
             note?: string;
             /** Format: int64 */
             positionId?: number;
@@ -70294,7 +74770,6 @@ export interface components {
             requestDeadline?: string;
             /** Format: date */
             startDate?: string;
-            status?: string;
             title?: string;
         };
         UpdateShiftRequestRequest: {
@@ -71019,6 +75494,10 @@ export interface components {
             /** @enum {string} */
             defaultDistributionScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
             description?: string;
+            discloseDescription?: boolean;
+            disclosePeriod?: boolean;
+            disclosePurposeTag?: boolean;
+            discloseStatus?: boolean;
             /** Format: date */
             endDate?: string;
             name?: string;
@@ -71102,15 +75581,33 @@ export interface components {
         SetLockRequest: {
             locked?: boolean;
         };
+        CreateFiscalYearRequest: {
+            /** Format: date */
+            endDate: string;
+            name?: string;
+            /** Format: int64 */
+            scopeId: number;
+            scopeType?: string;
+            /** Format: date */
+            startDate: string;
+        };
         UpdatePublicVisibleRequest: {
             publicVisible: boolean;
+        };
+        ApiResponseUpdatePublicVisibleResponse: {
+            data?: components["schemas"]["UpdatePublicVisibleResponse"];
+        };
+        UpdatePublicVisibleResponse: {
+            publicVisible?: boolean;
+            /** Format: int32 */
+            version?: number;
         };
         AutoSaveRequest: {
             body?: string;
             excerpt?: string;
             title?: string;
             /** Format: int32 */
-            version?: number;
+            version: number;
         };
         BulkActionRequest: {
             action?: string;
@@ -71144,6 +75641,25 @@ export interface components {
         };
         UpdateSessionDeviceNameRequest: {
             deviceName?: string;
+        };
+        ApiResponseAuthSessionResponse: {
+            data?: components["schemas"]["AuthSessionResponse"];
+        };
+        AuthSessionResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            current?: boolean;
+            deviceName?: string;
+            deviceType?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            ipAddress?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
+            rememberMe?: boolean;
+            userAgent?: string;
         };
         UpdateRequirementRuleRequest: {
             /** @enum {string} */
@@ -71487,8 +76003,8 @@ export interface components {
         ApiResponseListFormPresetResponse: {
             data?: components["schemas"]["FormPresetResponse"][];
         };
-        PagedResponseThreadResponse: {
-            data?: components["schemas"]["ThreadResponse"][];
+        PagedResponseBulletinThreadResponse: {
+            data?: components["schemas"]["BulletinThreadResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
         PagedResponseReplyResponse: {
@@ -71966,6 +76482,33 @@ export interface components {
             /** Format: int64 */
             totalElements?: number;
         };
+        MyJoinRequestResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            id?: string;
+            message?: string;
+            reviewComment?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            /** Format: uuid */
+            reviewedBy?: string;
+            /** @enum {string} */
+            status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+            /** Format: int64 */
+            subjectId?: number;
+            /** @enum {string} */
+            subjectType?: "USER" | "TEAM" | "ORGANIZATION";
+            /** Format: uuid */
+            villageId?: string;
+            villageName?: string;
+            /** @enum {string} */
+            villageState?: "ACTIVE" | "ARCHIVED" | "DELETED";
+        };
+        PagedResponseMyJoinRequestResponse: {
+            data?: components["schemas"]["MyJoinRequestResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListVillageCategoryResponse: {
             data?: components["schemas"]["VillageCategoryResponse"][];
         };
@@ -72437,6 +76980,14 @@ export interface components {
             /** Format: int64 */
             teamId?: number;
         };
+        ApiResponseListRosterCandidateResponse: {
+            data?: components["schemas"]["RosterCandidateResponse"][];
+        };
+        RosterCandidateResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         PagedResponsePresetResponse: {
             data?: components["schemas"]["PresetResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -72548,11 +77099,18 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
+            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
+            effortShare?: components["schemas"]["EffortSharedRecord"];
             /** Format: int64 */
             id?: number;
             poll?: components["schemas"]["PollResponse"];
             recentReplies?: components["schemas"]["PostResponse"][];
             scope?: components["schemas"]["PostScopeDto"];
+            /**
+             * @description 投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null
+             * @enum {string}
+             */
+            sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
         };
         FeedData: {
@@ -72613,15 +77171,66 @@ export interface components {
         ApiResponseListModuleSummaryResponse: {
             data?: components["schemas"]["ModuleSummaryResponse"][];
         };
+        ApiResponseParticipantContactSpacesResponse: {
+            data?: components["schemas"]["ParticipantContactSpacesResponse"];
+        };
+        DivisionItem: {
+            /** Format: int64 */
+            divisionId?: number;
+            name?: string;
+        };
+        ParticipantContactSpacesResponse: {
+            divisions?: components["schemas"]["DivisionItem"][];
+            spaces?: components["schemas"]["SpaceItem"][];
+            /** Format: int64 */
+            tournamentId?: number;
+            tournamentName?: string;
+        };
+        SpaceItem: {
+            /** @enum {string} */
+            accessLevel?: "VIEW" | "POST";
+            divisionName?: string;
+            /** Format: uuid */
+            id?: string;
+            isPublic?: boolean;
+            /** Format: int64 */
+            refId?: number;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TOURNAMENT" | "TOURNAMENT_DIVISION";
+            /** @enum {string} */
+            spaceKind?: "BULLETIN" | "CHAT";
+        };
         PagedResponseTeamOrgAffiliationResponse: {
             data?: components["schemas"]["TeamOrgAffiliationResponse"][];
             meta?: components["schemas"]["PageMeta"];
+        };
+        PagedResponseTeamOrgAffiliationRestrictionResponse: {
+            data?: components["schemas"]["TeamOrgAffiliationRestrictionResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        TeamOrgAffiliationRestrictionResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            direction?: string;
+            /** Format: uuid */
+            id?: string;
+            kind?: string;
+            organization?: components["schemas"]["AffiliationPartyRef"];
+            reason?: string;
+            /** Format: date-time */
+            restrictedUntil?: string;
+            team?: components["schemas"]["AffiliationPartyRef"];
         };
         ApiResponseListScheduleResponse: {
             data?: components["schemas"]["ScheduleResponse"][];
         };
         ApiResponseListAttendanceResponse: {
             data?: components["schemas"]["AttendanceResponse"][];
+        };
+        ApiResponseListActivityRecordResponse: {
+            data?: components["schemas"]["ActivityRecordResponse"][];
         };
         ApiResponseListScheduleKeepResponse: {
             data?: components["schemas"]["ScheduleKeepResponse"][];
@@ -72728,6 +77337,7 @@ export interface components {
             meta?: components["schemas"]["TournamentHistoryEntryMeta"];
             /** Format: int64 */
             organizationId?: number;
+            organizationSlug?: string;
             record?: components["schemas"]["TournamentHistoryEntryRecord"];
         };
         TournamentHistoryEntryIdentifiers: {
@@ -73636,6 +78246,8 @@ export interface components {
             beneficiaryUserId?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            /** @enum {string} */
+            cancelReason?: "USER" | "PAYER_WITHDRAWAL" | "ELIGIBILITY_LOST";
             currency?: string;
             /** Format: int32 */
             faceAmount?: number;
@@ -73925,6 +78537,31 @@ export interface components {
             data?: components["schemas"]["MatchSummaryResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        CursorPagedResponseLoyaltyTransactionResponse: {
+            data?: components["schemas"]["LoyaltyTransactionResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        ApiResponseLoyaltyOperationCatalog: {
+            data?: components["schemas"]["LoyaltyOperationCatalog"];
+        };
+        LoyaltyOperationCatalog: {
+            isEnabled: boolean;
+            programVersion: number | null;
+            rewards: components["schemas"]["LoyaltyRewardResponse"][];
+            rule: components["schemas"]["LoyaltyRuleResponse"] | null;
+            /** @enum {string} */
+            selfAwardMode: "STAFF_APPROVAL" | "AUTO";
+            /** Format: int64 */
+            teamId: number;
+            teamName: string;
+        };
+        CursorPagedResponseLoyaltyAwardRequestResponse: {
+            data?: components["schemas"]["LoyaltyAwardRequestResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        ApiResponseLoyaltyAccountDetail: {
+            data?: components["schemas"]["LoyaltyAccountDetail"];
+        };
         LineMessageLogResponse: {
             contentSummary?: string;
             /** Format: date-time */
@@ -74058,6 +78695,49 @@ export interface components {
         };
         ApiResponseListBadgeResponse: {
             data?: components["schemas"]["BadgeResponse"][];
+        };
+        Pagination: {
+            hasNext: boolean;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int32 */
+            totalPages: number;
+        };
+        PendingTeamFollowListResponse: {
+            data?: components["schemas"]["PendingTeamFollowView"][];
+            pagination?: components["schemas"]["Pagination"];
+        };
+        PendingTeamFollowView: {
+            /** Format: int64 */
+            followId?: number;
+            /** Format: date-time */
+            followedAt?: string;
+            followedBack?: boolean;
+            nameHidden?: boolean;
+            /** Format: int64 */
+            targetTeamId?: number;
+            targetTeamName?: string | null;
+            targetTeamSlug?: string | null;
+        };
+        IncomingTeamFollowListResponse: {
+            data: components["schemas"]["IncomingTeamFollowView"][];
+            pagination: components["schemas"]["Pagination"];
+        };
+        IncomingTeamFollowView: {
+            /** Format: int64 */
+            followId: number;
+            /** Format: date-time */
+            followedAt: string;
+            followedBack: boolean;
+            nameHidden: boolean;
+            /** Format: int64 */
+            sourceTeamId: number;
+            sourceTeamName: string | null;
+            sourceTeamSlug: string | null;
         };
         FriendFeedForwardStatus: {
             /** Format: int64 */
@@ -74441,6 +79121,22 @@ export interface components {
             /** @example 14:30:00 */
             startTime?: string;
         };
+        CursorPagedResponseEffortSharedRecord: {
+            data?: components["schemas"]["EffortSharedRecord"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        ApiResponseEffortSharedRecord: {
+            data?: components["schemas"]["EffortSharedRecord"];
+        };
+        ApiResponseListEffortTeamDefinitionCandidate: {
+            data?: components["schemas"]["EffortTeamDefinitionCandidate"][];
+        };
+        EffortTeamDefinitionCandidate: {
+            /** Format: uuid */
+            definitionUuid?: string;
+            isRetired?: boolean;
+            templateName?: string;
+        };
         PagedResponseDwellingUnitResponse: {
             data?: components["schemas"]["DwellingUnitResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -74619,6 +79315,17 @@ export interface components {
             unconfirmedCount?: number;
             /** @enum {string} */
             viewerRole?: "ADMIN" | "CREATOR" | "MEMBER";
+        };
+        ApiResponseListConfirmableNotificationDraftSummaryResponse: {
+            data?: components["schemas"]["ConfirmableNotificationDraftSummaryResponse"][];
+        };
+        ConfirmableNotificationDraftSummaryResponse: {
+            bodyExcerpt?: string;
+            /** Format: uuid */
+            id?: string;
+            title?: string;
+            /** Format: date-time */
+            updatedAt?: string;
         };
         ApiResponseListConfirmableNotificationTemplateResponse: {
             data?: components["schemas"]["ConfirmableNotificationTemplateResponse"][];
@@ -74911,6 +79618,16 @@ export interface components {
             /** Format: int64 */
             studentUserId?: number;
         };
+        ApiResponseAttendancePermissionsResponse: {
+            data?: components["schemas"]["AttendancePermissionsResponse"];
+        };
+        AttendancePermissionsResponse: {
+            canRecordDaily?: boolean;
+            canRecordPeriod?: boolean;
+            canView?: boolean;
+            /** Format: int64 */
+            teamId?: number;
+        };
         ApiResponsePeriodAttendanceListResponse: {
             data?: components["schemas"]["PeriodAttendanceListResponse"];
         };
@@ -74926,6 +79643,26 @@ export interface components {
             records?: components["schemas"]["PeriodAttendanceResponse"][];
             /** Format: int64 */
             teamId?: number;
+        };
+        ApiResponsePeriodAttendanceStartCandidatesResponse: {
+            data?: components["schemas"]["PeriodAttendanceStartCandidatesResponse"];
+        };
+        PeriodAttendanceStartCandidatesResponse: {
+            items: components["schemas"]["PeriodStartCandidate"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        PeriodStartCandidate: {
+            dailyStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED") | null;
+            displayName: string | null;
+            previousPeriodStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED") | null;
+            record: components["schemas"]["PeriodAttendanceResponse"] | null;
+            /** Format: int64 */
+            studentUserId: number;
         };
         ApiResponsePeriodCandidatesResponse: {
             data?: components["schemas"]["PeriodCandidatesResponse"];
@@ -74993,6 +79730,24 @@ export interface components {
             totalCount?: number;
             /** Format: int32 */
             undecidedCount?: number;
+        };
+        ApiResponseDailyAttendanceStartCandidatesResponse: {
+            data?: components["schemas"]["DailyAttendanceStartCandidatesResponse"];
+        };
+        DailyAttendanceStartCandidatesResponse: {
+            items: components["schemas"]["DailyStartCandidate"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        DailyStartCandidate: {
+            displayName: string | null;
+            record: components["schemas"]["DailyAttendanceResponse"] | null;
+            /** Format: int64 */
+            studentUserId: number;
         };
         ApiResponseListAttendanceStatsResponse: {
             data?: components["schemas"]["AttendanceStatsResponse"][];
@@ -75363,6 +80118,11 @@ export interface components {
              */
             trialExpiresAt?: string;
         };
+        MemberPermissionGroupRef: {
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+        };
         PagedResponseScopeMemberResponse: {
             data?: components["schemas"]["ScopeMemberResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -75373,6 +80133,7 @@ export interface components {
             displayName?: string;
             /** Format: date-time */
             joinedAt?: string;
+            permissionGroups?: components["schemas"]["MemberPermissionGroupRef"][];
             roleName?: string;
             /** Format: int64 */
             userId?: number;
@@ -75412,11 +80173,44 @@ export interface components {
             data?: components["schemas"]["EffectivePermissionsResponse"];
         };
         EffectivePermissionsResponse: {
+            canGrantAdminOnlyPermissions?: boolean;
             permissions?: string[];
             roleName?: string;
+            scopeAdmin?: boolean;
+            scopeAdminOrDeputy?: boolean;
         };
         ApiResponseListInviteTokenResponse: {
             data?: components["schemas"]["InviteTokenResponse"][];
+        };
+        ApiResponsePageInviteReissueRequestResponse: {
+            data?: components["schemas"]["PageInviteReissueRequestResponse"];
+        };
+        InviteReissueRequestResponse: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            requestedAt?: string;
+            requesterAvatarUrl?: string;
+            requesterDisplayName?: string;
+            roleName?: string;
+        };
+        PageInviteReissueRequestResponse: {
+            content?: components["schemas"]["InviteReissueRequestResponse"][];
+            empty?: boolean;
+            first?: boolean;
+            last?: boolean;
+            /** Format: int32 */
+            number?: number;
+            /** Format: int32 */
+            numberOfElements?: number;
+            pageable?: components["schemas"]["PageableObject"];
+            /** Format: int32 */
+            size?: number;
+            sort?: components["schemas"]["SortObject"];
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
         ApiResponseListTeamCustomFieldResponse: {
             data?: components["schemas"]["TeamCustomFieldResponse"][];
@@ -75468,6 +80262,39 @@ export interface components {
             /** Format: int64 */
             uniqueVisitors?: number;
         };
+        AnnouncementPreviewResponse: {
+            /** @enum {string} */
+            accessState: "FULL" | "LOCKED";
+            attachments: components["schemas"]["BulletinAttachmentResponse"][];
+            blogPost: components["schemas"]["BlogPostResponse"] | null;
+            bulletinThread: components["schemas"]["BulletinThreadResponse"] | null;
+            /** Format: int64 */
+            feedId: number;
+            paywall: components["schemas"]["GateCheckResponse"] | null;
+            /** Format: int64 */
+            scopeId: number;
+            /** @enum {string} */
+            scopeType: "TEAM" | "ORGANIZATION";
+            sourceId: number | null;
+            sourceType: ("BLOG_POST" | "BULLETIN_THREAD") | null;
+            sourceUrl: string | null;
+        };
+        ApiResponseAnnouncementPreviewResponse: {
+            data?: components["schemas"]["AnnouncementPreviewResponse"];
+        };
+        GateCheckResponse: {
+            accessible?: boolean;
+            requiredItems?: components["schemas"]["RequiredItem"][];
+            titleHidden?: boolean;
+        };
+        RequiredItem: {
+            faceAmount?: number;
+            name?: string;
+            payable?: boolean;
+            /** Format: int64 */
+            paymentItemId?: number;
+            satisfied?: boolean;
+        };
         ApiResponsePaymentSummaryResponse: {
             data?: components["schemas"]["PaymentSummaryResponse"];
         };
@@ -75505,17 +80332,6 @@ export interface components {
         PagedResponseMemberPaymentResponse: {
             data?: components["schemas"]["MemberPaymentResponse"][];
             meta?: components["schemas"]["PageMeta"];
-        };
-        Pagination: {
-            hasNext?: boolean;
-            /** Format: int32 */
-            page?: number;
-            /** Format: int32 */
-            size?: number;
-            /** Format: int64 */
-            totalElements?: number;
-            /** Format: int32 */
-            totalPages?: number;
         };
         TeamFriendListResponse: {
             data?: components["schemas"]["TeamFriendView"][];
@@ -75777,6 +80593,57 @@ export interface components {
             retentionUntil?: string;
             storageKey?: string;
         };
+        CursorPagedResponseRanchPolicySummary: {
+            data?: components["schemas"]["RanchPolicySummary"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        RanchPolicySummary: {
+            contentHash?: string;
+            /** Format: date-time */
+            effectiveAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            publishedAt?: string;
+            publishedBy?: string;
+            settings?: components["schemas"]["RanchPolicyPublicationRequest"];
+            version?: string;
+        };
+        ApiResponseSourceOutboxHealthSummary: {
+            data?: components["schemas"]["SourceOutboxHealthSummary"];
+        };
+        SourceOutboxHealthRow: {
+            deadCount?: string;
+            /** Format: int64 */
+            oldestAgeSeconds?: number;
+            pendingCount?: string;
+            /** @enum {string} */
+            sourceType?: "ATTENDANCE_RESPONSE" | "TIMELINE_ORIGINAL" | "BLOG_FIRST_PUBLISH" | "PERSONAL_RECALL_COMPLETE";
+        };
+        SourceOutboxHealthSummary: {
+            /** Format: date-time */
+            observedAt?: string;
+            sources?: components["schemas"]["SourceOutboxHealthRow"][];
+        };
+        CursorPagedResponseRanchCareRuleSummary: {
+            data?: components["schemas"]["RanchCareRuleSummary"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        RanchCareRuleSummary: {
+            adultXp?: string;
+            amountXp?: string;
+            contentHash?: string;
+            /** Format: date-time */
+            effectiveAt?: string;
+            /** Format: uuid */
+            id?: string;
+            juvenileXp?: string;
+            /** Format: date-time */
+            publishedAt?: string;
+            publishedBy?: string;
+            version?: string;
+            weeklyCapXp?: string;
+        };
         BillingRecordResponse: {
             /** Format: date-time */
             billedAt?: string;
@@ -75847,6 +80714,25 @@ export interface components {
         };
         ApiResponseModuleResponse: {
             data?: components["schemas"]["ModuleResponse"];
+        };
+        ModuleEventQuarantineResponse: {
+            eventType?: string;
+            failureCode?: string;
+            /** Format: date-time */
+            lastAttemptAt?: string;
+            listenerId?: string;
+            /** Format: date-time */
+            publicationDate?: string;
+            /** Format: uuid */
+            publicationId?: string;
+            /** Format: date-time */
+            quarantinedAt?: string;
+            /** Format: int32 */
+            retryCount?: number;
+        };
+        PagedResponseModuleEventQuarantineResponse: {
+            data?: components["schemas"]["ModuleEventQuarantineResponse"][];
+            meta?: components["schemas"]["PageMeta"];
         };
         ApiResponseListModerationSettingsResponse: {
             data?: components["schemas"]["ModerationSettingsResponse"][];
@@ -75992,7 +80878,7 @@ export interface components {
         };
         TimelineItem: {
             /** @enum {string} */
-            activityType?: "STATUS_CHANGED" | "WORKFLOW_CHANGED" | "ASSIGNEE_CHANGED" | "SEVERITY_CHANGED" | "COMMENT_ADDED" | "AI_ANALYZED" | "GITHUB_ISSUE_CREATED" | "REOPENED" | "RESOLVED" | "HEALTH_RECOVERED";
+            activityType?: "STATUS_CHANGED" | "WORKFLOW_CHANGED" | "ASSIGNEE_CHANGED" | "SEVERITY_CHANGED" | "COMMENT_ADDED" | "AI_ANALYZED" | "GITHUB_ISSUE_CREATED" | "REOPENED" | "RESOLVED" | "HEALTH_RECOVERED" | "MERGED_DUPLICATE";
             /** Format: int64 */
             actorId?: number;
             actorName?: string;
@@ -76298,6 +81184,18 @@ export interface components {
             updatedAt?: string;
             /** @enum {string} */
             visibility?: "PUBLIC" | "GUESTS_AND_ABOVE" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE";
+        };
+        DeletedTeamSummaryResponse: {
+            /** Format: date-time */
+            deletedAt: string;
+            /** @enum {string} */
+            lifecycleStatus: "PROVISIONED" | "ACTIVE";
+            name: string;
+            slug: string;
+        };
+        PagedResponseDeletedTeamSummaryResponse: {
+            data?: components["schemas"]["DeletedTeamSummaryResponse"][];
+            meta?: components["schemas"]["PageMeta"];
         };
         ApiResponsePageSystemAdminOrganizationSummaryResponse: {
             data?: components["schemas"]["PageSystemAdminOrganizationSummaryResponse"];
@@ -77279,6 +82177,23 @@ export interface components {
             scheduleId?: number;
             summaryByDate?: components["schemas"]["DateSummary"][];
         };
+        ApiResponseListShiftBreakWarningResponse: {
+            data?: components["schemas"]["ShiftBreakWarningResponse"][];
+        };
+        ShiftBreakWarningResponse: {
+            /** Format: int64 */
+            breakMinutes?: number;
+            code?: string;
+            /** Format: int32 */
+            requiredBreakMinutes?: number;
+            slotIds?: number[];
+            /** Format: int64 */
+            userId?: number;
+            /** Format: date */
+            workDate?: string;
+            /** Format: int64 */
+            workMinutes?: number;
+        };
         ApiResponseListAssignmentRunResponse: {
             data?: components["schemas"]["AssignmentRunResponse"][];
         };
@@ -77359,6 +82274,58 @@ export interface components {
             filters?: components["schemas"]["FilterProvider"];
             value?: Record<string, never>;
         };
+        ApiResponseConfirmedConsumptionListResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionListResponse"];
+        };
+        ConfirmedConsumptionItem: {
+            amount?: number;
+            /** Format: date-time */
+            confirmed_at?: string;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            recorded_at?: string;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+        };
+        ConfirmedConsumptionListResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_count?: number;
+            items?: components["schemas"]["ConfirmedConsumptionItem"][];
+            posted_amount?: number;
+            releasable?: boolean;
+        };
+        ApiResponseShiftBudgetAllocationOptionsResponse: {
+            data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
+        };
+        ShiftBudgetAllocationOptionItem: {
+            categoryType?: string;
+            /** Format: date */
+            endDate?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            parentId?: number;
+            /** Format: date */
+            startDate?: string;
+            status?: string;
+        };
+        ShiftBudgetAllocationOptionsResponse: {
+            items: components["schemas"]["ShiftBudgetAllocationOptionItem"][];
+            /** Format: int64 */
+            total: number;
+        };
         ApiResponseListAlertResponse: {
             data?: components["schemas"]["AlertResponse"][];
         };
@@ -77379,28 +82346,82 @@ export interface components {
         NavSettingsResponse: {
             features?: components["schemas"]["NavFeatureResponse"][];
         };
-        ApiResponseSearchResultResponse: {
-            data?: components["schemas"]["SearchResultResponse"];
-        };
-        SearchResultResponse: {
-            counts?: {
+        GlobalSearchData: {
+            query?: string;
+            results?: components["schemas"]["SearchHit"][];
+            timedOutTypes?: ("POST" | "MESSAGE" | "THREAD" | "ARTICLE" | "FILE" | "USER" | "TEAM" | "ORGANIZATION" | "ACTIVITY")[];
+            typeCounts?: {
                 [key: string]: number;
             };
+            zeroResultsHelp?: components["schemas"]["GlobalSearchZeroResultsHelp"];
+        };
+        GlobalSearchMeta: {
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
             /** Format: int64 */
-            executionTimeMs?: number;
-            query?: string;
-            results?: {
-                [key: string]: {
-                    [key: string]: Record<string, never>;
-                }[];
+            total?: number;
+            /** Format: int32 */
+            totalPages?: number;
+            /** @enum {string} */
+            viewMode?: "OVERVIEW" | "DETAIL";
+        };
+        GlobalSearchResponse: {
+            data?: components["schemas"]["GlobalSearchData"];
+            meta?: components["schemas"]["GlobalSearchMeta"];
+        };
+        GlobalSearchZeroResultsHelp: {
+            broaderQuery?: string;
+            didYouMean?: string;
+        };
+        SearchHit: {
+            actions?: string[];
+            author?: components["schemas"]["SearchHitAuthor"];
+            /** Format: date-time */
+            createdAt?: string;
+            highlights?: {
+                [key: string]: number[];
             };
+            /** Format: int64 */
+            id?: number;
+            /** Format: double */
+            relevance?: number;
+            scope?: components["schemas"]["SearchHitScope"];
+            snippet?: string;
+            title?: string;
+            /** @enum {string} */
+            type?: "POST" | "MESSAGE" | "THREAD" | "ARTICLE" | "FILE" | "USER" | "TEAM" | "ORGANIZATION" | "ACTIVITY";
+            url?: string;
+        };
+        SearchHitAuthor: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
+        };
+        SearchHitScope: {
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            type?: string;
         };
         ApiResponseSearchSuggestionResponse: {
             data?: components["schemas"]["SearchSuggestionResponse"];
         };
+        SearchSuggestionItem: {
+            /** Format: int64 */
+            organizationId?: number;
+            /** Format: int64 */
+            teamId?: number;
+            text?: string;
+            type?: string;
+            url?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         SearchSuggestionResponse: {
-            recentQueries?: string[];
-            suggestions?: string[];
+            suggestions?: components["schemas"]["SearchSuggestionItem"][];
         };
         ApiResponseListSavedQueryResponse: {
             data?: components["schemas"]["SavedQueryResponse"][];
@@ -77419,9 +82440,75 @@ export interface components {
             data?: components["schemas"]["RecruitmentUserPenaltyResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        RecruitmentUserPenaltyResponse: {
+            active?: boolean;
+            createdAt?: string;
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            liftReason?: string;
+            liftedAt?: string;
+            penaltyType?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeType?: string;
+            startedAt?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         PagedResponseRecruitmentNoShowRecordResponse: {
             data?: components["schemas"]["RecruitmentNoShowRecordResponse"][];
             meta?: components["schemas"]["PageMeta"];
+        };
+        ApiResponseListRecruitmentNoShowWaiverCandidateResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverCandidateResponse"][];
+        };
+        RecruitmentNoShowWaiverCandidateResponse: {
+            /** Format: int64 */
+            noShowRecordId?: number;
+            /** Format: date-time */
+            recordedAt?: string;
+        };
+        PagedResponseRecruitmentNoShowWaiverAnchorResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverAnchorResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        RecruitmentNoShowWaiverAnchorResponse: {
+            /** Format: int64 */
+            anchorRecordId?: number;
+            /** Format: date-time */
+            recordedAt?: string;
+            targetDisplayName?: string | null;
+        };
+        ApiResponseRecruitmentNoShowWaiverScopeAuditDetailResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverScopeAuditDetailResponse"];
+        };
+        RecruitmentNoShowWaiverScopeAuditDetailResponse: {
+            /** Format: int64 */
+            actorUserId?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            reason?: string | null;
+            reasonErased?: boolean;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            selectedCount?: number;
+            selectedNoShows?: components["schemas"]["RecruitmentNoShowWaiverSelectedRecord"][];
+            /** Format: int64 */
+            targetUserId?: number;
+        };
+        RecruitmentNoShowWaiverSelectedRecord: {
+            /** Format: int64 */
+            noShowRecordId?: number;
+            /** Format: date-time */
+            recordedAt?: string | null;
         };
         ApiResponseAttendanceSummaryResponse: {
             data?: components["schemas"]["AttendanceSummaryResponse"];
@@ -78327,6 +83414,36 @@ export interface components {
             status?: string;
             summary?: components["schemas"]["SummaryResponse"];
         };
+        PagedResponseProxyInputRecordResponse: {
+            data?: components["schemas"]["ProxyInputRecordResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        ProxyInputRecordResponse: {
+            /**
+             * Format: int64
+             * @description 監査ログID（未紐付けはnull）
+             */
+            auditLogId?: number | null;
+            /** Format: date-time */
+            createdAt?: string;
+            featureScope?: string;
+            /** Format: int64 */
+            id?: number;
+            inputSource?: string;
+            originalStorageLocation?: string;
+            /**
+             * Format: int64
+             * @description 代理入力同意ID（同意書紐付けのない履歴はnull）
+             */
+            proxyInputConsentId?: number | null;
+            /** Format: int64 */
+            proxyUserId?: number;
+            /** Format: int64 */
+            subjectUserId?: number;
+            /** Format: int64 */
+            targetEntityId?: number;
+            targetEntityType?: string;
+        };
         ApiResponseListProxyInputConsentResponse: {
             data?: components["schemas"]["ProxyInputConsentResponse"][];
         };
@@ -78398,6 +83515,18 @@ export interface components {
             name?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        ApiResponseListPermissionCatalogItemResponse: {
+            data?: components["schemas"]["PermissionCatalogItemResponse"][];
+        };
+        PermissionCatalogItemResponse: {
+            adminOnlyGrantable?: boolean;
+            assignableTargetRoles?: string[];
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            scope?: string;
         };
         ApiResponseTemplateListResponse: {
             data?: components["schemas"]["TemplateListResponse"];
@@ -78572,6 +83701,8 @@ export interface components {
             /** Format: int32 */
             memberCount?: number;
             name?: string;
+            /** Format: int64 */
+            numericId?: number;
             slug?: string;
             teamGroup?: components["schemas"]["OrgTeamSummaryGroupRef"];
             visibility?: string;
@@ -79164,6 +84295,10 @@ export interface components {
         ApiResponseListActivitySnapshotDto: {
             data?: components["schemas"]["ActivitySnapshotDto"][];
         };
+        PagedResponseProxyInputConsentResponse: {
+            data?: components["schemas"]["ProxyInputConsentResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListStampEventResponse: {
             data?: components["schemas"]["StampEventResponse"][];
         };
@@ -79330,9 +84465,30 @@ export interface components {
             /** @enum {string} */
             teamSide?: "HOME" | "AWAY";
         };
-        ApiResponsePageCommitteeSummaryResponse: {
-            data?: components["schemas"]["PageCommitteeSummaryResponse"];
+        ApiResponsePageCommitteeListItem: {
+            data?: components["schemas"]["PageCommitteeListItem"];
         };
+        CommitteeLimitedResponse: {
+            description?: string;
+            /** Format: date */
+            endDate?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            /** @enum {string} */
+            purposeTag?: "TOURNAMENT" | "GOVERNANCE" | "ELECTION" | "PROJECT" | "OTHER";
+            /** Format: date */
+            startDate?: string;
+            /** @enum {string} */
+            status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
+            /** @enum {string} */
+            viewLevel: "LIMITED";
+        };
+        CommitteeListItem: {
+            viewLevel?: string;
+        } & (components["schemas"]["CommitteeSummaryResponse"] | components["schemas"]["CommitteeLimitedResponse"]);
         CommitteeSummaryResponse: {
             /** Format: date-time */
             createdAt?: string;
@@ -79352,10 +84508,12 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED" | "CANCELLED_DRAFT";
             /** @enum {string} */
+            viewLevel: "FULL";
+            /** @enum {string} */
             visibilityToOrg?: "HIDDEN" | "NAME_ONLY" | "NAME_AND_PURPOSE";
         };
-        PageCommitteeSummaryResponse: {
-            content?: components["schemas"]["CommitteeSummaryResponse"][];
+        PageCommitteeListItem: {
+            content?: components["schemas"]["CommitteeListItem"][];
             empty?: boolean;
             first?: boolean;
             last?: boolean;
@@ -79457,6 +84615,26 @@ export interface components {
         UnreadCountResponse: {
             /** Format: int64 */
             unreadCount?: number;
+        };
+        ApiResponseRecruitmentNoShowWaiverTargetDetailResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverTargetDetailResponse"];
+        };
+        RecruitmentNoShowWaiverTargetDetailResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            reason?: string | null;
+            reasonErased?: boolean;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            selectedCount?: number;
+            selectedNoShows?: components["schemas"]["RecruitmentNoShowWaiverSelectedRecord"][];
         };
         ApiResponseListTypePreferenceResponse: {
             data?: components["schemas"]["TypePreferenceResponse"][];
@@ -79772,6 +84950,7 @@ export interface components {
         };
         MyTeamResponse: {
             archived?: boolean;
+            canManageArchive?: boolean;
             iconUrl?: string;
             /** Format: int64 */
             id?: number;
@@ -80054,6 +85233,65 @@ export interface components {
             title?: string;
             visibility?: string;
         };
+        ApiResponseListRanchShopItem: {
+            data?: components["schemas"]["RanchShopItem"][];
+        };
+        RanchShopItem: {
+            assetKey?: string;
+            collectibleKey?: string;
+            isOwned?: boolean;
+            labelKey?: string;
+            pricePoints?: string;
+            priceVersion?: string;
+            skuKey?: string;
+        };
+        CursorPagedResponseRanchRecord: {
+            data?: components["schemas"]["RanchRecord"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        RanchRecord: {
+            deltaPoints?: string;
+            deltaXp?: string;
+            /** Format: uuid */
+            id?: string;
+            kind?: string;
+            /** Format: date-time */
+            occurredAt?: string;
+            sourceLink?: components["schemas"]["SourceLink"] | null;
+            sourceType?: string | null;
+        };
+        SourceLink: {
+            id?: string;
+            kind?: string;
+            url?: string;
+        };
+        ApiResponseCommandResult: {
+            data?: components["schemas"]["CommandResult"];
+        };
+        CommandResult: {
+            /** Format: uuid */
+            commandId?: string;
+            commandType?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            result?: components["schemas"]["JsonNode"];
+        };
+        CursorPagedResponseRanchInventoryItem: {
+            data?: components["schemas"]["RanchInventoryItem"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        RanchInventoryItem: {
+            acquisitionKind?: string;
+            assetKey?: string;
+            /** Format: date-time */
+            awardedAt?: string;
+            collectibleKey?: string;
+            /** Format: uuid */
+            id?: string;
+            isRevoked?: boolean;
+            labelKey?: string;
+            placedSlotKey?: string;
+        };
         ApiResponseListPilgrimageRecommendationResponse: {
             data?: components["schemas"]["PilgrimageRecommendationResponse"][];
         };
@@ -80098,6 +85336,23 @@ export interface components {
             subject_name?: string;
             teacher_name?: string;
             week_pattern?: string;
+        };
+        ApiResponsePendingInviteResponse: {
+            data?: components["schemas"]["PendingInviteResponse"];
+        };
+        PendingInviteResponse: {
+            /** Format: uuid */
+            id?: string;
+            joinable?: boolean;
+            publicPath?: string;
+            /** Format: date-time */
+            reissueRequestedAt?: string;
+            /** Format: date-time */
+            retryAvailableAt?: string;
+            roleName?: string;
+            scopeName?: string;
+            scopeType?: string;
+            status?: string;
         };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
@@ -80267,6 +85522,26 @@ export interface components {
             /** Format: int32 */
             waitlistPosition?: number;
         };
+        ApiResponseListMyJoinRequestSummaryResponse: {
+            data?: components["schemas"]["MyJoinRequestSummaryResponse"][];
+        };
+        MyJoinRequestSummaryResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            scopeSlug?: string;
+            scopeType?: string;
+            /** @enum {string} */
+            status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+            /** Format: date-time */
+            withdrawnAt?: string;
+        };
         ApiResponseInvitableScopesResponse: {
             data?: components["schemas"]["InvitableScopesResponse"];
         };
@@ -80401,6 +85676,16 @@ export interface components {
             lastSyncError?: components["schemas"]["SyncErrorDetail"];
             personalSyncEnabled?: boolean;
         };
+        FriendRequestSourceTeam: {
+            /** Format: int64 */
+            teamId: number;
+            teamName: string;
+            teamSlug: string;
+        };
+        FriendRequestSourceTeamListResponse: {
+            data: components["schemas"]["FriendRequestSourceTeam"][];
+            pagination: components["schemas"]["Pagination"];
+        };
         ApiResponseListFavoriteResponse: {
             data?: components["schemas"]["FavoriteResponse"][];
         };
@@ -80410,6 +85695,13 @@ export interface components {
         FavoriteCheckResponse: {
             favoriteId?: string;
             isFavorited?: boolean;
+        };
+        PendingDiagnosisSessionResponse: {
+            data: components["schemas"]["DiagnosisSessionResponse"] | null;
+        };
+        CursorPagedResponseDiagnosisResultSummary: {
+            data?: components["schemas"]["DiagnosisResultSummary"][];
+            meta?: components["schemas"]["CursorMeta"];
         };
         ApiResponseDashboardTimetableTodayResponse: {
             data?: components["schemas"]["DashboardTimetableTodayResponse"];
@@ -80457,6 +85749,32 @@ export interface components {
             data?: components["schemas"]["JobContractResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseMyConfirmableNotificationResponse: {
+            data?: components["schemas"]["MyConfirmableNotificationResponse"];
+        };
+        MyConfirmableNotificationResponse: {
+            actionUrl?: string;
+            body?: string;
+            /** Format: date-time */
+            confirmedAt?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            deadlineAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isConfirmed?: boolean;
+            /** @enum {string} */
+            priority?: "NORMAL" | "HIGH" | "URGENT";
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            /** @enum {string} */
+            scopeType?: "PLATFORM" | "TEAM" | "ORGANIZATION" | "COMMITTEE";
+            /** @enum {string} */
+            status?: "ACTIVE" | "COMPLETED" | "EXPIRED" | "CANCELLED";
+            title?: string;
+        };
         ApiResponseListCareLinkResponse: {
             data?: components["schemas"]["CareLinkResponse"][];
         };
@@ -80478,6 +85796,17 @@ export interface components {
         };
         ApiResponseListCalendarLayerResponse: {
             data?: components["schemas"]["CalendarLayerResponse"][];
+        };
+        ApiResponseBirthProfileResponse: {
+            data?: components["schemas"]["BirthProfileResponse"];
+        };
+        BirthProfileResponse: {
+            birthDate?: string;
+            firstName?: string;
+            firstNameKana?: string;
+            lastName?: string;
+            lastNameKana?: string;
+            revision?: string;
         };
         ApiResponseBillingManageableScopeList: {
             data?: components["schemas"]["BillingManageableScopeList"];
@@ -80916,6 +86245,23 @@ export interface components {
             code?: string;
             name?: string;
         };
+        CursorPagedResponseLoyaltyAccountSummary: {
+            data?: components["schemas"]["LoyaltyAccountSummary"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        LoyaltyAccountSummary: {
+            /** Format: uuid */
+            accountId: string;
+            /** Format: int32 */
+            balance: number;
+            /** Format: int64 */
+            lifetimeEarned: number;
+            /** Format: int64 */
+            teamId: number;
+            teamName: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         JobPostingSummaryResponse: {
             /** Format: date-time */
             applicationDeadlineAt?: string;
@@ -81237,6 +86583,9 @@ export interface components {
             data?: components["schemas"]["RegistrationResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseListEventInviteTokenResponse: {
+            data?: components["schemas"]["EventInviteTokenResponse"][];
+        };
         ApiResponseEventDelegationListResponse: {
             data?: components["schemas"]["EventDelegationListResponse"];
         };
@@ -81279,6 +86628,54 @@ export interface components {
         };
         ApiResponseListIndividualRankingResponse: {
             data?: components["schemas"]["IndividualRankingResponse"][];
+        };
+        CursorPagedResponseEffortOwnerRecordResponse: {
+            data?: components["schemas"]["EffortOwnerRecordResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        ApiResponseEffortStatsResponse: {
+            data?: components["schemas"]["EffortStatsResponse"];
+        };
+        Bucket: {
+            /** Format: date */
+            endOn?: string;
+            /** Format: int64 */
+            sampleCount?: number;
+            /** Format: date */
+            startOn?: string;
+            value?: string;
+        };
+        Category: {
+            key?: string;
+            label?: string;
+            /** Format: int64 */
+            sampleCount?: number;
+            value?: string;
+        };
+        EffortStatsResponse: {
+            buckets?: components["schemas"]["Bucket"][];
+            categories?: components["schemas"]["Category"][];
+            /** @enum {string} */
+            chart?: "BAR" | "LINE" | "PIE";
+            /** Format: date */
+            dateFrom?: string;
+            /** Format: date */
+            dateTo?: string;
+            /** Format: uuid */
+            definitionUuid?: string;
+            /** @enum {string} */
+            emptyReason?: "NO_DATA" | "ZERO_TOTAL";
+            fieldKey?: string;
+            /** @enum {string} */
+            grain?: "DAY" | "MONTH";
+            semantic?: string;
+            total?: string;
+            /** Format: int64 */
+            totalSampleCount?: number;
+            unit?: string;
+        };
+        ApiResponseListEffortDefinitionSnapshot: {
+            data?: components["schemas"]["EffortDefinitionSnapshot"][];
         };
         ApiResponseListDisclosureFormTemplateResponse: {
             data?: components["schemas"]["DisclosureFormTemplateResponse"][];
@@ -81440,6 +86837,7 @@ export interface components {
         ActionRequiredSummaryResponse: {
             attendance?: components["schemas"]["AttendanceSection"];
             circulation?: components["schemas"]["CirculationSection"];
+            confirmable?: components["schemas"]["ConfirmableSection"];
             survey?: components["schemas"]["SurveySection"];
             /** Format: int64 */
             total_action_count?: number;
@@ -81470,6 +86868,21 @@ export interface components {
         };
         CirculationSection: {
             items?: components["schemas"]["CirculationItem"][];
+            /** Format: int64 */
+            unconfirmed_count?: number;
+        };
+        ConfirmableItem: {
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            deadline_at?: string;
+            /** Format: int64 */
+            id?: number;
+            priority?: string;
+            title?: string;
+        };
+        ConfirmableSection: {
+            items?: components["schemas"]["ConfirmableItem"][];
             /** Format: int64 */
             unconfirmed_count?: number;
         };
@@ -81663,6 +87076,7 @@ export interface components {
         DirectMessageItemDto: {
             /** Format: int64 */
             channelId?: number;
+            derivedName?: string;
             isMuted?: boolean;
             isPinned?: boolean;
             /** Format: date-time */
@@ -81787,18 +87201,6 @@ export interface components {
         ApiResponseGateCheckResponse: {
             data?: components["schemas"]["GateCheckResponse"];
         };
-        GateCheckResponse: {
-            accessible?: boolean;
-            requiredItems?: components["schemas"]["RequiredItem"][];
-            titleHidden?: boolean;
-        };
-        RequiredItem: {
-            faceAmount?: number;
-            name?: string;
-            /** Format: int64 */
-            paymentItemId?: number;
-            satisfied?: boolean;
-        };
         ApiResponseListContactResponse: {
             data?: components["schemas"]["ContactResponse"][];
         };
@@ -81848,6 +87250,25 @@ export interface components {
         ApiResponseListContactInviteTokenResponse: {
             data?: components["schemas"]["ContactInviteTokenResponse"][];
         };
+        ContactInviteTokenResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            id?: number;
+            label?: string;
+            /** Format: int32 */
+            maxUses?: number;
+            /** Format: int32 */
+            usedCount?: number;
+        };
+        ApiResponseCommitteeDetailView: {
+            data?: components["schemas"]["CommitteeDetailView"];
+        };
+        CommitteeDetailView: {
+            viewLevel?: string;
+        } & (components["schemas"]["CommitteeResponse"] | components["schemas"]["CommitteeLimitedResponse"]);
         ApiResponseListCommitteeMemberResponse: {
             data?: components["schemas"]["CommitteeMemberResponse"][];
         };
@@ -81908,6 +87329,17 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
+        ApiResponseThreadResponse: {
+            data?: components["schemas"]["ThreadResponse"];
+        };
+        ThreadResponse: {
+            hasMore?: boolean;
+            messages?: components["schemas"]["ChatMessageResponse"][];
+            nextCursor?: string;
+            root?: components["schemas"]["ChatMessageResponse"];
+            /** Format: int32 */
+            totalCount?: number;
+        };
         ApiResponseDownloadUrlResponse: {
             data?: components["schemas"]["DownloadUrlResponse"];
         };
@@ -81950,6 +87382,9 @@ export interface components {
         };
         ApiResponseListFolderItemResponse: {
             data?: components["schemas"]["FolderItemResponse"][];
+        };
+        ApiResponseListBulletinAttachmentResponse: {
+            data?: components["schemas"]["BulletinAttachmentResponse"][];
         };
         ApiResponseListReactionResponse: {
             data?: components["schemas"]["ReactionResponse"][];
@@ -82202,8 +87637,18 @@ export interface components {
         ApiResponseListWebAuthnCredentialResponse: {
             data?: components["schemas"]["WebAuthnCredentialResponse"][];
         };
-        ApiResponseListSessionResponse: {
-            data?: components["schemas"]["SessionResponse"][];
+        ApiResponseListAuthSessionResponse: {
+            data?: components["schemas"]["AuthSessionResponse"][];
+        };
+        ApiResponseTwoFactorStatusResponse: {
+            data?: components["schemas"]["TwoFactorStatusResponse"];
+        };
+        TwoFactorStatusResponse: {
+            /** Format: int32 */
+            backupCodesRemaining?: number;
+            enabled?: boolean;
+            /** @enum {string} */
+            method?: "TOTP" | "EMAIL";
         };
         ApiResponseRateSimulatorResponse: {
             data?: components["schemas"]["RateSimulatorResponse"];
@@ -82360,6 +87805,15 @@ export interface components {
             newMode?: "DISPLAY_NAME" | "REAL_NAME";
             /** @enum {string} */
             oldMode?: "DISPLAY_NAME" | "REAL_NAME";
+        };
+        ApiResponsePublicSettingsResponse: {
+            data?: components["schemas"]["PublicSettingsResponse"];
+        };
+        PublicSettingsResponse: {
+            /** Format: int64 */
+            numericId?: number;
+            publicEventsEnabled?: boolean;
+            timelinePostsPublic?: boolean;
         };
         /** @description 自由FAQ 1問 */
         CustomFaqItem: {
@@ -82586,6 +88040,63 @@ export interface components {
             data?: components["schemas"]["AuditLogResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseRecruitmentNoShowWaiverSystemAuditDetailResponse: {
+            data?: components["schemas"]["RecruitmentNoShowWaiverSystemAuditDetailResponse"];
+        };
+        RecruitmentNoShowWaiverPenaltyEvidence: {
+            /** Format: int64 */
+            appliedScopeId?: number | null;
+            /** @enum {string} */
+            appliedScopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int64 */
+            countAfter?: number;
+            /** Format: int64 */
+            countBefore?: number;
+            lifted?: boolean;
+            /** Format: int64 */
+            penaltyId?: number;
+            qualifying?: boolean;
+            /** Format: int64 */
+            settingId?: number;
+            /** Format: int32 */
+            threshold?: number;
+            /** Format: int64 */
+            triggerScopeId?: number;
+            /** @enum {string} */
+            triggerScopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            windowDays?: number;
+        };
+        RecruitmentNoShowWaiverSystemAuditDetailResponse: {
+            /** Format: int64 */
+            actorUserId?: number;
+            actualLift?: boolean;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            outcome?: "LIFTED" | "CONTINUES" | "LIFTED_WITH_REMAINING_RESTRICTION";
+            penalties?: components["schemas"]["RecruitmentNoShowWaiverPenaltyEvidence"][];
+            /**
+             * Format: int32
+             * @description 反復判定の条件を満たした、同じ操作者・対象者間の過去の免除回数。最大3回まで数え、今回の免除が条件を満たす場合に記録する。
+             */
+            priorQualifyingCount?: number;
+            qualifyingRelease?: boolean;
+            reason?: string | null;
+            reasonErased?: boolean;
+            repeatAlertRequested?: boolean;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeType?: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+            /** Format: int32 */
+            selectedCount?: number;
+            selectedNoShows?: components["schemas"]["RecruitmentNoShowWaiverSelectedRecord"][];
+            /** Format: int64 */
+            targetUserId?: number;
+        };
         ApiResponseListAgeGroupSettingsResponse: {
             data?: components["schemas"]["AgeGroupSettingsResponse"][];
         };
@@ -82595,8 +88106,9 @@ export interface components {
         ApiResponseListActivityTemplateResponse: {
             data?: components["schemas"]["ActivityTemplateResponse"][];
         };
-        ApiResponseListActivityRecordResponse: {
+        PagedResponseActivityRecordResponse: {
             data?: components["schemas"]["ActivityRecordResponse"][];
+            meta?: components["schemas"]["PageMeta"];
         };
         ApiResponseListActivityCommentResponse: {
             data?: components["schemas"]["ActivityCommentResponse"][];
@@ -82808,6 +88320,16 @@ export interface components {
         CancelBookingRequest: {
             cancellationReason?: string;
         };
+        ApiResponseEffortModerateResponse: {
+            data?: components["schemas"]["EffortModerateResponse"];
+        };
+        EffortModerateResponse: {
+            /** Format: uuid */
+            id?: string;
+            state?: string;
+            /** Format: int64 */
+            version?: number;
+        };
         ApiResponseDeleteLocationResponse: {
             data?: components["schemas"]["DeleteLocationResponse"];
         };
@@ -82820,6 +88342,8 @@ export interface components {
         UnfollowRequest: {
             /** @enum {string} */
             effectiveMode?: "KEEP" | "SOFT_DELETE" | "ARCHIVE";
+            /** Format: uuid */
+            operationId?: string;
             /** @enum {string} */
             pastForwardHandling?: "KEEP" | "SOFT_DELETE" | "ARCHIVE";
         };
@@ -82839,6 +88363,16 @@ export interface components {
             deletedCount?: number;
             /** Format: int32 */
             skippedCount?: number;
+        };
+        ApiResponseEffortDeleteResponse: {
+            data?: components["schemas"]["EffortDeleteResponse"];
+        };
+        EffortDeleteResponse: {
+            /** Format: uuid */
+            id?: string;
+            state?: string;
+            /** Format: int64 */
+            version?: number;
         };
         RemoveParticipantsRequest: {
             userIds?: number[];
@@ -83388,7 +88922,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -83416,7 +88950,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -87452,6 +92986,252 @@ export interface operations {
             };
         };
     };
+    loyaltySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+        };
+    };
+    loyaltyUpdateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyUpdateProgramRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyProgramSettings"];
+                };
+            };
+        };
+    };
+    loyaltyUpdateRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyUpdateRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+        };
+    };
+    loyaltyUpdateReward: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                rewardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyUpdateRewardRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+        };
+    };
     getForTeam: {
         parameters: {
             query?: never;
@@ -88105,6 +93885,56 @@ export interface operations {
             };
         };
     };
+    getEffortTemplateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                templateId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortTemplateSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateEffortTemplateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                templateId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEffortTemplateSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortTemplateSettingsResponse"];
+                };
+            };
+        };
+    };
     get_3: {
         parameters: {
             query?: never;
@@ -88512,7 +94342,78 @@ export interface operations {
             };
         };
     };
+    get_5: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmableNotificationDraftDetailResponse"];
+                };
+            };
+        };
+    };
     update_17: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmableNotificationDraftUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmableNotificationDraftDetailResponse"];
+                };
+            };
+        };
+    };
+    delete_18: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_18: {
         parameters: {
             query?: never;
             header?: never;
@@ -88539,7 +94440,7 @@ export interface operations {
             };
         };
     };
-    delete_18: {
+    delete_19: {
         parameters: {
             query?: never;
             header?: never;
@@ -89215,7 +95116,7 @@ export interface operations {
             };
         };
     };
-    get_5: {
+    get_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -89238,7 +95139,7 @@ export interface operations {
             };
         };
     };
-    update_18: {
+    update_19: {
         parameters: {
             query?: never;
             header?: never;
@@ -89265,7 +95166,7 @@ export interface operations {
             };
         };
     };
-    delete_19: {
+    delete_20: {
         parameters: {
             query?: never;
             header?: never;
@@ -89336,7 +95237,7 @@ export interface operations {
             };
         };
     };
-    get_6: {
+    get_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -89359,7 +95260,7 @@ export interface operations {
             };
         };
     };
-    update_19: {
+    update_20: {
         parameters: {
             query?: never;
             header?: never;
@@ -89386,7 +95287,7 @@ export interface operations {
             };
         };
     };
-    update_20: {
+    update_21: {
         parameters: {
             query?: never;
             header?: never;
@@ -89414,7 +95315,7 @@ export interface operations {
             };
         };
     };
-    delete_20: {
+    delete_21: {
         parameters: {
             query?: never;
             header?: never;
@@ -89603,6 +95504,126 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getSettings_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 表示設定全件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 入力不正・未知または重複キー */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeの権限不足 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeが存在しない・削除済み */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+        };
+    };
+    updateSettings_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFeatureDisplayPoliciesRequest"];
+            };
+        };
+        responses: {
+            /** @description 表示設定全件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 入力不正・未知または重複キー */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeの権限不足 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeが存在しない・削除済み */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
             };
         };
     };
@@ -90100,7 +96121,7 @@ export interface operations {
             };
         };
     };
-    getSettings_6: {
+    getSettings_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -90120,7 +96141,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_6: {
+    updateSettings_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -90144,7 +96165,53 @@ export interface operations {
             };
         };
     };
-    update_21: {
+    controls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchOperationalControlsResponse"];
+                };
+            };
+        };
+    };
+    updateControls: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchOperationalControlsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchOperationalControlsResponse"];
+                };
+            };
+        };
+    };
+    update_22: {
         parameters: {
             query?: never;
             header?: never;
@@ -90170,7 +96237,7 @@ export interface operations {
             };
         };
     };
-    delete_21: {
+    delete_22: {
         parameters: {
             query?: never;
             header?: never;
@@ -90330,7 +96397,7 @@ export interface operations {
             };
         };
     };
-    get_7: {
+    get_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -90352,7 +96419,7 @@ export interface operations {
             };
         };
     };
-    update_22: {
+    update_23: {
         parameters: {
             query?: never;
             header?: never;
@@ -90378,7 +96445,7 @@ export interface operations {
             };
         };
     };
-    delete_22: {
+    delete_23: {
         parameters: {
             query?: never;
             header?: never;
@@ -90400,7 +96467,7 @@ export interface operations {
             };
         };
     };
-    get_8: {
+    get_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -90422,7 +96489,7 @@ export interface operations {
             };
         };
     };
-    update_23: {
+    update_24: {
         parameters: {
             query?: never;
             header?: never;
@@ -90494,7 +96561,7 @@ export interface operations {
             };
         };
     };
-    update_24: {
+    update_25: {
         parameters: {
             query?: never;
             header?: never;
@@ -90520,7 +96587,7 @@ export interface operations {
             };
         };
     };
-    delete_23: {
+    delete_24: {
         parameters: {
             query?: never;
             header?: never;
@@ -90964,7 +97031,7 @@ export interface operations {
             };
         };
     };
-    update_25: {
+    update_26: {
         parameters: {
             query?: never;
             header?: never;
@@ -90990,7 +97057,7 @@ export interface operations {
             };
         };
     };
-    delete_24: {
+    delete_25: {
         parameters: {
             query?: never;
             header?: never;
@@ -91825,7 +97892,7 @@ export interface operations {
             };
         };
     };
-    getSettings_7: {
+    getSettings_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -91845,7 +97912,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_7: {
+    updateSettings_8: {
         parameters: {
             query?: {
                 apply_to?: string;
@@ -92037,7 +98104,7 @@ export interface operations {
             };
         };
     };
-    getSettings_8: {
+    getSettings_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -92057,7 +98124,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_8: {
+    updateSettings_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -92250,7 +98317,7 @@ export interface operations {
             };
         };
     };
-    getSettings_9: {
+    getSettings_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -92290,7 +98357,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_9: {
+    updateSettings_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -92596,7 +98663,7 @@ export interface operations {
             };
         };
     };
-    getSettings_10: {
+    getSettings_11: {
         parameters: {
             query?: never;
             header?: never;
@@ -92618,7 +98685,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_10: {
+    updateSettings_11: {
         parameters: {
             query?: never;
             header?: never;
@@ -92640,6 +98707,126 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMemberSubtabVisibilityResponse"];
+                };
+            };
+        };
+    };
+    getSettings_12: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 表示設定全件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 入力不正・未知または重複キー */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeの権限不足 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeが存在しない・削除済み */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+        };
+    };
+    updateSettings_12: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFeatureDisplayPoliciesRequest"];
+            };
+        };
+        responses: {
+            /** @description 表示設定全件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 入力不正・未知または重複キー */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeの権限不足 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
+                };
+            };
+            /** @description 対象scopeが存在しない・削除済み */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
             };
         };
@@ -92739,7 +98926,7 @@ export interface operations {
             };
         };
     };
-    update_26: {
+    update_27: {
         parameters: {
             query?: never;
             header?: never;
@@ -92766,7 +98953,7 @@ export interface operations {
             };
         };
     };
-    delete_25: {
+    delete_26: {
         parameters: {
             query?: never;
             header?: never;
@@ -92858,7 +99045,7 @@ export interface operations {
             };
         };
     };
-    getSettings_11: {
+    getSettings_13: {
         parameters: {
             query?: never;
             header?: never;
@@ -92880,7 +99067,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_11: {
+    updateSettings_13: {
         parameters: {
             query?: never;
             header?: never;
@@ -92929,7 +99116,7 @@ export interface operations {
             };
         };
     };
-    update_27: {
+    update_28: {
         parameters: {
             query?: never;
             header?: never;
@@ -92956,7 +99143,7 @@ export interface operations {
             };
         };
     };
-    delete_26: {
+    delete_27: {
         parameters: {
             query?: never;
             header?: never;
@@ -93198,7 +99385,7 @@ export interface operations {
             };
         };
     };
-    getSettings_12: {
+    getSettings_14: {
         parameters: {
             query?: never;
             header?: never;
@@ -93220,7 +99407,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_12: {
+    updateSettings_14: {
         parameters: {
             query?: never;
             header?: never;
@@ -93246,7 +99433,7 @@ export interface operations {
             };
         };
     };
-    update_28: {
+    update_29: {
         parameters: {
             query?: never;
             header?: never;
@@ -93273,7 +99460,7 @@ export interface operations {
             };
         };
     };
-    delete_27: {
+    delete_28: {
         parameters: {
             query?: never;
             header?: never;
@@ -93294,7 +99481,7 @@ export interface operations {
             };
         };
     };
-    get_9: {
+    get_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -93317,7 +99504,7 @@ export interface operations {
             };
         };
     };
-    update_29: {
+    update_30: {
         parameters: {
             query?: never;
             header?: never;
@@ -93344,7 +99531,7 @@ export interface operations {
             };
         };
     };
-    delete_28: {
+    delete_29: {
         parameters: {
             query?: never;
             header?: never;
@@ -93365,7 +99552,7 @@ export interface operations {
             };
         };
     };
-    get_10: {
+    get_11: {
         parameters: {
             query?: never;
             header?: never;
@@ -93388,7 +99575,7 @@ export interface operations {
             };
         };
     };
-    update_30: {
+    update_31: {
         parameters: {
             query?: never;
             header?: never;
@@ -93415,7 +99602,7 @@ export interface operations {
             };
         };
     };
-    delete_29: {
+    delete_30: {
         parameters: {
             query?: never;
             header?: never;
@@ -93486,7 +99673,7 @@ export interface operations {
             };
         };
     };
-    get_11: {
+    get_12: {
         parameters: {
             query?: never;
             header?: never;
@@ -93509,7 +99696,7 @@ export interface operations {
             };
         };
     };
-    update_31: {
+    update_32: {
         parameters: {
             query?: never;
             header?: never;
@@ -93536,7 +99723,7 @@ export interface operations {
             };
         };
     };
-    update_32: {
+    update_33: {
         parameters: {
             query?: never;
             header?: never;
@@ -93564,7 +99751,7 @@ export interface operations {
             };
         };
     };
-    delete_30: {
+    delete_31: {
         parameters: {
             query?: never;
             header?: never;
@@ -94055,7 +100242,7 @@ export interface operations {
             };
         };
     };
-    update_33: {
+    update_34: {
         parameters: {
             query?: never;
             header?: never;
@@ -94082,7 +100269,7 @@ export interface operations {
             };
         };
     };
-    delete_31: {
+    delete_32: {
         parameters: {
             query?: never;
             header?: never;
@@ -94156,8 +100343,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 templateId: string;
             };
             cookie?: never;
@@ -94180,8 +100367,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 templateId: string;
             };
             cookie?: never;
@@ -94208,8 +100395,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 templateId: string;
             };
             cookie?: never;
@@ -94369,7 +100556,7 @@ export interface operations {
             };
         };
     };
-    update_34: {
+    update_35: {
         parameters: {
             query?: never;
             header?: never;
@@ -94396,7 +100583,7 @@ export interface operations {
             };
         };
     };
-    delete_32: {
+    delete_33: {
         parameters: {
             query?: never;
             header?: never;
@@ -94417,7 +100604,7 @@ export interface operations {
             };
         };
     };
-    update_35: {
+    update_36: {
         parameters: {
             query?: never;
             header?: never;
@@ -94444,7 +100631,7 @@ export interface operations {
             };
         };
     };
-    delete_33: {
+    delete_34: {
         parameters: {
             query?: never;
             header?: never;
@@ -94519,7 +100706,7 @@ export interface operations {
             };
         };
     };
-    get_12: {
+    get_13: {
         parameters: {
             query?: never;
             header?: never;
@@ -94542,7 +100729,7 @@ export interface operations {
             };
         };
     };
-    update_36: {
+    update_37: {
         parameters: {
             query?: never;
             header?: never;
@@ -94569,7 +100756,7 @@ export interface operations {
             };
         };
     };
-    delete_34: {
+    delete_35: {
         parameters: {
             query?: never;
             header?: never;
@@ -94590,7 +100777,7 @@ export interface operations {
             };
         };
     };
-    get_13: {
+    get_14: {
         parameters: {
             query?: never;
             header?: never;
@@ -94613,7 +100800,7 @@ export interface operations {
             };
         };
     };
-    update_37: {
+    update_38: {
         parameters: {
             query?: never;
             header?: never;
@@ -94640,7 +100827,7 @@ export interface operations {
             };
         };
     };
-    delete_35: {
+    delete_36: {
         parameters: {
             query?: never;
             header?: never;
@@ -94688,7 +100875,7 @@ export interface operations {
             };
         };
     };
-    delete_36: {
+    delete_37: {
         parameters: {
             query?: never;
             header?: never;
@@ -95105,7 +101292,7 @@ export interface operations {
             };
         };
     };
-    get_14: {
+    get_15: {
         parameters: {
             query?: never;
             header?: never;
@@ -95128,7 +101315,7 @@ export interface operations {
             };
         };
     };
-    update_38: {
+    update_39: {
         parameters: {
             query?: never;
             header?: never;
@@ -95155,7 +101342,7 @@ export interface operations {
             };
         };
     };
-    delete_37: {
+    delete_38: {
         parameters: {
             query?: never;
             header?: never;
@@ -95274,7 +101461,7 @@ export interface operations {
             };
         };
     };
-    get_15: {
+    get_16: {
         parameters: {
             query?: never;
             header?: never;
@@ -95297,7 +101484,7 @@ export interface operations {
             };
         };
     };
-    update_39: {
+    update_40: {
         parameters: {
             query?: never;
             header?: never;
@@ -95324,7 +101511,7 @@ export interface operations {
             };
         };
     };
-    delete_38: {
+    delete_39: {
         parameters: {
             query?: never;
             header?: never;
@@ -95345,7 +101532,7 @@ export interface operations {
             };
         };
     };
-    update_40: {
+    update_41: {
         parameters: {
             query?: never;
             header?: never;
@@ -95372,7 +101559,7 @@ export interface operations {
             };
         };
     };
-    delete_39: {
+    delete_40: {
         parameters: {
             query?: never;
             header?: never;
@@ -95393,7 +101580,78 @@ export interface operations {
             };
         };
     };
-    update_41: {
+    get_17: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmableNotificationDraftDetailResponse"];
+                };
+            };
+        };
+    };
+    update_42: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmableNotificationDraftUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmableNotificationDraftDetailResponse"];
+                };
+            };
+        };
+    };
+    delete_41: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_43: {
         parameters: {
             query?: never;
             header?: never;
@@ -95420,7 +101678,7 @@ export interface operations {
             };
         };
     };
-    delete_40: {
+    delete_42: {
         parameters: {
             query?: never;
             header?: never;
@@ -95441,7 +101699,7 @@ export interface operations {
             };
         };
     };
-    getSettings_13: {
+    getSettings_15: {
         parameters: {
             query?: never;
             header?: never;
@@ -95463,7 +101721,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_13: {
+    updateSettings_15: {
         parameters: {
             query?: never;
             header?: never;
@@ -95757,7 +102015,7 @@ export interface operations {
             };
         };
     };
-    update_42: {
+    update_44: {
         parameters: {
             query?: never;
             header?: never;
@@ -95783,7 +102041,7 @@ export interface operations {
             };
         };
     };
-    delete_41: {
+    delete_43: {
         parameters: {
             query?: never;
             header?: never;
@@ -95847,7 +102105,7 @@ export interface operations {
             };
         };
     };
-    getSettings_14: {
+    getSettings_16: {
         parameters: {
             query?: never;
             header?: never;
@@ -95867,7 +102125,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_14: {
+    updateSettings_16: {
         parameters: {
             query?: never;
             header?: never;
@@ -96172,7 +102430,7 @@ export interface operations {
             };
         };
     };
-    get_16: {
+    get_18: {
         parameters: {
             query?: never;
             header?: never;
@@ -96194,7 +102452,7 @@ export interface operations {
             };
         };
     };
-    update_43: {
+    update_45: {
         parameters: {
             query: {
                 version: number;
@@ -96222,7 +102480,7 @@ export interface operations {
             };
         };
     };
-    delete_42: {
+    delete_44: {
         parameters: {
             query?: never;
             header?: never;
@@ -96242,7 +102500,7 @@ export interface operations {
             };
         };
     };
-    getSettings_15: {
+    getSettings_17: {
         parameters: {
             query?: never;
             header?: never;
@@ -96262,7 +102520,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_15: {
+    updateSettings_17: {
         parameters: {
             query?: never;
             header?: never;
@@ -96282,6 +102540,34 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReflectionSettingsResponse"];
+                };
+            };
+        };
+    };
+    answers: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecallSessionResponse"];
                 };
             };
         };
@@ -96306,6 +102592,109 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReflectionEntryResponse"];
+                };
+            };
+        };
+    };
+    settings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchSettings"];
+                };
+            };
+        };
+    };
+    place: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                slotKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchSlotRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRoomSlotSummary"];
+                };
+            };
+        };
+    };
+    clear: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                slotKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    assign: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchAssignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssignmentResult"];
                 };
             };
         };
@@ -96410,7 +102799,7 @@ export interface operations {
             };
         };
     };
-    get_17: {
+    get_19: {
         parameters: {
             query?: never;
             header?: never;
@@ -96430,7 +102819,7 @@ export interface operations {
             };
         };
     };
-    update_44: {
+    update_46: {
         parameters: {
             query?: never;
             header?: never;
@@ -96520,6 +102909,80 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePersonalSyncToggleResponse"];
+                };
+            };
+        };
+    };
+    answerSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiagnosisSessionResponse"];
+                };
+            };
+        };
+    };
+    get_20: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBirthProfileResponse"];
+                };
+            };
+        };
+    };
+    update_47: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBirthProfileUpdateResponse"];
                 };
             };
         };
@@ -97030,6 +103493,135 @@ export interface operations {
             };
         };
     };
+    get_21: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    update_48: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEffortRecordRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    delete_45: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortDeleteResponse"];
+                };
+            };
+        };
+    };
+    shareEffortRecordToTeam: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortShareRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    revokeEffortTeamShare: {
+        parameters: {
+            query: {
+                version: number;
+                share_version: number;
+            };
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
     getWidgetSettings: {
         parameters: {
             query: {
@@ -97451,7 +104043,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -97477,7 +104069,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -97994,7 +104586,7 @@ export interface operations {
             };
         };
     };
-    update_45: {
+    update_49: {
         parameters: {
             query?: never;
             header?: never;
@@ -98020,7 +104612,7 @@ export interface operations {
             };
         };
     };
-    delete_43: {
+    delete_46: {
         parameters: {
             query?: never;
             header?: never;
@@ -98040,7 +104632,7 @@ export interface operations {
             };
         };
     };
-    get_18: {
+    get_22: {
         parameters: {
             query: {
                 scopeType: string;
@@ -98063,7 +104655,7 @@ export interface operations {
             };
         };
     };
-    update_46: {
+    update_50: {
         parameters: {
             query: {
                 scopeType: string;
@@ -98158,7 +104750,7 @@ export interface operations {
             };
         };
     };
-    update_47: {
+    update_51: {
         parameters: {
             query?: never;
             header?: never;
@@ -98316,7 +104908,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseActivityRecordResponse"];
+                    "*/*": components["schemas"]["ApiResponseActivityDetailResponse"];
                 };
             };
         };
@@ -99962,7 +106554,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseThreadResponse"];
+                    "*/*": components["schemas"]["PagedResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -99989,7 +106581,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -100116,7 +106708,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -100140,7 +106732,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -100168,7 +106760,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -103629,6 +110221,110 @@ export interface operations {
             };
         };
     };
+    decline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamSlug: number;
+                membershipId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DeclineOrgInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description 辞退成功（記録された制限を返す） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgRestrictionSummaryResponse"];
+                };
+            };
+            /** @description 加盟操作権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgRestrictionSummaryResponse"];
+                };
+            };
+            /** @description TEAM_070（存在しない ID・他チームの ID・処理済みで消えた行は同じ応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgRestrictionSummaryResponse"];
+                };
+            };
+            /** @description TEAM_071（既に ACTIVE・申請の行など、辞退の前提と違う状態） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgRestrictionSummaryResponse"];
+                };
+            };
+        };
+    };
+    accept_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamSlug: number;
+                membershipId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 承諾成功（加盟が ACTIVE になる） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 加盟操作権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description TEAM_070（存在しない ID・他チームの ID・処理済みで消えた行は同じ応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description TEAM_071（既に ACTIVE・申請の行など、承諾の前提と違う状態）/ アーカイブ済み */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+        };
+    };
     listApplications_1: {
         parameters: {
             query?: {
@@ -103865,6 +110561,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    activitySyncPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamPublicId: string;
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivitySyncPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActivitySyncPreviewResponse"];
+                };
             };
         };
     };
@@ -104645,8 +111368,8 @@ export interface operations {
     };
     listTeamTerms: {
         parameters: {
-            query: {
-                organizationId: number;
+            query?: {
+                organizationId?: number;
             };
             header?: never;
             path: {
@@ -108102,7 +114825,7 @@ export interface operations {
             };
         };
     };
-    assign: {
+    assign_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -108686,7 +115409,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -108708,7 +115431,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -108742,8 +115465,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -108765,8 +115488,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -108783,6 +115506,656 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMatchDetailResponse"];
+                };
+            };
+        };
+    };
+    loyaltySelfAward: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltySelfAwardRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardResult"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardResult"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardResult"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardResult"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardResult"];
+                };
+            };
+        };
+    };
+    loyaltySelfPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltySelfAwardPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardPreview"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardPreview"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardPreview"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardPreview"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardPreview"];
+                };
+            };
+        };
+    };
+    loyaltyScanPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyScanPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyScanPreview"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyScanPreview"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyScanPreview"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyScanPreview"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyScanPreview"];
+                };
+            };
+        };
+    };
+    loyaltyCreateRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyCreateRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description 作成済み */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRuleResponse"];
+                };
+            };
+        };
+    };
+    loyaltyCreateReward: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyCreateRewardRequest"];
+            };
+        };
+        responses: {
+            /** @description 作成済み */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRewardResponse"];
+                };
+            };
+        };
+    };
+    loyaltyRedeem: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyRedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+        };
+    };
+    loyaltyRedemptionPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyRedemptionPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRedemptionPreview"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRedemptionPreview"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRedemptionPreview"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRedemptionPreview"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyRedemptionPreview"];
+                };
+            };
+        };
+    };
+    loyaltyAward: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyStaffAwardRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+        };
+    };
+    loyaltyReject: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                teamId: number;
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyRequestActionRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+        };
+    };
+    loyaltyApprove: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                teamId: number;
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyTransactionResponse"];
                 };
             };
         };
@@ -109048,7 +116421,7 @@ export interface operations {
     listForTeam_2: {
         parameters: {
             query?: {
-                status?: "PENDING" | "APPROVED" | "REJECTED";
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
                 page?: number;
                 size?: number;
             };
@@ -109085,6 +116458,29 @@ export interface operations {
                 "application/json": components["schemas"]["JoinRequestCreateRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseJoinRequestResponse"];
+                };
+            };
+        };
+    };
+    withdrawForTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -109147,6 +116543,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseJoinRequestResponse"];
+                };
+            };
+        };
+    };
+    downloadQrPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteQrPdfRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
                 };
             };
         };
@@ -110184,7 +117606,10 @@ export interface operations {
     sendClosure: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 送信の冪等キー（UUID）。同じ送信者・同じチームで同じキーの再送は先の結果を返す。形式不正は 400（RESERVATION_056） */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 teamId: number;
             };
@@ -110196,6 +117621,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 同じ Idempotency-Key・同じ内容の再送。新規作成せず先の送信結果を返す */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseEmergencyClosureResponse"];
+                };
+            };
             /** @description 送信成功 */
             201: {
                 headers: {
@@ -110203,6 +117637,24 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseEmergencyClosureResponse"];
+                };
+            };
+            /** @description Idempotency-Key の形式が不正（RESERVATION_056） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 同じ Idempotency-Key で内容が異なる（RESERVATION_055） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -110929,6 +118381,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListConfirmableNotificationDraftSummaryResponse"];
+                };
+            };
+        };
+    };
+    create_30: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmableNotificationDraftSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description 作成成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmableNotificationDraftDetailResponse"];
+                };
+            };
+        };
+    };
+    list_34: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
             /** @description 取得成功 */
             200: {
                 headers: {
@@ -110940,7 +118440,7 @@ export interface operations {
             };
         };
     };
-    create_30: {
+    create_31: {
         parameters: {
             query?: never;
             header?: never;
@@ -111425,7 +118925,7 @@ export interface operations {
             };
         };
     };
-    list_34: {
+    list_35: {
         parameters: {
             query?: never;
             header?: never;
@@ -111447,7 +118947,7 @@ export interface operations {
             };
         };
     };
-    create_31: {
+    create_32: {
         parameters: {
             query?: never;
             header?: never;
@@ -111473,7 +118973,7 @@ export interface operations {
             };
         };
     };
-    list_35: {
+    list_36: {
         parameters: {
             query?: never;
             header?: never;
@@ -111495,7 +118995,7 @@ export interface operations {
             };
         };
     };
-    create_32: {
+    create_33: {
         parameters: {
             query?: never;
             header?: never;
@@ -111506,7 +119006,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateFiscalYearRequest"];
+                "application/json": components["schemas"]["ScopedCreateFiscalYearRequest"];
             };
         };
         responses: {
@@ -112218,7 +119718,7 @@ export interface operations {
             };
         };
     };
-    list_36: {
+    list_37: {
         parameters: {
             query: {
                 status?: "DRAFT" | "REVIEW" | "APPROVED" | "SCHEDULED" | "DELIVERING" | "PAUSED" | "COMPLETED" | "BLOCKED" | "CANCELLED";
@@ -112243,7 +119743,7 @@ export interface operations {
             };
         };
     };
-    create_33: {
+    create_34: {
         parameters: {
             query?: never;
             header?: never;
@@ -112461,7 +119961,7 @@ export interface operations {
             };
         };
     };
-    list_37: {
+    list_38: {
         parameters: {
             query?: {
                 status?: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "PAUSED" | "ENDED";
@@ -112487,7 +119987,7 @@ export interface operations {
             };
         };
     };
-    create_34: {
+    create_35: {
         parameters: {
             query?: never;
             header?: never;
@@ -112605,7 +120105,7 @@ export interface operations {
             };
         };
     };
-    list_38: {
+    list_39: {
         parameters: {
             query?: never;
             header?: never;
@@ -112628,7 +120128,7 @@ export interface operations {
             };
         };
     };
-    create_35: {
+    create_36: {
         parameters: {
             query?: never;
             header?: never;
@@ -112941,7 +120441,53 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseInviteTokenIssuedResponse"];
+                };
+            };
+        };
+    };
+    reissueForTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
+                };
+            };
+        };
+    };
+    declineForTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
                 };
             };
         };
@@ -113298,13 +120844,66 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description フォロー確定 */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowTeamResponse"];
+                    "application/json": components["schemas"]["FollowTeamConfirmedApiResponse"];
+                };
+            };
+            /** @description 再送待機 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowTeamWaitingApiResponse"];
+                };
+            };
+            /** @description 操作失効・競合・重複 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    prepareFollow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description 操作ID発行 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFollowOperationResponse"];
+                };
+            };
+            /** @description ペア初期化の競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -113989,7 +121588,7 @@ export interface operations {
             };
         };
     };
-    create_36: {
+    create_37: {
         parameters: {
             query?: never;
             header?: never;
@@ -114097,6 +121696,133 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSafetyPresetResponse"];
+                };
+            };
+        };
+    };
+    policies: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseRanchPolicySummary"];
+                };
+            };
+        };
+    };
+    publishPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchPolicyPublicationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchPolicyPublicationResponse"];
+                };
+            };
+        };
+    };
+    retrySource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                sourceType: "ATTENDANCE_RESPONSE" | "TIMELINE_ORIGINAL" | "BLOG_FIRST_PUBLISH" | "PERSONAL_RECALL_COMPLETE";
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceOutboxAdminRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSourceOutboxAdminRetryAck"];
+                };
+            };
+        };
+    };
+    careRules: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseRanchCareRuleSummary"];
+                };
+            };
+        };
+    };
+    publishCare: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchCareRulePublicationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchCareRulePublicationResponse"];
                 };
             };
         };
@@ -114229,7 +121955,7 @@ export interface operations {
             };
         };
     };
-    create_37: {
+    create_38: {
         parameters: {
             query?: never;
             header?: never;
@@ -114250,6 +121976,30 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseNavFeatureAdminResponse"];
                 };
+            };
+        };
+    };
+    resumeModuleEventPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeModuleEventRequest"];
+            };
+        };
+        responses: {
+            /** @description 再開成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -114343,7 +122093,7 @@ export interface operations {
             };
         };
     };
-    list_39: {
+    list_40: {
         parameters: {
             query?: {
                 page?: number;
@@ -114366,7 +122116,7 @@ export interface operations {
             };
         };
     };
-    create_38: {
+    create_39: {
         parameters: {
             query?: never;
             header?: never;
@@ -114481,7 +122231,7 @@ export interface operations {
             };
         };
     };
-    list_40: {
+    list_41: {
         parameters: {
             query?: never;
             header?: never;
@@ -114501,7 +122251,7 @@ export interface operations {
             };
         };
     };
-    create_39: {
+    create_40: {
         parameters: {
             query?: never;
             header?: never;
@@ -114525,7 +122275,7 @@ export interface operations {
             };
         };
     };
-    list_41: {
+    list_42: {
         parameters: {
             query?: never;
             header?: never;
@@ -114545,7 +122295,7 @@ export interface operations {
             };
         };
     };
-    create_40: {
+    create_41: {
         parameters: {
             query?: never;
             header?: never;
@@ -114768,7 +122518,7 @@ export interface operations {
             };
         };
     };
-    list_42: {
+    list_43: {
         parameters: {
             query?: never;
             header?: never;
@@ -114788,7 +122538,7 @@ export interface operations {
             };
         };
     };
-    create_41: {
+    create_42: {
         parameters: {
             query?: never;
             header?: never;
@@ -114812,7 +122562,7 @@ export interface operations {
             };
         };
     };
-    list_43: {
+    list_44: {
         parameters: {
             query?: {
                 productKind?: "PLAN" | "ADDON";
@@ -114839,7 +122589,7 @@ export interface operations {
             };
         };
     };
-    create_42: {
+    create_43: {
         parameters: {
             query?: never;
             header: {
@@ -115381,7 +123131,7 @@ export interface operations {
             };
         };
     };
-    list_44: {
+    list_45: {
         parameters: {
             query: {
                 pageable: components["schemas"]["Pageable"];
@@ -115403,7 +123153,7 @@ export interface operations {
             };
         };
     };
-    create_43: {
+    create_44: {
         parameters: {
             query?: never;
             header?: never;
@@ -116062,7 +123812,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSignageAccessTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseSignageAccessTokenIssuedResponse"];
                 };
             };
         };
@@ -116186,6 +123936,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseSwapRequestResponse"];
                 };
             };
+            /** @description 承認時に、受諾者が同じシフト表の時間が重なる別の枠にいる、またはその枠にすでにいる（SHIFT_042）。重なる相手の枠を error.details.conflicts で返し、交代依頼・枠・履歴のどれも変えない。ほかに状態競合の 409 もある（その場合 details は conflicts を持たない） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
+            };
         };
     };
     acceptSwapRequest: {
@@ -116206,6 +123965,41 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSwapRequestResponse"];
+                };
+            };
+        };
+    };
+    moveSlotAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slotId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotAssignmentMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description 移動成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSlotAssignmentMoveResponse"];
+                };
+            };
+            /** @description 競合。移動先の枠が同じシフト表の別の枠（移動元以外）と時間が重なる、または移動先にすでにいる（SHIFT_042）ときは、重なる相手の枠を error.details.conflicts で返し、どちらの枠も変えない。ほかに楽観ロック・移動元に不在の 409 もある（その場合 details は conflicts を持たない） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
                 };
             };
         };
@@ -116280,6 +124074,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseShiftScheduleResponse"];
+                };
+            };
+            /** @description 公開時に予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftHourlyRateMissingErrorResponse"];
                 };
             };
         };
@@ -116473,6 +124276,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 同じシフト表内で時間が重なる割当（SHIFT_042）。新たに確定する提案（PROPOSED）が、既存の割当または同時に確定する別の提案と重なるとき。重なる相手の枠を error.details.conflicts で返し、提案の状態も枠の割当も変えない（すでに CONFIRMED の提案の再確定は判定せず冪等）。SHIFT_042 以外の 409 では details は conflicts を持たない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
             };
         };
     };
@@ -116839,6 +124651,34 @@ export interface operations {
             };
         };
     };
+    releaseConfirmedConsumptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmedConsumptionReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionReleaseResponse"];
+                };
+            };
+        };
+    };
     acknowledgeAlert: {
         parameters: {
             query?: never;
@@ -116856,13 +124696,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description 確認成功（未確認の警告、または overwrite=true での上書き） */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseAlertResponse"];
+                };
+            };
+            /** @description 確認済みの警告を overwrite 指定なしで再確認した（SHIFT_BUDGET_033）。既存の確認者・時刻を details で返す */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BudgetAlertAlreadyAcknowledgedErrorResponse"];
                 };
             };
         };
@@ -116888,7 +124737,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFileResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicFileLinkResponse"];
                 };
             };
         };
@@ -116904,6 +124753,7 @@ export interface operations {
             content: {
                 "application/json": string;
                 "application/csp-report": string;
+                "application/reports+json": string;
             };
         };
         responses: {
@@ -116985,20 +124835,20 @@ export interface operations {
             };
         };
     };
-    liftPenalty: {
+    confirmRecruitmentNoShowWaiver: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 scopeType: string;
                 scopeId: number;
-                penaltyId: number;
+                anchorRecordId: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LiftPenaltyRequest"];
+                "application/json": components["schemas"]["RecruitmentNoShowWaiverConfirmRequest"];
             };
         };
         responses: {
@@ -117008,7 +124858,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseRecruitmentUserPenaltyResponse"];
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverResponse"];
+                };
+            };
+        };
+    };
+    previewRecruitmentNoShowWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                anchorRecordId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecruitmentNoShowWaiverPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverPreviewResponse"];
                 };
             };
         };
@@ -117080,7 +124958,7 @@ export interface operations {
             };
         };
     };
-    list_45: {
+    list_46: {
         parameters: {
             query?: {
                 page?: number;
@@ -117105,7 +124983,7 @@ export interface operations {
             };
         };
     };
-    create_44: {
+    create_45: {
         parameters: {
             query?: never;
             header?: never;
@@ -117969,7 +125847,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFileResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicFileLinkResponse"];
                 };
             };
         };
@@ -118363,7 +126241,7 @@ export interface operations {
             };
         };
     };
-    accept_1: {
+    accept_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -118906,7 +126784,112 @@ export interface operations {
             };
         };
     };
-    list_46: {
+    listSentInvites: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（招待日時の降順） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationResponse"];
+                };
+            };
+        };
+    };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteTeamToOrganizationRequest"];
+            };
+        };
+        responses: {
+            /** @description 招待成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description TEAM_072（グループが選択できない）/ 入力不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 組織 ADMIN ではない / TEAM_068（現在招待できない） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 組織・チームが見つからない（見えないチームは存在しない slug と同じ応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description TEAM_065（加盟済み）/ TEAM_066（処理中の申請・招待がある）/ アーカイブ済み */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 招待は30件/時/ユーザー */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+        };
+    };
+    list_47: {
         parameters: {
             query?: never;
             header?: never;
@@ -118946,7 +126929,7 @@ export interface operations {
             };
         };
     };
-    create_45: {
+    create_46: {
         parameters: {
             query?: never;
             header?: never;
@@ -118995,6 +126978,132 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseOrgTeamGroupResponse"];
+                };
+            };
+        };
+    };
+    reject_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                membershipId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RejectTeamApplicationRequest"];
+            };
+        };
+        responses: {
+            /** @description 拒否成功（記録した制限） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRejectTeamApplicationResponse"];
+                };
+            };
+            /** @description 理由が500文字を超える */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRejectTeamApplicationResponse"];
+                };
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRejectTeamApplicationResponse"];
+                };
+            };
+            /** @description ORG_001: 組織が見つからない / TEAM_070: 申請が見つからない（他組織の ID・処理済みも同じ） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRejectTeamApplicationResponse"];
+                };
+            };
+            /** @description TEAM_071（既に処理済み） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRejectTeamApplicationResponse"];
+                };
+            };
+        };
+    };
+    approve_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                membershipId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveTeamApplicationRequest"];
+            };
+        };
+        responses: {
+            /** @description 承認成功（ACTIVE の加盟） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description overrideGroup が無い / TEAM_072（指定したグループが選択できない） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description ORG_001: 組織が見つからない / TEAM_070: 申請が見つからない（他組織の ID・処理済みも同じ） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description TEAM_071（既に処理済み）/ 組織・チームがアーカイブ済み */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamOrgAffiliationResponse"];
                 };
             };
         };
@@ -119317,7 +127426,53 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseInviteTokenIssuedResponse"];
+                };
+            };
+        };
+    };
+    reissueForOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
+                };
+            };
+        };
+    };
+    declineForOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInviteReissueResultResponse"];
                 };
             };
         };
@@ -119480,7 +127635,7 @@ export interface operations {
             };
         };
     };
-    list_47: {
+    list_48: {
         parameters: {
             query?: never;
             header?: never;
@@ -119502,7 +127657,7 @@ export interface operations {
             };
         };
     };
-    create_46: {
+    create_47: {
         parameters: {
             query?: never;
             header?: never;
@@ -119628,7 +127783,7 @@ export interface operations {
             };
         };
     };
-    list_48: {
+    list_49: {
         parameters: {
             query?: {
                 status?: string;
@@ -119654,7 +127809,7 @@ export interface operations {
             };
         };
     };
-    create_47: {
+    create_48: {
         parameters: {
             query?: never;
             header?: never;
@@ -119786,7 +127941,7 @@ export interface operations {
             };
         };
     };
-    assign_1: {
+    assign_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -119889,7 +128044,7 @@ export interface operations {
             };
         };
     };
-    list_49: {
+    list_50: {
         parameters: {
             query?: {
                 status?: string;
@@ -119915,7 +128070,7 @@ export interface operations {
             };
         };
     };
-    create_48: {
+    create_49: {
         parameters: {
             query?: never;
             header?: never;
@@ -119968,7 +128123,7 @@ export interface operations {
             };
         };
     };
-    list_50: {
+    list_51: {
         parameters: {
             query?: {
                 status?: string;
@@ -119994,7 +128149,7 @@ export interface operations {
             };
         };
     };
-    create_49: {
+    create_50: {
         parameters: {
             query?: never;
             header?: never;
@@ -120047,7 +128202,7 @@ export interface operations {
     listForOrganization: {
         parameters: {
             query?: {
-                status?: "PENDING" | "APPROVED" | "REJECTED";
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
                 page?: number;
                 size?: number;
             };
@@ -120084,6 +128239,29 @@ export interface operations {
                 "application/json": components["schemas"]["JoinRequestCreateRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseJoinRequestResponse"];
+                };
+            };
+        };
+    };
+    withdrawForOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: number;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -120377,7 +128555,7 @@ export interface operations {
             };
         };
     };
-    create_50: {
+    create_51: {
         parameters: {
             query?: never;
             header?: never;
@@ -120430,7 +128608,7 @@ export interface operations {
             };
         };
     };
-    list_51: {
+    list_52: {
         parameters: {
             query?: {
                 status?: "DRAFT" | "READY" | "EXPORTED";
@@ -120456,7 +128634,7 @@ export interface operations {
             };
         };
     };
-    create_51: {
+    create_52: {
         parameters: {
             query?: never;
             header?: never;
@@ -120609,7 +128787,7 @@ export interface operations {
             };
         };
     };
-    list_52: {
+    list_53: {
         parameters: {
             query: {
                 status?: "DRAFT" | "REVIEW" | "APPROVED" | "SCHEDULED" | "DELIVERING" | "PAUSED" | "COMPLETED" | "BLOCKED" | "CANCELLED";
@@ -120634,7 +128812,7 @@ export interface operations {
             };
         };
     };
-    create_52: {
+    create_53: {
         parameters: {
             query?: never;
             header?: never;
@@ -120852,7 +129030,7 @@ export interface operations {
             };
         };
     };
-    list_53: {
+    list_54: {
         parameters: {
             query?: {
                 status?: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "PAUSED" | "ENDED";
@@ -120878,7 +129056,7 @@ export interface operations {
             };
         };
     };
-    create_53: {
+    create_54: {
         parameters: {
             query?: never;
             header?: never;
@@ -120996,7 +129174,7 @@ export interface operations {
             };
         };
     };
-    list_54: {
+    list_55: {
         parameters: {
             query?: never;
             header?: never;
@@ -121019,7 +129197,7 @@ export interface operations {
             };
         };
     };
-    create_54: {
+    create_55: {
         parameters: {
             query?: never;
             header?: never;
@@ -121144,7 +129322,34 @@ export interface operations {
             };
         };
     };
-    list_55: {
+    activitySyncPreview_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgPublicId: string;
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivitySyncPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActivitySyncPreviewResponse"];
+                };
+            };
+        };
+    };
+    list_56: {
         parameters: {
             query?: {
                 status?: string;
@@ -121170,7 +129375,7 @@ export interface operations {
             };
         };
     };
-    create_55: {
+    create_56: {
         parameters: {
             query?: never;
             header?: never;
@@ -122197,7 +130402,7 @@ export interface operations {
             };
         };
     };
-    approve_4: {
+    approve_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -122601,7 +130806,7 @@ export interface operations {
             };
         };
     };
-    list_56: {
+    list_57: {
         parameters: {
             query?: never;
             header?: never;
@@ -122623,7 +130828,7 @@ export interface operations {
             };
         };
     };
-    create_56: {
+    create_57: {
         parameters: {
             query?: never;
             header?: never;
@@ -122702,8 +130907,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -122725,8 +130930,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -122896,7 +131101,7 @@ export interface operations {
             };
         };
     };
-    approve_5: {
+    approve_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -123144,7 +131349,7 @@ export interface operations {
             };
         };
     };
-    list_57: {
+    list_58: {
         parameters: {
             query?: never;
             header?: never;
@@ -123166,7 +131371,7 @@ export interface operations {
             };
         };
     };
-    create_57: {
+    create_58: {
         parameters: {
             query?: never;
             header?: never;
@@ -123262,7 +131467,7 @@ export interface operations {
             };
         };
     };
-    list_58: {
+    list_59: {
         parameters: {
             query?: never;
             header?: never;
@@ -123511,7 +131716,7 @@ export interface operations {
             };
         };
     };
-    list_59: {
+    list_60: {
         parameters: {
             query?: {
                 status?: string;
@@ -123537,7 +131742,7 @@ export interface operations {
             };
         };
     };
-    create_58: {
+    create_59: {
         parameters: {
             query?: never;
             header?: never;
@@ -123591,7 +131796,10 @@ export interface operations {
     };
     getConsentsByOrganization: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                size?: number;
+            };
             header?: never;
             path: {
                 orgId: number;
@@ -123606,7 +131814,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListProxyInputConsentResponse"];
+                    "*/*": components["schemas"]["PagedResponseProxyInputConsentResponse"];
                 };
             };
         };
@@ -123659,7 +131867,7 @@ export interface operations {
             };
         };
     };
-    list_60: {
+    list_61: {
         parameters: {
             query?: {
                 status?: string;
@@ -123686,7 +131894,7 @@ export interface operations {
             };
         };
     };
-    create_59: {
+    create_60: {
         parameters: {
             query?: never;
             header?: never;
@@ -123762,7 +131970,7 @@ export interface operations {
             };
         };
     };
-    list_61: {
+    list_62: {
         parameters: {
             query?: {
                 status?: string;
@@ -123788,7 +131996,7 @@ export interface operations {
             };
         };
     };
-    create_60: {
+    create_61: {
         parameters: {
             query?: never;
             header?: never;
@@ -123887,7 +132095,7 @@ export interface operations {
             };
         };
     };
-    approve_6: {
+    approve_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -124139,7 +132347,7 @@ export interface operations {
             };
         };
     };
-    list_62: {
+    list_63: {
         parameters: {
             query?: {
                 status?: ("DRAFT" | "SENT" | "VIEWED" | "PROCESSING" | "PAID" | "OVERDUE" | "CANCELLED")[];
@@ -124165,7 +132373,7 @@ export interface operations {
             };
         };
     };
-    create_61: {
+    create_62: {
         parameters: {
             query?: never;
             header?: never;
@@ -124191,7 +132399,7 @@ export interface operations {
             };
         };
     };
-    list_63: {
+    list_64: {
         parameters: {
             query?: never;
             header?: never;
@@ -124213,7 +132421,7 @@ export interface operations {
             };
         };
     };
-    create_62: {
+    create_63: {
         parameters: {
             query?: never;
             header?: never;
@@ -124437,7 +132645,7 @@ export interface operations {
             };
         };
     };
-    list_64: {
+    list_65: {
         parameters: {
             query?: never;
             header?: never;
@@ -124538,7 +132746,7 @@ export interface operations {
             };
         };
     };
-    decline: {
+    decline_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -124989,7 +133197,7 @@ export interface operations {
             };
         };
     };
-    list_65: {
+    list_66: {
         parameters: {
             query?: {
                 page?: number;
@@ -125014,7 +133222,7 @@ export interface operations {
             };
         };
     };
-    create_63: {
+    create_64: {
         parameters: {
             query?: never;
             header?: never;
@@ -125063,7 +133271,7 @@ export interface operations {
             };
         };
     };
-    create_64: {
+    create_65: {
         parameters: {
             query?: never;
             header?: never;
@@ -125368,7 +133576,7 @@ export interface operations {
             };
         };
     };
-    list_66: {
+    list_67: {
         parameters: {
             query?: {
                 page?: number;
@@ -125393,7 +133601,7 @@ export interface operations {
             };
         };
     };
-    create_65: {
+    create_66: {
         parameters: {
             query?: never;
             header?: never;
@@ -125467,7 +133675,7 @@ export interface operations {
             };
         };
     };
-    list_67: {
+    list_68: {
         parameters: {
             query?: never;
             header?: never;
@@ -125489,7 +133697,7 @@ export interface operations {
             };
         };
     };
-    create_66: {
+    create_67: {
         parameters: {
             query?: never;
             header?: never;
@@ -125515,7 +133723,7 @@ export interface operations {
             };
         };
     };
-    list_68: {
+    list_69: {
         parameters: {
             query?: never;
             header?: never;
@@ -125631,7 +133839,55 @@ export interface operations {
             };
         };
     };
-    list_69: {
+    list_70: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListConfirmableNotificationDraftSummaryResponse"];
+                };
+            };
+        };
+    };
+    create_68: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmableNotificationDraftSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description 作成成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmableNotificationDraftDetailResponse"];
+                };
+            };
+        };
+    };
+    list_71: {
         parameters: {
             query?: never;
             header?: never;
@@ -125653,7 +133909,7 @@ export interface operations {
             };
         };
     };
-    create_67: {
+    create_69: {
         parameters: {
             query?: never;
             header?: never;
@@ -125699,7 +133955,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponsePageCommitteeSummaryResponse"];
+                    "*/*": components["schemas"]["ApiResponsePageCommitteeListItem"];
                 };
             };
         };
@@ -125828,7 +134084,7 @@ export interface operations {
             };
         };
     };
-    list_70: {
+    list_72: {
         parameters: {
             query?: never;
             header?: never;
@@ -125850,7 +134106,7 @@ export interface operations {
             };
         };
     };
-    create_68: {
+    create_70: {
         parameters: {
             query?: never;
             header?: never;
@@ -125861,7 +134117,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateFiscalYearRequest"];
+                "application/json": components["schemas"]["ScopedCreateFiscalYearRequest"];
             };
         };
         responses: {
@@ -125898,6 +134154,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBroadcastResponseDto"];
+                };
+            };
+        };
+    };
+    previewOrgAudience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudiencePreviewRequestDto"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAudiencePreviewResponseDto"];
                 };
             };
         };
@@ -126050,6 +134332,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    markBatchAsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncementReadBatchRequestDto"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAnnouncementReadBatchResultDto"];
                 };
             };
         };
@@ -126685,6 +134993,26 @@ export interface operations {
             };
         };
     };
+    ensureMyPlatformCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePlatformCardResponse"];
+                };
+            };
+        };
+    };
     grantConsent: {
         parameters: {
             query?: never;
@@ -126803,7 +135131,7 @@ export interface operations {
             };
         };
     };
-    list_71: {
+    list_73: {
         parameters: {
             query?: never;
             header?: never;
@@ -126823,7 +135151,7 @@ export interface operations {
             };
         };
     };
-    create_69: {
+    create_71: {
         parameters: {
             query?: never;
             header?: never;
@@ -127043,7 +135371,7 @@ export interface operations {
             };
         };
     };
-    list_72: {
+    list_74: {
         parameters: {
             query?: {
                 status?: string;
@@ -127067,7 +135395,7 @@ export interface operations {
             };
         };
     };
-    create_70: {
+    create_72: {
         parameters: {
             query?: never;
             header?: never;
@@ -127205,7 +135533,7 @@ export interface operations {
             };
         };
     };
-    list_73: {
+    list_75: {
         parameters: {
             query?: {
                 includeEnded?: boolean;
@@ -127229,7 +135557,7 @@ export interface operations {
             };
         };
     };
-    create_71: {
+    create_73: {
         parameters: {
             query?: never;
             header?: never;
@@ -127297,6 +135625,62 @@ export interface operations {
             };
         };
     };
+    complete: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecallSessionResponse"];
+                };
+            };
+        };
+    };
+    cancel_11: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecallSessionResponse"];
+                };
+            };
+        };
+    };
     recordRecall: {
         parameters: {
             query?: never;
@@ -127319,6 +135703,34 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReflectionEntryResponse"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecallSessionResponse"];
                 };
             };
         };
@@ -127373,6 +135785,234 @@ export interface operations {
             };
         };
     };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchState"];
+                };
+            };
+        };
+    };
+    enroll: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRanchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchState"];
+                };
+            };
+        };
+    };
+    resume_5: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseOwnerSummary"];
+                };
+            };
+        };
+    };
+    purchase: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchPurchaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchPurchaseResult"];
+                };
+            };
+        };
+    };
+    pause_4: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseOwnerSummary"];
+                };
+            };
+        };
+    };
+    touch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchInteractionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInteractionResult"];
+                };
+            };
+        };
+    };
+    hatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchHatchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseHatchResponse"];
+                };
+            };
+        };
+    };
+    feed: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFeedingResult"];
+                };
+            };
+        };
+    };
+    sync_1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RanchLegacySyncRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRanchLegacySyncResult"];
+                };
+            };
+        };
+    };
     recordVisit: {
         parameters: {
             query?: never;
@@ -127395,7 +136035,7 @@ export interface operations {
             };
         };
     };
-    list_74: {
+    list_76: {
         parameters: {
             query?: never;
             header?: never;
@@ -127415,7 +136055,7 @@ export interface operations {
             };
         };
     };
-    create_72: {
+    create_74: {
         parameters: {
             query?: never;
             header?: never;
@@ -127439,7 +136079,7 @@ export interface operations {
             };
         };
     };
-    list_75: {
+    list_77: {
         parameters: {
             query?: never;
             header?: never;
@@ -127629,6 +136269,86 @@ export interface operations {
             };
         };
     };
+    requestReissue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePendingInviteReissueResponse"];
+                };
+            };
+        };
+    };
+    dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    decline_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    accept_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePendingInviteAcceptResponse"];
+                };
+            };
+        };
+    };
     createSetupIntent: {
         parameters: {
             query?: never;
@@ -127697,7 +136417,7 @@ export interface operations {
             };
         };
     };
-    list_76: {
+    list_78: {
         parameters: {
             query?: {
                 status?: string;
@@ -127724,7 +136444,7 @@ export interface operations {
             };
         };
     };
-    create_73: {
+    create_75: {
         parameters: {
             query?: never;
             header?: never;
@@ -127770,7 +136490,7 @@ export interface operations {
             };
         };
     };
-    cancel_11: {
+    cancel_12: {
         parameters: {
             query?: never;
             header?: never;
@@ -128050,6 +136770,114 @@ export interface operations {
             };
         };
     };
+    startSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiagnosisSessionResponse"];
+                };
+            };
+        };
+    };
+    completeSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiagnosisSessionResponse"];
+                };
+            };
+        };
+    };
+    cancelSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiagnosisSessionResponse"];
+                };
+            };
+        };
+    };
+    birthResult: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiagnosisResultSummary"];
+                };
+            };
+        };
+    };
     confirm_6: {
         parameters: {
             query?: never;
@@ -128114,6 +136942,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCareLinkResponse"];
+                };
+            };
+        };
+    };
+    confirm_7: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBirthProfileConfirmationResponse"];
                 };
             };
         };
@@ -128297,7 +137151,7 @@ export interface operations {
             };
         };
     };
-    cancel_12: {
+    cancel_13: {
         parameters: {
             query?: never;
             header: {
@@ -128325,7 +137179,7 @@ export interface operations {
             };
         };
     };
-    resume_5: {
+    resume_6: {
         parameters: {
             query?: never;
             header: {
@@ -128426,7 +137280,7 @@ export interface operations {
             };
         };
     };
-    create_74: {
+    create_76: {
         parameters: {
             query?: never;
             header?: never;
@@ -128539,6 +137393,130 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseIncidentResponse"];
+                };
+            };
+        };
+    };
+    loyaltyBootstrap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltySelfAwardBootstrapRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardBootstrap"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardBootstrap"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardBootstrap"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardBootstrap"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltySelfAwardBootstrap"];
+                };
+            };
+        };
+    };
+    loyaltyCancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoyaltyRequestActionRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
                 };
             };
         };
@@ -128814,6 +137792,50 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 辞退成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    declineInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 辞退成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["InviteJoinRequest"];
+            };
+        };
+        responses: {
+            /** @description 参加成功 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -129541,7 +138563,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseLinkResponse"];
+                    "*/*": components["schemas"]["ApiResponseLinkIssuedResponse"];
                 };
             };
         };
@@ -130136,7 +139158,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseListEventInviteTokenResponse"];
                 };
             };
         };
@@ -130162,7 +139184,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseEventInviteTokenIssuedResponse"];
                 };
             };
         };
@@ -130185,12 +139207,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseEventInviteTokenResponse"];
                 };
             };
         };
     };
-    list_77: {
+    list_79: {
         parameters: {
             query?: {
                 page?: number;
@@ -130215,7 +139237,7 @@ export interface operations {
             };
         };
     };
-    create_75: {
+    create_77: {
         parameters: {
             query?: never;
             header?: never;
@@ -130312,7 +139334,7 @@ export interface operations {
             };
         };
     };
-    create_76: {
+    create_78: {
         parameters: {
             query?: never;
             header?: never;
@@ -130345,6 +139367,136 @@ export interface operations {
                     "*/*": {
                         [key: string]: Record<string, never>;
                     };
+                };
+            };
+        };
+    };
+    list_80: {
+        parameters: {
+            query?: {
+                date_from?: string;
+                date_to?: string;
+                definition_uuid?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CursorPagedResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    create_79: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEffortRecordRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    retryEffortTeamShare: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortShareRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortOwnerRecordResponse"];
+                };
+            };
+        };
+    };
+    previewEffortTeamShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortSharePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortSharePreviewResponse"];
+                };
+            };
+        };
+    };
+    registerDefinitionSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDefinitionSnapshotRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortDefinitionTokenResponse"];
                 };
             };
         };
@@ -130569,15 +139721,6 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseQrTokenResponse"];
                 };
             };
-            /** @description 発行権限なし（Requester 本人以外） */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseQrTokenResponse"];
-                };
-            };
             /** @description 契約が見つからない */
             404: {
                 headers: {
@@ -130758,7 +139901,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseContactInviteTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseContactInviteIssuedResponse"];
                 };
             };
         };
@@ -130907,7 +140050,7 @@ export interface operations {
             };
         };
     };
-    declineInvitation: {
+    declineInvitation_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -130931,7 +140074,7 @@ export interface operations {
             };
         };
     };
-    acceptInvitation: {
+    acceptInvitation_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -131003,7 +140146,7 @@ export interface operations {
             };
         };
     };
-    reject_2: {
+    reject_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -131973,7 +141116,7 @@ export interface operations {
             };
         };
     };
-    acceptInvitation_1: {
+    acceptInvitation_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -132037,7 +141180,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseThreadResponse"];
+                    "*/*": components["schemas"]["PagedResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -132065,7 +141208,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -132162,7 +141305,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -132353,7 +141496,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseAttachmentResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinAttachmentResponse"];
                 };
             };
         };
@@ -132459,7 +141602,7 @@ export interface operations {
             };
         };
     };
-    create_77: {
+    create_80: {
         parameters: {
             query?: never;
             header?: never;
@@ -132654,7 +141797,7 @@ export interface operations {
             };
         };
     };
-    create_78: {
+    create_81: {
         parameters: {
             query: {
                 scopeId: number;
@@ -133103,7 +142246,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WebAuthnReauthenticateBeginRequest"];
+            };
+        };
         responses: {
             /** @description チャレンジ生成成功 */
             200: {
@@ -133312,12 +142459,15 @@ export interface operations {
         parameters: {
             query: {
                 code: string;
+                state?: string;
             };
             header?: never;
             path: {
                 provider: string;
             };
-            cookie?: never;
+            cookie?: {
+                oauth_login_state?: string;
+            };
         };
         requestBody?: never;
         responses: {
@@ -133356,13 +142506,11 @@ export interface operations {
     };
     logout: {
         parameters: {
-            query?: {
-                jti?: string;
-                exp?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: {
+                refresh_token?: string;
                 refresh_token_hash?: string;
             };
         };
@@ -133438,13 +142586,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description TOTP検証成功 */
+            /** @description 2FA検証成功 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseMfaLoginTokenResponse"];
                 };
             };
         };
@@ -133471,14 +142619,18 @@ export interface operations {
     };
     requestMfaRecovery: {
         parameters: {
-            query: {
-                mfaSessionToken: string;
+            query?: {
+                mfaSessionToken?: string;
             };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RequestMfaRecoveryRequest"];
+            };
+        };
         responses: {
             /** @description リカバリーメール送信完了 */
             200: {
@@ -133493,14 +142645,18 @@ export interface operations {
     };
     confirmMfaRecovery: {
         parameters: {
-            query: {
-                token: string;
+            query?: {
+                token?: string;
             };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfirmMfaRecoveryRequest"];
+            };
+        };
         responses: {
             /** @description リカバリー完了 */
             200: {
@@ -133513,7 +142669,7 @@ export interface operations {
             };
         };
     };
-    regenerateBackupCodes: {
+    sendReauthEmailOtp: {
         parameters: {
             query?: never;
             header?: never;
@@ -133521,6 +142677,122 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description 送信受付 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
+                };
+            };
+        };
+    };
+    startEmailSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 送信受付 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
+                };
+            };
+        };
+    };
+    sendLoginEmailOtp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEmailSendRequest"];
+            };
+        };
+        responses: {
+            /** @description 送信受付 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
+                };
+            };
+        };
+    };
+    enableEmailTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnableEmailTwoFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description 有効化成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBackupCodesResponse"];
+                };
+            };
+        };
+    };
+    disableTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisableTwoFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description 無効化成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMessageResponse"];
+                };
+            };
+        };
+    };
+    regenerateBackupCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RegenerateBackupCodesRequest"];
+            };
+        };
         responses: {
             /** @description 再生成成功 */
             200: {
@@ -133775,7 +143047,7 @@ export interface operations {
             };
         };
     };
-    resume_6: {
+    resume_7: {
         parameters: {
             query: {
                 organizationId: number;
@@ -133799,7 +143071,7 @@ export interface operations {
             };
         };
     };
-    pause_4: {
+    pause_5: {
         parameters: {
             query: {
                 organizationId: number;
@@ -133847,7 +143119,7 @@ export interface operations {
             };
         };
     };
-    cancel_13: {
+    cancel_14: {
         parameters: {
             query: {
                 organizationId: number;
@@ -133965,7 +143237,7 @@ export interface operations {
             };
         };
     };
-    reject_3: {
+    reject_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -133991,7 +143263,7 @@ export interface operations {
             };
         };
     };
-    approve_7: {
+    approve_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -134580,7 +143852,7 @@ export interface operations {
             };
         };
     };
-    create_79: {
+    create_82: {
         parameters: {
             query?: never;
             header?: never;
@@ -134696,7 +143968,7 @@ export interface operations {
             };
         };
     };
-    create_80: {
+    create_83: {
         parameters: {
             query?: never;
             header?: never;
@@ -134995,7 +144267,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListActivityRecordResponse"];
+                    "*/*": components["schemas"]["PagedResponseActivityRecordResponse"];
                 };
             };
         };
@@ -135036,7 +144308,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ActivityVersionRequest"];
+            };
+        };
         responses: {
             /** @description 公開成功 */
             200: {
@@ -135198,6 +144474,33 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseActivityRecordResponse"];
+                };
+            };
+        };
+    };
+    draftFromSchedule: {
+        parameters: {
+            query: {
+                scope_type: string;
+                scope_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDraftFromScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActivityDetailResponse"];
                 };
             };
         };
@@ -135674,7 +144977,7 @@ export interface operations {
             };
         };
     };
-    get_19: {
+    get_23: {
         parameters: {
             query?: never;
             header: {
@@ -135700,7 +145003,7 @@ export interface operations {
             };
         };
     };
-    delete_44: {
+    delete_47: {
         parameters: {
             query?: never;
             header: {
@@ -135725,7 +145028,7 @@ export interface operations {
             };
         };
     };
-    update_48: {
+    update_52: {
         parameters: {
             query?: never;
             header: {
@@ -135779,7 +145082,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -135810,7 +145113,7 @@ export interface operations {
             };
         };
     };
-    get_20: {
+    get_24: {
         parameters: {
             query?: never;
             header?: never;
@@ -135832,7 +145135,7 @@ export interface operations {
             };
         };
     };
-    delete_45: {
+    delete_48: {
         parameters: {
             query?: never;
             header?: never;
@@ -135852,7 +145155,7 @@ export interface operations {
             };
         };
     };
-    update_49: {
+    update_53: {
         parameters: {
             query?: never;
             header?: {
@@ -135933,7 +145236,7 @@ export interface operations {
             };
         };
     };
-    get_21: {
+    get_25: {
         parameters: {
             query?: never;
             header?: never;
@@ -135956,7 +145259,7 @@ export interface operations {
             };
         };
     };
-    update_50: {
+    update_54: {
         parameters: {
             query?: never;
             header?: never;
@@ -135983,7 +145286,7 @@ export interface operations {
             };
         };
     };
-    get_22: {
+    get_26: {
         parameters: {
             query?: never;
             header?: never;
@@ -136006,7 +145309,7 @@ export interface operations {
             };
         };
     };
-    update_51: {
+    update_55: {
         parameters: {
             query?: never;
             header?: never;
@@ -136033,7 +145336,7 @@ export interface operations {
             };
         };
     };
-    get_23: {
+    get_27: {
         parameters: {
             query?: never;
             header?: never;
@@ -136056,7 +145359,7 @@ export interface operations {
             };
         };
     };
-    update_52: {
+    update_56: {
         parameters: {
             query?: never;
             header?: never;
@@ -136109,7 +145412,7 @@ export interface operations {
             };
         };
     };
-    get_24: {
+    get_28: {
         parameters: {
             query?: never;
             header?: never;
@@ -136132,7 +145435,7 @@ export interface operations {
             };
         };
     };
-    delete_46: {
+    delete_49: {
         parameters: {
             query?: never;
             header?: never;
@@ -136153,7 +145456,7 @@ export interface operations {
             };
         };
     };
-    update_53: {
+    update_57: {
         parameters: {
             query?: never;
             header?: never;
@@ -137003,7 +146306,7 @@ export interface operations {
             };
         };
     };
-    get_25: {
+    get_29: {
         parameters: {
             query?: never;
             header?: never;
@@ -137026,7 +146329,7 @@ export interface operations {
             };
         };
     };
-    delete_47: {
+    delete_50: {
         parameters: {
             query?: never;
             header?: never;
@@ -137047,7 +146350,7 @@ export interface operations {
             };
         };
     };
-    update_54: {
+    update_58: {
         parameters: {
             query?: never;
             header?: never;
@@ -137717,7 +147020,7 @@ export interface operations {
             };
         };
     };
-    getSettings_16: {
+    getSettings_18: {
         parameters: {
             query?: never;
             header?: never;
@@ -138034,7 +147337,7 @@ export interface operations {
             };
         };
     };
-    getSettings_17: {
+    getSettings_19: {
         parameters: {
             query?: never;
             header?: never;
@@ -138056,7 +147359,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_16: {
+    updateSettings_18: {
         parameters: {
             query?: never;
             header?: never;
@@ -138405,7 +147708,7 @@ export interface operations {
             };
         };
     };
-    complete: {
+    complete_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -138497,7 +147800,7 @@ export interface operations {
             };
         };
     };
-    approve_8: {
+    approve_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -138601,7 +147904,7 @@ export interface operations {
             };
         };
     };
-    reject_4: {
+    reject_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -138628,7 +147931,7 @@ export interface operations {
             };
         };
     };
-    approve_9: {
+    approve_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -138656,8 +147959,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138684,7 +147987,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138711,7 +148014,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138738,8 +148041,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138766,8 +148069,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138794,7 +148097,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138821,8 +148124,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138845,8 +148148,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138867,8 +148170,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138895,7 +148198,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138918,7 +148221,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -138939,7 +148242,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 matchId: string;
             };
             cookie?: never;
@@ -139623,7 +148926,7 @@ export interface operations {
             };
         };
     };
-    cancel_14: {
+    cancel_15: {
         parameters: {
             query?: never;
             header?: never;
@@ -139769,7 +149072,7 @@ export interface operations {
             };
         };
     };
-    get_26: {
+    get_30: {
         parameters: {
             query?: never;
             header?: never;
@@ -139791,7 +149094,7 @@ export interface operations {
             };
         };
     };
-    update_55: {
+    update_59: {
         parameters: {
             query?: never;
             header?: never;
@@ -140075,7 +149378,7 @@ export interface operations {
             };
         };
     };
-    getSettings_18: {
+    getSettings_20: {
         parameters: {
             query?: never;
             header?: never;
@@ -140106,7 +149409,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_17: {
+    updateSettings_19: {
         parameters: {
             query?: never;
             header?: never;
@@ -140130,7 +149433,7 @@ export interface operations {
                     "*/*": components["schemas"]["TeamShiftSettingsResponse"];
                 };
             };
-            /** @description 当該チームの ADMIN/DEPUTY でない */
+            /** @description 当該チームに在籍中の ADMIN でも MANAGE_SHIFTS を持つ DEPUTY_ADMIN でもない、または時給閲覧の切替を ADMIN 以外が送った */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -140824,7 +150127,7 @@ export interface operations {
             };
         };
     };
-    update_56: {
+    update_60: {
         parameters: {
             query?: never;
             header?: never;
@@ -141088,7 +150391,7 @@ export interface operations {
             };
         };
     };
-    get_27: {
+    get_31: {
         parameters: {
             query?: never;
             header?: never;
@@ -141110,7 +150413,7 @@ export interface operations {
             };
         };
     };
-    update_57: {
+    update_61: {
         parameters: {
             query?: never;
             header?: never;
@@ -141162,7 +150465,7 @@ export interface operations {
             };
         };
     };
-    assign_2: {
+    assign_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -141498,7 +150801,7 @@ export interface operations {
             };
         };
     };
-    reject_5: {
+    reject_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -141520,7 +150823,7 @@ export interface operations {
             };
         };
     };
-    approve_10: {
+    approve_11: {
         parameters: {
             query?: never;
             header?: never;
@@ -141564,7 +150867,7 @@ export interface operations {
             };
         };
     };
-    reject_6: {
+    reject_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -141590,7 +150893,7 @@ export interface operations {
             };
         };
     };
-    approve_11: {
+    approve_12: {
         parameters: {
             query?: never;
             header?: never;
@@ -141744,6 +151047,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
                 };
             };
+            /** @description 同じシフト表内で時間が重なる割当（SHIFT_042）。割当を置換して新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と重なるとき。重なる相手の枠を error.details.conflicts で返し、何も保存しない。ほかに変更依頼の確認要求（SHIFT_048）などの 409 もある（その場合 details は conflicts を持たない） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
+                };
+            };
         };
     };
     patchSlotAssignments: {
@@ -141770,13 +151082,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
                 };
             };
-            /** @description 競合（楽観ロック） */
+            /** @description 競合。同じシフト表内で時間が重なる割当（SHIFT_042）は、重なる相手の枠を error.details.conflicts で返し何も保存しない（部分重なり・包含・日またぎを含む。端点が接するだけは重ならない）。ほかに楽観ロック（SHIFT_018）・必要人数超過（SHIFT_017）の 409 もある（その場合 details は conflicts を持たない） */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseShiftSlotResponse"];
+                    "*/*": components["schemas"]["ShiftAssignmentOverlapErrorResponse"];
                 };
             };
         };
@@ -142117,7 +151429,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_18: {
+    updateSettings_20: {
         parameters: {
             query?: never;
             header?: never;
@@ -142143,7 +151455,7 @@ export interface operations {
             };
         };
     };
-    reject_7: {
+    reject_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -142165,7 +151477,7 @@ export interface operations {
             };
         };
     };
-    accept_2: {
+    accept_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -142332,7 +151644,7 @@ export interface operations {
             };
         };
     };
-    get_28: {
+    get_32: {
         parameters: {
             query?: never;
             header?: never;
@@ -142354,7 +151666,7 @@ export interface operations {
             };
         };
     };
-    update_58: {
+    update_62: {
         parameters: {
             query?: never;
             header?: never;
@@ -142926,7 +152238,7 @@ export interface operations {
             };
         };
     };
-    delete_48: {
+    delete_51: {
         parameters: {
             query?: never;
             header?: never;
@@ -142968,7 +152280,7 @@ export interface operations {
             };
         };
     };
-    update_59: {
+    update_63: {
         parameters: {
             query?: never;
             header?: never;
@@ -143413,7 +152725,7 @@ export interface operations {
             };
         };
     };
-    complete_1: {
+    complete_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -143505,7 +152817,7 @@ export interface operations {
             };
         };
     };
-    approve_12: {
+    approve_13: {
         parameters: {
             query?: never;
             header?: never;
@@ -143609,7 +152921,7 @@ export interface operations {
             };
         };
     };
-    reject_8: {
+    reject_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -143636,7 +152948,7 @@ export interface operations {
             };
         };
     };
-    approve_13: {
+    approve_14: {
         parameters: {
             query?: never;
             header?: never;
@@ -143961,7 +153273,7 @@ export interface operations {
             };
         };
     };
-    get_29: {
+    get_33: {
         parameters: {
             query?: never;
             header?: never;
@@ -143984,7 +153296,7 @@ export interface operations {
             };
         };
     };
-    delete_49: {
+    delete_52: {
         parameters: {
             query?: never;
             header?: never;
@@ -144005,7 +153317,7 @@ export interface operations {
             };
         };
     };
-    update_60: {
+    update_64: {
         parameters: {
             query?: never;
             header?: never;
@@ -144784,7 +154096,7 @@ export interface operations {
             };
         };
     };
-    cancel_15: {
+    cancel_16: {
         parameters: {
             query?: never;
             header?: never;
@@ -145055,7 +154367,7 @@ export interface operations {
             };
         };
     };
-    cancel_16: {
+    cancel_17: {
         parameters: {
             query?: never;
             header?: never;
@@ -145147,7 +154459,7 @@ export interface operations {
             };
         };
     };
-    get_30: {
+    get_34: {
         parameters: {
             query?: never;
             header?: never;
@@ -145169,7 +154481,7 @@ export interface operations {
             };
         };
     };
-    update_61: {
+    update_65: {
         parameters: {
             query?: never;
             header?: never;
@@ -145392,7 +154704,7 @@ export interface operations {
             };
         };
     };
-    delete_50: {
+    delete_53: {
         parameters: {
             query?: never;
             header?: never;
@@ -145412,7 +154724,7 @@ export interface operations {
             };
         };
     };
-    update_62: {
+    update_66: {
         parameters: {
             query?: never;
             header?: never;
@@ -145508,7 +154820,7 @@ export interface operations {
             };
         };
     };
-    get_31: {
+    get_35: {
         parameters: {
             query?: never;
             header?: never;
@@ -145530,7 +154842,7 @@ export interface operations {
             };
         };
     };
-    delete_51: {
+    delete_54: {
         parameters: {
             query?: never;
             header?: never;
@@ -145550,7 +154862,7 @@ export interface operations {
             };
         };
     };
-    update_63: {
+    update_67: {
         parameters: {
             query?: never;
             header?: never;
@@ -145690,7 +155002,7 @@ export interface operations {
             };
         };
     };
-    get_32: {
+    get_36: {
         parameters: {
             query?: never;
             header?: never;
@@ -145712,7 +155024,7 @@ export interface operations {
             };
         };
     };
-    delete_52: {
+    delete_55: {
         parameters: {
             query?: never;
             header?: never;
@@ -145732,7 +155044,7 @@ export interface operations {
             };
         };
     };
-    update_64: {
+    update_68: {
         parameters: {
             query?: never;
             header?: never;
@@ -145758,7 +155070,7 @@ export interface operations {
             };
         };
     };
-    update_65: {
+    update_69: {
         parameters: {
             query?: never;
             header?: never;
@@ -146355,7 +155667,7 @@ export interface operations {
             };
         };
     };
-    reject_9: {
+    reject_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -146377,7 +155689,7 @@ export interface operations {
             };
         };
     };
-    accept_3: {
+    accept_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -146540,7 +155852,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseCommitteeResponse"];
+                    "*/*": components["schemas"]["ApiResponseCommitteeDetailView"];
                 };
             };
         };
@@ -146792,7 +156104,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_19: {
+    updateSettings_21: {
         parameters: {
             query?: never;
             header?: never;
@@ -146963,7 +156275,7 @@ export interface operations {
             };
         };
     };
-    get_33: {
+    get_37: {
         parameters: {
             query?: never;
             header?: never;
@@ -146985,7 +156297,7 @@ export interface operations {
             };
         };
     };
-    update_66: {
+    update_70: {
         parameters: {
             query?: never;
             header?: never;
@@ -147032,7 +156344,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -147058,7 +156370,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -147084,7 +156396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -147111,7 +156423,7 @@ export interface operations {
             };
         };
     };
-    delete_53: {
+    delete_56: {
         parameters: {
             query?: never;
             header?: never;
@@ -147131,7 +156443,7 @@ export interface operations {
             };
         };
     };
-    update_67: {
+    update_71: {
         parameters: {
             query?: never;
             header?: never;
@@ -147157,7 +156469,7 @@ export interface operations {
             };
         };
     };
-    delete_54: {
+    delete_57: {
         parameters: {
             query: {
                 scopeId: number;
@@ -147180,7 +156492,7 @@ export interface operations {
             };
         };
     };
-    update_68: {
+    update_72: {
         parameters: {
             query: {
                 scopeId: number;
@@ -147250,12 +156562,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 更新成功 */
-            204: {
+            /** @description 更新成功（加算後の version を返す） */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "*/*": components["schemas"]["ApiResponseUpdatePublicVisibleResponse"];
+                };
             };
         };
     };
@@ -147400,7 +156714,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSessionResponse"];
+                    "*/*": components["schemas"]["ApiResponseAuthSessionResponse"];
                 };
             };
         };
@@ -147573,6 +156887,55 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["SupporterNameDisclosureResponse"];
+                };
+            };
+        };
+    };
+    getTeamPublicSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 管理認可済みの設定 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
+                };
+            };
+            /** @description 未認証 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
+                };
+            };
+            /** @description スコープ管理権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
+                };
+            };
+            /** @description 対象slugなし・削除済み・ACTIVE対象外 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
                 };
             };
         };
@@ -147814,7 +157177,7 @@ export interface operations {
             };
         };
     };
-    getSettings_19: {
+    getSettings_21: {
         parameters: {
             query: {
                 scopeType: string;
@@ -147887,7 +157250,7 @@ export interface operations {
             };
         };
     };
-    delete_55: {
+    delete_58: {
         parameters: {
             query?: never;
             header?: never;
@@ -147907,7 +157270,7 @@ export interface operations {
             };
         };
     };
-    update_69: {
+    update_73: {
         parameters: {
             query?: never;
             header?: never;
@@ -148007,6 +157370,55 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["SupporterNameDisclosureResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationPublicSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 管理認可済みの設定 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
+                };
+            };
+            /** @description 未認証 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
+                };
+            };
+            /** @description スコープ管理権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
+                };
+            };
+            /** @description 対象slugなし・削除済み・ACTIVE対象外 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicSettingsResponse"];
                 };
             };
         };
@@ -148247,7 +157659,7 @@ export interface operations {
             };
         };
     };
-    getSettings_20: {
+    getSettings_22: {
         parameters: {
             query?: never;
             header?: never;
@@ -148267,7 +157679,7 @@ export interface operations {
             };
         };
     };
-    updateSettings_20: {
+    updateSettings_22: {
         parameters: {
             query?: never;
             header?: never;
@@ -148936,7 +158348,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseThreadResponse"];
+                    "*/*": components["schemas"]["PagedResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -148963,7 +158375,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseThreadResponse"];
+                    "*/*": components["schemas"]["PagedResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -149368,7 +158780,7 @@ export interface operations {
             };
         };
     };
-    list_78: {
+    list_81: {
         parameters: {
             query?: {
                 sourceType?: "FESTIVAL" | "CALENDAR_EVENT" | "MEETUP";
@@ -149394,7 +158806,7 @@ export interface operations {
             };
         };
     };
-    list_79: {
+    list_82: {
         parameters: {
             query?: never;
             header?: never;
@@ -149416,7 +158828,7 @@ export interface operations {
             };
         };
     };
-    get_34: {
+    get_38: {
         parameters: {
             query?: never;
             header?: never;
@@ -149439,7 +158851,7 @@ export interface operations {
             };
         };
     };
-    get_35: {
+    get_39: {
         parameters: {
             query?: never;
             header?: never;
@@ -149505,6 +158917,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["VillageSearchResponse"];
+                };
+            };
+        };
+    };
+    listMyHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseMyJoinRequestResponse"];
                 };
             };
         };
@@ -150082,7 +159517,7 @@ export interface operations {
         parameters: {
             query?: {
                 eventType?: string;
-                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING")[];
+                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING" | "EFFORT")[];
                 from?: string;
                 to?: string;
                 cursor?: string;
@@ -150213,6 +159648,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListOrganizerRosterView"];
+                };
+            };
+        };
+    };
+    listRosterCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tId: number;
+                matchId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRosterCandidateResponse"];
                 };
             };
         };
@@ -150581,7 +160039,7 @@ export interface operations {
             };
         };
     };
-    list_80: {
+    list_83: {
         parameters: {
             query: {
                 scopeType: string;
@@ -150671,6 +160129,97 @@ export interface operations {
             };
         };
     };
+    list_84: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamSlug: string;
+                tournamentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseParticipantContactSpacesResponse"];
+                };
+            };
+        };
+    };
+    listReceivedInvites: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamSlug: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（招待日時の降順） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 加盟操作権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationResponse"];
+                };
+            };
+        };
+    };
+    list_85: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamSlug: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（記録日時の降順） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationRestrictionResponse"];
+                };
+            };
+            /** @description 加盟操作権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationRestrictionResponse"];
+                };
+            };
+        };
+    };
     getAttendances: {
         parameters: {
             query?: never;
@@ -150713,6 +160262,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    linkedActivities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamPublicId: string;
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListActivityRecordResponse"];
                 };
             };
         };
@@ -152051,7 +161623,7 @@ export interface operations {
             };
         };
     };
-    list_81: {
+    list_86: {
         parameters: {
             query?: never;
             header?: never;
@@ -152119,7 +161691,7 @@ export interface operations {
             };
         };
     };
-    list_82: {
+    list_87: {
         parameters: {
             query?: never;
             header?: never;
@@ -152331,7 +161903,7 @@ export interface operations {
             };
         };
     };
-    list_83: {
+    list_88: {
         parameters: {
             query: {
                 status?: "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
@@ -152754,7 +162326,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 scheduleId: number;
             };
             cookie?: never;
@@ -152777,8 +162349,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 scheduleId: number;
             };
             cookie?: never;
@@ -152801,7 +162373,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: number;
+                teamId: string;
                 fixtureId: number;
             };
             cookie?: never;
@@ -152824,8 +162396,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
                 fixtureId: number;
             };
             cookie?: never;
@@ -152839,6 +162411,304 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMatchSummaryResponse"];
+                };
+            };
+        };
+    };
+    loyaltyTransactions: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyTransactionResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyTransactionResponse"];
+                };
+            };
+        };
+    };
+    loyaltyOperationCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyOperationCatalog"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyOperationCatalog"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyOperationCatalog"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyOperationCatalog"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyOperationCatalog"];
+                };
+            };
+        };
+    };
+    loyaltyStaffRequests: {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "ALL";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+        };
+    };
+    loyaltyStaffRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+        };
+    };
+    loyaltyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAccountDetail"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAccountDetail"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAccountDetail"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAccountDetail"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAccountDetail"];
                 };
             };
         };
@@ -153048,29 +162918,6 @@ export interface operations {
             };
         };
     };
-    downloadQrPdf: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                teamId: number;
-                tokenId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": string;
-                };
-            };
-        };
-    };
     getRanking_1: {
         parameters: {
             query?: {
@@ -153184,6 +163031,99 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListBadgeResponse"];
+                };
+            };
+        };
+    };
+    listPendingFollows: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PendingTeamFollowListResponse"];
+                };
+            };
+        };
+    };
+    listIncomingFollows: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 一覧と絞込み後の総数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingTeamFollowListResponse"];
+                };
+            };
+            /** @description 入力形式が不正（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "COMMON_001",
+                     *         "message": "入力内容に不備があります",
+                     *         "fieldErrors": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 認証が必要（レスポンスbodyなし） */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 受信チームの実効権限がない（COMMON_002） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "COMMON_002",
+                     *         "message": "この操作を行う権限がありません",
+                     *         "fieldErrors": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -153741,6 +163681,107 @@ export interface operations {
             };
         };
     };
+    listEffortTeamRecords: {
+        parameters: {
+            query?: {
+                date_from?: string;
+                date_to?: string;
+                definition_uuid?: string;
+                user_id?: number;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CursorPagedResponseEffortSharedRecord"];
+                };
+            };
+        };
+    };
+    getEffortTeamRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                shareId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortSharedRecord"];
+                };
+            };
+        };
+    };
+    moderateEffortTeamRecord: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                teamId: number;
+                shareId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortModerateResponse"];
+                };
+            };
+        };
+    };
+    listEffortTeamDefinitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListEffortTeamDefinitionCandidate"];
+                };
+            };
+        };
+    };
     getTodayDuties: {
         parameters: {
             query?: never;
@@ -154080,7 +164121,7 @@ export interface operations {
             };
         };
     };
-    list_84: {
+    list_89: {
         parameters: {
             query: {
                 fiscalYearId: number;
@@ -154132,7 +164173,7 @@ export interface operations {
             query?: {
                 userId?: number;
                 eventType?: string;
-                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING")[];
+                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING" | "EFFORT")[];
                 from?: string;
                 to?: string;
                 cursor?: string;
@@ -154279,6 +164320,28 @@ export interface operations {
             };
         };
     };
+    getPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAttendancePermissionsResponse"];
+                };
+            };
+        };
+    };
     getPeriodAttendance: {
         parameters: {
             query: {
@@ -154300,6 +164363,33 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePeriodAttendanceListResponse"];
+                };
+            };
+        };
+    };
+    getPeriodStartCandidates: {
+        parameters: {
+            query: {
+                date: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+                periodNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePeriodAttendanceStartCandidatesResponse"];
                 };
             };
         };
@@ -154422,6 +164512,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseDailyAttendanceListResponse"];
+                };
+            };
+        };
+    };
+    getDailyStartCandidates: {
+        parameters: {
+            query: {
+                date: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDailyAttendanceStartCandidatesResponse"];
                 };
             };
         };
@@ -155046,6 +165162,31 @@ export interface operations {
             };
         };
     };
+    listForTeam_3: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageInviteReissueRequestResponse"];
+                };
+            };
+        };
+    };
     getTeamFollowers: {
         parameters: {
             query?: {
@@ -155131,6 +165272,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePageViewAnalyticsResponse"];
+                };
+            };
+        };
+    };
+    teamPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: number;
+                feedId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAnnouncementPreviewResponse"];
                 };
             };
         };
@@ -155460,6 +165624,7 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -155522,7 +165687,27 @@ export interface operations {
             };
         };
     };
-    list_85: {
+    sourceHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSourceOutboxHealthSummary"];
+                };
+            };
+        };
+    };
+    list_90: {
         parameters: {
             query?: never;
             header?: never;
@@ -155542,7 +165727,7 @@ export interface operations {
             };
         };
     };
-    list_86: {
+    list_91: {
         parameters: {
             query?: {
                 billingStatus?: string;
@@ -155632,7 +165817,31 @@ export interface operations {
             };
         };
     };
-    getSettings_21: {
+    listQuarantinedModuleEventPublications: {
+        parameters: {
+            query?: {
+                status?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseModuleEventQuarantineResponse"];
+                };
+            };
+        };
+    };
+    getSettings_23: {
         parameters: {
             query?: never;
             header?: never;
@@ -155847,7 +166056,7 @@ export interface operations {
             };
         };
     };
-    list_87: {
+    list_92: {
         parameters: {
             query?: {
                 status?: string;
@@ -156133,6 +166342,33 @@ export interface operations {
             };
         };
     };
+    getDeletedTeams: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page index (0..N) */
+                page?: number;
+                /** @description The size of the page to be returned */
+                size?: number;
+                /** @description Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported. */
+                sort?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseDeletedTeamSummaryResponse"];
+                };
+            };
+        };
+    };
     getOrganizations_1: {
         parameters: {
             query: {
@@ -156177,7 +166413,7 @@ export interface operations {
             };
         };
     };
-    get_36: {
+    get_40: {
         parameters: {
             query?: never;
             header?: never;
@@ -156749,7 +166985,7 @@ export interface operations {
             };
         };
     };
-    list_88: {
+    list_93: {
         parameters: {
             query?: {
                 status?: "NEW" | "REVIEWING" | "RESOLVED" | "DISMISSED";
@@ -156822,7 +167058,7 @@ export interface operations {
             };
         };
     };
-    list_89: {
+    list_94: {
         parameters: {
             query?: {
                 status?: "DRAFT" | "ACTIVE" | "PAUSED" | "ENDED";
@@ -156867,7 +167103,7 @@ export interface operations {
             };
         };
     };
-    list_90: {
+    list_95: {
         parameters: {
             query?: {
                 status?: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "PAUSED" | "ENDED";
@@ -156995,7 +167231,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
             /** @description スレッド未存在 */
@@ -157004,7 +167240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseThreadResponse"];
+                    "*/*": components["schemas"]["ApiResponseBulletinThreadResponse"];
                 };
             };
         };
@@ -157428,6 +167664,28 @@ export interface operations {
             };
         };
     };
+    listBreakWarnings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（不足が無ければ空配列） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListShiftBreakWarningResponse"];
+                };
+            };
+        };
+    };
     getAssignmentRuns: {
         parameters: {
             query?: never;
@@ -157533,7 +167791,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseListHourlyRateResponse"];
                 };
             };
-            /** @description 当該チームの ADMIN/DEPUTY_ADMIN でない */
+            /** @description 当該チームの ADMIN でも MANAGE_SHIFTS 付き DEPUTY_ADMIN でもなく、時給閲覧切替 ON の DEPUTY_ADMIN でもない（チームロールの無い SYSTEM_ADMIN を含む） */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -157608,7 +167866,7 @@ export interface operations {
             };
         };
     };
-    list_91: {
+    list_96: {
         parameters: {
             query?: {
                 status?: "PENDING" | "RETRYING" | "SUCCEEDED" | "EXHAUSTED" | "MANUAL_RESOLVED";
@@ -157654,6 +167912,60 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["MappingJacksonValue"];
+                };
+            };
+        };
+    };
+    listConfirmedConsumptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionListResponse"];
+                };
+            };
+        };
+    };
+    options: {
+        parameters: {
+            query: {
+                kind: "fiscalYears" | "categories" | "teams" | "projects";
+                fiscalYearId?: number;
+                projectScope?: "organization" | "team";
+                teamId?: number;
+                status?: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+                page?: number;
+                size?: number;
+            };
+            header: {
+                "X-Organization-Id": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetAllocationOptionsResponse"];
                 };
             };
         };
@@ -157709,8 +168021,16 @@ export interface operations {
     };
     search_3: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                q?: string;
+                type?: string;
+                scopeType?: string;
+                scopeId?: string;
+                dateFrom?: string;
+                dateTo?: string;
+                authorId?: string;
+                page?: string;
+                size?: string;
             };
             header?: never;
             path?: never;
@@ -157724,7 +168044,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSearchResultResponse"];
+                    "*/*": components["schemas"]["GlobalSearchResponse"];
                 };
             };
         };
@@ -157733,6 +168053,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -157837,6 +168158,79 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseRecruitmentNoShowRecordResponse"];
+                };
+            };
+        };
+    };
+    findCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                anchorRecordId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRecruitmentNoShowWaiverCandidateResponse"];
+                };
+            };
+        };
+    };
+    findAnchors: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseRecruitmentNoShowWaiverAnchorResponse"];
+                };
+            };
+        };
+    };
+    getScopeDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: "TEAM" | "ORGANIZATION" | "GLOBAL" | "PERSONAL";
+                scopeId: number;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverScopeAuditDetailResponse"];
                 };
             };
         };
@@ -158338,7 +168732,7 @@ export interface operations {
             };
         };
     };
-    list_92: {
+    list_97: {
         parameters: {
             query?: {
                 status?: ("NOT_REQUIRED" | "PENDING" | "PAID" | "WAIVED" | "FAILED" | "UNCOLLECTIBLE")[];
@@ -159449,7 +169843,10 @@ export interface operations {
     getProxyInputRecords: {
         parameters: {
             query?: {
+                organizationId?: number;
                 subjectUserId?: number;
+                page?: number;
+                size?: number;
             };
             header?: never;
             path?: never;
@@ -159463,7 +169860,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListProxyInputConsentResponse"];
+                    "*/*": components["schemas"]["PagedResponseProxyInputRecordResponse"];
                 };
             };
         };
@@ -159548,6 +169945,47 @@ export interface operations {
                     "*/*": {
                         [key: string]: components["schemas"]["PointCardProviderResponse"][];
                     };
+                };
+            };
+        };
+    };
+    list_98: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（名前順） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPermissionCatalogItemResponse"];
+                };
+            };
+            /** @description scopeType が TEAM / ORGANIZATION でない */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPermissionCatalogItemResponse"];
+                };
+            };
+            /** @description 指定スコープの ADMIN+ でない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPermissionCatalogItemResponse"];
                 };
             };
         };
@@ -159853,6 +170291,50 @@ export interface operations {
             };
         };
     };
+    listApplications_2: {
+        parameters: {
+            query?: {
+                teamGroupId?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（申請日時の降順） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationResponse"];
+                };
+            };
+            /** @description ORG_001: 組織が見つからない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationResponse"];
+                };
+            };
+        };
+    };
     getApplicationForm: {
         parameters: {
             query?: never;
@@ -159889,6 +170371,40 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTeamApplicationFormResponse"];
+                };
+            };
+        };
+    };
+    list_99: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（記録日時の降順） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationRestrictionResponse"];
+                };
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseTeamOrgAffiliationRestrictionResponse"];
                 };
             };
         };
@@ -160106,6 +170622,31 @@ export interface operations {
             };
         };
     };
+    listForOrganization_1: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageInviteReissueRequestResponse"];
+                };
+            };
+        };
+    };
     getFollowStatus_1: {
         parameters: {
             query?: never;
@@ -160250,6 +170791,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePageViewAnalyticsResponse"];
+                };
+            };
+        };
+    };
+    organizationPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: number;
+                feedId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAnnouncementPreviewResponse"];
                 };
             };
         };
@@ -160801,6 +171365,29 @@ export interface operations {
             };
         };
     };
+    linkedActivities_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgPublicId: string;
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListActivityRecordResponse"];
+                };
+            };
+        };
+    };
     getByConvertedSchedule_1: {
         parameters: {
             query?: never;
@@ -160834,9 +171421,9 @@ export interface operations {
             };
             header?: never;
             path: {
-                orgId: number;
+                orgId: string;
                 userId: number;
-                teamId: number;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -160865,9 +171452,9 @@ export interface operations {
             };
             header?: never;
             path: {
-                orgId: number;
+                orgId: string;
                 userId: number;
-                teamId: number;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -160894,7 +171481,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                orgId: number;
+                orgId: string;
                 userId: number;
             };
             cookie?: never;
@@ -160924,7 +171511,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                orgId: number;
+                orgId: string;
                 userId: number;
             };
             cookie?: never;
@@ -161455,8 +172042,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                orgId: number;
-                teamId: number;
+                orgId: string;
+                teamId: string;
             };
             cookie?: never;
         };
@@ -162034,7 +172621,7 @@ export interface operations {
             };
         };
     };
-    list_93: {
+    list_100: {
         parameters: {
             query: {
                 status?: "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
@@ -162608,7 +173195,7 @@ export interface operations {
             };
         };
     };
-    list_94: {
+    list_101: {
         parameters: {
             query: {
                 fiscalYearId: number;
@@ -162660,7 +173247,7 @@ export interface operations {
             query?: {
                 userId?: number;
                 eventType?: string;
-                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING")[];
+                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING" | "EFFORT")[];
                 from?: string;
                 to?: string;
                 cursor?: string;
@@ -162847,7 +173434,7 @@ export interface operations {
             };
         };
     };
-    list_95: {
+    list_102: {
         parameters: {
             query?: {
                 status?: "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
@@ -162918,6 +173505,8 @@ export interface operations {
             query: {
                 folderId?: number;
                 scopeType?: "TEAM" | "ORGANIZATION";
+                /** @description false は未読のみ、true は既読のみ。省略時は両方 */
+                is_read?: boolean;
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -162933,6 +173522,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseNotificationResponse"];
+                };
+            };
+            /** @description クエリパラメータの型が不正 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -162953,6 +173551,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseUnreadCountResponse"];
+                };
+            };
+        };
+    };
+    getTargetDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverTargetDetailResponse"];
                 };
             };
         };
@@ -163353,7 +173973,7 @@ export interface operations {
             };
         };
     };
-    list_96: {
+    list_103: {
         parameters: {
             query?: never;
             header?: never;
@@ -163395,7 +174015,7 @@ export interface operations {
             };
         };
     };
-    feed: {
+    feed_1: {
         parameters: {
             query?: {
                 limit?: number;
@@ -163437,7 +174057,7 @@ export interface operations {
             };
         };
     };
-    list_97: {
+    list_104: {
         parameters: {
             query?: never;
             header?: never;
@@ -163752,6 +174372,28 @@ export interface operations {
             };
         };
     };
+    get_41: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecallSessionResponse"];
+                };
+            };
+        };
+    };
     listLinkableSlots: {
         parameters: {
             query?: never;
@@ -163953,6 +174595,94 @@ export interface operations {
             };
         };
     };
+    shop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRanchShopItem"];
+                };
+            };
+        };
+    };
+    records: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseRanchRecord"];
+                };
+            };
+        };
+    };
+    command: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commandId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCommandResult"];
+                };
+            };
+        };
+    };
+    collectibles: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseRanchInventoryItem"];
+                };
+            };
+        };
+    };
     getToday_1: {
         parameters: {
             query?: never;
@@ -164038,6 +174768,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListPersonalTimetableSlotResponse"];
+                };
+            };
+        };
+    };
+    get_42: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePendingInviteResponse"];
                 };
             };
         };
@@ -164244,6 +174994,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponsePersonalMarketMatchResponse"];
+                };
+            };
+        };
+    };
+    listAllMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMyJoinRequestSummaryResponse"];
                 };
             };
         };
@@ -164487,6 +175257,55 @@ export interface operations {
             };
         };
     };
+    listSourceTeams: {
+        parameters: {
+            query: {
+                targetTeamSlug: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 一覧と絞込み後の総数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendRequestSourceTeamListResponse"];
+                };
+            };
+            /** @description 入力形式が不正（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "COMMON_001",
+                     *         "message": "入力内容に不備があります",
+                     *         "fieldErrors": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 認証が必要（レスポンスbodyなし） */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listMySubmissions_1: {
         parameters: {
             query?: {
@@ -164661,6 +175480,94 @@ export interface operations {
             };
         };
     };
+    readSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiagnosisSessionResponse"];
+                };
+            };
+        };
+    };
+    readPendingSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PendingDiagnosisSessionResponse"];
+                };
+            };
+        };
+    };
+    listResults: {
+        parameters: {
+            query?: {
+                method?: "DIAGNOSIS" | "BIRTH_STYLE";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseDiagnosisResultSummary"];
+                };
+            };
+        };
+    };
+    getResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resultId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiagnosisResultSummary"];
+                };
+            };
+        };
+    };
     today_2: {
         parameters: {
             query?: never;
@@ -164699,6 +175606,37 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseJobContractResponse"];
+                };
+            };
+        };
+    };
+    getMyConfirmableNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyConfirmableNotificationResponse"];
+                };
+            };
+            /** @description 受信者でない・除外・脱退より前に届いた・存在しない（すべて同じ CONFIRMABLE_NOTIFICATION_NOT_FOUND） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyConfirmableNotificationResponse"];
                 };
             };
         };
@@ -164866,7 +175804,7 @@ export interface operations {
             };
         };
     };
-    list_98: {
+    list_105: {
         parameters: {
             query: {
                 scopeKind: "USER" | "TEAM" | "ORG";
@@ -165206,6 +176144,182 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListCityResponse"];
+                };
+            };
+        };
+    };
+    loyaltyMyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+        };
+    };
+    loyaltyMyRequests: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAwardRequestResponse"];
+                };
+            };
+        };
+    };
+    loyaltyListAccounts: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入力形式または業務条件の不備 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAccountSummary"];
+                };
+            };
+            /** @description 本人の認証が必要 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAccountSummary"];
+                };
+            };
+            /** @description 当該操作の資格なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAccountSummary"];
+                };
+            };
+            /** @description 対象が存在しない、または閲覧不可 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAccountSummary"];
+                };
+            };
+            /** @description 版または同一キーの内容が競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseLoyaltyAccountSummary"];
                 };
             };
         };
@@ -165569,7 +176683,7 @@ export interface operations {
             };
         };
     };
-    list_99: {
+    list_106: {
         parameters: {
             query?: never;
             header?: never;
@@ -165948,6 +177062,53 @@ export interface operations {
             };
         };
     };
+    stats_1: {
+        parameters: {
+            query: {
+                date_from: string;
+                date_to: string;
+                definition_uuid: string;
+                field_key: string;
+                chart: "BAR" | "LINE" | "PIE";
+                grain?: "DAY" | "MONTH";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEffortStatsResponse"];
+                };
+            };
+        };
+    };
+    listPresets_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListEffortDefinitionSnapshot"];
+                };
+            };
+        };
+    };
     listAvailable: {
         parameters: {
             query: {
@@ -165971,7 +177132,7 @@ export interface operations {
             };
         };
     };
-    get_37: {
+    get_43: {
         parameters: {
             query: {
                 organizationId: number;
@@ -166803,15 +177964,6 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseQrTokenResponse"];
                 };
             };
-            /** @description 閲覧権限なし */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseQrTokenResponse"];
-                };
-            };
             /** @description 契約が見つからない */
             404: {
                 headers: {
@@ -166927,30 +178079,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseContactInvitePreviewResponse"];
-                };
-            };
-        };
-    };
-    getQrCode_1: {
-        parameters: {
-            query?: {
-                size?: number;
-            };
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": string;
                 };
             };
         };
@@ -167268,7 +178396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListAttachmentResponse"];
+                    "*/*": components["schemas"]["ApiResponseListBulletinAttachmentResponse"];
                 };
             };
         };
@@ -167290,7 +178418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListAttachmentResponse"];
+                    "*/*": components["schemas"]["ApiResponseListBulletinAttachmentResponse"];
                 };
             };
         };
@@ -167365,7 +178493,7 @@ export interface operations {
             };
         };
     };
-    delete_56: {
+    delete_59: {
         parameters: {
             query: {
                 scopeId: number;
@@ -167482,9 +178610,9 @@ export interface operations {
     getPostBySlug: {
         parameters: {
             query?: {
-                teamId?: number;
-                organizationId?: number;
-                userId?: number;
+                teamId?: string;
+                organizationId?: string;
+                userId?: string;
                 previewToken?: string;
             };
             header?: never;
@@ -167524,6 +178652,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListRevisionResponse"];
+                };
+            };
+        };
+    };
+    getEditSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogPostResponse"];
                 };
             };
         };
@@ -167637,7 +178787,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListSessionResponse"];
+                    "*/*": components["schemas"]["ApiResponseListAuthSessionResponse"];
                 };
             };
         };
@@ -167705,6 +178855,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringString"];
+                };
+            };
+        };
+    };
+    getTwoFactorStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTwoFactorStatusResponse"];
                 };
             };
         };
@@ -168670,7 +179840,7 @@ export interface operations {
                 teamId?: number;
                 organizationId?: number;
                 eventType?: string;
-                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING")[];
+                eventCategory?: ("AUTH" | "ACCOUNT" | "OAUTH" | "MFA" | "ADMIN_ACTION" | "LIFECYCLE" | "TEAM" | "ORGANIZATION" | "PAYMENT" | "SCHEDULE" | "TODO" | "REPAIR_PLAN" | "RESIDENT" | "SUCCESSION" | "POINT_CARD" | "VILLAGE" | "SECURITY_RATE_LIMIT" | "CIRCULATION" | "FORM" | "SHIFT" | "BULLETIN" | "TOURNAMENT" | "MATCH" | "PROVISIONING" | "RECEIPT" | "BILLING" | "EFFORT")[];
                 sessionHash?: string;
                 from?: string;
                 to?: string;
@@ -168690,6 +179860,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseAuditLogResponse"];
+                };
+            };
+        };
+    };
+    getSystemDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRecruitmentNoShowWaiverSystemAuditDetailResponse"];
                 };
             };
         };
@@ -169335,6 +180527,48 @@ export interface operations {
             };
         };
     };
+    leave_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamSlug: string;
+                orgSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 離脱成功（加盟の行を削除） */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 加盟操作権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TEAM_070（加盟していない組織・存在しない組織の slug・離脱済みは同じ応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TEAM_071（加盟が成立していない＝申請・招待の処理中） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     withdraw_5: {
         parameters: {
             query?: never;
@@ -169370,6 +180604,41 @@ export interface operations {
             };
             /** @description TEAM_071（既に承認済みなど、取下げの前提と違う状態） */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    lift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamSlug: number;
+                restrictionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 解除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 加盟操作権限なし */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description COMMON_005（制限が無い。他チームの ID・解除できない種類の行も同じ応答） */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -169509,7 +180778,7 @@ export interface operations {
             };
         };
     };
-    delete_57: {
+    delete_60: {
         parameters: {
             query?: never;
             header?: never;
@@ -169552,7 +180821,7 @@ export interface operations {
             };
         };
     };
-    delete_58: {
+    delete_61: {
         parameters: {
             query?: never;
             header?: never;
@@ -169573,7 +180842,7 @@ export interface operations {
             };
         };
     };
-    cancel_17: {
+    cancel_18: {
         parameters: {
             query?: never;
             header?: never;
@@ -169819,12 +181088,30 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description 取消確定 */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 従来の取消対象が不在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 操作失効または競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -169891,7 +181178,7 @@ export interface operations {
             };
         };
     };
-    delete_59: {
+    delete_62: {
         parameters: {
             query?: never;
             header?: never;
@@ -169983,6 +181270,26 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description キャンセル成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteSavedQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                savedQueryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -170233,6 +181540,125 @@ export interface operations {
             };
         };
     };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                teamSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 除名成功（加盟の行を削除） */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TEAM_070（加盟していないチーム・存在しないチームの slug・除名済みは同じ応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TEAM_071（加盟が成立していない＝申請・招待の処理中） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancel_19: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                teamSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取消成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TEAM_070（招待が無い。存在しないチームの slug も同じ応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TEAM_071（既に ACTIVE・申請の行など、取消の前提と違う状態） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    lift_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                restrictionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 解除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 組織 ADMIN ではない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description COMMON_005（制限が無い。他組織の ID・解除できない種類の行も同じ応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     removeMember_3: {
         parameters: {
             query?: never;
@@ -170316,7 +181742,7 @@ export interface operations {
             };
         };
     };
-    delete_60: {
+    delete_63: {
         parameters: {
             query?: never;
             header?: never;
@@ -170337,7 +181763,7 @@ export interface operations {
             };
         };
     };
-    cancel_18: {
+    cancel_20: {
         parameters: {
             query?: never;
             header?: never;
@@ -170516,7 +181942,7 @@ export interface operations {
             };
         };
     };
-    delete_61: {
+    delete_64: {
         parameters: {
             query?: never;
             header?: never;
@@ -170538,7 +181964,7 @@ export interface operations {
             };
         };
     };
-    delete_62: {
+    delete_65: {
         parameters: {
             query?: never;
             header?: never;
@@ -170602,7 +182028,7 @@ export interface operations {
             };
         };
     };
-    cancel_19: {
+    cancel_21: {
         parameters: {
             query?: never;
             header?: never;
@@ -170624,7 +182050,7 @@ export interface operations {
             };
         };
     };
-    delete_63: {
+    delete_66: {
         parameters: {
             query?: never;
             header?: never;
@@ -170644,7 +182070,7 @@ export interface operations {
             };
         };
     };
-    delete_64: {
+    delete_67: {
         parameters: {
             query?: never;
             header?: never;
@@ -170709,7 +182135,7 @@ export interface operations {
             };
         };
     };
-    remove: {
+    remove_1: {
         parameters: {
             query?: never;
             header?: never;

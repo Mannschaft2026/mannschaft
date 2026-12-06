@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.payment.dto.ReconcileResponse;
 import com.mannschaft.app.payment.service.MemberPaymentService;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/admin/stripe/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/stripe")
 @Tag(name = "管理者支払い操作", description = "F08.2 SYSTEM_ADMIN 専用支払い管理")

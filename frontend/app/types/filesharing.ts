@@ -51,7 +51,6 @@ export interface SharedFile {
 export interface PublicFileLink {
   id: number
   fileId: number
-  token: string
   downloadAllowed: boolean
   hasPassword: boolean
   active: boolean
@@ -63,16 +62,15 @@ export interface PublicFileLink {
 
 /**
  * F05.5 (D) 未認証の公開閲覧ページ（/shared/{token}）で表示するファイルメタ。
- * 生成型 components["schemas"]["FileResponse"] と一致させる。
+ * 生成型 components["schemas"]["PublicFileLinkResponse"] と一致させる（内部ID・fileKey・createdBy は返らない）。
  */
 export interface PublicSharedFileMeta {
-  id?: number
   name?: string
   fileSize?: number
   contentType?: string
   description?: string | null
+  /** このリンクで DL 不可か（リンクが閲覧専用 OR ファイル/フォルダ DL 禁止。BE が合成） */
   downloadDisabled?: boolean
-  createdAt?: string
   updatedAt?: string
 }
 

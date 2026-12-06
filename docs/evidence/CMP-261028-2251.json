@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261028-2251",
+  "scope": "app",
+  "implementation": {
+    "pr": 4558,
+    "sha": "26b035726cfe1562e0ad35c80c2c8849f3ccce0e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ReliableEvent と明示 listener の永続化、再配送・隔離・専用 executor を提供し、運用状態を正しく扱う。",
+      "tests": [
+        {
+          "name": "ModuleEventOperationsIT の運用観測・隔離境界テスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/ModuleEventOperationsIT.java"
+        },
+        {
+          "name": "ModuleEventLoadIT の backlog 1000件と毎秒10件の混在負荷テスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/ModuleEventLoadIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "purge 後の再配送で個人データを復活させず、SYSTEM_ADMIN 限定の隔離管理 API の認可・理由境界を維持する。",
+      "tests": [
+        {
+          "name": "ModuleEventPurgeReplayIT の purge 後再配送テスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/ModuleEventPurgeReplayIT.java"
+        },
+        {
+          "name": "ModuleEventAdminApiIT の匿名・他ロール拒否と SYSTEM_ADMIN 管理 API テスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/ModuleEventAdminApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "遅延・隔離・復旧の影響通知を既存 outbox/fanout へ冪等に接続し、実機でロール横断・6言語の導線を確認する。",
+      "tests": [
+        {
+          "name": "ModuleEventNoticeLifecycleIT の通知 lifecycle テスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/notice/ModuleEventNoticeLifecycleIT.java"
+        },
+        {
+          "name": "L1-M 管理API運用と既存batch・6言語通知bell（実検体）",
+          "evidence": "frontend/tests/e2e/real/l1m-module-events.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 43861038622 },
+    { "runId": 43861038300 },
+    { "runId": 43861038423 },
+    { "runId": 43861038223 },
+    { "runId": 43861038434 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4558"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-6919392585"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4586"
+    }
+  },
+  "regressions": []
+}

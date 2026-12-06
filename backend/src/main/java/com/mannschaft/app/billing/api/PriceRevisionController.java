@@ -18,12 +18,15 @@ import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import com.mannschaft.app.common.i18n.ErrorMessageResolver;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.MessageSource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -62,6 +65,7 @@ import java.util.function.Supplier;
  * provision/retry-provision/reconcile-provision の3 EP のみ lease 9分（決定9改訂・AC-132）、
  * それ以外（create/activate）は既定2分。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("priceRevisionController")
 @RequestMapping("/api/v1/system-admin/billing/price-revisions")
 @Tag(name = "システム管理 - 価格改定", description = "価格改定（price-revisions）: create/provision/retry/reconcile/activate/cancel/取得/一覧")
@@ -80,6 +84,7 @@ public class PriceRevisionController {
     private final PriceRevisionCancelService cancelService;
     private final BillingDurableIdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    private final MessageSource messageSource;
 
     @PostMapping
     @PreAuthorize("hasRole('SYSTEM_ADMIN')")
@@ -228,9 +233,11 @@ public class PriceRevisionController {
                     ? e.getHttpStatusOverride()
                     : GlobalExceptionHandler.resolveStatus(e.getErrorCode());
             if (status.is4xxClientError()) {
-                ErrorResponse errorBody = e.getFieldErrors().isEmpty()
-                        ? ErrorResponse.of(e.getErrorCode())
-                        : ErrorResponse.of(e.getErrorCode(), e.getFieldErrors());
+                // CMP-261113-1507: message は利用者の言語で解決する（再生時は初回リクエストの言語の本文を返す）。
+                ErrorResponse errorBody = new ErrorResponse(new ErrorResponse.ErrorDetail(
+                        e.getErrorCode().getCode(),
+                        new ErrorMessageResolver(messageSource).resolve(e.getErrorCode(), e.getMessageArgs()),
+                        e.getFieldErrors()));
                 idempotencyService.complete(decision.id(), leaseOwner, status.value(), writeJson(errorBody));
             } else {
                 idempotencyService.fail(decision.id(), leaseOwner);

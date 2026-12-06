@@ -1,6 +1,5 @@
 package com.mannschaft.app.shift;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.dto.CreateShiftSlotRequest;
 import com.mannschaft.app.shift.dto.UpdateShiftSlotRequest;
@@ -10,6 +9,7 @@ import com.mannschaft.app.shift.repository.ShiftPositionRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.service.ShiftSlotService;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -61,23 +61,20 @@ class ShiftSlotTimeValidationServiceTest {
     private ShiftAssignmentRepository assignmentRepository;
 
     @Mock
-    private AccessControlService accessControlService;
+    private EntityManager entityManager;
 
     @InjectMocks
     private ShiftSlotService shiftSlotService;
 
     private static final Long SCHEDULE_ID = 100L;
     private static final Long SLOT_ID = 200L;
-    /** 操作者。本テストの主眼は時刻検証であり認可ではないため SYSTEM_ADMIN で短絡させる。 */
+    /** 操作者（割当履歴用）。本テストの主眼は時刻検証であり、認可は tx の外の Facade の責務。 */
     private static final Long ACTOR = 999L;
 
     @BeforeEach
-    void setUpAuthz() {
-        lenient().when(accessControlService.isSystemAdmin(ACTOR)).thenReturn(true);
-        // CMP-260917-1136: checkScheduleAdminAccess は親スケジュールの生存確認
-        // （resolveTeamId）を SYSTEM_ADMIN 短絡より必ず先に行うようになったため、
-        // 本テストのように SYSTEM_ADMIN で短絡させる場合でもスケジュールが実在する体で
-        // 応答する必要がある（さもないと本題の時刻検証に辿り着く前に404で落ちる）。
+    void setUpParentSchedule() {
+        // 書き込みは tx の中で親スケジュールを FOR UPDATE で読み直す（認可の後・W6a）ため、
+        // スケジュールが実在する体で応答する必要がある（さもないと本題の時刻検証に辿り着く前に404で落ちる）。
         lenient().when(scheduleRepository.findById(SCHEDULE_ID)).thenReturn(Optional.of(
                 com.mannschaft.app.shift.entity.ShiftScheduleEntity.builder()
                         .teamId(1L)
@@ -109,7 +106,7 @@ class ShiftSlotTimeValidationServiceTest {
                     null, null, null);
 
             // When & Then
-            assertThatThrownBy(() -> shiftSlotService.createSlot(SCHEDULE_ID, req, ACTOR))
+            assertThatThrownBy(() -> shiftSlotService.createSlot(SCHEDULE_ID, req))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ShiftErrorCode.INVALID_TIME_RANGE);
@@ -133,7 +130,7 @@ class ShiftSlotTimeValidationServiceTest {
                     null, LocalTime.of(18, 0), null, null, null, null, null);
 
             // When & Then
-            assertThatThrownBy(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR))
+            assertThatThrownBy(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ShiftErrorCode.INVALID_TIME_RANGE);
@@ -153,7 +150,7 @@ class ShiftSlotTimeValidationServiceTest {
                     null, null, null, null, null, null, "メモ更新のみ");
 
             // When & Then
-            assertThatCode(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR))
+            assertThatCode(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }))
                     .doesNotThrowAnyException();
             verify(slotRepository).save(any());
             assertThat(existing.getNote()).isEqualTo("メモ更新のみ");

@@ -56,7 +56,9 @@ const memberOptions = computed<Array<{ label: string; value: number }>>(() => {
 
 const userId = ref<number | null>(null)
 const amountPaid = ref<number>(props.defaultAmount)
-const paidAt = ref<Date>(new Date())
+const paidAt = ref<Date | null>(new Date())
+const { invalid: paidAtInvalid, listeners: paidAtListeners, reset: resetPaidAtValidation }
+  = useDatePickerManualValidation('yy-mm-dd')
 const note = ref<string>('')
 const paymentMethod = ref<ManualPaymentMethod>('CASH')
 
@@ -68,6 +70,7 @@ watch(
       userId.value = null
       amountPaid.value = props.defaultAmount
       paidAt.value = new Date()
+      resetPaidAtValidation()
       note.value = ''
       paymentMethod.value = 'CASH'
     }
@@ -75,7 +78,8 @@ watch(
 )
 
 const canSubmit = computed(
-  () => userId.value != null && amountPaid.value != null && amountPaid.value >= 0.01,
+  () => userId.value != null && amountPaid.value != null && amountPaid.value >= 0.01
+    && paidAt.value !== null && !paidAtInvalid.value,
 )
 
 function close() {
@@ -146,9 +150,14 @@ defineExpose({ userId, amountPaid, paidAt, note, paymentMethod, canSubmit, metho
           v-model="paidAt"
           date-format="yy-mm-dd"
           show-icon
+          :invalid="paidAtInvalid || paidAt === null"
           class="w-full"
           data-testid="payment-record-paidat"
+          v-on="paidAtListeners"
         />
+        <small v-if="paidAtInvalid || paidAt === null" class="text-sm text-red-600" role="alert">
+          {{ t('common.dateInputInvalid') }}
+        </small>
       </div>
 
       <div class="flex flex-col gap-1">
