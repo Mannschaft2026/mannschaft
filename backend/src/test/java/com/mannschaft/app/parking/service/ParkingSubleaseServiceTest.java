@@ -2,8 +2,6 @@ package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.parking.ParkingMapper;
-import com.mannschaft.app.proxy.ProxyInputContext;
-import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
 import com.mannschaft.app.parking.SubleaseApplicationStatus;
 import com.mannschaft.app.parking.SubleaseStatus;
 import com.mannschaft.app.parking.dto.ApplySubleaseRequest;
@@ -40,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -64,12 +63,6 @@ class ParkingSubleaseServiceTest {
 
     @Mock
     private ParkingMapper parkingMapper;
-
-    @Mock
-    private ProxyInputContext proxyInputContext;
-
-    @Mock
-    private ProxyInputRecordRepository proxyInputRecordRepository;
 
     @InjectMocks
     private ParkingSubleaseService parkingSubleaseService;
@@ -657,6 +650,37 @@ class ParkingSubleaseServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_025"));
+        }
+    }
+
+    // ========================================
+    // discardApplication（CMP-261124-2329: 代理記録失敗時の補償）
+    // ========================================
+
+    @Nested
+    @DisplayName("discardApplication")
+    class DiscardApplication {
+
+        @Test
+        @DisplayName("正常系: 申込があれば行ごと削除する")
+        void discardApplication_存在_削除() {
+            ParkingSubleaseApplicationEntity application = ParkingSubleaseApplicationEntity.builder()
+                    .subleaseId(SUBLEASE_ID).userId(10L).vehicleId(20L).build();
+            given(subleaseApplicationRepository.findById(99L)).willReturn(Optional.of(application));
+
+            parkingSubleaseService.discardApplication(99L);
+
+            verify(subleaseApplicationRepository).delete(application);
+        }
+
+        @Test
+        @DisplayName("正常系: 申込が既に無ければ何もしない")
+        void discardApplication_不在_何もしない() {
+            given(subleaseApplicationRepository.findById(99L)).willReturn(Optional.empty());
+
+            parkingSubleaseService.discardApplication(99L);
+
+            verify(subleaseApplicationRepository, never()).delete(any(ParkingSubleaseApplicationEntity.class));
         }
     }
 }

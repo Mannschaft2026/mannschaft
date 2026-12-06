@@ -41,4 +41,17 @@ class ParkingSubleaseVehicleOwnershipContractIT extends AbstractParkingSubleaseV
                 .setParameter("name", name)
                 .getSingleResult()).longValue();
     }
+
+    /** チームスコープでは、scopeA のチームを ACTIVE に加盟させた親組織を同意書の有効範囲にする。 */
+    @Override
+    protected Long prepareConsentOrganization(Long scopeId) {
+        Long organizationId = insertOrganization("PKSL-TEAM-PARENT-" + shortUuid());
+        em.createNativeQuery(
+                        "INSERT INTO team_org_memberships (team_id, organization_id, status, invited_at, created_at) "
+                                + "VALUES (:teamId, :orgId, 'ACTIVE', NOW(), NOW())")
+                .setParameter("teamId", scopeId)
+                .setParameter("orgId", organizationId)
+                .executeUpdate();
+        return organizationId;
+    }
 }

@@ -30,15 +30,12 @@ class ParkingOrgSubleaseVehicleOwnershipContractIT extends AbstractParkingSublea
 
     @Override
     protected Long insertScope(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return insertOrganization(name);
+    }
+
+    /** 組織スコープでは同意書の有効範囲は申込先の組織そのもの。 */
+    @Override
+    protected Long prepareConsentOrganization(Long scopeId) {
+        return scopeId;
     }
 }

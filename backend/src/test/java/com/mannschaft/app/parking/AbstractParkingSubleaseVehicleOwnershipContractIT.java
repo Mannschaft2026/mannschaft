@@ -62,6 +62,8 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     protected Long outsiderId;
     protected Long spaceA1Id;
     protected Long spaceB1Id;
+    /** 代理入力の同意書の有効範囲（組織）。ORGANIZATION は scopeA そのもの、TEAM は scopeA の ACTIVE な親組織。 */
+    protected Long consentOrgAId;
 
     protected abstract String scopeType();
 
@@ -70,6 +72,9 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     protected abstract String urlSegment();
 
     protected abstract String emailPrefix();
+
+    /** scopeA への代理入力を許す同意書の組織を用意して返す（TEAM は親組織を作って加盟させる）。 */
+    protected abstract Long prepareConsentOrganization(Long scopeId);
 
     protected final ScopeType membershipScopeType() {
         return ScopeType.valueOf(scopeType());
@@ -99,6 +104,7 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
 
         spaceA1Id = insertParkingSpace(scopeAId, "SL-A-01");
         spaceB1Id = insertParkingSpace(scopeBId, "SL-B-01");
+        consentOrgAId = prepareConsentOrganization(scopeAId);
 
         em.flush();
         em.clear();
@@ -184,7 +190,47 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
                 .setParameter("s", memberAId)
                 .setParameter("p", adminAId)
                 .getSingleResult();
-        assertThat(records.longValue()).as("代理記録が申込と同一トランザクションで残る").isEqualTo(1L);
+        assertThat(records.longValue()).as("代理記録が残る").isEqualTo(1L);
+
+        // F14.1: 代理実行は監査ログ PROXY_INPUT_EXECUTED にも残り、代理記録 ID（source_id）から引ける
+        Long recordId = ((Number) em.createNativeQuery(
+                        "SELECT id FROM proxy_input_records WHERE target_entity_type = :t AND target_entity_id = :id")
+                .setParameter("t", SUBLEASE_APP_TYPE)
+                .setParameter("id", data.path("id").asLong())
+                .getSingleResult()).longValue();
+        Number audits = (Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'PROXY_INPUT_EXECUTED' "
+                                + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.source')) = 'PROXY_INPUT_RECORD' "
+                                + "AND JSON_EXTRACT(metadata, '$.source_id') = :rid "
+                                + "AND user_id = :p AND target_user_id = :s AND organization_id = :org")
+                .setParameter("rid", recordId)
+                .setParameter("p", adminAId)
+                .setParameter("s", memberAId)
+                .setParameter("org", consentOrgAId)
+                .getSingleResult();
+        assertThat(audits.longValue()).as("代理実行の監査ログ").isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("AC6: 別の組織で承認された同意書での代理入力は 403（COMMON_002）・申込も代理記録も監査も残らない")
+    void AC6_別組織の同意書は403() throws Exception {
+        Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
+        Long subjectVehicle = insertVehicle(memberAId);
+        Long otherOrg = insertOrganization("PKSL-OTHER-ORG-" + shortUuid());
+        Long foreignConsent = insertProxyConsent(memberAId, adminAId, "PARKING_APPLICATION", otherOrg);
+        em.flush();
+
+        MvcResult r = applySubleaseAsProxy(adminAId, memberAId, foreignConsent, subleaseId, subjectVehicle);
+
+        assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(403);
+        assertThat(errorCode(r)).as("同意スコープ不足と同じ拒否").isEqualTo("COMMON_002");
+        assertThat(countSubleaseApplications()).isZero();
+        assertThat(countProxyRecords()).isZero();
+        Number audits = (Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'PROXY_INPUT_EXECUTED' AND target_user_id = :s")
+                .setParameter("s", memberAId)
+                .getSingleResult();
+        assertThat(audits.longValue()).isZero();
     }
 
     @Test
@@ -415,8 +461,13 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
         return ((Number) em.createNativeQuery("SELECT MAX(id) FROM parking_subleases").getSingleResult()).longValue();
     }
 
-    /** 承認済み・有効期間内の代理入力同意書を、指定の機能スコープ 1 つだけで作る。 */
+    /** 承認済み・有効期間内の代理入力同意書を、指定の機能スコープ 1 つだけで作る（有効範囲は scopeA に及ぶ組織）。 */
     private Long insertProxyConsent(Long subjectUserId, Long proxyUserId, String featureScope) {
+        return insertProxyConsent(subjectUserId, proxyUserId, featureScope, consentOrgAId);
+    }
+
+    /** 承認済み・有効期間内の代理入力同意書を、指定の機能スコープ 1 つ・指定の組織で作る。 */
+    private Long insertProxyConsent(Long subjectUserId, Long proxyUserId, String featureScope, Long organizationId) {
         em.createNativeQuery(
                         "INSERT INTO proxy_input_consents (subject_user_id, proxy_user_id, organization_id, "
                                 + "consent_method, effective_from, effective_until, approved_by_user_id, approved_at, "
@@ -425,7 +476,7 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
                                 + "DATE_ADD(CURDATE(), INTERVAL 30 DAY), :approver, NOW(), NOW(), NOW())")
                 .setParameter("subject", subjectUserId)
                 .setParameter("proxy", proxyUserId)
-                .setParameter("org", scopeAId)
+                .setParameter("org", organizationId)
                 .setParameter("approver", adminBId)
                 .executeUpdate();
         Long consentId = ((Number) em.createNativeQuery(
@@ -438,6 +489,19 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
                 .setParameter("scope", featureScope)
                 .executeUpdate();
         return consentId;
+    }
+
+    protected Long insertOrganization(String name) {
+        em.createNativeQuery(
+                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
+                                + "supporter_enabled, version, slug, created_at, updated_at) "
+                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
+                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                .setParameter("name", name)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
+                .setParameter("name", name)
+                .getSingleResult()).longValue();
     }
 
     protected long countSubleaseApplications() {
