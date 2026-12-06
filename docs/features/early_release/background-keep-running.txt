@@ -72,7 +72,7 @@ com.mannschaft.app.ticket.service.TicketExpiryBatchService#expireTickets F
 com.mannschaft.app.ticket.service.TicketExpiryBatchService#sendExpiryNotifications F
 com.mannschaft.app.village.batch.VillageEventUpcomingNoticeBatchService#runBatch F
 com.mannschaft.app.village.batch.VillageFestivalStateTransitionBatchService#runBatch F
-com.mannschaft.app.village.batch.VillageHeadmanSuccessionBatchService#runBatch F
+com.mannschaft.app.village.batch.VillageHeadmanSuccessionBatchScheduler#runBatch F
 com.mannschaft.app.village.batch.VillageLobbyDailyThreadBatchService#runBatch F
 com.mannschaft.app.village.batch.VillageNewsletterAggregateBatchService#runDailyAggregate F
 com.mannschaft.app.village.batch.VillageNewsletterDispatchBatchService#runDailyDispatch F # 第二の型の疑い: 再開時に FROZEN 号を下限なしで配信しうる（A2b で監査）
