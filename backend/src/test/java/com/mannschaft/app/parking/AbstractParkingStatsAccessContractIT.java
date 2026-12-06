@@ -281,6 +281,34 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         assertCount(other, "pendingApplications", 5L);
     }
 
+    @Test
+    @DisplayName("AC2: 同じ数値 ID のチームと組織で、片方の ADMIN は他方の MEMBER として 403（両方向）")
+    void AC2_同じIDの別種別スコープへ権限が越境しない() throws Exception {
+        boolean team = "TEAM".equals(scopeType());
+        String otherType = team ? "ORGANIZATION" : "TEAM";
+        String otherSegment = team ? "organizations" : "teams";
+        insertOtherTypeScopeWithId(team, scopeAId);
+
+        // 自種別で ADMIN・他種別で一般メンバー → 他種別の統計は 403
+        Long ownAdminOtherMember = insertUser(emailPrefix() + "-own-admin-other-member");
+        makeAdmin(ownAdminOtherMember, scopeAId);
+        MembershipTestHelper.insertMembership(em, ownAdminOtherMember, ScopeType.valueOf(otherType), scopeAId, RoleKind.MEMBER);
+
+        // 他種別で ADMIN・自種別で一般メンバー → 自種別の統計は 403
+        Long otherAdminOwnMember = insertUser(emailPrefix() + "-other-admin-own-member");
+        makeMember(otherAdminOwnMember, scopeAId);
+        MembershipTestHelper.insertMembership(em, otherAdminOwnMember, ScopeType.valueOf(otherType), scopeAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, otherAdminOwnMember, "ADMIN", team ? null : scopeAId, team ? scopeAId : null);
+        em.flush();
+        em.clear();
+
+        assertThat(status(ownAdminOtherMember, scopeAId)).as("自種別の ADMIN は自種別で 200").isEqualTo(200);
+        assertForbiddenAt(ownAdminOtherMember, "/api/v1/" + otherSegment + "/" + scopeAId + "/parking/stats");
+        assertForbidden(otherAdminOwnMember, scopeAId);
+        assertThat(statusAt(otherAdminOwnMember, "/api/v1/" + otherSegment + "/" + scopeAId + "/parking/stats"))
+                .as("他種別の ADMIN は他種別で 200").isEqualTo(200);
+    }
+
     // ═════════════ ヘルパー ═════════════
 
     /** 項目が JSON の整数として存在し、値が期待どおりであること（欠落・null を 0 と見なさない）。 */
@@ -295,6 +323,20 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     private MvcResult call(Long userId, Long scopeId) throws Exception {
         return mockMvc.perform(get(statsUrl(scopeId)).with(authentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of())))).andReturn();
+    }
+
+    private int statusAt(Long userId, String url) throws Exception {
+        return mockMvc.perform(get(url).with(authentication(
+                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()))))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private void assertForbiddenAt(Long userId, String url) throws Exception {
+        MvcResult r = mockMvc.perform(get(url).with(authentication(
+                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of())))).andReturn();
+        assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(403);
+        assertThat(objectMapper.readTree(r.getResponse().getContentAsString()).path("error").path("code").asText())
+                .isEqualTo("COMMON_002");
     }
 
     private int status(Long userId, Long scopeId) throws Exception {
