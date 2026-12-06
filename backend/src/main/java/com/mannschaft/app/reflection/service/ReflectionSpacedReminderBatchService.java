@@ -25,8 +25,9 @@ public class ReflectionSpacedReminderBatchService {
 
     @BatchEndpoint(name = "reflection-spaced-reminder",
             description = "振り返りの間隔反復／考査前リマインドを1分毎に実効時刻判定して送信する")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。振り返りの間隔反復リマインド送信。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は振り返りの間隔反復・考査前リマインドが止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: SPACED は remind_at が 24 時間以内、PRE_EXAM は exam_date が今日以降のものだけを送り、古い PENDING は送らず CANCELLED にする")
     @Scheduled(fixedDelay = 60_000)
     @SchedulerLock(name = "reflectionSpacedReminderBatch",
             lockAtLeastFor = "PT50S", lockAtMostFor = "PT2M")

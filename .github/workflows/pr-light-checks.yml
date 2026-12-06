@@ -109,6 +109,13 @@ jobs:
           scripts/task-list-procedure-docs.test.mjs
           scripts/completion-evidence-ledger.test.mjs
 
+      # 先行リリース戦役（陣 A4-0）: FE 全ページの範囲内／範囲外の正本（scope-in-routes.txt / scope-out-routes.txt）が
+      # 現在のページ構成と一致し、全ページがちょうど一方に属することを検査する（ページの追加・削除で再生成漏れを赤にする）。
+      - name: "[Harness] 先行リリースのページ棚卸しの整合"
+        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        timeout-minutes: 5
+        run: python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_*.py' -v
+
       - name: "[Harness] worktree sparse paths の一覧検査"
         if: ${{ !cancelled() && github.base_ref == 'main' }}
         run: node scripts/worktree-sparse-paths.mjs --check --require-configured
