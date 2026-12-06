@@ -214,6 +214,65 @@ public enum WidgetKey {
         return ROLE_RESTRICTED.contains(this);
     }
 
+    /**
+     * 先行リリース（戦役 CMP-261201-2347 陣 A3-3）で範囲外の機能に属するウィジェットと、その機能の BE パッケージ。
+     *
+     * <p>範囲外が閉じている間（{@code ExtendedScopeGate#isClosed()}）、これらのウィジェットはウィジェット一覧・
+     * 設定 API（並び順・表示、管理者のロール別可視性）・ダッシュボード応答から外す（0 埋めではなく非表示）。
+     * 保存済みの設定行は消さず、閉鎖中の更新・リセットでも触らない（開けると保存値のまま復活する）。</p>
+     *
+     * <p>パッケージ名は範囲の正本 {@code docs/features/early_release/scope-in.txt} の範囲外であること、
+     * それ以外のキーが範囲内の機能であることを {@code WidgetKeyExtendedScopeTest} が検査する。</p>
+     */
+    private static final Map<WidgetKey, String> EXTENDED_SCOPE_PACKAGE = Map.ofEntries(
+            // --- 個人 ---
+            Map.entry(PERFORMANCE_SUMMARY, "performance"),
+            Map.entry(BILLING_PERSONAL, "billing"),
+            Map.entry(TIMETABLE_TODAY, "timetable"),
+            // TIMETABLE_NOTES は名前に反して FE「クイックメモ」（範囲内の quickmemo）に対応するため範囲内のまま
+            Map.entry(MY_CORKBOARD, "corkboard"),
+            Map.entry(PERSONAL_EVENT_DISMISSAL_REMINDER, "event"),
+            Map.entry(PERSONAL_REFLECTION_TODAY, "reflection"),
+            Map.entry(PERSONAL_FAVORITES, "favorite"),
+            Map.entry(RETURN_STAY_PLAN, "returnstayplan"),
+            Map.entry(RECRUITMENT_FEED, "recruitment"),
+            Map.entry(MY_RECRUITMENTS, "recruitment"),
+            Map.entry(VILLAGE_LOBBY_DIGEST, "village"),
+            Map.entry(PERSONAL_DINOSAUR_RANCH, "ranch"),
+            // --- チーム ---
+            Map.entry(TEAM_TOURNAMENT_RECORD, "tournament"),
+            Map.entry(TEAM_DIVISION_STANDINGS, "tournament"),
+            Map.entry(TEAM_BILLING, "billing"),
+            Map.entry(TEAM_PAGE_VIEWS, "analytics"),
+            Map.entry(TEAM_MATCH_SUMMARY, "match"),
+            Map.entry(ADMIN_TEAM_RESERVATIONS, "reservation"),
+            Map.entry(ADMIN_TEAM_BUDGET, "budget"),
+            // --- 組織 ---
+            Map.entry(ORG_TOURNAMENT_SUMMARY, "tournament"),
+            Map.entry(ORG_BILLING, "billing"),
+            Map.entry(ADMIN_ORG_BUDGET, "budget")
+    );
+
+    /** 範囲外の機能に属するウィジェットか（{@link #EXTENDED_SCOPE_PACKAGE} に載るか）。 */
+    public boolean isExtendedScope() {
+        return EXTENDED_SCOPE_PACKAGE.containsKey(this);
+    }
+
+    /** 範囲外の機能の BE パッケージ名。範囲内のウィジェットは null。 */
+    public String getExtendedScopePackage() {
+        return EXTENDED_SCOPE_PACKAGE.get(this);
+    }
+
+    /**
+     * 範囲外の開閉に照らして、このウィジェットを一覧・設定・応答に出してよいか。
+     *
+     * @param extendedScopeOpen {@code ExtendedScopeGate#isOpen()} の値
+     * @return 範囲内のウィジェット、または範囲外が開いているなら true
+     */
+    public boolean isAvailable(boolean extendedScopeOpen) {
+        return extendedScopeOpen || !isExtendedScope();
+    }
+
     /** スコープ別ウィジェット一覧キャッシュ */
     private static final Map<ScopeType, List<WidgetKey>> BY_SCOPE =
             Arrays.stream(values())
