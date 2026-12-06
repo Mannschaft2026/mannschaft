@@ -92,7 +92,17 @@ let feedRequestSeq = 0
 const repostTargetId = ref<number | null>(null)
 const repostSubmitting = ref(false)
 
-async function loadFeed(cursor?: number) {
+/**
+ * BE は走査上限（1000 行）に達すると「空ページ＋hasNext=true＋継続位置トークン（負の数）」を返す
+ * （F06.4.1 API §6）。見える投稿が 0 件のページが続く間は利用者の操作なしで続きを読むが、
+ * 無限ループを避けるため連続 MAX_EMPTY_PAGE_RUN ページで止め、「もっと読む」ボタンに委ねる。
+ * cursor は不透明値として次の要求へそのまま渡すだけで、数値としての大小・符号は解釈しない。
+ */
+const MAX_EMPTY_PAGE_RUN = 5
+/** 空ページが上限まで続いて自動継続を止めた状態（ボタンで続きを読む）。 */
+const emptyRunStalled = ref(false)
+
+async function loadFeed(cursor?: number, emptyRun = 0) {
   const requestSeq = ++feedRequestSeq
   const scopeType = props.scopeType
   const scopeId = props.scopeId
@@ -101,6 +111,8 @@ async function loadFeed(cursor?: number) {
     && scopeType === props.scopeType && scopeId === props.scopeId && myFeed === props.myFeed
   loading.value = true
   loadMoreFailed.value = false
+  emptyRunStalled.value = false
+  let continueFrom: number | null = null
   try {
     // myFeed モード: 所属 TEAM/ORGANIZATION/VILLAGE 横断の個人集約タイムライン（pinned は常に空）。
     // 単一スコープモード: 従来通り scopeType/scopeId でフィード取得。
@@ -124,6 +136,10 @@ async function loadFeed(cursor?: number) {
     hasNext.value = res.meta.hasNext
     initialLoaded.value = true
     emit('read-access', true, scopeType, scopeId)
+    if (res.data.posts.length === 0 && res.meta.hasNext && res.meta.nextCursor != null) {
+      if (emptyRun + 1 < MAX_EMPTY_PAGE_RUN) continueFrom = res.meta.nextCursor
+      else emptyRunStalled.value = true
+    }
   } catch (error) {
     if (!isCurrentRequest()) return
     const status = getLoadErrorHttpStatus(error)
@@ -142,6 +158,7 @@ async function loadFeed(cursor?: number) {
   } finally {
     if (isCurrentRequest()) loading.value = false
   }
+  if (continueFrom !== null && requestSeq === feedRequestSeq) await loadFeed(continueFrom, emptyRun + 1)
 }
 
 function loadMore() {
@@ -150,13 +167,18 @@ function loadMore() {
   }
 }
 
+/** 空ページで自動継続を止めたときの「もっと読む」。上限は利用者の操作ごとに数え直す。 */
+function loadMoreAfterStall() {
+  if (nextCursor.value != null && !loading.value) void loadFeed(nextCursor.value)
+}
+
 watch(loadMoreTarget, (target) => {
   loadMoreObserver?.disconnect()
   loadMoreObserver = null
   if (!target || typeof IntersectionObserver === 'undefined') return
   loadMoreObserver = new IntersectionObserver(
     (entries) => {
-      if (!loadMoreFailed.value && entries.some((entry) => entry.isIntersecting)) loadMore()
+      if (!loadMoreFailed.value && !emptyRunStalled.value && entries.some((entry) => entry.isIntersecting)) loadMore()
     },
     { rootMargin: '200px' },
   )
@@ -394,7 +416,7 @@ defineExpose({ refresh })
 
     <!-- 空状態 -->
     <div
-      v-if="initialLoaded && posts.length === 0 && pinnedPosts.length === 0"
+      v-if="initialLoaded && !hasNext && posts.length === 0 && pinnedPosts.length === 0"
       class="py-12 text-center"
     >
       <i class="pi pi-comments mb-3 text-4xl text-surface-300" />
@@ -409,11 +431,12 @@ defineExpose({ refresh })
       data-testid="timeline-load-more-target"
     >
       <Button
-        v-if="loadMoreFailed || !intersectionObserverAvailable"
+        v-if="loadMoreFailed || emptyRunStalled || !intersectionObserverAvailable"
         label="もっと読む"
         text
         :loading="loading"
-        @click="loadMore"
+        data-testid="timeline-load-more-button"
+        @click="loadMoreAfterStall"
       />
       <LoadingBounce v-else-if="loading" />
     </div>
