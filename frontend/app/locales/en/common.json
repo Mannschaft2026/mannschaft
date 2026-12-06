@@ -2978,7 +2978,8 @@
       "loadMore": "Load more",
       "loadMoreError": "Failed to load more",
       "approveSuccess": "Join request approved",
-      "rejectSuccess": "Join request rejected"
+      "rejectSuccess": "Join request rejected",
+      "staleConflict": "This request has already been withdrawn or processed. The list has been refreshed."
     }
   },
   "myPage": {
