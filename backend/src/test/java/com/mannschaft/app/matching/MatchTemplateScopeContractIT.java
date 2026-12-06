@@ -216,6 +216,24 @@ class MatchTemplateScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "DELETE"})
+    @DisplayName("§3.6: 所属の無いSYSTEM_ADMINの応答は、同じ要求の部外者（無所属）の応答とステータス・本文とも完全一致しDB不変")
+    void 所属の無いSYSTEM_ADMINの応答は部外者と完全一致しDB不変(String method) throws Exception {
+        Map<String, String> before = snapshot();
+        try {
+            for (long id : List.of(ownTemplate, foreignTemplate, MISSING)) {
+                MvcResult asOutsider = http(outsider, method, id, body(method));
+                MvcResult asSystem = http(system, method, id, body(method));
+                assertThat(asSystem.getResponse().getStatus()).isEqualTo(asOutsider.getResponse().getStatus());
+                assertThat(mapper.readTree(asSystem.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)))
+                        .isEqualTo(mapper.readTree(asOutsider.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)));
+            }
+        } finally {
+            assertThat(snapshot()).isEqualTo(before);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PUT", "DELETE"})
     void 子ID型不正400と未認証401を維持しDB不変(String method) throws Exception {
         Map<String, String> before = snapshot();
         try {
