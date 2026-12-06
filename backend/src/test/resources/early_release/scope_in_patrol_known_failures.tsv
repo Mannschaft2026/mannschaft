@@ -3,9 +3,6 @@
 # 直した陣はその行を消す（消すと以後は green が必須になる）。@Disabled にはしない。
 # 列: method / path（BE の Mapping の連結） / outcome（5xx か FEATURE_GATE_001） / camp（直す陣 A3-1〜A3-6・A4。閉鎖と無関係な試験環境の制約は ENV＝5xx に限る） / reason
 GET	/api/v1/committees/{committeeId}/members	FEATURE_GATE_001	A3-1	告知の committee 依存（範囲内画面が committee の API を叩く）（committee）
-GET	/api/v1/content-gates/check	FEATURE_GATE_001	A3-2	決済無効＝無料扱い（範囲内画面が決済の API を叩く）（payment）
-GET	/api/v1/payment/connect/status	FEATURE_GATE_001	A3-2	決済無効＝無料扱い（範囲内画面が決済の API を叩く）（payment）
-GET	/api/v1/payment/escrow/received	FEATURE_GATE_001	A3-2	決済無効＝無料扱い（範囲内画面が決済の API を叩く）（payment）
 GET	/api/v1/users/me/corkboards/pinned-cards	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（corkboard）
 GET	/api/v1/me/market/listings/{id}/matches	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
 GET	/api/v1/me/recruitment-feed	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）

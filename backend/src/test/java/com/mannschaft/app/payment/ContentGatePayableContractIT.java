@@ -8,6 +8,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -125,6 +126,22 @@ class ContentGatePayableContractIT extends AbstractMySqlIntegrationTest {
         em.clear();
 
         check(supporterA).andExpect(jsonPath("$.data.requiredItems[0].payable").value(true));
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("[陣 A3-2] 決済無効（範囲外の閉鎖中）は有料設定の記事も無料扱い: 未払いでも accessible=true・購入導線なし")
+    void 閉鎖中は有料記事も無料扱い() throws Exception {
+        for (Long viewer : List.of(memberA, outsider, supporterA)) {
+            setAuthentication(viewer);
+            mockMvc.perform(get("/api/v1/content-gates/check")
+                            .param("contentType", "POST")
+                            .param("contentId", String.valueOf(postId)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.accessible").value(true))
+                    .andExpect(jsonPath("$.data.titleHidden").value(false))
+                    .andExpect(jsonPath("$.data.requiredItems.length()").value(0));
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
