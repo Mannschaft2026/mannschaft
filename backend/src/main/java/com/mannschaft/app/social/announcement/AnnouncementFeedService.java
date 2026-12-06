@@ -3,6 +3,8 @@ package com.mannschaft.app.social.announcement;
 import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.RecentMembershipScopeQueryService;
@@ -82,6 +84,9 @@ public class AnnouncementFeedService {
 
     // ── 委員会関連リポジトリ（COMMITTEE スコープサポート用） ──
     private final CommitteeMemberRepository committeeMemberRepository;
+
+    /** 先行リリース（戦役 CMP-261201-2347）で範囲外（委員会）が閉じているかの判定（陣 A3-1）。 */
+    private final ExtendedScopeGate extendedScopeGate;
     private final RecentMembershipScopeQueryService recentMembershipScopeQueryService;
     private final TeamService teamService;
     private final OrganizationService organizationService;
@@ -360,6 +365,7 @@ public class AnnouncementFeedService {
             Long cursor,
             int limit) {
 
+        requireCommitteeOpen(scopeType);
         int effectiveLimit = Math.max(1, Math.min(limit <= 0 ? DEFAULT_LIMIT : limit, MAX_LIMIT));
 
         // 閲覧者ロール → 閲覧できる visibility 集合（正準）。
@@ -449,6 +455,8 @@ public class AnnouncementFeedService {
         AnnouncementFeedEntity entity = feedRepository.findById(announcementId)
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_001));
 
+        requireCommitteeOpen(entity.getScopeType());
+
         // 著者本人または ADMIN+（COMMITTEE スコープはメンバーチェック） のみ削除可
         boolean isAuthor = requestUserId.equals(entity.getAuthorId());
         boolean isAdmin = AnnouncementScopeType.COMMITTEE.equals(entity.getScopeType())
@@ -484,6 +492,8 @@ public class AnnouncementFeedService {
         AnnouncementFeedEntity entity = feedRepository.findById(announcementId)
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_001));
 
+        requireCommitteeOpen(entity.getScopeType());
+
         // ADMIN+（COMMITTEE スコープはメンバーチェック） のみピン留め操作可能
         boolean canPin = AnnouncementScopeType.COMMITTEE.equals(entity.getScopeType())
                 ? committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(
@@ -510,6 +520,16 @@ public class AnnouncementFeedService {
         }
 
         return feedRepository.save(entity);
+    }
+
+    /**
+     * 委員会スコープの告知は範囲外。閉鎖中は委員会側（メンバー照会）へ届く前に 403 {@code FEATURE_GATE_001} で止める（陣 A3-1）。
+     * 個人横断フィード（{@link #getPersonalFeed}）はチーム・組織の所属スコープだけを引くため委員会を含まない。
+     */
+    private void requireCommitteeOpen(AnnouncementScopeType scopeType) {
+        if (AnnouncementScopeType.COMMITTEE.equals(scopeType) && extendedScopeGate.isClosed()) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════
