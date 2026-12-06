@@ -10,6 +10,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessagingException;
+import com.mannschaft.app.common.websocket.StompErrorCode;
+import com.mannschaft.app.common.websocket.StompRejectedException;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
@@ -37,6 +39,7 @@ import static org.mockito.Mockito.when;
  *   <li>match live 宛先の SUBSCRIBE で {@code canView=true} → 許可 / {@code canView=false} → 拒否（他テナント含む）。</li>
  *   <li>未認証（session userId=null）＋PUBLIC 試合 → 許可 / 未認証＋非PUBLIC → 拒否（{@code canView(null, ...)} へ委譲）。</li>
  *   <li>match live 以外の宛先（chat/lobby/corkboard）→ 素通し（{@code canView} を呼ばない＝既存topic非破壊）。</li>
+ *   <li>試合の名前空間に入るのに live の厳密形に一致しない宛先（メタ・不正 matchId・ワイルドカード）→ INVALID_DESTINATION で拒否（多重防御）。</li>
  *   <li>SUBSCRIBE 以外のコマンド（CONNECT/SEND）→ 素通し。</li>
  * </ul>
  */
@@ -184,24 +187,24 @@ class MatchLiveSubscriptionInterceptorTest {
     }
 
     @Test
-    @DisplayName("matches 配下でも /live 以外（メタ等）の宛先は素通し")
-    void matchesでもliveでなければ素通し() {
+    @DisplayName("matches 配下でも /live 以外（メタ等）の宛先は INVALID_DESTINATION で拒否（多重防御・canView を呼ばない）")
+    void matchesでもliveでなければ拒否() {
         Message<byte[]> msg = subscribeMessage("/topic/matches/" + MATCH_ID + "/meta", VIEWER_USER_ID);
 
-        Message<?> result = interceptor.preSend(msg, channel);
-
-        assertThat(result).isSameAs(msg);
+        assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                .isInstanceOfSatisfying(StompRejectedException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
         verifyNoInteractions(matchAccessService);
     }
 
     @Test
-    @DisplayName("matchId が UUID でない live 宛先は本機能対象外として素通し（canView を呼ばない）")
-    void 不正matchIdは素通し() {
+    @DisplayName("matchId が UUID でない live 宛先は INVALID_DESTINATION で拒否（多重防御・canView を呼ばない）")
+    void 不正matchIdは拒否() {
         Message<byte[]> msg = subscribeMessage("/topic/matches/not-a-uuid/live", VIEWER_USER_ID);
 
-        Message<?> result = interceptor.preSend(msg, channel);
-
-        assertThat(result).isSameAs(msg);
+        assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                .isInstanceOfSatisfying(StompRejectedException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
         verifyNoInteractions(matchAccessService);
     }
 
@@ -237,6 +240,20 @@ class MatchLiveSubscriptionInterceptorTest {
         Message<byte[]> msg = subscribeMessage(null, VIEWER_USER_ID);
 
         assertThatCode(() -> interceptor.preSend(msg, channel)).doesNotThrowAnyException();
+        verifyNoInteractions(matchAccessService);
+    }
+
+    @Test
+    @DisplayName("ワイルドカード宛先 /topic/matches/*/live・/topic/matches/** は INVALID_DESTINATION で拒否（canView を呼ばない）")
+    void ワイルドカードは拒否() {
+        for (String destination : new String[] {"/topic/matches/*/live", "/topic/matches/**", "/topic/matches"}) {
+            Message<byte[]> msg = subscribeMessage(destination, VIEWER_USER_ID);
+
+            assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                    .as(destination)
+                    .isInstanceOfSatisfying(StompRejectedException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
+        }
         verifyNoInteractions(matchAccessService);
     }
 }
