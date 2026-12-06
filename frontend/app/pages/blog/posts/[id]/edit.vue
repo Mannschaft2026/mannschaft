@@ -53,6 +53,28 @@ const AUTO_SAVE_STORAGE_KEY = 'blog-autosave-enabled'
 const AUTO_SAVE_INTERVAL_MS = 30_000
 const autoSaveEnabled = ref(true)
 const lastAutoSavedAt = ref<Date | null>(null)
+/** BE が自動保存を 409 CMS_030（公開中の記事）で拒否した。読み込み直すまで自動保存を止める（CMP-261206-0729）。 */
+const autoSaveRejected = ref(false)
+/**
+ * 公開中（PUBLISHED・ARCHIVED）の記事では自動保存を送らない（CMP-261206-0729）。自動保存は公開中の内容をその場で
+ * 書き換えてしまうため。画面の中で状態が変わったとき（公開した直後など）も status から計算し直す。
+ * 公開中の記事の更新は「保存」（PUT）だけで行い、BE は編集前の公開版をリビジョンに残す。
+ */
+const autoSaveSuspended = computed(() => isBlogAutoSaveSuspendedStatus(status.value) || autoSaveRejected.value)
+/**
+ * 自動保存を止めている理由の案内。PUBLISHED の保存（PUT）は編集前の版を残すが、ARCHIVED の保存は版を作らないので
+ * 「履歴に残る」とは書かない。画面上の状態が公開中でないのに BE が CMS_030 を返したとき（古いタブ等）は、
+ * 状態が変わっている可能性があるので読み込み直すよう案内する。
+ */
+const autoSaveSuspendedMessageKey = computed(() => {
+  if (status.value === 'ARCHIVED') return 'blog.autoSave.suspendedWhileArchived'
+  if (isBlogAutoSaveSuspendedStatus(status.value)) return 'blog.autoSave.suspendedWhilePublished'
+  return 'blog.autoSave.suspendedNotice'
+})
+// 画面上の状態が公開中でなくなったら（下書きに戻した等）、CMS_030 による停止を解く
+watch(status, (next) => {
+  if (!isBlogAutoSaveSuspendedStatus(next)) autoSaveRejected.value = false
+})
 let autoSaveTimer: ReturnType<typeof setInterval> | null = null
 let disposed = false
 
@@ -72,13 +94,17 @@ function onAutoSaveToggle() {
 }
 
 async function runAutoSave() {
-  if (loadError.value || !autoSaveEnabled.value || saving.value || !postId) return
+  if (loadError.value || !autoSaveEnabled.value || autoSaveSuspended.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   try {
     const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: excerpt.value })
     if (result === 'ok') {
       lastAutoSavedAt.value = new Date()
       info($t('blog.autoSave.saved'))
+    } else if (result === 'suspended') {
+      // 競合ではない（他者の更新は無い）。自動保存だけを止め、保存・公開はそのまま使える
+      if (!autoSaveRejected.value) info($t('blog.autoSave.suspendedNotice'))
+      autoSaveRejected.value = true
     } else if (result === 'error') {
       console.warn('[blog] 自動保存に失敗しました')
     }
@@ -135,6 +161,7 @@ async function load() {
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     editVersion.adopt(res)
     editVersion.clearConflict()
+    autoSaveRejected.value = false
   } catch (err) {
     console.error('[blog] 記事読み込みに失敗しました:', err)
     loadError.value = true
@@ -533,15 +560,32 @@ onUnmounted(() => {
           id="autosave-toggle"
           v-model="autoSaveEnabled"
           type="checkbox"
-          class="h-4 w-4 cursor-pointer rounded"
+          class="h-4 w-4 cursor-pointer rounded disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="autoSaveSuspended"
+          :aria-describedby="autoSaveSuspended ? 'autosave-suspended' : undefined"
           @change="onAutoSaveToggle"
         >
         <label for="autosave-toggle" class="cursor-pointer select-none">
           {{ $t('blog.autoSave.label') }}
         </label>
-        <span v-if="lastAutoSavedAt" class="text-xs text-gray-400">
+        <span v-if="lastAutoSavedAt && !autoSaveSuspended" class="text-xs text-gray-400">
           {{ $t('blog.autoSave.lastSaved', { time: formatTime(lastAutoSavedAt) }) }}
         </span>
+        <span
+          v-if="autoSaveSuspended"
+          id="autosave-suspended"
+          data-testid="blog-autosave-suspended"
+          class="text-xs text-gray-500"
+        >{{ $t(autoSaveSuspendedMessageKey) }}</span>
+        <Button
+          v-if="autoSaveRejected && !isBlogAutoSaveSuspendedStatus(status)"
+          data-testid="blog-autosave-reload"
+          :label="$t('blog.post.versionConflictReload')"
+          icon="pi pi-refresh"
+          size="small"
+          text
+          @click="reloadLatest"
+        />
       </div>
 
       <!-- メディアアップロード（画像・動画挿入） -->

@@ -960,7 +960,10 @@
       "saved": "已自动保存",
       "lastSaved": "自动保存于{time}",
       "enabled": "已启用自动保存",
-      "disabled": "已禁用自动保存"
+      "disabled": "已禁用自动保存",
+      "suspendedWhilePublished": "已发布的文章不会自动保存。请使用“保存”更新已发布的内容（编辑前的内容会保留在历史记录中）",
+      "suspendedWhileArchived": "已归档的文章不会自动保存。请使用“保存”应用更改",
+      "suspendedNotice": "该文章已发布，因此已停止自动保存。请重新加载最新内容以确认文章状态，然后使用“保存”进行更新"
     },
     "tag": {
       "heading": "标签",
