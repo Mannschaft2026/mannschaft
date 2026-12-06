@@ -585,6 +585,38 @@ class BlogPostServiceAdditionalTest {
 
             assertThat(result).isNotNull();
         }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+        @org.junit.jupiter.params.provider.EnumSource(value = PostStatus.class, names = {"PUBLISHED", "ARCHIVED"})
+        @DisplayName("CMP-261206-0729 AC-11: 公開中・アーカイブ済みは CMS_030 で拒否し、保存・版・メディア紐付けを一切呼ばない")
+        void 自動保存_公開中は拒否して何も書かない(PostStatus status) {
+            BlogPostEntity entity = createPostEntity(status);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            AutoSaveRequest request = new AutoSaveRequest("書きかけ", "書きかけ本文", "書きかけ要約", 1);
+
+            assertThatThrownBy(() -> service.autoSave(POST_ID, USER_ID, request))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode().getCode()).isEqualTo("CMS_030"));
+
+            assertThat(entity.getTitle()).isEqualTo("テスト記事");
+            assertThat(entity.getBody()).isEqualTo("テスト本文");
+            verify(postRepository, Mockito.never()).save(any());
+            verify(postRepository, Mockito.never()).saveAndFlush(any());
+            Mockito.verifyNoInteractions(revisionService, mediaAclService);
+        }
+
+        @Test
+        @DisplayName("CMP-261206-0729 AC-7: 公開中でも version 不一致なら CMS_009（状態より version 照合が先）")
+        void 自動保存_公開中でもversion不一致はCMS_009() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            AutoSaveRequest request = new AutoSaveRequest("書きかけ", "書きかけ本文", null, 99);
+
+            assertThatThrownBy(() -> service.autoSave(POST_ID, USER_ID, request))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode().getCode()).isEqualTo("CMS_009"));
+            verify(postRepository, Mockito.never()).saveAndFlush(any());
+        }
     }
 
     // ========================================
