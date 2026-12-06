@@ -37,6 +37,12 @@ public class BlogPostContentGateResolver implements ContentGateResolver {
      * <p>PROVISIONED スコープの記事は記事 API（{@code BlogPostService#assertScopeNotProvisioned}）と同じく「存在しない」と扱い、
      * 課金ゲート判定 API が存在オラクルにならないようにする（CMP-261125-2120 範囲B）。PROVISIONED 判定の例外は握りつぶさず
      * 呼び出し側（{@code ContentGateAccessService#check}）へ伝え、そこで不在と同じ 404 に畳む（解決できた扱いにはしない）。</p>
+     *
+     * <p><b>門との重複について</b>: PROVISIONED のスコープは後段のスコープの門（{@code ContentGateScopeGate}。
+     * {@code assertActiveTeamExists} / {@code assertActiveOrganizationExists} が非 ACTIVE を拒否する）でも 404 になるため、
+     * 本除外は判定としては重複する。それでも Resolver 単体で PROVISIONED スコープの記事を「解決できた」と返さないよう、
+     * マスター承認の多層防御として残している。代償として、チーム記事なら teams、組織記事なら organizations の読み込みが
+     * 門と合わせて 1 本重複する（判定 API 1 回あたりの定数本で、許容している）。</p>
      */
     @Override
     public Optional<ContentGateTarget> resolveForAccess(Long contentId) {

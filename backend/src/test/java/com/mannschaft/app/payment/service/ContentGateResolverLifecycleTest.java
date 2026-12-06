@@ -132,22 +132,18 @@ class ContentGateResolverLifecycleTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("[P3] POST Resolver: PROVISIONED 判定の例外は空に倒す（fail-closed）")
-    void p3BlogPostResolverProvisionedCheckFailureIsEmpty() {
+    @org.junit.jupiter.api.DisplayName("[P3] POST Resolver: PROVISIONED 判定の例外は握りつぶさず外へ出す（解決できた扱いにしない。check() が 404 に畳む）")
+    void p3BlogPostResolverProvisionedCheckFailurePropagates() {
         BlogPostContentGateResolver resolver =
                 new BlogPostContentGateResolver(blogPostRepository, teamService, organizationService);
         when(blogPostRepository.findById(44L)).thenReturn(Optional.of(
                 BlogPostEntity.builder().id(44L).teamId(5L).authorId(8L).build()));
-        lenient().when(teamService.isProvisioned(5L)).thenThrow(new IllegalStateException("db down"));
+        when(teamService.isProvisioned(5L)).thenThrow(new IllegalStateException("db down"));
 
-        // 例外を外へ出す（呼び出し側 check() が 404 に畳む）か空にするかは実装に委ねるが、「解決できた」にはしない
-        Optional<com.mannschaft.app.payment.spi.ContentGateTarget> resolved;
-        try {
-            resolved = resolver.resolveForAccess(44L);
-        } catch (IllegalStateException e) {
-            resolved = Optional.empty();
-        }
-        assertThat(resolved).isEmpty();
+        // 設計: 例外を外へ出し、呼び出し側 ContentGateAccessService#check が不在と同じ 404 に畳む
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> resolver.resolveForAccess(44L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("db down");
         org.mockito.Mockito.verify(teamService).isProvisioned(5L);
     }
 

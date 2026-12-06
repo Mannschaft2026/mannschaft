@@ -175,6 +175,15 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("[P15] 組織の PUBLIC 記事に titleHidden=false のゲート（未課金）: U1/U2s/U2 は 200 accessible=false、組織 ADMIN の U3 と U4 は 200 true")
+    void p15_組織スコープの鍵付きタイトル表示() throws Exception {
+        Long org = insertScopedOrg("PUBLIC", "ACTIVE", false, false);
+        long post = orgPost(org, PostStatus.PUBLISHED);
+        insertGate(null, org, "POST", post, false);
+        assertMatrix("POST", post, new String[] {"200F", "200F", "200F", "200T", "200T"});
+    }
+
+    @Test
     @DisplayName("[P12] titleHidden=true のゲート（未課金）: U1/U2s/U2 は 404、U3/U4 は 200 true")
     void p12_タイトル非表示ゲート() throws Exception {
         Long team = insertScopedTeam("PUBLIC", "ACTIVE", false, false);
@@ -247,6 +256,29 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
     @DisplayName("[N6] PRIVATE の組織の PUBLIC お知らせ: U1 は 404、U2s 以上は 200")
     void n6_非公開組織() throws Exception {
         assertMatrix("ANNOUNCEMENT", orgFeed(insertScopedOrg("PRIVATE", "ACTIVE", false, false)), AFFILIATED);
+    }
+
+    @Test
+    @DisplayName("[N10] MEMBERS_AND_ABOVE のチームの PUBLIC お知らせ: U1・U2s は 404、U2 以上は 200")
+    void n10_メンバー以上のチーム() throws Exception {
+        assertMatrix("ANNOUNCEMENT", teamFeed(insertScopedTeam("MEMBERS_AND_ABOVE", "ACTIVE", false, false)),
+                new String[] {"404", "404", "200T", "200T", "200T"});
+    }
+
+    @Test
+    @DisplayName("[N11] GUESTS_AND_ABOVE のチームの PUBLIC お知らせ: U1 は 404、U2s 以上は 200")
+    void n11_ゲスト以上のチーム() throws Exception {
+        assertMatrix("ANNOUNCEMENT", teamFeed(insertScopedTeam("GUESTS_AND_ABOVE", "ACTIVE", false, false)),
+                AFFILIATED);
+    }
+
+    @Test
+    @DisplayName("[N12] 組織の PUBLIC お知らせに titleHidden=false のゲート（未課金）: U1/U2s/U2 は 200 accessible=false、組織 ADMIN の U3 と U4 は 200 true")
+    void n12_組織スコープの鍵付きタイトル表示() throws Exception {
+        Long org = insertScopedOrg("PUBLIC", "ACTIVE", false, false);
+        long feed = orgFeed(org);
+        insertGate(null, org, "ANNOUNCEMENT", feed, false);
+        assertMatrix("ANNOUNCEMENT", feed, new String[] {"200F", "200F", "200F", "200T", "200T"});
     }
 
     @Test

@@ -425,6 +425,22 @@ class ContentGateAccessServiceTest {
         verify(visibilityChecker).canView(ReferenceType.ANNOUNCEMENT_FEED, 20L, 7L);
     }
 
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC①/AC②] Resolver が空、または target のスコープが一つでない（無し・両方）ときは門を呼ばずに 404")
+    void ac2ScopeGateIsNotCalledWhenResolverEmptyOrScopeNotExactlyOne() {
+        when(resolverRegistry.resolveForAccess("POST", 10L)).thenReturn(Optional.empty());
+        assertNotFound(() -> service.check("POST", 10L, 7L));
+
+        givenTarget("POST", 11L, new ContentGateTarget(11L, null, null));
+        assertNotFound(() -> service.check("POST", 11L, 7L));
+
+        givenTarget("ANNOUNCEMENT", 12L, new ContentGateTarget(12L, 3L, 9L));
+        assertNotFound(() -> service.check("ANNOUNCEMENT", 12L, 7L));
+
+        verifyNoInteractions(scopeGate, visibilityChecker, accessControlService, beneficiaryEligibilityGate);
+        verifyNoAccessCalls();
+    }
+
     private void givenTarget(String type, Long id, ContentGateTarget target) {
         when(resolverRegistry.resolveForAccess(type, id)).thenReturn(Optional.of(target));
     }

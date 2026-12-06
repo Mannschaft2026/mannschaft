@@ -8,6 +8,7 @@ import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,11 +23,13 @@ import org.springframework.stereotype.Component;
  *       {@link ContentVisibilityChecker#canView}({@link ReferenceType#ORGANIZATION})</li>
  * </ol>
  * <p>拒否・判定中の例外（{@link BusinessException} を含むすべての {@link RuntimeException}）は、不在 ID と区別できないよう
- * {@link PaymentErrorCode#CONTENT_NOT_FOUND} に畳む（fail-closed・存在秘匿）。スコープ無し・両方あり・null の target も同じ。</p>
+ * {@link PaymentErrorCode#CONTENT_NOT_FOUND} に畳む（fail-closed・存在秘匿）。スコープ無し・両方あり・null の target も同じ。
+ * 拒否（{@link BusinessException}）は想定内なので debug、それ以外の判定障害は原因例外付きの error でログに残す（応答は同じ 404）。</p>
  *
  * <p><b>{@code @Transactional} を付けない理由</b>: 判定はチーム／組織ドメインの公開 Service と F00 に委ね、
  * それぞれ自前の読み取りトランザクションで評価させる。payment のトランザクションを他ドメインへ越境させない（D-3T）。</p>
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ContentGateScopeGate {
@@ -56,8 +59,15 @@ public class ContentGateScopeGate {
                 organizationService.assertActiveOrganizationExists(target.organizationId());
                 visible = visibilityChecker.canView(ReferenceType.ORGANIZATION, target.organizationId(), viewerUserId);
             }
+        } catch (BusinessException e) {
+            // 不在・論理削除・PROVISIONED の区別を応答に出さない（存在秘匿・fail-closed）。拒否は想定内なので debug に留める
+            log.debug("スコープの門で拒否したため 404 にします: teamId={}, organizationId={}, viewerUserId={}, code={}",
+                    target.teamId(), target.organizationId(), viewerUserId, e.getErrorCode().getCode());
+            throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         } catch (RuntimeException e) {
-            // 不在・論理削除・PROVISIONED・判定障害の区別を応答に出さない（存在秘匿・fail-closed）
+            // 判定障害も 404 に畳む（存在秘匿・fail-closed）が、障害を見落とさないよう原因例外付きの error で残す
+            log.error("スコープの門の判定で障害が発生したため 404 にします: teamId={}, organizationId={}, viewerUserId={}",
+                    target.teamId(), target.organizationId(), viewerUserId, e);
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         }
         if (!visible) {

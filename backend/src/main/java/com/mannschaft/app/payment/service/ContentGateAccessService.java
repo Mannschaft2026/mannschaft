@@ -60,8 +60,16 @@ public class ContentGateAccessService {
             if (target != null) {
                 scopeGate.assertVisible(target, viewerUserId);
             }
+        } catch (BusinessException e) {
+            // 別コードの BusinessException（例: TEAM_001）を含め、コードの違いで存在が漏れないよう 404 に畳む（fail-closed）。
+            // 拒否は想定内の結果なのでログは debug に留める
+            log.debug("課金ゲート判定の解決・スコープの門で拒否したため 404 にします: contentType={}, contentId={}, viewerUserId={}, code={}",
+                    contentType, contentId, viewerUserId, e.getErrorCode().getCode());
+            throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         } catch (RuntimeException e) {
-            // 別コードの BusinessException（例: TEAM_001）を含め、コードの違いで存在が漏れないよう 404 に畳む（fail-closed）
+            // 基盤障害も 404 に畳む（存在秘匿・fail-closed）が、障害を見落とさないよう原因例外付きの error で残す
+            log.error("課金ゲート判定の解決・スコープの門で障害が発生したため 404 にします: contentType={}, contentId={}, viewerUserId={}",
+                    contentType, contentId, viewerUserId, e);
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         }
         if (target == null) {
