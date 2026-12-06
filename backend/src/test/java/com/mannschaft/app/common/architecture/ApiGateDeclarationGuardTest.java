@@ -44,9 +44,12 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3798);   // 3798 = 3797 + CMP-261021-1328 フレンド操作ID発行1本（main 側。CORE 宣言済み。未宣言4件は維持）。main 取り込み（10回目）。
-                                    // 3797 = 3796 + CMP-260909-2155 休憩不足の警告 GET /api/v1/shifts/schedules/{scheduleId}/break-warnings（ShiftBreakWarningController。宣言済み、未宣言増加0。main にも同じ1本が入っており二重計上していない）。
-                                    // 3796 = 3791 (main) + CMP-260909-2152 α 5本（ShiftBudgetClosePeriodController 3本・ShiftBudgetClosingSettingController 2本）。
+                .isEqualTo(3799);   // 3799 = 3794 (main) + CMP-260909-2152 α 5本（ShiftBudgetClosePeriodController 3本・ShiftBudgetClosingSettingController 2本）。main 取り込み（13回目）。
+                                    // 3794 = 3793 + CMP-261202-1953: バッチ実行履歴 GET /system-admin/batch/{name}/history 1本（@AlwaysReachable(PLATFORM_INFRA) 宣言済みで未宣言増加0。SystemAdminBatchController 3|3 → 3|4）。
+                                    // 3793 = 3792 + CMP-261021-1328 フレンド操作ID発行1本（CORE宣言済み。未宣言4件は維持）。
+                                    // 3792 = 3791 + CMP-260909-2155 休憩不足の警告 GET /api/v1/shifts/schedules/{scheduleId}/break-warnings
+                                    //   （ShiftBreakWarningController。メソッドの @RequireFeature("FEATURE_SHIFT_ENABLED")＋クラス単位の閉鎖キーで宣言済み、未宣言増加0。新規 0|1）。
+                                    // （α側の旧記述）3798/3797/3796 = main 側の増分に α 5本を足した値。break-warnings は main にも同じ1本が入っており二重計上していない。
                                     // 3791 = 3789 + CMP-260910-1558 確定済み消化の一覧 GET・解除 POST の2本
                                     //   （ShiftBudgetAllocationController。クラスの @RequireFeature で宣言済みのため未宣言増加0。0|6 → 0|8）。
                                     // 3789 = 3788 + CMP-260910-1118 申請者本人の参加申請一覧 GET /api/v1/me/join-requests 1本
