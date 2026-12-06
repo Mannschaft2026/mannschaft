@@ -74,8 +74,8 @@ public enum ChartErrorCode implements ErrorCode {
     /** デフォルトテンプレート重複 */
     DUPLICATE_DEFAULT_TEMPLATE("CHART_021", "同じ種別のデフォルトテンプレートが既に存在します", Severity.WARN),
 
-    /** 試練の骨組み（CMP-261206-1753）。出陣で 422 の宣言と対応づけを入れる */
-    STAFF_NOT_IN_TEAM("CHART_022", "担当者にはこのチームの管理者を指定してください", Severity.WARN);
+    /** 担当者がチームの管理者として在籍する有効な利用者でない（422。存在しない利用者も同一。CMP-261206-1753） */
+    STAFF_NOT_IN_TEAM("CHART_022", "この利用者はこのチームのカルテの担当者に指定できません", Severity.WARN);
 
     private final String code;
     private final String message;

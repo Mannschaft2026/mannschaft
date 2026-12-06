@@ -61,7 +61,7 @@ describe('ALIC-1 CHART_015 は利用中の言語の文言を BE の message よ�
  */
 describe('CHART_022 は利用中の言語の文言を BE の message より優先する', () => {
   const STAFF_KEY = 'chartRecord.error.CHART_022'
-  const STAFF_BE_MESSAGE = '担当者にはこのチームの管理者を指定してください'
+  const STAFF_BE_MESSAGE = 'この利用者はこのチームのカルテの担当者に指定できません'
 
   it('en では BE の日本語 message ではなく英語の訳を返す', () => {
     const message = resolveApiErrorMessage(translatorOf('en'), 'CHART_022', STAFF_BE_MESSAGE)
