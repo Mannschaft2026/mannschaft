@@ -8,7 +8,7 @@
 
 #### ステータス遷移表
 
-シフトスケジュールの状態遷移は次の6遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定。2026-12-04 マスター判断）。
+シフトスケジュールの状態遷移は次の7遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定、CMP-261203-1211 PR-2 でアーカイブ解除を追加。2026-12-04 マスター判断）。
 方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけ」。
 CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING はいったん不可にした（PR #5273。当時は画面の導線が無かった）後、
 管理者が任意で行える希望の差し戻しとして許可に戻し、画面のボタンと確認ダイアログを設けた（同じ戦役の追加 PR）。
@@ -21,9 +21,9 @@ CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING 
 | PUBLISHED | ARCHIVED | 前進（アーカイブ。手動・自動バッチ） |
 | ADJUSTING | COLLECTING | 後戻り（希望収集への差し戻し） |
 | PUBLISHED | ADJUSTING | 後戻り（公開取消） |
-| ARCHIVED | なし | 終端 |
+| ARCHIVED | PUBLISHED | アーカイブ解除（専用 API `POST /schedules/{id}/unarchive` だけ。期間終了から7日以内・公開履歴ありのとき。下の「アーカイブ解除」節）。それ以外へは移れない |
 
-- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・上の2つ以外の後戻り（PUBLISHED→COLLECTING、COLLECTING→DRAFT 等）・ARCHIVED からの遷移を含む他の19組は `SHIFT_012`（HTTP 409）で拒否する。
+- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・上の2つ以外の後戻り（PUBLISHED→COLLECTING、COLLECTING→DRAFT 等）・ARCHIVED から PUBLISHED 以外への遷移を含む他の18組は `SHIFT_012`（HTTP 409）で拒否する。汎用の遷移 API（`POST /transition`）と `ShiftScheduleEntity#publish` は ARCHIVED → PUBLISHED も拒否し（`SHIFT_012`）、解除は専用の `unarchive` だけが行う（期限・公開履歴の検査を迂回させないため）。
 - 拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
 - 既存の管理者認可と公開前の目視確認は維持する。
 - 正本は BE の `ShiftScheduleStatus#canTransitionTo`。手動遷移 API（`ShiftScheduleService#transitionStatus`）は副作用の前にこの表で検査し、エンティティの遷移メソッド（`startCollecting` / `startAdjusting` / `publish` / `archive`）も同じ表で検査する（自動アーカイブバッチ等の別経路が表を迂回できない）。FE の `frontend/app/utils/shiftStatusTransition.ts` は同じ表を持ち、シフト詳細画面は許可された遷移のボタンだけを出す（一致は FE 単体テストが BE のソースと照合して検査する）。
@@ -88,7 +88,28 @@ CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING 
 7. アーカイブ（PUBLISHED → ARCHIVED）
    a. シフト期間終了後、手動または日次バッチで ARCHIVED に遷移
    b. 自動アーカイブ: end_date から7日経過後にバッチで自動遷移
+   c. アーカイブ解除（ARCHIVED → PUBLISHED）: 下の「アーカイブ解除」節
 ```
+
+#### アーカイブ解除（CMP-261203-1211 PR-2・2026-12-05 マスター裁定）
+
+ARCHIVED のシフト表を PUBLISHED に戻せる。`POST /api/v1/shifts/schedules/{id}/unarchive`（ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。他チームは 404 `SHIFT_001`、権限不足は 403）。
+
+**解除の条件**（親スケジュールを `FOR UPDATE` した後に、この順で検査する）
+
+| 順 | 条件 | 満たさないとき |
+|---|---|---|
+| 1 | ARCHIVED である | 409 `SHIFT_012` |
+| 2 | 一度でも公開されている（`published_at` が NULL でない） | 409 `SHIFT_051`（`NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE`） |
+| 3 | 期間終了（`end_date`）から7日以内（`end_date >= today(JST) - 7`。7日前の日ちょうどは解除できる） | 409 `SHIFT_050`（`UNARCHIVE_PERIOD_EXPIRED`） |
+| 4 | 予算連動日の割当者に正数の時給がある（公開時と同じ検証） | 400 `SHIFT_047` |
+
+- 期限の定数は自動アーカイブ（毎日 3:00・JST。`end_date < today(JST) - 7`）と共有する（`ShiftArchivePolicy`。二重に定義しない）。自動アーカイブされる日と解除できなくなる日が食い違わないので、解除した直後にバッチが再びアーカイブしたり、永久に解除できない日が生じたりしない。
+- 解除は `ShiftScheduleEntity#unarchive`（status を PUBLISHED に戻し、`publication_generation` を +1。`published_at` / `published_by` は最初の公開の記録として残す）と `ShiftUnarchivedEvent`（AFTER_COMMIT）の発行を行う。公開通知は出さない（`ShiftPublishedEvent` を発行しない）。アーカイブで取り下げた変更依頼（WITHDRAWN）は復元しない。
+- **ToDo の再開**: `ShiftUnarchivedToTodoReopenListener`（`@Async("event-pool")`・AFTER_COMMIT・`@BackgroundFeaturePolicy` `DROP_WHEN_DISABLED`）が ToDo ドメインの `ShiftScheduleTodoArchiveService#reopenForUnarchivedSchedule` を呼ぶ。戻すのは次をすべて満たす ToDo だけ: 理由 `SHIFT_ARCHIVED` の CANCELLED・未削除（本人の取消＝理由 NULL・割当解除の取消 `SHIFT_UNASSIGNED` は戻さない）／個人 ToDo でいまも枠の割当 JSON に本人がいる／枠が生存していて、まだ終わっていない（`ShiftSlotWorkTime#hasEnded`。生 SQL で時刻を比べない）。再開した ToDo は OPEN・`cancel_reason` は NULL（`TodoEntity#reopenAfterShiftUnarchived`）。シフト表が**いまも PUBLISHED のときだけ**行う（解除の直後に再アーカイブされたとき、アーカイブの後で再開しない。アーカイブ側の取消と対称のロック付き読み取り `TodoRepository#lockReopenableTodosOfPublishedSchedule`）。
+- **取りこぼしの整合**: 再開の非同期リスナーが失敗した・イベントが捨てられた場合は、予算消化の整合バッチ（`ShiftBudgetConsumptionReconcileBatchService#reconcileShiftTodosOfUnarchivedSchedules`・毎日 3:30）が、いまも PUBLISHED なのに再開候補が残っているシフト表を同じ述語・同じ Service で拾い直す。
+- **予算の再計上**: `ShiftBudgetConsumptionRecordListener#onShiftUnarchived` が、公開時と同じ計上（`onShiftPublished` の本体）を、解除で進めた新しい公開世代でやり直す。二重計上にならないのは、`recordSingleConsumption` が同じ (slot, user) に同じ世代の PLANNED があれば記録せず、親行ロックの下で現在の公開世代・PUBLISHED かを確かめるため。
+- **影響件数の照会**: `GET /api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE|UNARCHIVE`（権限は解除と同じ）。ARCHIVE は PUBLISHED のシフト表について取り消される ToDo の件数、UNARCHIVE は ARCHIVED のシフト表について OPEN に戻る ToDo の件数を、実行時と同じ述語で数えて返す。予算の影響は返さない（未対応）。
 
 ### 希望収集リマインド
 
