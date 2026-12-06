@@ -918,7 +918,6 @@
       "createNew": "새 게시글",
       "editPost": "편집",
       "deletePost": "삭제",
-      "togglePublish": "공개/비공개",
       "myPosts": "내 게시물",
       "allPosts": "모든 게시물",
       "latestCount": "최신 {count}개 / 전체 {total}개",
@@ -954,7 +953,20 @@
       "deleteFailed": "삭제하지 못했습니다",
       "publishButton": "게시",
       "unpublishButton": "게시 취소",
-      "updatedAt": "수정일"
+      "updatedAt": "수정일",
+      "unpublished": "비공개",
+      "republishButton": "다시 공개",
+      "republishSuccess": "게시물을 다시 공개했습니다",
+      "status": {
+        "draft": "임시 저장",
+        "published": "공개 중",
+        "scheduled": "예약",
+        "pendingSelfReview": "셀프 리뷰 대기",
+        "pendingReview": "리뷰 대기",
+        "rejected": "반려",
+        "archived": "보관",
+        "unpublished": "비공개"
+      }
     },
     "autoSave": {
       "label": "자동 저장",
@@ -1836,7 +1848,9 @@
         "title": "레이어",
         "count": "레이어 {count}개",
         "color": "색상 변경",
-        "colorAuto": "자동으로 되돌리기"
+        "colorAuto": "자동으로 되돌리기",
+        "hiddenCount": "숨긴 레이어가 {count}개 있습니다. 숨긴 레이어의 일정은 목록에 표시되지 않습니다",
+        "showAll": "모두 표시"
       },
       "more": "외 {count}건",
       "today": "오늘",
@@ -2961,7 +2975,8 @@
       "loadMore": "더 불러오기",
       "loadMoreError": "추가로 불러오지 못했습니다",
       "approveSuccess": "가입 신청을 승인했습니다",
-      "rejectSuccess": "가입 신청을 거절했습니다"
+      "rejectSuccess": "가입 신청을 거절했습니다",
+      "staleConflict": "이 신청은 이미 취소되었거나 처리되었습니다. 목록을 최신 상태로 새로 고쳤습니다."
     }
   },
   "myPage": {

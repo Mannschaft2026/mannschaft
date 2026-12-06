@@ -391,6 +391,7 @@ com.mannschaft.app.cms.PostStatus#PENDING_REVIEW
 com.mannschaft.app.cms.PostStatus#PENDING_SELF_REVIEW
 com.mannschaft.app.cms.PostStatus#PUBLISHED
 com.mannschaft.app.cms.PostStatus#REJECTED
+com.mannschaft.app.cms.PostStatus#UNPUBLISHED
 com.mannschaft.app.cms.PostType#ANNOUNCEMENT
 com.mannschaft.app.cms.PostType#BLOG
 com.mannschaft.app.cms.Visibility#ADMINS_AND_ABOVE

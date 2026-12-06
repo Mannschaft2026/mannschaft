@@ -183,7 +183,7 @@ public class PersonalBlogController {
     @PostMapping("/me/blog/posts/{id}/share")
     @Operation(summary = "個人ブログ記事共有")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "共有成功")
-    @AuthorizedInService // BlogShareTargetGuard が共有先の存在と作者の所属（MEMBER 以上）を、BlogPostShareService#sharePost の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    @AuthorizedInService // BlogShareTargetGuard が共有先の存在と作者の所属（MEMBER 以上）を、BlogPostShareService#sharePost が個人記事であること（チーム・組織記事は不存在と同一の404 CMS_001。CMP-261202-1740）と書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人のみ（個人記事にスコープADMINは無い）を検証する（閲覧不可は不存在と同一の404）
     public ResponseEntity<ApiResponse<SharePostResponse>> sharePost(
             @PathVariable Long id,
             @Valid @RequestBody SharePostRequest request) {

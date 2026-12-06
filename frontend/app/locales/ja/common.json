@@ -918,7 +918,6 @@
       "createNew": "新規記事",
       "editPost": "編集",
       "deletePost": "削除",
-      "togglePublish": "公開/非公開",
       "myPosts": "自分の投稿",
       "allPosts": "みんなの投稿",
       "latestCount": "最新 {count}件 / 全 {total}件",
@@ -954,7 +953,20 @@
       "deleteFailed": "削除に失敗しました",
       "publishButton": "公開",
       "unpublishButton": "非公開",
-      "updatedAt": "更新日"
+      "updatedAt": "更新日",
+      "unpublished": "非公開",
+      "republishButton": "再公開",
+      "republishSuccess": "記事を再公開しました",
+      "status": {
+        "draft": "下書き",
+        "published": "公開中",
+        "scheduled": "予約",
+        "pendingSelfReview": "セルフレビュー待ち",
+        "pendingReview": "レビュー待ち",
+        "rejected": "却下",
+        "archived": "アーカイブ",
+        "unpublished": "非公開"
+      }
     },
     "tag": {
       "heading": "タグ",
@@ -1836,7 +1848,9 @@
         "title": "レイヤー",
         "count": "{count}件のレイヤー",
         "color": "色を変更",
-        "colorAuto": "自動に戻す"
+        "colorAuto": "自動に戻す",
+        "hiddenCount": "非表示のレイヤーが{count}件あります。そのレイヤーの予定は一覧に表示されません",
+        "showAll": "すべて表示"
       },
       "more": "他{count}件",
       "today": "今日",
@@ -2961,7 +2975,8 @@
       "loadMore": "さらに読み込む",
       "loadMoreError": "追加読み込みに失敗しました",
       "approveSuccess": "参加申請を承認しました",
-      "rejectSuccess": "参加申請を却下しました"
+      "rejectSuccess": "参加申請を却下しました",
+      "staleConflict": "この申請はすでに取り消されたか処理済みです。一覧を最新の状態に更新しました"
     }
   },
   "myPage": {

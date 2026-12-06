@@ -28,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -188,9 +189,8 @@ class ChatChannelAccessGuardTest {
         void 大会チャットは閲覧ゲートに委ねる() {
             ChatChannelEntity tournament = channel(ChannelType.TOURNAMENT_CHAT, null, null);
             ReflectionTestUtils.setField(tournament, "sourceId", 55L);
-            willThrow(new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND)).given(tournamentContactSpaceAccessGate)
-                    .requireView(ContactSpaceScopeType.TOURNAMENT, 55L, ContactSpaceKind.CHAT, USER_ID,
-                            ChatErrorCode.CHANNEL_NOT_FOUND);
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT, 55L, ContactSpaceKind.CHAT,
+                    USER_ID)).willReturn(false);
 
             assertDenied(() -> guard.requireChannelMembership(tournament, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(memberRepository);
@@ -201,10 +201,10 @@ class ChatChannelAccessGuardTest {
         void 大会チャットの閲覧可は通過する() {
             ChatChannelEntity division = channel(ChannelType.TOURNAMENT_DIVISION_CHAT, null, null);
             ReflectionTestUtils.setField(division, "sourceId", 56L);
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT_DIVISION, 56L,
+                    ContactSpaceKind.CHAT, USER_ID)).willReturn(true);
 
             assertThatCode(() -> guard.requireChannelMembership(division, USER_ID)).doesNotThrowAnyException();
-            verify(tournamentContactSpaceAccessGate).requireView(ContactSpaceScopeType.TOURNAMENT_DIVISION, 56L,
-                    ContactSpaceKind.CHAT, USER_ID, ChatErrorCode.CHANNEL_NOT_FOUND);
         }
     }
 
@@ -603,20 +603,19 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("大会チャット: 閲覧可なら通過し、存在秘匿つきゲートへ CHAT 種別と当該 EP の不在コードで委譲する")
+        @DisplayName("大会チャット: 閲覧可なら通過し、連絡スペースの閲覧判定へ CHAT 種別で委譲する")
         void 大会はゲートの閲覧判定へ委譲する() {
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID,
+                    ContactSpaceKind.CHAT, USER_ID)).willReturn(true);
             assertThatCode(() -> guard.checkChannelViewAccess(tournament(), USER_ID, ChatErrorCode.CHANNEL_NOT_FOUND))
                     .doesNotThrowAnyException();
-            verify(tournamentContactSpaceAccessGate).requireView(ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID,
-                    ContactSpaceKind.CHAT, USER_ID, ChatErrorCode.CHANNEL_NOT_FOUND);
         }
 
         @Test
         @DisplayName("大会チャット: 閲覧権限なしは渡された不在コード（メッセージ ID 指定なら CHAT_002）と同一")
         void 大会の閲覧不可は不在と同一() {
-            willThrow(new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND))
-                    .given(tournamentContactSpaceAccessGate).requireView(ContactSpaceScopeType.TOURNAMENT,
-                            TOURNAMENT_ID, ContactSpaceKind.CHAT, USER_ID, ChatErrorCode.MESSAGE_NOT_FOUND);
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID,
+                    ContactSpaceKind.CHAT, USER_ID)).willReturn(false);
 
             assertDenied(() -> guard.checkChannelViewAccess(tournament(), USER_ID, ChatErrorCode.MESSAGE_NOT_FOUND),
                     ChatErrorCode.MESSAGE_NOT_FOUND);
@@ -842,6 +841,109 @@ class ChatChannelAccessGuardTest {
 
         private ChatChannelEntity dm() {
             return channel(ChannelType.DM, null, null);
+        }
+    }
+
+    // ========================================
+    // canViewChannel（STOMP 向けの真偽値版。REST の checkChannelViewAccess と同一述語・CMP-261205-1531）
+    // ========================================
+    @Nested
+    @DisplayName("canViewChannel — STOMP の購読・入力中通知の判定が REST の閲覧認可と同じ述語である")
+    class CanViewChannelMatchesRest {
+
+        /**
+         * STOMP 向けの {@code canViewChannel(id, userId)} と REST の {@code checkChannelViewAccess} が
+         * 同じ可否を返すことを表明する（片方だけ許可する述語のずれを検出する）。
+         */
+        private void assertSamePredicate(ChatChannelEntity ch, Long userId, boolean expected) {
+            given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(ch));
+            assertThat(guard.canViewChannel(CHANNEL_ID, userId)).as("STOMP（canViewChannel）").isEqualTo(expected);
+            boolean restAllowed;
+            try {
+                guard.checkChannelViewAccess(ch, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
+                restAllowed = true;
+            } catch (BusinessException e) {
+                restAllowed = false;
+            }
+            assertThat(restAllowed).as("REST（checkChannelViewAccess）").isEqualTo(expected);
+        }
+
+        private ChatChannelEntity sourced(ChannelType type, Long sourceId) {
+            ChatChannelEntity ch = channel(type, null, null);
+            ReflectionTestUtils.setField(ch, "sourceId", sourceId);
+            return ch;
+        }
+
+        @Test
+        @DisplayName("EVENT_CHAT: イベントスコープのメンバーは許可、非参加者は拒否（REST と一致）")
+        void イベントチャット() {
+            given(eventScopeAccessGuard.isEventScopeMember(USER_ID, 55L)).willReturn(true);
+            assertSamePredicate(sourced(ChannelType.EVENT_CHAT, 55L), USER_ID, true);
+
+            given(eventScopeAccessGuard.isEventScopeMember(OTHER_USER_ID, 55L)).willReturn(false);
+            assertSamePredicate(sourced(ChannelType.EVENT_CHAT, 55L), OTHER_USER_ID, false);
+        }
+
+        @Test
+        @DisplayName("TOURNAMENT_CHAT: 連絡スペースを閲覧できる参加者は許可、非参加者は拒否（REST と一致）")
+        void 大会チャット() {
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT, 77L,
+                    ContactSpaceKind.CHAT, USER_ID)).willReturn(true);
+            assertSamePredicate(sourced(ChannelType.TOURNAMENT_CHAT, 77L), USER_ID, true);
+
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT, 77L,
+                    ContactSpaceKind.CHAT, OTHER_USER_ID)).willReturn(false);
+            assertSamePredicate(sourced(ChannelType.TOURNAMENT_CHAT, 77L), OTHER_USER_ID, false);
+            verifyNoInteractions(memberRepository);
+        }
+
+        @Test
+        @DisplayName("TOURNAMENT_DIVISION_CHAT: ディビジョンの連絡スペースで判定する（REST と一致）")
+        void ディビジョンチャット() {
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT_DIVISION, 78L,
+                    ContactSpaceKind.CHAT, USER_ID)).willReturn(true);
+            assertSamePredicate(sourced(ChannelType.TOURNAMENT_DIVISION_CHAT, 78L), USER_ID, true);
+
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT_DIVISION, 78L,
+                    ContactSpaceKind.CHAT, OTHER_USER_ID)).willReturn(false);
+            assertSamePredicate(sourced(ChannelType.TOURNAMENT_DIVISION_CHAT, 78L), OTHER_USER_ID, false);
+        }
+
+        @Test
+        @DisplayName("VILLAGE_LOBBY: 村の現役メンバーは許可、非メンバーは拒否、村 ID 欠落は fail-closed（REST と一致）")
+        void 村ロビー() {
+            UUID villageId = UUID.randomUUID();
+            ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(true);
+            given(postingIdentityService.isUserVillageMember(villageId, OTHER_USER_ID)).willReturn(false);
+
+            assertSamePredicate(lobby, USER_ID, true);
+            assertSamePredicate(lobby, OTHER_USER_ID, false);
+            assertSamePredicate(channel(ChannelType.VILLAGE_LOBBY, null, null), USER_ID, false);
+        }
+
+        @Test
+        @DisplayName("メンバーシップ管理種別: メンバー行があれば許可、なければ拒否（REST と一致）")
+        void メンバーシップ管理種別() {
+            given(memberRepository.existsByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(true);
+            given(memberRepository.existsByChannelIdAndUserId(CHANNEL_ID, OTHER_USER_ID)).willReturn(false);
+
+            assertSamePredicate(channel(ChannelType.TEAM_PRIVATE, TEAM_ID, null), USER_ID, true);
+            assertSamePredicate(channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), OTHER_USER_ID, false);
+        }
+
+        @Test
+        @DisplayName("不在・論理削除済みは false（存在を漏らさない）")
+        void 不在と削除済み() {
+            given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.empty());
+            assertThat(guard.canViewChannel(CHANNEL_ID, USER_ID)).isFalse();
+
+            ChatChannelEntity deleted = channel(ChannelType.TEAM_PRIVATE, TEAM_ID, null);
+            ReflectionTestUtils.setField(deleted, "deletedAt", LocalDateTime.now());
+            given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(deleted));
+            assertThat(guard.canViewChannel(CHANNEL_ID, USER_ID)).isFalse();
+            verifyNoInteractions(memberRepository);
         }
     }
 }

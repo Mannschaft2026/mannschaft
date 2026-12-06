@@ -78,8 +78,9 @@ public class ReservationReminderDispatchBatchService {
      */
     @BatchEndpoint(name = "reservation-reminder-dispatch",
             description = "予約リマインド（remind_at 到来済み PENDING）を 1 分毎に通知送出する")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。予約リマインドの配信。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は予約リマインドの送信が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 送るのは枠開始が未来のリマインドだけで、開始済みの枠の PENDING は送らず CANCELLED にする")
     @Scheduled(fixedDelay = 60_000)
     @SchedulerLock(name = "reservationReminderDispatchBatch", lockAtLeastFor = "30s", lockAtMostFor = "5m")
     public void dispatchDueReminders() {

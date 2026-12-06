@@ -1,5 +1,11 @@
 package com.mannschaft.app.websocket.relay;
 
+import com.mannschaft.app.chat.ChannelMemberRole;
+import com.mannschaft.app.chat.ChannelType;
+import com.mannschaft.app.chat.entity.ChatChannelEntity;
+import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
+import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
+import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.MannschaftApplication;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.token.SecretTokenVault;
@@ -157,6 +163,14 @@ class WebSocketRelayMultiNodeIntegrationTest {
     private Long signageTeamId;
     private static final long SIGNAGE_ACTOR = 90301L;
 
+    @Autowired ChatChannelRepository chatChannels;
+    @Autowired ChatChannelMemberRepository chatMembers;
+
+    /** AC-1 の使い捨てチャネルのメンバー（seed と衝突しない値）。 */
+    private static final long BROADCAST_MEMBER = 90401L;
+
+    private Long broadcastChannelId;
+
     private final List<WebSocketStompClient> clients = new ArrayList<>();
 
     public static boolean isDockerAvailable() {
@@ -205,6 +219,14 @@ class WebSocketRelayMultiNodeIntegrationTest {
             try { c.stop(); } catch (RuntimeException failure) { cleanupFailures.add(failure); }
         }
         clients.clear();
+        if (broadcastChannelId != null) {
+            try {
+                chatMembers.findAll().stream().filter(m -> broadcastChannelId.equals(m.getChannelId()))
+                        .forEach(chatMembers::delete);
+                chatChannels.deleteById(broadcastChannelId);
+            } catch (RuntimeException failure) { cleanupFailures.add(failure); }
+            broadcastChannelId = null;
+        }
         if (signageTeamId != null) {
             try {
                 new TransactionTemplate(transactions).executeWithoutResult(status -> {
@@ -236,20 +258,34 @@ class WebSocketRelayMultiNodeIntegrationTest {
     @DisplayName("AC-1: ノード B 発の /topic ブロードキャストがノード A 接続クライアントに到達する（relay 無し → red）")
     void broadcast_crossNode_reaches() throws Exception {
         BlockingQueue<Object> inbox = new LinkedBlockingQueue<>();
-        StompSession sessionA = connect(nodeAPort, null);
-        // AC-1 は「任意の /topic ブロードキャストが relay で跨ノード到達する」ことの検証であり、
-        // 宛先は SUBSCRIBE 認可インターセプタ（ChatChannelSubscriptionInterceptor 等）の
-        // 認可対象でない中立トピックを用いる。Publisher/Subscriber は /topic 始まりを一律 BROADCAST
-        // 中継するため（§4.2.1(i)）、中立トピックでも relay 経路の到達性は同値に検証できる。
-        // 注記: 従来は /topic/channels/999 を用いていたが、後続の #2228（AC-11・§2.6）で
-        // /topic/channels/{id} 宛の未認証 SUBSCRIBE が正しく拒否されるようになり、
-        // relay 到達以前に購読自体が不成立となって恒常 fail していた（本修正で中立トピックへ変更）。
-        sessionA.subscribe("/topic/relay-broadcast-test", frameHandler(inbox));
-        Thread.sleep(300); // SUBSCRIBE 伝播待ち
+        // AC-1 は「/topic ブロードキャストが relay で跨ノード到達する」ことの検証。Publisher/Subscriber は /topic 始まりを
+        // 一律 BROADCAST 中継するため（§4.2.1(i)）、宛先の種類によらず relay 経路の到達性は同値に検証できる。
+        // 宛先は、先行リリースの範囲内で必ず残る実在のブロードキャスト（チャットチャネル本文）とし、
+        // 購読認可（§2.6）を満たすよう使い捨てチャネルのメンバーとして購読する。
+        // 注記: 従来の中立トピック（/topic/relay-broadcast-test）は宛先ポリシー（§2.7）の許可リスト外で購読できず、
+        // 一時期使ったコルクボードは範囲外機能として閉鎖され得るため使わない。
+        ChatChannelEntity channel = chatChannels.save(ChatChannelEntity.builder()
+                .channelType(ChannelType.TEAM_PRIVATE).teamId(990_911L)
+                .name("relay-broadcast-" + UUID.randomUUID()).isPrivate(true).createdBy(BROADCAST_MEMBER).build());
+        broadcastChannelId = channel.getId();
+        chatMembers.save(ChatChannelMemberEntity.builder()
+                .channelId(broadcastChannelId).userId(BROADCAST_MEMBER).role(ChannelMemberRole.MEMBER).build());
+        String broadcastDestination = "/topic/channels/" + broadcastChannelId;
+        StompSession sessionA = connect(nodeAPort, authTokenService.issueAccessToken(BROADCAST_MEMBER, List.of("USER")));
+        String subscriptionId = UUID.randomUUID().toString();
+        StompHeaders subscriptionHeaders = new StompHeaders();
+        subscriptionHeaders.setId(subscriptionId);
+        subscriptionHeaders.setDestination(broadcastDestination);
+        sessionA.subscribe(subscriptionHeaders, frameHandler(inbox));
+        var registered = MessageBuilder.withPayload(new byte[0])
+                .setHeader(SimpMessageHeaderAccessor.MESSAGE_TYPE_HEADER, SimpMessageType.MESSAGE)
+                .setHeader(SimpMessageHeaderAccessor.DESTINATION_HEADER, broadcastDestination).build();
+        await().atMost(Duration.ofSeconds(10)).until(() -> broker.getSubscriptionRegistry().findSubscriptions(registered)
+                .values().stream().anyMatch(ids -> ids.contains(subscriptionId)));
 
         // ノード B（別コンテキスト）から配信
         SimpMessagingTemplate templateB = nodeBContext.getBean(SimpMessagingTemplate.class);
-        templateB.convertAndSend("/topic/relay-broadcast-test", Map.of("type", "MESSAGE_CREATED", "text", "跨ノード"));
+        templateB.convertAndSend(broadcastDestination, Map.of("type", "MESSAGE_CREATED", "text", "跨ノード"));
 
         assertThat(inbox.poll(4, TimeUnit.SECONDS))
                 .as("ノード B 発のブロードキャストがノード A のクライアントに届くこと（relay 実装後に成立）")
@@ -358,7 +394,7 @@ class WebSocketRelayMultiNodeIntegrationTest {
             connectHeaders.add("Authorization", "Bearer " + jwtOrNull);
         }
         if (signageToken != null) {
-            connectHeaders.add("X-Signage-Token", signageToken);
+            connectHeaders.setPasscode(signageToken);
         }
 
         String url = "http://localhost:" + port + "/ws";
