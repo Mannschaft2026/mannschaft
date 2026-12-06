@@ -49,8 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>circulation は 2 系統の認可モデルを持つ:</p>
  * <ul>
  *   <li><b>受信者ACL</b>（scope membership ではない）: listAttachments/listRecipients(BOLA)/
- *       listComments/createComment は「作成者 or 受信者 or SystemAdmin」のみ許可
- *       （{@link com.mannschaft.app.common.visibility.ContentVisibilityChecker#assertCanView}）。</li>
+ *       listComments/createComment は「作成者 or 受信者 or SystemAdmin or スコープ管理権限者」のみ許可し、
+ *       それ以外には不在と同一の 404 を返す（{@code CirculationReadAccess#canRead}。CMP-261206-0222）。</li>
  *   <li><b>per-scope 管理者認可</b>: createDocument はメンバーのみ、update/activate/cancel/delete/
  *       getStats は当該文書スコープの ADMIN/DEPUTY_ADMIN のみ。添付の追加/presign/削除は
  *       作成者 or 当該スコープの管理者のみ。</li>
@@ -306,15 +306,15 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
     class ListRecipients {
 
         @Test
-        @DisplayName("非受信者かつ非作成者は403（documentIdを知るだけでは受信者一覧を閲覧できない）")
-        void 非受信者かつ非作成者は403() throws Exception {
+        @DisplayName("非受信者かつ非作成者は不在と同一の404（documentIdを知るだけでは受信者一覧を閲覧できない。CMP-261206-0222）")
+        void 非受信者かつ非作成者は404() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
             insertRecipient(docId, recipientOnlyId);
 
             setAuthentication(outsiderId);
             mockMvc.perform(get("/api/v1/circulations/{documentId}/recipients", docId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_001"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_004"));
         }
 
         @Test
@@ -345,15 +345,15 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
     class ListAttachments {
 
         @Test
-        @DisplayName("非受信者かつ非作成者は403")
-        void 非受信者かつ非作成者は403() throws Exception {
+        @DisplayName("非受信者かつ非作成者は不在と同一の404（CMP-261206-0222）")
+        void 非受信者かつ非作成者は404() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
             insertRecipient(docId, recipientOnlyId);
 
             setAuthentication(outsiderId);
             mockMvc.perform(get("/api/v1/circulations/{documentId}/attachments", docId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_001"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
 
         @Test
@@ -373,15 +373,15 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
     class Comments {
 
         @Test
-        @DisplayName("非受信者かつ非作成者のコメント一覧取得は403")
-        void 非受信者かつ非作成者のコメント一覧取得は403() throws Exception {
+        @DisplayName("非受信者かつ非作成者のコメント一覧取得は不在と同一の404（CMP-261206-0222）")
+        void 非受信者かつ非作成者のコメント一覧取得は404() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
             insertRecipient(docId, recipientOnlyId);
 
             setAuthentication(outsiderId);
             mockMvc.perform(get("/api/v1/circulations/{documentId}/comments", docId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_001"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_004"));
         }
 
         @Test
@@ -396,8 +396,8 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非受信者かつ非作成者のコメント作成は403")
-        void 非受信者かつ非作成者のコメント作成は403() throws Exception {
+        @DisplayName("非受信者かつ非作成者のコメント作成は不在と同一の404（CMP-261206-0222）")
+        void 非受信者かつ非作成者のコメント作成は404() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
             insertRecipient(docId, recipientOnlyId);
 
@@ -405,8 +405,8 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(post("/api/v1/circulations/{documentId}/comments", docId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createCommentBody("不正コメント"))))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_001"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
 
         @Test

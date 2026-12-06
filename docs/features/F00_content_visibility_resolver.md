@@ -1897,6 +1897,8 @@ canView(documentId, viewerUserId) :=
 - recipients 取得は別 SQL（バルク N+1 回避は `MembershipBatchQueryService` 拡張で Phase D 以降に実施＝Phase C スコープ外）。
 - Projection には `scopeType/scopeId` を載せておき、SystemAdmin 判定や監査用途には対応可能とする。
 - 削除済 document（`deleted_at IS NOT NULL`）は SystemAdmin 以外 fail-closed（既存 §7.5 status ガード規約に従う）。
+- status の正規化: `DRAFT` → DRAFT、`ACTIVE` / `COMPLETED` / `CANCELLED` → PUBLISHED（CMP-261206-0222 で `CANCELLED` を ARCHIVED から変更。取消済みも作成者・あて先が読めないと、一覧と詳細の閲覧範囲が食い違うため）。
+- 作成者本人は recipients 未登録でも可視。スコープの管理権限者（ADMIN / DEPUTY_ADMIN）は本 Resolver では判定せず（D-14 により `AccessControlService` に触れない）、回覧板ドメインの唯一の閲覧定義 `CirculationReadAccess#canRead` が先に許可する（F05.2 §6「閲覧範囲」）。
 
 ### 11.3 IDOR 防止
 
