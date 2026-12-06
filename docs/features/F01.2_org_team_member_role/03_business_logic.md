@@ -605,6 +605,7 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 > - 復元後、`user_roles` は論理削除後も保持されているためそのまま利用可能
 > - `team_org_memberships` は論理削除時に明示的に DELETE されているため復元されない。必要に応じて再招待が必要
 > - 誤削除からの復旧を想定した運用機能。通常の ADMIN には公開しない（SYSTEM_ADMIN 専用）
+> - 復元後に残る削除前の予定の掃除手順: [`docs/operations/team_schedule_orphan_cleanup.md`](../../operations/team_schedule_orphan_cleanup.md)
 
 ---
 
