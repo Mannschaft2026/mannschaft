@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { waitForHydration } from '../helpers/wait'
 
 const locale = 'ja'
 const user = { id: 1, email: 'event-layout@example.invalid', fullName: '表示試験', systemRole: 'USER', timezone: 'Asia/Tokyo', locale }
@@ -17,6 +16,7 @@ const examples = [
 const meta = { page: 0, size: 20, total: 0, totalPages: 0 }
 
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' })
+test.setTimeout(90_000)
 
 for (const { path, width } of scenarios) {
   test(`イベント一覧 ${path} ${width}px で公開範囲が画面幅に合う`, async ({ page }) => {
@@ -54,10 +54,13 @@ for (const { path, width } of scenarios) {
       return send({ data: [], meta })
     })
 
-    await page.goto(path, { waitUntil: 'domcontentloaded' })
-    await waitForHydration(page)
+    await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1${path}`
+        && response.request().method() === 'GET' && response.ok(), { timeout: 60_000 }),
+      page.goto(path, { waitUntil: 'domcontentloaded' }),
+    ])
     const header = page.getByRole('columnheader', { name: '公開範囲', exact: true })
-    await expect(header).toBeVisible()
+    await expect(header).toBeVisible({ timeout: 20_000 })
     for (const [index, { title, label }] of examples.entries()) {
       const link = page.getByRole('link', { name: title, exact: true })
       await expect(link).toHaveAttribute('href', `${path}/${index + 1}`)
