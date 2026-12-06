@@ -199,6 +199,22 @@ class GlobalExceptionHandlerTest {
         }
 
         @Test
+        @DisplayName("正常系: CHART_022（カルテの担当者がチームの管理者として在籍していない）で422 Unprocessable Entityが返る（CMP-261206-1753）")
+        void handleBusinessException_CHART022_422UnprocessableEntity() {
+            // Given
+            BusinessException ex = new BusinessException(
+                    com.mannschaft.app.chart.ChartErrorCode.STAFF_NOT_IN_TEAM);
+
+            // When
+            ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleBusinessException(ex);
+
+            // Then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+            assertThat(response.getBody()).isNotNull();
+            assertThat(response.getBody().getError().getCode()).isEqualTo("CHART_022");
+        }
+
+        @Test
         @DisplayName("正常系: CIRCULATION_010エラーコード（コメント編集権限なし）で403 Forbiddenが返る")
         void handleBusinessException_CIRCULATION010_403Forbidden() {
             // Given

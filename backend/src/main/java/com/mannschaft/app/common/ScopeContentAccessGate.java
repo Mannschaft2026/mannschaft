@@ -181,6 +181,11 @@ public class ScopeContentAccessGate {
         return accessControlService.isActiveUser(userId);
     }
 
+    /** 試練の骨組み（CMP-261206-1753）。出陣で実装する。 */
+    public boolean isActiveTeamStaff(Long userId, Long teamId) {
+        throw new UnsupportedOperationException("CMP-261206-1753 未実装（試練の骨組み）");
+    }
+
     /**
      * 親チーム上限を越えるか（TEAM の非公開チームで、正式メンバー以上でない）。在籍の有無は問わない
      * （所有者・個別許可の成功経路に上限を AND するための判定。F00 §20.4・AC-0159-94）。

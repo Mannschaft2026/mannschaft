@@ -72,7 +72,10 @@ public enum ChartErrorCode implements ErrorCode {
     OPTIMISTIC_LOCK_CONFLICT("CHART_020", "他のユーザーによって更新されています。再読み込みしてください", Severity.WARN),
 
     /** デフォルトテンプレート重複 */
-    DUPLICATE_DEFAULT_TEMPLATE("CHART_021", "同じ種別のデフォルトテンプレートが既に存在します", Severity.WARN);
+    DUPLICATE_DEFAULT_TEMPLATE("CHART_021", "同じ種別のデフォルトテンプレートが既に存在します", Severity.WARN),
+
+    /** 試練の骨組み（CMP-261206-1753）。出陣で 422 の宣言と対応づけを入れる */
+    STAFF_NOT_IN_TEAM("CHART_022", "担当者にはこのチームの管理者を指定してください", Severity.WARN);
 
     private final String code;
     private final String message;

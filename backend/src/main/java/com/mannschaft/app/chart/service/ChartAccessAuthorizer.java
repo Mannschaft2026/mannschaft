@@ -56,4 +56,9 @@ public class ChartAccessAuthorizer {
             throw new BusinessException(ChartErrorCode.CUSTOMER_NOT_IN_TEAM);
         }
     }
+
+    /** 試練の骨組み（CMP-261206-1753）。出陣で実装する。 */
+    public void requireStaffInTeam(Long staffUserId, Long teamId) {
+        throw new UnsupportedOperationException("CMP-261206-1753 未実装（試練の骨組み）");
+    }
 }
