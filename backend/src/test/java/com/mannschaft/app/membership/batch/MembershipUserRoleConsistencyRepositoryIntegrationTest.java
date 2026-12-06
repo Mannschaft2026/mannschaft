@@ -6,11 +6,13 @@ import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -37,6 +39,22 @@ class MembershipUserRoleConsistencyRepositoryIntegrationTest extends AbstractMyS
 
     @Autowired
     private UserRoleRepository userRoleRepository;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    /**
+     * 検証対象のクエリは memberships / user_roles の<b>表全体</b>の差分を数える（本番の整合性チェックの意味どおり）ため、
+     * 同じテスト JVM の先行クラスが commit して残した行があると件数がずれる。各テストの開始時に、
+     * テスト管理トランザクションの中で両表を空にしてから自分の行だけを置く。クラスの {@code @Transactional} により
+     * テスト終了時にロールバックされ、他クラスの行は元に戻る（commit される削除ではない）。
+     * member_positions は memberships への ON DELETE CASCADE で同じトランザクション内でだけ消える。
+     */
+    @BeforeEach
+    void isolateFromRowsCommittedByOtherTests() {
+        jdbc.update("DELETE FROM user_roles");
+        jdbc.update("DELETE FROM memberships");
+    }
 
     private MembershipEntity persistMembership(Long userId, ScopeType scopeType, Long scopeId, boolean active) {
         MembershipEntity.MembershipEntityBuilder<?, ?> builder = MembershipEntity.builder()

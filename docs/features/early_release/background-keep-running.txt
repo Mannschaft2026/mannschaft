@@ -1,0 +1,83 @@
+# 先行リリース（戦役 CMP-261201-2347）: 閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED が無効な間も動かし続ける範囲外の @Scheduled（陣 A2）
+#
+# 範囲外パッケージの @Scheduled は、次のどちらかでなければならない（番人 EarlyReleaseBackgroundClosureGuardTest (a)(b)）。
+#   - SKIP_WHEN_DISABLED かつ gateKeys に閉鎖キーを含む（閉鎖中は止まる。追記は scripts/apply_background_closure_key.py）
+#   - ALWAYS かつ本一覧に載っている（閉鎖中も動かし続ける）
+# 本一覧は「範囲外 ALWAYS の @Scheduled」と完全一致させる（過不足・実在しない要素・範囲内の要素は番人が赤にする）。
+#
+# 書式: <FQCN>#<メソッド名> <区分> [# 備考]   （入れ子クラスは $ 区切り。行頭 # はコメント）
+# 区分:
+#   K1 = BackgroundEntryPolicyDeclarationGuardTest.FORBIDDEN_TO_STOP（消去・法定保持・決済整合・送達など、止めてはならない）。番人が相互一致を検査する
+#   K2 = 実質的な理由で止めない（止めると復元不能な欠損・課金のずれ・整合の恒久破壊が起きる、または運用基盤）
+#   F  = 対応する gate_key が無いため ALWAYS にしているだけのもの。先行リリース前に陣 A2b で 1 件ずつ監査し、
+#        安全か下限を直したものは SKIP＋閉鎖キーへ切り替えて本一覧から外す（直せないものは理由を記して残す）
+#
+# マスター裁可（2026-12-04）: K1+K2 は閉鎖中も動かし続ける。A2b（F の監査・停止）は先行リリース前に別 PR で終える。
+
+# ─── K1: FORBIDDEN_TO_STOP（29 件）───
+com.mannschaft.app.advertising.campaign.service.AdMessagingBillingBridge#runMonthlyBilling K1
+com.mannschaft.app.analytics.service.MonthlyKpiSnapshotBatchService#execute K1
+com.mannschaft.app.analytics.service.PageViewDailyAggregationBatchService#execute K1
+com.mannschaft.app.analytics.service.PageViewPartitionMaintenanceBatchService#maintainPartitions K1
+com.mannschaft.app.chart.batch.ChartPurgeBackfillBatchService#backfill K1
+com.mannschaft.app.disclosure.batch.DisclosureAutoDeleteBatchService#run K1
+com.mannschaft.app.family.service.FamilyRetentionCleanupBatchService#cleanupOldRecords K1
+com.mannschaft.app.gamification.service.GamificationBadgeBatchService#runBadgeEvaluation K1
+com.mannschaft.app.gamification.service.GamificationRankingBatchService#runRankingSnapshot K1
+com.mannschaft.app.gamification.service.GamificationResetBatchService#runPointReset K1
+com.mannschaft.app.incident.service.IncidentSlaBatchService#runSlaCheck K1
+com.mannschaft.app.mail.outbox.EmailOutboxAlertChecker#checkAlerts K1
+com.mannschaft.app.mail.outbox.EmailOutboxStuckRecoveryBatch#recover K1
+com.mannschaft.app.mail.outbox.EmailOutboxWorker#poll K1
+com.mannschaft.app.payment.batch.PaymentPurgeBackfillBatchService#backfill K1
+com.mannschaft.app.payment.escrow.batch.EscrowLifecycleBatch#run K1
+com.mannschaft.app.payment.recovery.FeeReconciliationBatch#reconcileEvery15Min K1
+com.mannschaft.app.payment.recovery.FeeReconciliationBatch#reconcileNetProfitDaily K1
+com.mannschaft.app.performance.service.PerformanceBatchService#aggregateDailySummaries K1
+com.mannschaft.app.proxy.batch.ProxyInputRecordRetentionJob#run K1
+com.mannschaft.app.proxy.batch.ProxyMonthlySummaryBatchJob#run K1
+com.mannschaft.app.proxy.batch.ProxyPurgeBackfillBatchService#backfill K1
+com.mannschaft.app.recruitment.service.RecruitmentPaymentRetryBatch#run K1
+com.mannschaft.app.residencestatus.batch.ResidentActivityAggregatorBatch#aggregateDaily K1
+com.mannschaft.app.returnstayplan.service.ReturnStayPlanPurgeBatchService#purgeExpiredPlans K1
+com.mannschaft.app.securityincident.service.SecurityIncident70hAlertBatchService#checkAndAlert K1
+com.mannschaft.app.skill.service.SkillExpiryStatusUpdateBatchService#runExpiry K1
+com.mannschaft.app.succession.batch.AutoResealBatchService#autoReseal K1
+com.mannschaft.app.village.batch.VillageChronicleBatchService#runMonthlyBatch K1
+
+# ─── K2: 実質理由で止めない（8 件）───
+com.mannschaft.app.advertising.campaign.service.AdFrequencyCapFlushBatch#execute K2 # Valkey カウンタは週次 TTL で失効し、止めると配信回数の実績が復元不能に欠損する
+com.mannschaft.app.health.HealthStatusListener#pollHealthStatus K2 # 運用基盤のヘルスポーリング（health は範囲外パッケージだが基盤。scope-in 編入は陣 A3）
+com.mannschaft.app.payment.service.MembershipEligibilityReconcileBatchService#reconcile K2 # 止めると所属を失った会員への継続課金が続き、Stripe との予約状態のずれが残る
+com.mannschaft.app.ranch.reward.RanchRewardDeliveryScheduler#poll K2 # 源 outbox の lease 回収・停止期間を跨ぐ fact の再配達を維持する（範囲内の書込み元は陣 A3）
+com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService#runReconcile K2 # 止めると予算割当が恒久的に削除不能なまま残る（整合回復）
+com.mannschaft.app.supportaccess.batch.SupportAccessBatchService#expireOverdue K2 # 退会リスナーの取りこぼしで残った退会手続中の本人の許可を取り消す照合を兼ねる。止めると退会者への代理閲覧許可が残る（F10.9）
+com.mannschaft.app.supportaccess.batch.SupportAccessBatchService#purgeExpiredRecords K2 # 保存期間を過ぎた閲覧記録の物理削除。止めると個人に紐づく記録が保存期間を超えて残る（F10.9）
+com.mannschaft.app.supportaccess.batch.SupportAccessBatchService#relayPendingAudits K2 # 代理閲覧の監査 outbox の再反映。止めると運営の代理閲覧の監査が audit_logs に現れない（F10.9）
+
+# ─── F: gate_key 無し（陣 A2b で監査）（25 件）───
+com.mannschaft.app.corkboard.service.CorkboardBatchService#autoArchiveCards F
+com.mannschaft.app.corkboard.service.CorkboardBatchService#detectDeadReferences F
+com.mannschaft.app.corkboard.service.CorkboardBatchService#purgeSoftDeletedCards F
+com.mannschaft.app.knowledgebase.service.KbImageCleanupBatchService#runCleanup F
+com.mannschaft.app.onboarding.service.OnboardingReminderBatchService#processReminders F # 第二の型の疑い: 再開時に期限超過分を下限なしで吐き出しうる（A2b で監査）
+com.mannschaft.app.pointcard.batch.PointCardRematchBatchService#execute F
+com.mannschaft.app.reflection.service.ReflectionSpacedReminderBatchService#runBatch F
+com.mannschaft.app.reservation.service.EmergencyClosureReminderBatchService#processUnconfirmedReminders F
+com.mannschaft.app.reservation.service.ReservationPendingExpireBatchService#expirePendingReservations F
+com.mannschaft.app.reservation.service.ReservationReminderDispatchBatchService#dispatchDueReminders F
+com.mannschaft.app.reservation.service.ReservationSlotGenerationBatchService#generateDailyHorizon F
+com.mannschaft.app.reservation.service.ReservationWaitlistCleanupBatchService#cleanupExpiredWaiting F
+com.mannschaft.app.residencestatus.batch.AnnualReviewDeadlineCloseBatch#autoClose F
+com.mannschaft.app.residencestatus.batch.ResidentActivityRotationBatch#rotateOldSnapshots F
+com.mannschaft.app.ticket.service.TicketExpiryBatchService#cleanupPendingBooks F
+com.mannschaft.app.ticket.service.TicketExpiryBatchService#expireTickets F
+com.mannschaft.app.ticket.service.TicketExpiryBatchService#sendExpiryNotifications F
+com.mannschaft.app.village.batch.VillageEventUpcomingNoticeBatchService#runBatch F
+com.mannschaft.app.village.batch.VillageFestivalStateTransitionBatchService#runBatch F
+com.mannschaft.app.village.batch.VillageHeadmanSuccessionBatchService#runBatch F
+com.mannschaft.app.village.batch.VillageLobbyDailyThreadBatchService#runBatch F
+com.mannschaft.app.village.batch.VillageNewsletterAggregateBatchService#runDailyAggregate F
+com.mannschaft.app.village.batch.VillageNewsletterDispatchBatchService#runDailyDispatch F # 第二の型の疑い: 再開時に FROZEN 号を下限なしで配信しうる（A2b で監査）
+com.mannschaft.app.village.batch.VillagePilgrimageBatchService#runBatch F
+com.mannschaft.app.village.batch.VillageSerendipityBatchService#runBatch F

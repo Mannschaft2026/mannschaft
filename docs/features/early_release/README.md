@@ -50,6 +50,12 @@
     7. `page-views` は範囲外の `teams/[slug]/analytics.vue` からしか呼ばれておらず、範囲内に影響なし。
     8. 補正 2（Stripe・LINE・`/incoming/*`）も閉じる（403）。`matching/controller/MasterDataController` だけは付与しない（範囲内の例外）。
     9. 閉じた機能は誰が叩いても `FEATURE_GATE_001` の 403 にする。そのため `FeatureGateAspect` をメソッドセキュリティ（`@PreAuthorize`）より先に評価する（既存の機能別キーにも効く契約変更）。
+12. **A2 の裁可（マスター 2026-12-04）**:
+    1. 範囲外 `@Scheduled` 100 件のうち、`SKIP_WHEN_DISABLED` の 41 件は gateKeys の末尾に閉鎖キーを足して閉鎖中は止める（AND 評価。手動実行 `POST /system-admin/batch/{name}/trigger` も 409 `FEATURE_DISABLED`）。一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)。
+    2. `ALWAYS` の 59 件は止めない。区分 K1（`FORBIDDEN_TO_STOP` 29 件）と K2（実質理由 5 件）は**閉鎖中も動かし続ける**。区分 F（gate_key が無いだけの 25 件）も A2 では動かし、一覧 [`background-keep-running.txt`](background-keep-running.txt) で管理する。
+    3. **A2b**（F 区分 25 件を 1 件ずつ監査し、安全か下限を直したものから SKIP＋閉鎖キーへ切り替える）は**先行リリース前に別 PR で終える**。
+    4. STOMP は範囲内の `config/websocket/ExtendedScopeStompClosureInterceptor` で閉じる。閉鎖中、範囲外宛先（corkboard・試合ライブ・臨時休業の確認状況・サイネージ・村）の SUBSCRIBE／SEND は ERROR フレーム `x-error-code=FEATURE_DISABLED`、既存購読への配信は破棄。範囲内の宛先では閉鎖キーを評価しない。
+    5. 範囲外の EventListener（範囲内→範囲外の消去・匿名化・整合が大半）は A2 では触らない。
 
 ## 陣の一覧
 
@@ -57,19 +63,32 @@
 |---|---|---|
 | A0 | 起票と索敵: 台帳起票、範囲の正本化（本 README と `inventory.md`、抽出スクリプト） | 本 PR で完了 |
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
-| A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（99 件）と WebSocket 配信の停止 | 未着手 |
+| A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
+| A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
 | A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
 
-## A2 への申し送り
+## A2 への申し送り（A2 で対応済み）
 
 - STOMP の範囲外購読口は Controller の `@RequireFeature` では閉じない。A2 で閉じる対象: `signage/websocket/SignageDeliveryInterceptor`・`SignageSubscriptionInterceptor`、`match/live/MatchLiveSubscriptionInterceptor`、`reservation/ws/EmergencyClosureSubscriptionInterceptor`。
+  → A2 で `ExtendedScopeStompClosureInterceptor` を inbound の認証直後（各購読認可より前）と outbound の先頭に置いて閉じた。`/ws/signage` 端点もチャンネルを共有するため同じ判定で閉じる。
+- A1 の漏れ: `village/controller/VillageLobbyPresenceController` は素の `@Controller` で A1 の番人に掛からず、`GET /api/v1/villages/{id}/lobby/presence` が開いていた。
+  → A2 でクラス単位の閉鎖キーを付け、A1 番人 (a) を `@RequestMapping` 系を持つ `@Controller` にも広げた（(g)）。
 - A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。
 
+## A4 への申し送り（検分指摘。A2 では FE に触れない）
+
+- STOMP の閉鎖は ERROR フレームの `x-error-code=FEATURE_DISABLED` で返るが、FE の STOMP クライアントは現状これを権限拒否（`DENIED`）として表示する。意味がずれる（機能が無効なだけで、利用者の権限は足りている）。A4 で `FEATURE_DISABLED` を「現在提供していない」表示に分けて扱う。
+
 ## 残る懸念（A3 で扱う）
+
+- `mail`（`EmailOutbox`。MFA・確認メール）と `health` は範囲外パッケージだが基盤で、閉鎖中も動かす（keep-running の K1/K2）。scope-in への編入を A3 で確定する。
+- `ranch` の源 outbox に範囲内（`timeline`・`schedule`・`cms`）が閉鎖中も書き続ける。配達側 `RanchRewardDeliveryScheduler` は K2 で動かしているが、範囲内からの書込みの切り離しを A3 で扱う。
+- `PlatformReceiptIssueListener` の到達性（閉鎖中に範囲内の起点から呼ばれ得るか）を A3 で確認する。
+- `/topic/corkboard/{id}` には購読認可が無い（既存の穴。閉鎖中は A2 の STOMP 閉鎖で誰も購読できないが、閉鎖キーを開ける前に購読認可を入れる必要がある）。別起票する。
 
 - 範囲外の受信口（補正 2）は A1 で閉じた（裁可 11-8）。閉鎖中は外部サービスからの通知が 403 で失敗するため、決済・LINE を使い始めるときは閉鎖キーを開ける前に各サービス側の再送設定を確認する。
 - 範囲外に残る公開 GET: `faq`（`/api/v1/public/teams/*/faqs`、`/api/v1/public/organizations/*/faqs`）、`market`（`/api/v1/public/market/*`）、`tournament` の公開 API、`billing` の `/api/v1/public/billing/plans` と `/billing/*` の戻り先、`advertising` の広告クリック・配信。範囲内の公開ページから呼ばれていないかを A3 で確認する。
@@ -83,3 +102,4 @@
 - 抽出スクリプトは [`scripts/extract_inventory.py`](scripts/extract_inventory.py)（標準ライブラリのみ）。範囲を変えるときは [`scope-in.txt`](scope-in.txt) を直して再生成する。
 - 範囲外 Controller への閉鎖キーの一括付与は [`scripts/apply_closure_annotation.py`](scripts/apply_closure_annotation.py)（冪等。`--check` で付与漏れの列挙だけ）。付与漏れは番人 `EarlyReleaseClosureGuardTest` が CI で検出する。
 - 注釈の検出は行頭一致で行う。Javadoc の記述は対象外。
+- 範囲外の `SKIP_WHEN_DISABLED` への閉鎖キーの一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)（冪等。`--check` で追記漏れの列挙だけ）。範囲外 `@Scheduled` の閉鎖・keep-running 一覧・STOMP 宛先表の整合は番人 `EarlyReleaseBackgroundClosureGuardTest` が CI で検出する。

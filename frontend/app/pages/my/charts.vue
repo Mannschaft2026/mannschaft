@@ -1,37 +1,40 @@
 <script setup lang="ts">
-import type { Chart } from '~/types/chart'
+import type { ChartRecordDetail, ChartRecordSummary } from '~/types/chart'
 
 definePageMeta({ middleware: 'auth' })
 
+const { t } = useI18n()
 const chartApi = useChartApi()
 const notification = useNotification()
-const { formatDate } = useDatetime()
+const { handleApiError } = useErrorHandler()
+const { formatCalendarDay } = useDatetime()
 
-const charts = ref<Chart[]>([])
+const charts = ref<ChartRecordSummary[]>([])
 const totalRecords = ref(0)
 const loading = ref(true)
-const selectedChart = ref<Chart | null>(null)
+const selectedChart = ref<ChartRecordDetail | null>(null)
 const showDetail = ref(false)
 
 async function loadData(page = 0) {
   loading.value = true
   try {
     const res = await chartApi.listMyCharts({ page, size: 20 })
-    charts.value = res.data
-    totalRecords.value = res.meta.total
+    charts.value = res.data ?? []
+    totalRecords.value = res.meta?.total ?? 0
   } catch {
-    notification.error('カルテの取得に失敗しました')
+    notification.error(t('chartRecord.toast.loadFailed'))
   } finally {
     loading.value = false
   }
 }
 
-async function handleSelect(chart: Chart) {
+async function handleSelect(chart: ChartRecordSummary) {
+  if (chart.id == null || chart.teamId == null) return
   try {
-    selectedChart.value = (await chartApi.get(String(chart.teamId), chart.id)).data
-    showDetail.value = true
-  } catch {
-    notification.error('カルテの詳細取得に失敗しました')
+    selectedChart.value = (await chartApi.get(String(chart.teamId), chart.id)).data ?? null
+    showDetail.value = selectedChart.value !== null
+  } catch (e) {
+    handleApiError(e)
   }
 }
 
@@ -39,8 +42,8 @@ onMounted(() => loadData())
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
-    <PageHeader title="マイカルテ" back-to="/my" />
+  <div class="mx-auto max-w-3xl min-w-0">
+    <PageHeader :title="t('chartRecord.page.myTitle')" back-to="/my" />
 
     <PageLoading v-if="loading" />
 
@@ -48,55 +51,58 @@ onMounted(() => loadData())
       <div
         v-for="chart in charts"
         :key="chart.id"
-        class="cursor-pointer rounded-xl border border-surface-300 bg-surface-0 p-4 transition-shadow hover:shadow-md"
+        :data-testid="`my-chart-${chart.id}`"
+        class="min-w-0 cursor-pointer rounded-xl border border-surface-300 bg-surface-0 p-4 transition-shadow hover:shadow-md"
         @click="handleSelect(chart)"
       >
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold">
-            {{ formatDate(chart.visitDate) }}
-          </h3>
-          <Badge
-            :value="chart.status === 'DRAFT' ? '下書き' : '確定'"
-            :severity="chart.status === 'DRAFT' ? 'warn' : 'success'"
-          />
-        </div>
-        <p class="mt-1 text-xs text-surface-500">担当: {{ chart.staffName }}</p>
-        <p v-if="chart.chiefComplaint" class="mt-1 text-sm text-surface-600 line-clamp-2">
+        <h3 class="text-sm font-semibold">
+          {{ formatCalendarDay(chart.visitDate) }}
+        </h3>
+        <!-- M9: BE のマイカルテ一覧は担当名を返さないため、代わりの表記を出す（BE は別 CMP） -->
+        <p class="mt-1 text-xs text-surface-500">
+          {{ t('chartRecord.detail.staff') }}: {{ chart.staffDisplayName || t('chartRecord.fallback.staff') }}
+        </p>
+        <p v-if="chart.chiefComplaint" class="mt-1 line-clamp-2 text-sm text-surface-600">
           {{ chart.chiefComplaint }}
         </p>
       </div>
-      <DashboardEmptyState v-if="charts.length === 0" icon="pi-file-edit" message="カルテがありません" />
+      <DashboardEmptyState v-if="charts.length === 0" icon="pi-file-edit" :message="t('chartRecord.list.empty')" />
     </div>
 
-    <Dialog v-model:visible="showDetail" header="カルテ詳細" :modal="true" class="w-full max-w-2xl">
+    <Dialog v-model:visible="showDetail" :header="t('chartRecord.detail.title')" :modal="true" class="w-full max-w-2xl">
       <template v-if="selectedChart">
         <div class="space-y-3">
           <div class="grid gap-3 md:grid-cols-2">
-            <div>
-              <span class="text-sm text-surface-500">来店日:</span>
-              {{ formatDate(selectedChart.visitDate) }}
+            <div class="min-w-0">
+              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.visitDate') }}:</span>
+              {{ formatCalendarDay(selectedChart.visitDate) }}
             </div>
-            <div>
-              <span class="text-sm text-surface-500">担当:</span> {{ selectedChart.staffName }}
+            <div class="min-w-0">
+              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.staff') }}:</span>
+              {{ selectedChart.staffDisplayName || t('chartRecord.fallback.staff') }}
             </div>
           </div>
           <div v-if="selectedChart.chiefComplaint">
-            <p class="text-sm text-surface-500">主訴・要望</p>
-            <p>{{ selectedChart.chiefComplaint }}</p>
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.chiefComplaint') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.chiefComplaint }}</p>
           </div>
-          <div v-if="selectedChart.notes">
-            <p class="text-sm text-surface-500">施術メモ</p>
-            <p>{{ selectedChart.notes }}</p>
+          <div v-if="selectedChart.treatmentNote">
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.treatmentNote') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.treatmentNote }}</p>
           </div>
-          <div v-if="selectedChart.nextVisitRecommendation">
-            <p class="text-sm text-surface-500">次回推奨</p>
-            <p>{{ selectedChart.nextVisitRecommendation }}</p>
+          <div v-if="selectedChart.nextRecommendation">
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.nextRecommendation') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.nextRecommendation }}</p>
           </div>
-          <div v-if="selectedChart.photos.length > 0">
-            <p class="text-sm text-surface-500">写真</p>
+          <div v-if="selectedChart.nextVisitRecommendedDate">
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.nextVisitRecommendedDate') }}</p>
+            <p>{{ formatCalendarDay(selectedChart.nextVisitRecommendedDate) }}</p>
+          </div>
+          <div v-if="(selectedChart.photos ?? []).length > 0">
+            <p class="text-sm text-surface-500">{{ t('chartRecord.photo.photos') }}</p>
             <div class="mt-2 grid grid-cols-3 gap-2">
               <template
-                v-for="p in selectedChart.photos"
+                v-for="p in selectedChart.photos ?? []"
                 :key="p.id"
               >
                 <img
@@ -109,7 +115,7 @@ onMounted(() => loadData())
                   v-else
                   class="flex h-24 w-full items-center justify-center rounded-lg bg-surface-100 p-2 text-center text-xs text-surface-500"
                 >
-                  {{ $t('supportAccess.photoHidden') }}
+                  {{ t('supportAccess.photoHidden') }}
                 </div>
               </template>
             </div>
