@@ -53,7 +53,7 @@ public class AttendanceRequirementBatchService {
      * 1件の評価が失敗しても例外をキャッチして次の生徒に進む設計とする。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_FAMILY_CARE_ENABLED",
+            gateKeys = {"FEATURE_FAMILY_CARE_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "出席要件の評価は出席記録から何度でも再計算できる派生判定であり、止めても元の出席記録は壊れない")
     @BatchEndpoint(name = "attendance-daily-evaluation", description = "出席要件規程の日次評価を毎日 06:00 に実行する")
     @Scheduled(cron = "0 0 6 * * *")
@@ -127,7 +127,7 @@ public class AttendanceRequirementBatchService {
      * {@code @Async("event-pool")} で行い、1 チームの送信失敗が以降のチームを巻き添えにしない。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_FAMILY_CARE_ENABLED",
+            gateKeys = {"FEATURE_FAMILY_CARE_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止まるのは教員向けダイジェスト通知のみで DB は書き換わらず、学校機能を閉じている間は受け取る教員の画面も閉じている")
     @BatchEndpoint(name = "attendance-weekly-digest", description = "出席要件のリスク生徒週次ダイジェストを毎週月曜 07:00 に教員へ送信する")
     @Scheduled(cron = "0 0 7 * * MON")

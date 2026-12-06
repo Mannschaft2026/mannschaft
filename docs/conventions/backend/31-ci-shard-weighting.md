@@ -114,7 +114,7 @@ MFAの固定prefix数値ログとMFA/billingのcase窓のみ追加採取し、�
 - 数クラス程度の日常的な増減では、既定重み（中央値）が自動的に吸収するため都度の再生成は不要。
   未掲載数が番人の閾値（100）を超える前に再生成する。
 
-再生成手順: `cd backend && ./scripts/regen-shard-weights.sh [RUN_ID[,RUN_ID...]] [nightly-full]`（`gh` CLI 必須。既定で
+再生成手順: `cd backend && ./scripts/regen-shard-weights.sh [RUN_ID[,RUN_ID...]] [nightly-full]`（`gh` CLI 必須。リポジトリは `GITHUB_REPOSITORY`（`owner/repo`）があればそれを使い、無ければ `gh repo view`（GraphQL）で解決する。GraphQL を通せない環境では `GITHUB_REPOSITORY=Mannschaft2026/mannschaft` を付けて実行する。既定で
 **backend-nightly-full.yml** の直近成功 run の小さい runtime artifact から再構築する。
 `RUN_ID` は**カンマ区切りで複数**渡せ、クラスごとに「観測できた run」だけで平均する（ある run で観測されなかったクラスを
 0 秒として分母に入れない。観測 run が全 run より少ないクラスは重み表ヘッダーに `observed=k/n` を残す）。

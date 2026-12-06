@@ -209,7 +209,23 @@ public enum ShiftBudgetErrorCode implements ErrorCode {
      * リクエストの {@code overwrite=true} を指定して再送する（CMP-260910-1607 ③）。</p>
      */
     ALERT_ALREADY_ACKNOWLEDGED("SHIFT_BUDGET_033",
-            "この予算警告は既に確認済みです", Severity.WARN);
+            "この予算警告は既に確認済みです", Severity.WARN),
+
+    // ====================================================================
+    // 確定済み消化の解除（034〜。CMP-260910-1558）
+    // ====================================================================
+
+    /**
+     * 会計へ計上済み（生存する月次仕訳の金額が 0 より大きい）の割当の確定済み消化は解除できない (HTTP 409)。
+     * <p>解除は「消化だけ確定して会計へ何も届いていない」壊れた割当の後始末に限る。計上済みの確定を
+     * 解除すると、会計の仕訳と消化の帳簿が食い違うため拒否する。</p>
+     */
+    CONFIRMED_CONSUMPTIONS_POSTED("SHIFT_BUDGET_034",
+            "会計へ計上済みの確定済み消化は解除できません（月次仕訳が存在します）", Severity.WARN),
+
+    /** 解除できる確定済みの消化レコードが無い (HTTP 409)。 */
+    NO_CONFIRMED_CONSUMPTIONS("SHIFT_BUDGET_035",
+            "解除できる確定済みの消化レコードがありません", Severity.WARN);
 
     private final String code;
     private final String message;

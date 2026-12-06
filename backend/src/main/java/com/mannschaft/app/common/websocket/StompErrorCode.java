@@ -14,6 +14,8 @@ package com.mannschaft.app.common.websocket;
  *   <li>{@link #FORBIDDEN}: 認証済みだが当該宛先の購読権限が無い（不在・削除済みも同じコードで返し存在を漏らさない）。
  *       再接続しても解消しない。</li>
  *   <li>{@link #INVALID_DESTINATION}: 宛先の識別子が解釈できない。再接続しても解消しない。</li>
+ *   <li>{@link #FEATURE_DISABLED}: 宛先の機能が閉じている（先行リリースの範囲外機能の閉鎖キーが無効）。
+ *       再接続しても解消しない。</li>
  * </ul>
  */
 public enum StompErrorCode {
@@ -25,7 +27,10 @@ public enum StompErrorCode {
     FORBIDDEN,
 
     /** 宛先が不正。 */
-    INVALID_DESTINATION;
+    INVALID_DESTINATION,
+
+    /** 宛先の機能が閉じている（陣 A2: 範囲外機能の STOMP 閉鎖。試練で宣言のみ追加、挙動は出陣で実装）。 */
+    FEATURE_DISABLED;
 
     /** ERROR フレームで拒否理由コードを載せるネイティブヘッダ名。 */
     public static final String HEADER = "x-error-code";
