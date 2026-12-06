@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       「{@code SKIP_WHEN_DISABLED} かつ gateKeys に閉鎖キー {@value #CLOSURE_KEY} を含む」
  *       ／「{@code ALWAYS} かつ {@code background-keep-running.txt} に載っている」。</li>
  *   <li>(b) keep-running 一覧の要素が実在する範囲外 {@code ALWAYS} の {@code @Scheduled} メソッドで、
- *       一覧と「範囲外 ALWAYS の @Scheduled 全体」が<b>完全一致</b>する。区分は K1/K2/F のいずれかで、
+ *       一覧と「範囲外 ALWAYS の @Scheduled 全体」が<b>完全一致</b>する。区分は K1/K2 のいずれか（F は A2b で 0 件にし、区分として認めない）で、
  *       K1 ⇔ {@link BackgroundEntryPolicyDeclarationGuardTest#FORBIDDEN_TO_STOP} に当たる（相互に一致）。</li>
  *   <li>(c) 範囲内の {@code @BackgroundFeaturePolicy}（バッチ・リスナーとも）は閉鎖キーを使わない。</li>
  *   <li>(d) 走査件数の下限（範囲外 {@code @Scheduled} が {@value #MIN_OUT_OF_SCOPE_SCHEDULED} 件以上）と、
@@ -61,7 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <h2>background-keep-running.txt の書式（試練で定めた。出陣で新設する）</h2>
  * <ul>
  *   <li>1 行 1 要素: {@code <FQCN>#<メソッド名> <区分> [# 備考]}。区分は {@code K1}（FORBIDDEN_TO_STOP）／
- *       {@code K2}（実質理由で止めない）／{@code F}（gate_key 無し。A2b で監査して外していく）。</li>
+ *       {@code K2}（実質理由で止めない）。かつて {@code F}（gate_key 無し）があったが A2b で 0 件にした。F は区分として認めない。</li>
  *   <li>行頭（空白を除く）が {@code #} の行はコメント、空行は無視。行中の {@code " #"}（空白＋#）以降は備考。</li>
  *   <li>FQCN は {@link Class#getName()}（入れ子クラスは {@code $} 区切り）。</li>
  * </ul>
@@ -76,7 +76,7 @@ class EarlyReleaseBackgroundClosureGuardTest {
 
     static final String CLOSURE_KEY = "FEATURE_EXTENDED_SCOPE_ENABLED";
     static final int MIN_OUT_OF_SCOPE_SCHEDULED = 100;
-    static final Set<String> CATEGORIES = Set.of("K1", "K2", "F");
+    static final Set<String> CATEGORIES = Set.of("K1", "K2");
     static final String APP_PACKAGE = "com.mannschaft.app.";
 
     private static final Path SCOPE_IN = Paths.get("docs/features/early_release/scope-in.txt");
@@ -294,7 +294,7 @@ class EarlyReleaseBackgroundClosureGuardTest {
                     com.mannschaft.app.chart.ChartPurgeBackfillBatchService#backfill K1  # 論理削除の backfill
                     com.mannschaft.app.health.H#poll K2
 
-                    com.mannschaft.app.village.V$Inner#run F # A2b で監査
+                    com.mannschaft.app.village.V$Inner#run K2 # 備考
                     """);
 
             Result result = analyze(entries, scope, keep, forbidden);
@@ -331,7 +331,7 @@ class EarlyReleaseBackgroundClosureGuardTest {
         void 陰性a_SKIPをkeepに書く() {
             List<PolicyEntry> entries = List.of(
                     sched("com.mannschaft.app.shift.S", "run", "SKIP_WHEN_DISABLED", "FEATURE_SHIFT_ENABLED"));
-            KeepList keep = parseKeepRunning("com.mannschaft.app.shift.S#run F");
+            KeepList keep = parseKeepRunning("com.mannschaft.app.shift.S#run K2");
 
             Result result = analyze(entries, scope, keep, forbidden);
 
@@ -352,7 +352,7 @@ class EarlyReleaseBackgroundClosureGuardTest {
                     com.mannschaft.app.village.V#run K1
                     com.mannschaft.app.team.InScope#run K2
                     com.mannschaft.app.health.H#poll X9
-                    com.mannschaft.app.ghost.Missing#run F
+                    com.mannschaft.app.ghost.Missing#run K2
                     com.mannschaft.app.health.H#poll K2
                     only-one-token
                     """);
@@ -495,13 +495,13 @@ class EarlyReleaseBackgroundClosureGuardTest {
             KeepList parsed = parseKeepRunning("""
                     # 先頭コメント
                       com.mannschaft.app.mail.outbox.EmailOutboxWorker#poll   K1   # 基盤
-                    com.mannschaft.app.village.batch.X$Y#run F
+                    com.mannschaft.app.village.batch.X$Y#run K2
                     """);
 
             assertThat(parsed.malformed()).isEmpty();
             assertThat(parsed.entries()).containsExactly(
                     Map.entry("com.mannschaft.app.mail.outbox.EmailOutboxWorker#poll", "K1"),
-                    Map.entry("com.mannschaft.app.village.batch.X$Y#run", "F"));
+                    Map.entry("com.mannschaft.app.village.batch.X$Y#run", "K2"));
         }
     }
 
@@ -633,7 +633,7 @@ class EarlyReleaseBackgroundClosureGuardTest {
             String key = k.getKey();
             String category = k.getValue();
             if (!CATEGORIES.contains(category)) {
-                keepViolations.add("区分不正（K1/K2/F のいずれか）: " + key + " " + category);
+                keepViolations.add("区分不正（K1/K2 のいずれか。F は A2b で 0 件にした）: " + key + " " + category);
             }
             if (!outOfScopeAlways.contains(key)) {
                 keepViolations.add("範囲外 ALWAYS の @Scheduled ではない（実在しない・範囲内・SKIP 等）: " + key);
