@@ -354,7 +354,7 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         assertThat(outsiderPreview.getStatus()).as("非所属者の同期確認は閲覧権限で拒否").isEqualTo(403);
         assertThat(json.readTree(outsiderPreview.getContentAsString()).path("error").path("code").asText())
                 .isEqualTo("VISIBILITY_001");
-        assertThat(outsiderPatch.getStatus()).as("非所属者の予定保存は拒否").isIn(403, 404);
+        assertThat(outsiderPatch.getStatus()).as("非所属者の予定保存は管理権限で拒否").isEqualTo(403);
         assertThat(adminPreview.getStatus()).isEqualTo(outsiderPreview.getStatus());
         assertThat(adminPreview.getContentAsString()).isEqualTo(outsiderPreview.getContentAsString());
         assertThat(adminPatch.getStatus()).isEqualTo(outsiderPatch.getStatus());
