@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 public class BlogPostContentGateResolver implements ContentGateResolver {
 
     private final BlogPostRepository blogPostRepository;
-    /** CMP-261125-2120 範囲B: PROVISIONED スコープの記事を除外するために使う（試練段では未使用）。 */
+    /** PROVISIONED スコープの記事を除外するために使う（CMP-261125-2120 範囲B。{@code BlogPostService#assertScopeNotProvisioned} と同じ判定）。 */
     private final TeamService teamService;
     private final OrganizationService organizationService;
 
@@ -31,11 +31,26 @@ public class BlogPostContentGateResolver implements ContentGateResolver {
         return ContentGateType.POST;
     }
 
+    /**
+     * 未削除で、所有スコープが PROVISIONED（販促プロビジョニング中で未公開）でない記事の所有スコープを返す。
+     *
+     * <p>PROVISIONED スコープの記事は記事 API（{@code BlogPostService#assertScopeNotProvisioned}）と同じく「存在しない」と扱い、
+     * 課金ゲート判定 API が存在オラクルにならないようにする（CMP-261125-2120 範囲B）。PROVISIONED 判定の例外は握りつぶさず
+     * 呼び出し側（{@code ContentGateAccessService#check}）へ伝え、そこで不在と同じ 404 に畳む（解決できた扱いにはしない）。</p>
+     */
     @Override
     public Optional<ContentGateTarget> resolveForAccess(Long contentId) {
         return blogPostRepository.findById(contentId)
                 .filter(post -> post.getDeletedAt() == null)
+                .filter(post -> !isScopeProvisioned(post.getTeamId(), post.getOrganizationId()))
                 .map(post -> new ContentGateTarget(post.getId(), post.getTeamId(), post.getOrganizationId()));
+    }
+
+    private boolean isScopeProvisioned(Long teamId, Long organizationId) {
+        if (teamId != null) {
+            return teamService.isProvisioned(teamId);
+        }
+        return organizationId != null && organizationService.isProvisioned(organizationId);
     }
 
     /** 未削除の記事だけを SQL 1 本で解決する（team_id / organization_id は生値のまま渡し、scope の不整合は判定側に任せる）。 */
