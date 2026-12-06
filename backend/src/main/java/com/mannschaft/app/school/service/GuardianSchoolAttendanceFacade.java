@@ -1,7 +1,6 @@
 package com.mannschaft.app.school.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembershipScopeQueryService;
@@ -26,7 +25,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class GuardianSchoolAttendanceFacade {
 
-    private final AccessControlService accessControlService;
+    private final SchoolAttendanceAccessPolicy policy;
     private final MembershipScopeQueryService memberships;
     private final TeamQueryService teams;
     private final PeriodAttendanceRecordRepository periodRecords;
@@ -36,7 +35,7 @@ public class GuardianSchoolAttendanceFacade {
     /** ACTIVE なケア対象児童について、対象校・学級および当日の時限別出欠を返す。 */
     public GuardianSchoolAttendanceTimelineResponse getChildTimeline(
             Long guardianId, Long studentUserId, LocalDate date) {
-        accessControlService.checkCareLink(guardianId, studentUserId);
+        policy.checkGuardianCareLink(guardianId, studentUserId);
         List<GuardianSchoolAttendanceClass> classes = eligibleSchoolClasses(memberships.findCurrentRegularTeamIds(studentUserId));
         List<Long> teamIds = classes.stream().map(GuardianSchoolAttendanceClass::teamId).toList();
         List<GuardianSchoolAttendancePeriod> periods = teamIds.isEmpty() ? List.of()
@@ -53,7 +52,7 @@ public class GuardianSchoolAttendanceFacade {
 
     /** ACTIVE なケア対象児童の現役在籍先に限り、従来と同じ形式で家庭連絡を保存する。 */
     public FamilyAttendanceNoticeResponse submitNotice(Long guardianId, FamilyAttendanceNoticeRequest request) {
-        accessControlService.checkCareLink(guardianId, request.getStudentUserId());
+        policy.checkGuardianCareLink(guardianId, request.getStudentUserId());
         List<Long> teamIds = memberships.findCurrentRegularTeamIds(request.getStudentUserId());
         Long targetTeamId = request.getTeamId();
         if (!teamIds.contains(targetTeamId) || eligibleSchoolClasses(teamIds).stream()

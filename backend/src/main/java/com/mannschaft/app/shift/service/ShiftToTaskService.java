@@ -62,6 +62,45 @@ public class ShiftToTaskService {
                 scheduleId, teamId, result.created(), result.skipped(), result.failed());
     }
 
+    /**
+     * 公開済みのシフト表で枠に割当が追加された人の ToDo を整える（CMP-261203-1214）。
+     *
+     * <ol>
+     *   <li>同じ枠に戻された人の、割当解除で取り消した ToDo を開き直す（作り直さない。取消済みの行も
+     *       {@code uq_shift_slot_user} の対象で、新しい行は作れない）</li>
+     *   <li>ToDo が無い人には新規に作る（{@code createMissingPersonalTodos}。在る組・終わった枠は作らない）</li>
+     * </ol>
+     *
+     * <p>枠が不在・論理削除済みなら何もしない。いま割当にいない人（追加後すぐ外された）は対象にしない。
+     * 終わった枠は開き直し・作成のどちらも ToDo ドメイン側で除外する。</p>
+     *
+     * @param slotId            枠ID
+     * @param userIds           割当を追加された人
+     * @param triggeredByUserId 操作ユーザーID（新規作成する ToDo の作成者）
+     */
+    public void createTodosForAssignees(Long slotId, List<Long> userIds, Long triggeredByUserId) {
+        if (userIds == null || userIds.isEmpty()) {
+            return;
+        }
+        ShiftSlotEntity slot = slotRepository.findById(slotId).filter(s -> s.getDeletedAt() == null).orElse(null);
+        if (slot == null) {
+            log.info("割当追加の ToDo 整備: 枠が無いためスキップ slotId={}", slotId);
+            return;
+        }
+        List<Long> current = parseUserIds(slot.getAssignedUserIds());
+        List<SlotAssignee> assignees = userIds.stream().distinct().filter(current::contains)
+                .map(userId -> new SlotAssignee(slot.getId(), userId,
+                        slot.getSlotDate(), slot.getStartTime(), slot.getEndTime(), slot.isEndsNextDay()))
+                .toList();
+        if (assignees.isEmpty()) {
+            return;
+        }
+        int reopened = todoCreateService.reopenCancelledForReassigned(assignees);
+        CreateResult result = todoCreateService.createMissingPersonalTodos(assignees, triggeredByUserId);
+        log.info("割当追加の ToDo 整備: slotId={}, 開き直し={}, 作成={}, スキップ={}, 失敗={}",
+                slotId, reopened, result.created(), result.skipped(), result.failed());
+    }
+
     private List<Long> parseUserIds(String json) {
         if (json == null || json.isBlank() || "[]".equals(json)) {
             return Collections.emptyList();

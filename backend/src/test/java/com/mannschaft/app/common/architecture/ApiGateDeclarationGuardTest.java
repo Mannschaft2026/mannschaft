@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,744 件（総数の内訳は下記の定数コメント）、
+ * HTTP は 3,795 件（総数の内訳は下記の定数コメント）、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3793);   // 3793 = 3792 + CMP-261001-0631 保護者本人向け児童別学校出欠 GET 1本（0|5 → 0|6）。
+                .isEqualTo(3795);   // 3795 = 3794 + CMP-261001-0631 保護者本人向け児童別学校出欠 GET 1本（0|5 → 0|6）。
+                                    // 3794 = 3793 + CMP-261202-1953: バッチ実行履歴 GET /system-admin/batch/{name}/history 1本（@AlwaysReachable(PLATFORM_INFRA) 宣言済みで未宣言増加0。SystemAdminBatchController 3|3 → 3|4）。
+                                    // 3793 = 3792 + CMP-261021-1328 フレンド操作ID発行1本（CORE宣言済み。未宣言4件は維持）。
                                     // 3792 = 3791 + CMP-260909-2155 休憩不足の警告 GET /api/v1/shifts/schedules/{scheduleId}/break-warnings
                                     //   （ShiftBreakWarningController。メソッドの @RequireFeature("FEATURE_SHIFT_ENABLED")＋クラス単位の閉鎖キーで宣言済み、未宣言増加0。新規 0|1）。
                                     // 3791 = 3789 + CMP-260910-1558 確定済み消化の一覧 GET・解除 POST の2本

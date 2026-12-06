@@ -121,52 +121,48 @@ class FamilyAttendanceNoticeControllerTest {
                 .build();
     }
 
-    @Nested
-    @DisplayName("保護者本人によるケア対象児童の学校出欠閲覧")
-    class ChildTimeline {
-        private static final String PATH = "/api/v1/me/attendance/children/10/timeline";
-        private static final LocalDate DATE = LocalDate.of(2026, 5, 1);
+    private static final String CHILD_TIMELINE_PATH = "/api/v1/me/attendance/children/10/timeline";
+    private static final LocalDate CHILD_TIMELINE_DATE = LocalDate.of(2026, 5, 1);
 
-        @Test
-        @DisplayName("認証者・指定児童・指定日の時限と学校候補をキャッシュせずに返す")
-        void returnsScopedTimeline() throws Exception {
-            given(guardianAttendanceFacade.getChildTimeline(USER_ID, 10L, DATE)).willReturn(
-                    new GuardianSchoolAttendanceTimelineResponse(10L, DATE,
-                            List.of(new GuardianSchoolAttendanceClass(TEAM_ID, "学級")),
-                            List.of(new GuardianSchoolAttendancePeriod(TEAM_ID, 1, AttendanceStatus.PARTIAL, "国語", 5))));
+    @Test
+    @DisplayName("認証者・指定児童・指定日の時限と学校候補をキャッシュせずに返す")
+    void returnsScopedTimeline() throws Exception {
+        given(guardianAttendanceFacade.getChildTimeline(USER_ID, 10L, CHILD_TIMELINE_DATE)).willReturn(
+                new GuardianSchoolAttendanceTimelineResponse(10L, CHILD_TIMELINE_DATE,
+                        List.of(new GuardianSchoolAttendanceClass(TEAM_ID, "学級")),
+                        List.of(new GuardianSchoolAttendancePeriod(TEAM_ID, 1, AttendanceStatus.PARTIAL, "国語", 5))));
 
-            mockMvc.perform(get(PATH).param("date", DATE.toString()))
-                    .andExpect(status().isOk())
-                    .andExpect(header().string("Cache-Control", "no-store"))
-                    .andExpect(jsonPath("$.data.studentUserId").value(10L))
-                    .andExpect(jsonPath("$.data.attendanceDate").value(DATE.toString()))
-                    .andExpect(jsonPath("$.data.classes[0].teamId").value(TEAM_ID))
-                    .andExpect(jsonPath("$.data.classes[0].teamName").value("学級"))
-                    .andExpect(jsonPath("$.data.periods[0].teamId").value(TEAM_ID))
-                    .andExpect(jsonPath("$.data.periods[0].periodNumber").value(1))
-                    .andExpect(jsonPath("$.data.periods[0].status").value("PARTIAL"))
-                    .andExpect(jsonPath("$.data.periods[0].lateMinutes").value(5))
-                    .andExpect(jsonPath("$.data.periods[0].comment").doesNotExist())
-                    .andExpect(jsonPath("$.data.periods[0].teacherUserId").doesNotExist());
-        }
+        mockMvc.perform(get(CHILD_TIMELINE_PATH).param("date", CHILD_TIMELINE_DATE.toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.studentUserId").value(10L))
+                .andExpect(jsonPath("$.data.attendanceDate").value(CHILD_TIMELINE_DATE.toString()))
+                .andExpect(jsonPath("$.data.classes[0].teamId").value(TEAM_ID))
+                .andExpect(jsonPath("$.data.classes[0].teamName").value("学級"))
+                .andExpect(jsonPath("$.data.periods[0].teamId").value(TEAM_ID))
+                .andExpect(jsonPath("$.data.periods[0].periodNumber").value(1))
+                .andExpect(jsonPath("$.data.periods[0].status").value("PARTIAL"))
+                .andExpect(jsonPath("$.data.periods[0].lateMinutes").value(5))
+                .andExpect(jsonPath("$.data.periods[0].comment").doesNotExist())
+                .andExpect(jsonPath("$.data.periods[0].teacherUserId").doesNotExist());
+    }
 
-        @Test
-        @DisplayName("現在のケア関係を確認できなければ 403")
-        void refusesUnlinkedChild() throws Exception {
-            given(guardianAttendanceFacade.getChildTimeline(USER_ID, 10L, DATE))
-                    .willThrow(new BusinessException(CommonErrorCode.COMMON_002));
+    @Test
+    @DisplayName("現在のケア関係を確認できなければ 403")
+    void refusesUnlinkedChild() throws Exception {
+        given(guardianAttendanceFacade.getChildTimeline(USER_ID, 10L, CHILD_TIMELINE_DATE))
+                .willThrow(new BusinessException(CommonErrorCode.COMMON_002));
 
-            mockMvc.perform(get(PATH).param("date", DATE.toString()))
-                    .andExpect(status().isForbidden());
-        }
+        mockMvc.perform(get(CHILD_TIMELINE_PATH).param("date", CHILD_TIMELINE_DATE.toString()))
+                .andExpect(status().isForbidden());
+    }
 
-        @Test
-        @DisplayName("管理者変身では認可ファサードに進まない")
-        void refusesImpersonation() throws Exception {
-            mockMvc.perform(get(PATH).param("date", DATE.toString()).requestAttr("originalAdminId", 99L))
-                    .andExpect(status().isForbidden());
-            verifyNoInteractions(guardianAttendanceFacade);
-        }
+    @Test
+    @DisplayName("管理者変身では認可ファサードに進まない")
+    void refusesTimelineImpersonation() throws Exception {
+        mockMvc.perform(get(CHILD_TIMELINE_PATH).param("date", CHILD_TIMELINE_DATE.toString()).requestAttr("originalAdminId", 99L))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(guardianAttendanceFacade);
     }
 
     // ════════════════════════════════════════════════

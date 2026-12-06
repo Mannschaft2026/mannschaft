@@ -1,7 +1,6 @@
 package com.mannschaft.app.school.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembershipScopeQueryService;
@@ -48,7 +47,7 @@ class GuardianSchoolAttendanceFacadeTest {
     private static final LocalDate DATE = LocalDate.of(2026, 5, 12);
 
     @Mock
-    private AccessControlService accessControlService;
+    private SchoolAttendanceAccessPolicy policy;
     @Mock
     private MembershipScopeQueryService memberships;
     @Mock
@@ -104,7 +103,7 @@ class GuardianSchoolAttendanceFacadeTest {
     @DisplayName("ACTIVE ケアリンクがなければ閲覧も連絡も対象の照会・保存前に拒否")
     void missingActiveCareLink() {
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService).checkCareLink(GUARDIAN_ID, STUDENT_ID);
+                .given(policy).checkGuardianCareLink(GUARDIAN_ID, STUDENT_ID);
 
         assertThatThrownBy(() -> facade.getChildTimeline(GUARDIAN_ID, STUDENT_ID, DATE))
                 .isInstanceOf(BusinessException.class);
@@ -123,7 +122,7 @@ class GuardianSchoolAttendanceFacadeTest {
         given(noticeService.saveAuthorizedNotice(GUARDIAN_ID, req)).willReturn(submitted);
 
         assertThat(facade.submitNotice(GUARDIAN_ID, req)).isSameAs(submitted);
-        verify(accessControlService).checkCareLink(GUARDIAN_ID, STUDENT_ID);
+        verify(policy).checkGuardianCareLink(GUARDIAN_ID, STUDENT_ID);
     }
 
     @ParameterizedTest
