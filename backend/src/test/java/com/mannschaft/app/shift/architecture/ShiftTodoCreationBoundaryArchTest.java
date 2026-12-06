@@ -3,7 +3,6 @@ package com.mannschaft.app.shift.architecture;
 import com.mannschaft.app.common.architecture.ArchUnitTestTag;
 import com.mannschaft.app.common.architecture.ProductionClasses;
 import com.mannschaft.app.shift.event.ShiftToTaskListener;
-import com.mannschaft.app.shift.service.ShiftArchivedTodoCancelService;
 import com.mannschaft.app.shift.service.ShiftToTaskService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -25,10 +24,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  * 是正後に「二度と戻らない」ことをここで固定する。凍結行が減ることの確認は、出陣後に
  * {@code python backend/scripts/collect_archunit_debt.py} の shift の数値を是正前後で比べる（PR 本文に記録）。</p>
  *
- * <h2>例外</h2>
- * <p>{@code ShiftArchivedTodoCancelService} は R4（陣立て書）により本戦役では ToDo ドメインへ移設せず、
- * クエリの条件修正だけを行う。移設は別の台帳課題なので、この 1 クラスだけを例外として明記する
- * （D-3T の凍結を増やさない・減らさない）。</p>
+ * <h2>例外なし（CMP-261203-1211 で締めた）</h2>
+ * <p>以前は {@code ShiftArchivedTodoCancelService}（アーカイブ時の ToDo 取消）だけを例外にしていた。CMP-261203-1211 で
+ * CMP-261203-0909 を取り込み、取消を ToDo ドメインの {@code todo.service.ShiftScheduleTodoArchiveService} へ移したので、
+ * shift ドメインから {@code todo.repository}・{@code todo.entity} への依存は例外なしで禁止する。</p>
  */
 @Tag(ArchUnitTestTag.ARCHUNIT)
 @DisplayName("CMP-261202-1521 shift は ToDo の Repository・Entity を参照せず、TX は ToDo ドメインに閉じる")
@@ -49,12 +48,11 @@ class ShiftTodoCreationBoundaryArchTest {
     }
 
     @Test
-    @DisplayName("shift ドメインのうち ShiftArchivedTodoCancelService（別台帳課題で移設）以外は todo.repository に依存しない")
-    void shiftドメインはTodoRepositoryを新たに参照しない() {
+    @DisplayName("shift ドメインは例外なく ToDo の Repository・Entity に依存しない（CMP-261203-1211）")
+    void shiftドメインはTodoのRepositoryとEntityを参照しない() {
         noClasses()
                 .that().resideInAPackage("com.mannschaft.app.shift..")
-                .and().doNotHaveFullyQualifiedName(ShiftArchivedTodoCancelService.class.getName())
-                .should().dependOnClassesThat().resideInAnyPackage(TODO_REPOSITORY)
+                .should().dependOnClassesThat().resideInAnyPackage(TODO_REPOSITORY, TODO_ENTITY)
                 .check(ProductionClasses.get());
     }
 

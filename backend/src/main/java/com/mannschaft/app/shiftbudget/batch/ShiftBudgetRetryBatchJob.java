@@ -51,7 +51,7 @@ public class ShiftBudgetRetryBatchJob {
      * 15 分毎に実行する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_SHIFT_ENABLED",
+            gateKeys = {"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "リトライ対象は failed_events として DB に永続化済みで消えず、外部資源の失効期限も持たないため、止めても再開後に同じ行を最大 3 回まで拾い直せる")
     @BatchEndpoint(name = "shiftbudget-failed-event-retry", description = "失敗したシフト予算イベントを 15 分毎に最大 3 回までリトライする")
     @Scheduled(cron = "0 */15 * * * ?", zone = "Asia/Tokyo")

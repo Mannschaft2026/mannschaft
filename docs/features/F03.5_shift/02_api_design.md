@@ -21,6 +21,7 @@
 | DELETE | `/api/v1/shifts/slots/{id}` | 必要 | スロット削除（論理削除） |
 | PATCH | `/api/v1/shifts/slots/{id}/assignments` | 必要 | **【v2】D&D UI 用の差分割当 API（個別ユーザー追加・削除）** |
 | POST | `/api/v1/shifts/slots/{id}/assignments/move` | 必要 | **【CMP-261010-1432】枠間移動（1 トランザクションで移動元から外し移動先へ入れる）** |
+| GET | `/api/v1/shifts/schedules/{id}/break-warnings` | 必要 | **【CMP-260909-2155】労基法34条の休憩不足の警告**（メンバー・勤務日ごと。管理者の形の閲覧に限る。警告のみで保存・公開は止めない。判定は [`06_manual_authoring.md`](06_manual_authoring.md) §11.3.6） |
 | GET | `/api/v1/shifts/requests` | 必要 | 希望一覧取得（管理者用、クエリパラメータ `scheduleId` でスケジュール絞り込み。旧 `GET /shifts/schedules/{id}/requests` を統合） |
 | GET | `/api/v1/shifts/requests/summary` | 必要 | 希望集計サマリー取得（管理者用） |
 | POST | `/api/v1/shifts/requests` | 必要 | 希望提出 |
@@ -52,6 +53,7 @@
 | GET | `/api/v1/shifts/assignment-runs/{runId}` | 必要 | **【v2】自動割当実行の詳細（スコアリング内訳・警告）** |
 | PATCH | `/api/v1/shifts/slots/{id}/assignments` | 必要 | **【v2】D&D UI 用の差分割当 API（個別ユーザー追加・削除）** |
 | POST | `/api/v1/shifts/slots/{id}/assignments/move` | 必要 | **【CMP-261010-1432】枠間移動（1 トランザクションで移動元から外し移動先へ入れる）** |
+| GET | `/api/v1/shifts/schedules/{id}/break-warnings` | 必要 | **【CMP-260909-2155】労基法34条の休憩不足の警告**（メンバー・勤務日ごと。管理者の形の閲覧に限る。警告のみで保存・公開は止めない。判定は [`06_manual_authoring.md`](06_manual_authoring.md) §11.3.6） |
 | GET | `/api/v1/shifts/teams/{teamId}/work-constraints` | 必要 | **【v2】チームの勤務制約一覧（デフォルト + 個別、チームスコープ化）** |
 | GET | `/api/v1/shifts/teams/{teamId}/work-constraints/default` | 必要 | **【v2】チームデフォルト勤務制約を取得** |
 | PUT | `/api/v1/shifts/teams/{teamId}/work-constraints/default` | 必要 | **【v2】チームデフォルト勤務制約を作成・更新（upsert）** |

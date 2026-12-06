@@ -39,6 +39,17 @@
       "overlapConflictName": "{name}",
       "overlapConflictNameSeparator": ", "
     },
+    "breakWarning": {
+      "title": "휴게 시간이 부족한 근무가 있습니다 ({count}건)",
+      "note": "노동기준법에 따라 근로 시간이 6시간을 넘으면 45분 이상, 8시간을 넘으면 60분 이상의 휴게가 필요합니다. 같은 날 근무 칸 사이의 간격을 휴게로 계산합니다. 경고일 뿐이며 저장과 공개는 가능합니다.",
+      "item": "{name}, {date}: 실근로 {work}, 휴게 {rest} ({required} 이상 필요)",
+      "chip": "휴게 부족: 실근로 {work}, 휴게 {rest} ({required} 이상 필요)",
+      "loadError": "휴게 확인 결과를 가져오지 못했습니다",
+      "retry": "다시 시도",
+      "durationHours": "{hours}시간",
+      "durationMinutes": "{minutes}분",
+      "durationHoursMinutes": "{hours}시간 {minutes}분"
+    },
     "autoAssign": {
       "button": "자동 배정",
       "strategy": "배정 전략",

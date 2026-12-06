@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   confirmVisualReview: vi.fn(),
   confirmAutoAssign: vi.fn(),
   runAutoAssign: vi.fn(),
+  getBreakWarnings: vi.fn(),
   getTeam: vi.fn(),
   getMembers: vi.fn(),
   loadPermissions: vi.fn(),
@@ -47,6 +48,7 @@ mockNuxtImport('useShiftApi', () => () => ({
   confirmVisualReview: mocks.confirmVisualReview,
   confirmAutoAssign: mocks.confirmAutoAssign,
   runAutoAssign: mocks.runAutoAssign,
+  getBreakWarnings: mocks.getBreakWarnings,
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam, getMembers: mocks.getMembers }))
 const roleState = vi.hoisted(() => ({ roleName: 'MEMBER' as string, scopeAdmin: false, permissions: [] as string[] }))
@@ -100,6 +102,7 @@ function renderPage(): VueWrapper {
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         BackButton: { props: ['to'], template: '<a :href="to"><i class="pi pi-arrow-left" /></a>' },
         ShiftBoardMatrix: true,
+        ShiftBreakWarningPanel: true,
         ShiftAddMemberDialog: true,
         ShiftPdfExportButton: true,
         ShiftAutoAssignModal: true,
@@ -133,6 +136,7 @@ beforeEach(() => {
   mocks.getAssignmentRunDetail.mockReset()
   mocks.confirmVisualReview.mockReset()
   mocks.confirmAutoAssign.mockReset()
+  mocks.getBreakWarnings.mockResolvedValue({ data: [] })
   // URL の slug のチーム（numericId）はシフト表の teamId と同じ（board.vue の所属照合を通る前提のデータ）
   mocks.getTeam.mockResolvedValue({ data: { numericId: 9 } })
   mocks.getMembers.mockResolvedValue({ data: [{ userId: 2, displayName: 'メンバーB', avatarUrl: null }] })
@@ -653,5 +657,36 @@ describe('シフトボード: 時間が重なる割当 (CMP-261125-2115)', () =>
     expect(mocks.moveUser).toHaveBeenCalledTimes(1)
     expect(mocks.showError).toHaveBeenCalledWith('overlap-conflict-text')
     expect(mocks.handleApiError).not.toHaveBeenCalled()
+  })
+})
+
+describe('シフトボード: 労基法34条の休憩不足の警告（CMP-260909-2155）', () => {
+  const shortage = {
+    code: 'BREAK_TIME_SHORTAGE', userId: 2, workDate: '2026-11-02',
+    workMinutes: 480, breakMinutes: 30, requiredBreakMinutes: 45, slotIds: [11, 12],
+  }
+
+  it('管理者の形で閲覧できる人には、BE の判定結果を警告一覧と盤面（該当メンバーのチップ）の両方へ渡す', async () => {
+    mocks.getBreakWarnings.mockResolvedValue({ data: [shortage] })
+    const w = renderPage()
+    await flushPromises()
+
+    expect(mocks.getBreakWarnings).toHaveBeenCalledWith(425)
+    expect(w.find('shift-break-warning-panel-stub').exists()).toBe(true)
+    expect(w.findComponent({ name: 'ShiftBreakWarningPanel' }).props('warnings')).toEqual([shortage])
+    expect(w.findComponent(ShiftBoardMatrix).props('breakWarnings')).toEqual([shortage])
+  })
+
+  it('一般メンバーには出さず、API も呼ばない（BE も管理者の形の閲覧に限る）', async () => {
+    roleState.roleName = 'MEMBER'
+    roleState.scopeAdmin = false
+    mocks.getShiftSchedule.mockResolvedValue({
+      data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'PUBLISHED', publishedAt: '2026-10-01T00:00:00Z' } },
+    })
+    const w = renderPage()
+    await flushPromises()
+
+    expect(mocks.getBreakWarnings).not.toHaveBeenCalled()
+    expect(w.find('shift-break-warning-panel-stub').exists()).toBe(false)
   })
 })

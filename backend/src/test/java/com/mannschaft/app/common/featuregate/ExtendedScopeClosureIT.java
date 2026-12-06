@@ -11,6 +11,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -91,6 +92,9 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
             "stripe_webhook_events", "member_payments", "ad_invoices",
             "line_message_logs", "incoming_webhook_tokens", "webhook_delivery_logs");
 
+    /** 本クラスが作るチーム・組織の slug 接頭辞（後始末で自分の行だけを特定する）。 */
+    private static final String FIXTURE_SLUG_PREFIX = "a1-closure-";
+
     private static Fixture fixture;
 
     @Autowired
@@ -114,6 +118,28 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
             return;
         }
         fixture = new TransactionTemplate(transactionManager).execute(tx -> createFixture());
+    }
+
+    /**
+     * クラス内で共有するため明示 commit した fixture（固定 ID の認証主体・所属・権限ロール・チーム・組織）を後始末する。
+     *
+     * <p>残すと同じテスト JVM の後続クラスへ漏れる。とくに SCOPE_MEMBER の memberships 2 行（TEAM/ORGANIZATION）は
+     * user_roles を持たないため、表全体の差分を数える整合性クエリ（{@code countOnlyInMemberships}）を +2 に汚染する
+     * （merge queue の shard で MembershipUserRoleConsistencyRepositoryIntegrationTest が落ちた実例）。
+     * 自分が作った行だけを、固定ユーザー ID と本クラスの slug 接頭辞で特定して消す。</p>
+     */
+    @AfterAll
+    static void cleanupFixture(@Autowired JdbcTemplate jdbc) {
+        String userIds = Arrays.stream(Persona.values())
+                .map(p -> Long.toString(p.userId))
+                .reduce((a, b) -> a + "," + b)
+                .orElseThrow();
+        jdbc.update("DELETE FROM user_roles WHERE user_id IN (" + userIds + ")");
+        jdbc.update("DELETE FROM memberships WHERE user_id IN (" + userIds + ")");
+        jdbc.update("DELETE FROM users WHERE id IN (" + userIds + ")");
+        jdbc.update("DELETE FROM teams WHERE slug LIKE '" + FIXTURE_SLUG_PREFIX + "%'");
+        jdbc.update("DELETE FROM organizations WHERE slug LIKE '" + FIXTURE_SLUG_PREFIX + "%'");
+        fixture = null;
     }
 
     // =====================================================================
@@ -506,12 +532,13 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
 
     private Fixture createFixture() {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        Long teamId = TeamOrgFixtureHelper.insertTeam(em, "A1閉鎖 対象チーム", "a1-closure-team-" + suffix);
-        String orgSlug = "a1-closure-org-" + suffix;
+        Long teamId = TeamOrgFixtureHelper.insertTeam(em, "A1閉鎖 対象チーム", FIXTURE_SLUG_PREFIX + "team-" + suffix);
+        String orgSlug = FIXTURE_SLUG_PREFIX + "org-" + suffix;
         Long orgId = TeamOrgFixtureHelper.insertOrganization(em, "A1閉鎖 対象組織", orgSlug);
-        Long otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "A1閉鎖 他テナントチーム", "a1-closure-other-team-" + suffix);
+        Long otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "A1閉鎖 他テナントチーム",
+                FIXTURE_SLUG_PREFIX + "other-team-" + suffix);
         Long otherOrgId = TeamOrgFixtureHelper.insertOrganization(em, "A1閉鎖 他テナント組織",
-                "a1-closure-other-org-" + suffix);
+                FIXTURE_SLUG_PREFIX + "other-org-" + suffix);
 
         for (long id : new long[]{SCOPE_ADMIN_ID, SCOPE_MEMBER_ID, OUTSIDER_ID, OTHER_TENANT_ADMIN_ID, SYSTEM_ADMIN_ID}) {
             MembershipTestHelper.insertActiveUser(em, id);

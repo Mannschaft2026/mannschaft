@@ -39,6 +39,17 @@
       "overlapConflictName": "{name}",
       "overlapConflictNameSeparator": ", "
     },
+    "breakWarning": {
+      "title": "Hay turnos sin descanso suficiente ({count})",
+      "note": "Según la Ley de Normas Laborales, se requiere un descanso de al menos 45 minutos cuando la jornada supera las 6 horas, y de al menos 60 minutos cuando supera las 8 horas. Los huecos entre turnos del mismo día cuentan como descanso. Es solo un aviso; puedes guardar y publicar igualmente.",
+      "item": "{name}, {date}: trabajo {work}, descanso {rest} (se requieren al menos {required})",
+      "chip": "Descanso insuficiente: trabajo {work}, descanso {rest} (se requieren al menos {required})",
+      "loadError": "No se pudieron obtener los resultados de la comprobación de descansos",
+      "retry": "Reintentar",
+      "durationHours": "{hours} h",
+      "durationMinutes": "{minutes} min",
+      "durationHoursMinutes": "{hours} h {minutes} min"
+    },
     "autoAssign": {
       "button": "Asignación automática",
       "strategy": "Estrategia de asignación",

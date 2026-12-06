@@ -76,7 +76,8 @@
 </template>
 
 <script setup lang="ts">
-import type { ShiftSlotResponse, ShiftPositionResponse, AssignmentRun, AssignmentWarning } from '~/types/shift'
+import type { ShiftSlotResponse, ShiftPositionResponse, AssignmentRun, AssignmentWarning, ShiftBreakWarning } from '~/types/shift'
+import { breakWarningMessage } from '~/utils/shiftBreakWarning'
 
 interface Props {
   slots: ShiftSlotResponse[]
@@ -89,12 +90,15 @@ interface Props {
   canAssign?: boolean
   /** 割当操作を処理中の枠 ID（二度押し防止） */
   busySlotIds?: number[]
+  /** 労基法34条の休憩不足の警告（CMP-260909-2155。該当する勤務日の枠のメンバーのチップに出す） */
+  breakWarnings?: ShiftBreakWarning[]
 }
 
 const props = withDefaults(defineProps<Props>(), {
   autoAssignBusy: false,
   canAssign: false,
   busySlotIds: () => [],
+  breakWarnings: () => [],
 })
 
 defineEmits<{
@@ -175,10 +179,18 @@ function getAssignments(
 }
 
 function getSlotWarnings(slotId: number): Array<{ userId: number; message: string }> {
-  if (!props.pendingRun?.warnings) return []
-  return props.pendingRun.warnings
+  const autoAssign = (props.pendingRun?.warnings ?? [])
     .filter((w: AssignmentWarning) => w.slotId === slotId && w.userId !== undefined)
     .map((w: AssignmentWarning) => ({ userId: w.userId!, message: w.message }))
+  const breaks = props.breakWarnings
+    .filter((w) => w.slotIds.includes(slotId))
+    .map((w) => ({ userId: w.userId, message: breakWarningMessage(t, w) }))
+  // チップは 1 人に 1 つの文しか出せないので、同じメンバーの警告は 1 つの文にまとめる（どちらも落とさない）。
+  const byUser = new Map<number, string[]>()
+  for (const w of [...autoAssign, ...breaks]) {
+    byUser.set(w.userId, [...(byUser.get(w.userId) ?? []), w.message])
+  }
+  return [...byUser.entries()].map(([userId, messages]) => ({ userId, message: messages.join(' / ') }))
 }
 
 function formatSlotDate(dateStr: string): string {
