@@ -45,6 +45,10 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         self.assertEqual(deps.narrow_first_var(v, _Src), [v])
         _Src.text = ""
         self.assertEqual(deps.narrow_first_var(v, _Src), [v])
+        # 三項式でない同名の束縛が混ざるときは展開しない（過大検出の側に倒す）
+        _Src.text = ("const base = props.scopeType === 'team' ? 'teams' : 'organizations'\n"
+                     "function f() { const base = props.base }\n")
+        self.assertEqual(deps.narrow_first_var(v, _Src), [v])
 
 
 if __name__ == "__main__":

@@ -357,11 +357,14 @@ def narrow_first_var(v, src):
     mm = re.match(r"([A-Za-z_$][\w$]*)(?:\.value)?$", m.group(2).strip())
     if not mm:
         return [v]
-    # 関数ごとに同じ束縛を書き直すファイルがあるので、束縛が全部同じ 2 値なら採る（食い違えば解かない）
-    binds = set(re.findall(TERNARY_BINDING_RE % re.escape(mm.group(1)), src.text))
-    if len(binds) != 1:
+    # 関数ごとに同じ束縛を書き直すファイルがあるので、同名の束縛を全部数え、全部が三項式で同じ 2 値のときだけ採る。
+    # 三項式でない束縛が 1 つでも混ざる（別の関数で `const base = props.base` 等）・値が食い違うときは展開しない（過大検出の側）。
+    ident = re.escape(mm.group(1))
+    declared = len(re.findall(r"\b(?:const|let|var)\s+%s\b" % ident, src.text))
+    ternaries = re.findall(TERNARY_BINDING_RE % ident, src.text)
+    if declared == 0 or len(ternaries) != declared or len(set(ternaries)) != 1:
         return [v]
-    binds = list(binds)
+    binds = [ternaries[0]]
     return [m.group(1) + lit + m.group(3) for lit in binds[0]]
 
 

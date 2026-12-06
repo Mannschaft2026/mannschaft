@@ -120,6 +120,45 @@ class AnnouncementCommitteeClosureTest {
             verifyNoInteractions(committeeDistributionLogRepository);
         }
 
+        @ParameterizedTest(name = "TEAM スコープでも出典 {0} は 403・委員会の配信ログを引かない（出典側の条件）")
+        @EnumSource(value = AnnouncementSourceType.class, names = {"COMMITTEE_DECISION", "COMMITTEE_MINUTES"})
+        void チームスコープでも委員会の出典は拒否し配信ログへ触れない(AnnouncementSourceType type) {
+            assertGateClosed(() -> sourceResolver.resolveSourceInfo(
+                    AnnouncementScopeType.TEAM, 10L, type, LOG_ID, USER_ID));
+            verifyNoInteractions(committeeDistributionLogRepository);
+        }
+
+        @Test
+        @DisplayName("閉鎖中でも TEAM スコープの告知の削除は従来どおり（委員会ゲートに巻き込まれない）")
+        void チーム告知の削除は巻き込まれない() {
+            AnnouncementFeedEntity feed = AnnouncementFeedEntity.builder()
+                    .scopeType(AnnouncementScopeType.TEAM).scopeId(10L)
+                    .sourceType(AnnouncementSourceType.BLOG_POST).sourceId(1L)
+                    .authorId(USER_ID + 1).titleCache("t").build();
+            given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(feed));
+            given(accessControlService.isAdminOrAbove(USER_ID, 10L, "TEAM")).willReturn(true);
+            feedService.deleteAnnouncement(ANNOUNCEMENT_ID, USER_ID);
+            verify(feedRepository).delete(feed);
+            verifyNoInteractions(committeeMemberRepository);
+        }
+
+        @Test
+        @DisplayName("閉鎖中でも TEAM スコープの告知のピン留めは従来どおり")
+        void チーム告知のピン留めは巻き込まれない() {
+            AnnouncementFeedEntity feed = AnnouncementFeedEntity.builder()
+                    .scopeType(AnnouncementScopeType.TEAM).scopeId(10L)
+                    .sourceType(AnnouncementSourceType.BLOG_POST).sourceId(1L)
+                    .authorId(USER_ID + 1).titleCache("t").build();
+            given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(feed));
+            given(accessControlService.isAdminOrAbove(USER_ID, 10L, "TEAM")).willReturn(true);
+            given(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+                    AnnouncementScopeType.TEAM, 10L)).willReturn(0L);
+            given(feedRepository.save(feed)).willReturn(feed);
+            feedService.togglePin(ANNOUNCEMENT_ID, USER_ID);
+            verify(feedRepository).save(feed);
+            verifyNoInteractions(committeeMemberRepository);
+        }
+
         @Test
         @DisplayName("COMMITTEE スコープは出典が何でも拒否する")
         void 委員会スコープは出典を問わず拒否() {
