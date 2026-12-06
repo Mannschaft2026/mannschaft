@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-0222",
+  "scope": "app",
+  "implementation": {
+    "pr": 5392,
+    "sha": "080a9702aeb461ad818338548bc0197aae940d77"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "回覧の一覧に出る文書の集合と、詳細を読める文書の集合が、チーム・組織とも全ロール・全状態で一致する。あて先でない一般メンバーの一覧は 0 件で、本文は返らない",
+      "tests": [
+        { "name": "CirculationReadScopeConsistencyIT（一覧と詳細の集合一致、非あて先の一般メンバーの一覧）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationReadScopeConsistencyIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ADMIN と DEPUTY_ADMIN は、あて先でなくても下書きを含む全状態の回覧を一覧・詳細・受信者・コメントで読める（チーム・組織）",
+      "tests": [
+        { "name": "CirculationReadScopeConsistencyIT（ADMIN・DEPUTY_ADMIN の非あて先）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationReadScopeConsistencyIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "読めない相手（非あて先の一般メンバー・他テナント・退団者・非公開チームのサポーター・他人の下書き）には、詳細・受信者・コメント・添付・コメント投稿が不在 ID と status・code・message まで同一の 404 になり、存在の手がかりを返さない",
+      "tests": [
+        { "name": "CirculationReadScopeConsistencyIT（付随 API の不在同一応答）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationReadScopeConsistencyIT.java" },
+        { "name": "CirculationWriteAclScopeContractIT（非受信者・スコープ非所属の受信者は不在と同一の 404）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationWriteAclScopeContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "取消（CANCELLED）は作成者・あて先・ADMIN・DEPUTY_ADMIN が詳細を読める。COMPLETED・CANCELLED へのコメント投稿は 409。押印はあて先本人のみで退行しない",
+      "tests": [
+        { "name": "CirculationReadScopeConsistencyIT（COMPLETED・CANCELLED・押印）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationReadScopeConsistencyIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機: チーム・組織とも、ADMIN・DEPUTY・作成者・あて先・非あて先・他テナント・退団者・非公開チームのサポーターの全視点で、API 判定 NG=0（pre 112・left 112・closed 112・write 32・stamp 10 件）。画面と URL 直打ちでも読める者だけが読める。アリシゼーション（住民 3 体）でも存在の手がかりは見つからない",
+      "tests": [
+        { "name": "実機 E2E（全ロール横断・API と画面）", "evidence": "docs/evidence/CMP-261206-0222-real.md" },
+        { "name": "アリシゼーション（runId alicization-cmp0222-20261206）", "evidence": "docs/evidence/CMP-261206-0222-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47699815113, "note": "実装 PR #5392 head 080a970 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47699815166, "note": "PR #5392: Frontend — CI (PR Check) success" },
+    { "runId": 47699815218, "note": "PR #5392: Frontend — E2E (PR Check) success" },
+    { "runId": 47699815183, "note": "PR #5392: API Drift — Check (PR) success" },
+    { "runId": 47699815204, "note": "PR #5392: OpenAPI Drift Check success" },
+    { "runId": 47699815182, "note": "PR #5392: ER Diagram Drift Check success" },
+    { "runId": 47699815178, "note": "PR #5392: Lighthouse CI success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5392" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0222-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0222-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "回覧の一覧が詳細を拒む相手にも本文を返し、あて先でない ADMIN は詳細が 403 だった（修正前に 17 件中 11 件が red。一覧 [78, 77, 76] に対し詳細を読めたのは [76, 77] など）",
+      "test": "CirculationReadScopeConsistencyIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5392",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationReadScopeConsistencyIT.java"
+    },
+    {
+      "description": "追加 29 件中 3 件が red（非公開チームのサポーターの一覧が 403 でなく 200、退団者の受信者一覧が 404 でなく 200、COMPLETED へのコメント投稿が 409 でなく 201）。スコープ所属要件の共通化とコメント 409 で根治",
+      "test": "CirculationReadScopeConsistencyIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5392",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationReadScopeConsistencyIT.java"
+    },
+    {
+      "description": "非受信者の付随 API の期待を 403 VISIBILITY_001 から不在と同一の 404 へ変更し、あて先をチームメンバーとして登録する前提に修正した（意図した契約変更）",
+      "test": "CirculationWriteAclScopeContractIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5392",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationWriteAclScopeContractIT.java"
+    }
+  ]
+}
