@@ -918,7 +918,6 @@
       "createNew": "新建文章",
       "editPost": "编辑",
       "deletePost": "删除",
-      "togglePublish": "发布/取消发布",
       "myPosts": "我的文章",
       "allPosts": "全部文章",
       "latestCount": "最新 {count}篇 / 共 {total}篇",
@@ -954,7 +953,20 @@
       "deleteFailed": "删除失败",
       "publishButton": "发布",
       "unpublishButton": "取消发布",
-      "updatedAt": "更新日期"
+      "updatedAt": "更新日期",
+      "unpublished": "未公开",
+      "republishButton": "重新发布",
+      "republishSuccess": "已重新发布文章",
+      "status": {
+        "draft": "草稿",
+        "published": "已发布",
+        "scheduled": "已预约",
+        "pendingSelfReview": "待自我审核",
+        "pendingReview": "待审核",
+        "rejected": "已驳回",
+        "archived": "已归档",
+        "unpublished": "未公开"
+      }
     },
     "autoSave": {
       "label": "自动保存",
@@ -1836,7 +1848,9 @@
         "title": "图层",
         "count": "{count} 个图层",
         "color": "更改颜色",
-        "colorAuto": "恢复自动"
+        "colorAuto": "恢复自动",
+        "hiddenCount": "有 {count} 个图层已隐藏。隐藏图层中的日程不会显示在列表中",
+        "showAll": "全部显示"
       },
       "more": "还有{count}项",
       "today": "今天",
@@ -2965,7 +2979,8 @@
       "loadMore": "加载更多",
       "loadMoreError": "加载更多失败",
       "approveSuccess": "已批准加入申请",
-      "rejectSuccess": "已拒绝加入申请"
+      "rejectSuccess": "已拒绝加入申请",
+      "staleConflict": "该申请已被撤回或已处理。列表已更新为最新状态。"
     }
   },
   "myPage": {

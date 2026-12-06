@@ -15,6 +15,12 @@ import { defineComponent, h, nextTick } from 'vue'
  *   ELG-007: resume が 409 SUBSCRIPTION_NOT_ACTIVE（MEMBERSHIP_BILLING_016）→ resumeNotActive
  *   ELG-008: resume が予約中を理由とする 409（その他コード）→ resumeEnding（026）
  *   ELG-009: resume のその他の失敗は actionError のまま
+ *
+ * CMP-261203-2305 AC9（FE）: 受益者本人（子）には保護者が払う契約を出さない。
+ *   BOP-001: 一覧は払い手スコープの listMySubscriptions（GET /api/v1/me/membership-subscriptions）だけで取得し、
+ *            受益者視点の一覧を引かない（BE は payer_user_id で絞るため、子の一覧に保護者 P の契約は入らない）
+ *   BOP-002: 子のログイン（BE の応答が空）では空表示になり、解約・スキップ・再開の操作ボタンが1つも出ない
+ *   BOP-003: BOP-002 の検出方法の対照（払い手本人の契約なら操作ボタンが見つかる）
  */
 
 const mockList = vi.fn()
@@ -228,5 +234,30 @@ describe('pages/me/payments/subscriptions.vue（適格喪失・resume ゲート�
     mockResume.mockRejectedValue({ statusCode: 500, data: { error: { code: 'COMMON_999' } } })
     await doResume(wrapper, sub)
     expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('Operation failed'))
+  })
+})
+
+describe('pages/me/payments/subscriptions.vue（受益者本人には保護者払いの契約を出さない・CMP-261203-2305 AC9）', () => {
+  it('BOP-001: 一覧は払い手スコープの listMySubscriptions だけで取得する（引数なし・1回だけ）', async () => {
+    await mountPage([])
+    expect(mockList).toHaveBeenCalledTimes(1)
+    expect(mockList).toHaveBeenCalledWith()
+  })
+
+  it('BOP-002: 子のログイン（払い手スコープの応答が空）では空表示になり、操作ボタンを1つも出さない', async () => {
+    const wrapper = await mountPage([])
+    expect(wrapper.text()).toContain('You have no active recurring payments')
+    expect(wrapper.find('[data-testid="subscription-resume"]').exists()).toBe(false)
+    // 行ごとの操作ボタン（再開 pi-play・今月スキップ pi-pause・解約 pi-times）は1つも描画されない
+    // （確認ダイアログのフッター〔キャンセル・実行〕は行の操作ではないので数えない）。
+    expect(wrapper.findAll('.pi-play, .pi-pause, .pi-times')).toHaveLength(0)
+    expect(wrapper.findAll('button').filter((b) => /Skip this month|Resume/.test(b.text()))).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('年会費')
+  })
+
+  it('BOP-003（対照）: 払い手本人の契約が返れば、同じ検出方法で行の操作ボタン（スキップ・解約）が見つかる', async () => {
+    const wrapper = await mountPage([item()])
+    expect(wrapper.findAll('.pi-pause').length).toBeGreaterThan(0)
+    expect(wrapper.findAll('.pi-times').length).toBeGreaterThan(0)
   })
 })
