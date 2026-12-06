@@ -64,6 +64,8 @@ export default defineConfig({
         '**/real/g3457-admin-batch-real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
         '**/real/action-memo-team-post-split.spec.ts',
+        // CMP-260902-1017 は Actions 専用の分離DBを前提とするため、専用設定 playwright-cmp-260902-1017.config.ts でのみ実行する
+        '**/real/cmp260902-1017-receipt-void.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],
