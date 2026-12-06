@@ -466,6 +466,42 @@ class ReceiptAuthzContractTest extends AbstractMySqlIntegrationTest {
         assertThat(unchanged.getVoidedReason()).isEqualTo("以前の取り消し");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "TEAM,920100001", "ORGANIZATION,920100001",
+            "TEAM,920100004", "ORGANIZATION,920100004"
+    })
+    @DisplayName("CMP1017: 存在しない領収書IDの単発voidは、ADMINでもDEPUTYでも同じ404(RECEIPT_002)で権限差を漏らさない")
+    void voidReceipt_nonexistentId_notFoundRegardlessOfRole(ReceiptScopeType scopeType, Long actor) throws Exception {
+        Long scopeId = prepareVoidScope(scopeType);
+        mockMvc.perform(post("/api/v1/admin/receipts/9223372036854775807/void").with(user(actor.toString()))
+                        .param("scopeType", scopeType.name()).param("scopeId", scopeId.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"取り消し\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("RECEIPT_002"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("CMP1017: 未認証の単発・一括voidは401で、領収書は変更されない")
+    void voidReceipt_unauthenticated_unauthorized(ReceiptScopeType scopeType) throws Exception {
+        Long scopeId = prepareVoidScope(scopeType);
+        ReceiptEntity receipt = saveReceipt(scopeType, scopeId);
+        em.flush();
+        em.clear();
+        mockMvc.perform(post("/api/v1/admin/receipts/" + receipt.getId() + "/void")
+                        .param("scopeType", scopeType.name()).param("scopeId", scopeId.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"取り消し\"}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/admin/receipts/bulk-void")
+                        .param("scopeType", scopeType.name()).param("scopeId", scopeId.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"receiptIds\":[" + receipt.getId() + "],\"reason\":\"取り消し\"}"))
+                .andExpect(status().isUnauthorized());
+        em.clear();
+        assertThat(receiptRepository.findById(receipt.getId()).orElseThrow().getVoidedAt()).isNull();
+    }
+
     private Long prepareVoidScope(ReceiptScopeType type) {
         MembershipTestHelper.insertActiveUser(em, DEPUTY_A);
         MembershipTestHelper.insertActiveUser(em, SYSTEM_ONLY);
