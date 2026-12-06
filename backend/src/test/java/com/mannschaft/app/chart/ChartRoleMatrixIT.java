@@ -1,6 +1,7 @@
 package com.mannschaft.app.chart;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.chart.entity.ChartFormulaEntity;
 import com.mannschaft.app.chart.entity.ChartPhotoEntity;
 import com.mannschaft.app.chart.entity.ChartRecordEntity;
@@ -102,7 +103,8 @@ class ChartRoleMatrixIT extends AbstractMySqlIntegrationTest {
      * <ul>
      *   <li>PHOTO_UPLOAD: 外部ストレージ（R2）への書き込みがテスト環境に無い。</li>
      *   <li>PDF: 既存の PDF テンプレート（templates/pdf/chart-record.html）が ChartRecordResponse に無い項目
-     *       （customerName 等）を参照しており、認可の後の描画で PDF_001 になる（本件の範囲外の既存不具合）。</li>
+     *       （customerName 等）を参照しており、認可の後の描画で PDF_001 になる（本件の範囲外の既存不具合。別 CMP で修正）。
+     *       暫定として、許されるロールではエラーコードが PDF_001 であることまで固定する（{@link #assertRoute}）。</li>
      * </ul>
      */
     enum Route {
@@ -281,7 +283,15 @@ class ChartRoleMatrixIT extends AbstractMySqlIntegrationTest {
         MvcResult result = mockMvc.perform(request(fixture, route)).andReturn();
         int status = result.getResponse().getStatus();
         if (MANAGERS.contains(role)) {
-            if (route.successStatus < 0) {
+            if (route == Route.PDF) {
+                // 暫定: PDF テンプレート（templates/pdf/chart-record.html）が ChartRecordResponse に無い項目を参照する
+                // 既存の不具合で、認可を通った後の描画が必ず PDF_001 になる。認可を通ったこと（＝描画まで進んだこと）を
+                // エラーコード PDF_001 で固定し、それ以外の 5xx（認可・取得側の例外）では落ちるようにする。
+                // テンプレートの修正は別 CMP で行い、その時点でここを 200 の判定へ戻すこと。
+                assertThat(JsonPath.<String>read(result.getResponse().getContentAsString(), "$.error.code"))
+                        .as("%s は %s を許される（描画は既存不具合で PDF_001）: status=%d", role, route, status)
+                        .isEqualTo("PDF_001");
+            } else if (route.successStatus < 0) {
                 assertThat(status).as("%s は %s を許される（認可の先で 2xx を固定できない経路のため 401/403/404 でないことだけを見る）",
                         role, route).isNotIn(401, 403, 404);
             } else {
