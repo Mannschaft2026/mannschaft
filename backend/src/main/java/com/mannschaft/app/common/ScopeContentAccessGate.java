@@ -43,6 +43,11 @@ import java.util.stream.Collectors;
  * 既存の照会をそのまま委譲する {@link #isScopeAdminOrAbove} / {@link #hasScopeAdminOrPermission} /
  * {@link #findScopeAdminOrAboveScopeIds} を置き、各ドメインはここを経由する。判定は委譲先と同一で
  * （SYSTEM_ADMIN を特別扱いしない点も同じ）、新しい判定器は作らない。</p>
+ *
+ * <h2>対象者の在籍の照会（CMP-261205-2114）</h2>
+ * <p>{@link #isActiveRegularTeamMember} は、ほかのメソッドと違い<b>閲覧者ではなく対象者</b>（カルテの顧客）が
+ * チームに在籍する有効な正式メンバーかを判定する。{@link AccessControlService#getTeamMembershipStates} と
+ * {@link AccessControlService#isActiveUser} への委譲の AND で、新しい判定器は作らない。</p>
  */
 @Component
 @RequiredArgsConstructor

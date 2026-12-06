@@ -266,7 +266,8 @@ public class ChartRecordService {
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity source = findChartOrThrow(teamId, chartId);
         // CMP-261205-2114: コピー元の顧客が現在もチームに在籍する有効な正式メンバーでなければ 422 CHART_015
-        // （脱退・退会・匿名化で NULL になった顧客のカルテを複製しない。元カルテの 404 が先）
+        // （脱退・退会・凍結を含む。customer_user_id は現在 NOT NULL なので、NULL（将来の匿名化）または
+        // 物理削除済みの ID も同じ 422。元カルテの 404 が先）
         chartAccessAuthorizer.requireCustomerInTeam(source.getCustomerUserId(), teamId);
 
         LocalDate visitDate = request.getVisitDate() != null ? request.getVisitDate() : LocalDate.now(TimezoneContextHolder.get());
