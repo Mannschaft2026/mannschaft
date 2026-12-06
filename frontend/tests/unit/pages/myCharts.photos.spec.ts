@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import type { Chart, ChartPhoto } from '~/types/chart'
+import type { ChartPhoto, ChartRecordDetail } from '~/types/chart'
 
 const mocks = vi.hoisted(() => ({
   listMyCharts: vi.fn(),
@@ -21,18 +21,17 @@ const stubs = {
   Dialog: { template: '<div class="dialog-stub"><slot /></div>' },
 }
 
-function chart(photos: ChartPhoto[]): Chart {
+function chart(photos: ChartPhoto[]): ChartRecordDetail {
   return {
-    id: 7, teamId: 3, clientUserId: 42, clientName: '本人', staffUserId: 9, staffName: '担当',
-    visitDate: '2026-11-20', status: 'FINALIZED', chiefComplaint: null, notes: null,
-    nextVisitRecommendation: null, isPinned: false,
-    sections: { bodyChart: false, colorRecipe: false, beforeAfter: true, questionnaire: false, consent: false },
-    photos, version: 1, createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z',
+    id: 7, teamId: 3, customerUserId: 42, customerDisplayName: '本人', staffUserId: 9, staffDisplayName: '担当',
+    visitDate: '2026-11-20', isPinned: false,
+    sectionsEnabled: { PHOTOS: true },
+    photos, version: 1, createdAt: '2026-11-20T00:00:00Z',
   }
 }
 
 async function openDetail(photos: ChartPhoto[]) {
-  mocks.listMyCharts.mockResolvedValue({ data: [chart([])], meta: { total: 1 } })
+  mocks.listMyCharts.mockResolvedValue({ data: [{ id: 7, teamId: 3, visitDate: '2026-11-20' }], meta: { total: 1 } })
   mocks.get.mockResolvedValue({ data: chart(photos) })
   const page = await import('~/pages/my/charts.vue')
   const wrapper = await mountSuspended(page.default, { global: { stubs } })
@@ -58,7 +57,7 @@ describe('マイカルテの写真', () => {
   })
 
   it('代理中で signedUrl が null なら画像を出さず非表示の案内を出す', async () => {
-    const wrapper = await openDetail([{ id: 1, photoType: 'BEFORE', signedUrl: null }])
+    const wrapper = await openDetail([{ id: 1, photoType: 'BEFORE', signedUrl: undefined }])
     expect(wrapper.find('.dialog-stub img').exists()).toBe(false)
     expect(wrapper.text()).toContain('Photos are not shown during support viewing')
   })
