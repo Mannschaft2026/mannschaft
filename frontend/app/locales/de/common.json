@@ -1847,7 +1847,9 @@
         "title": "Ebenen",
         "count": "{count} Ebenen",
         "color": "Farbe ändern",
-        "colorAuto": "Auf automatisch zurücksetzen"
+        "colorAuto": "Auf automatisch zurücksetzen",
+        "hiddenCount": "{count} Ebene(n) ausgeblendet. Termine ausgeblendeter Ebenen werden in dieser Liste nicht angezeigt",
+        "showAll": "Alle anzeigen"
       },
       "more": "+{count} weitere",
       "today": "Heute",
@@ -2976,7 +2978,8 @@
       "loadMore": "Mehr laden",
       "loadMoreError": "Weitere Einträge konnten nicht geladen werden",
       "approveSuccess": "Beitrittsanfrage genehmigt",
-      "rejectSuccess": "Beitrittsanfrage abgelehnt"
+      "rejectSuccess": "Beitrittsanfrage abgelehnt",
+      "staleConflict": "Diese Anfrage wurde bereits zurückgezogen oder bearbeitet. Die Liste wurde aktualisiert."
     }
   },
   "myPage": {
