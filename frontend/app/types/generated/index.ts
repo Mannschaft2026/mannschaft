@@ -80218,6 +80218,7 @@ export interface components {
             bulletinThread: components["schemas"]["BulletinThreadResponse"] | null;
             /** Format: int64 */
             feedId: number;
+            paywall: components["schemas"]["GateCheckResponse"] | null;
             /** Format: int64 */
             scopeId: number;
             /** @enum {string} */
@@ -80228,6 +80229,19 @@ export interface components {
         };
         ApiResponseAnnouncementPreviewResponse: {
             data?: components["schemas"]["AnnouncementPreviewResponse"];
+        };
+        GateCheckResponse: {
+            accessible?: boolean;
+            requiredItems?: components["schemas"]["RequiredItem"][];
+            titleHidden?: boolean;
+        };
+        RequiredItem: {
+            faceAmount?: number;
+            name?: string;
+            payable?: boolean;
+            /** Format: int64 */
+            paymentItemId?: number;
+            satisfied?: boolean;
         };
         ApiResponsePaymentSummaryResponse: {
             data?: components["schemas"]["PaymentSummaryResponse"];
@@ -87134,19 +87148,6 @@ export interface components {
         };
         ApiResponseGateCheckResponse: {
             data?: components["schemas"]["GateCheckResponse"];
-        };
-        GateCheckResponse: {
-            accessible?: boolean;
-            requiredItems?: components["schemas"]["RequiredItem"][];
-            titleHidden?: boolean;
-        };
-        RequiredItem: {
-            faceAmount?: number;
-            name?: string;
-            payable?: boolean;
-            /** Format: int64 */
-            paymentItemId?: number;
-            satisfied?: boolean;
         };
         ApiResponseListContactResponse: {
             data?: components["schemas"]["ContactResponse"][];
