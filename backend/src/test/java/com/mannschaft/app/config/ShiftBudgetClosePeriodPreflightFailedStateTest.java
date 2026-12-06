@@ -47,11 +47,11 @@ class ShiftBudgetClosePeriodPreflightFailedStateTest {
         MigrationInfoService info = mock(MigrationInfoService.class);
         when(flyway.info()).thenReturn(info);
         MigrationInfo[] migrations = {
-                migration("284.20261119175103", "create shift budget close periods", MigrationState.SUCCESS),
-                migration("284.20261119175109", "backfill work date of shift budget consumptions", MigrationState.SUCCESS),
-                migration("284.20261119175110", "import legacy monthly close into shift budget close periods",
+                migration("286.20261119175103", "create shift budget close periods", MigrationState.SUCCESS),
+                migration("286.20261119175109", "backfill work date of shift budget consumptions", MigrationState.SUCCESS),
+                migration("286.20261119175110", "import legacy monthly close into shift budget close periods",
                         MigrationState.FAILED),
-                migration("284.20261119175111", "modify shift budget consumptions work date not null",
+                migration("286.20261119175111", "modify shift budget consumptions work date not null",
                         MigrationState.PENDING)
         };
         when(info.all()).thenReturn(migrations);

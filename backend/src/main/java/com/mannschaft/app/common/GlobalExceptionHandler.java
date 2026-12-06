@@ -438,6 +438,8 @@ public class GlobalExceptionHandler {
             Map.entry("SOCIAL_105", HttpStatus.FORBIDDEN),         // FRIEND_INSUFFICIENT_PERMISSION
             Map.entry("SOCIAL_106", HttpStatus.NOT_FOUND),         // FRIEND_RELATION_NOT_FOUND
             Map.entry("SOCIAL_107", HttpStatus.NOT_FOUND),         // FRIEND_VISIBILITY_ADMIN_ONLY（越境の存在秘匿で 404。SOCIAL_106 と同値）
+            Map.entry("SOCIAL_108", HttpStatus.CONFLICT),          // FRIEND_NOWAIT_TIMEOUT
+            Map.entry("SOCIAL_114", HttpStatus.CONFLICT),          // FRIEND_FOLLOW_OPERATION_INVALID
             Map.entry("SOCIAL_109", HttpStatus.FORBIDDEN),         // FRIEND_FEATURE_DISABLED
             // F01.5 フレンドフォルダ
             Map.entry("SOCIAL_110", HttpStatus.NOT_FOUND),         // FRIEND_FOLDER_NOT_FOUND
@@ -1850,6 +1852,8 @@ public class GlobalExceptionHandler {
             Map.entry("TICKET_020", HttpStatus.CONFLICT),
             Map.entry("TICKET_021", HttpStatus.CONFLICT),
             Map.entry("TICKET_022", HttpStatus.CONFLICT),
+            // 陣 A2b: 期限後の消化（ACTIVE のまま期限を過ぎた冊）も状態競合として 409。
+            Map.entry("TICKET_029", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave7: service（F07.1 カスタムフィールド定義・設定、テンプレート）は
             // teamId/organizationId 束縛で fetch した entity 由来スコープで認可する。他スコープの
             // ID を自スコープの scopeId で叩いた場合（BOLA）も同一コードで返す存在秘匿の要のため 404

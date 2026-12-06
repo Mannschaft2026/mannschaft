@@ -7,13 +7,22 @@
  *
  * F08.9 P4b: アイテムクリック時にペイウォール判定を行い、
  * ロックされている場合は PaywallLock UI を表示する（モーダル）。
+ * CMP-261205-0005: 振り分けは ①本文プレビュー対象ならプレビュー（LOCKED はプレビューのモーダルにロック表示）
+ * → ②LOCKED なら gate-check してロックのモーダル → ③sourceUrl が無ければ何もしない → ④既読にしてから遷移。
+ * gate-check の失敗は遷移させない（fail-closed）。
  *
  * 権限: チームメンバー以上（middleware: auth で保護）
  */
-import type { GateCheckResponse } from '~/types/payment'
 import { canRemoveAnnouncement } from '~/utils/announcementPermissions'
 import { runKeepingPinFocus } from '~/utils/announcementFocus'
 import type { SpotlightItem } from '~/composables/useSpotlightApi'
+import {
+  NO_PAYWALL_SCOPE_LINK,
+  paywallScopeLinkFor,
+  useAnnouncementPaywallGate,
+  type AnnouncementGateTarget,
+  type PaywallScopeLink,
+} from '~/composables/useAnnouncementPaywallGate'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -47,8 +56,6 @@ const preview = useAnnouncementPreview({
   onRead: item => setReadLocally(item.id),
   onUnavailable: item => removeFromFeedLocally(item.id),
 })
-
-const { checkAccess } = useContentGateApi()
 
 const confirmDialog = useConfirm()
 
@@ -121,28 +128,45 @@ const spotlightInfeedStyle = computed(() => {
 })
 
 // ── ペイウォールモーダル状態 ──────────────────────────────────
-const paywallModalVisible = ref(false)
-const paywallGateLoading = ref(false)
-const paywallGateResult = ref<GateCheckResponse | null>(null)
-const paywallPendingUrl = ref<string | null>(null)
 /**
  * CMP-261203-1523: 購入できない閲覧者への案内に添えるリンク。ロック対象が当該チームのスコープのお知らせ
  * （scopeType=TEAM かつ scopeId がこのチームの数値 ID）なら このチームのページ、それ以外は null（案内文のみ）。
  */
-const paywallScopeLink = ref<string | null>(null)
 const teamApi = useTeamApi()
 /** このチームの数値 ID（ロック表示時に初めて解決し、以後は使い回す）。 */
 let currentTeamNumericId: number | null = null
 
-async function resolvePaywallScopeLink(item: { scopeType: string; scopeId: string | number }): Promise<string | null> {
-  if (item.scopeType !== 'TEAM') return null
+async function resolvePaywallScopeLink(item: Pick<AnnouncementGateTarget, 'scopeType' | 'scopeId'>): Promise<PaywallScopeLink> {
+  if (item.scopeType !== 'TEAM') return NO_PAYWALL_SCOPE_LINK
   if (currentTeamNumericId == null) {
     currentTeamNumericId = (await teamApi.getTeam(teamSlug)).data.numericId ?? null
   }
-  return currentTeamNumericId != null && Number(item.scopeId) === currentTeamNumericId
-    ? `/teams/${encodeURIComponent(teamSlug)}`
-    : null
+  return paywallScopeLinkFor(item, { scopeType: 'TEAM', numericId: currentTeamNumericId, slug: teamSlug })
 }
+
+/** 一覧の LOCKED 項目（本文プレビュー対象外）のロック表示。gate-check の失敗は遷移させない（fail-closed）。 */
+const paywallGate = useAnnouncementPaywallGate({
+  resolveScopeLink: resolvePaywallScopeLink,
+  onUnavailable: item => removeFromFeedLocally(item.id),
+})
+const paywallModalVisible = computed({
+  get: () => paywallGate.visible.value,
+  set: (value: boolean) => { if (!value) paywallGate.close() },
+})
+
+/** 本文プレビューの LOCKED に添える案内リンク（解決の失敗はロック表示を保ったまま通知する）。 */
+const previewScopeLink = ref<PaywallScopeLink>(NO_PAYWALL_SCOPE_LINK)
+watch(() => [preview.state.value, preview.item.value] as const, async ([state, target]) => {
+  previewScopeLink.value = NO_PAYWALL_SCOPE_LINK
+  if (state !== 'LOCKED' || !target || !preview.paywall.value) return
+  try {
+    const resolved = await resolvePaywallScopeLink(target)
+    if (preview.state.value === 'LOCKED' && preview.item.value === target) previewScopeLink.value = resolved
+  }
+  catch (reason) {
+    handleApiError(reason)
+  }
+})
 
 async function loadPage(): Promise<void> {
   loading.value = true
@@ -171,41 +195,24 @@ async function loadMore() {
   })
 }
 
-/** 対象2種は本文プレビュー、その他種別は既存の元ページ導線。 */
+/**
+ * 項目のクリック（CMP-261205-0005 で順序を固定）:
+ * ① 本文プレビュー対象（ブログ型・掲示板型）ならプレビューを開く（LOCKED もプレビューのモーダルでロック表示）
+ * ② LOCKED なら gate-check してロックのモーダルを出す（タイムライン型など sourceUrl の無い項目もここで止まる）
+ * ③ sourceUrl が無ければ何もしない
+ * ④ それ以外は既読にしてから元ページへ遷移する
+ */
 async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLElement) {
   if (item.contentPreviewAvailable) {
     await preview.open(item, trigger)
     return
   }
+  if (item.accessState === 'LOCKED') {
+    // F08.9 P4b: お知らせコンテンツ（ANNOUNCEMENT）のペイウォール判定。失敗は遷移させない（fail-closed）。
+    const outcome = await paywallGate.check(item)
+    if (outcome !== 'ACCESSIBLE') return
+  }
   if (!item.sourceUrl) return
-  // F08.9 P4b: お知らせコンテンツ（ANNOUNCEMENT）のペイウォール判定
-  paywallGateLoading.value = true
-  paywallGateResult.value = null
-  paywallPendingUrl.value = item.sourceUrl
-  paywallScopeLink.value = null
-  try {
-    const res = await checkAccess('ANNOUNCEMENT', item.id)
-    paywallGateResult.value = res.data
-  } catch {
-    // ゲートチェック失敗時は fail-safe: accessible=true として遷移を許可する
-    paywallGateResult.value = { accessible: true, titleHidden: false, requiredItems: [] }
-  } finally {
-    paywallGateLoading.value = false
-  }
-
-  if (paywallGateResult.value && !paywallGateResult.value.accessible) {
-    // ロックされている場合: モーダルでペイウォールUIを表示
-    paywallModalVisible.value = true
-    // 案内リンクはロック表示の補助なので、チーム ID の解決に失敗してもロック表示は保ち、
-    // リンクだけ出さずにエラーは通知する（握りつぶさない）。
-    try {
-      paywallScopeLink.value = await resolvePaywallScopeLink(item)
-    } catch (reason) {
-      paywallScopeLink.value = null
-      handleApiError(reason)
-    }
-    return
-  }
 
   // アクセス可能: 既読マーク → 遷移
   // #2495: 一覧を開いたまま放置した間に元コンテンツが期限切れ・削除になっていると
@@ -340,15 +347,18 @@ function onDeleteConfirm(id: number) {
       class="w-full max-w-md"
     >
       <PaywallLock
-        :loading="paywallGateLoading"
-        :gate-result="paywallGateResult"
-        :scope-link="paywallScopeLink"
-        :scope-kind="paywallScopeLink ? 'TEAM' : null"
+        :loading="paywallGate.loading.value"
+        :gate-result="paywallGate.result.value"
+        :scope-link="paywallGate.scopeLink.value.link"
+        :scope-kind="paywallGate.scopeLink.value.kind"
       />
     </Dialog>
     <AnnouncementDetailModal
       :state="preview.state.value"
       :preview="preview.preview.value"
+      :paywall="preview.paywall.value"
+      :scope-link="previewScopeLink.link"
+      :scope-kind="previewScopeLink.kind"
       :item-title="preview.item.value?.title ?? ''"
       :error="preview.error.value"
       :trigger="preview.trigger.value"

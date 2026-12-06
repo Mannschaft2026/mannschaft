@@ -1,5 +1,7 @@
 package com.mannschaft.app.social.dto;
 
+import com.mannschaft.app.common.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -24,6 +26,7 @@ import java.time.LocalDateTime;
 public class FollowTeamResponse {
 
     /** 新規に生成された {@code follows.id}。NOWAIT 競合時は {@code null}。 */
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
     private final Long followId;
 
     /** フォロー元チーム ID（自チーム） */
@@ -45,8 +48,18 @@ public class FollowTeamResponse {
     private final Boolean isPublic;
 
     /** {@code follows} レコード作成日時（片方向・相互ともに設定） */
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
     private final LocalDateTime createdAt;
 
     /** NOWAIT 競合で {@code 202 Accepted} を返す場合の再試行秒数。通常は {@code null}。 */
+    @Schema(hidden = true)
     private final Integer retryAfterSeconds;
+
+    /** HTTP 201 のデータ型。 */
+    @Schema(name = "FollowTeamConfirmedApiResponse")
+    public static final class Result extends ApiResponse<FollowTeamResponse> {
+        public Result(FollowTeamResponse data) {
+            super(data);
+        }
+    }
 }

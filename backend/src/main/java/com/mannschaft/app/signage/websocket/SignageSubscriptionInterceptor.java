@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
@@ -34,7 +35,9 @@ public class SignageSubscriptionInterceptor implements ChannelInterceptor {
         if (command == StompCommand.DISCONNECT) sessions.close(sessionId, accessor.getSessionAttributes());
         if (command == StompCommand.UNSUBSCRIBE) sessions.unsubscribe(sessionId, accessor.getSubscriptionId());
         String destination = accessor.getDestination();
-        if (command == StompCommand.SEND && SignageSocketDestination.inNamespace(destination)) {
+        // 配信型（SEND に限らず、クライアントが偽造した MESSAGE 等も含む）で判定する。一次防御は前段の
+        // StompDestinationPolicyInterceptor（サーバ専用コマンドと /app/ 以外への配信型を拒否）で、ここは多重防御。
+        if (accessor.getMessageType() == SimpMessageType.MESSAGE && SignageSocketDestination.inNamespace(destination)) {
             throw reject(StompErrorCode.FORBIDDEN);
         }
         if (command != StompCommand.SUBSCRIBE) return message;

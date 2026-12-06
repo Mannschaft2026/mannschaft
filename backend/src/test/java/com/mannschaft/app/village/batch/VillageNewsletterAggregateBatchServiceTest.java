@@ -170,6 +170,82 @@ class VillageNewsletterAggregateBatchServiceTest {
     }
 
     // ========================================================================
+    // 陣 A2b（再開時の下限）AC13: 集計期間は最長1周期
+    // ========================================================================
+
+    private VillageNewsletterIssueEntity issueEndingAt(LocalDateTime periodEnd) {
+        VillageNewsletterIssueEntity issue = existingIssue();
+        org.springframework.test.util.ReflectionTestUtils.setField(issue, "periodEnd", periodEnd);
+        return issue;
+    }
+
+    @Test
+    @DisplayName("AC13: 直前号の periodEnd が3周期前でも periodStart = periodEnd − 1周期（WEEKLY）")
+    void 集計期間_直前号が3週前_開始は1週前() {
+        int aggregateDay = WEEKLY_TODAY.getDayOfWeek().getValue();
+        stubNewsletters(VillageNewsletterFrequency.WEEKLY, weekly(aggregateDay));
+        LocalDateTime periodEnd = WEEKLY_TODAY.atStartOfDay();
+        given(issueRepository
+                .findFirstByVillageIdAndFrequencyAndPeriodEndLessThanAndDeletedAtIsNullOrderByPeriodEndDesc(
+                        any(), any(), any(LocalDateTime.class)))
+                .willReturn(Optional.of(issueEndingAt(periodEnd.minusWeeks(3))));
+        given(issueRepository.findByVillageIdAndFrequencyAndPeriodStart(
+                any(), any(), any(LocalDateTime.class)))
+                .willReturn(Optional.empty());
+        given(aggregator.aggregate(eq(VILLAGE_ID), any(LocalDateTime.class), any(LocalDateTime.class)))
+                .willReturn(SNAPSHOT);
+
+        batchService.aggregateForDate(WEEKLY_TODAY);
+
+        verify(aggregator).aggregate(VILLAGE_ID, periodEnd.minusWeeks(1), periodEnd);
+        verify(issueService).freezeIssue(
+                eq(VILLAGE_ID), eq(VillageNewsletterFrequency.WEEKLY), any(),
+                eq(periodEnd.minusWeeks(1)), eq(periodEnd), any(LocalDateTime.class), eq(SNAPSHOT));
+    }
+
+    @Test
+    @DisplayName("AC13: 直前号の periodEnd が3周期前でも periodStart = periodEnd − 1周期（MONTHLY）")
+    void 集計期間_直前号が3か月前_開始は1か月前() {
+        LocalDate monthEnd = LocalDate.of(2026, 2, 28);
+        stubNewsletters(VillageNewsletterFrequency.MONTHLY, monthly(0));
+        LocalDateTime periodEnd = monthEnd.atStartOfDay();
+        given(issueRepository
+                .findFirstByVillageIdAndFrequencyAndPeriodEndLessThanAndDeletedAtIsNullOrderByPeriodEndDesc(
+                        any(), any(), any(LocalDateTime.class)))
+                .willReturn(Optional.of(issueEndingAt(periodEnd.minusMonths(3))));
+        given(issueRepository.findByVillageIdAndFrequencyAndPeriodStart(
+                any(), any(), any(LocalDateTime.class)))
+                .willReturn(Optional.empty());
+        given(aggregator.aggregate(eq(VILLAGE_ID), any(LocalDateTime.class), any(LocalDateTime.class)))
+                .willReturn(SNAPSHOT);
+
+        batchService.aggregateForDate(monthEnd);
+
+        verify(aggregator).aggregate(VILLAGE_ID, periodEnd.minusMonths(1), periodEnd);
+    }
+
+    @Test
+    @DisplayName("AC13: 直前号が1周期以内に終わっていれば、その periodEnd から連続させる（従来どおり）")
+    void 集計期間_直前号が直近_直前号の終端から() {
+        int aggregateDay = WEEKLY_TODAY.getDayOfWeek().getValue();
+        stubNewsletters(VillageNewsletterFrequency.WEEKLY, weekly(aggregateDay));
+        LocalDateTime periodEnd = WEEKLY_TODAY.atStartOfDay();
+        given(issueRepository
+                .findFirstByVillageIdAndFrequencyAndPeriodEndLessThanAndDeletedAtIsNullOrderByPeriodEndDesc(
+                        any(), any(), any(LocalDateTime.class)))
+                .willReturn(Optional.of(issueEndingAt(periodEnd.minusDays(3))));
+        given(issueRepository.findByVillageIdAndFrequencyAndPeriodStart(
+                any(), any(), any(LocalDateTime.class)))
+                .willReturn(Optional.empty());
+        given(aggregator.aggregate(eq(VILLAGE_ID), any(LocalDateTime.class), any(LocalDateTime.class)))
+                .willReturn(SNAPSHOT);
+
+        batchService.aggregateForDate(WEEKLY_TODAY);
+
+        verify(aggregator).aggregate(VILLAGE_ID, periodEnd.minusDays(3), periodEnd);
+    }
+
+    // ========================================================================
     // ヘルパ
     // ========================================================================
 
