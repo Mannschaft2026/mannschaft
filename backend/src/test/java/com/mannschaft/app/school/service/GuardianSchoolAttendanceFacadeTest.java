@@ -79,10 +79,10 @@ class GuardianSchoolAttendanceFacadeTest {
         assertThat(result.studentUserId()).isEqualTo(STUDENT_ID);
         assertThat(result.attendanceDate()).isEqualTo(DATE);
         assertThat(result.classes()).containsExactly(
-                new GuardianSchoolAttendanceTimelineResponse.SchoolClass(CLASS_ID, "学級"),
-                new GuardianSchoolAttendanceTimelineResponse.SchoolClass(SCHOOL_ID, "学校"));
+                new GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendanceClass(CLASS_ID, "学級"),
+                new GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendanceClass(SCHOOL_ID, "学校"));
         assertThat(result.periods()).containsExactly(
-                new GuardianSchoolAttendanceTimelineResponse.Period(
+                new GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendancePeriod(
                         SCHOOL_ID, 1, AttendanceStatus.PARTIAL, "国語", 5));
         verify(auditLogService).recordSync("SCHOOL_ATTENDANCE_CHILD_TIMELINE_VIEWED", GUARDIAN_ID, STUDENT_ID,
                 null, null, null, null, null, null);

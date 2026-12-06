@@ -13,8 +13,8 @@ import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.FamilyNoticeListResponse;
 import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse;
-import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.Period;
-import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.SchoolClass;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendancePeriod;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendanceClass;
 import com.mannschaft.app.school.entity.FamilyNoticeType;
 import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.service.FamilyAttendanceNoticeFacade;
@@ -132,8 +132,8 @@ class FamilyAttendanceNoticeControllerTest {
         void returnsScopedTimeline() throws Exception {
             given(guardianAttendanceFacade.getChildTimeline(USER_ID, 10L, DATE)).willReturn(
                     new GuardianSchoolAttendanceTimelineResponse(10L, DATE,
-                            List.of(new SchoolClass(TEAM_ID, "学級")),
-                            List.of(new Period(TEAM_ID, 1, AttendanceStatus.PARTIAL, "国語", 5))));
+                            List.of(new GuardianSchoolAttendanceClass(TEAM_ID, "学級")),
+                            List.of(new GuardianSchoolAttendancePeriod(TEAM_ID, 1, AttendanceStatus.PARTIAL, "国語", 5))));
 
             mockMvc.perform(get(PATH).param("date", DATE.toString()))
                     .andExpect(status().isOk())

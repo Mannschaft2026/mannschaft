@@ -9,13 +9,13 @@ import java.util.List;
 public record GuardianSchoolAttendanceTimelineResponse(
         Long studentUserId,
         LocalDate attendanceDate,
-        List<SchoolClass> classes,
-        List<Period> periods) {
+        List<GuardianSchoolAttendanceClass> classes,
+        List<GuardianSchoolAttendancePeriod> periods) {
 
     /** 学校・学級を選ぶための最小情報。 */
-    public record SchoolClass(Long teamId, String teamName) { }
+    public record GuardianSchoolAttendanceClass(Long teamId, String teamName) { }
 
     /** 本人向け・教員向け応答とは別に、保護者の表示に必要な項目だけを返す。 */
-    public record Period(
+    public record GuardianSchoolAttendancePeriod(
             Long teamId, Integer periodNumber, AttendanceStatus status, String subjectName, Integer lateMinutes) { }
 }

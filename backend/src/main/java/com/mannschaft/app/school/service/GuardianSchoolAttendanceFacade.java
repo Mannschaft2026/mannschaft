@@ -8,8 +8,8 @@ import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeRequest;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse;
-import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.Period;
-import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.SchoolClass;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendancePeriod;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendanceClass;
 import com.mannschaft.app.school.repository.PeriodAttendanceRecordRepository;
 import com.mannschaft.app.team.service.TeamQueryService;
 import com.mannschaft.app.team.service.TeamQueryService.TeamListItem;
@@ -37,12 +37,12 @@ public class GuardianSchoolAttendanceFacade {
     public GuardianSchoolAttendanceTimelineResponse getChildTimeline(
             Long guardianId, Long studentUserId, LocalDate date) {
         accessControlService.checkCareLink(guardianId, studentUserId);
-        List<SchoolClass> classes = eligibleSchoolClasses(memberships.findCurrentRegularTeamIds(studentUserId));
-        List<Long> teamIds = classes.stream().map(SchoolClass::teamId).toList();
-        List<Period> periods = teamIds.isEmpty() ? List.of()
+        List<GuardianSchoolAttendanceClass> classes = eligibleSchoolClasses(memberships.findCurrentRegularTeamIds(studentUserId));
+        List<Long> teamIds = classes.stream().map(GuardianSchoolAttendanceClass::teamId).toList();
+        List<GuardianSchoolAttendancePeriod> periods = teamIds.isEmpty() ? List.of()
                 : periodRecords.findByStudentUserIdAndAttendanceDateAndTeamIdInOrderByPeriodNumberAscTeamIdAsc(
                         studentUserId, date, teamIds).stream()
-                .map(row -> new Period(row.getTeamId(), row.getPeriodNumber(), row.getStatus(),
+                .map(row -> new GuardianSchoolAttendancePeriod(row.getTeamId(), row.getPeriodNumber(), row.getStatus(),
                         row.getSubjectName(), row.getLateMinutes()))
                 .toList();
 
@@ -63,7 +63,7 @@ public class GuardianSchoolAttendanceFacade {
         return noticeService.saveAuthorizedNotice(guardianId, request);
     }
 
-    private List<SchoolClass> eligibleSchoolClasses(List<Long> currentTeamIds) {
+    private List<GuardianSchoolAttendanceClass> eligibleSchoolClasses(List<Long> currentTeamIds) {
         if (currentTeamIds.isEmpty()) {
             return List.of();
         }
@@ -71,7 +71,7 @@ public class GuardianSchoolAttendanceFacade {
         return teams.findListItemsByIds(activeTeamIds).values().stream()
                 .filter(item -> "CLASS".equals(item.template()) || "SCHOOL".equals(item.template()))
                 .sorted(Comparator.comparing(TeamListItem::id))
-                .map(item -> new SchoolClass(item.id(), item.name()))
+                .map(item -> new GuardianSchoolAttendanceClass(item.id(), item.name()))
                 .toList();
     }
 }
