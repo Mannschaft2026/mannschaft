@@ -48,6 +48,13 @@ public class BlogPostShareService {
     /**
      * 個人ブログ記事をチーム/組織に共有する。
      *
+     * <p><b>個人記事専用（CMP-261202-1740）</b>: 本経路（{@code /users/me/blog/posts/{id}/share}）は個人ブログ
+     * （{@code user_id} スコープ）の記事だけを受け付ける。チーム・組織の記事（{@code user_id IS NULL}。DB の
+     * {@code chk_bp_scope} でスコープ列は排他）は、操作者や記事の状態に関わらず、書込の門より前に不存在と同一の
+     * 404 {@link CmsErrorCode#POST_NOT_FOUND} で拒む（スコープ管理者・SYSTEM_ADMIN を書込の門で通さない・存在オラクルにしない）。
+     * 判定順: 共有先の門（Controller の {@link BlogShareTargetGuard}）→ 記事の存在と個人スコープ → 書込の門
+     * → 予約中 → 非公開 → ソーシャルプロフィール名義 → 重複。</p>
+     *
      * <p>認可根治戦役 Wave3-B7: {@link BlogPostViewAccessGuard#assertWritableOrHide} で
      * 投稿者本人（または記事のスコープADMIN）のみに制限する。それ以外は記事を閲覧できるなら 403、
      * 閲覧できないなら不存在と同一の 404 CMS_001（CMP-261125-2033 存在オラクル対策）。</p>
@@ -55,6 +62,10 @@ public class BlogPostShareService {
     @Transactional
     public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
         BlogPostEntity entity = findPostOrThrow(postId);
+        // 個人用の共有経路はチーム・組織の記事を受け付けない（CMP-261202-1740）。書込の門より前に、不存在と同一の 404 に畳む。
+        if (entity.getUserId() == null) {
+            throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
+        }
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
 
         // 予約公開待ちの記事は共有不可（issue #2616・AC-6）。
