@@ -79,7 +79,6 @@ public class ChartRecordService {
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
-    private static final String MANAGE_CHARTS = "MANAGE_CHARTS";
 
     /**
      * カルテ一覧をフィルタ付きでページング取得する。
@@ -376,7 +375,7 @@ public class ChartRecordService {
      */
     public ChartRecordResponse getChartForPdf(Long teamId, Long chartId, Long actorUserId) {
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         requirePhotoManager(actorUserId, entity);
         return responseBuilder.buildChartResponse(entity, true, actorUserId);
     }
@@ -423,7 +422,7 @@ public class ChartRecordService {
      * カルテの全セクションデータを組み立てて完全なレスポンスを構築する。
      */
     private boolean canManagePhotos(Long actorUserId, ChartRecordEntity entity) {
-        return scopeContentAccessGate.hasScopeAdminOrPermission(actorUserId, entity.getTeamId(), SCOPE_TEAM, MANAGE_CHARTS);
+        return scopeContentAccessGate.isScopeAdmin(actorUserId, entity.getTeamId(), SCOPE_TEAM);
     }
 
     private void requirePhotoManager(Long actorUserId, ChartRecordEntity entity) {

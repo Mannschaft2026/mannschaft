@@ -7,6 +7,7 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.service.ChartPhotoService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.StorageService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -39,6 +40,7 @@ class ChartPhotoServiceTest {
     @Mock private ChartPhotoUrlProvider photoUrlProvider;
     @Mock private StorageService storageService;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ChartPhotoService service;
@@ -69,6 +71,7 @@ class ChartPhotoServiceTest {
             ChartRecordEntity record = ChartRecordEntity.builder()
                     .teamId(TEAM_ID).customerUserId(100L).visitDate(LocalDate.now()).build();
             given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(record));
+            given(scopeContentAccessGate.isScopeAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             MultipartFile file = mock(MultipartFile.class);
             given(file.isEmpty()).willReturn(true);
 
@@ -84,6 +87,7 @@ class ChartPhotoServiceTest {
             ChartRecordEntity record = ChartRecordEntity.builder()
                     .teamId(TEAM_ID).customerUserId(USER_ID).visitDate(LocalDate.now()).build();
             given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(record));
+            given(scopeContentAccessGate.isScopeAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             MultipartFile file = mock(MultipartFile.class);
             given(file.getContentType()).willReturn("image/jpeg");
             given(file.getSize()).willReturn(1024L);
@@ -101,6 +105,7 @@ class ChartPhotoServiceTest {
             ChartRecordEntity record = ChartRecordEntity.builder()
                     .teamId(TEAM_ID).customerUserId(100L).visitDate(LocalDate.now()).build();
             given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(record));
+            given(scopeContentAccessGate.isScopeAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             MultipartFile file = mock(MultipartFile.class);
             given(file.isEmpty()).willReturn(false);
             given(file.getContentType()).willReturn("image/jpeg");

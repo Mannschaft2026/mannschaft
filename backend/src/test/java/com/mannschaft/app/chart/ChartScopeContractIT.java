@@ -11,8 +11,6 @@ import com.mannschaft.app.chart.repository.ChartFormulaRepository;
 import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
-import com.mannschaft.app.common.storage.R2StorageService;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -40,9 +38,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -82,9 +77,6 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockitoBean
-    private R2StorageService storageService;
-
     @Autowired
     private ObjectMapper objectMapper;
 
@@ -122,7 +114,6 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        lenient().when(storageService.generateDownloadUrl(anyString(), any())).thenReturn("https://example.test/signed");
         teamAId = insertTeam("CHARTAUTHZ チームA");
         teamBId = insertTeam("CHARTAUTHZ チームB");
 
@@ -330,6 +321,8 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当ADMINは200")
         void 正当ADMINは200() throws Exception {
+            chartPhotoRepository.deleteById(photoAId);
+            chartPhotoRepository.flush();
             setAuth(adminAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/{id}", teamAId, chartAId))
                     .andExpect(status().isOk());
@@ -367,6 +360,8 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当ADMINは200")
         void 正当ADMINは200() throws Exception {
+            chartPhotoRepository.deleteById(photoAId);
+            chartPhotoRepository.flush();
             setAuth(adminAId);
             mockMvc.perform(put("/api/v1/teams/{teamId}/charts/{id}", teamAId, chartAId)
                             .contentType(MediaType.APPLICATION_JSON)

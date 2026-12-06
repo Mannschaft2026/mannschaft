@@ -131,7 +131,7 @@ class ChartRecordServiceTest {
         @DisplayName("管理権限者は共有状態に関係なく写真を閲覧できる")
         void 管理権限者は全写真を閲覧できる() {
             given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(chart(200L, false)));
-            given(scopeContentAccessGate.hasScopeAdminOrPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHARTS"))
+            given(scopeContentAccessGate.isScopeAdmin(USER_ID, TEAM_ID, "TEAM"))
                     .willReturn(true);
             given(photoRepository.findByChartRecordIdOrderBySortOrder(CHART_ID))
                     .willReturn(List.of(photo("shared", true), photo("private", false)));
@@ -220,7 +220,7 @@ class ChartRecordServiceTest {
         void 管理者のカルテを用意する() {
             ChartRecordEntity record = ChartRecordEntity.builder().teamId(TEAM_ID).build();
             given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(record));
-            given(scopeContentAccessGate.hasScopeAdminOrPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHARTS"))
+            given(scopeContentAccessGate.isScopeAdmin(USER_ID, TEAM_ID, "TEAM"))
                     .willReturn(true);
         }
         @Test
