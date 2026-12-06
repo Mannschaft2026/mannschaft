@@ -42,6 +42,15 @@
         "placeholder": "Kommentar eingeben",
         "submit": "Kommentar posten",
         "failed": "Kommentar konnte nicht gepostet werden"
+      },
+      "skip": {
+        "button": "Überspringen",
+        "confirm_self": "Eigenen Umlauf überspringen?",
+        "confirm_admin": "Umlauf für {name} überspringen?",
+        "reason": "Grund (1–255 Zeichen)",
+        "confirm": "Überspringen bestätigen",
+        "success": "Übersprungen",
+        "failed": "Überspringen fehlgeschlagen"
       }
     },
     "create": {

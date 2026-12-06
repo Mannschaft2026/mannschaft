@@ -47,7 +47,7 @@ Scene は登録された同個体・同段階の静止 fallback を動き抑制�
 
 ブログ・予定のmultipartメディアは保存済み所有スコープと添付IDへ束縛し、ACL照合後に署名URLを発行する。開始・完了・再試行・旧データの扱いは[ファイル・ストレージセキュリティ](docs/security/07_file_and_storage_security.md#42-cmp-057-multipart-の保存台帳とclaim2026-09)を参照。
 
-お知らせのブログ（通常記事・公告）と掲示板は、[F02.6 本文プレビュー](docs/features/F02.6_announcement_widget.md)で所有スコープ・最新配信対象・元記事の可視性・課金を照合してモーダル表示する。プレビュー GET は既読・閲覧数を変更せず、LOCKED は本文と元参照を秘匿し、HIDDEN は404を返す。課金評価・メディア台帳取得・署名の障害は専用読取入口から500へ伝播させ、正常な本文やHIDDENへ丸めない。通常記事の既存fallback契約は維持する。
+お知らせのブログ（通常記事・公告）と掲示板は、[F02.6 本文プレビュー](docs/features/F02.6_announcement_widget.md)で所有スコープ・最新配信対象・元記事の可視性・課金を照合してモーダル表示する。プレビュー GET は既読・閲覧数を変更せず、LOCKED は本文と元参照を秘匿したまま必要なお支払い（項目名・金額・購入可否の `paywall`）を返してモーダルにペイウォールを出し、HIDDEN は404を返す。プレビュー対象外の LOCKED（タイムライン型など）も一覧のクリックでペイウォール判定を呼んでロック表示を出し、判定の失敗では遷移しない（CMP-261205-0005）。課金評価・メディア台帳取得・署名の障害は専用読取入口から500へ伝播させ、正常な本文やHIDDENへ丸めない。通常記事の既存fallback契約は維持する。
 
 タイムラインの投稿レスポンスは閲覧者のみたよ状態と実件数を一括集計して返す（[タイムライン仕様](docs/features/F04.1_timeline.md)）。
 
@@ -235,6 +235,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **CSP違反レポート受信**: `POST /api/v1/security/csp-reports` は未認証で `application/csp-report`・`application/reports+json`・`application/json` を受理し、受信処理は204を返す。URL2項目のuserinfo・query・fragmentは集約・保存・ログ出力前に除去し、不正JSONの本文・例外本文もログへ残さない。Reporting API配列の保存は未対応。公開APIレート制限は維持する（[受信契約](docs/security/03_security_headers_and_csp.md)）。
 
 フレンドチーム申請は管理画面の申請元固定と両プロフィールの申請元選択、受信/フォロー返しを実装済み（PR #4106）。実機44件・3住民探索・最終CIを確認。[完了証拠](docs/evidence/CMP-261024-2051.json)に検証範囲と制限を記録しています。
+
+フレンド申請の再送は発行済みの操作IDを使い、取消が確定した申請を再送しても復活しません。取消後は新しい申請操作でフォローできます。[フレンド関係とAPI仕様](docs/features/F01.5_team_friend_relationships.md)
 
 > 📄 詳細設計: [docs/features/F01.1_auth.md](docs/features/F01.1_auth.md) | [docs/features/F01.2_org_team_member_role.md](docs/features/F01.2_org_team_member_role.md) | [docs/features/F01.2.1_org_team_groups.md](docs/features/F01.2.1_org_team_groups.md)（チーム加盟の双方向化・チームグループ／🟢 実装済み。全部隊が main に着地済みで、実機E2E・アリシゼーションは未実施） | [docs/features/F01.5_team_friend_relationships.md](docs/features/F01.5_team_friend_relationships.md)
 
@@ -665,6 +667,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - 文書・お知らせをメンバーに回覧し、全員の確認完了で完結
 - 回覧順序: **順番あり**（前の人が押印後に次の人へ）/ **全員同時**（一斉配布）の2方式
 - 確認 = 電子印鑑を押す操作（電子印鑑機能と連携）
+- 回覧中の未確認項目は、受信者本人が詳細画面からスキップできる。管理者は理由を入力して他の受信者をスキップできる。
 - 未確認者への自動リマインド通知
 - 回覧完了後は自動アーカイブ・押印ログを保持
 - 下書きを見られるのは作成者本人と DEPUTY_ADMIN 以上（一般メンバー・他テナントには見えず、詳細は存在しない ID と同じ 404。アンケートと同じ考え方）
@@ -1029,7 +1032,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - レスポンス形式: `ApiResponse<T>`（単一）/ `PagedResponse<T>`（リスト+meta）/ `ErrorResponse`（error+fieldErrors）
 - スコープ付きリソース: `/teams/{teamId}/...` または `/organizations/{orgId}/...`
 - WebSocket: STOMP over SockJS（`/ws`）
-- サイネージWS（`/ws`・`/ws/signage`）: 端末capabilityはCONNECT専用header `X-Signage-Token` で提示し、tokenが許可する画面のemergency/updateだけを購読する。購読時と各配送時に失効・期限・画面/IPを再確認する（[F09.10](docs/features/F09.10_digital_signage.md#6-セキュリティ考慮事項)）。
+- サイネージWS（`/ws`・`/ws/signage`）: 端末capabilityはCONNECTの STOMP 標準 `passcode` header（デコード時点でログから伏字化される）で提示し、tokenが許可する画面のemergency/updateだけを購読する。購読時と各配送時に失効・期限・画面/IPを再確認する（[F09.10](docs/features/F09.10_digital_signage.md#6-セキュリティ考慮事項)）。
 
 ### Phase 別 API 概要
 

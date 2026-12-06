@@ -29,6 +29,9 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li><b>match live 宛先以外（chat / lobby / corkboard 等）は素通し</b>する。宛先プレフィックス判定で
  *       本機能のトピックに限定し、既存購読を壊さない（§J.3.2）。</li>
+ *   <li><b>試合の名前空間（{@code /topic/matches} 配下）に入るのに live の厳密形に一致しない宛先は
+ *       {@code INVALID_DESTINATION} で拒否</b>する（ワイルドカード購読による迂回を防ぐ多重防御。
+ *       一次防御は {@code StompDestinationPolicyInterceptor}・websocket_external_broker_valkey.md §2.7）。</li>
  *   <li><b>資格情報なしの CONNECT は匿名として許可</b>される（{@link com.mannschaft.app.config.WebSocketAuthChannelInterceptor}・
  *       websocket_external_broker_valkey.md §2.3.1）。接続は匿名でも、SUBSCRIBE 時点で {@code canView} を必ず通すため可視性の穴は生じない。</li>
  *   <li>拒否時は未認証なら {@code UNAUTHENTICATED}、認証済みなら {@code FORBIDDEN} を {@code x-error-code} で返す（§2.3.2）。</li>
@@ -60,6 +63,9 @@ public class MatchLiveSubscriptionInterceptor implements ChannelInterceptor {
     private static final Pattern MATCH_LIVE_DESTINATION = Pattern.compile(
             "^/topic/matches/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/live$");
 
+    /** 試合トピックの名前空間プレフィックス。配下の宛先は live の厳密形以外を拒否する。 */
+    private static final String MATCH_NAMESPACE = "/topic/matches";
+
     private final MatchAccessService matchAccessService;
 
     @Override
@@ -77,8 +83,14 @@ public class MatchLiveSubscriptionInterceptor implements ChannelInterceptor {
         }
 
         Matcher matcher = MATCH_LIVE_DESTINATION.matcher(destination);
-        // match live 宛先以外（chat / lobby / corkboard 等）は認可対象外＝素通し（§J.3.2・既存topic非破壊）。
         if (!matcher.matches()) {
+            // 多重防御（websocket_external_broker_valkey.md §2.7）: 試合の名前空間に入るのに live の厳密形に
+            // 一致しない宛先（ワイルドカード・不正 matchId 等）は、購読が成立すると本認可を迂回されるため拒否する。
+            if (destination.equals(MATCH_NAMESPACE) || destination.startsWith(MATCH_NAMESPACE + "/")) {
+                log.debug("ライブ観戦の購読を拒否（名前空間内の不正な宛先）");
+                throw new StompRejectedException(StompErrorCode.INVALID_DESTINATION, "ライブ観戦の購読先が不正です");
+            }
+            // match live 宛先以外（chat / lobby / corkboard 等）は認可対象外＝素通し（§J.3.2・既存topic非破壊）。
             return message;
         }
 

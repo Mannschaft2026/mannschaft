@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -22,30 +23,58 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class ContentGateAccessService {
+    /** 判定対象の種別 → F00 の ReferenceType の明示表（表外の種別は 404。CMP-261125-2120 範囲B）。 */
+    private static final Map<String, ReferenceType> REFERENCE_TYPES = Map.of(
+            ContentGateType.POST, ReferenceType.BLOG_POST,
+            ContentGateType.ANNOUNCEMENT, ReferenceType.ANNOUNCEMENT_FEED);
+
     private final ContentGateResolverRegistry resolverRegistry;
+    /** スコープ（チーム／組織）の実在・ACTIVE・可視の門（CMP-261125-2120 範囲B）。 */
+    private final ContentGateScopeGate scopeGate;
     private final ContentVisibilityChecker visibilityChecker;
     private final AccessControlService accessControlService;
     private final PaymentGateService paymentGateService;
     private final PaymentBeneficiaryEligibilityGate beneficiaryEligibilityGate;
 
+    /**
+     * 課金ゲート判定 API の判定順（存在秘匿。拒否・例外はすべて不在 ID と同じ {@link PaymentErrorCode#CONTENT_NOT_FOUND}）:
+     * <ol>
+     *   <li>種別を {@link #REFERENCE_TYPES}（明示表）で引く。表外は 404。</li>
+     *   <li>Resolver で実在と所有スコープを解決する（チームと組織のどちらか一方だけ）。別ドメインのエラーコードも 404 に畳む。</li>
+     *   <li>スコープの門 {@link ContentGateScopeGate}: スコープが ACTIVE で閲覧者に可視であること（CMP-261125-2120 範囲B）。
+     *       SYSTEM_ADMIN・スコープ ADMIN のバイパスより前に評価する（管理者でも消えたスコープの存在は返さない）。</li>
+     *   <li>F00 でコンテンツ自体の可視性。</li>
+     *   <li>管理者バイパス → 課金判定 → titleHidden の秘匿 → payable の付与。</li>
+     * </ol>
+     */
     public GateCheckResponse check(String contentType, Long contentId, Long viewerUserId) {
-        if (contentType == null || contentId == null
-                || (!ContentGateType.POST.equals(contentType)
-                    && !ContentGateType.ANNOUNCEMENT.equals(contentType))) {
+        ReferenceType referenceType = contentType == null ? null : REFERENCE_TYPES.get(contentType);
+        if (referenceType == null || contentId == null) {
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
         }
-        ContentGateTarget target;
+        final ContentGateTarget target;
         try {
             target = resolverRegistry.resolveForAccess(contentType, contentId)
                     .filter(ContentGateTarget::hasExactlyOneScope)
-                    .orElseThrow(() -> new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND));
+                    .orElse(null);
+            if (target != null) {
+                scopeGate.assertVisible(target, viewerUserId);
+            }
         } catch (BusinessException e) {
-            throw e;
+            // 別コードの BusinessException（例: TEAM_001）を含め、コードの違いで存在が漏れないよう 404 に畳む（fail-closed）。
+            // 拒否は想定内の結果なのでログは debug に留める
+            log.debug("課金ゲート判定の解決・スコープの門で拒否したため 404 にします: contentType={}, contentId={}, viewerUserId={}, code={}",
+                    contentType, contentId, viewerUserId, e.getErrorCode().getCode());
+            throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         } catch (RuntimeException e) {
+            // 基盤障害も 404 に畳む（存在秘匿・fail-closed）が、障害を見落とさないよう原因例外付きの error で残す
+            log.error("課金ゲート判定の解決・スコープの門で障害が発生したため 404 にします: contentType={}, contentId={}, viewerUserId={}",
+                    contentType, contentId, viewerUserId, e);
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         }
-        ReferenceType referenceType = ContentGateType.POST.equals(contentType)
-                ? ReferenceType.BLOG_POST : ReferenceType.ANNOUNCEMENT_FEED;
+        if (target == null) {
+            throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
+        }
         final boolean visible;
         try {
             visible = visibilityChecker.canView(referenceType, contentId, viewerUserId);
@@ -71,6 +100,41 @@ public class ContentGateAccessService {
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
         }
         return withPayable(response, viewerUserId, target);
+    }
+
+    /**
+     * 複数のゲート判定（例: お知らせ自体の ANNOUNCEMENT ゲートと元ブログの POST ゲート）から、閲覧者に見せるロック表示を合成する
+     * （お知らせ本文プレビューの LOCKED 応答の {@code paywall}。CMP-261205-0005）。
+     *
+     * <p>ロックしている（accessible=false の）判定の<b>未充足</b>項目だけを、paymentItemId で重複除去した和集合にし、
+     * {@link #check} と同じ {@link #withPayable} で {@code payable} を詰める（受益者判定は 1 回だけ）。
+     * null・accessible=true の判定は無視する。</p>
+     *
+     * <p>呼び出し側は実在・可視・titleHidden=false を確定させてから呼ぶこと（本メソッドは存在秘匿の判定をしない）。
+     * titleHidden=true の判定が渡されたら名称・金額を漏らさないよう {@link IllegalStateException} にする（呼び出し側の契約違反）。
+     * 受益者判定の例外は payable=false に倒し、例外を投げない（{@link #withPayable}）。</p>
+     *
+     * @param viewerUserId 閲覧者（受益者キー）
+     * @param target       受益者判定に使うスコープ（お知らせ・元コンテンツの所有スコープ。両者は一致が確定済み）
+     * @param lockingGates ロック判定（要素の null は許容）
+     * @return accessible=false・titleHidden=false のロック表示。未充足項目が無ければ requiredItems は空
+     */
+    public GateCheckResponse describeLock(Long viewerUserId, ContentGateTarget target,
+                                          List<GateCheckResponse> lockingGates) {
+        Map<Long, GateCheckResponse.RequiredItem> union = new LinkedHashMap<>();
+        if (lockingGates != null) {
+            for (GateCheckResponse gate : lockingGates) {
+                if (gate == null || gate.isAccessible()) continue;
+                if (gate.isTitleHidden()) {
+                    throw new IllegalStateException("titleHidden のゲートはロック表示に合成できません");
+                }
+                if (gate.getRequiredItems() == null) continue;
+                for (GateCheckResponse.RequiredItem item : gate.getRequiredItems()) {
+                    if (item != null && !item.isSatisfied()) union.putIfAbsent(item.getPaymentItemId(), item);
+                }
+            }
+        }
+        return withPayable(new GateCheckResponse(false, false, List.copyOf(union.values())), viewerUserId, target);
     }
 
     /**
@@ -145,6 +209,20 @@ public class ContentGateAccessService {
             }
         }
         return Set.copyOf(unsatisfied);
+    }
+
+    /**
+     * 閲覧者がペイウォールを素通しする管理者か（{@link #check} の管理者バイパスと同じ範囲）を返す。
+     * 範囲は SYSTEM_ADMIN と、コンテンツの所有スコープ（{@code target} のチームまたは組織）の ADMIN だけで、DEPUTY_ADMIN は含めない。
+     *
+     * <p>お知らせの本文プレビュー（{@code BlogPostPreviewService}）が元ブログの FULL / LOCKED を決めるときに使い、
+     * gate-check と食い違って管理者にロック表示と購入ボタンを出さないようにする（CMP-261205-0005）。</p>
+     *
+     * @param userId 閲覧者（null なら素通ししない）
+     * @param target コンテンツの所有スコープ（チームと組織のどちらか一方だけを持つこと）
+     */
+    public boolean bypassesPaywall(Long userId, ContentGateTarget target) {
+        return isStrictAdmin(userId, target);
     }
 
     private boolean isStrictAdmin(Long userId, ContentGateTarget target) {

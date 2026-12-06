@@ -86,12 +86,15 @@ public class BlogPostController {
         Page<BlogPostResponse> result;
         if (teamId != null) {
             Long resolvedTeamId = scopeAccessGuard.resolveVisibleTeam(teamId, viewerUserId);
-            result = postService.listByTeam(resolvedTeamId.toString(), pageRequest);
+            // スコープ管理者の判定も取引の外で行い、真偽だけを渡す（CMP-261202-1047・D-3T）
+            result = postService.listByTeam(resolvedTeamId.toString(), pageRequest,
+                    scopeAccessGuard.isScopeManager(viewerUserId, true, resolvedTeamId));
         } else if (organizationId != null) {
             Long resolvedOrgId = scopeAccessGuard.resolveVisibleOrganization(organizationId, viewerUserId);
-            result = postService.listByOrganization(resolvedOrgId.toString(), pageRequest);
+            result = postService.listByOrganization(resolvedOrgId.toString(), pageRequest,
+                    scopeAccessGuard.isScopeManager(viewerUserId, false, resolvedOrgId));
         } else {
-            result = postService.listByOrganization(null, pageRequest);
+            result = postService.listByOrganization(null, pageRequest, false);
         }
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
