@@ -60,7 +60,7 @@ class SignageWebSocketAuthorizationIT extends SignageSocketIntegrationFixture {
         Inbox control = subscribe(connect("/ws", token.plaintext(), null, null), emergency());
         StompSession deniedSession = connect("/ws/signage", null, null, null);
         StompHeaders headers = new StompHeaders();
-        headers.set("X-Signage-Token", token.plaintext());
+        headers.setPasscode(token.plaintext());
         headers.setId(UUID.randomUUID().toString());
         headers.setDestination(emergency());
         Inbox denied = new Inbox();
@@ -170,6 +170,45 @@ class SignageWebSocketAuthorizationIT extends SignageSocketIntegrationFixture {
         mutateToken("allowedIps", "[\"203.0.113.1/32\"]");
         assertDelivery(control, deniedConnectionOrSubscription(token.plaintext(), "203.0.113.1"));
         assertDelivery(control, loopback);
+    }
+
+    @Test
+    @DisplayName("AC-0159-26b: 所属チームの非公開化で既存接続へ配送せず再接続も拒否し、チームを論理削除しても資格は戻らない")
+    void 非公開チームの画面は購読と配送を拒否し論理削除後も戻らない() throws Exception {
+        var otherScreenToken = new TransactionTemplate(transactions).execute(status -> {
+            var entity = screens.saveAndFlush(SignageScreenEntity.builder().scopeType("ORGANIZATION")
+                    .scopeId(organizationId).name("非公開化試練の配送対照").createdBy(920001L).build());
+            screenIds.add(entity.getId());
+            return issueToken(entity.getId());
+        });
+        String otherDestination = "/topic/signage/" + otherScreenToken.screenId() + "/emergency";
+        Inbox otherScreen = subscribe(connect("/ws", otherScreenToken.plaintext(), null, null), otherDestination);
+        Inbox established = subscribe(connect("/ws", token.plaintext(), null, null), emergency());
+        String publicMarker = UUID.randomUUID().toString();
+        publisher.publishEmergency(screen.getId(), publicMarker);
+        assertThat(established.messages.poll(10, TimeUnit.SECONDS)).as("公開チームでは従来どおり届く（対照）")
+                .containsEntry("message", publicMarker);
+
+        for (String step : List.of("MEMBERS_AND_ABOVE", "DELETED")) {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> em.createNativeQuery(
+                    step.equals("DELETED")
+                            ? "UPDATE teams SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id"
+                            : "UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                    .setParameter("id", teamId).executeUpdate());
+            String marker = UUID.randomUUID().toString();
+            publisher.publishEmergency(screen.getId(), marker);
+            assertThat(established.messages.poll(400, TimeUnit.MILLISECONDS)).as("%s: 既存接続へ本文を配送しない", step)
+                    .isNull();
+            Inbox reconnect = deniedConnectionOrSubscription(otherToken.plaintext(), null);
+            publisher.publishEmergency(screen.getId(), "members-only-probe");
+            assertThat(reconnect.messages.poll(400, TimeUnit.MILLISECONDS)).as("%s: 有効なままのtokenでも新規購読で受信しない", step)
+                    .isNull();
+            String otherMarker = UUID.randomUUID().toString();
+            publisher.publishEmergency(otherScreenToken.screenId(), otherMarker);
+            assertThat(otherScreen.messages.poll(10, TimeUnit.SECONDS)).as("%s: 他画面の配送は継続（停止と区別）", step)
+                    .containsEntry("message", otherMarker);
+        }
+        assertNonSignageDelivery();
     }
 
     @Test

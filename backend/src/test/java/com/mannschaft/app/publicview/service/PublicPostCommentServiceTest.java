@@ -1,9 +1,6 @@
 package com.mannschaft.app.publicview.service;
 
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.cms.PostStatus;
-import com.mannschaft.app.cms.Visibility;
-import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.publicview.dto.PublicPostCommentResponse;
 import com.mannschaft.app.publicview.entity.PublicPostCommentEntity;
@@ -124,13 +121,18 @@ class PublicPostCommentServiceTest {
         assertThatThrownBy(() -> service.getComments(POST_ID, pageable)).isSameAs(failure);
     }
 
+    @Test
+    @DisplayName("公開コメントの対象外の記事（非公開チーム・非公開・不在）はコメント一覧も不在の記事と同一応答にする")
+    void getComments_notCommentablePost_throwsPublic008() {
+        given(blogPostRepository.isPubliclyCommentable(POST_ID)).willReturn(false);
+
+        assertThatThrownBy(() -> service.getComments(POST_ID, PageRequest.of(0, 20)))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+        verifyNoInteractions(commentRepository, userRepository);
+    }
+
     private void givenPublicPost() {
-        BlogPostEntity post = BlogPostEntity.builder()
-                .visibility(Visibility.PUBLIC)
-                .status(PostStatus.PUBLISHED)
-                .publicVisible(true)
-                .build();
-        given(blogPostRepository.findById(POST_ID)).willReturn(java.util.Optional.of(post));
+        given(blogPostRepository.isPubliclyCommentable(POST_ID)).willReturn(true);
     }
 
     private PublicPostCommentEntity comment(Long authorId, String content) {

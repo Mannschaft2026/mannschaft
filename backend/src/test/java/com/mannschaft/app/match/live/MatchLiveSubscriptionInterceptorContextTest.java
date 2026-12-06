@@ -1,10 +1,11 @@
 package com.mannschaft.app.match.live;
 
 import com.mannschaft.app.admin.service.FeatureFlagService;
-import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
-import com.mannschaft.app.chat.repository.ChatChannelRepository;
+import com.mannschaft.app.chat.service.ChatChannelAccessGuard;
+import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor;
 import com.mannschaft.app.config.WebSocketAuthChannelInterceptor;
 import com.mannschaft.app.config.WebSocketConfig;
 import com.mannschaft.app.config.websocket.ExtendedScopeStompClosureInterceptor;
@@ -56,6 +57,11 @@ class MatchLiveSubscriptionInterceptorContextTest {
         }
 
         @Bean
+        StompDestinationPolicyInterceptor destinationPolicyInterceptor() {
+            return new StompDestinationPolicyInterceptor();
+        }
+
+        @Bean
         ExtendedScopeStompClosureInterceptor extendedScopeStompClosureInterceptor() {
             return new ExtendedScopeStompClosureInterceptor(Mockito.mock(FeatureFlagService.class));
         }
@@ -72,9 +78,8 @@ class MatchLiveSubscriptionInterceptorContextTest {
 
         @Bean
         ChatChannelSubscriptionInterceptor chatChannelSubscriptionInterceptor() {
-            return new ChatChannelSubscriptionInterceptor(
-                    Mockito.mock(ChatChannelRepository.class),
-                    Mockito.mock(ChatChannelMemberRepository.class));
+            return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(
+                    Mockito.mock(ChatChannelAccessGuard.class)));
         }
 
         @Bean
@@ -94,6 +99,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
 
         @Bean
         WebSocketConfig webSocketConfig(WebSocketAuthChannelInterceptor auth,
+                                        StompDestinationPolicyInterceptor policy,
                                         ExtendedScopeStompClosureInterceptor extendedScope,
                                         MatchLiveSubscriptionInterceptor sub,
                                         EmergencyClosureSubscriptionInterceptor closureSub,
@@ -101,8 +107,8 @@ class MatchLiveSubscriptionInterceptorContextTest {
                                         SignageSubscriptionInterceptor signageSub,
                                         SignageDeliveryInterceptor signageDelivery,
                                         SignagePeerHandshakeInterceptor signagePeer) {
-            return new WebSocketConfig(auth, extendedScope, sub, closureSub, chatSub, signageSub, signageDelivery,
-                    signagePeer);
+            return new WebSocketConfig(auth, policy, extendedScope, sub, closureSub, chatSub, signageSub,
+                    signageDelivery, signagePeer);
         }
     }
 
@@ -121,7 +127,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
     }
 
     @Test
-    @DisplayName("inbound channel に認証 → 範囲外閉鎖 → match live認可 → 臨時休業認可 → チャット → 掲示認可の順で6つが登録される")
+    @DisplayName("inbound channel に認証 → 宛先ポリシー → 範囲外閉鎖 → match live認可 → 臨時休業認可 → チャット → 掲示認可の順で7つが登録される")
     void inboundChannelに認証の後段で購読認可が登録される() {
         WebSocketAuthChannelInterceptor auth = Mockito.mock(WebSocketAuthChannelInterceptor.class);
         MatchLiveSubscriptionInterceptor sub =
@@ -129,27 +135,29 @@ class MatchLiveSubscriptionInterceptorContextTest {
         EmergencyClosureSubscriptionInterceptor closureSub =
                 new EmergencyClosureSubscriptionInterceptor(Mockito.mock(AccessControlService.class));
         ChatChannelSubscriptionInterceptor chatSub =
-                new ChatChannelSubscriptionInterceptor(
-                        Mockito.mock(ChatChannelRepository.class),
-                        Mockito.mock(ChatChannelMemberRepository.class));
+                new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(
+                        Mockito.mock(ChatChannelAccessGuard.class)));
         SignageSubscriptionInterceptor signageSub = Mockito.mock(SignageSubscriptionInterceptor.class);
+        StompDestinationPolicyInterceptor policy = new StompDestinationPolicyInterceptor();
         ExtendedScopeStompClosureInterceptor extendedScope =
                 new ExtendedScopeStompClosureInterceptor(Mockito.mock(FeatureFlagService.class));
-        WebSocketConfig config = new WebSocketConfig(auth, extendedScope, sub, closureSub, chatSub, signageSub,
+        WebSocketConfig config = new WebSocketConfig(auth, policy, extendedScope, sub, closureSub, chatSub, signageSub,
                 Mockito.mock(SignageDeliveryInterceptor.class), Mockito.mock(SignagePeerHandshakeInterceptor.class));
 
         ChannelRegistration registration = new ChannelRegistration();
         config.configureClientInboundChannel(registration);
 
         List<ChannelInterceptor> interceptors = extractInterceptors(registration);
-        assertThat(interceptors).hasSize(6);
-        // 認証（CONNECT で userId 確定）が先、範囲外閉鎖（陣 A2）が各購読認可より前、購読認可（SUBSCRIBE）が後段に並ぶ。
+        assertThat(interceptors).hasSize(7);
+        // 認証（CONNECT で userId 確定）が先、宛先ポリシー（宛先の形の許可リスト）が次、範囲外閉鎖（陣 A2）が
+        // 各購読認可より前、購読認可（SUBSCRIBE）が後段に並ぶ。
         assertThat(interceptors.get(0)).isSameAs(auth);
-        assertThat(interceptors.get(1)).isSameAs(extendedScope);
-        assertThat(interceptors.get(2)).isSameAs(sub);
-        assertThat(interceptors.get(3)).isSameAs(closureSub);
-        assertThat(interceptors.get(4)).isSameAs(chatSub);
-        assertThat(interceptors.get(5)).isSameAs(signageSub);
+        assertThat(interceptors.get(1)).isSameAs(policy);
+        assertThat(interceptors.get(2)).isSameAs(extendedScope);
+        assertThat(interceptors.get(3)).isSameAs(sub);
+        assertThat(interceptors.get(4)).isSameAs(closureSub);
+        assertThat(interceptors.get(5)).isSameAs(chatSub);
+        assertThat(interceptors.get(6)).isSameAs(signageSub);
     }
 
     @Test
@@ -159,6 +167,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
                 new ExtendedScopeStompClosureInterceptor(Mockito.mock(FeatureFlagService.class));
         SignageDeliveryInterceptor signageDelivery = Mockito.mock(SignageDeliveryInterceptor.class);
         WebSocketConfig config = new WebSocketConfig(Mockito.mock(WebSocketAuthChannelInterceptor.class),
+                new StompDestinationPolicyInterceptor(),
                 extendedScope, new MatchLiveSubscriptionInterceptor(Mockito.mock(MatchAccessService.class)),
                 new EmergencyClosureSubscriptionInterceptor(Mockito.mock(AccessControlService.class)),
                 Mockito.mock(ChatChannelSubscriptionInterceptor.class),
