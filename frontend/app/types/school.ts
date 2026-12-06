@@ -176,18 +176,16 @@ export interface StudentTimelineResponse {
   periods: PeriodTimelineItem[]
 }
 
-/** 保護者向けAPIの生成型が連携されるまでの応答契約。 */
-export interface ChildSchoolAttendanceTimeline {
-  studentUserId: number
-  attendanceDate: string
-  classes: { teamId: number; teamName: string }[]
-  periods: {
-    teamId: number
-    periodNumber: number
-    status: AttendanceStatus
-    subjectName: string | null
-    lateMinutes: number | null
-  }[]
+/** 生成契約のフィールド型を共有し、常に返る識別子・時限と候補リストを必須にする。 */
+type GuardianTimelineSchema = components['schemas']['GuardianSchoolAttendanceTimelineResponse']
+type GuardianClassSchema = components['schemas']['GuardianSchoolAttendanceClass']
+type GuardianPeriodSchema = components['schemas']['GuardianSchoolAttendancePeriod']
+export type ChildSchoolAttendanceTimeline = Required<Pick<GuardianTimelineSchema, 'studentUserId' | 'attendanceDate'>> & {
+  classes: Required<GuardianClassSchema>[]
+  periods: (Required<Pick<GuardianPeriodSchema, 'teamId' | 'periodNumber' | 'status'>> & {
+    subjectName?: GuardianPeriodSchema['subjectName'] | null
+    lateMinutes?: GuardianPeriodSchema['lateMinutes'] | null
+  })[]
 }
 
 // --- FamilyAttendanceNotice ---
