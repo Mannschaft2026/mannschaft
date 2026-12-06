@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "9ae04135-cf40-4320-91e2-18c838cdbfd1",
+  "operation": "1fd669a8-bc45-4cfd-a092-8f71928bc785",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -649,7 +649,9 @@
       "note": "L2-landing #5199のCI待ちに、閲覧系の追加候補として読み取り準備。固定main 7d6f90fdで凍結5分類0。既存郵便番号テスト22件成功、GET公開契約と既存実機5シナリオを照合。郵便番号の製品/試験差分なしで比較した実Modulithは、既定検出のIntentionallyPublic非露出1件が #5199 e067c7af 配線で0件。循環なし。#5199 main採用と閲覧系の波追加裁可待ち。製品編集、波・pattern gate変更、共有予約なし。\nマスター承認の第1波追加を親Issue #4022 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7368921344 に宣言し、CMP-261023-2301 登録PR #5211 https://github.com/Mannschaft2026/mannschaft/pull/5211 を提出。既存2ロットの受入条件と証拠は保持。通常キュー・採用照合待ち。landing #5199 の採用後に正式入口を再検分。共有予約なし。\n採用前の隔離予行。固定製品 aaf82eaf8ff14f9393cc6722deb6994eb411b3aa で実MySQL・Valkey・BE・FE・Chromiumを起動し、既存実機5/5、匿名・管理者・一般・組織外の6言語探索24/24、3アカウント復元、画面例外0、公開policy GETのOpenAPI差分0を確認。#5199/#5211 の採用後、固定mainで正式再検証する。状態planning、共有予約なし。\n2026-12-04 JST。採用固定main e4de2659d5812f7d0617d8838e774601a4331582 を再検分。実Gradleの郵便番号JUnit22/22、凍結5分類各0・発生元非公開違反/被参照各0、追跡OpenAPIの公開GETと参照schemaは予行原本と等しい。完全directGraphは postal→common→auth→postal を型付き再現、REQ-RPB-POSTAL-CYCLE-01 は回答待ち。pattern/必須化/共有予約を保留。第1波の採用進捗を書き戻す台帳補正PR https://github.com/Mannschaft2026/mannschaft/pull/5245 を提出。\n2026-12-04 JST。台帳補正 #5245 は通常キューでmain 334b64feb6ce62d831ac69b57e003736cdcf686e に採用、実効台帳照合済み。固定採用版 e4de2659d5812f7d0617d8838e774601a4331582 の隔離予備検証で実機5/5と4主体×6言語の探索24/24、全OpenAPI追跡版差分0。撤収監督の残存PID誤検知を確認し、サービス・専用ポート・作業アーカイブが終了済みであることを個別確認。監督の修正は再現スモーク試験済み。REQ-RPB-POSTAL-CYCLE-01 の採用版結果と予定を common-core へ追送 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7401465384 。循環が解けた後にpattern・最終候補・必須化を検証する。\nREQ-RPB-POSTAL-CYCLE-01 限定実装開始。固定main d859183a。共有verify-list未予約。\n限定引取りの修正Draft PR #5333 https://github.com/Mannschaft2026/mannschaft/pull/5333 を提出。7dbec029の実GradleでJUnitとAPI Gate合計31/31、完全グラフpostal循環0、非公開被参照0。修正前後OpenAPI全体・隔離実機と探索を検証中。verify-listは出口確認後に予約。",
       "history": [],
       "hold": null,
-      "held": []
+      "held": [
+        "verify-list"
+      ]
     },
     "L2-profile": {
       "state": "todo",
