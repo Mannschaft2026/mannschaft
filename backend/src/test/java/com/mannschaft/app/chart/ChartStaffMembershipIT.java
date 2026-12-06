@@ -199,6 +199,25 @@ class ChartStaffMembershipIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("回帰: SUPPORTER で在籍して脱退し、MEMBER で再加入した ADMIN を担当者にした作成は 201（脱退済みの SUPPORTER 行は数えない）")
+    void create_rejoinedAsMemberAfterSupporter_201() throws Exception {
+        Long rejoined = insertUser("chartstaff-rejoined-admin");
+        MembershipTestHelper.insertMembership(em, rejoined, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        leaveTeam(rejoined);
+        // 履歴の一意制約（user_id, scope_type, scope_id, joined_at）に触れないよう、脱退した行の加入日時を過去へずらす
+        em.createNativeQuery("UPDATE memberships SET joined_at = DATE_SUB(joined_at, INTERVAL 30 DAY), "
+                        + "left_at = DATE_SUB(left_at, INTERVAL 1 DAY) "
+                        + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid")
+                .setParameter("uid", rejoined).setParameter("tid", teamId).executeUpdate();
+        MembershipTestHelper.insertMembership(em, rejoined, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, rejoined, "ADMIN", teamId, null);
+        em.flush();
+        em.clear();
+
+        assertCreated(rejoined);
+    }
+
+    @Test
     @DisplayName("AC4・AC5: 他チームの管理者・存在しない ID・MEMBER・SUPPORTER・GUEST・脱退・アーカイブ・退会猶予・凍結・"
             + "組織だけの ADMIN・在籍の無い ADMIN を担当者にした作成は、どれも 422 CHART_022 で行が増えない")
     void create_invalidStaff_422() throws Exception {

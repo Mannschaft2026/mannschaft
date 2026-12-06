@@ -216,6 +216,7 @@ public class ScopeContentAccessGate {
         if (accessControlService.isSupporter(userId, teamId, TEAM)) {
             return false;
         }
+        // isAdminOrAbove の中でも本人の有効性を見ているが、担当者の条件（裁可 (f)）を読み手に明示するため独立の AND として残す
         if (!accessControlService.isActiveUser(userId)) {
             return false;
         }
