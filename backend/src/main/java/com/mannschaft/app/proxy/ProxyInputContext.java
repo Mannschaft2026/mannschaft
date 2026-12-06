@@ -27,13 +27,6 @@ public class ProxyInputContext {
     private String inputSource;
     private String originalStorageLocation;
 
-    /**
-     * 根拠の同意書の有効範囲（{@code proxy_input_consents.organization_id}）。
-     * 同意書を伴わない後見切替（{@code GUARDIANSHIP_SWITCH}）では {@code null}。
-     * 代理入力先（組織・チームの親組織）と同意書の組織の束縛を各入口が検証するために保持する（CMP-261124-2329）。
-     */
-    private Long consentOrganizationId;
-
     /** 同意書で許可された機能スコープ集合（F08.9 P3b）。 */
     private final Set<FeatureScope> scopes = new HashSet<>();
 
@@ -52,16 +45,6 @@ public class ProxyInputContext {
     public void activate(Long subjectUserId, Long consentId,
                          String inputSource, String originalStorageLocation,
                          Set<FeatureScope> scopes) {
-        activate(subjectUserId, consentId, inputSource, originalStorageLocation, scopes, null);
-    }
-
-    /**
-     * 同意書の有効範囲（組織 ID）も伴って代理入力モードを有効化する（CMP-261124-2329）。
-     * 紙の同意書を根拠とする経路（{@code ProxyInputContextFilter}）はこの版を使う。
-     */
-    public void activate(Long subjectUserId, Long consentId,
-                         String inputSource, String originalStorageLocation,
-                         Set<FeatureScope> scopes, Long consentOrganizationId) {
         // 防御的バリデーション（検分 P3c 🔵）。subjectUserId / inputSource は
         // proxy_input_records の NOT NULL 列・enum 解決の前提となるため必須。
         // consentId / originalStorageLocation は後見切替（GUARDIANSHIP_SWITCH）で
@@ -77,7 +60,6 @@ public class ProxyInputContext {
         this.consentId = consentId;
         this.inputSource = inputSource;
         this.originalStorageLocation = originalStorageLocation;
-        this.consentOrganizationId = consentOrganizationId;
         this.scopes.clear();
         if (scopes != null) {
             this.scopes.addAll(scopes);
@@ -112,7 +94,6 @@ public class ProxyInputContext {
         this.consentId = null;
         this.inputSource = null;
         this.originalStorageLocation = null;
-        this.consentOrganizationId = null;
         this.scopes.clear();
     }
 }

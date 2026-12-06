@@ -178,9 +178,8 @@ public class ProxyInputContextFilter extends OncePerRequestFilter {
                 .collect(java.util.stream.Collectors.toSet());
 
         // 検証OK: ProxyInputContext をアクティブ化
-        // 同意書の有効範囲（組織）も載せ、各入口が代理入力先との束縛を検証できるようにする（CMP-261124-2329）
         proxyInputContext.activate(subjectUserId, consentId, inputSourceHeader.trim(), originalStorageLocation,
-                grantedScopes, consent.getOrganizationId());
+                grantedScopes);
         log.debug("代理入力モード有効化: proxyUserId={}, subjectUserId={}, consentId={}",
                 proxyUserId, subjectUserId, consentId);
 

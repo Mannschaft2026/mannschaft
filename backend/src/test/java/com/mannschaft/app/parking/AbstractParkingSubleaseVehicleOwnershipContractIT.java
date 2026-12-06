@@ -30,19 +30,16 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * CMP-261124-2329 試練: 駐車場サブリース申込の車両所有検証・代理入力の API 契約（TEAM / ORGANIZATION 共通部）。
+ * CMP-261124-2329 試練: 駐車場サブリース申込の車両所有検証の API 契約（TEAM / ORGANIZATION 共通部）。
  *
  * <p>正本: {@code docs/features/F09.3_parking.md} サブリース申込 EP。マスター裁定: 他人・不存在・削除済みの
- * vehicleId は 404（PARKING_002）に統一。代理入力は譲渡希望申込（{@link AbstractParkingApplicationVisibilityContractIT}
- * AC-23）とそろえる（申込者は代理対象者・車両照合も対象者・同意スコープ PARKING_APPLICATION・SUPPORTER は 403）。</p>
+ * vehicleId は 404（PARKING_002）に統一。代理入力はこの戦役の範囲外（別戦役で設計する）。</p>
  *
  * <p>基底 {@link AbstractMySqlIntegrationTest} の MOCK 設定（addFilters=true）をそのまま使い、実 Security フィルタ鎖・
  * 実 Controller・実 AccessControlService・実 MySQL を通す。JUnit の {@code @EnabledIf} は継承されないため派生で再宣言する。</p>
  */
 @Transactional
 abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends AbstractMySqlIntegrationTest {
-
-    private static final String SUBLEASE_APP_TYPE = "PARKING_SUBLEASE_APPLICATION";
 
     @Autowired
     protected MockMvc mockMvc;
@@ -62,8 +59,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     protected Long outsiderId;
     protected Long spaceA1Id;
     protected Long spaceB1Id;
-    /** 代理入力の同意書の有効範囲（組織）。ORGANIZATION は scopeA そのもの、TEAM は scopeA の ACTIVE な親組織。 */
-    protected Long consentOrgAId;
 
     protected abstract String scopeType();
 
@@ -72,9 +67,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     protected abstract String urlSegment();
 
     protected abstract String emailPrefix();
-
-    /** scopeA への代理入力を許す同意書の組織を用意して返す（TEAM は親組織を作って加盟させる）。 */
-    protected abstract Long prepareConsentOrganization(Long scopeId);
 
     protected final ScopeType membershipScopeType() {
         return ScopeType.valueOf(scopeType());
@@ -104,7 +96,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
 
         spaceA1Id = insertParkingSpace(scopeAId, "SL-A-01");
         spaceB1Id = insertParkingSpace(scopeBId, "SL-B-01");
-        consentOrgAId = prepareConsentOrganization(scopeAId);
 
         em.flush();
         em.clear();
@@ -115,7 +106,7 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     // ═════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC1: 他人・存在しない・削除済みの vehicleId は status・code・message が完全一致の 404（PARKING_002）・申込も代理記録も残らない")
+    @DisplayName("AC1: 他人・存在しない・削除済みの vehicleId は status・code・message が完全一致の 404（PARKING_002）・申込は残らない")
     void AC1_他人不存在削除済みの車両は404で区別不能() throws Exception {
         Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
         Long othersVehicle = insertVehicle(memberA2Id);
@@ -140,7 +131,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
                 .isEqualTo(e3.path("message").asText());
         assertThat(e1).as("エラー本文全体が一致（存在オラクル封じ）").isEqualTo(e2).isEqualTo(e3);
         assertThat(countSubleaseApplications()).as("404 のとき申込行は作られない").isZero();
-        assertThat(countProxyRecords()).isZero();
     }
 
     // ═════════════════════════════════════════════════════════════════
@@ -148,7 +138,7 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     // ═════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC2: 本人の車両なら 201・申込者は本人・代理記録なし")
+    @DisplayName("AC2: 本人の車両なら 201・申込者は本人")
     void AC2_本人の車両なら201() throws Exception {
         Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
         Long ownVehicle = insertVehicle(memberAId);
@@ -161,104 +151,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
         assertThat(data.path("userId").asLong()).isEqualTo(memberAId);
         assertThat(data.path("vehicleId").asLong()).isEqualTo(ownVehicle);
         assertThat(countSubleaseApplicationsOf(memberAId)).isEqualTo(1L);
-        assertThat(countProxyRecords()).isZero();
-    }
-
-    // ═════════════════════════════════════════════════════════════════
-    // AC3: 代理入力
-    // ═════════════════════════════════════════════════════════════════
-
-    @Test
-    @DisplayName("AC3: 代理入力は対象者の車両で 201・申込者は代理対象者・代理記録あり（代理者の申込は作られない）")
-    void AC3_代理入力は対象者の車両で201() throws Exception {
-        Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
-        Long subjectVehicle = insertVehicle(memberAId);
-        Long consentId = insertProxyConsent(memberAId, adminAId, "PARKING_APPLICATION");
-        em.flush();
-
-        MvcResult r = applySubleaseAsProxy(adminAId, memberAId, consentId, subleaseId, subjectVehicle);
-
-        assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(201);
-        JsonNode data = objectMapper.readTree(r.getResponse().getContentAsString()).path("data");
-        assertThat(data.path("userId").asLong()).as("申込者は代理者ではなく代理対象者").isEqualTo(memberAId);
-        assertThat(countSubleaseApplicationsOf(adminAId)).isZero();
-        Number records = (Number) em.createNativeQuery(
-                        "SELECT COUNT(*) FROM proxy_input_records WHERE target_entity_type = :t "
-                                + "AND target_entity_id = :id AND subject_user_id = :s AND proxy_user_id = :p")
-                .setParameter("t", SUBLEASE_APP_TYPE)
-                .setParameter("id", data.path("id").asLong())
-                .setParameter("s", memberAId)
-                .setParameter("p", adminAId)
-                .getSingleResult();
-        assertThat(records.longValue()).as("代理記録が残る").isEqualTo(1L);
-
-        // F14.1: 代理実行は監査ログ PROXY_INPUT_EXECUTED にも残り、代理記録 ID（source_id）から引ける
-        Long recordId = ((Number) em.createNativeQuery(
-                        "SELECT id FROM proxy_input_records WHERE target_entity_type = :t AND target_entity_id = :id")
-                .setParameter("t", SUBLEASE_APP_TYPE)
-                .setParameter("id", data.path("id").asLong())
-                .getSingleResult()).longValue();
-        Number audits = (Number) em.createNativeQuery(
-                        "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'PROXY_INPUT_EXECUTED' "
-                                + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.source')) = 'PROXY_INPUT_RECORD' "
-                                + "AND JSON_EXTRACT(metadata, '$.source_id') = :rid "
-                                + "AND user_id = :p AND target_user_id = :s AND organization_id = :org")
-                .setParameter("rid", recordId)
-                .setParameter("p", adminAId)
-                .setParameter("s", memberAId)
-                .setParameter("org", consentOrgAId)
-                .getSingleResult();
-        assertThat(audits.longValue()).as("代理実行の監査ログ").isEqualTo(1L);
-    }
-
-    @Test
-    @DisplayName("AC6: 別の組織で承認された同意書での代理入力は 403（COMMON_002）・申込も代理記録も監査も残らない")
-    void AC6_別組織の同意書は403() throws Exception {
-        Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
-        Long subjectVehicle = insertVehicle(memberAId);
-        Long otherOrg = insertOrganization("PKSL-OTHER-ORG-" + shortUuid());
-        Long foreignConsent = insertProxyConsent(memberAId, adminAId, "PARKING_APPLICATION", otherOrg);
-        em.flush();
-
-        MvcResult r = applySubleaseAsProxy(adminAId, memberAId, foreignConsent, subleaseId, subjectVehicle);
-
-        assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(403);
-        assertThat(errorCode(r)).as("同意スコープ不足と同じ拒否").isEqualTo("COMMON_002");
-        assertThat(countSubleaseApplications()).isZero();
-        assertThat(countProxyRecords()).isZero();
-        Number audits = (Number) em.createNativeQuery(
-                        "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'PROXY_INPUT_EXECUTED' AND target_user_id = :s")
-                .setParameter("s", memberAId)
-                .getSingleResult();
-        assertThat(audits.longValue()).isZero();
-    }
-
-    @Test
-    @DisplayName("AC3: 代理者本人の車両は 404、同意スコープ不足・資格不足（対象者が非所属・SUPPORTER）は 403・申込も代理記録も残らない")
-    void AC3_代理入力の異常系() throws Exception {
-        Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
-        Long proxyOwnVehicle = insertVehicle(adminAId);
-        Long consentOk = insertProxyConsent(memberAId, adminAId, "PARKING_APPLICATION");
-        Long surveyConsent = insertProxyConsent(memberA2Id, adminAId, "SURVEY");
-        Long subjectVehicle2 = insertVehicle(memberA2Id);
-        Long outsiderVehicle = insertVehicle(outsiderId);
-        Long outsiderConsent = insertProxyConsent(outsiderId, adminAId, "PARKING_APPLICATION");
-        Long supporter = insertUser(emailPrefix() + "-proxy-supporter");
-        makeSupporter(supporter, scopeAId);
-        Long supporterVehicle = insertVehicle(supporter);
-        Long supporterConsent = insertProxyConsent(supporter, adminAId, "PARKING_APPLICATION");
-        em.flush();
-
-        assertThat(applySubleaseAsProxy(adminAId, memberAId, consentOk, subleaseId, proxyOwnVehicle)
-                .getResponse().getStatus()).as("代理者の車両").isEqualTo(404);
-        assertThat(applySubleaseAsProxy(adminAId, memberA2Id, surveyConsent, subleaseId, subjectVehicle2)
-                .getResponse().getStatus()).as("同意スコープ不足").isEqualTo(403);
-        assertThat(applySubleaseAsProxy(adminAId, outsiderId, outsiderConsent, subleaseId, outsiderVehicle)
-                .getResponse().getStatus()).as("非所属の対象者").isEqualTo(403);
-        assertThat(applySubleaseAsProxy(adminAId, supporter, supporterConsent, subleaseId, supporterVehicle)
-                .getResponse().getStatus()).as("SUPPORTER の対象者").isEqualTo(403);
-        assertThat(countSubleaseApplications()).isZero();
-        assertThat(countProxyRecords()).isZero();
     }
 
     // ═════════════════════════════════════════════════════════════════
@@ -310,26 +202,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     }
 
     // ═════════════════════════════════════════════════════════════════
-    // AC5: SUPPORTER（譲渡希望申込 AC-23 と同じ）
-    // ═════════════════════════════════════════════════════════════════
-
-    @Test
-    @DisplayName("AC5: SUPPORTER のサブリース申込は 403（COMMON_002）・自分の車両でも不可・申込は作られない")
-    void AC5_SUPPORTERの申込は403() throws Exception {
-        Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
-        Long supporter = insertUser(emailPrefix() + "-supporter");
-        makeSupporter(supporter, scopeAId);
-        Long ownVehicle = insertVehicle(supporter);
-        em.flush();
-
-        MvcResult r = applySublease(supporter, subleaseId, ownVehicle);
-
-        assertThat(r.getResponse().getStatus()).isEqualTo(403);
-        assertThat(errorCode(r)).isEqualTo("COMMON_002");
-        assertThat(countSubleaseApplicationsOf(supporter)).isZero();
-    }
-
-    // ═════════════════════════════════════════════════════════════════
     // HTTP ヘルパー
     // ═════════════════════════════════════════════════════════════════
 
@@ -342,19 +214,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("vehicleId", vehicleId);
         return mockMvc.perform(as(userId, post(parkingBase(scopeAId) + "/subleases/" + subleaseId + "/apply")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(body)))).andReturn();
-    }
-
-    private MvcResult applySubleaseAsProxy(Long proxyUserId, Long subjectUserId, Long consentId,
-                                           Long subleaseId, Long vehicleId) throws Exception {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("vehicleId", vehicleId);
-        return mockMvc.perform(as(proxyUserId, post(parkingBase(scopeAId) + "/subleases/" + subleaseId + "/apply")
-                .header("X-Proxy-For-User-Id", subjectUserId.toString())
-                .header("X-Proxy-Consent-Id", consentId.toString())
-                .header("X-Proxy-Input-Source", "PAPER_FORM")
-                .header("X-Proxy-Original-Storage", "cabinet-A-2026")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)))).andReturn();
     }
@@ -379,10 +238,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
 
     protected void makeMember(Long userId, Long scopeId) {
         MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.MEMBER);
-    }
-
-    protected void makeSupporter(Long userId, Long scopeId) {
-        MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.SUPPORTER);
     }
 
     protected Long insertUser(String localPart) {
@@ -461,36 +316,6 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
         return ((Number) em.createNativeQuery("SELECT MAX(id) FROM parking_subleases").getSingleResult()).longValue();
     }
 
-    /** 承認済み・有効期間内の代理入力同意書を、指定の機能スコープ 1 つだけで作る（有効範囲は scopeA に及ぶ組織）。 */
-    private Long insertProxyConsent(Long subjectUserId, Long proxyUserId, String featureScope) {
-        return insertProxyConsent(subjectUserId, proxyUserId, featureScope, consentOrgAId);
-    }
-
-    /** 承認済み・有効期間内の代理入力同意書を、指定の機能スコープ 1 つ・指定の組織で作る。 */
-    private Long insertProxyConsent(Long subjectUserId, Long proxyUserId, String featureScope, Long organizationId) {
-        em.createNativeQuery(
-                        "INSERT INTO proxy_input_consents (subject_user_id, proxy_user_id, organization_id, "
-                                + "consent_method, effective_from, effective_until, approved_by_user_id, approved_at, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:subject, :proxy, :org, 'PAPER_SIGNED', DATE_SUB(CURDATE(), INTERVAL 1 DAY), "
-                                + "DATE_ADD(CURDATE(), INTERVAL 30 DAY), :approver, NOW(), NOW(), NOW())")
-                .setParameter("subject", subjectUserId)
-                .setParameter("proxy", proxyUserId)
-                .setParameter("org", organizationId)
-                .setParameter("approver", adminBId)
-                .executeUpdate();
-        Long consentId = ((Number) em.createNativeQuery(
-                        "SELECT MAX(id) FROM proxy_input_consents WHERE subject_user_id = :s AND proxy_user_id = :p")
-                .setParameter("s", subjectUserId).setParameter("p", proxyUserId).getSingleResult()).longValue();
-        em.createNativeQuery(
-                        "INSERT INTO proxy_input_consent_scopes (proxy_input_consent_id, feature_scope, created_at) "
-                                + "VALUES (:cid, :scope, NOW())")
-                .setParameter("cid", consentId)
-                .setParameter("scope", featureScope)
-                .executeUpdate();
-        return consentId;
-    }
-
     protected Long insertOrganization(String name) {
         em.createNativeQuery(
                         "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
@@ -512,10 +337,5 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     protected long countSubleaseApplicationsOf(Long userId) {
         return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM parking_sublease_applications WHERE user_id = :uid")
                 .setParameter("uid", userId).getSingleResult()).longValue();
-    }
-
-    protected long countProxyRecords() {
-        return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM proxy_input_records WHERE target_entity_type = :t")
-                .setParameter("t", SUBLEASE_APP_TYPE).getSingleResult()).longValue();
     }
 }

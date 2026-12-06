@@ -6,7 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * CMP-261124-2329 試練（TEAM）: サブリース申込の車両所有検証・代理入力の API 契約。
- * 共通の受け入れ条件（AC1〜AC5）は {@link AbstractParkingSubleaseVehicleOwnershipContractIT}。
+ * 共通の受け入れ条件（AC1・AC2・AC4）は {@link AbstractParkingSubleaseVehicleOwnershipContractIT}。
  */
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -40,18 +40,5 @@ class ParkingSubleaseVehicleOwnershipContractIT extends AbstractParkingSubleaseV
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
                 .setParameter("name", name)
                 .getSingleResult()).longValue();
-    }
-
-    /** チームスコープでは、scopeA のチームを ACTIVE に加盟させた親組織を同意書の有効範囲にする。 */
-    @Override
-    protected Long prepareConsentOrganization(Long scopeId) {
-        Long organizationId = insertOrganization("PKSL-TEAM-PARENT-" + shortUuid());
-        em.createNativeQuery(
-                        "INSERT INTO team_org_memberships (team_id, organization_id, status, invited_at, created_at) "
-                                + "VALUES (:teamId, :orgId, 'ACTIVE', NOW(), NOW())")
-                .setParameter("teamId", scopeId)
-                .setParameter("orgId", organizationId)
-                .executeUpdate();
-        return organizationId;
     }
 }

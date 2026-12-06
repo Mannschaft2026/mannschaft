@@ -3,9 +3,7 @@ package com.mannschaft.app.parking.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.proxy.ProxyInputContext;
-import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -26,7 +24,6 @@ public class ParkingApplicationAccessPolicy {
 
     private final AccessControlService accessControlService;
     private final ProxyInputContext proxyInputContext;
-    private final TeamOrgMembershipQueryService teamOrgMembershipQueryService;
 
     /**
      * 申請を全件閲覧できるか（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）。
@@ -67,38 +64,5 @@ public class ParkingApplicationAccessPolicy {
         Long subjectId = proxyInputContext.getSubjectUserId();
         requireRegularMember(scopeType, scopeId, subjectId);
         return subjectId;
-    }
-
-    /**
-     * {@link #resolveApplicant} に加え、代理入力時は同意書の有効範囲（組織）が申込先に及ぶことを要求する（CMP-261124-2329）。
-     *
-     * <p>同意書の有効範囲は組織単位（F14.1 {@code proxy_input_consents.organization_id}）。操作者と代理対象者が
-     * 複数の組織に所属していても、組織 A で承認された同意書で組織 B のスコープへ代理入力させない。
-     * 組織スコープは申込先の組織そのもの、チームスコープは対象チームの ACTIVE な親組織のいずれかが同意書の組織と
-     * 一致することを要求する。不一致は同意スコープ不足と同じ 403（COMMON_002）にそろえ、拒否理由を区別させない。</p>
-     *
-     * @return 通常は操作者、代理入力時は代理対象者
-     */
-    public Long resolveApplicantWithinConsentOrganization(String scopeType, Long scopeId, Long actorId) {
-        Long applicantId = resolveApplicant(scopeType, scopeId, actorId);
-        if (proxyInputContext.isProxy() && !consentCovers(scopeType, scopeId)) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
-        return applicantId;
-    }
-
-    /** 同意書の組織が申込先（組織そのもの、またはチームの ACTIVE な親組織）に一致するか。 */
-    private boolean consentCovers(String scopeType, Long scopeId) {
-        Long consentOrganizationId = proxyInputContext.getConsentOrganizationId();
-        if (consentOrganizationId == null || scopeId == null) {
-            return false;
-        }
-        if (ParkingScopeType.ORGANIZATION.name().equals(scopeType)) {
-            return consentOrganizationId.equals(scopeId);
-        }
-        if (ParkingScopeType.TEAM.name().equals(scopeType)) {
-            return teamOrgMembershipQueryService.findActiveOrganizationIds(scopeId).contains(consentOrganizationId);
-        }
-        return false;
     }
 }

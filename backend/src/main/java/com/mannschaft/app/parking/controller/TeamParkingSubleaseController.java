@@ -6,9 +6,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAccessGuard;
-import com.mannschaft.app.parking.service.ParkingApplicationAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
-import com.mannschaft.app.parking.service.ParkingSubleaseApplyFacade;
 import com.mannschaft.app.parking.service.ParkingSubleaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,8 +35,6 @@ public class TeamParkingSubleaseController {
     private final ParkingSubleaseService subleaseService;
     private final ParkingSpaceService spaceService;
     private final ParkingAccessGuard parkingAccessGuard;
-    private final ParkingApplicationAccessPolicy accessPolicy;
-    private final ParkingSubleaseApplyFacade subleaseApplyFacade;
 
     private static final String SCOPE_TYPE = ParkingScopeType.TEAM.name();
 
@@ -104,11 +100,11 @@ public class TeamParkingSubleaseController {
     public ResponseEntity<ApiResponse<SubleaseApplicationResponse>> apply(
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody ApplySubleaseRequest request) {
-        Long applicantId = accessPolicy.resolveApplicantWithinConsentOrganization(
-                SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        parkingAccessGuard.requireOwnedVehicle(applicantId, request.getVehicleId());
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        // 申込に使う車両は申込者本人のもの（他人・存在しない・削除済みは 404 PARKING_002 で区別しない。CMP-261124-2329）
+        parkingAccessGuard.requireOwnedVehicle(SecurityUtils.getCurrentUserId(), request.getVehicleId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
-        SubleaseApplicationResponse result = subleaseApplyFacade.apply(SCOPE_TYPE, teamId, spaceIds, id, applicantId, request);
+        SubleaseApplicationResponse result = subleaseService.apply(spaceIds, id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
 
