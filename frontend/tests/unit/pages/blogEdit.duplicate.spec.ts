@@ -20,6 +20,12 @@ mockNuxtImport('useNotification', () => () => ({
   success: external.success, info: external.info, error: external.error, warn: vi.fn(),
 }))
 mockNuxtImport('navigateTo', () => external.navigate)
+// 確認は PrimeVue の useConfirm（ネイティブ confirm() は規約で禁止）。external.confirm が真なら「複製」を押した扱いで accept を呼ぶ
+mockNuxtImport('useConfirm', () => () => ({
+  require: (options: { message?: string, accept?: () => unknown }) => {
+    if (external.confirm(options.message)) return options.accept?.()
+  },
+}))
 
 let postStatus = 'DRAFT'
 let duplicateFails = false
@@ -43,7 +49,6 @@ beforeEach(() => {
   external.navigate.mockReset()
   external.confirm.mockReset()
   external.confirm.mockReturnValue(true)
-  vi.stubGlobal('confirm', external.confirm)
   external.api.mockImplementation(async (path: string, opts?: { method?: string }) => {
     if (path.endsWith('/duplicate')) {
       if (duplicateFails) throw Object.assign(new Error('Forbidden'), { statusCode: 403 })
@@ -64,7 +69,6 @@ beforeEach(() => {
 afterEach(async () => {
   for (const w of wrappers.splice(0)) w.unmount()
   await flushPromises()
-  vi.unstubAllGlobals()
 })
 
 async function mountEdit() {

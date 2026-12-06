@@ -8,6 +8,8 @@ const { getMyPosts, deleteMyPost, publishMyPost } = useBlogApi()
 const { handleError } = useErrorHandler()
 const { success } = useNotification()
 const { formatDate } = useDatetime()
+// 複製（CMP-261206-2114）: 確認 → 複製 → 新しい下書きの編集画面へ
+const { duplicate, duplicatingId } = useBlogDuplicate()
 
 const myPosts = ref<BlogPostResponse[]>([])
 const loadingMine = ref(false)
@@ -208,6 +210,17 @@ onMounted(() => loadMyPosts())
                 :title="$t('blog.post.editPost')"
               />
             </NuxtLink>
+            <Button
+              icon="pi pi-copy"
+              text
+              severity="secondary"
+              size="small"
+              :loading="duplicatingId === post.id"
+              :title="t('blog.duplicate.button')"
+              :aria-label="t('blog.duplicate.button')"
+              :data-testid="`blog-my-post-duplicate-${post.id}`"
+              @click="duplicate(post.id)"
+            />
             <Button
               icon="pi pi-trash"
               text

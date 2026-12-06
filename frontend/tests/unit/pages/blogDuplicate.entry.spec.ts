@@ -22,6 +22,12 @@ mockNuxtImport('useErrorHandler', () => () => ({ handleError: external.handleErr
 mockNuxtImport('useRelativeTime', () => () => ({ relativeTime: (v: string) => v }))
 mockNuxtImport('useAuthStore', () => () => auth)
 mockNuxtImport('navigateTo', () => external.navigate)
+// 確認は PrimeVue の useConfirm（ネイティブ confirm() は規約で禁止）。external.confirm が真なら「複製」を押した扱いで accept を呼ぶ
+mockNuxtImport('useConfirm', () => () => ({
+  require: (options: { message?: string, accept?: () => unknown }) => {
+    if (external.confirm(options.message)) return options.accept?.()
+  },
+}))
 
 type Row = { id: number, status: string, authorId: number, teamId?: number | null, organizationId?: number | null, userId?: number | null }
 let rows: Row[] = []
@@ -61,7 +67,6 @@ beforeEach(() => {
   auth.currentUser = { id: 100 }
   for (const m of [external.api, external.success, external.error, external.handleError, external.navigate, external.confirm]) m.mockReset()
   external.confirm.mockReturnValue(true)
-  vi.stubGlobal('confirm', external.confirm)
   external.api.mockImplementation(async (path: string, opts?: { method?: string }) => {
     if (String(path).endsWith('/duplicate')) {
       if (duplicateFails) throw Object.assign(new Error('Server Error'), { statusCode: 500 })
@@ -76,7 +81,6 @@ beforeEach(() => {
 afterEach(async () => {
   for (const w of wrappers.splice(0)) w.unmount()
   await flushPromises()
-  vi.unstubAllGlobals()
 })
 
 function duplicateCalls() {
