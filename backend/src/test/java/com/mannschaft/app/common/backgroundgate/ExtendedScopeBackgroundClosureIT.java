@@ -65,7 +65,6 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -106,8 +105,9 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
     /**
      * 範囲外 SKIP は 62 件（A2 の 41 件＋A2b-2 の 21 件）。うち shiftbudget の 2 件（{@code MonthlyShiftBudgetCloseBatchJob}・
      * {@code ShiftBudgetRetryBatchJob}）は {@code @ConditionalOnProperty} でテストコンテキストに Bean が無く、
-     * {@code PointCardRematchBatchService#execute} は {@code @BatchEndpoint} が無いため、いずれも
-     * {@link BatchEndpointRegistry} に載らない。ここでは 59 件以上を求める（62 件全件の宣言は番人
+     * {@code PointCardRematchBatchService#execute} は {@code @BatchEndpoint(name="pointcard-rematch")} を持つが
+     * {@code @ConditionalOnProperty}（application-test.yml で {@code pointcard.rematch-batch.enabled: false}）で Bean が無く、
+     * いずれも {@link BatchEndpointRegistry} に載らない（PointCard の実行検証は {@link PointCardRematchClosureIT}）。ここでは 59 件以上を求める（62 件全件の宣言は番人
      * {@code EarlyReleaseBackgroundClosureGuardTest} (a) がリフレクションで見る）。
      */
     private static final int MIN_OUT_OF_SCOPE_SKIP = 59;
@@ -311,8 +311,9 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
     // A2b-2: F 区分から切り替えた 21 件（S 13 ＋ D 8）の全件
     // =====================================================================
 
+    /** PointCardRematch は条件付き Bean のため {@link PointCardRematchClosureIT}（プロパティ ON の別コンテキスト）で検証する。 */
     static Stream<String> a2b2Switched() {
-        return A2B2_SWITCHED.stream();
+        return A2B2_SWITCHED.stream().filter(id -> !id.contains("PointCardRematchBatchService"));
     }
 
     @Test
@@ -395,8 +396,7 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
     private Object beanOrSkip(Method method) {
         Class<?> type = method.getDeclaringClass();
         Object bean = applicationContext.getBeanProvider(type).getIfAvailable();
-        // PointCardRematchBatchService は @ConditionalOnProperty で既定のテストコンテキストに Bean が無い（宣言は上の試験で固める）。
-        assumeTrue(bean != null, type.getSimpleName() + " はこのコンテキストに Bean が無い（条件付き Bean）");
+        assertThat(bean).as(type.getSimpleName() + " の Bean（PointCard 以外は常にある）").isNotNull();
         return bean;
     }
 

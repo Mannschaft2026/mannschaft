@@ -62,7 +62,7 @@ public class VillageHeadmanSuccessionBatchService {
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
             gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
-            reason = "閉鎖中は村長の自動引き継ぎが止まる。毎回「現在の条件」で引き継ぎ対象を判定し直す収束型の処理で、再開後の初回実行で現在の状態へ追いつく。通知は引き継ぎが起きた時点のものだけで、過去分を遡って出さない")
+            reason = "閉鎖中は村長の自動引き継ぎが止まる。毎回「現在の条件」で引き継ぎ対象を判定し直す収束型の処理で、再開後の初回実行で現在の状態へ追いつく。通知は出さず、引き継ぎが起きた時点の監査ログ（VILLAGE_ROLE_GRANTED / VILLAGE_ARCHIVED）を記録するだけで、過去分を遡って出すことはない")
     @BatchEndpoint(name = "village-headman-succession-daily", description = "村長 HEADMAN の自動引き継ぎを毎日 UTC 03:00 に処理する")
     @Scheduled(cron = "0 0 3 * * *", zone = "UTC")
     @SchedulerLock(

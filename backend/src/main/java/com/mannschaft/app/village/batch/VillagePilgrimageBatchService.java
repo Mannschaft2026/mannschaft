@@ -74,7 +74,7 @@ public class VillagePilgrimageBatchService {
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
             gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
-            reason = "閉鎖中は村の巡礼推薦の日次生成が止まる。毎回その日の推薦を作り直す再生成型で、再開後の初回実行で最新の推薦に置き換わる。止まった間の日の推薦を遡って作ることはない")
+            reason = "閉鎖中は村の巡礼推薦の日次生成が止まる。当日分をユーザーごとに 1 行作る処理で、existsByUserIdAndRecommendedDate により冪等なため、再開後の初回実行で当日分が作られる。止まった間の日の推薦を遡って作ることはない")
     @BatchEndpoint(name = "village-pilgrimage-daily", description = "村の巡礼推薦を毎日 09:00 にユーザー別に生成する")
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(

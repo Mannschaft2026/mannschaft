@@ -60,7 +60,7 @@ public class VillageLobbyDailyThreadBatchService {
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
             gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
-            reason = "閉鎖中は村ロビーの日次スレッド生成（範囲外の chat_channels への書込み）が止まる。生成は冪等で当日分だけを作るため、再開後は当日のスレッドから作り直され、停止中の日の分を遡って作ることはない")
+            reason = "閉鎖中は村ロビーの日次スレッド生成（範囲内の chat_channels への書込み）が止まる。生成は冪等で当日分だけを作るため、再開後は当日のスレッドから作り直され、停止中の日の分を遡って作ることはない")
     @BatchEndpoint(name = "village-lobby-daily-thread", description = "全村のロビー日次スレッドを毎日 UTC 00:00 に冪等生成する")
     @Scheduled(cron = "0 0 0 * * *", zone = "UTC")
     @SchedulerLock(

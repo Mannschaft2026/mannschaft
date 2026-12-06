@@ -119,7 +119,7 @@ public class PointCardRematchBatchService {
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
             gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
-            reason = "閉鎖中はポイントカードの提携先再マッチングが止まる。未マッチのカードを現在の提携先設定で毎回拾い直す冪等な処理で、再開後の次回実行で追いつく（cron は ConditionalOnProperty で別途無効化できる）")
+            reason = "閉鎖中はプロバイダー未確定（provider_id NULL）のポイントカードの再マッチングが止まる。運営プロバイダーマスタ・シノニム辞書との照合を毎回現在の設定で行い直し、結果は集計の監査ログ 1 件だけで通知を出さない。再開後の次回実行で追いつく（cron は ConditionalOnProperty でも無効化できる）")
     @Scheduled(cron = "${pointcard.rematch-batch.cron:0 0 3 * * *}", zone = "Asia/Tokyo")
     @SchedulerLock(
             name = JOB_NAME,
