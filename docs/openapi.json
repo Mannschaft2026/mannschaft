@@ -152557,6 +152557,48 @@
         }
       }
     },
+    "/api/v1/charts/me/{id}": {
+      "get": {
+        "tags": [
+          "マイカルテ"
+        ],
+        "summary": "マイカルテ詳細",
+        "operationId": "getMyChart",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyChartDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人に共有されたカルテが無い",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyChartDetailResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/care-links/invitations/{token}": {
       "get": {
         "tags": [
@@ -258891,6 +258933,82 @@
             "items": {
               "$ref": "#/components/schemas/FolderItemResponse"
             }
+          }
+        }
+      },
+      "ApiResponseMyChartDetailResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MyChartDetailResponse"
+          }
+        }
+      },
+      "MyChartDetailResponse": {
+        "type": "object",
+        "properties": {
+          "allergyInfo": {
+            "type": "string"
+          },
+          "chiefComplaint": {
+            "type": "string"
+          },
+          "customerUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nextRecommendation": {
+            "type": "string"
+          },
+          "nextVisitRecommendedDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyChartPhotoResponse"
+            }
+          },
+          "staffDisplayName": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamName": {
+            "type": "string"
+          },
+          "treatmentNote": {
+            "type": "string"
+          },
+          "visitDate": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "MyChartPhotoResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "photoType": {
+            "type": "string"
+          },
+          "signedUrl": {
+            "type": "string"
+          },
+          "signedUrlExpiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

@@ -47,11 +47,13 @@ mockNuxtImport('useChartApi', () => () => ({
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: mocks.getAllMembers }))
 mockNuxtImport('useRoleAccess', () => () => ({
-  isAdmin: computed(() => mocks.canManage.value),
-  isAdminOrDeputy: computed(() => mocks.canManage.value),
-  canManageScope: computed(() => mocks.canManage.value),
-  can: () => mocks.canManage.value,
-  loadPermissions: vi.fn().mockResolvedValue(undefined),
+  // CMP-261205-2113: 管理者判定は roleName・permissions・isScopeAdmin から resolveChartManage で行う
+  roleName: computed(() => (mocks.canManage.value ? 'ADMIN' : 'MEMBER')),
+  permissions: computed(() => [] as string[]),
+  isScopeAdmin: computed(() => mocks.canManage.value),
+  roleResolved: computed(() => true),
+  roleLoadFailed: computed(() => false),
+  loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
 }))
 mockNuxtImport('useNotification', () => () => ({ success: mocks.notifySuccess, error: mocks.notifyError, warn: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({
@@ -446,12 +448,11 @@ describe('連打による二重送信の防止（ALIC-1）', () => {
 })
 
 describe('権限による出し分け（AC-13）', () => {
-  it('管理者でなければ編集ボタンと写真追加を出さない', async () => {
+  it('管理者でなければ一覧・詳細・作成を出さず「権限がありません」にする（CMP-261205-2113 AC-16）', async () => {
     mocks.canManage.value = false
     const wrapper = await mountPage()
-    await openDetail(wrapper)
-    expect(wrapper.find('[data-testid="chart-detail-edit"]').exists()).toBe(false)
-    expect(wrapper.findComponent({ name: 'BeforeAfterPhoto' }).props('canUpload')).toBe(false)
+    expect(wrapper.find('[data-testid="chart-forbidden"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chart-detail"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="chart-list-create"]').exists()).toBe(false)
   })
 

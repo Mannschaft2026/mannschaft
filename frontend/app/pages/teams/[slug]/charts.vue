@@ -7,7 +7,7 @@ import type {
   UpdateChartRecordRequest,
 } from '~/types/chart'
 import type { MemberResponse } from '~/types/member'
-import { CHART_CAN_MANAGE_KEY, CHART_PIN_BUSY_KEY, isChartSectionEnabled } from '~/utils/chartRecord'
+import { CHART_CAN_MANAGE_KEY, CHART_PIN_BUSY_KEY, isChartSectionEnabled, resolveChartManage } from '~/utils/chartRecord'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -19,15 +19,20 @@ const teamApi = useTeamApi()
 const authStore = useAuthStore()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
-const { markIfDenied } = useScopeNotFound()
-const { loadPermissions, canManageScope } = useRoleAccess('team', teamSlug)
+const { markIfDenied, markDenied } = useScopeNotFound()
+const { loadPermissions, roleName, permissions, isScopeAdmin } = useRoleAccess('team', teamSlug)
 const { formatCalendarDay } = useDatetime()
 
-// AC-13: 新規・編集・ピン・写真追加は、このチームのロールが ADMIN/DEPUTY_ADMIN のときだけ出す（一覧部品へは provide で渡す）。
-// isAdminOrDeputy は SYSTEM_ADMIN でも真になるが、BE の checkAdminOrAbove は SYSTEM_ADMIN を通さないため、
-// チームのロールで判定する canManageScope（BE の scopeAdminOrDeputy。旧 BE では roleName が ADMIN/DEPUTY_ADMIN）を使う
-const canManage = computed(() => canManageScope.value)
+// CMP-261205-2113 AC-16: チームのカルテはチームの管理者（ADMIN、または MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+// BE（ChartAccessAuthorizer）と同じ判定。SYSTEM_ADMIN もチームの管理者でなければ扱えない（M-1）。一覧部品へは provide で渡す
+const canManage = computed(() => resolveChartManage({
+  isScopeAdmin: isScopeAdmin.value,
+  roleName: roleName.value,
+  permissions: permissions.value,
+}))
 provide(CHART_CAN_MANAGE_KEY, canManage)
+// 在籍しているが管理者でない（MEMBER・権限なしの DEPUTY_ADMIN 等）とき「権限がありません」を出す（M-7）
+const forbidden = ref(false)
 
 const charts = ref<Chart[]>([])
 const totalRecords = ref(0)
@@ -47,7 +52,20 @@ provide(CHART_PIN_BUSY_KEY, computed(() => pinning.value))
 async function loadData(page = 0) {
   loading.value = true
   try {
-    await loadPermissions()
+    // 管理者でなければ一覧 API を呼ばない（BE は 403 を返す。顧客本人のカルテはマイカルテで見る）
+    const loaded = await loadPermissions()
+    if (!loaded.ok) {
+      if (markIfDenied(loaded.error)) return
+      notification.error(t('chartRecord.toast.loadFailed'))
+      return
+    }
+    if (roleName.value == null) {
+      // ロールが無い（在籍していない）人は従来どおり「見つかりません」
+      markDenied()
+      return
+    }
+    forbidden.value = !canManage.value
+    if (forbidden.value) return
     const res = await chartApi.list(teamSlug.value, { page, size: 20 })
     charts.value = res.data ?? []
     totalRecords.value = res.meta?.total ?? 0
@@ -214,6 +232,28 @@ onMounted(loadData)
     <PageHeader :title="t('chartRecord.page.title')" class="mb-6" />
 
     <PageLoading v-if="loading" />
+
+    <div
+      v-else-if="forbidden"
+      data-testid="chart-forbidden"
+      class="rounded-xl border border-surface-300 bg-surface-0 p-6 text-center"
+    >
+      <i class="pi pi-lock mb-3 text-3xl text-surface-400" aria-hidden="true" />
+      <p data-testid="chart-forbidden-title" class="font-semibold">{{ t('chartRecord.forbidden.title') }}</p>
+      <p data-testid="chart-forbidden-message" class="mt-2 text-sm text-surface-600">
+        {{ t('chartRecord.forbidden.message') }}
+      </p>
+      <!-- スマホでも押しやすいよう、ボタン（高さ 44px 以上）でマイカルテへ案内する -->
+      <NuxtLink to="/my/charts" data-testid="chart-forbidden-my-charts" class="mt-4 inline-block">
+        <Button
+          :label="t('chartRecord.forbidden.toMyCharts')"
+          icon="pi pi-arrow-right"
+          icon-pos="right"
+          outlined
+          class="min-h-11"
+        />
+      </NuxtLink>
+    </div>
 
     <template v-else>
       <ChartList

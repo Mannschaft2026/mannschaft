@@ -30,7 +30,6 @@ import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
 import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.storage.StorageService;
@@ -71,10 +70,7 @@ public class ChartRecordService {
     private final ChartPhotoUrlProvider photoUrlProvider;
     private final NameResolverService nameResolverService;
     private final StorageService storageService;
-    private final AccessControlService accessControlService;
-
-    /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
-    private static final String SCOPE_TEAM = "TEAM";
+    private final ChartAccessAuthorizer chartAccessAuthorizer;
 
     /**
      * カルテ一覧をフィルタ付きでページング取得する。
@@ -83,7 +79,8 @@ public class ChartRecordService {
                                                         LocalDate visitDateFrom, LocalDate visitDateTo,
                                                         Boolean isSharedToCustomer, String keyword,
                                                         Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // CMP-261205-2113: カルテはチームの管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
 
         Page<ChartRecordEntity> page;
         if (keyword != null && !keyword.isBlank()) {
@@ -112,10 +109,10 @@ public class ChartRecordService {
      * カルテ詳細を取得する。
      */
     public ChartRecordResponse getChart(Long teamId, Long chartId, Long actorUserId) {
-        ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
-        return buildChartResponse(entity);
+        // CMP-261205-2113: 管理者判定をカルテを引く前に行う（存在の有無で 403/404 を変えない）。
+        // カルテは (id, path teamId) で引くので、他チームのカルテは自チームの経路では 404 になる（BOLA 防止）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
+        return buildChartResponse(findChartOrThrow(teamId, chartId));
     }
 
     /**
@@ -123,8 +120,8 @@ public class ChartRecordService {
      */
     @Transactional
     public ChartRecordResponse createChart(Long teamId, Long actorUserId, CreateChartRecordRequest request) {
-        // createは作成先スコープ（request/pathのteamId）でcheckAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        // 作成先スコープ（path の teamId）で管理者を要求する（CMP-261205-2113）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
 
         // テンプレート適用
         String chiefComplaint = request.getChiefComplaint();
@@ -176,9 +173,9 @@ public class ChartRecordService {
      */
     @Transactional
     public ChartRecordResponse updateChart(Long teamId, Long chartId, Long actorUserId, UpdateChartRecordRequest request) {
+        // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         entity.update(
                 request.getChiefComplaint(),
@@ -213,9 +210,9 @@ public class ChartRecordService {
      */
     @Transactional
     public void deleteChart(Long teamId, Long chartId, Long actorUserId) {
+        // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         entity.softDelete();
         recordRepository.save(entity);
         log.info("カルテ削除: chartId={}", chartId);
@@ -226,9 +223,9 @@ public class ChartRecordService {
      */
     @Transactional
     public ShareResponse updateShareStatus(Long teamId, Long chartId, Long actorUserId, boolean isSharedToCustomer) {
+        // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         entity.updateShareStatus(isSharedToCustomer);
         ChartRecordEntity saved = recordRepository.save(entity);
         log.info("カルテ共有設定変更: chartId={}, isShared={}", chartId, isSharedToCustomer);
@@ -240,9 +237,9 @@ public class ChartRecordService {
      */
     @Transactional
     public PinResponse updatePinStatus(Long teamId, Long chartId, Long actorUserId, boolean isPinned) {
+        // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         if (isPinned) {
             long pinnedCount = recordRepository.countByTeamIdAndCustomerUserIdAndIsPinnedTrue(
@@ -263,9 +260,9 @@ public class ChartRecordService {
      */
     @Transactional
     public ChartRecordResponse copyChart(Long teamId, Long chartId, Long actorUserId, CopyChartRequest request) {
+        // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity source = findChartOrThrow(teamId, chartId);
-        // BOLA厳禁: entity 由来 teamId で認可する（コピーは新規作成に相当するため checkAdminOrAbove）。
-        accessControlService.checkAdminOrAbove(actorUserId, source.getTeamId(), SCOPE_TEAM);
 
         LocalDate visitDate = request.getVisitDate() != null ? request.getVisitDate() : LocalDate.now(TimezoneContextHolder.get());
 
@@ -317,7 +314,8 @@ public class ChartRecordService {
      */
     public Page<ChartRecordSummaryResponse> listCustomerCharts(Long teamId, Long customerUserId, Long actorUserId,
                                                                 Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // CMP-261205-2113: 顧客別のカルテ一覧も管理者だけ（customerUserId が自分でも MEMBER は 403）
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         Page<ChartRecordEntity> page = recordRepository.findByTeamIdAndCustomerUserIdOrderByIsPinnedDescVisitDateDesc(
                 teamId, customerUserId, pageable);
         return page.map(entity -> chartMapper.toSummaryResponse(
@@ -346,7 +344,8 @@ public class ChartRecordService {
     }
 
     /**
-     * ページ内カルテの写真件数を1回のクエリで取得する（N+1 回避）。写真0枚のカルテは 0 件。
+     * ページ内カルテの「顧客へ共有済みの」写真件数を1回のクエリで取得する（N+1 回避）。
+     * 共有していない写真は数えない（CMP-261205-2113 AC-12: 詳細で見える枚数と一致させる）。写真0枚のカルテは 0 件。
      */
     private Map<Long, Long> countPhotosByChartIds(List<ChartRecordEntity> records) {
         if (records.isEmpty()) {
@@ -354,18 +353,20 @@ public class ChartRecordService {
         }
         List<Long> ids = records.stream().map(ChartRecordEntity::getId).toList();
         Map<Long, Long> result = new HashMap<>();
-        for (Object[] row : photoRepository.countGroupedByChartRecordIds(ids)) {
+        for (Object[] row : photoRepository.countSharedGroupedByChartRecordIds(ids)) {
             result.put((Long) row[0], (Long) row[1]);
         }
         return result;
     }
 
     /**
-     * PDF エクスポート用にカルテデータを取得する。
+     * PDF エクスポート用にカルテデータを取得する（管理者だけ。CMP-261205-2113）。
      * 実際の PDF 生成はコントローラー層で {@link PdfGeneratorService} を使って行う。
      */
     public ChartRecordResponse getChartForPdf(Long teamId, Long chartId, Long actorUserId) {
-        return getChart(teamId, chartId, actorUserId);
+        // 認可は getChart と同じ（ここで直接呼ぶのは Wave4 の認可シグナル探索の深さに収めるため）
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
+        return buildChartResponse(findChartOrThrow(teamId, chartId));
     }
 
     /**
