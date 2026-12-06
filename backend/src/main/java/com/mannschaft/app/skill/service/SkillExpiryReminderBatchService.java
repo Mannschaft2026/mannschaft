@@ -43,7 +43,7 @@ public class SkillExpiryReminderBatchService {
      * 毎日8時（JST）に実行。30日前・7日前リマインダーを送る。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_SKILL_RESUME_ENABLED",
+            gateKeys = {"FEATURE_SKILL_RESUME_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止まるのは期限前の通知送信のみで DB の資格データは書き換えない。資格・履歴書機能を閉じている間は通知を受け取る画面も閉じており、送り損ねた回を再開後に遡って送らないことは仕様として正しい（失効ステータス更新は SkillExpiryStatusUpdateBatchService が ALWAYS で担う）")
     @BatchEndpoint(name = "skill-expiry-reminder-daily",
             description = "資格期限の 30/7 日前リマインドを毎日 08:00 に送信する（自動失効は skill-expiry-status-update-daily）")
