@@ -1,93 +1,208 @@
 <script setup lang="ts">
-import type { Chart, CreateChartRequest } from '~/types/chart'
+import type {
+  ChartRecordSummary as Chart,
+  ChartRecordDetail,
+  ChartPhotoType,
+  CreateChartRecordRequest,
+  UpdateChartRecordRequest,
+} from '~/types/chart'
+import type { MemberResponse } from '~/types/member'
+import { CHART_CAN_MANAGE_KEY, CHART_PIN_BUSY_KEY, isChartSectionEnabled } from '~/utils/chartRecord'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const chartApi = useChartApi()
+const teamApi = useTeamApi()
+const authStore = useAuthStore()
 const notification = useNotification()
+const { handleApiError } = useErrorHandler()
 const { markIfDenied } = useScopeNotFound()
-const { loadPermissions } = useRoleAccess('team', teamSlug)
-const { formatDate } = useDatetime()
+const { loadPermissions, canManageScope } = useRoleAccess('team', teamSlug)
+const { formatCalendarDay } = useDatetime()
+
+// AC-13: 新規・編集・ピン・写真追加は、このチームのロールが ADMIN/DEPUTY_ADMIN のときだけ出す（一覧部品へは provide で渡す）。
+// isAdminOrDeputy は SYSTEM_ADMIN でも真になるが、BE の checkAdminOrAbove は SYSTEM_ADMIN を通さないため、
+// チームのロールで判定する canManageScope（BE の scopeAdminOrDeputy。旧 BE では roleName が ADMIN/DEPUTY_ADMIN）を使う
+const canManage = computed(() => canManageScope.value)
+provide(CHART_CAN_MANAGE_KEY, canManage)
 
 const charts = ref<Chart[]>([])
 const totalRecords = ref(0)
 const loading = ref(true)
 const showFormDialog = ref(false)
 const showDetailDialog = ref(false)
-const editingChart = ref<Chart | undefined>()
-const selectedChart = ref<Chart | null>(null)
-// 詳細APIは sectionsEnabled を SectionType 名（PHOTOS 等）で返す。旧sectionsを参照して
-// 未定義アクセスすると写真コンポーネントに到達できないため、写真だけ実DTOに合わせる。
-const canShowPhotos = computed(() => selectedChart.value?.sectionsEnabled?.PHOTOS === true)
+const editingChart = ref<ChartRecordDetail | undefined>()
+const selectedChart = ref<ChartRecordDetail | null>(null)
+const members = ref<MemberResponse[] | null>(null)
+const formKey = ref(0)
+// ALIC-1: 連打による二重送信の防止。送信中は入口で弾き、ボタンを loading 兼 disabled にする（失敗時も finally で戻す）
+const saving = ref(false)
+const pinning = ref(false)
+const uploading = ref(false)
+provide(CHART_PIN_BUSY_KEY, computed(() => pinning.value))
 
 async function loadData(page = 0) {
   loading.value = true
   try {
     await loadPermissions()
     const res = await chartApi.list(teamSlug.value, { page, size: 20 })
-    charts.value = res.data
-    totalRecords.value = res.meta.total
+    charts.value = res.data ?? []
+    totalRecords.value = res.meta?.total ?? 0
   } catch (e) {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
-    notification.error('カルテの取得に失敗しました')
+    notification.error(t('chartRecord.toast.loadFailed'))
   } finally {
     loading.value = false
   }
 }
 
-function openCreate() {
-  editingChart.value = undefined
+/** 顧客・担当の候補（チームの全メンバー）。一度だけ取得する。失敗は握りつぶさず通知し、フォームを開かない */
+async function ensureMembers(): Promise<boolean> {
+  if (members.value) return true
+  try {
+    members.value = (await teamApi.getAllMembers(teamSlug.value)).data
+    return true
+  } catch (e) {
+    handleApiError(e)
+    return false
+  }
+}
+
+async function openForm(chart: ChartRecordDetail | undefined) {
+  if (!(await ensureMembers())) return
+  editingChart.value = chart
+  formKey.value++
+  showDetailDialog.value = false
   showFormDialog.value = true
 }
 
+function openCreate() {
+  return openForm(undefined)
+}
+
+function openEdit() {
+  if (selectedChart.value) return openForm(selectedChart.value)
+}
+
+async function refreshDetail(chartId: number) {
+  selectedChart.value = (await chartApi.get(teamSlug.value, chartId)).data ?? null
+}
+
 async function handleSelect(chart: Chart) {
+  if (chart.id == null) return
   try {
-    selectedChart.value = (await chartApi.get(teamSlug.value, chart.id)).data
-    showDetailDialog.value = true
-  } catch {
-    notification.error('カルテの詳細取得に失敗しました')
+    await refreshDetail(chart.id)
+    showDetailDialog.value = selectedChart.value !== null
+  } catch (e) {
+    // AC-14: 詳細の 404 などは業務エラーとして文言付きで出す
+    handleApiError(e)
   }
 }
 
-async function handleSave(data: CreateChartRequest) {
+async function handleCreate(body: CreateChartRecordRequest) {
+  if (saving.value) return
+  saving.value = true
   try {
-    if (editingChart.value) {
-      await chartApi.update(teamSlug.value, editingChart.value.id, {
-        ...data,
-        version: editingChart.value.version,
-      })
-      notification.success('カルテを更新しました')
-    } else {
-      await chartApi.create(teamSlug.value, data)
-      notification.success('カルテを作成しました')
-    }
+    await chartApi.create(teamSlug.value, body)
+    notification.success(t('chartRecord.toast.created'))
     showFormDialog.value = false
-    await loadData()
-  } catch {
-    notification.error('カルテの保存に失敗しました')
+  } catch (e) {
+    handleApiError(e)
+    return
+  } finally {
+    saving.value = false
+  }
+  await loadData()
+}
+
+async function handleUpdate(body: UpdateChartRecordRequest, isSharedToCustomer: boolean) {
+  const chart = editingChart.value
+  if (chart?.id == null || saving.value) return
+  saving.value = true
+  try {
+    await saveUpdate(chart, chart.id, body, isSharedToCustomer)
+  } finally {
+    saving.value = false
   }
 }
 
-async function handlePin(chartId: number) {
+async function saveUpdate(
+  chart: ChartRecordDetail,
+  chartId: number,
+  body: UpdateChartRecordRequest,
+  isSharedToCustomer: boolean,
+) {
   try {
-    await chartApi.togglePin(teamSlug.value, chartId)
+    const updated = (await chartApi.update(teamSlug.value, chartId, body)).data
+    if (updated) {
+      editingChart.value = updated
+      selectedChart.value = updated
+    }
+  } catch (e) {
+    // AC-14: 409 などは業務エラーとして出し、フォームは開いたままにする
+    handleApiError(e)
+    return
+  }
+  // AC-5b: 共有は PUT に含まれないため、変わったときだけ PATCH /share を呼ぶ。
+  // PUT は反映済みなので、share が失敗してもフォームを閉じて取り直し、その後にエラーを出す（失敗に見せない）
+  let shareError: unknown = null
+  if (isSharedToCustomer !== (chart.isSharedToCustomer ?? false)) {
+    try {
+      await chartApi.share(teamSlug.value, chartId, isSharedToCustomer)
+    } catch (e) {
+      shareError = e
+    }
+  }
+  if (shareError === null) notification.success(t('chartRecord.toast.updated'))
+  showFormDialog.value = false
+  // AC-18: 保存後に詳細（version を含む）を取り直し、次の編集が最新の version を使うようにする
+  try {
+    await refreshDetail(chartId)
+    showDetailDialog.value = selectedChart.value !== null
+  } catch (e) {
+    handleApiError(e)
+  }
+  await loadData()
+  if (shareError !== null) handleApiError(shareError)
+}
+
+async function handlePin(chart: Chart) {
+  if (chart.id == null || pinning.value) return
+  pinning.value = true
+  try {
+    // AC-6: BE は isPinned を必須で受けるため、現在値を反転して送る
+    await chartApi.togglePin(teamSlug.value, chart.id, !(chart.isPinned ?? false))
     await loadData()
-  } catch {
-    notification.error('ピン留めに失敗しました')
+  } catch (e) {
+    // AC-14: PIN_LIMIT_EXCEEDED などは業務エラーとして出す
+    handleApiError(e)
+  } finally {
+    pinning.value = false
   }
 }
 
-async function handlePhotoUpload(file: File, type: string) {
-  if (!selectedChart.value) return
+async function handlePhotoUpload(file: File, type: ChartPhotoType) {
+  const chartId = selectedChart.value?.id
+  if (chartId == null || uploading.value) return
+  uploading.value = true
   try {
-    await chartApi.uploadPhoto(teamSlug.value, selectedChart.value.id, file, type)
-    selectedChart.value = (await chartApi.get(teamSlug.value, selectedChart.value.id)).data
-    notification.success('写真をアップロードしました')
-  } catch {
-    notification.error('アップロードに失敗しました')
+    await chartApi.uploadPhoto(teamSlug.value, chartId, file, type)
+    notification.success(t('chartRecord.toast.photoUploaded'))
+  } catch (e) {
+    // AC-14: PHOTO_LIMIT_EXCEEDED・形式違反などは業務エラーとして出す
+    handleApiError(e)
+    return
+  } finally {
+    uploading.value = false
+  }
+  try {
+    await refreshDetail(chartId)
+  } catch (e) {
+    handleApiError(e)
   }
 }
 
@@ -95,8 +210,8 @@ onMounted(loadData)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <PageHeader title="カルテ管理" class="mb-6" />
+  <div class="mx-auto max-w-6xl min-w-0">
+    <PageHeader :title="t('chartRecord.page.title')" class="mb-6" />
 
     <PageLoading v-if="loading" />
 
@@ -114,50 +229,88 @@ onMounted(loadData)
 
     <Dialog
       v-model:visible="showFormDialog"
-      :header="editingChart ? 'カルテ編集' : '新規カルテ'"
+      :header="editingChart ? t('chartRecord.form.editTitle') : t('chartRecord.form.createTitle')"
       :modal="true"
       class="w-full max-w-2xl"
     >
-      <ChartForm :chart="editingChart" @save="handleSave" @cancel="showFormDialog = false" />
+      <ChartForm
+        :key="formKey"
+        :chart="editingChart"
+        :members="members ?? []"
+        :default-staff-user-id="authStore.user?.id"
+        :submitting="saving"
+        @create="handleCreate"
+        @update="handleUpdate"
+        @cancel="showFormDialog = false"
+      />
     </Dialog>
 
     <Dialog
       v-model:visible="showDetailDialog"
-      header="カルテ詳細"
+      :header="t('chartRecord.detail.title')"
       :modal="true"
       class="w-full max-w-3xl"
     >
       <template v-if="selectedChart">
-        <div class="space-y-4">
+        <div data-testid="chart-detail" class="space-y-4">
+          <div v-if="canManage" class="flex justify-end">
+            <Button
+              data-testid="chart-detail-edit"
+              :label="t('chartRecord.detail.edit')"
+              icon="pi pi-pencil"
+              size="small"
+              severity="secondary"
+              outlined
+              @click="openEdit"
+            />
+          </div>
           <div class="grid gap-4 md:grid-cols-2">
-            <div>
-              <span class="text-sm text-surface-500">顧客:</span>
-              <strong>{{ selectedChart.clientName }}</strong>
+            <div class="min-w-0">
+              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.customer') }}:</span>
+              <strong>{{ selectedChart.customerDisplayName || t('chartRecord.fallback.customer') }}</strong>
             </div>
-            <div>
-              <span class="text-sm text-surface-500">来店日:</span>
-              {{ formatDate(selectedChart.visitDate) }}
+            <div class="min-w-0">
+              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.visitDate') }}:</span>
+              {{ formatCalendarDay(selectedChart.visitDate) }}
             </div>
-            <div>
-              <span class="text-sm text-surface-500">担当:</span> {{ selectedChart.staffName }}
+            <div class="min-w-0">
+              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.staff') }}:</span>
+              {{ selectedChart.staffDisplayName || t('chartRecord.fallback.staff') }}
             </div>
-            <div>
-              <span class="text-sm text-surface-500">次回推奨:</span>
-              {{ selectedChart.nextVisitRecommendation ?? '-' }}
+            <div class="min-w-0">
+              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.nextVisitRecommendedDate') }}:</span>
+              {{ formatCalendarDay(selectedChart.nextVisitRecommendedDate) || '-' }}
+            </div>
+            <div class="min-w-0">
+              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.shared') }}:</span>
+              {{ selectedChart.isSharedToCustomer ? t('chartRecord.detail.sharedYes') : t('chartRecord.detail.sharedNo') }}
             </div>
           </div>
           <div v-if="selectedChart.chiefComplaint">
-            <p class="text-sm text-surface-500">主訴・要望</p>
-            <p>{{ selectedChart.chiefComplaint }}</p>
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.chiefComplaint') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.chiefComplaint }}</p>
           </div>
-          <div v-if="selectedChart.notes">
-            <p class="text-sm text-surface-500">施術メモ</p>
-            <p>{{ selectedChart.notes }}</p>
+          <div v-if="selectedChart.treatmentNote">
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.treatmentNote') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.treatmentNote }}</p>
           </div>
+          <div v-if="selectedChart.nextRecommendation">
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.nextRecommendation') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.nextRecommendation }}</p>
+          </div>
+          <div
+            v-if="selectedChart.allergyInfo && isChartSectionEnabled(selectedChart.sectionsEnabled, 'ALLERGY')"
+            data-testid="chart-detail-allergy"
+          >
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.allergyInfo') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.allergyInfo }}</p>
+          </div>
+          <!-- M5（軍議検分の修正）: sectionsEnabled にキーが無ければ表示し、明示的に false のときだけ隠す -->
           <BeforeAfterPhoto
-            v-if="canShowPhotos"
-            :chart-id="selectedChart.id"
-            :photos="selectedChart.photos"
+            v-if="isChartSectionEnabled(selectedChart.sectionsEnabled, 'PHOTOS')"
+            :photos="selectedChart.photos ?? []"
+            :can-upload="canManage"
+            :uploading="uploading"
             @upload="handlePhotoUpload"
           />
         </div>

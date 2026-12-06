@@ -3,6 +3,7 @@
 > **ステータス**: 🟢 設計完了（2026-07-10 精査第 1 パス＋第 2 パス＋実機 E2E 耐性クリティック反映済み）
 > 作成日: 2026-07-10
 > 改訂: 2026-11-04 §2.3.1（Cookie 認証ハンドシェイクの採用条件・優先順位）／§2.3.2（STOMP ERROR の `x-error-code` 約束事）を追加（CMP-261104-0337）
+> 改訂: 2026-12-04 §2.3.2 に `FEATURE_DISABLED`（範囲外機能の STOMP 閉鎖）、§2.3.3 に共有接続での送信の拒否を追加（基本機能の先行リリース戦役・陣 A2）
 > 対象ブランチ: `docs/websocket-external-broker-design` → `main`
 > 担当: kenta（殿の軍議 + 家老偵察 + 足軽起草）
 > 関連: [`docs/features/F08.10_match_record_analytics/07_realtime_spectator.md`](../features/F08.10_match_record_analytics/07_realtime_spectator.md) §J.5（「WS 基盤全体の別軍議」の正本は本書）／[`docs/architecture/db_scalability.md`](db_scalability.md)（1000 万ユーザー方針）
@@ -162,7 +163,10 @@ CONNECT／SUBSCRIBE をインターセプタで拒否するときは `StompRejec
 | `UNAUTHENTICATED`     | 認証なし、または提示された資格情報が無効                                           | トークン更新・ログイン後の再接続で解消しうる |
 | `FORBIDDEN`           | 認証済みだが購読権限なし（対象の不在・削除済みも同じコードで返し存在を漏らさない） | 解消しない（再接続を止める）                 |
 | `INVALID_DESTINATION` | 宛先の識別子が解釈できない（数値範囲外・UUID 不正など）                            | 解消しない                                   |
+| `FEATURE_DISABLED`    | 宛先の機能が閉じている（先行リリースの範囲外機能。閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` が無効） | 解消しない（再接続を止める）                 |
 | （ヘッダなし）        | 想定外の失敗                                                                       | クライアントは未知のエラーとして扱う         |
+
+**範囲外機能の閉鎖（`FEATURE_DISABLED`・基本機能の先行リリース戦役の陣 A2）**: `config/websocket/ExtendedScopeStompClosureInterceptor` を、inbound では**認証の直後・下記の各購読 Interceptor より前**、outbound では**先頭**に登録する（両チャンネルはコンテキストで 1 組のため `/ws`・`/ws/signage` の両端点に効く）。閉鎖キーが無効な間、範囲外の宛先（`/topic/corkboard/**`・`/topic/matches/**`・`/topic/teams/*/emergency-closures/*/confirmations`・`/topic/signage/**`・`/topic/villages/**`・`/app/villages/**`）への SUBSCRIBE／SEND は誰が送っても `FEATURE_DISABLED` で拒否し（業務側の `FORBIDDEN`／`UNAUTHENTICATED` より先。権限の有無・対象の存在を漏らさない）、閉鎖キー ON のまま成立していた既存購読への配信は outbound で破棄する。宛先表に当たらないフレーム（チャット・通知など範囲内）と CONNECT／UNSUBSCRIBE／DISCONNECT では閉鎖キーを評価しない。宛先表と範囲外の宛先リテラルの整合は番人 `EarlyReleaseBackgroundClosureGuardTest` (f) が検査する。
 
 適用している購読 Interceptor: 臨時休業確認状況（未認証→`UNAUTHENTICATED`／ADMIN・DEPUTY_ADMIN 以外→`FORBIDDEN`）、match ライブ観戦（購読可否は `MatchAccessService.canView` → F00 `MatchVisibilityResolver` に委譲し、Interceptor は匿名を事前拒否しない。`canView=false` のとき未認証なら `UNAUTHENTICATED`・認証済みなら `FORBIDDEN`。**現状の `MatchVisibilityResolver` は閲覧者 null を常に不可とするため、匿名の match 購読は常に `UNAUTHENTICATED` で拒否される**＝匿名で観戦できる公開試合は現状存在しない。匿名 CONNECT 自体は従来どおり成立する）、チャットチャネル（未認証→`UNAUTHENTICATED`／不在・削除済み・非メンバー→`FORBIDDEN`）。いずれも宛先不正は `INVALID_DESTINATION`。
 
@@ -175,12 +179,13 @@ STOMP を使う 4 composable（`useChatWebSocket`〔ユーザー宛通知 `useUs
 
 | コード                              | FE の動き                                                                                                                                                                                                                                           | 画面の状態                                          |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `FORBIDDEN` / `INVALID_DESTINATION` | 専用接続（match・emergency・corkboard）は `client.deactivate()` で再接続を止める。共有接続（chat）は拒否された宛先だけを外す（下記）                                                                                                                | `DENIED`（閲覧権限なし）                            |
+| `FORBIDDEN` / `INVALID_DESTINATION` / `FEATURE_DISABLED` | 専用接続（match・emergency・corkboard）は `client.deactivate()` で再接続を止める。共有接続（chat）は拒否された宛先だけを外す（下記）。`FEATURE_DISABLED` を未知として自動再接続に任せると、閉じた宛先へ張り直すたびに拒否されて再接続を繰り返す（共有接続ではチャット・通知まで巻き込む）ため、権限なしと同じく止める | `DENIED`（閲覧権限なし）                            |
 | `UNAUTHENTICATED`                   | ログイン中なら既存の `performTokenRefresh` でトークン更新を 1 回 → `beforeConnect` が更新完了を待って新トークンで再接続。更新が 401/403 なら既存の `handleAuthFailureLogout` でログアウト。**未ログイン（匿名の閲覧者）は更新もログアウトもしない** | 回復できなければ `UNAUTHENTICATED`（DENIED と区別） |
 | なし（未知）・通信断                | 従来どおり stompjs の自動再接続                                                                                                                                                                                                                     | `RECONNECTING` 等（従来どおり）                     |
 
 - **更新の集約（single-flight）**: 更新は `performTokenRefresh` の同一セッション flight に乗るため、複数接続から同時に `UNAUTHENTICATED` が来ても refresh API は 1 回で済む。更新後 30 秒以内に同じ接続へ再び `UNAUTHENTICATED` が来たら、更新を繰り返さず `UNAUTHENTICATED` で止める（更新しても直らない状態での無限ループ防止）。通信断で更新できなかった場合（transient）は 1 回に数えない。
 - **共有接続での部分拒否（chat）**: ERROR を受けるとサーバが接続ごと閉じるため、1 宛先の拒否で通知購読まで止まらないよう次のようにする。(1) SUBSCRIBE ごとに `receipt` ヘッダを付ける（Spring の `StompSubProtocolErrorHandler` は拒否した SUBSCRIBE の receipt を ERROR の `receipt-id` に載せる）。(2) `receipt-id` から拒否された宛先を特定し、拒否済みとして記録する（チャンネルはメッセージ・イベントの両トピックをまとめて外す）。(3) 購読の定義は接続をまたいで保持し、stompjs の自動再接続後の `onConnect` で拒否済み以外をすべて張り直す。宛先を特定できない `FORBIDDEN` だけは接続ごと止める。チャンネルを開き直す（購読を新たに始める）と拒否記録は消え、再試行される。receipt→宛先の対応表は「現在の接続上の購読」と同じ寿命で管理する（張り直し・購読解除・拒否で該当分を消し、切断で全消去。ERROR の処理は切断より先なので特定に支障はない）。張り直しは既存の購読を外してから行い、二重購読しない。
+- **共有接続での送信の拒否（村ロビー在席・陣 A2）**: `publishRaw` の SEND にも `receipt` を付け（宛先ごとに最新 1 件だけ保持し、切断で全消去）、`receipt-id` から拒否された送信先を特定する。村ロビー在席は購読 `/topic/villages/{id}/lobby/presence` と送信 `/app/villages/{id}/lobby/presence/{join|heartbeat|leave}` を 1 組として拒否を記録し（チャンネルのメッセージ・イベントと同じ扱い）、拒否済みの送信先へは送らない。これにより閉鎖中（`FEATURE_DISABLED`）に村ロビーを開いても、共有接続の再接続は 1 回で済み、ハートビートのたびに接続ごと閉じられることはない。同じ組の購読を新たに始めると組ごと拒否記録を消して再試行する。
 - **停止後の再開（corkboard）**: corkboard は共有接続を使うため、`DENIED` / `UNAUTHENTICATED` で止めた後も、新しい購読（別ボードへの移動・再ログイン後の再訪）を機に状態を戻して接続を再開する。停止状態は `useCorkboardWebSocketSync` の `realtimeState` でボード詳細画面に表示する。
 - **オンライン復帰・タブ復帰**: `DENIED` / `UNAUTHENTICATED` で止めた接続は、`online` イベントや Visibility 復帰では再開しない。
 

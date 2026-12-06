@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261126-2258",
+  "scope": "app",
+  "implementation": {
+    "pr": 5077,
+    "sha": "ea3511fbfb7296621dbbee51909288a75353afc2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "アンケートの一覧に、非著者の一般メンバー・MANAGE_SURVEYS を持たない DEPUTY_ADMIN の DRAFT は含まれない",
+      "tests": [
+        { "name": "ac1_memberDoesNotSeeDraft / ac1_deputyWithoutPermissionDoesNotSeeDraft / ac1_statusFilterDraftIsEmptyForNonAuthor", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "アンケートの DRAFT 詳細は、非著者の一般メンバー・権限なし DEPUTY_ADMIN に不在と同一の応答（status・error.code・message）",
+      "tests": [
+        { "name": "ac2_memberGetsAbsentResponse / ac2_deputyWithoutPermissionGetsAbsentResponse", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "回覧板の DRAFT は一般メンバーの一覧に出ず、詳細は 403 VISIBILITY_001 ではなく不在と同一の 404 CIRCULATION_001",
+      "tests": [
+        { "name": "AC-3: 一般メンバーの一覧に他人の DRAFT は含まれない / AC-3: 一般メンバーの DRAFT 詳細は不在と同一応答（403 VISIBILITY_001 を返さない）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "作成者と管理権限者（アンケートは ADMIN と MANAGE_SURVEYS を持つ DEPUTY_ADMIN、回覧板は DEPUTY_ADMIN 以上）は DRAFT を一覧・詳細で見られる",
+      "tests": [
+        { "name": "ac4_adminSeesOthersDraft / ac4_deputyWithPermissionSeesOthersDraft / ac4_authorSeesOwnDraft / ac4_managersSeeOthersDraftDetail", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" },
+        { "name": "AC-4: ADMIN・DEPUTY_ADMIN は他人の DRAFT を一覧で見られる / AC-4: 作成者本人は自分の DRAFT 詳細を取得できる", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "他テナントは DRAFT・公開済みとも不在と同一応答（自スコープ URL・相手スコープ URL とも）。存在オラクルにならない",
+      "tests": [
+        { "name": "ac5_otherTenantGetsAbsentResponse", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" },
+        { "name": "AC-5: 他テナントは DRAFT・公開済みとも不在と同一応答（自スコープ URL・相手スコープ URL とも）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "下書きしか無いチームを非著者が一覧すると 200・空・total=0",
+      "tests": [
+        { "name": "ac6_onlyDraftsEmptyForNonAuthor", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" },
+        { "name": "AC-6: 下書きしか無いチームを非著者が一覧すると 200・空・total=0", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "下書きの除外は DB クエリ側で行い、ページング総数・ページ内件数が正しい",
+      "tests": [
+        { "name": "ac7_paginationCountsExcludeDrafts", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" },
+        { "name": "AC-7: 除外は DB 側。ページング総数・ページ内件数が正しい", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "下書き中にできた掲示板スレッドは、親が下書きの間、一覧・検索・詳細・返信・/surveys/{id}/thread から不在と同一に隠れ、公開後に見える。作成者と管理権限者には見える",
+      "tests": [
+        { "name": "BulletinSurveyDraftThreadVisibilityIT の ac8_* 全件（一覧・詳細・返信・thread・公開後）", "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinSurveyDraftThreadVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "結果・CSV・回答者・個別回答・督促・管理操作（アンケート）と受信者・コメント・添付・押印・PDF・管理者向け EP（回覧板）も、非著者・他テナントには不在と同一応答",
+      "tests": [
+        { "name": "SurveyDraftVisibilityIT の Outputs 全件", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" },
+        { "name": "CirculationDraftVisibilityIT の Related 全件（AC-9）", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "組織スコープ（子チームの所属者を含む）でも一覧・詳細が同様に絞られる",
+      "tests": [
+        { "name": "ac10_orgScopeList / ac10_childTeamMemberOnOrgScope / ac10_orgDraftDetail", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDraftVisibilityIT.java" },
+        { "name": "AC-10: 組織スコープの一覧も同様 / AC-10: 組織スコープの DRAFT 詳細は、管理権限なしは不在と同一応答", "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationDraftVisibilityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "FE: 回覧詳細モーダルが 404 のとき「見つからないか閲覧できません」を表示する（i18n 6言語）",
+      "tests": [
+        { "name": "CirculationDetailModal.draftNotFound.spec.ts", "evidence": "frontend/app/components/circulation/CirculationDetailModal.draftNotFound.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "実機: 作成者・ADMIN・DEPUTY（権限あり／なし）・非著者の一般メンバー・他テナント・未ログインの 7 視点で、チーム・組織とも下書きの可視性が仕様どおり。URL 直打ちを含む。アリシゼーション（修正後）でも下書きの漏れなし",
+      "tests": [
+        { "name": "実機 E2E（7 視点・API と画面）", "evidence": "docs/evidence/CMP-261126-2258-real.md" },
+        { "name": "アリシゼーション（住民 4 体。runId alicization-cmp2258-post-20261205）", "evidence": "docs/evidence/CMP-261126-2258-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46874908184, "note": "実装 PR head ea3511f に対する Backend — CI (PR Check) が success" },
+    { "runId": 46874908078, "note": "Frontend — CI (PR Check) success" },
+    { "runId": 46874908309, "note": "Frontend — E2E (PR Check) success" },
+    { "runId": 46874908373, "note": "PR 軽量検査 success" },
+    { "runId": 46874908562, "note": "ER Diagram Drift Check success" },
+    { "runId": 46874908091, "note": "OpenAPI Drift Check success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5077" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261126-2258-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261126-2258-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "検分指摘 M-1: 一括既読（POST /bulletin/threads/read-all）が除外のないクエリで、隠しスレッドまで既読化・件数計上していた",
+      "test": "readAll_memberDoesNotCountOrMarkHiddenThread",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5077",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinSurveyDraftThreadVisibilityIT.java"
+    },
+    {
+      "description": "検分指摘 M-2: お知らせ化（AnnouncementSourceResolver）が、依頼者から隠れる他人の下書きを不在と同じ ANNOUNCE_006 にしていなかった",
+      "test": "hiddenDraft_sameAsMissing_atService",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5077",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSurveyCirculationSourcePublicationIT.java"
+    },
+    {
+      "description": "検分指摘 L-3: 保管庫フォルダツリーの件数（フォルダ別・未分類）に隠しスレッドが数えられていた",
+      "test": "archiveFolderCountsExcludeHiddenThreads",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5077",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinSurveyDraftThreadVisibilityIT.java"
+    }
+  ]
+}
