@@ -51,6 +51,12 @@ const TOURNAMENT_ENTRY_I18N_KEYS: Record<string, string> = {
   TOUR_064: 'tournament.roster.error.TOUR_064',
 }
 
+// カルテは領域別キー（chart_record.json）を使い、BEの日本語messageより利用言語を優先する（CMP-261205-2114 ALIC-1）。
+const CHART_I18N_KEYS: Record<string, string> = {
+  // 顧客がチームに在籍する有効な正式メンバーでない（422）。存在の有無を漏らさないよう理由はぼかす
+  CHART_015: 'chartRecord.error.CHART_015',
+}
+
 // #2426: BE（CommonErrorCode）が理由入りの具体的な message を返している場合、
 // 汎用 i18n キー（例: error.COMMON_001）で上書きして理由を握りつぶさない。
 // BE message を最優先し、無ければ従来どおり i18n キー→汎用文言にフォールバックする。
@@ -66,6 +72,8 @@ export function resolveApiErrorMessage(
     ? TOURNAMENT_ENTRY_I18N_KEYS[code]
     : undefined
   if (tournamentKey && te(tournamentKey)) return t(tournamentKey)
+  const chartKey = Object.hasOwn(CHART_I18N_KEYS, code) ? CHART_I18N_KEYS[code] : undefined
+  if (chartKey && te(chartKey)) return t(chartKey)
   if (code === 'COMMON_003' && context === 'team-loyalty') return t('loyalty.error.changed')
   if (code === 'MEMBERSHIP_003' && context === 'team-loyalty')
     return t('loyalty.memberQr.disabled')

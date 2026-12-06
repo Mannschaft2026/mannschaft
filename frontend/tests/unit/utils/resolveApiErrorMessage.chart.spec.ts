@@ -20,7 +20,7 @@ const messagesOf = (locale: string): Record<string, string> =>
   flattenStrings(
     JSON.parse(
       readFileSync(resolve(process.cwd(), `app/locales/${locale}/chart_record.json`), 'utf8').replace(
-        /^﻿/,
+        /^\uFEFF/,
         '',
       ),
     ),
