@@ -599,7 +599,7 @@ HTTP|com.mannschaft.app.school.controller.AttendanceStatisticsController|0|3
 HTTP|com.mannschaft.app.school.controller.AttendanceSummaryController|0|3
 HTTP|com.mannschaft.app.school.controller.ClassHomeroomController|0|3
 HTTP|com.mannschaft.app.school.controller.DailyAttendanceController|0|5
-HTTP|com.mannschaft.app.school.controller.FamilyAttendanceNoticeController|0|5
+HTTP|com.mannschaft.app.school.controller.FamilyAttendanceNoticeController|0|6
 HTTP|com.mannschaft.app.school.controller.PeriodAttendanceController|0|6
 HTTP|com.mannschaft.app.school.controller.TransitionAlertController|0|2
 HTTP|com.mannschaft.app.scopefolder.controller.MyScopeFolderController|0|10
