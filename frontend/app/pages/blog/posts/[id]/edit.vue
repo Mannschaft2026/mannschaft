@@ -61,6 +61,20 @@ const autoSaveRejected = ref(false)
  * 公開中の記事の更新は「保存」（PUT）だけで行い、BE は編集前の公開版をリビジョンに残す。
  */
 const autoSaveSuspended = computed(() => isBlogAutoSaveSuspendedStatus(status.value) || autoSaveRejected.value)
+/**
+ * 自動保存を止めている理由の案内。PUBLISHED の保存（PUT）は編集前の版を残すが、ARCHIVED の保存は版を作らないので
+ * 「履歴に残る」とは書かない。画面上の状態が公開中でないのに BE が CMS_030 を返したとき（古いタブ等）は、
+ * 状態が変わっている可能性があるので読み込み直すよう案内する。
+ */
+const autoSaveSuspendedMessageKey = computed(() => {
+  if (status.value === 'ARCHIVED') return 'blog.autoSave.suspendedWhileArchived'
+  if (isBlogAutoSaveSuspendedStatus(status.value)) return 'blog.autoSave.suspendedWhilePublished'
+  return 'blog.autoSave.suspendedNotice'
+})
+// 画面上の状態が公開中でなくなったら（下書きに戻した等）、CMS_030 による停止を解く
+watch(status, (next) => {
+  if (!isBlogAutoSaveSuspendedStatus(next)) autoSaveRejected.value = false
+})
 let autoSaveTimer: ReturnType<typeof setInterval> | null = null
 let disposed = false
 
@@ -562,7 +576,16 @@ onUnmounted(() => {
           id="autosave-suspended"
           data-testid="blog-autosave-suspended"
           class="text-xs text-gray-500"
-        >{{ $t('blog.autoSave.suspendedWhilePublished') }}</span>
+        >{{ $t(autoSaveSuspendedMessageKey) }}</span>
+        <Button
+          v-if="autoSaveRejected && !isBlogAutoSaveSuspendedStatus(status)"
+          data-testid="blog-autosave-reload"
+          :label="$t('blog.post.versionConflictReload')"
+          icon="pi pi-refresh"
+          size="small"
+          text
+          @click="reloadLatest"
+        />
       </div>
 
       <!-- メディアアップロード（画像・動画挿入） -->

@@ -95,7 +95,10 @@ afterEach(async () => {
 describe('公開中の記事の自動保存（CMP-261206-0729）', () => {
   it.each(['PUBLISHED', 'ARCHIVED'])('AC-12: %s の記事は 31 秒たっても自動保存を送らない', async (status) => {
     serverStatus = status
-    await mountEdit()
+    const wrapper = await mountEdit()
+    // 空振り防止: 記事を読み込み、編集画面（自動保存のトグル）が出ている
+    expect(calls.filter(c => c.method === 'GET')).toHaveLength(1)
+    expect(wrapper.find('#autosave-toggle').exists()).toBe(true)
 
     await tick()
 
@@ -150,6 +153,18 @@ describe('公開中の記事の自動保存（CMP-261206-0729）', () => {
     setItem.mockRestore()
   })
 
+  it('M-1: ARCHIVED の案内は「履歴に残る」と書かない ARCHIVED 用の文言（ARCHIVED の保存は版を作らない）', async () => {
+    serverStatus = 'ARCHIVED'
+    const wrapper = await mountEdit()
+
+    const notice = wrapper.find('[data-testid="blog-autosave-suspended"]')
+    const archived = String(useNuxtApp().$i18n.t('blog.autoSave.suspendedWhileArchived'))
+    expect(archived).not.toBe('blog.autoSave.suspendedWhileArchived')
+    expect(notice.text()).toBe(archived)
+    expect(notice.text()).not.toBe(String(useNuxtApp().$i18n.t('blog.autoSave.suspendedWhilePublished')))
+    expect((wrapper.find('#autosave-toggle').element as HTMLInputElement).disabled).toBe(true)
+  })
+
   it('AC-14（回帰）: 下書きではトグルは有効で、案内は出ない', async () => {
     const wrapper = await mountEdit()
 
@@ -160,15 +175,20 @@ describe('公開中の記事の自動保存（CMP-261206-0729）', () => {
   it('AC-15: 自動保存が 409 CMS_030 を受けたら競合の通知を出さず、保存はでき、以後の自動保存は止まる', async () => {
     const wrapper = await mountEdit()
     serverStatus = 'PUBLISHED' // 古いタブ相当: 画面は DRAFT と思っているが、サーバでは公開中（version は一致）
+    const noticeText = String(useNuxtApp().$i18n.t('blog.autoSave.suspendedNotice'))
+    const noticeCalls = () => external.info.mock.calls.filter(([m]) => m === noticeText)
 
     await tick()
     expect(autoSaveCalls()).toHaveLength(1)
     expect(external.error).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="blog-version-conflict"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="blog-autosave-suspended"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="blog-autosave-suspended"]').text()).toBe(noticeText)
+    expect(wrapper.find('[data-testid="blog-autosave-reload"]').exists()).toBe(true)
+    expect(noticeCalls()).toHaveLength(1)
 
     await tick()
     expect(autoSaveCalls()).toHaveLength(1)
+    expect(noticeCalls()).toHaveLength(1) // 通知は 1 度だけ
 
     await pressSave(wrapper)
     await flushPromises()
@@ -188,5 +208,46 @@ describe('公開中の記事の自動保存（CMP-261206-0729）', () => {
 
     await tick()
     expect(autoSaveCalls()).toHaveLength(1)
+  })
+
+  it('5: CMS_030 で止めた後に「最新の内容を読み込み直す」と、読み込み直した状態に従う（公開中なら止めたまま）', async () => {
+    const wrapper = await mountEdit()
+    serverStatus = 'PUBLISHED'
+    await tick()
+    expect(autoSaveCalls()).toHaveLength(1)
+    vi.stubGlobal('confirm', vi.fn(() => true))
+
+    await wrapper.find('[data-testid="blog-autosave-reload"]').trigger('click')
+    await flushPromises()
+    vi.unstubAllGlobals()
+
+    expect(calls.filter(c => c.method === 'GET')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="blog-autosave-reload"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="blog-autosave-suspended"]').text())
+      .toBe(String(useNuxtApp().$i18n.t('blog.autoSave.suspendedWhilePublished')))
+    await tick()
+    expect(autoSaveCalls()).toHaveLength(1)
+  })
+
+  it('5: CMS_030 で止めた後、画面上の状態が公開中以外に変わると（下書きに戻す）自動保存を再開する', async () => {
+    serverStatus = 'PENDING_SELF_REVIEW'
+    const wrapper = await mountEdit()
+    const realStatus = serverStatus
+    serverStatus = 'PUBLISHED' // サーバでは公開中（古いタブ相当）
+    await tick()
+    expect(autoSaveCalls()).toHaveLength(1)
+    await tick()
+    expect(autoSaveCalls()).toHaveLength(1)
+    serverStatus = realStatus
+
+    const draftButton = wrapper.findAll('button').find(b => b.text().includes('下書きに戻す'))
+    expect(draftButton).toBeTruthy()
+    await draftButton!.trigger('click')
+    await flushPromises()
+    serverStatus = 'DRAFT'
+
+    expect(wrapper.find('[data-testid="blog-autosave-suspended"]').exists()).toBe(false)
+    await tick()
+    expect(autoSaveCalls()).toHaveLength(2)
   })
 })

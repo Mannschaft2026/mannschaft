@@ -229,6 +229,21 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
             assertHiddenAsMissing(post, foreignAdminId);
         }
 
+        @Test
+        @DisplayName("AC-6: ARCHIVED の記事でも門が先。部外者にも、書き込めない同スコープ一般メンバーにも不存在 ID と同一の 404 CMS_001（CMS_030 を返さない）")
+        void ac6_アーカイブ済みも門が先() throws Exception {
+            // 書込の門の閲覧判定（F00 の canView）は ARCHIVED を作者・管理者以外に見せないので、一般メンバーも 404 になる
+            BlogPostEntity post = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.ARCHIVED);
+            assertHiddenAsMissing(post, foreignId);
+            assertHiddenAsMissing(post, memberId);
+        }
+
+        @Test
+        @DisplayName("AC-6: 他人の個人ブログの公開記事（PRIVATE）には不存在 ID と同一の 404 CMS_001")
+        void ac6_他人の個人記事は404() throws Exception {
+            assertHiddenAsMissing(newPost(Scope.PERSONAL, Visibility.PRIVATE, PostStatus.PUBLISHED), foreignId);
+        }
+
         @ParameterizedTest(name = "{0}")
         @EnumSource(value = Scope.class, names = {"TEAM", "ORGANIZATION"})
         @DisplayName("AC-6: PRIVATE を閲覧できない同スコープ一般メンバーにも同一の 404 CMS_001")
@@ -377,8 +392,13 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
 
     private void assertAccepted(BlogPostEntity post) throws Exception {
         int current = versionInDb(post.getId());
+        // 拒否側（assertRejected）と同じ本文メディアの fixture。許可される状態では記事に紐付くことで、拒否側の
+        // 「紐付かない」が fixture の不備ではなく拒否の結果であることを裏付ける
+        Long mediaId = newPendingMedia(post, authorId);
+        Map<String, Object> body = autoBody(current);
+        body.put("body", NEW_BODY + "\n\n![画像](" + mediaKey(post) + ")");
 
-        MvcResult result = autoSave(post.getId(), autoBody(current), authorId);
+        MvcResult result = autoSave(post.getId(), body, authorId);
 
         assertThat(result.getResponse().getStatus()).as(post.getStatus().name()).isEqualTo(200);
         JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
@@ -386,6 +406,7 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         assertThat(titleInDb(post.getId())).isEqualTo(NEW_TITLE);
         assertThat(versionInDb(post.getId())).isEqualTo(current + 1);
         assertThat(revisionCount(post.getId())).isZero();
+        assertThat(mediaPostId(mediaId)).as("本文メディアが記事に紐付く").isEqualTo(post.getId());
     }
 
     private void assertHiddenAsMissing(BlogPostEntity post, Long viewer) throws Exception {

@@ -606,6 +606,36 @@ class BlogPostServiceAdditionalTest {
         }
 
         @Test
+        @DisplayName("CMP-261206-0729: PostStatus の全値が「自動保存を拒否」「許可」のどちらか一方に明示的に分類され、挙動が一致する（状態を足すと赤になる）")
+        void 自動保存_全状態が拒否か許可に分類される() {
+            java.util.Set<PostStatus> rejected = java.util.EnumSet.of(PostStatus.PUBLISHED, PostStatus.ARCHIVED);
+            java.util.Set<PostStatus> allowed = java.util.EnumSet.of(
+                    PostStatus.DRAFT, PostStatus.PENDING_REVIEW, PostStatus.PENDING_SELF_REVIEW, PostStatus.REJECTED);
+
+            for (PostStatus status : PostStatus.values()) {
+                assertThat(rejected.contains(status) ^ allowed.contains(status))
+                        .as("%s は拒否・許可のどちらか一方に分類する（公開側に出るなら拒否。FE の blogAutoSave.ts と仕様 F06.1 も揃える）",
+                                status)
+                        .isTrue();
+                BlogPostEntity entity = createPostEntity(status);
+                given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+                lenient().when(postRepository.saveAndFlush(entity)).thenReturn(entity);
+                lenient().when(cmsMapper.toBlogPostResponse(entity)).thenReturn(createPostResponse());
+                AutoSaveRequest request = new AutoSaveRequest("書きかけ", "書きかけ本文", null, 1);
+
+                if (rejected.contains(status)) {
+                    assertThatThrownBy(() -> service.autoSave(POST_ID, USER_ID, request))
+                            .as(status.name())
+                            .isInstanceOfSatisfying(BusinessException.class,
+                                    e -> assertThat(e.getErrorCode().getCode()).isEqualTo("CMS_030"));
+                } else {
+                    assertThat(service.autoSave(POST_ID, USER_ID, request)).as(status.name()).isNotNull();
+                    assertThat(entity.getTitle()).as(status.name()).isEqualTo("書きかけ");
+                }
+            }
+        }
+
+        @Test
         @DisplayName("CMP-261206-0729 AC-7: 公開中でも version 不一致なら CMS_009（状態より version 照合が先）")
         void 自動保存_公開中でもversion不一致はCMS_009() {
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);

@@ -7,11 +7,12 @@ import { dirname, resolve } from 'node:path'
 /**
  * CMP-261206-0729 AC-16: 公開中の記事の自動保存停止の文言（common.json の blog.autoSave.*）の 6 言語パリティ。
  *
- * - blog.autoSave.suspendedWhilePublished: 公開中は自動保存しない旨の常設の案内
+ * - blog.autoSave.suspendedWhilePublished: 公開中（PUBLISHED）は自動保存しない旨の常設の案内（保存で編集前の版が残る）
+ * - blog.autoSave.suspendedWhileArchived: アーカイブ済みは自動保存しない旨の常設の案内（ARCHIVED の保存は版を作らないので、履歴に残るとは書かない）
  * - blog.autoSave.suspendedNotice: サーバが 409 CMS_030 を返して自動保存を止めたときの通知
  */
 const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
-const REQUIRED_KEYS = ['suspendedWhilePublished', 'suspendedNotice'] as const
+const REQUIRED_KEYS = ['suspendedWhilePublished', 'suspendedWhileArchived', 'suspendedNotice'] as const
 /** かな（ひらがな・カタカナ）。ja 以外の値に残っていないことを確かめる。 */
 const KANA = /[぀-ヿ]/
 

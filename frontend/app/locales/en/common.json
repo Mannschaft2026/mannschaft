@@ -962,7 +962,8 @@
       "enabled": "Auto-save enabled",
       "disabled": "Auto-save disabled",
       "suspendedWhilePublished": "Published articles are not auto-saved. Use Save to update the published content (the previous version is kept in the history)",
-      "suspendedNotice": "This article is published, so auto-save has been stopped. Use Save to update it"
+      "suspendedWhileArchived": "Archived articles are not auto-saved. Use Save to apply your changes",
+      "suspendedNotice": "This article is published, so auto-save has been stopped. Reload the latest content to check the article status, then use Save to update it"
     },
     "tag": {
       "heading": "Tags",
