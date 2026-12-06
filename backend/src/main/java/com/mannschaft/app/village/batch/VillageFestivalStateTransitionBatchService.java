@@ -77,8 +77,9 @@ public class VillageFestivalStateTransitionBatchService {
      *
      * <p>cron 表現 {@code "0 *\/15 * * * *"} は毎時 0/15/30/45 分の 0 秒に発火。</p>
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村のお祭りの状態遷移であり、再開後の実行で現在時刻に応じた状態へ収束する。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は村のお祭りの状態遷移が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 終了時刻を過ぎた SCHEDULED は開幕の投稿・通知を出さず 1 回で ENDED へ進み、開幕は ends_at が未来のお祭りだけに出す")
     @BatchEndpoint(name = "village-festival-state-transition", description = "村のお祭り SCHEDULED→ACTIVE→ENDED 状態遷移を 15 分毎に処理する")
     @Scheduled(cron = "0 */15 * * * *", zone = "UTC")
     @SchedulerLock(

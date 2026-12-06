@@ -8,6 +8,8 @@ import AdminAudit from '~/pages/admin/audit-logs.vue'
 
 const state = vi.hoisted(() => ({ listAll: vi.fn(), listByTeam: vi.fn(), listByOrg: vi.fn() }))
 mockNuxtImport('useAuditLogApi', () => () => state)
+// チーム監査ログ画面は useTeamAccessGate（チーム詳細の可否判定）を通る。200 で ok にする
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 42, slug: 'sample' } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'sample' } }))
 mockNuxtImport('useRoleAccess', () => () => ({ roleResolved: ref(true), roleLoadFailed: ref(false), roleName: ref('ADMIN'), isScopeAdmin: ref(true), can: () => false, loadPermissions: vi.fn().mockResolvedValue({ ok: true }) }))
 mockNuxtImport('useNotification', () => () => ({ error: vi.fn() }))
