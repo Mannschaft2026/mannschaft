@@ -228,4 +228,38 @@ describe('/teams/{slug}/effort-records', () => {
     expect(w.find('[data-testid="effort-team-load-error"]').exists()).toBe(true)
     expect(w.find('[data-testid="effort-team-more"]').exists()).toBe(false)
   })
+
+  it('詳細は最後に開いた記録の応答だけを反映する（先に開いた記録の遅延 404 で上書きしない）', async () => {
+    m.listTeamRecords.mockResolvedValue(page([share('sA'), share('sB')]))
+    let rejectA: (e: unknown) => void = () => {}
+    m.getTeamRecord.mockImplementationOnce(() => new Promise((_r, j) => { rejectA = j }))
+      .mockResolvedValueOnce({ data: { ...share('sB'), author: { userId: 4, displayName: '佐藤' } } })
+    const w = await mountPage()
+    await w.find('[data-testid="effort-team-detail-sA"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-testid="effort-team-detail-sB"]').trigger('click')
+    await flushPromises()
+    rejectA(httpError(404))
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="effort-team-detail-notfound"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="effort-team-detail"]')?.textContent).toContain('佐藤')
+  })
+
+  it('匿名の共有（userId なし）は一覧に出すが、人の絞り込み候補には入れない', async () => {
+    m.listTeamRecords.mockResolvedValue(page([share('s1'), { ...share('s9'), author: { userId: null, displayName: '退会者' } }]))
+    const w = await mountPage()
+    expect(w.find('[data-testid="effort-team-card-s9"]').exists()).toBe(true)
+    const opts = ((w.findComponent('[data-testid="effort-filter-person"]') as unknown as VueWrapper).props() as { options: Array<{ value: number | null; label: string }> }).options
+    expect(opts.map((o) => o.label)).toEqual(['Everyone', '山田'])
+  })
+
+  it('続きのカーソルがある空ページは「該当なし」にせず、続きを読める表示にする', async () => {
+    m.listTeamRecords.mockResolvedValueOnce(page([], true)).mockResolvedValueOnce(page([share('s5')]))
+    const w = await mountPage()
+    expect(w.find('[data-testid="effort-team-continue"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('No records have been shared yet')
+    await w.find('[data-testid="effort-team-more"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="effort-team-card-s5"]').exists()).toBe(true)
+  })
 })

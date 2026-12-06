@@ -367,4 +367,73 @@ describe('EffortSharePanel', () => {
     await flushPromises()
     expect(m.confirmRequire).toHaveBeenCalledTimes(1)
   })
+
+  it('記録Aの共有確定の遅延応答は、切り替えた記録Bの「共有内容を変更」の画面を閉じない（一覧への反映だけ）', async () => {
+    let resolveShare: (v: unknown) => void = () => {}
+    m.preview.mockResolvedValue({ data: { previewToken: 'ptok', recordVersion: 3, projection: { fields: [] } } })
+    m.share.mockImplementationOnce(() => new Promise((r) => { resolveShare = r }))
+    const { w } = await mountPanel()
+    await pickTemplateAndField(w)
+    await w.find('[data-testid="effort-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-testid="effort-share-confirm"]').trigger('click')
+    await flushPromises()
+    // 記録Bへ切り替え、共有内容の変更を始める
+    const recB = { ...(baseRecord({ id: 's-b', state: 'VISIBLE', version: 2, teamId: 5, selectedFieldKeys: ['tgt_min'] }) as object), id: 'rec-b' }
+    await w.setProps({ record: recB as never })
+    await flushPromises()
+    await w.find('[data-testid="effort-share-change"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="effort-share-change-cancel"]').exists()).toBe(true)
+    resolveShare({ data: baseRecord({ id: 's1', state: 'PENDING', version: 0 }) })
+    await flushPromises()
+    expect(w.emitted('updated')).toHaveLength(1)
+    expect(w.find('[data-testid="effort-share-change-cancel"]').exists()).toBe(true)
+    expect(w.find('[data-testid="effort-share-check"]').exists()).toBe(false)
+  })
+
+  it('入力後にテンプレートを選び直すときは破棄を確認し、拒否なら入力と選択中のテンプレートを保つ', async () => {
+    m.getTemplates.mockResolvedValue({ data: [{ id: 11, name: '週次報告' }, { id: 12, name: '月次報告' }] })
+    const { w } = await mountPanel()
+    await pickTemplateAndField(w)
+    const tpl = () => w.findComponent('[data-testid="effort-share-template"]') as unknown as VueWrapper
+    await tpl().vm.$emit('update:modelValue', 12)
+    await flushPromises()
+    expect(m.confirmRequire).toHaveBeenCalledTimes(1)
+    m.confirmRequire.mock.calls[0]![0].reject()
+    await flushPromises()
+    expect((tpl().props() as { modelValue: number | null }).modelValue).toBe(11)
+    expect(m.createDefinitionSnapshot).toHaveBeenCalledTimes(1)
+    const sel = w.findComponent('[data-testid="effort-share-select-tgt_min"]') as unknown as VueWrapper
+    expect((sel.props() as { modelValue: string[] }).modelValue).toEqual(['tgt_min'])
+  })
+
+  it('定義トークンの期限が切れていたら同じ定義のトークンを取り直し、入力を保ったまま preview する', async () => {
+    const past = new Date(Date.now() - 1000).toISOString()
+    m.createDefinitionSnapshot
+      .mockResolvedValueOnce({ data: { definitionToken: 'dtok-old', expiresAt: past, definition: { definitionUuid: 'tdef', revision: 2, fields: [targetField] } } })
+      .mockResolvedValueOnce({ data: { definitionToken: 'dtok-new', expiresAt: new Date(Date.now() + 600_000).toISOString(), definition: { definitionUuid: 'tdef', revision: 2, fields: [targetField] } } })
+    m.preview.mockResolvedValue({ data: { previewToken: 'ptok', recordVersion: 3, projection: { fields: [] } } })
+    const { w } = await mountPanel()
+    await pickTemplateAndField(w)
+    await w.find('[data-testid="effort-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(m.createDefinitionSnapshot).toHaveBeenCalledTimes(2)
+    expect(m.preview).toHaveBeenCalledTimes(1)
+    expect(m.preview.mock.calls[0]![1]).toMatchObject({ definitionToken: 'dtok-new', selectedFieldKeys: ['tgt_min'] })
+    expect(w.find('[data-testid="effort-share-preview"]').exists()).toBe(true)
+  })
+
+  it('取り直した定義が変わっていたら preview せず、選び直しを求める', async () => {
+    const past = new Date(Date.now() - 1000).toISOString()
+    m.createDefinitionSnapshot
+      .mockResolvedValueOnce({ data: { definitionToken: 'dtok-old', expiresAt: past, definition: { definitionUuid: 'tdef', revision: 2, fields: [targetField] } } })
+      .mockResolvedValueOnce({ data: { definitionToken: 'dtok-new', expiresAt: new Date(Date.now() + 600_000).toISOString(), definition: { definitionUuid: 'tdef', revision: 3, fields: [targetField] } } })
+    const { w } = await mountPanel()
+    await pickTemplateAndField(w)
+    await w.find('[data-testid="effort-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(m.preview).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="effort-share-error"]').text()).toBe('The template has changed. Please choose the fields to share again.')
+  })
 })

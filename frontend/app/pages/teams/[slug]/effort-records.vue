@@ -124,7 +124,8 @@ async function loadRecords(reset: boolean) {
       const i = merged.findIndex((x) => x.id === r.id)
       if (i >= 0) merged.splice(i, 1, r)
       else merged.push(r)
-      if (r.author?.userId !== undefined && !authors.value.has(r.author.userId)) {
+      // 匿名の共有（退会・purge 後。userId なし）は人の候補に入れない（選んでも絞り込めない。一覧には出す）。
+      if (typeof r.author?.userId === 'number' && !authors.value.has(r.author.userId)) {
         authors.value.set(r.author.userId, r.author.displayName ?? '')
       }
     }
@@ -148,21 +149,27 @@ const detailLoading = ref(false)
 const detailNotFound = ref(false)
 const detailError = ref<unknown>(null)
 
+/** 詳細の要求の世代。最後に開いた記録の応答だけがデータ・エラー・読み込み中を更新する。 */
+const detailGuard = createLatestGuard()
+
 async function openDetail(r: EffortSharedRecordResponse) {
   if (teamId.value === null || !r.id) return
+  const isLatest = detailGuard.next()
   detailOpen.value = true
   detail.value = null
   detailNotFound.value = false
   detailError.value = null
   detailLoading.value = true
   try {
-    detail.value = (await shareApi.getTeamRecord(teamId.value, r.id)).data
+    const data = (await shareApi.getTeamRecord(teamId.value, r.id)).data
+    if (isLatest()) detail.value = data
   } catch (e) {
+    if (!isLatest()) return
     // 取消・非表示・脱退で見えなくなった共有は、404 を画面内の「見つかりません」で示す。
     if (classifyLoadError(e) === 'notFoundOrForbidden') detailNotFound.value = true
     else detailError.value = e
   } finally {
-    detailLoading.value = false
+    if (isLatest()) detailLoading.value = false
   }
 }
 
@@ -246,6 +253,8 @@ onMounted(async () => {
         <p v-if="forbidden" class="text-sm text-surface-500" role="alert" data-testid="effort-team-forbidden">{{ t('effort.teamHistory.forbidden') }}</p>
         <PageLoading v-else-if="loading && records.length === 0" size="32px" />
         <DashboardErrorState v-else-if="loadError" :error="loadError" :message="t('effort.teamHistory.error')" testid="effort-team-load-error" @retry="loadRecords(true)" />
+        <!-- 走査上限で空ページ＋続きのカーソルが返ることがある（API 契約 §6）。続きがあるうちは「該当なし」と言わない -->
+        <p v-else-if="records.length === 0 && nextCursor" class="text-sm text-surface-500" data-testid="effort-team-continue">{{ t('effort.teamHistory.continueHint') }}</p>
         <DashboardEmptyState v-else-if="records.length === 0" icon="pi-chart-line" :message="hasFilter ? t('effort.teamHistory.emptyFiltered') : t('effort.teamHistory.empty')" />
         <ul v-else class="flex flex-col gap-3" data-testid="effort-team-list">
           <li v-for="r in records" :key="r.id" class="rounded-lg border border-surface-200 p-3 dark:border-surface-700" :data-testid="`effort-team-card-${r.id}`">

@@ -29,11 +29,16 @@ describe('effortShareStatus（E11・E25: 保存と共有は別結果として表
     expect(effortShareStatus({ state })).toEqual({ key, noteKey: null })
   })
 
-  it('脱退による取消は補足キーを併記する', () => {
-    expect(effortShareStatus({ state: 'REVOKED', lastErrorCode: 'MEMBERSHIP_ENDED' })).toEqual({
+  it('脱退による取消（BE の理由コード EFFORT_SHARE_MEMBERSHIP_ENDED）は補足キーを併記する', () => {
+    expect(effortShareStatus({ state: 'REVOKED', lastErrorCode: 'EFFORT_SHARE_MEMBERSHIP_ENDED' })).toEqual({
       key: 'effort.status.revoked',
       noteKey: 'effort.status.revokedMembership',
     })
+  })
+
+  it('本人取消（理由コードなし）・同期失敗の後の取消は補足を付けない', () => {
+    expect(effortShareStatus({ state: 'REVOKED', lastErrorCode: undefined })?.noteKey).toBeNull()
+    expect(effortShareStatus({ state: 'REVOKED', lastErrorCode: 'EFFORT_SHARE_SYNC_FAILED' })?.noteKey).toBeNull()
   })
 
   it('共有が無い（個人のみ）ときは null', () => {

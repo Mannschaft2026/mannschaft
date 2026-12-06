@@ -90,6 +90,8 @@ const errorMsg = ref('')
  * （API 契約 §4: 既存共有への項目追加・allowlist/mapping 変更は新しい preview → 共有 PUT。共有先チームは変えない）。
  */
 const configMode = ref<'reshare' | 'change' | null>(null)
+/** テンプレート選択欄の表示値（破棄確認を拒否したときに元へ戻す）。 */
+const templateSelection = ref<number | null>(null)
 /** チーム選択欄の表示値。破棄確認を拒否したときに元のチームへ戻すため、確定済みの teamId と分けて持つ。 */
 const teamSelection = ref<number | null>(null)
 /** 初期の対応（テンプレート選択直後）の署名。利用者が対応・上書き値を変えたかの判定に使う。 */
@@ -99,6 +101,14 @@ let defaultRowsSignature = '[]'
  * それより前に始まった確認の遅延応答（例: 取消前に読んだ PENDING）で表示を巻き戻さない。
  */
 const statusGuard = createLatestGuard()
+/**
+ * 表示している記録（props.record）の世代。記録を切り替えるたびに進め、前の記録に対して始めた操作の応答は
+ * 一覧への反映（ID で振り分け）だけにして、今の記録の設定・プレビュー・確認には触れない。
+ */
+const recordGuard = createLatestGuard()
+let recordLatest: () => boolean = recordGuard.next()
+/** プレビュー前の原本保存中か（この間の record の null → 保存済みへの変化は記録の切替ではない）。 */
+let savingForPreview = false
 /** 再試行の可否（PENDING が 60 秒を超えたか）の判定に使う現在時刻。期限に達した時点で更新して再描画する。 */
 const now = ref(Date.now())
 let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -156,6 +166,7 @@ function resetFromTeam() {
   templates.value = []
   templatesError.value = null
   templateId.value = null
+  templateSelection.value = null
   resetFromTemplate()
 }
 
@@ -234,8 +245,36 @@ function onTeamChange(next: number | null) {
   })
 }
 
-async function onTemplateChange(next: number | null) {
+/**
+ * テンプレートの切替。共有の入力（共有項目・対応・上書き値・プレビュー）があれば、チーム切替と同じく破棄を確認し、
+ * 拒否なら入力と選択欄を元のテンプレートのまま保つ（親設計 §2）。
+ */
+function onTemplateChange(next: number | null) {
+  templateSelection.value = next
+  if (next === templateId.value) return
+  if (!hasSharedState()) { void selectTemplate(next); return }
+  const restore = () => { templateSelection.value = templateId.value }
+  confirm.require({
+    header: t('effort.discard.header'),
+    message: t('effort.discard.message'),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t('effort.discard.accept'),
+    rejectLabel: t('effort.discard.reject'),
+    accept: () => { void selectTemplate(next) },
+    reject: restore,
+    onHide: restore,
+  })
+}
+
+/** 定義トークンを取得した時刻（応答に expiresAt が無いときの期限の起点。API 契約: 10 分有効）。 */
+let tokenFetchedAt = 0
+const TOKEN_TTL_MS = 10 * 60_000
+/** 期限の直前で送らないための余裕。 */
+const TOKEN_MARGIN_MS = 30_000
+
+async function selectTemplate(next: number | null) {
   templateId.value = next
+  templateSelection.value = next
   resetFromTemplate()
   if (next === null || teamId.value === null) return
   const isLatest = configLatest
@@ -244,6 +283,7 @@ async function onTemplateChange(next: number | null) {
     const snap = (await shareApi.createDefinitionSnapshot(teamId.value, next)).data
     if (!isLatest()) return
     snapshot.value = snap
+    tokenFetchedAt = Date.now()
     rows.value = buildDefaultMappingRows(snap.definition?.fields ?? [], sourceFields.value)
     defaultRowsSignature = JSON.stringify(rows.value)
     // 公開中の共有の変更では、現在の共有項目のうち新しい定義にあるものを初期選択にする（追加は本人が選ぶ）。
@@ -256,6 +296,41 @@ async function onTemplateChange(next: number | null) {
   } finally {
     if (isLatest()) busy.value = false
   }
+}
+
+function tokenExpiresAt(): number {
+  const exp = snapshot.value?.expiresAt ? Date.parse(snapshot.value.expiresAt) : Number.NaN
+  return Number.isFinite(exp) ? exp : tokenFetchedAt + TOKEN_TTL_MS
+}
+
+/** 定義の同一性（同じ定義・同じ revision）。変わっていなければ入力（対応・上書き値・共有項目）を保ったままトークンだけ取り替える。 */
+function sameDefinition(a: EffortDefinitionToken | null, b: EffortDefinitionToken | null): boolean {
+  return !!a?.definition && !!b?.definition
+    && a.definition.definitionUuid === b.definition.definitionUuid
+    && a.definition.revision === b.definition.revision
+}
+
+/**
+ * 定義トークン（10 分有効）の期限が近ければ、同じチーム・テンプレートで取り直す（API 契約 §4）。
+ * 定義が変わっていなければ入力を保ち、変わっていれば対応を作り直して選び直しを求める（false）。
+ */
+async function ensureFreshToken(): Promise<boolean> {
+  if (Date.now() < tokenExpiresAt() - TOKEN_MARGIN_MS) return true
+  const tid = teamId.value
+  const tpl = templateId.value
+  if (tid === null || tpl === null) return false
+  const isLatest = configLatest
+  const fresh = (await shareApi.createDefinitionSnapshot(tid, tpl)).data
+  if (!isLatest()) return false
+  const before = snapshot.value
+  snapshot.value = fresh
+  tokenFetchedAt = Date.now()
+  if (sameDefinition(before, fresh)) return true
+  rows.value = buildDefaultMappingRows(fresh.definition?.fields ?? [], sourceFields.value)
+  defaultRowsSignature = JSON.stringify(rows.value)
+  selected.value = []
+  errorMsg.value = t('effort.share.definitionChanged')
+  return false
 }
 
 function showError(e: unknown) {
@@ -290,20 +365,32 @@ function inputSignature(): string {
 async function runPreview() {
   errorMsg.value = ''
   const tid = teamId.value
-  const token = snapshot.value?.definitionToken
-  if (tid === null || !token) return
+  if (tid === null || !snapshot.value?.definitionToken) return
   if (!validateSelection()) return
-  const mappings = toMappingBody(rows.value)
-  const selectedFieldKeys = [...selected.value]
-  const signature = inputSignature()
   const isConfigLatest = configLatest
   const isPreviewLatest = previewGuard.next()
+  busy.value = true
+  let signature = ''
   // 要求中に共有先・テンプレート・入力が変わった、またはより新しいプレビュー要求が始まったら、その応答は捨てる
   // （表示中のチームと実際の共有先の食い違いを防ぐ）。
   const stillCurrent = () => isConfigLatest() && isPreviewLatest() && inputSignature() === signature
-  busy.value = true
   try {
-    const saved = await props.saveBeforePreview()
+    // 定義トークンの期限切れで送らない（入力を保ったまま取り直す）。
+    const fresh = await ensureFreshToken()
+    if (!fresh || !isConfigLatest() || !isPreviewLatest()) return
+    const token = snapshot.value?.definitionToken
+    if (!token) return
+    const mappings = toMappingBody(rows.value)
+    const selectedFieldKeys = [...selected.value]
+    signature = inputSignature()
+    // 新規記録の初回保存で record が null → 保存済みへ変わるのは同じ記録（記録の切替として扱わない）。
+    savingForPreview = true
+    let saved: EffortOwnerRecord | null
+    try {
+      saved = await props.saveBeforePreview()
+    } finally {
+      savingForPreview = false
+    }
     if (!saved?.id || !stillCurrent()) return
     const res = (await shareApi.preview(saved.id, {
       version: saved.version ?? 0,
@@ -316,7 +403,8 @@ async function runPreview() {
     preview.value = res
     accepted.value = { teamId: tid, teamName: teamNameOf(tid), mappings, selectedFieldKeys }
   } catch (e) {
-    if (!stillCurrent()) return
+    // トークンの取り直し（signature 確定前）の失敗も、要求が最新なら表示する。
+    if (!isConfigLatest() || !isPreviewLatest() || (signature !== '' && inputSignature() !== signature)) return
     preview.value = null
     accepted.value = null
     showError(e)
@@ -346,20 +434,22 @@ async function confirmShare() {
   }
   const signature = JSON.stringify(body)
   if (!shareKey || shareKey.signature !== signature) shareKey = { key: crypto.randomUUID(), signature }
-  beginShareOperation()
+  const isSameRecord = beginShareOperation()
   try {
     const res = await shareApi.share(rec.id, body, shareKey.key)
+    // 一覧への反映は呼び出し側が ID で振り分ける。画面の設定・確認の再開は、操作した記録を表示しているときだけ。
+    emit('updated', res.data)
+    if (!isSameRecord()) return
     shareKey = null
     preview.value = null
     accepted.value = null
     configMode.value = null
-    emit('updated', res.data)
     success(t('effort.share.done'))
     startPolling()
   } catch (e) {
-    showError(e)
+    if (isSameRecord()) showError(e)
   } finally {
-    endShareOperation()
+    endShareOperation(isSameRecord)
   }
 }
 
@@ -372,16 +462,17 @@ async function retryShare() {
   const rec = props.record
   const sh = share.value
   if (!rec?.id || !sh) return
-  beginShareOperation()
+  const isSameRecord = beginShareOperation()
   try {
     const res = await shareApi.retry(rec.id, rec.version ?? 0, sh.version ?? 0, keyFor(`retry:${sh.version}`))
-    actionKey = null
     emit('updated', res.data)
+    if (!isSameRecord()) return
+    actionKey = null
     startPolling()
   } catch (e) {
-    showError(e)
+    if (isSameRecord()) showError(e)
   } finally {
-    endShareOperation()
+    endShareOperation(isSameRecord)
   }
 }
 
@@ -401,17 +492,18 @@ async function revokeShare() {
   const rec = props.record
   const sh = share.value
   if (!rec?.id || !sh) return
-  beginShareOperation()
+  const isSameRecord = beginShareOperation()
   try {
     const res = await shareApi.revoke(rec.id, rec.version ?? 0, sh.version ?? 0, keyFor(`revoke:${sh.version}`))
+    emit('updated', res.data)
+    if (!isSameRecord()) return
     actionKey = null
     configMode.value = null
-    emit('updated', res.data)
     success(t('effort.share.revoked'))
   } catch (e) {
-    showError(e)
+    if (isSameRecord()) showError(e)
   } finally {
-    endShareOperation()
+    endShareOperation(isSameRecord)
   }
 }
 
@@ -424,14 +516,17 @@ let pollStarted = 0
  * 共有・再試行・取消の開始と終了。どちらでも状態確認の世代を進め、操作の前後に始まった確認の遅延応答を捨てる
  * （操作の応答が最新の状態。続きの確認は操作の後に startPolling で始め直す）。
  */
-function beginShareOperation() {
+function beginShareOperation(): () => boolean {
   statusGuard.next()
   stopPolling()
   busy.value = true
   errorMsg.value = ''
+  return recordLatest
 }
 
-function endShareOperation() {
+function endShareOperation(isSameRecord: () => boolean) {
+  // 別の記録へ切り替わった後は、その記録の状態確認・操作中表示に触れない（切替時に初期化済み）。
+  if (!isSameRecord()) return
   statusGuard.next()
   busy.value = false
 }
@@ -497,10 +592,20 @@ function scheduleRetryTick() {
 }
 
 watch(() => [share.value?.state, share.value?.updatedAt], scheduleRetryTick, { immediate: true })
-watch(() => props.record?.id, () => {
+watch(() => props.record?.id, (_id, prev) => {
+  if (prev == null && savingForPreview) return
+  recordLatest = recordGuard.next()
   configMode.value = null
   statusGuard.next()
   stopPolling()
+  busy.value = false
+  errorMsg.value = ''
+  shareKey = null
+  actionKey = null
+  // 前の記録のテンプレート・共有項目・プレビューを持ち越さない（共有先チームの選択は残す）。
+  templateId.value = null
+  templateSelection.value = null
+  resetFromTemplate()
 })
 onMounted(loadTeams)
 onBeforeUnmount(() => {
@@ -573,7 +678,7 @@ onBeforeUnmount(() => {
           <p v-else-if="templates.length === 0" class="text-sm text-surface-500" data-testid="effort-share-no-template">{{ t('effort.share.noTemplate') }}</p>
           <Select
             v-else
-            :model-value="templateId"
+            :model-value="templateSelection"
             input-id="effort-share-template"
             :options="templates.map((x) => ({ value: x.id, label: x.name }))"
             option-label="label"

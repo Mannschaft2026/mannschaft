@@ -5,6 +5,9 @@ import type {
 import type { EffortSnapshotField } from '~/utils/effortFields'
 import { getApiErrorCode, getLoadErrorHttpStatus } from '~/utils/loadError'
 
+/** 加入期間の終了（自己脱退・管理者による所属解除）で失効した共有の理由コード（BE の EffortShareTxService.MEMBERSHIP_ENDED）。 */
+export const EFFORT_SHARE_MEMBERSHIP_ENDED = 'EFFORT_SHARE_MEMBERSHIP_ENDED'
+
 /** 60 秒を超えて PENDING のままなら明示再試行できる（API 契約 §4.1）。 */
 export const EFFORT_PENDING_RETRY_AFTER_MS = 60_000
 
@@ -33,7 +36,7 @@ export function effortShareStatus(share: EffortShareLike | null | undefined): { 
     case 'REVOKED':
       return {
         key: 'effort.status.revoked',
-        noteKey: /MEMBERSHIP/i.test(share.lastErrorCode ?? '') ? 'effort.status.revokedMembership' : null,
+        noteKey: share.lastErrorCode === EFFORT_SHARE_MEMBERSHIP_ENDED ? 'effort.status.revokedMembership' : null,
       }
     default: return null
   }
