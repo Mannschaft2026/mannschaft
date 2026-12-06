@@ -43,7 +43,7 @@ import java.util.Set;
  *                                非公開チーム（{@code teams.visibility = MEMBERS_AND_ABOVE}）の ID 集合
  *                                （閲覧者のロールが既に MEMBER 以上のチームは上限が発動し得ないため問い合わせず、含まれないことがある）
  *                                （CMP-261124-0159・F00 §20.2 規則 4/5）。{@link #isBeyondMembersOnlyTeamCap} が
- *                                親チーム上限の判定に使う。SystemAdmin のスナップショットでは常に空（上限を課さない。規則 6）。
+ *                                親チーム上限の判定に使う。SystemAdmin にも特権は無いため、他の利用者と同じく判定材料を持つ（戦役 Z-A PR4）。
  */
 public record UserScopeRoleSnapshot(
         boolean systemAdmin,
@@ -144,19 +144,6 @@ public record UserScopeRoleSnapshot(
                 false, Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Map.of(), Map.of());
     }
 
-    /**
-     * SystemAdmin ユーザー用の高速パススナップショット。
-     * 後続のメンバーシップ確認 SQL を発行せずに済むため、
-     * {@link MembershipBatchQueryService} は SysAdmin 判定後即座に本値を返す。
-     *
-     * <p>record コンポーネント accessor と衝突するため、static factory は
-     * {@code forSystemAdmin} という名称を採用している。</p>
-     */
-    public static UserScopeRoleSnapshot forSystemAdmin() {
-        return new UserScopeRoleSnapshot(
-                true, Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Map.of(), Map.of());
-    }
-
     public boolean isSystemAdmin() {
         return systemAdmin;
     }
@@ -177,11 +164,11 @@ public record UserScopeRoleSnapshot(
      * 閲覧者のそのチームでのロールが MEMBER 未満（SUPPORTER・GUEST・非所属・未ログイン）なら true。
      * 判定はチーム詳細の正準判定（{@code TeamVisibilityMapper} の {@code MEMBERS_AND_ABOVE} を
      * {@link #hasRoleOrAbove(ScopeKey, String)} で評価する）と同じ規則で、二つ目の判定器を作らない（規則 2）。
-     * 公開側のチーム・TEAM 以外のスコープでは常に false（規則 3）。SystemAdmin は false（規則 6）。
+     * 公開側のチーム・TEAM 以外のスコープでは常に false（規則 3）。SystemAdmin にも特権は無く、所属・ロールの実態だけで判定する（戦役 Z-A PR4）。
      * 親組織の ADMIN であっても、そのチームでのロールが無ければ true（規則 7）。</p>
      */
     public boolean isBeyondMembersOnlyTeamCap(ScopeKey scope) {
-        if (systemAdmin || scope == null || scope.scopeId() == null) {
+        if (scope == null || scope.scopeId() == null) {
             return false;
         }
         if (!"TEAM".equals(scope.scopeType()) || !membersOnlyTeamIds.contains(scope.scopeId())) {
@@ -191,7 +178,7 @@ public record UserScopeRoleSnapshot(
     }
 
     /**
-     * スコープへの直接メンバーシップ（または SystemAdmin）を持つかを返す。
+     * スコープへの直接メンバーシップを持つかを返す。
      *
      * <p>JOBBER 等の並行ロール（{@link RolePriority} マップ未登録）は、
      * {@code user_roles} 行が存在しても通常のメンバーとは区別する。
@@ -201,9 +188,6 @@ public record UserScopeRoleSnapshot(
         if (scope == null) {
             return false;
         }
-        if (systemAdmin) {
-            return true;
-        }
         String role = roleByScope.get(scope);
         // JOBBER 等の並行ロール（RolePriority マップ未登録）は不可視
         return role != null && RolePriority.isRegistered(role);
@@ -211,12 +195,9 @@ public record UserScopeRoleSnapshot(
 
     /**
      * スコープにおいて要求ロール以上の権限を持つかを返す。
-     * SystemAdmin は常に true。
+     * SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      */
     public boolean hasRoleOrAbove(ScopeKey scope, String required) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null) {
             return false;
         }
@@ -226,12 +207,9 @@ public record UserScopeRoleSnapshot(
 
     /**
      * 当該スコープの「親 ORG」へのメンバーシップを持つかを返す。
-     * ORGANIZATION_WIDE 公開判定の中核ロジック。SystemAdmin は常に true。
+     * ORGANIZATION_WIDE 公開判定の中核ロジック。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      */
     public boolean isMemberOfParentOrg(ScopeKey scope) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null) {
             return false;
         }
@@ -246,7 +224,7 @@ public record UserScopeRoleSnapshot(
 
     /**
      * 当該スコープの「親 ORG」において、要求ロール以上の<strong>直接所属ロール</strong>を
-     * 持つかを返す（CMP-017b）。SystemAdmin は常に true。
+     * 持つかを返す（CMP-017b）。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      *
      * <p>{@link #isMemberOfParentOrg(ScopeKey)} が「親 ORG に所属しているか」しか答えられないのに対し、
      * 本メソッドは親 ORG での役職の高さを閾値で評価する。設計書
@@ -263,9 +241,6 @@ public record UserScopeRoleSnapshot(
      * @return 親 ORG で {@code required} 以上のロールを持つなら {@code true}
      */
     public boolean hasParentOrgRoleOrAbove(ScopeKey scope, String required) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null) {
             return false;
         }
@@ -286,7 +261,7 @@ public record UserScopeRoleSnapshot(
      * {@link #isMemberOfParentOrg} / {@link #hasParentOrgRoleOrAbove} 側で数えない）。
      * 親 ORG が判定不能（マッピング無し）の場合は false。
      * 設計書 §11.6 連鎖ルール: 非アクティブ親 ORG 配下の TEAM コンテンツは
-     * SystemAdmin 以外不可視（fail-closed）。
+     * 誰も不可視（fail-closed）。
      */
     public boolean isParentOrgInactive(ScopeKey scope) {
         if (scope == null) {
@@ -315,14 +290,11 @@ public record UserScopeRoleSnapshot(
      * scope が ORGANIZATION スコープであり、かつ viewer がその ORG を根とした再帰的配下ツリー
      * （全子孫組織の直属 ∪ それら組織の ACTIVE 参加チームメンバー）に属するなら true。</p>
      *
-     * <p><strong>所属軸であり SUPPORTER を含む</strong>（G7）。SystemAdmin は常に true。
+     * <p><strong>所属軸であり SUPPORTER を含む</strong>（G7）。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      * 直接所属（{@link #orgMemberOf}）とは別フィールド {@link #descendantMemberOfOrgIds} を参照するため、
      * {@link #isMemberOf(ScopeKey)} / {@link #isMemberOfParentOrg(ScopeKey)} の挙動には影響しない。</p>
      */
     public boolean isDescendantMemberOf(ScopeKey scope) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null || !"ORGANIZATION".equals(scope.scopeType())) {
             return false;
         }
@@ -331,7 +303,7 @@ public record UserScopeRoleSnapshot(
 
     /**
      * 当該 ORG スコープの「再帰的配下ツリーにおける実効ロール」が要求ロール以上かを返す
-     * （CMP-017b 三b）。SystemAdmin は常に true。
+     * （CMP-017b 三b）。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      *
      * <p>{@link #isDescendantMemberOf(ScopeKey)} が「配下に属するか（真偽）」しか答えられないため、
      * {@link StandardVisibility#ORGANIZATION_AND_DESCENDANTS} 段では閲覧閾値
@@ -350,9 +322,6 @@ public record UserScopeRoleSnapshot(
      * @return 当該 ORG の配下ツリーで {@code required} 以上のロールを持つなら {@code true}
      */
     public boolean hasDescendantRoleOrAbove(ScopeKey scope, String required) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null || !"ORGANIZATION".equals(scope.scopeType())) {
             return false;
         }
