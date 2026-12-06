@@ -82,15 +82,16 @@ class MembershipBatchQueryServiceMembersOnlyTeamTest {
     }
 
     @Test
-    @DisplayName("AC-0159-07: SystemAdmin は上限を課さないため非公開チーム集合を引かない（問い合わせ本数も不変）")
-    void システム管理者() {
+    @DisplayName("AC-0159-07（戦役 Z-A PR4 で改訂）: SystemAdmin も他の利用者と同じく非公開チーム集合を引き、所属が無ければ上限を課す")
+    void システム管理者も上限を課す() {
         when(userRoleRepository.existsSystemAdminByUserId(5L)).thenReturn(1L);
+        when(membersOnlyTeamQuery.findMembersOnlyTeamIds(anyCollection())).thenReturn(Set.of(1L));
 
         UserScopeRoleSnapshot snapshot = service.snapshotForUser(5L, Set.of(TEAM_1), Set.of());
 
         assertThat(snapshot.isSystemAdmin()).isTrue();
-        assertThat(snapshot.isBeyondMembersOnlyTeamCap(TEAM_1)).isFalse();
-        verify(membersOnlyTeamQuery, never()).findMembersOnlyTeamIds(anyCollection());
+        assertThat(snapshot.isBeyondMembersOnlyTeamCap(TEAM_1)).isTrue();
+        verify(membersOnlyTeamQuery, times(1)).findMembersOnlyTeamIds(anyCollection());
     }
 
     @Test

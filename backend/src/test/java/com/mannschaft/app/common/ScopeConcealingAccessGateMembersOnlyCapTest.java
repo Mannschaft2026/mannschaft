@@ -67,12 +67,12 @@ class ScopeConcealingAccessGateMembersOnlyCapTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN は上限を課さない（AC-0159-07）")
-        void システム管理者() {
+        @DisplayName("SYSTEM_ADMIN は短絡で通らない（AC-0159-07 を戦役 Z-A PR3 で改訂）: 所有者でも管理者でもなければ部外者と同じ不在応答")
+        void システム管理者は短絡しない() {
             given(acs.isSystemAdmin(USER)).willReturn(true);
             membersOnlyAndBelowMember(true);
-            assertThatCode(() -> gate.requireOwnerOrAdminOrConceal(USER, TEAM, TEAM_T, 999L, NOT_FOUND))
-                    .doesNotThrowAnyException();
+            assertThatThrownBy(() -> gate.requireOwnerOrAdminOrConceal(USER, TEAM, TEAM_T, 999L, NOT_FOUND))
+                    .satisfies(t -> assertThat(codeOf(t)).isEqualTo(NOT_FOUND));
         }
     }
 

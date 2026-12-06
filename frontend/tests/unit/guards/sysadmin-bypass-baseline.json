@@ -1,0 +1,36 @@
+{
+  "components/public/PublicPostCommentSection.vue": {
+    "'SYSTEM_ADMIN'#-": 1
+  },
+  "components/recruitment/ScopeWaiverLink.vue": {
+    "isSystemAdmin#-": 6,
+    "isSystemAdmin#resolveScope": 1
+  },
+  "composables/useLoginSession.ts": {
+    "isSystemAdmin#useLoginSession": 1
+  },
+  "pages/admin/villages/creation-requests.vue": {
+    "isSystemAdmin#-": 1
+  },
+  "pages/auth/oauth/callback.vue": {
+    "isSystemAdmin#error": 1
+  },
+  "pages/blog/posts/[id]/edit.vue": {
+    "isSystemAdmin#-": 1
+  },
+  "pages/parental-consent/pending.vue": {
+    "isSystemAdmin#-": 1
+  },
+  "stores/featureFlags.ts": {
+    "isSystemAdmin#loadFlags": 1
+  },
+  "types/dashboard-scope.ts": {
+    "'SYSTEM_ADMIN'#-": 2
+  },
+  "types/dashboard.ts": {
+    "'SYSTEM_ADMIN'#-": 1
+  },
+  "types/member.ts": {
+    "'SYSTEM_ADMIN'#-": 1
+  }
+}
