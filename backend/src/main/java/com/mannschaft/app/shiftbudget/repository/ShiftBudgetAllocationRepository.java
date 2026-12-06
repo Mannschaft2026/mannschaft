@@ -223,6 +223,36 @@ public interface ShiftBudgetAllocationRepository
                                  @Param("delta") BigDecimal delta);
 
     /**
+     * CMP-260910-1558: {@code confirmed_amount} を指定値で上書きする（確定済み消化の解除後の再計算用）。
+     *
+     * <p>呼び出し側は割当行を {@link #findByIdForUpdate} で排他ロックした上で、生存 CONFIRMED 消化の合計を
+     * 求めてから渡すこと。加減算ではなく上書きにするのは、解除の対象が「集計列が実態からずれた」割当であり、
+     * ずれた値へ差分を足し引きしても正しい値に戻らないため。</p>
+     *
+     * @return 更新行数
+     */
+    @Modifying
+    @Query("UPDATE ShiftBudgetAllocationEntity a "
+            + "SET a.confirmedAmount = :amount "
+            + "WHERE a.id = :allocationId")
+    int overwriteConfirmedAmount(@Param("allocationId") Long allocationId,
+                                 @Param("amount") BigDecimal amount);
+
+    /**
+     * CMP-260910-1558: 割当の生存する月次集計仕訳（会計へ計上済みの確定額）の金額合計を返す。仕訳が無ければ 0。
+     *
+     * <p><b>ドメイン越境について</b>: budget ドメインの {@code budget_transactions} を read-only で参照する。
+     * 確定済み消化の解除可否は「消化の確定（shiftbudget）」と「会計の計上（budget）」のずれそのものを見る判定で、
+     * 片側だけでは表現できない（{@code ShiftBudgetConsumptionRepository} が shift ドメインの表を
+     * 整合検出のために読む前例に倣う）。書き込みは行わない。</p>
+     */
+    @Query(value = "SELECT COALESCE(SUM(t.amount), 0) FROM budget_transactions t "
+            + "WHERE t.source_type = 'SHIFT_BUDGET_MONTHLY' AND t.source_id = :allocationId "
+            + "AND t.deleted_at IS NULL",
+            nativeQuery = true)
+    BigDecimal sumLiveMonthlyJournalAmount(@Param("allocationId") Long allocationId);
+
+    /**
      * 指定月（{@code period_start} と {@code period_end} が指定月内に完全包含される）の
      * 全組織横断の生存割当を取得する（Phase 9-δ 月次締めバッチ用）。
      *

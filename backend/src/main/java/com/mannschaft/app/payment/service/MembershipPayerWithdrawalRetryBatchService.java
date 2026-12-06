@@ -55,7 +55,7 @@ public class MembershipPayerWithdrawalRetryBatchService {
      * パス間の順序を固定しておくほうが競合の再現性が高いためである。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_BILLING_PAYMENT_ENABLED",
+            gateKeys = {"FEATURE_BILLING_PAYMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "再試行対象は作業行の非終端状態と退会状態そのものから毎回導出するため、閉栓中にスキップしても失われない。閉栓中は Stripe への解約発行自体を止めたい局面でもあり、再開後の最初の実行が同じ対象を拾い直す")
     @BatchEndpoint(name = "membership-payer-withdrawal-retry",
             description = "払い手退会に伴う期末解約／その解除のやり残しを再試行する（柱③-B・日次）")
