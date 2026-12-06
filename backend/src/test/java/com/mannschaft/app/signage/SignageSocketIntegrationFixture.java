@@ -205,7 +205,7 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
             handshake.set("X-Real-IP", fakeIp);
         }
         var headers = new StompHeaders();
-        if (capability != null) headers.set("X-Signage-Token", capability);
+        if (capability != null) headers.setPasscode(capability);
         if (jwt != null) headers.set("Authorization", "Bearer " + jwt);
         var session = client.connectAsync("ws://127.0.0.1:" + port + endpoint,
                 handshake, headers, new StompSessionHandlerAdapter() { }).get(30, TimeUnit.SECONDS);

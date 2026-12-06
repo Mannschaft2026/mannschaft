@@ -112,7 +112,7 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
     public void runReconcile() {
         // 戻り値は void のまま（ShedLock は primitive を返すメソッドをロックできない）。件数は各メソッドのログに残す。
-        // 4 つは独立。1 つが例外で止まっても残りは走らせ、最後に失敗として batch_job_logs へ残す。
+        // 5 つは独立。1 つが例外で止まっても残りは走らせ、最後に失敗として batch_job_logs へ残す。
         int total = 0;
         RuntimeException failure = null;
         try {
@@ -139,6 +139,13 @@ public class ShiftBudgetConsumptionReconcileBatchService {
         } catch (RuntimeException e) {
             failure = failure != null ? failure : e;
             log.error("シフト予算消化 整合バッチ: 作り漏れ（ToDo）の整合が失敗（次回実行で再試行）", e);
+        }
+        try {
+            // 取消ではなく開き直し（戻された人の ToDo）なので、取消件数の合計には足さない
+            reconcileReassignedShiftSlotTodos();
+        } catch (RuntimeException e) {
+            failure = failure != null ? failure : e;
+            log.error("シフト予算消化 整合バッチ: 割当に戻された人の ToDo の開き直しが失敗（次回実行で再試行）", e);
         }
         log.info("シフト予算消化 整合バッチ: 全体の取消件数={}", total);
         if (failure != null) {
@@ -281,5 +288,25 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             log.warn("シフト予算消化 整合バッチ: 作り漏れの個人 ToDo を作成: 件数={}", result.created());
         }
         return result.created();
+    }
+
+    /**
+     * 割当に戻された人の、割当解除で取り消した ToDo を開き直す（取りこぼしの最終的な受け皿。CMP-261203-1214）。
+     *
+     * <p>「割当 JSON にいるのに、{@code SHIFT_UNASSIGNED} で取消済みの個人 ToDo」を状態だけを見て OPEN に戻す。
+     * {@code ShiftAssignmentAddedListener} の失敗・{@code event-pool} の溢れによるイベントの脱落を拾う。取消側の整合
+     * （{@link #reconcileUnassignedShiftSlotTodos}）とは逆向き（片方が失敗してももう片方は走る）。本人が取り消したもの・
+     * アーカイブで取り消したもの・終わった枠は開き直さない。</p>
+     *
+     * <p>ToDo の作成側と同じく {@code FEATURE_SHIFT_ENABLED} が無効ならスキップする。</p>
+     *
+     * @return 開き直した ToDo の件数
+     */
+    public int reconcileReassignedShiftSlotTodos() {
+        if (!featureFlagService.isEnabled(SHIFT_FEATURE_KEY)) {
+            log.debug("シフト予算消化 整合バッチ: {} が無効のため開き直しをスキップ", SHIFT_FEATURE_KEY);
+            return 0;
+        }
+        return shiftSlotTodoCreateService.reopenReassignedCancelledTodos(UNASSIGNED_BATCH_SIZE);
     }
 }
