@@ -2,6 +2,7 @@ package com.mannschaft.app.dashboard.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.dashboard.DashboardErrorCode;
 import com.mannschaft.app.dashboard.DashboardMapper;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -27,6 +28,9 @@ import java.util.stream.Collectors;
  * ダッシュボードウィジェット設定の管理サービス。
  * ウィジェットの表示/非表示・並び順のCRUDを担当する。
  * レコードが存在しないウィジェットはデフォルト表示として扱い、PUT実行時にUPSERTする遅延作成方式。
+ *
+ * <p>先行リリース（戦役 CMP-261201-2347 陣 A3-3）: 範囲外が閉じている間、範囲外の機能のウィジェット
+ * （{@link WidgetKey#isExtendedScope()}）は一覧から外し、更新・リセットでも保存値に触れない（開けると保存値のまま復活）。</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -41,6 +45,8 @@ public class DashboardWidgetService {
     /** slug → 数値ID 解決に使用（クロスドメインだが Service メソッド経由のため許容。Entity 直接参照はしない）。 */
     private final TeamService teamService;
     private final OrganizationService organizationService;
+    /** 範囲外の開閉（閉鎖中は範囲外ウィジェットを出さない・保存値に触れない）。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     /** ウィジェット名のマッピング（将来的にはi18n対応） */
     private static final Map<String, String> WIDGET_NAMES = Map.ofEntries(
@@ -138,8 +144,13 @@ public class DashboardWidgetService {
 
         List<WidgetKey> scopeWidgets = WidgetKey.forScope(scopeType);
         List<WidgetSettingResponse> result = new ArrayList<>();
+        boolean extendedScopeOpen = extendedScopeGate.isOpen();
 
         for (WidgetKey wk : scopeWidgets) {
+            // 範囲外が閉じている間、範囲外の機能のウィジェットは一覧に出さない（陣 A3-3）
+            if (!wk.isAvailable(extendedScopeOpen)) {
+                continue;
+            }
             // ロール制限ウィジェットは権限なしユーザーに返却しない
             if (wk.isRoleRestricted() && !isAdmin) {
                 continue;
@@ -179,6 +190,7 @@ public class DashboardWidgetService {
         Long scopeId = resolveScopeId(scopeType, request.getScopeId());
         // scopeId 以降は解決済みの数値 ID（slug ではない）。
         // accessControlService.isAdminOrAbove / repository 検索には数値 ID を渡す。
+        boolean extendedScopeOpen = extendedScopeGate.isOpen();
 
         for (UpdateWidgetSettingsRequest.WidgetSettingItem item : request.getWidgets()) {
             validateWidgetKey(item.getWidgetKey(), scopeType);
@@ -191,6 +203,11 @@ public class DashboardWidgetService {
                 wk = WidgetKey.valueOf(item.getWidgetKey());
             } catch (IllegalArgumentException e) {
                 // ロール制限ウィジェットを権限なしユーザーが送信した場合は無視
+                continue;
+            }
+
+            // 範囲外が閉じている間、範囲外の機能のウィジェットは更新しない（保存値を残し、開けたときに復活させる。陣 A3-3）
+            if (!wk.isAvailable(extendedScopeOpen)) {
                 continue;
             }
 
@@ -239,7 +256,21 @@ public class DashboardWidgetService {
      */
     @Transactional
     public void resetWidgetSettings(Long userId, ScopeType scopeType, Long scopeId) {
-        widgetSettingRepository.deleteByUserIdAndScopeTypeAndScopeId(userId, scopeType, scopeId);
+        if (extendedScopeGate.isOpen()) {
+            widgetSettingRepository.deleteByUserIdAndScopeTypeAndScopeId(userId, scopeType, scopeId);
+        } else {
+            // 範囲外が閉じている間は、見えない範囲外ウィジェットの保存値を残す（開けたときに復活させる。陣 A3-3）
+            List<String> extendedKeys = WidgetKey.forScope(scopeType).stream()
+                    .filter(WidgetKey::isExtendedScope)
+                    .map(WidgetKey::name)
+                    .toList();
+            if (extendedKeys.isEmpty()) {
+                widgetSettingRepository.deleteByUserIdAndScopeTypeAndScopeId(userId, scopeType, scopeId);
+            } else {
+                widgetSettingRepository.deleteByUserIdAndScopeTypeAndScopeIdExceptWidgetKeys(
+                        userId, scopeType, scopeId, extendedKeys);
+            }
+        }
         log.info("ウィジェット設定リセット userId={}, scopeType={}, scopeId={}", userId, scopeType, scopeId);
     }
 

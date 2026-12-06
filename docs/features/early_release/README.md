@@ -65,7 +65,7 @@
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
-| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
+| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0 は PR #5411、A3-3 ダッシュボードは別 PR） |
 | A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
@@ -95,6 +95,24 @@
 - 照合できなかった permitAll パス 6 件（`/swagger-ui/**`、`/swagger-ui.html`、`/v3/api-docs/**`、`/sitemap-*.xml`、`/api/v1/webhooks/stripe/*`、`/ws/**`）。範囲の内外を A3 で確定する。
 - `i18n` は直下に存在しない。範囲定義の表記を A3 で確定する。
 - `matching` の都道府県マスタ API（補正 1）は、`matching` パッケージ内で他の機能と依存関係があり得る。切り離しの影響を A3 で確認する。
+
+## A3-0（偵察・閉鎖判定の入口・巡回 IT）
+
+- **偵察**: 範囲内画面が叩く範囲外 API を [`inventory.md`](inventory.md) の (f) 節に機械抽出した（[`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)。画面→コンポーネント→composable→API→Controller→パッケージ）。行ごとに直す陣（A3-1〜A3-6・A4）を規則で付け、マスター裁可（2026-12-06）で範囲内へ編入するもの（`scopefolder`、Guardianship の子アカウント切替・代理操作が依存する `family` の CareLink と `proxy`、`mail`・`health`）には「編入予定（A3-6）」の印を付ける。
+- **閉鎖判定の入口**: 範囲内のコードが「範囲外が閉じているか」で振る舞いを変えるときは `common/featuregate/ExtendedScopeGate#isOpen()` を使う（`FeatureFlagService#isEnabled` のキャッシュ経由。`FeatureGateAspect`・`BackgroundFeaturePolicyEvaluator`・STOMP の閉鎖と同じ判定。閉鎖キーの名前の正本は `ExtendedScopeGate.CLOSURE_KEY`）。
+- **閉鎖中の範囲内 API 巡回 IT**: `ExtendedScopeInScopePatrolIT` が、閉鎖キー OFF で (f) の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) の GET を権限ありユーザーで叩き、5xx と 403 `FEATURE_GATE_001` が既知の失敗台帳 `backend/src/test/resources/early_release/scope_in_patrol_known_failures.tsv` と完全一致することを確かめる。A3-1〜A3-6・A4 は直した行を台帳から消す（消すと以後は green が必須）。FE を直して範囲内画面が範囲外 API を呼ばなくなったら、TSV を再生成する（`python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv > docs/features/early_release/scope-in-screen-apis.tsv`）。再生成漏れは PR 軽量検査の `test_screen_api_deps.py`（抽出結果 == コミット済み TSV）が赤にし、TSV だけを変えた PR でも backend CI（巡回 IT）が走る。
+  - パス変数・必須の `@RequestParam` は、実コンテキストの `RequestMappingHandlerMapping` から引いた Controller の引数の名前と型でダミー値を埋める（必須クエリの欠落は引数束縛の 400 で止まり、閉鎖判定 `FeatureGateAspect` まで届かないため）。
+  - 入力の `scope=out` の GET は、台帳の `FEATURE_GATE_001` 行か、観測不能リスト `backend/src/test/resources/early_release/scope_in_patrol_unobservable.tsv`（ダミー値でも閉鎖判定まで届かない理由を書く）のどちらかに必ず載る。台帳・観測不能リストの陣は入力 TSV の陣と一致させる。
+  - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
+  - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
+- 画面の範囲判定は近似（(f) 節の規則）。全ページの精密な棚卸しは A4-0 で行う。
+
+## A3-3（ダッシュボード・集約）
+
+- 範囲外の機能に属するダッシュボードウィジェット 22 種を `WidgetKey` に印付けし、閉鎖中は非表示にする（マスター裁可・殿判断 6）。保存済みの設定は消さず、閉鎖キーを ON にすれば復活する。詳細は [F02.2 §1「先行リリースの範囲外ウィジェット」](../F02.2_dashboard.md)。
+- 集約（要対応・管理者レンズ・予定・管理者ダッシュボードの通報件数）は閉鎖中に範囲外の QueryService を呼ばず、項目を 0 で埋めずに外す。
+- FE は範囲外ウィジェットを部品表 `frontend/app/utils/extendedScopeWidgets.ts` から遅延読み込みし、BE の一覧に載ったときだけ描画する。範囲内画面から静的に到達しないため (f) 節の表から A3-3 の 48 件が消え、部品表は (f) 節に別掲する。巡回台帳の A3-3 行（20 行）は削除し、巡回 IT は green。
+- **抽出の盲点**: 抽出スクリプトは `Lazy*` タグを辿らないため、個人ダッシュボードの `Lazy*` で置かれたウィジェット（決済・予約・予算等）は A3-0 の (f) に数えられていなかった。A3-3 では BE の印（22 種）で網羅した。
 
 ## 機械抽出について
 
