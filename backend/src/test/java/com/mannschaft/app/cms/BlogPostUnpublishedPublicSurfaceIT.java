@@ -5,6 +5,7 @@ import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.service.BlogPostService;
+import com.mannschaft.app.cms.service.BlogRanchEnabledQueueFacade;
 import com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade;
 import com.mannschaft.app.cms.service.BlogScheduledPublishBatchService;
 import com.mannschaft.app.cms.service.BlogScheduledPublishService;
@@ -24,9 +25,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
@@ -60,9 +61,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 作ったデータは {@link #cleanUp()} で消す。</p>
  *
  * <p>牧場の受付キューは既定で容量 0（無効）であり、そのままでは outbox が一度も書かれず AC-5 が空振りする。
- * 本クラスだけ容量を与え、初公開で outbox が増えること（陽性対照）を同じテストで示す。</p>
+ * AC-5 だけは容量を与えたキューで実 Bean の facade を組み立て直し（{@link BlogRanchEnabledQueueFacade}）、
+ * 初公開で outbox が増えること（陽性対照）を同じテストで示す。{@code @TestPropertySource} で容量を与えると
+ * Spring コンテキストの構成キーが増える（CMP-261111-0508 の番人が止める）ため、共通の構成のまま行う。</p>
  */
-@TestPropertySource(properties = "ranch.source.blog.queue-capacity=16")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261202-1047 非公開記事の公開面（試練）")
 class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
@@ -80,6 +82,7 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
     @Autowired private AnnouncementSourcePublicationGuard announcementGuard;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ApplicationContext context;
 
     @PersistenceContext
     private EntityManager em;
@@ -170,20 +173,25 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-5: 初公開で牧場の報酬（outbox）は1件作られ、その後の非公開化・再公開では増えない")
     void ac5_再公開で報酬は二重に作られない() {
-        // 陽性対照: DRAFT からの初公開では、この記事の outbox が +1 される（受付キュー経由の非同期書込み）
-        Long postId = seedDraft(teamId);
-        long beforeFirst = outboxCount(postId);
-        changeStatus(postId, "PUBLISHED");
-        long afterFirst = awaitOutbox(postId, beforeFirst + 1);
-        assertThat(afterFirst).as("初公開で outbox が増える（陽性対照）").isEqualTo(beforeFirst + 1);
+        // 受付キューを有効にした facade（共有コンテキストの実 Bean から組む。共有 Bean は差し替えない）
+        try (BlogRanchEnabledQueueFacade enabled = new BlogRanchEnabledQueueFacade(context, 16)) {
+            BlogRanchNativeOperationFacade withQueue = enabled.facade();
 
-        changeStatus(postId, UNPUBLISHED);
-        changeStatus(postId, "PUBLISHED");
+            // 陽性対照: DRAFT からの初公開では、この記事の outbox が +1 される（受付キュー経由の非同期書込み）
+            Long postId = seedDraft(teamId);
+            long beforeFirst = outboxCount(postId);
+            changeStatus(withQueue, postId, "PUBLISHED");
+            long afterFirst = awaitOutbox(postId, beforeFirst + 1);
+            assertThat(afterFirst).as("初公開で outbox が増える（陽性対照）").isEqualTo(beforeFirst + 1);
 
-        assertThat(postRepository.findById(postId).orElseThrow().getStatus()).isEqualTo(PostStatus.PUBLISHED);
-        // 書込みは非同期のため、増えないことは猶予の後に確かめる
-        sleepQuietly(2000);
-        assertThat(outboxCount(postId)).as("非公開化・再公開では増えない").isEqualTo(afterFirst);
+            changeStatus(withQueue, postId, UNPUBLISHED);
+            changeStatus(withQueue, postId, "PUBLISHED");
+
+            assertThat(postRepository.findById(postId).orElseThrow().getStatus()).isEqualTo(PostStatus.PUBLISHED);
+            // 書込みは非同期のため、増えないことは猶予の後に確かめる
+            sleepQuietly(2000);
+            assertThat(outboxCount(postId)).as("非公開化・再公開では増えない").isEqualTo(afterFirst);
+        }
     }
 
     // ── ヘルパー ──
@@ -202,8 +210,12 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
 
     /** Controller と同じ入口（牧場の本人保護付き → 通常）で状態を変える。 */
     private void changeStatus(Long postId, String status) {
+        changeStatus(ranchNative, postId, status);
+    }
+
+    private void changeStatus(BlogRanchNativeOperationFacade facade, Long postId, String status) {
         PublishRequest request = new PublishRequest(status, null, null);
-        ranchNative.changeStatus(postId, authorId, request, false)
+        facade.changeStatus(postId, authorId, request, false)
                 .orElseGet(() -> postService.changeStatus(postId, authorId, request));
     }
 
