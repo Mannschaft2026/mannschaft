@@ -3,6 +3,9 @@ package com.mannschaft.app.social.announcement;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.dashboard.ViewerRole;
 import com.mannschaft.app.dashboard.service.RoleResolver;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
@@ -57,7 +60,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  * </p>
  */
 @WebMvcTest(AnnouncementFeedController.class)
-@Import(AnnouncementSourcePublicationGuard.class)
+@Import({AnnouncementSourcePublicationGuard.class, AnnouncementScopeAccessGate.class})
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("AnnouncementFeedController 結合テスト")
 class AnnouncementFeedControllerTest {
@@ -76,6 +79,15 @@ class AnnouncementFeedControllerTest {
     // GET 一覧取得で閲覧者ロールを解決するために必要（固定 "MEMBER" 撤廃）
     @MockitoBean
     private RoleResolver roleResolver;
+
+    // 一覧のスコープの門（CMP-261206-1822）。門そのものは本物を @Import し（認可型の部品を mock にしない）、
+    // 門が問い合わせるチーム／組織ドメインの実在確認と F00 の可視判定だけを差し替える（既定は ACTIVE かつ可視）。
+    @MockitoBean
+    private TeamService teamService;
+    @MockitoBean
+    private OrganizationService organizationService;
+    @MockitoBean
+    private ContentVisibilityChecker contentVisibilityChecker;
 
     // 既読（単件・read-all）の判定と書き込みの順序づけ（ALIC-1。tx の外で判定してから書く）
     @MockitoBean
@@ -123,6 +135,8 @@ class AnnouncementFeedControllerTest {
         UsernamePasswordAuthenticationToken auth =
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
         SecurityContextHolder.getContext().setAuthentication(auth);
+        // スコープの門は既定で通す（ACTIVE かつ可視）。拒否の挙動は AnnouncementScopeAccessGateTest と IT で検証する。
+        given(contentVisibilityChecker.canView(any(), any(), any())).willReturn(true);
         // お知らせ化の元（SOURCE_ID のブログ記事）は公開済みとする。非公開の場合は個別のテストで上書きする。
         given(blogPostPublicationStatusService.isPublished(SOURCE_ID)).willReturn(true);
     }

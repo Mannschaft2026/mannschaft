@@ -12,6 +12,7 @@ import com.mannschaft.app.dashboard.service.RoleResolver;
 import com.mannschaft.app.social.announcement.AnnouncementFeedService;
 import com.mannschaft.app.social.announcement.AnnouncementReadCommandService;
 import com.mannschaft.app.social.announcement.AnnouncementReadService;
+import com.mannschaft.app.social.announcement.AnnouncementScopeAccessGate;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
 import com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard;
 import com.mannschaft.app.social.announcement.AnnouncementScopedFeedVisibilityGuard;
@@ -81,6 +82,7 @@ public class AnnouncementFeedOrgController {
     private final AnnouncementScopedFeedVisibilityGuard visibilityGuard;
     private final OrgAnnouncementFeedQueryService orgAnnouncementFeedQueryService;
     private final RoleResolver roleResolver;
+    private final AnnouncementScopeAccessGate scopeAccessGate;
     private final AccessControlService accessControlService;
     private final AnnouncementSourcePublicationGuard publicationGuard;
 
@@ -107,6 +109,10 @@ public class AnnouncementFeedOrgController {
             @RequestParam(defaultValue = "10") int limit) {
 
         Long userId = SecurityUtils.getCurrentUserId();
+        // スコープの門（CMP-261206-1822）: 不在・PROVISIONED・論理削除・アーカイブ・公開範囲外のスコープは、
+        // 不在 slug と同じ 404 COMMON_005 にする（存在オラクルを塞ぐ）。役割解決・Service より前に評価する（cursor の検査〔不正なら 400〕もこの後。見えない組織に cursor を付けても 404 のまま）。
+        // 門は @Transactional を持たないので、クラス単位 readOnly の Service の中ではなく、ここ（tx の外）で呼ぶ（D-3T）。
+        scopeAccessGate.assertVisible(AnnouncementScopeType.ORGANIZATION, orgId, userId);
         // 固定 "MEMBER" ではなく、当該組織に対する閲覧者の実ロールを解決して渡す（可視性漏洩根治）。
         // 告知の可視性に使う役割はキャッシュ（60 秒）を使わない（降格・離脱の直後に会員限定の項目が見え続けない。ALIC-1 §2.6）。
         ViewerRole viewerRole = roleResolver.resolveViewerRoleForPreview(userId, "ORGANIZATION", orgId);
