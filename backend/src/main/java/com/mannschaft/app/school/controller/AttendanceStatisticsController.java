@@ -2,9 +2,11 @@ package com.mannschaft.app.school.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.school.dto.MonthlyStatisticsResponse;
 import com.mannschaft.app.school.dto.StudentTermStatisticsResponse;
+import com.mannschaft.app.school.service.AttendanceStatisticsFacade;
 import com.mannschaft.app.school.service.AttendanceStatisticsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 
 /** F03.13 学校出欠: 出欠統計・CSV エクスポートエンドポイント。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "学校出欠管理")
@@ -27,6 +30,7 @@ import java.time.LocalDate;
 public class AttendanceStatisticsController {
 
     private final AttendanceStatisticsService statisticsService;
+    private final AttendanceStatisticsFacade statisticsFacade;
 
     /**
      * 担任向け月次出欠集計を取得する。
@@ -43,7 +47,7 @@ public class AttendanceStatisticsController {
             @RequestParam Integer year,
             @RequestParam Integer month) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        return ApiResponse.of(statisticsService.getMonthlyStatistics(teamId, year, month, currentUserId));
+        return ApiResponse.of(statisticsFacade.getMonthlyStatistics(teamId, year, month, currentUserId));
     }
 
     /**
@@ -82,7 +86,7 @@ public class AttendanceStatisticsController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        byte[] data = statisticsService.exportAttendanceCsv(teamId, from, to, currentUserId);
+        byte[] data = statisticsFacade.exportAttendanceCsv(teamId, from, to, currentUserId);
         return ResponseEntity.ok()
                 .header("Content-Type", "text/csv; charset=utf-8")
                 .header("Content-Disposition",

@@ -69,11 +69,26 @@ public class OnboardingReminderBatchService {
     public void processReminders() {
         log.info("オンボーディングリマインダーバッチ開始");
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Tokyo"));
+        processRemindersAt(now);
+    }
+
+    /**
+     * 指定時刻を「今」としてリマインドを実行する（テスト・再実行用に時刻を注入可能にした委譲先）。
+     *
+     * <h3>期限超過通知の下限（陣 A2b・再開時の下限）</h3>
+     * <p>停止・閉鎖が明けた直後の実行で、とうに過ぎた期限の超過通知をまとめて送らないよう、
+     * 期限超過は「期限が {@link OnboardingReminderRunner#OVERDUE_FRESHNESS_DAYS} 日以内」かつ
+     * 「期限後にまだ送っていない（1回限り）」に限って抽出する。同じ判定を Runner が独立TX内で再度行う。</p>
+     *
+     * @param now 判定基準時刻（JST の壁時計）
+     */
+    public void processRemindersAt(LocalDateTime now) {
 
         // 対象抽出はオーケストレータ側（TX 外）。以降の更新はここには参加しない。
-        // 期限超過通知: deadline_at < now かつ IN_PROGRESS
+        // 期限超過通知: deadline_at < now かつ IN_PROGRESS、鮮度下限（7日）以内、期限後に未送信（1回限り）
         List<Long> overdueIds = progressRepository
-                .findByStatusAndDeadlineAtBefore(OnboardingProgressStatus.IN_PROGRESS, now)
+                .findOverdueReminderTargets(OnboardingProgressStatus.IN_PROGRESS, now,
+                        now.minusDays(OnboardingReminderRunner.OVERDUE_FRESHNESS_DAYS))
                 .stream().map(OnboardingProgressEntity::getId).toList();
         // 期限前リマインダー: テンプレートの reminder_days_before の判定は Runner が独立TX内で行う
         List<Long> upcomingIds = progressRepository

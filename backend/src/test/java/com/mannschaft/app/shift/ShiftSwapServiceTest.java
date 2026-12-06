@@ -1,9 +1,11 @@
 package com.mannschaft.app.shift;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
 import com.mannschaft.app.shift.dto.SwapRequestResponse;
@@ -14,7 +16,9 @@ import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.shift.service.ShiftSwapFacade;
+import com.mannschaft.app.shift.service.ShiftSlotService;
 import com.mannschaft.app.shift.service.ShiftSwapService;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -33,8 +37,10 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link ShiftSwapFacade}（認可）＋{@link ShiftSwapService}（tx 本体）の単体テスト。
@@ -63,6 +69,18 @@ class ShiftSwapServiceTest {
     @Mock
     private ShiftMapper shiftMapper;
 
+    @Mock
+    private EntityManager entityManager;
+
+    @Mock
+    private ShiftSlotService slotService;
+
+    @Mock
+    private UserStatusLookupService userStatusLookupService;
+
+    @Mock
+    private com.mannschaft.app.team.service.TeamShiftSettingsService teamShiftSettingsService;
+
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
@@ -78,10 +96,14 @@ class ShiftSwapServiceTest {
     @org.junit.jupiter.api.BeforeEach
     void setUpService() {
         shiftSwapService = new ShiftSwapService(swapRepository, slotRepository, scheduleRepository,
-                shiftMapper, objectMapper);
+                shiftMapper, objectMapper, entityManager, slotService);
         // 認可は Facade（tx の外）が行う。応答の契約は Facade→tx 本体の合成で検証する。
-        swapFacade = new ShiftSwapFacade(shiftSwapService, new ScopeConcealingAccessGate(accessControlService),
-                accessControlService);
+        swapFacade = new ShiftSwapFacade(shiftSwapService,
+                new com.mannschaft.app.shift.service.ShiftManageAccessGate(accessControlService,
+                        teamShiftSettingsService,
+                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService,
+                                teamIds -> java.util.Set.of())),
+                accessControlService, userStatusLookupService);
     }
 
     // ========================================
@@ -99,10 +121,12 @@ class ShiftSwapServiceTest {
     /** slotId → scheduleId → teamId の scope 解決経路をモックする。 */
     private void givenScopeResolvable() {
         given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(ShiftSlotEntity.builder()
+                .id(SLOT_ID)
                 .scheduleId(SCHEDULE_ID)
                 .slotDate(LocalDate.of(2026, 3, 1))
                 .startTime(LocalTime.of(9, 0))
                 .endTime(LocalTime.of(18, 0))
+                .assignedUserIds("[" + REQUESTER_ID + "]")
                 .build()));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(ShiftScheduleEntity.builder()
                 .teamId(TEAM_ID)
@@ -117,17 +141,19 @@ class ShiftSwapServiceTest {
     /** 当該ユーザーを「当該チームの一般メンバー（SUPPORTER でない）」として認可を通す。 */
     private void givenTeamMember(Long userId) {
         givenScopeResolvable();
-        given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isMember(userId, TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.isSupporter(userId, TEAM_ID, "TEAM")).willReturn(false);
     }
 
-    /** 当該ユーザーを「当該チームの ADMIN」として認可を通す（Gate は isAdminOrAbove を見る）。 */
+    /**
+     * 当該ユーザーを「当該チームの ADMIN（または MANAGE_SHIFTS 付き DEPUTY_ADMIN）」として認可を通す。
+     * 管理操作の判定は ShiftManageAccessGate が hasAdminOrPermissionInScope を見る（CMP-261125-2114）。
+     */
     private void givenTeamAdmin(Long userId) {
         givenScopeResolvable();
-        given(accessControlService.isSystemAdmin(userId)).willReturn(false);
-        org.mockito.Mockito.lenient().when(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM"))
-                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+                userId, TEAM_ID, "TEAM", "MANAGE_SHIFTS")).thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isMember(userId, TEAM_ID, "TEAM")).thenReturn(true);
     }
 
     private ShiftSwapRequestEntity createPendingSwap() {
@@ -179,13 +205,14 @@ class ShiftSwapServiceTest {
 
     /** 一覧 API の「当該チーム ADMIN」認可をモックする。 */
     private void givenTeamAdminForList(Long userId) {
-        given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(userId, TEAM_ID, "TEAM", "MANAGE_SHIFTS"))
+                .willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isMember(userId, TEAM_ID, "TEAM")).thenReturn(true);
     }
 
     /** 一覧 API の「当該チームの一般メンバー（SUPPORTER でない）」認可をモックする。 */
     private void givenTeamMemberForList(Long userId) {
-        given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isMember(userId, TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.isSupporter(userId, TEAM_ID, "TEAM")).willReturn(false);
@@ -348,7 +375,6 @@ class ShiftSwapServiceTest {
         @DisplayName("交代リクエスト一覧_当該チームのメンバーでない_BusinessException")
         void 交代リクエスト一覧_当該チームのメンバーでない_BusinessException() {
             // Given: SYSTEM_ADMIN でも ADMIN でもメンバーでもない部外者
-            given(accessControlService.isSystemAdmin(OUTSIDER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isMember(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
@@ -361,7 +387,6 @@ class ShiftSwapServiceTest {
         @DisplayName("交代リクエスト一覧_SUPPORTERは閲覧できない_BusinessException")
         void 交代リクエスト一覧_SUPPORTERは閲覧できない() {
             // Given
-            given(accessControlService.isSystemAdmin(SUPPORTER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(SUPPORTER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isMember(SUPPORTER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isSupporter(SUPPORTER_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -406,6 +431,15 @@ class ShiftSwapServiceTest {
     @Nested
     @DisplayName("createSwapRequest")
     class CreateSwapRequest {
+
+        @org.junit.jupiter.api.BeforeEach
+        void 作成対象は公開済み本人担当() {
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(
+                    ShiftScheduleEntity.builder().teamId(TEAM_ID).title("公開済みの作成対象")
+                            .periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.of(2026, 3, 1))
+                            .endDate(LocalDate.of(2026, 3, 7)).status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
+        }
 
         @Test
         @DisplayName("交代リクエスト作成_正常_レスポンス返却")
@@ -554,6 +588,11 @@ class ShiftSwapServiceTest {
             SwapRequestResponse response = createSwapResponse();
             given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
             givenTeamAdmin(ADMIN_ID);
+            given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(userStatusLookupService.isActive(ACCEPTER_ID)).willReturn(true);
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(
+                    ShiftScheduleEntity.builder().status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
             given(swapRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toSwapResponse(entity)).willReturn(response);
 
@@ -564,6 +603,8 @@ class ShiftSwapServiceTest {
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.APPROVED);
             assertThat(entity.getResolvedBy()).isEqualTo(ADMIN_ID);
             assertThat(entity.getAdminNote()).isEqualTo("承認します");
+            verify(slotService).replaceAssignmentForSwap(
+                    eq(SLOT_ID), eq(REQUESTER_ID), eq(ACCEPTER_ID), eq(ADMIN_ID));
         }
 
         @Test
@@ -583,6 +624,7 @@ class ShiftSwapServiceTest {
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.REJECTED);
+            verifyNoInteractions(slotService, userStatusLookupService);
         }
 
         @Test
@@ -614,7 +656,7 @@ class ShiftSwapServiceTest {
             assertThatThrownBy(() -> swapFacade.resolveSwapRequest(SWAP_ID, req, ADMIN_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(ShiftErrorCode.INVALID_SWAP_STATUS));
+                            .isEqualTo(CommonErrorCode.COMMON_001));
         }
 
         @Test
@@ -625,9 +667,8 @@ class ShiftSwapServiceTest {
             ResolveSwapRequestRequest req = new ResolveSwapRequestRequest("APPROVE", "承認します");
             given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
             givenScopeResolvable();
-            given(accessControlService.isSystemAdmin(ACCEPTER_ID)).willReturn(false);
-            // 同一チームの所属者だが ADMIN ではない（Gate は 403 COMMON_002 を返す）
-            given(accessControlService.isAdminOrAbove(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（hasAdminOrPermissionInScope は既定で false。
+            // Gate は所属者として 403 COMMON_002 を返す）
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             // When & Then
@@ -693,9 +734,7 @@ class ShiftSwapServiceTest {
             ShiftSwapRequestEntity entity = createPendingSwap();
             given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
             givenScopeResolvable();
-            given(accessControlService.isSystemAdmin(ACCEPTER_ID)).willReturn(false);
-            // 同一チームの所属者だが ADMIN ではない（Gate は 403 COMMON_002 を返す）
-            given(accessControlService.isAdminOrAbove(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（Gate は 403 COMMON_002 を返す）
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             // When & Then

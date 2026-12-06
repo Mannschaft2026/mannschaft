@@ -3,6 +3,7 @@ package com.mannschaft.app.filesharing.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.FileSharingErrorCode;
 import com.mannschaft.app.filesharing.FileVisibilityRole;
@@ -36,6 +37,7 @@ import java.util.Set;
 public class SharedFolderAccessGuard {
 
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final FolderScopeAccessGuard folderScopeAccessGuard;
 
     /**
@@ -52,7 +54,7 @@ public class SharedFolderAccessGuard {
      * <p>実効最低可視ロールはファイル個別値を優先し、{@code null} ならフォルダ値を継承する。</p>
      */
     public void authorizeFileView(SharedFolderEntity folder, SharedFileEntity file, Long userId) {
-        authorizeBaseView(folder, userId);
+        authorizeBaseViewForFile(folder, file, userId);
         applyMinVisibleRole(folder, effectiveMinRole(file, folder), userId);
     }
 
@@ -78,11 +80,21 @@ public class SharedFolderAccessGuard {
      * DL 禁止なら DL 不可」という AND 評価を保証する。</p>
      */
     public void requireDownloadEnabled(SharedFolderEntity folder, SharedFileEntity file) {
-        boolean effectiveDisabled = Boolean.TRUE.equals(folder.getDownloadDisabled())
-                || Boolean.TRUE.equals(file.getDownloadDisabled());
-        if (effectiveDisabled) {
+        if (isDownloadDisabled(folder, file)) {
             throw new BusinessException(FileSharingErrorCode.DOWNLOAD_DISABLED);
         }
+    }
+
+    /**
+     * C: 実効ダウンロード禁止（フォルダ OR ファイル。禁止は単調・ファイルで解除不可）を判定する。
+     *
+     * <p>{@link #requireDownloadEnabled} の判定本体。公開リンクの access 応答で「ダウンロード不可」を
+     * 先に知らせるため、例外を投げない形でも使う（判定を一か所に保ち、表示と実判定をずらさない）。
+     * Entity を引数に取るため同一パッケージ内（{@link SharedFolderQueryService}）からのみ使う（D-1 API 境界）。</p>
+     */
+    boolean isDownloadDisabled(SharedFolderEntity folder, SharedFileEntity file) {
+        return Boolean.TRUE.equals(folder.getDownloadDisabled())
+                || Boolean.TRUE.equals(file.getDownloadDisabled());
     }
 
     /**
@@ -110,6 +122,47 @@ public class SharedFolderAccessGuard {
     }
 
     /**
+     * ファイル ID 経路の基本認可。大会系は {@link FolderScopeAccessGuard#checkFolderViewByFileId} に寄せ、
+     * 閲覧権なしがファイル不在と同一の {@code FILE_SHARING_002} になるようにする
+     * （フォルダ ID 経路の {@code FILE_SHARING_001} を返すとファイル ID の存在オラクルになる）。
+     * 大会系以外は {@link #authorizeBaseView} と同じ。
+     */
+    private void authorizeBaseViewForFile(SharedFolderEntity folder, SharedFileEntity file, Long userId) {
+        switch (folder.getScopeType()) {
+            case TOURNAMENT, TOURNAMENT_DIVISION ->
+                    folderScopeAccessGuard.checkFolderViewByFileId(file.getId(), userId);
+            // 越境（所属なし）・親チーム上限を越える在籍者は、ファイル不在と完全同一の FILE_SHARING_002（404）にする
+            // （403 COMMON_002 や FOLDER_NOT_FOUND を返すとファイル ID の存在オラクルになる。認可基盤規約 §3.3.2）。
+            // 所属はあるが最低可視ロールが足りない場合は後段の applyMinVisibleRole が従来どおり 403 を返す。
+            case PERSONAL -> {
+                if (folder.getUserId() == null || !folder.getUserId().equals(userId)) {
+                    throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
+                }
+            }
+            case TEAM -> concealUnlessScopeContentAccess(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION -> concealUnlessScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
+        }
+    }
+
+    private void concealUnlessScopeContentAccess(Long userId, Long scopeId, String scopeType) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
+            throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
+        }
+    }
+
+    /**
+     * 大会／ディビジョンスコープのファイルに対する<b>投稿権限（公開リンク管理など）</b>の認可を、
+     * ファイル ID 経路（{@link FolderScopeAccessGuard#checkFolderPostByFileId}）で当てる。
+     *
+     * <p>フォルダ ID 経路を使うと、ファイル ID 起点の操作が {@code FILE_SHARING_001} を返し得るため、
+     * ファイル ID 起点の入口（公開リンク管理）はこちらを用いる（CMP-261116-0726）。
+     * シグネチャは ID のみ（ArchUnit D-1 API 境界: Entity を公開しない）。</p>
+     */
+    public void authorizeTournamentFilePost(Long fileId, Long userId) {
+        folderScopeAccessGuard.checkFolderPostByFileId(fileId, userId);
+    }
+
+    /**
      * スコープ別の<b>基本認可</b>（個人所有 / メンバーシップ / 大会連絡スペース認可）を当てる。
      * B: 最低可視ロールは含まない。
      */
@@ -121,9 +174,10 @@ public class SharedFolderAccessGuard {
                     throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
                 }
             }
-            case TEAM -> accessControlService.checkMembership(userId, folder.getTeamId(), "TEAM");
+            // 親チーム上限（CMP-261124-0159）: 非公開チームの中身は正式メンバー以上だけ。拒否は従来の非所属拒否と同一（403 COMMON_002）。
+            case TEAM -> scopeContentAccessGate.checkScopeContentAccess(userId, folder.getTeamId(), "TEAM");
             case ORGANIZATION ->
-                    accessControlService.checkMembership(userId, folder.getOrganizationId(), "ORGANIZATION");
+                    scopeContentAccessGate.checkScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFolderId(folder.getId(), userId);
         }

@@ -31,16 +31,20 @@ export interface ContactRequestBlockResponse {
   createdAt: string
 }
 
+/** 一覧用。平文のトークン・招待URL・QR の URL は含まない（発行応答だけが返す）。 */
 export interface ContactInviteTokenResponse {
   id: number
-  token: string
   label: string | null
-  inviteUrl: string
-  qrCodeUrl: string
   maxUses: number | null
   usedCount: number
   expiresAt: string | null
   createdAt: string
+}
+
+/** 発行応答。平文のトークンと招待URLはこの1回だけ返る。 */
+export interface ContactInviteIssuedResponse extends ContactInviteTokenResponse {
+  token: string
+  inviteUrl: string
 }
 
 export interface ContactInvitePreviewResponse {
@@ -57,6 +61,8 @@ export interface ContactPrivacySettings {
 }
 
 export interface HandleSearchResult {
+  /** false のとき見つからない（BE は 200 で found:false と null 群を返す） */
+  found: boolean
   userId: number
   fullName: string
   contactHandle: string
@@ -91,5 +97,5 @@ export interface SendContactRequestBody {
 export interface CreateInviteTokenBody {
   label?: string
   maxUses?: number | null
-  expiresIn?: '1d' | '7d' | '30d' | null
+  expiresIn?: '1d' | '7d' | '30d' | 'unlimited' | null
 }

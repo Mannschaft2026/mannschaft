@@ -42,7 +42,7 @@ class RecruitmentNoShowConfirmBatchTest {
         given(noShowRepository.findPenaltySourceScope(101L)).willReturn(Optional.of(scope));
         given(noShowRepository.findPenaltySourceScope(102L)).willReturn(Optional.of(scope));
 
-        batch.confirmNoShows();
+        batch.confirmEligibleNoShows();
 
         assertThat(first.isConfirmed()).isTrue();
         assertThat(second.isConfirmed()).isTrue();
@@ -57,7 +57,7 @@ class RecruitmentNoShowConfirmBatchTest {
         given(scope.getScopeType()).willReturn("PERSONAL");
         given(noShowRepository.findPenaltySourceScope(101L)).willReturn(Optional.of(scope));
 
-        batch.confirmNoShows();
+        batch.confirmEligibleNoShows();
 
         assertThat(personal.isConfirmed()).isTrue();
         verifyNoInteractions(penaltyService);
@@ -70,7 +70,7 @@ class RecruitmentNoShowConfirmBatchTest {
         revoked.resolveDispute(DisputeResolution.REVOKED);
         given(noShowRepository.findUnconfirmedBefore(any())).willReturn(List.of(revoked));
 
-        batch.confirmNoShows();
+        batch.confirmEligibleNoShows();
 
         assertThat(revoked.isConfirmed()).isTrue();
         verifyNoInteractions(penaltyService);
@@ -79,7 +79,7 @@ class RecruitmentNoShowConfirmBatchTest {
     @Test
     void 対象が無ければ発動判定しない() {
         given(noShowRepository.findUnconfirmedBefore(any())).willReturn(List.of());
-        batch.confirmNoShows();
+        batch.confirmEligibleNoShows();
         verifyNoInteractions(penaltyService);
     }
 

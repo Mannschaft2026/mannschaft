@@ -27,6 +27,7 @@ import static org.mockito.Mockito.verify;
 class PaymentBeneficiarySettingServiceTest {
 
     @Mock private PaymentBeneficiarySettingRepository settingRepository;
+    @Mock private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     @InjectMocks private PaymentBeneficiarySettingService service;
 
@@ -101,5 +102,36 @@ class PaymentBeneficiarySettingServiceTest {
     void AC_S3_両方nullは例外() {
         assertThatThrownBy(() -> service.updateSetting(null, null, true))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("CMP-261203-1520: 「会員のみ」を ON にした更新は、スコープ全体の再判定のきっかけとなるイベントを発行する")
+    void 会員のみONへの更新はイベントを発行する() {
+        given(settingRepository.findByTeamId(TEAM_ID)).willReturn(Optional.empty());
+        given(settingRepository.save(org.mockito.ArgumentMatchers.any()))
+                .willAnswer(inv -> inv.getArgument(0));
+        given(settingRepository.findByOrganizationId(ORG_ID)).willReturn(Optional.empty());
+
+        service.updateSetting(TEAM_ID, null, true);
+        service.updateSetting(null, ORG_ID, true);
+
+        org.mockito.Mockito.verify(eventPublisher).publishEvent(
+                new com.mannschaft.app.payment.event.MembershipEligibilityScopeChangedEvent(
+                        com.mannschaft.app.payment.connect.ScopeKind.TEAM, TEAM_ID));
+        org.mockito.Mockito.verify(eventPublisher).publishEvent(
+                new com.mannschaft.app.payment.event.MembershipEligibilityScopeChangedEvent(
+                        com.mannschaft.app.payment.connect.ScopeKind.ORG, ORG_ID));
+    }
+
+    @Test
+    @DisplayName("CMP-261203-1520: 「会員のみ」を OFF にする更新（適格が広がる）ではイベントを発行しない")
+    void 会員のみOFFへの更新はイベントを発行しない() {
+        given(settingRepository.findByTeamId(TEAM_ID)).willReturn(Optional.empty());
+        given(settingRepository.save(org.mockito.ArgumentMatchers.any()))
+                .willAnswer(inv -> inv.getArgument(0));
+
+        service.updateSetting(TEAM_ID, null, false);
+
+        org.mockito.Mockito.verifyNoInteractions(eventPublisher);
     }
 }

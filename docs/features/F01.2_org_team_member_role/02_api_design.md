@@ -28,7 +28,7 @@
 | POST | `/api/v1/teams/{slug}/invite-tokens` | 必要（ADMIN / DEPUTY_ADMIN※）| チーム招待トークン発行（※INVITE_MEMBERS + MANAGE_INVITE_TOKENS 権限必要）|
 | GET | `/api/v1/teams/{slug}/invite-tokens` | 必要（ADMIN / DEPUTY_ADMIN※）| チーム招待トークン一覧（※MANAGE_INVITE_TOKENS 権限必要）|
 | DELETE | `/api/v1/teams/{slug}/invite-tokens/{tokenId}` | 必要（ADMIN / DEPUTY_ADMIN※）| 招待トークン失効（※MANAGE_INVITE_TOKENS 権限必要）|
-| GET | `/api/v1/invite/{token}` | 不要 | 招待プレビュー（参加前確認）|
+| GET | `/api/v1/invite/{token}` | 必要 | 招待プレビュー（参加前確認）|
 | POST | `/api/v1/invite/{token}/join` | 必要 | 招待URLで参加 |
 | GET | `/api/v1/teams/{slug}/permission-groups` | 必要（ADMIN）| 権限グループ一覧（`?target_role=DEPUTY_ADMIN\|MEMBER` でフィルタ可）|
 | POST | `/api/v1/teams/{slug}/permission-groups` | 必要（ADMIN）| 権限グループ作成（`target_role` で DEPUTY_ADMIN / MEMBER を指定）|
@@ -50,7 +50,7 @@
 | POST | `/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/accept` | 必要（指名相手）| 組織委譲を承諾 |
 | POST | `/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/decline` | 必要（指名相手）| 組織委譲を辞退 |
 | DELETE | `/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}` | 必要（発行者/ADMIN）| 組織委譲オファーを取消 |
-| GET | `/api/v1/permissions` | 必要（ADMIN+）| パーミッションカタログ一覧 |
+| GET | `/api/v1/permissions?scopeType={TEAM\|ORGANIZATION}&scopeId={id}` | 必要（指定スコープの ADMIN+）| パーミッションカタログ一覧（権限グループの作成・更新で選ぶ権限。DTO は「パーミッションカタログ」節）|
 | GET | `/api/v1/me/teams` | 必要 | 自分が所属するチーム一覧（ロール・参加日時付き）|
 | GET | `/api/v1/me/organizations` | 必要 | 自分が所属する組織一覧（ロール・参加日時付き）|
 | POST | `/api/v1/teams/{slug}/follow` | 必要 | チームをフォロー（SUPPORTER 自己登録・招待コード不要）|
@@ -72,18 +72,18 @@
 | PATCH | `/api/v1/organizations/{slug}/unarchive` | 必要（ADMIN）| 組織アーカイブ解除（`archived_at = NULL`）|
 | PATCH | `/api/v1/teams/{slug}/restore` | 必要（SYSTEM_ADMIN）| 論理削除済みチームの復元（`deleted_at = NULL`）|
 | PATCH | `/api/v1/organizations/{slug}/restore` | 必要（SYSTEM_ADMIN）| 論理削除済み組織の復元（`deleted_at = NULL`）|
-| POST | `/api/v1/organizations/{slug}/team-invites` | 必要（ADMIN）| 組織からチームへ所属招待を送信（body `{team_slug, group_id?, message?}`。**未実装**・契約は F01.2.1 §6.5/§10）|
-| GET | `/api/v1/organizations/{slug}/team-invites` | 必要（ADMIN）| 送信済み招待一覧（PENDING/ORG_INVITE のみ。**未実装**）|
-| DELETE | `/api/v1/organizations/{slug}/team-invites/{teamSlug}` | 必要（ADMIN）| 招待取消（PENDING を削除。**未実装**）|
-| DELETE | `/api/v1/organizations/{slug}/teams/{teamSlug}` | 必要（ADMIN）| 所属チームを除名（ACTIVE を削除。**未実装**）|
-| GET | `/api/v1/organizations/{slug}/teams` | 必要 | 組織に所属するチーム一覧（ACTIVE のみ）。F01.2.1 で `team_group` フィールドと `team_group_id` / `unassigned` 絞り込みを追加予定 |
-| GET | `/api/v1/teams/{slug}/organizations` | 必要 | チームが所属する組織一覧（ACTIVE のみ。1チームは複数の組織に同時加盟でき、全件を返す）。F01.2.1 で `team_group` フィールドを追加予定 |
+| POST | `/api/v1/organizations/{slug}/team-invites` | 必要（ADMIN）| 組織からチームへ所属招待を送信（body `{teamSlug, groupId?, message?}`。実装済み（2-C）・契約は F01.2.1 §6.5/§10）|
+| GET | `/api/v1/organizations/{slug}/team-invites` | 必要（ADMIN）| 送信済み招待一覧（PENDING/ORG_INVITE のみ。実装済み）|
+| DELETE | `/api/v1/organizations/{slug}/team-invites/{teamSlug}` | 必要（ADMIN）| 招待取消（PENDING を削除し、ORG_INVITE 方向に24時間の冷却。実装済み）|
+| DELETE | `/api/v1/organizations/{slug}/teams/{teamSlug}` | 必要（ADMIN）| 所属チームを除名（ACTIVE を削除し、チームの加盟操作者へ通知。実装済み・2-D）|
+| GET | `/api/v1/organizations/{slug}/teams` | 必要 | 組織に所属するチーム一覧（ACTIVE のみ）。各要素に `teamGroup`、クエリ `teamGroupId` / `unassigned` 絞り込みを追加済み（F01.2.1 §10.1。実装済み） |
+| GET | `/api/v1/teams/{slug}/organizations` | 必要 | チームが所属する組織一覧（ACTIVE のみ。1チームは複数の組織に同時加盟でき、全件を返す）。各要素に `teamGroup`（自チームの所属グループ名）を追加済み（F01.2.1 §10.1。実装済み） |
 | GET | `/api/v1/organizations/{slug}/ancestors` | 任意 | 上位組織チェーン取得（root → 親の順。`hierarchy_visibility` を尊重）|
 | GET | `/api/v1/organizations/{slug}/children` | 任意 | 下位組織一覧（直近の子のみ・`visibility` で可視範囲フィルタ）|
-| GET | `/api/v1/teams/{slug}/org-invites` | 必要（MANAGE_ORG_AFFILIATION。ADMIN は常に保持）| 受信した組織招待一覧（PENDING/ORG_INVITE のみ。**未実装**）|
-| POST | `/api/v1/teams/{slug}/org-invites/{membershipId}/accept` | 必要（MANAGE_ORG_AFFILIATION）| 組織招待を承諾（PENDING → ACTIVE。**未実装**）|
-| POST | `/api/v1/teams/{slug}/org-invites/{membershipId}/reject` | 必要（MANAGE_ORG_AFFILIATION）| 組織招待を拒否（PENDING を削除し、再招待に30日の冷却。body `{block?}`。**未実装**）|
-| DELETE | `/api/v1/teams/{slug}/organizations/{orgSlug}` | 必要（MANAGE_ORG_AFFILIATION）| チームが組織から自主離脱（ACTIVE を削除。**未実装**）|
+| GET | `/api/v1/teams/{slug}/org-invites` | 必要（MANAGE_ORG_AFFILIATION。ADMIN は常に保持）| 受信した組織招待一覧（PENDING/ORG_INVITE のみ。実装済み）|
+| POST | `/api/v1/teams/{slug}/org-invites/{membershipId}/accept` | 必要（MANAGE_ORG_AFFILIATION）| 組織招待を承諾（PENDING → ACTIVE。実装済み）|
+| POST | `/api/v1/teams/{slug}/org-invites/{membershipId}/reject` | 必要（MANAGE_ORG_AFFILIATION）| 組織招待を拒否（PENDING を削除し、再招待に30日の冷却。body `{block?}`。実装済み）|
+| DELETE | `/api/v1/teams/{slug}/organizations/{orgSlug}` | 必要（MANAGE_ORG_AFFILIATION）| チームが組織から自主離脱（ACTIVE を削除し、組織 ADMIN へ通知。実装済み・2-D）|
 | GET | `/api/v1/invite/{token}/qr` | 不要 | 招待QRコード画像取得（PNG）|
 | PATCH | `/api/v1/organizations/{slug}/profile` | 必要（ADMIN / DEPUTY_ADMIN※）| 組織プロフィール拡張項目の一括更新（homepage_url / established_date / philosophy / profile_visibility）。※MANAGE_ORGANIZATION 権限必要 |
 | PATCH | `/api/v1/teams/{slug}/profile` | 必要（ADMIN / DEPUTY_ADMIN※）| チームプロフィール拡張項目の一括更新。※MANAGE_TEAM 権限必要 |
@@ -108,9 +108,38 @@
 | DELETE | `/api/v1/teams/{slug}/custom-fields/{fieldId}` | 必要（ADMIN / DEPUTY_ADMIN※）| チームカスタムフィールド削除 |
 | PUT | `/api/v1/teams/{slug}/custom-fields/reorder` | 必要（ADMIN / DEPUTY_ADMIN※）| チームカスタムフィールド並び替え |
 
-> **チーム加盟の書き込み API（F01.2.1 で正式化・2026-09-25）**: 上表の招待系に加えて、チーム→組織の加盟申請（`POST/GET /teams/{slug}/org-applications`、`DELETE /teams/{slug}/org-applications/{membershipId}`）、組織側の申請一覧・承認・拒否（`/organizations/{slug}/team-applications/**`）、申請受付設定（`/organizations/{slug}/team-affiliation-settings`）、申請フォーム（`GET /organizations/{slug}/team-application-form`）、再申請の制限一覧・解除、チームグループ（`/organizations/{slug}/team-groups/**`・割当）を定義した。契約（フィールド・型・null 可否・認可・ページング・エラーコード）の正本は [F01.2.1 §10](../F01.2.1_org_team_groups.md) とし、ここには重複して書かない。2026-09-25 時点で加盟の**書き込み API は1本も実装されていない**（参照系の `GET /organizations/{slug}/teams` と `GET /teams/{slug}/organizations` だけが実装済み）。
+> **チーム加盟の書き込み API（F01.2.1 で正式化・2026-09-25）**: 上表の招待系に加えて、チーム→組織の加盟申請（`POST/GET /teams/{slug}/org-applications`、`DELETE /teams/{slug}/org-applications/{membershipId}`）、組織側の申請一覧・承認・拒否（`/organizations/{slug}/team-applications/**`）、申請受付設定（`/organizations/{slug}/team-affiliation-settings`）、申請フォーム（`GET /organizations/{slug}/team-application-form`）、再申請の制限一覧・解除、チームグループ（`/organizations/{slug}/team-groups/**`・割当）を定義した。契約（フィールド・型・null 可否・認可・ページング・エラーコード）の正本は [F01.2.1 §10](../F01.2.1_org_team_groups.md) とし、ここには重複して書かない。加盟の書き込み API・申請受付設定・チームグループ・割当・宛先プレビューは F01.2.1 の実装戦役（CMP-261011-0035）で**すべて実装済み**（2026-10-14 までにマージ）。一覧のページングは `PagedResponse`（`meta: {total, page, size, totalPages}`、`page` は 0 始まり、`size` 既定 20・上限 100）。
 
 ### リクエスト／レスポンス仕様
+
+#### パーミッションカタログ（`GET /api/v1/permissions`）
+
+権限グループの作成・更新（`permissionIds`）で選べる権限の一覧。**権限グループの作成・更新 API が受け付ける `permissionIds` の集合と同じ**を、名前順で返す。
+
+- 対象は `permissions.scope` が `TEAM` または `ORGANIZATION` の権限。`PLATFORM` 分類（プラットフォーム運営の権限）は含めず、作成・更新側も同じ判定で拒否する（`ROLE_007`）。さらに、権限と `targetRole` の組合せが `assignableTargetRoles` に反する作成・更新（例: 課金権限を含む MEMBER 向けグループ）は **400（`COMMON_001`）** で拒否する。既存データは変更しないが、そのようなグループは更新時に同じ検証で拒否される。判定は `PermissionCatalogService.isGroupAssignable` の 1 箇所で、カタログと作成・更新の検証が共用する。
+- `scope` 列は認可判定では参照されない分類列で、TEAM と ORGANIZATION の両方で使う権限は主たるスコープ 1 値で登録されている（`docs/security/README.md` §4.3 ルール 3。例: 組織 DEPUTY_ADMIN への委任に使う `MANAGE_CONTENT` は TEAM 分類）。そのため、`scopeType` がチームでも組織でも返す集合は同じ。`scopeType` は認可（どのスコープの ADMIN+ か）の確認にだけ使う。
+
+| クエリ | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `scopeType` | String | ✅ | `TEAM` または `ORGANIZATION`。`PLATFORM` や未定義値は 400（`COMMON_001`）。認可チェックの前に検証する |
+| `scopeId` | Long | ✅ | 対象チーム/組織の内部 ID。認可は**このスコープの ADMIN+**（`AccessControlService.checkAdminOrAbove`）。満たさなければ 403 |
+
+レスポンス（200 OK）: `{"data": [PermissionCatalogItemResponse, ...]}`
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `id` | Long | 権限 ID。権限グループ作成・更新リクエストの `permissionIds` に渡す |
+| `name` | String | 権限名（コード。例: `MANAGE_ORG_AFFILIATION`）|
+| `displayName` | String | 表示名 |
+| `scope` | String | 権限の対象スコープ（`TEAM` / `ORGANIZATION`）|
+| `adminOnlyGrantable` | Boolean | スコープの ADMIN だけが権限グループへ含められる権限か（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`。DEPUTY_ADMIN が含めると作成・更新・割当が 403）|
+| `assignableTargetRoles` | String[] | この権限を含められる権限グループの対象ロール（`DEPUTY_ADMIN` / `MEMBER`）。通常の権限は両方、**課金権限（`MANAGE_TEAM_BILLING` / `MANAGE_ORGANIZATION_BILLING`）は `DEPUTY_ADMIN` のみ**（`BillingPermissionGroupGuard` は課金権限の割当先を DEPUTY_ADMIN に限定するため、MEMBER 向けに含めると誰にも割り当てられないグループになる）。定義は `BillingPermissionGroupGuard.assignableTargetRoles` の 1 箇所で、カタログと作成・更新の検証が共用する |
+
+#### メンバー一覧の `permissionGroups`（`GET /api/v1/teams/{slug}/members` と `/members/all`）
+
+対象チームの ADMIN/DEPUTY_ADMIN 割当を持つ閲覧者（`AccessControlService.isAdminOrAbove`。権限グループ一覧 API と同じ判定。所属の無い SYSTEM_ADMIN 単独は含まない）が閲覧したときだけ、各メンバーに `permissionGroups: [{ "id": 1, "name": "受付・安否確認" }]` を載せる（下記「返却フィールドのロール別制限」）。
+DEPUTY_ADMIN・MEMBER 以外のロール、および未割当のメンバーは空配列。一般メンバー・非メンバー向けの応答にはフィールド自体を出さない。割当はページ内（または全件）のユーザーぶんを 1 回の一括取得で解決し、当該チームの権限グループ以外（他チームのグループ）は含めない。
+`PUT /api/v1/teams/{slug}/members/{userId}/permission-groups` は割当の**全置換**なので、クライアントはこの値で現在の割当を初期化してから差分を送る。
 
 #### `POST /api/v1/teams`
 
@@ -152,6 +181,12 @@
 > 組織作成（`POST /api/v1/organizations`）も同一仕様（slug をユーザー任意入力・必須・エラーコードは `ORG_SLUG_INVALID` / `ORG_SLUG_TAKEN` / `ORG_SLUG_RESERVED`）。
 
 ---
+
+#### 組織作成ダイアログの公開範囲（2026-10-07）
+
+組織作成の選択値は BE 契約どおり `PUBLIC` / `PRIVATE`。非公開ラベルは既存6言語の `label.visibilityPrivate` を使用する。
+旧組織下書きの `MEMBERS_AND_ABOVE` は復元／送信境界だけで `PRIVATE` へ移行する。
+チームの4段階は変更せず、作成対象の種類を切り替えたときは公開範囲を初期値 `PUBLIC` に戻し、別種の enum を持ち越さない。
 
 #### `GET /api/v1/teams/search`
 
@@ -239,6 +274,30 @@
 > - `visibility = PUBLIC` の組織のみ返す（PRIVATE は対象外）
 > - 論理削除済み・アーカイブ済み組織は常に除外
 > - ソート: 名前昇順（デフォルト）
+
+---
+
+#### `GET /api/v1/organizations/{slug}` / `GET /api/v1/teams/{slug}` のサポーター数（CMP-261004-1942）
+
+組織・チーム詳細のレスポンスは、ヘッダの「サポーター ◯人」表示用に `social.supporterCount` を返す（組織とチームで同形）。
+
+```json
+{
+  "data": {
+    "slug": "fc-tokyo-association",
+    "social": { "supporterCount": 12 }
+  }
+}
+```
+
+> - `supporterCount` は `memberships` のうち `role_kind = SUPPORTER` かつ `left_at IS NULL`（退会していない）の行数。MEMBER・退会済み・申請中（`supporter_applications` の PENDING）は数えない。0 人でも `0` を返す（null・欠落にしない）
+> - チームは従来から `social.teamFriendCount` / `social.supporterCount` を返している。組織は CMP-261004-1942 で `social.supporterCount` を追加した（組織に `teamFriendCount` は無い）
+> - 組織側の集計は membership ドメインの `MembershipService#countActiveSupporters` で行い、`OrganizationService` のトランザクションの**外**にある `OrganizationDetailFacade`（`@Transactional` なし）が組織の応答へ合成する（organization のトランザクションから membership の Repository へ届かせない。D-3T・原則 5／`MembershipRepository` を直接注入しない。D-5）。`GET` に加え、同じ `OrganizationResponse` を返す `PATCH /api/v1/organizations/{slug}`・`PUT /api/v1/organizations/{slug}/slug` の応答も同じ Facade を通るので `social.supporterCount` が入る。組織作成（`POST`）の応答は作成直後のため集計せず `0`
+> - 詳細 GET は slug をキーに Valkey へ 10 分キャッシュされる（`org-detail` / `team-detail`）。**組織のサポーター数はキャッシュの外**で毎回数えるため、応援・解除は即時に反映される（`org-detail` にはメンバー数など所属に依存する他の値が残る）。チームのサポーター数は `team-detail` に含まれる。応援・解除・申請の承認／一括承認・入退会など、`MembershipChangedEvent` を発火する所属変更が**コミットされた後**に、組織は `OrganizationDetailCacheMembershipListener`、チームは `TeamDetailCacheMembershipListener` が当該スコープの slug **1 件だけ**をキャッシュから消す（`allEntries` は使わない）。slug の解決はレプリカ遅延を避けるため primary を読む（`readOnly` を付けない）。これにより次の詳細 GET は実数を返す
+> - ロールバックされた変更（例: 一括承認の途中で不正な申請 ID があり全件取り消し）では AFTER_COMMIT のため evict は発火せず、温めたキャッシュ（＝DB と同じ旧値）が残る
+> - Valkey 障害で evict が失敗しても、本番の FailOpen キャッシュ層が例外をログに残して握るため、応援・解除の応答とコミット済みデータには影響しない（キャッシュは TTL 10 分で自然収束）
+> - 申請中・申請取消・却下は所属を変えないため人数も変わらない（キャッシュも消さない）
+> - 範囲外: ヘッダの「メンバー ◯人」（`metadata.memberCount`）の数え方は別戦役で扱う（`docs/task-list.md` 参照）
 
 ---
 
@@ -399,54 +458,159 @@ MEMBER / SUPPORTER / GUEST またはチーム非メンバー（PUBLIC / ORGANIZA
 
 ---
 
-#### `GET /api/v1/invite/{token}`（未認証可）
+#### `GET /api/v1/invite/{token}`（認証必須）
 
-**レスポンス（200 OK）**
+現在の `SecurityConfig` と `InviteController` に従い、プレビューは認証後に取得する。未ログインの招待画面はAPIを呼ばず、ログイン・登録を案内する。ログインには招待URL全体を `redirect` で渡す。登録時もこの復帰先を確認メール送信案内のログイン導線まで引き継ぎ、チーム・組織のトークンをβ登録用 `inviteToken` として送らない。確認メールを別タブで直接開いた場合の復帰先永続化は行わない。
 
-チーム招待の場合:
+**レスポンス（200 OK）** — `InvitePreviewResponse` の生成型を正本とする。
+
 ```json
 {
   "data": {
-    "invite_type": "TEAM",
-    "target": {
-      "id": 1,
-      "name": "FCマンシャフト",
-      "icon_url": "https://cdn.mannschaft.app/teams/1/icon.webp"
-    },
-    "role": "MEMBER",
-    "expires_at": "2026-03-08T10:00:00Z",
-    "is_valid": true
+    "targetType": "TEAM",
+    "targetName": "FCマンシャフト",
+    "roleName": "MEMBER",
+    "valid": true
   }
 }
 ```
 
-組織招待の場合:
-```json
-{
-  "data": {
-    "invite_type": "ORGANIZATION",
-    "target": {
-      "id": 5,
-      "name": "〇〇サッカー協会",
-      "icon_url": "https://cdn.mannschaft.app/organizations/5/icon.webp"
-    },
-    "role": "MEMBER",
-    "expires_at": "2026-03-08T10:00:00Z",
-    "is_valid": true
-  }
-}
-```
+- `targetType`: `TEAM` または `ORGANIZATION`。組織招待も同じ形状。
+- `targetName`: 対象が削除された場合は `null` になり得る。画面は参加先の代替文言を表示する。
+- 参加先ID・アイコン・説明・有効期限は現在のプレビュー応答に含まない。
 
-> - `invite_type`: `"TEAM"` または `"ORGANIZATION"`
-> - `target.id`: チームまたは組織の ID（`invite_type` で解釈を切り替える）
-> - `is_valid = false` の場合は期限切れ・上限到達・手動失効のいずれか（詳細は返さない）
-> - `target` は `is_valid = false` でも返す（参加先の名前をUI表示するため）
+#### 招待付き新規登録の保留承認（CMP-261107-1833）
+
+招待リンクから新規登録した利用者は、登録時点では参加しない。`POST /api/v1/auth/register` の `inviteToken` が
+共有招待（宛先なし）を指していれば、users と同じトランザクションで保留（`registration_pending_invites`。招待トークンの
+ハッシュと招待先だけを持ち、平文は保存しない）を1件作る。宛先付き（承諾型）招待での登録は `AUTH_083`（403）で拒否し、
+users も作らない。存在しない招待はベータ制限 OFF なら保留を作らず登録だけ通す。
+
+メール確認（18歳未満は保護者同意）・ログインの後、本人が次の API で承認・辞退する。利用者は SecurityContext のみから取り、
+パスに ID を持たない（他人の保留に触れられない）。応答は招待のハッシュを含まない。保護者同意待ちのトークンは
+`AUTH_070`（403）で遮断される。
+
+| メソッド | パス | 内容 |
+|---|---|---|
+| GET | `/api/v1/me/pending-invite` | 自分の保留。無ければ `data: null`。`PENDING` のまま本人が既に在籍していれば（`/invite/<token>` など別経路で参加済み）、`JOINED` へ確定して返す（条件付き UPDATE。`invite_token_claims`・`used_count` には触れない）。在籍していなければ招待の有効性を DB 時刻で判定し、失効・期限切れなら `EXPIRED`（`failure_code=ROLE_002`）、上限到達なら `EXPIRED`（`ROLE_003`）へ確定して返す（下記「参照時の期限判定」） |
+| POST | `/api/v1/me/pending-invite/accept` | 承認して参加。応答 `{status}`（`JOINED`/`EXPIRED`/`UNAVAILABLE`） |
+| POST | `/api/v1/me/pending-invite/decline` | 辞退（`PENDING`→`DECLINED`。共有招待そのものは失効させない） |
+| POST | `/api/v1/me/pending-invite/reissue-request` | 失効した招待の再発行を招待権限者へ要請。応答 `{alreadyRequested}` |
+| POST | `/api/v1/me/pending-invite/dismiss` | 失効・見送りの案内を閉じる（`EXPIRED`/`REISSUE_DECLINED`→`DISMISSED`）。依頼済み（`REISSUE_REQUESTED`）は 409 `AUTH_085`（閉じても依頼の取り下げにならない） |
+
+GET の応答: `id`・`status`・`scopeType`・`scopeName`・`roleName`・`joinable`（公開・非アーカイブ・非 PROVISIONED）・
+`publicPath`（`joinable` のときだけ `/teams/{slug}` または `/organizations/{slug}`。参加申し込みへの導線）・
+`reissueRequestedAt`・`retryAvailableAt`（`ACCEPTING` のときだけ。処理開始から5分後）。
+
+状態: `PENDING`→`ACCEPTING`→`JOINED`/`EXPIRED`/`UNAVAILABLE`（原因不明の失敗は `PENDING` に戻す）、
+`PENDING`→`DECLINED`、`PENDING`→`EXPIRED`（参照時の期限判定）、`EXPIRED`→`REISSUE_REQUESTED`、
+`REISSUE_REQUESTED`→`PENDING`（招待権限者の再招待）、`REISSUE_REQUESTED`→`REISSUE_DECLINED`（招待権限者の見送り）、
+`REISSUE_REQUESTED`→`JOINED`（再招待の時点で在籍済み）、`EXPIRED`/`REISSUE_DECLINED`→`DISMISSED`、
+未終了（`PENDING`/`ACCEPTING`/`EXPIRED`/`REISSUE_REQUESTED`）→`DISCARDED`（7日間メール未確認の掃除・保護者全員の拒否）。
+`REISSUE_DECLINED` は未終了に含めない（破棄の対象外）。
+
+状態の集合（CMP-261107-1833 PR3）: 再依頼できる `REISSUABLE`={`EXPIRED`,`REISSUE_REQUESTED`}（`reissue-request`）と、
+閉じられる `DISMISSIBLE`={`EXPIRED`,`REISSUE_DECLINED`}（`dismiss`）を分ける。依頼済み（`REISSUE_REQUESTED`）は閉じられない
+（実機 D-1・殿の裁定。依頼の取り下げは機能として用意しない。dismiss は他の状態不一致と同じ 409 `AUTH_085` で、状態は変わらず管理者の一覧に残る）。見送られた依頼は
+閉じる前でも後でも再依頼できない（409 `AUTH_085`）。
+
+参照時の期限判定（PR3 設計 g）: GET は A-1 の在籍判定の後、`PENDING` なら保留が指す招待の有効性を DB の現在時刻で判定する
+（`InviteAcceptanceFacade#findInviteValidity`）。`expires_at` ちょうどは有効で、直後は失効。失効・期限切れは `ROLE_002`、
+上限到達は `ROLE_003` を `failure_code` に記録して条件付き UPDATE で `EXPIRED` にし、`joinable`・`publicPath` の案内を付ける。
+再招待の仮発行中（`revoked_at = created_at` かつ作成から60秒以内）は処理中として `PENDING` のまま返し、承認は `AUTH_086`（409）。
+60秒を過ぎた仮発行は失効扱い（`EXPIRED`・`ROLE_002`）。
+
+- 承認は `PendingInviteService`（TX なし）→ `PendingInviteStore`（auth の短TX。条件付き UPDATE で `ACCEPTING` を取る）→
+  `InviteAcceptanceFacade#joinByInviteTokenHash`（通常の招待承諾と同じ短TXの連鎖）。使用回数・claim・監査は通常の承諾と同等。
+- 結果の写像: 成功・在籍済み（`TEAM_003`）・参加後のフォルダ配置失敗は `JOINED`、失効・期限切れ（`ROLE_002`）・上限到達
+  （`ROLE_003`）は `EXPIRED`、ブロック（`TEAM_004`）・特権ロール（`ROLE_009`）は `UNAVAILABLE`。承認前に別経路で在籍済みなら
+  招待を使わず `JOINED`。
+- 二重押し・並行: `ACCEPTING` は1つの attempt だけが取れる。負け側は `JOINED` 済みなら 200 `JOINED`、処理中なら `AUTH_086`（409）。
+  `ACCEPTING` のまま5分を超えたら新しい attempt で取り直せ、古い attempt の完了・差し戻しは何も書かない。
+- FE（`components/auth/PendingInviteDialog.vue`、`layouts/default.vue` の `<ClientOnly>` 内）: ログイン後（`authStore.user` あり）に GET を1回
+  取得する。`AUTH_070` は黙って待ち、保護者承認後のトークン更新（`parental-consent/pending.vue` が `performTokenRefresh` 完了後に遷移）で取り直す。
+  `PENDING` は「参加する／断る／あとで」（あとでは `sessionStorage` の `mannschaft.pendingInvite.later` に保留 ID を記録）、
+  `EXPIRED`/`REISSUE_REQUESTED` は失効案内（`joinable` なら `publicPath` へのリンク、非公開なら再招待依頼）、`ACCEPTING` は処理中表示で
+  `retryAvailableAt` 経過後に再試行を有効化（`setTimeout` で開いたままでも有効化）、`UNAVAILABLE` は「参加できません」の案内で、閉じたら
+  `localStorage` の `mannschaft.pendingInvite.unavailableSeen` に保留 ID を記録して次回以降出さない（BE はこの状態の dismiss を受け付けない）。
+  `invite/[token]` の未ログイン「新規登録」は `/register?invite=<token>` へ遷移し、`AUTH_083` は専用トースト（`auth.register.invite_targeted_*`）。
+- 途中失敗の復旧: 前回の承認がロール付与の前後で失敗して同じ利用者の claim（`CLAIMED`）が残っていれば、次の承認は
+  使用回数を進めずにその claim を再開する（`InviteAcceptanceWriter#claimOrResume`）。
+- claim の付与印（`invite_token_claims.grant_committed_at`）: `ACCEPTING` が5分を超えて取り直されると、1つの claim を新旧の
+  attempt が共有しうる。claim を戻す（`RELEASED`・使用回数-1）か確定する（`GRANTED`）かは、在籍の有無からの推測ではなく
+  付与印で決める。付与印はロール付与（T7。`MembershipGrantService#grantRole`）が、user 行の次に claim 行をロックして判定し、
+  付与と同じトランザクションで立てる（付与がロールバックされれば印も残らない）。
+  - 付与印のある claim はどの経路でも戻さない（戻しの条件付き UPDATE が「印なし」を条件にする）。再開した claim に印があれば、
+    招待がその後に失効・期限切れになっていても付与は行わず確定（T9）と配置だけ行う。
+  - T7 が在籍済み（`ALREADY_JOINED`）を返したとき、claim に印が無ければ在籍は別経路（参加申請の承認・別の招待など）なので
+    claim を戻して 409 `TEAM_003`（保留は `JOINED`）。印があれば別 attempt がこの claim で付与済みなので確定する。
+  - 承認前に在籍済みのとき（`settleOrphanClaim`）も同じで、残った claim に印があれば確定、無ければ戻す。
+  - T7 の時点で claim が既に戻されていれば（別 attempt が失効を検出して戻した）付与せず `ROLE_002`。
+  - 付与印の導入（V266）前から `CLAIMED` だった旧データは「付与されたか不明」として `legacy_grant_unknown_at` で区別し、
+    自動では戻さない（使用回数を戻さない安全側。戻すと上限を超えて招待を使わせうる）。在籍済みなら確定し、
+    在籍していなければ再承認の付与で付与印が立つ。判定に掛かって参加できない場合も `CLAIMED` のまま残す（監視対象）。
+  - 印の受け渡しは `InviteClaimGrantScope`（同一スレッドの呼び出し範囲）で行い、`grantRole` の署名と D-3T の入口は変えない。
+    参加申請承認（`grantMemberRole`）は claim に触れない。
+- 再招待要請: `EXPIRED`/`REISSUE_REQUESTED` かつ `joinable=false` のときだけ。公開の招待先は 409 `AUTH_085`（参加申し込みへ誘導）。
+  7日に1回だけ招待権限者（ADMIN、または `INVITE_MEMBERS` 権限を持つ DEPUTY_ADMIN）へ通知 `INVITE_REISSUE_REQUESTED` を送り、
+  期間内の再押下は通知せず `alreadyRequested: true`。通知は受信者の言語で、本文に要請者の表示名（メールアドレスは載せない）と招待先の名前を入れ、遷移先は対象の招待管理画面の再招待依頼の欄（`/teams/{slug}/invites#reissue-requests` 等）。
+  7日は前回の依頼時刻からの経過で数え、ちょうど7日以内は通知しない。再招待で `reissue_requested_at` は NULL に戻るので、
+  再発行した招待が失効した後は7日を待たずに再依頼できる。
+- エラー: `AUTH_084`（404・保留なし）、`AUTH_085`（409・状態不正）、`AUTH_086`（409・処理中）。
+
+#### 再招待依頼の受け手側（CMP-261107-1833 PR3）
+
+招待権限者（ADMIN、または `INVITE_MEMBERS` 権限を持つ DEPUTY_ADMIN。`InviteIssuerPolicy#canIssue`）が、
+失効した招待から登録した利用者の再招待依頼（`REISSUE_REQUESTED`）を一覧し、再招待または見送りを行う。
+`InviteReissueRequestController` が TEAM 用3本と ORGANIZATION 用3本を別メソッドで持ち（金型: `JoinRequestController`）、
+`InviteReissueRequestService`（TX なし）へ委譲する。いずれも `@AuthorizedInService`＋`@AlwaysReachable(CORE)`。
+
+| メソッド | パス | 内容 |
+|---|---|---|
+| GET | `/api/v1/{teams\|organizations}/{slug}/invite-reissue-requests?page&size` | 再招待依頼の一覧（古い順。`size` 既定20・最大50）。`data.content[]` と `data.totalElements` |
+| POST | `/api/v1/{teams\|organizations}/{slug}/invite-reissue-requests/{id}/reissue` | 再招待。応答 `{status: REISSUED, expiresAt}` または `{status: ALREADY_MEMBER}` |
+| POST | `/api/v1/{teams\|organizations}/{slug}/invite-reissue-requests/{id}/decline` | 見送り。応答 `{status: REISSUE_DECLINED}` |
+
+- 一覧の要素: `id`（保留 ID）・`requesterDisplayName`（FE は補間のみで表示）・`requesterAvatarUrl`（任意）・`requestedAt`・
+  `roleName`（実際に付与するロール）。メールアドレス・招待のハッシュは含めない。表示名・アバター・付与ロールはページごとに
+  まとめて引く（行数に依らない SQL 本数）。
+- 一覧と件数の契約: 述語は1つ（`status=REISSUE_REQUESTED`・スコープ一致・依頼者が `ACTIVE`・論理削除されていない。
+  `PendingInviteStore#countReissueRequests`/`pageReissueRequests`）。一覧の `totalElements` と管理者向け集約
+  （`INVITE_REISSUE`）の `pending_count` は一致する。ブロック中の依頼者は述語に入れず一覧に残る（操作時に判定）。
+  閉鎖中（アーカイブ）のスコープの一覧は0件で、再開すると戻る。
+- 付与ロール（`InviteReissueRequestService#resolveGrantRole`）: 元の招待のロールが招待で付与できるロール（MEMBER/SUPPORTER。
+  `InviteRolePolicy`・CMP-261124-0157）なら引き継ぎ、ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾で 422 `ROLE_009` になる）や元の招待・ロールが引けない場合は MEMBER。一覧の `roleName` と
+  発行で同じ判定を使う。
+- 再招待の手順: slug→ID → 招待権限の確認（403）→ 依頼の確認（不在・他スコープ `ROLE_016`、`REISSUE_REQUESTED` 以外
+  `ROLE_017`、依頼者が非 ACTIVE・ブロック中 `ROLE_018`）→ 在籍済みなら `JOINED` にして `ALREADY_MEMBER`（招待は作らない）→
+  閉鎖中は `ROLE_002` → 仮発行 → 閉鎖世代の再確認 → auth の確定 → 有効化 → 監査。詳細は 03_business_logic.md。
+- 見送り: 条件付き UPDATE で `REISSUE_REQUESTED`→`REISSUE_DECLINED`。ブロック中の依頼者でも見送れる（非 ACTIVE は `ROLE_018`）。
+- 通知: 再招待（有効化の成功後）・見送りのコミット後に、依頼者だけへ `INVITE_REISSUED` / `INVITE_REISSUE_DECLINED`
+  （NORMAL・受信者の言語・本文に招待先の名前）。遷移先は `/dashboard?pendingInvite=open`（FE が保留を取り直し、「あとで」の
+  記録を無視してダイアログを出す）。配送に失敗しても確定は巻き戻さない。
+- 再発行した招待が有効な間は、同じ相手への DM 招待（承諾型招待）は重複として断られる（宛先付きの未失効招待があるため。仕様）。
+
+**エラーレスポンス**
+| ステータス | コード | 条件 |
+|---|---|---|
+| 401 | — | 未認証 |
+| 403 | `COMMON_002` | 招待権限が無い（INVITE_MEMBERS の無い DEPUTY・MEMBER・SUPPORTER・非メンバー・他スコープのパス） |
+| 404 | `TEAM_001`/`ORG_001` | slug の招待先が無い（論理削除・PROVISIONED を含む。slug 解決は ACTIVE の招待先だけ） |
+| 404 | `ROLE_016` | 依頼が無い・他スコープの依頼 ID（存在秘匿のため同じコード） |
+| 404 | `ROLE_002` | 招待先が閉鎖中、または仮発行の間に閉鎖された |
+| 409 | `ROLE_017` | 依頼は既に対応済み（`REISSUE_REQUESTED` 以外・競合の負け側） |
+| 409 | `ROLE_018` | 依頼者が参加できない（非 ACTIVE。再招待はブロック中も） |
+| 500 | `ROLE_019` | 仮発行した招待の有効化に失敗（保留は `PENDING`。60秒の窓を過ぎた次の参照で `EXPIRED` になり、7日を待たず再依頼できる） |
+- 画面（招待画面の新規登録導線・ログイン後の承認ダイアログ）は後続 PR で対応する。それまで招待画面は従来どおり
+  チーム・組織のトークンを `inviteToken` として送らない（上記の段落）。
+- `valid=false` または `ROLE_002` は無効招待として表示する。それ以外の取得失敗は取得エラーとして表示し、同じ取得処理による再試行を提供する。
+- 有効なプレビューでは対象種別に応じた任意のフォルダ選択と参加操作を提供する（F15.3 §7.4）。
 
 **エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 404 | トークンが存在しない |
-| 429 | レートリミット超過（10 req/min per IP）|
+| 401 | 未認証 |
+| 400 (`ROLE_002`) | 招待トークンが無効 |
 
 ---
 
@@ -661,6 +825,8 @@ Body: QRコード PNG バイナリ（invite_url をエンコード・デフォ�
 
 #### `GET /api/v1/me/teams`
 
+**取得処理の実装注記（CMP-261026-1912）**: チーム一覧は `TeamQueryService`、代表親順の加盟情報は `TeamOrgMembershipQueryService`、親組織情報は `OrganizationQueryService` で一括取得する。ドメイン間には一覧用recordとIDだけを渡し、既存の代表親順・参加日時・役割・人数・アーカイブ判定・テンプレートを維持する。
+
 **クエリパラメータ**
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|---|-----------|------|
@@ -711,6 +877,8 @@ Body: QRコード PNG バイナリ（invite_url をエンコード・デフォ�
 ---
 
 #### `GET /api/v1/me/organizations`
+
+**取得処理の実装注記（CMP-261026-1912）**: 組織実体・実効ロール・在籍人数を一括照会し、所属組織数に比例するSQL発行を避ける。組織の一覧情報は `OrganizationQueryService` が組織ドメイン内で取得・変換し、呼び出し元にはEntityを公開しない。所属は権限ロールと在籍情報の和集合とし、参加日時は在籍情報を優先する。非アクティブ利用者、SYSTEM_ADMIN、アーカイブ除外、人数のdistinct集計と並び順は従来どおり。現実装は全所属を返して`size`をmetaに設定し、下記のカーソルページングは未実装である。この性能修正では実ページングの導入による既存呼び出し元の取得件数変更は行わない。
 
 **クエリパラメータ**
 | パラメータ | 型 | デフォルト | 説明 |
@@ -1146,7 +1314,19 @@ ADMIN が別メンバーへオーナー委譲を打診する。この時点で�
 | 401 | 未認証 |
 | 403 | 権限不足（SYSTEM_ADMIN のみ）|
 | 404 | チーム/組織が存在しない |
-| 422 | 論理削除されていない（`deleted_at IS NULL`）|
+| 409 | 論理削除されていない（`deleted_at IS NULL`。復元済みの再実行を含む）|
+
+チーム復元は認可後に削除済み・PROVISIONEDを含む現行slugを解決する。非SYSTEM_ADMINは対象の実在・削除状態にかかわらず403。
+未削除のチームは `TEAM_006`「このチームは削除されていないため、復元できません」を返す。
+同時復元はチーム行のロックで直列化し、成功1件を204、後続を409とする。
+
+復元で戻すのは `deleted_at` のみ。公開範囲・アーカイブ・lifecycle・閉鎖世代・役割・予定は保持し、
+削除前の組織加盟と制限は既存規則どおり同一トランザクションで片付け、加盟自体は復元しない。
+PROVISIONEDは復元後も通常GET・予定APIから404のまま隠す。
+成功コミット後に `TEAM_RESTORED` を既存best-effort監査基盤へ記録し、拒否・失敗・rollbackでは成功監査を残さない。
+チームの復元UIはシステム管理の `/system-admin/teams/deleted` に置き、専用の削除済み一覧から選択する（[F10.1](../F10.1_admin_dashboard.md)）。
+孤児予定の掃除はSYSTEM_ADMINが復元後に既存のチーム予定UIで行い、
+元ADMINがチームを再削除する（元ADMINが不在の場合は別途運用判断が必要）。
 
 ---
 
@@ -1348,3 +1528,138 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 
 ---
 
+
+#### 自分の有効権限（`GET /api/v1/{teams|organizations}/{slug}/me/permissions`）の追加項目
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `scopeAdmin` | Boolean | 対象スコープの ADMIN 割当があるか（SYSTEM_ADMIN の有無とは独立）|
+| `canGrantAdminOnlyPermissions` | Boolean | ADMIN 専用権限（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`）を含む権限グループの作成・更新・割当（付与・剥奪とも）ができるか。`AccessControlService.canActAsScopeAdminOnly`（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN とスコープ ADMIN の兼任者は `scopeAdmin=true` でも `false`（`checkScopeAdminOnly` が拒否するため）|
+| `scopeAdminOrDeputy` | Boolean | 対象スコープの ADMIN または DEPUTY_ADMIN か（`AccessControlService.isAdminOrAbove` の結果。CMP-261124-0159 PR-R）。SYSTEM_ADMIN 単独（対象スコープの割当なし）は `false`、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は `true`、MEMBER 以下は `false`。FE の `useRoleAccess().canManageScope` が管理者 UI の出し分けに使う（旧 BE が返さない間は roleName が ADMIN/DEPUTY_ADMIN のときだけ true）|
+
+権限グループ一覧の各要素には `containsAdminOnlyPermission`（そのグループが ADMIN 専用権限を含むか）を載せる。含むグループの更新・削除・割当（外す操作も）は `canGrantAdminOnlyPermissions=true` の操作者だけができる。
+
+---
+
+## CMP-261124-0159: チームの非公開化（→ MEMBERS_AND_ABOVE）とサポーターの入口（2026-11-25 マスター裁定 MC-261125-0010）
+
+> **ステータス**: 🟢 設計完了。業務フローは [03_business_logic.md](03_business_logic.md)「非公開化フロー（CMP-261124-0159）」、是正 migration は [04_security_operations.md](04_security_operations.md) §7「CMP-261124-0159 是正 migration」、閲覧上限の正本は [F00 §20](../F00_content_visibility_resolver.md)。用語「メンバー限定」の正本は [F00.5 §2.6](../F00.5_membership_basis.md)。
+
+**依存**: CMP-261124-0157（SUPPORTER 招待で参加した人を正しく SUPPORTER 在籍にする是正。PR #4828 マージ済み）。本節の「SUPPORTER 在籍＝`memberships.role_kind='SUPPORTER'`」はその是正後の状態を前提にする。
+
+JSON は既存規約どおり camelCase、ページングなし。数値はすべて非 null。
+
+### 新規 `GET /api/v1/teams/{slug}/visibility-change-preview`
+
+公開範囲を変える前に、変えた場合に外れる人数などを返す確認用の事前問い合わせ。副作用なし。
+
+- 認可: `PATCH /api/v1/teams/{slug}` と同一（ADMIN+）。権限なし（MEMBER・サポーター・部外者・他チームの ADMIN）は `PATCH` の拒否と同一応答。不在 slug は 404 `TEAM_001`。
+- クエリ: `visibility`（必須。`PUBLIC` / `GUESTS_AND_ABOVE` / `SUPPORTERS_AND_ABOVE` / `MEMBERS_AND_ABOVE`。不正値は 400 `COMMON_001`）
+
+| フィールド | 型 | null | 説明 |
+|---|---|---|---|
+| `currentVisibility` | String | 不可 | 現在の公開範囲 |
+| `targetVisibility` | String | 不可 | 指定した公開範囲 |
+| `requiresConfirmation` | Boolean | 不可 | 現在が `MEMBERS_AND_ABOVE` 以外で指定が `MEMBERS_AND_ABOVE` のとき true（人数 0 でも true） |
+| `supportersToRemove` | Integer | 不可 | 外れる在籍サポーター数（`memberships.role_kind='SUPPORTER' AND left_at IS NULL`）。`requiresConfirmation=false` なら 0 |
+| `guestsToRemove` | Integer | 不可 | 外れるゲスト数（`user_roles` の GUEST 行） |
+| `pendingApplicationsToReject` | Integer | 不可 | 却下される PENDING のサポーター申請数 |
+| `supporterInviteTokensToRevoke` | Integer | 不可 | 無効化される有効な SUPPORTER 招待トークン数（`revoked_at IS NULL`） |
+| `version` | Long | 不可 | 判定時点のチームの楽観ロック版。`PATCH` の `version` にそのまま使う |
+
+人数は 4 本の COUNT（集合演算）で返す。対象人数に比例した問い合わせはしない。
+
+### 変更 `PATCH /api/v1/teams/{slug}`（リクエストに 1 項目追加）
+
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `confirmSupporterRemoval` | Boolean | 条件付き | `visibility` を `MEMBERS_AND_ABOVE` 以外から `MEMBERS_AND_ABOVE` に変えるときは `true` 必須。未指定・false なら 409 `TEAM_074`（何も変更しない）。それ以外の変更では無視する |
+
+- 応答（200）は既存どおり `ApiResponse<TeamResponse>`。`TeamResponse` の**直下**に `visibilityTransition`（オブジェクト、null 可）を追加する。遷移した `PATCH` の応答でだけ値が入り、遷移しなかった `PATCH`・`GET /teams/{slug}` ほか全ての取得系では `null`。FE の型 `types/team.ts` の `TeamResponse` と生成型（`npm run generate:types`）を更新する。
+
+| フィールド | 型 | null | 説明 |
+|---|---|---|---|
+| `visibilityTransition.removedSupporters` | Integer | 不可 | 実際に外したサポーター数（コミット時点の在籍全員） |
+| `visibilityTransition.removedGuests` | Integer | 不可 | 実際に外したゲスト数 |
+| `visibilityTransition.rejectedApplications` | Integer | 不可 | 却下した PENDING 申請数 |
+| `visibilityTransition.revokedSupporterInviteTokens` | Integer | 不可 | 無効化した SUPPORTER 招待トークン数 |
+
+- 事前問い合わせの人数とコミット時点の人数が違っても（その間に増減しても）、`confirmSupporterRemoval=true` は「コミット時点で在籍する全員を外す」ことへの同意として扱う。実数は応答の `visibilityTransition` で返す。
+- 並行更新は既存の `version`（楽観ロック）で弾く（既存の楽観ロック競合応答 409）。
+
+### 拒否の追加（非公開チームへのサポーター追加の禁止）
+
+| エンドポイント | 非公開チーム（`MEMBERS_AND_ABOVE`）での挙動 |
+|---|---|
+| `POST /api/v1/teams/{slug}/invite-tokens`（`roleId` が SUPPORTER ロール） | 403 `TEAM_073`。MEMBER の招待トークンは従来どおり発行できる |
+| `POST /api/v1/invite/{token}/join`（SUPPORTER ロールのトークン） | 403 `TEAM_073`。在籍・`invite_token_claims`・`used_count` を変えない |
+| `POST /api/v1/me/pending-invite/accept`（SUPPORTER ロールのトークン） | 応答 `{status: "UNAVAILABLE"}`（既存の値。在籍を作らない） |
+| `POST /api/v1/teams/{slug}/supporter-applications/{applicationId}/approve` | 403 `TEAM_073`。申請の状態は変えない |
+| `POST /api/v1/teams/{slug}/supporter-applications/bulk-approve` | 403 `TEAM_073`（1 件も承認しない。全体を拒否） |
+| `POST /api/v1/teams/{slug}/follow` | 既存どおり `assertCanView(TEAM)` で 403 `VISIBILITY_001`（変更なし・回帰固定） |
+| `PATCH /api/v1/teams/{slug}/members/{userId}/role`（GUEST・SUPPORTER への付与・降格） | 403 `TEAM_073`。ADMIN / DEPUTY_ADMIN / MEMBER 間の変更は従来どおり |
+| ロール割当の内部経路（`RoleService#assignRole` / `#changeRole` を呼ぶ全経路。管理画面・一括操作を含む） | GUEST・SUPPORTER を非公開チームに付与しようとすると 403 `TEAM_073`（関所で一律に判定） |
+| アーカイブからの復元（`archived_membership_grants` の復元。ライフイベント退出の取り消し等） | 非公開チームへの SUPPORTER / GUEST の復元は行わず、その行を復元対象から外す（他の行は復元する）。応答・監査ログに除外件数を残す |
+| 参加申請（`JoinRequestService`）の承認で SUPPORTER を作る経路・組織経由の付与（組織の操作で配下チームに在籍・ロールを作る経路） | 403 `TEAM_073`（関所で一律に判定） |
+
+- 上の拒否はすべて「入口の関所」（[03_business_logic.md](03_business_logic.md)「入口の関所」）で一律に判定する。新しい入口が増えても関所を通らずに SUPPORTER 在籍・GUEST を作れないことを ArchUnit `MembersOnlyTeamEntryChokePointTest`（F00 §20.6）で固定する（入口の網羅の番人）。
+- 作成・更新の応答本文でチームの中身（一覧・他人の投稿・添付 URL 等）を返す書き込み API は、読み取りと同じ門（F00 §20.3）を通す。
+
+- 判定順: 既存の認可（招待権限・申請承認権限）→ チームの公開範囲。権限のない利用者には従来の拒否を返し、`TEAM_073` で公開範囲を教えない。
+- `TeamService#followTeam`（呼び出し元のない死蔵コード）は撤去する。
+
+### エラーコード（新規。番号は現在の最大＋1 で予約、確定はマージ時に origin/main で再確認）
+
+| Code | HTTP | ja メッセージ | 用途 |
+|---|---|---|---|
+| `TEAM_073` | 403 | メンバー限定のチームにはサポーターを追加できません | 上表の拒否 |
+| `TEAM_074` | 409 | 公開範囲をメンバー限定にするには、サポーターとゲストが外れることの確認が必要です | `confirmSupporterRemoval` 未指定 |
+
+6 言語（`messages_{ja,en,zh,ko,es,de}.properties`）に登録し、`GlobalExceptionHandler` の status 表の `TEAM_072` の行（F01.2.1 §11 の並び）の直後に `Map.entry("TEAM_073", HttpStatus.FORBIDDEN)` と `Map.entry("TEAM_074", HttpStatus.CONFLICT)` を、理由コメント（CMP-261124-0159）付きで追加する。
+
+### FE（公開範囲を変える画面。精査で新設を決定）
+
+現状、チーム作成後に公開範囲を変える画面は無い（作成時の `EntityCreateDialog.vue` のみ。`TeamDetailInfo.vue` は表示だけ、`admin/settings.vue` にも無い）。そこで **`/teams/{slug}/info`（`TeamDetailInfo.vue`）の管理者欄に、公開範囲の Select と保存ボタンを新設**する。
+
+- **表示条件**: BE の `PATCH /teams/{slug}` の認可（`TeamController#updateTeam` の `checkAdminOrAbove`＝`DefaultAccessControlService#isAdminOrAbove`、そのチームの `user_roles` が ADMIN / DEPUTY_ADMIN）と**同じ判定結果を BE から受け取って**使う。`GET /api/v1/teams/{slug}/me/permissions`（`EffectivePermissionsResponse`）に `scopeAdminOrDeputy: Boolean`（非 null。`isAdminOrAbove(userId, teamId, "TEAM")` の結果）を追加し、`useRoleAccess()` に `canManageScope`（＝`scopeAdminOrDeputy`）を足して表示条件にする。`roleName` は SYSTEM_ADMIN を優先して返し、`isScopeAdmin` は ADMIN 割当だけを表すため、FE で組み立てると SYSTEM_ADMIN と DEPUTY_ADMIN の兼任者を取りこぼす。新しい prop `canEditVisibility` で `TeamDetailInfo.vue` に渡す。組織の `me/permissions` も同じ項目を返す（同一 DTO）。
+- 判定の区分: SYSTEM_ADMIN 単独（チームのロール割当なし）＝false、SYSTEM_ADMIN と ADMIN の兼任＝true、SYSTEM_ADMIN と DEPUTY_ADMIN の兼任＝true、ADMIN・DEPUTY_ADMIN＝true、MEMBER 以下＝false。
+- **選択肢**: `PUBLIC` / `GUESTS_AND_ABOVE` / `SUPPORTERS_AND_ABOVE` / `MEMBERS_AND_ABOVE`。表示は `team_visibility.*`（下の文言変更後）。初期値は現在値。
+- **保存の流れ**: 現在値と同じなら保存ボタンは無効。変更して保存を押すと、まず事前問い合わせを呼ぶ。`requiresConfirmation=true` なら確認ダイアログ（人数つき。0 人なら `bodyNone`）を出し、キャンセルなら `PATCH` を送らない。了承で `{visibility, confirmSupporterRemoval: true, version: 事前問い合わせの version}` を送る。`requiresConfirmation=false` なら確認なしで `{visibility, version}` を送る。
+- **応答の扱い**: 200 なら応答の `TeamResponse` で親シェルの `team` を**差し替える**（`useTeamShellContext` のミューテータ経由。再取得しない）。`visibilityTransition` が非 null なら実数をトースト（`transitionDone`）で出す。
+- **409 の分岐**: `error.code` が `TEAM_074` ならトースト `team_visibility.confirmRequired`（通常は起きない。確認を出し直す）。それ以外の 409（楽観ロック競合）はトースト `team_visibility.conflictReload`「他の人がチームを更新しました。最新の状態で確認し直してください」を出し、チームを再取得して**事前問い合わせからやり直す**（古い version で再送しない）。
+- **サポーター機能のスイッチ**: 従来どおり表示のみ（編集 UI は作らない）。非公開の間は「有効／無効」の横に `supporterSettingInactive` を添える。
+- **data-testid**: `team-visibility-select`・`team-visibility-save`・`team-visibility-confirm-dialog`・`team-visibility-confirm-ok`・`team-visibility-confirm-cancel`・`team-visibility-confirm-counts`・`team-supporter-setting-inactive`。
+- **公開範囲の選択肢の文言**: `MEMBERS_AND_ABOVE` の表示を 6 言語とも「メンバー限定」に変える（`common.json` の `team_visibility.MEMBERS_AND_ABOVE` と `scopeLabels.visibility.MEMBERS_AND_ABOVE`。ja「メンバー限定」・en「Members only」・zh「仅限成员」・ko「멤버 전용」・es「Solo miembros」・de「Nur Mitglieder」）。用語の正本 F00.5 §2.6 に合わせる。`file_sharing.json`・`tournament.json` の同名キーは別機能の段（ファイル・大会）なので変えない。
+
+### FE（招待・メンバー管理での SUPPORTER / GUEST）
+
+- `InviteTokenList.vue`（`/teams/{slug}/invites`）のロール選択: 非公開チームでは SUPPORTER の選択肢を**出さない**（MEMBER のみ）。既定値は MEMBER のまま。説明文に `supporterInviteDisabled` を出す。BE は 403 `TEAM_073` で拒否し、FE はそのメッセージをトーストに出す。
+- 発行済みの SUPPORTER 招待は非公開化で無効化されるため、一覧では既存の「無効」表示になる。
+- `MemberTable.vue`（`/teams/{slug}/members`）のロール変更: 非公開チームでは変更先に SUPPORTER・GUEST を出さない。BE が `TEAM_073` を返した場合はトーストに出し、表は変えない。
+
+| i18n キー（`common.json`、6 言語） | ja |
+|---|---|
+| `team_visibility.confirmMembersOnly.title` | 公開範囲を「メンバー限定」にします |
+| `team_visibility.confirmMembersOnly.body` | サポーター {supporters} 人とゲスト {guests} 人がチームから外れ、通知が届きます。承認待ちのサポーター申請 {applications} 件は却下され、サポーター招待 {tokens} 件は使えなくなります。元に戻しても自動では戻りません。 |
+| `team_visibility.confirmMembersOnly.bodyNone` | 外れる人はいません。承認待ちのサポーター申請とサポーター招待もありません。公開範囲を「メンバー限定」にしますか。 |
+| `team_visibility.confirmMembersOnly.confirm` | 外して変更する |
+| `team_visibility.supporterSettingInactive` | メンバー限定のチームではサポーターを受け付けません（設定は公開範囲を戻したときに使われます） |
+| `team_visibility.save` | 公開範囲を保存 |
+| `team_visibility.confirmRequired` | 公開範囲を「メンバー限定」にするには確認が必要です。もう一度保存してください |
+| `team_visibility.conflictReload` | 他の人がチームを更新しました。最新の状態で確認し直してください |
+| `team_visibility.MEMBERS_AND_ABOVE`（変更） | メンバー限定 |
+| `team_visibility.confirmMembersOnly.cancel` | やめる |
+| `team_visibility.transitionDone` | 公開範囲を変更しました（サポーター {supporters} 人・ゲスト {guests} 人を外しました） |
+| `team_visibility.supporterInviteDisabled` | メンバー限定のチームではサポーター招待を発行できません |
+
+- 人数がすべて 0 のときは `bodyNone` を出す（確認と `confirmSupporterRemoval=true` は 0 人でも必須のまま）。
+- **`supporterEnabled` の扱い**: 非公開化しても `teams.supporter_enabled` の値は変えない（公開範囲を戻したときにそのまま使う）。非公開の間は入口が `TEAM_073` / `VISIBILITY_001` で閉じるため値に関わらずサポーターは増えない。設定画面ではスイッチを操作不可にし `supporterSettingInactive` を添える。
+
+**通知文（BE の 6 言語メッセージ `messages_{ja,en,zh,ko,es,de}.properties`。通知は BE が作るため FE の i18n には置かない）**
+
+| メッセージキー | ja |
+|---|---|
+| `notification.team.membersOnlyRemoved.title` | {0} から外れました |
+| `notification.team.membersOnlyRemoved.body` | チームの公開範囲が「メンバー限定」に変わったため、サポーター（ゲスト）としての登録が解除されました。 |
+
+通知は受信者本人のスコープ（チームではない）で保存する（F00 §20.3.1 の読み出し時の除外の対象にしないため）。

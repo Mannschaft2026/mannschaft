@@ -59,6 +59,9 @@ class MembershipSubscriptionControllerTest {
     @Mock
     private MembershipSubscriptionService service;
 
+    @Mock
+    private com.mannschaft.app.payment.service.PaymentItemAccessFacade facade;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockedStatic<SecurityUtils> securityUtilsMock;
@@ -69,7 +72,7 @@ class MembershipSubscriptionControllerTest {
         // 本番同様 ISO-8601 文字列で日付を出力（タイムスタンプ配列にしない）。
         objectMapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         MessageSource ms = new StaticMessageSource();
-        MembershipSubscriptionController controller = new MembershipSubscriptionController(service);
+        MembershipSubscriptionController controller = new MembershipSubscriptionController(service, facade);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -101,8 +104,8 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 正常系 → 201・camelCase・PENDING")
     void subscribe_201() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
-                .willReturn(pendingSubscription());
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+                .willReturn(com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(pendingSubscription()));
 
         String body = "{\"beneficiaryUserId\":1,\"billingAnchorDay\":15}";
 
@@ -118,7 +121,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 無権原 → 403（MEMBERSHIP_BILLING_001）")
     void subscribe_notAuthorized_403() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(2L), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(2L), any(), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
 
         String body = "{\"beneficiaryUserId\":2}";
@@ -132,7 +135,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 非継続項目 → 409（MEMBERSHIP_BILLING_019）")
     void subscribe_notRecurring_409() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ITEM_NOT_RECURRING));
 
         String body = "{\"beneficiaryUserId\":1}";
@@ -146,7 +149,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe PM 未保存 → 409（MEMBERSHIP_BILLING_020）")
     void subscribe_pmNotSaved_409() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED));
 
         String body = "{\"beneficiaryUserId\":1}";
@@ -160,7 +163,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 受領口座 非READY → 409（PAYMENT_C030）")
     void subscribe_notReady_409() throws Exception {
-        given(service.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
                 .willThrow(new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
 
         String body = "{\"beneficiaryUserId\":1}";
@@ -197,14 +200,14 @@ class MembershipSubscriptionControllerTest {
     }
 
     @Test
-    @DisplayName("cancel 無権原 → 403（MEMBERSHIP_BILLING_018）")
-    void cancel_notAuthorized_403() throws Exception {
+    @DisplayName("cancel 無権原 → 不在と同じ 404（MEMBERSHIP_BILLING_015・存在秘匿）")
+    void cancel_notAuthorized_404() throws Exception {
         given(service.cancel(eq(SUB_ID), eq(PAYER)))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
+                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", SUB_ID))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_018"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_015"));
     }
 
     @Test
@@ -250,14 +253,14 @@ class MembershipSubscriptionControllerTest {
     }
 
     @Test
-    @DisplayName("skip 無権原 → 403（MEMBERSHIP_BILLING_018）")
-    void skip_notAuthorized_403() throws Exception {
+    @DisplayName("skip 無権原 → 不在と同じ 404（MEMBERSHIP_BILLING_015・存在秘匿）")
+    void skip_notAuthorized_404() throws Exception {
         given(service.skip(eq(SUB_ID), eq(PAYER)))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
+                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", SUB_ID))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_018"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_015"));
     }
 
     @Test
@@ -267,7 +270,8 @@ class MembershipSubscriptionControllerTest {
                 .status(MembershipSubscriptionStatus.ACTIVE)
                 .build();
         resumed.setId(SUB_ID);
-        given(service.resume(eq(SUB_ID), eq(PAYER))).willReturn(resumed);
+        given(facade.resume(eq(SUB_ID), eq(PAYER)))
+                .willReturn(com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(resumed));
 
         mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID))
                 .andExpect(status().isOk())
@@ -277,7 +281,7 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("resume スキップ未適用 → 409（MEMBERSHIP_BILLING_022）")
     void resume_notSkipped_409() throws Exception {
-        given(service.resume(eq(SUB_ID), eq(PAYER)))
+        given(facade.resume(eq(SUB_ID), eq(PAYER)))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_SKIPPED));
 
         mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID))

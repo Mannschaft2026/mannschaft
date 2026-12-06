@@ -17,6 +17,7 @@ import com.mannschaft.app.organization.repository.OrganizationSlugHistoryReposit
 import com.mannschaft.app.common.dto.SlugAvailabilityResponse;
 import com.mannschaft.app.common.dto.SlugResolveResponse;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.event.PersonalInviteScopeClosedEvent;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.PagedResponse;
@@ -27,15 +28,16 @@ import com.mannschaft.app.organization.dto.OrgAllMembersResponse;
 import com.mannschaft.app.organization.dto.OrganizationResponse;
 import com.mannschaft.app.organization.dto.OrganizationSummaryResponse;
 import com.mannschaft.app.organization.dto.UpdateOrganizationRequest;
-import com.mannschaft.app.role.entity.InviteTokenEntity;
-import com.mannschaft.app.role.repository.InviteTokenRepository;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.role.service.AdminRoleMutationLockService;
 import com.mannschaft.app.role.dto.MemberResponse;
 import com.mannschaft.app.organization.event.OrganizationCreatedEvent;
+import com.mannschaft.app.organization.event.OrganizationArchivedEvent;
 import com.mannschaft.app.organization.event.OrganizationDeletedEvent;
+import com.mannschaft.app.organization.event.OrganizationReopenedEvent;
+import com.mannschaft.app.organization.teamgroup.repository.OrgTeamGroupRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
@@ -74,7 +76,6 @@ public class OrganizationService {
     private final OrganizationSlugHistoryRepository organizationSlugHistoryRepository;
     private final UserRoleRepository userRoleRepository;
     private final RoleRepository roleRepository;
-    private final InviteTokenRepository inviteTokenRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final OrganizationMembershipService organizationMembershipService;
     private final OrganizationHierarchyService organizationHierarchyService;
@@ -82,6 +83,31 @@ public class OrganizationService {
     private final MediaUrlResolver mediaUrlResolver;
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final DuplicateNameGuardService duplicateNameGuardService;
+    private final OrgTeamGroupRepository orgTeamGroupRepository;
+    private final java.time.Clock clock;
+
+    /**
+     * 組織 ID 群の表示名とアイコン URL をまとめて返す（SQL 1 本・CMP-261103-1225 の N+1 解消用）。
+     *
+     * <p>個人ダッシュボードの「今後の予定」が予定ごとに {@code organizationRepository.findById} で
+     * 名前とアイコンを引いていたのを置き換える。{@code findById} と同じ取得（{@code findAllById}）で、
+     * 見つかる範囲も同一である。Entity は外へ渡さない。</p>
+     *
+     * @param ids 組織 ID 群（null・空なら空 Map）
+     * @return 組織 ID → 名前・アイコン（見つかったものだけ）
+     */
+    public Map<Long, com.mannschaft.app.organization.dto.OrganizationNameIconView> getNameIconsByIds(
+            Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, com.mannschaft.app.organization.dto.OrganizationNameIconView> result = new java.util.HashMap<>();
+        for (OrganizationEntity org : organizationRepository.findAllById(ids)) {
+            result.put(org.getId(), new com.mannschaft.app.organization.dto.OrganizationNameIconView(
+                    org.getId(), org.getName(), org.getIconUrl()));
+        }
+        return result;
+    }
 
     /**
      * 組織を作成し、作成者をADMINロールで紐付ける。
@@ -150,7 +176,8 @@ public class OrganizationService {
                     eventPublisher.publishEvent(new OrganizationCreatedEvent(userId, org.getId(), org.getName()));
 
                     log.info("組織作成完了: orgId={}, userId={}", org.getId(), userId);
-                    return ApiResponse.of(toResponse(org, 1));
+                    // 作成直後の組織にサポーターはまだいないため集計クエリを発行せず 0 を返す
+                    return ApiResponse.of(toResponse(org, 1, new OrganizationResponse.OrgSocialDto(0L)));
                 });
     }
 
@@ -175,7 +202,7 @@ public class OrganizationService {
         OrganizationEntity org = findOrganizationBySlugOrThrow(slug);
         Long orgId = org.getId();
         int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
-        return ApiResponse.of(toResponse(org, memberCount));
+        return ApiResponse.of(toResponse(org, memberCount, null));
     }
 
     /**
@@ -186,6 +213,13 @@ public class OrganizationService {
      */
     public Long resolveOrgId(String slug) {
         return findOrganizationBySlugOrThrow(slug).getId();
+    }
+
+    /** SYSTEM_ADMIN認可後の復元専用。論理削除済みの ACTIVE 組織も解決する。 */
+    @Transactional(readOnly = false)
+    public Long resolveOrgIdForRestore(String slug) {
+        return organizationRepository.findActiveIdBySlugIncludingDeleted(slug)
+                .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_001));
     }
 
     /**
@@ -206,6 +240,33 @@ public class OrganizationService {
         return organizationRepository.findById(organizationId)
                 .map(org -> new OrganizationSummary(
                         org.getName(), org.getArchivedAt() != null));
+    }
+
+    /**
+     * 論理削除済みを含めて、組織名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
+     *
+     * <p>会費の通知（CMP-261203-1520）が、組織削除をきっかけにした通知でも団体名を出すために使う
+     * （{@link #findOrganizationSummary(Long)} は {@code @SQLRestriction} で削除済みを返さない）。
+     * 通常の存在確認・認可には使わない。行が無ければ空。</p>
+     *
+     * @param organizationId 組織 ID
+     * @return 名前と終了状態。行が無ければ空
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<OrganizationClosureSummary> findOrganizationClosureSummaryIncludingDeleted(
+            Long organizationId) {
+        return organizationRepository.findByIdIncludingDeleted(organizationId)
+                .map(org -> new OrganizationClosureSummary(
+                        org.getName(), org.getArchivedAt() != null || org.getDeletedAt() != null));
+    }
+
+    /**
+     * 組織の名前と終了状態（他ドメイン公開用）。
+     *
+     * @param name   組織表示名
+     * @param closed アーカイブ済みまたは論理削除済みか
+     */
+    public record OrganizationClosureSummary(String name, boolean closed) {
     }
 
     /**
@@ -233,7 +294,8 @@ public class OrganizationService {
                         org.getName(),
                         org.getArchivedAt() != null,
                         org.getVisibility() == OrganizationEntity.Visibility.PUBLIC,
-                        org.getLifecycleStatus() == OrganizationEntity.LifecycleStatus.PROVISIONED));
+                        org.getLifecycleStatus() == OrganizationEntity.LifecycleStatus.PROVISIONED,
+                        org.getSlug()));
     }
 
     /**
@@ -243,8 +305,16 @@ public class OrganizationService {
      * @param archived    アーカイブ済みか
      * @param isPublic    可視性が PUBLIC か
      * @param provisioned PROVISIONED（承諾前の事前作成状態）か
+     * @param slug        URL 識別子（公開ページ・招待管理画面への導線用。CMP-261107-1833）
      */
-    public record JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned) {
+    public record JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned,
+                                     String slug) {
+
+        /** slug を使わない呼び出し元向け（slug は null）。 */
+        public JoinabilitySummary(String name, boolean archived, boolean isPublic, boolean provisioned) {
+            this(name, archived, isPublic, provisioned, null);
+        }
+
         public boolean joinable() {
             return !archived && !provisioned && isPublic;
         }
@@ -263,6 +333,23 @@ public class OrganizationService {
         if (org.getLifecycleStatus() != OrganizationEntity.LifecycleStatus.ACTIVE) {
             throw new BusinessException(OrgErrorCode.ORG_001);
         }
+    }
+
+    /**
+     * スラッグから組織の内部 ID を引く（論理削除済みは除く。ライフサイクル状態は問わない）。
+     *
+     * <p>他ドメイン（cms）が OrganizationRepository を直接注入せず、
+     * 本 Service 経由でスラッグを内部 ID へ解決するための窓口（番人 D-5・D-3）。
+     * 判定条件は {@code findBySlugAndDeletedAtIsNull} と同一。</p>
+     *
+     * @param slug 組織のスラッグ
+     * @return 組織の内部 ID。不在・論理削除済み・slug が null なら空
+     */
+    public Optional<Long> findIdBySlug(String slug) {
+        if (slug == null) {
+            return Optional.empty();
+        }
+        return organizationRepository.findBySlugAndDeletedAtIsNull(slug).map(e -> e.getId());
     }
 
     /**
@@ -458,6 +545,14 @@ public class OrganizationService {
     }
 
     /**
+     * 組織が存在し、論理削除されていないか（非アクティブ組織の判定。ALIC-1 §2.3 / F00 §11.6）。
+     * {@link OrganizationEntity} は {@code @SQLRestriction("deleted_at IS NULL")} のため、削除済みの組織は {@code findById} で返らない。
+     */
+    public boolean isActiveOrganization(Long orgId) {
+        return organizationRepository.findById(orgId).isPresent();
+    }
+
+    /**
      * 柱②-2 販促プロビジョニング専用: 指定組織の {@code lifecycle_status} を
      * {@code PROVISIONED} から {@code ACTIVE} へ遷移させ、組織名を返す。
      * 存在しなければ empty。
@@ -591,7 +686,7 @@ public class OrganizationService {
         // 同一 slug は no-op（200・履歴を増やさない）
         if (oldSlug.equals(newSlug)) {
             int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
-            return ApiResponse.of(toResponse(org, memberCount));
+            return ApiResponse.of(toResponse(org, memberCount, null));
         }
 
         validateRenameSlug(newSlug, orgId);
@@ -608,7 +703,7 @@ public class OrganizationService {
         log.info("組織 slug リネーム完了: orgId={}, {} -> {}", orgId, oldSlug, newSlug);
 
         int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
-        return ApiResponse.of(toResponse(org, memberCount));
+        return ApiResponse.of(toResponse(org, memberCount, null));
     }
 
     /**
@@ -696,7 +791,7 @@ public class OrganizationService {
 
         int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
         log.info("組織更新完了: orgId={}", orgId);
-        return ApiResponse.of(toResponse(org, memberCount));
+        return ApiResponse.of(toResponse(org, memberCount, null));
     }
 
     /**
@@ -707,15 +802,20 @@ public class OrganizationService {
      * 本メソッドは認可済み呼び出しを前提とする。</p>
      */
     @Transactional
-    // TODO: OrganizationドメインとRoleドメインをまたいでいる。将来はOrganizationDeletedEventで分離予定
     @CacheEvict(value = "org-detail", allEntries = true)
     public void deleteOrganization(Long orgId, Long userId) {
-        OrganizationEntity org = findOrganizationOrThrow(orgId);
+        // F01.2.1 §4.5: 閉鎖の世代番号（closure_generation）を組織行のロックの下で進める。申請の作成（チーム行 → 組織行）・
+        // 招待のコミット後の読み直し（組織行の共有ロック）と直列化され、削除より前に作られた PENDING は必ず古い世代を持つ
+        OrganizationEntity org = organizationRepository.findByIdForUpdate(orgId)
+                .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_001));
         org.softDelete();
+        // role更新は親TXへ持ち込まない。個人招待だけをcommit後にstrict旧世代で片付ける。
+        eventPublisher.publishEvent(new PersonalInviteScopeClosedEvent("ORGANIZATION", orgId, org.getClosureGeneration()));
 
-        // 招待トークン一括失効
-        inviteTokenRepository.findByOrganizationIdAndRevokedAtIsNull(orgId)
-                .forEach(InviteTokenEntity::revoke);
+        // F01.2.1 §4.5: チームグループは同じ organization ドメインなので、同じトランザクションで全件を論理削除する
+        // （加盟の PENDING・制限の片付けは team ドメインが OrganizationDeletedEvent の AFTER_COMMIT で行う）
+        orgTeamGroupRepository.softDeleteAllByOrganizationId(orgId,
+                java.time.Instant.now(clock).truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
 
         // 監査ログ用イベント発行
         eventPublisher.publishEvent(new OrganizationDeletedEvent(userId, orgId));
@@ -740,11 +840,17 @@ public class OrganizationService {
     @Transactional
     @CacheEvict(value = "org-detail", allEntries = true)
     public void archiveOrganization(Long orgId) {
-        OrganizationEntity org = findOrganizationOrThrow(orgId);
+        // F01.2.1 §6.9: 最初に組織行を PESSIMISTIC_WRITE で取り、ロック取得後に未アーカイブを再確認する。
+        // 申請の作成（チーム行 → 組織行）・招待のコミット後の読み直し（組織行の共有ロック）と直列化される
+        OrganizationEntity org = organizationRepository.findByIdForUpdate(orgId)
+                .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_001));
         if (org.getArchivedAt() != null) {
             throw new BusinessException(OrgErrorCode.ORG_003);
         }
         org.archive();
+        eventPublisher.publishEvent(new PersonalInviteScopeClosedEvent("ORGANIZATION", orgId, org.getClosureGeneration()));
+        // 当該組織の PENDING（申請・招待）の片付けは team ドメインが AFTER_COMMIT で行う（§4.5。ACTIVE は残す）
+        eventPublisher.publishEvent(new OrganizationArchivedEvent(null, orgId));
         log.info("組織アーカイブ完了: orgId={}", orgId);
     }
 
@@ -758,6 +864,10 @@ public class OrganizationService {
     public void unarchiveOrganization(Long orgId) {
         OrganizationEntity org = findOrganizationOrThrow(orgId);
         org.unarchive();
+        // F01.2.1 §4.5: 閉鎖の片付けがまだ済んでいなくても、閉鎖より前の PENDING は解除で復元しない。片付けは team ドメインが
+        // AFTER_COMMIT で行う（閉鎖の世代番号 closure_generation が記録より進んだ行＝閉鎖より前に作られた行だけを消す。
+        // 解除後の申請・招待はいまの世代を記録しているので触れない）
+        eventPublisher.publishEvent(new OrganizationReopenedEvent(orgId));
         log.info("組織アーカイブ解除完了: orgId={}", orgId);
     }
 
@@ -833,32 +943,6 @@ public class OrganizationService {
      */
     public List<OrgAllMembersResponse> getAllMembers(Long orgId, String scope) {
         return organizationMembershipService.getAllMembers(orgId, scope);
-    }
-
-    /**
-     * 論理削除済み組織を復元する（SYSTEM_ADMIN専用）。
-     *
-     * <p>認可は Controller で {@code AccessControlService.checkSystemAdmin} が担保する。
-     * 組織 ADMIN では不可（自組織を任意に復活させられてしまうため）。</p>
-     *
-     * <p><b>既知の制約（本メソッドは現状 本来の用途で到達不能）</b>:
-     * 唯一の呼び出し元 {@code OrganizationController#restoreOrganization} は
-     * {@code resolveOrgId(slug)} で slug を解決するが、その実体
-     * {@code findBySlugAndDeletedAtIsNull} は論理削除済み組織を除外する。
-     * したがって「削除済み組織を slug 指定で復元する」経路は成立せず、常に {@code ORG_001} になる。
-     * 復元機能を実際に使うには、削除済みを含めて解決する経路（ID 指定 EP 等）が別途必要。
-     * これは認可とは独立した既存の機能欠陥であり、修正は別タスクとする。</p>
-     */
-    @Transactional
-    public void restoreOrganization(Long orgId) {
-        if (organizationRepository.countByIdIncludingDeleted(orgId) == 0) {
-            throw new BusinessException(OrgErrorCode.ORG_001);
-        }
-        int updated = organizationRepository.restoreById(orgId);
-        if (updated == 0) {
-            throw new BusinessException(OrgErrorCode.ORG_006);
-        }
-        log.info("組織復元完了: orgId={}", orgId);
     }
 
     // ========================================
@@ -965,7 +1049,16 @@ public class OrganizationService {
         }
     }
 
-    private OrganizationResponse toResponse(OrganizationEntity org, int memberCount) {
+    /**
+     * 組織詳細レスポンスを組み立てる。
+     *
+     * <p>CMP-261004-1942: {@code social}（サポーター数）は membership ドメインの集計であり、本 Service の
+     * トランザクションから membership の Repository へ届かせない（D-3T・原則 5）。作成直後の 0 以外は
+     * {@code null} で組み立て、トランザクションの外の {@link OrganizationDetailFacade} が合成する。
+     * そのため {@code org-detail} キャッシュには人数を載せない。</p>
+     */
+    private OrganizationResponse toResponse(
+            OrganizationEntity org, int memberCount, OrganizationResponse.OrgSocialDto social) {
         return OrganizationResponse.builder()
                 .id(org.getSlug())
                 .slug(org.getSlug())
@@ -991,6 +1084,7 @@ public class OrganizationService {
                         org.getArchivedAt(), org.getCreatedAt()))
                 .teamApplication(new OrganizationResponse.TeamApplicationDto(
                         Boolean.TRUE.equals(org.getTeamApplicationEnabled())))
+                .social(social)
                 .build();
     }
 }

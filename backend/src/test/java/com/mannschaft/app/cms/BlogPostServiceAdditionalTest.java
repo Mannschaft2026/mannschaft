@@ -15,6 +15,7 @@ import com.mannschaft.app.cms.service.BlogPostRevisionService;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostShareService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -94,7 +95,9 @@ class BlogPostServiceAdditionalTest {
     private OrganizationService organizationService;
     @Mock
     private AccessControlService accessControlService;
+
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
 
     @InjectMocks
@@ -170,11 +173,15 @@ class BlogPostServiceAdditionalTest {
                     Mockito.mockStatic(com.mannschaft.app.common.SecurityUtils.class)) {
                 su.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 su.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
-                result = service.listByOrganization(ORG_ID_STR, pageable);
+                result = service.listByOrganization(ORG_ID_STR, pageable, false);
             }
 
             assertThat(result).hasSize(1);
-            verify(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+            // CMP-261007-2052 AC-16: 一覧はメンバー限定を外した（可視性は F00 で判定する）。
+            verify(accessControlService, Mockito.never()).checkMembership(any(), any(), any());
+            // 記事判定は Service、組織スコープの門は取引の外の BlogScopeAccessGuard（D-3T）
+            verify(contentVisibilityChecker).filterAccessible(ReferenceType.BLOG_POST, Set.of(POST_ID), USER_ID);
+            verify(organizationService, Mockito.never()).assertActiveOrganizationExists(any());
         }
     }
 
@@ -253,13 +260,69 @@ class BlogPostServiceAdditionalTest {
         @Test
         @DisplayName("正常系: ユーザースコープでslug検索_記事が返却される")
         void ユーザースコープ_slug検索_記事返却() {
-            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            // 個人記事は team_id・organization_id とも null で user_id を持つ
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED).toBuilder()
+                    .teamId(null).organizationId(null).userId(USER_ID).build();
             given(postRepository.findByUserIdAndSlug(USER_ID, "my-post")).willReturn(Optional.of(entity));
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.getBySlug(null, null, USER_ID, "my-post");
 
             assertThat(result).isNotNull();
+        }
+
+        @Test
+        @DisplayName("AC-21: 個人経路で取得した記事が user_id 一致でも team_id 付きなら CMS_001（親スコープの門を迂回させない）")
+        void ユーザースコープ_userId一致のチーム記事はCMS_001() {
+            // user_id が一致するので検索には一致する。個人スコープ判定（team_id）だけが拒否の根拠になる形。
+            BlogPostEntity teamPost = createPostEntity(PostStatus.PUBLISHED).toBuilder()
+                    .teamId(TEAM_ID).organizationId(null).userId(USER_ID).build();
+            given(postRepository.findByUserIdAndSlug(USER_ID, "team-post")).willReturn(Optional.of(teamPost));
+
+            assertThatThrownBy(() -> service.getBySlug(null, null, USER_ID, "team-post"))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+            verify(contentVisibilityChecker, Mockito.never()).assertCanView(any(), any(), any());
+            verify(cmsMapper, Mockito.never()).toBlogPostResponse(any(BlogPostEntity.class));
+        }
+
+        @Test
+        @DisplayName("AC-21: 個人経路で取得した記事が user_id 一致でも organization_id 付きなら CMS_001")
+        void ユーザースコープ_userId一致の組織記事はCMS_001() {
+            BlogPostEntity orgPost = createPostEntity(PostStatus.PUBLISHED).toBuilder()
+                    .teamId(null).organizationId(ORG_ID).userId(USER_ID).build();
+            given(postRepository.findByUserIdAndSlug(USER_ID, "org-post")).willReturn(Optional.of(orgPost));
+
+            assertThatThrownBy(() -> service.getBySlug(null, null, USER_ID, "org-post"))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+            verify(contentVisibilityChecker, Mockito.never()).assertCanView(any(), any(), any());
+            verify(cmsMapper, Mockito.never()).toBlogPostResponse(any(BlogPostEntity.class));
+        }
+
+        @Test
+        @DisplayName("AC-21: previewToken 付きの個人経路も同じ判定（user_id 一致・team_id 付きは CMS_001）")
+        void プレビュー付きユーザースコープ_チーム記事はCMS_001() {
+            BlogPostEntity teamPost = createPostEntity(PostStatus.PUBLISHED).toBuilder()
+                    .teamId(TEAM_ID).organizationId(null).userId(USER_ID).build();
+            given(postRepository.findByUserIdAndSlug(USER_ID, "team-post")).willReturn(Optional.of(teamPost));
+
+            assertThatThrownBy(() -> service.getBySlugWithPreviewToken(null, null, USER_ID, "team-post", "tok"))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("AC-20: スコープ指定がすべて未指定なら検索に進まず CMS_001")
+        void スコープ未指定はCMS_001() {
+            assertThatThrownBy(() -> service.getBySlug(null, null, null, "any-slug"))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+            verify(postRepository, Mockito.never()).findByUserIdAndSlug(any(), any());
         }
     }
 
@@ -289,8 +352,8 @@ class BlogPostServiceAdditionalTest {
         }
 
         @Test
-        @DisplayName("異常系: ContentVisibilityChecker が NOT_FOUND を投げると VISIBILITY_004")
-        void IDで記事取得_不在_VISIBILITY004() {
+        @DisplayName("異常系: ContentVisibilityChecker が NOT_FOUND（VISIBILITY_004）を投げると 404 CMS_001 に畳む（存在オラクル対策）")
+        void IDで記事取得_不在_CMS001() {
             // F00 Phase B: 実存確認は ContentVisibilityChecker が担う。
             //   不在 → assertCanView 内で VisibilityErrorCode.VISIBILITY_004 (404) をスロー。
             Mockito.doThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_004))
@@ -302,12 +365,12 @@ class BlogPostServiceAdditionalTest {
             assertThatThrownBy(() -> service.getById(POST_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("VISIBILITY_004"));
+                            .isEqualTo("CMS_001"));
         }
 
         @Test
-        @DisplayName("異常系: ContentVisibilityChecker が権限不足を投げると VISIBILITY_001")
-        void IDで記事取得_権限不足_VISIBILITY001() {
+        @DisplayName("異常系: ContentVisibilityChecker が権限不足（VISIBILITY_001）を投げると不存在と同一の 404 CMS_001 に畳む（存在オラクル対策）")
+        void IDで記事取得_権限不足_CMS001() {
             Mockito.doThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_001))
                     .when(contentVisibilityChecker).assertCanView(
                             org.mockito.ArgumentMatchers.eq(ReferenceType.BLOG_POST),
@@ -317,7 +380,7 @@ class BlogPostServiceAdditionalTest {
             assertThatThrownBy(() -> service.getById(POST_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("VISIBILITY_001"));
+                            .isEqualTo("CMS_001"));
         }
     }
 
@@ -336,13 +399,13 @@ class BlogPostServiceAdditionalTest {
                     TEAM_ID_STR, null, null, "日本語記事タイトル", null, "本文",
                     null, null, null, null, null, null, null, null, null, null, null);
             BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
             given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.createPost(USER_ID, request);
 
             assertThat(result).isNotNull();
-            verify(postRepository).save(any(BlogPostEntity.class));
+            verify(postRepository).saveAndFlush(any(BlogPostEntity.class));
         }
 
         @Test
@@ -353,7 +416,7 @@ class BlogPostServiceAdditionalTest {
                     "excerpt", "url", "ANNOUNCEMENT", "PUBLIC", "IMPORTANT",
                     null, null, null, null, null, null);
             BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
             given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.createPost(USER_ID, request);
@@ -374,12 +437,12 @@ class BlogPostServiceAdditionalTest {
         @DisplayName("正常系: タグ指定の更新でタグが再紐付けされる")
         void 更新_タグ指定_タグ再紐付け() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             com.mannschaft.app.cms.dto.UpdateBlogPostRequest request =
                     new com.mannschaft.app.cms.dto.UpdateBlogPostRequest(
                             "更新タイトル", null, "更新本文", null, null, null, null,
-                            List.of(3L, 4L), null, null, null, null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+                            List.of(3L, 4L), null, null, null, null, 1);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             service.updatePost(POST_ID, USER_ID, request);
@@ -486,8 +549,8 @@ class BlogPostServiceAdditionalTest {
         void 自動保存_タイトルbody両方_正常() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
-            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", "新抜粋", null);
-            given(postRepository.save(entity)).willReturn(entity);
+            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", "新抜粋", 1);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.autoSave(POST_ID, USER_ID, request);
@@ -500,8 +563,8 @@ class BlogPostServiceAdditionalTest {
         void 自動保存_bodyのみ_正常() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
-            AutoSaveRequest request = new AutoSaveRequest(null, "新本文のみ", null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            AutoSaveRequest request = new AutoSaveRequest(null, "新本文のみ", null, 1);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.autoSave(POST_ID, USER_ID, request);
@@ -514,8 +577,8 @@ class BlogPostServiceAdditionalTest {
         void 自動保存_全null_正常() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
-            AutoSaveRequest request = new AutoSaveRequest(null, null, null, null);
-            given(postRepository.save(entity)).willReturn(entity);
+            AutoSaveRequest request = new AutoSaveRequest(null, null, null, 1);
+            given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
             BlogPostResponse result = service.autoSave(POST_ID, USER_ID, request);
@@ -763,7 +826,7 @@ class BlogPostServiceAdditionalTest {
         void 複製_タグあり_タグコピー() {
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
-            given(postRepository.save(any(BlogPostEntity.class))).willReturn(original);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             BlogPostTagEntity tag = new BlogPostTagEntity(POST_ID, 5L);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of(tag));
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());

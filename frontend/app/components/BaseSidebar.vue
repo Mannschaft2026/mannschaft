@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { featureForSidebar } from '~/constants/featureDisplay'
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
 
 const props = defineProps<{
@@ -22,7 +23,27 @@ const emit = defineEmits<{
 }>()
 
 // ロールアクセス
-const { roleName, isAdmin, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+const { roleName, isAdmin, isScopeAdmin, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+
+// 時給設定の導線（CMP-261125-2114）: MANAGE_SHIFTS 無しの副管理者は、チームのシフト設定の「他メンバーの時給の閲覧を許可」が
+// ON のときだけ見られる。切替の値は副管理者のときだけ取得する（管理者・一般メンバーに無駄な要求を撃たない）。
+const deputyHourlyRateViewEnabled = ref(false)
+const { getShiftSettings } = useTeamShiftSettingsApi()
+const { handleApiError } = useErrorHandler()
+
+function shiftPermission(hourlyRateViewEnabled: boolean) {
+  return resolveShiftPermission({
+    roleName: roleName.value,
+    isScopeAdmin: isScopeAdmin.value,
+    permissions: can(MANAGE_SHIFTS_PERMISSION) ? [MANAGE_SHIFTS_PERMISSION] : [],
+    deputyShiftViewEnabled: false,
+    deputyHourlyRateViewEnabled: hourlyRateViewEnabled,
+  })
+}
+
+const featureVisibility = useScopeFeatureVisibility(() => props.scopeType, () => props.scopeId, roleName, () => !!props.memberLensActive)
+
+const loyaltyAccess = useLoyaltyStaffAccess(toRef(props, 'scopeId'), computed(() => props.scopeType === 'team' ? roleName.value : null), isScopeAdmin, can)
 
 // MEMBER以上判定（SUPPORTER/GUEST/未加入は除外）
 const isMember = computed(() =>
@@ -33,13 +54,28 @@ const isMember = computed(() =>
 
 // モジュール有効スラッグセット
 const enabledSlugs = ref<Set<string>>(new Set())
+const loadState = ref<'loading' | 'error' | 'loaded'>('loading')
+const loadError = shallowRef<unknown>()
 
 // モジュールAPI
 const { getOrganizationModules } = useOrganizationModuleApi()
 const { getTeamModules } = useModuleApi()
 
+const featureFlagStore = useFeatureFlagStore()
+
 // 項目表示判定
 function isItemVisible(item: SidebarItem): boolean {
+  const feature = item.requiredRole === 'MEMBER' && !item.absolutePath ? featureForSidebar(item.path, props.scopeType) : undefined
+  if (!featureVisibility.isVisible(feature)) return false
+  if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
+  // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
+  if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))
+  // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
+  if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
+  if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
+  // 機能ゲートが閉じている（OFF・未取得）項目は SYSTEM_ADMIN にも出さない（fail-closed）。
+  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。
+  if (item.gateKey !== undefined && !featureFlagStore.isEnabled(item.gateKey)) return false
   // レンズが「メンバー」プレビュー中は SYSTEM_ADMIN バイパスも効かせない（実ロールを問わず
   // メンバー項目のみに絞る＝プレビューとして機能させる）。
   if (roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive) return true
@@ -67,25 +103,63 @@ const basePath = computed(() =>
     : `/teams/${props.scopeId}`,
 )
 
-onMounted(async () => {
-  await Promise.all([
-    loadPermissions(),
-    (async () => {
-      if (props.scopeType === 'organization') {
-        const modules = await getOrganizationModules(props.scopeId)
-        enabledSlugs.value = new Set(
-          modules.filter(m => m.isEnabled).map(m => m.moduleSlug),
-        )
-      }
-      else {
-        const res = await getTeamModules(props.scopeId)
-        enabledSlugs.value = new Set(
-          res.data.filter(m => m.isEnabled).map(m => m.moduleSlug),
-        )
-      }
-    })(),
-  ])
-})
+// 時給閲覧切替の取得世代。アンマウントや再取得で古くなった応答の通知・反映を捨てるために使う。
+let hourlyRateViewGeneration = 0
+onUnmounted(() => { hourlyRateViewGeneration++ })
+
+/** MANAGE_SHIFTS 無しの副管理者のときだけ、時給閲覧切替を取得する。 */
+async function loadHourlyRateViewSwitch() {
+  const generation = ++hourlyRateViewGeneration
+  deputyHourlyRateViewEnabled.value = false
+  if (props.scopeType !== 'team') return
+  if (!shiftPermission(false).isDeputyWithoutManage) return
+  try {
+    const settings = await getShiftSettings(props.scopeId)
+    if (generation !== hourlyRateViewGeneration) return
+    deputyHourlyRateViewEnabled.value = settings.deputyHourlyRateViewEnabled === true
+  }
+  catch (error) {
+    if (generation !== hourlyRateViewGeneration) return
+    // サイドバーは導線の出し分けにしか使わない。403/404（退会済みで membership が無い等）は
+    // 「閲覧不可」という正常な結果なので、通知せず OFF（導線を出さない）に倒す。
+    // 5xx・ネットワークエラーだけを利用者へ通知する（導線は同じく OFF）。
+    const status = (error as { statusCode?: number, status?: number, response?: { status?: number } } | null)
+    const code = status?.statusCode ?? status?.status ?? status?.response?.status
+    if (code === 403 || code === 404) return
+    handleApiError(error)
+  }
+}
+
+// 初回と再試行で権限を確認し、表示判定に必要なモジュールを取り直す。取得失敗は「権限なし」や
+// 「モジュール未有効」と区別し、利用者が再試行できるエラー面へ送る。
+async function loadSidebar() {
+  loadState.value = 'loading'
+  loadError.value = undefined
+  enabledSlugs.value = new Set()
+  try {
+    const result = await loadPermissions()
+    if (!result.ok) throw result.error
+    // SYSTEM_ADMINの通常表示はモジュール有効状態を使わない。所属限定APIも取得しない。
+    // メンバーレンズ中は通常どおりモジュール有効状態に従う。
+    if (roleName.value !== 'SYSTEM_ADMIN' || props.memberLensActive) {
+      const modules = props.scopeType === 'organization'
+        ? await getOrganizationModules(props.scopeId)
+        : (await getTeamModules(props.scopeId)).data
+      enabledSlugs.value = new Set(
+        modules.filter(module => module.isEnabled).map(module => module.moduleSlug),
+      )
+    }
+    loadState.value = 'loaded'
+    // 時給設定の導線の出し分け用。サイドバーの表示を待たせず、取得できるまでは出さない（安全側）。
+    void loadHourlyRateViewSwitch()
+  }
+  catch (error) {
+    loadError.value = error
+    loadState.value = 'error'
+  }
+}
+
+onMounted(loadSidebar)
 
 // アコーディオン開閉状態（localStorage）
 const STORAGE_KEY = computed(
@@ -134,12 +208,24 @@ function isItemActive(item: SidebarItem): boolean {
 </script>
 
 <template>
-  <nav v-if="isMember" class="flex flex-col gap-0.5 py-2 px-1">
+  <div v-if="loadState === 'loading'" role="status" :aria-label="$t('button.loading')">
+    <PageLoading class="!min-h-0 !pb-0 py-8" />
+  </div>
+  <DashboardErrorState
+    v-else-if="loadState === 'error'"
+    :error="loadError"
+    class="[&_button]:min-h-11 [&_button]:min-w-11"
+    @retry="loadSidebar"
+  />
+  <nav v-else-if="isMember" class="flex flex-col gap-0.5 py-2 px-1">
+    <PageLoading v-if="featureVisibility.loading.value" class="!min-h-0 py-4" />
+    <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
+    <DashboardErrorState v-if="loyaltyAccess.error.value && scopeType === 'team'" :error="loyaltyAccess.error.value" @retry="loyaltyAccess.refresh" />
     <template v-for="category in categories" :key="category.key">
       <div v-if="isCategoryVisible(category)">
         <!-- カテゴリヘッダー（クリックで展開/折り畳み） -->
         <button
-          class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors"
+          class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors"
           @click="toggleCategory(category.key)"
         >
           <i :class="category.icon" class="text-sm" />
@@ -153,7 +239,7 @@ function isItemActive(item: SidebarItem): boolean {
             <NuxtLink
               v-if="isItemVisible(item) && isLinkItem(item)"
               :to="itemLinkTo(item)"
-              class="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-surface-100 dark:hover:bg-surface-700"
+              class="flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-surface-100 dark:hover:bg-surface-700"
               :class="isItemActive(item) ? 'bg-primary/10 text-primary font-medium' : 'text-surface-600 dark:text-surface-300'"
             >
               <i :class="item.icon" class="text-sm w-4" />
@@ -162,7 +248,7 @@ function isItemActive(item: SidebarItem): boolean {
             <!-- タブ遷移アイテム（path === ''） -->
             <button
               v-else-if="isItemVisible(item) && !isLinkItem(item)"
-              class="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-surface-600 dark:text-surface-300 transition-colors hover:bg-surface-100 dark:hover:bg-surface-700 text-left"
+              class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-surface-600 dark:text-surface-300 transition-colors hover:bg-surface-100 dark:hover:bg-surface-700 text-left"
               @click="emit('tabNavigate', item)"
             >
               <i :class="item.icon" class="text-sm w-4" />

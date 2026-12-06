@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.reservation.dto.WaitlistEntryResponse;
 import com.mannschaft.app.reservation.service.ReservationWaitlistService;
@@ -20,6 +21,7 @@ import java.util.List;
  *
  * <p>ログインユーザー自身の WAITING 一覧のみを返す（他人の一覧は構造的に取得不可・IDOR 秘匿）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/me/reservation-waitlist")
 @Tag(name = "予約管理", description = "F03.4.5 キャンセル待ち（本人）")

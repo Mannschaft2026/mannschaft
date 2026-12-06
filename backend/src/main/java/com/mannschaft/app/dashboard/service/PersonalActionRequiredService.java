@@ -1,6 +1,8 @@
 package com.mannschaft.app.dashboard.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.dashboard.dto.ActionRequiredSummaryResponse;
 import com.mannschaft.app.dashboard.dto.PersonalActionRequiredResponse;
 import com.mannschaft.app.organization.service.OrganizationService;
@@ -20,7 +22,7 @@ import java.util.concurrent.ExecutionException;
 /**
  * 個人ダッシュボード: 全チーム・組織横断「要対応」集計サービス。
  *
- * <p>ユーザーが所属する全チーム・全組織の未処理アイテム（回覧板/アンケート/出席確認）を
+ * <p>ユーザーが所属する全チーム・全組織の未処理アイテム（回覧板/アンケート/出席確認/確認通知）を
  * スコープ情報付きのフラットリストで集計して返す。</p>
  *
  * <p><b>処理フロー:</b></p>
@@ -71,10 +73,15 @@ public class PersonalActionRequiredService {
         Map<Long, String> orgSlugs = organizationService.getSlugsByIds(orgIds);
         Map<Long, String> orgNames = organizationService.getNamesByIds(orgIds);
 
+        Set<ScopeKey> candidates = scopeActionRequiredFacade.findCandidateScopes(userId, teamIds, orgIds);
+
         // 各スコープの集計を CompletableFuture で並行実行する
         List<CompletableFuture<List<PersonalActionRequiredResponse.ActionItem>>> futures = new ArrayList<>();
 
         for (Long teamId : teamIds) {
+            if (!candidates.contains(new ScopeKey("TEAM", teamId))) {
+                continue;
+            }
             String slug = teamSlugs.get(teamId);
             String name = teamNames.get(teamId);
             if (slug == null) {
@@ -90,6 +97,9 @@ public class PersonalActionRequiredService {
         }
 
         for (Long orgId : orgIds) {
+            if (!candidates.contains(new ScopeKey("ORGANIZATION", orgId))) {
+                continue;
+            }
             String slug = orgSlugs.get(orgId);
             String name = orgNames.get(orgId);
             if (slug == null) {
@@ -174,6 +184,29 @@ public class PersonalActionRequiredService {
                     null,          // deadline は attendance では使用しない
                     a.startsAt()
             ));
+        }
+
+        // 確認通知アイテム（CMP-261002-1602）。FE は item_id で /confirmations/{id} へ移る。
+        // 既存の ActionItem.deadline は基準ゾーン（SERVER_ZONE）の壁時計なので、瞬間の締切をその壁時計へ写す。
+        ActionRequiredSummaryResponse.ConfirmableSection confirmable = summary.confirmable();
+        if (confirmable != null && confirmable.items() != null) {
+            for (ActionRequiredSummaryResponse.ConfirmableItem c : confirmable.items()) {
+                items.add(new PersonalActionRequiredResponse.ActionItem(
+                        "CONFIRMABLE",
+                        scopeType,
+                        scopeId,
+                        scopeSlug,
+                        scopeName,
+                        c.id() != null ? String.valueOf(c.id()) : null,
+                        c.title(),
+                        null,  // circulatedAt は confirmable では使用しない
+                        c.deadlineAt() != null
+                                ? c.deadlineAt().atZoneSameInstant(UserZoneLocalDateTimeParser.SERVER_ZONE)
+                                        .toLocalDateTime()
+                                : null,
+                        null   // startsAt は confirmable では使用しない
+                ));
+            }
         }
 
         return items;

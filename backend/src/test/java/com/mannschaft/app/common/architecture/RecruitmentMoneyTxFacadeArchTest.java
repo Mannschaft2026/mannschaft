@@ -1,12 +1,10 @@
 package com.mannschaft.app.common.architecture;
 
 import com.tngtech.archunit.core.domain.JavaClass;
+import org.junit.jupiter.api.Tag;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,17 +17,14 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * recruitment の金銭・制裁 6 EP を「認可（tx の外の Facade）→ tx 本体」に分けた型
- * （CMP-260923-0954 W4 / plan4 の AC-13・AC-15・K7）の、<b>W4 に固有の項目</b>の固定。
+ * recruitment W4 の金銭・制裁の tx 分離を検査する。
  *
- * <p>共通の規則（対象メソッドが指定の Facade を呼び recruitment の {@code *Service} を直接呼ばない、Facade 非 tx、
- * Facade が認可へ届く、Facade から呼ばれる tx 本体のメソッドが認可へ届かない、免除の tx 本体
- * {@code RecruitmentCancellationFeeWaiveService} がクラスごと認可クラスに依存しない、{@code @AuthorizedInService} を残さない）は
- * W6b で横断の番人 {@link AuthzTxFacadeRegistryArchTest} へ寄せた（W4 の 6 本は登録表の「W4」、免除の tx 本体は CLASS）。
- * ここには「移した 6 本の tx 本体メソッドが名前で漏れなく検査対象に入っている」ことだけを残す
- * （横断の番人は対象メソッドごとに tx 本体が 1 本以上あることまでしか見ない）。</p>
+ * <p>W4 の現存公開 5 入口と C09 の免除 4 入口は
+ * {@link AuthzTxFacadeRegistryArchTest} で検査する。
+ * 旧手動解除は HTTP 退役後も内部 Facade から実 tx 本体を検査する。</p>
  */
 @DisplayName("recruitment 金銭・制裁の認可ファサード型（W4）の固有項目の ArchUnit 固定")
+@Tag(ArchUnitTestTag.ARCHUNIT)
 class RecruitmentMoneyTxFacadeArchTest {
 
     private static final String PKG = "com.mannschaft.app.recruitment";
@@ -37,23 +32,15 @@ class RecruitmentMoneyTxFacadeArchTest {
     /** W4 で Facade 経由に移した Controller メソッド（クラス FQN, メソッド名）。 */
     private static final List<String[]> TARGETS = List.of(
             new String[]{PKG + ".controller.RecruitmentCancellationRecordController", "waive"},
-            new String[]{PKG + ".controller.RecruitmentPenaltyController", "liftPenalty"},
             new String[]{PKG + ".controller.RecruitmentListingController", "confirmApplication"},
             new String[]{PKG + ".controller.CancellationPolicyController", "get"},
             new String[]{PKG + ".controller.CancellationPolicyController", "update"},
             new String[]{PKG + ".controller.CancellationPolicyController", "archive"});
 
-    private static JavaClasses classes;
-
-    @BeforeAll
-    static void importClasses() {
-        classes = new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("com.mannschaft.app");
-    }
+    private final JavaClasses classes = ProductionClasses.get();
 
     @Test
-    @DisplayName("AC-15: 移した 6 本の tx 本体メソッド（waive・liftPenalty・confirmApplication・get/update/archivePolicy）が Facade から呼ばれている")
+    @DisplayName("AC-15: W4 の公開 5 入口と旧内部解除から 6 本の tx 本体へ届く")
     void 移したtx本体メソッドが全て検査対象に入っている() {
         Set<JavaMethod> txBodies = new LinkedHashSet<>();
         for (String[] t : TARGETS) {
@@ -65,13 +52,20 @@ class RecruitmentMoneyTxFacadeArchTest {
                 }
             }
         }
+        JavaClass moneyFacade = classes.get(PKG + ".service.RecruitmentMoneyFacade");
+        JavaMethod legacyLift = moneyFacade.getMethod(
+                "liftPenalty", String.class, Long.class, Long.class, Long.class);
+        collectTxBodyCalls(moneyFacade, legacyLift, 0, txBodies);
+        assertThat(AuthzTxFacadeRegistryArchTest.r4InternalFacadeTxBodiesDoNotReachAuthz(
+                legacyLift, AuthzTxFacadeRegistryArchTest.RULES)).isEmpty();
+
         Set<String> bodyNames = new LinkedHashSet<>();
         txBodies.forEach(b -> bodyNames.add(b.getName()));
         assertThat(bodyNames).as("移した tx 本体メソッドが全て検査対象に入っていること")
                 .contains("waive", "liftPenalty", "confirmApplication", "getPolicy", "updatePolicy", "archivePolicy");
     }
 
-    private static List<JavaMethod> controllerMethods(String[] target) {
+    private List<JavaMethod> controllerMethods(String[] target) {
         if (!classes.contain(target[0])) {
             return List.of();
         }

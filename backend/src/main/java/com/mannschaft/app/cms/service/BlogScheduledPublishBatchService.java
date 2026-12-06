@@ -32,6 +32,7 @@ import java.util.List;
 public class BlogScheduledPublishBatchService {
 
     private final BlogScheduledPublishService scheduledPublishService;
+    private final BlogRanchScheduledOperationFacade ranchScheduled;
     /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。published_at と同一の時間基準。 */
     @Qualifier("wallClock")
     private final Clock wallClock;
@@ -49,7 +50,7 @@ public class BlogScheduledPublishBatchService {
      * サーバ既定ゾーンが UTC でない環境（JST 等）でオフセット分ずれ、予約時刻より 9 時間早く/遅く
      * 公開される（{@code ReservationPendingExpireService#findExpirableUnits} の Javadoc に実測記録あり）。
      * そのため<b>壁時計 Bean {@code ClockConfig#wallClock} を明示的に注入</b>して用いる
-     * （{@code TimeZoneConfig} が JVM 既定ゾーンに設定するのと同一プロパティ由来なので食い違わない）。</p>
+     * （{@code ServerTimeZoneEnvironmentPostProcessor} が JVM 既定ゾーンに設定するのと同一プロパティ由来なので食い違わない）。</p>
      *
      * <p>戻り値はプリミティブ {@code int} ではなく参照型 {@code Integer}（issue #2724）。
      * ShedLock はプリミティブ戻り値のメソッドをロックできず {@code LockingNotSupportedException} で
@@ -78,7 +79,7 @@ public class BlogScheduledPublishBatchService {
         int failedCount = 0;
         for (Long postId : duePostIds) {
             try {
-                if (scheduledPublishService.publishScheduledPost(postId, baseTime)) {
+                if (ranchScheduled.publish(postId,baseTime).orElseGet(() -> scheduledPublishService.publishScheduledPost(postId,baseTime))) {
                     publishedCount++;
                 }
             } catch (Exception e) {

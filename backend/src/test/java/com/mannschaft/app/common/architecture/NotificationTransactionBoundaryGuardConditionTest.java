@@ -220,11 +220,120 @@ class NotificationTransactionBoundaryGuardConditionTest {
                     .contains(key("AsyncSelfInvocationFixture", "sendFreeQuotaAlertAsync",
                             NotificationTransactionBoundaryGuardTest.ViolationKind.ASYNC_WITHOUT_EXECUTOR));
         }
+
+        @Test
+        @DisplayName("REQUIRED の入口 -> 自己呼出の NEVER/NOT_SUPPORTED -> 通知 は引き続き挙げる（陽性対照・Issue #2997 G4-b / M5）")
+        void 自己呼出のNEVERは免除の根拠にならない() {
+            Set<String> keys = keysOf("SuspendedEntryFixture");
+            assertThat(keys)
+                    .as("自己呼出ではプロキシを経ないため、途中の NEVER は効かず入口のTXが生きている。"
+                            + "TX 文脈の起点から NEVER/NOT_SUPPORTED を外した変更が、この形まで見逃してはならない")
+                    .contains(key("SuspendedEntryFixture", "fireAfterSelfCalledNever",
+                            NotificationTransactionBoundaryGuardTest.ViolationKind.TX_NOTIFY_BARE))
+                    .contains(key("SuspendedEntryFixture", "fireAfterSelfCalledNotSupported",
+                            NotificationTransactionBoundaryGuardTest.ViolationKind.TX_NOTIFY_BARE));
+        }
     }
 
     @Nested
     @DisplayName("正例: 違反として挙げてはならない")
     class 正例 {
+
+        @Test
+        @DisplayName("本物の ModuleEventListener（正しい FQCN/import）だけを AFTER_COMMIT 入口として許可する")
+        void 本物のModuleEventListenerだけを許可する() {
+            String realFqcn = """
+                    @com.mannschaft.app.common.event.ModuleEventListener(id = "payload-guard-real")
+                    public void onEvent(Object event) { runner.sendOne(request); }
+                    """;
+            String realImport = """
+                    import com.mannschaft.app.common.event.ModuleEventListener;
+                    @ModuleEventListener(id = "payload-guard-import")
+                    public void onEvent(Object event) { runner.sendOne(request); }
+                    """;
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(
+                    FIXTURE_PACKAGE + ".ModuleEventListenerFixture", realFqcn))
+                    .as("ModuleEventListener は @Async(module-event-pool) + AFTER_COMMIT の正規合成注釈である")
+                    .isEmpty();
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(
+                    FIXTURE_PACKAGE + ".ModuleEventListenerFixture", realImport))
+                    .as("単純名を使う通常の import 形も、本物の FQCN へ解決して許可する")
+                    .isEmpty();
+        }
+
+        @Test
+        @DisplayName("同名 impostor・BEFORE_COMMIT・Async only を AFTER_COMMIT 入口として許可しない")
+        void 偽物や別境界を許可しない() {
+            String fqcn = FIXTURE_PACKAGE + ".ModuleEventListenerFixture";
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    import com.example.fake.ModuleEventListener;
+                    @ModuleEventListener
+                    public void impostor(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .contains(fqcn + "#impostor -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    @org.springframework.transaction.event.TransactionalEventListener(
+                        phase = org.springframework.transaction.event.TransactionPhase.BEFORE_COMMIT)
+                    public void beforeCommit(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .contains(fqcn + "#beforeCommit -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    @org.springframework.scheduling.annotation.Async("module-event-pool")
+                    public void asyncOnly(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .contains(fqcn + "#asyncOnly -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    import com.mannschaft.app.common.event.*;
+                    @ModuleEventListener
+                    public void wildcardImport(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .as("wildcard import は同名 annotation の解決根拠にならない")
+                    .contains(fqcn + "#wildcardImport -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    package com.mannschaft.app.common.event;
+                    @ModuleEventListener
+                    public void packageNamesake(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .as("同一 package の単純名は字句走査で本物と証明できないため許可しない")
+                    .contains(fqcn + "#packageNamesake -> DIRECT_RUNNER_CALL");
+            assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn, """
+                    import com.mannschaft.app.common.event.ModuleEventListener;
+                    import org.springframework.transaction.event.TransactionalEventListener;
+                    import org.springframework.transaction.event.TransactionPhase;
+                    @ModuleEventListener(id = "payload-guard-conflict")
+                    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+                    public void explicitBeforeCommit(Object event) { runner.sendOne(request); }
+                    """))
+                    .extracting(Violation::key)
+                    .as("明示 BEFORE_COMMIT は ModuleEventListener のメタ AFTER_COMMIT で反転させない")
+                    .contains(fqcn + "#explicitBeforeCommit -> DIRECT_RUNNER_CALL");
+        }
+
+        @Test
+        @DisplayName("NEVER/NOT_SUPPORTED の入口だけから到達する通知は業務TXの内側ではない（陰性・Issue #2997 G4-b / M5）")
+        void NEVERの入口から到達する通知は違反にしない() {
+            assertThat(keysOf("SuspendedEntryFixture"))
+                    .as("NotificationFanoutWorker#poll（@Transactional(NEVER)）から到達する processOne を"
+                            + "TX 内と誤検知してはならない")
+                    .noneMatch(k -> k.contains("#processOneJob "))
+                    .noneMatch(k -> k.contains("#processOneSuspendedJob "));
+        }
+
+        @Test
+        @DisplayName("変異: 起点の NEVER を REQUIRED に戻すと、到達先の通知が違反として挙がる（陰性が空振りでない証明）")
+        void NEVERをREQUIREDに戻すと検出される() {
+            assertThat(keysOfMutated("SuspendedEntryFixture",
+                    "@Transactional(propagation = Propagation.NEVER) public void pollWithNever()",
+                    "@Transactional public void pollWithNever()"))
+                    // processOneJob は Fanout#processOne と同型で通知を try で包むため区分は TX_NOTIFY_IN_TRY（是正前の Fanout のキーと同じ）。
+                    .contains(key("SuspendedEntryFixture", "processOneJob",
+                            NotificationTransactionBoundaryGuardTest.ViolationKind.TX_NOTIFY_IN_TRY));
+        }
 
         @Test
         @DisplayName("AFTER_COMMIT リスナー（phase 明示・省略の両方）は違反にしない")

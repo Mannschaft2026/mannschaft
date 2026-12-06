@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import { computed, ref, watch, onMounted } from 'vue'
-import type { CandidateItem, PeriodAttendanceEntry, PeriodAttendanceSummary } from '~/types/school'
+import type { PeriodAttendanceEntry, PeriodAttendanceResponse, PeriodAttendanceSummary, AttendanceStatus } from '~/types/school'
 
 definePageMeta({
   layout: 'team',
@@ -10,30 +10,97 @@ definePageMeta({
 
 interface PeriodEntry extends PeriodAttendanceEntry {
   displayName: string
-  dailyStatus: CandidateItem['dailyStatus']
-  previousPeriodStatus?: CandidateItem['previousPeriodStatus']
+  dailyStatus: AttendanceStatus | null
+  previousPeriodStatus?: AttendanceStatus
 }
 
 const route = useRoute()
+const { t } = useI18n()
 const teamSlug = computed(() => String(route.params.slug))
 
-const { candidates, loading, submitting, lastSummary, loadCandidates, submitPeriodAttendance } =
+const {
+  candidates,
+  startCandidates,
+  loading,
+  submitting,
+  lastSummary,
+  loadFailed,
+  conflict,
+  forbidden,
+  loadCandidates,
+  loadStartCandidates,
+  resetForScope,
+  submitPeriodAttendance,
+} =
   usePeriodAttendance(teamSlug)
 const { userTimezone } = useDatetime()
+const {
+  forbidden: permissionsForbidden,
+  loadFailed: permissionsFailed,
+  ready: permissionsReady,
+  canView,
+  canRecordPeriod,
+  loadPermissions,
+} = useAttendancePermissions(teamSlug)
+
+// 判定は BE の権限判定 API のみ。教科担任は閲覧権限が無くても時限登録権限で入れる。
+// 403 は握りつぶさず「権限がありません」を明示する（AC-18）
+const denied = computed(
+  () =>
+    permissionsForbidden.value ||
+    forbidden.value ||
+    (permissionsReady.value && !canView.value && !canRecordPeriod.value),
+)
+
+// 一覧取得・操作は「照会完了かつ該当権限が true」のときだけ許可する（fail-closed）。
+// 照会中・取得失敗・拒否の間は候補一覧 API を呼ばず、日付・時限の操作も封じる。
+const canQuery = computed(
+  () => permissionsReady.value && !denied.value && (canView.value || canRecordPeriod.value),
+)
 
 const today = dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
 const selectedDate = ref(today)
 const selectedPeriod = ref(1)
 
-const PERIOD_OPTIONS = Array.from({ length: 8 }, (_, i) => ({
+const PERIOD_OPTIONS = Array.from({ length: 15 }, (_, i) => ({
   value: i + 1,
   label: `${i + 1}`,
 }))
 
-const entries = ref<PeriodEntry[]>([])
 const showSummary = ref(false)
+const page = ref(0)
+const changedStudentIds = ref(new Set<number>())
+const PAGE_SIZE = 50
+type StartPeriodEntry = PeriodEntry & {
+  latestRecord?: PeriodAttendanceResponse | null
+  unrecorded?: boolean
+}
+const entries = ref<StartPeriodEntry[]>([])
 
-function initEntries(): void {
+function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<number>): void {
+  if (canRecordPeriod.value && startCandidates.value) {
+    const previousByStudentId = new Map((preservedEntries ?? []).map((entry) => [entry.studentUserId, entry]))
+    entries.value = startCandidates.value.items.map((candidate) => {
+      const current = previousByStudentId.get(candidate.studentUserId)
+      if (current && preservedIds?.has(candidate.studentUserId)) {
+        return { ...current, latestRecord: candidate.record, unrecorded: candidate.record === null }
+      }
+      return {
+        studentUserId: candidate.studentUserId,
+        displayName: candidate.displayName?.trim()
+          ? candidate.displayName
+          : t('school.attendance.dailyRollCall.unknownStudentWithId', { id: candidate.studentUserId }),
+        dailyStatus: candidate.dailyStatus,
+        previousPeriodStatus: candidate.previousPeriodStatus ?? undefined,
+        status: candidate.record?.status ?? 'UNDECIDED',
+        lateMinutes: candidate.record?.lateMinutes,
+        comment: candidate.record?.comment,
+        unrecorded: candidate.record === null,
+      }
+    })
+    changedStudentIds.value = preservedIds ?? new Set()
+    return
+  }
   entries.value = candidates.value.map((c) => ({
     studentUserId: c.studentUserId,
     displayName: c.displayName,
@@ -44,29 +111,88 @@ function initEntries(): void {
   }))
 }
 
-async function reload(): Promise<void> {
-  await loadCandidates(selectedPeriod.value, selectedDate.value)
-  initEntries()
+async function reload(preserveDraft = false): Promise<void> {
+  if (!canQuery.value) return
   showSummary.value = false
+  const previousEntries = preserveDraft ? entries.value : undefined
+  const previousIds = preserveDraft ? new Set(changedStudentIds.value) : undefined
+  if (!preserveDraft) {
+    entries.value = []
+    changedStudentIds.value = new Set()
+  }
+  if (canRecordPeriod.value) {
+    const loaded = await loadStartCandidates(selectedPeriod.value, selectedDate.value, page.value, PAGE_SIZE)
+    if (loaded) initEntries(previousEntries, previousIds)
+  } else {
+    await loadCandidates(selectedPeriod.value, selectedDate.value)
+    initEntries()
+  }
 }
 
 async function onSubmit(): Promise<void> {
+  const requestedTeamSlug = teamSlug.value
+  const requestedDate = selectedDate.value
+  const requestedPeriod = selectedPeriod.value
+  const requestedPage = page.value
+  const isCurrent = () =>
+    requestedTeamSlug === teamSlug.value
+    && requestedDate === selectedDate.value
+    && requestedPeriod === selectedPeriod.value
+    && requestedPage === page.value
   const result: PeriodAttendanceSummary | null = await submitPeriodAttendance(
-    selectedPeriod.value,
-    selectedDate.value,
-    entries.value,
+    requestedPeriod,
+    requestedDate,
+    entries.value
+      .filter((entry) => changedStudentIds.value.has(entry.studentUserId))
+      .map(toSubmitEntry),
+    isCurrent,
   )
+  if (!isCurrent()) return
   if (result) {
-    showSummary.value = true
+    changedStudentIds.value = new Set()
+    await reload()
+    if (isCurrent()) showSummary.value = true
+  } else if (conflict.value) {
+    await reload(true)
   }
 }
 
 watch([selectedDate, selectedPeriod], () => {
+  page.value = 0
   void reload()
 })
 
-onMounted(() => {
-  void reload()
+async function changePage(nextPage: number): Promise<void> {
+  page.value = nextPage
+  await reload()
+}
+
+function markChanged(studentUserId: number): void {
+  changedStudentIds.value = new Set(changedStudentIds.value).add(studentUserId)
+}
+
+function toSubmitEntry(entry: StartPeriodEntry): PeriodAttendanceEntry {
+  return {
+    studentUserId: entry.studentUserId,
+    status: entry.status,
+    lateMinutes: entry.lateMinutes,
+    comment: entry.comment,
+  }
+}
+
+async function loadPage(): Promise<void> {
+  await loadPermissions()
+  await reload()
+}
+
+onMounted(loadPage)
+
+watch(teamSlug, () => {
+  resetForScope()
+  entries.value = []
+  changedStudentIds.value = new Set()
+  page.value = 0
+  void loadPage()
 })
 </script>
 
@@ -79,7 +205,17 @@ onMounted(() => {
       </h1>
     </header>
 
-    <main class="flex-1 p-4 max-w-2xl mx-auto w-full">
+    <DashboardErrorState
+      v-if="permissionsFailed"
+      :title="$t('school.attendance.permissionError.title')"
+      :message="$t('school.attendance.permissionError.message')"
+      testid="school-attendance-permission-error"
+      @retry="loadPage"
+    />
+
+    <SchoolAttendanceForbidden v-else-if="denied" />
+
+    <main v-else class="flex-1 p-4 max-w-2xl mx-auto w-full">
       <div class="grid grid-cols-2 gap-4 mb-4">
         <div>
           <label class="text-sm text-surface-500 mb-1 block">
@@ -89,6 +225,7 @@ onMounted(() => {
             v-model="selectedDate"
             type="date"
             class="w-full"
+            :disabled="!canQuery"
             data-testid="period-attendance-date"
           />
         </div>
@@ -102,21 +239,39 @@ onMounted(() => {
             option-label="label"
             option-value="value"
             class="w-full"
+            :disabled="!canQuery"
             data-testid="period-attendance-period-select"
           />
         </div>
       </div>
 
-      <PageLoading v-if="loading" />
+      <PageLoading v-if="!permissionsReady || loading" />
+
+      <DashboardErrorState
+        v-else-if="loadFailed"
+        :title="$t('school.attendance.startCandidates.loadErrorTitle')"
+        :message="$t('school.attendance.startCandidates.loadErrorMessage')"
+        testid="period-attendance-load-error"
+        @retry="() => reload(conflict)"
+      />
 
       <template v-else>
+        <div v-if="conflict" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="period-attendance-conflict">
+          {{ $t('school.attendance.startCandidates.conflict') }}
+        </div>
         <PeriodAttendanceSheet
           :entries="entries"
           :period-number="selectedPeriod"
           :date="selectedDate"
-          :candidates="candidates"
           @change="(e) => (entries = e)"
+          @touch="markChanged"
         />
+
+        <div v-if="startCandidates && startCandidates.total > startCandidates.size" class="mt-4 flex items-center justify-between" data-testid="period-attendance-pagination">
+          <Button :label="$t('school.attendance.startCandidates.previousPage')" :disabled="page === 0" @click="changePage(page - 1)" />
+          <span class="text-sm text-surface-500">{{ $t('school.attendance.startCandidates.page', { page: page + 1 }) }}</span>
+          <Button :label="$t('school.attendance.startCandidates.nextPage')" :disabled="(page + 1) * startCandidates.size >= startCandidates.total" @click="changePage(page + 1)" />
+        </div>
 
         <div v-if="showSummary && lastSummary" data-testid="period-attendance-summary" class="mt-6 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 p-4">
           <h2 class="text-base font-semibold mb-3">
@@ -150,7 +305,7 @@ onMounted(() => {
           <Button
             :label="$t('school.attendance.period.submit')"
             :loading="submitting"
-            :disabled="entries.length === 0 || submitting"
+            :disabled="!canRecordPeriod || changedStudentIds.size === 0 || submitting || loading"
             class="w-full"
             data-testid="period-attendance-submit"
             @click="onSubmit"

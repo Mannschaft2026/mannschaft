@@ -13,6 +13,7 @@ import com.mannschaft.app.analytics.service.PageViewAnalyticsService.SummaryStat
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.config.OrgScopeId;
 import com.mannschaft.app.organization.service.OrganizationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +42,7 @@ import java.util.Objects;
  * <p>slug / 数値 ID は {@link com.mannschaft.app.config.OrgScopeIdConverter} で正準化する。</p>
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{slug}")
 @Tag(name = "組織アクセス解析")

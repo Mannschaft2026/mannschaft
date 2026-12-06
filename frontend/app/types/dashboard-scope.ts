@@ -67,6 +67,15 @@ export interface AttendanceActionItem {
   startsAt: string
 }
 
+/** 確認通知の未確認アイテム（CMP-261002-1602。締切の近い順・締切なしは最後で最大3件） */
+export interface ConfirmableActionItem {
+  id: number
+  title: string
+  priority: string
+  deadlineAt: string | null
+  createdAt: string
+}
+
 /** 統合「要対応」集計（API レスポンスと同形） */
 export interface ActionRequiredSummary {
   circulation: {
@@ -80,6 +89,11 @@ export interface ActionRequiredSummary {
   attendance: {
     unansweredCount: number
     items: AttendanceActionItem[]
+  }
+  /** 確認通知。古い BE・縮退で応答に無いときは 0 件として受け取る。 */
+  confirmable: {
+    unconfirmedCount: number
+    items: ConfirmableActionItem[]
   }
   totalActionCount: number
 }
@@ -128,6 +142,7 @@ export interface ScopeUpcomingEventItem {
 /** ④ ブログ直近記事エントリ（teamLatestBlogPosts / orgLatestBlogPosts の要素）。 */
 export interface ScopeBlogPostItem {
   id: number
+  slug?: string
   title: string
   author: string | null
   published_at: string | null

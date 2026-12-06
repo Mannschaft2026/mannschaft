@@ -24,6 +24,7 @@ const router = useRouter()
 const { t } = useI18n()
 const api = useJobPostingApi()
 const { success, error } = useNotification()
+const { markIfDenied } = useScopeNotFound()
 
 const teamSlug = computed(() => String(route.params.slug))
 const jobId = computed(() => Number(route.params.jobId))
@@ -31,6 +32,7 @@ const jobId = computed(() => Number(route.params.jobId))
 const job = ref<JobPostingResponse | null>(null)
 const loading = ref(true)
 const submitting = ref(false)
+const jobFormRef = ref<{ hasInvalidDateInput: () => boolean } | null>(null)
 
 function emptyForm(): JobPostingFormState {
   return {
@@ -82,8 +84,10 @@ async function load() {
     applyJobToForm(res.data)
   }
   catch (e) {
-    error(t('jobmatching.error.loadFailed'), String(e))
     job.value = null
+    // 見えない求人・不存在（403/404）は共通の「見つかりません」（ScopeNotFound）へ。トーストは出さない（CMP-261127-1118）
+    if (markIfDenied(e)) return
+    error(t('jobmatching.error.loadFailed'), String(e))
   }
   finally {
     loading.value = false
@@ -91,6 +95,7 @@ async function load() {
 }
 
 function validate(): string | null {
+  if (jobFormRef.value?.hasInvalidDateInput()) return t('common.dateTimeInputInvalid')
   const f = form.value
   if (!f.title.trim()) return t('jobmatching.validation.titleRequired')
   if (!f.description.trim()) return t('jobmatching.validation.descriptionRequired')
@@ -178,6 +183,7 @@ onMounted(() => load())
 
     <JobPostingForm
       v-else
+      ref="jobFormRef"
       v-model="form"
       :existing="job"
       editing

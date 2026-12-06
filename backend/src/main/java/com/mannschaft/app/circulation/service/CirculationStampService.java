@@ -23,6 +23,7 @@ import com.mannschaft.app.circulation.repository.CirculationStampDelegationRepos
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
@@ -73,6 +74,8 @@ public class CirculationStampService {
      * 他団体の回覧受信者を強制スキップする操作を遮断する。</p>
      */
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F05.2 Phase 11 第三陣 3-B: 押印訂正履歴。 */
     @Autowired(required = false)
@@ -96,7 +99,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse stamp(Long documentId, Long userId, StampRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -126,9 +129,7 @@ public class CirculationStampService {
         }
 
         document.incrementStampedCount();
-        if (document.isAllStamped()) {
-            document.complete();
-        }
+        completeIfNoPending(document, documentId);
         documentRepository.save(document);
 
         log.info("押印完了: documentId={}, userId={}", documentId, userId);
@@ -144,7 +145,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse skip(Long documentId, Long userId) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -159,6 +160,9 @@ public class CirculationStampService {
 
         recipient.skip();
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
+        if (completeIfNoPending(document, documentId)) {
+            documentRepository.save(document);
+        }
 
         log.info("スキップ: documentId={}, userId={}", documentId, userId);
         return circulationMapper.toRecipientResponse(saved);
@@ -173,7 +177,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse reject(Long documentId, Long userId) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -208,7 +212,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse correctStamp(Long documentId, Long userId, StampCorrectionRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         // 文書が ACTIVE / COMPLETED のいずれかでないと訂正できない
         if (!(document.isActive() || document.getStatus() == com.mannschaft.app.circulation.CirculationStatus.COMPLETED)) {
@@ -279,7 +283,7 @@ public class CirculationStampService {
     @Transactional
     public StampDelegationResponse delegateStamp(Long documentId, Long delegatorUserId,
                                                  StampDelegationRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, delegatorUserId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -356,7 +360,7 @@ public class CirculationStampService {
     @Transactional
     public RecipientResponse adminSkipRecipient(Long documentId, Long targetUserId,
                                                 Long adminUserId, AdminSkipRecipientRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, adminUserId);
 
         // per-scope 認可: 対象文書のスコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ許可。
         // scopeId は文書エンティティ由来で解決するため IDOR を防ぐ。
@@ -375,10 +379,7 @@ public class CirculationStampService {
         recipient.adminSkip(adminUserId, request.reason());
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
 
-        // 文書の押印完了判定（スキップにより残全員確定の場合は COMPLETED）
-        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
-        if (pending == 0) {
-            document.complete();
+        if (completeIfNoPending(document, documentId)) {
             documentRepository.save(document);
         }
 
@@ -389,7 +390,19 @@ public class CirculationStampService {
         log.info("ADMIN 強制スキップ: documentId={}, targetUserId={}, adminUserId={}, reason={}",
                 documentId, targetUserId, adminUserId, request.reason());
 
-        return circulationMapper.toRecipientResponse(saved);
+        RecipientResponse response = circulationMapper.toRecipientResponse(saved);
+        response.setSkipReason(saved.getSkipReason());
+        response.setSkippedBy(saved.getSkippedBy());
+        return response;
+    }
+
+    private boolean completeIfNoPending(CirculationDocumentEntity document, Long documentId) {
+        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
+        if (pending != 0) {
+            return false;
+        }
+        document.complete();
+        return true;
     }
 
     /**
@@ -456,9 +469,15 @@ public class CirculationStampService {
     /**
      * 文書を取得する。存在しない場合は例外をスローする。
      */
-    private CirculationDocumentEntity findDocumentOrThrow(Long documentId) {
-        return documentRepository.findById(documentId)
+    private CirculationDocumentEntity findDocumentOrThrow(Long documentId, Long actorUserId) {
+        CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
+        // （管理操作は従来どおりこの後の checkAdminOrAbove 等で認可する）
+        if (CirculationDraftVisibility.isHidden(document, actorUserId, scopeContentAccessGate)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        return document;
     }
 
     /**

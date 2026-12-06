@@ -21,6 +21,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,6 +66,7 @@ class ShiftAutoArchiveBatchServiceTest {
 
             assertThat(schedule.getStatus()).isEqualTo(ShiftScheduleStatus.ARCHIVED);
             verify(scheduleRepository).save(schedule);
+            verify(scheduleRepository, never()).findByIdForUpdate(any());
         }
 
         @Test
@@ -84,6 +86,7 @@ class ShiftAutoArchiveBatchServiceTest {
             assertThat(published.getScheduleId()).isEqualTo(SCHEDULE_ID);
             assertThat(published.getTeamId()).isEqualTo(TEAM_ID);
             assertThat(published.getArchivedByUserId()).isNull();
+            assertThat(published.getPublicationGeneration()).isEqualTo(7L);
         }
 
         @Test
@@ -143,6 +146,8 @@ class ShiftAutoArchiveBatchServiceTest {
                 .teamId(teamId)
                 .title("テストシフト")
                 .status(ShiftScheduleStatus.PUBLISHED)
+                .publishedAt(LocalDateTime.of(2026, 1, 1, 9, 0))
+                .publicationGeneration(7L)
                 .endDate(endDate)
                 .build();
         // publish() を呼んで PUBLISHED ステータスに遷移させるのではなく、

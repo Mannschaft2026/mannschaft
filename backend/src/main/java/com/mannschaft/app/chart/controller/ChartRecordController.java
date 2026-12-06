@@ -12,8 +12,11 @@ import com.mannschaft.app.chart.dto.UpdateChartRecordRequest;
 import com.mannschaft.app.chart.service.ChartRecordService;
 import com.mannschaft.app.chart.service.ChartSettingsService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.pdf.PdfResponseHelper;
@@ -22,7 +25,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,13 +48,18 @@ import java.util.Map;
 /**
  * カルテレコードコントローラー。カルテのCRUD・コピー・共有・ピン留め・PDF・顧客別一覧APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/charts")
 @Tag(name = "カルテ", description = "F07.4 カルテCRUD・コピー・共有・ピン留め")
 @RequiredArgsConstructor
 public class ChartRecordController {
 
+    /** 所属確認のスコープ種別（チーム）。 */
+    private static final String SCOPE_TEAM = "TEAM";
+
     private final ChartRecordService chartRecordService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ChartSettingsService chartSettingsService;
     private final PdfGeneratorService pdfGeneratorService;
 
@@ -73,9 +80,15 @@ public class ChartRecordController {
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        // 認可（読み取りの共通の門。F00 §20.5.1）を先に行い、その後でページング引数を検証する
+        // （非所属者には不正値でも 403 COMMON_002 を返す）。§12 の原則は「生の page/size を Service へ渡し認可直後に組み立てる」
+        // だが、ChartRecordService#listCharts の Pageable 版シグネチャは ArchUnit D-3T の凍結キーに含まれ差し替えると凍結違反に
+        // なるため、§12 の例外（Controller で門を先に通す方式）を採る。Service 側の所属確認（chart の門移行は未了）と二重になる。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCharts(
-                teamId, SecurityUtils.getCurrentUserId(), customerUserId, staffUserId, visitDateFrom, visitDateTo,
-                isSharedToCustomer, keyword, PageRequest.of(page, Math.min(size, 100)));
+                teamId, currentUserId, customerUserId, staffUserId, visitDateFrom, visitDateTo,
+                isSharedToCustomer, keyword, PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -209,8 +222,12 @@ public class ChartRecordController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        // 認可（読み取りの共通の門）を先に行い、その後でページング引数を検証する（listCharts と同じ理由で §12 の例外方式。
+        // Service 側の所属確認と二重）。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordSummaryResponse> result = chartRecordService.listCustomerCharts(
-                teamId, userId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, Math.min(size, 100)));
+                teamId, userId, currentUserId, PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));

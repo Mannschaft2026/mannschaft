@@ -50,7 +50,20 @@ public class ActivityStatsService {
     public ActivityStatsResponse getStats(ActivityScopeType scopeType, Long scopeId,
                                            Long templateId, String period,
                                            LocalDate dateFrom, LocalDate dateTo) {
-        long totalActivities = resultRepository.countByScopeTypeAndScopeId(scopeType, scopeId);
+        return stats(scopeType, scopeId, templateId, dateFrom, dateTo, null);
+    }
+
+    /** 認可段取り役が判定したauto actualだけを統計へ含める。manualは従来条件を維持する。 */
+    public ActivityStatsResponse getStatsWithAutomaticAccess(ActivityScopeType scopeType, Long scopeId,
+            Long templateId, String period, LocalDate dateFrom, LocalDate dateTo, java.util.Set<Long> automaticIds) {
+        return stats(scopeType, scopeId, templateId, dateFrom, dateTo,
+                automaticIds.isEmpty() ? java.util.Set.of(-1L) : automaticIds);
+    }
+
+    private ActivityStatsResponse stats(ActivityScopeType scopeType, Long scopeId, Long templateId,
+            LocalDate dateFrom, LocalDate dateTo, java.util.Set<Long> automaticIds) {
+        long totalActivities = automaticIds == null ? resultRepository.countByScopeTypeAndScopeId(scopeType, scopeId)
+                : resultRepository.countActualWithAutomaticIds(scopeType, scopeId, null, automaticIds);
 
         // テンプレート別集計
         List<ActivityTemplateEntity> templates = templateRepository
@@ -58,13 +71,16 @@ public class ActivityStatsService {
         List<ActivityStatsResponse.TemplateCount> byTemplate = templates.stream()
                 .map(t -> new ActivityStatsResponse.TemplateCount(
                         t.getId(), t.getName(),
-                        resultRepository.countByScopeTypeAndScopeIdAndTemplateId(scopeType, scopeId, t.getId())))
+                        automaticIds == null ? resultRepository.countByScopeTypeAndScopeIdAndTemplateId(scopeType, scopeId, t.getId())
+                                : resultRepository.countActualWithAutomaticIds(scopeType, scopeId, t.getId(), automaticIds)))
                 .filter(tc -> tc.getCount() > 0)
                 .toList();
 
         // 月別集計（Java Stream APIでグルーピング）
-        List<ActivityResultEntity> allResults = resultRepository.findForExport(
-                scopeType, scopeId, templateId, dateFrom, dateTo, PageRequest.of(0, 10000));
+        List<ActivityResultEntity> allResults = automaticIds == null ? resultRepository.findForExport(
+                scopeType, scopeId, templateId, dateFrom, dateTo, PageRequest.of(0, 10000))
+                : resultRepository.findForExportWithAutomaticIds(scopeType, scopeId, templateId, dateFrom, dateTo,
+                        automaticIds, PageRequest.of(0, 10000));
         DateTimeFormatter monthFormatter = DateTimeFormatter.ofPattern("yyyy-MM");
         Map<String, Long> monthGroup = allResults.stream()
                 .filter(r -> r.getActivityDate() != null)
@@ -113,6 +129,12 @@ public class ActivityStatsService {
             throw new IllegalArgumentException("不正なfield_keyです");
         }
 
+        // CMP-261124-0159 F06.4 §15.4: template がこのスコープのものであることを、フィールド定義を読む前に確かめる。
+        // 他スコープのテンプレートは存在しない ID と同一の 404（ACTIVITY_002）にする（存在とフィールド名を漏らさない）
+        templateRepository.findById(templateId)
+                .filter(t -> t.getScopeType() == scopeType && java.util.Objects.equals(t.getScopeId(), scopeId))
+                .orElseThrow(() -> new BusinessException(ActivityErrorCode.TEMPLATE_NOT_FOUND));
+
         // フィールド定義の取得
         ActivityTemplateFieldEntity field = fieldRepository.findByTemplateIdAndFieldKey(templateId, fieldKey)
                 .orElseThrow(() -> new BusinessException(ActivityErrorCode.TEMPLATE_NOT_FOUND));
@@ -134,8 +156,35 @@ public class ActivityStatsService {
     public void exportCsv(ActivityScopeType scopeType, Long scopeId,
                            Long templateId, LocalDate dateFrom, LocalDate dateTo,
                            HttpServletResponse response) {
-        List<ActivityResultEntity> results = resultRepository.findForExport(
-                scopeType, scopeId, templateId, dateFrom, dateTo, PageRequest.of(0, 5000));
+        csv(scopeType, scopeId, templateId, dateFrom, dateTo, response, null);
+    }
+
+    /**
+     * 認証済み CSV エクスポート（CMP-261124-0158）。manual 行は認証済み一覧と同じ可視性述語
+     * （{@code visibilities} と DRAFT の作成者本人／SystemAdmin）で、auto 行は認可段取り役が判定した
+     * {@code automaticIds} で絞る。閲覧者が一覧で見られない記録の題名を書き出さない。
+     */
+    public void exportCsvWithAutomaticAccess(ActivityScopeType scopeType, Long scopeId, Long templateId,
+            LocalDate dateFrom, LocalDate dateTo, HttpServletResponse response, java.util.Set<Long> automaticIds,
+            java.util.Set<com.mannschaft.app.activity.ActivityVisibility> visibilities, Long viewerUserId,
+            boolean viewerIsSystemAdmin) {
+        List<ActivityResultEntity> results = resultRepository.findVisibleForExportWithAutomaticIds(
+                scopeType, scopeId, templateId, dateFrom, dateTo, visibilities, viewerUserId, viewerIsSystemAdmin,
+                automaticIds.isEmpty() ? java.util.Set.of(-1L) : automaticIds, PageRequest.of(0, 5000));
+        writeCsv(scopeType, scopeId, results, response);
+    }
+
+    private void csv(ActivityScopeType scopeType, Long scopeId, Long templateId, LocalDate dateFrom,
+            LocalDate dateTo, HttpServletResponse response, java.util.Set<Long> automaticIds) {
+        List<ActivityResultEntity> results = automaticIds == null ? resultRepository.findForExport(
+                scopeType, scopeId, templateId, dateFrom, dateTo, PageRequest.of(0, 5000))
+                : resultRepository.findForExportWithAutomaticIds(scopeType, scopeId, templateId, dateFrom, dateTo,
+                        automaticIds, PageRequest.of(0, 5000));
+        writeCsv(scopeType, scopeId, results, response);
+    }
+
+    private void writeCsv(ActivityScopeType scopeType, Long scopeId, List<ActivityResultEntity> results,
+            HttpServletResponse response) {
 
         response.setContentType("text/csv; charset=UTF-8");
         response.setHeader("Content-Disposition", "attachment; filename=activities_" +

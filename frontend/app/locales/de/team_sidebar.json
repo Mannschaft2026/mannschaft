@@ -15,13 +15,15 @@
     },
     "item": {
       "dashboard": "Dashboard",
-      "member_profiles": "メンバー紹介",
+      "member_profiles": "Mitgliedervorstellung",
+      "skills": "Fähigkeiten & Zertifikate",
       "announcements": "Ankündigungen",
       "chat": "Chat",
       "bulletin": "Schwarzes Brett",
       "feed": "Feed",
       "schedule": "Kalender",
       "shifts": "Schichten",
+      "timetable": "Stundenplan",
       "duties": "Dienste",
       "annual_plan": "Jahresplan",
       "matches": "Spielaufzeichnungen",
@@ -44,6 +46,7 @@
       "analytics": "Analyse",
       "audit_logs": "Audit-Protokolle",
       "settings": "Einstellungen",
+      "shiftSettings": "Schichteinstellungen",
       "faqSettings": "FAQ-Einstellungen",
       "confirmableNotifications": "Schnellbestätigung",
       "billing": "Abrechnung & Planverwaltung",
@@ -53,12 +56,13 @@
       "memberPermissions": "Standardberechtigungen für MEMBER",
       "receipts": "Belege",
       "receiptSettings": "Aussteller-Einstellungen für Belege",
-      "hourlyRate": "時給設定",
+      "hourlyRate": "Stundensatz festlegen",
       "vendors": "Anbieterverzeichnis",
       "lineSettings": "LINE-Einstellungen",
       "snsSettings": "SNS-Einstellungen",
       "scheduleSettings": "Terminplan-Einstellungen",
-      "bulletinCategories": "Pinnwand-Kategorien"
+      "bulletinCategories": "Pinnwand-Kategorien",
+      "signage": "Digitale Beschilderung"
     }
   }
 }

@@ -386,7 +386,8 @@ class CirculationServiceTest {
         @DisplayName("統計取得_正常_カウント集計")
         void 統計取得_正常_カウント集計() {
             // Given
-            given(documentRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, CirculationStatus.DRAFT)).willReturn(2L);
+            given(documentRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
+                    org.mockito.ArgumentMatchers.eq(SCOPE_TYPE), org.mockito.ArgumentMatchers.eq(SCOPE_ID), org.mockito.ArgumentMatchers.eq(CirculationStatus.DRAFT), any())).willReturn(2L);
             given(documentRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, CirculationStatus.ACTIVE)).willReturn(3L);
             given(documentRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, CirculationStatus.COMPLETED)).willReturn(5L);
             given(documentRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, CirculationStatus.CANCELLED)).willReturn(1L);

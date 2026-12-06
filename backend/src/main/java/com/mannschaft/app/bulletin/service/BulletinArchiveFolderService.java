@@ -54,6 +54,7 @@ public class BulletinArchiveFolderService {
     private final BulletinThreadRepository threadRepository;
     private final BulletinAccessGuard accessGuard;
     private final AuditLogService auditLogService;
+    private final BulletinSurveyDraftGate surveyDraftGate;
 
     // ====================================================================
     // ツリー取得（閲覧 = メンバーなら可）
@@ -66,14 +67,19 @@ public class BulletinArchiveFolderService {
      * 各ノードに childCount / threadCount を付与する。閲覧は所属メンバーなら可（MEMBER/SUPPORTER も閲覧可）。</p>
      */
     public ArchiveFolderTreeResponse getFolderTree(ScopeType scopeType, Long scopeId, Long userId) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
 
         List<BulletinArchiveFolderEntity> folders =
                 folderRepository.findByScopeTypeAndScopeIdOrderByDisplayOrderAsc(scopeType, scopeId);
 
+        // 件数は保管庫一覧と同じ母集団（親アンケートが閲覧者から隠れる下書きのスレッドは数えない。CMP-261126-2258）
+        Long viewerParam = BulletinSurveyDraftGate.viewerParam(userId);
+        List<Long> manageScopeIds = surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId);
+
         // フォルダ別のアーカイブ済みスレッド数（threadCount）
         Map<UUID, Long> threadCountByFolder = new HashMap<>();
-        for (Object[] row : threadRepository.countArchivedThreadsByFolder(scopeType, scopeId)) {
+        for (Object[] row : threadRepository.countVisibleArchivedThreadsByFolder(
+                scopeType, scopeId, viewerParam, manageScopeIds)) {
             threadCountByFolder.put((UUID) row[0], (Long) row[1]);
         }
 
@@ -89,7 +95,7 @@ public class BulletinArchiveFolderService {
         List<ArchiveFolderResponse> rootNodes = buildChildren(null, childrenByParent, threadCountByFolder);
 
         long unfiledCount = threadRepository
-                .countByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderIdIsNull(scopeType, scopeId);
+                .countVisibleArchivedUnfiled(scopeType, scopeId, viewerParam, manageScopeIds);
 
         ArchiveFolderTreeResponse.Meta meta = ArchiveFolderTreeResponse.Meta.builder()
                 .unfiledThreadCount(unfiledCount)
@@ -139,7 +145,7 @@ public class BulletinArchiveFolderService {
     @Transactional
     public ArchiveFolderResponse createFolder(
             ScopeType scopeType, Long scopeId, Long userId, CreateArchiveFolderRequest request) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         accessGuard.requireManageContent(userId, scopeType, scopeId);
 
         int depth = 0;
@@ -194,7 +200,7 @@ public class BulletinArchiveFolderService {
     @Transactional
     public ArchiveFolderResponse updateFolder(
             ScopeType scopeType, Long scopeId, Long userId, UUID folderId, UpdateArchiveFolderRequest request) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
         accessGuard.requireManageContent(userId, scopeType, scopeId);
 
         // スコープ全フォルダを悲観ロック取得（移動時のサブツリー展開・循環判定・depth 再計算を安全化）
@@ -287,7 +293,7 @@ public class BulletinArchiveFolderService {
     @Transactional
     public DeleteArchiveFolderResponse deleteFolder(
             ScopeType scopeType, Long scopeId, Long userId, UUID folderId) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         accessGuard.requireManageContent(userId, scopeType, scopeId);
 
         List<BulletinArchiveFolderEntity> all = folderRepository.findByScopeForUpdate(scopeType, scopeId);
@@ -347,7 +353,7 @@ public class BulletinArchiveFolderService {
     /**
      * フォルダの存在 + scope 一致を検証して返す（スレッド振り分け・archive 拡張から呼ぶ）。
      *
-     * @throws BusinessException 不存在（404）/ scope 越境（404・存在秘匿のため不在と同一ステータス）
+     * @throws BusinessException 不存在または scope 越境（404・error.code/message も不在と同一）
      */
     BulletinArchiveFolderEntity validateFolderInScope(ScopeType scopeType, Long scopeId, UUID folderId) {
         BulletinArchiveFolderEntity folder = folderRepository.findById(folderId)
@@ -366,10 +372,10 @@ public class BulletinArchiveFolderService {
     }
 
     private void verifyScope(BulletinArchiveFolderEntity folder, ScopeType scopeType, Long scopeId) {
-        // 越境は不在と同じ 404 に畳む（ARCHIVE_FOLDER_SCOPE_MISMATCH は 404 でマップ登録済み）。
-        // ステータスを割ると応答差から他テナントのフォルダ UUID の実在が判別できる（存在オラクル）。
+        // 越境は不在と同じ ARCHIVE_FOLDER_NOT_FOUND（status/code/message）に畳む。
+        // 応答差から他テナントのフォルダ UUID の実在が判別できる（存在オラクル）。
         if (folder.getScopeType() != scopeType || !folder.getScopeId().equals(scopeId)) {
-            throw new BusinessException(BulletinErrorCode.ARCHIVE_FOLDER_SCOPE_MISMATCH);
+            throw new BusinessException(BulletinErrorCode.ARCHIVE_FOLDER_NOT_FOUND);
         }
     }
 

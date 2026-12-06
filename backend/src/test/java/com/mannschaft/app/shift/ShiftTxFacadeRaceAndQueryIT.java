@@ -24,6 +24,7 @@ import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
+import com.mannschaft.app.shift.service.ShiftManageAccessGate;
 import com.mannschaft.app.shift.service.ShiftSwapFacade;
 import com.mannschaft.app.shift.service.ShiftSwapService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -129,6 +130,9 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     /** 認可の「後」に割り込むための spy（実処理は呼んだ上で、直後にフックを走らせる）。 */
     @MockitoSpyBean
     private ScopeConcealingAccessGate gate;
+    /** シフト管理の判定（CMP-261125-2114）。管理操作・閲覧の認可の「後」に割り込むための spy。 */
+    @MockitoSpyBean
+    private ShiftManageAccessGate manageGate;
     /** Gate を通らない認可（詳細・目視確認・変更依頼の管理者詳細）の「後」に割り込むための spy。 */
     @MockitoSpyBean
     private AccessControlService accessControlService;
@@ -225,7 +229,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private record Req(Long userId, MockHttpServletRequestBuilder request) { }
 
     /**
-     * 1 経路 = 1 ケース。{@code expected} は是正前の応答（各 Facade の認可表）と同じコード。
+     * 1 経路 = 1 ケース。{@code expected} は各 Facade の認可表と同じコード。
+     * swap/run入力では親削除も子の不在コードへ畳む（CMP-260903-0657）。
      *
      * <p><b>対象外（本人の経路）:</b> swap の本人取消・change の取下げ・本人の change 詳細は、是正前から
      * 親（枠・スケジュール）の存在に依存しない仕様（認可表の「本人以外」注記）なので、親が消えても 404 にならない。
@@ -243,16 +248,16 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         return Stream.of(
                 // --- swap ---
                 new ParentDeletedCase("swap 作成（枠→スケジュール）", Hook.GATE_MEMBER,
-                        ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
+                        ShiftErrorCode.SHIFT_SLOT_NOT_FOUND,
                         t -> new Req(t.memberId, t.postJson("/api/v1/shifts/swap-requests",
                                 Map.of("slotId", t.slotId, "openCall", true, "reason", "競合テスト")))),
-                new ParentDeletedCase("swap 承諾", Hook.GATE_MEMBER, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
+                new ParentDeletedCase("swap 承諾", Hook.GATE_MEMBER, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.member2Id, post("/api/v1/shifts/swap-requests/{id}/accept", t.newSwap()))),
-                new ParentDeletedCase("swap 承認（resolve）", Hook.GATE_ADMIN, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
+                new ParentDeletedCase("swap 承認（resolve）", Hook.GATE_ADMIN, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.adminId, t.postJson("/api/v1/shifts/swap-requests/" + t.newSwap() + "/resolve",
                                 Map.of("action", "APPROVE", "adminNote", "承認")))),
                 new ParentDeletedCase("swap 管理者による取消（申請者以外）", Hook.GATE_OWNER_OR_ADMIN,
-                        ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
+                        ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.adminId, delete("/api/v1/shifts/swap-requests/{id}", t.newSwap()))),
                 // --- change request ---
                 new ParentDeletedCase("change 作成", Hook.GATE_MEMBER, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
@@ -274,14 +279,14 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 new ParentDeletedCase("auto-assign 実行", Hook.GATE_ADMIN, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
                         t -> new Req(t.adminId, t.postJson("/api/v1/shifts/schedules/" + t.scheduleId + "/auto-assign",
                                 Map.of("strategy", "GREEDY_V1")))),
-                new ParentDeletedCase("auto-assign 確定", Hook.GATE_ADMIN, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
+                new ParentDeletedCase("auto-assign 確定", Hook.ACL_ADMIN_CHECK, ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND,
                         t -> {
                             Long runId = t.newRun(ShiftAssignmentRunStatus.CONFIRMED);
                             return new Req(t.adminId, t.postJson(
                                     "/api/v1/shifts/schedules/" + t.scheduleId + "/auto-assign/confirm",
                                     Map.of("runId", runId, "assignmentIds", List.of(1L), "scheduleVersion", 0)));
                         }),
-                new ParentDeletedCase("auto-assign 破棄", Hook.GATE_ADMIN, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
+                new ParentDeletedCase("auto-assign 破棄", Hook.ACL_ADMIN_CHECK, ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND,
                         t -> new Req(t.adminId, delete("/api/v1/shifts/schedules/{id}/auto-assign", t.scheduleId)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(String.valueOf(t.newRun(ShiftAssignmentRunStatus.SUCCEEDED))))),
@@ -322,24 +327,30 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
             return result;
         };
         switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireMemberOrConceal(any(), any(), any(), any(), anyBoolean());
-            case GATE_ADMIN -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireAdminOrConceal(any(), any(), any(), any());
-            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireOwnerOrAdminOrConceal(any(), any(), any(), any(), any());
-            case GATE_PERMITTED -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireOrConceal(any(), any(), any(), any(), any(), any());
-            case ACL_ADMIN_CHECK -> Mockito.doAnswer(inv -> {
-                Object result = inv.callRealMethod();
-                // Facade 以外の呼び出し元（フィルタ・フラグ判定など）が先に呼んでも反応しないよう、
-                // Facade の直下で呼ばれたときだけ親を消す。
-                if (Arrays.stream(Thread.currentThread().getStackTrace())
-                        .anyMatch(e -> e.getClassName().endsWith("Facade"))) {
-                    softDeleteSchedule();
-                }
-                return result;
-            }).when(accessControlService).isAdminOrAbove(any(), any(), any());
+            case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(manageGate)
+                    .requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            case GATE_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
+                    .requireManageOrConceal(any(), any(), any());
+            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
+                    .requireOwnerOrManageOrConceal(any(), any(), any(), any());
+            case GATE_PERMITTED -> Mockito.doAnswer(afterReal).when(manageGate)
+                    .requireMemberOrConceal(any(), any(), any());
+            case ACL_ADMIN_CHECK -> {
+                Answer<Object> afterRealInFacade = inv -> {
+                    Object result = inv.callRealMethod();
+                    // Facade 以外の呼び出し元（フィルタ・フラグ判定など）が先に呼んでも反応しないよう、
+                    // Facade の直下で呼ばれたときだけ親を消す。
+                    if (Arrays.stream(Thread.currentThread().getStackTrace())
+                            .anyMatch(e -> e.getClassName().endsWith("Facade"))) {
+                        softDeleteSchedule();
+                    }
+                    return result;
+                };
+                // 閲覧判定（isAdminOrAbove）と管理判定（hasAdminOrPermissionInScope）のどちらを先に通る経路でも割り込む。
+                Mockito.doAnswer(afterRealInFacade).when(accessControlService).isAdminOrAbove(any(), any(), any());
+                Mockito.doAnswer(afterRealInFacade).when(accessControlService)
+                        .hasAdminOrPermissionInScope(any(), any(), any(), any());
+            }
         }
     }
 
@@ -465,10 +476,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap2 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         // JIT・キャッシュの初回コストを測定から外す（同種の呼び出しを 1 回流しておく）
-        gate.requireMemberOrConceal(member2Id, teamId, "TEAM", ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
 
         long gateQueries = countStatements(() ->
-                gate.requireMemberOrConceal(member2Id, teamId, "TEAM", ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));

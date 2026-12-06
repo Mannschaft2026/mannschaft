@@ -48,7 +48,7 @@ watch(() => route.path, () => {
       </Drawer>
 
       <!-- メインコンテンツ -->
-      <main class="flex-1 min-w-0">
+      <div class="flex-1 min-w-0">
         <!-- サイドバー開閉ボタン（全画面サイズで表示） -->
         <div v-if="canShowSidebar" class="px-4 pt-3">
           <Button
@@ -56,13 +56,13 @@ watch(() => route.path, () => {
             class="min-h-11 min-w-11"
             text
             size="small"
-            :aria-label="$t('common.menu')"
+            :aria-label="$t('common.openNavigation')"
             data-testid="scope-sidebar-toggle"
             @click="showSidebar = true"
           />
         </div>
         <slot />
-      </main>
+      </div>
     </div>
   </NuxtLayout>
 </template>

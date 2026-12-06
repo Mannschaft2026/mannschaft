@@ -1,9 +1,12 @@
 package com.mannschaft.app.common.architecture;
 
 import com.tngtech.archunit.core.domain.JavaCall;
+import com.tngtech.archunit.junit.ArchTag;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -14,11 +17,20 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.freeze.FreezingArchRule;
 
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.asm.ClassReader;
+import org.springframework.asm.ClassVisitor;
+import org.springframework.asm.MethodVisitor;
+import org.springframework.asm.Opcodes;
+import org.springframework.asm.SpringAsmInfo;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,7 +46,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
  *
  * <p>既存 D-3 ({@link CrossDomainTransactionalArchTest}) は宣言クラスから Repository への
  * 直接依存だけを検査する。本番人はその判定を変更せず、{@code @Transactional} 宣言メソッド
- * （クラス宣言の場合は継承したアプリ内メソッドを含む）を入口として、アプリ内の method call と
+ * （直接注釈・合成注釈ともに対象。クラス宣言の場合は継承したアプリ内メソッドを含む）を入口として、
+ * アプリ内の method call と
  * constructor call を visited 集合つき BFS で推移的に辿る。途中のドメインや {@code common}
  * を横断しても探索を継続し、入口の所属ドメインと異なる Repository 型への到達を検出する。
  *
@@ -46,35 +59,96 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
  *
  * <h2>静的解析上の限界</h2>
  * <p>ArchUnit が {@link com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget#resolveMember()}
- * で解決できる呼び出しだけを展開する。このため interface 呼び出しから runtime proxy の具象実装、
- * reflection、動的ディスパッチ先は追跡できない。また lambda の合成メソッドはコンパイラ実装に依存し、
- * 常に展開できるとは限らない。解決不能な枝を推測で全実装へ広げると誤検知が急増するため、これらは
- * 保守的に打ち切る。ただし呼び出し先型自体が Repository パッケージなら解決前に検出する。
+ * で解決できる呼び出しと、取込済み本番集合に具象実装が一つだけあるアプリ内interface呼び出しを
+ * 展開する。具象実装は子interface・抽象基底を通じた実装も含めて数え、抽象クラス自身は数えない。
+ * 候補が0件または複数のときは全実装へ広げず、従来解決できていたdefault本体だけを保持する。
+ * reflectionやその他の動的ディスパッチ、lambdaの合成メソッドを常に追跡できるとは限らない。
+ * 呼び出し先型自体がRepositoryパッケージなら、実装解決の前に検出する。
+ *
+ * <h2>越境読み取り専用の認可境界（{@link #AUTHORIZATION_BOUNDARIES}）</h2>
+ * <p>{@code common} の中継は原則として通り抜けて探索を続けるが、F00 §20 の共通の門
+ * {@code com.mannschaft.app.common.ScopeContentAccessGate} だけは「越境読み取り専用の認可境界」として扱い、
+ * そこで展開を止める（門への呼び出し自体は辿るが、門の中身へは入らない）。詳細は定数の Javadoc。
  */
 @AnalyzeClasses(packages = "com.mannschaft.app", importOptions = ImportOption.DoNotIncludeTests.class)
+@ArchTag(ArchUnitTestTag.ARCHUNIT)
 class CrossDomainTransactionalTransitiveArchTest {
 
     private static final String REPOSITORY_MARKER = ".repository";
+
+    // C09 の確定TXだけが、固定ロック順の中で操作スコープの生存と閉鎖世代を読む。
+    private static final String WAIVER_CONFIRM =
+            "com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverService.confirm("
+                    + "com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverCommand)";
+    private static final Map<String, String> WAIVER_SCOPE_READ_LOCKS = Map.of(
+            "com.mannschaft.app.team.service.TeamWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)",
+            "com.mannschaft.app.team.repository.TeamRepository.findByIdForShare(java.lang.Long)",
+            "com.mannschaft.app.organization.service.OrganizationWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)",
+            "com.mannschaft.app.organization.repository.OrganizationRepository.findByIdForShare(java.lang.Long)");
     private static final String DIAGNOSTICS_PROPERTY = "archunit.d3t.diagnostics";
+
+    /**
+     * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。
+     *
+     * <p>F00 §20 の共通の門 {@code ScopeContentAccessGate} は、各ドメインがドメインの外の認可（在籍・ロール・
+     * チームの公開範囲）を Service 経由で問い合わせるための正規の経路であり、読み取り専用の認可ポートである。
+     * D-3T の趣旨は「書き込みの整合性が他ドメインの Repository に広がらないこと」なので、門の先にある
+     * role / membership の Repository への到達は趣旨に反しない。門の中まで辿ると、門を呼ぶ全ドメインの
+     * {@code @Transactional} 入口が {@code UserRoleRepository} / {@code RoleRepository} /
+     * {@code MembershipRepository} へ届く扱いになり、移行 PR ごとに数十件の見かけの新規違反が出る
+     * （PR-D2 #4963 で 73 件）。殿の裁定（案 B を門の 1 クラスに限って採る。凍結ストアへの大量追加＝案 D、
+     * 門の native SQL 化＝案 A は採らない）により、ここで展開を止める。</p>
+     *
+     * <p>境界にする前提条件として、門が本当に読み取り専用であること（{@code @Transactional} は readOnly のみ・
+     * Repository の書き込み系メソッドへ推移的に到達しない・悲観ロックを使わない）を
+     * {@code ScopeContentAccessGateReadOnlyArchTest} が機械的に保証する。対象は門の 1 クラスだけで、
+     * ワイルドカードやパッケージ単位の指定はしない（ほかの {@code common} の中継はこれまでどおり通り抜ける。
+     * メタテスト {@code CrossDomainTransactionalTransitiveGuardConditionTest} が両方を固定する）。
+     * この境界により、門へ移行した各 PR で旧 {@code checkMembership} 経由の凍結行が消えるのは負債の返済ではなく、
+     * 境界の定義による付け替えである（{@code docs/architecture/archunit_freeze_history.md}）。</p>
+     */
+    static final Set<String> AUTHORIZATION_BOUNDARIES = Set.of(
+        "com.mannschaft.app.common.ScopeContentAccessGate");
 
     @ArchTest
     static final ArchRule transactional_entries_should_not_reach_other_domain_repositories =
-        FreezingArchRule.freeze(
-            classes().that().resideInAPackage("com.mannschaft.app..")
-                .should(notReachOtherDomainRepositories())
-                .because("CLAUDE.md DB 設計の原則 #5 — @Transactional 宣言入口から"
-                    + "推移的に到達する Repository も単一ドメイン内に閉じること。"
-                    + "既存 D-3 は直接依存の契約として維持し、D-3T は委譲による迂回を検出する")
-                .as("transactional entry should not transitively reach other-domain repositories (D-3T)"));
+        FreezingArchRule.freeze(transitiveRule());
 
-    static List<TransitiveViolation> findViolations(JavaClass clazz) {
+    /**
+     * 凍結前の D-3T 規則。メタテストが本番と同じ DSL の経路で評価するために切り出す。
+     *
+     * <p>that() の絞り込みは {@code @AnalyzeClasses} の取り込み範囲（{@code com.mannschaft.app}）と同じなので、
+     * {@link ArchCondition#init(Collection)} に渡る集合＝取り込み全体となり、単一実装の索引が欠けない。
+     * 絞り込みを狭めると索引も狭まるため、変えるときは索引を取り込み全体から作り直すこと。</p>
+     */
+    static ArchRule transitiveRule() {
+        return classes().that().resideInAPackage("com.mannschaft.app..")
+            .should(notReachOtherDomainRepositories())
+            .because("CLAUDE.md DB 設計の原則 #5 — @Transactional 宣言入口から"
+                + "推移的に到達する Repository も単一ドメイン内に閉じること。"
+                + "既存 D-3 は直接依存の契約として維持し、D-3T は委譲による迂回を検出する")
+            .as("transactional entry should not transitively reach other-domain repositories (D-3T)");
+    }
+
+    static List<TransitiveViolation> findViolations(JavaClass clazz, Iterable<JavaClass> candidates) {
+        return findViolations(clazz, candidates, AUTHORIZATION_BOUNDARIES);
+    }
+
+    /** メタテスト用: 認可境界の集合を差し替えて判定する（境界が検出を消していることの確認に使う）。 */
+    static List<TransitiveViolation> findViolations(
+            JavaClass clazz, Iterable<JavaClass> candidates, Set<String> boundaries) {
+        return findViolations(clazz, new SingleImplementationIndex(candidates), boundaries);
+    }
+
+    private static List<TransitiveViolation> findViolations(
+            JavaClass clazz, SingleImplementationIndex implementations, Set<String> boundaries) {
         String sourceDomain = DomainPackages.domainOf(clazz.getPackageName());
         if (sourceDomain == null || DomainPackages.isSharedDomain(sourceDomain)) {
             return List.of();
         }
         Map<String, TransitiveViolation> unique = new LinkedHashMap<>();
         for (TransactionalEntry entry : transactionalEntries(clazz)) {
-            collectViolations(entry, sourceDomain, unique);
+            collectViolations(entry, sourceDomain, unique, implementations, boundaries);
         }
         return unique.values().stream()
             .sorted(Comparator.comparing(TransitiveViolation::freezeKey))
@@ -82,12 +156,14 @@ class CrossDomainTransactionalTransitiveArchTest {
     }
 
     private static List<TransactionalEntry> transactionalEntries(JavaClass clazz) {
-        boolean classTransactional = clazz.isAnnotatedWith(Transactional.class);
+        boolean classTransactional = clazz.isAnnotatedWith(Transactional.class)
+            || clazz.isMetaAnnotatedWith(Transactional.class);
         return clazz.getAllMethods().stream()
             .filter(method -> method.getOwner().getPackageName()
                 .startsWith(DomainPackages.ROOT_PACKAGE + "."))
             .filter(method -> classTransactional
-                || (method.getOwner().equals(clazz) && method.isAnnotatedWith(Transactional.class)))
+                || (method.getOwner().equals(clazz) && (method.isAnnotatedWith(Transactional.class)
+                    || method.isMetaAnnotatedWith(Transactional.class))))
             .sorted(Comparator.comparing(JavaMethod::getFullName))
             .map(method -> new TransactionalEntry(method, logicalEntryName(clazz, method)))
             .toList();
@@ -96,7 +172,9 @@ class CrossDomainTransactionalTransitiveArchTest {
     private static void collectViolations(
             TransactionalEntry entry,
             String sourceDomain,
-            Map<String, TransitiveViolation> unique) {
+            Map<String, TransitiveViolation> unique,
+            SingleImplementationIndex implementations,
+            Set<String> boundaries) {
         Deque<PathNode> queue = new ArrayDeque<>();
         Set<String> visited = new HashSet<>();
         queue.add(new PathNode(entry.method(), List.of(displayName(entry.method()))));
@@ -111,7 +189,9 @@ class CrossDomainTransactionalTransitiveArchTest {
                 JavaClass targetOwner = call.getTarget().getOwner();
                 List<String> path = append(current.path(), displayName(call));
                 String targetDomain = DomainPackages.domainOf(targetOwner.getPackageName());
-                if (isOtherDomainRepository(targetOwner, sourceDomain, targetDomain)) {
+                if (isOtherDomainRepository(targetOwner, sourceDomain, targetDomain)
+                        && !isAuditedWaiverScopeReadLock(entry.logicalName(), current.codeUnit().getFullName(),
+                                call.getTarget().getFullName())) {
                     TransitiveViolation violation = new TransitiveViolation(
                         entry.logicalName(), sourceDomain, targetOwner.getName(), targetDomain,
                         String.join(" -> ", path));
@@ -120,16 +200,21 @@ class CrossDomainTransactionalTransitiveArchTest {
                 if (!isWithinApp(targetOwner)) {
                     continue;
                 }
-                Optional<? extends JavaCodeUnit> resolved = call.getTarget().resolveMember();
-                if (resolved.isEmpty()) {
+                if (boundaries.contains(targetOwner.getName())) {
+                    // 越境読み取り専用の認可境界（F00 §20 の門）。中身へは展開しない（AUTHORIZATION_BOUNDARIES）。
                     continue;
                 }
-                JavaCodeUnit callee = resolved.get();
-                if (visited.add(callee.getFullName())) {
-                    queue.addLast(new PathNode(callee, path));
+                for (JavaCodeUnit callee : implementations.resolve(call)) {
+                    if (visited.add(callee.getFullName())) {
+                        queue.addLast(new PathNode(callee, path));
+                    }
                 }
             }
         }
+    }
+
+    static boolean isAuditedWaiverScopeReadLock(String entry, String caller, String repositoryMethod) {
+        return WAIVER_CONFIRM.equals(entry) && repositoryMethod.equals(WAIVER_SCOPE_READ_LOCKS.get(caller));
     }
 
     private static boolean isOtherDomainRepository(
@@ -180,11 +265,19 @@ class CrossDomainTransactionalTransitiveArchTest {
         return List.copyOf(result);
     }
 
-    private static ArchCondition<JavaClass> notReachOtherDomainRepositories() {
+    static ArchCondition<JavaClass> notReachOtherDomainRepositories() {
         return new ArchCondition<>("not transitively reach other-domain repositories from @Transactional entries") {
+            private SingleImplementationIndex implementations = new SingleImplementationIndex(List.of());
+
+            @Override
+            public void init(Collection<JavaClass> classes) {
+                // @AnalyzeClassesが既に取り込んだ集合だけを使い、クラスごとの全候補走査を避ける。
+                implementations = new SingleImplementationIndex(classes);
+            }
+
             @Override
             public void check(JavaClass clazz, ConditionEvents events) {
-                for (TransitiveViolation violation : findViolations(clazz)) {
+                for (TransitiveViolation violation : findViolations(clazz, implementations, AUTHORIZATION_BOUNDARIES)) {
                     if (Boolean.getBoolean(DIAGNOSTICS_PROPERTY)) {
                         System.err.println("[D-3T] " + violation.diagnosticPath());
                     }
@@ -192,6 +285,176 @@ class CrossDomainTransactionalTransitiveArchTest {
                 }
             }
         };
+    }
+
+    /** 取込集合内の単一具象実装を一度だけ索引化し、interface呼び出しだけを補完する。 */
+    private static final class SingleImplementationIndex {
+        private final Map<String, JavaClass> singleImplementations = new LinkedHashMap<>();
+        private final Map<String, Map<InvocationSite, EnumSet<InvocationKind>>> invocationSites =
+            new LinkedHashMap<>();
+
+        private SingleImplementationIndex(Iterable<JavaClass> importedClasses) {
+            Map<String, List<JavaClass>> candidates = new LinkedHashMap<>();
+            for (JavaClass candidate : importedClasses) {
+                if (!isWithinApp(candidate) || candidate.isInterface()
+                        || candidate.getModifiers().contains(JavaModifier.ABSTRACT)) {
+                    continue;
+                }
+                for (JavaClass contract : candidate.getAllRawInterfaces()) {
+                    candidates.computeIfAbsent(contract.getName(), ignored -> new ArrayList<>()).add(candidate);
+                }
+            }
+            candidates.forEach((contract, implementations) -> {
+                if (implementations.size() == 1) {
+                    singleImplementations.put(contract, implementations.getFirst());
+                }
+            });
+        }
+
+        private List<? extends JavaCodeUnit> resolve(JavaCall<?> call) {
+            Optional<? extends JavaCodeUnit> original = call.getTarget().resolveMember();
+            JavaClass owner = call.getTarget().getOwner();
+            if (!(call instanceof JavaMethodCall methodCall) || !owner.isInterface()) {
+                return original.stream().toList();
+            }
+            // interfaceのstatic/private本体は実装クラスのoverride対象ではない。
+            if (original.isPresent() && (original.get().getModifiers().contains(JavaModifier.STATIC)
+                    || original.get().getModifiers().contains(JavaModifier.PRIVATE))) {
+                return original.stream().toList();
+            }
+            JavaClass implementation = singleImplementations.get(owner.getName());
+            if (implementation == null) {
+                return original.stream().toList();
+            }
+            Optional<? extends JavaCodeUnit> dispatched = dispatch(methodCall, implementation, original);
+            // defaultの明示superだけが通常の単一実装dispatchと異なる。必要なoriginだけ遅延解析する。
+            if (original.isEmpty() || original.get().getModifiers().contains(JavaModifier.ABSTRACT)
+                    || !call.getOriginOwner().isAssignableTo(owner.getName())) {
+                return dispatched.stream().toList();
+            }
+            // lambdaのoriginはArchUnitが外側へ正規化するため、生の命令位置と照合せず従来解決を保持する。
+            if (call.isDeclaredInLambda()) {
+                return original.stream().toList();
+            }
+            JavaCodeUnit origin = call.getOrigin();
+            InvocationSite site = new InvocationSite(origin.getName(), descriptor(origin.getRawParameterTypes(),
+                origin.getRawReturnType()), owner.getName().replace('.', '/'), methodCall.getTarget().getName(),
+                descriptor(methodCall.getTarget().getRawParameterTypes(), methodCall.getTarget().getRawReturnType()),
+                call.getLineNumber());
+            EnumSet<InvocationKind> kinds = invocationSites.computeIfAbsent(call.getOriginOwner().getName(),
+                ignored -> readInvocationSites(call.getOriginOwner())).get(site);
+            if (kinds == null) {
+                throw new IllegalStateException("D-3Tのinterface呼び出し命令を特定できない: " + call);
+            }
+            List<JavaCodeUnit> bodies = new ArrayList<>();
+            if (kinds.contains(InvocationKind.SPECIAL)) {
+                original.ifPresent(bodies::add);
+            }
+            if (kinds.contains(InvocationKind.VIRTUAL)) {
+                dispatched.filter(body -> !bodies.contains(body)).ifPresent(bodies::add);
+            }
+            return List.copyOf(bodies);
+        }
+
+        private Optional<? extends JavaCodeUnit> dispatch(JavaMethodCall methodCall, JavaClass implementation,
+                Optional<? extends JavaCodeUnit> original) {
+            String[] parameterTypes = methodCall.getTarget().getRawParameterTypes().stream()
+                .map(JavaClass::getName).toArray(String[]::new);
+            Optional<JavaClass> current = Optional.of(implementation);
+            while (current.isPresent()) {
+                Optional<JavaMethod> method = current.get()
+                    .tryGetMethod(methodCall.getTarget().getName(), parameterTypes);
+                if (method.isPresent()) {
+                    // subclass側の宣言を先に採り、未呼出overloadや隠れた基底実装へ広げない。
+                    return method;
+                }
+                current = current.get().getRawSuperclass();
+            }
+            // クラスに本体が無いときは、子interfaceの再宣言も含めて最具体の宣言を選ぶ。
+            // 抽象宣言を先に除くと、子が再抽象化した親defaultを誤って採ってしまう。
+            List<JavaMethod> declarations = implementation.getAllRawInterfaces().stream()
+                .flatMap(contract -> contract.tryGetMethod(methodCall.getTarget().getName(), parameterTypes).stream())
+                .filter(method -> !method.getModifiers().contains(JavaModifier.STATIC)
+                    && !method.getModifiers().contains(JavaModifier.PRIVATE))
+                .toList();
+            List<JavaMethod> mostSpecific = declarations.stream()
+                .filter(method -> declarations.stream().noneMatch(other ->
+                    !other.getOwner().equals(method.getOwner())
+                        && other.getOwner().isAssignableTo(method.getOwner().getName())))
+                .toList();
+            if (mostSpecific.size() == 1
+                    && !mostSpecific.getFirst().getModifiers().contains(JavaModifier.ABSTRACT)) {
+                return Optional.of(mostSpecific.getFirst());
+            }
+            // 解決不能・曖昧な枝を全defaultへ広げず、従来の静的解決だけを保持する。
+            return original;
+        }
+
+        private static Map<InvocationSite, EnumSet<InvocationKind>> readInvocationSites(JavaClass originOwner) {
+            Map<InvocationSite, EnumSet<InvocationKind>> sites = new LinkedHashMap<>();
+            var source = originOwner.getSource().orElseThrow(() ->
+                new IllegalStateException("D-3Tの命令解析元が無い: " + originOwner.getName()));
+            try (InputStream input = source.getUri().toURL().openStream()) {
+                new ClassReader(input).accept(new ClassVisitor(SpringAsmInfo.ASM_VERSION) {
+                    @Override
+                    public MethodVisitor visitMethod(int access, String name, String methodDescriptor,
+                            String signature, String[] exceptions) {
+                        return new MethodVisitor(SpringAsmInfo.ASM_VERSION) {
+                            private int line;
+
+                            @Override
+                            public void visitLineNumber(int number, org.springframework.asm.Label start) {
+                                line = number;
+                            }
+
+                            @Override
+                            public void visitMethodInsn(int opcode, String owner, String targetName,
+                                    String targetDescriptor, boolean isInterface) {
+                                if (isInterface && (opcode == Opcodes.INVOKESPECIAL
+                                        || opcode == Opcodes.INVOKEINTERFACE)) {
+                                    InvocationSite site = new InvocationSite(name, methodDescriptor, owner,
+                                        targetName, targetDescriptor, line);
+                                    sites.computeIfAbsent(site, ignored -> EnumSet.noneOf(InvocationKind.class))
+                                        .add(opcode == Opcodes.INVOKESPECIAL
+                                            ? InvocationKind.SPECIAL : InvocationKind.VIRTUAL);
+                                }
+                            }
+                        };
+                    }
+                }, ClassReader.SKIP_FRAMES);
+            } catch (IOException exception) {
+                throw new IllegalStateException("D-3Tの命令解析に失敗: " + source.getUri(), exception);
+            }
+            return sites;
+        }
+
+        private static String descriptor(List<JavaClass> parameters, JavaClass returnType) {
+            return "(" + parameters.stream().map(SingleImplementationIndex::descriptor)
+                .collect(Collectors.joining()) + ")" + descriptor(returnType);
+        }
+
+        private static String descriptor(JavaClass type) {
+            if (type.isArray()) {
+                return "[" + descriptor(type.getComponentType());
+            }
+            return switch (type.getName()) {
+                case "void" -> "V";
+                case "boolean" -> "Z";
+                case "byte" -> "B";
+                case "char" -> "C";
+                case "short" -> "S";
+                case "int" -> "I";
+                case "long" -> "J";
+                case "float" -> "F";
+                case "double" -> "D";
+                default -> "L" + type.getName().replace('.', '/') + ";";
+            };
+        }
+
+        private enum InvocationKind { SPECIAL, VIRTUAL }
+
+        private record InvocationSite(String originName, String originDescriptor, String targetOwner,
+            String targetName, String targetDescriptor, int line) { }
     }
 
     record TransitiveViolation(

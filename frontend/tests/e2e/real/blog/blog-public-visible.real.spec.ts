@@ -86,7 +86,7 @@ test('WAVE5-REAL-001: UI visibility toggle controls public pages and rejects out
       r.request().method() === 'PATCH'
       && new URL(r.url()).pathname === `/api/v1/blog/posts/${post!.id}/public-visible`)
     await toggle.click()
-    expect((await hideCall).status(), 'UI hide request').toBe(204)
+    expect((await hideCall).status(), 'UI hide request').toBe(200)
     await expect(toggle).not.toBeChecked()
     await owner.page.reload({ waitUntil: 'domcontentloaded' })
     await waitForHydration(owner.page)
@@ -136,7 +136,7 @@ test('WAVE5-REAL-001: UI visibility toggle controls public pages and rejects out
       r.request().method() === 'PATCH'
       && new URL(r.url()).pathname === `/api/v1/blog/posts/${post!.id}/public-visible`)
     await toggle.click()
-    expect((await showCall).status(), 'UI show request').toBe(204)
+    expect((await showCall).status(), 'UI show request').toBe(200)
     await owner.page.reload({ waitUntil: 'domcontentloaded' })
     await waitForHydration(owner.page)
     await expect(toggle, 'visible state survives reload').toBeChecked()

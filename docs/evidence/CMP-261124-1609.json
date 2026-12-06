@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-1609",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 4981,
+    "sha": "ac750a7135ff7f7272f8c18ed06ffd7f898377fb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1609-1",
+      "description": "Non-JST timezone contract ジョブから ArchUnit の二重実行を外し、所要時間を timeout 15分に対して十分な余裕のある範囲（実測 4〜6分、従来中央値 11.3分）に収める",
+      "tests": [
+        {
+          "name": "backend-ci.yml の Non-JST timezone contract ジョブ（PR CI run 46067218801 で success、5分4秒）",
+          "evidence": ".github/workflows/backend-ci.yml"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46067218801
+    },
+    {
+      "runId": 46067218781
+    },
+    {
+      "runId": 46067218400
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4981"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI ワークフローと規約文書だけの変更で、画面・API の挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI ワークフローと規約文書だけの変更で、利用者の導線を変えない"
+    }
+  },
+  "regressions": []
+}

@@ -16,12 +16,14 @@
     "item": {
       "dashboard": "Dashboard",
       "member_profiles": "Member Introduction",
+      "skills": "Skills & Certifications",
       "announcements": "Announcements",
       "chat": "Chat",
       "bulletin": "Bulletin Board",
       "feed": "Feed",
       "schedule": "Calendar",
       "shifts": "Shifts",
+      "timetable": "Timetable",
       "duties": "Duties",
       "annual_plan": "Annual Plan",
       "matches": "Match Records",
@@ -44,6 +46,7 @@
       "analytics": "Analytics",
       "audit_logs": "Audit Logs",
       "settings": "Settings",
+      "shiftSettings": "Shift settings",
       "faqSettings": "FAQ Settings",
       "confirmableNotifications": "Quick Confirm",
       "billing": "Billing & plan management",
@@ -58,7 +61,8 @@
       "lineSettings": "LINE Settings",
       "snsSettings": "SNS Settings",
       "scheduleSettings": "Schedule Settings",
-      "bulletinCategories": "Bulletin Categories"
+      "bulletinCategories": "Bulletin Categories",
+      "signage": "Digital Signage"
     }
   }
 }

@@ -126,6 +126,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      */
     protected abstract List<P> loadProjections(Collection<Long> ids);
 
+    /** 明示viewerが必要な機能だけが拡張する。既存resolverは従来の投影取得を維持する。 */
+    protected List<P> loadProjections(Collection<Long> ids, Long viewerUserId) {
+        return loadProjections(ids);
+    }
+
     /**
      * 機能側 visibility enum 値を {@link StandardVisibility} に正規化する。
      *
@@ -219,12 +224,27 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      */
     @Override
     public final Set<Long> filterAccessible(Collection<Long> contentIds, Long viewerUserId) {
+        return filterAccessibleInternal(contentIds, viewerUserId, this::prepareAdditionalAxisContext);
+    }
+
+    /**
+     * 追加軸（課金）の先読み結果を呼び出し側が渡す一括判定（プレビューと同じ厳格な課金結果で一覧を判定する用途）。
+     * 通常の {@link #filterAccessible} は変えない。
+     */
+    protected final Set<Long> filterAccessibleWithAdditionalAxisLoader(
+            Collection<Long> contentIds, Long viewerUserId,
+            java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
+        return filterAccessibleInternal(contentIds, viewerUserId, additionalAxisLoader);
+    }
+
+    private Set<Long> filterAccessibleInternal(Collection<Long> contentIds, Long viewerUserId,
+                                               java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
         if (contentIds == null || contentIds.isEmpty()) {
             return Set.of();
         }
 
         // 1) 実存確認込み射影取得（SQL 1）。null Projection は除外（fail-closed）。
-        List<P> rows = loadProjections(contentIds);
+        List<P> rows = loadProjections(contentIds, viewerUserId);
         if (rows == null || rows.isEmpty()) {
             return Set.of();
         }
@@ -241,7 +261,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
 
         // 3.5) 追加軸がスナップショット外の情報を要する場合の一括取得（バッチ全体で 1 回）。
         //      これをループ内で行うと件数比例の N+1 になり §9 の SQL 本数上限に反する。
-        Object additionalAxisContext = prepareAdditionalAxisContext(rows, viewerUserId);
+        Object additionalAxisContext = additionalAxisLoader.apply(rows, viewerUserId);
 
         // 4) 各 row の判定（DB アクセスなし、純メモリ）。
         Set<Long> result = new HashSet<>();
@@ -250,6 +270,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
                 continue;
             }
             if (!visibleByStatus(row, viewerUserId, snapshot)) {
+                continue;
+            }
+            // 4.2) 親チーム上限（CMP-261124-0159・F00 §20.2）。作者特例（4.5）より先に置き、非公開チームの中身は
+            //      そのチームで MEMBER 未満の閲覧者には作者本人であっても見せない。
+            if (exceedsMembersOnlyTeamCap(row, snapshot)) {
                 continue;
             }
             // 4.5) DRAFT / SCHEDULED × 作成者本人 → visibility 評価スキップ（§7.5 OQ-A 根治）
@@ -283,13 +308,66 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      */
     @Override
     public final VisibilityDecision decide(Long contentId, Long viewerUserId) {
+        return decideWithAdditionalAxisLoader(contentId, viewerUserId, this::prepareAdditionalAxisContext);
+    }
+
+    /**
+     * 認可済み読取の追加軸を先読みする専用入口。status/所属/親組織/監査の本体は通常 decide と共有する。
+     * 既存 decide は従来の loader を使い、呼び出し側が通常の障害時挙動を変更しない。
+     */
+    protected final VisibilityDecision decideWithAdditionalAxisLoader(
+            Long contentId, Long viewerUserId,
+            java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
+        return decideInternal(contentId, viewerUserId, additionalAxisLoader, null);
+    }
+
+    /**
+     * 所有スコープでの閲覧者の役割を<b>委任役割に差し替えて</b>評価する専用入口（組織告知の宛先チームのメンバーへの
+     * 本文プレビュー委任。ALIC-1 §2.3）。status・親組織の非アクティブ判定（§11.6）・監査ログ・追加軸（課金）は
+     * 通常の {@link #decide} と同じ本体を通る。差し替えるのは<b>コンテンツ所有スコープの直接所属ロールだけ</b>で、
+     * 委任役割が SUPPORTER 以上なら SCOPE_AFFILIATED / SUPPORTERS_AND_ABOVE を満たし、MEMBER ならさらに MEMBERS_AND_ABOVE を満たす。
+     * ADMINS_AND_ABOVE・PRIVATE・FOLLOWERS_ONLY・CUSTOM_TEMPLATE は満たさない。
+     *
+     * <p>呼び出しは組織告知の本文プレビューの正規経路（{@code social.announcement}）に限る。ArchUnit
+     * （{@code AnnouncementDelegatedAccessGuardArchTest}）が名前に {@code Delegated} を含むこの種の入口の呼び出し元を縛る。
+     * 通常の閲覧 API へ委任資格を流用してはならない。</p>
+     *
+     * @param delegatedRole 委任役割（"MEMBER" / "SUPPORTER"）
+     */
+    protected final VisibilityDecision decideDelegatedWithAdditionalAxisLoader(
+            Long contentId, Long viewerUserId, String delegatedRole,
+            java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
+        if (delegatedRole == null || delegatedRole.isBlank()) {
+            throw new IllegalArgumentException("delegatedRole must not be blank");
+        }
+        return decideInternal(contentId, viewerUserId, additionalAxisLoader, delegatedRole);
+    }
+
+    /**
+     * 委任役割で評価し、不可視なら通常の {@code assertCanView} と同じ例外（VISIBILITY_001 / VISIBILITY_004）を投げる。
+     * 追加軸は通常の {@link #prepareAdditionalAxisContext} を使う（課金を持たないコンテンツ向け。掲示板スレッド等）。
+     */
+    public final void assertCanViewDelegated(Long contentId, Long viewerUserId, String delegatedRole) {
+        VisibilityDecision decision = decideDelegatedWithAdditionalAxisLoader(
+                contentId, viewerUserId, delegatedRole, this::prepareAdditionalAxisContext);
+        if (!decision.allowed()) {
+            throw new com.mannschaft.app.common.BusinessException(
+                    decision.denyReason() == DenyReason.NOT_FOUND
+                            ? VisibilityErrorCode.VISIBILITY_004 : VisibilityErrorCode.VISIBILITY_001);
+        }
+    }
+
+    private VisibilityDecision decideInternal(
+            Long contentId, Long viewerUserId,
+            java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader,
+            String delegatedRole) {
         if (contentId == null) {
             return VisibilityDecision.deny(referenceType(), null, DenyReason.NOT_FOUND,
                     "contentId is null");
         }
 
         // 1) 実存確認（SQL 1）
-        List<P> rows = loadProjections(List.of(contentId));
+        List<P> rows = loadProjections(List.of(contentId), viewerUserId);
         if (rows == null || rows.isEmpty()) {
             return VisibilityDecision.deny(referenceType(), contentId, DenyReason.NOT_FOUND);
         }
@@ -304,6 +382,13 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         Set<ScopeKey> descendantScopes = collectDescendantScopes(rows);
         UserScopeRoleSnapshot snapshot = buildSnapshot(
                 viewerUserId, directScopes, orgWideScopes, descendantScopes);
+        if (delegatedRole != null) {
+            // CMP-261124-0159: 本人が MEMBER 以上のチームは非公開か問い合わせていないため、委任役割が MEMBER 未満なら
+            // 差し替え後に当該チームの親チーム上限の判定材料を補う（F00 §20.2・§20.7）。
+            UserScopeRoleSnapshot own = snapshot;
+            snapshot = membershipBatchQueryService.supplementMembersOnlyTeamCapForRoleOverride(
+                    own, withDelegatedRole(own, scopeOf(row), delegatedRole), scopeOf(row), delegatedRole);
+        }
 
         // 3) status ガード
         if (!visibleByStatus(row, viewerUserId, snapshot)) {
@@ -315,6 +400,18 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             };
             String detail = "status=" + status;
             VisibilityDecision decision = decisionWithLevel(false, contentId, reason, null, detail);
+            recordAudit(decision, viewerUserId);
+            return decision;
+        }
+
+        // 3.2) 親チーム上限（CMP-261124-0159・F00 §20.2）。実在するコンテンツなので NOT_FOUND には倒さず、
+        //      既存の段判定の拒否と同じ分類（所属あり=INSUFFICIENT_ROLE / 非所属=NOT_A_MEMBER）で返す。
+        if (exceedsMembersOnlyTeamCap(row, snapshot)) {
+            ScopeKey capScope = scopeOf(row);
+            DenyReason reason = capScope != null && snapshot.roleByScope().containsKey(capScope)
+                    ? DenyReason.INSUFFICIENT_ROLE : DenyReason.NOT_A_MEMBER;
+            VisibilityDecision decision = decisionWithLevel(false, contentId, reason, resolveLevelSafely(row),
+                    "members_only_team_cap");
             recordAudit(decision, viewerUserId);
             return decision;
         }
@@ -353,7 +450,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         //    単票経路でも filterAccessible と同一の追加軸コンテキストを用いる（判定の一貫性）。
         //    rows は 1 件なので一括取得のクエリ本数は従来（行ごと 1 本）と変わらない。
         boolean allowed = visibleByVisibility(
-                row, viewerUserId, snapshot, prepareAdditionalAxisContext(rows, viewerUserId));
+                row, viewerUserId, snapshot, additionalAxisLoader.apply(rows, viewerUserId));
         DenyReason denyReason = allowed ? null : classifyDenyReason(level, row, viewerUserId, snapshot);
         VisibilityDecision decision = decisionWithLevel(allowed, contentId, denyReason, level, null);
         recordAudit(decision, viewerUserId);
@@ -363,6 +460,30 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
     // ========================================================================
     // 内部実装
     // ========================================================================
+
+    /** 所有スコープの直接所属ロールだけを委任役割に差し替えた snapshot を返す（他のスコープ・親組織の情報は変えない）。 */
+    private static UserScopeRoleSnapshot withDelegatedRole(UserScopeRoleSnapshot snapshot, ScopeKey scope,
+                                                            String delegatedRole) {
+        if (scope == null || snapshot.isSystemAdmin()) {
+            return snapshot;
+        }
+        java.util.Map<ScopeKey, String> roles = new java.util.HashMap<>(snapshot.roleByScope());
+        roles.put(scope, delegatedRole);
+        return new UserScopeRoleSnapshot(snapshot.systemAdmin(), roles, snapshot.parentOrgByScope(),
+                snapshot.orgMemberOf(), snapshot.suspendedOrgIds(), snapshot.descendantMemberOfOrgIds(),
+                snapshot.orgRoleByScope(), snapshot.descendantRoleByOrgId(), snapshot.membersOnlyTeamIds());
+    }
+
+    /**
+     * 親チーム上限（CMP-261124-0159・F00 §20.2 規則 1〜8）を越えるか。
+     *
+     * <p>所属チームが非公開チーム（スナップショットの {@code membersOnlyTeamIds}）で、閲覧者のそのチームでのロールが
+     * MEMBER 未満なら true。判定はチーム詳細の正準判定と同じ {@link UserScopeRoleSnapshot#hasRoleOrAbove}（規則 2）。
+     * 個別 Resolver に分散させず本テンプレートで強制する（規則 4）。SystemAdmin は対象外（規則 6）。</p>
+     */
+    private boolean exceedsMembersOnlyTeamCap(P row, UserScopeRoleSnapshot snapshot) {
+        return snapshot.isBeyondMembersOnlyTeamCap(scopeOf(row));
+    }
 
     /**
      * §7.5 status × visibility 合成における status 軸ガード。
@@ -407,6 +528,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         // §15 D-13: SystemAdmin 高速パス（実存確認済の row に対して短絡）
         if (snapshot.isSystemAdmin()) {
             return true;
+        }
+
+        // CMP-261124-0159 F00 §20.2: 親チーム上限（作者特例・上位条件の貫通より先）。
+        if (exceedsMembersOnlyTeamCap(row, snapshot)) {
+            return false;
         }
 
         // §7.5 DRAFT/SCHEDULED の作者本人は visibility 軸をスキップ

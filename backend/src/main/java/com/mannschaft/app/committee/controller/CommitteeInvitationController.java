@@ -1,15 +1,19 @@
 package com.mannschaft.app.committee.controller;
 
+import com.mannschaft.app.committee.dto.CommitteeInvitationIssuedResponse;
 import com.mannschaft.app.committee.dto.CommitteeInvitationResponse;
 import com.mannschaft.app.committee.dto.CommitteeInviteRequest;
 import com.mannschaft.app.committee.dto.CommitteeMemberResponse;
 import com.mannschaft.app.committee.dto.InviteByTokenRequest;
 import com.mannschaft.app.committee.entity.CommitteeInvitationEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
+import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeInvitationService;
 import com.mannschaft.app.committee.service.CommitteeInvitationService.SendInvitationsResult;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -32,6 +36,7 @@ import java.util.stream.Collectors;
  * F04.10 組織委員会招集コントローラー。
  * 招集状の送付・一覧・取り下げ・受諾・辞退のエンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "組織委員会招集")
@@ -39,17 +44,20 @@ import java.util.stream.Collectors;
 public class CommitteeInvitationController {
 
     private final CommitteeInvitationService committeeInvitationService;
+    /** 不可視・非委員の 404 を、tx の外で（保存より前に）通す門。CMP-261125-2349。 */
+    private final CommitteeAccessGuard committeeAccessGuard;
+    private final NameResolverService nameResolverService;
 
     /**
      * 招集状送付レスポンス。送付した招集状リストとスキップ件数を返す。
      */
     @Getter
     public static class SendInvitationsResponse {
-        private final List<CommitteeInvitationResponse> invitations;
+        private final List<CommitteeInvitationIssuedResponse> invitations;
         private final int skippedExistingMemberCount;
         private final int skippedExistingInvitationCount;
 
-        public SendInvitationsResponse(List<CommitteeInvitationResponse> invitations,
+        public SendInvitationsResponse(List<CommitteeInvitationIssuedResponse> invitations,
                                         int skippedExistingMemberCount,
                                         int skippedExistingInvitationCount) {
             this.invitations = invitations;
@@ -63,15 +71,17 @@ public class CommitteeInvitationController {
      * POST /committees/{committeeId}/invitations
      */
     @PostMapping("/committees/{committeeId}/invitations")
-    @Operation(summary = "委員会招集状送付")
+    @Operation(summary = "委員会招集状送付（平文トークンは発行応答の1回だけ）")
     public ResponseEntity<ApiResponse<SendInvitationsResponse>> sendInvitations(
             @PathVariable Long committeeId,
             @Valid @RequestBody CommitteeInviteRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireWritable(committeeId, currentUserId);
         SendInvitationsResult result = committeeInvitationService.sendInvitations(committeeId, request, currentUserId);
 
-        List<CommitteeInvitationResponse> invitations = result.sentInvitations().stream()
-                .map(CommitteeInvitationResponse::of)
+        List<CommitteeInvitationIssuedResponse> invitations = result.sentInvitations().stream()
+                .map(issued -> new CommitteeInvitationIssuedResponse(
+                        issued.inviteToken(), CommitteeInvitationResponse.of(issued.invitation())))
                 .collect(Collectors.toList());
 
         SendInvitationsResponse response = new SendInvitationsResponse(
@@ -92,6 +102,7 @@ public class CommitteeInvitationController {
     public ApiResponse<List<CommitteeInvitationResponse>> listPendingInvitations(
             @PathVariable Long committeeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireVisible(committeeId, currentUserId);
         List<CommitteeInvitationEntity> invitations =
                 committeeInvitationService.listPendingInvitations(committeeId, currentUserId);
 
@@ -110,6 +121,7 @@ public class CommitteeInvitationController {
     @Operation(summary = "委員会招集状取り下げ")
     public ResponseEntity<Void> cancelInvitation(@PathVariable Long invitationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        committeeAccessGuard.requireInvitationCanceller(invitationId, currentUserId);
         committeeInvitationService.cancelInvitation(invitationId, currentUserId);
 
         return ResponseEntity.noContent().build();
@@ -127,7 +139,10 @@ public class CommitteeInvitationController {
         CommitteeMemberEntity member =
                 committeeInvitationService.acceptInvitation(request.getInviteToken(), currentUserId);
 
-        return ApiResponse.of(CommitteeMemberResponse.of(member));
+        String displayName = nameResolverService.resolveUserFullName(member.getUserId());
+        String avatarUrl = nameResolverService.resolveUserAvatarUrls(List.of(member.getUserId()))
+                .get(member.getUserId());
+        return ApiResponse.of(CommitteeMemberResponse.of(member, displayName, avatarUrl));
     }
 
     /**

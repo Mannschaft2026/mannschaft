@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1339",
+  "scope": "app",
+  "implementation": {
+    "pr": 5028,
+    "sha": "3b27369d1ca54fff8bc4aba5c8c13be4b2bfd04c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "F18のパスキー再認証で認証器の本人確認を必須とし、検証済みの結果でポイントカードを提示できる。",
+      "tests": [
+        {
+          "name": "WebAuthnの再認証検証条件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthWebAuthnServiceTest.java"
+        },
+        {
+          "name": "WebAuthnの本人確認を要求するクライアント試験",
+          "evidence": "frontend/tests/unit/composables/passkey-reauth-uv-required.spec.ts"
+        },
+        {
+          "name": "通常登録から実ブラウザ提示までの通し検証",
+          "evidence": "docs/evidence/CMP-261021-1339.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "再認証チャレンジと成功結果を利用者、セッション、用途に束縛し、提示時に一度だけ消費する。",
+      "tests": [
+        {
+          "name": "再認証のセッション束縛・署名検証・チャレンジの消費",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthWebAuthnServiceTest.java"
+        },
+        {
+          "name": "ポイントカード提示の再認証ゲート",
+          "evidence": "backend/src/test/java/com/mannschaft/app/pointcard/service/PointCardGroupServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "パスキーが未登録で再認証を開始できない場合に、認証失敗を表示する。",
+      "tests": [
+        {
+          "name": "再認証開始の共通エラーを本人確認非対応へ分類しない",
+          "evidence": "frontend/tests/unit/composables/passkey-reauth-uv-required.spec.ts"
+        },
+        {
+          "name": "未登録の通常ユーザーが保護グループを開いたときの実画面",
+          "evidence": "docs/evidence/CMP-261021-1339.json"
+        }
+      ]
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5028/files",
+      "summary": "署名検証後のカウンタ、チャレンジと提示結果の利用者・セッション・用途の束縛、取引確定後の発行、エラー分類を照合した。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1339.json",
+      "summary": "専用環境の実アプリとChromiumで、未登録時の拒否と既存の認証失敗表示、通常パスキー登録後の再認証と提示を確認した。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1339.json",
+      "summary": "3名が各自の通常アカウントと独立ブラウザで、保護された提示の再表示、通常提示、未登録時の表示を確認した。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "パスキー未登録時のサーバー共通エラーを端末非対応として表示していた。",
+      "test": "再認証開始が共通のエラーを返した場合のF18試験と実ブラウザ再検証",
+      "redEvidence": "docs/evidence/CMP-261021-1339.json",
+      "greenEvidence": "docs/evidence/CMP-261021-1339.json"
+    }
+  ],
+  "verification": {
+    "sourceHead": "3b27369d1ca54fff8bc4aba5c8c13be4b2bfd04c",
+    "initialObservationHead": "7b57f6c569e2e5799a850c516ac0c1b1475651af",
+    "formal": {
+      "engine": "MySQL 8",
+      "cache": "Valkey 8",
+      "browser": "Chromium",
+      "authenticator": "本人確認を有効にしたCTAP2仮想認証器",
+      "flywayApplied": 1260,
+      "flywayFailed": 0,
+      "unregistered": {
+        "credentialsBefore": 0,
+        "settingsUpdate": 200,
+        "begin": 400,
+        "display": "認証に失敗しました"
+      },
+      "registered": {
+        "begin": 200,
+        "complete": 201,
+        "reauthBegin": 200,
+        "reauthComplete": 200,
+        "presentationStart": 200,
+        "cardVisible": true
+      },
+      "scope": "クラウドのChromiumと仮想認証器で確認した。"
+    },
+    "exploratory": [
+      {
+        "actor": "A",
+        "role": "保護を有効にしたパスキー利用者",
+        "summary": "通常のUIからパスキーを登録し、初回と再表示の双方で再認証開始・完了 HTTP 200 とカード表示を確認した。"
+      },
+      {
+        "actor": "B",
+        "role": "保護を設定していないモバイル幅の利用者",
+        "summary": "追加の再認証なしで提示開始 HTTP 200、使用記録 HTTP 204、カード表示とウォレットへの復帰を確認した。"
+      },
+      {
+        "actor": "C",
+        "role": "保護を設定したパスキー未登録の利用者",
+        "summary": "再認証開始 HTTP 400、認証失敗表示とウォレットへの復帰を確認した。設定画面には通常の導線で移動できた。"
+      }
+    ],
+    "explorationNotes": "初回の独立探索で未登録時の端末非対応表示を発見した。修正後は正式実機と3人の再探索を行った。拒否時に具体的な登録導線は表示されなかった。",
+    "dependencyAudit": {
+      "package": "cross-spawn",
+      "version": "7.1.2",
+      "advisory": "GHSA-ghv9-86vm-4v8m"
+    },
+    "resources": {
+      "dedicatedListeners": 0,
+      "dedicatedContainers": 0,
+      "dedicatedNetworks": 0,
+      "latestVerificationCopyRemoved": true
+    },
+    "ci": {
+      "backendRunId": 46586901902,
+      "frontendRunId": 46586901911,
+      "smokeRunId": 46586901915,
+      "backendShards": 8,
+      "backendJUnit": {
+        "tests": 37889,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 34
+      },
+      "frontendVitestPassed": 9953,
+      "frontendVitestSkipped": 5,
+      "additionalTestsPassed": 28,
+      "targeted": [
+        {
+          "name": "AuthWebAuthnServiceTest",
+          "passed": 27
+        },
+        {
+          "name": "AuthControllerTest",
+          "passed": 17
+        },
+        {
+          "name": "PointCardGroupServiceTest",
+          "passed": 21
+        }
+      ],
+      "targetedLocalRecheck": "65件全成功",
+      "taskListReadyRunId": 46596104984,
+      "taskListReadyAttempt": 2
+    },
+    "mergeQueue": {
+      "mergedAt": "2026-12-01T11:35:39Z",
+      "mergeCommit": "08dddbd78b62cf7fc8e41e7bd6465ae609485da7",
+      "runs": [
+        {
+          "name": "ER Diagram Drift Check",
+          "runId": 46626776789,
+          "conclusion": "success"
+        },
+        {
+          "name": "OpenAPI Drift Check",
+          "runId": 46626776833,
+          "conclusion": "success"
+        },
+        {
+          "name": "Task-List PR Gate (merge queue)",
+          "runId": 46626776805,
+          "conclusion": "success"
+        },
+        {
+          "name": "Backend — CI (PR Check)",
+          "runId": 46626776934,
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  "ci": [
+    {
+      "runId": 46586901902
+    },
+    {
+      "runId": 46586901911
+    },
+    {
+      "runId": 46586901915
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package com.mannschaft.app.disclosure.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.disclosure.dto.DisclosureFormTemplateResponse;
 import com.mannschaft.app.disclosure.service.DisclosureFormTemplateService;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ import java.util.List;
  * を {@link DisclosureFormTemplateService} 側で検証する（当該組織のメンバーのみ閲覧可）。
  * DEPUTY_ADMIN の Permission 単位（DISCLOSURE_VIEW）細分化は引き続き Phase 2-β-5 以降の課題として残す。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/disclosure-templates")
 @RequiredArgsConstructor

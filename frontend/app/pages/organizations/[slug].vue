@@ -22,6 +22,7 @@ import type { ViewerRole } from '~/types/dashboard'
 import type { ScopeTab } from '~/types/scopeShell'
 import OrganizationSidebar from '~/components/OrganizationSidebar.vue'
 import { provideOrgShellContext } from '~/composables/useOrgShellContext'
+import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 
 definePageMeta({
@@ -38,9 +39,12 @@ const orgSlug = computed(() => String(route.params.slug))
 
 const {
   roleName,
+  roleResolved,
   loading: roleLoading,
   loadPermissions,
   isAdmin,
+  isScopeAdmin,
+  canGrantAdminOnlyPermissionsConfirmed: canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
 } = useRoleAccess('organization', orgSlug)
 
@@ -52,24 +56,67 @@ const {
 const {
   org,
   orgTeams,
+  orgTeamsError,
+  orgTeamsLoading,
   permissionGroups,
   loading,
-  followStatus,
-  followLoading,
+  detailDenied,
   joinRequestStatus,
   joinRequestLoading,
-  showCancelSupporterConfirm,
+  joinRequestWithdrawLoading,
   showLeaveConfirm,
   fetchOrg,
   fetchOrgTeams,
   fetchPermissionGroups,
+  fetchJoinRequestStatus,
+  applyJoinRequest,
+  withdrawJoinRequest,
+  leaveOrganization,
+} = useOrgDetail(orgSlug)
+
+// 子ページの主 API が 403/404 だったとき、または組織詳細自体が 403/404 だったとき、
+// 本文を共通「見つかりません」に置き換える（CMP-261125-1108。シェルのタブ・戻る導線は残す）
+const {
+  notFound: childMarkedNotFound,
+  reset: resetChildNotFound,
+  clear: clearChildNotFound,
+  resetUnlessHydrating: resetChildNotFoundOnSetup,
+  releaseOnUnmount: releaseChildNotFound,
+  isRouteDenied,
+} = useScopeNotFound()
+/**
+ * 子ページ部分を ScopeNotFound に置き換えるか。子ページの主 API の 403/404（markIfDenied）か、
+ * ルートミドルウェア（org-role-guard 等）が描画前にこのパスを拒否したとき。後者では子ページを描画しない
+ * （管理 API を呼ばせず、トーストも出させない）。
+ */
+const childNotFound = computed(() => childMarkedNotFound.value || isRouteDenied(route.path))
+// マウント時にも下ろす（前回シェルを離れた後に届いた古い 403 を持ち越さない。hydration 中は SSR の状態を引き継ぐ）
+resetChildNotFoundOnSetup()
+const showScopeNotFound = computed(() => childNotFound.value || detailDenied.value)
+
+// フォロー（サポーター）結線（CMP-261001-0835）。ラッパー群は useScopeFollowWiring に集約し、
+// 単体テストで検証する（SUPPORTER でも状態取得・解除後の権限再取得・権限のみの再試行）。
+const organizationApi = useOrganizationApi()
+const {
+  followStatus,
+  followLoading,
+  followPermissionSyncError,
+  showCancelSupporterConfirm,
   fetchFollowStatus,
   applySupporter,
   cancelSupporter,
-  fetchJoinRequestStatus,
-  applyJoinRequest,
-  leaveOrganization,
-} = useOrgDetail(orgSlug)
+  retryFollowStatus,
+  retryFollowPermissionSync,
+} = useScopeFollowWiring({
+  scopeSlug: orgSlug,
+  api: {
+    follow: organizationApi.followOrganization,
+    unfollow: organizationApi.unfollowOrganization,
+    getStatus: organizationApi.getFollowStatus,
+  },
+  roleAccess: { roleName, loadPermissions },
+  refreshDetail: fetchOrg,
+})
 
 const {
   ancestors,
@@ -84,7 +131,7 @@ const {
 const adminLens = ref(true)
 
 const effectiveViewerRole = computed<ViewerRole>(() =>
-  adminLens.value ? ((roleName.value as ViewerRole | null) ?? 'PUBLIC') : 'MEMBER',
+  !adminLens.value && isAdminOrDeputy.value ? 'MEMBER' : ((roleName.value as ViewerRole | null) ?? 'PUBLIC'),
 )
 
 // SUPPORTER/GUEST/未所属は OrganizationSidebar が項目を表示しないため、
@@ -116,11 +163,15 @@ const showTeamSearchLink = computed(() => {
 /**
  * 組織取得が 404（org 未取得）のとき、旧 slug → 新 slug の MOVED かを解決し 301 遷移する
  * （村方式・BE #1542）。遷移した場合は true を返す。
+ *
+ * `isCurrent` が渡された場合、解決待ち（await）の間に後発の要求が成功済み／
+ * 別スコープへ移動済みなら、古い 404 由来の遷移を行わない（検分修繕3・CMP-261004-1942）。
  */
-async function tryRedirectMovedSlug(): Promise<boolean> {
+async function tryRedirectMovedSlug(isCurrent?: () => boolean): Promise<boolean> {
   const { resolveSlug } = useSlugRedirect()
   const target = await resolveSlugRedirectPath(route.path, resolveSlug)
   if (!target) return false
+  if (isCurrent && !isCurrent()) return false
   await navigateTo(
     { path: target, query: route.query, hash: route.hash },
     { redirectCode: 301, replace: true },
@@ -131,7 +182,7 @@ async function tryRedirectMovedSlug(): Promise<boolean> {
 /** 状態同期用の再取得（follow/leave 後など）。 */
 async function refresh() {
   await Promise.all([fetchOrg(), loadPermissions()])
-  await fetchFollowStatus(roleName)
+  await fetchFollowStatus()
   await fetchJoinRequestStatus(roleName)
 }
 
@@ -238,18 +289,43 @@ const activeTab = computed<string>(() => {
 // =============================================================================
 // シェルデータのロード（シェル対象ルートに居るときだけ）
 // =============================================================================
-/** シェル描画に必要なデータを一括ロード（重複ロード防止に orgLoaded で番人）。 */
+/**
+ * シェル描画に必要なデータを一括ロード（重複ロード防止に orgLoaded で番人）。
+ *
+ * 世代ガード: slug 解決（tryRedirectMovedSlug）は await を挟むため、待機中に別組織へ
+ * 移動している（orgSlug が変わり watch(orgSlug) が走っている）可能性がある。解決後は
+ * isCurrent() を再確認し、古い 404 由来の遷移が後発のロードを踏みつけないようにする
+ * （検分修繕3・CMP-261004-1942。teams/[slug].vue と同型）。
+ *
+ * 要求連番ガード（検分修繕4・CMP-261004-1942）: slug 一致だけでは、A→B→A のように
+ * slug が元に戻る遷移を跨ぐと、古い呼び出し（A の 404 解決待ち）が「後発の呼び出し
+ * （2回目の A の loadShellData）」を踏みつけてしまう（slug 一致だが呼び出しは別世代）。
+ * fetchOrg・fetchTeam 等の内部 seq と同じ作法で loadShellData 自身にも呼び出し連番を持たせ、
+ * isCurrent を「この呼び出しが最新の loadShellData 呼び出しである」かつ「slug 一致」とする。
+ */
 const orgLoaded = ref(false)
+let loadShellDataSeq = 0
 async function loadShellData() {
   if (orgLoaded.value) return
   orgLoaded.value = true
+  const seq = ++loadShellDataSeq
+  const requestedSlug = orgSlug.value
+  const isCurrent = () => seq === loadShellDataSeq && orgSlug.value === requestedSlug
   await Promise.all([fetchOrg(), loadPermissions()])
+  if (!isCurrent()) return
   // 組織が取得できなかった（404 等）場合は MOVED slug の可能性を解決し 301 遷移を試みる。
-  if (!org.value && await tryRedirectMovedSlug()) return
+  if (!org.value) {
+    const redirected = await tryRedirectMovedSlug(isCurrent)
+    if (!isCurrent()) return
+    if (redirected) return
+  }
+  // 詳細が 403/404（非所属・権限なし・不存在）なら本文は ScopeNotFound で、補助取得の結果は使わない。
+  // 呼ぶと 403 が handleApiError に流れ、トーストとエラー報告が出る（実機 NG・AC-5）ので呼ばない
+  if (detailDenied.value) return
   await Promise.all([
     fetchOrgTeams(),
     isAdmin.value ? fetchPermissionGroups() : Promise.resolve(),
-    fetchFollowStatus(roleName),
+    fetchFollowStatus(),
     fetchJoinRequestStatus(roleName),
     fetchAncestors(),
     fetchChildren(true),
@@ -267,6 +343,14 @@ async function loadShellData() {
   })
 }
 
+// 破棄されたインスタンスの解決待ち応答を失効させる。
+onBeforeUnmount(() => {
+  ++loadShellDataSeq
+  // 無条件の reset にしない。スコープ切替・ブラウザバックでは新しいシェルと子ページの setup が
+  // 本インスタンスの破棄より先に走るため、reset すると新しい子ページの 403 を捨ててしまう（AC-8）
+  releaseChildNotFound()
+})
+
 // シェル対象ルートに居るときだけデータをロードする。
 // 非シェルルート（budget / analytics 等）ではロードしない＝従来と同じ挙動。
 onMounted(() => {
@@ -278,35 +362,57 @@ watch(isShellRoute, (shell) => {
   if (shell) void loadShellData()
 })
 
+// ルート（タブ・子ページ・slug・クエリ）が変わったら子ページ由来の「見つかりません」を解除する。
+// クエリ変更・ブラウザバックも含めて fullPath で見る。同期 flush にして、遷移先の子ページの setup
+// （世代の捕捉）より必ず先に世代を進める。
+// - パスが変わった: 別ページ・別スコープ。世代を進めて下ろす（古い画面の遅延 403 を捨てる）
+// - クエリだけ変わった: 同一ページ（子は再マウントされず取り直す）。世代は進めず下ろすだけにし、
+//   取り直しの 403 を現世代のまま立てられるようにする（同一ページ・同一スコープなので誤置換にならない）
+let lastNotFoundPath = route.path
+watch(() => route.fullPath, () => {
+  if (route.path !== lastNotFoundPath) {
+    lastNotFoundPath = route.path
+    resetChildNotFound()
+  }
+  else {
+    clearChildNotFound()
+  }
+}, { flush: 'sync' })
+
 // 永続シェルを維持したまま別組織へ遷移した場合（同一親ルート record）に再取得する。
 watch(orgSlug, () => {
+  detailDenied.value = false
   orgLoaded.value = false
   org.value = null
-  followStatus.value = 'NONE'
+  // followStatus の初期化は useScopeFollowWiring が slug 変更時に同期的に行う。
   joinRequestStatus.value = 'UNKNOWN'
   if (isShellRoute.value) void loadShellData()
 })
 
-/** 管理系タブ key（レンズ OFF・非管理者では滞在させない）。 */
-const ADMIN_ONLY_SEGMENTS = new Set(['invites', 'permission-groups', 'supporters', 'join-requests', 'modules'])
-
 /**
- * 管理者レンズ OFF、または管理権限を失った状態で管理ルートに滞在している場合は
+ * 管理者レンズ OFF、または管理権限が無い状態で管理ルートに居る場合は
  * ダッシュボード（/organizations/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
+ * フルロードの URL 直打ちでも効くよう、シェルと権限の読み込み完了（ready）になった時点で一度判定し、
+ * 以後はレンズ・権限・タブの変化で再判定する（CMP-260910-1056）。ready 前は判定しない
+ * （roleName 未確定で isAdmin=false に見えるため、正当な管理者を追い返さない）。
+ * 招待・参加申請は副管理者以上、その他（権限グループ/サポーター/機能設定）は管理者のみ。
  */
-watch([adminLens, isAdmin, isAdminOrDeputy, () => route.path], () => {
-  const tab = activeTab.value
-  if (!ADMIN_ONLY_SEGMENTS.has(tab)) return
-  // 招待・参加申請は副管理者以上、その他（権限グループ/サポーター/機能設定）は管理者のみ。
-  const allowed = (tab === 'invites' || tab === 'join-requests') ? isAdminOrDeputy.value : isAdmin.value
-  if (!adminLens.value || !allowed) {
-    navigateTo(`/organizations/${orgSlug.value}`)
-  }
+useAdminSegmentGuard({
+  tab: () => activeTab.value,
+  ready: () => orgLoaded.value && roleResolved.value && !roleLoading.value,
+  adminLens: () => adminLens.value,
+  isAdmin: () => isAdmin.value,
+  isAdminOrDeputy: () => isAdminOrDeputy.value,
+  policy: ORG_ADMIN_SEGMENT_POLICY,
+  // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
+  leave: () => void navigateTo(`/organizations/${orgSlug.value}`, { replace: true }),
 })
 
 // =============================================================================
 // タブ定義（権限出し分けは visible に移植）
 // =============================================================================
+const featureVisibility = useScopeFeatureVisibility('organization', orgSlug, roleName, () => !adminLens.value)
+
 const tabs = computed<ScopeTab[]>(() => {
   const base = `/organizations/${orgSlug.value}`
   return [
@@ -321,25 +427,28 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/info`,
       icon: 'pi pi-info-circle',
       labelKey: 'orgShell.tab.info',
+      visible: featureVisibility.isVisible('info'),
     },
     {
       key: 'members',
       to: `${base}/members`,
       icon: 'pi pi-users',
       labelKey: 'orgShell.tab.members',
+      visible: featureVisibility.isVisible('members'),
     },
     {
       key: 'member-teams',
       to: `${base}/member-teams`,
       icon: 'pi pi-sitemap',
       labelKey: 'orgShell.tab.member_teams',
+      visible: featureVisibility.isVisible('member-teams'),
     },
     {
       key: 'children',
       to: `${base}/children`,
       icon: 'pi pi-share-alt',
       labelKey: 'organization.children_tab',
-      visible: showChildrenTab.value,
+      visible: (showChildrenTab.value) && featureVisibility.isVisible('children'),
     },
     {
       key: 'invites',
@@ -393,6 +502,8 @@ provideOrgShellContext({
   displayName,
   roleName,
   isAdmin,
+  isScopeAdmin,
+  canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
   effectiveViewerRole,
   adminLens,
@@ -406,6 +517,9 @@ provideOrgShellContext({
   permissionGroups,
   showChildrenTab,
   showTeamSearchLink,
+  orgTeamsError,
+  orgTeamsLoading,
+  refreshOrgTeams: fetchOrgTeams,
   refresh,
   mutators: orgMutators,
 })
@@ -418,7 +532,8 @@ provideOrgShellContext({
       bare <NuxtPage/> を描画する。各ページの layout:'organization' の見た目を変えない。
       （pageTransition out-in 対応でルートは単一 <div>。）
     -->
-    <NuxtPage v-if="!isShellRoute" />
+    <ScopeNotFound v-if="!isShellRoute && childNotFound" />
+    <NuxtPage v-else-if="!isShellRoute" />
 
     <!-- シェル対象ルート（8 タブ + ウィジェット遷移先）: 永続シェルで包む -->
     <template v-else>
@@ -446,14 +561,19 @@ provideOrgShellContext({
             :is-admin-or-deputy="isAdminOrDeputy"
             :follow-status="followStatus"
             :follow-loading="followLoading"
+            :follow-permission-sync-error="followPermissionSyncError"
             :join-request-status="joinRequestStatus"
             :join-request-loading="joinRequestLoading"
+            :join-request-withdraw-loading="joinRequestWithdrawLoading"
             :ancestors="ancestors"
             @back="navigateTo('/dashboard')"
             @apply-supporter="applySupporter"
             @cancel-supporter="cancelSupporter"
+            @retry-follow-status="retryFollowStatus"
+            @retry-follow-permission-sync="retryFollowPermissionSync"
             @apply-join-request="applyJoinRequest"
             @retry-join-request-status="retryJoinRequestStatus"
+            @withdraw-join-request="withdrawJoinRequest"
             @show-cancel-confirm="showCancelSupporterConfirm = true"
             @show-leave-confirm="showLeaveConfirm = true"
             @icon-updated="orgMutators.updateOrgIcon"
@@ -462,11 +582,19 @@ provideOrgShellContext({
         </template>
 
         <!-- タブ本体（子）— 永続シェル下で差し替え -->
-        <NuxtPage />
+        <!-- 子ページの 403/404 は ScopeNotFound だけを出す（機能可視性のエラー表示と二重に出さない） -->
+        <ScopeNotFound v-if="childNotFound" />
+        <template v-else>
+          <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
+          <NuxtPage />
+        </template>
       </ScopePageShell>
 
+      <!-- 403/404（非所属・権限なし・不存在）: 共通の「見つかりません」 -->
+      <ScopeNotFound v-else-if="showScopeNotFound" />
+
       <!--
-        取得失敗フォールバック（loading 完了かつ org=null: 403/404/503 等）。
+        取得失敗フォールバック（loading 完了かつ org=null: 5xx・通信断等）。
         村金型 villages/[id].vue に倣い、白画面ではなくエラー文言＋戻り導線を出す。
       -->
       <div v-else class="mx-auto max-w-2xl p-6 text-center">
@@ -477,7 +605,7 @@ provideOrgShellContext({
         <p class="mt-1 text-sm text-surface-500">
           {{ t('common.scopeShell.load_error_body') }}
         </p>
-        <NuxtLink to="/dashboard" class="mt-4 inline-block text-primary-600 hover:underline">
+        <NuxtLink to="/dashboard" class="mt-4 inline-flex min-h-11 items-center text-primary-600 hover:underline">
           <i class="pi pi-arrow-left mr-1" />
           {{ t('common.scopeShell.back_to_dashboard') }}
         </NuxtLink>

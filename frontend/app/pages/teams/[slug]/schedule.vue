@@ -9,9 +9,12 @@ import {
 
 definePageMeta({ middleware: 'auth' })
 
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const scheduleApi = useScheduleApi()
+const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 const { isAdminOrDeputy, roleName, can, loadPermissions } = useRoleAccess('team', teamSlug)
 const canManageSchedule = computed(
   () => isAdminOrDeputy.value || (roleName.value === 'MEMBER' && can('MANAGE_SCHEDULES')),
@@ -32,7 +35,11 @@ const fetcher = async (from: string, to: string): Promise<CalendarEventItem[]> =
 }
 
 const { currentYear, currentMonth, events, loading, loadEvents, refresh, onPrevMonth, onNextMonth } =
-  useCalendarEvents(fetcher, { cacheHalfMonths: 2 })
+  useCalendarEvents(fetcher, {
+    cacheHalfMonths: 2,
+    // 一覧（主 API）が 403/404 なら共通の「見つかりません」へ（CMP-261125-1108）
+    onError: (e) => { markIfDenied(e) },
+  })
 
 // モバイルのリストビュー用: 表示中の月のイベントを実際の時系列（瞬間）昇順に並べる。
 // ISO 文字列のまま localeCompare すると、時差の異なる予定（例: +09:00 と Z）が
@@ -61,8 +68,8 @@ async function onEventClick(eventId: number) {
     selectedEvent.value = toFlatScheduleEvent(res.data as NestedScheduleResponse)
     selectedEventId.value = eventId
     showDetailPanel.value = true
-  } catch {
-    /* ignore */
+  } catch (error) {
+    handleApiError(error, '予定詳細')
   }
 }
 
@@ -74,7 +81,7 @@ function onEditEvent() {
 
 async function onDeleteEvent() {
   if (!canManageSchedule.value) return
-  if (!selectedEventId.value || !confirm('このイベントを削除しますか？')) return
+  if (!selectedEventId.value || !confirm(t('schedule.confirmDelete'))) return
   try {
     await scheduleApi.deleteSchedule('team', teamSlug, selectedEventId.value)
     showDetailPanel.value = false
@@ -95,19 +102,21 @@ async function onSaved() {
 onMounted(async () => {
   await loadPermissions()
   await loadEvents()
+  const eventId = Number(route.query.eventId)
+  if (Number.isSafeInteger(eventId) && eventId > 0) await onEventClick(eventId)
 })
 </script>
 
 <template>
   <PageLoading v-if="loading" />
   <div v-else>
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="スケジュール" />
-      <div class="flex items-center gap-2">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <PageHeader :title="$t('schedule.page_title')" />
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <NuxtLink :to="`/teams/${teamSlug}/schedule-keeps`">
-          <Button :label="$t('scheduleKeep.title')" icon="pi pi-bookmark" outlined data-testid="schedule-keep-nav-link" />
+          <Button :label="$t('scheduleKeep.title')" icon="pi pi-bookmark" outlined class="min-h-11 min-w-11" data-testid="schedule-keep-nav-link" />
         </NuxtLink>
-        <Button v-if="canManageSchedule" label="予定を追加" icon="pi pi-plus" @click="onAddButtonClick" />
+        <Button v-if="canManageSchedule" :label="$t('schedule.event_add')" icon="pi pi-plus" class="min-h-11" @click="onAddButtonClick" />
       </div>
     </div>
 
@@ -176,7 +185,7 @@ onMounted(async () => {
           />
         </SectionCard>
         <SectionCard v-else class="p-8">
-          <DashboardEmptyState icon="pi pi-calendar" message="イベントを選択してください" />
+          <DashboardEmptyState icon="pi pi-calendar" :message="$t('schedule.selectEvent')" />
         </SectionCard>
       </div>
     </div>

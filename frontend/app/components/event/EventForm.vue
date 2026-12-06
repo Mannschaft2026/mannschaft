@@ -17,6 +17,10 @@ const eventApi = useEventApi()
 const notification = useNotification()
 const { handleApiError, getFieldErrors } = useErrorHandler()
 const { t } = useI18n()
+const { invalid: registrationStartsInvalid, listeners: registrationStartsListeners, reset: resetRegistrationStarts } = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+const { invalid: registrationEndsInvalid, listeners: registrationEndsListeners, reset: resetRegistrationEnds } = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+const registrationStartsPt = { pcInputText: { root: { 'aria-describedby': 'event-registration-starts-error' } } }
+const registrationEndsPt = { pcInputText: { root: { 'aria-describedby': 'event-registration-ends-error' } } }
 
 const submitting = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
@@ -67,6 +71,8 @@ watch(
         form.value.registrationEndsAt = d.registration?.registrationEndsAt
           ? new Date(d.registration.registrationEndsAt)
           : null
+        resetRegistrationStarts()
+        resetRegistrationEnds()
         form.value.attendanceMode = (d.registration?.attendanceMode ?? 'NONE') as AttendanceMode
         form.value.preSurveyId = d.registration?.preSurveyId ?? null
         form.value.postSurveyId = d.registration?.postSurveyId ?? null
@@ -82,6 +88,7 @@ watch(
 )
 
 async function submit() {
+  if (registrationStartsInvalid.value || registrationEndsInvalid.value) return
   if (!form.value.subtitle.trim()) {
     fieldErrors.value = { subtitle: 'イベント名は必須です' }
     return
@@ -133,6 +140,8 @@ async function submit() {
 }
 
 function resetForm() {
+  resetRegistrationStarts()
+  resetRegistrationEnds()
   form.value = {
     subtitle: '',
     slug: '',
@@ -213,7 +222,13 @@ function close() {
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
+            :invalid="registrationStartsInvalid"
+            :pt="registrationStartsPt"
+            v-on="registrationStartsListeners"
           />
+          <small v-if="registrationStartsInvalid" id="event-registration-starts-error" class="text-red-600" role="alert">
+            {{ t('common.dateTimeInputInvalid') }}
+          </small>
         </div>
         <div>
           <label for="event-registration-ends-at" class="mb-1 block text-sm font-medium">受付終了日時</label>
@@ -224,7 +239,13 @@ function close() {
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
+            :invalid="registrationEndsInvalid"
+            :pt="registrationEndsPt"
+            v-on="registrationEndsListeners"
           />
+          <small v-if="registrationEndsInvalid" id="event-registration-ends-error" class="text-red-600" role="alert">
+            {{ t('common.dateTimeInputInvalid') }}
+          </small>
         </div>
       </div>
 

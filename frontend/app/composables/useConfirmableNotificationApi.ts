@@ -12,6 +12,11 @@ import type {
   CreateConfirmableRecipientGroupRequest,
   UpdateConfirmableNotificationSettingsRequest,
   CreateConfirmableNotificationTemplateRequest,
+  ConfirmableNotificationDraftSummary,
+  ConfirmableNotificationDraftDetail,
+  ConfirmableNotificationDraftSaveRequest,
+  ConfirmableNotificationDraftUpdateRequest,
+  MyConfirmableNotification,
 } from '~/types/confirmable'
 
 export function useConfirmableNotificationApi() {
@@ -160,6 +165,14 @@ export function useConfirmableNotificationApi() {
     )
   }
 
+  /**
+   * 自分宛ての確認通知 1 件を取得する（受信者本人の確認画面用・CMP-261002-1602）。
+   * 受信者でない・除外・不存在は区別せず 404 になる。
+   */
+  async function getMyNotification(notificationId: number) {
+    return api<{ data: MyConfirmableNotification }>(`/api/v1/me/confirmable-notifications/${notificationId}`)
+  }
+
   /** 個人・プラットフォームスコープの自分宛て確認通知を確認済みにする */
   async function confirmPersonalNotification(notificationId: number) {
     return api(`/api/v1/me/confirmable-notifications/${notificationId}/confirm`, {
@@ -247,7 +260,45 @@ export function useConfirmableNotificationApi() {
     return api(`${buildRecipientGroupBaseUrl(scopeType, scopeId)}/${groupId}`, { method: 'DELETE' })
   }
 
+  // === Drafts（CMP-261126-1558） ===
+
+  /** 自分の下書き一覧（updatedAt 降順） */
+  async function listDrafts(scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string): Promise<{ data: ConfirmableNotificationDraftSummary[] }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts`)
+  }
+
+  /** 下書きを作成する（201。スコープ×作成者ごとに10件まで） */
+  async function createDraft(
+    scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, data: ConfirmableNotificationDraftSaveRequest,
+  ): Promise<{ data: ConfirmableNotificationDraftDetail }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts`, { method: 'POST', body: data })
+  }
+
+  /** 下書きの全項目と version を取得する */
+  async function getDraft(
+    scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, draftId: string,
+  ): Promise<{ data: ConfirmableNotificationDraftDetail }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts/${draftId}`)
+  }
+
+  /** 下書きを更新する（baseVersion 必須。食い違えば 409 VERSION_CONFLICT） */
+  async function updateDraft(
+    scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, draftId: string, data: ConfirmableNotificationDraftUpdateRequest,
+  ): Promise<{ data: ConfirmableNotificationDraftDetail }> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts/${draftId}`, { method: 'PUT', body: data })
+  }
+
+  /** 下書きを削除する（204） */
+  async function deleteDraft(scopeType: 'TEAM' | 'ORGANIZATION', scopeId: string, draftId: string): Promise<void> {
+    return api(`${buildBaseUrl(scopeType, scopeId)}/drafts/${draftId}`, { method: 'DELETE' })
+  }
+
   return {
+    listDrafts,
+    createDraft,
+    getDraft,
+    updateDraft,
+    deleteDraft,
     getSettings,
     updateSettings,
     sendNotification,
@@ -259,6 +310,7 @@ export function useConfirmableNotificationApi() {
     getRecipients,
     confirmNotification,
     getPendingNotifications,
+    getMyNotification,
     confirmPersonalNotification,
     listTemplates,
     createTemplate,

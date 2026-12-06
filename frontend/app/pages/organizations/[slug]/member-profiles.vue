@@ -12,7 +12,8 @@ const orgSlug = computed(() => String(route.params.slug))
 const memberProfileApi = useMemberProfileApi()
 const orgApi = useOrganizationApi()
 const notification = useNotification()
-const { isAdmin, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { markIfDenied } = useScopeNotFound()
+const { isAdmin, canManageScope, loadPermissions } = useRoleAccess('organization', orgSlug)
 const { t } = useI18n()
 const { handleApiError } = useErrorHandler()
 
@@ -63,7 +64,9 @@ async function loadData() {
     await loadPermissions()
     await resolveOrganizationId()
     await loadPages()
-  } catch {
+  } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     loadError.value = true
     notification.error(t('memberProfile.loadFailed'))
   } finally {
@@ -165,11 +168,12 @@ const memberForm = ref({
   memberNumber: '',
   bio: '',
   position: '',
+  isVisible: true,
 })
 
 function openCreateMember() {
   editingMember.value = null
-  memberForm.value = { displayName: '', memberNumber: '', bio: '', position: '' }
+  memberForm.value = { displayName: '', memberNumber: '', bio: '', position: '', isVisible: true }
   showMemberDialog.value = true
 }
 
@@ -180,6 +184,7 @@ function openEditMember(profile: MemberProfile) {
     memberNumber: profile.memberNumber ?? '',
     bio: profile.bio ?? '',
     position: profile.position ?? '',
+    isVisible: profile.isVisible,
   }
   showMemberDialog.value = true
 }
@@ -193,6 +198,11 @@ async function saveMember() {
         memberNumber: memberForm.value.memberNumber || undefined,
         bio: memberForm.value.bio || undefined,
         position: memberForm.value.position || undefined,
+        photoS3Key: editingMember.value.photoS3Key ?? undefined,
+        customFieldValues: editingMember.value.customFieldValues ?? undefined,
+        isVisible: memberForm.value.isVisible !== editingMember.value.isVisible
+          ? memberForm.value.isVisible
+          : undefined,
       })
       notification.success('メンバーを更新しました')
     } else {
@@ -452,7 +462,7 @@ onMounted(loadData)
       <MemberProfileList
         v-else
         :profiles="members"
-        :editable="isAdmin"
+        :editable="canManageScope"
         @create="openCreateMember"
         @edit="openEditMember"
         @delete="handleDeleteMember"
@@ -472,8 +482,11 @@ onMounted(loadData)
           <InputText v-model="pageForm.title" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">{{ t('memberProfile.pages.slugLabel') }} *</label>
-          <InputText v-model="pageForm.slug" class="w-full" placeholder="members-2026" />
+          <label for="org-member-page-slug" class="mb-1 block text-sm font-medium">{{ t('memberProfile.pages.slugLabel') }} *</label>
+          <InputText id="org-member-page-slug" v-model="pageForm.slug" class="w-full" placeholder="members-2026" aria-describedby="org-member-page-slug-hint" />
+          <p id="org-member-page-slug-hint" data-testid="member-page-slug-hint" class="mt-1 text-sm text-surface-600 dark:text-surface-300">
+            {{ t('memberProfile.pages.slugHint') }}
+          </p>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('memberProfile.pages.yearLabel') }}</label>
@@ -573,6 +586,12 @@ onMounted(loadData)
         <div>
           <label class="mb-1 block text-sm font-medium">自己紹介</label>
           <Textarea v-model="memberForm.bio" class="w-full" rows="3" />
+        </div>
+        <div v-if="canManageScope && editingMember" class="flex items-center gap-3">
+          <ToggleSwitch v-model="memberForm.isVisible" input-id="org-member-profile-visible" />
+          <label for="org-member-profile-visible" class="flex min-h-11 items-center text-sm font-medium">
+            {{ t('memberProfile.members.showInIntroduction') }}
+          </label>
         </div>
       </div>
       <template #footer>

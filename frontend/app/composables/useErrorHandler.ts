@@ -1,3 +1,5 @@
+import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
+
 // サーバーのフィールドエラーメッセージ（英語）→ i18n バリデーションキーのマッピング
 const FIELD_ERROR_PATTERNS: Array<{ pattern: RegExp; key: string }> = [
   { pattern: /required|must not be (blank|empty|null)/i, key: 'required' },
@@ -20,15 +22,8 @@ export const useErrorHandler = () => {
   // #2426: BE（CommonErrorCode）が理由入りの具体的な message を返している場合、
   // 汎用 i18n キー（例: error.COMMON_001）で上書きして理由を握りつぶさない。
   // BE message を最優先し、無ければ従来どおり i18n キー→汎用文言にフォールバックする。
-  const resolveMessage = (code: string, fallback?: string): string => {
-    const key = `error.${code}`
-    // CMP-260920-1040 AC-36: 確認通知は errorCode ごとの6言語文言を表示する。
-    // BE の message は日本語固定なので、このドメインだけ登録済み i18n を優先する。
-    if (code.startsWith('CONFIRMABLE_NOTIFICATION_') && te(key)) return t(key)
-    if (fallback) return fallback
-    if (te(key)) return t(key)
-    return t('error.unknown')
-  }
+  const resolveMessage = (code: string, fallback?: string, context?: string): string =>
+    resolveApiErrorMessage({ t, te }, code, fallback, context)
 
   const handleApiError = (error: unknown, context?: string): void => {
     const apiError = error as {
@@ -37,7 +32,28 @@ export const useErrorHandler = () => {
     }
 
     // バックエンドへ静かに送信（4xx含む全エラーを記録）
-    errorReport.captureQuiet(error, { context })
+    const reportedError = context === 'team-loyalty'
+      ? (() => {
+          // QR を含み得る FetchError の message/body/cause を報告基盤へ渡さない。
+          const rawCode = apiError?.data?.error?.code
+          const code = typeof rawCode === 'string'
+            && /^(LOYALTY_00[1-9]|LOYALTY_01[0-5]|COMMON_003|MEMBERSHIP_003)$/.test(rawCode)
+            ? rawCode : 'UNKNOWN'
+          const rawStatus = apiError?.statusCode
+          const status = typeof rawStatus === 'number' && Number.isInteger(rawStatus)
+            && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 0
+          return new Error(`Team loyalty API error (${code}; HTTP ${status})`)
+        })()
+      : error
+    errorReport.captureQuiet(reportedError, { context })
+
+    // CMP-261125-1951: 5xx のエラートーストは useApi の onResponseError が一元的に出す（業務コードの文言を含む）。
+    // ここでも出すと 1 操作で 2 枚になるため、5xx はレポートだけ残して通知しない。
+    const rawApiError = error as { statusCode?: number; status?: number; response?: { status?: number } } | null
+    const httpStatus = rawApiError?.statusCode ?? rawApiError?.status ?? rawApiError?.response?.status
+    if (typeof httpStatus === 'number' && httpStatus >= 500) {
+      return
+    }
 
     // F20.1: ENTITLEMENT_003（402）は useApi の共通ハンドラが既にグローバルペイウォール
     // モーダルを開いている（usePaywallStore）。ここで追加のトーストを出すと二重表示になるため
@@ -47,13 +63,8 @@ export const useErrorHandler = () => {
     }
 
     if (apiError?.data?.error?.code) {
-      const message = resolveMessage(apiError.data.error.code, apiError.data.error.message)
+      const message = resolveMessage(apiError.data.error.code, apiError.data.error.message, context)
       notification.error(t('dialog.error'), message)
-      return
-    }
-
-    if (apiError?.statusCode && apiError.statusCode >= 500) {
-      notification.error(t('error.server'), t('error.server_retry'))
       return
     }
 

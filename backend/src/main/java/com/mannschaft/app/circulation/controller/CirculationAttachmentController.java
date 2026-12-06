@@ -4,7 +4,6 @@ import com.mannschaft.app.circulation.dto.AttachmentResponse;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignRequest;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignResponse;
 import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
-import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -60,9 +59,9 @@ public class CirculationAttachmentController {
             @PathVariable Long documentId,
             @Valid @RequestBody CreateAttachmentRequest request) {
         // F13 Phase 5-a: ドキュメントから動的にscopeType/scopeIdを解決（SCOPE_TYPE直書きバグ修正）
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
         AttachmentResponse response = circulationService.addAttachment(
-                doc.getScopeType(), doc.getScopeId(), documentId, request);
+                doc.scopeType(), doc.scopeId(), documentId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -97,9 +96,9 @@ public class CirculationAttachmentController {
     public ResponseEntity<Void> deleteAttachment(
             @PathVariable Long documentId,
             @PathVariable Long attachmentId) {
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
         circulationService.removeAttachment(
-                doc.getScopeType(), doc.getScopeId(), documentId, attachmentId,
+                doc.scopeType(), doc.scopeId(), documentId, attachmentId,
                 SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }

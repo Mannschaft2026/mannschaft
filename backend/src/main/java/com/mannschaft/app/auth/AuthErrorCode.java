@@ -156,46 +156,46 @@ public enum AuthErrorCode implements ErrorCode {
     // ===== F01.9 年齢確認・保護者同意機能 (AUTH_050〜AUTH_070) =====
 
     /** 生年月日未指定 */
-    AUTH_050("AUTH_050", "birth_date is required", Severity.WARN),
+    AUTH_050("AUTH_050", "生年月日が指定されていません", Severity.WARN),
 
     /** 日付フォーマット誤り */
-    AUTH_051("AUTH_051", "Invalid date format (expected: YYYY-MM-DD)", Severity.WARN),
+    AUTH_051("AUTH_051", "日付の形式が正しくありません（YYYY-MM-DD）", Severity.WARN),
 
     /** 未来日付 */
-    AUTH_052("AUTH_052", "Birth date cannot be in the future", Severity.WARN),
+    AUTH_052("AUTH_052", "未来の日付は指定できません", Severity.WARN),
 
     /** 100年以上前の生年月日 */
-    AUTH_053("AUTH_053", "Birth date is too far in the past", Severity.WARN),
+    AUTH_053("AUTH_053", "生年月日が古すぎます", Severity.WARN),
 
     /** 保護者同意トークン無効・期限切れ・使用済み統一 */
-    AUTH_060("AUTH_060", "Parental consent token is invalid or expired", Severity.WARN),
+    AUTH_060("AUTH_060", "保護者同意のトークンが無効、または期限切れです", Severity.WARN),
 
     /** 自己承認防止 */
-    AUTH_062("AUTH_062", "Cannot register yourself as a guardian", Severity.WARN),
+    AUTH_062("AUTH_062", "自分自身を保護者として登録することはできません", Severity.WARN),
 
     /** 未成年保護者防止 */
-    AUTH_063("AUTH_063", "Guardian must be 18 years or older", Severity.WARN),
+    AUTH_063("AUTH_063", "保護者は18歳以上である必要があります", Severity.WARN),
 
     /** 子側からの最終リンク削除防止 */
-    AUTH_064("AUTH_064", "Cannot remove the last guardian link", Severity.WARN),
+    AUTH_064("AUTH_064", "最後の保護者リンクは削除できません", Severity.WARN),
 
     /** 保護者側からの最終リンク解除防止 */
-    AUTH_065("AUTH_065", "Please invite another guardian first", Severity.WARN),
+    AUTH_065("AUTH_065", "先に別の保護者を招待してください", Severity.WARN),
 
     /** 保護者退会ブロック */
-    AUTH_066("AUTH_066", "You are the sole guardian of a minor account", Severity.WARN),
+    AUTH_066("AUTH_066", "あなたは未成年アカウントの唯一の保護者です", Severity.WARN),
 
     /** 招待数上限 */
-    AUTH_067("AUTH_067", "Maximum 3 pending invitations allowed", Severity.WARN),
+    AUTH_067("AUTH_067", "保留中の招待は最大3件までです", Severity.WARN),
 
     /** 重複招待防止 */
-    AUTH_068("AUTH_068", "An invitation has already been sent to this email", Severity.WARN),
+    AUTH_068("AUTH_068", "このメールアドレスには既に招待を送信しています", Severity.WARN),
 
     /** 自己招待防止 */
-    AUTH_069("AUTH_069", "Cannot invite your own email address", Severity.WARN),
+    AUTH_069("AUTH_069", "自分自身のメールアドレスは招待できません", Severity.WARN),
 
     /** PENDING_PARENTAL_CONSENT での操作ブロック */
-    AUTH_070("AUTH_070", "This operation is not allowed for accounts pending parental consent", Severity.WARN),
+    AUTH_070("AUTH_070", "保護者の同意が完了するまで、この操作は利用できません", Severity.WARN),
 
     // ===== F02.10 §391 郵便番号検証基盤（国別レジストリ駆動） =====
 
@@ -203,7 +203,84 @@ public enum AuthErrorCode implements ErrorCode {
     AUTH_071("AUTH_071", "postal code is required for your region", Severity.WARN),
 
     /** 郵便番号フォーマット不正 */
-    AUTH_072("AUTH_072", "invalid postal code format", Severity.WARN);
+    AUTH_072("AUTH_072", "invalid postal code format", Severity.WARN),
+
+    // ===== CMP-261012-0910 多要素認証(2FA)の穴埋め (AUTH_073〜AUTH_082) =====
+
+    /**
+     * MFA セッションが無効（不在・期限切れ・試行上限で削除済み）。再ログインが必要。
+     * 不在と期限切れを区別せず同一応答にする（AC-17）。400 を返す（401 は FE の
+     * リフレッシュ再試行経路に乗ってしまうため、既存 AUTH_019 の 400 契約を踏襲する）。
+     */
+    AUTH_073("AUTH_073", "認証の有効期限が切れました。もう一度ログインしてください", Severity.WARN),
+
+    /**
+     * 2FA の確認コードが正しくない（TOTP・バックアップコード・メールOTP 共通。使用済み・期限切れ・
+     * 未送信もすべて同一応答に畳む。AC-8/AC-22）。400 を返す。
+     */
+    AUTH_074("AUTH_074", "確認コードが正しくありません", Severity.WARN),
+
+    /**
+     * MFA の試行回数上限に達した（同一 MFA セッションで全手段合計 5 回失敗。AC-14）。
+     * セッションは削除され再ログインが必要。429 を返す。
+     */
+    AUTH_075("AUTH_075", "確認コードの試行回数が上限に達しました。もう一度ログインしてください", Severity.WARN),
+
+    /** メールOTP 再送の待ち時間中（前回送信から 60 秒以内。AC-20）。429 を返す。 */
+    AUTH_076("AUTH_076", "確認コードの再送は少し時間をおいてからお試しください", Severity.WARN),
+
+    /** メールOTP の送信回数上限（セッション 5 回・ユーザー 10 回/時・IP 上限。AC-20）。429 を返す。 */
+    AUTH_077("AUTH_077", "確認コードの送信回数が上限に達しました。しばらく時間をおいてお試しください", Severity.WARN),
+
+    /** 2FA は既に有効化されている（有効化済みでの再有効化。AC-1/AC-25）。409 を返す。 */
+    AUTH_078("AUTH_078", "2段階認証は既に有効になっています", Severity.WARN),
+
+    /** 2FA が有効化されていない（無効化・再生成・状態依存操作の前提違反。AC-32）。409 を返す。 */
+    AUTH_079("AUTH_079", "2段階認証が有効になっていません", Severity.WARN),
+
+    /** 本人確認（パスワード・確認コード）に失敗した（無効化・再生成時の再認証。AC-30/AC-44）。400 を返す。 */
+    AUTH_080("AUTH_080", "本人確認に失敗しました", Severity.WARN),
+
+    /** メールアドレスが登録されていないためメールOTP を利用できない（AC-24）。400 を返す。 */
+    AUTH_081("AUTH_081", "メールアドレスが登録されていないため、メールでの確認コードは利用できません", Severity.WARN),
+
+    /**
+     * メール方式の 2FA（method=EMAIL）は現在有効化できない（永続 enum EMAIL の段階リリース門番。
+     * {@code mannschaft.auth.mfa.email-method-enabled=false} の間は設定開始・有効化を拒否する）。400 を返す。
+     * ログイン時のメールOTP（TOTP 利用者の代替手段）・本人確認用メールOTP は本コードの対象外。
+     */
+    AUTH_082("AUTH_082", "メールでの2段階認証は現在ご利用いただけません", Severity.WARN),
+
+    // ===== CMP-261107-1833 招待付き新規登録の保留承認 (AUTH_083〜AUTH_086) =====
+
+    /**
+     * 宛先付き（承諾型）の招待では新規登録できない（宛先本人のための招待。ベータ設定・有効性に関係なく拒否）。403 を返す。
+     */
+    AUTH_083("AUTH_083", "この招待は特定の方宛てのため、新規登録には使えません。招待された方のアカウントでログインしてください", Severity.WARN),
+
+    /** 招待付き登録の保留が無い（自分の保留への操作。IDOR ではない単純な不在）。404 を返す。 */
+    AUTH_084("AUTH_084", "参加待ちの招待はありません", Severity.WARN),
+
+    /** 招待付き登録の保留が、その操作をできる状態にない（辞退済み・参加済み・公開先への再招待要請など）。409 を返す。 */
+    AUTH_085("AUTH_085", "この招待は現在の状態ではこの操作ができません", Severity.WARN),
+
+    /** 招待付き登録の保留の参加処理が進行中（5 分経過後に再試行できる）。409 を返す。 */
+    AUTH_086("AUTH_086", "参加処理を進めています。しばらくしてからもう一度お試しください", Severity.WARN),
+
+    // ===== CMP-261123-1124 保護者招待の対象状態 (AUTH_088) =====
+
+    /** 保護者招待は保護者の同意待ち（PENDING_PARENTAL_CONSENT）の本人だけが作れる。それ以外は 409 を返す。 */
+    AUTH_088("AUTH_088", "保護者の同意が必要なアカウントではないため、保護者を招待できません", Severity.WARN),
+
+    /**
+     * 保護者の承認・拒否は、招待先メールアドレスの確認済みアカウントだけが行える（トークンを持ち越した別アカウントを拒む）。403 を返す。
+     */
+    AUTH_089("AUTH_089", "招待されたメールアドレスのアカウントでログインしてください", Severity.WARN),
+
+    // ===== CMP-261121-1332 OAuth ログインの state（ログイン CSRF 対策） (AUTH_090) =====
+
+    /** OAuth ログインの state が欠落・不一致・期限切れ・使用済み。トークンは発行しない（既定の 400）。 */
+    AUTH_090("AUTH_090", "ログインの認証状態を確認できませんでした。もう一度ログインを開始してください", Severity.WARN);
 
     private final String code;
     private final String message;

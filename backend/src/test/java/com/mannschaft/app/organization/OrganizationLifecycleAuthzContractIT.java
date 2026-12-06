@@ -6,6 +6,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -13,16 +14,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -37,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <ul>
  *   <li><b>delete / archive / unarchive</b> = {@code checkAdminOrAbove}。
  *       同一クラスの兄弟 EP（{@code renameSlug} 等・組織そのものの設定変更）と同じ流儀に揃える。</li>
- *   <li><b>restore</b> = {@code checkSystemAdmin}。{@code OrganizationService#restoreOrganization} の Javadoc と
+ *   <li><b>restore</b> = {@code checkSystemAdmin}。{@code OrganizationRestoreService#restoreOrganization} の Javadoc と
  *       Controller の {@code @Operation(summary = "組織復元（SYSTEM_ADMINのみ）")} が
  *       いずれも SYSTEM_ADMIN 専用と宣言しているため、{@code checkAdminOrAbove} では緩すぎる。
  *       <b>組織 ADMIN でも 403</b> になることを本テストで明示的に固定する。</li>
@@ -59,20 +65,24 @@ class OrganizationLifecycleAuthzContractIT extends AbstractMySqlIntegrationTest 
 
     @Autowired
     private MockMvc mockMvc;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     @PersistenceContext
     private EntityManager em;
 
+    private Long orgId;
     private String orgSlug;
 
     private Long adminId;      // 対象組織の ADMIN（正当）
     private Long memberId;     // 対象組織の非 ADMIN メンバー
     private Long outsiderId;   // どこにも所属しない非メンバー
     private Long systemAdminId; // プラットフォーム SYSTEM_ADMIN（対象組織には未所属）
+    private boolean fixturesCommitted;
 
     @BeforeEach
     void setUp() {
-        Long orgId = insertOrganization("ORGAUTHZ 組織A");
+        orgId = insertOrganization("ORGAUTHZ 組織A");
         orgSlug = selectSlug(orgId);
 
         adminId = insertUser("orgauthz-admin@example.com");
@@ -96,6 +106,20 @@ class OrganizationLifecycleAuthzContractIT extends AbstractMySqlIntegrationTest 
 
         em.flush();
         em.clear();
+    }
+
+    @AfterEach
+    void removeCommittedFixtures() {
+        if (!fixturesCommitted) {
+            return;
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            Object[] userIds = {adminId, memberId, outsiderId, systemAdminId};
+            jdbc.update("DELETE FROM memberships WHERE user_id IN (?, ?, ?, ?)", userIds);
+            jdbc.update("DELETE FROM user_roles WHERE user_id IN (?, ?, ?, ?)", userIds);
+            jdbc.update("DELETE FROM organizations WHERE id = ?", orgId);
+            jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?)", userIds);
+        });
     }
 
     private String org() {
@@ -228,19 +252,18 @@ class OrganizationLifecycleAuthzContractIT extends AbstractMySqlIntegrationTest 
          * <p>対象組織が論理削除されていないため、ガード通過後に Service 本体が
          * {@code ORG_006}（削除されていないため復元できません）で弾くのが正しい挙動である
          * （ロットD: {@code ERROR_CODE_STATUS_MAP} 登録により 409 CONFLICT が期待値として固定できる）。</p>
-         *
-         * <p><b>既知の制約</b>: {@code restore} EP は現状 <b>本来の用途で到達不能</b>である。
-         * Controller が呼ぶ {@code resolveOrgId} は {@code findBySlugAndDeletedAtIsNullAndLifecycleStatus}
-         * （ACTIVE限定・検分P1-2根治）を引くため、論理削除済み組織の slug は解決できず ORG_001 になる。
-         * すなわち「削除済み組織を slug で復元する」
-         * 経路が成立しない。これは本タスク（認可）の範囲外の既存の機能バグであり、別途起票が必要。
-         * そのため「正当 SYSTEM_ADMIN → 復元成功（204）」の正常系は本テストでは検証できない。</p>
          */
         @Test
         @DisplayName("SYSTEM_ADMINはガードを通過する（403にならない・ORG_006で409）")
         void SYSTEM_ADMINはガードを通過する() throws Exception {
+            // 復元処理と同じトランザクション境界で検証できるように、組織と認可のfixtureを先に確定する。
+            TestTransaction.flagForCommit();
+            TestTransaction.end();
+            fixturesCommitted = true;
             setAuth(systemAdminId);
-            mockMvc.perform(patch(org() + "/restore")).andExpect(status().isConflict());
+            mockMvc.perform(patch(org() + "/restore"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("ORG_006"));
         }
     }
 

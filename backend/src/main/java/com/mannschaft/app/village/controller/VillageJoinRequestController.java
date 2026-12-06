@@ -1,13 +1,21 @@
 package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
+import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.village.dto.JoinRequestCreateRequest;
 import com.mannschaft.app.village.dto.JoinRequestResponse;
 import com.mannschaft.app.village.dto.JoinRequestReviewRequest;
+import com.mannschaft.app.village.dto.MyJoinRequestResponse;
 import com.mannschaft.app.village.entity.enums.VillageRequestStatus;
 import com.mannschaft.app.village.service.VillageJoinRequestService;
+import com.mannschaft.app.village.service.VillageSubjectAuthorization;
+import com.mannschaft.app.village.service.VillageSubjectAuthorizationGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -40,12 +48,35 @@ import java.util.UUID;
  * <p>SYSTEM_ADMIN 経路を含まないため、{@code AccessControlService} は使用しない。
  * 審査権限（HEADMAN / ELDER）の検証は Service 層が村ドメイン内の membership を参照して行う。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "F17.1 村機能 - 村参加申請", description = "APPROVAL 村への参加申請の受付・審査API")
 public class VillageJoinRequestController {
 
     private final VillageJoinRequestService service;
+    /** 主体の代表権限を取引の外で判定する（村の取引を role ドメインへ越境させないため。D-3T）。 */
+    private final VillageSubjectAuthorizationGuard subjectAuthorizationGuard;
+
+    /**
+     * 認証本人が申請した履歴を、村の公開状態や現在の代表者権限によらず取得する。
+     * 村ID・他人のユーザーIDを入力に取らない。申請先の村名・状態は本人が申請した行に限って付与する。
+     */
+    @SelfScopedEndpoint("SecurityUtils.getCurrentUserId() の認証本人を"
+            + "VillageJoinRequestService#listMyHistory へ渡し、findByRequesterUserId のWHEREで固定する")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Village基盤の認証本人の既存参加申請履歴を村の公開状態によらず確認するコア機能のため")
+    @GetMapping("/api/v1/village-join-requests/me")
+    @Operation(summary = "認証本人の村参加申請履歴")
+    public ResponseEntity<PagedResponse<MyJoinRequestResponse>> listMyHistory(
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        Long actorUserId = SecurityUtils.getCurrentUserId();
+        Page<MyJoinRequestResponse> result = service.listMyHistory(actorUserId, page, size);
+        return ResponseEntity.ok(PagedResponse.of(result.getContent(),
+                new PagedResponse.PageMeta(result.getTotalElements(), result.getNumber(),
+                        result.getSize(), result.getTotalPages())));
+    }
 
     // ------------------------------------------------------------------
     // 申請（申請者向け）
@@ -58,7 +89,9 @@ public class VillageJoinRequestController {
             @PathVariable("villageId") UUID villageId,
             @Valid @RequestBody JoinRequestCreateRequest request) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
-        JoinRequestResponse response = service.createRequest(villageId, actorUserId, request);
+        VillageSubjectAuthorization authorization =
+                subjectAuthorizationGuard.judge(actorUserId, request.subjectType(), request.subjectId());
+        JoinRequestResponse response = service.createRequest(villageId, actorUserId, request, authorization);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 

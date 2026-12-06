@@ -54,6 +54,9 @@ class BulletinArchiveFolderServiceTest {
     @Mock
     private AuditLogService auditLogService;
 
+    @Mock
+    private BulletinSurveyDraftGate surveyDraftGate;
+
     @InjectMocks
     private BulletinArchiveFolderService service;
 
@@ -92,9 +95,10 @@ class BulletinArchiveFolderServiceTest {
             BulletinArchiveFolderEntity child = folder(childId, rootId, 1);
             given(folderRepository.findByScopeTypeAndScopeIdOrderByDisplayOrderAsc(SCOPE, SCOPE_ID))
                     .willReturn(List.of(root, child));
-            given(threadRepository.countArchivedThreadsByFolder(SCOPE, SCOPE_ID))
+            given(surveyDraftGate.manageScopeIdsOf(USER_ID, SCOPE, SCOPE_ID)).willReturn(List.of(-1L));
+            given(threadRepository.countVisibleArchivedThreadsByFolder(SCOPE, SCOPE_ID, USER_ID, List.of(-1L)))
                     .willReturn(List.of(new Object[]{rootId, 5L}, new Object[]{childId, 12L}));
-            given(threadRepository.countByScopeTypeAndScopeIdAndIsArchivedTrueAndArchiveFolderIdIsNull(SCOPE, SCOPE_ID))
+            given(threadRepository.countVisibleArchivedUnfiled(SCOPE, SCOPE_ID, USER_ID, List.of(-1L)))
                     .willReturn(8L);
 
             ArchiveFolderTreeResponse tree = service.getFolderTree(SCOPE, SCOPE_ID, USER_ID);
@@ -115,7 +119,7 @@ class BulletinArchiveFolderServiceTest {
         @DisplayName("ツリー取得_非メンバー403")
         void ツリー取得_非メンバー403() {
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessGuard).checkMembership(USER_ID, SCOPE, SCOPE_ID);
+                    .when(accessGuard).checkScopeContentAccess(USER_ID, SCOPE, SCOPE_ID);
             assertThatThrownBy(() -> service.getFolderTree(SCOPE, SCOPE_ID, USER_ID))
                     .isInstanceOf(BusinessException.class);
         }
@@ -194,7 +198,7 @@ class BulletinArchiveFolderServiceTest {
             assertThatThrownBy(() -> service.createFolder(SCOPE, SCOPE_ID, USER_ID, req))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(BulletinErrorCode.ARCHIVE_FOLDER_SCOPE_MISMATCH));
+                            .isEqualTo(BulletinErrorCode.ARCHIVE_FOLDER_NOT_FOUND));
         }
 
         @Test
@@ -408,7 +412,7 @@ class BulletinArchiveFolderServiceTest {
             assertThatThrownBy(() -> service.validateFolderInScope(SCOPE, SCOPE_ID, id))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(BulletinErrorCode.ARCHIVE_FOLDER_SCOPE_MISMATCH));
+                            .isEqualTo(BulletinErrorCode.ARCHIVE_FOLDER_NOT_FOUND));
         }
     }
 }

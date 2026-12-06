@@ -14,7 +14,6 @@ import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.tournament.ContactSpaceKind;
 import com.mannschaft.app.tournament.ContactSpaceScopeType;
 import com.mannschaft.app.tournament.service.TournamentContactAccessService;
 import com.mannschaft.app.village.entity.enums.VillageSubjectType;
@@ -46,6 +45,8 @@ public class BulletinReplyService {
 
     private final BulletinReplyRepository replyRepository;
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinThreadService threadService;
     private final BulletinMapper bulletinMapper;
     private final BulletinAccessGuard accessGuard;
@@ -70,7 +71,7 @@ public class BulletinReplyService {
      * @return 返信レスポンスのページ（子返信付き）
      */
     public Page<ReplyResponse> listReplies(ScopeType scopeType, Long scopeId, Long threadId, Long userId, Pageable pageable) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
         threadService.findThreadOrThrow(scopeType, scopeId, threadId);
 
         Page<BulletinReplyEntity> page =
@@ -90,7 +91,7 @@ public class BulletinReplyService {
      */
     @Transactional
     public ReplyResponse createReply(ScopeType scopeType, Long scopeId, Long threadId, Long userId, CreateReplyRequest request) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
 
         if (!thread.isWritable()) {
@@ -144,7 +145,7 @@ public class BulletinReplyService {
      */
     @Transactional
     public ReplyResponse updateReply(ScopeType scopeType, Long scopeId, Long threadId, Long replyId, Long userId, UpdateReplyRequest request) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
         BulletinReplyEntity entity = findReplyOrThrow(threadId, replyId);
 
@@ -174,7 +175,7 @@ public class BulletinReplyService {
      */
     @Transactional
     public void deleteReply(ScopeType scopeType, Long scopeId, Long threadId, Long replyId, Long userId) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
         BulletinReplyEntity entity = findReplyOrThrow(threadId, replyId);
 
@@ -241,10 +242,9 @@ public class BulletinReplyService {
     public Page<ReplyResponse> listRepliesGlobal(Long threadId, Long userId, Pageable pageable) {
         BulletinThreadEntity thread = findThreadByIdOrThrow(threadId);
         if (isTournamentScope(thread.getScopeType())) {
-            // F08.7.1: 大会/ディビジョン連絡は閲覧認可（canView）に委譲する。
+            // F08.7.1: 大会/ディビジョン連絡の閲覧は Controller が tx 外で認可済み
+            // （BulletinTournamentScopeAccessGuard#checkThreadView・存在秘匿つき・D-3T。CMP-261116-0726）。
             // checkMembership は membership.domain.ScopeType に TOURNAMENT が無く 500 になるため通さない。
-            tournamentContactAccessService.checkView(
-                    toContactScope(thread.getScopeType()), thread.getScopeId(), ContactSpaceKind.BULLETIN, userId);
             Page<BulletinReplyEntity> tournamentPage =
                     replyRepository.findByThreadIdAndParentIdIsNullOrderByCreatedAtAsc(threadId, pageable);
             return tournamentPage.map(this::toReplyWithChildren);
@@ -508,6 +508,13 @@ public class BulletinReplyService {
      * スレッドを ID のみで取得する（グローバル方式の逆引き）。存在しなければ 404。
      */
     private BulletinThreadEntity findThreadByIdOrThrow(Long threadId) {
+        BulletinThreadEntity thread = findThreadByIdRaw(threadId);
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
+        surveyDraftGate.requireVisible(thread, BulletinErrorCode.THREAD_NOT_FOUND);
+        return thread;
+    }
+
+    private BulletinThreadEntity findThreadByIdRaw(Long threadId) {
         return threadRepository.findById(threadId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
     }

@@ -30,6 +30,19 @@ interface MyPageCard {
  */
 const cards = computed<MyPageCard[]>(() => [
   {
+    // CMP-260910-1118: チーム・組織へ出した参加申請を一箇所で追う入口
+    label: t('joinRequest.mine.title'),
+    description: t('joinRequest.mine.description'),
+    icon: 'pi pi-user-plus',
+    to: '/my/join-requests',
+  },
+  {
+    label: t('village.myJoinRequests.title'),
+    description: t('village.myJoinRequests.description'),
+    icon: 'pi pi-file',
+    to: '/my/village-join-requests',
+  },
+  {
     label: t('myPage.cards.onboarding.label'),
     description: t('myPage.cards.onboarding.description'),
     icon: 'pi pi-check-circle',

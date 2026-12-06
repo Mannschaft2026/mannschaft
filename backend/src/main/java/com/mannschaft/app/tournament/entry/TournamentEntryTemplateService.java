@@ -1,14 +1,13 @@
 package com.mannschaft.app.tournament.entry;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MemberDto;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
-import com.mannschaft.app.team.repository.TeamOrgMembershipRepository;
-import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
+import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.TournamentStatus;
 import com.mannschaft.app.tournament.entry.dto.ApplyTemplateRequest;
@@ -31,7 +30,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -58,8 +56,8 @@ public class TournamentEntryTemplateService {
     private final TournamentRepository tournamentRepository;
     private final TournamentDivisionRepository divisionRepository;
     private final MemberQueryDispatcher memberQueryDispatcher;
-    private final TeamOrgMembershipRepository teamOrgMembershipRepository;
-    private final UserRepository userRepository;
+    private final TeamOrgMembershipQueryService teamOrgMembershipQueryService;
+    private final UserStatusLookupService userStatusLookupService;
     private final AccessControlService accessControlService;
 
     // =========================================================
@@ -71,9 +69,10 @@ public class TournamentEntryTemplateService {
      * チームが指定組織に所属していない場合は TEAM_NOT_IN_ORGANIZATION で 404。
      */
     private void validateTeamBelongsToOrg(Long orgId, Long teamId) {
-        teamOrgMembershipRepository.findByTeamIdAndOrganizationId(teamId, orgId)
-                .filter(m -> m.getStatus() == TeamOrgMembershipEntity.Status.ACTIVE)
-                .orElseThrow(() -> new BusinessException(TournamentErrorCode.TEAM_NOT_IN_ORGANIZATION));
+        if (teamId == null || teamOrgMembershipQueryService.findActiveMembershipsInOrganization(
+                orgId, List.of(teamId)).isEmpty()) {
+            throw new BusinessException(TournamentErrorCode.TEAM_NOT_IN_ORGANIZATION);
+        }
     }
 
     /**
@@ -158,25 +157,6 @@ public class TournamentEntryTemplateService {
     }
 
     // =========================================================
-    // ユーザー名解決ヘルパー
-    // =========================================================
-
-    /**
-     * userIdのリストから displayName を一括解決する。
-     * TODO: UserRepository に findMemberSummaryByIdIn を追加して N+1 を解消すること
-     */
-    private Map<Long, String> resolveDisplayNames(List<Long> userIds) {
-        Map<Long, String> result = new HashMap<>();
-        for (Long userId : userIds) {
-            String displayName = userRepository.findMemberSummaryById(userId)
-                    .map(UserRepository.MemberSummary::getDisplayName)
-                    .orElse("userId=" + userId); // TODO: UserQueryService で解決するまでのプレースホルダー
-            result.put(userId, displayName);
-        }
-        return result;
-    }
-
-    // =========================================================
     // Entity → DTO 変換
     // =========================================================
 
@@ -221,6 +201,14 @@ public class TournamentEntryTemplateService {
         checkTemplateViewable(currentUserId, orgId, teamId);
         List<TournamentEntryTemplateEntity> templates =
                 templateRepository.findByTeamIdAndDeletedAtIsNullOrderBySortOrderAsc(teamId);
+        if (templates.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> templateIds = templates.stream().map(TournamentEntryTemplateEntity::getId).toList();
+        Map<UUID, Long> memberCounts = templateMemberRepository.findMemberCountsByTemplateIds(templateIds).stream()
+                .collect(Collectors.toMap(
+                        TournamentEntryTemplateMemberRepository.TemplateMemberCount::getTemplateId,
+                        TournamentEntryTemplateMemberRepository.TemplateMemberCount::getMemberCount));
 
         return templates.stream()
                 .map(t -> EntryTemplateResponse.builder()
@@ -228,7 +216,7 @@ public class TournamentEntryTemplateService {
                         .name(t.getName())
                         .description(t.getDescription())
                         .sortOrder(t.getSortOrder())
-                        .memberCount(templateMemberRepository.countByTemplateId(t.getId()))
+                        .memberCount(memberCounts.getOrDefault(t.getId(), 0L))
                         .updatedAt(t.getUpdatedAt())
                         .build())
                 .toList();
@@ -254,7 +242,7 @@ public class TournamentEntryTemplateService {
         List<TournamentEntryTemplateMemberEntity> members =
                 templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(templateId);
         List<Long> userIds = members.stream().map(TournamentEntryTemplateMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         return toDetailResponse(template, members, displayNames);
     }
@@ -303,7 +291,7 @@ public class TournamentEntryTemplateService {
         List<TournamentEntryTemplateMemberEntity> savedMembers =
                 templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(saved.getId());
         List<Long> userIds = savedMembers.stream().map(TournamentEntryTemplateMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         return toDetailResponse(saved, savedMembers, displayNames);
     }
@@ -355,7 +343,7 @@ public class TournamentEntryTemplateService {
         List<TournamentEntryTemplateMemberEntity> savedMembers =
                 templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(templateId);
         List<Long> userIds = savedMembers.stream().map(TournamentEntryTemplateMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(userIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(userIds);
 
         return toDetailResponse(template, savedMembers, displayNames);
     }
@@ -411,14 +399,12 @@ public class TournamentEntryTemplateService {
         // 2. 編集ロック確認
         checkEntryLock(tournament);
 
-        // 3. テンプレートを取得し、participant.teamId との一致確認（TOUR_028）
-        TournamentEntryTemplateEntity template = templateRepository.findById(req.getTemplateId())
-                .filter(t -> t.getDeletedAt() == null)
-                .orElseThrow(() -> new BusinessException(TournamentErrorCode.ENTRY_TEMPLATE_NOT_FOUND));
-
-        if (!participant.getTeamId().equals(template.getTeamId())) {
-            throw new BusinessException(TournamentErrorCode.TEMPLATE_TEAM_MISMATCH);
-        }
+        // 3. テンプレートを participant.teamId で束縛して取得する。
+        //    他チームのテンプレートは「存在しない」と同じ 404 + 同じエラーコード（TOUR_024）に畳む
+        //    （403 TOUR_028 を返すと他チームのテンプレート ID の存在オラクルになる。get/put/delete と同方針）。
+        TournamentEntryTemplateEntity template =
+                templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(req.getTemplateId(), participant.getTeamId())
+                        .orElseThrow(() -> new BusinessException(TournamentErrorCode.ENTRY_TEMPLATE_NOT_FOUND));
 
         // 4. テンプレートメンバーを取得
         List<TournamentEntryTemplateMemberEntity> templateMembers =
@@ -479,7 +465,7 @@ public class TournamentEntryTemplateService {
         List<TournamentEntryMemberEntity> allEntries =
                 entryMemberRepository.findByParticipantIdOrderBySortOrderAsc(pId);
         List<Long> allUserIds = allEntries.stream().map(TournamentEntryMemberEntity::getUserId).toList();
-        Map<Long, String> displayNames = resolveDisplayNames(allUserIds);
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(allUserIds);
 
         List<EntryMemberResponse> entryMemberResponses = allEntries.stream()
                 .map(e -> EntryMemberResponse.builder()

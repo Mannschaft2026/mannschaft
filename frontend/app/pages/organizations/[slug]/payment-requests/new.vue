@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/utils/toTypedSchema'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
 
@@ -8,7 +8,7 @@ definePageMeta({ middleware: 'auth', layout: 'default' })
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const { isAdminOrDeputy, orgTeams } = useOrgShellContext()
+const { isAdminOrDeputy, orgTeams, orgTeamsError, orgTeamsLoading, refreshOrgTeams } = useOrgShellContext()
 const { resolveScopeId } = useActivityScopeId()
 const paymentRequestApi = usePaymentRequestApi()
 const notification = useNotification()
@@ -33,14 +33,22 @@ const [title] = defineField('title')
 const [description] = defineField('description')
 const [faceAmount] = defineField('faceAmount')
 const [dueDate] = defineField('dueDate')
+const { invalid: dueDateInvalid, listeners: dueDateListeners } = useDatePickerManualValidation('yy/mm/dd')
+const dueDatePt = { pcInputText: { root: { 'aria-describedby': 'due-date-error' } } }
 
 const teamOptions = computed(() => orgTeams.value.map((team) => ({
   label: team.nickname1 || team.name,
   value: team.id,
 })))
 
-const submit = handleSubmit(async (values) => {
-  if (!orgId.value || submitting.value) return
+/**
+ * 支払元の候補（親シェルの所属チーム一覧）が使えない間は、選択も送信もさせない。
+ * 取得中は最新が揃うまで、取得失敗時は古い一覧が残っているため、エラーと再試行を出して古い候補で送信させない。
+ */
+const payerTeamsUnavailable = computed(() => orgTeamsLoading.value || orgTeamsError.value)
+
+const submitValidated = handleSubmit(async (values) => {
+  if (!orgId.value || submitting.value || payerTeamsUnavailable.value || dueDateInvalid.value) return
   submitting.value = true
   try {
     await paymentRequestApi.createPaymentRequest(orgId.value, {
@@ -59,10 +67,20 @@ const submit = handleSubmit(async (values) => {
     submitting.value = false
   }
 })
+function submit(event: Event) {
+  if (dueDateInvalid.value) return
+  return submitValidated(event)
+}
 
 onMounted(async () => {
-  orgId.value = await resolveScopeId('ORGANIZATION', orgSlug.value)
-  resolving.value = false
+  try {
+    orgId.value = await resolveScopeId('ORGANIZATION', orgSlug.value)
+  } catch (error: unknown) {
+    // 取得失敗は未所属（null）と区別して通知する
+    handleApiError(error, 'payment-request.organization.scope')
+  } finally {
+    resolving.value = false
+  }
 })
 </script>
 
@@ -90,9 +108,27 @@ onMounted(async () => {
             option-label="label"
             option-value="value"
             class="w-full"
+            :disabled="payerTeamsUnavailable"
             :invalid="Boolean(errors.payerTeamId)"
           />
           <small v-if="errors.payerTeamId" class="text-red-600">{{ errors.payerTeamId }}</small>
+          <div v-if="orgTeamsError" class="grid gap-2" data-testid="payer-teams-error">
+            <Message severity="error" :closable="false">
+              {{ t('orgMemberTeams.teams_load_error') }}
+            </Message>
+            <div>
+              <Button
+                type="button"
+                :label="t('orgMemberTeams.groups.retry')"
+                icon="pi pi-refresh"
+                size="small"
+                outlined
+                :loading="orgTeamsLoading"
+                data-testid="payer-teams-retry"
+                @click="refreshOrgTeams"
+              />
+            </div>
+          </div>
         </div>
         <div class="grid gap-1">
           <label for="request-title">{{ t('payment.membership.paymentRequest.title') }}</label>
@@ -112,8 +148,16 @@ onMounted(async () => {
           </div>
           <div class="grid gap-1">
             <label for="due-date">{{ t('payment.membership.paymentRequest.due') }}</label>
-            <DatePicker id="due-date" v-model="dueDate" date-format="yy/mm/dd" show-icon />
-            <small v-if="errors.dueDate" class="text-red-600">{{ errors.dueDate }}</small>
+            <DatePicker
+              v-model="dueDate"
+              input-id="due-date"
+              date-format="yy/mm/dd"
+              show-icon
+              :invalid="dueDateInvalid || !!errors.dueDate"
+              :pt="dueDatePt"
+              v-on="dueDateListeners"
+            />
+            <small id="due-date-error" class="text-red-600" aria-live="polite">{{ dueDateInvalid ? t('common.dateInputInvalid') : errors.dueDate }}</small>
           </div>
         </div>
         <div class="flex flex-wrap justify-end gap-2">
@@ -124,7 +168,7 @@ onMounted(async () => {
             outlined
             @click="router.push(`/organizations/${orgSlug}/payment-requests`)"
           />
-          <Button type="submit" :label="t('button.create')" :loading="submitting" :disabled="submitting" />
+          <Button type="submit" :label="t('button.create')" :loading="submitting" :disabled="submitting || payerTeamsUnavailable" />
         </div>
       </form>
     </SectionCard>
