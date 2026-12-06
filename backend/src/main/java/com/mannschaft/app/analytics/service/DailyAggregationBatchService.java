@@ -54,7 +54,7 @@ public class DailyAggregationBatchService {
      * ShedLock による排他制御あり。最大ロック30分。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_TRANSLATION_SEARCH_ENABLED",
+            gateKeys = {"FEATURE_TRANSLATION_SEARCH_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "集計元の売上・ユーザー・ファネル各表は消えないため止めても復元でき、BatchEndpoint 経由で対象日を指定した再集計もできる")
     @BatchEndpoint(name = "analytics-daily-aggregation", description = "前日分の売上・ユーザー・ファネル統計を毎日 02:00 に集計する")
     @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Tokyo")

@@ -84,7 +84,7 @@ class FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest {
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             insertFixtures(statement, today);
             for (long id = 940001; id <= 940012; id++) {
-                before.put(id, snapshotUntouchedColumns(statement, id));
+                before.put(id, snapshotUntouchedColumns(statement, id, null));
             }
             // 中2: todos の UPDATE を失敗させる
             statement.execute("CREATE TRIGGER trg_1548_fail_todo_update BEFORE UPDATE ON todos FOR EACH ROW "
@@ -215,9 +215,13 @@ class FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest {
         assertThat(count(statement, "SELECT COUNT(*) FROM todo_assignees")).as("足すのは 7 行（T1〜T6・T9）＋既存 1 行").isEqualTo(8);
 
         for (long id = 940001; id <= 940012; id++) {
-            assertThat(snapshotUntouchedColumns(statement, id))
+            // 比べるのは、バックフィル前（BEFORE_BACKFILL）の時点で在った列だけ。以後の migration が足した列
+            // （例: V284 の cancel_reason）は、この migration の関心外なので突き合わせに入れない（CMP-261203-1211）。
+            List<String> expected = before.get(id);
+            List<String> columnsBefore = expected.stream().map(v -> v.substring(0, v.indexOf('='))).toList();
+            assertThat(snapshotUntouchedColumns(statement, id, columnsBefore))
                     .as("T%d: status・completed_at・completed_by・updated_at 以外は不変", id - 940000)
-                    .isEqualTo(before.get(id));
+                    .isEqualTo(expected);
         }
     }
 
@@ -315,13 +319,14 @@ class FlywayExistingDataShiftTodoCompletionAssigneeBackfillMigrationTest {
     }
 
     /** status・completed_at・completed_by・updated_at 以外の全列（id は固定の数値のみ）。 */
-    private static List<String> snapshotUntouchedColumns(Statement statement, long todoId) throws Exception {
+    private static List<String> snapshotUntouchedColumns(Statement statement, long todoId, List<String> onlyColumns) throws Exception {
         List<String> values = new ArrayList<>();
         try (ResultSet rs = statement.executeQuery("SELECT * FROM todos WHERE id = " + todoId)) {
             assertThat(rs.next()).isTrue();
             for (int column = 1; column <= rs.getMetaData().getColumnCount(); column++) {
                 String name = rs.getMetaData().getColumnName(column);
-                if (!List.of("status", "completed_at", "completed_by", "updated_at").contains(name)) {
+                if (!List.of("status", "completed_at", "completed_by", "updated_at").contains(name)
+                        && (onlyColumns == null || onlyColumns.contains(name))) {
                     values.add(name + "=" + rs.getString(column));
                 }
             }

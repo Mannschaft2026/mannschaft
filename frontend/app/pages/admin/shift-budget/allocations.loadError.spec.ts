@@ -58,6 +58,8 @@ function mountPage() {
         Button: true,
         AllocationFormModal: true,
         ConsumptionRateBadge: true,
+        // 確定済み消化ダイアログは子部品の spec（ConfirmedConsumptionsDialog.spec.ts）で検査する。ここではページ側だけを見る
+        ConfirmedConsumptionsDialog: true,
         DataTable: DataTableStub,
         DashboardErrorState: ErrorStateStub,
       },

@@ -29,7 +29,7 @@ public class FamilyBatchService {
     private final PresenceEventRepository presenceEventRepository;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_FAMILY_CARE_ENABLED",
+            gateKeys = {"FEATURE_FAMILY_CARE_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "帰宅遅延の判定は presence_events の時刻から何度でも再計算でき、止めても元のプレゼンス記録は壊れない")
     @BatchEndpoint(name = "family-overdue-event-check", description = "ファミリーの帰宅遅延イベントを 15 分毎にチェックする")
     @Scheduled(fixedRate = 15 * 60 * 1000)
@@ -54,7 +54,7 @@ public class FamilyBatchService {
     }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_FAMILY_CARE_ENABLED",
+            gateKeys = {"FEATURE_FAMILY_CARE_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止まるのは記念日通知のみで DB は一切書き換わらず、ファミリー機能を閉じている間は通知先の画面自体が閉じている")
     @BatchEndpoint(name = "family-anniversary-notify-daily", description = "ファミリーの記念日通知を毎日 09:00 に送信する")
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Tokyo")

@@ -347,7 +347,11 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         var outsiderPreview = preview(OPERATOR, update);
         tx.executeWithoutResult(status -> MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null));
         var adminPreview = preview(OPERATOR, update);
-        assertThat(outsiderPreview.getStatus()).as("非所属者の同期確認は拒否").isIn(403, 404);
+        // 止まる箇所: ActivityScheduleFacade.preview → requireSource → assertCanView（MEMBERS_ONLY の予定・所属なし）
+        // = NOT_A_MEMBER → 403 VISIBILITY_001。管理判定（checkScheduleManagementAccess）の手前で止まる。
+        assertThat(outsiderPreview.getStatus()).as("非所属者の同期確認は閲覧権限で拒否").isEqualTo(403);
+        assertThat(json.readTree(outsiderPreview.getContentAsString()).path("error").path("code").asText())
+                .isEqualTo("VISIBILITY_001");
         assertThat(adminPreview.getStatus()).isEqualTo(outsiderPreview.getStatus());
         assertThat(adminPreview.getContentAsString()).isEqualTo(outsiderPreview.getContentAsString());
         String scheduleTitle = tx.execute(status -> schedules.findById(scheduleId).orElseThrow().getTitle());

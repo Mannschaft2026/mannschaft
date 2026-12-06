@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-2217",
+  "scope": "app",
+  "implementation": {
+    "pr": 5304,
+    "sha": "4f8f746c1922c2c194828ced27dceb64168fd69f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "親アンケートが未公開（下書き）の専用掲示板スレッドは、お知らせ化の入口で ADMIN・権限なし DEPUTY_ADMIN とも不在の sourceId と同一の応答（404 ANNOUNCE_006）になり、お知らせ化済みでも 409 ANNOUNCE_003 を返さない（存在オラクルにしない）",
+      "tests": [
+        { "name": "create_draftSurveyThread_sameAsMissing / create_alreadyAnnouncedDraftThread_noDuplicateOracle", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinSurveyThreadSourcePublicationIT.java" },
+        { "name": "draftSurveyThread_rejected", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "お知らせ化済みの下書きスレッドは、一般メンバー向けのチーム一覧・/announcements/me・チームダッシュボードから外れ、組織でも同様。公開後は出る",
+      "tests": [
+        { "name": "existingFeed_team_hiddenUntilPublished / existingFeed_org_hiddenUntilPublished", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinSurveyThreadSourcePublicationIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "F00 Resolver・インボックス（一括判定・単件判定）でも下書きスレッドのお知らせは不可視で、公開後は可視",
+      "tests": [
+        { "name": "existingFeed_resolverAndInbox", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinSurveyThreadSourcePublicationIT.java" },
+        { "name": "retainPublished_dropsDraftSurveyThreads", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "公開済みアンケートの専用スレッドと通常スレッドは従来どおり ADMIN がお知らせ化できる（退行なし）",
+      "tests": [
+        { "name": "create_publishedSurveyThreadAndPlainThread_ok", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinSurveyThreadSourcePublicationIT.java" },
+        { "name": "publishedSurveyThread_ok / plainThread_untouched", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "検証 shard で role_permissions に一意制約が無く重複行ができ、GET /admin/member-permissions が 500 になる件を、Entity に Flyway と同じ一意制約を宣言して根治する（関連 PR #5335）",
+      "tests": [
+        { "name": "duplicateRolePermissionIsRejected / upsertOverExistingCeilingKeepsSingleRowAndGetSucceeds", "evidence": "backend/src/test/java/com/mannschaft/app/role/RolePermissionUniqueConstraintIT.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "実機: チーム・組織とも、ADMIN・DEPUTY（権限あり／なし）・一般メンバー・作成者・他テナントの全員で、下書きの専用スレッドのお知らせ化は 404 ANNOUNCE_006、公開後は仕様どおり、親を下書きに戻すと一覧・/me・ダッシュボード・インボックスから消える。アリシゼーション（修正後）でも下書きの題名が出ない",
+      "tests": [
+        { "name": "実機 E2E（全ロール横断・API と画面）", "evidence": "docs/evidence/CMP-261204-2217-real.md" },
+        { "name": "アリシゼーション（住民 4 体。runId alicization-cmp2258-post-20261205）", "evidence": "docs/evidence/CMP-261204-2217-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47506588285, "note": "実装 PR #5304 head 4f8f746 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47506588218, "note": "PR #5304: PR 軽量検査 success" },
+    { "runId": 47506588256, "note": "PR #5304: OpenAPI Drift Check success" },
+    { "runId": 47506588200, "note": "PR #5304: ER Diagram Drift Check success" },
+    { "runId": 47506588186, "note": "PR #5304: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5304" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261204-2217-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261204-2217-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "下書きアンケートの専用スレッドがお知らせ化でき、一般メンバーの一覧に題名が漏れる（入口 expected 404 but was 201 等、修正前 5 件 red）",
+      "test": "AnnouncementBulletinSurveyThreadSourcePublicationIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5304",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinSurveyThreadSourcePublicationIT.java"
+    },
+    {
+      "description": "AnnouncementSourcePublicationGuard が BULLETIN_THREAD を親アンケートの公開状態を見ずに素通ししていた",
+      "test": "AnnouncementSourcePublicationGuardBulletinThreadTest",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5304",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java"
+    },
+    {
+      "description": "role_permissions の一意制約が Entity に無く、test の shard で重複行ができ GET /admin/member-permissions が 500 になっていた（修正前 2 件 red）",
+      "test": "RolePermissionUniqueConstraintIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5335",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/role/RolePermissionUniqueConstraintIT.java"
+    }
+  ]
+}

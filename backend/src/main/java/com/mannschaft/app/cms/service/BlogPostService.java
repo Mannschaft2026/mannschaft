@@ -396,7 +396,11 @@ public class BlogPostService {
      */
     @Transactional
     public BlogPostResponse updatePost(Long id, Long userId, UpdateBlogPostRequest request) {
-        BlogPostEntity entity = findPostOrThrow(id);
+        // 最初の読みを FOR UPDATE にする（CMP-261205-0530）。同一記事の並行 PUT を直列化し、待機後は最新のコミット済みの
+        // 行（version・リビジョン）を読むので、敗者は version 照合で 409 CMS_009 になり、リビジョン採番も衝突しない。
+        // 非ロック読みだと REPEATABLE READ のスナップショットが勝者の更新・版を見せず、同じ番号を採って一意制約違反になる。
+        BlogPostEntity entity = postRepository.findForPublicationUpdate(id)
+                .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         // 認可の門の後・書込（リビジョン保存・更新・タグ再紐付け）の前に、読み込んだ entity との比較だけで照合する
         assertVersionMatches(entity, request.getVersion());
