@@ -1,6 +1,7 @@
 package com.mannschaft.app.cms.service;
 
 import com.mannschaft.app.cms.CmsErrorCode;
+import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.CmsMapper;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.RevisionResponse;
@@ -74,6 +75,9 @@ public class BlogPostRevisionService {
      * ②BOLA是正: {@code revisionId} が {@code postId} 配下のリビジョンでない場合
      * （＝他記事のリビジョンIDを流用した越境アクセス）は、存在秘匿のため
      * 単純な不在と同一の {@link CmsErrorCode#REVISION_NOT_FOUND}（404）を返す。</p>
+     *
+     * <p>復元後の状態: 非公開（UNPUBLISHED）の記事は非公開のまま、それ以外は下書き（DRAFT）へ戻す
+     * （CMP-261202-1047）。</p>
      */
     @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
@@ -101,7 +105,11 @@ public class BlogPostRevisionService {
         // 基準時刻はエンティティではなく Service が取る。published_at は JVM 既定ゾーン基準の
         // 壁時計で書かれるため、UTC 固定の既定 Clock ではなく wallClock を使う
         // （取り違えると JST 環境で 9 時間ずれ、到来済みの published_at を破棄し損ねる）。
-        entity.unpublish(LocalDateTime.now(wallClock));
+        // CMP-261202-1047: 非公開（UNPUBLISHED）の記事は復元しても非公開のまま（公開日時も保つ）。公開面に出ないうえ
+        // 予約公開バッチの対象でもないため、下書きへ戻す必要がない。下書きへ戻すと管理者の一覧からも消える。
+        if (entity.getStatus() != PostStatus.UNPUBLISHED) {
+            entity.unpublish(LocalDateTime.now(wallClock));
+        }
 
         BlogPostEntity saved = postRepository.save(entity);
         log.info("リビジョン復元: postId={}, revisionId={}", postId, revisionId);

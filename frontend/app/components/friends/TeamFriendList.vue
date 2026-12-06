@@ -93,6 +93,10 @@ function handleUnfollow(friend: TeamFriendView) {
           return
         }
         handleApiError(error)
+        if (apiError.statusCode === 409 && apiError.data?.error?.code === 'SOCIAL_108') {
+          await refresh()
+          emit('refresh')
+        }
       }
     },
   })

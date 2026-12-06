@@ -177,6 +177,18 @@ ARCHIVED のシフト表を PUBLISHED に戻せる。`POST /api/v1/shifts/schedu
 | F11.1 PWA/オフライン | 送受信 | D&D 操作と希望提出のオフラインキュー対応。`useOfflineQueue` 連携 |
 | **【v2.2】F12.1 PDF 生成共通基盤** | 受動 | 確定シフト表PDFの生成に `PdfGeneratorService` / `PdfFileNameBuilder` / `PdfResponseHelper` を利用。Thymeleaf テンプレート `pdf/shift-team-matrix.html` および `pdf/shift-personal-timeline.html` を F12.1 §3 のテンプレートディレクトリに追加（F12.1 §2 命名規約・§5 対象機能別一覧に `シフト表` 行を追記） |
 
+### 通知の遷移先（actionUrl）【CMP-261203-1210】
+
+シフト系通知の遷移先は BE の `ShiftNotificationLinks`（`shift/event`）が唯一の定義で、FE に実在するページだけを指す（`ShiftNotificationLinksTest` が `frontend/app/pages` と突き合わせて検査する）。
+
+| 通知 | 遷移先 | 備考 |
+|---|---|---|
+| `SHIFT_PUBLISHED`（公開） | `/my/shift` | チーム全員（担当でない人・SUPPORTER を含む）に届くため全員が開ける画面にする。`/shift/{id}` は SUPPORTER が 403 になるため使わない。チーム絞り込みのクエリは FE に無いので付けない |
+| `SHIFT_SWAP_EXPIRED`（交代申請の期限切れ） | `/teams/{slug}/shifts?tab=swaps` | 申請の所属チームの交代申請タブ。slug を引けない場合のみ `/notifications` |
+| `SHIFT_CHANGE_REQUEST_*` | `/teams/{slug}/shifts/{scheduleId}/change-requests` | 上記 01_db_design.md の「通知」参照 |
+
+旧遷移先 `/shifts/schedules/{id}` と `/shifts/swap-requests/{id}` は FE に無く 404 になっていた（既送の通知は是正対象外）。
+
 ### 複数チーム兼務メンバーの重複チェック
 
 ```
