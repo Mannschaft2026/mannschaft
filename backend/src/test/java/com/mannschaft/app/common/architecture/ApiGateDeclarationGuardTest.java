@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3792);   // 3792 = 3791 + CMP-260909-2155 休憩不足の警告 GET /api/v1/shifts/schedules/{scheduleId}/break-warnings
+                .isEqualTo(3794);   // 3794 = 3792 + CMP-261124-0159 PR-A1b 活動統計の設定 GET/PUT（ActivityStatsController）2本（@AlwaysReachable(CORE) 宣言済み）。
+                                    // 3792 = 3791 + CMP-260909-2155 休憩不足の警告 GET /api/v1/shifts/schedules/{scheduleId}/break-warnings
                                     //   （ShiftBreakWarningController。メソッドの @RequireFeature("FEATURE_SHIFT_ENABLED")＋クラス単位の閉鎖キーで宣言済み、未宣言増加0。新規 0|1）。
                                     // 3791 = 3789 + CMP-260910-1558 確定済み消化の一覧 GET・解除 POST の2本
                                     //   （ShiftBudgetAllocationController。クラスの @RequireFeature で宣言済みのため未宣言増加0。0|6 → 0|8）。
