@@ -213,7 +213,9 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
         assertThat(code(res)).isEqualTo("CMS_001");
         assertThat(res.getResponse().getContentAsString()).doesNotContain(draft.getBody());
         assertThat(res.getResponse().getStatus()).isEqualTo(missing.getResponse().getStatus());
-        assertThat(code(res)).isEqualTo(code(missing));
+        // 不在 ID と本文全体（code・message・fieldErrors）まで完全一致させ、存在を漏らさないことを固定する
+        assertThat(res.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                .isEqualTo(missing.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test

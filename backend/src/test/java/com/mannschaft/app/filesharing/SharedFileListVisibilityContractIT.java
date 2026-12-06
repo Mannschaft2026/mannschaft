@@ -128,6 +128,8 @@ class SharedFileListVisibilityContractIT extends AbstractMySqlIntegrationTest {
 
     /** hasRoleOrAbove を段階的に許可する（requiredRoleName 単位で満たすか）。 */
     private void grant(long userId, boolean supporter, boolean member, boolean admin) {
+        // 親チーム上限の共通の門（ScopeContentAccessGate）は isMember で在籍を判定する。TEAM_ID のチームは実在せず上限なし（公開側）扱い。
+        given(accessControlService.isMember(eq(userId), eq(TEAM_ID), eq("TEAM"))).willReturn(true);
         given(accessControlService.hasRoleOrAbove(eq(userId), eq(TEAM_ID), eq("TEAM"), eq("SUPPORTER")))
                 .willReturn(supporter);
         given(accessControlService.hasRoleOrAbove(eq(userId), eq(TEAM_ID), eq("TEAM"), eq("MEMBER")))
@@ -197,7 +199,12 @@ class SharedFileListVisibilityContractIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-5（Z-C1 で反転）: SYSTEM_ADMIN は B を貫通しない。ロールの無い閲覧者と同じく NULL ファイルのみ（3 件）")
     void AC5_SYSTEM_ADMIN_貫通しない() throws Exception {
         // 戦役 Z-C1: 旧テストは isSystemAdmin=true で全ファイル（5 件）が出るとしていた（運営アカウントの素通し）。
-        // 運営アカウントは hasRoleOrAbove をどれも満たさない（mock の既定 false）ので、min_visible_role IS NULL のみ可視。
+        // isSystemAdmin=true でも、運営アカウントは hasRoleOrAbove をどれも満たさない（mock の既定 false）ので、
+        // min_visible_role IS NULL のみ可視。共通の門（ScopeContentAccessGate）は SYSTEM_ADMIN を特別扱いせず
+        // 在籍を要するため、ここではロールの無い在籍者と同じ条件にそろえる（在籍は模擬する）。
+        given(accessControlService.isSystemAdmin(SYS_ADMIN_ID)).willReturn(true);
+        given(accessControlService.isMember(eq(SYS_ADMIN_ID), eq(TEAM_ID), eq("TEAM"))).willReturn(true);
+
         mockMvc.perform(get("/api/v1/files").param("folderId", String.valueOf(folderId))
                         .param("page", "0").param("size", "20"))
                 .andExpect(status().isOk())
