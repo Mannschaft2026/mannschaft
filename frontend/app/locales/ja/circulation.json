@@ -41,6 +41,15 @@
         "placeholder": "コメントを入力",
         "submit": "コメント投稿",
         "failed": "コメントの投稿に失敗しました"
+      },
+      "skip": {
+        "button": "スキップ",
+        "confirm_self": "自分の回覧をスキップしますか？",
+        "confirm_admin": "{name} の回覧をスキップしますか？",
+        "reason": "理由（1〜255文字）",
+        "confirm": "スキップする",
+        "success": "スキップしました",
+        "failed": "スキップに失敗しました"
       }
     },
     "create": {

@@ -238,6 +238,82 @@ class ContentGateAccessServiceTest {
         assertThat(new GateCheckResponse.RequiredItem(1L, "x", null, false, true).isPayable()).isTrue();
     }
 
+    // ── describeLock（お知らせ本文プレビューの LOCKED の paywall。CMP-261205-0005） ──────────────
+
+    private static GateCheckResponse.RequiredItem item(long id, String name, String amount, boolean satisfied) {
+        return new GateCheckResponse.RequiredItem(id, name, new java.math.BigDecimal(amount), satisfied);
+    }
+
+    @Test
+    void describeLockUnionsUnsatisfiedItemsOfLockingGatesDedupedByPaymentItemId() {
+        ContentGateTarget target = new ContentGateTarget(10L, 3L, null);
+        when(beneficiaryEligibilityGate.isBeneficiaryEligible(7L, 3L, null)).thenReturn(true);
+        GateCheckResponse feedGate = locked(item(20L, "お知らせ会費", "1000", false), item(21L, "支払済", "500", true));
+        GateCheckResponse postGate = locked(item(20L, "お知らせ会費", "1000", false), item(22L, "記事会費", "300", false));
+
+        GateCheckResponse res = service.describeLock(7L, target, java.util.Arrays.asList(feedGate, null, postGate));
+
+        assertThat(res.isAccessible()).isFalse();
+        assertThat(res.isTitleHidden()).isFalse();
+        assertThat(res.getRequiredItems()).extracting(GateCheckResponse.RequiredItem::getPaymentItemId,
+                        GateCheckResponse.RequiredItem::getName, GateCheckResponse.RequiredItem::isSatisfied,
+                        GateCheckResponse.RequiredItem::isPayable)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(20L, "お知らせ会費", false, true),
+                        org.assertj.core.groups.Tuple.tuple(22L, "記事会費", false, true));
+        // 受益者判定はゲートの数・項目の数によらず 1 回だけ（check の withPayable と共通）
+        verify(beneficiaryEligibilityGate, times(1)).isBeneficiaryEligible(any(), any(), any());
+    }
+
+    @Test
+    void describeLockIgnoresAccessibleGatesAndUsesOnlyTheLockingOne() {
+        ContentGateTarget target = new ContentGateTarget(10L, null, 9L);
+        when(beneficiaryEligibilityGate.isBeneficiaryEligible(7L, null, 9L)).thenReturn(false);
+        GateCheckResponse accessible = new GateCheckResponse(true, false, List.of(item(30L, "済", "1", true)));
+        GateCheckResponse postGate = locked(item(22L, "記事会費", "300", false));
+
+        GateCheckResponse res = service.describeLock(7L, target, List.of(accessible, postGate));
+
+        assertThat(res.getRequiredItems()).singleElement().satisfies(it -> {
+            assertThat(it.getPaymentItemId()).isEqualTo(22L);
+            assertThat(it.getFaceAmount()).isEqualByComparingTo("300");
+            // 純 SUPPORTER・非所属の保護者など、受益者として購入できない閲覧者は false
+            assertThat(it.isPayable()).isFalse();
+        });
+        verify(beneficiaryEligibilityGate, never()).canViewAsBeneficiaryOrGuardian(any(), any(), any());
+    }
+
+    @Test
+    void describeLockFallsBackToPayableFalseWhenEligibilityThrows() {
+        ContentGateTarget target = new ContentGateTarget(10L, 3L, null);
+        when(beneficiaryEligibilityGate.isBeneficiaryEligible(7L, 3L, null))
+                .thenThrow(new IllegalStateException("db down"));
+
+        GateCheckResponse res = service.describeLock(7L, target, List.of(locked(item(20L, "fee", "1000", false))));
+
+        assertThat(res.isAccessible()).isFalse();
+        assertThat(res.isTitleHidden()).isFalse();
+        assertThat(res.getRequiredItems()).singleElement()
+                .extracting(GateCheckResponse.RequiredItem::isPayable).isEqualTo(false);
+    }
+
+    @Test
+    void describeLockWithoutUnsatisfiedItemsDoesNotCallEligibility() {
+        GateCheckResponse res = service.describeLock(7L, new ContentGateTarget(10L, 3L, null),
+                java.util.Arrays.asList(null, new GateCheckResponse(true, false, List.of())));
+
+        assertThat(res.isAccessible()).isFalse();
+        assertThat(res.getRequiredItems()).isEmpty();
+        verifyNoInteractions(beneficiaryEligibilityGate);
+    }
+
+    @Test
+    void describeLockRejectsTitleHiddenGateWithoutLeakingItems() {
+        GateCheckResponse hidden = new GateCheckResponse(false, true, List.of());
+        assertThatThrownBy(() -> service.describeLock(7L, new ContentGateTarget(10L, 3L, null), List.of(hidden)))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(beneficiaryEligibilityGate);
+    }
+
     private void givenTarget(String type, Long id, ContentGateTarget target) {
         when(resolverRegistry.resolveForAccess(type, id)).thenReturn(Optional.of(target));
     }

@@ -41,6 +41,15 @@
         "placeholder": "Enter a comment",
         "submit": "Post comment",
         "failed": "Failed to post the comment"
+      },
+      "skip": {
+        "button": "Skip",
+        "confirm_self": "Skip your circulation?",
+        "confirm_admin": "Skip the circulation for {name}?",
+        "reason": "Reason (1–255 characters)",
+        "confirm": "Confirm skip",
+        "success": "Skipped successfully",
+        "failed": "Failed to skip"
       }
     },
     "create": {

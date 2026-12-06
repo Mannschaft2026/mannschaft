@@ -29,6 +29,7 @@ mockNuxtImport('useCirculationApi', () => () => ({
   getAttachments: vi.fn().mockResolvedValue({ data: [] }),
   stampDocument: vi.fn(),
 }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getMembers: vi.fn() }))
 mockNuxtImport('useSealApi', () => () => ({ getSeals: vi.fn().mockResolvedValue({ data: [] }) }))
 mockNuxtImport('useNotification', () => () => ({ showError: mocks.showError, showSuccess: vi.fn() }))
 mockNuxtImport('useRelativeTime', () => () => ({ relativeTime: () => '' }))
@@ -49,7 +50,7 @@ const ButtonStub = defineComponent({
 
 function mountModal() {
   return mount(CirculationDetailModal, {
-    props: { documentId: 55, teamId: '5', teamSlug: 'team-a', visible: true },
+    props: { documentId: 55, scopeType: 'team', scopeId: '5', scopeSlug: 'team-a', visible: true },
     global: {
       plugins: [
         createI18n({

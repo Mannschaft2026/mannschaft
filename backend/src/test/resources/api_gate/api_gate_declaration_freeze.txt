@@ -615,6 +615,7 @@ HTTP|com.mannschaft.app.service.controller.ServiceRecordTemplateController|0|9
 HTTP|com.mannschaft.app.shift.controller.MemberWorkConstraintController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftAutoAssignController|0|6
 HTTP|com.mannschaft.app.shift.controller.ShiftAvailabilityController|0|6
+HTTP|com.mannschaft.app.shift.controller.ShiftBreakWarningController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftChangeRequestController|0|5
 HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPdfController|0|1
@@ -652,7 +653,7 @@ HTTP|com.mannschaft.app.social.controller.FriendRequestSourceTeamController|0|1
 HTTP|com.mannschaft.app.social.controller.SocialProfileController|6|6
 HTTP|com.mannschaft.app.social.controller.TeamFriendIncomingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendPendingFollowController|0|1
-HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|4
+HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|5
 HTTP|com.mannschaft.app.social.controller.UserFollowController|5|5
 HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|0|4
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|0|6

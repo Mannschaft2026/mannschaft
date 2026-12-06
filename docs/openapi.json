@@ -56506,7 +56506,7 @@
           "フレンドチーム管理"
         ],
         "summary": "他チームをフォロー",
-        "description": "相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。NOWAIT 競合時は 202 Accepted + retryAfterSeconds を返す。",
+        "description": "相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。発行済みの操作IDは競合時に202で同じIDの再送を案内する。取消済み・不明な操作ID、取消後のキーなし要求、通常の重複は409。",
         "operationId": "follow",
         "parameters": [
           {
@@ -56530,12 +56530,85 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "フォロー確定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowTeamConfirmedApiResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "再送待機",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowTeamWaitingApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "操作失効・競合・重複",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{id}/friends/follow-operations": {
+      "post": {
+        "tags": [
+          "フレンドチーム管理"
+        ],
+        "summary": "フレンド操作IDを発行",
+        "description": "現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。",
+        "operationId": "prepareFollow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowTeamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "操作ID発行",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFollowTeamResponse"
+                  "$ref": "#/components/schemas/ApiResponseFollowOperationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ペア初期化の競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -134121,6 +134194,38 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/break-warnings": {
+      "get": {
+        "tags": [
+          "シフト枠管理"
+        ],
+        "summary": "休憩不足の警告一覧（労働基準法34条。警告のみで保存・公開は止めない）",
+        "operationId": "listBreakWarnings",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功（不足が無ければ空配列）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListShiftBreakWarningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
       "get": {
         "tags": [
@@ -157186,7 +157291,7 @@
           "フレンドチーム管理"
         ],
         "summary": "フォロー解除（フレンド関係も連動解除）",
-        "description": "相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。",
+        "description": "相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。operationIdを指定するとその操作に限って取消する。",
         "operationId": "unfollow_1",
         "parameters": [
           {
@@ -157218,8 +157323,28 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "取消確定"
+          },
+          "404": {
+            "description": "従来の取消対象が不在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "操作失効または競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -200041,6 +200166,10 @@
             "maxLength": 300,
             "minLength": 0
           },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "targetTeamId": {
             "type": "integer",
             "format": "int64"
@@ -200050,7 +200179,7 @@
           }
         }
       },
-      "ApiResponseFollowTeamResponse": {
+      "FollowTeamConfirmedApiResponse": {
         "type": "object",
         "properties": {
           "data": {
@@ -200087,15 +200216,112 @@
           "mutual": {
             "type": "boolean"
           },
+          "teamFriendId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "createdAt",
+          "followId"
+        ]
+      },
+      "FollowTeamWaitingApiResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FollowTeamWaitingResponse"
+          }
+        }
+      },
+      "FollowTeamWaitingResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "establishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "followId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "followedTeamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "followerTeamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isPublic": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mutual": {
+            "type": "boolean"
+          },
           "retryAfterSeconds": {
             "type": "integer",
             "format": "int32"
           },
           "teamFriendId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "required": [
+          "createdAt",
+          "followId",
+          "retryAfterSeconds"
+        ]
+      },
+      "ApiResponseFollowOperationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FollowOperationResponse"
+          }
+        }
+      },
+      "FollowOperationResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetTeamId": {
             "type": "integer",
             "format": "int64"
           }
-        }
+        },
+        "required": [
+          "expiresAt",
+          "operationId",
+          "targetTeamId"
+        ]
       },
       "FriendNotificationSendRequest": {
         "type": "object",
@@ -217176,6 +217402,13 @@
           },
           "sealVariant": {
             "type": "string"
+          },
+          "skipReason": {
+            "type": "string"
+          },
+          "skippedBy": {
+            "type": "integer",
+            "format": "int64"
           },
           "sortOrder": {
             "type": "integer",
@@ -240088,6 +240321,16 @@
             "type": "integer",
             "format": "int64"
           },
+          "paywall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateCheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
@@ -240141,6 +240384,7 @@
           "blogPost",
           "bulletinThread",
           "feedId",
+          "paywall",
           "scopeId",
           "scopeType",
           "sourceId",
@@ -240153,6 +240397,44 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/AnnouncementPreviewResponse"
+          }
+        }
+      },
+      "GateCheckResponse": {
+        "type": "object",
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "requiredItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequiredItem"
+            }
+          },
+          "titleHidden": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequiredItem": {
+        "type": "object",
+        "properties": {
+          "faceAmount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payable": {
+            "type": "boolean"
+          },
+          "paymentItemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "satisfied": {
+            "type": "boolean"
           }
         }
       },
@@ -245171,6 +245453,52 @@
             "items": {
               "$ref": "#/components/schemas/DateSummary"
             }
+          }
+        }
+      },
+      "ApiResponseListShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftBreakWarningResponse"
+            }
+          }
+        }
+      },
+      "ShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "breakMinutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "requiredBreakMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "slotIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "workMinutes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -258059,44 +258387,6 @@
           }
         }
       },
-      "GateCheckResponse": {
-        "type": "object",
-        "properties": {
-          "accessible": {
-            "type": "boolean"
-          },
-          "requiredItems": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RequiredItem"
-            }
-          },
-          "titleHidden": {
-            "type": "boolean"
-          }
-        }
-      },
-      "RequiredItem": {
-        "type": "object",
-        "properties": {
-          "faceAmount": {
-            "type": "number"
-          },
-          "name": {
-            "type": "string"
-          },
-          "payable": {
-            "type": "boolean"
-          },
-          "paymentItemId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "satisfied": {
-            "type": "boolean"
-          }
-        }
-      },
       "ApiResponseListContactResponse": {
         "type": "object",
         "properties": {
@@ -260948,6 +261238,10 @@
               "SOFT_DELETE",
               "ARCHIVE"
             ]
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
           },
           "pastForwardHandling": {
             "type": "string",

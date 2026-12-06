@@ -41,6 +41,15 @@
         "placeholder": "댓글 입력",
         "submit": "댓글 등록",
         "failed": "댓글 등록에 실패했습니다"
+      },
+      "skip": {
+        "button": "건너뛰기",
+        "confirm_self": "내 회람을 건너뛰시겠습니까?",
+        "confirm_admin": "{name}의 회람을 건너뛰시겠습니까?",
+        "reason": "사유 (1~255자)",
+        "confirm": "건너뛰기 확인",
+        "success": "건너뛰었습니다",
+        "failed": "건너뛰지 못했습니다"
       }
     },
     "create": {

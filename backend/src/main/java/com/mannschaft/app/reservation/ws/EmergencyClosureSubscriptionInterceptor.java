@@ -30,6 +30,9 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li><b>確認状況トピック以外（chat / lobby / match live / corkboard 等）は素通し</b>する。
  *       宛先パターン判定で本機能のトピックに限定し、既存購読を壊さない。</li>
+ *   <li><b>臨時休業の名前空間（{@code /topic/teams/{任意}/emergency-closures} 配下）に入るのに確認状況の厳密形に
+ *       一致しない宛先は {@code INVALID_DESTINATION} で拒否</b>する（ワイルドカード購読による迂回を防ぐ多重防御。
+ *       一次防御は {@code StompDestinationPolicyInterceptor}・websocket_external_broker_valkey.md §2.7）。</li>
  *   <li>認可の正準は {@link AccessControlService#isAdminOrAbove}（ADMIN + DEPUTY_ADMIN を許可）。
  *       独自 visibility 述語・役割 gate は書かない
  *       （メモリ教訓「可視性は必ず F00 / 正準サービス経由」「独自述語は漏洩源」）。
@@ -67,6 +70,12 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
     private static final Pattern CONFIRMATIONS_DESTINATION = Pattern.compile(
             "^/topic/teams/(\\d+)/emergency-closures/(\\d+)/confirmations$");
 
+    /**
+     * チーム配下の臨時休業名前空間（{@code /topic/teams/{任意}/emergency-closures} とその配下）。
+     * チーム区間が {@code *}・{@code **} 等でも当たるよう、区間の中身は問わない。
+     */
+    private static final Pattern CLOSURE_NAMESPACE = Pattern.compile("^/topic/teams/.*/emergency-closures(?:/.*)?$");
+
     private final AccessControlService accessControlService;
 
     @Override
@@ -84,8 +93,14 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
         }
 
         Matcher matcher = CONFIRMATIONS_DESTINATION.matcher(destination);
-        // 確認状況トピック以外（chat / lobby / match live 等）は認可対象外＝素通し（既存topic非破壊）。
         if (!matcher.matches()) {
+            // 多重防御（websocket_external_broker_valkey.md §2.7）: チーム配下の臨時休業名前空間に入るのに
+            // 確認状況の厳密形に一致しない宛先（ワイルドカード・非数値 ID 等）は、購読が成立すると本認可を迂回されるため拒否する。
+            if (CLOSURE_NAMESPACE.matcher(destination).matches()) {
+                log.debug("臨時休業確認状況の購読を拒否（名前空間内の不正な宛先）");
+                throw new StompRejectedException(StompErrorCode.INVALID_DESTINATION, "臨時休業確認状況の購読先が不正です");
+            }
+            // 確認状況トピック以外（chat / lobby / match live 等）は認可対象外＝素通し（既存topic非破壊）。
             return message;
         }
 
