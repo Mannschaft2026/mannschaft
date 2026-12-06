@@ -11,6 +11,7 @@ import {
   canRetryEffortShare,
   canRevokeEffortShare,
   compatibleSourceFields,
+  EFFORT_PENDING_RETRY_AFTER_MS,
   effortShareErrorKey,
   effortShareStatus,
   toMappingBody,
@@ -84,14 +85,35 @@ const previewGuard = createLatestGuard()
 let configLatest: () => boolean = configGuard.next()
 const busy = ref(false)
 const errorMsg = ref('')
-const reshare = ref(false)
+/**
+ * 共有設定を編集する入口。'reshare' = 取消後の再共有、'change' = 公開中の共有の項目・対応の変更
+ * （API 契約 §4: 既存共有への項目追加・allowlist/mapping 変更は新しい preview → 共有 PUT。共有先チームは変えない）。
+ */
+const configMode = ref<'reshare' | 'change' | null>(null)
+/** チーム選択欄の表示値。破棄確認を拒否したときに元のチームへ戻すため、確定済みの teamId と分けて持つ。 */
+const teamSelection = ref<number | null>(null)
+/** 初期の対応（テンプレート選択直後）の署名。利用者が対応・上書き値を変えたかの判定に使う。 */
+let defaultRowsSignature = '[]'
+/**
+ * 状態確認（ポーリング・手動確認）の世代。取消・再試行・共有の開始と終了、記録の切替で進め、
+ * それより前に始まった確認の遅延応答（例: 取消前に読んだ PENDING）で表示を巻き戻さない。
+ */
+const statusGuard = createLatestGuard()
+/** 再試行の可否（PENDING が 60 秒を超えたか）の判定に使う現在時刻。期限に達した時点で更新して再描画する。 */
+const now = ref(Date.now())
+let retryTimer: ReturnType<typeof setTimeout> | null = null
 let shareKey: { key: string; signature: string } | null = null
 let actionKey: { name: string; key: string } | null = null
 
 const share = computed(() => props.record?.share ?? null)
 const status = computed(() => effortShareStatus(share.value))
-/** 共有設定を編集できるのは、共有が無い・取消後に「共有し直す」を押したときだけ。 */
-const showConfig = computed(() => !share.value || (share.value.state === 'REVOKED' && reshare.value))
+/** 公開中（または反映失敗）の共有は、取り消さずに項目・対応を変更できる。反映中・管理者非表示・取消済みは対象外。 */
+const canChange = computed(() => share.value?.state === 'VISIBLE' || share.value?.state === 'FAILED')
+/** 共有設定を編集できるのは、共有が無い・取消後に「共有し直す」を押した・公開中に「共有内容を変更」を押したとき。 */
+const showConfig = computed(() => !share.value
+  || (share.value.state === 'REVOKED' && configMode.value === 'reshare')
+  || (canChange.value && configMode.value === 'change'))
+const canRetry = computed(() => canRetryEffortShare(share.value, now.value))
 const targetFields = computed<EffortSnapshotField[]>(() => snapshot.value?.definition?.fields ?? [])
 const sourceFields = computed<EffortSnapshotField[]>(() => props.record?.definition?.fields ?? props.formFields ?? [])
 function teamNameOf(id: number | null): string {
@@ -115,8 +137,19 @@ function sourceOptions(target: EffortSnapshotField) {
   ]
 }
 
+/** 共有の入力（共有項目・対応・上書き値・プレビュー）が初期状態から変わっているか。チーム切替の破棄確認に使う。 */
 function hasSharedState(): boolean {
-  return selected.value.length > 0 || preview.value !== null
+  return selected.value.length > 0 || preview.value !== null || JSON.stringify(rows.value) !== defaultRowsSignature
+}
+
+function overrideOptions(target: EffortSnapshotField) {
+  return [
+    { value: '', label: t('effort.share.overrideNone') },
+    ...(target.options ?? []).map((o) => ({
+      value: o.key ?? '',
+      label: o.labelKey && te(o.labelKey) ? t(o.labelKey) : (o.label ?? o.key ?? ''),
+    })),
+  ]
 }
 
 function resetFromTeam() {
@@ -134,6 +167,7 @@ function resetFromTemplate() {
   accepted.value = null
   snapshot.value = null
   rows.value = []
+  defaultRowsSignature = '[]'
   selected.value = []
   preview.value = null
   errorMsg.value = ''
@@ -145,8 +179,9 @@ async function loadTeams() {
   teamsError.value = false
   try {
     teams.value = (await api<{ data: MyTeam[] }>('/api/v1/me/teams')).data ?? []
-    if (teams.value.length === 1 && teamId.value === null) {
+    if (teams.value.length === 1 && teamId.value === null && showConfig.value) {
       teamId.value = teams.value[0]!.id
+      teamSelection.value = teamId.value
       await loadTemplates()
     }
   } catch {
@@ -173,24 +208,29 @@ async function loadTemplates() {
   }
 }
 
-let previousTeamId: number | null = null
-/** チーム切替でテンプレートと共有項目をクリアする。入力済みなら破棄してよいか ConfirmDialog で確認する。 */
+/** 共有先チームを確定し、テンプレートと共有項目をクリアして候補を取り直す。 */
+function selectTeam(next: number | null) {
+  teamId.value = next
+  teamSelection.value = next
+  resetFromTeam()
+  if (next !== null) void loadTemplates()
+}
+
+/** チーム切替でテンプレートと共有項目をクリアする。入力済みなら破棄してよいか ConfirmDialog で確認し、拒否なら選択欄も元へ戻す。 */
 function onTeamChange(next: number | null) {
-  const apply = () => {
-    teamId.value = next
-    previousTeamId = next
-    resetFromTeam()
-    void loadTemplates()
-  }
-  if (!hasSharedState()) { apply(); return }
-  teamId.value = previousTeamId
+  teamSelection.value = next
+  if (next === teamId.value) return
+  if (!hasSharedState()) { selectTeam(next); return }
+  const restore = () => { teamSelection.value = teamId.value }
   confirm.require({
     header: t('effort.discard.header'),
     message: t('effort.discard.message'),
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: t('effort.discard.accept'),
     rejectLabel: t('effort.discard.reject'),
-    accept: apply,
+    accept: () => selectTeam(next),
+    reject: restore,
+    onHide: restore,
   })
 }
 
@@ -205,6 +245,12 @@ async function onTemplateChange(next: number | null) {
     if (!isLatest()) return
     snapshot.value = snap
     rows.value = buildDefaultMappingRows(snap.definition?.fields ?? [], sourceFields.value)
+    defaultRowsSignature = JSON.stringify(rows.value)
+    // 公開中の共有の変更では、現在の共有項目のうち新しい定義にあるものを初期選択にする（追加は本人が選ぶ）。
+    if (configMode.value === 'change') {
+      const keys = new Set((snap.definition?.fields ?? []).map((f) => f.fieldKey))
+      selected.value = (share.value?.selectedFieldKeys ?? []).filter((k) => keys.has(k))
+    }
   } catch (e) {
     if (isLatest()) showError(e)
   } finally {
@@ -300,21 +346,20 @@ async function confirmShare() {
   }
   const signature = JSON.stringify(body)
   if (!shareKey || shareKey.signature !== signature) shareKey = { key: crypto.randomUUID(), signature }
-  busy.value = true
-  errorMsg.value = ''
+  beginShareOperation()
   try {
     const res = await shareApi.share(rec.id, body, shareKey.key)
     shareKey = null
     preview.value = null
     accepted.value = null
-    reshare.value = false
+    configMode.value = null
     emit('updated', res.data)
     success(t('effort.share.done'))
     startPolling()
   } catch (e) {
     showError(e)
   } finally {
-    busy.value = false
+    endShareOperation()
   }
 }
 
@@ -327,8 +372,7 @@ async function retryShare() {
   const rec = props.record
   const sh = share.value
   if (!rec?.id || !sh) return
-  busy.value = true
-  errorMsg.value = ''
+  beginShareOperation()
   try {
     const res = await shareApi.retry(rec.id, rec.version ?? 0, sh.version ?? 0, keyFor(`retry:${sh.version}`))
     actionKey = null
@@ -337,7 +381,7 @@ async function retryShare() {
   } catch (e) {
     showError(e)
   } finally {
-    busy.value = false
+    endShareOperation()
   }
 }
 
@@ -357,18 +401,17 @@ async function revokeShare() {
   const rec = props.record
   const sh = share.value
   if (!rec?.id || !sh) return
-  busy.value = true
-  errorMsg.value = ''
+  beginShareOperation()
   try {
     const res = await shareApi.revoke(rec.id, rec.version ?? 0, sh.version ?? 0, keyFor(`revoke:${sh.version}`))
     actionKey = null
-    stopPolling()
+    configMode.value = null
     emit('updated', res.data)
     success(t('effort.share.revoked'))
   } catch (e) {
     showError(e)
   } finally {
-    busy.value = false
+    endShareOperation()
   }
 }
 
@@ -377,14 +420,33 @@ const polling = ref(false)
 let timer: ReturnType<typeof setInterval> | null = null
 let pollStarted = 0
 
+/**
+ * 共有・再試行・取消の開始と終了。どちらでも状態確認の世代を進め、操作の前後に始まった確認の遅延応答を捨てる
+ * （操作の応答が最新の状態。続きの確認は操作の後に startPolling で始め直す）。
+ */
+function beginShareOperation() {
+  statusGuard.next()
+  stopPolling()
+  busy.value = true
+  errorMsg.value = ''
+}
+
+function endShareOperation() {
+  statusGuard.next()
+  busy.value = false
+}
+
 async function refreshStatus() {
   const rec = props.record
   if (!rec?.id) return
+  const isLatest = statusGuard.next()
   try {
     const res = await recordApi.get(rec.id)
+    if (!isLatest()) return
     emit('updated', res.data)
     if (res.data.share?.state !== 'PENDING') stopPolling()
   } catch (e) {
+    if (!isLatest()) return
     stopPolling()
     showError(e)
   }
@@ -408,14 +470,43 @@ function startPolling() {
 }
 
 function startReshare() {
-  reshare.value = true
-  resetFromTeam()
-  if (teams.value.length === 1) { teamId.value = teams.value[0]!.id; void loadTemplates() }
+  configMode.value = 'reshare'
+  selectTeam(teams.value.length === 1 ? teams.value[0]!.id : null)
 }
 
-watch(() => props.record?.id, () => { reshare.value = false; stopPolling() })
+/** 公開中の共有の項目・対応を変更する。共有先チームは変えない（変えるときは先に取消。親設計 §2）。 */
+function startChange() {
+  configMode.value = 'change'
+  selectTeam(share.value?.teamId ?? null)
+}
+
+function cancelConfig() {
+  configMode.value = null
+  selectTeam(null)
+}
+
+/** PENDING のまま 60 秒を超えた時点で再試行ボタンを出すため、期限に達したら現在時刻を進める。 */
+function scheduleRetryTick() {
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  now.value = Date.now()
+  const sh = share.value
+  if (sh?.state !== 'PENDING' || !sh.updatedAt) return
+  const remaining = Date.parse(sh.updatedAt) + EFFORT_PENDING_RETRY_AFTER_MS - now.value
+  if (Number.isFinite(remaining) && remaining >= 0) retryTimer = setTimeout(scheduleRetryTick, remaining + 1)
+}
+
+watch(() => [share.value?.state, share.value?.updatedAt], scheduleRetryTick, { immediate: true })
+watch(() => props.record?.id, () => {
+  configMode.value = null
+  statusGuard.next()
+  stopPolling()
+})
 onMounted(loadTeams)
-onBeforeUnmount(stopPolling)
+onBeforeUnmount(() => {
+  stopPolling()
+  if (retryTimer) clearTimeout(retryTimer)
+})
 </script>
 
 <template>
@@ -433,10 +524,11 @@ onBeforeUnmount(stopPolling)
       <p v-if="share?.state === 'PENDING'" class="text-sm text-surface-500">{{ t('effort.share.pendingHint') }}</p>
       <p v-if="share?.state === 'FAILED'" class="text-sm text-red-600" role="alert">{{ t('effort.error.shareFailed') }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="canRetryEffortShare(share)" :label="t('effort.share.retry')" icon="pi pi-refresh" class="min-h-11" :loading="busy" data-testid="effort-share-retry" @click="retryShare" />
+        <Button v-if="canRetry" :label="t('effort.share.retry')" icon="pi pi-refresh" class="min-h-11" :loading="busy" data-testid="effort-share-retry" @click="retryShare" />
         <Button v-if="share?.state === 'PENDING' && !polling" :label="t('effort.share.checking')" severity="secondary" outlined class="min-h-11" data-testid="effort-share-check" @click="refreshStatus" />
         <Button v-if="canRevokeEffortShare(share)" :label="t('effort.share.revoke')" severity="danger" outlined class="min-h-11" :loading="busy" data-testid="effort-share-revoke" @click="askRevoke" />
-        <Button v-if="share?.state === 'REVOKED' && !reshare" :label="t('effort.shareAgain')" class="min-h-11" data-testid="effort-share-again" @click="startReshare" />
+        <Button v-if="share?.state === 'REVOKED' && configMode !== 'reshare'" :label="t('effort.shareAgain')" class="min-h-11" data-testid="effort-share-again" @click="startReshare" />
+        <Button v-if="canChange && configMode !== 'change'" :label="t('effort.share.change')" severity="secondary" outlined class="min-h-11" data-testid="effort-share-change" @click="startChange" />
       </div>
     </div>
 
@@ -452,8 +544,9 @@ onBeforeUnmount(stopPolling)
         <div>
           <label for="effort-share-team" class="mb-1 inline-flex min-h-11 items-center text-sm font-medium">{{ t('effort.team') }}</label>
           <Select
-            :model-value="teamId"
+            :model-value="teamSelection"
             input-id="effort-share-team"
+            :disabled="configMode === 'change'"
             :options="teams.map((x) => ({ value: x.id, label: x.name ?? x.slug }))"
             option-label="label"
             option-value="value"
@@ -461,6 +554,10 @@ onBeforeUnmount(stopPolling)
             data-testid="effort-share-team"
             @update:model-value="onTeamChange"
           />
+          <p v-if="configMode === 'change'" class="mt-1 text-xs text-surface-500" data-testid="effort-share-change-hint">{{ t('effort.share.changeHint') }}</p>
+        </div>
+        <div v-if="configMode === 'change'">
+          <Button :label="t('effort.share.changeCancel')" severity="secondary" outlined class="min-h-11" data-testid="effort-share-change-cancel" @click="cancelConfig" />
         </div>
 
         <div v-if="teamId !== null">
@@ -512,7 +609,17 @@ onBeforeUnmount(stopPolling)
               </label>
               <label v-if="rowOf(f.fieldKey)!.sourceFieldKey === null" class="flex min-w-0 flex-col gap-1 text-xs text-surface-500">
                 {{ t('effort.share.override') }}
-                <InputText v-model="rowOf(f.fieldKey)!.valueOverride" class="min-h-11 w-full text-base" :data-testid="`effort-share-override-${f.fieldKey}`" />
+                <!-- 選択肢の項目は定義の選択肢から選び、キーを送る（BE は選択肢キーだけを受理する） -->
+                <Select
+                  v-if="f.type === 'SELECT'"
+                  v-model="rowOf(f.fieldKey)!.valueOverride"
+                  :options="overrideOptions(f)"
+                  option-label="label"
+                  option-value="value"
+                  class="min-h-11 w-full text-base"
+                  :data-testid="`effort-share-override-${f.fieldKey}`"
+                />
+                <InputText v-else v-model="rowOf(f.fieldKey)!.valueOverride" class="min-h-11 w-full text-base" :data-testid="`effort-share-override-${f.fieldKey}`" />
               </label>
             </div>
           </div>

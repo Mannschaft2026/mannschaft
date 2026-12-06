@@ -82,7 +82,7 @@ onMounted(load)
       <NuxtLink to="/my/effort-records" class="text-primary hover:underline" data-testid="effort-widget-record">
         {{ t('dashboard.widgets.personalEffort.record') }}
       </NuxtLink>
-      <NuxtLink to="/my/effort-records" class="text-primary hover:underline" data-testid="effort-widget-review">
+      <NuxtLink to="/my/effort-records?tab=review" class="text-primary hover:underline" data-testid="effort-widget-review">
         {{ t('dashboard.widgets.personalEffort.review') }}
       </NuxtLink>
     </div>

@@ -56,7 +56,7 @@ describe('WidgetPersonalEffort', () => {
   it('「記録する」「振り返る」と見出しの遷移先は /my/effort-records', async () => {
     const w = await mountWith(() => ({ data: [] }))
     expect(w.find('[data-testid="effort-widget-record"]').attributes('href')).toBe('/my/effort-records')
-    expect(w.find('[data-testid="effort-widget-review"]').attributes('href')).toBe('/my/effort-records')
+    expect(w.find('[data-testid="effort-widget-review"]').attributes('href')).toBe('/my/effort-records?tab=review')
     expect(w.find('[data-to]').attributes('data-to')).toBe('/my/effort-records')
   })
 

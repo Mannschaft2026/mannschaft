@@ -153,6 +153,9 @@
     "share": {
       "retry": "重试",
       "revoke": "撤销分享",
+      "change": "更改共享内容",
+      "changeHint": "无法更改共享的团队。若要共享给其他团队，请先取消共享。",
+      "changeCancel": "放弃更改",
       "checking": "确认状态",
       "pendingHint": "正在应用分享。如果长时间没有变化，请点击“确认状态”。",
       "noTeam": "没有可以分享的团队",
@@ -163,6 +166,7 @@
       "source": "使用的值",
       "sourceNone": "不沿用（在下方输入）",
       "override": "分享用的值",
+      "overrideNone": "不选择",
       "selectTeamFirst": "请先选择团队",
       "loadError": "分享准备失败，请稍后再试。",
       "templatesLoadError": "无法加载模板",

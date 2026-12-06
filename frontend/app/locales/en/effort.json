@@ -153,6 +153,9 @@
     "share": {
       "retry": "Retry",
       "revoke": "Withdraw sharing",
+      "change": "Change shared content",
+      "changeHint": "You cannot change the team. To share with another team, revoke this share first.",
+      "changeCancel": "Stop changing",
       "checking": "Check status",
       "pendingHint": "Sharing is being applied. If it does not change for a while, press \"Check status\".",
       "noTeam": "There is no team you can share with",
@@ -163,6 +166,7 @@
       "source": "Value to use",
       "sourceNone": "Do not carry over (enter below)",
       "override": "Value to share",
+      "overrideNone": "None",
       "selectTeamFirst": "Choose a team first",
       "loadError": "Could not prepare sharing. Please try again later.",
       "templatesLoadError": "Could not load the templates",

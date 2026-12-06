@@ -261,4 +261,110 @@ describe('EffortSharePanel', () => {
     await flushPromises()
     expect(m.share.mock.calls[0]![1]).toMatchObject({ previewToken: 'ptok', selectedFieldKeys: ['tgt_min'] })
   })
+
+  it('取消より前に始まった状態確認の遅延応答（PENDING）で、取消後の表示を巻き戻さない', async () => {
+    let resolveGet: (v: unknown) => void = () => {}
+    m.recordGet.mockImplementationOnce(() => new Promise((r) => { resolveGet = r }))
+    m.confirmRequire.mockImplementation((o: { accept?: () => void }) => o.accept?.())
+    m.revoke.mockResolvedValue({ data: baseRecord({ id: 's1', state: 'REVOKED', version: 6 }) })
+    const { w } = await mountPanel(baseRecord({ id: 's1', state: 'PENDING', version: 5, updatedAt: new Date().toISOString() }))
+    await w.find('[data-testid="effort-share-check"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-testid="effort-share-revoke"]').trigger('click')
+    await flushPromises()
+    expect(w.emitted('updated')).toHaveLength(1)
+    resolveGet({ data: baseRecord({ id: 's1', state: 'PENDING', version: 5 }) })
+    await flushPromises()
+    expect(w.emitted('updated')).toHaveLength(1)
+    expect((w.emitted('updated')![0]![0] as { share: { state: string } }).share.state).toBe('REVOKED')
+  })
+
+  it('PENDING が 60 秒を超えた時点で、操作なしに再試行ボタンを出す', async () => {
+    const { w } = await mountPanel(baseRecord({ id: 's1', state: 'VISIBLE', version: 5 }))
+    await w.setProps({ record: baseRecord({ id: 's1', state: 'PENDING', version: 5, updatedAt: new Date(Date.now() - 59_700).toISOString() }) })
+    await flushPromises()
+    expect(w.find('[data-testid="effort-share-retry"]').exists()).toBe(false)
+    await new Promise((r) => setTimeout(r, 700))
+    await flushPromises()
+    expect(w.find('[data-testid="effort-share-retry"]').exists()).toBe(true)
+  })
+
+  it('公開中の共有は取り消さずに項目を変更でき、共有先チームは固定のまま新しい preview → 共有 PUT へ進む', async () => {
+    m.apiFn.mockResolvedValue({ data: [{ id: 5, slug: 'a', name: 'チームA' }, { id: 6, slug: 'b', name: 'チームB' }] })
+    m.createDefinitionSnapshot.mockResolvedValue({ data: { definitionToken: 'dtok', definition: { fields: [targetField, { ...targetField, fieldKey: 'tgt_2' }] } } })
+    m.preview.mockResolvedValue({ data: { previewToken: 'ptok', recordVersion: 3, projection: { fields: [] } } })
+    m.share.mockResolvedValue({ data: baseRecord({ id: 's1', state: 'PENDING', version: 6, teamId: 5 }) })
+    const { w } = await mountPanel(baseRecord({ id: 's1', state: 'VISIBLE', version: 5, teamId: 5, selectedFieldKeys: ['tgt_min'] }))
+    expect(w.find('[data-testid="effort-share-fields"]').exists()).toBe(false)
+    await w.find('[data-testid="effort-share-change"]').trigger('click')
+    await flushPromises()
+    const team = w.findComponent('[data-testid="effort-share-team"]') as unknown as VueWrapper
+    expect((team.props() as { modelValue: number | null; disabled: boolean }).modelValue).toBe(5)
+    expect((team.props() as { disabled: boolean }).disabled).toBe(true)
+    expect(m.getTemplates).toHaveBeenLastCalledWith('TEAM', 5)
+    await (w.findComponent('[data-testid="effort-share-template"]') as unknown as VueWrapper).vm.$emit('update:modelValue', 11)
+    await flushPromises()
+    // 現在の共有項目を初期選択し、項目を外す変更もできる
+    const sel = w.findComponent('[data-testid="effort-share-select-tgt_min"]') as unknown as VueWrapper
+    expect((sel.props() as { modelValue: string[] }).modelValue).toEqual(['tgt_min'])
+    await (w.findComponent('[data-testid="effort-share-select-tgt_2"]') as unknown as VueWrapper).vm.$emit('update:modelValue', ['tgt_2'])
+    await flushPromises()
+    await w.find('[data-testid="effort-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(m.preview.mock.calls[0]![1]).toMatchObject({ teamId: 5, selectedFieldKeys: ['tgt_2'] })
+    await w.find('[data-testid="effort-share-confirm"]').trigger('click')
+    await flushPromises()
+    expect(m.share).toHaveBeenCalledTimes(1)
+    expect(m.revoke).not.toHaveBeenCalled()
+  })
+
+  it('共有先の選択肢項目（SELECT）の上書きは定義の選択肢から選び、キーを送る', async () => {
+    const selectField = { fieldKey: 'tgt_sel', label: '種目', type: 'SELECT', semantic: 'TEXT', required: true, options: [{ key: 'opt_run', label: 'ラン' }, { key: 'opt_swim', label: 'スイム' }] }
+    m.createDefinitionSnapshot.mockResolvedValue({ data: { definitionToken: 'dtok', definition: { fields: [selectField] } } })
+    m.preview.mockResolvedValue({ data: { previewToken: 'ptok', recordVersion: 3, projection: { fields: [] } } })
+    const { w } = await mountPanel()
+    await (w.findComponent('[data-testid="effort-share-template"]') as unknown as VueWrapper).vm.$emit('update:modelValue', 11)
+    await flushPromises()
+    const ov = w.findComponent('[data-testid="effort-share-override-tgt_sel"]') as unknown as VueWrapper
+    const opts = (ov.props() as { options: Array<{ value: string; label: string }> }).options
+    expect(opts.map((o) => o.value)).toEqual(['', 'opt_run', 'opt_swim'])
+    expect(opts.map((o) => o.label)).toContain('スイム')
+    await ov.vm.$emit('update:modelValue', 'opt_swim')
+    await (w.findComponent('[data-testid="effort-share-select-tgt_sel"]') as unknown as VueWrapper).vm.$emit('update:modelValue', ['tgt_sel'])
+    await flushPromises()
+    await w.find('[data-testid="effort-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(m.preview.mock.calls[0]![1].mappings).toEqual([{ targetFieldKey: 'tgt_sel', sourceFieldKey: null, valueOverride: 'opt_swim' }])
+  })
+
+  it('チーム切替の破棄確認を拒否したら、選択欄も元のチームへ戻す', async () => {
+    m.apiFn.mockResolvedValue({ data: [{ id: 5, slug: 'a', name: 'チームA' }, { id: 6, slug: 'b', name: 'チームB' }] })
+    const { w } = await mountPanel()
+    const team = () => w.findComponent('[data-testid="effort-share-team"]') as unknown as VueWrapper
+    await team().vm.$emit('update:modelValue', 5)
+    await flushPromises()
+    await pickTemplateAndField(w)
+    await team().vm.$emit('update:modelValue', 6)
+    await flushPromises()
+    expect(m.confirmRequire).toHaveBeenCalledTimes(1)
+    m.confirmRequire.mock.calls[0]![0].reject()
+    await flushPromises()
+    expect((team().props() as { modelValue: number | null }).modelValue).toBe(5)
+    expect(w.find('[data-testid="effort-share-fields"]').exists()).toBe(true)
+  })
+
+  it('共有項目を選ぶ前でも、対応・上書き値を変えていればチーム切替で破棄を確認する', async () => {
+    m.apiFn.mockResolvedValue({ data: [{ id: 5, slug: 'a', name: 'チームA' }, { id: 6, slug: 'b', name: 'チームB' }] })
+    const { w } = await mountPanel()
+    const team = () => w.findComponent('[data-testid="effort-share-team"]') as unknown as VueWrapper
+    await team().vm.$emit('update:modelValue', 5)
+    await flushPromises()
+    await (w.findComponent('[data-testid="effort-share-template"]') as unknown as VueWrapper).vm.$emit('update:modelValue', 11)
+    await flushPromises()
+    await (w.findComponent('[data-testid="effort-share-source-tgt_min"]') as unknown as VueWrapper).vm.$emit('update:modelValue', null)
+    await flushPromises()
+    await team().vm.$emit('update:modelValue', 6)
+    await flushPromises()
+    expect(m.confirmRequire).toHaveBeenCalledTimes(1)
+  })
 })

@@ -92,6 +92,8 @@ const recordsGuard = createLatestGuard()
 async function loadRecords(reset: boolean) {
   if (teamId.value === null) return
   const isLatest = recordsGuard.next()
+  // 条件を変えた時点で前の条件のカーソルを捨てる（カーソルは条件に束縛される。次ページは新条件の取得成功後に出す）。
+  if (reset) nextCursor.value = null
   rangeError.value = ''
   if ((from.value === null) !== (to.value === null)) {
     rangeError.value = t('effort.period.invalidMissing')
@@ -195,6 +197,8 @@ async function moderate(r: EffortSharedRecordResponse) {
     await shareApi.moderate(teamId.value, r.id, r.version ?? 0, key)
     moderateKeys.delete(target)
     records.value = records.value.filter((x) => x.id !== r.id)
+    // 非表示前に始まった一覧取得の応答でカードを復活させないよう、世代を進めて現在の条件で取り直す。
+    void loadRecords(true)
     if (detail.value?.id === r.id) detailOpen.value = false
     success(t('effort.moderate.done'))
   } catch (e) {

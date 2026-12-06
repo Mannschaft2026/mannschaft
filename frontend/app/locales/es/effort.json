@@ -153,6 +153,9 @@
     "share": {
       "retry": "Reintentar",
       "revoke": "Retirar lo compartido",
+      "change": "Cambiar el contenido compartido",
+      "changeHint": "No puedes cambiar el equipo. Para compartir con otro equipo, primero anula este uso compartido.",
+      "changeCancel": "Dejar de cambiar",
       "checking": "Comprobar estado",
       "pendingHint": "Se está aplicando lo compartido. Si no cambia en un rato, pulsa «Comprobar estado».",
       "noTeam": "No hay ningún equipo con el que puedas compartir",
@@ -163,6 +166,7 @@
       "source": "Valor a usar",
       "sourceNone": "No traspasar (introducir abajo)",
       "override": "Valor a compartir",
+      "overrideNone": "Ninguno",
       "selectTeamFirst": "Elige primero un equipo",
       "loadError": "No se pudo preparar lo compartido. Inténtalo de nuevo más tarde.",
       "templatesLoadError": "No se pudieron cargar las plantillas",

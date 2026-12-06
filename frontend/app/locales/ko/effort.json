@@ -153,6 +153,9 @@
     "share": {
       "retry": "다시 시도",
       "revoke": "공유 취소",
+      "change": "공유 내용 변경",
+      "changeHint": "공유할 팀은 변경할 수 없습니다. 다른 팀에 공유하려면 먼저 공유를 취소하세요.",
+      "changeCancel": "변경 그만두기",
       "checking": "상태 확인",
       "pendingHint": "공유를 반영하는 중입니다. 한동안 바뀌지 않으면 '상태 확인'을 눌러 주세요.",
       "noTeam": "공유할 수 있는 팀이 없습니다",
@@ -163,6 +166,7 @@
       "source": "사용할 값",
       "sourceNone": "가져오지 않음(아래에 입력)",
       "override": "공유용 값",
+      "overrideNone": "선택 안 함",
       "selectTeamFirst": "먼저 팀을 선택해 주세요",
       "loadError": "공유 준비에 실패했습니다. 잠시 후 다시 시도해 주세요.",
       "templatesLoadError": "템플릿을 불러오지 못했습니다",

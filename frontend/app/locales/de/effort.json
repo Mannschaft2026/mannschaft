@@ -153,6 +153,9 @@
     "share": {
       "retry": "Erneut versuchen",
       "revoke": "Teilen zurückziehen",
+      "change": "Geteilte Inhalte ändern",
+      "changeHint": "Das Team kann nicht geändert werden. Um mit einem anderen Team zu teilen, widerrufe zuerst diese Freigabe.",
+      "changeCancel": "Änderung abbrechen",
       "checking": "Status prüfen",
       "pendingHint": "Das Teilen wird übernommen. Ändert sich nach einer Weile nichts, tippen Sie auf „Status prüfen“.",
       "noTeam": "Es gibt kein Team, mit dem Sie teilen können",
@@ -163,6 +166,7 @@
       "source": "Zu verwendender Wert",
       "sourceNone": "Nicht übernehmen (unten eingeben)",
       "override": "Wert zum Teilen",
+      "overrideNone": "Keine Auswahl",
       "selectTeamFirst": "Wählen Sie zuerst ein Team",
       "loadError": "Das Teilen konnte nicht vorbereitet werden. Bitte später erneut versuchen.",
       "templatesLoadError": "Die Vorlagen konnten nicht geladen werden",

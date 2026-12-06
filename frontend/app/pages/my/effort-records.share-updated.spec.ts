@@ -15,8 +15,8 @@ const definition = {
   revision: 1,
   fields: [{ fieldKey: 'minutes', label: '時間', type: 'NUMBER' }],
 }
-const rec = (id: string, value: string, state = 'PENDING') => ({
-  id, version: 1, recordedOn: '2026-11-24', definition, values: [{ fieldKey: 'minutes', value }],
+const rec = (id: string, value: string, state = 'PENDING', version = 1) => ({
+  id, version, recordedOn: '2026-11-24', definition, values: [{ fieldKey: 'minutes', value }],
   privateNote: null, share: { id: `s-${id}`, state, version: 0 },
 })
 mockNuxtImport('useEffortRecordApi', () => () => ({
@@ -26,8 +26,10 @@ mockNuxtImport('useEffortRecordApi', () => () => ({
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), warn: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
+const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+mockNuxtImport('useRoute', () => () => ({ path: '/my/effort-records', params: {}, query: routeState.query }))
 
-type Vm = { startEdit: (r: unknown) => void; editing: { id: string } | null; records: Array<{ id: string; share?: { state?: string } }> }
+type Vm = { recordedOn: Date | null; isDirty: boolean; tab: string; startEdit: (r: unknown) => void; editing: { id: string } | null; records: Array<{ id: string; share?: { state?: string } }> }
 
 describe('/my/effort-records 共有状態の応答の反映', () => {
   it('別の原本（A）の遅延応答は一覧だけ更新し、編集中（B）の編集対象は差し替えない', async () => {
@@ -49,6 +51,57 @@ describe('/my/effort-records 共有状態の応答の反映', () => {
       await flushPromises()
       expect(vm.editing?.id).toBe('B')
       expect((vm.editing as unknown as { share: { state: string } }).share.state).toBe('VISIBLE')
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('別端末で内容が変わった同じ原本の応答では、共有状態だけ取り込み、フォームの基準 version は進めない', async () => {
+    const w = await mountSuspended(Page, { global: { stubs: { PageHeader: true, EffortSharePanel: true } } })
+    try {
+      await flushPromises()
+      const vm = w.vm as unknown as Vm
+      vm.startEdit(rec('B', '20'))
+      await flushPromises()
+      w.findComponent({ name: 'EffortSharePanel' }).vm.$emit('updated', rec('B', '99', 'VISIBLE', 2))
+      await flushPromises()
+      const editing = vm.editing as unknown as { version: number; values: Array<{ value: string }>; share: { state: string } }
+      expect(editing.version).toBe(1)
+      expect(editing.values[0]!.value).toBe('20')
+      expect(editing.share.state).toBe('VISIBLE')
+
+      // 内容が同じなら（共有操作で version だけ進んだ）基準も進める
+      w.findComponent({ name: 'EffortSharePanel' }).vm.$emit('updated', rec('B', '20', 'VISIBLE', 3))
+      await flushPromises()
+      expect((vm.editing as unknown as { version: number }).version).toBe(3)
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('記録日を空にしても差分判定で例外にならず、変更ありとして扱う', async () => {
+    const w = await mountSuspended(Page, { global: { stubs: { PageHeader: true, EffortSharePanel: true } } })
+    try {
+      await flushPromises()
+      const vm = w.vm as unknown as Vm
+      vm.startEdit(rec('B', '20'))
+      await flushPromises()
+      expect(vm.isDirty).toBe(false)
+      vm.recordedOn = null
+      await flushPromises()
+      expect(() => vm.isDirty).not.toThrow()
+      expect(vm.isDirty).toBe(true)
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('?tab=review で開くと振り返りタブを表示する（ウィジェットの「振り返る」）', async () => {
+    routeState.query = { tab: 'review' }
+    const w = await mountSuspended(Page, { global: { stubs: { PageHeader: true, EffortSharePanel: true } } })
+    try {
+      await flushPromises()
+      expect(w.find('[data-testid="effort-tab-review"]').attributes('aria-selected')).toBe('true')
     } finally {
       w.unmount()
     }

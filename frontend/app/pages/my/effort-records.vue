@@ -46,7 +46,17 @@ const confirm = useConfirm()
 const { userTimezone } = useDatetime()
 
 type Tab = 'record' | 'review'
-const tab = ref<Tab>('record')
+const route = useRoute()
+const router = useRouter()
+/** 表示モードはクエリ `?tab=review` で表す（ダッシュボードの「振り返る」から直接開ける。FE 規約 §4a）。 */
+const tab = ref<Tab>(route.query.tab === 'review' ? 'review' : 'record')
+watch(tab, (v) => {
+  const query = { ...route.query }
+  if (v === 'review') query.tab = 'review'
+  else delete query.tab
+  void router.replace({ query })
+})
+watch(() => route.query.tab, (q) => { tab.value = q === 'review' ? 'review' : 'record' })
 
 // ---------------------------------------------------------------- 共通
 function statusOf(e: unknown): number | undefined {
@@ -223,6 +233,8 @@ const shareMode = ref(false)
 const isDirty = computed(() => {
   const rec = editing.value
   if (!rec) return true
+  // 記録日が空・不正なら変換せず変更ありとする（必須エラーは確認操作の入力検証で出す）。
+  if (!(recordedOn.value instanceof Date) || Number.isNaN(recordedOn.value.getTime())) return true
   return !sameEffortContent(toInputFields(rec.definition?.fields), currentBody(), rec)
 })
 
@@ -240,13 +252,24 @@ async function saveBeforeSharePreview(): Promise<EffortOwnerRecord | null> {
 }
 
 /**
- * 共有状態の応答（確定・再試行・取消・ポーリング）を反映する。一覧は該当 ID の行だけを差し替え、
- * 編集中の原本は応答の ID が現在編集中の ID と一致するときだけ差し替える（別の原本の遅延応答で編集対象を入れ替えない）。
+ * 共有状態の応答（確定・再試行・取消・ポーリング）を反映する。一覧は該当 ID の行だけを差し替える。
+ * 編集中の原本は、応答の ID が現在編集中の ID と一致するときだけ反映する（別の原本の遅延応答で編集対象を入れ替えない）。
+ * フォームの基準（version と内容）は、応答の内容がフォームの基準と同じときだけ進める。別端末で内容が変わっていたら
+ * 共有状態だけを取り込み、基準の version は維持する（保存は 409 → 照合で、別端末の変更を上書きさせない）。
  */
 function onShareUpdated(record: EffortOwnerRecord) {
   const idx = records.value.findIndex((r) => r.id === record.id)
   if (idx >= 0) records.value.splice(idx, 1, record)
-  if (editing.value && record.id && editing.value.id === record.id) editing.value = record
+  const base = editing.value
+  if (!base || !record.id || base.id !== record.id) return
+  const baseBody = {
+    recordedOn: base.recordedOn ?? '',
+    values: (base.values ?? []).map((v) => ({ fieldKey: v.fieldKey, value: v.value ?? null })),
+    privateNote: base.privateNote ?? null,
+  }
+  editing.value = sameEffortContent(toInputFields(base.definition?.fields), baseBody, record)
+    ? record
+    : { ...base, share: record.share }
 }
 
 /** 原本の作成 / 更新。成功したら保存後の原本、失敗したら null。 */
