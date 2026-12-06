@@ -103,7 +103,6 @@ class WebSocketTerminalContextShutdownIT extends AbstractMySqlIntegrationTest {
         stubEmptyExternalLobbyMemberships(context.getBean(StringRedisTemplate.class));
 
         long userId = USER_IDS.incrementAndGet();
-        String topic = "/topic/stomp-context-cleanup/" + UUID.randomUUID();
         ControlledTransport transport = new ControlledTransport(handler);
         AtomicReference<Throwable> shutdownFailure = new AtomicReference<>();
         Thread shutdownThread = null;
@@ -116,18 +115,22 @@ class WebSocketTerminalContextShutdownIT extends AbstractMySqlIntegrationTest {
                 assertThat(users.getUser(String.valueOf(userId))).isNotNull();
             });
             String internalSessionId = users.getUser(String.valueOf(userId)).getSessions().iterator().next().getId();
-            handler.handleMessage(transport.delegate, frame("SUBSCRIBE\nid:context-stop\ndestination:" + topic + "\n\n"));
+            // 観察用の購読先は、先行リリースの範囲内で必ず残り購読認可を要しないユーザー宛通知
+            // （websocket_external_broker_valkey.md §2.7 の許可リスト）。broker 上は接続ごとの宛先に解決される。
+            String topic = "/queue/notifications-user" + internalSessionId;
+            handler.handleMessage(transport.delegate,
+                    frame("SUBSCRIBE\nid:context-stop\ndestination:/user/queue/notifications\n\n"));
             await().atMost(BOUND_SECONDS, TimeUnit.SECONDS).untilAsserted(() ->
                     assertThat(broker.getSubscriptionRegistry().findSubscriptions(publication(topic)))
                             .containsKey(internalSessionId));
 
             transport.blockMessages.set(true);
-            messaging.convertAndSend(topic, "controlled-outbound");
+            messaging.convertAndSendToUser(String.valueOf(userId), "/queue/notifications", "controlled-outbound");
             assertThat(transport.sendEntered.await(BOUND_SECONDS, TimeUnit.SECONDS))
                     .as("実Handlerの送信がtransport境界へ到達した").isTrue();
             Set<Runnable> previousTasks = new HashSet<>(scheduler.getScheduledThreadPoolExecutor().getQueue());
-            handler.handleMessage(transport.delegate, frame("SUBSCRIBE\nid:invalid\ndestination:"
-                    + "/topic/teams/99999999999999999999999/emergency-closures/1/confirmations\n\n"));
+            // 宛先ポリシー（§2.7）が拒否するワイルドカード購読で fatal 拒否を起こす（機能の閉鎖状態に依らない）。
+            handler.handleMessage(transport.delegate, frame("SUBSCRIBE\nid:invalid\ndestination:/topic/channels/*\n\n"));
             await().atMost(BOUND_SECONDS, TimeUnit.SECONDS).untilAsserted(() ->
                     assertThat(transport.attributes.get(FatalStompSessionGate.FATAL_SESSION_ATTRIBUTE)).isEqualTo(true));
             List<Runnable> added = new ArrayList<>(scheduler.getScheduledThreadPoolExecutor().getQueue());

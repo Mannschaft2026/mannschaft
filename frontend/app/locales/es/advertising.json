@@ -1,5 +1,31 @@
 {
   "advertising": {
+    "campaign_performance": {
+      "impressions": "Impresiones",
+      "clicks": "Clics",
+      "ctr": "CTR",
+      "spend": "Gasto publicitario",
+      "average_cpm": "CPM medio",
+      "average_cpc": "CPC medio",
+      "conversions": "Conversiones",
+      "cvr": "Tasa de conversión",
+      "cpa": "Coste por conversión",
+      "benchmark": "Comparación de referencia",
+      "platform_average_ctr": "CTR medio de la plataforma",
+      "your_ctr_percentile": "Percentil de tu CTR",
+      "same_template_average_ctr": "CTR medio de la misma plantilla",
+      "same_template_average_cpc": "CPC medio de la misma plantilla",
+      "daily": "Evolución diaria",
+      "period": "Periodo",
+      "impressions_column": "Impresiones",
+      "clicks_column": "Clics",
+      "cost": "Coste",
+      "creative_comparison": "Comparación de creatividades",
+      "creative": "Creatividad",
+      "winner": "Ganadora: anuncio n.º {adId} — {reason}",
+      "breakdown": "Desglose ({group})",
+      "segment": "Segmento"
+    },
     "ad_label": "Anuncio",
     "account_settings": {
       "title": "Configuración de la cuenta",

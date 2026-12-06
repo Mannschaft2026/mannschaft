@@ -11,12 +11,12 @@ import com.mannschaft.app.village.entity.enums.VillageFestivalStatus;
 import com.mannschaft.app.village.repository.VillageFestivalRepository;
 import com.mannschaft.app.village.service.VillageEventArchiveService;
 import com.mannschaft.app.village.service.VillageEventFeedRefluxService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,7 +37,7 @@ import java.util.List;
  *   <li>原則5: 本バッチは village ドメイン内に閉じる。AuditLogService は非同期 @Async の
  *       監査ログ専用で副作用書き込みなし。</li>
  *   <li>ShedLock により複数インスタンス起動時の二重実行を防ぐ。</li>
- *   <li>1 件失敗しても次のお祭りは続行する（@Transactional は 1 件単位の更新メソッドで限定）。</li>
+ *   <li>1 件失敗しても次のお祭りは続行する（TransactionTemplate で 1 件単位の更新に限定）。</li>
  * </ul>
  *
  * <h2>タイムゾーン</h2>
@@ -45,7 +45,6 @@ import java.util.List;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class VillageFestivalStateTransitionBatchService {
 
     private final VillageFestivalRepository festivalRepository;
@@ -54,6 +53,24 @@ public class VillageFestivalStateTransitionBatchService {
     private final VillageEventFeedRefluxService refluxService;
     /** F17.2 Wave2 ③: 祭 ENDED 時の村史（行事アーカイブ）自動編纂（設計書 §5.5）。 */
     private final VillageEventArchiveService eventArchiveService;
+    /**
+     * 1 件ごとの独立トランザクション境界。同一クラス内の {@code @Transactional} 自己呼出しは
+     * プロキシを経由せず属性が効かないため、{@link TransactionTemplate} で明示的に境界を張る。
+     */
+    private final TransactionTemplate transitionTx;
+
+    public VillageFestivalStateTransitionBatchService(
+            VillageFestivalRepository festivalRepository,
+            AuditLogService auditLogService,
+            VillageEventFeedRefluxService refluxService,
+            VillageEventArchiveService eventArchiveService,
+            PlatformTransactionManager transactionManager) {
+        this.festivalRepository = festivalRepository;
+        this.auditLogService = auditLogService;
+        this.refluxService = refluxService;
+        this.eventArchiveService = eventArchiveService;
+        this.transitionTx = new TransactionTemplate(transactionManager);
+    }
 
     /**
      * 15 分ごとに状態遷移を実行する。
@@ -69,7 +86,21 @@ public class VillageFestivalStateTransitionBatchService {
             lockAtLeastFor = "PT30S",
             lockAtMostFor = "PT30M")
     public void runBatch() {
-        LocalDateTime now = LocalDateTime.now();
+        runBatchAt(LocalDateTime.now());
+    }
+
+    /**
+     * 指定時刻を「今」として状態遷移を実行する（テスト・再実行用に時刻を注入可能にした委譲先）。
+     *
+     * <h3>再開時の下限（陣 A2b）</h3>
+     * <p>開幕（{@code FESTIVAL_STARTED} の投稿・通知 fanout）を告げるのは {@code ends_at > now} の祭だけ。
+     * 停止・閉鎖中に開始も終了も過ぎてしまった SCHEDULED の祭は、開幕を告げずに 1 回の実行で
+     * ACTIVE → ENDED まで進める（監査は既存どおり ACTIVATED / ENDED の 2 行、村史編纂は行う）。
+     * 終わった祭の「始まりました」を村へ流さないため。</p>
+     *
+     * @param now 判定基準時刻
+     */
+    public void runBatchAt(LocalDateTime now) {
         log.info("村お祭り状態遷移バッチ開始: now={}", now);
 
         int activated = 0;
@@ -81,6 +112,21 @@ public class VillageFestivalStateTransitionBatchService {
                 festivalRepository.findByStatusAndDeletedAtIsNull(VillageFestivalStatus.SCHEDULED);
         for (VillageFestivalEntity f : scheduled) {
             if (f.getStartsAt() == null || f.getStartsAt().isAfter(now)) {
+                continue;
+            }
+            if (f.getEndsAt() != null && !f.getEndsAt().isAfter(now)) {
+                // 開始も終了も過ぎた祭（停止・閉鎖明けの追いつき）: 開幕を告げずに ENDED まで進める。
+                try {
+                    transitionToActive(f);
+                    activated++;
+                    transitionToEnded(f);
+                    ended++;
+                } catch (Exception e) {
+                    failed++;
+                    log.error("終了済みのお祭りの追いつき遷移失敗: festivalId={}", f.getId(), e);
+                    continue;
+                }
+                archiveAfterEnded(f);
                 continue;
             }
             boolean transitioned = false;
@@ -118,22 +164,30 @@ public class VillageFestivalStateTransitionBatchService {
             }
             // §5.5: ENDED コミット後に村史編纂。編纂失敗は握って次の祭へ継続（状態は既に確定・AC-17b）。
             if (transitioned) {
-                try {
-                    eventArchiveService.archiveFestival(f);
-                } catch (Exception e) {
-                    log.error("祭の村史編纂失敗（祭は ENDED 確定済み・継続）: festivalId={}", f.getId(), e);
-                }
+                archiveAfterEnded(f);
             }
         }
 
         log.info("村お祭り状態遷移バッチ完了: ACTIVE化={} ENDED化={} 失敗={}", activated, ended, failed);
     }
 
+    /** ENDED 確定後の村史編纂（§5.5）。編纂失敗は ERROR を残して次の祭へ継続する（状態は確定済み・AC-17b）。 */
+    private void archiveAfterEnded(VillageFestivalEntity f) {
+        try {
+            eventArchiveService.archiveFestival(f);
+        } catch (Exception e) {
+            log.error("祭の村史編纂失敗（祭は ENDED 確定済み・継続）: festivalId={}", f.getId(), e);
+        }
+    }
+
     /**
      * 個別の SCHEDULED → ACTIVE 遷移（テストから直接呼べるよう package-private）。
      */
-    @Transactional
     public void transitionToActive(VillageFestivalEntity entity) {
+        transitionTx.executeWithoutResult(status -> applyActive(entity));
+    }
+
+    private void applyActive(VillageFestivalEntity entity) {
         entity.setStatus(VillageFestivalStatus.ACTIVE);
         festivalRepository.save(entity);
         auditLogService.record(
@@ -150,8 +204,11 @@ public class VillageFestivalStateTransitionBatchService {
     /**
      * 個別の ACTIVE → ENDED 遷移（テストから直接呼べるよう package-private）。
      */
-    @Transactional
     public void transitionToEnded(VillageFestivalEntity entity) {
+        transitionTx.executeWithoutResult(status -> applyEnded(entity));
+    }
+
+    private void applyEnded(VillageFestivalEntity entity) {
         entity.setStatus(VillageFestivalStatus.ENDED);
         festivalRepository.save(entity);
         auditLogService.record(
