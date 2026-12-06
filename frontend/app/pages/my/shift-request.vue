@@ -9,8 +9,21 @@ import type {
 } from '~/types/shift'
 import { preferenceToI18nKey } from '~/utils/shiftPreference'
 import { planShiftRequestWrites } from '~/utils/shiftRequestPlan'
+import {
+  buildInitialDraftState,
+  isShiftRequestDraftDirty,
+  parseShiftRequestWizardQuery,
+  serializeShiftRequestDraftState,
+  shiftRequestDraftKey,
+  shiftRequestWizardQuery,
+  type ShiftRequestDraftState,
+  type ShiftRequestWizardTarget,
+} from '~/utils/shiftRequestWizard'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
+import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 import { runWithRequestTimeout } from '~/utils/requestTimeout'
+import { isScopeNotFound } from '~/utils/loadError'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 /**
  * F03.5 シフト希望提出フォームページ
@@ -21,11 +34,18 @@ import { runWithRequestTimeout } from '~/utils/requestTimeout'
  * - note は折りたたみ（デフォルト非表示）
  * - 最小タップサイズ 44x44px 確保
  * - 送信前プレビューで件数サマリー表示
+ *
+ * 履歴と下書き（CMP-260905-1631）:
+ * - 「チーム選択 → シフト表選択 → 希望入力 → 確認」の各段階を URL のクエリで表し、ブラウザ履歴に積む。
+ *   ブラウザの戻る・進む、画面上部の戻る（router.back()）が同じ履歴をたどる。
+ * - 未送信の希望・メモ・入力済み扱いの枠は、利用者・チーム・シフト表ごとの下書きとしてメモリーに持つ。
+ *   前段へ戻って同じシフト表を開き直すと復元する。再読み込み・別タブでの復元は対象外。
+ * - 未送信の変更が残っている間は画面に表示し、ページ離脱・再読み込みで警告する。
  */
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { userTimezone, formatDate: formatIsoDate } = useDatetime()
 const { error: showError, success: showSuccess } = useNotification()
 const { listSchedules } = useShiftApi()
@@ -33,7 +53,20 @@ const { listSlots } = useShiftSlotApi()
 const { listMyRequests, submitRequest, updateRequest } = useShiftRequestApi()
 const { getAvailabilityDefaults } = useShiftAvailabilityDefaultApi()
 const teamStore = useTeamStore()
+const authStore = useAuthStore()
 const route = useRoute()
+const wizardNav = useShiftRequestWizardNavigation()
+
+/**
+ * 希望を出せるチーム＝自分が所属し、かつシフトを参照できるチーム（SUPPORTER / GUEST を除く）。
+ * `GET /me/teams` は user_roles と memberships の和集合のため、そのまま出すと
+ * 「選択肢に出るのに、選ぶとシフト表取得が 403」になる。除外できるのは role だけで分かる範囲に限る
+ * （BE の判定より緩い方向にだけずれる残差がある。utils/shiftTeamRole 参照）。
+ */
+const submittableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
+
+/** URL の teamId が、希望を出せないチーム（非所属・サポーター等）だったとき true。共通の「見つかりません」を出す。 */
+const targetNotFound = ref(false)
 
 const TEAM_FETCH_TIMEOUT_MS = 15_000
 type TeamLoadStatus = 'idle' | 'loading' | 'success' | 'error' | 'timeout'
@@ -58,16 +91,11 @@ async function loadTeams() {
     teamLoadStatus.value = 'error'
     return
   }
-
   teamLoadStatus.value = 'success'
-  // チームが1つの場合は自動選択
-  if (teamStore.myTeams.length === 1) {
-    await selectTeam(teamStore.myTeams[0]!.id)
-  }
 }
 
 // ステップ: team-select → schedule-select → slot-fill → preview
-type Step = 'team-select' | 'schedule-select' | 'slot-fill' | 'preview'
+type Step = ShiftRequestWizardTarget['step']
 const step = ref<Step>('team-select')
 
 // チーム選択
@@ -78,13 +106,11 @@ const loadedScheduleTeamId = ref<number | null>(null)
 const schedules = ref<ShiftScheduleResponse[]>([])
 const selectedSchedule = ref<ShiftScheduleResponse | null>(null)
 const schedulesLoading = ref(false)
+const schedulesLoadFailed = ref(false)
 
-// スロット + 希望マトリクス
-const slots = ref<ShiftSlotResponse[]>([])
+// スロットの読み込み
 const slotsLoading = ref(false)
-
-// 既存の自分の希望（更新用）
-const existingRequests = ref<ShiftRequestResponse[]>([])
+const slotsLoadFailed = ref(false)
 
 /**
  * 未入力スロットの既定値（CMP-260908-2118）。
@@ -92,131 +118,263 @@ const existingRequests = ref<ShiftRequestResponse[]>([])
  */
 const UNTOUCHED_PREFERENCE: ShiftPreference = 'STRONG_REST'
 
-// スロットIDをキーに希望を管理
-const preferences = ref<Map<number, ShiftPreference>>(new Map())
-
 /**
- * 利用者がこの画面で操作した（または既に提出済みの）スロット ID。
- * 値が既定値と一致するかでは「未入力」を判定できないため、別途追跡する。
+ * 1つのシフト表に対する下書き。読み込んだ枠・提出済み希望と、画面で編集中の入力を持つ。
+ * baseline は「読み込み時（提出済みと照合した後）の状態」の直列化で、未送信の変更があるかの判定に使う。
  */
-const touchedSlotIds = ref<Set<number>>(new Set())
-/** 曜日ごとの既定プロファイル由来で初期値が入ったスロット ID（第3区分） */
-const defaultAppliedSlotIds = ref<Set<number>>(new Set())
-const notes = ref<Map<number, string>>(new Map())
+interface ShiftRequestDraft extends ShiftRequestDraftState {
+  userId: number
+  teamId: number
+  scheduleId: number
+  slots: ShiftSlotResponse[]
+  existingRequests: ShiftRequestResponse[]
+  defaultProfiles: AvailabilityDefaultResponse[]
+  baseline: string
+}
+
+/** 下書き。キーは利用者・チーム・シフト表（shiftRequestDraftKey）。同じページを開いている間だけ保持する */
+const drafts = reactive(new Map<string, ShiftRequestDraft>())
+const activeDraftKey = ref<string | null>(null)
+const activeDraft = computed(() => (activeDraftKey.value ? drafts.get(activeDraftKey.value) ?? null : null))
+const currentUserId = computed(() => authStore.user?.id ?? null)
+
+const slots = computed<ShiftSlotResponse[]>(() => activeDraft.value?.slots ?? [])
+const preferences = computed<Map<number, ShiftPreference>>(() => activeDraft.value?.preferences ?? new Map())
+const notes = computed<Map<number, string>>(() => activeDraft.value?.notes ?? new Map())
 const expandedNotes = ref<Set<number>>(new Set())
+
+function ownDrafts(): ShiftRequestDraft[] {
+  return [...drafts.values()].filter((d) => d.userId === currentUserId.value)
+}
+const activeDraftDirty = computed(() => (activeDraft.value ? isShiftRequestDraftDirty(activeDraft.value) : false))
+/** 前段へ戻っても、どこかのシフト表に未送信の変更が残っていれば true（離脱警告の対象） */
+const hasUnsavedDraft = computed(() => ownDrafts().some(isShiftRequestDraftDirty))
+
+function teamHasUnsavedDraft(teamId: number): boolean {
+  return ownDrafts().some((d) => d.teamId === teamId && isShiftRequestDraftDirty(d))
+}
+function scheduleHasUnsavedDraft(scheduleId: number): boolean {
+  return ownDrafts().some(
+    (d) => d.teamId === selectedTeamId.value && d.scheduleId === scheduleId && isShiftRequestDraftDirty(d),
+  )
+}
+
+// ページ離脱・再読み込みの警告（同じページ内の段階移動では下書きが残るため警告しない）
+useUnsavedChangesGuard(() => hasUnsavedDraft.value)
 
 // 一括設定ダイアログ
 const bulkDialogVisible = ref(false)
 
-// 送信中
-const submitting = ref(false)
+// --- 段階の移動（履歴） ----------------------------------------------------
 
-async function selectTeam(id: number) {
-  if (loadedScheduleTeamId.value === id && selectedTeamId.value === id) return
+/** 解決中の段階の世代。遅れて届いた古い応答で、新しい対象の画面・入力を置き換えないために使う */
+let syncGeneration = 0
+/**
+ * 次の解決が画面内の操作（一覧から選ぶ・再試行など）によるものか。
+ * URL 直指定（通知リンク・履歴の移動）の 403/404 は共通の「見つかりません」に畳み、
+ * 画面内の操作で起きた取得失敗はエラー表示にする（#4918）。
+ */
+let navigatingInPage = false
 
-  selectedTeamId.value = id
-  step.value = 'schedule-select'
-  schedulesLoading.value = true
-  try {
-    const all = await listSchedules(String(id))
-    // 希望を受け付けているシフト表のみ表示（COLLECTING かつ requestDeadline 未経過）。
-    // 判定はチームのシフト表一覧と共通の isAcceptingShiftRequests に寄せる（CMP-260908-2118）。
-    schedules.value = all.filter(isAcceptingShiftRequests)
-    loadedScheduleTeamId.value = id
-  } catch {
-    loadedScheduleTeamId.value = null
-    showError(t('shift.notification.errorLoad'))
-    step.value = 'team-select'
-  } finally {
-    schedulesLoading.value = false
+function sameQuery(a: Record<string, unknown>, b: Record<string, string>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const key of keys) {
+    if ((a[key] ?? undefined) !== (b[key] ?? undefined)) return false
   }
+  return true
 }
 
-function getPositiveQueryId(value: unknown): number | null {
-  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return null
-  const id = Number(value)
-  return Number.isSafeInteger(id) ? id : null
+/**
+ * @param mode push=利用者が次の段階へ進む（履歴に積む）／replace=自動選択・URL の正規化（履歴を増やさない）
+ */
+async function navigate(target: ShiftRequestWizardTarget, mode: 'push' | 'replace') {
+  const query = shiftRequestWizardQuery(target)
+  navigatingInPage = true
+  if (sameQuery(route.query, query)) {
+    await syncFromRoute()
+    return
+  }
+  await wizardNav[mode](query)
 }
 
-async function openReminderTarget() {
+function showTeamSelect() {
+  step.value = 'team-select'
+  selectedTeamId.value = null
+  selectedSchedule.value = null
+  activeDraftKey.value = null
+  schedulesLoading.value = false
+  slotsLoading.value = false
+}
+
+/** URL（履歴）の段階と対象を、本人の提出対象一覧と受付状態で確かめてから画面へ反映する */
+async function syncFromRoute() {
+  const generation = ++syncGeneration
+  const actorId = currentUserId.value
+  const isCurrent = () => generation === syncGeneration && actorId === currentUserId.value
+  const fromUrl = !navigatingInPage
+  navigatingInPage = false
+
   if (teamLoadStatus.value !== 'success') return
+  targetNotFound.value = false
+  schedulesLoadFailed.value = false
+  slotsLoadFailed.value = false
 
-  const teamId = getPositiveQueryId(route.query.teamId)
-  const scheduleId = getPositiveQueryId(route.query.scheduleId)
-  if (teamId === null || scheduleId === null) return
-
-  // URL の ID だけでは schedule 情報を表示しない。本人の認可済みチーム・一覧に
-  // 対象がある場合だけ、通常の選択処理へ進める。
-  const team = teamStore.myTeams.find(candidate => candidate.id === teamId)
-  if (!team) {
-    showError(t('shift.reminder.targetUnavailable'))
+  const target = parseShiftRequestWizardQuery(route.query)
+  if (target.step === 'invalid') {
+    // 不明な段階・ID の欠落では確認・送信へ進ませず、最初の段階に置き換える
+    await navigate({ step: 'team-select' }, 'replace')
+    return
+  }
+  if (target.step === 'team-select') {
+    showTeamSelect()
     return
   }
 
-  await selectTeam(teamId)
-  const schedule = schedules.value.find(candidate => candidate.id === scheduleId)
+  // URL の ID だけでは表示しない。本人の認可済みチーム・一覧に対象がある場合だけ進める。
+  if (!submittableTeams.value.some((team) => team.id === target.teamId)) {
+    // 非所属・サポーター等でも「存在しない」と同じ表示に畳む（所属や権限を示唆しない）
+    targetNotFound.value = true
+    return
+  }
+  selectedTeamId.value = target.teamId
+
+  if (loadedScheduleTeamId.value !== target.teamId) {
+    step.value = 'schedule-select'
+    selectedSchedule.value = null
+    activeDraftKey.value = null
+    schedulesLoading.value = true
+    try {
+      const all = await listSchedules(target.teamId)
+      if (!isCurrent()) return
+      // 希望を受け付けているシフト表のみ表示（COLLECTING かつ requestDeadline 未経過）。
+      // 判定はチームのシフト表一覧と共通の isAcceptingShiftRequests に寄せる（CMP-260908-2118）。
+      schedules.value = all.filter(isAcceptingShiftRequests)
+      loadedScheduleTeamId.value = target.teamId
+    } catch (e) {
+      if (!isCurrent()) return
+      schedules.value = []
+      loadedScheduleTeamId.value = null
+      if (fromUrl && isScopeNotFound(e)) {
+        targetNotFound.value = true
+      } else {
+        showError(t('shift.notification.errorLoad'))
+        schedulesLoadFailed.value = true
+      }
+      return
+    } finally {
+      if (isCurrent()) schedulesLoading.value = false
+    }
+  }
+
+  if (target.step === 'schedule-select') {
+    step.value = 'schedule-select'
+    selectedSchedule.value = null
+    activeDraftKey.value = null
+    slotsLoading.value = false
+    return
+  }
+
+  // 受付状態は開くたびに今の時刻で確かめ直す（一覧を読んだ後に締切を過ぎることがある）
+  const schedule = schedules.value.find((candidate) => candidate.id === target.scheduleId)
   if (!schedule || !isAcceptingShiftRequests(schedule)) {
     showError(t('shift.reminder.targetUnavailable'))
+    await navigate({ step: 'schedule-select', teamId: target.teamId }, 'replace')
     return
   }
-  await selectSchedule(schedule)
-}
-
-async function selectSchedule(schedule: ShiftScheduleResponse) {
+  const userId = currentUserId.value
+  if (userId === null) return
   selectedSchedule.value = schedule
-  slotsLoading.value = true
-  step.value = 'slot-fill'
-  try {
-    const [fetchedSlots, myReqs, defaultProfiles] = await Promise.all([
-      listSlots(schedule.id),
-      listMyRequests(),
-      selectedTeamId.value
-        ? getAvailabilityDefaults(String(selectedTeamId.value))
-        : Promise.resolve([] as AvailabilityDefaultResponse[]),
-    ])
-    slots.value = fetchedSlots
-    existingRequests.value = myReqs.filter((r) => r.scheduleId === schedule.id)
 
-    // 初期値: 既存希望 > デフォルトプロファイル > STRONG_REST（CMP-260908-2118）
-    //
-    // 未入力の既定は「できれば休みたい（STRONG_REST）」。触っていない日に
-    // 意図せずシフトへ入れられる事故を防ぐため、出られる日は利用者が明示的に選ぶ。
-    // ABSOLUTE_REST ではないのは、人手が足りないときに依頼が来る余地を残すため。
-    const newPrefs = new Map<number, ShiftPreference>()
-    const newNotes = new Map<number, string>()
-    const newTouched = new Set<number>()
-    const newDefaultApplied = new Set<number>()
-    for (const slot of fetchedSlots) {
-      const existing = existingRequests.value.find((r) => r.slotId === slot.id)
-      if (existing) {
-        newPrefs.set(slot.id, existing.preference)
-        if (existing.note) newNotes.set(slot.id, existing.note)
-        // 既に提出済みの希望は「入力済み」として扱う
-        newTouched.add(slot.id)
-        continue
-      }
-      // デフォルトプロファイルから曜日を取得（0=日曜）
-      const slotDate = new Date(slot.time.slotDate)
-      const dow = slotDate.getDay()
-      const defaultPref = defaultProfiles.find((d) => d.dayOfWeek === dow)
-      if (defaultPref) {
-        newPrefs.set(slot.id, defaultPref.preference)
-        newDefaultApplied.add(slot.id)
+  const key = shiftRequestDraftKey(userId, target.teamId, schedule.id)
+  if (!drafts.has(key)) {
+    step.value = 'slot-fill'
+    activeDraftKey.value = null
+    slotsLoading.value = true
+    try {
+      const [fetchedSlots, myReqs, defaultProfiles] = await Promise.all([
+        listSlots(schedule.id),
+        listMyRequests(),
+        getAvailabilityDefaults(target.teamId),
+      ])
+      if (!isCurrent()) return
+      const existingRequests = myReqs.filter((r) => r.scheduleId === schedule.id)
+      // 初期値: 既存希望 > デフォルトプロファイル > STRONG_REST（CMP-260908-2118）
+      // 未入力の既定は「できれば休みたい（STRONG_REST）」。触っていない日に
+      // 意図せずシフトへ入れられる事故を防ぐため、出られる日は利用者が明示的に選ぶ。
+      // ABSOLUTE_REST ではないのは、人手が足りないときに依頼が来る余地を残すため。
+      const state = buildInitialDraftState(fetchedSlots, existingRequests, defaultProfiles, UNTOUCHED_PREFERENCE)
+      drafts.set(key, {
+        userId,
+        teamId: target.teamId,
+        scheduleId: schedule.id,
+        slots: fetchedSlots,
+        existingRequests,
+        defaultProfiles,
+        ...state,
+        baseline: serializeShiftRequestDraftState(fetchedSlots, state),
+      })
+    } catch (e) {
+      if (!isCurrent()) return
+      if (fromUrl && isScopeNotFound(e)) {
+        targetNotFound.value = true
       } else {
-        newPrefs.set(slot.id, UNTOUCHED_PREFERENCE)
+        showError(t('shift.notification.errorLoad'))
+        slotsLoadFailed.value = true
       }
+      return
+    } finally {
+      if (isCurrent()) slotsLoading.value = false
     }
-    preferences.value = newPrefs
-    notes.value = newNotes
-    touchedSlotIds.value = newTouched
-    defaultAppliedSlotIds.value = newDefaultApplied
-  } catch {
-    showError(t('shift.notification.errorLoad'))
-    step.value = 'schedule-select'
-  } finally {
-    slotsLoading.value = false
   }
+
+  activeDraftKey.value = key
+  if (target.step === 'preview' && (drafts.get(key)?.slots.length ?? 0) === 0) {
+    // 枠が0件では確認へ進めない
+    await navigate({ step: 'slot-fill', teamId: target.teamId, scheduleId: schedule.id }, 'replace')
+    return
+  }
+  step.value = target.step
 }
+
+/** チーム一覧を読めたら、URL の段階を開く。チームが1つで URL に対象が無いときは自動選択する（履歴は置き換え） */
+async function openAfterTeamsLoaded() {
+  if (teamLoadStatus.value !== 'success') return
+  const target = parseShiftRequestWizardQuery(route.query)
+  if (target.step === 'team-select' && submittableTeams.value.length === 1) {
+    await navigate({ step: 'schedule-select', teamId: submittableTeams.value[0]!.id }, 'replace')
+    return
+  }
+  await syncFromRoute()
+}
+
+/** チーム一覧の再取得に成功したら、URL で指定された対象も開き直す（初回読み込みと同じ流れ）。 */
+async function retryLoadTeams() {
+  await loadTeams()
+  await openAfterTeamsLoaded()
+}
+
+/** シフト表一覧・枠の読み込み失敗からの再試行 */
+async function retryLoadTarget() {
+  navigatingInPage = true
+  await syncFromRoute()
+}
+
+function selectTeam(teamId: number) {
+  void navigate({ step: 'schedule-select', teamId }, 'push')
+}
+
+function selectSchedule(schedule: ShiftScheduleResponse) {
+  if (selectedTeamId.value === null) return
+  void navigate({ step: 'slot-fill', teamId: selectedTeamId.value, scheduleId: schedule.id }, 'push')
+}
+
+function goPreview() {
+  const draft = activeDraft.value
+  if (!draft || draft.slots.length === 0) return
+  void navigate({ step: 'preview', teamId: draft.teamId, scheduleId: draft.scheduleId }, 'push')
+}
+
+// --- 入力 ------------------------------------------------------------------
 
 function toggleNote(slotId: number) {
   const next = new Set(expandedNotes.value)
@@ -228,51 +386,36 @@ function toggleNote(slotId: number) {
   expandedNotes.value = next
 }
 
-function markTouched(slotIds: number[]) {
-  const next = new Set(touchedSlotIds.value)
-  for (const id of slotIds) next.add(id)
-  touchedSlotIds.value = next
-}
-
 function setPreference(slotId: number, pref: ShiftPreference) {
-  const next = new Map(preferences.value)
-  next.set(slotId, pref)
-  preferences.value = next
-  markTouched([slotId])
+  const draft = activeDraft.value
+  if (!draft) return
+  draft.preferences.set(slotId, pref)
+  draft.touched.add(slotId)
 }
 
 function setNote(slotId: number, note: string) {
-  const next = new Map(notes.value)
-  next.set(slotId, note)
-  notes.value = next
-  markTouched([slotId])
+  const draft = activeDraft.value
+  if (!draft) return
+  draft.notes.set(slotId, note)
+  draft.touched.add(slotId)
 }
 
 function applyBulk(payload: {
   preference: ShiftPreference
   target: 'all' | 'weekday' | 'weekend'
 }) {
-  const next = new Map(preferences.value)
-  const touched: number[] = []
-  for (const slot of slots.value) {
-    if (payload.target === 'all') {
-      next.set(slot.id, payload.preference)
-      touched.push(slot.id)
-      continue
-    }
+  const draft = activeDraft.value
+  if (!draft) return
+  for (const slot of draft.slots) {
     const dow = new Date(slot.time.slotDate).getDay()
     const isWeekend = dow === 0 || dow === 6
-    if (payload.target === 'weekday' && !isWeekend) {
-      next.set(slot.id, payload.preference)
-      touched.push(slot.id)
-    }
-    if (payload.target === 'weekend' && isWeekend) {
-      next.set(slot.id, payload.preference)
-      touched.push(slot.id)
-    }
+    const applies = payload.target === 'all'
+      || (payload.target === 'weekday' && !isWeekend)
+      || (payload.target === 'weekend' && isWeekend)
+    if (!applies) continue
+    draft.preferences.set(slot.id, payload.preference)
+    draft.touched.add(slot.id)
   }
-  preferences.value = next
-  markTouched(touched)
 }
 
 // --- 送信前確認モーダル（CMP-260908-2118）---------------------------------
@@ -283,16 +426,18 @@ const submitSummary = computed(() => {
   const filled: string[] = []
   const defaultApplied: string[] = []
   const untouched: string[] = []
+  const draft = activeDraft.value
+  if (!draft) return { filled, defaultApplied, untouched }
   const byDate = new Map<string, ShiftSlotResponse[]>()
-  for (const slot of slots.value) {
+  for (const slot of draft.slots) {
     if (!byDate.has(slot.time.slotDate)) byDate.set(slot.time.slotDate, [])
     byDate.get(slot.time.slotDate)!.push(slot)
   }
   for (const date of [...byDate.keys()].sort()) {
     const dateSlots = byDate.get(date) ?? []
-    if (dateSlots.some((s) => touchedSlotIds.value.has(s.id))) {
+    if (dateSlots.some((s) => draft.touched.has(s.id))) {
       filled.push(date)
-    } else if (dateSlots.some((s) => defaultAppliedSlotIds.value.has(s.id))) {
+    } else if (dateSlots.some((s) => draft.defaultApplied.has(s.id))) {
       defaultApplied.push(date)
     } else {
       untouched.push(date)
@@ -325,33 +470,102 @@ const previewCounts = computed((): Record<ShiftPreference, number> => {
   return counts
 })
 
+// --- 送信 ------------------------------------------------------------------
+
+/** 送信中の下書きのキー。送信中に別の対象へ移っても、結果は送信した下書きにだけ反映する */
+const submittingKeys = reactive(new Set<string>())
+const submitting = computed(() => activeDraftKey.value !== null && submittingKeys.has(activeDraftKey.value))
+
+/** 送信の応答（提出済みになった希望）を下書きの提出済み一覧へ取り込む */
+function mergeSubmitted(draft: ShiftRequestDraft, submitted: ShiftRequestResponse[]) {
+  for (const result of submitted) {
+    const index = draft.existingRequests.findIndex((r) => r.id === result.id || (r.slotId !== null && r.slotId === result.slotId))
+    if (index >= 0) draft.existingRequests.splice(index, 1, result)
+    else draft.existingRequests.push(result)
+  }
+}
+
 async function submitAll() {
-  if (!selectedSchedule.value) return
-  submitting.value = true
+  const key = activeDraftKey.value
+  const draft = activeDraft.value
+  const schedule = selectedSchedule.value
+  if (!key || !draft || !schedule || submittingKeys.has(key)) return
+  if (draft.slots.length === 0) return
+  // 入力途中に受付が終わった場合は送らない（締切ちょうどから受付外。isAcceptingShiftRequests は今の時刻で判定する）
+  if (!isAcceptingShiftRequests(schedule)) {
+    showError(t('shift.reminder.targetUnavailable'))
+    return
+  }
+
+  const submittedState = serializeShiftRequestDraftState(draft.slots, draft)
+  submittingKeys.add(key)
   try {
     // 変更のない既存希望は送信しない（CMP-261120-1051）
     const plan = planShiftRequestWrites({
-      scheduleId: selectedSchedule.value.id,
-      slots: slots.value,
-      existingRequests: existingRequests.value,
-      preferences: preferences.value,
-      notes: notes.value,
+      scheduleId: draft.scheduleId,
+      slots: draft.slots,
+      existingRequests: draft.existingRequests,
+      preferences: draft.preferences,
+      notes: draft.notes,
       untouchedPreference: UNTOUCHED_PREFERENCE,
     })
-    const tasks: Promise<ShiftRequestResponse>[] = [
+    // 一部が失敗しても、すべての結果を確かめてから判断する
+    const results = await Promise.allSettled([
       ...plan.updates.map((u) => updateRequest(u.requestId, u.payload)),
       ...plan.creates.map((c) => submitRequest(c)),
-    ]
-    await Promise.all(tasks)
-    showSuccess(t('shift.notification.submitSuccess'))
-    // リセット
-    step.value = 'team-select'
-    selectedSchedule.value = null
-    selectedTeamId.value = null
-  } catch {
-    showError(t('shift.notification.errorSubmit'))
+    ])
+    const submitted = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+    const failedCount = results.length - submitted.length
+
+    if (failedCount === 0) {
+      // 切替後の利用者や新しい下書きには古い送信結果を反映しない。
+      if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
+      showSuccess(t('shift.notification.submitSuccess'))
+      if (serializeShiftRequestDraftState(draft.slots, draft) !== submittedState) {
+        // 送信中の再編集は残し、成功した希望を次回更新の基準にする。
+        mergeSubmitted(draft, submitted)
+        for (const result of submitted) {
+          if (result.slotId !== null) draft.touched.add(result.slotId)
+        }
+        draft.baseline = serializeShiftRequestDraftState(
+          draft.slots,
+          buildInitialDraftState(draft.slots, draft.existingRequests, draft.defaultProfiles, UNTOUCHED_PREFERENCE),
+        )
+      } else {
+        drafts.delete(key)
+        if (activeDraftKey.value === key) {
+          activeDraftKey.value = null
+          await navigate({ step: 'schedule-select', teamId: draft.teamId }, 'replace')
+        }
+      }
+      return
+    }
+
+    // 一部（または全部）失敗: 入力は残したまま、提出済みと照合して未完了分だけを再送できる状態にする
+    if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
+    mergeSubmitted(draft, submitted)
+    try {
+      const latest = await listMyRequests()
+      if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
+      draft.existingRequests = latest.filter((r) => r.scheduleId === draft.scheduleId)
+    } catch {
+      // 失敗の通知は下で出す。照合は送信の応答で得た結果だけで行う（応答の無かった分は次の送信で再送する）
+    }
+    if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
+    for (const r of draft.existingRequests) {
+      if (r.slotId !== null) draft.touched.add(r.slotId)
+    }
+    draft.baseline = serializeShiftRequestDraftState(
+      draft.slots,
+      buildInitialDraftState(draft.slots, draft.existingRequests, draft.defaultProfiles, UNTOUCHED_PREFERENCE),
+    )
+    showError(
+      submitted.length === 0
+        ? t('shift.notification.errorSubmit')
+        : t('shift.notification.errorSubmitPartial', { failed: failedCount, total: results.length }),
+    )
   } finally {
-    submitting.value = false
+    submittingKeys.delete(key)
   }
 }
 
@@ -377,16 +591,41 @@ function formatTime(timeStr: string): string {
 
 onMounted(async () => {
   await loadTeams()
-  await openReminderTarget()
+  await openAfterTeamsLoaded()
 })
+
+// 段階の移動（画面内の操作・ブラウザの戻る/進む・通知リンク）はクエリの変化として届く
+watch(
+  () => [route.query.step, route.query.teamId, route.query.scheduleId].map((v) => String(v ?? '')).join('|'),
+  () => {
+    void syncFromRoute()
+  },
+)
+
+// アカウントが切り替わったら、前の利用者の下書き・一覧を捨てて読み直す
+watch(currentUserId, async (next, prev) => {
+  if (next === prev) return
+  ++syncGeneration
+  drafts.clear()
+  showTeamSelect()
+  loadedScheduleTeamId.value = null
+  schedules.value = []
+  await loadTeams()
+  if (currentUserId.value !== next) return
+  await syncFromRoute()
+}, { flush: 'sync' })
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
+  <div class="mx-auto max-w-3xl" data-testid="shift-request-step" :data-step="step">
+    <!-- 戻るは画面上部の1つだけ（router.back()）。ブラウザの戻ると同じ履歴をたどる -->
     <PageHeader :title="t('shift.page.submitRequest')" />
 
     <!-- ステップ 1: チーム選択 -->
-    <template v-if="step === 'team-select'">
+    <!-- URL 直打ちの teamId が希望を出せないチーム（非所属・サポーター等）のときは、共通の「見つかりません」だけを出す -->
+    <ScopeNotFound v-if="targetNotFound" />
+
+    <template v-else-if="step === 'team-select'">
       <PageLoading v-if="teamLoadStatus === 'loading'" size="40px" />
       <div
         v-else-if="teamLoadStatus === 'error' || teamLoadStatus === 'timeout'"
@@ -402,17 +641,17 @@ onMounted(async () => {
           icon="pi pi-refresh"
           :label="t('shift.teamLoad.retry')"
           outlined
-          @click="loadTeams"
+          @click="retryLoadTeams"
         />
       </div>
       <div v-else class="flex flex-col gap-3">
         <DashboardEmptyState
-          v-if="teamStore.myTeams.length === 0"
+          v-if="submittableTeams.length === 0"
           icon="pi-users"
           :message="t('shift.empty.noSchedules')"
         />
         <SectionCard
-          v-for="team in teamStore.myTeams"
+          v-for="team in submittableTeams"
           :key="team.id"
           class="cursor-pointer transition-shadow hover:shadow-md"
           @click="selectTeam(team.id)"
@@ -430,10 +669,17 @@ onMounted(async () => {
             >
               {{ team.name.charAt(0) }}
             </div>
-            <div>
+            <div class="min-w-0 flex-1">
               <p class="text-sm font-semibold text-surface-800">{{ team.name }}</p>
               <p v-if="team.nickname1" class="text-xs text-surface-500">{{ team.nickname1 }}</p>
             </div>
+            <span
+              v-if="teamHasUnsavedDraft(team.id)"
+              class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+              data-testid="shift-request-unsaved-badge"
+            >
+              {{ t('shift.requestWizard.unsavedBadge') }}
+            </span>
           </div>
         </SectionCard>
       </div>
@@ -441,17 +687,16 @@ onMounted(async () => {
 
     <!-- ステップ 2: スケジュール選択 -->
     <template v-else-if="step === 'schedule-select'">
-      <div class="mb-4">
-        <Button
-          icon="pi pi-arrow-left"
-          :label="t('button.back')"
-          text
-          severity="secondary"
-          @click="step = 'team-select'"
-        />
-      </div>
-
       <PageLoading v-if="schedulesLoading" size="40px" />
+      <div
+        v-else-if="schedulesLoadFailed"
+        class="flex flex-col items-center gap-3"
+        role="alert"
+        data-testid="shift-request-load-error"
+      >
+        <Message severity="error" :closable="false">{{ t('shift.requestWizard.loadFailed') }}</Message>
+        <Button icon="pi pi-refresh" :label="t('shift.teamLoad.retry')" outlined @click="retryLoadTarget" />
+      </div>
       <template v-else>
         <DashboardEmptyState
           v-if="schedules.length === 0"
@@ -471,17 +716,26 @@ onMounted(async () => {
                   {{ schedule.content.title }}
                 </h3>
                 <p class="mt-1 text-xs text-surface-500">
-                  {{ formatIsoDate(schedule.period.startDate) }} 〜 {{ formatIsoDate(schedule.period.endDate) }}
+                  {{ formatNumericLocalDate(schedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(schedule.period.endDate, locale) }}
                 </p>
                 <p v-if="schedule.period.requestDeadline" class="mt-0.5 text-xs text-surface-400">
                   {{ t('shift.field.deadline') }}: {{ formatIsoDate(schedule.period.requestDeadline) }}
                 </p>
               </div>
-              <span
-                class="shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700"
-              >
-                {{ t('shift.status.collecting') }}
-              </span>
+              <div class="flex shrink-0 flex-col items-end gap-1">
+                <span
+                  class="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700"
+                >
+                  {{ t('shift.status.collecting') }}
+                </span>
+                <span
+                  v-if="scheduleHasUnsavedDraft(schedule.id)"
+                  class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                  data-testid="shift-request-unsaved-badge"
+                >
+                  {{ t('shift.requestWizard.unsavedBadge') }}
+                </span>
+              </div>
             </div>
           </SectionCard>
         </div>
@@ -490,37 +744,50 @@ onMounted(async () => {
 
     <!-- ステップ 3: スロットごとに希望入力 -->
     <template v-else-if="step === 'slot-fill'">
-      <!-- ヘッダー -->
-      <div class="mb-4 flex items-center justify-between">
-        <Button
-          icon="pi pi-arrow-left"
-          :label="t('button.back')"
-          text
-          severity="secondary"
-          @click="step = 'schedule-select'"
-        />
-        <Button
-          :label="t('shift.bulkSet.title')"
-          icon="pi pi-sliders-h"
-          outlined
-          size="small"
-          @click="bulkDialogVisible = true"
-        />
-      </div>
-
       <SectionCard
         v-if="selectedSchedule"
         class="mb-4"
       >
         <h3 class="text-sm font-semibold text-surface-800">{{ selectedSchedule.content.title }}</h3>
         <p class="mt-0.5 text-xs text-surface-500">
-          {{ formatIsoDate(selectedSchedule.period.startDate) }} 〜 {{ formatIsoDate(selectedSchedule.period.endDate) }}
+          {{ formatNumericLocalDate(selectedSchedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(selectedSchedule.period.endDate, locale) }}
         </p>
       </SectionCard>
 
       <PageLoading v-if="slotsLoading" size="40px" />
 
-      <template v-else>
+      <div
+        v-else-if="slotsLoadFailed"
+        class="flex flex-col items-center gap-3"
+        role="alert"
+        data-testid="shift-request-load-error"
+      >
+        <Message severity="error" :closable="false">{{ t('shift.requestWizard.loadFailed') }}</Message>
+        <Button icon="pi pi-refresh" :label="t('shift.teamLoad.retry')" outlined @click="retryLoadTarget" />
+      </div>
+
+      <template v-else-if="activeDraft">
+        <div v-if="activeDraftDirty" class="mb-4" data-testid="shift-request-unsaved-notice">
+          <Message severity="warn" :closable="false">{{ t('shift.requestWizard.unsavedNotice') }}</Message>
+        </div>
+
+        <div class="mb-4 flex justify-end">
+          <Button
+            :label="t('shift.bulkSet.title')"
+            icon="pi pi-sliders-h"
+            outlined
+            size="small"
+            :disabled="slots.length === 0"
+            @click="bulkDialogVisible = true"
+          />
+        </div>
+
+        <DashboardEmptyState
+          v-if="slots.length === 0"
+          icon="pi-calendar"
+          :message="t('shift.requestWizard.noSlots')"
+        />
+
         <div class="flex flex-col gap-4">
           <SectionCard
             v-for="date in sortedDates"
@@ -557,6 +824,7 @@ onMounted(async () => {
                   <button
                     type="button"
                     class="flex min-h-[44px] items-center gap-1 text-xs text-surface-400 hover:text-surface-600"
+                    data-testid="shift-request-note-toggle"
                     @click="toggleNote(slot.id)"
                   >
                     <i
@@ -589,22 +857,17 @@ onMounted(async () => {
             icon="pi pi-arrow-right"
             icon-pos="right"
             :disabled="slots.length === 0"
-            @click="step = 'preview'"
+            data-testid="shift-request-to-preview"
+            @click="goPreview"
           />
         </div>
       </template>
     </template>
 
     <!-- ステップ 4: プレビュー -->
-    <template v-else-if="step === 'preview'">
-      <div class="mb-4 flex items-center">
-        <Button
-          icon="pi pi-arrow-left"
-          :label="t('button.back')"
-          text
-          severity="secondary"
-          @click="step = 'slot-fill'"
-        />
+    <template v-else-if="step === 'preview' && activeDraft">
+      <div v-if="activeDraftDirty" class="mb-4" data-testid="shift-request-unsaved-notice">
+        <Message severity="warn" :closable="false">{{ t('shift.requestWizard.unsavedNotice') }}</Message>
       </div>
 
       <SectionCard>
@@ -629,14 +892,10 @@ onMounted(async () => {
 
       <div class="mt-6 flex justify-end gap-2">
         <Button
-          :label="t('button.cancel')"
-          text
-          severity="secondary"
-          @click="step = 'slot-fill'"
-        />
-        <Button
           :label="t('shift.action.submit')"
           :loading="submitting"
+          :disabled="slots.length === 0"
+          data-testid="shift-request-submit"
           @click="openSubmitConfirm"
         />
       </div>
@@ -655,7 +914,7 @@ onMounted(async () => {
       <div class="flex flex-col gap-3 text-sm">
         <div class="flex items-center justify-between">
           <span>{{ t('shift.submitConfirm.filledLabel') }}</span>
-          <span class="font-semibold">
+          <span class="font-semibold" data-testid="shift-request-filled-count">
             {{ t('shift.submitConfirm.dayCount', { count: submitSummary.filled.length }) }}
           </span>
         </div>
@@ -693,6 +952,7 @@ onMounted(async () => {
         <Button
           :label="t('shift.submitConfirm.submit')"
           :loading="submitting"
+          data-testid="shift-request-confirm-submit"
           @click="confirmAndSubmit"
         />
       </template>

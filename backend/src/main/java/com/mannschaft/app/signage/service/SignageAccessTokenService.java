@@ -1,7 +1,10 @@
 package com.mannschaft.app.signage.service;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.security.IpAllowList;
 import com.mannschaft.app.common.token.IssuedToken;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.signage.SignageErrorCode;
@@ -9,7 +12,9 @@ import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.entity.SignageScreenEntity;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
 import com.mannschaft.app.signage.repository.SignageScreenRepository;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -32,6 +37,11 @@ public class SignageAccessTokenService {
     private final SignageScreenRepository screenRepository;
     private final AccessControlService accessControlService;
     private final SecretTokenVault vault;
+    /** CMP-261124-0159: 画面の所属チームが非公開チーム（メンバー限定）かの判定（F00 §20.5.3 サイネージ行）。 */
+    private final MembersOnlyTeamQuery membersOnlyTeamQuery;
+
+    /** 画面のスコープ種別のうちチームを表す値。 */
+    private static final String SCOPE_TEAM = "TEAM";
 
     // ========================================
     // DTO 定義
@@ -41,6 +51,9 @@ public class SignageAccessTokenService {
      * トークン発行リクエスト DTO。
      */
     public record IssueSignageTokenRequest(
+            @NotBlank
+            @Size(min = 1, max = 100)
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
             String name,
             /** 許可IPアドレスリスト（CIDR表記可。nullの場合は全許可） */
             List<String> allowedIps,
@@ -91,6 +104,15 @@ public class SignageAccessTokenService {
 
         // 認可: 当該画面スコープの ADMIN/DEPUTY_ADMIN のみトークン発行可能
         accessControlService.checkAdminOrAbove(createdBy, screen.getScopeId(), screen.getScopeType());
+
+        // CMP-261124-0159: 非公開チームの画面にはトークンを発行しない（判定順: 既存の認可 → 公開範囲。F00 §20.5.3）。
+        // トークンは未ログインの端末に画面の中身を開く capability のため、メンバー限定のチームでは配らない。
+        if (isMembersOnlyTeamScreen(screen)) {
+            throw new BusinessException(SignageErrorCode.SIGNAGE_009);
+        }
+
+        // 許可IPの書式検証（表示時に照合できない値を黙って保存しない。JSON 列を壊す値もここで弾く）
+        validateAllowedIps(req.allowedIps());
 
         // 乱数トークン生成（平文は応答にだけ載せ、保存するのはハッシュのみ）
         IssuedToken issuedToken = vault.issueBase64Url();
@@ -151,13 +173,17 @@ public class SignageAccessTokenService {
      * トークン文字列（平文）を検証し、有効なトークンエンティティを返す。ハッシュで照合する。
      *
      * <p>受け付けるのは「存在し」「無効化されておらず（{@code isActive=true}）」
-     * 「有効期限を過ぎていない」トークンのみである。いずれの条件を満たさない場合も
-     * 同一の SIGNAGE_002 を返し、失敗理由を呼び出し側に区別させない。</p>
+     * 「有効期限を過ぎていない」「許可IP（{@code allowedIps}）が指定されていれば送信元がその範囲内」
+     * のトークンのみである。いずれの条件を満たさない場合も同一の SIGNAGE_002 を返し、
+     * 失敗理由を呼び出し側に区別させない（IP 拒否だけ別応答にすると「トークンは実在する」ことを
+     * 教える存在オラクルになる）。</p>
      *
-     * @param token トークン文字列
+     * @param token    トークン文字列
+     * @param clientIp 送信元 IP。{@link com.mannschaft.app.common.security.TrustedProxyClientIpResolver}
+     *                 で決めた値を渡すこと（X-Forwarded-For の左端を渡してはならない）
      * @return 有効なトークンエンティティ
      */
-    public SignageAccessTokenEntity validateToken(String token) {
+    public SignageAccessTokenEntity validateToken(String token, String clientIp) {
         // isActive=true のトークンを取得
         SignageAccessTokenEntity entity = tokenRepository.findByTokenHashAndIsActiveTrue(vault.hash(token))
                 .orElseThrow(() -> new BusinessException(SignageErrorCode.SIGNAGE_002));
@@ -167,8 +193,44 @@ public class SignageAccessTokenService {
             throw new BusinessException(SignageErrorCode.SIGNAGE_002);
         }
 
+        // CMP-261124-0159: 利用時にも画面の所属チームの公開範囲を確かめる（多層防御・F00 §20.5.3）。
+        // 非公開化・是正 migration の取りこぼしで有効のまま残ったトークンでも、無効トークンと同一の SIGNAGE_002 にし、
+        // 画面情報・スロット・緊急メッセージを返さない（拒否理由から公開範囲の段を推測させない）。
+        boolean cappedScreen = screenRepository.findScopeIncludingDeletedById(entity.getScreenId())
+                .map(this::isMembersOnlyTeamScreen)
+                .orElse(false);
+        if (cappedScreen) {
+            throw new BusinessException(SignageErrorCode.SIGNAGE_002);
+        }
+
+        // 許可IPが指定されたトークンは、送信元がその範囲内でなければ受け付けない（未指定は全許可）
+        List<String> allowedIps = parseAllowedIps(entity.getAllowedIps());
+        if (!allowedIps.isEmpty() && !IpAllowList.of(allowedIps).contains(clientIp)) {
+            log.warn("サイネージトークン IP 制限で拒否: id={}, clientIp={}", entity.getId(), clientIp);
+            throw new BusinessException(SignageErrorCode.SIGNAGE_002);
+        }
+
         log.debug("サイネージトークン検証成功: id={}", entity.getId());
         return entity;
+    }
+
+    /**
+     * チームの全画面のアクセストークン（期限なしを含む）を一括で無効化する（CMP-261124-0159・F00 §20.5.3）。
+     *
+     * <p>非公開化フロー（F01.2 03・PR-T の {@code TeamVisibilityTransitionFacade}）が呼ぶ。問い合わせは UPDATE 1 本で、
+     * 画面数・トークン数に比例しない。既に無効なトークンは数えない。</p>
+     *
+     * @param teamId チーム ID
+     * @return 無効化したトークンの件数
+     */
+    @Transactional
+    public int deactivateTokensForTeam(Long teamId) {
+        if (teamId == null) {
+            return 0;
+        }
+        int count = tokenRepository.deactivateActiveTokensByTeam(teamId);
+        log.info("サイネージトークン一括無効化（非公開化）: teamId={}, count={}", teamId, count);
+        return count;
     }
 
     // ========================================
@@ -182,6 +244,19 @@ public class SignageAccessTokenService {
      * @param screenId 画面ID
      * @param actor    操作者ユーザーID
      */
+    private boolean isMembersOnlyTeamScreen(SignageScreenEntity screen) {
+        return isMembersOnlyTeamScope(screen.getScopeType(), screen.getScopeId());
+    }
+
+    private boolean isMembersOnlyTeamScreen(SignageScreenRepository.ScreenScopeView screen) {
+        return isMembersOnlyTeamScope(screen.getScopeType(), screen.getScopeId());
+    }
+
+    private boolean isMembersOnlyTeamScope(String scopeType, Long scopeId) {
+        return SCOPE_TEAM.equals(scopeType)
+                && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId);
+    }
+
     private void checkScreenAdmin(Long screenId, Long actor) {
         SignageScreenEntity screen = screenRepository.findByIdAndDeletedAtIsNull(screenId)
                 .orElseThrow(() -> new BusinessException(SignageErrorCode.SIGNAGE_001));
@@ -197,6 +272,21 @@ public class SignageAccessTokenService {
     }
 
     /**
+     * 許可IPリストの各項目が単一IPまたはCIDR（IPv4/IPv6）であることを検証する。
+     * 不正な値を含む場合は SIGNAGE_010 をスローする。
+     */
+    private void validateAllowedIps(List<String> allowedIps) {
+        if (allowedIps == null) {
+            return;
+        }
+        for (String entry : allowedIps) {
+            if (!IpAllowList.isValidEntry(entry)) {
+                throw new BusinessException(SignageErrorCode.SIGNAGE_010);
+            }
+        }
+    }
+
+    /**
      * 許可IPリストをJSON配列文字列に変換する。
      * nullまたは空リストの場合はnullを返す（全許可）。
      */
@@ -208,7 +298,8 @@ public class SignageAccessTokenService {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < allowedIps.size(); i++) {
             if (i > 0) sb.append(",");
-            sb.append("\"").append(allowedIps.get(i)).append("\"");
+            // 値は validateAllowedIps で IP / CIDR の文字種に限定済み（引用符・バックスラッシュを含まない）
+            sb.append("\"").append(allowedIps.get(i).trim()).append("\"");
         }
         sb.append("]");
         return sb.toString();

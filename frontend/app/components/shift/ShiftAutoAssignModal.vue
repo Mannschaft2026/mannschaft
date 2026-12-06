@@ -36,7 +36,7 @@
             >
               {{ strategy.label }}
               <span v-if="strategy.disabled" class="ml-1 text-xs text-surface-400"
-                >(準備中)</span
+                >{{ t('shift.autoAssign.comingSoon') }}</span
               >
             </label>
           </div>
@@ -121,7 +121,7 @@ const params = ref<AssignmentParameters>({
 
 const strategies = computed(() => [
   { value: 'GREEDY_V1' as AssignmentStrategyType, label: t('shift.autoAssign.greedyV1'), disabled: false },
-  { value: 'CSP_V1' as AssignmentStrategyType, label: 'CSP（制約プログラミング）', disabled: true },
+  { value: 'CSP_V1' as AssignmentStrategyType, label: t('shift.autoAssign.cspV1'), disabled: true },
 ])
 
 function onRun(): void {

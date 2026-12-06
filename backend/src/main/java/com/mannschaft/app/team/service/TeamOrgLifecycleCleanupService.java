@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
  *       PENDING が作成時点に記録した組織の閉鎖の世代が、組織のいまの世代（{@code organizations.closure_generation}。閉鎖のたびに
  *       +1、解除・復元では戻らない）より古い行を消す。チーム側も同じ規則（{@code teams.closure_generation}）で見分ける。加えてチーム自身のアーカイブ解除
  *       （{@code TeamService#unarchiveTeam}）はチーム行のロックの下で残った PENDING を同じ tx で消し（{@link #cancelPendingOfArchivedTeam}）、
- *       論理削除の取消（{@code TeamService#restoreTeam}）は復元の前に削除の片付けを同じ tx で済ませる。</li>
+ *       論理削除の取消（{@code TeamRestoreService#restoreTeam}）は復元の前に削除の片付けを同じ tx で済ませる。</li>
  *   <li>承認・承諾も同じ規則（{@link TeamOrgClosureGeneration}）で閉鎖前の PENDING を無効として拒み（ACTIVE にしない）、
  *       ロールバックの後にこの片付けを呼ぶ（{@code TeamOrgLifecycleListener#onStalePendingDetected}）。</li>
  *   <li>同じ契機で何度呼ばれても結果は同じ（消す行が無ければ 0 件・通知なし）。</li>
@@ -68,7 +68,7 @@ import java.util.stream.Collectors;
  *   <tr><td>組織のアーカイブ解除・復元（片付けの前）</td><td>{@link #cleanUpOrganization}</td><td>閉鎖より前に作られた行（記録した世代が古い行）だけ削除・チームへ通知</td><td>残す</td><td>残す</td></tr>
  *   <tr><td>チームのアーカイブ解除（チーム自身の API・片付けの前）</td><td>{@link #cancelPendingOfArchivedTeam}（{@code TeamService#unarchiveTeam} と同じ tx・解除の後）</td><td>削除・組織へ通知</td><td>残す</td><td>残す</td></tr>
  *   <tr><td>チームのアーカイブ解除（システム管理者の強制解除など他ドメインの tx から・片付けの前）</td><td>{@link #cleanUpTeam}（コミット後）</td><td>閉鎖より前に作られた行（記録した世代が古い行）だけ削除・組織へ通知</td><td>残す</td><td>残す</td></tr>
- *   <tr><td>チームの論理削除の取消（片付けの前）</td><td>{@link #cleanUpTeam}（{@code TeamService#restoreTeam} と同じ tx・復元の前）</td><td>削除・組織へ通知</td><td>削除</td><td>物理削除</td></tr>
+ *   <tr><td>チームの論理削除の取消（片付けの前）</td><td>{@link #cleanUpDeletedTeamForRestore}（{@code TeamRestoreTransaction#restore} と同じ tx・復元の前）</td><td>削除・組織へ通知</td><td>削除</td><td>物理削除</td></tr>
  *   <tr><td>チームのアーカイブ（後継者不在の自動アーカイブなど他ドメインの tx から）</td><td>{@link #cleanUpTeam}（コミット後）</td><td>削除・組織へ通知</td><td>残す</td><td>残す</td></tr>
  *   <tr><td>チームの論理削除</td><td>{@link #cleanUpTeam}</td><td>削除・組織へ通知</td><td>削除</td><td>物理削除</td></tr>
  * </table>
@@ -124,7 +124,7 @@ public class TeamOrgLifecycleCleanupService {
         List<TeamOrgMembershipEntity> pending = membershipRepository.findAllByTeamIdForUpdate(teamId).stream()
                 .filter(m -> m.getStatus() == TeamOrgMembershipEntity.Status.PENDING)
                 .toList();
-        return deleteAndNotifyOrganizations(teamName, pending, List.of());
+        return deleteAndNotifyOrganizations(teamName, pending, List.of(), findOrganizationSlugs(pending));
     }
 
     /**
@@ -154,19 +154,41 @@ public class TeamOrgLifecycleCleanupService {
                     .filter(m -> m.getStatus() == TeamOrgMembershipEntity.Status.PENDING)
                     .filter(m -> m.createdBeforeTeamClosure(teamGeneration))
                     .toList();
-            int removed = deleteAndNotifyOrganizations(teamName, beforeClosure, List.of());
+            int removed = deleteAndNotifyOrganizations(teamName, beforeClosure, List.of(),
+                    findOrganizationSlugs(beforeClosure));
             if (removed > 0) {
                 log.info("アーカイブ解除・復元の前に片付けが済んでいなかったチームの PENDING を片付け: teamId={}, pending={}",
                         teamId, removed);
             }
             return removed;
         }
-        List<TeamOrgMembershipEntity> pending = rows.stream()
-                .filter(m -> m.getStatus() == TeamOrgMembershipEntity.Status.PENDING).toList();
+        List<TeamOrgMembershipEntity> pending = pendingMemberships(rows);
+        return cleanUpClosedTeam(teamId, teamName, rows, pending, deleted, findOrganizationSlugs(pending));
+    }
+
+    /** 復元前の宛先確認に使う ID をチーム側の PRIMARY から読む。 */
+    @Transactional
+    Set<Long> findPendingOrganizationIdsForRestore(Long teamId) {
+        return membershipRepository.findByTeamIdAndStatus(teamId, TeamOrgMembershipEntity.Status.PENDING).stream()
+                .map(TeamOrgMembershipEntity::getOrganizationId)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** 呼び出し側がチーム行をロックし、同じ削除世代を確認した後に実行する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void cleanUpDeletedTeamForRestore(Long teamId, String teamName, Map<Long, String> organizationSlugs) {
+        // 削除中に新しい申請・招待は作れない。先読み後にすでに消えた行は通知しない。
+        List<TeamOrgMembershipEntity> rows = membershipRepository.findAllByTeamIdForUpdate(teamId);
+        cleanUpClosedTeam(teamId, teamName, rows, pendingMemberships(rows), true, organizationSlugs);
+    }
+
+    private int cleanUpClosedTeam(Long teamId, String teamName, List<TeamOrgMembershipEntity> rows,
+                                  List<TeamOrgMembershipEntity> pending, boolean deleted,
+                                  Map<Long, String> organizationSlugs) {
         List<TeamOrgMembershipEntity> active = deleted
                 ? rows.stream().filter(m -> m.getStatus() == TeamOrgMembershipEntity.Status.ACTIVE).toList()
                 : List.of();
-        int removed = deleteAndNotifyOrganizations(teamName, pending, active);
+        int removed = deleteAndNotifyOrganizations(teamName, pending, active, organizationSlugs);
         int restrictions = deleted ? restrictionRepository.deleteAllByTeamId(teamId) : 0;
         if (removed > 0 || restrictions > 0) {
             log.info("チームの{}に伴う加盟の片付け: teamId={}, memberships={}, restrictions={}",
@@ -267,22 +289,29 @@ public class TeamOrgLifecycleCleanupService {
         return deleted;
     }
 
+    private Map<Long, String> findOrganizationSlugs(List<TeamOrgMembershipEntity> pending) {
+        if (pending.isEmpty()) {
+            return Map.of();
+        }
+        // 論理削除済みの組織は返らない（受信者が居ない。その組織の行は組織の片付けでも消える）
+        Set<Long> organizationIds = pending.stream()
+                .map(TeamOrgMembershipEntity::getOrganizationId).collect(Collectors.toSet());
+        return organizationPort.findOrganizationRefs(organizationIds).values().stream()
+                .collect(Collectors.toMap(TeamAffiliationOrganizationPort.OrganizationRef::id,
+                        TeamAffiliationOrganizationPort.OrganizationRef::slug));
+    }
+
     private int deleteAndNotifyOrganizations(String teamName, List<TeamOrgMembershipEntity> pending,
-                                             List<TeamOrgMembershipEntity> others) {
+                                             List<TeamOrgMembershipEntity> others, Map<Long, String> organizationSlugs) {
         if (pending.isEmpty() && others.isEmpty()) {
             return 0;
         }
-        // 論理削除済みの組織は返らない（受信者が居ない。その組織の行は組織の片付けでも消える）
-        Map<Long, TeamAffiliationOrganizationPort.OrganizationRef> organizations = pending.isEmpty()
-                ? Map.of()
-                : organizationPort.findOrganizationRefs(
-                        pending.stream().map(TeamOrgMembershipEntity::getOrganizationId).collect(Collectors.toSet()));
         List<Long> ids = new ArrayList<>(ids(pending));
         ids.addAll(ids(others));
         int deleted = membershipRepository.deleteByIdIn(ids);
         for (TeamOrgMembershipEntity row : pending) {
-            TeamAffiliationOrganizationPort.OrganizationRef organization = organizations.get(row.getOrganizationId());
-            if (organization == null) {
+            String organizationSlug = organizationSlugs.get(row.getOrganizationId());
+            if (organizationSlug == null) {
                 log.info("取消の通知の受信者（組織）が論理削除済みなので通知しない: membershipId={}, organizationId={}",
                         row.getId(), row.getOrganizationId());
                 continue;
@@ -294,10 +323,14 @@ public class TeamOrgLifecycleCleanupService {
                 continue;
             }
             notifier.enqueue(TeamAffiliationNotice.pendingCancelledByTeamClosure(
-                    organization.id(), organization.slug(), teamName,
+                    row.getOrganizationId(), organizationSlug, teamName,
                     row.getDirection() == TeamOrgAffiliationDirection.ORG_INVITE, row.getId(), null));
         }
         return deleted;
+    }
+
+    private static List<TeamOrgMembershipEntity> pendingMemberships(List<TeamOrgMembershipEntity> rows) {
+        return rows.stream().filter(m -> m.getStatus() == TeamOrgMembershipEntity.Status.PENDING).toList();
     }
 
     private static List<Long> ids(Collection<TeamOrgMembershipEntity> rows) {

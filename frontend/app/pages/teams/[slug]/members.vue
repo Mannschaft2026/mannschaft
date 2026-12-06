@@ -24,7 +24,7 @@ const teamSlug = computed(() => String(route.params.slug))
 const { isAdminOrDeputy, displayName, refresh, isAdmin, canManagePermissionGroups, canGrantAdminOnlyPermissions } = useTeamShellContext()
 
 /** 権限グループ割当ダイアログ（F01.2.1 8-D。チーム ADMIN・管理レンズ ON のときだけ入口を出す）。 */
-type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] }
+type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }
 const permissionGroupTarget = ref<PermissionGroupTarget | null>(null)
 const memberTable = ref<{ refresh: () => Promise<void> } | null>(null)
 const showPermissionGroups = ref(false)

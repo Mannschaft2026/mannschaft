@@ -3,6 +3,7 @@ package com.mannschaft.app.proxy.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.proxy.dto.CreateProxyInputConsentRequest;
 import com.mannschaft.app.proxy.dto.ProxyInputConsentResponse;
@@ -35,6 +36,7 @@ import java.util.List;
  * スマートフォン・PCを持たない住民への代理入力に関する同意書のCRUD・承認・撤回・S3 URL発行を提供する。
  */
 @Tag(name = "代理入力", description = "F14.1 非デジタル住民対応・代理入力 同意書管理")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 public class ProxyInputConsentController {

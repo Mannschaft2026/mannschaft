@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { BlogPostResponse, BlogSeries, BlogTag } from '~/types/cms'
 import type { GateCheckResponse } from '~/types/payment'
+import { isBlogPostReadQueryInvalid } from '~/utils/blogPostReadQuery'
+import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ key: route => route.fullPath })
 const route = useRoute()
@@ -10,6 +12,7 @@ const { checkAccess } = useContentGateApi()
 const { handleError } = useErrorHandler()
 
 const post = ref<BlogPostResponse | null>(null)
+const notFound = ref(false)
 const loading = ref(true)
 const mitayoLoading = ref(false)
 const gateLoading = ref(false)
@@ -20,6 +23,7 @@ async function loadPost() {
   const request = ++postSequence
   loading.value = true
   post.value = null
+  notFound.value = false
   gateResult.value = null
   try {
     const res = await getPost(String(route.params.slug), route.query)
@@ -30,7 +34,12 @@ async function loadPost() {
       await loadGateCheck(post.value.id, request)
     }
   } catch (error) {
-    if (request === postSequence) handleError(error)
+    if (request !== postSequence) return
+    if (isScopeNotFound(error) || isBlogPostReadQueryInvalid(error)) {
+      notFound.value = true
+      return
+    }
+    handleError(error)
   } finally {
     if (request === postSequence) loading.value = false
   }
@@ -75,6 +84,19 @@ async function handleToggleMitayo() {
     mitayoLoading.value = false
   }
 }
+
+// CMP-261203-1523: 購入できない閲覧者への案内に添えるスコープのページ（チーム/組織記事のみ。個人記事は null）
+const paywallScopeKind = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
+  if (post.value?.scope?.teamSlug) return 'TEAM'
+  if (post.value?.scope?.organizationSlug) return 'ORGANIZATION'
+  return null
+})
+const paywallScopeLink = computed<string | null>(() => {
+  const scope = post.value?.scope
+  if (scope?.teamSlug) return `/teams/${encodeURIComponent(scope.teamSlug)}`
+  if (scope?.organizationSlug) return `/organizations/${encodeURIComponent(scope.organizationSlug)}`
+  return null
+})
 
 // タイトル非表示（titleHidden=true）のときは OGP でも非表示にする
 const effectiveTitle = computed<string>(() => {
@@ -149,7 +171,12 @@ onScopeDispose(() => { ++postSequence })
 
     <template v-else-if="post">
       <!-- ペイウォール判定中 or ロック時: PaywallLock でコンテンツをラップ -->
-      <PaywallLock :loading="gateLoading" :gate-result="gateResult">
+      <PaywallLock
+        :loading="gateLoading"
+        :gate-result="gateResult"
+        :scope-link="paywallScopeLink"
+        :scope-kind="paywallScopeKind"
+      >
         <BlogPostDetail :post="post" @tag-click="onTagClick" />
 
         <div class="mt-4 flex justify-center">
@@ -175,6 +202,12 @@ onScopeDispose(() => { ++postSequence })
         />
       </PaywallLock>
     </template>
+
+    <DashboardEmptyState
+      v-else-if="notFound"
+      icon="pi pi-book"
+      :message="$t('blog.post.notFound')"
+    />
 
     <DashboardEmptyState
       v-else

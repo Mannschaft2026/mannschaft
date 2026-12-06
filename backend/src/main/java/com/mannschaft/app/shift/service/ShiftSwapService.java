@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
@@ -56,6 +57,11 @@ public class ShiftSwapService {
     private static final String ACTION_APPROVE = "APPROVE";
     private static final String ACTION_REJECT = "REJECT";
 
+    /** resolve の action として受け付ける値（ACTION_* と同名。不正値・小文字は入力エラー 400 にする）。 */
+    private enum ResolveAction {
+        APPROVE, REJECT
+    }
+
     private final ShiftSwapRequestRepository swapRepository;
     private final ShiftSlotRepository slotRepository;
     private final ShiftScheduleRepository scheduleRepository;
@@ -70,7 +76,7 @@ public class ShiftSwapService {
      * <p>取得範囲は必ず単一チームに閉じる（他テナントのデータには到達できない）。
      * そのうえで<b>閲覧者の立場によって可視範囲を BE 側で絞り込む</b>:</p>
      * <ul>
-     *   <li><b>SYSTEM_ADMIN / 当該チームの ADMIN・DEPUTY_ADMIN</b>: 当該チームの全件。</li>
+     *   <li><b>当該チームの管理者の形（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・閲覧切替 ON の DEPUTY_ADMIN）</b>: 当該チームの全件。</li>
      *   <li><b>当該チームの一般メンバー（SUPPORTER 不可）</b>: <b>自分に関係する依頼のみ</b>。
      *       すなわち (1) 自分が指名されている（SPECIFIC かつ targetUserIds に自分が含まれる）、
      *       (2) 指名なし（OPEN_CALL。BE の承諾認可上、同一チームの誰でも承諾できる）、
@@ -88,14 +94,14 @@ public class ShiftSwapService {
      * @param teamId     対象チームID（Facade が認可済み）
      * @param status     ステータスフィルタ（省略時は当該チームの全件）
      * @param userId     操作者ユーザーID（一般メンバーの絞り込みに使う）
-     * @param privileged SYSTEM_ADMIN または当該チームの ADMIN/DEPUTY_ADMIN なら true（全件可視）
+     * @param privileged 当該チームの管理者の形（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・閲覧切替 ON の DEPUTY_ADMIN）なら true（全件可視）
      * @return 交代リクエスト一覧（一般メンバーは自分に関係するもののみ）
      */
     public List<SwapRequestResponse> listSwapRequests(Long teamId, String status, Long userId, boolean privileged) {
         List<ShiftSwapRequestEntity> entities;
         if (status != null) {
             entities = swapRepository.findByTeamIdAndStatusOrderByCreatedAtAsc(
-                    teamId, SwapRequestStatus.valueOf(status));
+                    teamId, EnumInputParser.parse(SwapRequestStatus.class, status, "status"));
         } else {
             entities = swapRepository.findByTeamIdOrderByCreatedAtAsc(teamId);
         }
@@ -226,6 +232,8 @@ public class ShiftSwapService {
     @Transactional
     public SwapRequestResponse resolveSwapRequest(
             Long swapId, ResolveSwapRequestRequest req, Long adminId, Long expectedAccepterId) {
+        // 認可は Facade 済み。入力の action は状態の読取・更新より前に検証する（不正値は 400 COMMON_001）。
+        EnumInputParser.parse(ResolveAction.class, req.getAction(), "action");
         ShiftSwapRequestEntity entity = findSwapOrThrow(swapId);
         // 認可は Facade 済み。認可の後に親（枠・スケジュール）が消えた競合を 404 にするため読み直す。
         resolveTeamIdBySwap(entity);

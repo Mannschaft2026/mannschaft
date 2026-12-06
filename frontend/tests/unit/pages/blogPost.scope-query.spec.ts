@@ -112,7 +112,7 @@ describe('Blog source linkの正規scope query（先行試練、未実測）', (
   await vi.waitFor(() => {
    expect(calls(endpoint)).toHaveLength(0)
    expect(calls('/api/v1/content-gates/check')).toHaveLength(0)
-   expect(external.error).toHaveBeenCalledTimes(1)
+  expect(external.error).not.toHaveBeenCalled()
    expect(wrapper.text()).not.toContain(post.content?.title)
   })
  })

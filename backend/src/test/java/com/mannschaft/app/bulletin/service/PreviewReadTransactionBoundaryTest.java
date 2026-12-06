@@ -64,6 +64,8 @@ class PreviewReadTransactionBoundaryTest {
             var gate = dependency(context, PaymentGateService.class);
             dependency(context, BlogBodyMediaResolver.class);
             dependency(context, AccessControlService.class);
+            // 元ブログの管理者素通しの判定（gate-check と同じ範囲。CMP-261205-0005）
+            dependency(context, com.mannschaft.app.payment.service.ContentGateAccessService.class);
             var thread = dependency(context, BulletinThreadService.class);
             dependency(context, BulletinAttachmentService.class);
             var accessGuard = dependency(context, BulletinAccessGuard.class);
@@ -95,7 +97,7 @@ class PreviewReadTransactionBoundaryTest {
             doAnswer(invocation -> {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
                 return null;
-            }).when(accessGuard).checkMembership(anyLong(), any(), anyLong());
+            }).when(accessGuard).checkScopeContentAccess(anyLong(), any(), anyLong());
             doAnswer(invocation -> {
                 // 既存 common Checker 自身の readOnly TX は外側 Facade TX と区別する。
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();

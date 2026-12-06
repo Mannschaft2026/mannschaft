@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { reactive } from 'vue'
 
 /**
  * CMP-261104-0337 共有 STOMP 接続（chat＋ユーザー宛通知 / corkboard）の認証・拒否の扱い。
@@ -13,6 +14,9 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
  *   WSCHAT-005: UNAUTHENTICATED で更新失敗 → ログアウト・wsUnauthenticated・deactivate
  *   WSCHAT-006: 未知の ERROR・通信断は再接続を続け、全購読を張り直す
  *   WSCHAT-007: 再接続後もサブスクライブし直した通知が受信できる（store 側へ流れる）
+ *   WSCHAT-010: 村ロビー在席の SEND が FEATURE_DISABLED（範囲外機能の閉鎖）で拒否されても接続全体は止めず、
+ *               在席の購読・送信先をまとめて外して以後は送らない。通知購読は張り直す
+ *   WSCHAT-011: 村ロビー在席の SUBSCRIBE が FEATURE_DISABLED でも同じ（送信も止まる）
  *
  * corkboard（useCorkboardEventListener）:
  *   WSCORK-001: トークンが無いときは Authorization を送らない
@@ -20,6 +24,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
  *   WSCORK-003: UNAUTHENTICATED → 更新 1 回 → 再接続でボードを張り直す
  *   WSCORK-004: UNAUTHENTICATED で更新失敗 → ログアウト・UNAUTHENTICATED・deactivate
  *   WSCORK-005: 未知の ERROR は console.error で報告し、再接続でボードを張り直す
+ *   WSCORK-008: FEATURE_DISABLED（範囲外機能の閉鎖）も DENIED・deactivate（再接続ループに陥らない）
  */
 
 interface ConfigLike {
@@ -41,6 +46,7 @@ const h = vi.hoisted(() => {
     subscribe: ReturnType<typeof vi.fn>
     deactivate: ReturnType<typeof vi.fn>
     activate: ReturnType<typeof vi.fn>
+    publish: ReturnType<typeof vi.fn>
   }> = []
   // auth.client プラグインがアプリ初期化時に呼ぶ loadFromStorage も持たせる。初期値は未ログイン
   // （プラグインに先回り更新を武装させない）。各テストの beforeEach でログイン状態にする。
@@ -92,6 +98,7 @@ vi.mock('~/composables/useApi', async (importOriginal) => {
   }
 })
 
+h.authStore = reactive(h.authStore)
 mockNuxtImport('useAuthStore', () => () => h.authStore)
 
 // 回復手順が使う authStore をテストの偽ストアに固定する（回復ロジック自体は本物の createStompAuthRecovery）。
@@ -100,10 +107,11 @@ vi.mock('~/composables/stomp/stompAuth', async (importOriginal) => {
   type Deps = Parameters<typeof original.createStompAuthRecovery>[0]
   return {
     ...original,
-    useStompAuthRecovery: () => original.createStompAuthRecovery({
-      config: { public: { apiBase: '' } } as unknown as Deps['config'],
-      authStore: h.authStore as unknown as Deps['authStore'],
-    }),
+    useStompAuthRecovery: () =>
+      original.createStompAuthRecovery({
+        config: { public: { apiBase: '' } } as unknown as Deps['config'],
+        authStore: h.authStore as unknown as Deps['authStore'],
+      }),
   }
 })
 
@@ -130,11 +138,19 @@ function simulateError(headers: Record<string, string>): void {
 }
 
 /** 直近の接続以降に購読された宛先と receipt。 */
-function subscribedSince(index: number): Array<{ destination: string; receipt?: string; callback: FrameCallback }> {
-  return lastClient().subscribe.mock.calls.slice(index).map((call) => {
-    const [destination, callback, headers] = call as [string, FrameCallback, Record<string, string> | undefined]
-    return { destination, callback, receipt: headers?.receipt }
-  })
+function subscribedSince(
+  index: number,
+): Array<{ destination: string; receipt?: string; callback: FrameCallback }> {
+  return lastClient()
+    .subscribe.mock.calls.slice(index)
+    .map((call) => {
+      const [destination, callback, headers] = call as [
+        string,
+        FrameCallback,
+        Record<string, string> | undefined,
+      ]
+      return { destination, callback, receipt: headers?.receipt }
+    })
 }
 
 async function flush(rounds = 10): Promise<void> {
@@ -184,8 +200,11 @@ describe('chat 共有接続 — 認証・拒否', () => {
     ws.subscribeRaw('/user/queue/notifications', vi.fn())
     await simulateConnect()
     const subs = subscribedSince(0)
-    expect(subs.map(s => s.destination).sort()).toEqual(['/topic/channels/5', '/user/queue/notifications'])
-    expect(subs.every(s => typeof s.receipt === 'string' && s.receipt.length > 0)).toBe(true)
+    expect(subs.map((s) => s.destination).sort()).toEqual([
+      '/topic/channels/5',
+      '/user/queue/notifications',
+    ])
+    expect(subs.every((s) => typeof s.receipt === 'string' && s.receipt.length > 0)).toBe(true)
   })
 
   it('WSCHAT-003: チャンネルが FORBIDDEN でも通知購読は止まらず、拒否されたチャンネルだけ外れる', async () => {
@@ -196,7 +215,7 @@ describe('chat 共有接続 — 認証・拒否', () => {
     ws.subscribeChannelEvents(5)
     ws.subscribeChannel(6)
     await simulateConnect()
-    const denied = subscribedSince(0).find(s => s.destination === '/topic/channels/5')
+    const denied = subscribedSince(0).find((s) => s.destination === '/topic/channels/5')
     expect(denied?.receipt).toBeDefined()
 
     // サーバは拒否した SUBSCRIBE の receipt を ERROR の receipt-id に載せて接続を閉じる。
@@ -210,7 +229,9 @@ describe('chat 共有接続 — 認証・拒否', () => {
     // stompjs の自動再接続 → 拒否された宛先以外を張り直す。
     const before = lastClient().subscribe.mock.calls.length
     expect(await simulateConnect()).toBe(true)
-    const resubscribed = subscribedSince(before).map(s => s.destination).sort()
+    const resubscribed = subscribedSince(before)
+      .map((s) => s.destination)
+      .sort()
     expect(resubscribed).toEqual(['/topic/channels/6', '/user/queue/notifications'])
     expect(h.refresh).not.toHaveBeenCalled()
   })
@@ -230,10 +251,11 @@ describe('chat 共有接続 — 認証・拒否', () => {
     expect(h.refresh).toHaveBeenCalledTimes(1)
     expect(h.logout).not.toHaveBeenCalled()
     expect(lastClient().connectHeaders).toEqual({ Authorization: 'Bearer fresh-token' })
-    expect(subscribedSince(before).map(s => s.destination).sort()).toEqual([
-      '/topic/channels/5',
-      '/user/queue/notifications',
-    ])
+    expect(
+      subscribedSince(before)
+        .map((s) => s.destination)
+        .sort(),
+    ).toEqual(['/topic/channels/5', '/user/queue/notifications'])
     expect(ws.wsUnauthenticated.value).toBe(false)
   })
 
@@ -277,13 +299,83 @@ describe('chat 共有接続 — 認証・拒否', () => {
     ws.subscribeRaw('/user/queue/notifications', onNotification)
     ws.subscribeChannel(9)
     await simulateConnect()
-    const denied = subscribedSince(0).find(s => s.destination === '/topic/channels/9')
+    const denied = subscribedSince(0).find((s) => s.destination === '/topic/channels/9')
     simulateError({ 'x-error-code': 'FORBIDDEN', 'receipt-id': denied?.receipt ?? '' })
     const before = lastClient().subscribe.mock.calls.length
     await simulateConnect()
-    const notification = subscribedSince(before).find(s => s.destination === '/user/queue/notifications')
+    const notification = subscribedSince(before).find(
+      (s) => s.destination === '/user/queue/notifications',
+    )
     notification?.callback({ body: '{"id":1}' })
     expect(onNotification).toHaveBeenCalledWith('{"id":1}')
+  })
+})
+
+describe('chat 共有接続 — 範囲外機能の閉鎖（FEATURE_DISABLED）', () => {
+  const LOBBY_TOPIC = '/topic/villages/v1/lobby/presence'
+  const LOBBY_APP = '/app/villages/v1/lobby/presence'
+
+  /** 直近の接続以降に送った SEND の宛先と receipt。 */
+  function publishedSince(index: number): Array<{ destination: string; receipt?: string }> {
+    return lastClient()
+      .publish.mock.calls.slice(index)
+      .map((call) => {
+        const [params] = call as [{ destination: string; headers?: Record<string, string> }]
+        return { destination: params.destination, receipt: params.headers?.receipt }
+      })
+  }
+
+  it('WSCHAT-010: 在席 SEND が FEATURE_DISABLED でも接続は止めず、在席の宛先をまとめて外して以後は送らない', async () => {
+    const ws = await freshChat()
+    ws.subscribeRaw('/user/queue/notifications', vi.fn())
+    ws.publishRaw(`${LOBBY_APP}/join`)
+    await simulateConnect()
+    await flush()
+    const join = publishedSince(0).find((p) => p.destination === `${LOBBY_APP}/join`)
+    expect(join?.receipt).toBeDefined()
+
+    // サーバは拒否した SEND の receipt を ERROR の receipt-id に載せて接続を閉じる。
+    simulateError({ 'x-error-code': 'FEATURE_DISABLED', 'receipt-id': join?.receipt ?? '' })
+    await flush()
+    expect(lastClient().deactivate).not.toHaveBeenCalled()
+    expect([...ws.deniedDestinations.value].sort()).toEqual(
+      [LOBBY_TOPIC, `${LOBBY_APP}/heartbeat`, `${LOBBY_APP}/join`, `${LOBBY_APP}/leave`].sort(),
+    )
+
+    // 自動再接続で通知購読は張り直し、在席への送信（ハートビート・離脱）はもう送らない。
+    const subscribedBefore = lastClient().subscribe.mock.calls.length
+    const publishedBefore = lastClient().publish.mock.calls.length
+    expect(await simulateConnect()).toBe(true)
+    ws.publishRaw(`${LOBBY_APP}/heartbeat`)
+    ws.publishRaw(`${LOBBY_APP}/leave`)
+    await flush()
+    expect(subscribedSince(subscribedBefore).map((s) => s.destination)).toEqual([
+      '/user/queue/notifications',
+    ])
+    expect(publishedSince(publishedBefore)).toEqual([])
+    expect(h.refresh).not.toHaveBeenCalled()
+  })
+
+  it('WSCHAT-011: 在席 SUBSCRIBE が FEATURE_DISABLED でも接続は止めず、在席への送信も止まる', async () => {
+    const ws = await freshChat()
+    ws.subscribeRaw('/user/queue/notifications', vi.fn())
+    ws.subscribeRaw(LOBBY_TOPIC, vi.fn())
+    await simulateConnect()
+    const lobby = subscribedSince(0).find((s) => s.destination === LOBBY_TOPIC)
+
+    simulateError({ 'x-error-code': 'FEATURE_DISABLED', 'receipt-id': lobby?.receipt ?? '' })
+    await flush()
+    expect(lastClient().deactivate).not.toHaveBeenCalled()
+
+    const subscribedBefore = lastClient().subscribe.mock.calls.length
+    const publishedBefore = lastClient().publish.mock.calls.length
+    expect(await simulateConnect()).toBe(true)
+    ws.publishRaw(`${LOBBY_APP}/heartbeat`)
+    await flush()
+    expect(subscribedSince(subscribedBefore).map((s) => s.destination)).toEqual([
+      '/user/queue/notifications',
+    ])
+    expect(publishedSince(publishedBefore)).toEqual([])
   })
 })
 
@@ -306,7 +398,9 @@ describe('chat 共有接続 — receipt の寿命と二重購読', () => {
     }
 
     // 拒否: 拒否された宛先の receipt は消え、再接続後は残りの購読分だけ。
-    const denied = subscribedSince(0).reverse().find(s => s.destination === '/topic/channels/2')
+    const denied = subscribedSince(0)
+      .reverse()
+      .find((s) => s.destination === '/topic/channels/2')
     simulateError({ 'x-error-code': 'FORBIDDEN', 'receipt-id': denied?.receipt ?? '' })
     await simulateConnect()
     expect(diagnostics()).toEqual({ routes: 3, activeSubscriptions: 2, receipts: 2 })
@@ -328,7 +422,9 @@ describe('chat 共有接続 — receipt の寿命と二重購読', () => {
       lastClient().config.onWebSocketClose?.({})
       const before = lastClient().subscribe.mock.calls.length
       await simulateConnect()
-      const destinations = subscribedSince(before).map(s => s.destination).sort()
+      const destinations = subscribedSince(before)
+        .map((s) => s.destination)
+        .sort()
       expect(destinations).toEqual([
         '/topic/channels/5',
         '/topic/channels/5/events',
@@ -359,7 +455,7 @@ describe('corkboard 共有接続 — 認証・拒否', () => {
     expect(second.connectionState.value).toBe('OK')
     const before = lastClient().subscribe.mock.calls.length
     expect(await simulateConnect()).toBe(true)
-    expect(subscribedSince(before).map(s => s.destination)).toEqual(['/topic/corkboard/2'])
+    expect(subscribedSince(before).map((s) => s.destination)).toEqual(['/topic/corkboard/2'])
   })
 
   it('WSCORK-007: UNAUTHENTICATED で止まった後も、新しいセッションでの購読で再開できる', async () => {
@@ -380,7 +476,7 @@ describe('corkboard 共有接続 — 認証・拒否', () => {
     const before = lastClient().subscribe.mock.calls.length
     expect(await simulateConnect()).toBe(true)
     expect(lastClient().connectHeaders).toEqual({ Authorization: 'Bearer new-session-token' })
-    expect(subscribedSince(before).map(s => s.destination)).toEqual(['/topic/corkboard/3'])
+    expect(subscribedSince(before).map((s) => s.destination)).toEqual(['/topic/corkboard/3'])
   })
 
   it('WSCORK-001: トークンが無いときは Authorization を送らない', async () => {
@@ -401,6 +497,19 @@ describe('corkboard 共有接続 — 認証・拒否', () => {
     expect(await simulateConnect()).toBe(false)
   })
 
+  it('WSCORK-008: FEATURE_DISABLED（範囲外機能の閉鎖）も DENIED にして deactivate（再接続ループに陥らない）', async () => {
+    const useListener = await freshCorkboard()
+    const listener = useListener({ boardId: 1, onEvent: vi.fn() })
+    listener.connect()
+    await simulateConnect()
+    simulateError({ 'x-error-code': 'FEATURE_DISABLED' })
+    await flush()
+    expect(listener.connectionState.value).toBe('DENIED')
+    expect(lastClient().deactivate).toHaveBeenCalledTimes(1)
+    expect(await simulateConnect()).toBe(false)
+    expect(h.refresh).not.toHaveBeenCalled()
+  })
+
   it('WSCORK-003: UNAUTHENTICATED → 更新 1 回 → 再接続でボードを張り直す', async () => {
     h.refresh.mockImplementation(async () => {
       h.authStore.accessToken = 'fresh-token'
@@ -415,7 +524,7 @@ describe('corkboard 共有接続 — 認証・拒否', () => {
     expect(await simulateConnect()).toBe(true)
     expect(h.refresh).toHaveBeenCalledTimes(1)
     expect(lastClient().connectHeaders).toEqual({ Authorization: 'Bearer fresh-token' })
-    expect(subscribedSince(before).map(s => s.destination)).toEqual(['/topic/corkboard/3'])
+    expect(subscribedSince(before).map((s) => s.destination)).toEqual(['/topic/corkboard/3'])
     expect(listener.connectionState.value).toBe('OK')
   })
 
@@ -442,7 +551,7 @@ describe('corkboard 共有接続 — 認証・拒否', () => {
     expect(lastClient().deactivate).not.toHaveBeenCalled()
     const before = lastClient().subscribe.mock.calls.length
     expect(await simulateConnect()).toBe(true)
-    expect(subscribedSince(before).map(s => s.destination)).toEqual(['/topic/corkboard/4'])
+    expect(subscribedSince(before).map((s) => s.destination)).toEqual(['/topic/corkboard/4'])
     errorSpy.mockRestore()
   })
 })

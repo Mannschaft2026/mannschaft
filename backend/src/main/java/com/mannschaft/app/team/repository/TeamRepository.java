@@ -1,5 +1,7 @@
 package com.mannschaft.app.team.repository;
 
+import com.mannschaft.app.common.ScopeClosureState;
+
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.visibility.TeamVisibilityProjection;
 import org.springframework.data.domain.Page;
@@ -235,13 +237,26 @@ public interface TeamRepository
     @Query(value = "SELECT * FROM teams WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<TeamEntity> findByIdIncludingDeletedForUpdate(@Param("id") Long id);
 
+    /** 募集から渡された候補IDのうち、論理削除済みのスコープの閉鎖世代を取得する。 */
+    @Query(value = """
+            SELECT id, closure_generation AS closureGeneration
+            FROM teams
+            WHERE id IN (:ids) AND deleted_at IS NOT NULL
+            """, nativeQuery = true)
+    List<ScopeClosureState.DeletedGenerationRow> findDeletedWaiverScopeGenerations(
+            @Param("ids") java.util.Collection<Long> ids);
+
     /**
-     * 論理削除済みチームを復元する。deleted_at を NULL に戻す。
-     * @return 更新件数（0 = 対象なし or 削除済みでない）
+     * 論理削除済みチームを、確認した閉鎖世代に限って復元する。
+     * @return 更新件数（0 = 対象なし・復元済み・閉鎖世代の変更）
      */
     @Modifying
-    @Query(value = "UPDATE teams SET deleted_at = NULL WHERE id = :id AND deleted_at IS NOT NULL", nativeQuery = true)
-    int restoreById(@Param("id") Long id);
+    @Query(value = """
+            UPDATE teams
+            SET deleted_at = NULL
+            WHERE id = :id AND deleted_at IS NOT NULL AND closure_generation = :generation
+            """, nativeQuery = true)
+    int restoreById(@Param("id") Long id, @Param("generation") long generation);
 
     /**
      * 論理削除済みを含めた存在確認（restore前の 404 判定用）。

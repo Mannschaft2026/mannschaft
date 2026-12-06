@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { waiverOperationId } from '~/utils/waiverAudit'
 import type { AuditLog } from '~/types/audit-log'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
@@ -6,6 +7,11 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const waiverAuditAccess = useRoleAccess('team', teamSlug)
+const canViewWaiverAudit = computed(() => waiverAuditAccess.roleResolved.value && !waiverAuditAccess.roleLoadFailed.value &&
+  (waiverAuditAccess.roleName.value === 'SYSTEM_ADMIN' || waiverAuditAccess.isScopeAdmin.value ||
+    (waiverAuditAccess.roleName.value === 'DEPUTY_ADMIN' && waiverAuditAccess.can('MANAGE_RECRUITMENT_PENALTIES'))))
+onGateOk(() => { void waiverAuditAccess.loadPermissions() })
 const auditLogApi = useAuditLogApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
@@ -65,31 +71,33 @@ onGateOk(() => loadLogs())
     </div>
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-        <div>
-          <PageHeader :title="t('auditLog.title')" class="mb-6" />
-          <DataTable :value="logs" :loading="loading" data-key="id" striped-rows>
-            <template #empty>
-              <div class="py-8 text-center text-surface-500">
-                {{ t('auditLog.empty') }}
-              </div>
-            </template>
-            <Column :header="t('auditLog.column.datetime')" style="width: 160px">
-              <template #body="{ data }">
-                {{ formatDateTime(data.createdAt) }}
-              </template>
-            </Column>
-            <Column field="userName" :header="t('auditLog.column.user')" />
-            <Column :header="t('auditLog.column.category')">
-              <template #body="{ data }">
-                <Badge :value="data.eventCategory" severity="secondary" />
-              </template>
-            </Column>
-            <Column field="eventType" :header="t('auditLog.column.event')" />
-          </DataTable>
-          <div v-if="hasNext" class="flex justify-center py-4">
-            <Button :label="t('label.loadMore')" text :loading="loadingMore" @click="loadMore" />
-          </div>
+  <div>
+    <PageHeader :title="t('auditLog.title')" class="mb-6" />
+    <DataTable :value="logs" :loading="loading" data-key="id" striped-rows>
+      <template #empty>
+        <div class="py-8 text-center text-surface-500">
+          {{ t('auditLog.empty') }}
         </div>
+      </template>
+      <Column :header="t('auditLog.column.datetime')" style="width: 160px">
+        <template #body="{ data }">
+          {{ formatDateTime(data.createdAt) }}
+        </template>
+      </Column>
+      <Column field="userName" :header="t('auditLog.column.user')" />
+      <Column :header="t('auditLog.column.category')">
+        <template #body="{ data }">
+          <Badge :value="data.eventCategory" severity="secondary" />
+        </template>
+      </Column>
+      <Column :header="t('auditLog.column.event')"><template #body="{ data }">
+        <NuxtLink v-if="canViewWaiverAudit && data.teamId != null && waiverOperationId(data.eventType, data.metadata)" :to="`/scopes/TEAM/${data.teamId}/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`">{{ data.eventType }}</NuxtLink><span v-else>{{ data.eventType }}</span>
+      </template></Column>
+    </DataTable>
+    <div v-if="hasNext" class="flex justify-center py-4">
+      <Button :label="t('label.loadMore')" text :loading="loadingMore" @click="loadMore" />
+    </div>
+  </div>
     </template>
   </div>
 </template>

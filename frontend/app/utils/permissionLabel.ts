@@ -22,8 +22,9 @@ export function permissionLabel(t: Translate, code: string): string {
   return label && label !== key ? label : code
 }
 
-/** チーム権限グループの対象ロールの表示名。未知のロールはコードのまま。 */
-export function targetRoleLabel(t: Translate, role: string): string {
+/** チーム権限グループの対象ロールの表示名。未知のロールはコードのまま。未設定（null/undefined）は空文字。 */
+export function targetRoleLabel(t: Translate, role: string | null | undefined): string {
+  if (role == null) return ''
   if (role === 'MEMBER') return t('teamAffiliations.group_form.target_role_member')
   if (role === 'DEPUTY_ADMIN') return t('teamAffiliations.group_form.target_role_deputy')
   return role

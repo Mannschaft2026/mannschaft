@@ -460,10 +460,11 @@ def job_block(workflow, job):
 
 class CiShardWorkflowStaticTest(unittest.TestCase):
     # (workflow, shard ジョブ名, ジョブ上限, テスト step 上限) — 上限は現状値から変えない（AC-9）
+    # PR Check は CMP-261114-0713 で採択した実行上限を維持し、8 shard 化で巻き戻さない。
     TARGETS = [
         ("backend-ci.yml", "shard",
-         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 100 }}",
-         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 105 || 85 }}"),
+         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 110 }}",
+         "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 110 || 95 }}"),
         ("backend-nightly-full.yml", "full-test", "timeout-minutes: 120", "timeout-minutes: 105"),
         ("backend-deploy.yml", "test",
          "timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 100 }}",
@@ -490,6 +491,34 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
 
     def test_ac9_required_check_name_compile_and_test_remains(self):
         self.assertIn("    name: Compile & Test", job_block("backend-ci.yml", "gate"))
+
+    def test_cmp_261028_1554_gate_requires_trusted_published_diagnostics(self):
+        gate = job_block("backend-ci.yml", "gate")
+        config, steps = gate.split("    steps:\n", 1)
+        self.assertIn("    permissions:\n      actions: read\n      contents: read\n", config)
+        checkout_name = "      - name: 採用済み公開診断検証器を取得\n"
+        verify_name = "      - name: 公開された全シャードの診断を検証\n"
+        judgement, remainder = steps.split(checkout_name, 1)
+        checkout, verify_step = remainder.split(verify_name, 1)
+        self.assertIn("      - name: 集約結果を判定\n", judgement)
+        condition = "        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}\n"
+        self.assertIn(condition, checkout)
+        self.assertIn(condition, verify_step)
+        self.assertRegex(checkout, r"(?m)^          ref: '(?!0{40}')[0-9a-f]{40}'$")
+        self.assertIn("          persist-credentials: false\n", checkout)
+        self.assertEqual(steps.count("uses: actions/checkout@"), 1)
+        self.assertNotIn("GITHUB_TOKEN:", judgement + checkout)
+        self.assertIn("          GITHUB_TOKEN: ${{ github.token }}\n", verify_step)
+        self.assertIn("timeout --kill-after=5s 130s python3 -Es .trusted-backend-ci/backend/scripts/check_published_ci_diagnostics.py",
+                      verify_step)
+        self.assertNotIn("continue-on-error:", gate)
+
+    def test_cmp_261028_1554_diagnostic_unit_tests_run_in_detect_for_backend_changes(self):
+        detect = job_block("backend-ci.yml", "detect")
+        regen_step = detect.split("        id: regen_test\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("        if: steps.changes.outputs.backend_changed == 'true'\n", regen_step)
+        self.assertIn("python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'", regen_step)
+        self.assertNotIn("GITHUB_TOKEN:", regen_step)
 
     def test_ac11_build_logic_unit_tests_are_configured_and_run_in_shard_coverage_guard(self):
         # CMP-261120-1301 PR-B: shard-coverage-guard / lint は独立ジョブをやめ detect ジョブの step へ同居した。
@@ -655,6 +684,32 @@ class ContextProgressLogCompatibilityTest(unittest.TestCase):
         weights = self.program["build_weights"](run, jobs, shards, "nightly-full")
         self.program["atomic_write"](target, self.program["render"](run, weights))
         return weights
+
+    def test_archunit_execution_manifest_is_optional_and_does_not_change_weights(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = fixture()
+            target = Path(d) / "weights"
+            expected = self.generate(data, target)
+            expected_output = target.read_bytes()
+            for _, files in data[2].values():
+                files["archunit-execution.json"] = b'{"engineTests":37,"failed":0}\n'
+                meta, payload = runtime_zip(files)
+                parsed = self.program["safe_zip"](meta, payload)
+                files.clear()
+                files.update(parsed)
+            self.assertEqual(self.generate(data, target), expected)
+            self.assertEqual(target.read_bytes(), expected_output)
+
+    def test_archunit_execution_manifest_keeps_zip_safety_limits(self):
+        for members in [
+            [("../archunit-execution.json", b"{}")],
+            [("runtime/archunit-execution.json", b"{}"), ("other/archunit-execution.json", b"{}")],
+            [("runtime/archunit-execution.json", b"x" * (2 * 1024 * 1024 + 1))],
+        ]:
+            with self.subTest(names=[name for name, _ in members]):
+                meta, payload = runtime_zip(fixture()[2][0][1], members)
+                with self.assertRaises(ValueError):
+                    self.program["safe_zip"](meta, payload)
 
     def test_k7_context_progress_log_is_allowed_but_not_required(self):
         self.assertIn("context-progress.log", self.program["ALLOWED"], "ZIP 許可リストに context-progress.log を足すこと")

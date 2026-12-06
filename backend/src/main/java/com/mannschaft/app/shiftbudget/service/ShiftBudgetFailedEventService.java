@@ -142,9 +142,7 @@ public class ShiftBudgetFailedEventService {
                 .filter(e -> e.getOrganizationId().equals(organizationId))
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
 
-        if (entity.getEventType() == null || !entity.getEventType().supportsRetry()
-                || entity.getStatus() == ShiftBudgetFailedEventStatus.SUCCEEDED
-                || entity.getStatus() == ShiftBudgetFailedEventStatus.MANUAL_RESOLVED) {
+        if (!ShiftBudgetRetryExecutor.canRetryManually(entity)) {
             throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
         }
 
@@ -183,8 +181,7 @@ public class ShiftBudgetFailedEventService {
         featureService.requireEnabled(organizationId);
         requireBudgetAdmin(organizationId);
 
-        ShiftBudgetFailedEventEntity entity = repository.findById(failedEventId)
-                .filter(e -> e.getOrganizationId().equals(organizationId))
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(failedEventId, organizationId)
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
 
         Long currentUserId = SecurityUtils.getCurrentUserId();

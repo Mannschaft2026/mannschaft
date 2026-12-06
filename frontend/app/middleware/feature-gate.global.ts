@@ -43,9 +43,9 @@ import { GATE_FALLBACK_PATH, decideGate } from '~/constants/featureGates'
  *
  * <b>ただし SSR 出力の抑止は全域には掛かっていない。</b>
  * `buildGateRouteRules()` が `ssr: false` を出せるのは<b>動的セグメントを含まない
- * 静的プレフィクスのみ</b>（実測 94 中 47 件）。残る 47 件（`/teams/{slug}/…`・
+ * 静的プレフィクスのみ</b>（実測 97 中 48 件）。残る 49 件（`/teams/{slug}/…`・
  * `/organizations/{slug}/…` 系）は Nitro が `[slug]` を解さないため routeRules に出しておらず、
- * <b>SSR 抑止の対象外</b>である。この 47 経路は
+ * <b>SSR 抑止の対象外</b>である。この 49 経路は
  * <b>routeRules による SSR 抑止も middleware 判定も掛からず、
  * ハイドレーション後のクライアント側判定だけに依存する。</b>
  *
@@ -64,6 +64,10 @@ import { GATE_FALLBACK_PATH, decideGate } from '~/constants/featureGates'
 export default defineNuxtRouteMiddleware(async (to) => {
   const store = useFeatureFlagStore()
   const authStore = useAuthStore()
+
+  // 保護者同意待ちは公開フラグ API（BE ゲートで AUTH_070）を叩かず、未公開扱いの戻し・トーストもしない。
+  // 遷移の制御は auth ミドルウェアが担う。
+  if (authStore.isPendingParentalConsent) return
 
   // `import.meta.server` は Nuxt の型定義上 `boolean | undefined`（省略可）なので、
   // 純関数の boolean 契約へ渡す前にここで確定させる（undefined は「サーバーではない」）。

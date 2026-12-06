@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
@@ -19,8 +19,13 @@ import { expectedPermissionLabel } from '../../helpers/permissionLabelExpectatio
  *   PF-09 編集対象が既に ADMIN 専用権限を含み、付与できない操作者なら、編集全体を不可にする（外す操作も BE は 403）
  *   PF-10 カタログの assignableTargetRoles に選択中の対象ロールが無い権限（課金権限は DEPUTY_ADMIN のみ）は選べず理由が出る。対象ロールを切り替えると該当の選択は外れる
  *   PF-12 不適合な既存権限（MEMBER 向けグループの課金権限）は「解除のみ可」: チェック済みでも外せ、外すと保存でき、外した後は再チェックできない
+ *   PF-13 「シフトの管理」を対象ロールがメンバーのグループで選ぶと、副管理者のグループでのみ有効という注記が出る（保存は止めない。副管理者なら出ない）
  *   PF-11 既存グループが対象ロールと権限の組合せ制約に反している（誰にも割り当てられない）ときは保存させず理由を出す
  */
+
+const orgCreate = vi.fn()
+const orgUpdate = vi.fn()
+vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ createPermissionGroup: orgCreate, updatePermissionGroup: orgUpdate }) }))
 
 const listPermissionCatalog = vi.fn()
 const createPermissionGroup = vi.fn()
@@ -38,6 +43,7 @@ const catalog = [
   { id: 1, name: 'MANAGE_ORG_AFFILIATION', displayName: '組織への加盟操作', scope: 'TEAM', adminOnlyGrantable: true, assignableTargetRoles: BOTH },
   { id: 2, name: 'MANAGE_SCHEDULES', displayName: '予定管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
   { id: 3, name: 'MANAGE_TEAM_BILLING', displayName: 'チーム課金管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN'] },
+  { id: 4, name: 'MANAGE_SHIFTS', displayName: 'シフトの管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
 ]
 
 const stubs = { ...primeStubs, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }
@@ -221,17 +227,30 @@ describe('TeamPermissionGroupFormDialog', () => {
     await flushPromises()
     expect(w.find('[data-testid="pf-go-members"]').attributes('href')).toBe('/teams/team-1/members')
   })
+
+  it('PF-13: 「シフトの管理」は対象ロールがメンバーのときだけ「副管理者のグループでのみ有効」の注記が出る', async () => {
+    const w = await mountDialog()
+    expect(w.find('[data-testid="pf-shift-role-notice"]').exists()).toBe(false)
+    await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+    await w.find('[data-testid="pf-perm-4"]').setValue(true)
+    expect(w.find('[data-testid="pf-shift-role-notice"]').exists()).toBe(true)
+    await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
+    expect(w.find('[data-testid="pf-shift-role-notice"]').exists()).toBe(false)
+    await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+    await w.find('[data-testid="pf-perm-4"]').setValue(false)
+    expect(w.find('[data-testid="pf-shift-role-notice"]').exists()).toBe(false)
+  })
 })
 
-/** テスト環境の既定ロケールに依存しないよう、明示的に切り替えて再描画を待つ。 */
-async function switchLocale(w: { vm: unknown }, locale: 'ja' | 'en'): Promise<void> {
-  const i18n = (w.vm as { $i18n: { locale: string, setLocale?: (l: string) => Promise<void> } }).$i18n
+/** ロケールの読み込みとDOM反映を確認する。 */
+async function switchLocale(w: Awaited<ReturnType<typeof mountDialog>>, locale: 'ja' | 'en'): Promise<void> {
+  const i18n = (w.vm as unknown as { $i18n: { locale: string, setLocale?: (l: string) => Promise<void> } }).$i18n
   if (i18n.setLocale) await i18n.setLocale(locale)
   else i18n.locale = locale
-  for (let i = 0; i < 10; i++) {
-    await flushPromises()
-    await new Promise(r => setTimeout(r, 25))
-  }
+  await vi.waitFor(() => {
+    expect(i18n.locale).toBe(locale)
+    expect(w.text()).toContain(expectedPermissionLabel(locale, 'MANAGE_SCHEDULES'))
+  })
 }
 
 /**
@@ -239,6 +258,13 @@ async function switchLocale(w: { vm: unknown }, locale: 'ja' | 'en'): Promise<vo
  * 一覧と同じ i18n の訳で出す。displayName='X' を渡しても表示は訳になる。
  */
 describe('TeamPermissionGroupFormDialog — 権限名の表示（ALIC-2）', () => {
+  // 初回のlocale動的読込はテスト本体の表示検証とは別に準備する。
+  beforeAll(async () => {
+    listPermissionCatalog.mockResolvedValue(catalog)
+    const w = await mountDialog()
+    await switchLocale(w, 'ja')
+    w.unmount()
+  })
   beforeEach(() => {
     listPermissionCatalog.mockReset()
     listPermissionCatalog.mockResolvedValue([
@@ -267,5 +293,57 @@ describe('TeamPermissionGroupFormDialog — 権限名の表示（ALIC-2）', () 
       expect(text).toContain(expectedPermissionLabel('ja', code) as string)
       expect(text, `権限コード ${code} が利用者に見えている`).not.toContain(code)
     }
+  })
+
+})
+
+
+describe('組織の権限グループ', () => {
+  it('組織カタログから選び、既存DTOで作成する', async () => {
+    listPermissionCatalog.mockResolvedValue(catalog)
+    orgCreate.mockReset().mockResolvedValue({})
+    const w = await mountDialog({ scopeType: 'organization', teamSlug: 'org-1' })
+    expect(listPermissionCatalog).toHaveBeenCalledWith('ORGANIZATION', 77)
+    await w.find('[data-testid="pf-name"]').setValue('担当')
+    await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
+    await w.find('[data-testid="pf-perm-1"]').setValue(true)
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await flushPromises()
+    expect(orgCreate).toHaveBeenCalledWith('org-1', { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] })
+  })
+  it('組織の既存グループをPATCHする', async () => {
+    listPermissionCatalog.mockResolvedValue(catalog)
+    orgUpdate.mockReset().mockResolvedValue({})
+    const w = await mountDialog({ scopeType: 'organization', teamSlug: 'org-1', group: { id: 5, name: '担当', targetRole: 'DEPUTY_ADMIN', permissions: ['MANAGE_ORG_AFFILIATION'] } })
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await flushPromises()
+    expect(orgUpdate).toHaveBeenCalledWith('org-1', 5, { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] })
+  })
+  it('付与権限がない場合はADMIN専用項目を選べない', async () => {
+    listPermissionCatalog.mockResolvedValue(catalog)
+    const w = await mountDialog({ scopeType: 'organization', canGrantAdminOnly: false })
+    expect((w.find('[data-testid="pf-perm-1"]').element as HTMLInputElement).disabled).toBe(true)
+  })
+})
+
+
+describe('カタログのscope変更', () => {
+  it('数値IDが未確定から確定すると自動取得する', async () => {
+    listPermissionCatalog.mockReset().mockResolvedValue(catalog)
+    const w = await mountDialog({ scopeType: 'organization', teamId: null })
+    expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(true)
+    await w.setProps({ teamId: 77 }); await flushPromises()
+    expect(listPermissionCatalog).toHaveBeenCalledWith('ORGANIZATION', 77)
+    expect(w.find('[data-testid="pf-perm-1"]').exists()).toBe(true)
+  })
+  it('旧scope応答が遅れても新scopeのカタログを上書きしない', async () => {
+    let resolveOld!: (value: typeof catalog) => void
+    const old = new Promise<typeof catalog>(resolve => { resolveOld = resolve })
+    listPermissionCatalog.mockReset().mockReturnValueOnce(old).mockResolvedValueOnce([catalog[1]])
+    const w = await mountDialog({ scopeType: 'organization', teamSlug: 'old', teamId: 1 })
+    await w.setProps({ teamId: 2 }); await flushPromises()
+    resolveOld(catalog); await flushPromises()
+    expect(w.find('[data-testid="pf-perm-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pf-perm-2"]').exists()).toBe(true)
   })
 })

@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.CreatePaymentItemRequest;
 import com.mannschaft.app.payment.dto.PaymentItemResponse;
 import com.mannschaft.app.payment.dto.UpdatePaymentItemRequest;
@@ -39,6 +40,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * が {@code findByIdAndOrganizationId} で既に検証しているため、BOLA 対応の追加ゲートは不要
  * （存在しない/他組織所属の {@code itemId} は既存どおり {@code PAYMENT_ITEM_NOT_FOUND}・404）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{id}/payment-items")
 @Tag(name = "組織支払い項目", description = "F08.2 組織支払い項目 CRUD")

@@ -233,6 +233,7 @@
       "next_card": "下一张卡片",
       "biometric_required": "开始展示模式需要认证",
       "biometric_failed": "认证失败",
+      "uv_unavailable": "此设备无法完成身份验证",
       "no_cards": "此群组没有卡片",
       "load_failed": "群组加载失败"
     },

@@ -4,6 +4,7 @@ import type {
   DailyAttendanceUpdateRequest,
   DailyRollCallRequest,
   DailyRollCallSummary,
+  DailyRollCallStartCandidatesResponse,
   AttendanceHistoryItem,
 } from '~/types/school'
 
@@ -20,6 +21,18 @@ export function useDailyRollCallApi() {
   ): Promise<DailyAttendanceListResponse> {
     const res = await api<ApiResponse<DailyAttendanceListResponse>>(
       `/api/v1/teams/${teamId}/attendance/daily?date=${date}`,
+    )
+    return res.data
+  }
+
+  async function getStartCandidates(
+    teamId: string,
+    date: string,
+    page: number,
+    size: number,
+  ): Promise<DailyRollCallStartCandidatesResponse> {
+    const res = await api<ApiResponse<DailyRollCallStartCandidatesResponse>>(
+      `/api/v1/teams/${teamId}/attendance/daily/start-candidates?date=${date}&page=${page}&size=${size}`,
     )
     return res.data
   }
@@ -59,6 +72,7 @@ export function useDailyRollCallApi() {
 
   return {
     getDailyAttendance,
+    getStartCandidates,
     submitRollCall,
     updateDailyRecord,
     getMyAttendanceHistory,

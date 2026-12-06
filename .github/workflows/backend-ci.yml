@@ -245,7 +245,10 @@ jobs:
         id: regen_test
         if: steps.changes.outputs.backend_changed == 'true'
         working-directory: ./backend
-        run: python3 -m unittest scripts/test_regen_shard_weights.py scripts/test_run_ci_observability_patterns.py
+        run: |
+          python3 -m unittest scripts/test_regen_shard_weights.py scripts/test_run_ci_observability_patterns.py
+          python3 scripts/test_verify_archunit_execution.py
+          python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'
 
       - name: Set up Java ${{ env.JAVA_VERSION }}
         if: steps.changes.outputs.backend_changed == 'true'
@@ -380,13 +383,20 @@ jobs:
   # 通常スイートは既存契約を守るため Asia/Tokyo 固定のままにする。一方、このジョブは
   # America/Los_Angeles で起動し、明示ゾーン化済みの共通基盤だけを green 必須で検証する。
   # continue-on-error は使わず、CMP-023 の返済ロットごとに --tests の対象を広げる。
+  #
+  # 【CMP-261124-1609】`test` タスクは archUnitTest + archUnitFreezeStoreIntegrityTest に dependsOn する
+  # （build-logic の mannschaft.backend-conventions）ため、--tests で絞っても ArchUnit 全量（約 3 分）が
+  # 2 つの Gradle 起動のたびに走っていた（計約 6 分 = ジョブの約半分）。ArchUnit は時刻契約と無関係で、
+  # arch-test ジョブと各 shard が必須ゲートとして走らせているので、ここでは `-x` で外す（検査の網羅は落ちない）。
   # ---------------------------------------------------------------------------
   non-jst-timezone:
     name: Non-JST timezone contract
     needs: detect
     if: needs.detect.outputs.backend_changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 2026-11-27 実測 9〜15 分で上限 15 分に張り付き、merge queue で繰り返し cancelled となったため #4962 で 25 分へ引き上げ。
+    # 根本原因は ArchUnit 全量の二重実行（CMP-261124-1609、下記 -x で除外）。除外後は約 5〜6 分の見込みで、25 分は余裕として維持する。
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: ./backend
@@ -424,6 +434,7 @@ jobs:
           ./gradlew test --no-daemon --build-cache
           -Ptest.timezone=America/Los_Angeles
           -x jacocoTestReport
+          -x archUnitTest -x archUnitFreezeStoreIntegrityTest
           --tests "com.mannschaft.app.config.NonJstTimezoneContractTest"
           --tests "com.mannschaft.app.reservation.service.ReservationPendingExpireServiceClockZoneTest"
           --tests "com.mannschaft.app.config.JacksonTimeTypeSymmetryGuardTest"
@@ -454,6 +465,7 @@ jobs:
           ./gradlew test --no-daemon --build-cache
           -Ptest.timezone=UTC
           -x jacocoTestReport
+          -x archUnitTest -x archUnitFreezeStoreIntegrityTest
           --tests "com.mannschaft.app.config.DateColumnTimeZoneShiftDriverContractTest"
           --tests "com.mannschaft.app.config.DateColumnTimeZoneShiftIT"
           --tests "com.mannschaft.app.config.TimeZoneStorageBasisGuardTest"
@@ -488,10 +500,10 @@ jobs:
     needs: detect
     if: needs.detect.outputs.backend_changed == 'true'
     runs-on: ubuntu-latest
-    # 通常PRは100分、migration込みは120分を観測用上限とする（完走・根治の保証ではない）。
-    # test stepは85/105分。setup＋compileが15分を超えると回収余白を保証しない。
+    # 通常PRはtest95/job110分（非test余白15分）、migration込みはtest110/job120分（余白10分）。
+    # いずれも完走・終了artifact回収の保証ではない。
     # workflow自身の変更もmigration-sensitive判定の対象とする。
-    timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 100 }}
+    timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 110 }}
     defaults:
       run:
         working-directory: ./backend
@@ -560,7 +572,7 @@ jobs:
       # heap/fork・テスト選別は維持し、ローカル既定10は変更しない。
       - name: Run tests (shard ${{ matrix.shard }} / ${{ env.SHARD_TOTAL }})
         id: run-tests
-        timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 105 || 85 }}
+        timeout-minutes: ${{ needs.detect.outputs.migrations_changed == 'true' && 110 || 95 }}
         run: |
           bash scripts/run-ci-tests-with-observability.sh ./gradlew test --no-daemon --continue --build-cache \
             -Pshard.total=${{ env.SHARD_TOTAL }} \
@@ -570,8 +582,12 @@ jobs:
         env:
           TESTCONTAINERS_RYUK_DISABLED: "false"
           CI_SHARD_INDEX: ${{ matrix.shard }}
-          CI_JOB_TIMEOUT_MINUTES: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 100 }}
-          CI_TEST_TIMEOUT_MINUTES: ${{ needs.detect.outputs.migrations_changed == 'true' && 105 || 85 }}
+          CI_JOB_TIMEOUT_MINUTES: ${{ needs.detect.outputs.migrations_changed == 'true' && 120 || 110 }}
+          CI_TEST_TIMEOUT_MINUTES: ${{ needs.detect.outputs.migrations_changed == 'true' && 110 || 95 }}
+
+      - name: 各runnerの全ArchUnit実行inventoryを検証
+        if: ${{ steps.run-tests.outcome == 'success' }}
+        run: python3 scripts/verify_archunit_execution.py --output build/ci-diagnostics/archunit-execution.json
 
       # timeout/cancellationはGHA outcomeも確認し、EXIT trapの0だけを成功にしない。
       - name: 計測結果にテストstepの実結果を記録
@@ -672,8 +688,8 @@ jobs:
   #       → backend_changed の値に関わらず判定不能。fail（exit 1）。
   #   (1) detect.result == 'success' かつ backend_changed != 'true'（docs-only 等）
   #       → shard 系は正しく skip 済み。テスト不要なので success（exit 0）。
-  #   (2) backend_changed == 'true' で 全 shard + lint + shard-coverage-guard + non-jst-timezone が（+ arch-test）
-  #       success（skipped/failure/cancelled のいずれでもない）→ success（exit 0）。
+  #   (2) backend_changed == 'true' で全必須ジョブ・同居検査が success → 公開診断の検証へ進む。
+  #       全8 shard の公開診断の検証まで成功した場合に gate を成功とする。
   #   (3) それ以外（failure / cancelled / 走るべきなのに skipped 等の異常）
   #       → fail（exit 1）。
   #
@@ -689,6 +705,9 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: 集約結果を判定
         env:
@@ -744,7 +763,7 @@ jobs:
           if [ "${SHARD_RESULT}" = "success" ] && [ "${NON_JST_RESULT}" = "success" ] && [ "${ARCH_TEST_RESULT}" = "success" ] \
              && [ "${D5_LINT_OUTCOME}" = "success" ] && [ "${REGEN_TEST_OUTCOME}" = "success" ] \
              && [ "${BUILD_LOGIC_TEST_OUTCOME}" = "success" ] && [ "${SHARD_COVERAGE_OUTCOME}" = "success" ]; then
-            echo "[OK] 全 shard + non-jst-timezone + arch-test + 同居検査（d5_lint / regen_test / build_logic_test / shard_coverage）が success。Compile & Test は success。"
+            echo "[OK] 全 shard + non-jst-timezone + arch-test + 同居検査（d5_lint / regen_test / build_logic_test / shard_coverage）が success。公開診断の検証へ進む。"
             exit 0
           fi
 
@@ -753,6 +772,29 @@ jobs:
                "d5_lint=${D5_LINT_OUTCOME}, regen_test=${REGEN_TEST_OUTCOME}, build_logic_test=${BUILD_LOGIC_TEST_OUTCOME}," \
                "shard_coverage=${SHARD_COVERAGE_OUTCOME} — いずれかが success ではない。Compile & Test を失敗とする。"
           exit 1
+
+      # merge group の base は先行キューの未マージの合成コミットを含み得る。
+      # このジョブで実行する検証器は main 採用済みコミットの完全 SHA に固定する。
+      - name: 採用済み公開診断検証器を取得
+        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          ref: 'bf3d3a797017a8cc8ef67253e56d6f75768c5b99'
+          path: .trusted-backend-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /backend/scripts/check_published_ci_diagnostics.py
+            /backend/scripts/collect_published_ci_diagnostics.py
+            /backend/scripts/published_ci_diagnostics_transport.py
+            /backend/scripts/verify_published_ci_diagnostics.py
+
+      - name: 公開された全シャードの診断を検証
+        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}
+        timeout-minutes: 3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: timeout --kill-after=5s 130s python3 -Es .trusted-backend-ci/backend/scripts/check_published_ci_diagnostics.py
 
 # =============================================================================
 # 備考: シャード数 N=4 の根拠

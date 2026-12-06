@@ -4,6 +4,7 @@
  * 設計書 docs/features/F08.7_shift_budget_integration.md (v1.3) §6.2 に準拠。
  * バックエンド DTO の JSON 形状と完全一致させる（snake_case を維持）。
  */
+import type { components, operations } from '~/types/generated'
 
 // ===== 共通 =====
 
@@ -101,7 +102,10 @@ export interface AllocationResponse {
   period_end: string
   allocated_amount: number | null
   consumed_amount: number | null
+  /** 確定額 = 生存 CONFIRMED 消化の合計（割当削除の可否判定と同じ定義。CMP-260910-1558） */
   confirmed_amount: number | null
+  /** 生存 CONFIRMED 消化の件数。1 件以上なら割当は削除できない（CMP-260910-1558） */
+  confirmed_consumption_count?: number | null
   currency: string
   note: string | null
   created_by: number | null
@@ -119,6 +123,25 @@ export interface AllocationListResponse {
   size: number
   total: number
 }
+
+/** 作成モーダル用の候補取得 API。 */
+type AllocationOptionsQuery = operations['options']['parameters']['query']
+export type AllocationOptionKind = AllocationOptionsQuery['kind']
+export type AllocationProjectScope = NonNullable<AllocationOptionsQuery['projectScope']>
+export type AllocationOptionStatus = NonNullable<AllocationOptionsQuery['status']>
+export type AllocationOption = components['schemas']['ShiftBudgetAllocationOptionItem']
+export type AllocationOptionsResponse = components['schemas']['ShiftBudgetAllocationOptionsResponse']
+
+// ===== 確定済み消化の一覧・解除（CMP-260910-1558） =====
+
+/** 確定済み消化 1 件（BUDGET_ADMIN のみ取得可）。 */
+export type ConfirmedConsumptionItem = components['schemas']['ConfirmedConsumptionItem']
+/** 割当の確定済み消化の一覧と、確定合計・会計計上額・解除可否。 */
+export type ConfirmedConsumptionListResponse = components['schemas']['ConfirmedConsumptionListResponse']
+/** 確定済み消化の解除リクエスト（理由必須）。 */
+export type ConfirmedConsumptionReleaseRequest = components['schemas']['ConfirmedConsumptionReleaseRequest']
+/** 確定済み消化の解除結果。 */
+export type ConfirmedConsumptionReleaseResponse = components['schemas']['ConfirmedConsumptionReleaseResponse']
 
 // ===== 消化サマリ（§6.2.3） =====
 
@@ -190,6 +213,8 @@ export interface TodoBudgetLinkResponse {
 
 export interface AlertAcknowledgeRequest {
   comment?: string | null
+  /** true なら確認済みの警告でも確認者・時刻を上書きする（未指定・false は確認済みで 409）。 */
+  overwrite?: boolean
 }
 
 // ===== 月次締め（§6.1 #11 / Phase 9-δ 第2段 + 10-β 拡張） =====

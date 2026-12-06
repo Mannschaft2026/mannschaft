@@ -233,6 +233,7 @@
       "next_card": "Nächste Karte",
       "biometric_required": "Authentifizierung erforderlich, um den Präsentationsmodus zu starten",
       "biometric_failed": "Authentifizierung fehlgeschlagen",
+      "uv_unavailable": "Dieses Gerät kann die Identitätsprüfung nicht durchführen",
       "no_cards": "Diese Gruppe hat keine Karten",
       "load_failed": "Gruppe konnte nicht geladen werden"
     },

@@ -56,12 +56,20 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     private TransactionTemplate tx;
     private Long teamId;
     private Long scheduleId;
+    private boolean authorOwned;
+    private boolean operatorOwned;
+    /** 予定専用権限テストが作った MEMBER ユーザー（後始末で消す）。 */
+    private Long createdMemberId;
+    /** このクラスが新規に足した permissions 行の名前（元から在った行は触らない）。 */
+    private final List<String> createdPermissionNames = new java.util.ArrayList<>();
+    /** このクラスが新規に足した MEMBER の role_permissions 行の権限名（元から在った行は触らない）。 */
+    private final List<String> createdMemberCeilingNames = new java.util.ArrayList<>();
 
     @BeforeEach
     void setup() {
         tx = new TransactionTemplate(transactionManager);
         tx.executeWithoutResult(status -> {
-            MembershipTestHelper.insertActiveUser(em, AUTHOR);
+            insertOwnedUser(AUTHOR);
             em.createNativeQuery("INSERT INTO teams(name,visibility,supporter_enabled,version,member_count,slug,created_at,updated_at) VALUES('同期競合試練','PUBLIC',1,0,0,CONCAT('sync-c-',LEFT(REPLACE(UUID(),'-',''),8)),NOW(),NOW())").executeUpdate();
             teamId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
             MembershipTestHelper.insertMembership(em, AUTHOR, ScopeType.TEAM, teamId, RoleKind.MEMBER);
@@ -71,25 +79,60 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                     .eventType(EventType.PRACTICE).visibility(ScheduleVisibility.MEMBERS_ONLY)
                     .minViewRole(MinViewRole.MEMBER_PLUS).status(ScheduleStatus.SCHEDULED).createdBy(AUTHOR).build()).getId();
         });
+        authorOwned = true;
     }
 
     @AfterEach
     void cleanup() {
-        if (teamId == null) return;
+        if (!authorOwned && !operatorOwned) return;
         tx.executeWithoutResult(status -> {
-            em.createNativeQuery("DELETE FROM activity_participants WHERE activity_result_id IN (SELECT id FROM activity_results WHERE schedule_id=:id)").setParameter("id", scheduleId).executeUpdate();
-            em.createNativeQuery("DELETE FROM activity_results WHERE schedule_id=:id").setParameter("id", scheduleId).executeUpdate();
-            em.createNativeQuery("DELETE FROM schedules WHERE id=:id").setParameter("id", scheduleId).executeUpdate();
-            em.createNativeQuery("DELETE FROM memberships WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM user_roles WHERE team_id=:id").setParameter("id", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM teams WHERE id=:id").setParameter("id", teamId).executeUpdate();
-            // 独立TXでcommit済みの固定IDユーザー（team_id=NULLのSYSTEM_ADMIN含む）も消す。
-            // 残すと同一JVMの後続試験（SYSTEM_ADMIN人数を数える試験等）の前提が崩れる。
-            List<Long> owned = List.of(AUTHOR, OPERATOR);
-            em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)").setParameter("ids", owned).executeUpdate();
-            em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)").setParameter("ids", owned).executeUpdate();
-            em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", owned).executeUpdate();
+            // 先に足した天井（role_permissions）→ 権限（permissions）の順で、自分が足した行だけを消す。
+            // 残すと後続クラスの天井用意（ON DUPLICATE KEY UPDATE）と組み合わさり、is_default=0 の行が
+            // 他クラスの前提を崩す（CI で AdminScopeControllersAuthzContractIT の member-permissions が 500）。
+            for (String name : createdMemberCeilingNames) {
+                em.createNativeQuery("DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.name='MEMBER' AND p.name=:name")
+                        .setParameter("name", name).executeUpdate();
+            }
+            for (String name : createdPermissionNames) {
+                em.createNativeQuery("DELETE FROM permissions WHERE name=:name").setParameter("name", name).executeUpdate();
+            }
+            if (authorOwned) {
+                // member-permissions の PUT が commit したスコープ上書きと認可キャッシュ世代を消す。
+                em.createNativeQuery("DELETE FROM team_role_permissions WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM role_permission_cache_generations WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM activity_participants WHERE activity_result_id IN (SELECT id FROM activity_results WHERE schedule_id=:id)").setParameter("id", scheduleId).executeUpdate();
+                em.createNativeQuery("DELETE FROM activity_results WHERE schedule_id=:id").setParameter("id", scheduleId).executeUpdate();
+                em.createNativeQuery("DELETE FROM schedules WHERE id=:id").setParameter("id", scheduleId).executeUpdate();
+                em.createNativeQuery("DELETE FROM memberships WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE team_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id=:id").setParameter("id", teamId).executeUpdate();
+            }
+            if (operatorOwned) {
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id=:id AND team_id IS NULL AND organization_id IS NULL AND role_id=(SELECT id FROM roles WHERE name='SYSTEM_ADMIN')")
+                        .setParameter("id", OPERATOR).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", OPERATOR).executeUpdate();
+            }
+            if (createdMemberId != null) {
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", createdMemberId).executeUpdate();
+            }
+            if (authorOwned) {
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", AUTHOR).executeUpdate();
+            }
         });
+        authorOwned = false;
+        operatorOwned = false;
+        createdMemberId = null;
+        createdPermissionNames.clear();
+        createdMemberCeilingNames.clear();
+    }
+
+    private void insertOwnedUser(long userId) {
+        Number existing = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id=:id")
+                .setParameter("id", userId).getSingleResult();
+        assertThat(existing.longValue()).as("試験用ユーザーの事前不在: %s", userId).isZero();
+        MembershipTestHelper.insertActiveUser(em, userId);
+        Number inserted = (Number) em.createNativeQuery("SELECT ROW_COUNT()").getSingleResult();
+        assertThat(inserted.longValue()).as("試験用ユーザーの新規作成: %s", userId).isEqualTo(1);
     }
 
     @Test
@@ -174,13 +217,16 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         JsonNode activity = create();
         long member = 940200102L;
         tx.executeWithoutResult(status -> {
-            MembershipTestHelper.insertActiveUser(em, member);
+            insertOwnedUser(member);
+            createdMemberId = member;
             MembershipTestHelper.insertMembership(em, member, ScopeType.TEAM, teamId, RoleKind.MEMBER);
             for (String permission : List.of("MANAGE_SCHEDULES", "MANAGE_FILES", "MANAGE_POSTS")) {
-                em.createNativeQuery("INSERT INTO permissions(name,display_name,scope,created_at,updated_at) SELECT :name,:name,'TEAM',NOW(),NOW() FROM DUAL WHERE NOT EXISTS(SELECT 1 FROM permissions WHERE name=:name)")
+                int permissionInserted = em.createNativeQuery("INSERT INTO permissions(name,display_name,scope,created_at,updated_at) SELECT :name,:name,'TEAM',NOW(),NOW() FROM DUAL WHERE NOT EXISTS(SELECT 1 FROM permissions WHERE name=:name)")
                         .setParameter("name", permission).executeUpdate();
-                em.createNativeQuery("INSERT INTO role_permissions(role_id,permission_id,is_default,created_at) SELECT r.id,p.id,0,NOW() FROM roles r CROSS JOIN permissions p WHERE r.name='MEMBER' AND p.name=:name AND NOT EXISTS(SELECT 1 FROM role_permissions rp WHERE rp.role_id=r.id AND rp.permission_id=p.id)")
+                if (permissionInserted > 0) createdPermissionNames.add(permission);
+                int ceilingInserted = em.createNativeQuery("INSERT INTO role_permissions(role_id,permission_id,is_default,created_at) SELECT r.id,p.id,0,NOW() FROM roles r CROSS JOIN permissions p WHERE r.name='MEMBER' AND p.name=:name AND NOT EXISTS(SELECT 1 FROM role_permissions rp WHERE rp.role_id=r.id AND rp.permission_id=p.id)")
                         .setParameter("name", permission).executeUpdate();
+                if (ceilingInserted > 0) createdMemberCeilingNames.add(permission);
             }
             activities.findById(activity.path("id").asLong()).orElseThrow().publish();
         });
@@ -225,25 +271,73 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                 .andExpect(status().isOk());
     }
 
-    /** 汚染元の回帰: 独立TXでcommitしたSYSTEM_ADMINとusersを後始末が残すと、後続の全体件数前提の試験が崩れる。 */
-    @Test
-    void 後始末は独立TXで作ったSYSTEM_ADMINとusersを残さない() {
-        long operator = createSystemAdminOperator();
-        cleanup();
-        Number roles = tx.execute(status -> (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id IN (:ids)")
-                .setParameter("ids", List.of(AUTHOR, operator)).getSingleResult());
-        Number users = tx.execute(status -> (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id IN (:ids)")
-                .setParameter("ids", List.of(AUTHOR, operator)).getSingleResult());
-        assertThat(roles.longValue()).as("user_rolesの残骸").isZero();
-        assertThat(users.longValue()).as("usersの残骸").isZero();
-    }
-
     private long createSystemAdminOperator() {
         tx.executeWithoutResult(status -> {
-            MembershipTestHelper.insertActiveUser(em, OPERATOR);
+            insertOwnedUser(OPERATOR);
             MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null);
         });
+        operatorOwned = true;
         return OPERATOR;
+    }
+
+    @Test
+    void 終了処理は所有管理者を回収し別の管理者を残す() throws Exception {
+        long operator = 940200103L;
+        long sentinel = 940200104L;
+        tx.executeWithoutResult(status -> {
+            Number existing = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id IN (:operator, :sentinel)")
+                    .setParameter("operator", operator).setParameter("sentinel", sentinel).getSingleResult();
+            assertThat(existing.longValue()).isZero();
+            MembershipTestHelper.insertActiveUser(em, sentinel);
+            MembershipTestHelper.insertUserRole(em, sentinel, "SYSTEM_ADMIN", null, null);
+        });
+        try {
+            活動スコープ非所属のSYSTEM_ADMINも独立TXで予定だけcommitする();
+            cleanup();
+            tx.executeWithoutResult(status -> {
+                Number own = (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
+                        .setParameter("id", operator).getSingleResult();
+                Number other = (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
+                        .setParameter("id", sentinel).getSingleResult();
+                Number ownUser = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id=:id")
+                        .setParameter("id", operator).getSingleResult();
+                assertThat(own.longValue()).isZero();
+                assertThat(ownUser.longValue()).isZero();
+                assertThat(other.longValue()).isEqualTo(1);
+            });
+        } finally {
+            tx.executeWithoutResult(status -> {
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id=:id").setParameter("id", sentinel).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", sentinel).executeUpdate();
+            });
+        }
+    }
+
+    @Test
+    void 後始末は未所有の固定IDユーザーと権限を残す() {
+        boolean created = Boolean.TRUE.equals(tx.execute(status -> {
+            Number existing = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id=:id")
+                    .setParameter("id", OPERATOR).getSingleResult();
+            if (existing.longValue() != 0) return false;
+            MembershipTestHelper.insertActiveUser(em, OPERATOR);
+            MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null);
+            return true;
+        }));
+        assertThat(created).as("試験用IDの事前不在").isTrue();
+        try {
+            cleanup();
+            Number users = tx.execute(status -> (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id=:id")
+                    .setParameter("id", OPERATOR).getSingleResult());
+            Number roles = tx.execute(status -> (Number) em.createNativeQuery("SELECT COUNT(*) FROM user_roles WHERE user_id=:id")
+                    .setParameter("id", OPERATOR).getSingleResult());
+            assertThat(users.longValue()).as("未所有ユーザー").isEqualTo(1);
+            assertThat(roles.longValue()).as("未所有権限").isEqualTo(1);
+        } finally {
+            tx.executeWithoutResult(status -> {
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id=:id").setParameter("id", OPERATOR).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", OPERATOR).executeUpdate();
+            });
+        }
     }
 
     @Test

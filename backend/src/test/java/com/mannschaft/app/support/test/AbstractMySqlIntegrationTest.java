@@ -102,12 +102,17 @@ public abstract class AbstractMySqlIntegrationTest {
      * アプリ接続ユーザーに PROCESS 権限を与える。TRIGGER 内で実行中の文は {@code information_schema.PROCESSLIST} 上で
      * DEFINER（root）のスレッドとして表示されるため、権限が無いと「処理中」の窓を観測できない
      * （F06.4.1 の冪等 receipt 試験が同時実行中の状態を PROCESSLIST で検出する）。専用 Testcontainer 内だけの権限。
+     *
+     * <p>あわせて {@code performance_schema} の読み取りを与える。並行試験が「相手が特定の行のロック待ちに入った」ことを
+     * {@code performance_schema.data_lock_waits}・{@code data_locks} で観測してから次へ進むため（固定時間の待機で
+     * 順序を仮定しない。CMP-261124-0159 の確認トークン競合試験）。</p>
      */
     private static void grantProcessToAppUser() {
         try (java.sql.Connection connection = java.sql.DriverManager.getConnection(
                      MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
              java.sql.Statement statement = connection.createStatement()) {
             statement.execute("GRANT PROCESS ON *.* TO '" + MYSQL.getUsername() + "'@'%'");
+            statement.execute("GRANT SELECT ON performance_schema.* TO '" + MYSQL.getUsername() + "'@'%'");
         } catch (java.sql.SQLException e) {
             throw new IllegalStateException("テスト用 MySQL への PROCESS 権限付与に失敗しました", e);
         }

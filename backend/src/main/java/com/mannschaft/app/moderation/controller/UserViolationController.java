@@ -1,6 +1,7 @@
 package com.mannschaft.app.moderation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.moderation.dto.CreateReReviewRequest;
 import com.mannschaft.app.moderation.dto.SelfCorrectRequest;
 import com.mannschaft.app.moderation.dto.UserViolationHistoryResponse;
@@ -28,6 +29,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ユーザー違反コントローラー。自分の違反履歴・自主修正・再レビュー依頼APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "ユーザー違反", description = "F10.2 ユーザー向け違反管理")

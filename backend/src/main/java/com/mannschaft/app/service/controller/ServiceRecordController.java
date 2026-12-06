@@ -2,6 +2,7 @@ package com.mannschaft.app.service.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.service.dto.BulkCreateResponse;
 import com.mannschaft.app.service.dto.BulkCreateServiceRecordRequest;
@@ -51,6 +52,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * サービス記録コントローラー。記録のCRUD・一括作成・複製・確定・添付・リアクション・エクスポートAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "サービス履歴", description = "F07.1 サービス履歴CRUD・検索・添付・リアクション・エクスポート")

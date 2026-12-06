@@ -23,7 +23,9 @@
       "content_hidden": "コンテンツを非表示にしました",
       "hide_failed": "非表示に失敗しました",
       "content_restored": "コンテンツを復元しました",
-      "restore_failed": "復元に失敗しました"
+      "restore_failed": "復元に失敗しました",
+      "content_unhidden": "コンテンツの非表示を解除しました",
+      "unhide_failed": "非表示の解除に失敗しました"
     },
     "stats": {
       "pending": "未対応",
@@ -55,11 +57,14 @@
       "reported_at": "報告日",
       "description": "詳細",
       "hide_content": "コンテンツ非表示",
-      "restore_content": "コンテンツ復元",
+      "restore_content": "解決を取り消して復元",
       "internal_notes": "内部メモ",
       "no_notes": "メモがありません",
       "note_placeholder": "メモを入力...",
-      "add_note": "追加"
+      "add_note": "追加",
+      "unhide_content": "非表示を解除",
+      "notes_load_failed": "内部メモを取得できませんでした。時間をおいて再度開いてください",
+      "hidden_badge": "非表示中"
     },
     "resolve": {
       "header": "レポート解決",

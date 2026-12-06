@@ -31,6 +31,9 @@ export interface MfaValidateRequest {
   code: string
 }
 
+/** WebAuthn 再認証の用途。challenge と検証済み結果に束縛する。 */
+export type ReauthPurpose = 'POINTCARD_PRESENT'
+
 export function useAuthApi() {
   const api = useApi()
 
@@ -151,10 +154,10 @@ export function useAuthApi() {
    * チャレンジを記録し、完了 API で「再認証済みフラグ」を立てる。
    * 既存の {@code beginWebAuthnLogin} と異なり email パラメータを取らない。
    */
-  async function beginWebAuthnReauthenticate() {
+  async function beginWebAuthnReauthenticate(purpose: ReauthPurpose = 'POINTCARD_PRESENT') {
     return api<{ data: WebAuthnReauthenticateBeginResponse }>(
       '/api/v1/auth/webauthn/reauthenticate-begin',
-      { method: 'POST' },
+      { method: 'POST', body: { purpose } },
     )
   }
 
@@ -188,10 +191,10 @@ export function useAuthApi() {
    * OAuth ログイン。BE は認可コードを @RequestParam で受けるため、クエリで送る（本文では 400 になる）。
    * 応答は TokenResponse / MfaRequiredResponse / OAuthConflictResponse のいずれか（呼び出し側で分岐する）。
    */
-  async function loginWithOAuth(provider: string, params: { code: string }) {
+  async function loginWithOAuth(provider: string, params: { code: string, state: string }) {
     return api<{ data: OAuthLoginResponse }>(`/api/v1/auth/oauth/${provider}`, {
       method: 'POST',
-      query: { code: params.code },
+      query: { code: params.code, state: params.state },
     })
   }
 
@@ -208,12 +211,11 @@ export function useAuthApi() {
 
   // === Email Verification ===
   async function resendVerificationEmail(email: string) {
-    return api<{ data: MessageResponse }>(
-      `/api/v1/auth/verify-email/resend?email=${encodeURIComponent(email)}`,
-      {
-        method: 'POST',
-      },
-    )
+    // BE（ResendVerificationRequest）は body の email を読む。クエリでは 400 になる
+    return api<{ data: MessageResponse }>('/api/v1/auth/verify-email/resend', {
+      method: 'POST',
+      body: { email },
+    })
   }
 
   return {

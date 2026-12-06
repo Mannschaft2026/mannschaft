@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.dto.StripeConnectStatusResponse;
 import com.mannschaft.app.parking.service.StripeConnectService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,6 +20,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * Stripe Connect コントローラー（2 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/me/stripe-connect")
 @Tag(name = "Stripe Connect", description = "F09.3 Stripe Connect オンボーディング・ステータス")

@@ -1,5 +1,7 @@
 package com.mannschaft.app.organization.repository;
 
+import com.mannschaft.app.common.ScopeClosureState;
+
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.organization.visibility.OrganizationVisibilityProjection;
 import org.springframework.data.domain.Page;
@@ -233,6 +235,10 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
     @Query(value = "SELECT * FROM organizations WHERE id = :id", nativeQuery = true)
     Optional<OrganizationEntity> findByIdIncludingDeleted(@Param("id") Long id);
 
+    @Query(value = "SELECT id FROM organizations WHERE slug = :slug AND lifecycle_status = 'ACTIVE'",
+            nativeQuery = true)
+    Optional<Long> findActiveIdBySlugIncludingDeleted(@Param("slug") String slug);
+
     /**
      * 論理削除済みを含めて ID 集合で検索する（F01.2.1 2-D・加盟の片付けの回復バッチの候補選び）。
      * 閉鎖の状態（{@code archived_at}・{@code deleted_at}・{@code closure_generation}）を JPA と同じ変換で読むため、Entity で返す。
@@ -240,13 +246,26 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
     @Query(value = "SELECT * FROM organizations WHERE id IN (:ids)", nativeQuery = true)
     List<OrganizationEntity> findAllByIdInIncludingDeleted(@Param("ids") java.util.Collection<Long> ids);
 
+    /** 募集から渡された候補IDのうち、論理削除済みのスコープの閉鎖世代を取得する。 */
+    @Query(value = """
+            SELECT id, closure_generation AS closureGeneration
+            FROM organizations
+            WHERE id IN (:ids) AND deleted_at IS NOT NULL
+            """, nativeQuery = true)
+    List<ScopeClosureState.DeletedGenerationRow> findDeletedWaiverScopeGenerations(
+            @Param("ids") java.util.Collection<Long> ids);
+
     /**
-     * 論理削除済み組織を復元する。deleted_at を NULL に戻す。
-     * @return 更新件数（0 = 対象なし or 削除済みでない）
+     * 論理削除済み組織を、確認した閉鎖世代に限って復元する。
+     * @return 更新件数（0 = 対象なし・復元済み・閉鎖世代の変更）
      */
     @Modifying
-    @Query(value = "UPDATE organizations SET deleted_at = NULL WHERE id = :id AND deleted_at IS NOT NULL", nativeQuery = true)
-    int restoreById(@Param("id") Long id);
+    @Query(value = """
+            UPDATE organizations
+            SET deleted_at = NULL
+            WHERE id = :id AND deleted_at IS NOT NULL AND closure_generation = :generation
+            """, nativeQuery = true)
+    int restoreById(@Param("id") Long id, @Param("generation") long generation);
 
     /**
      * 論理削除済みを含めた存在確認（restore前の 404 判定用）。

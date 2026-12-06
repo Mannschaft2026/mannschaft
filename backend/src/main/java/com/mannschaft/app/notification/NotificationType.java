@@ -95,6 +95,8 @@ public enum NotificationType {
     NEW_DEVICE_LOGIN(NotificationPriority.HIGH, "USER"),
 
     RECRUITMENT_PENALTY_LIFTED(NotificationPriority.NORMAL, "RECRUITMENT_PENALTY"),
+    RECRUITMENT_WAIVER_RESULT(NotificationPriority.NORMAL, "RECRUITMENT_WAIVER_RESULT"),
+    RECRUITMENT_WAIVER_REPEAT_ALERT(NotificationPriority.HIGH, "RECRUITMENT_WAIVER_REPEAT_ALERT"),
     /** F03.11: ペナルティ発動時に本人が確認する緊急通知。 */
     RECRUITMENT_PENALTY_APPLIED(NotificationPriority.URGENT, "CONFIRMABLE_NOTIFICATION"),
 

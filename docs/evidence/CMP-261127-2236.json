@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-2236",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 4991,
+    "sha": "b412bb5e3096dbb7904f9b7167aed46b59665390"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-2236-1",
+      "description": "平文トークン番人の自己検証 fixture が実台帳の完了/未完了に左右されず、台帳 Supplier を差し替えて「登録済み未完了」「完了」「未登録」を検査できる",
+      "tests": [
+        {
+          "name": "PlaintextSecretTokenGuardConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/PlaintextSecretTokenGuardConditionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2236-2",
+      "description": "番人規則 PlaintextSecretTokenGuardRules が台帳を Supplier 注入で受け取り、main の ArchUnit tests が緑に戻る",
+      "tests": [
+        {
+          "name": "PlaintextSecretTokenGuardArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/PlaintextSecretTokenGuardArchTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46010653802
+    },
+    {
+      "runId": 46010653794
+    },
+    {
+      "runId": 46010653772
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4991"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "番人テストの fixture だけの変更で、画面・API の挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "番人テストの fixture だけの変更で、利用者の導線を変えない"
+    }
+  },
+  "regressions": []
+}

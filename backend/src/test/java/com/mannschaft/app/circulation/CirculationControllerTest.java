@@ -44,6 +44,9 @@ class CirculationControllerTest {
     @Mock
     private CirculationService circulationService;
 
+    @Mock
+    private com.mannschaft.app.circulation.service.CirculationScopeAccessGuard scopeAccessGuard;
+
     @InjectMocks
     private TeamCirculationDocumentController teamController;
 
@@ -58,7 +61,7 @@ class CirculationControllerTest {
     void setUp() {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
-        orgController = new OrgCirculationDocumentController(circulationService);
+        orgController = new OrgCirculationDocumentController(circulationService, scopeAccessGuard);
     }
 
     @AfterEach

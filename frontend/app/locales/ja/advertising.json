@@ -1,5 +1,31 @@
 {
   "advertising": {
+    "campaign_performance": {
+      "impressions": "インプレッション",
+      "clicks": "クリック",
+      "ctr": "CTR",
+      "spend": "広告費",
+      "average_cpm": "平均CPM",
+      "average_cpc": "平均CPC",
+      "conversions": "コンバージョン",
+      "cvr": "CVR",
+      "cpa": "CPA",
+      "benchmark": "ベンチマーク比較",
+      "platform_average_ctr": "プラットフォーム平均CTR",
+      "your_ctr_percentile": "あなたのCTRパーセンタイル",
+      "same_template_average_ctr": "同テンプレ平均CTR",
+      "same_template_average_cpc": "同テンプレ平均CPC",
+      "daily": "日次推移",
+      "period": "期間",
+      "impressions_column": "imp",
+      "clicks_column": "click",
+      "cost": "費用",
+      "creative_comparison": "クリエイティブ比較",
+      "creative": "クリエイティブ",
+      "winner": "勝者: Ad #{adId} — {reason}",
+      "breakdown": "ブレイクダウン（{group}）",
+      "segment": "セグメント"
+    },
     "ad_label": "広告",
     "account_settings": {
       "title": "アカウント設定",
