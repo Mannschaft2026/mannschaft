@@ -107,7 +107,7 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
      * {@code ShiftBudgetRetryBatchJob}）は {@code @ConditionalOnProperty} でテストコンテキストに Bean が無く、
      * {@code PointCardRematchBatchService#execute} は {@code @BatchEndpoint(name="pointcard-rematch")} を持つが
      * {@code @ConditionalOnProperty}（application-test.yml で {@code pointcard.rematch-batch.enabled: false}）で Bean が無く、
-     * いずれも {@link BatchEndpointRegistry} に載らない（PointCard の実行検証は {@link PointCardRematchClosureIT}）。ここでは 59 件以上を求める（62 件全件の宣言は番人
+     * いずれも {@link BatchEndpointRegistry} に載らない（PointCard の実行検証は {@code SelfInvocationRequiresNewTransactionIT}）。ここでは 59 件以上を求める（62 件全件の宣言は番人
      * {@code EarlyReleaseBackgroundClosureGuardTest} (a) がリフレクションで見る）。
      */
     private static final int MIN_OUT_OF_SCOPE_SKIP = 59;
@@ -311,7 +311,7 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
     // A2b-2: F 区分から切り替えた 21 件（S 13 ＋ D 8）の全件
     // =====================================================================
 
-    /** PointCardRematch は条件付き Bean のため {@link PointCardRematchClosureIT}（プロパティ ON の別コンテキスト）で検証する。 */
+    /** PointCardRematch は条件付き Bean のため {@code SelfInvocationRequiresNewTransactionIT}（プロパティ ON の別コンテキスト）で検証する。 */
     static Stream<String> a2b2Switched() {
         return A2B2_SWITCHED.stream().filter(id -> !id.contains("PointCardRematchBatchService"));
     }
