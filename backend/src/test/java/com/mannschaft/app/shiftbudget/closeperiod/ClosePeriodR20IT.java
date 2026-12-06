@@ -1,8 +1,13 @@
 package com.mannschaft.app.shiftbudget.closeperiod;
 
+import com.mannschaft.app.budget.service.BudgetFiscalYearService;
+import com.mannschaft.app.common.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -29,6 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-260909-2152 r20 年度削除と締めの直列化・日次バッチの再試行枠（実DB）")
 class ClosePeriodR20IT extends ClosePeriodTestBase {
+
+    @Autowired private BudgetFiscalYearService fiscalYearService;
 
     /** 別の会計年度（OPEN）と費目に紐づく 2026-04 の割当。戻り値 {fiscalYearId, allocationId}。 */
     private long[] aprilOnOwnFiscalYear() {
@@ -134,5 +141,76 @@ class ClosePeriodR20IT extends ClosePeriodTestBase {
         assertThat(failedEvents(orgId, "POST_FY_CLOSED")).as("再試行は別枠の上限（12キー）まで")
                 .isEqualTo(36 + 12);
         assertThat(closedEvents(failing.get(0))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("r21 P1 年度の削除がスナップショットを作った後に Post が仕訳をコミットしても、削除は年度行ロック後のロック読みで仕訳を見つけて拒否する（REPEATABLE READ）")
+    void 年度削除とPostの並行_Post先行は削除を拒否する() throws Exception {
+        long[] ids = aprilOnOwnFiscalYear();
+        Long fy = ids[0];
+        Long allocationId = ids[1];
+        worked(d("2026-04-10"), workerId);
+        CountDownLatch snapshotTaken = new CountDownLatch(1);
+        CountDownLatch posted = new CountDownLatch(1);
+        CompletableFuture<Throwable> deleting = CompletableFuture.supplyAsync(() -> {
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(adminId.toString(), null, List.of()));
+            try {
+                tx.executeWithoutResult(st -> {
+                    // 削除処理の最初の通常読み（findById）と同じく、ここで REPEATABLE READ の読み取りスナップショットを作る（仕訳 0 件）
+                    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM budget_transactions WHERE fiscal_year_id = ?",
+                            Long.class, fy)).isZero();
+                    snapshotTaken.countDown();
+                    try {
+                        assertThat(posted.await(30, TimeUnit.SECONDS)).isTrue();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                    // 同じ TX（スナップショットを持ったまま）で、Post のコミット後に年度を削除する
+                    fiscalYearService.delete(fy);
+                });
+                return null;
+            } catch (Throwable t) {
+                return t;
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        });
+        assertThat(snapshotTaken.await(10, TimeUnit.SECONDS)).isTrue();
+        close("2026-04").andExpect(status().isOk());
+        assertThat(journals(allocationId)).as("前提: Post が先に仕訳をコミットした").hasSize(1);
+        posted.countDown();
+
+        Throwable failure = deleting.get(30, TimeUnit.SECONDS);
+        assertThat(failure).as("取引のある年度は削除しない（BUDGET_020）").isInstanceOf(BusinessException.class);
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM budget_fiscal_years WHERE id = ?", Boolean.class, fy))
+                .as("年度は論理削除されない").isTrue();
+        assertThat(closedEvents(allocationId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("r21 P2 日次バッチの再試行枠は最後の失敗が古い順に回し、失敗し続ける12期間が枠を独占しない（13番目の別割当も原因を除けば締まる）")
+    void 再試行枠は最後の失敗が古い順に回る() {
+        // 恒久的に失敗する12期間（閉鎖済み年度 A。2023-01〜2023-12）
+        Long closedFy = tx.execute(s -> insertFiscalYear(orgId, "2023-01-01", "2023-12-31", "CLOSED"));
+        Long closedCategory = tx.execute(s -> insertCategory(closedFy));
+        for (int i = 0; i < 12; i++) {
+            YearMonth month = YearMonth.of(2023, 1).plusMonths(i);
+            allocation(orgId, teamId, closedFy, closedCategory, month.atDay(1), month.atEndOfMonth());
+        }
+        // 13番目の期間（2024-01）は別の年度 B。初回は閉鎖中で失敗し、その後に再オープンされる
+        Long laterFy = tx.execute(s -> insertFiscalYear(orgId, "2024-01-01", "2024-12-31", "CLOSED"));
+        Long laterCategory = tx.execute(s -> insertCategory(laterFy));
+        Long recovered = allocation(orgId, teamId, laterFy, laterCategory, d("2024-01-01"), d("2024-01-31"));
+
+        coordinator.closeAll(d("2026-05-01"));
+        assertThat(failedEvents(orgId, "POST_FY_CLOSED")).as("前提: 初回は13期間がすべて失敗する").isEqualTo(13);
+        setFiscalYearStatus(laterFy, "OPEN");
+
+        coordinator.closeAll(d("2026-05-02"));
+        coordinator.closeAll(d("2026-05-03"));
+        assertThat(closedEvents(recovered)).as("再試行枠が回ってきて、原因を除いた13番目の期間が締まる")
+                .extracting(e -> e.get("target_month")).containsExactly("2024-01");
     }
 }

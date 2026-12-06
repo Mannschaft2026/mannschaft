@@ -157,9 +157,13 @@ const selectedPeriodNotEnded = computed(() => {
   return !isEnded(period) || notEndedRejectedKey.value === period.period_key
 })
 
-/** 選択中の期間が終了済みのときだけ実行できる（未終了は 409 を待たずに止める） */
+/**
+ * 選択中の期間が終了済みのときだけ実行できる（未終了は 409 を待たずに止める）。前の期間の取得中は実行させない
+ * （取得と締めを同時に走らせない。締めの 040 の読み直しが取得を無効にしてローディングが残る経路を断つ。CMP-260909-2152 r21 P3）
+ */
 const canExecuteMonthlyClose = computed(() =>
-  selectedClosePeriod.value !== null && !selectedPeriodNotEnded.value && !boundaryReloadFailed.value,
+  selectedClosePeriod.value !== null && !selectedPeriodNotEnded.value && !boundaryReloadFailed.value
+  && !loadingOlderClosePeriods.value,
 )
 
 async function load() {
@@ -283,6 +287,8 @@ async function listClosePeriodsInRange(orgId: number, from: string, to: string):
  */
 async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>, keepKey: string | null): Promise<'ok' | 'failed' | 'stale'> {
   const generation = ++closePeriodsGeneration
+  // 世代を進めると進行中の前の期間の取得は反映されなくなる（その finally もローディングを外さない）ので、ここで外す（r21 P3）
+  loadingOlderClosePeriods.value = false
   const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
   const today = dayjs().tz(userTimezone.value)
   // 読み直し（keepKey あり）は、前の期間を遡って表示していればその範囲ごと取り直す（選んだ古い期間を一覧から落とさない）

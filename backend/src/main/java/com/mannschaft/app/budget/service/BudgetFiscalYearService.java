@@ -192,7 +192,9 @@ public class BudgetFiscalYearService {
         fiscalYearRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BusinessException(BudgetErrorCode.BUDGET_003));
 
-        if (transactionRepository.countAllHistoryByFiscalYearId(id) > 0) {
+        // 年度行ロックの後の取引履歴はロック読みで最新の確定値を見る（REPEATABLE READ の通常の読みは findById 時点の
+        // スナップショットのままで、ロック待ちの間にコミットされた Post の仕訳を見落とす。CMP-260909-2152 r21 P1）
+        if (transactionRepository.countAllHistoryByFiscalYearIdForShare(id) > 0) {
             throw new BusinessException(BudgetErrorCode.BUDGET_020);
         }
         entity.softDelete();

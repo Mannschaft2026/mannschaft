@@ -611,3 +611,46 @@ describe('CMP-260909-2152 r20 P2 手動締めで 12 か月より前の期間も�
     expect(periodSelect(wrapper).props('modelValue')).toBe('2026-11')
   })
 })
+
+/**
+ * CMP-260909-2152 Codex 検分 r21 P3: 「前の期間を表示」の取得中に締めを実行させない（同時実行を防ぐ）。
+ * 締めの 040 の読み直しが取得の世代を進めた場合も、読み直しの時点でローディングを外し、続けて遡れるようにする。
+ */
+describe('CMP-260909-2152 r21 P3 前の期間の取得と締めを同時に走らせない', () => {
+  it('前の期間の取得中は実行ボタンを無効にし、取得が終われば実行できる', async () => {
+    const wrapper = await openDialog()
+    const pending = deferred<{ items: unknown[] }>()
+    listClosePeriods.mockReturnValueOnce(pending.promise)
+    await wrapper.get('[data-testid="monthly-close-load-older"]').trigger('click')
+    await flushPromises()
+
+    const exec = executeButton(wrapper)
+    expect(exec!.attributes('disabled')).toBeDefined()
+    await exec!.trigger('click')
+    await flushPromises()
+    expect(executeMonthlyClose).not.toHaveBeenCalled()
+
+    pending.resolve({ items: [] })
+    await flushPromises()
+    expect(executeButton(wrapper)!.attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="monthly-close-load-older"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('境界変更（040）の読み直しは、遡り取得のローディングを残さない（読み直し後も前の期間を取得できる）', async () => {
+    const wrapper = await openDialog()
+    executeMonthlyClose.mockRejectedValueOnce(
+      Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_040' } } }),
+    )
+    await executeButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(listClosePeriods).toHaveBeenCalledTimes(2)
+
+    const loadOlder = wrapper.get('[data-testid="monthly-close-load-older"]')
+    expect(loadOlder.attributes('disabled')).toBeUndefined()
+    listClosePeriods.mockResolvedValueOnce({ items: [] })
+    await loadOlder.trigger('click')
+    await flushPromises()
+    expect(listClosePeriods).toHaveBeenCalledTimes(3)
+    expect(executeButton(wrapper)!.attributes('disabled')).toBeUndefined()
+  })
+})

@@ -150,14 +150,14 @@ class BudgetFiscalYearServiceTest {
         BudgetFiscalYearEntity existing = existingFiscalYear(BudgetFiscalYearStatus.OPEN);
         given(fiscalYearRepository.findById(FY_ID)).willReturn(Optional.of(existing));
         given(fiscalYearRepository.findByIdForUpdate(FY_ID)).willReturn(Optional.of(existing));
-        given(transactionRepository.countAllHistoryByFiscalYearId(FY_ID)).willReturn(0L);
+        given(transactionRepository.countAllHistoryByFiscalYearIdForShare(FY_ID)).willReturn(0L);
 
         service.delete(FY_ID);
 
         org.mockito.InOrder order = Mockito.inOrder(accessControlService, fiscalYearRepository, transactionRepository);
         order.verify(accessControlService).checkAdminOrAbove(CURRENT_USER_ID, SCOPE_ID, SCOPE_TYPE);
         order.verify(fiscalYearRepository).findByIdForUpdate(FY_ID);
-        order.verify(transactionRepository).countAllHistoryByFiscalYearId(FY_ID);
+        order.verify(transactionRepository).countAllHistoryByFiscalYearIdForShare(FY_ID);
         order.verify(fiscalYearRepository).save(existing);
         assertThat(existing.getDeletedAt()).isNotNull();
     }
@@ -168,7 +168,7 @@ class BudgetFiscalYearServiceTest {
         BudgetFiscalYearEntity existing = existingFiscalYear(BudgetFiscalYearStatus.OPEN);
         given(fiscalYearRepository.findById(FY_ID)).willReturn(Optional.of(existing));
         given(fiscalYearRepository.findByIdForUpdate(FY_ID)).willReturn(Optional.of(existing));
-        given(transactionRepository.countAllHistoryByFiscalYearId(FY_ID)).willReturn(1L);
+        given(transactionRepository.countAllHistoryByFiscalYearIdForShare(FY_ID)).willReturn(1L);
 
         assertThatThrownBy(() -> service.delete(FY_ID)).isInstanceOf(BusinessException.class);
 

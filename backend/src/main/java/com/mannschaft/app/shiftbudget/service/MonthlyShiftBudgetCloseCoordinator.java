@@ -50,14 +50,15 @@ public class MonthlyShiftBudgetCloseCoordinator {
 
     /**
      * 日次バッチが1回の実行で組織あたり処理する期間キーの上限（残りは翌日継続）。過去に締めが失敗した割当×期間の再試行は
-     * これに数えず {@link #MAX_RETRY_KEYS_PER_ORGANIZATION} の別枠で数える（CMP-260909-2152 r20 P2）。
+     * これに数えず {@link #MAX_RETRIES_PER_ORGANIZATION} の別枠で数える（CMP-260909-2152 r20 P2）。
      */
     static final int MAX_KEYS_PER_ORGANIZATION = 36;
     /**
-     * 日次バッチが1回の実行で組織あたり再試行する期間キーの上限（失敗の履歴がある割当×期間を含むキー）。失敗し続ける古いキーが
+     * 日次バッチが1回の実行で組織あたり再試行する割当×期間の上限（失敗の履歴がある割当×期間）。失敗し続ける古いキーが
      * 新規の枠を使い切って、後続の別割当の締めを止めないように枠を分ける（CMP-260909-2152 r20 P2）。
+     * 枠は最後に失敗した時刻が古い順に配る（r21 P2。試行するたびに失敗が記録されて後ろへ回るので、特定の12件が枠を独占しない）。
      */
-    static final int MAX_RETRY_KEYS_PER_ORGANIZATION = 12;
+    static final int MAX_RETRIES_PER_ORGANIZATION = 12;
     /** 遅延記録の回収で1回に処理する最大件数。 */
     private static final int RECOVER_LIMIT = 200;
     /** 選定の後・確定の前に締め日変更が割り込んだときに対象を選び直す上限（確定した期間行は不変なので通常は2回で収束する）。 */
@@ -120,7 +121,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
     }
 
     /**
-     * 日次締めバッチ本体。businessDate の前日までに終了した期間を、組織あたり新規36キー＋再試行12キーまで、組織ID昇順・期間キー古い順・割当ID昇順で締める。
+     * 日次締めバッチ本体。businessDate の前日までに終了した期間を、組織あたり新規36キー＋再試行12件（最後の失敗が古い順）まで、組織ID昇順・期間キー古い順・割当ID昇順で締める。
      * 候補割当は1クエリで抽出し、対象外の組織には文を発行しない。冪等。
      */
     public DailyCloseResult closeAll(LocalDate businessDate) {
@@ -422,33 +423,30 @@ public class MonthlyShiftBudgetCloseCoordinator {
                 addIfOpen(byKey, events, a, k);
             }
         }
+        Set<String> chosenRetries = chooseRetries(byKey, failures.lastFailureIds());
         int keys = 0;
         int freshKeys = 0;
-        int retryKeys = 0;
         int closed = 0;
         int failed = 0;
         Set<Long> interrupted = new HashSet<>();
         for (Map.Entry<YearMonth, List<ShiftBudgetAllocationEntity>> entry : byKey.entrySet()) {
-            if (freshKeys >= MAX_KEYS_PER_ORGANIZATION && retryKeys >= MAX_RETRY_KEYS_PER_ORGANIZATION) {
-                break;
-            }
             List<ShiftBudgetAllocationEntity> candidates = continuing(entry.getValue(), interrupted);
             if (candidates.isEmpty()) {
                 continue;
             }
             // 失敗の履歴がある割当×期間（再試行）と、それ以外（新規）で枠を分ける（CMP-260909-2152 r20 P2）。失敗し続ける古いキーが
-            // 新規の枠を使い切ると、後続の別割当が自動で締まらなくなる。枠を使い切った側の割当は、この実行では後続の期間へも
-            // 進めない（割当ごとの締めは先頭の期間から途切れない。翌日の実行が続きから締める）
+            // 新規の枠を使い切ると、後続の別割当が自動で締まらなくなる。再試行は chooseRetries が選んだ割当×期間だけを試す。
+            // 枠に入らなかった割当は、この実行では後続の期間へも進めない（割当ごとの締めは先頭の期間から途切れない。翌日以降に続きから締める）
             String keyText = entry.getKey().toString();
-            boolean hasRetry = candidates.stream().anyMatch(a -> failures.failed().contains(a.getId() + ":" + keyText));
-            boolean hasFresh = candidates.stream().anyMatch(a -> !failures.failed().contains(a.getId() + ":" + keyText));
-            boolean takeRetry = hasRetry && retryKeys < MAX_RETRY_KEYS_PER_ORGANIZATION;
-            boolean takeFresh = hasFresh && freshKeys < MAX_KEYS_PER_ORGANIZATION;
+            boolean takeFresh = freshKeys < MAX_KEYS_PER_ORGANIZATION;
+            boolean freshTaken = false;
             List<ShiftBudgetAllocationEntity> targets = new ArrayList<>();
             for (ShiftBudgetAllocationEntity a : candidates) {
-                boolean retry = failures.failed().contains(a.getId() + ":" + keyText);
-                if (retry ? takeRetry : takeFresh) {
+                String pair = a.getId() + ":" + keyText;
+                boolean retry = failures.lastFailureIds().containsKey(pair);
+                if (retry ? chosenRetries.contains(pair) : takeFresh) {
                     targets.add(a);
+                    freshTaken |= !retry;
                 } else {
                     interrupted.add(a.getId());
                 }
@@ -456,10 +454,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
             if (targets.isEmpty()) {
                 continue;
             }
-            if (takeRetry) {
-                retryKeys++;
-            }
-            if (takeFresh) {
+            if (freshTaken) {
                 freshKeys++;
             }
             keys++;
@@ -501,25 +496,49 @@ public class MonthlyShiftBudgetCloseCoordinator {
     /**
      * 締めの失敗履歴（"割当ID:期間キー"）。
      *
-     * @param failed           締めの失敗（種別を問わない）が記録された割当×期間。日次バッチは再試行の別枠で数える
+     * @param lastFailureIds   締めの試行の失敗が記録された割当×期間 → 最後の失敗イベントの ID（採番順＝記録順。日次バッチは再試行の
+     *                         別枠で数え、値の小さい＝最後の失敗が古い順に枠を配る）
      * @param journalConflicts 仕訳衝突（JOURNAL_CONFLICT）が起きた割当×期間。日次バッチは自動で締め直さない
      */
-    private record FailureKeys(Set<String> failed, Set<String> journalConflicts) {
+    private record FailureKeys(Map<String, Long> lastFailureIds, Set<String> journalConflicts) {
     }
 
-    /** 締めの失敗履歴を1クエリで読む（仕訳衝突の除外と、再試行の別枠の判定に使う）。 */
+    /** 締めの失敗履歴を1クエリで読む（仕訳衝突の除外と、再試行の別枠の判定・順番に使う）。 */
     private FailureKeys failureKeys(List<ShiftBudgetAllocationEntity> allocations) {
-        Set<String> failed = new HashSet<>();
+        Map<String, Long> lastFailureIds = new HashMap<>();
         Set<String> conflicts = new HashSet<>();
         List<Long> ids = allocations.stream().map(ShiftBudgetAllocationEntity::getId).toList();
         for (Object[] row : failedEventRepository.findMonthlyCloseFailureKeys(ids)) {
             String key = ((Number) row[0]).longValue() + ":" + row[1];
-            failed.add(key);
+            lastFailureIds.merge(key, ((Number) row[3]).longValue(), Math::max);
             if ("JOURNAL_CONFLICT".equals(String.valueOf(row[2]))) {
                 conflicts.add(key);
             }
         }
-        return new FailureKeys(failed, conflicts);
+        return new FailureKeys(lastFailureIds, conflicts);
+    }
+
+    /**
+     * この実行で再試行する割当×期間を選ぶ（CMP-260909-2152 r21 P2）。対象は各割当の最初の未締め期間（締めは先頭から途切れないので、
+     * それより後の期間はこの実行では試せない）のうち失敗の履歴があるもの。最後の失敗が古い順に {@link #MAX_RETRIES_PER_ORGANIZATION} 件まで。
+     * 試すたびに失敗が記録されて後ろへ回るので、失敗し続ける特定の期間が枠を独占せず、原因を除いた別割当の期間にも順番が回る。
+     */
+    private static Set<String> chooseRetries(TreeMap<YearMonth, List<ShiftBudgetAllocationEntity>> byKey,
+                                             Map<String, Long> lastFailureIds) {
+        if (lastFailureIds.isEmpty()) {
+            return Set.of();
+        }
+        Map<Long, String> firstOpen = new LinkedHashMap<>();
+        for (Map.Entry<YearMonth, List<ShiftBudgetAllocationEntity>> entry : byKey.entrySet()) {
+            for (ShiftBudgetAllocationEntity a : entry.getValue()) {
+                firstOpen.putIfAbsent(a.getId(), a.getId() + ":" + entry.getKey());
+            }
+        }
+        return firstOpen.values().stream()
+                .filter(lastFailureIds::containsKey)
+                .sorted(java.util.Comparator.comparingLong((String pair) -> lastFailureIds.get(pair)).thenComparing(java.util.Comparator.naturalOrder()))
+                .limit(MAX_RETRIES_PER_ORGANIZATION)
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     // ───────────────────────── 割当×期間の3段締め ─────────────────────────
