@@ -295,7 +295,9 @@ class PublicPostQueryServiceTest {
             // excerpt=null の有料記事。旧実装では body 先頭200字が excerpt として露出していた。
             BlogPostEntity noExcerpt = post(null);
             Page<BlogPostEntity> page = new PageImpl<>(List.of(noExcerpt));
-            given(blogPostRepository.findPublicPostsByTeamId(TEAM_ID, pageable)).willReturn(page);
+            given(blogPostRepository.findPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class))).willReturn(page);
+            given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), any(), isNull(), any()))
+                    .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, false, List.of())));
             given(userRepository.findByIdIn(Set.of(AUTHOR_ID))).willReturn(List.of(author()));
             lenient().when(mediaUrlResolver.resolve(any())).thenReturn(null);
             lenient().when(identityVisibilityResolver.resolveIdentityForViewer(any(), any(), any(), any()))
@@ -307,6 +309,61 @@ class PublicPostQueryServiceTest {
             assertThat(result.getContent()).hasSize(1);
             // excerpt が無ければ body にフォールバックせず null（本文先頭が漏れない）
             assertThat(result.getContent().get(0).excerpt()).isNull();
+        }
+
+        @Test
+        @DisplayName("ALIC-1: 公開一覧は titleHidden の未課金記事を除き、件数も除外後。ロック中（titleHidden=false）は残す")
+        void ALIC1_一覧はタイトル秘匿の未課金記事を除く() {
+            given(teamRepository.findPublicTeamById(TEAM_ID)).willReturn(Optional.of(publicTeam()));
+            Pageable pageable = PageRequest.of(0, 10);
+            BlogPostEntity hidden = post(null);
+            given(blogPostRepository.findPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(hidden)));
+            given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), any(), eq(5L), any()))
+                    .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, true, List.of())));
+
+            Page<PublicPostSummary> result = service.listPublicPostsByTeam(
+                    TEAM_ID, pageable, ViewerContext.nonMember(5L));
+
+            assertThat(result.getContent()).isEmpty();
+            assertThat(result.getTotalElements()).isZero();
+        }
+
+        @Test
+        @DisplayName("ALIC-1: SYSTEM_ADMIN は公開詳細と同じく有料ゲートを迂回し、課金判定を呼ばない")
+        void ALIC1_システム管理者は迂回() {
+            given(teamRepository.findPublicTeamById(TEAM_ID)).willReturn(Optional.of(publicTeam()));
+            Pageable pageable = PageRequest.of(0, 10);
+            given(blogPostRepository.findPublicPostsByTeamId(TEAM_ID, pageable))
+                    .willReturn(new PageImpl<>(List.of(post(null)), pageable, 1));
+            given(userRepository.findByIdIn(Set.of(AUTHOR_ID))).willReturn(List.of(author()));
+            lenient().when(mediaUrlResolver.resolve(any())).thenReturn(null);
+            lenient().when(identityVisibilityResolver.resolveIdentityForViewer(any(), any(), any(), any()))
+                    .thenReturn(new DisplayIdentity("投稿者", null, false, true));
+
+            Page<PublicPostSummary> result = service.listPublicPostsByTeam(
+                    TEAM_ID, pageable, ViewerContext.systemAdmin(9L));
+
+            assertThat(result.getContent()).hasSize(1);
+            verify(paymentGateService, never()).checkAccessBatch(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("ALIC-1: 組織の公開一覧も同じく除外する")
+        void ALIC1_組織一覧も除外() {
+            com.mannschaft.app.organization.entity.OrganizationEntity organization =
+                    org.mockito.Mockito.mock(com.mannschaft.app.organization.entity.OrganizationEntity.class);
+            given(organizationRepository.findPublicOrganizationById(30L)).willReturn(Optional.of(organization));
+            Pageable pageable = PageRequest.of(0, 10);
+            given(blogPostRepository.findPublicPostsByOrganizationId(eq(30L), any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(post(null))));
+            given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), any(), isNull(), any()))
+                    .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, true, List.of())));
+
+            Page<PublicPostSummary> result = service.listPublicPostsByOrganization(
+                    30L, pageable, ViewerContext.anonymous());
+
+            assertThat(result.getTotalElements()).isZero();
         }
     }
 }

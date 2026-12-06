@@ -281,7 +281,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 - みたよ！（`POST`/`DELETE /api/v1/blog/posts/{postId}/reactions`）: `assertReadableById`＝スコープの門（slug 詳細の `BlogScopeAccessGuard#resolveVisibleScopeForDetail` そのもの。スコープの実在・ACTIVE〔PROVISIONED でない〕・未削除と F00 TEAM/ORGANIZATION。アーカイブは SYSTEM_ADMIN のみ）→ 記事の F00 → titleHidden の有料ゲート（SYSTEM_ADMIN のみ迂回。titleHidden=false のロック中は許可）。拒否は 404 `CMS_001`。作者本人もスコープを見られなければ拒否する。拒否時は行を増減しない。
 - 公開コメント（`GET`/`POST /api/v1/public/blog-posts/{postId}/comments`）: `isPublicCommentTarget`＝公開ページの記事詳細と同じ条件（記事が PUBLIC・PUBLISHED・public_visible、スコープが公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲート。個人記事は対象外）。拒否は閲覧者・ロールによらず 404 `PUBLIC_008`。判定は Controller で行う（`PublicPostCommentService` の取引の外）。
-- 契約は `BlogPostListScopeVisibilityIT` の `ReactionIdRouteOracle` / `PublicCommentIdRouteOracle`（実在 ID と不在 ID の応答を並べて比較し、絶対値も固定。ロール横断表を含む）。有料ゲート判定 `GET /api/v1/content-gates/check` へのスコープ判定の追加は後続（同戦役の範囲B）。
+- 公開ページの記事一覧（`GET /api/v1/public/(teams|organizations)/{id}/posts`。ID 経路ではないが同じ存在オラクルを持つ）: 公開ページの記事詳細と同じ範囲に揃え、titleHidden の有料ゲートを満たさない記事を一覧と件数（`totalElements`・`totalPages`）から除く（`BlogPostPublicListReader`。課金済み・SYSTEM_ADMIN には出す。titleHidden=false のロック中は出す。判定不能は除外）。一覧の取得は publicview の取引の外で行う（ALIC-1）。
+- 契約は `BlogPostListScopeVisibilityIT` の `ReactionIdRouteOracle` / `PublicCommentIdRouteOracle` / `PublicListPaywall`（実在 ID と不在 ID の応答を並べて比較し、絶対値も固定。ロール横断表を含む）。有料ゲート判定 `GET /api/v1/content-gates/check` へのスコープ判定の追加は後続（同戦役の範囲B）。
 
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。
@@ -400,6 +401,7 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-06 | §3.3.2 に公開ページの記事一覧の titleHidden 除外を追記（CMP-261125-2120 ALIC-1）。一覧・詳細・コメントで見える範囲を一致させ、件数からも存在が分からないようにする |
 | 2026-12-05 | §3.3.2 にブログ記事の読取の ID 経路（みたよ！・公開コメント）の適用を追記（CMP-261125-2120）。slug 詳細・公開ページ詳細と同じ判定（スコープ・記事の F00・titleHidden の有料ゲート）を `BlogPostIdReadGate` に置き、拒否を不存在と完全一致させる |
 | 2026-12-02 | §3.3.2 に committee 軸（`CommitteeAccessGuard`）の行と、委員会（F04.10）の EP 別許可主体表を確定（CMP-261125-2349）。不可視（他テナント・組織非所属の SYSTEM_ADMIN・残存所属・HIDDEN の非関係者）と不在を同一の 404 にし、委員会の非メンバーの書込を 404、役職不足を 403 とする。委員会では SYSTEM_ADMIN の短絡を置かない（戦役Z） |
 | 2026-06-12 | **ステータス追従**: §1 の「移行する（予定）」記述を「移行した（実施済み）」に更新。解決済み課題に取り消し線と根治済み注記を追記。§7 チェックリストを `[x]` 済みに更新。裏取り根拠（`SecurityConfig.java` への `anyRequest().authenticated()` 確認）を記載 |

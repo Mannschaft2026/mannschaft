@@ -6,6 +6,7 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.media.BlogBodyMediaResolver;
 import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
+import com.mannschaft.app.cms.service.BlogPostPublicListReader;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
@@ -62,9 +63,14 @@ import java.util.stream.Collectors;
  * <p>スコープ自体の PUBLIC 性確認は本サービスの責務とし、
  * {@code TeamRepository#findPublicTeamById} / {@link OrganizationRepository#findPublicOrganizationById}
  * の戻り値で判定する（PRIVATE / archived / 削除済 / 不在は 404 で隠蔽）。</p>
+ *
+ * <p><strong>取引の範囲（CMP-261125-2120 ALIC-1）</strong>: {@code @Transactional(readOnly = true)} は詳細の 2 メソッドにだけ付ける。
+ * 一覧は titleHidden の有料ゲートを通すため payment ドメインの判定を呼ぶ cms 側の部品 {@link BlogPostPublicListReader}
+ * （本クラスが既に持つ記事リポジトリと課金判定を渡して都度生成する。理由は同クラスの Javadoc）を使い、
+ * publicview の取引を張らずに呼ぶ（取引をドメインの外へ越境させない。D-3T 番人・CLAUDE.md DB 設計の原則 #5）。
+ * 一覧で読むのは記事・チーム/組織・投稿者の単純な列だけで、遅延読込の関連は無い。</p>
  */
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Slf4j
 public class PublicPostQueryService {
@@ -89,6 +95,9 @@ public class PublicPostQueryService {
     /**
      * チームの公開投稿一覧を取得する。
      *
+     * <p>titleHidden の有料ゲートを満たさない記事は、公開詳細（404 {@code PUBLIC_003}）と同じ範囲で一覧から除き、
+     * 件数にも数えない（{@link BlogPostPublicListReader}。SYSTEM_ADMIN は公開詳細と同じく迂回する）。</p>
+     *
      * @param teamId      対象チーム ID
      * @param pageable    ページネーション
      * @param viewerContext 閲覧者コンテキスト（{@link ViewerContextBuilder} で構築済み）
@@ -102,7 +111,8 @@ public class PublicPostQueryService {
         ScopeSettings settings = scopeSettingsOfTeam(team);
         PublicScopeRef scopeRefDto = PublicScopeRef.ofTeam(teamId, team.getName());
 
-        Page<BlogPostEntity> page = blogPostRepository.findPublicPostsByTeamId(teamId, pageable);
+        Page<BlogPostEntity> page = new BlogPostPublicListReader(blogPostRepository, paymentGateService)
+                .findPublicPostsByTeam(teamId, viewerContext.userId(), bypassesPaywall(viewerContext), pageable);
         Map<Long, UserEntity> authors = bulkLoadAuthors(
                 page.getContent().stream().map(BlogPostEntity::getAuthorId).toList());
 
@@ -112,6 +122,8 @@ public class PublicPostQueryService {
 
     /**
      * 組織の公開投稿一覧を取得する。
+     *
+     * <p>有料ゲートの扱いは {@link #listPublicPostsByTeam} と同じ。</p>
      *
      * @param orgId       対象組織 ID
      * @param pageable    ページネーション
@@ -125,7 +137,8 @@ public class PublicPostQueryService {
         ScopeSettings settings = scopeSettingsOfOrganization(org);
         PublicScopeRef scopeRefDto = PublicScopeRef.ofOrganization(orgId, org.getName());
 
-        Page<BlogPostEntity> page = blogPostRepository.findPublicPostsByOrganizationId(orgId, pageable);
+        Page<BlogPostEntity> page = new BlogPostPublicListReader(blogPostRepository, paymentGateService)
+                .findPublicPostsByOrganization(orgId, viewerContext.userId(), bypassesPaywall(viewerContext), pageable);
         Map<Long, UserEntity> authors = bulkLoadAuthors(
                 page.getContent().stream().map(BlogPostEntity::getAuthorId).toList());
 
@@ -145,6 +158,7 @@ public class PublicPostQueryService {
      * @param viewerContext 閲覧者コンテキスト（{@link ViewerContextBuilder} で構築済み）
      * @throws BusinessException チームが PUBLIC でない場合（404）または投稿が存在しない場合
      */
+    @Transactional(readOnly = true)
     public PublicPostDetail findPublicPostDetailByTeam(Long teamId, Long postId,
                                                         ViewerContext viewerContext) {
         TeamEntity team = teamRepository.findPublicTeamById(teamId)
@@ -167,6 +181,7 @@ public class PublicPostQueryService {
      * @param postId      投稿 ID
      * @param viewerContext 閲覧者コンテキスト（{@link ViewerContextBuilder} で構築済み）
      */
+    @Transactional(readOnly = true)
     public PublicPostDetail findPublicPostDetailByOrganization(Long orgId, Long postId,
                                                                 ViewerContext viewerContext) {
         OrganizationEntity org = organizationRepository.findPublicOrganizationById(orgId)
@@ -185,6 +200,11 @@ public class PublicPostQueryService {
     // ────────────────────────────────────────────────────────────
     // 内部ヘルパ
     // ────────────────────────────────────────────────────────────
+
+    /** 有料ゲートを迂回できる閲覧者か（公開詳細 {@link #applyPaywallToPublicDetail} と同じく SYSTEM_ADMIN のみ）。 */
+    private static boolean bypassesPaywall(ViewerContext viewerContext) {
+        return viewerContext.status() == ViewerStatus.SYSTEM_ADMIN;
+    }
 
     private Map<Long, UserEntity> bulkLoadAuthors(Collection<Long> authorIds) {
         Set<Long> nonNull = authorIds.stream()

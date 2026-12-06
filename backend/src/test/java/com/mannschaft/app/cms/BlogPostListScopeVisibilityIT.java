@@ -1344,6 +1344,124 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @Nested
+    @DisplayName("ALIC-1 公開ページの記事一覧 /api/v1/public/(teams|organizations)/{id}/posts: titleHidden の有料記事は 公開詳細で見えない閲覧者には一覧にも出さず、件数にも数えない")
+    class PublicListPaywall {
+
+        private static final String TEAM_LIST = "/api/v1/public/teams/{teamId}/posts";
+        private static final String ORG_LIST = "/api/v1/public/organizations/{slug}/posts";
+
+        @Test
+        @DisplayName("L1/L3: チームの公開一覧。未ログイン・非所属・未課金メンバー・他テナントには titleHidden 未課金記事の ID もタイトルも出ず、件数は除外後。titleHidden=false のロック中記事は出る（現状維持）")
+        void l1_チーム公開一覧は未課金にタイトル秘匿記事を出さない() throws Exception {
+            Fixture f = seed(teamId, null);
+            for (Long viewer : java.util.Arrays.asList(null, outsiderId, memberId, foreignId)) {
+                assertListExcludesHidden(TEAM_LIST, teamId, viewer, f, "L1 team viewer=" + viewer);
+            }
+        }
+
+        @Test
+        @DisplayName("L1/L3: 組織の公開一覧も同じ")
+        void l1_組織公開一覧も同じ() throws Exception {
+            Fixture f = seed(null, orgId);
+            for (Long viewer : java.util.Arrays.asList(null, outsiderId, memberId, foreignId)) {
+                assertListExcludesHidden(ORG_LIST, orgSlug, viewer, f, "L1 org viewer=" + viewer);
+            }
+        }
+
+        @Test
+        @DisplayName("L2: 課金済みの閲覧者と SYSTEM_ADMIN には titleHidden 記事も出る（公開詳細と同じ範囲）。件数も含めて数える")
+        void l2_課金済みとシステム管理者には出る() throws Exception {
+            Fixture team = seed(teamId, null);
+            Fixture org = seed(null, orgId);
+            Long systemAdminId = saveUser("sysadmin-l2");
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
+            em.flush();
+            em.clear();
+
+            for (Long viewer : List.of(team.payerId(), systemAdminId)) {
+                JsonNode body = publicList(TEAM_LIST, teamId, viewer, 0, 20);
+                assertThat(sourceIds(body)).as("L2 team viewer=" + viewer)
+                        .containsExactlyInAnyOrder(team.openId(), team.lockedId(), team.hiddenId());
+                assertThat(body.path("totalElements").asLong()).as("L2 team total viewer=" + viewer).isEqualTo(3);
+                // 公開詳細も同じ範囲で 200
+                assertThat(mockMvc.perform(get(TEAM_LIST + "/{postId}", teamId, team.hiddenId())
+                        .with(user(viewer.toString()))).andReturn().getResponse().getStatus())
+                        .as("L2 team detail viewer=" + viewer).isEqualTo(200);
+            }
+            for (Long viewer : List.of(org.payerId(), systemAdminId)) {
+                JsonNode body = publicList(ORG_LIST, orgSlug, viewer, 0, 20);
+                assertThat(sourceIds(body)).as("L2 org viewer=" + viewer)
+                        .containsExactlyInAnyOrder(org.openId(), org.lockedId(), org.hiddenId());
+                assertThat(body.path("totalElements").asLong()).as("L2 org total viewer=" + viewer).isEqualTo(3);
+            }
+        }
+
+        /**
+         * titleHidden 未課金の記事が一覧の ID・タイトル・件数・ページ数のどこにも現れないこと、
+         * かつ同じ閲覧者には公開詳細も 404 PUBLIC_003 であること（一覧と詳細の判定の一致）。
+         */
+        private void assertListExcludesHidden(String path, Object scope, Long viewer, Fixture f, String description)
+                throws Exception {
+            JsonNode body = publicList(path, scope, viewer, 0, 20);
+            assertThat(sourceIds(body)).as(description).containsExactlyInAnyOrder(f.openId(), f.lockedId());
+            assertThat(body.path("totalElements").asLong()).as(description + " total").isEqualTo(2);
+            assertThat(body.toString()).as(description + " title").doesNotContain(f.hiddenTitle());
+            // ページ送りしても除外後の件数・ページ数で、秘匿記事は2ページ目にも出ない
+            JsonNode page0 = publicList(path, scope, viewer, 0, 1);
+            JsonNode page1 = publicList(path, scope, viewer, 1, 1);
+            JsonNode page2 = publicList(path, scope, viewer, 2, 1);
+            assertThat(page0.path("totalElements").asLong()).as(description + " size=1 total").isEqualTo(2);
+            assertThat(page0.path("totalPages").asInt()).as(description + " size=1 pages").isEqualTo(2);
+            List<Long> paged = new ArrayList<>();
+            paged.addAll(sourceIds(page0));
+            paged.addAll(sourceIds(page1));
+            assertThat(paged).as(description + " paged").containsExactlyInAnyOrder(f.openId(), f.lockedId());
+            assertThat(sourceIds(page2)).as(description + " page2").isEmpty();
+            // 同じ閲覧者には公開詳細も見えない（一覧と詳細が同じ範囲）
+            Outcome detail = outcome(mockMvc.perform(withViewer(get(path + "/{postId}", scope, f.hiddenId()), viewer))
+                    .andReturn());
+            assertThat(detail).as(description + " detail").isEqualTo(new Outcome(404, "PUBLIC_003"));
+        }
+
+        /** 公開記事（ゲートなし）・titleHidden ゲート付き（payer だけ課金済み）・titleHidden=false のロック中 を1件ずつ作る。 */
+        private Fixture seed(Long team, Long org) {
+            BlogPostEntity open = savePost(team, org, Visibility.PUBLIC, PostStatus.PUBLISHED, "l-open-" + UUID.randomUUID());
+            BlogPostEntity hidden = savePost(team, org, Visibility.PUBLIC, PostStatus.PUBLISHED, "l-hidden-" + UUID.randomUUID());
+            BlogPostEntity locked = savePost(team, org, Visibility.PUBLIC, PostStatus.PUBLISHED, "l-locked-" + UUID.randomUUID());
+            em.flush();
+            Long payerId = saveUser("payer-l-" + UUID.randomUUID().toString().substring(0, 6));
+            pay(payerId, addGate(hidden.getId(), team, org, true));
+            addGate(locked.getId(), team, org, false);
+            em.flush();
+            em.clear();
+            return new Fixture(open.getId(), hidden.getId(), hidden.getTitle(), locked.getId(), payerId);
+        }
+
+        private JsonNode publicList(String path, Object scope, Long viewer, int page, int size) throws Exception {
+            String body = mockMvc.perform(withViewer(get(path, scope)
+                            .param("page", Integer.toString(page)).param("size", Integer.toString(size)), viewer))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            return objectMapper.readTree(body);
+        }
+
+        private MockHttpServletRequestBuilder withViewer(MockHttpServletRequestBuilder request, Long viewer) {
+            return viewer == null ? request : request.with(user(viewer.toString()));
+        }
+
+        private List<Long> sourceIds(JsonNode body) {
+            List<Long> ids = new ArrayList<>();
+            for (JsonNode item : body.path("content")) {
+                ids.add(item.path("sourceId").asLong());
+            }
+            return ids;
+        }
+    }
+
+    record Fixture(Long openId, Long hiddenId, String hiddenTitle, Long lockedId, Long payerId) {
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
