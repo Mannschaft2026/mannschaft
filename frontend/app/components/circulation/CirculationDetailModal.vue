@@ -64,10 +64,9 @@ const { getMembers: getOrganizationMembers } = useOrganizationApi()
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 
 const loading = ref(false)
-/** 非あて先（非作成者）が開いたときの 403 を友好的に表示するためのフラグ。 */
-const forbidden = ref(false)
 /**
- * 他人の下書き・他テナントの回覧は、BE が不在と同一の 404 を返す（CMP-261126-2258）。
+ * 読めない回覧（あて先でない一般メンバー・他人の下書き・他テナント・退団者など）は、BE が不在と同一の
+ * 404 を返す（CMP-261126-2258 / CMP-261206-0222。閲覧不可を 403 で返すことはない）。
  * 「読み込みに失敗しました」ではなく、見つからない／閲覧できない旨を友好的に表示するためのフラグ。
  */
 const notFound = ref(false)
@@ -127,13 +126,7 @@ async function submitSkip() {
 const commentBody = ref('')
 const postingComment = ref(false)
 
-/** 403（非あて先）かどうかを判定する型ガード。 */
-function isForbiddenError(err: unknown): boolean {
-  const status = (err as { response?: { status?: number }, statusCode?: number })
-  return status?.response?.status === 403 || status?.statusCode === 403
-}
-
-/** 404（不在・他人の下書き・他テナントと同一応答）かどうかを判定する型ガード。 */
+/** 404（不在・読めない回覧と同一応答）かどうかを判定する型ガード。 */
 function isNotFoundError(err: unknown): boolean {
   const status = (err as { response?: { status?: number }, statusCode?: number })
   return status?.response?.status === 404 || status?.statusCode === 404
@@ -216,7 +209,6 @@ async function loadSeals() {
 async function loadAll() {
   if (props.documentId === null) return
   loading.value = true
-  forbidden.value = false
   notFound.value = false
   document.value = null
   recipients.value = []
@@ -229,15 +221,10 @@ async function loadAll() {
   selectedSealId.value = null
   const docId = props.documentId
   try {
-    // 本体取得。非あて先（非作成者）は F00 可視性層で 403 になり得る。
+    // 本体取得。読めない回覧は不在と同一の 404（一覧に出る回覧と同じ定義）。
     const detail = await getScopedCirculation(props.scopeType, props.scopeId, docId)
     document.value = detail.data
   } catch (err) {
-    if (isForbiddenError(err)) {
-      forbidden.value = true
-      loading.value = false
-      return
-    }
     if (isNotFoundError(err)) {
       notFound.value = true
       loading.value = false
@@ -390,20 +377,8 @@ watch(
     :draggable="false"
     @update:visible="close"
   >
-    <!-- 403: 非あて先（非作成者）が開いた場合 -->
-    <div v-if="forbidden" class="py-10 text-center">
-      <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-500">{{ t('circulation.detail.forbidden') }}</p>
-      <Button
-        :label="t('circulation.detail.close')"
-        text
-        class="mt-4"
-        @click="close"
-      />
-    </div>
-
-    <!-- 404: 不在・他人の下書き（BE は同一応答）。 -->
-    <div v-else-if="notFound" class="py-10 text-center" data-testid="circulation-detail-not-found">
+    <!-- 404: 不在・読めない回覧（BE は同一応答）。 -->
+    <div v-if="notFound" class="py-10 text-center" data-testid="circulation-detail-not-found">
       <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
       <p class="text-surface-500">{{ t('circulation.detail.not_found') }}</p>
       <Button

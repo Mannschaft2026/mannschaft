@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   uploadPhoto: vi.fn(),
   share: vi.fn(),
   getAllMembers: vi.fn(),
+  getTeam: vi.fn(),
   notifySuccess: vi.fn(),
   notifyError: vi.fn(),
   handleApiError: vi.fn(),
@@ -45,7 +46,7 @@ mockNuxtImport('useChartApi', () => () => ({
   uploadPhoto: mocks.uploadPhoto,
   share: mocks.share,
 }))
-mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: mocks.getAllMembers }))
+mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: mocks.getAllMembers, getTeam: mocks.getTeam }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: computed(() => mocks.canManage.value),
   isAdminOrDeputy: computed(() => mocks.canManage.value),
@@ -139,11 +140,13 @@ const businessError = (status: number, code: string, message: string) => ({
 beforeEach(() => {
   useScopeNotFound().reset()
   for (const fn of [mocks.list, mocks.get, mocks.create, mocks.update, mocks.togglePin, mocks.uploadPhoto, mocks.share,
-    mocks.getAllMembers, mocks.notifySuccess, mocks.notifyError, mocks.handleApiError]) fn.mockReset()
+    mocks.getAllMembers, mocks.getTeam, mocks.notifySuccess, mocks.notifyError, mocks.handleApiError]) fn.mockReset()
   mocks.canManage.value = true
   mocks.list.mockResolvedValue({ data: [SUMMARY], meta: { total: 1, page: 0, size: 20, totalPages: 1 } })
   mocks.get.mockResolvedValue({ data: detail() })
   mocks.getAllMembers.mockResolvedValue({ data: MEMBERS })
+  // ゲート（useTeamAccessGate）の可否判定。200 で ok にして本文の読み込みへ進める
+  mocks.getTeam.mockResolvedValue({ data: { id: 5, slug: 'team-a' } })
   mocks.update.mockResolvedValue({ data: detail({ version: 5 }) })
   mocks.share.mockResolvedValue({ data: { id: 7, isSharedToCustomer: true } })
   mocks.togglePin.mockResolvedValue({ data: { id: 7, isPinned: false } })
