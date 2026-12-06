@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.service;
 
+import com.mannschaft.app.cms.CmsErrorCode;
 import com.mannschaft.app.cms.PostPriority;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
@@ -105,6 +106,23 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
                 .build());
     }
 
+    /** 個人記事版の {@link #seedPost}（user_id = author_id）。 */
+    private BlogPostEntity seedPersonalPost(Long authorId, PostStatus status, LocalDateTime publishedAt) {
+        return postRepository.saveAndFlush(BlogPostEntity.builder()
+                .userId(authorId)
+                .authorId(authorId)
+                .title("予約記事")
+                .slug("scheduled-" + nextId())
+                .body("本文")
+                .postType(PostType.BLOG)
+                .visibility(Visibility.PUBLIC)
+                .priority(PostPriority.NORMAL)
+                .status(status)
+                .publishedAt(publishedAt)
+                .readingTimeMinutes((short) 1)
+                .build());
+    }
+
     private BlogPostEntity reload(Long postId) {
         return postRepository.findById(postId).orElseThrow();
     }
@@ -179,16 +197,19 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC-6: 予約中記事は共有できず、公開コメントも受け付けない")
     void ac6_予約中は共有もコメントもできない() {
-        Long teamId = nextId();
+        // 共有（個人用の共有経路）は個人記事専用（CMP-261202-1740）。チーム記事を土台にすると
+        // 予約の判定より前に「個人スコープでない」404 CMS_001 で落ち、予約の拒否を確かめられない。
         Long authorId = nextId();
         BlogPostEntity scheduled =
-                seedPost(teamId, authorId, PostStatus.DRAFT, LocalDateTime.now().plusHours(3));
+                seedPersonalPost(authorId, PostStatus.DRAFT, LocalDateTime.now().plusHours(3));
         Long postId = scheduled.getId();
 
         assertThatThrownBy(() ->
                 shareService.sharePost(postId, authorId, new SharePostRequest(nextId(), null)))
                 .as("公開前（予約中）の記事を他スコープへ共有させてはならない")
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(CmsErrorCode.SCHEDULED_POST_SHARE_NOT_ALLOWED));
 
         assertThatThrownBy(() -> publicPostCommentService.postComment(
                 postId, authorId, new PublicPostCommentRequest("コメント")))
