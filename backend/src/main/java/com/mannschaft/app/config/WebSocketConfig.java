@@ -2,6 +2,7 @@ package com.mannschaft.app.config;
 
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler;
+import com.mannschaft.app.config.websocket.ExtendedScopeStompClosureInterceptor;
 import com.mannschaft.app.match.live.MatchLiveSubscriptionInterceptor;
 import com.mannschaft.app.reservation.ws.EmergencyClosureSubscriptionInterceptor;
 import com.mannschaft.app.signage.websocket.SignageDeliveryInterceptor;
@@ -49,12 +50,17 @@ import java.util.Arrays;
  * <p>さらに {@link ChatChannelSubscriptionInterceptor} を認証インターセプタの後段に登録し、
  * チャットチャネルトピック（{@code /topic/channels/{channelId}}）の SUBSCRIBE 認可
  * （チャネルメンバーシップ検査・非メンバー拒否）を行い、既存 IDOR を閉塞する（§2.6・AC-11）。</p>
+ *
+ * <p>先行リリースの範囲外機能の STOMP 閉鎖 {@link ExtendedScopeStompClosureInterceptor}（陣 A2）は、
+ * inbound では<b>認証の直後・各業務の購読認可より前</b>、outbound では<b>先頭</b>に登録する
+ * （順序の根拠は同クラスの Javadoc）。</p>
  */
 @Configuration
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final WebSocketAuthChannelInterceptor authChannelInterceptor;
+    private final ExtendedScopeStompClosureInterceptor extendedScopeStompClosureInterceptor;
     private final MatchLiveSubscriptionInterceptor matchLiveSubscriptionInterceptor;
     private final EmergencyClosureSubscriptionInterceptor emergencyClosureSubscriptionInterceptor;
     private final ChatChannelSubscriptionInterceptor chatChannelSubscriptionInterceptor;
@@ -102,8 +108,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureClientInboundChannel(ChannelRegistration registration) {
         // 認証（CONNECT で session userId を確定）→ 購読認可（SUBSCRIBE で各トピックの認可検証）の順で登録する。
         // 購読認可は CONNECT 時に確定した session userId を参照するため、必ず認証の後段に置く（07 §J.3）。
+        // 範囲外機能の閉鎖（陣 A2）は認証の直後・各購読認可より前に置く。閉じた機能は誰が購読しても
+        // FEATURE_DISABLED に揃え、業務側の FORBIDDEN 等で権限の有無・対象の存在を漏らさないため。
         registration.interceptors(
                 authChannelInterceptor,
+                extendedScopeStompClosureInterceptor,
                 matchLiveSubscriptionInterceptor,
                 emergencyClosureSubscriptionInterceptor,
                 chatChannelSubscriptionInterceptor,
@@ -112,6 +121,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureClientOutboundChannel(ChannelRegistration registration) {
-        registration.interceptors(signageDeliveryInterceptor);
+        // 範囲外機能の閉鎖（陣 A2）を先頭に置き、閉鎖中の範囲外宛先への配信を後段の加工より前に捨てる。
+        registration.interceptors(extendedScopeStompClosureInterceptor.forOutbound(), signageDeliveryInterceptor);
     }
 }

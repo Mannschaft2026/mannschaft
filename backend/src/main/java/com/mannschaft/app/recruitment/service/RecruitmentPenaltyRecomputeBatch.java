@@ -61,7 +61,7 @@ public class RecruitmentPenaltyRecomputeBatch {
      * 毎日 04:00 JST (= 19:00 UTC) に実行。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_RECRUITMENT_ENABLED",
+            gateKeys = {"FEATURE_RECRUITMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "有効性の再判定は元データから何度でもやり直せる冪等処理であり、止めても元のペナルティ行は一切壊れない")
     @BatchEndpoint(name = "recruitment-penalty-recompute-daily", description = "募集ペナルティの有効性を毎日 04:00 に再判定する")
     @Scheduled(cron = "0 0 19 * * *")
