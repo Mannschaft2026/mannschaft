@@ -76,11 +76,15 @@ public interface ShiftBudgetFailedEventRepository extends JpaRepository<ShiftBud
             Pageable pageable);
 
     /**
-     * CMP-260909-2152（決定4）: 締めの仕訳衝突（JOURNAL_CONFLICT）が起きた割当×期間キー。日次バッチはこれを自動で締め直さない
-     * （手動の再締めで回収する）。列は {@code source_id（割当ID）, period_key}。
+     * CMP-260909-2152: 締めの試行の失敗（年度 CLOSED／削除済み・仕訳衝突・件数不一致・例外）が記録された割当×期間キーと種別。列は {@code source_id（割当ID）, period_key, operation}。
+     * 日次バッチは仕訳衝突（JOURNAL_CONFLICT。決定4）の割当×期間を自動で締め直さず（手動の再締めで回収する）、それ以外の失敗の
+     * 履歴がある割当×期間は再試行の別枠で数える（r20 P2。失敗し続ける古いキーが新規の枠を使い切らないようにする）。
      */
-    @Query(value = "SELECT f.source_id, JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.period_key')) FROM shift_budget_failed_events f "
+    @Query(value = "SELECT DISTINCT f.source_id, JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.period_key')), "
+            + "JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.operation')) FROM shift_budget_failed_events f "
             + "WHERE f.event_type = 'MONTHLY_CLOSE' AND f.source_id IN (:allocationIds) "
-            + "AND JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.operation')) = 'JOURNAL_CONFLICT'", nativeQuery = true)
-    List<Object[]> findJournalConflictKeys(@Param("allocationIds") java.util.Collection<Long> allocationIds);
+            + "AND JSON_EXTRACT(f.payload, '$.period_key') IS NOT NULL "
+            + "AND JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.operation')) IN "
+            + "('POST_FY_CLOSED', 'POST_FY_DELETED', 'JOURNAL_CONFLICT', 'COMMIT_MISMATCH', 'CLOSE_FAILED')", nativeQuery = true)
+    List<Object[]> findMonthlyCloseFailureKeys(@Param("allocationIds") java.util.Collection<Long> allocationIds);
 }

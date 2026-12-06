@@ -526,3 +526,88 @@ describe('CMP-260909-2152 r18 P2-4 手動締めの確認文に過去期間の追
     expect(wrapper.findAll('[data-testid="monthly-close-catch-up-period"]')).toHaveLength(0)
   })
 })
+
+/**
+ * CMP-260909-2152 Codex 検分 r20 P2: 手動締めで 12 か月より前の期間も選べるようにする。
+ * 初回は今日を含む期間の 12 か月前〜翌月を取得し、「前の期間を表示」（monthly-close-load-older）で 12 か月ずつ遡って一覧に足す。
+ * 選択中の期間は保ち、遡って選んだ古い期間をそのまま締められる。境界変更（040）の読み直しでも遡った範囲を落とさない。
+ */
+describe('CMP-260909-2152 r20 P2 手動締めで 12 か月より前の期間も選べる', () => {
+  function olderPeriods() {
+    return {
+      items: [
+        { period_key: '2025-08', period_start: '2025-07-18', period_end: '2025-08-17', closing_day: 17, ended: true },
+        { period_key: '2025-09', period_start: '2025-08-18', period_end: '2025-09-17', closing_day: 17, ended: true },
+      ],
+    }
+  }
+
+  it('「前の期間を表示」で表示中より前の 12 か月を取得して一覧に足し、選択中の期間は保つ', async () => {
+    const wrapper = await openDialog()
+    expect(listClosePeriods).toHaveBeenLastCalledWith(10, '2025-11', '2026-12')
+    listClosePeriods.mockResolvedValueOnce(olderPeriods())
+    await wrapper.get('[data-testid="monthly-close-load-older"]').trigger('click')
+    await flushPromises()
+
+    expect(listClosePeriods).toHaveBeenLastCalledWith(10, '2024-11', '2025-10')
+    const options = periodSelect(wrapper).props('options') as { value: string }[]
+    expect(options.map(o => o.value)).toEqual(['2025-08', '2025-09', '2026-09', '2026-10', '2026-11', '2026-12'])
+    expect(periodSelect(wrapper).props('modelValue')).toBe('2026-11')
+  })
+
+  it('遡って選んだ 13 か月以上前の期間を、その期間キーと境界で締める', async () => {
+    const wrapper = await openDialog()
+    listClosePeriods.mockResolvedValueOnce(olderPeriods())
+    await wrapper.get('[data-testid="monthly-close-load-older"]').trigger('click')
+    await flushPromises()
+    periodSelect(wrapper).vm.$emit('update:modelValue', '2025-08')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="monthly-close-confirm"]').text()).toContain('2025-08-17')
+
+    await executeButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(executeMonthlyClose).toHaveBeenCalledWith({
+      organization_id: 10, year_month: '2025-08', expected_period_start: '2025-07-18', expected_period_end: '2025-08-17',
+    })
+  })
+
+  it('続けて押すとさらに 12 か月前を取得する', async () => {
+    const wrapper = await openDialog()
+    listClosePeriods.mockResolvedValueOnce(olderPeriods())
+    await wrapper.get('[data-testid="monthly-close-load-older"]').trigger('click')
+    await flushPromises()
+    listClosePeriods.mockResolvedValueOnce({ items: [] })
+    await wrapper.get('[data-testid="monthly-close-load-older"]').trigger('click')
+    await flushPromises()
+    expect(listClosePeriods).toHaveBeenLastCalledWith(10, '2023-11', '2024-10')
+  })
+
+  it('境界変更（409 SHIFT_BUDGET_040）の読み直しは遡った範囲ごと取り直し、選んだ古い期間を保つ', async () => {
+    const wrapper = await openDialog()
+    listClosePeriods.mockResolvedValueOnce(olderPeriods())
+    await wrapper.get('[data-testid="monthly-close-load-older"]').trigger('click')
+    await flushPromises()
+    periodSelect(wrapper).vm.$emit('update:modelValue', '2025-08')
+    await flushPromises()
+    executeMonthlyClose.mockRejectedValueOnce(
+      Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_040' } } }),
+    )
+    listClosePeriods.mockResolvedValueOnce({ items: [...olderPeriods().items, ...periods().items] })
+    await executeButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(listClosePeriods).toHaveBeenLastCalledWith(10, '2024-11', '2026-12')
+    expect(periodSelect(wrapper).props('modelValue')).toBe('2025-08')
+  })
+
+  it('前の期間の取得に失敗したらエラーを通知し、表示中の一覧と選択は変えない', async () => {
+    const wrapper = await openDialog()
+    listClosePeriods.mockRejectedValueOnce(new Error('network'))
+    await wrapper.get('[data-testid="monthly-close-load-older"]').trigger('click')
+    await flushPromises()
+    expect(notifyError).toHaveBeenCalledTimes(1)
+    const options = periodSelect(wrapper).props('options') as { value: string }[]
+    expect(options.map(o => o.value)).toEqual(['2026-09', '2026-10', '2026-11', '2026-12'])
+    expect(periodSelect(wrapper).props('modelValue')).toBe('2026-11')
+  })
+})

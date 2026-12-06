@@ -48,8 +48,16 @@ import java.util.function.Function;
 @RequiredArgsConstructor
 public class MonthlyShiftBudgetCloseCoordinator {
 
-    /** 日次バッチが1回の実行で組織あたり処理する期間キーの上限（残りは翌日継続）。 */
+    /**
+     * 日次バッチが1回の実行で組織あたり処理する期間キーの上限（残りは翌日継続）。過去に締めが失敗した割当×期間の再試行は
+     * これに数えず {@link #MAX_RETRY_KEYS_PER_ORGANIZATION} の別枠で数える（CMP-260909-2152 r20 P2）。
+     */
     static final int MAX_KEYS_PER_ORGANIZATION = 36;
+    /**
+     * 日次バッチが1回の実行で組織あたり再試行する期間キーの上限（失敗の履歴がある割当×期間を含むキー）。失敗し続ける古いキーが
+     * 新規の枠を使い切って、後続の別割当の締めを止めないように枠を分ける（CMP-260909-2152 r20 P2）。
+     */
+    static final int MAX_RETRY_KEYS_PER_ORGANIZATION = 12;
     /** 遅延記録の回収で1回に処理する最大件数。 */
     private static final int RECOVER_LIMIT = 200;
     /** 選定の後・確定の前に締め日変更が割り込んだときに対象を選び直す上限（確定した期間行は不変なので通常は2回で収束する）。 */
@@ -112,7 +120,7 @@ public class MonthlyShiftBudgetCloseCoordinator {
     }
 
     /**
-     * 日次締めバッチ本体。businessDate の前日までに終了した期間を、組織あたり最大36キー、組織ID昇順・期間キー古い順・割当ID昇順で締める。
+     * 日次締めバッチ本体。businessDate の前日までに終了した期間を、組織あたり新規36キー＋再試行12キーまで、組織ID昇順・期間キー古い順・割当ID昇順で締める。
      * 候補割当は1クエリで抽出し、対象外の組織には文を発行しない。冪等。
      */
     public DailyCloseResult closeAll(LocalDate businessDate) {
@@ -395,7 +403,8 @@ public class MonthlyShiftBudgetCloseCoordinator {
             lastEnded = lastEnded.minusMonths(1);
         }
         Map<Long, Map<String, ShiftBudgetCloseEventState>> events = activeEventStates(allocations);
-        Set<String> conflicts = journalConflictKeys(allocations);
+        FailureKeys failures = failureKeys(allocations);
+        Set<String> conflicts = failures.journalConflicts();
 
         TreeMap<YearMonth, List<ShiftBudgetAllocationEntity>> byKey = new TreeMap<>();
         for (ShiftBudgetAllocationEntity a : allocations) {
@@ -414,16 +423,44 @@ public class MonthlyShiftBudgetCloseCoordinator {
             }
         }
         int keys = 0;
+        int freshKeys = 0;
+        int retryKeys = 0;
         int closed = 0;
         int failed = 0;
         Set<Long> interrupted = new HashSet<>();
         for (Map.Entry<YearMonth, List<ShiftBudgetAllocationEntity>> entry : byKey.entrySet()) {
-            if (keys >= MAX_KEYS_PER_ORGANIZATION) {
+            if (freshKeys >= MAX_KEYS_PER_ORGANIZATION && retryKeys >= MAX_RETRY_KEYS_PER_ORGANIZATION) {
                 break;
             }
-            List<ShiftBudgetAllocationEntity> targets = continuing(entry.getValue(), interrupted);
+            List<ShiftBudgetAllocationEntity> candidates = continuing(entry.getValue(), interrupted);
+            if (candidates.isEmpty()) {
+                continue;
+            }
+            // 失敗の履歴がある割当×期間（再試行）と、それ以外（新規）で枠を分ける（CMP-260909-2152 r20 P2）。失敗し続ける古いキーが
+            // 新規の枠を使い切ると、後続の別割当が自動で締まらなくなる。枠を使い切った側の割当は、この実行では後続の期間へも
+            // 進めない（割当ごとの締めは先頭の期間から途切れない。翌日の実行が続きから締める）
+            String keyText = entry.getKey().toString();
+            boolean hasRetry = candidates.stream().anyMatch(a -> failures.failed().contains(a.getId() + ":" + keyText));
+            boolean hasFresh = candidates.stream().anyMatch(a -> !failures.failed().contains(a.getId() + ":" + keyText));
+            boolean takeRetry = hasRetry && retryKeys < MAX_RETRY_KEYS_PER_ORGANIZATION;
+            boolean takeFresh = hasFresh && freshKeys < MAX_KEYS_PER_ORGANIZATION;
+            List<ShiftBudgetAllocationEntity> targets = new ArrayList<>();
+            for (ShiftBudgetAllocationEntity a : candidates) {
+                boolean retry = failures.failed().contains(a.getId() + ":" + keyText);
+                if (retry ? takeRetry : takeFresh) {
+                    targets.add(a);
+                } else {
+                    interrupted.add(a.getId());
+                }
+            }
             if (targets.isEmpty()) {
                 continue;
+            }
+            if (takeRetry) {
+                retryKeys++;
+            }
+            if (takeFresh) {
+                freshKeys++;
             }
             keys++;
             ShiftBudgetClosePeriodResolver.ResolvedPeriod period = ensureFixed(organizationId, entry.getKey(), yesterday, null);
@@ -461,14 +498,28 @@ public class MonthlyShiftBudgetCloseCoordinator {
         return new OrganizationBatch(keys, closed, failed);
     }
 
-    /** 仕訳衝突（JOURNAL_CONFLICT）が起きた割当×期間キー（"割当ID:期間キー"）。日次バッチは自動で締め直さない。 */
-    private Set<String> journalConflictKeys(List<ShiftBudgetAllocationEntity> allocations) {
-        Set<String> keys = new HashSet<>();
+    /**
+     * 締めの失敗履歴（"割当ID:期間キー"）。
+     *
+     * @param failed           締めの失敗（種別を問わない）が記録された割当×期間。日次バッチは再試行の別枠で数える
+     * @param journalConflicts 仕訳衝突（JOURNAL_CONFLICT）が起きた割当×期間。日次バッチは自動で締め直さない
+     */
+    private record FailureKeys(Set<String> failed, Set<String> journalConflicts) {
+    }
+
+    /** 締めの失敗履歴を1クエリで読む（仕訳衝突の除外と、再試行の別枠の判定に使う）。 */
+    private FailureKeys failureKeys(List<ShiftBudgetAllocationEntity> allocations) {
+        Set<String> failed = new HashSet<>();
+        Set<String> conflicts = new HashSet<>();
         List<Long> ids = allocations.stream().map(ShiftBudgetAllocationEntity::getId).toList();
-        for (Object[] row : failedEventRepository.findJournalConflictKeys(ids)) {
-            keys.add(((Number) row[0]).longValue() + ":" + row[1]);
+        for (Object[] row : failedEventRepository.findMonthlyCloseFailureKeys(ids)) {
+            String key = ((Number) row[0]).longValue() + ":" + row[1];
+            failed.add(key);
+            if ("JOURNAL_CONFLICT".equals(String.valueOf(row[2]))) {
+                conflicts.add(key);
+            }
         }
-        return keys;
+        return new FailureKeys(failed, conflicts);
     }
 
     // ───────────────────────── 割当×期間の3段締め ─────────────────────────
@@ -518,7 +569,12 @@ public class MonthlyShiftBudgetCloseCoordinator {
             // 段3b Abort（判定 ABORTED のみ）
             final UUID aborting = eventId;
             ShiftBudgetDeadlockRetry.runVoid("abort", () -> stage.abort(aborting, post.reason()));
-            String operation = "FY_CLOSED".equals(post.reason()) ? "POST_FY_CLOSED" : "JOURNAL_CONFLICT";
+            String operation = switch (String.valueOf(post.reason())) {
+                case "FY_CLOSED" -> "POST_FY_CLOSED";
+                // 年度が論理削除済み（CMP-260909-2152 r20 P1）。仕訳衝突ではないので、日次バッチの自動締め除外に混ぜない
+                case "FY_DELETED" -> "POST_FY_DELETED";
+                default -> "JOURNAL_CONFLICT";
+            };
             recordFailure(allocation.getOrganizationId(), allocationId, operation, key, eventId,
                     "締めを中止しました: reason=" + post.reason());
             replayDeferrals(eventId);

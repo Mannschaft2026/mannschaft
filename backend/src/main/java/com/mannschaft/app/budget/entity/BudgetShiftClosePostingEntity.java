@@ -38,6 +38,8 @@ public class BudgetShiftClosePostingEntity extends UuidV7Entity {
     public static final String REASON_FY_CLOSED = "FY_CLOSED";
     /** 中止の理由: 同割当同仕訳日の生存仕訳が既にある。 */
     public static final String REASON_JOURNAL_CONFLICT = "JOURNAL_CONFLICT";
+    /** 中止の理由: 年度が論理削除済み（または存在しない）。CMP-260909-2152 r20 P1。 */
+    public static final String REASON_FY_DELETED = "FY_DELETED";
 
     @Column(name = "close_event_id", nullable = false)
     private UUID closeEventId;

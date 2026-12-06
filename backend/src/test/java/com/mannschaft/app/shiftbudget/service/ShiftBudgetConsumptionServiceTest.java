@@ -164,11 +164,16 @@ class ShiftBudgetConsumptionServiceTest {
             lenient().when(consumptionRepository.cancelPlannedById(any(), any(), any())).thenReturn(1);
             lenient().when(allocationRepository.decrementConsumedAmount(any(), any())).thenReturn(1);
             lenient().when(allocationRepository.incrementConsumedAmount(any(), any())).thenReturn(1);
+            // 親ロックの下で読み直す勤務枠（既定は 9:00〜13:00 の 4h。CMP-260909-2152 r20 P2: 枠が無ければ記録しない）
+            lenient().when(rateQueryRepository.findSlotSchedule(SLOT_ID)).thenReturn(Optional.of(
+                    new ShiftBudgetRateQueryRepository.SlotSchedule(WORK_DATE, LocalTime.of(9, 0), LocalTime.of(13, 0))));
         }
 
         @Test
         @DisplayName("1,000円×4h → 2,000円×2h（合計同額）は旧行を取消し、新しい時給・勤務時間で作り直す")
         void 合計同額でも時給と勤務時間が変われば作り直す() {
+            when(rateQueryRepository.findSlotSchedule(SLOT_ID)).thenReturn(Optional.of(
+                    new ShiftBudgetRateQueryRepository.SlotSchedule(WORK_DATE, LocalTime.of(9, 0), LocalTime.of(11, 0))));
             ShiftBudgetConsumptionService.RecordResult result = service.recordSingleConsumption(
                     ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("2000"), new BigDecimal("2.0"), WORK_DATE, 0L);
 
@@ -236,6 +241,37 @@ class ShiftBudgetConsumptionServiceTest {
             verify(consumptionRepository, never()).save(any());
             verify(consumptionRepository, never()).saveAndFlush(any());
             verify(allocationRepository, never()).incrementConsumedAmount(any(), any());
+        }
+    }
+
+    /**
+     * CMP-260909-2152 r20 P2: 呼出側（公開リスナー・遅延記録の回収）が枠一覧を読んだ後、親ロックを取る前に枠が削除されたら、
+     * 古い勤務日・時間で記録せず副作用なしでスキップする（残った PLANNED は既存の取消規則に任せる）。
+     */
+    @Nested
+    @DisplayName("親ロック下で勤務枠が見つからない")
+    class SlotDeleted {
+
+        @Test
+        @DisplayName("枠が無い・論理削除済みなら SKIPPED_SLOT_DELETED を返し、取消・INSERT・残高更新をしない")
+        void 削除済みの枠は副作用なしでスキップ() {
+            publishedAt(0L);
+            when(consumptionRepository.findLiveAllocationIdsBySlotAndUser(SLOT_ID, USER_ID)).thenReturn(List.of());
+            when(allocationRepository.findByIdForUpdate(ALLOCATION_ID))
+                    .thenReturn(Optional.of(mock(ShiftBudgetAllocationEntity.class)));
+            when(consumptionRepository.lockLiveBySlotAndUser(SLOT_ID, USER_ID)).thenReturn(List.of());
+            when(rateQueryRepository.findSlotSchedule(SLOT_ID)).thenReturn(Optional.empty());
+
+            assertThat(service.recordSingleConsumption(
+                    ALLOCATION_ID, SHIFT_ID, SLOT_ID, USER_ID, new BigDecimal("1000"), new BigDecimal("8.00"), WORK_DATE, 0L))
+                    .isEqualTo(ShiftBudgetConsumptionService.RecordResult.SKIPPED_SLOT_DELETED);
+
+            verify(consumptionRepository, never()).save(any());
+            verify(consumptionRepository, never()).saveAndFlush(any());
+            verify(consumptionRepository, never()).cancelPlannedById(any(), any(), any());
+            verify(allocationRepository, never()).incrementConsumedAmount(any(), any());
+            verify(allocationRepository, never()).decrementConsumedAmount(any(), any());
+            verifyNoInteractions(deferralRepository);
         }
     }
 

@@ -4,7 +4,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import Select from 'primevue/select'
 import Settings from './settings.vue'
-import { formatNumericLocalDateRange } from '~/utils/localDate'
+import { formatInstantDateTime, formatNumericLocalDateRange } from '~/utils/localDate'
 
 /**
  * CMP-260909-2152 PR-α 試練108 AC31α（FE・締め日設定画面）。
@@ -40,6 +40,8 @@ mockNuxtImport('useDatetime', () => () => ({
   userTimezone: ref('Asia/Tokyo'),
   formatLocalDateRange: (start: string, end: string) =>
     formatNumericLocalDateRange(start, end, useNuxtApp().$i18n.locale.value),
+  // 履歴の日時も共通の整形（useDatetime().formatDateTime → localDate.ts）を使う（CMP-260909-2152 r20 P3）
+  formatDateTime: (iso: string) => formatInstantDateTime(new Date(iso), useNuxtApp().$i18n.locale.value, 'Asia/Tokyo'),
 }))
 mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess, info: vi.fn() }))
 mockNuxtImport('useShiftBudgetApi', () => () => ({
@@ -571,5 +573,32 @@ describe('CMP-260909-2152 α 検分 P2-3 送信中の組織切替で旧組織の
     expect(changeClosingSetting).toHaveBeenLastCalledWith(20, expect.objectContaining({ expected_revision: 7 }))
     finishA(settings({ closing_day: 15, revision: 3 }))
     await flushPromises()
+  })
+})
+
+/**
+ * CMP-260909-2152 r20 P3: 締め日変更履歴の日時は、固定の YYYY-MM-DD HH:mm ではなく共通の
+ * useDatetime().formatDateTime（UI ロケール別の書式・利用者のタイムゾーン）で表示する。
+ */
+describe('CMP-260909-2152 r20 P3 履歴の日時は共通関数で表示する', () => {
+  it('ja: 履歴の日時を共通の書式で出し、固定書式（YYYY-MM-DD HH:mm）では出さない', async () => {
+    const wrapper = await mountPage()
+    const row2 = wrapper.get('[data-testid="closing-history-row-2"]').text()
+    expect(row2).toContain(formatInstantDateTime(new Date('2026-08-20T01:00:00Z'), 'ja', 'Asia/Tokyo'))
+    expect(row2).not.toContain('2026-08-20 10:00')
+  })
+
+  it('en: UI の言語を変えると、履歴の日時もその言語の共通書式に変わる', async () => {
+    await useNuxtApp().$i18n.setLocale('en')
+    try {
+      const wrapper = await mountPage()
+      const row2 = wrapper.get('[data-testid="closing-history-row-2"]').text()
+      const expected = formatInstantDateTime(new Date('2026-08-20T01:00:00Z'), 'en', 'Asia/Tokyo')
+      expect(expected).not.toBe(formatInstantDateTime(new Date('2026-08-20T01:00:00Z'), 'ja', 'Asia/Tokyo'))
+      expect(row2).toContain(expected)
+    }
+    finally {
+      await useNuxtApp().$i18n.setLocale('ja')
+    }
   })
 })

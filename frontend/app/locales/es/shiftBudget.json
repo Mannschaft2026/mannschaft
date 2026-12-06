@@ -156,6 +156,7 @@
       "error": "Error en el cierre mensual",
       "period": "Período objetivo",
       "periodHint": "Solo se pueden seleccionar períodos ya finalizados",
+      "loadOlderPeriods": "Mostrar períodos anteriores (12 meses atrás)",
       "periodLoadError": "No se pudieron obtener los períodos de cierre",
       "organizationMismatch": "Se cambió la organización, por lo que no se ejecutó el cierre. Revise de nuevo el período de la organización actual",
       "notEnded": "El período de cierre {period} aún no ha terminado, por lo que no se puede cerrar. Se puede cerrar a partir de su fecha de finalización.",

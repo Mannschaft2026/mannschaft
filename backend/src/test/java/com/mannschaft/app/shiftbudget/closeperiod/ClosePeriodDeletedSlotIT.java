@@ -175,6 +175,29 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
     }
 
     @Test
+    @DisplayName("CMP-260909-2152 r20 P2 記録（遅延記録の回収・公開リスナーと同じ経路）: 呼出側が枠を読んだ後に枠が削除されたら、親ロックの下で枠が見つからず副作用なしでスキップする")
+    void 親ロック下で枠が見つからなければ記録しない() {
+        Long allocationId = allocation(d("2026-04-01"), d("2026-05-31"));
+        Long worker2 = worker(teamId, orgId);
+        long[] s = shift(d("2026-04-10"), workerId);
+        publish(s[0]);
+        // 呼出側が公開中のシフトの枠一覧で読んだ枠（9:00〜17:00）。記録の前に管理者が削除する
+        long lateSlot = addSlot(s[0], d("2026-04-11"), worker2);
+        deleteSlot(lateSlot);
+        long generation = jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?",
+                Long.class, s[0]);
+        java.math.BigDecimal before = consumedAmount(allocationId);
+
+        ShiftBudgetConsumptionService.RecordResult result = consumptionService.recordSingleConsumption(allocationId, s[0],
+                lateSlot, worker2, new java.math.BigDecimal("1000"), new java.math.BigDecimal("8.00"), d("2026-04-11"),
+                generation);
+
+        assertThat(result).isEqualTo(ShiftBudgetConsumptionService.RecordResult.SKIPPED_SLOT_DELETED);
+        assertThat(liveStatus(lateSlot, worker2)).as("削除済みの勤務を再計上しない").isNull();
+        assertThat(consumedAmount(allocationId)).as("消化額を増やさない").isEqualByComparingTo(before);
+    }
+
+    @Test
     @DisplayName("締め（Prepare の対象選定）: 削除済み勤務枠の PLANNED は確定せず、生きている勤務だけが CONFIRMED になる")
     void 締めは削除済み勤務枠のPLANNEDを確定しない() throws Exception {
         Long allocationId = allocation(d("2026-04-01"), d("2026-05-31"));

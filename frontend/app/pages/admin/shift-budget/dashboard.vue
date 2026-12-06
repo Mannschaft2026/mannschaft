@@ -69,8 +69,17 @@ let closePeriodsGeneration = 0
 /** 組織の世代。組織を切り替えるたびに進め、締め実行の応答を送信時の組織の画面にだけ反映する。 */
 let scopeGeneration = 0
 
-/** 期間一覧の取得範囲（期間キー。今日を含む期間の 12 か月前〜翌月。BE の上限 36 か月以内） */
+/**
+ * 期間一覧の初回の取得範囲（期間キー。今日を含む期間の 12 か月前〜翌月）。それより前の期間は「前の期間を表示」で
+ * 12 か月ずつ遡って取得する（CMP-260909-2152 r20 P2。13 か月以上前の仕訳衝突を解消した後に、その期間までを再締めできるようにする）。
+ */
 const CLOSE_PERIOD_LOOKBACK_MONTHS = 12
+/** 期間一覧 API が1回に返せる最大の月数（BE の上限 36 か月）。表示中の範囲の読み直しはこれを超えないよう分けて取得する */
+const CLOSE_PERIOD_MAX_MONTHS_PER_REQUEST = 36
+/** 表示中の期間一覧の最も古い期間キー（YYYY-MM）。未取得は null */
+const closePeriodsFrom = ref<string | null>(null)
+/** 前の期間の取得中 */
+const loadingOlderClosePeriods = ref(false)
 
 /**
  * 終了済み（終了日当日を含む）の期間だけが締められる。判定はサーバーの業務日（Asia/Tokyo）で BE が返す ended を正とし、
@@ -223,6 +232,8 @@ function resetMonthlyClose() {
   boundaryReloadFailed.value = false
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
+  closePeriodsFrom.value = null
+  loadingOlderClosePeriods.value = false
   monthlyCloseExecuting.value = false
 }
 
@@ -235,8 +246,35 @@ async function openMonthlyClose() {
   boundaryReloadFailed.value = false
   closePeriods.value = []
   closePeriodsOrganizationId.value = null
+  closePeriodsFrom.value = null
+  loadingOlderClosePeriods.value = false
   monthlyCloseVisible.value = true
   await fetchClosePeriods(orgId, null)
+}
+
+/** 期間キー（YYYY-MM）を months か月ずらす */
+function shiftPeriodKey(key: string, months: number): string {
+  return dayjs(`${key}-01`).add(months, 'month').format('YYYY-MM')
+}
+
+/** 期間一覧を期間キーで重複を除いて古い順に並べる（後から取得した方を正とする） */
+function mergeClosePeriods(...lists: ClosePeriodResponse[][]): ClosePeriodResponse[] {
+  const byKey = new Map<string, ClosePeriodResponse>()
+  for (const list of lists) {
+    for (const p of list) byKey.set(p.period_key, p)
+  }
+  return [...byKey.values()].sort((a, b) => a.period_key.localeCompare(b.period_key))
+}
+
+/** 期間キー [from, to] の期間一覧を、API の上限（36 か月）を超えないよう分けて取得する */
+async function listClosePeriodsInRange(orgId: number, from: string, to: string): Promise<ClosePeriodResponse[]> {
+  const requests: Promise<{ items: ClosePeriodResponse[] }>[] = []
+  for (let start = from; start <= to; start = shiftPeriodKey(start, CLOSE_PERIOD_MAX_MONTHS_PER_REQUEST)) {
+    const end = shiftPeriodKey(start, CLOSE_PERIOD_MAX_MONTHS_PER_REQUEST - 1)
+    requests.push(api.listClosePeriods(orgId, start, end < to ? end : to))
+  }
+  const results = await Promise.all(requests)
+  return mergeClosePeriods(...results.map(r => r.items))
 }
 
 /**
@@ -247,15 +285,16 @@ async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>
   const generation = ++closePeriodsGeneration
   const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
   const today = dayjs().tz(userTimezone.value)
+  // 読み直し（keepKey あり）は、前の期間を遡って表示していればその範囲ごと取り直す（選んだ古い期間を一覧から落とさない）
+  const defaultFrom = today.subtract(CLOSE_PERIOD_LOOKBACK_MONTHS, 'month').format('YYYY-MM')
+  const shownFrom = closePeriodsOrganizationId.value === orgId ? closePeriodsFrom.value : null
+  const from = keepKey !== null && shownFrom !== null && shownFrom < defaultFrom ? shownFrom : defaultFrom
   try {
-    const res = await api.listClosePeriods(
-      orgId,
-      today.subtract(CLOSE_PERIOD_LOOKBACK_MONTHS, 'month').format('YYYY-MM'),
-      today.add(1, 'month').format('YYYY-MM'),
-    )
+    const items = await listClosePeriodsInRange(orgId, from, today.add(1, 'month').format('YYYY-MM'))
     if (!isCurrent()) return 'stale'
-    closePeriods.value = [...res.items].sort((a, b) => a.period_key.localeCompare(b.period_key))
+    closePeriods.value = items
     closePeriodsOrganizationId.value = orgId
+    closePeriodsFrom.value = from
     const kept = keepKey === null ? undefined : closePeriods.value.find(p => p.period_key === keepKey)
     // 既定は終了済みの最新期間
     const latestEnded = [...closePeriods.value].reverse().find(isEnded)
@@ -266,6 +305,33 @@ async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>
     if (!isCurrent()) return 'stale'
     notification.error(t('shiftBudget.monthlyClose.periodLoadError'))
     return 'failed'
+  }
+}
+
+/**
+ * 表示中より前の 12 か月の期間を取得して一覧に足す（CMP-260909-2152 r20 P2）。選択中の期間は保つ。
+ * 取得元組織とリクエスト世代が現在と一致する応答だけを反映する（組織切替・読み直しの後着で一覧を上書きしない）。
+ */
+async function loadOlderClosePeriods() {
+  const orgId = organizationId.value
+  const shownFrom = closePeriodsFrom.value
+  if (!orgId || shownFrom === null || closePeriodsOrganizationId.value !== orgId) return
+  const generation = ++closePeriodsGeneration
+  const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
+  const olderFrom = shiftPeriodKey(shownFrom, -CLOSE_PERIOD_LOOKBACK_MONTHS)
+  loadingOlderClosePeriods.value = true
+  try {
+    const items = await listClosePeriodsInRange(orgId, olderFrom, shiftPeriodKey(shownFrom, -1))
+    if (!isCurrent()) return
+    closePeriods.value = mergeClosePeriods(items, closePeriods.value)
+    closePeriodsFrom.value = olderFrom
+  }
+  catch {
+    if (!isCurrent()) return
+    notification.error(t('shiftBudget.monthlyClose.periodLoadError'))
+  }
+  finally {
+    if (isCurrent()) loadingOlderClosePeriods.value = false
   }
 }
 
@@ -544,6 +610,18 @@ whenAdminGuardReady(ready, load)
             class="w-full"
           />
           <p class="mt-1 text-xs text-surface-500">{{ t('shiftBudget.monthlyClose.periodHint') }}</p>
+          <Button
+            :label="t('shiftBudget.monthlyClose.loadOlderPeriods')"
+            icon="pi pi-angle-double-left"
+            severity="secondary"
+            text
+            size="small"
+            class="mt-1"
+            data-testid="monthly-close-load-older"
+            :loading="loadingOlderClosePeriods"
+            :disabled="closePeriodsFrom === null || monthlyCloseExecuting"
+            @click="loadOlderClosePeriods"
+          />
         </div>
         <Message
           v-if="periodKeyInvalid"

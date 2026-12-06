@@ -5,7 +5,7 @@ package com.mannschaft.app.budget.dto;
  *
  * @param outcome              POSTED／ABORTED
  * @param journalTransactionId POSTED の仕訳 ID（ABORTED は null）
- * @param reason               ABORTED の理由（FY_CLOSED／JOURNAL_CONFLICT）
+ * @param reason               ABORTED の理由（FY_CLOSED／FY_DELETED／JOURNAL_CONFLICT）
  */
 public record ShiftBudgetMonthlyPostResult(Outcome outcome, Long journalTransactionId, String reason) {
 

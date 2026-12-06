@@ -156,6 +156,7 @@
       "error": "월차 마감에 실패했습니다",
       "period": "대상 기간",
       "periodHint": "종료된 기간만 선택할 수 있습니다",
+      "loadOlderPeriods": "이전 기간 표시 (12개월 전까지)",
       "periodLoadError": "마감 기간을 불러오지 못했습니다",
       "organizationMismatch": "조직이 전환되어 마감을 실행하지 않았습니다. 현재 조직에서 기간을 다시 확인해 주세요",
       "notEnded": "마감 기간 {period}이(가) 아직 끝나지 않아 마감할 수 없습니다. 기간 종료일 당일 이후에 마감할 수 있습니다.",

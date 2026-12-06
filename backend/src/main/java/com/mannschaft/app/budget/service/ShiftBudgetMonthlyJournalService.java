@@ -5,7 +5,6 @@ import com.mannschaft.app.budget.BudgetFiscalYearStatus;
 import com.mannschaft.app.budget.BudgetTransactionType;
 import com.mannschaft.app.budget.dto.ShiftBudgetMonthlyPostCommand;
 import com.mannschaft.app.budget.dto.ShiftBudgetMonthlyPostResult;
-import com.mannschaft.app.budget.entity.BudgetFiscalYearEntity;
 import com.mannschaft.app.budget.entity.BudgetShiftClosePostingEntity;
 import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
 import com.mannschaft.app.budget.repository.BudgetFiscalYearRepository;
@@ -17,13 +16,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
  * 3段締めの段2 Post（budget TX。CMP-260909-2152 確定設計 r12 §3）。
  *
- * <p>年度行 FOR UPDATE → 投稿判定行 FOR UPDATE の順に取る。判定行があれば年度状態に関係なく保存済み判定を返す。
- * 無ければ、年度 OPEN で仕訳＋判定 POSTED、CLOSED で判定 ABORTED(FY_CLOSED)、同割当同仕訳日の生存仕訳があれば
+ * <p>年度行 FOR UPDATE（論理削除済みも含めて取る）→ 投稿判定行 FOR UPDATE の順に取る。判定行があれば年度状態に関係なく保存済み判定を返す。
+ * 無ければ、年度 OPEN で仕訳＋判定 POSTED、CLOSED で判定 ABORTED(FY_CLOSED)、論理削除済み（行が無い場合を含む）で
+ * 判定 ABORTED(FY_DELETED)（CMP-260909-2152 r20 P1。年度の削除は同じ年度行を FOR UPDATE で取るので Post と直列化する。
+ * 削除が先なら Post は中止を確定して段取り役が Abort で印を外し、Post が先なら仕訳が残るので削除は取引履歴ありで拒否される）、
+ * 同割当同仕訳日の生存仕訳があれば
  * 判定 ABORTED(JOURNAL_CONFLICT) を、同じ TX で INSERT する。年度ロックと判定行の UNIQUE により、投稿／中止は
  * 1イベントにつき1回だけ確定し、後発は保存済み判定を受け取る。</p>
  *
@@ -44,15 +47,19 @@ public class ShiftBudgetMonthlyJournalService {
     /** 段2 Post。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ShiftBudgetMonthlyPostResult post(ShiftBudgetMonthlyPostCommand command) {
-        BudgetFiscalYearEntity fiscalYear = fiscalYearRepository.findByIdForUpdate(command.fiscalYearId())
-                .orElseThrow(() -> new IllegalStateException("年度が見つかりません: id=" + command.fiscalYearId()));
+        // 論理削除済みの年度も行ロックを取る（findByIdForUpdate は @SQLRestriction で削除済みを返さず、例外で止まると
+        // Prepare が付けた印が外れないまま再実行も同じ箇所で失敗し続ける。CMP-260909-2152 r20 P1）
+        List<Object[]> locked = fiscalYearRepository.lockStateIncludingDeleted(command.fiscalYearId());
 
         Optional<BudgetShiftClosePostingEntity> saved = postingRepository.findByCloseEventIdForUpdate(command.closeEventId());
         if (saved.isPresent()) {
             return toResult(saved.get());
         }
 
-        if (fiscalYear.getStatus() == BudgetFiscalYearStatus.CLOSED) {
+        if (locked.isEmpty() || locked.get(0)[1] != null) {
+            return abort(command, BudgetShiftClosePostingEntity.REASON_FY_DELETED);
+        }
+        if (BudgetFiscalYearStatus.CLOSED.name().equals(String.valueOf(locked.get(0)[0]))) {
             return abort(command, BudgetShiftClosePostingEntity.REASON_FY_CLOSED);
         }
         if (transactionRepository.existsBySourceTypeAndSourceIdAndTransactionDate(

@@ -139,7 +139,12 @@ public class ShiftBudgetConsumptionService {
         /** 枠×人が既に計上済み（CONFIRMED）。 */
         SKIPPED_COUNTED,
         /** スケジュールが公開中でない（PUBLISHED かつ未論理削除でない）か、イベントの公開世代が現在世代でない。 */
-        SKIPPED_NOT_PUBLISHED
+        SKIPPED_NOT_PUBLISHED,
+        /**
+         * 親ロックの下で読み直した勤務枠が無い・論理削除済み（呼出側が枠を読んだ後に削除された）。何も書かない。
+         * 残った PLANNED は既存の取消規則（整合取消・整合バッチ）に任せる（CMP-260909-2152 r20 P2）。
+         */
+        SKIPPED_SLOT_DELETED
     }
 
     /**
@@ -257,13 +262,16 @@ public class ShiftBudgetConsumptionService {
             // 記録すると、時刻だけ変わった枠でも古い勤務時間×時給が消化額・締め仕訳に残る
             java.util.Optional<ShiftBudgetRateQueryRepository.SlotSchedule> current =
                     rateQueryRepository.findSlotSchedule(slotId);
-            if (current.isPresent()) {
-                if (!current.get().slotDate().equals(workDate)) {
-                    throw new ShiftBudgetLockSetChangedException("勤務枠の日付が変わりました: slot=" + slotId);
-                }
-                if (calculateHours(current.get().startTime(), current.get().endTime()).compareTo(hours) != 0) {
-                    throw new ShiftBudgetLockSetChangedException("勤務枠の時刻が変わりました: slot=" + slotId);
-                }
+            // CMP-260909-2152 r20 P2: 枠が見つからなければ（呼出側が枠一覧を読んだ後に削除された）副作用なしでスキップする。
+            // 照合を省いて記録すると、削除済みの勤務が古い勤務日・時間のまま未締め期間に再計上される
+            if (current.isEmpty()) {
+                return RecordResult.SKIPPED_SLOT_DELETED;
+            }
+            if (!current.get().slotDate().equals(workDate)) {
+                throw new ShiftBudgetLockSetChangedException("勤務枠の日付が変わりました: slot=" + slotId);
+            }
+            if (calculateHours(current.get().startTime(), current.get().endTime()).compareTo(hours) != 0) {
+                throw new ShiftBudgetLockSetChangedException("勤務枠の時刻が変わりました: slot=" + slotId);
             }
 
             ShiftBudgetConsumptionEntity existingPlanned = null;

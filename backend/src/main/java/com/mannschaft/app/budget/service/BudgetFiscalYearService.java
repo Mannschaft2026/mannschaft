@@ -186,6 +186,12 @@ public class BudgetFiscalYearService {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(currentUserId, entity.getScopeId(), entity.getScopeType());
 
+        // 認可の後に年度行を FOR UPDATE で取り、シフト予算の締めの段2 Post（同じ年度行を FOR UPDATE で取る）と直列化する
+        // （CMP-260909-2152 r20 P1）。Post が先なら仕訳が残るので下の取引履歴検査で拒否し、削除が先なら Post は
+        // 中止（FY_DELETED）を確定して段取り役が印を外す。どちらの順でも締め途中のまま止まらない
+        fiscalYearRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(BudgetErrorCode.BUDGET_003));
+
         if (transactionRepository.countAllHistoryByFiscalYearId(id) > 0) {
             throw new BusinessException(BudgetErrorCode.BUDGET_020);
         }

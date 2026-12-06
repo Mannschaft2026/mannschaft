@@ -13,7 +13,7 @@ import type { ClosingSettingsResponse } from '~/types/shiftBudget'
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
-const { userTimezone, formatLocalDateRange } = useDatetime()
+const { formatLocalDateRange, formatDateTime } = useDatetime()
 const scopeStore = useScopeStore()
 const notification = useNotification()
 const api = useShiftBudgetApi()
@@ -226,10 +226,6 @@ async function submit() {
     // 組織を切り替えた後は切替時に解除済み。新組織の送信中フラグを旧組織の応答で外さない
     if (isCurrentScope()) submitting.value = false
   }
-}
-
-function formatDateTime(value: string): string {
-  return dayjs(value).tz(userTimezone.value).format('YYYY-MM-DD HH:mm')
 }
 
 watch(organizationId, () => {

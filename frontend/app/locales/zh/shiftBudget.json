@@ -156,6 +156,7 @@
       "error": "月度结算失败",
       "period": "目标期间",
       "periodHint": "只能选择已结束的期间",
+      "loadOlderPeriods": "显示更早的期间（向前12个月）",
       "periodLoadError": "获取结算期间失败",
       "organizationMismatch": "组织已切换，因此未执行结算。请在当前组织中重新确认期间",
       "notEnded": "结算期间 {period} 尚未结束，无法结账。可在期间结束日当天及之后结账。",

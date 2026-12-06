@@ -22,7 +22,7 @@ public enum ShiftBudgetFailedEventType {
     WORKFLOW_START,
     NOTIFICATION_SEND,
     /**
-     * 月次（期間）締めの失敗（CMP-260909-2152）。payload.operation に POST_FY_CLOSED／JOURNAL_CONFLICT／COMMIT_MISMATCH／
+     * 月次（期間）締めの失敗（CMP-260909-2152）。payload.operation に POST_FY_CLOSED／POST_FY_DELETED／JOURNAL_CONFLICT／COMMIT_MISMATCH／
      * CANCEL_AFTER_CLOSE／DEFERRAL_REPLAY_FAILED／CLOSE_FAILED などを持つ。自動再試行の対象外（手作業・手動の再締めで回収）。
      */
     MONTHLY_CLOSE;
