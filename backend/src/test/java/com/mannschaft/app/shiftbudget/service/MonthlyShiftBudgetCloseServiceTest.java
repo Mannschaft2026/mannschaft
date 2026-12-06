@@ -153,6 +153,7 @@ class MonthlyShiftBudgetCloseServiceTest {
     void 正常系_PLANNED_to_CONFIRMED() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         ShiftBudgetAllocationEntity alloc = sampleAllocation();
         given(allocationRepository.findLiveByOrgAndPeriodRange(eq(ORG_ID), any(), any()))
                 .willReturn(List.of(alloc));
@@ -196,6 +197,7 @@ class MonthlyShiftBudgetCloseServiceTest {
     void 重複実行_ALREADY_CLOSED検出() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         ShiftBudgetAllocationEntity alloc = sampleAllocation();
         given(allocationRepository.findLiveByOrgAndPeriodRange(eq(ORG_ID), any(), any()))
                 .willReturn(List.of(alloc));
@@ -235,10 +237,8 @@ class MonthlyShiftBudgetCloseServiceTest {
     void 権限なし() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        org.mockito.BDDMockito.willThrow(
-                new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                .given(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(false);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> service.close(ORG_ID, TARGET_MONTH))
@@ -252,6 +252,7 @@ class MonthlyShiftBudgetCloseServiceTest {
     void PLANNED0件_amount0でtx生成() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         ShiftBudgetAllocationEntity alloc = sampleAllocation();
         given(allocationRepository.findLiveByOrgAndPeriodRange(eq(ORG_ID), any(), any()))
                 .willReturn(List.of(alloc));

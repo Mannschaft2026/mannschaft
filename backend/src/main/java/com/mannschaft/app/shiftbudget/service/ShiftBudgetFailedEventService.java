@@ -238,12 +238,7 @@ public class ShiftBudgetFailedEventService {
         if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
-        try {
-            accessControlService.checkPermission(userId, organizationId, "ORGANIZATION", permissionName);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 
     /** error_message TEXT カラム保護のため最大 4000 文字でカット。 */
