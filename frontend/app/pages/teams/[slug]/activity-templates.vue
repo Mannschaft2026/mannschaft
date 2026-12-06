@@ -106,99 +106,99 @@ async function handleDuplicate(id: number) {
     </div>
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-  <div class="p-4">
-    <div class="mb-4 flex items-center justify-between">
-      <h1 class="text-xl font-bold">{{ $t('activity.template.page_title') }}</h1>
-      <Button
-        v-if="isAdminOrDeputy && teamId !== null"
-        :label="$t('activity.template.create_button')"
-        icon="pi pi-plus"
-        @click="openCreate"
-      />
-    </div>
-
-    <PageLoading v-if="loading" size="40px" />
-
-    <div v-else-if="loadFailed" class="py-12 text-center">
-      <p class="mb-3 text-surface-500">{{ $t('activity.template.fetch_error') }}</p>
-      <Button :label="$t('activity.template.retry')" icon="pi pi-refresh" outlined @click="loadTemplates" />
-    </div>
-
-    <div v-else-if="notFound" class="py-12 text-center text-surface-500">
-      {{ $t('activity.template.scope_not_found') }}
-    </div>
-
-    <DataTable
-      v-else
-      :value="templates"
-      striped-rows
-      class="text-sm"
-    >
-      <template #empty>
-        <div class="py-12 text-center text-surface-400">
-          <i class="pi pi-file mb-3 text-4xl text-surface-300" />
-          <p>{{ $t('activity.template.empty') }}</p>
+      <div class="p-4">
+        <div class="mb-4 flex items-center justify-between">
+          <h1 class="text-xl font-bold">{{ $t('activity.template.page_title') }}</h1>
+          <Button
+            v-if="isAdminOrDeputy && teamId !== null"
+            :label="$t('activity.template.create_button')"
+            icon="pi pi-plus"
+            @click="openCreate"
+          />
         </div>
-      </template>
 
-      <Column field="name" :header="$t('activity.template.table_name')" />
+        <PageLoading v-if="loading" size="40px" />
 
-      <Column :header="$t('activity.template.table_field_count')">
-        <template #body="{ data }">
-          {{ $t('activity.template.field_count_value', { count: data.fields?.length ?? 0 }) }}
-        </template>
-      </Column>
+        <div v-else-if="loadFailed" class="py-12 text-center">
+          <p class="mb-3 text-surface-500">{{ $t('activity.template.fetch_error') }}</p>
+          <Button :label="$t('activity.template.retry')" icon="pi pi-refresh" outlined @click="loadTemplates" />
+        </div>
 
-      <Column :header="$t('activity.template.table_created_at')">
-        <template #body="{ data }">
-          {{ formatDate(data.createdAt) }}
-        </template>
-      </Column>
+        <div v-else-if="notFound" class="py-12 text-center text-surface-500">
+          {{ $t('activity.template.scope_not_found') }}
+        </div>
 
-      <Column v-if="isAdminOrDeputy" :header="$t('activity.template.table_actions')" style="width: 160px">
-        <template #body="{ data }">
-          <div class="flex items-center gap-1">
-            <Button
-              v-tooltip.top="$t('activity.template.tooltip_edit')"
-              icon="pi pi-pencil"
-              text
-              rounded
-              size="small"
-              @click="openEdit(data)"
-            />
-            <Button
-              v-tooltip.top="$t('activity.template.tooltip_duplicate')"
-              icon="pi pi-copy"
-              text
-              rounded
-              size="small"
-              @click="handleDuplicate(data.id)"
-            />
-            <Button
-              v-tooltip.top="$t('activity.template.tooltip_delete')"
-              icon="pi pi-trash"
-              text
-              rounded
-              size="small"
-              severity="danger"
-              @click="handleDelete(data.id)"
-            />
-          </div>
-        </template>
-      </Column>
-    </DataTable>
+        <DataTable
+          v-else
+          :value="templates"
+          striped-rows
+          class="text-sm"
+        >
+          <template #empty>
+            <div class="py-12 text-center text-surface-400">
+              <i class="pi pi-file mb-3 text-4xl text-surface-300" />
+              <p>{{ $t('activity.template.empty') }}</p>
+            </div>
+          </template>
 
-    <ActivityTemplateForm
-      v-if="teamId !== null"
-      v-model:visible="showForm"
-      scope-type="TEAM"
-      :scope-id="teamId"
-      :template="editingTemplate"
-      :can-manage-effort-settings="isAdminOrDeputy"
-      @saved="loadTemplates"
-      @reload="reloadEditing"
-    />
-  </div>
+          <Column field="name" :header="$t('activity.template.table_name')" />
+
+          <Column :header="$t('activity.template.table_field_count')">
+            <template #body="{ data }">
+              {{ $t('activity.template.field_count_value', { count: data.fields?.length ?? 0 }) }}
+            </template>
+          </Column>
+
+          <Column :header="$t('activity.template.table_created_at')">
+            <template #body="{ data }">
+              {{ formatDate(data.createdAt) }}
+            </template>
+          </Column>
+
+          <Column v-if="isAdminOrDeputy" :header="$t('activity.template.table_actions')" style="width: 160px">
+            <template #body="{ data }">
+              <div class="flex items-center gap-1">
+                <Button
+                  v-tooltip.top="$t('activity.template.tooltip_edit')"
+                  icon="pi pi-pencil"
+                  text
+                  rounded
+                  size="small"
+                  @click="openEdit(data)"
+                />
+                <Button
+                  v-tooltip.top="$t('activity.template.tooltip_duplicate')"
+                  icon="pi pi-copy"
+                  text
+                  rounded
+                  size="small"
+                  @click="handleDuplicate(data.id)"
+                />
+                <Button
+                  v-tooltip.top="$t('activity.template.tooltip_delete')"
+                  icon="pi pi-trash"
+                  text
+                  rounded
+                  size="small"
+                  severity="danger"
+                  @click="handleDelete(data.id)"
+                />
+              </div>
+            </template>
+          </Column>
+        </DataTable>
+
+        <ActivityTemplateForm
+          v-if="teamId !== null"
+          v-model:visible="showForm"
+          scope-type="TEAM"
+          :scope-id="teamId"
+          :template="editingTemplate"
+          :can-manage-effort-settings="isAdminOrDeputy"
+          @saved="loadTemplates"
+          @reload="reloadEditing"
+        />
+      </div>
     </template>
   </div>
 </template>

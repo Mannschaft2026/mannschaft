@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h, type Component } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -9,7 +9,7 @@ import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { TEAM_ACCESS_LEDGER } from './teamAccessLedger'
 
-// CMP-261124-0159 PR-F2a（試練）: 系統 2 のうち F2a 担当 16 セグメント・35 画面（main で増えた admin/matching.vue を含む）を表駆動で検証する。
+// CMP-261124-0159 PR-F2a（試練）: 系統 2 のうち F2a 担当 16 セグメント・35 画面を表駆動で検証する。
 // 2026-11-27 マスター裁定（CMP-261125-1108 に統一）: チーム詳細が 403 でも 404 でも同じ中立な「見つかりません」（ScopeNotFound）。
 // 理由表示（AC-0159-86・87）は取り下げ。各画面は useTeamAccessGate を先に通し、403/404/判定中/通信失敗の間は本文 API を一切呼ばない。
 // 本文 API の観測: useApi()（全 API 合成関数の共通入口）と $fetch / fetch をスパイに差し替え、呼び出し 0 回を確かめる。
@@ -44,15 +44,13 @@ mockNuxtImport('useAnnouncementFeed', () => () => ({
   fetchFeed: mocks.api, togglePin: mocks.api, deleteAnnouncement: mocks.api, markAsReadBeforeOpen: mocks.api,
   markAllAsRead: mocks.api, setReadLocally: vi.fn(), removeFromFeedLocally: vi.fn(), runKeepingPinFocus: mocks.api,
 }))
-mockNuxtImport('useAnnouncementPreview', () => () => ({
-  state: { value: 'CLOSED' }, preview: { value: null }, paywall: { value: null }, item: { value: null }, error: { value: null }, trigger: { value: null },
-  open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
+vi.mock('~/composables/useAnnouncementPaywallGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/composables/useAnnouncementPaywallGate')>()),
+  useAnnouncementPaywallGate: () => ({
+    visible: { value: false }, loading: { value: false }, result: { value: null },
+    scopeLink: { value: { link: null, kind: null } }, close: vi.fn(), check: vi.fn(),
+  }),
 }))
-mockNuxtImport('useAnnouncementPaywallGate', () => () => ({
-  visible: { value: false }, loading: { value: false }, result: { value: null }, scopeLink: { value: { link: null, kind: null } },
-  open: vi.fn(), close: vi.fn(), check: vi.fn(),
-}))
-mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: vi.fn() }))
 mockNuxtImport('useHead', () => () => undefined)
 mockNuxtImport('useScopeNotFound', () => () => ({
   notFound: { value: false }, markIfDenied: () => false, markDenied: () => undefined, reset: () => undefined,
@@ -94,6 +92,12 @@ async function mountPage(file: string) {
 function bodyCalls(): number {
   return mocks.api.mock.calls.length + mocks.rawFetch.mock.calls.length
 }
+
+// 35 画面の初回 import（変換）は重く、最初の case の 5 秒に収まらないことがある。
+// 試験本体の判定は緩めず、読み込みだけを hook（hookTimeout）側で先に済ませる。
+beforeAll(async () => {
+  await Promise.all(F2A_FILES.map(file => loaderOf(file)()))
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
