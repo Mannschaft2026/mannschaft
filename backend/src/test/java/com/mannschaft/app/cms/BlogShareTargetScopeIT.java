@@ -41,13 +41,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 不在・未所属・論理削除済み・アーカイブ済み・SUPPORTER のみは区別できない同一の 404
  * （チーム CMS_024・組織 CMS_025）に畳み、存在オラクルにしない。</p>
  *
+ * <p>CMP-261202-1740 の検証（個人用の共有経路はチーム・組織の記事を不存在と同一の 404 CMS_001 で拒む）も
+ * {@link ScopedPostRejected} に含む。</p>
+ *
  * <p>実 Security フィルタ・実 MySQL を通す。「同一」は不存在 ID の応答との status・{@code error.code}・
  * {@code error.message} の完全一致で判定する。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("CMP-261202-1737 ブログ共有先の存在・所属検証（試練）")
+@DisplayName("CMP-261202-1737 ブログ共有先の存在・所属検証／CMP-261202-1740 個人記事専用（試練）")
 class BlogShareTargetScopeIT extends AbstractMySqlIntegrationTest {
 
     private static final String MY_POSTS = "/api/v1/users/me/blog/posts";
@@ -259,6 +262,224 @@ class BlogShareTargetScopeIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // CMP-261202-1740 個人用の共有経路はチーム・組織の記事を受け付けない
+    // ═════════════════════════════════════════════════════════════════════
+
+    /**
+     * CMP-261202-1740: {@code /users/me/blog/posts/{id}/share} は個人記事専用。チーム・組織の記事 ID を渡されたら、
+     * 誰が送っても・記事がどの状態でも、不存在の記事 ID と区別できない同一の 404 CMS_001 を返し、共有行を作らない。
+     * 判定順は共有先の門（CMS_024/025）が先、記事の門（存在＋個人スコープ）が後。
+     */
+    @Nested
+    @DisplayName("CMP-261202-1740 個人用の共有経路はチーム・組織の記事を不存在と同一の 404 CMS_001 で拒む")
+    class ScopedPostRejected {
+
+        private static final long MISSING_POST_ID = 999_999_999L;
+
+        /** 記事の属するチーム・組織（作者は両方に MEMBER で所属）。 */
+        private Long scopeTeamId;
+        private Long scopeOrgId;
+        /** 在テナントの操作者が MEMBER で所属する共有先。 */
+        private Long commonTeamId;
+        private Long commonOrgId;
+
+        private Long teamAdminId;
+        private Long teamDeputyId;
+        private Long teamMemberId;
+        private Long orgAdminId;
+        private Long orgDeputyId;
+        private Long orgMemberId;
+        /** 記事のスコープに所属しない他テナントの利用者（foreignTeam/foreignOrg に MEMBER）。 */
+        private Long foreignerId;
+
+        @BeforeEach
+        void setUpScopes() {
+            scopeTeamId = team("scope");
+            scopeOrgId = org("scope");
+            commonTeamId = team("common");
+            commonOrgId = org("common");
+
+            teamAdminId = saveUser("tadmin");
+            teamDeputyId = saveUser("tdeputy");
+            teamMemberId = saveUser("tmember");
+            orgAdminId = saveUser("oadmin");
+            orgDeputyId = saveUser("odeputy");
+            orgMemberId = saveUser("omember");
+            foreignerId = saveUser("foreigner");
+
+            MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, scopeTeamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, authorId, ScopeType.ORGANIZATION, scopeOrgId, RoleKind.MEMBER);
+            for (Long id : List.of(teamAdminId, teamDeputyId, teamMemberId)) {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, scopeTeamId, RoleKind.MEMBER);
+            }
+            MembershipTestHelper.insertUserRole(em, teamAdminId, "ADMIN", scopeTeamId, null);
+            MembershipTestHelper.insertUserRole(em, teamDeputyId, "DEPUTY_ADMIN", scopeTeamId, null);
+            for (Long id : List.of(orgAdminId, orgDeputyId, orgMemberId)) {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.ORGANIZATION, scopeOrgId, RoleKind.MEMBER);
+            }
+            MembershipTestHelper.insertUserRole(em, orgAdminId, "ADMIN", null, scopeOrgId);
+            MembershipTestHelper.insertUserRole(em, orgDeputyId, "DEPUTY_ADMIN", null, scopeOrgId);
+
+            // 共有先: 在テナントの操作者と SYSTEM_ADMIN は common に、他テナントの利用者は foreign に MEMBER で所属。
+            for (Long id : List.of(authorId, teamAdminId, teamDeputyId, teamMemberId,
+                    orgAdminId, orgDeputyId, orgMemberId, sysAdminId)) {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, commonTeamId, RoleKind.MEMBER);
+                MembershipTestHelper.insertMembership(em, id, ScopeType.ORGANIZATION, commonOrgId, RoleKind.MEMBER);
+            }
+            MembershipTestHelper.insertMembership(em, foreignerId, ScopeType.TEAM, foreignTeamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, foreignerId, ScopeType.ORGANIZATION, foreignOrgId,
+                    RoleKind.MEMBER);
+            em.flush();
+        }
+
+        @Test
+        @DisplayName("AC-1/3/4: チーム記事（論理削除済みを含む）は作者・ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・SYSTEM_ADMIN の誰が、"
+                + "どの状態の記事を、チーム・組織のどちらへ共有しようとしても不存在と本文まで同一の 404 CMS_001。行は増えない")
+        void チーム記事は誰でも不存在と同一() throws Exception {
+            assertAllRejectedLikeMissing(ScopeType.TEAM, scopeTeamId, List.of(
+                    authorId, teamAdminId, teamDeputyId, teamMemberId, foreignerId, sysAdminId));
+        }
+
+        @Test
+        @DisplayName("AC-2/3/4: 組織記事（論理削除済みを含む）は作者・ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・SYSTEM_ADMIN の誰が、"
+                + "どの状態の記事を、チーム・組織のどちらへ共有しようとしても不存在と本文まで同一の 404 CMS_001。行は増えない")
+        void 組織記事は誰でも不存在と同一() throws Exception {
+            assertAllRejectedLikeMissing(ScopeType.ORGANIZATION, scopeOrgId, List.of(
+                    authorId, orgAdminId, orgDeputyId, orgMemberId, foreignerId, sysAdminId));
+        }
+
+        @Test
+        @DisplayName("AC-5: チーム・組織記事 ID＋不適格な共有先（未所属・不在）は不存在の記事 ID＋同じ共有先と同一の 404 CMS_024/025。"
+                + "入力の形が不正（未指定・両方指定）も不存在の記事 ID と同一の 400 COMMON_001")
+        void 共有先の門が先() throws Exception {
+            List<Long> scopedPosts = List.of(
+                    postOf(ScopeType.TEAM, scopeTeamId, PostStatus.PUBLISHED, Visibility.PUBLIC, pastTime()),
+                    postOf(ScopeType.ORGANIZATION, scopeOrgId, PostStatus.PUBLISHED, Visibility.PUBLIC, pastTime()));
+            List<Map<String, Long>> badTargets = List.of(
+                    Map.of("teamId", foreignTeamId), Map.of("teamId", MISSING_ID),
+                    Map.of("organizationId", foreignOrgId), Map.of("organizationId", MISSING_ID));
+            long before = totalShareCount();
+            for (Map<String, Long> target : badTargets) {
+                Outcome missing = outcome(share(MISSING_POST_ID, target, authorId));
+                assertThat(missing.status()).as("target " + target).isEqualTo(404);
+                assertThat(missing.code()).as("target " + target)
+                        .isEqualTo(target.containsKey("teamId") ? "CMS_024" : "CMS_025");
+                for (Long scopedPost : scopedPosts) {
+                    assertThat(outcome(share(scopedPost, target, authorId)))
+                            .as("post " + scopedPost + " target " + target).isEqualTo(missing);
+                }
+            }
+            // 入力の形が不正（未指定・両方指定）は 400 COMMON_001 で、これも記事の存否・スコープに依らず同一
+            Map<String, Object> both = new LinkedHashMap<>();
+            both.put("teamId", commonTeamId);
+            both.put("organizationId", commonOrgId);
+            for (Map<String, ?> badBody : List.of(Map.<String, Object>of(), both)) {
+                Outcome missing = outcome(share(MISSING_POST_ID, badBody, authorId));
+                assertThat(missing.status()).as("body " + badBody).isEqualTo(400);
+                assertThat(missing.code()).as("body " + badBody).isEqualTo("COMMON_001");
+                for (Long scopedPost : scopedPosts) {
+                    assertThat(outcome(share(scopedPost, badBody, authorId)))
+                            .as("post " + scopedPost + " body " + badBody).isEqualTo(missing);
+                }
+            }
+            assertThat(totalShareCount()).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("AC-6: 未ログインは個人・チーム・組織記事のいずれも不存在の記事 ID と同一の 401、行は増えない")
+        void 未ログインは全スコープ401() throws Exception {
+            List<Long> posts = List.of(
+                    postId,
+                    postOf(ScopeType.TEAM, scopeTeamId, PostStatus.PUBLISHED, Visibility.PUBLIC, pastTime()),
+                    postOf(ScopeType.ORGANIZATION, scopeOrgId, PostStatus.PUBLISHED, Visibility.PUBLIC, pastTime()));
+            long before = totalShareCount();
+            Outcome missing = outcome(shareAnonymously(MISSING_POST_ID));
+            assertThat(missing.status()).isEqualTo(401);
+            for (Long target : posts) {
+                assertThat(outcome(shareAnonymously(target))).as("post " + target).isEqualTo(missing);
+            }
+            assertThat(totalShareCount()).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("AC-7: 個人記事の回帰。作者は所属チーム・組織へ 201 で 1 行ずつ。他人（共有先チームの ADMIN を含む）は"
+                + "下書きなら 404 CMS_001、公開なら 403 COMMON_002 で行なし")
+        void 個人記事の回帰() throws Exception {
+            // 作者の自記事
+            assertThat(share(postId, Map.of("teamId", memberTeamId), authorId).getResponse().getStatus())
+                    .isEqualTo(201);
+            assertThat(shareCount(postId)).isEqualTo(1);
+            assertThat(share(postId, Map.of("organizationId", memberOrgId), authorId).getResponse().getStatus())
+                    .isEqualTo(201);
+            assertThat(shareCount(postId)).isEqualTo(2);
+
+            // 他人の個人記事（作者は teamMember、共有先 common には全員 MEMBER）
+            Long othersDraft = postOf(null, teamMemberId, PostStatus.DRAFT, Visibility.PUBLIC, null);
+            Long othersPublished = postOf(null, teamMemberId, PostStatus.PUBLISHED, Visibility.PUBLIC, pastTime());
+            // 共有先チーム common の ADMIN（非作者）も「他人」
+            MembershipTestHelper.insertUserRole(em, teamAdminId, "ADMIN", commonTeamId, null);
+            em.flush();
+            for (Long actor : List.of(authorId, teamAdminId)) {
+                Outcome draft = outcome(share(othersDraft, Map.of("teamId", commonTeamId), actor));
+                assertThat(draft).as("draft by " + actor)
+                        .isEqualTo(outcome(share(MISSING_POST_ID, Map.of("teamId", commonTeamId), actor)));
+                assertThat(draft.code()).isEqualTo("CMS_001");
+                Outcome published = outcome(share(othersPublished, Map.of("teamId", commonTeamId), actor));
+                assertThat(published.status()).as("published by " + actor).isEqualTo(403);
+                assertThat(published.code()).as("published by " + actor).isEqualTo("COMMON_002");
+            }
+            assertThat(shareCount(othersDraft)).isZero();
+            assertThat(shareCount(othersPublished)).isZero();
+        }
+
+        private void assertAllRejectedLikeMissing(ScopeType scope, Long scopeId, List<Long> actors) throws Exception {
+            Map<String, Long> posts = new LinkedHashMap<>();
+            posts.put("DRAFT", postOf(scope, scopeId, PostStatus.DRAFT, Visibility.MEMBERS_ONLY, null));
+            posts.put("PUBLISHED×PUBLIC", postOf(scope, scopeId, PostStatus.PUBLISHED, Visibility.PUBLIC, pastTime()));
+            posts.put("PUBLISHED×MEMBERS_ONLY",
+                    postOf(scope, scopeId, PostStatus.PUBLISHED, Visibility.MEMBERS_ONLY, pastTime()));
+            posts.put("予約中", postOf(scope, scopeId, PostStatus.DRAFT, Visibility.PUBLIC,
+                    java.time.LocalDateTime.now().plusDays(3)));
+            posts.put("UNPUBLISHED", postOf(scope, scopeId, PostStatus.UNPUBLISHED, Visibility.PUBLIC, pastTime()));
+            Long deleted = postOf(scope, scopeId, PostStatus.PUBLISHED, Visibility.PUBLIC, pastTime());
+            em.createNativeQuery("UPDATE blog_posts SET deleted_at = NOW() WHERE id = :id")
+                    .setParameter("id", deleted).executeUpdate();
+            em.clear();
+            posts.put("論理削除済み", deleted);
+
+            long before = totalShareCount();
+            for (Long actor : actors) {
+                for (Map<String, Long> target : targetsOf(actor)) {
+                    Outcome missing = outcome(share(MISSING_POST_ID, target, actor));
+                    // 共有先の門は通っている（記事の門で落ちている）ことの確認
+                    assertThat(missing.status()).as("baseline actor " + actor + " target " + target).isEqualTo(404);
+                    assertThat(missing.code()).as("baseline actor " + actor + " target " + target)
+                            .isEqualTo("CMS_001");
+                    for (Map.Entry<String, Long> post : posts.entrySet()) {
+                        assertThat(outcome(share(post.getValue(), target, actor)))
+                                .as(scope + " " + post.getKey() + " actor " + actor + " target " + target)
+                                .isEqualTo(missing);
+                    }
+                }
+            }
+            assertThat(totalShareCount()).as("blog_post_shares 全体の件数は不変").isEqualTo(before);
+        }
+
+        private MvcResult shareAnonymously(Long targetPostId) throws Exception {
+            return mockMvc.perform(post(MY_POSTS + "/{id}/share", targetPostId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("teamId", commonTeamId)))).andReturn();
+        }
+
+        private List<Map<String, Long>> targetsOf(Long actor) {
+            if (actor.equals(foreignerId)) {
+                return List.of(Map.of("teamId", foreignTeamId), Map.of("organizationId", foreignOrgId));
+            }
+            return List.of(Map.of("teamId", commonTeamId), Map.of("organizationId", commonOrgId));
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 未ログイン
     // ═════════════════════════════════════════════════════════════════════
 
@@ -314,6 +535,40 @@ class BlogShareTargetScopeIT extends AbstractMySqlIntegrationTest {
 
     private Long org(String label) {
         return TeamOrgFixtureHelper.insertOrganization(em, "共有先組織 " + label, "bso-" + label.substring(0, 3) + "-" + key);
+    }
+
+    private long totalShareCount() {
+        em.flush();
+        return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM blog_post_shares").getSingleResult()).longValue();
+    }
+
+    private static java.time.LocalDateTime pastTime() {
+        return java.time.LocalDateTime.now().minusDays(1);
+    }
+
+    /**
+     * 記事を作る。{@code scope} が null なら {@code scopeIdOrUserId} を作者とする個人記事、
+     * TEAM / ORGANIZATION ならそのスコープの記事（作者は {@link #authorId}）。
+     */
+    private Long postOf(ScopeType scope, Long scopeIdOrUserId, PostStatus status, Visibility visibility,
+                        java.time.LocalDateTime publishedAt) {
+        String slug = "sp-" + UUID.randomUUID();
+        BlogPostEntity.BlogPostEntityBuilder<?, ?> builder = BlogPostEntity.builder();
+        if (scope == null) {
+            builder.userId(scopeIdOrUserId).authorId(scopeIdOrUserId);
+        } else if (scope == ScopeType.TEAM) {
+            builder.teamId(scopeIdOrUserId).authorId(authorId);
+        } else {
+            builder.organizationId(scopeIdOrUserId).authorId(authorId);
+        }
+        BlogPostEntity entity = builder
+                .title("スコープ記事 " + slug).slug(slug).body("本文 " + slug)
+                .postType(PostType.BLOG).visibility(visibility).status(status).publishedAt(publishedAt)
+                .readingTimeMinutes((short) 1)
+                .build();
+        em.persist(entity);
+        em.flush();
+        return entity.getId();
     }
 
     private Long personalDraftOf(Long userId) {

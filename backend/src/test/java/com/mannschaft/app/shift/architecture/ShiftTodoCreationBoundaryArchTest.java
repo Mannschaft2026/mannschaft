@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.architecture;
 
 import com.mannschaft.app.common.architecture.ArchUnitTestTag;
 import com.mannschaft.app.common.architecture.ProductionClasses;
+import com.mannschaft.app.shift.event.ShiftAssignmentAddedListener;
 import com.mannschaft.app.shift.event.ShiftToTaskListener;
 import com.mannschaft.app.shift.service.ShiftToTaskService;
 import org.junit.jupiter.api.DisplayName;
@@ -37,11 +38,12 @@ class ShiftTodoCreationBoundaryArchTest {
     private static final String TODO_ENTITY = "com.mannschaft.app.todo.entity..";
 
     @Test
-    @DisplayName("ShiftToTaskService / ShiftToTaskListener は ToDo の Repository・Entity に依存しない")
+    @DisplayName("ShiftToTaskService / ShiftToTaskListener / ShiftAssignmentAddedListener は ToDo の Repository・Entity に依存しない")
     void 公開時のToDo作成経路はTodoのRepositoryとEntityに依存しない() {
         noClasses()
                 .that().haveFullyQualifiedName(ShiftToTaskService.class.getName())
                 .or().haveFullyQualifiedName(ShiftToTaskListener.class.getName())
+                .or().haveFullyQualifiedName(ShiftAssignmentAddedListener.class.getName())
                 .should().dependOnClassesThat().resideInAnyPackage(TODO_REPOSITORY, TODO_ENTITY)
                 .allowEmptyShould(false)
                 .check(ProductionClasses.get());
