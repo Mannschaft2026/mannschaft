@@ -47549,6 +47549,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/charts/me/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** マイカルテ詳細 */
+        get: operations["getMyChart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/care-links/invitations/{token}": {
         parameters: {
             query?: never;
@@ -87326,6 +87343,36 @@ export interface components {
         };
         ApiResponseListFolderItemResponse: {
             data?: components["schemas"]["FolderItemResponse"][];
+        };
+        ApiResponseMyChartDetailResponse: {
+            data?: components["schemas"]["MyChartDetailResponse"];
+        };
+        MyChartDetailResponse: {
+            allergyInfo?: string;
+            chiefComplaint?: string;
+            /** Format: int64 */
+            customerUserId?: number;
+            /** Format: int64 */
+            id?: number;
+            nextRecommendation?: string;
+            /** Format: date */
+            nextVisitRecommendedDate?: string;
+            photos?: components["schemas"]["MyChartPhotoResponse"][];
+            staffDisplayName?: string;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+            treatmentNote?: string;
+            /** Format: date */
+            visitDate?: string;
+        };
+        MyChartPhotoResponse: {
+            /** Format: int64 */
+            id?: number;
+            photoType?: string;
+            signedUrl?: string;
+            /** Format: date-time */
+            signedUrlExpiresAt?: string;
         };
         ApiResponseListBulletinAttachmentResponse: {
             data?: components["schemas"]["BulletinAttachmentResponse"][];
@@ -178218,6 +178265,37 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseChartRecordSummaryResponse"];
+                };
+            };
+        };
+    };
+    getMyChart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyChartDetailResponse"];
+                };
+            };
+            /** @description 本人に共有されたカルテが無い */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyChartDetailResponse"];
                 };
             };
         };

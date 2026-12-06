@@ -4,6 +4,11 @@
       "title": "Karteiverwaltung",
       "myTitle": "Meine Karteikarten"
     },
+    "forbidden": {
+      "title": "Keine Berechtigung",
+      "message": "Nur die Administratoren dieses Teams können seine Karteikarten verwalten. Mit dir geteilte Karteikarten findest du unter Meine Karteikarten.",
+      "toMyCharts": "Meine Karteikarten öffnen"
+    },
     "list": {
       "title": "Karteikarten",
       "create": "Neue Karteikarte",

@@ -4,6 +4,11 @@
       "title": "Chart Records",
       "myTitle": "My Charts"
     },
+    "forbidden": {
+      "title": "You do not have permission",
+      "message": "Only this team's administrators can handle its charts. Charts shared with you are available in My Charts.",
+      "toMyCharts": "Open My Charts"
+    },
     "list": {
       "title": "Charts",
       "create": "New chart",
