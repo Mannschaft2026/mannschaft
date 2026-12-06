@@ -2280,8 +2280,6 @@
     "purchaseCancelled": "購入がキャンセルされました",
     "checkoutFailed": "決済セッションの作成に失敗しました",
     "noHistory": "購入履歴がありません",
-    "gracePeriodAlert": "残高不足: 猶予期間中です",
-    "gracePeriodDescription": "猶予期間終了: {endsAt}。超過分 {debt} 通は翌月1日に相殺されます。",
     "table": {
       "paidAt": "決済日",
       "packageName": "パッケージ名",
@@ -2295,6 +2293,24 @@
       "paid": "決済完了",
       "cancelled": "キャンセル",
       "refunded": "返金済み"
+    },
+    "quota": {
+      "panelTitle": "通知クレジット（無料枠）",
+      "loadFailed": "通知クレジットの残量を取得できませんでした。時間をおいて再度お試しください。",
+      "remaining": "今月の無料枠の残り: {remaining} 通（上限 {quota} 通）",
+      "nearLimitTitle": "今月の無料枠の上限が近づいています",
+      "nearLimitBody": "無料枠（月 {quota} 通）を使い切ると、72時間の猶予期間の後に通知の送信が停止します。無料枠は翌月1日に戻ります。",
+      "nearLimitBodyPurchasable": "無料枠（月 {quota} 通）を使い切ると、72時間の猶予期間の後に通知の送信が停止します。クレジットを購入すると送信を続けられます。",
+      "reachedTitle": "今月の無料枠の上限に達しました",
+      "reachedBody": "次の送信から72時間の猶予期間が始まり、その後は通知の送信が停止します。無料枠は翌月1日に戻ります。",
+      "reachedBodyPurchasable": "次の送信から72時間の猶予期間が始まり、その後は通知の送信が停止します。クレジットを購入すると送信を続けられます。",
+      "creditsInUse": "今月の無料枠を使い切ったため、クレジット残高から消費しています",
+      "graceTitle": "猶予期間中です（72時間後に送信停止）",
+      "graceBody": "{endsAt} に猶予期間が終わり、通知の送信が停止します。無料枠は翌月1日に戻り、送信も再開されます。",
+      "graceBodyPurchasable": "{endsAt} に猶予期間が終わり、通知の送信が停止します。クレジットを購入すると送信を続けられます。",
+      "blockedTitle": "通知の送信を停止しています",
+      "blockedBody": "今月の無料枠と72時間の猶予期間を使い切りました。翌月1日に無料枠が戻り、送信が再開されます。",
+      "blockedBodyPurchasable": "今月の無料枠と72時間の猶予期間を使い切りました。クレジットを購入すると送信を再開できます。"
     }
   },
   "share": {

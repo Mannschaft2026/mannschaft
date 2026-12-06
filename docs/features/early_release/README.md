@@ -65,7 +65,7 @@
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
-| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
+| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0 は本 PR） |
 | A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
@@ -88,6 +88,7 @@
 - `mail`（`EmailOutbox`。MFA・確認メール）と `health` は範囲外パッケージだが基盤で、閉鎖中も動かす（keep-running の K1/K2）。scope-in への編入を A3 で確定する。
 - `ranch` の源 outbox に範囲内（`timeline`・`schedule`・`cms`）が閉鎖中も書き続ける。配達側 `RanchRewardDeliveryScheduler` は K2 で動かしているが、範囲内からの書込みの切り離しを A3 で扱う。
 - `PlatformReceiptIssueListener` の到達性（閉鎖中に範囲内の起点から呼ばれ得るか）を A3 で確認する。
+  → A3-2 で確認済み: 範囲内の起点は通知クレジットの Checkout だけで、A3-2 でメソッド単位に閉じたため到達しない（`ExtendedScopeClosureIT` の `NOTIFICATION_CREDIT_CHECKOUT`）。
 - `/topic/corkboard/{id}` には購読認可が無い（既存の穴。閉鎖中は A2 の STOMP 閉鎖で誰も購読できないが、閉鎖キーを開ける前に購読認可を入れる必要がある）。別起票する。
 
 - 範囲外の受信口（補正 2）は A1 で閉じた（裁可 11-8）。閉鎖中は外部サービスからの通知が 403 で失敗するため、決済・LINE を使い始めるときは閉鎖キーを開ける前に各サービス側の再送設定を確認する。
@@ -95,6 +96,24 @@
 - 照合できなかった permitAll パス 6 件（`/swagger-ui/**`、`/swagger-ui.html`、`/v3/api-docs/**`、`/sitemap-*.xml`、`/api/v1/webhooks/stripe/*`、`/ws/**`）。範囲の内外を A3 で確定する。
 - `i18n` は直下に存在しない。範囲定義の表記を A3 で確定する。
 - `matching` の都道府県マスタ API（補正 1）は、`matching` パッケージ内で他の機能と依存関係があり得る。切り離しの影響を A3 で確認する。
+
+## A3-0（偵察・閉鎖判定の入口・巡回 IT）
+
+- **偵察**: 範囲内画面が叩く範囲外 API を [`inventory.md`](inventory.md) の (f) 節に機械抽出した（[`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)。画面→コンポーネント→composable→API→Controller→パッケージ）。行ごとに直す陣（A3-1〜A3-6・A4）を規則で付け、マスター裁可（2026-12-06）で範囲内へ編入するもの（`scopefolder`、Guardianship の子アカウント切替・代理操作が依存する `family` の CareLink と `proxy`、`mail`・`health`）には「編入予定（A3-6）」の印を付ける。
+- **閉鎖判定の入口**: 範囲内のコードが「範囲外が閉じているか」で振る舞いを変えるときは `common/featuregate/ExtendedScopeGate#isOpen()` を使う（`FeatureFlagService#isEnabled` のキャッシュ経由。`FeatureGateAspect`・`BackgroundFeaturePolicyEvaluator`・STOMP の閉鎖と同じ判定。閉鎖キーの名前の正本は `ExtendedScopeGate.CLOSURE_KEY`）。
+- **閉鎖中の範囲内 API 巡回 IT**: `ExtendedScopeInScopePatrolIT` が、閉鎖キー OFF で (f) の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) の GET を権限ありユーザーで叩き、5xx と 403 `FEATURE_GATE_001` が既知の失敗台帳 `backend/src/test/resources/early_release/scope_in_patrol_known_failures.tsv` と完全一致することを確かめる。A3-1〜A3-6・A4 は直した行を台帳から消す（消すと以後は green が必須）。FE を直して範囲内画面が範囲外 API を呼ばなくなったら、TSV を再生成する（`python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv > docs/features/early_release/scope-in-screen-apis.tsv`）。再生成漏れは PR 軽量検査の `test_screen_api_deps.py`（抽出結果 == コミット済み TSV）が赤にし、TSV だけを変えた PR でも backend CI（巡回 IT）が走る。
+  - パス変数・必須の `@RequestParam` は、実コンテキストの `RequestMappingHandlerMapping` から引いた Controller の引数の名前と型でダミー値を埋める（必須クエリの欠落は引数束縛の 400 で止まり、閉鎖判定 `FeatureGateAspect` まで届かないため）。
+  - 入力の `scope=out` の GET は、台帳の `FEATURE_GATE_001` 行か、観測不能リスト `backend/src/test/resources/early_release/scope_in_patrol_unobservable.tsv`（ダミー値でも閉鎖判定まで届かない理由を書く）のどちらかに必ず載る。台帳・観測不能リストの陣は入力 TSV の陣と一致させる。
+  - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
+  - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
+- 画面の範囲判定は近似（(f) 節の規則）。全ページの精密な棚卸しは A4-0 で行う。
+
+## A3-2（決済無効＝閉鎖中は無料扱い）
+
+- **有料コンテンツの判定**: `payment/service/PaymentGateService` の全入口（プレビュー判定・旧 `checkAccess`・一括判定・`findGatedContentIds`・`hasGate`）は、閉鎖中は「誰でも閲覧可・題名を隠さない・必要な支払いなし」を返し、決済系テーブルを読まない（対象が不正なときの HIDDEN はそのまま）。閉鎖キー ON では従来どおり。`ContentGateCheckController` は範囲内のブログ・お知らせの閲覧可否判定のため閉じない（[`scope-in.txt`](scope-in.txt) の例外節に載せ、`@AlwaysReachable` を付けた）。
+- **通知クレジット**（マスター裁可 3）: 範囲内 Controller のうち購入導線（パッケージ一覧・Checkout）だけをメソッド単位で閉じる。メソッド単位の閉鎖は [`scope-in-method-closures.txt`](scope-in-method-closures.txt) に `パス#メソッド名 理由` で載せ、番人 `EarlyReleaseClosureGuardTest` (b) が「範囲内ファイルの閉鎖キーはこの一覧のメソッドにだけ付く」こと、(h) が一覧の実在を照合する。無料枠の予告（90% と上限到達＝72 時間後に停止）と画面表示は [F09.13](../F09.13_notification_prepaid_credits.md) の「先行リリース中の扱い」。
+- **退会**: 退会の同期処理は Stripe を呼ばず、`WithdrawalStripeHandler` は AFTER_COMMIT の非同期で失敗を握って記録するだけなので、Stripe 未設定・閉鎖中でも退会は成功する（`PaymentDisabledClosureIT`）。コード変更は無し。
+- **抽出の扱い**: メソッド単位で閉じた API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API は `extract_screen_api_deps.py` の `CLOSURE_GUARDED_CALLS` に画面ごとに載せて (f) から外す（画面が `useExtendedScope(` を含むことを抽出時に確かめ、使われなくなった項目は抽出を止める）。`pages/me/recruitment-payments.vue` は範囲内ディレクトリにあるが募集（`FEATURE_RECRUITMENT_ENABLED`）の画面なので `OUT_SCREENS` で範囲外の画面として扱う。
 
 ## 機械抽出について
 

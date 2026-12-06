@@ -2280,8 +2280,6 @@
     "purchaseCancelled": "购买已取消",
     "checkoutFailed": "创建结账会话失败",
     "noHistory": "暂无购买记录",
-    "gracePeriodAlert": "余额不足：宽限期中",
-    "gracePeriodDescription": "宽限期结束：{endsAt}。超额 {debt} 条将在下月1日抵扣。",
     "table": {
       "paidAt": "付款日期",
       "packageName": "套餐名称",
@@ -2295,6 +2293,24 @@
       "paid": "已付款",
       "cancelled": "已取消",
       "refunded": "已退款"
+    },
+    "quota": {
+      "panelTitle": "通知额度（免费额度）",
+      "loadFailed": "无法获取通知额度余量，请稍后重试。",
+      "remaining": "本月免费额度剩余：{remaining} 条（上限 {quota} 条）",
+      "nearLimitTitle": "本月免费额度即将用完",
+      "nearLimitBody": "免费额度（每月 {quota} 条）用完后，将在 72 小时宽限期结束后停止发送通知。免费额度将于下月 1 号恢复。",
+      "nearLimitBodyPurchasable": "免费额度（每月 {quota} 条）用完后，将在 72 小时宽限期结束后停止发送通知。购买额度即可继续发送。",
+      "reachedTitle": "本月免费额度已用完",
+      "reachedBody": "下次发送时开始 72 小时宽限期，之后将停止发送通知。免费额度将于下月 1 号恢复。",
+      "reachedBodyPurchasable": "下次发送时开始 72 小时宽限期，之后将停止发送通知。购买额度即可继续发送。",
+      "creditsInUse": "本月免费额度已用完，正在消耗额度余额",
+      "graceTitle": "宽限期中（72 小时后停止发送）",
+      "graceBody": "宽限期将于 {endsAt} 结束，届时停止发送通知。免费额度将于下月 1 号恢复，发送也会恢复。",
+      "graceBodyPurchasable": "宽限期将于 {endsAt} 结束，届时停止发送通知。购买额度即可继续发送。",
+      "blockedTitle": "已停止发送通知",
+      "blockedBody": "本月免费额度和 72 小时宽限期已用完。免费额度将于下月 1 号恢复，发送也会恢复。",
+      "blockedBodyPurchasable": "本月免费额度和 72 小时宽限期已用完。购买额度即可恢复发送。"
     }
   },
   "share": {

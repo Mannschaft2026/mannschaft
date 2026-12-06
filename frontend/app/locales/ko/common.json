@@ -2280,8 +2280,6 @@
     "purchaseCancelled": "구매가 취소되었습니다",
     "checkoutFailed": "결제 세션 생성에 실패했습니다",
     "noHistory": "구매 내역이 없습니다",
-    "gracePeriodAlert": "잔액 부족: 유예 기간 중",
-    "gracePeriodDescription": "유예 기간 종료: {endsAt}. 초과 {debt}건은 다음 달 1일에 차감됩니다.",
     "table": {
       "paidAt": "결제일",
       "packageName": "패키지명",
@@ -2295,6 +2293,24 @@
       "paid": "결제 완료",
       "cancelled": "취소됨",
       "refunded": "환불됨"
+    },
+    "quota": {
+      "panelTitle": "알림 크레딧(무료 한도)",
+      "loadFailed": "알림 크레딧 잔량을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      "remaining": "이번 달 무료 한도 잔여: {remaining}건 (상한 {quota}건)",
+      "nearLimitTitle": "이번 달 무료 한도에 가까워지고 있습니다",
+      "nearLimitBody": "무료 한도(월 {quota}건)를 모두 사용하면 72시간의 유예 기간 후 알림 발송이 중지됩니다. 무료 한도는 다음 달 1일에 복구됩니다.",
+      "nearLimitBodyPurchasable": "무료 한도(월 {quota}건)를 모두 사용하면 72시간의 유예 기간 후 알림 발송이 중지됩니다. 크레딧을 구매하면 계속 발송할 수 있습니다.",
+      "reachedTitle": "이번 달 무료 한도에 도달했습니다",
+      "reachedBody": "다음 발송부터 72시간의 유예 기간이 시작되고, 그 후 알림 발송이 중지됩니다. 무료 한도는 다음 달 1일에 복구됩니다.",
+      "reachedBodyPurchasable": "다음 발송부터 72시간의 유예 기간이 시작되고, 그 후 알림 발송이 중지됩니다. 크레딧을 구매하면 계속 발송할 수 있습니다.",
+      "creditsInUse": "이번 달 무료 한도를 모두 사용하여 크레딧 잔액에서 차감하고 있습니다",
+      "graceTitle": "유예 기간 중입니다(72시간 후 발송 중지)",
+      "graceBody": "{endsAt}에 유예 기간이 끝나고 알림 발송이 중지됩니다. 무료 한도는 다음 달 1일에 복구되며 발송도 재개됩니다.",
+      "graceBodyPurchasable": "{endsAt}에 유예 기간이 끝나고 알림 발송이 중지됩니다. 크레딧을 구매하면 계속 발송할 수 있습니다.",
+      "blockedTitle": "알림 발송이 중지되었습니다",
+      "blockedBody": "이번 달 무료 한도와 72시간의 유예 기간을 모두 사용했습니다. 다음 달 1일에 무료 한도가 복구되고 발송이 재개됩니다.",
+      "blockedBodyPurchasable": "이번 달 무료 한도와 72시간의 유예 기간을 모두 사용했습니다. 크레딧을 구매하면 발송을 재개할 수 있습니다."
     }
   },
   "share": {

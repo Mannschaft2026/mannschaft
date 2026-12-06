@@ -356,7 +356,7 @@ HTTP|com.mannschaft.app.notification.controller.NotificationAdminController|1|1
 HTTP|com.mannschaft.app.notification.controller.NotificationController|6|6
 HTTP|com.mannschaft.app.notification.controller.NotificationPreferenceController|6|6
 HTTP|com.mannschaft.app.notification.controller.PushSubscriptionController|2|2
-HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|4|4
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|4
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingMeController|0|3
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetAdminController|0|5
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetCatalogController|0|1
