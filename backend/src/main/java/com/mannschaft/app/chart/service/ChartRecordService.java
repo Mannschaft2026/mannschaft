@@ -122,6 +122,8 @@ public class ChartRecordService {
     public ChartRecordResponse createChart(Long teamId, Long actorUserId, CreateChartRecordRequest request) {
         // 作成先スコープ（path の teamId）で管理者を要求する（CMP-261205-2113）。
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
+        // CMP-261205-2114: 顧客はチームに在籍する有効な正式メンバーに限る（不成立は 422 CHART_015。テンプレートの 404 より先）
+        chartAccessAuthorizer.requireCustomerInTeam(request.getCustomerUserId(), teamId);
 
         // テンプレート適用
         String chiefComplaint = request.getChiefComplaint();
@@ -263,6 +265,9 @@ public class ChartRecordService {
         // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity source = findChartOrThrow(teamId, chartId);
+        // CMP-261205-2114: コピー元の顧客が現在もチームに在籍する有効な正式メンバーでなければ 422 CHART_015
+        // （脱退・退会・匿名化で NULL になった顧客のカルテを複製しない。元カルテの 404 が先）
+        chartAccessAuthorizer.requireCustomerInTeam(source.getCustomerUserId(), teamId);
 
         LocalDate visitDate = request.getVisitDate() != null ? request.getVisitDate() : LocalDate.now(TimezoneContextHolder.get());
 

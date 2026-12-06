@@ -148,9 +148,32 @@ public class ScopeContentAccessGate {
         return accessControlService.findAdminOrAboveScopeIds(userId, scopeType);
     }
 
-    /** CMP-261205-2114 試練用の未実装の骨組み（出陣で実装する）。 */
+    /**
+     * 利用者がチームに<b>在籍する有効な正式メンバー</b>か（CMP-261205-2114。カルテの顧客の検証用）。
+     *
+     * <p>次の両方を満たすとき true。どちらも {@link AccessControlService} の既存の照会への委譲で、新しい判定器は作らない。</p>
+     * <ul>
+     *   <li>{@link AccessControlService#getTeamMembershipStates}: 在籍中（{@code left_at IS NULL} かつ
+     *       {@code archived_at IS NULL}）で、{@code role_kind = MEMBER} または明示の ADMIN / DEPUTY_ADMIN。
+     *       SUPPORTER・GUEST（在籍なし）・非所属・脱退済み・在籍のアーカイブを除く。</li>
+     *   <li>{@link AccessControlService#isActiveUser}: 本人が未削除かつ ACTIVE。退会の受付は在籍を閉じないため、
+     *       退会猶予中（{@code users.deleted_at}）・凍結・アーカイブ済みはここで除く。</li>
+     * </ul>
+     *
+     * <p>利用者 ID・チーム ID が null（匿名化済みのカルテの顧客など）なら照会せずに false。
+     * SYSTEM_ADMIN を特別扱いしない。トランザクションを開かない（D-3T の境界）。</p>
+     */
     public boolean isActiveRegularTeamMember(Long userId, Long teamId) {
-        return false;
+        if (userId == null || teamId == null) {
+            return false;
+        }
+        AccessControlService.TeamUserKey key = new AccessControlService.TeamUserKey(teamId, userId);
+        AccessControlService.TeamMembershipState state =
+                accessControlService.getTeamMembershipStates(List.of(key)).get(key);
+        if (state == null || !state.active() || !state.regularMemberOrAbove()) {
+            return false;
+        }
+        return accessControlService.isActiveUser(userId);
     }
 
     /**

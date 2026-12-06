@@ -133,7 +133,9 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, adminBId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, adminBId, "ADMIN", teamBId, null);
         MembershipTestHelper.insertMembership(em, memberAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
-        // outsiderId / customerAId はどのチームにも所属させない。
+        // カルテの顧客はチームに在籍する正式メンバーに限る（CMP-261205-2114。作成・コピーの 201 の前提）。
+        MembershipTestHelper.insertMembership(em, customerAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        // outsiderId はどのチームにも所属させない。
 
         ChartRecordEntity chartA = chartRecordRepository.save(ChartRecordEntity.builder()
                 .teamId(teamAId)
