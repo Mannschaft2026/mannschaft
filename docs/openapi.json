@@ -199449,6 +199449,7 @@
               "type": "integer",
               "format": "int64"
             },
+            "maxItems": 100,
             "minItems": 1
           }
         }
@@ -228661,8 +228662,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widget_visibility": {
@@ -257453,8 +257453,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widgetSettings": {
@@ -257690,8 +257689,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widgetSettings": {

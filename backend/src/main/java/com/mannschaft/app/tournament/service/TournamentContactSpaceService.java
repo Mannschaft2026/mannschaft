@@ -19,7 +19,7 @@ import java.util.UUID;
 /**
  * 連絡スペースの照会・公開トグル管理サービス（F08.7.1 §5）。
  *
- * <p>公開トグルは主催組織 ADMIN / SYSTEM_ADMIN 限定（{@link TournamentContactAccessService#checkVisibilityManage}）。
+ * <p>公開トグルは主催組織 ADMIN 限定（運営は部外者と同じ扱い）（{@link TournamentContactAccessService#checkVisibilityManage}）。
  * 変更は {@code audit_logs} に {@link AuditEventType#TOURNAMENT_CONTACT_SPACE_VISIBILITY_UPDATED} として記録する。</p>
  */
 @Slf4j
@@ -45,7 +45,7 @@ public class TournamentContactSpaceService {
     }
 
     /**
-     * 連絡スペースの公開フラグを切り替える（§5.1）。主催組織 ADMIN / SYSTEM_ADMIN 限定。
+     * 連絡スペースの公開フラグを切り替える（§5.1）。主催組織 ADMIN 限定（運営は部外者と同じ扱い）。
      *
      * @param scopeType スコープ種別（TOURNAMENT / TOURNAMENT_DIVISION）
      * @param scopeId   大会 ID / ディビジョン ID（パス整合・IDOR 検証用）
@@ -58,7 +58,7 @@ public class TournamentContactSpaceService {
     @Transactional
     public ContactSpaceResponse updateVisibility(ContactSpaceScopeType scopeType, Long scopeId,
                                                  UUID spaceId, boolean isPublic, Long userId) {
-        // 主催組織 ADMIN / SYSTEM_ADMIN のみ（チーム代表は不可・§5）。スコープ存在性もここで 404 になる。
+        // 主催組織 ADMIN のみ（運営は部外者と同じ扱い）（チーム代表は不可・§5）。スコープ存在性もここで 404 になる。
         tournamentContactAccessService.checkVisibilityManage(scopeType, scopeId, userId);
 
         // スペース存在性 + スコープ一致（他スコープのスペース ID を渡す IDOR を 404 で弾く）

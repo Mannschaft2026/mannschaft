@@ -25,10 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <h2>認可ルール</h2>
  * <ul>
  *   <li>閲覧（{@code checkView}）: 公開スペース（{@code is_public=true}）なら未ログイン含め全員 ／
- *       参加チーム（status∈{REGISTERED,ACTIVE}）のアクティブメンバー ／ 主催組織 ADMIN ／ SYSTEM_ADMIN。</li>
- *   <li>投稿（{@code checkPost}）: 参加チームの ADMIN/DEPUTY_ADMIN ／ 主催組織 ADMIN ／ SYSTEM_ADMIN。
+ *       参加チーム（status∈{REGISTERED,ACTIVE}）のアクティブメンバー ／ 主催組織 ADMIN。</li>
+ *   <li>投稿（{@code checkPost}）: 参加チームの ADMIN/DEPUTY_ADMIN ／ 主催組織 ADMIN。
  *       一般 MEMBER / SUPPORTER / PUBLIC は閲覧のみ（権限昇格防止）。</li>
- *   <li>公開設定（{@code checkVisibilityManage}）: 主催組織 ADMIN ／ SYSTEM_ADMIN のみ（チーム代表は不可）。</li>
+ *   <li>公開設定（{@code checkVisibilityManage}）: 主催組織 ADMIN のみ（チーム代表は不可）。</li>
  * </ul>
  *
  * <p>存在しない／論理削除済みスペース・大会・ディビジョンは一律 404（IDOR 対策・存在を漏らさない）。
@@ -76,7 +76,7 @@ public class TournamentContactAccessService {
     /**
      * 連絡スペースへの投稿認可を検証する（設計書 §4.2）。認可違反時は例外を投げる。
      *
-     * <p>投稿できるのは各参加チームの代表（ADMIN）・副代表（DEPUTY_ADMIN）と主催組織 ADMIN ／ SYSTEM_ADMIN のみ。
+     * <p>投稿できるのは各参加チームの代表（ADMIN）・副代表（DEPUTY_ADMIN）と主催組織 ADMIN のみ。
      * 一般 MEMBER / SUPPORTER / PUBLIC は閲覧のみ（権限昇格防止）。</p>
      *
      * <p><b>tx 内多層防御専用</b>（CMP-261116-0726）: 本メソッドはスペースの存在確認も存在秘匿も行わない。
@@ -103,8 +103,8 @@ public class TournamentContactAccessService {
             return;
         }
 
-        // 主催組織 ADMIN / SYSTEM_ADMIN なら許可
-        if (isOrganizerAdminOrSystemAdmin(scopeType, scopeId, userId)) {
+        // 主催組織 ADMIN なら許可（Z-C1: 運営アカウント SYSTEM_ADMIN の素通しは除去）
+        if (isOrganizerAdmin(scopeType, scopeId, userId)) {
             return;
         }
 
@@ -112,7 +112,7 @@ public class TournamentContactAccessService {
     }
 
     /**
-     * 連絡スペースの公開設定変更認可を検証する（設計書 §5・主催組織 ADMIN / SYSTEM_ADMIN 限定）。
+     * 連絡スペースの公開設定変更認可を検証する（設計書 §5・主催組織 ADMIN 限定。Z-C1: 運営アカウントによるテナントの公開設定の書換は廃止）。
      *
      * <p>{@code checkPost} より厳しく、チーム代表は公開設定を変更できない。</p>
      *
@@ -127,9 +127,6 @@ public class TournamentContactAccessService {
      *                           スコープ不在（{@link TournamentErrorCode#CONTACT_SPACE_NOT_FOUND}・404）
      */
     public void checkVisibilityManage(ContactSpaceScopeType scopeType, Long scopeId, Long userId) {
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         Long organizationId = resolveOrganizationId(scopeType, scopeId);
         if (userId != null && accessControlService.isAdmin(userId, organizationId, "ORGANIZATION")) {
             return;
@@ -141,12 +138,9 @@ public class TournamentContactAccessService {
     // 内部ヘルパー
     // ========================================================================
 
-    private boolean isOrganizerAdminOrSystemAdmin(ContactSpaceScopeType scopeType, Long scopeId, Long userId) {
+    private boolean isOrganizerAdmin(ContactSpaceScopeType scopeType, Long scopeId, Long userId) {
         Long organizationId = resolveOrganizationId(scopeType, scopeId);
-        if (accessControlService.isAdmin(userId, organizationId, "ORGANIZATION")) {
-            return true;
-        }
-        return accessControlService.isSystemAdmin(userId);
+        return accessControlService.isAdmin(userId, organizationId, "ORGANIZATION");
     }
 
     /**

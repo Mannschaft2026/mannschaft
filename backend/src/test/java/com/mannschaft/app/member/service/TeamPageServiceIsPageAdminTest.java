@@ -49,10 +49,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
  * （既存の {@code TeamPageServiceTest} は {@code com.mannschaft.app.member} パッケージのため
  * このメソッドへアクセスできず、これまで直接のテストが存在しなかった）。
  *
- * <p>検分指摘: {@code isPageAdmin} は {@code isAdminOrAbove} のみを見ており SYSTEM_ADMIN を含まない。
- * 一方 {@link TeamPageService#checkPageViewableOrNotFound} は組織スコープで SYSTEM_ADMIN を
- * 無条件バイパスするため、所属のない SYSTEM_ADMIN が「閲覧はできるが非表示行が欠ける／
- * 非表示プロフィールの詳細が 404 になる」という矛盾を起こす。</p>
+ * <p>戦役 Z-C1: {@code isPageAdmin}・{@link TeamPageService#checkPageViewableOrNotFound} とも
+ * SYSTEM_ADMIN の素通しを除去した。所属のない運営アカウントは部外者と同じ扱い（非表示行は出ず、DRAFT は 404）。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -71,9 +69,10 @@ class TeamPageServiceIsPageAdminTest {
     private static final Long ACTOR_ID = 999L;
 
     @Test
-    @DisplayName("所属のない SYSTEM_ADMIN は isPageAdmin=true になる"
-            + "（checkPageViewableOrNotFound の SYSTEM_ADMIN バイパスと矛盾させない）")
-    void 所属のないSYSTEM_ADMINはページ管理者扱いになる() {
+    @DisplayName("Z-C1: 所属のない SYSTEM_ADMIN は isPageAdmin=false（運営アカウントの素通しは除去）")
+    void 所属のないSYSTEM_ADMINはページ管理者扱いにならない() {
+        // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN を true（非表示プロフィールも見せる）としていた。
+        // 新方針では isAdminOrAbove だけで決まり、所属のない運営アカウントは false。
         TeamPageEntity page = TeamPageEntity.builder()
                 .organizationId(ORG_ID).title("テスト").slug("test").pageType(PageType.MAIN).build();
         given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
@@ -81,7 +80,7 @@ class TeamPageServiceIsPageAdminTest {
 
         boolean result = service.isPageAdmin(ACTOR_ID, page);
 
-        assertThat(result).isTrue();
+        assertThat(result).isFalse();
     }
 
     @Test
@@ -275,14 +274,16 @@ class TeamPageServiceIsPageAdminTest {
         }
 
         @Test
-        @DisplayName("AC-11: ORG・所属のない SYSTEM_ADMIN は DRAFT でも通る")
-        void AC11_ORG_SYSTEM_ADMIN_下書きでも通る() {
+        @DisplayName("AC-11（Z-C1 で反転）: ORG・所属のない SYSTEM_ADMIN は DRAFT で 404(MEMBER_001)")
+        void AC11_ORG_SYSTEM_ADMIN_下書きは404() {
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN を無条件バイパスして DRAFT でも通していた。
+            // 新方針では運営アカウントも下書きの秘匿を受ける（部外者と同じ 404）。
             TeamPageEntity page = orgPage(PageStatus.DRAFT, PageVisibility.MEMBERS_ONLY);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
 
-            assertThatCode(() -> service.checkPageViewableOrNotFound(ACTOR_ID, page))
-                    .doesNotThrowAnyException();
+            assertThatThrownBy(() -> service.checkPageViewableOrNotFound(ACTOR_ID, page))
+                    .satisfies(TeamPageServiceIsPageAdminTest::assertMember001);
         }
 
         @Test

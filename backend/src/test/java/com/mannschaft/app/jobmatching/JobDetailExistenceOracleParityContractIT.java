@@ -112,7 +112,7 @@ class JobDetailExistenceOracleParityContractIT extends AbstractMySqlIntegrationT
     private Long openTeamMembers; // OPEN・TEAM_MEMBERS
     private Long draft;           // DRAFT・TEAM_MEMBERS（作成者本人のみ可視）
     private Long publicBoard;     // OPEN・JOBBER_PUBLIC_BOARD（PUBLIC 相当）
-    private Long cancelled;       // CANCELLED・TEAM_MEMBERS（F00 上 ARCHIVED。SYSTEM_ADMIN のみ可視）
+    private Long cancelled;       // CANCELLED・TEAM_MEMBERS（F00 上 ARCHIVED。所属中の作成者とスコープの DEPUTY_ADMIN 以上だけ可視。戦役 Z-A PR4）
     private Long privateTeamBoard; // 非公開チームの OPEN・JOBBER_PUBLIC_BOARD（親チーム上限で非メンバーには不可視）
 
     @BeforeEach
@@ -195,7 +195,13 @@ class JobDetailExistenceOracleParityContractIT extends AbstractMySqlIntegrationT
                 new Case("他TEAMのADMIN", foreignAdmin, "CANCELLED", cancelled),
                 new Case("他TEAMの一般", foreignMember, "CANCELLED", cancelled),
                 new Case("所属なし", outsider, "非公開チームのJOBBER_PUBLIC_BOARD", privateTeamBoard),
-                new Case("他TEAMのADMIN", foreignAdmin, "非公開チームのJOBBER_PUBLIC_BOARD", privateTeamBoard));
+                new Case("他TEAMのADMIN", foreignAdmin, "非公開チームのJOBBER_PUBLIC_BOARD", privateTeamBoard),
+                // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN はテナントの EP で部外者と同じく不在と同じ 404
+                // （素通しは戦役 Z-A PR4 で撤去。旧 AC-1118-3 の「SYSTEM_ADMIN は CANCELLED も 200」はここへ反転）。
+                new Case("所属の無いSYSTEM_ADMIN", systemAdmin, "CANCELLED", cancelled),
+                new Case("所属の無いSYSTEM_ADMIN", systemAdmin, "DRAFT", draft),
+                new Case("所属の無いSYSTEM_ADMIN", systemAdmin, "OPEN/TEAM_MEMBERS", openTeamMembers),
+                new Case("所属の無いSYSTEM_ADMIN", systemAdmin, "非公開チームのJOBBER_PUBLIC_BOARD", privateTeamBoard));
         List<String> diffs = new ArrayList<>();
         for (Case c : cases) {
             String token = tokens.issueAccessToken(c.actor(), List.of("USER"));
@@ -231,7 +237,7 @@ class JobDetailExistenceOracleParityContractIT extends AbstractMySqlIntegrationT
     }
 
     @Test
-    @DisplayName("AC-1118-3: 可視範囲の正当な閲覧者は従来どおり 200（同TEAMメンバー・下書きの作成者・PUBLIC相当は誰でも・SYSTEM_ADMINはCANCELLEDも）")
+    @DisplayName("AC-1118-3: 可視範囲の正当な閲覧者は従来どおり 200（同TEAMメンバー・下書きの作成者・PUBLIC相当は誰でも。所属の無い SYSTEM_ADMIN は §3.6 により AC-1118-1 の側）")
     void AC_1118_3_正当な閲覧者は200() throws Exception {
         record Case(String name, Long actor, Long posting) { }
         List<Case> cases = List.of(
@@ -239,8 +245,7 @@ class JobDetailExistenceOracleParityContractIT extends AbstractMySqlIntegrationT
                 new Case("作成者→OPEN/TEAM_MEMBERS", requester, openTeamMembers),
                 new Case("作成者→DRAFT", requester, draft),
                 new Case("所属なし→JOBBER_PUBLIC_BOARD", outsider, publicBoard),
-                new Case("他TEAMのADMIN→JOBBER_PUBLIC_BOARD", foreignAdmin, publicBoard),
-                new Case("SYSTEM_ADMIN→CANCELLED", systemAdmin, cancelled));
+                new Case("他TEAMのADMIN→JOBBER_PUBLIC_BOARD", foreignAdmin, publicBoard));
         for (Case c : cases) {
             MvcResult result = call(tokens.issueAccessToken(c.actor(), List.of("USER")), c.posting());
             assertThat(result.getResponse().getStatus())

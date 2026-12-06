@@ -253,9 +253,9 @@ public class RecruitmentListingFacade {
         if (accessScope != null && accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
             return templateService.getTemplate(templateId);
         }
-        // 拒否: SYSTEM_ADMIN・スコープ管理者（user_roles）は存在を知り得るので 403、それ以外は不在と同一の 404。
-        if (accessControlService.isSystemAdmin(userId)
-                || (accessScope != null && accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope))) {
+        // 拒否: スコープ管理者（user_roles）は存在を知り得るので 403、それ以外は不在と同一の 404。
+        // Z-C1: 運営アカウント（SYSTEM_ADMIN）にだけ 403 で存在を知らせる特別扱いは除去した（404 になる）。
+        if (accessScope != null && accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
@@ -295,10 +295,9 @@ public class RecruitmentListingFacade {
      * （{@code isAdminOrAbove} 1 本。SYSTEM_ADMIN は通さない）で、許可経路では追加のクエリを発行しない。
      *
      * <p>拒否時だけ追加の判定を行う。公開物（PUBLIC かつ公開中）は誰でも存在を知っているので 403、
-     * それ以外は SYSTEM_ADMIN・スコープ在籍者なら 403、越境は不在と同一の 404。
+     * それ以外はスコープ在籍者なら 403、越境は不在と同一の 404（Z-C1: 運営アカウントにだけ 403 で存在を知らせる特別扱いは除去）。
      * 個人札・GLOBAL は管理者判定の対象外（在籍の概念が無い）なので、不在と同一の 404 で隠す。
-     * ただし {@code personalOwnerPasses} の EP（公開・配信対象）は、是正前と同じく本人は tx 本体の判定へ進め、
-     * SYSTEM_ADMIN は 403 のままにする。</p>
+     * ただし {@code personalOwnerPasses} の EP（公開・配信対象）は、是正前と同じく本人は tx 本体の判定へ進める。</p>
      */
     private void requireListingAdmin(Long userId, ListingAccessScope scope, boolean personalOwnerPasses) {
         String accessScope = accessScopeName(scope.scopeType());
@@ -307,9 +306,6 @@ public class RecruitmentListingFacade {
                 if (Objects.equals(scope.scopeId(), userId) && Objects.equals(scope.createdBy(), userId)) {
                     return;
                 }
-                if (accessControlService.isSystemAdmin(userId)) {
-                    throw new BusinessException(CommonErrorCode.COMMON_002);
-                }
             }
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
@@ -317,7 +313,6 @@ public class RecruitmentListingFacade {
             return;
         }
         if (scope.isPublicObject()
-                || accessControlService.isSystemAdmin(userId)
                 || accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
@@ -336,17 +331,13 @@ public class RecruitmentListingFacade {
                 if (creator && Objects.equals(scope.scopeId(), userId)) {
                     return;
                 }
-                if (accessControlService.isSystemAdmin(userId)) {
-                    throw new BusinessException(RecruitmentErrorCode.DRAFT_VIEW_DENIED);
-                }
             }
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
         if (creator || accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
             return;
         }
-        if (accessControlService.isSystemAdmin(userId)
-                || accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
+        if (accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(RecruitmentErrorCode.DRAFT_VIEW_DENIED);
         }
         throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -362,15 +353,14 @@ public class RecruitmentListingFacade {
 
     /**
      * テンプレートスコープの ADMIN/DEPUTY_ADMIN（user_roles）を要求する。許可経路は {@code isAdminOrAbove} 1 本。
-     * 拒否時だけ SYSTEM_ADMIN・在籍者なら 403、それ以外は不在と同一の 404。
+     * 拒否時だけ在籍者なら 403、それ以外は不在と同一の 404（Z-C1: 運営アカウントは 404）。
      */
     private void requireTemplateAdmin(Long userId, TemplateAccessScope scope) {
         String accessScope = accessScopeName(scope.scopeType());
         if (accessScope != null && accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
             return;
         }
-        if (accessControlService.isSystemAdmin(userId)
-                || (accessScope != null && accessControlService.isMember(userId, scope.scopeId(), accessScope))) {
+        if (accessScope != null && accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);

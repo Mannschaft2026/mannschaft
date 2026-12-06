@@ -198,23 +198,23 @@ class MemberSubtabVisibilityServiceTest {
         }
 
         @Test
-        @DisplayName("検分修正(4巡目・P2): 所属のない SYSTEM_ADMIN は checkMembership の 403 に阻まれず更新できる")
-        void 所属のないSYSTEM_ADMINは更新できる() {
+        @DisplayName("Z-C1: 所属のない SYSTEM_ADMIN は更新できない（checkMembership の 403 COMMON_002・保存しない）")
+        void 所属のないSYSTEM_ADMINは更新できない() {
+            // 戦役 Z-C1: 旧テスト（検分修正 4巡目・P2）は isSystemAdmin=true で checkMembership をスキップして更新できるとしていた。
+            // 運営によるテナントの公開設定の書換は廃止（マスター決定 2026-11-26）。常に checkMembership が走り、所属が無ければ 403。
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
-            // checkMembership を呼べば必ず COMMON_002 を投げる非会員状態をスタブし、
-            // それでも到達しないこと（＝ checkMembership 呼び出し自体をスキップすること）を検証する。
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
-            given(repository.findByScopeTypeAndScopeIdAndSubtabKey(
-                    ScopeType.ORGANIZATION, ORG_ID, "member_profiles")).willReturn(Optional.empty());
 
             UpdateMemberSubtabVisibilityRequest request = buildRequest("member_profiles", MinRole.PUBLIC);
-            service.updateSettings(USER_ID, ScopeType.ORGANIZATION, ORG_ID, request);
 
-            verify(accessControlService, never()).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
-            verify(accessControlService, never())
-                    .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", MemberSubtabVisibilityService.PERMISSION_NAME);
-            verify(repository).save(org.mockito.ArgumentMatchers.any(MemberSubtabRoleVisibilityEntity.class));
+            assertThatThrownBy(() -> service.updateSettings(USER_ID, ScopeType.ORGANIZATION, ORG_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(repository, never()).save(org.mockito.ArgumentMatchers.any());
+            verify(accessControlService, never()).isSystemAdmin(org.mockito.ArgumentMatchers.anyLong());
         }
 
         @Test
@@ -235,12 +235,21 @@ class MemberSubtabVisibilityServiceTest {
     class AssertViewable {
 
         @Test
-        @DisplayName("SYSTEM_ADMIN は無条件で通過")
-        void システム管理者_通過() {
+        @DisplayName("Z-C1: SYSTEM_ADMIN は無条件で通過しない（ロールの無い閲覧者と同じ min_role 判定で 403 COMMON_002）")
+        void システム管理者_通過しない() {
+            // 戦役 Z-C1: 旧テストは isSystemAdmin=true で min_role 判定を飛ばして通過としていた。
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
-            service.assertViewable(USER_ID, ScopeType.ORGANIZATION, ORG_ID, MemberSubtabKey.MEMBER_LIST);
-            verify(repository, never()).findByScopeTypeAndScopeIdAndSubtabKey(
-                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(), anyString());
+            given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(repository.findByScopeTypeAndScopeIdAndSubtabKey(
+                    ScopeType.ORGANIZATION, ORG_ID, "member_list")).willReturn(Optional.empty());
+            given(accessControlService.getRoleName(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(null);
+
+            assertThatThrownBy(() ->
+                    service.assertViewable(USER_ID, ScopeType.ORGANIZATION, ORG_ID, MemberSubtabKey.MEMBER_LIST))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(accessControlService, never()).isSystemAdmin(org.mockito.ArgumentMatchers.anyLong());
         }
 
         @Test
