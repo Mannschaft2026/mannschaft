@@ -1100,6 +1100,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `survey_result_viewers` | `user_id` | 要裁可 | 既知の境界案件: 結果閲覧者の指定（調査主催者側の権限設定か本人データか） |
 | `survey_targets` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `team_blocks` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
+| `team_friend_follow_operations` | `actor_user_id` | 保持 | CMP-261021-1328 の取消・再送を調停する期限付き操作。裁可済みの方針に従い、発行15分後に失効し、期限から24時間を過ぎた行を物理削除する。同じ実効権限を再確認した操作者だけが利用できる。 |
 | `team_loyalty_accounts` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `team_loyalty_award_requests` | `terminal_actor_user_id` / `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `team_loyalty_transactions` | `actor_user_id` / `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |

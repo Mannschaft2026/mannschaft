@@ -700,7 +700,8 @@ class GlobalSearchArticleVisibilityIT extends AbstractGlobalSearchIT {
     class PublicationStatus {
 
         @ParameterizedTest(name = "status={0} の記事は作成者本人（ADMIN）にも他のメンバーにも、公開チームの PUBLIC でも非所属者にも出ない")
-        @EnumSource(value = PostStatus.class, names = {"DRAFT", "PENDING_REVIEW", "PENDING_SELF_REVIEW", "REJECTED", "ARCHIVED"})
+        // CMP-261202-1047 AC-15: 非公開（UNPUBLISHED）もキーワード検索に出ない
+        @EnumSource(value = PostStatus.class, names = {"DRAFT", "PENDING_REVIEW", "PENDING_SELF_REVIEW", "REJECTED", "ARCHIVED", "UNPUBLISHED"})
         @DisplayName("AC-R1: PUBLISHED 以外は誰にも出ない")
         void AC_R1_非PUBLISHEDは誰にも出ない(PostStatus status) throws Exception {
             Long team = publicTeam("R1-" + kw);
