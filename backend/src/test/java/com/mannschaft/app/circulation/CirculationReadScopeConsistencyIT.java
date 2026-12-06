@@ -52,6 +52,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>AC-4: 他テナントは一覧・詳細とも拒否（詳細は不在と同一応答）</li>
  *   <li>AC-5: 取消（CANCELLED）も一覧と詳細の範囲が一致する</li>
  *   <li>AC-6: 押印はあて先のみ（管理権限者でもあて先でなければ押印できない）</li>
+ *   <li>AC-7: 閲覧にはスコープの中身を読めること（在籍・配下所属。非公開チームの MEMBER 未満は不可）が要る。
+ *       あて先でも退団者・非公開チームのサポーターは、一覧に出ず詳細・付随 API も不在と同一（一覧と詳細の集合が一致）</li>
+ *   <li>AC-8: コメント投稿は DRAFT / ACTIVE（IN_PROGRESS）のみ。COMPLETED / CANCELLED は 409（CIRCULATION_005）。
+ *       読めない相手には状態より先に不在と同一応答</li>
+ *   <li>AC-9: SYSTEM_ADMIN（所属あり・管理権限なし）は下書き以外を読める（現状の固定）</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -95,6 +100,30 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
     private Long orgActive;
     /** 組織: 作成者 orgAuthor の下書き。 */
     private Long orgDraft;
+    /** チーム: 作成者 author・あて先 recipient の完了済み文書。 */
+    private Long completed;
+    /** 組織: 作成者 orgAuthor・あて先 orgRecipient の完了済み／取消済み文書。 */
+    private Long orgCompleted;
+    private Long orgCancelled;
+
+    /** チーム（公開）のサポーター。active のあて先。 */
+    private Long supporterId;
+    /** チームの退団者。退団前に active のあて先へ登録された。 */
+    private Long leftMemberId;
+    /** SYSTEM_ADMIN かつチームの一般メンバー（管理権限なし・あて先でない）。 */
+    private Long sysAdminMemberId;
+
+    /** 非公開チーム（MEMBERS_AND_ABOVE）。 */
+    private Long privateTeamId;
+    private Long privAuthorId;
+    private Long privSupporterRecipientId;
+    private Long privMemberRecipientId;
+    private Long privActive;
+
+    /** 親組織が論理削除されたチーム。 */
+    private Long deletedOrgTeamId;
+    private Long deletedOrgRecipientId;
+    private Long deletedOrgActive;
 
     @BeforeEach
     void setUp() {
@@ -140,6 +169,55 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         orgActive = insertDoc("ORGANIZATION", orgId, "CIRCREAD 組織公開", CirculationStatus.ACTIVE, orgAuthorId);
         orgDraft = insertDoc("ORGANIZATION", orgId, "CIRCREAD 組織下書き", CirculationStatus.DRAFT, orgAuthorId);
         insertRecipient(orgActive, orgRecipientId);
+        // 配下チームの一般メンバー recipient は組織回覧のあて先、nonRecipient はあて先でない
+        insertRecipient(orgActive, recipientId);
+        orgCompleted = insertDoc("ORGANIZATION", orgId, "CIRCREAD 組織完了", CirculationStatus.COMPLETED, orgAuthorId);
+        orgCancelled = insertDoc("ORGANIZATION", orgId, "CIRCREAD 組織取消", CirculationStatus.CANCELLED, orgAuthorId);
+        insertRecipient(orgCompleted, orgRecipientId);
+        insertRecipient(orgCancelled, orgRecipientId);
+
+        completed = insertDoc("TEAM", teamId, "CIRCREAD 完了", CirculationStatus.COMPLETED, authorId);
+        insertRecipient(completed, recipientId);
+
+        supporterId = insertUser("circread-supporter@example.com");
+        MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        insertRecipient(active, supporterId);
+
+        leftMemberId = insertUser("circread-left@example.com");
+        MembershipTestHelper.insertMembership(em, leftMemberId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        insertRecipient(active, leftMemberId);
+        em.createNativeQuery("UPDATE memberships SET left_at = NOW() WHERE user_id = :u")
+                .setParameter("u", leftMemberId).executeUpdate();
+
+        sysAdminMemberId = insertUser("circread-sysadmin@example.com");
+        MembershipTestHelper.insertMembership(em, sysAdminMemberId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, sysAdminMemberId, "SYSTEM_ADMIN", null, null);
+
+        privateTeamId = insertTeam("CIRCREAD 非公開チーム", "circread-private", "MEMBERS_AND_ABOVE");
+        privAuthorId = insertUser("circread-priv-author@example.com");
+        privSupporterRecipientId = insertUser("circread-priv-supporter@example.com");
+        privMemberRecipientId = insertUser("circread-priv-member@example.com");
+        MembershipTestHelper.insertMembership(em, privAuthorId, ScopeType.TEAM, privateTeamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, privSupporterRecipientId, ScopeType.TEAM, privateTeamId,
+                RoleKind.SUPPORTER);
+        MembershipTestHelper.insertMembership(em, privMemberRecipientId, ScopeType.TEAM, privateTeamId,
+                RoleKind.MEMBER);
+        privActive = insertDoc("TEAM", privateTeamId, "CIRCREAD 非公開公開済み", CirculationStatus.ACTIVE, privAuthorId);
+        insertRecipient(privActive, privSupporterRecipientId);
+        insertRecipient(privActive, privMemberRecipientId);
+
+        Long deletedOrgId = insertOrganization("CIRCREAD 削除済み組織", "circread-deleted-org");
+        deletedOrgTeamId = insertTeam("CIRCREAD 削除済み組織配下", "circread-deleted-org-team");
+        em.createNativeQuery("INSERT INTO team_org_memberships (team_id, organization_id, status, invited_at, created_at) "
+                        + "VALUES (:t, :o, 'ACTIVE', NOW(), NOW())")
+                .setParameter("t", deletedOrgTeamId).setParameter("o", deletedOrgId).executeUpdate();
+        em.createNativeQuery("UPDATE organizations SET deleted_at = NOW() WHERE id = :o")
+                .setParameter("o", deletedOrgId).executeUpdate();
+        deletedOrgRecipientId = insertUser("circread-deleted-org-recipient@example.com");
+        MembershipTestHelper.insertMembership(em, deletedOrgRecipientId, ScopeType.TEAM, deletedOrgTeamId,
+                RoleKind.MEMBER);
+        deletedOrgActive = insertDoc("TEAM", deletedOrgTeamId, "CIRCREAD 削除済み組織配下の回覧",
+                CirculationStatus.ACTIVE, deletedOrgRecipientId);
 
         em.flush();
         em.clear();
@@ -178,8 +256,8 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-3: 一般メンバー（あて先）はあて先の文書だけが一覧に出て詳細を読める。他人の下書きは出ない")
         void recipient_listAndDetail() throws Exception {
-            assertThat(listIds(recipientId, listUrl())).containsExactlyInAnyOrder(active, cancelled);
-            assertReadable(recipientId, detail(), active, cancelled);
+            assertThat(listIds(recipientId, listUrl())).containsExactlyInAnyOrder(active, cancelled, completed);
+            assertReadable(recipientId, detail(), active, cancelled, completed);
             assertSameAsAbsent(recipientId, detail(), draft);
         }
 
@@ -207,25 +285,16 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-1: 作成者はあて先でなくても自分の文書が一覧に出て詳細を読める")
         void author_listAndDetail() throws Exception {
-            assertThat(listIds(authorId, listUrl())).containsExactlyInAnyOrder(active, draft, cancelled);
-            assertReadable(authorId, detail(), active, draft, cancelled);
+            assertThat(listIds(authorId, listUrl())).containsExactlyInAnyOrder(active, draft, cancelled, completed);
+            assertReadable(authorId, detail(), active, draft, cancelled, completed);
         }
 
         @Test
-        @DisplayName("AC-1: 一覧に出る文書の集合と、詳細を読める文書の集合が閲覧者ごとに一致する")
+        @DisplayName("AC-1/AC-7: 一覧に出る文書の集合と、詳細を読める文書の集合が閲覧者ごとに一致する（公開済み・下書き・取消・完了 × 全ロール）")
         void listEqualsDetail() throws Exception {
-            for (Long u : List.of(authorId, adminId, deputyId, recipientId, nonRecipientId)) {
-                List<Long> listed = listIds(u, listUrl());
-                List<Long> readable = new ArrayList<>();
-                setAuth(u);
-                for (Long id : List.of(active, draft, cancelled)) {
-                    int code = mockMvc.perform(detail().apply(id)).andReturn().getResponse().getStatus();
-                    if (code == 200) {
-                        readable.add(id);
-                    }
-                }
-                assertThat(listed).as("userId=%d の一覧と詳細の閲覧範囲", u)
-                        .containsExactlyInAnyOrderElementsOf(readable);
+            for (Long u : List.of(authorId, adminId, deputyId, recipientId, nonRecipientId, supporterId,
+                    sysAdminMemberId, leftMemberId, outsiderId)) {
+                assertListEqualsDetail(u, listUrl(), detail(), List.of(active, draft, cancelled, completed));
             }
         }
 
@@ -310,8 +379,8 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-3: 組織の一般メンバー（あて先）はあて先の文書だけが一覧に出て読める")
         void recipient() throws Exception {
-            assertThat(listIds(orgRecipientId, listUrl())).containsExactly(orgActive);
-            assertReadable(orgRecipientId, detail(), orgActive);
+            assertThat(listIds(orgRecipientId, listUrl())).containsExactlyInAnyOrder(orgActive, orgCompleted, orgCancelled);
+            assertReadable(orgRecipientId, detail(), orgActive, orgCompleted, orgCancelled);
             assertSameAsAbsent(orgRecipientId, detail(), orgDraft);
         }
 
@@ -327,7 +396,8 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-1: 作成者は自分の文書が一覧に出て詳細を読める")
         void author() throws Exception {
-            assertThat(listIds(orgAuthorId, listUrl())).containsExactlyInAnyOrder(orgActive, orgDraft);
+            assertThat(listIds(orgAuthorId, listUrl()))
+                    .containsExactlyInAnyOrder(orgActive, orgDraft, orgCompleted, orgCancelled);
             assertReadable(orgAuthorId, detail(), orgActive, orgDraft);
         }
 
@@ -338,11 +408,211 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(get(listUrl())).andExpect(status().isForbidden());
             assertSameAsAbsent(outsiderId, detail(), orgActive);
         }
+
+        @Test
+        @DisplayName("AC-1: 組織でも一覧と詳細の集合が閲覧者ごとに一致する（配下チームのあて先／非あて先・完了・取消を含む）")
+        void listEqualsDetail() throws Exception {
+            assertThat(listIds(recipientId, listUrl())).containsExactly(orgActive);
+            assertThat(listIds(nonRecipientId, listUrl())).isEmpty();
+            for (Long u : List.of(orgAuthorId, orgAdminId, orgDeputyId, orgRecipientId, orgNonRecipientId,
+                    recipientId, nonRecipientId, adminId, outsiderId)) {
+                assertListEqualsDetail(u, listUrl(), detail(),
+                        List.of(orgActive, orgDraft, orgCompleted, orgCancelled));
+            }
+        }
+
+        @Test
+        @DisplayName("AC-2/AC-3: 組織の付随 API（受信者・コメント・添付）も詳細と同じ範囲")
+        void relatedEndpoints() throws Exception {
+            for (Long u : List.of(orgAdminId, orgDeputyId, orgRecipientId, recipientId)) {
+                assertRelatedReadable(u, orgActive);
+            }
+            for (Long u : List.of(orgNonRecipientId, nonRecipientId, adminId, outsiderId)) {
+                assertRelatedAbsent(u, orgActive);
+            }
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // スコープの中身を読めること（在籍・非公開チーム上限）— AC-7
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("スコープの読取要件（AC-7）")
+    class ScopeRequirement {
+
+        @Test
+        @DisplayName("AC-7: 退団者はあて先でも一覧を拒否され、詳細・付随 API は不在と同一応答")
+        void leftMember() throws Exception {
+            setAuth(leftMemberId);
+            mockMvc.perform(get("/api/v1/teams/" + teamId + "/circulations")).andExpect(status().isForbidden());
+            assertSameAsAbsent(leftMemberId, id -> get("/api/v1/teams/{t}/circulations/{id}", teamId, id), active);
+            assertRelatedAbsent(leftMemberId, active);
+        }
+
+        @Test
+        @DisplayName("AC-7: 公開チームのサポーターはあて先の回覧を一覧・詳細・付随 API で読める")
+        void publicTeamSupporter() throws Exception {
+            assertThat(listIds(supporterId, "/api/v1/teams/" + teamId + "/circulations")).containsExactly(active);
+            assertReadable(supporterId, id -> get("/api/v1/teams/{t}/circulations/{id}", teamId, id), active);
+            assertRelatedReadable(supporterId, active);
+        }
+
+        @Test
+        @DisplayName("AC-7: 非公開チームのサポーターはあて先でも一覧に出ず（拒否）、詳細・付随 API は不在と同一応答。MEMBER のあて先は読める")
+        void privateTeamSupporter() throws Exception {
+            String url = "/api/v1/teams/" + privateTeamId + "/circulations";
+            Function<Long, MockHttpServletRequestBuilder> detail =
+                    id -> get("/api/v1/teams/{t}/circulations/{id}", privateTeamId, id);
+            setAuth(privSupporterRecipientId);
+            mockMvc.perform(get(url)).andExpect(status().isForbidden());
+            assertSameAsAbsent(privSupporterRecipientId, detail, privActive);
+            assertRelatedAbsent(privSupporterRecipientId, privActive);
+
+            assertThat(listIds(privMemberRecipientId, url)).containsExactly(privActive);
+            assertReadable(privMemberRecipientId, detail, privActive);
+            assertRelatedReadable(privMemberRecipientId, privActive);
+            for (Long u : List.of(privAuthorId, privSupporterRecipientId, privMemberRecipientId)) {
+                assertListEqualsDetail(u, url, detail, List.of(privActive));
+            }
+        }
+
+        @Test
+        @DisplayName("AC-7: 親組織が論理削除されたチームでも、一覧と詳細の集合は一致する")
+        void deletedParentOrg() throws Exception {
+            assertListEqualsDetail(deletedOrgRecipientId, "/api/v1/teams/" + deletedOrgTeamId + "/circulations",
+                    id -> get("/api/v1/teams/{t}/circulations/{id}", deletedOrgTeamId, id), List.of(deletedOrgActive));
+        }
+
+        @Test
+        @DisplayName("AC-4: 他テナントの付随 API は不在 ID と status・code・message まで一致（チーム・組織）")
+        void outsiderRelated() throws Exception {
+            assertRelatedAbsent(outsiderId, active);
+            assertRelatedAbsent(outsiderId, draft);
+            assertRelatedAbsent(outsiderId, orgActive);
+        }
+
+        @Test
+        @DisplayName("AC-9: SYSTEM_ADMIN（所属あり・管理権限なし）は下書き以外を一覧・詳細で読め、他人の下書きは出ない（現状の固定）")
+        void systemAdminMember() throws Exception {
+            assertThat(listIds(sysAdminMemberId, "/api/v1/teams/" + teamId + "/circulations"))
+                    .containsExactlyInAnyOrder(active, cancelled, completed);
+            Function<Long, MockHttpServletRequestBuilder> detail =
+                    id -> get("/api/v1/teams/{t}/circulations/{id}", teamId, id);
+            assertReadable(sysAdminMemberId, detail, active, cancelled, completed);
+            assertSameAsAbsent(sysAdminMemberId, detail, draft);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // コメント投稿の状態制限（AC-8）・押印（AC-6）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("コメント投稿の状態制限・押印")
+    class CommentAndStamp {
+
+        @Test
+        @DisplayName("AC-8: 完了・取消済みへのコメント投稿は 409（CIRCULATION_005）。公開中・自分の下書きは 201")
+        void commentStatus() throws Exception {
+            setAuth(recipientId);
+            for (Long id : List.of(cancelled, completed)) {
+                mockMvc.perform(commentPost(id))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.error.code").value("CIRCULATION_005"));
+            }
+            mockMvc.perform(commentPost(active)).andExpect(status().isCreated());
+            setAuth(authorId);
+            mockMvc.perform(commentPost(draft)).andExpect(status().isCreated());
+            setAuth(adminId);
+            mockMvc.perform(commentPost(cancelled))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_005"));
+        }
+
+        @Test
+        @DisplayName("AC-8: 読めない相手には状態（409）より先に不在と同一応答")
+        void commentStatusHiddenFromNonReader() throws Exception {
+            assertSameAsAbsent(nonRecipientId, this::commentPost, cancelled);
+            assertSameAsAbsent(outsiderId, this::commentPost, completed);
+        }
+
+        @Test
+        @DisplayName("AC-6: あて先は押印できる")
+        void recipientCanStamp() throws Exception {
+            setAuth(recipientId);
+            mockMvc.perform(post("/api/v1/circulations/{id}/stamp", active)
+                            .contentType(MediaType.APPLICATION_JSON).content(STAMP_BODY))
+                    .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("AC-6: 読めない相手（非あて先の一般メンバー・他テナント）とあて先でない ADMIN の押印は拒否（現状の応答を固定）")
+        void nonRecipientCannotStamp() throws Exception {
+            for (Long u : List.of(nonRecipientId, outsiderId, adminId)) {
+                setAuth(u);
+                mockMvc.perform(post("/api/v1/circulations/{id}/stamp", active)
+                                .contentType(MediaType.APPLICATION_JSON).content(STAMP_BODY))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("CIRCULATION_002"));
+            }
+        }
+
+        private MockHttpServletRequestBuilder commentPost(Long id) {
+            return post("/api/v1/circulations/{id}/comments", id)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"コメント\"}");
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    private static final String STAMP_BODY = "{\"sealId\":1,\"tiltAngle\":0,\"isFlipped\":false}";
+
+    /** 一覧に出る文書（候補内）と、詳細を 200 で読める文書（候補内）が一致する。一覧が拒否なら読める文書も無いこと。 */
+    private void assertListEqualsDetail(Long userId, String listUrl,
+                                        Function<Long, MockHttpServletRequestBuilder> detail, List<Long> candidates)
+            throws Exception {
+        setAuth(userId);
+        MvcResult list = mockMvc.perform(get(listUrl + "?size=100")).andReturn();
+        List<Long> listed = new ArrayList<>();
+        if (list.getResponse().getStatus() == 200) {
+            for (JsonNode n : objectMapper.readTree(list.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .path("data")) {
+                if (candidates.contains(n.path("id").asLong())) {
+                    listed.add(n.path("id").asLong());
+                }
+            }
+        } else {
+            assertThat(list.getResponse().getStatus()).as("userId=%d の一覧拒否は 403", userId).isEqualTo(403);
+        }
+        List<Long> readable = new ArrayList<>();
+        for (Long id : candidates) {
+            if (mockMvc.perform(detail.apply(id)).andReturn().getResponse().getStatus() == 200) {
+                readable.add(id);
+            }
+        }
+        assertThat(listed).as("userId=%d の一覧と詳細の閲覧範囲", userId).containsExactlyInAnyOrderElementsOf(readable);
+    }
+
+    /** 受信者一覧・コメント一覧・添付一覧を読める。 */
+    private void assertRelatedReadable(Long userId, Long documentId) throws Exception {
+        setAuth(userId);
+        for (String path : List.of("recipients", "comments", "attachments")) {
+            mockMvc.perform(get("/api/v1/circulations/{id}/" + path, documentId))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    /** 受信者一覧・コメント一覧・添付一覧・コメント投稿が不在 ID と同一応答。 */
+    private void assertRelatedAbsent(Long userId, Long documentId) throws Exception {
+        for (String path : List.of("recipients", "comments", "attachments")) {
+            assertSameAsAbsent(userId, id -> get("/api/v1/circulations/{id}/" + path, id), documentId);
+        }
+        assertSameAsAbsent(userId, id -> post("/api/v1/circulations/{id}/comments", id)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"x\"}"), documentId);
+    }
 
     private void assertReadable(Long userId, Function<Long, MockHttpServletRequestBuilder> request, Long... ids)
             throws Exception {
@@ -423,11 +693,16 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
+        return insertTeam(name, slug, "PUBLIC");
+    }
+
+    private Long insertTeam(String name, String slug, String visibility) {
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name).setParameter("slug", slug).executeUpdate();
+                                + "VALUES (:name, :visibility, 1, 0, 0, :slug, NOW(), NOW())")
+                .setParameter("name", name).setParameter("visibility", visibility)
+                .setParameter("slug", slug).executeUpdate();
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
                 .setParameter("slug", slug).getSingleResult()).longValue();
     }

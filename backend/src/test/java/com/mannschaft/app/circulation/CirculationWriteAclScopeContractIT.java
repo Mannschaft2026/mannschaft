@@ -48,9 +48,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>circulation は 2 系統の認可モデルを持つ:</p>
  * <ul>
- *   <li><b>受信者ACL</b>（scope membership ではない）: listAttachments/listRecipients(BOLA)/
- *       listComments/createComment は「作成者 or 受信者 or SystemAdmin or スコープ管理権限者」のみ許可し、
- *       それ以外には不在と同一の 404 を返す（{@code CirculationReadAccess#canRead}。CMP-261206-0222）。</li>
+ *   <li><b>受信者ACL ＋ スコープ所属要件</b>: listAttachments/listRecipients(BOLA)/
+ *       listComments/createComment は「作成者 or 受信者 or SystemAdmin or スコープ管理権限者」（文書単位）で、
+ *       かつ文書のスコープの中身を読める（所属し、非公開チームなら MEMBER 以上。SystemAdmin は所属不要）者のみ許可し、
+ *       それ以外には不在と同一の 404 を返す（{@code CirculationReadAccess#canRead}/{@code #canReadScope}。
+ *       詳細取得と同一の閲覧範囲。CMP-261206-0222）。</li>
  *   <li><b>per-scope 管理者認可</b>: createDocument はメンバーのみ、update/activate/cancel/delete/
  *       getStats は当該文書スコープの ADMIN/DEPUTY_ADMIN のみ。添付の追加/presign/削除は
  *       作成者 or 当該スコープの管理者のみ。</li>
@@ -86,8 +88,10 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
     /** どのスコープにも所属しない完全な部外者。 */
     private Long outsiderId;
     /** 特定文書の受信者にのみ登録され、teamA の scope membership は一切持たないユーザー
-     *  （受信者ACLが scope membership と独立であることを実証する）。 */
+     *  （受信者でもスコープの中身を読めなければ不在と同一応答になることを実証する。CMP-261206-0222）。 */
     private Long recipientOnlyId;
+    /** teamA の MEMBER で、特定文書の受信者に登録されるユーザー（付随 API を読める正当な受信者）。 */
+    private Long recipientMemberId;
 
     @BeforeEach
     void setUp() {
@@ -99,12 +103,14 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         memberAId = insertUser("circ-authz-member-a@example.com");
         outsiderId = insertUser("circ-authz-outsider@example.com");
         recipientOnlyId = insertUser("circ-authz-recipient-only@example.com");
+        recipientMemberId = insertUser("circ-authz-recipient-member@example.com");
 
         MembershipTestHelper.insertUserRole(em, adminAId, "ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, adminAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, adminBId, "ADMIN", teamBId, null);
         MembershipTestHelper.insertMembership(em, adminBId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, memberAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, recipientMemberId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
 
         em.flush();
         em.clear();
@@ -318,12 +324,12 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("受信者は200")
+        @DisplayName("スコープに所属する受信者は200")
         void 受信者は200() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
-            insertRecipient(docId, recipientOnlyId);
+            insertRecipient(docId, recipientMemberId);
 
-            setAuthentication(recipientOnlyId);
+            setAuthentication(recipientMemberId);
             mockMvc.perform(get("/api/v1/circulations/{documentId}/recipients", docId))
                     .andExpect(status().isOk());
         }
@@ -357,12 +363,12 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("受信者は200")
+        @DisplayName("スコープに所属する受信者は200")
         void 受信者は200() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
-            insertRecipient(docId, recipientOnlyId);
+            insertRecipient(docId, recipientMemberId);
 
-            setAuthentication(recipientOnlyId);
+            setAuthentication(recipientMemberId);
             mockMvc.perform(get("/api/v1/circulations/{documentId}/attachments", docId))
                     .andExpect(status().isOk());
         }
@@ -388,9 +394,9 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("受信者のコメント一覧取得は200")
         void 受信者のコメント一覧取得は200() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
-            insertRecipient(docId, recipientOnlyId);
+            insertRecipient(docId, recipientMemberId);
 
-            setAuthentication(recipientOnlyId);
+            setAuthentication(recipientMemberId);
             mockMvc.perform(get("/api/v1/circulations/{documentId}/comments", docId))
                     .andExpect(status().isOk());
         }
@@ -413,14 +419,69 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("受信者のコメント作成は201（読取ACLと同一 = 受信者もコメント可）")
         void 受信者のコメント作成は201() throws Exception {
             Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
-            insertRecipient(docId, recipientOnlyId);
+            insertRecipient(docId, recipientMemberId);
 
-            setAuthentication(recipientOnlyId);
+            setAuthentication(recipientMemberId);
             mockMvc.perform(post("/api/v1/circulations/{documentId}/comments", docId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createCommentBody("受信者コメント"))))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.data.body").value("受信者コメント"));
+        }
+    }
+
+    @Nested
+    @DisplayName("スコープに所属しない受信者 — 付随 API も詳細と同じく不在と同一応答（CMP-261206-0222）")
+    class ScopeOutsideRecipient {
+
+        @Test
+        @DisplayName("受信者一覧は404 VISIBILITY_004")
+        void 受信者一覧は404() throws Exception {
+            Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
+            insertRecipient(docId, recipientOnlyId);
+
+            setAuthentication(recipientOnlyId);
+            mockMvc.perform(get("/api/v1/circulations/{documentId}/recipients", docId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_004"));
+        }
+
+        @Test
+        @DisplayName("添付一覧は404 CIRCULATION_001")
+        void 添付一覧は404() throws Exception {
+            Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
+            insertRecipient(docId, recipientOnlyId);
+
+            setAuthentication(recipientOnlyId);
+            mockMvc.perform(get("/api/v1/circulations/{documentId}/attachments", docId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
+        }
+
+        @Test
+        @DisplayName("コメント一覧は404 VISIBILITY_004")
+        void コメント一覧は404() throws Exception {
+            Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
+            insertRecipient(docId, recipientOnlyId);
+
+            setAuthentication(recipientOnlyId);
+            mockMvc.perform(get("/api/v1/circulations/{documentId}/comments", docId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_004"));
+        }
+
+        @Test
+        @DisplayName("コメント作成は404 CIRCULATION_001")
+        void コメント作成は404() throws Exception {
+            Long docId = insertDocument(teamAId, memberAId, "ACTIVE");
+            insertRecipient(docId, recipientOnlyId);
+
+            setAuthentication(recipientOnlyId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/comments", docId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(createCommentBody("スコープ外コメント"))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CIRCULATION_001"));
         }
     }
 

@@ -67,6 +67,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -1105,6 +1106,21 @@ public class CirculationService {
 
     /** 文書が属するスコープ（Controller が scopeType/scopeId を動的に解決するための値。Entity は公開しない）。 */
     public record DocumentScope(String scopeType, Long scopeId) {
+    }
+
+    /**
+     * 文書の属するスコープを返す（文書 ID だけで受ける閲覧 EP の入口で、スコープの中身を読めるかを
+     * {@link CirculationScopeAccessGuard} が検査するため。CMP-261206-0222）。
+     *
+     * <p>下書きかどうか・閲覧者が読めるかは見ない（Controller はこの値を応答に出さず、ガードの判定にだけ使う。
+     * 文書単位の判定と不在応答はサービス本体が行う）。</p>
+     *
+     * @param documentId 文書 ID
+     * @return 文書のスコープ（不在なら空）
+     */
+    public Optional<DocumentScope> findDocumentScope(Long documentId) {
+        return documentRepository.findById(documentId)
+                .map(d -> new DocumentScope(d.getScopeType(), d.getScopeId()));
     }
 
     /**

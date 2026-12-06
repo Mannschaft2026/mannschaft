@@ -2,6 +2,7 @@ package com.mannschaft.app.circulation.service;
 
 import com.mannschaft.app.circulation.CirculationErrorCode;
 import com.mannschaft.app.circulation.CirculationMapper;
+import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.circulation.dto.CommentResponse;
 import com.mannschaft.app.circulation.dto.CreateCommentRequest;
 import com.mannschaft.app.circulation.dto.UpdateCommentRequest;
@@ -97,6 +98,11 @@ public class CirculationCommentService {
         if (contentVisibilityChecker != null
                 && !CirculationReadAccess.canRead(document, userId, scopeContentAccessGate, contentVisibilityChecker)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        // F05.2: コメント投稿は DRAFT / IN_PROGRESS（ACTIVE）のみ。COMPLETED / CANCELLED は証跡の完結性のため 409。
+        // 読めない相手には上の不在応答を先に返し、状態の差で存在を漏らさない（CMP-261206-0222）。
+        if (document.getStatus() != CirculationStatus.DRAFT && document.getStatus() != CirculationStatus.ACTIVE) {
+            throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
         }
 
         CirculationCommentEntity comment = CirculationCommentEntity.builder()
