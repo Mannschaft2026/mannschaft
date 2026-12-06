@@ -35,7 +35,7 @@ public class ChartAccessAuthorizer {
      */
     public void requireManage(Long userId, Long teamId) {
         scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TEAM);
-        // MANAGE_CHARTS は V285 で登録（ADMIN にだけ既定付与。権限名カタログの番人が文字列リテラルを照合する）
+        // MANAGE_CHARTS は V286 で登録（ADMIN にだけ既定付与。権限名カタログの番人が文字列リテラルを照合する）
         if (!scopeContentAccessGate.hasScopeAdminOrPermission(userId, teamId, SCOPE_TEAM, "MANAGE_CHARTS")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

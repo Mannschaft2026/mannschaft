@@ -150,11 +150,19 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
     }
 
     void assertNonSignageDelivery() throws Exception {
-        String destination = "/topic/contract-signage-control/" + UUID.randomUUID();
-        Inbox inbox = subscribe(connect("/ws", null, null, null), destination);
+        // 掲示以外の実在の配信先として、先行リリースの範囲内で必ず残り購読認可を要しないユーザー宛通知を使う
+        // （websocket_external_broker_valkey.md §2.7 の許可リスト）。所有ユーザー 910001 の JWT で同じ /ws 端点へ繋ぐ。
+        String user = "910001";
+        StompSession session = connect("/ws", null, jwtTokens.issueAccessToken(910001L, List.of("USER")), null);
+        Inbox inbox = new Inbox();
+        session.subscribe("/user/queue/notifications", inbox);
         String marker = UUID.randomUUID().toString();
-        messaging.convertAndSend(destination, Map.of("message", marker));
-        assertThat(inbox.messages.poll(10, TimeUnit.SECONDS)).containsEntry("message", marker);
+        // 購読が broker に載るまで同じ marker を配り直し、届いた時点で成立とする（固定時間の待ちを使わない）。
+        await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(200)).until(() -> {
+            messaging.convertAndSendToUser(user, "/queue/notifications", Map.of("message", marker));
+            return inbox.messages.stream().anyMatch(m -> marker.equals(m.get("message")));
+        });
+        assertThat(inbox.messages).anySatisfy(m -> assertThat(m).containsEntry("message", marker));
     }
 
     Inbox deniedConnectionOrSubscription(String capability, String fakeIp) throws Exception {
@@ -197,7 +205,7 @@ abstract class SignageSocketIntegrationFixture extends AbstractMySqlIntegrationT
             handshake.set("X-Real-IP", fakeIp);
         }
         var headers = new StompHeaders();
-        if (capability != null) headers.set("X-Signage-Token", capability);
+        if (capability != null) headers.setPasscode(capability);
         if (jwt != null) headers.set("Authorization", "Bearer " + jwt);
         var session = client.connectAsync("ws://127.0.0.1:" + port + endpoint,
                 handshake, headers, new StompSessionHandlerAdapter() { }).get(30, TimeUnit.SECONDS);

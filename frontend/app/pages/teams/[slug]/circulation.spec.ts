@@ -11,6 +11,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: vi.fn(async () => ({ ok: state.ok })),
 }))
 
+const List = defineComponent({ emits: ['select'], setup(_, { emit }) { return () => h('button', { 'data-testid': 'circulation-list', onClick: () => emit('select', { id: 55, scopeId: 8 }) }) } })
+const Detail = defineComponent({ props: ['visible', 'documentId', 'scopeType', 'scopeId', 'scopeSlug', 'canManage'], setup() { return () => h('div') } })
 const stub = (testid: string) => defineComponent({ setup() { return () => h('div', { 'data-testid': testid }) } })
 let wrapper: Awaited<ReturnType<typeof mountPage>> | undefined
 async function mountPage() {
@@ -20,8 +22,8 @@ async function mountPage() {
         PageHeader: stub('page-header'),
         PageLoading: stub('page-loading'),
         ConfirmableCirculationGuide: stub('guide'),
-        CirculationList: stub('circulation-list'),
-        CirculationDetailModal: true,
+        CirculationList: List,
+        CirculationDetailModal: Detail,
         CirculationCreateModal: true,
       },
     },
@@ -43,6 +45,12 @@ describe('CMP-261013-0821 チーム回覧ページの単一ルート', () => {
     wrapper = await mountPage()
     expectSingleRoot(wrapper)
     expect(wrapper.find('[data-testid="circulation-list"]').exists()).toBe(true)
+  })
+
+  it('チーム一覧の選択でチーム詳細と管理権限を渡す', async () => {
+    wrapper = await mountPage()
+    await wrapper.get('[data-testid="circulation-list"]').trigger('click')
+    expect(wrapper.getComponent(Detail).props()).toMatchObject({ visible: true, documentId: 55, scopeType: 'team', scopeId: '8', scopeSlug: 't', canManage: true })
   })
 
   it('権限取得失敗のエラー面も単一ルートで再試行ボタンを描画する', async () => {
