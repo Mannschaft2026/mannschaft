@@ -1,0 +1,825 @@
+#!/usr/bin/env python3
+"""範囲内画面が叩く範囲外 API を機械抽出する（戦役 CMP-261201-2347、陣 A3-0）。
+
+FE の画面（pages/*.vue と共通シェル）→ コンポーネント（タグ名で自動 import を解決）→ composable / utils / stores
+（識別子で自動 import を解決し、関数単位で絞る）→ API パス（文字列・テンプレート文字列の /api/v1/...）→
+BE の Controller（@RequestMapping 系の連結）→ パッケージ（範囲内／外、scope-in.txt）を突き合わせる。
+
+使い方（リポジトリルートで）:
+    # inventory.md の (f) 節は extract_inventory.py が本モジュールを呼んで出す（単独では出さない）
+    python3 docs/features/early_release/scripts/extract_inventory.py > docs/features/early_release/inventory.md
+    # 閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT）の入力
+    python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv \
+        > docs/features/early_release/scope-in-screen-apis.tsv
+
+標準ライブラリのみ。ファイルは一切書き換えず、標準出力へ出す。
+
+近似の性質（inventory.md (f) の「抽出規則」にも書く）:
+- 画面の範囲判定: pages 直下ディレクトリの写像（extract_inventory.FE_MAP）が範囲内で、かつ到達する API に範囲内のものが
+  1 本以上ある（または API を 1 本も叩かない）画面を「範囲内画面」とする。範囲外 API だけを叩く画面は「範囲外画面候補」
+  （A4 で閉じる側）として件数だけ数える。ルート直下の .vue（dashboard.vue 等）は写像が無いので API で判定する。
+- composable は関数単位で絞る（画面側が名前を使った関数と、その関数が同じファイル内で呼ぶ関数だけを数える）。
+  名前の衝突（list・create 等）で過大に拾うことはあるが、取りこぼしよりは安全側に倒す。
+- 先頭が未解決の変数（`${base}/x` で base がファイル内の文字列で解けないもの）は数えず、件数だけ出す。
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import extract_inventory as inv  # noqa: E402
+
+ROOT = inv.ROOT
+APP = inv.APP
+FE = os.path.join(ROOT, "frontend/app")
+FE_PAGES = inv.FE_PAGES
+SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = inv.SCOPE_IN, inv.SCOPE_CONTROLLER_EXCEPTIONS
+
+# マスター裁可（2026-12-06）で範囲内へ編入する予定のもの（A3-6）。判定（範囲内／外）には使わず、印にだけ使う。
+#   1: scopefolder を範囲内へ編入
+#   5: Guardianship の子アカウント切替・代理操作を残す → 依存する family の CareLink と proxy の必要部分を編入
+#   README「残る懸念」: mail / health / i18n
+ANNEX_PACKAGES = {"scopefolder", "proxy", "mail", "health"}
+ANNEX_FAMILY_PATH = re.compile(r"care-?link", re.I)
+
+# 範囲内画面→範囲外 API の担当陣（陣立て書 2026-12-06）。上から最初に当たった行を採る。
+# (パッケージ集合 or None, パス正規表現 or None, 画面パス正規表現 or None, 陣, 理由)
+CAMP_RULES = [
+    ({"committee"}, None, None, "A3-1", "告知の committee 切り離し"),
+    ({"payment", "billing", "receipt"}, None, None, "A3-2", "決済無効＝無料扱い"),
+    (None, None, "WIDGET_ONLY", "A3-3", "ダッシュボードの範囲外ウィジェット非表示（ウィジェット経由でだけ叩く）"),
+    ({"event"}, r"^/api/v1/public/", None, "A3-4", "公開ページの events 閉鎖"),
+    (None, r"/(follow|follows|followers|supporters?)(/|$)", None, "A3-4", "follow/supporter 閉鎖"),
+]
+DEFAULT_CAMP = ("A4", "画面側の導線・要素の非表示")
+
+KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
+            "do", "try", "with", "super", "this", "constructor", "get", "set"}
+
+FN_DEF_RES = [
+    re.compile(r"\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\("),
+    re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]{0,200})?=\s*(?:async\s*)?(?:\([^()]*(?:\([^()]*\)[^()]*)*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]{0,200})?=>"),
+    re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\b"),
+    re.compile(r"(?:^|[,{]\s*)([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>", re.M),
+    re.compile(r"(?:^|[,{;]\s*)(?:async\s+)?([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*(?::\s*[^{=;]{1,200})?\{", re.M),
+]
+EXPORT_RES = [
+    re.compile(r"\bexport\s+(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)"),
+    re.compile(r"\bexport\s+(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)"),
+]
+IMPORT_RE = re.compile(r"""import\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]""")
+IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
+TAG_RE = re.compile(r"<([A-Za-z][\w-]*)")
+CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\s*\(")
+MEMBER_RE = re.compile(r"\.\s*([A-Za-z_$][\w$]*)")
+
+
+def rd(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+# ---------------------------------------------------------------------------------------------
+# JS/TS の字句（コメント・文字列を伏せた本文と、文字列リテラルの位置と内容）
+# ---------------------------------------------------------------------------------------------
+
+def lex(text):
+    """(masked, literals) を返す。masked はコメント・文字列を空白で伏せた同じ長さの本文。
+    literals は (start, end, value) で、テンプレート文字列の ${...} は \\x00 に置き換える（中の文字列は別に拾わない）。"""
+    out = list(text)
+    lits = []
+    i, n = 0, len(text)
+    prev_sig = ""
+
+    def blank(a, b):
+        for k in range(a, b):
+            if out[k] != "\n":
+                out[k] = " "
+
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            blank(i, j)
+            i = j
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            blank(i, j)
+            i = j
+            continue
+        if c in "'\"":
+            j = i + 1
+            buf = []
+            while j < n and text[j] != c and text[j] != "\n":
+                if text[j] == "\\":
+                    buf.append(text[j:j + 2])
+                    j += 2
+                    continue
+                buf.append(text[j])
+                j += 1
+            lits.append((i, j + 1, "".join(buf)))
+            blank(i, min(j + 1, n))
+            i = j + 1
+            prev_sig = "x"
+            continue
+        if c == "`":
+            j = i + 1
+            buf = []
+            while j < n and text[j] != "`":
+                if text[j] == "\\":
+                    buf.append(text[j:j + 2])
+                    j += 2
+                    continue
+                if text[j] == "$" and j + 1 < n and text[j + 1] == "{":
+                    depth = 1
+                    k = j + 2
+                    while k < n and depth:
+                        ch = text[k]
+                        if ch in "'\"":
+                            q = ch
+                            k += 1
+                            while k < n and text[k] != q:
+                                k += 2 if text[k] == "\\" else 1
+                        elif ch == "`":
+                            k += 1
+                            while k < n and text[k] != "`":
+                                k += 2 if text[k] == "\\" else 1
+                        elif ch == "{":
+                            depth += 1
+                        elif ch == "}":
+                            depth -= 1
+                        k += 1
+                    buf.append("\x00" + text[j + 2:k - 1].strip() + "\x01")
+                    j = k
+                    continue
+                buf.append(text[j])
+                j += 1
+            lits.append((i, j + 1, "".join(buf)))
+            blank(i, min(j + 1, n))
+            i = j + 1
+            prev_sig = "x"
+            continue
+        if not c.isspace():
+            prev_sig = c
+        i += 1
+    return "".join(out), lits
+
+
+def match_brace(masked, open_idx):
+    depth = 0
+    for k in range(open_idx, len(masked)):
+        ch = masked[k]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return k
+    return len(masked) - 1
+
+
+def functions(masked):
+    """名前付き関数の (name, start, end)。end は本体の閉じ括弧（式本体の矢印関数は行末）。"""
+    fns = []
+    seen = set()
+    for rx in FN_DEF_RES:
+        for m in rx.finditer(masked):
+            name = m.group(1)
+            if name in KEYWORDS:
+                continue
+            # 本体の始まり: シグネチャ直後の { か、=> の後
+            k = m.end()
+            if masked[m.end() - 1] == "{":
+                body_open = m.end() - 1
+            else:
+                # 引数リストを飛ばして { / => を探す
+                depth, k2 = 0, (k - 1 if masked[k - 1] == "(" else k)
+                while k2 < len(masked):
+                    ch = masked[k2]
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                    elif depth <= 0 and ch == "{":
+                        break
+                    elif depth <= 0 and masked.startswith("=>", k2):
+                        k3 = k2 + 2
+                        while k3 < len(masked) and masked[k3] in " \t":
+                            k3 += 1
+                        if k3 < len(masked) and masked[k3] == "{":
+                            k2 = k3
+                            break
+                        e = masked.find("\n", k3)
+                        k2 = -(e if e >= 0 else len(masked))  # 式本体
+                        break
+                    elif depth < 0 or ch == ";":
+                        k2 = None
+                        break
+                    k2 += 1
+                if k2 is None or k2 >= len(masked):
+                    continue
+                if k2 < 0:
+                    key = (name, m.start())
+                    if key not in seen:
+                        seen.add(key)
+                        fns.append((name, m.start(), -k2))
+                    continue
+                body_open = k2
+            end = match_brace(masked, body_open)
+            key = (name, m.start())
+            if key not in seen:
+                seen.add(key)
+                fns.append((name, m.start(), end))
+    return fns
+
+
+class Src:
+    """FE の 1 ファイル。"""
+
+    def __init__(self, path):
+        self.path = path
+        self.rel = os.path.relpath(path, FE).replace(os.sep, "/")
+        text = rd(path)
+        self.is_vue = path.endswith(".vue")
+        self.text = text
+        self.masked, self.lits = lex(text)
+        self.fns = [] if self.is_vue else functions(self.masked)
+        self.exports = set()
+        for rx in EXPORT_RES:
+            self.exports.update(rx.findall(self.masked))
+        self.imports = [m.group(1) for m in IMPORT_RE.finditer(text)]
+        # .vue はテンプレートの属性値（文字列）にも識別子が出るので素の本文から拾う
+        self.idents = set(IDENT_RE.findall(text if self.is_vue else self.masked))
+        self.tags = set(TAG_RE.findall(text)) if self.is_vue else set()
+        self.layout = None
+        if self.is_vue:
+            m = re.search(r"layout\s*:\s*['\"]([\w-]+)['\"]", text)
+            self.layout = m.group(1) if m else None
+        self.api_calls = []  # (owner or None, normalized path, method or None)
+        self._fn_ids = {}
+
+    def owner_of(self, pos):
+        best = None
+        for name, s, e in self.fns:
+            if s <= pos <= e and (best is None or (e - s) < (best[2] - best[1])):
+                best = (name, s, e)
+        return best[0] if best else None
+
+    def fn_idents(self, name):
+        if name not in self._fn_ids:
+            self._fn_ids[name] = self._fn_idents(name)
+        return self._fn_ids[name]
+
+    def _fn_idents(self, name):
+        """関数 name の本体の識別子。入れ子の名前付き関数の本体は除く（使われたときだけ別に辿る）。
+        入れ子の関数名そのもの（定義の名前）は残すので、本体から呼ばれた入れ子関数は呼び出し側で拾える。"""
+        ids = set()
+        for n, s, e in self.fns:
+            if n != name:
+                continue
+            chars = list(self.masked[s:e + 1])
+            for n2, s2, e2 in self.fns:
+                if s < s2 and e2 <= e and (s2, e2) != (s, e):
+                    for k in range(s2 - s, e2 - s + 1):
+                        chars[k] = " "
+            body = "".join(chars)
+            # 呼び出し（name(…) / name<T>(…)）とメンバー参照（.name）だけを数える。
+            # return { a, b } の短縮記法の列挙は「使った」ことにしない（ファサードが全関数を並べるため）。
+            ids.update(CALL_RE.findall(body))
+            ids.update(MEMBER_RE.findall(body))
+        return ids
+
+
+# ---------------------------------------------------------------------------------------------
+# API パスの正規化
+# ---------------------------------------------------------------------------------------------
+
+API_PREFIX = "/api/v1/"
+METHOD_RE = re.compile(r"method\s*:\s*['\"`](GET|POST|PUT|PATCH|DELETE)['\"`]", re.I)
+
+
+def literal_bases(src):
+    """ファイル内で名前に束縛された API パスの文字列（const X = '/api/v1/..'、関数 X が返す '/api/v1/..'）。"""
+    bases = {}
+    for (s, e, v) in src.lits:
+        if API_PREFIX not in v and not v.startswith("/api/v1"):
+            continue
+        head = src.masked[max(0, s - 160):s]
+        m = re.search(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]{0,80})?=\s*(?:computed\(\s*\(\)\s*=>\s*)?$", head)
+        if m:
+            bases.setdefault(m.group(1), set()).add(v)
+            continue
+        m = re.search(r"\breturn\s*$|=>\s*$", head)
+        if m:
+            owner = src.owner_of(s)
+            if owner:
+                bases.setdefault(owner, set()).add(v)
+    return bases
+
+
+def expand(v, bases, depth=0):
+    """先頭の ${X} / ${X(...)} をファイル内の束縛で展開する。展開できなければ None。"""
+    if v.startswith("/api/v1"):
+        return [v]
+    m = re.match(r"\x00([^\x01]*)\x01", v)
+    if not m or depth > 3:
+        return None
+    expr = m.group(1)
+    mm = re.match(r"([A-Za-z_$][\w$]*)(?:\.value)?\s*(\(.*\))?$", expr, re.S)
+    if not mm or mm.group(1) not in bases:
+        return None
+    rest = v[m.end():]
+    out = []
+    for b in bases[mm.group(1)]:
+        e = expand(b, bases, depth + 1)
+        if e:
+            out += [x + rest for x in e]
+    return out or None
+
+
+def normalize(v):
+    """'/api/v1/teams/\\x00id\\x01/x?y' → セグメントごとの正規表現片のタプル。"""
+    v = v.split("?", 1)[0].split("#", 1)[0]
+    v = re.sub(r"\x00[^\x01]*\x01", "\x00", v)
+    segs = [s for s in v.split("/") if s]
+    return tuple(segs)
+
+
+def seg_regex(seg):
+    if seg == "\x00":
+        return re.compile(r"[^/]+$")
+    parts = [re.escape(p) for p in seg.split("\x00")]
+    return re.compile("^" + "[^/]*".join(parts) + "$")
+
+
+# ---------------------------------------------------------------------------------------------
+# BE のエンドポイント
+# ---------------------------------------------------------------------------------------------
+
+MEDIA_RE = re.compile(r"^(application|text|image|multipart|audio|video)/")
+
+
+def be_endpoints():
+    eps = []  # dict(method, path, segs, pkg, rel, cls, in_scope)
+    for fp in inv.scan_java():
+        rel = inv.rel_of(fp)
+        pkg = rel.split("/")[0]
+        text = rd(fp)
+        lines = text.split("\n")
+        if not any(inv.is_annot(l, "RestController") or inv.is_annot(l, "Controller") for l in lines):
+            continue
+        m = inv.CLASS_RE.search(text)
+        if not m:
+            continue
+        head_text = text[:m.start()]
+        bases = []
+        for mm in inv.MAP_RE.finditer(head_text):
+            bases += [s for s in re.findall(r'"([^"]*)"', mm.group(3) or "") if is_path(s)] or [""]
+        bases = bases or [""]
+        body = text[m.start():]
+        for mm in inv.MAP_RE.finditer(body):
+            kind = mm.group(1)
+            args = mm.group(3) or ""
+            if kind == "Request":
+                mt = re.findall(r"RequestMethod\.(\w+)", args)
+                methods = mt or ["*"]
+            else:
+                methods = [kind.upper()]
+            strs = [s for s in re.findall(r'"([^"]*)"', args) if is_path(s)] or [""]
+            for mp in strs:
+                for b in bases:
+                    full = "/" + "/".join(x for x in [b.strip("/"), mp.strip("/")] if x)
+                    for meth in methods:
+                        eps.append(dict(method=meth, path=full, segs=tuple(x for x in full.split("/") if x), pkg=pkg,
+                                        rel=rel, cls=os.path.basename(rel)[:-5],
+                                        in_scope=(rel in SCOPE_CONTROLLER_EXCEPTIONS or pkg in SCOPE_IN)))
+    return eps
+
+
+def is_path(s):
+    return not MEDIA_RE.match(s) and "=" not in s and " " not in s
+
+
+def match_endpoints(segs, method, eps_by_len):
+    rxs = [seg_regex(s) for s in segs]
+    cands = []
+    for ep in eps_by_len.get(len(segs), []):
+        if method and ep["method"] not in (method, "*"):
+            continue
+        ok = True
+        score = 0
+        for be, rx, fe in zip(ep["segs"], rxs, segs):
+            if be.startswith("{") and be.endswith("}"):
+                if "\x00" not in fe and not fe:
+                    ok = False
+                    break
+                continue
+            if not rx.match(be):
+                ok = False
+                break
+            if "\x00" not in fe:
+                score += 1
+        if ok:
+            cands.append((score, ep))
+    if not cands:
+        return []
+    top = max(s for s, _ in cands)
+    return [ep for s, ep in cands if s == top]
+
+
+# ---------------------------------------------------------------------------------------------
+# 画面→API の到達
+# ---------------------------------------------------------------------------------------------
+
+def load_fe():
+    files = {}
+    for dp, _, fs in os.walk(FE):
+        if "/types" in dp.replace(os.sep, "/") or "/locales" in dp.replace(os.sep, "/"):
+            continue
+        for f in fs:
+            if not (f.endswith(".vue") or f.endswith(".ts")) or ".spec." in f or f.endswith(".d.ts"):
+                continue
+            p = os.path.join(dp, f)
+            files[p] = Src(p)
+    return files
+
+
+_IMPORT_CACHE = {}
+
+
+def resolve_import(spec, src_path):
+    key = (spec, os.path.dirname(src_path))
+    if key not in _IMPORT_CACHE:
+        _IMPORT_CACHE[key] = _resolve_import(spec, src_path)
+    return _IMPORT_CACHE[key]
+
+
+def _resolve_import(spec, src_path):
+    if spec.startswith("~/") or spec.startswith("@/"):
+        base = os.path.join(FE, spec[2:])
+    elif spec.startswith("."):
+        base = os.path.normpath(os.path.join(os.path.dirname(src_path), spec))
+    else:
+        return None
+    for cand in (base, base + ".ts", base + ".vue", os.path.join(base, "index.ts")):
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def norm_word(w):
+    """ルートのセグメント・API のセグメントを比べるための正規化（小文字・区切り除去・複数形の s/es/ies を落とす）。"""
+    w = w.lower().replace("-", "").replace("_", "")
+    for suf in ("ies", "es", "s"):
+        if w.endswith(suf) and len(w) > 4:
+            return w[:-len(suf)] + ("y" if suf == "ies" else "")
+    return w
+
+
+SCOPE_BASE_SEGS = {"teams", "organizations", "public", "me", "users", "system-admin", "admin", "embed", "scopes"}
+
+
+def out_route_words(eps):
+    """範囲外の機能を表すルート語: 範囲外パッケージ名と、各範囲外パッケージの API でスコープ基底の直後に来る資源名のうち
+    範囲内の API に一度も出ない語（多い順に 4 つ）。"""
+    ins, outs = set(), set()
+    for e in eps:
+        for sg in e["segs"]:
+            if not sg.startswith("{"):
+                (ins if e["in_scope"] else outs).add(norm_word(sg))
+    excl = outs - ins
+    first = {}
+    words = set()
+    for e in eps:
+        if e["in_scope"]:
+            continue
+        words.add(norm_word(e["pkg"]))
+        sg = list(e["segs"])
+        i = 2
+        while i < len(sg) and (sg[i] in SCOPE_BASE_SEGS or sg[i].startswith("{")):
+            i += 1
+        if i < len(sg):
+            c = first.setdefault(e["pkg"], {})
+            w = norm_word(sg[i])
+            c[w] = c.get(w, 0) + 1
+    for pkg, c in first.items():
+        top = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+        words |= {w for w, _ in top if w in excl}
+    return words - {norm_word(p) for p in SCOPE_IN}
+
+
+def is_widget(path):
+    p = path.replace(os.sep, "/")
+    return "/components/widgets/" in p or os.path.basename(p).startswith("Widget")
+
+
+def analyze():
+    files = load_fe()
+    eps = be_endpoints()
+    route_words = out_route_words(eps)
+    eps_by_len = {}
+    for ep in eps:
+        eps_by_len.setdefault(len(ep["segs"]), []).append(ep)
+
+    comp_by_name = {}
+    for p, s in files.items():
+        if p.endswith(".vue") and "/components/" in p.replace(os.sep, "/"):
+            comp_by_name.setdefault(os.path.basename(p)[:-4], p)
+    auto_dirs = [os.path.join(FE, d) for d in ("composables", "composables/jobs", "composables/wallet-group-show",
+                                                "composables/match", "composables/returnStayPlan", "utils", "stores")]
+    export_index = {}
+    for p, s in files.items():
+        if p.endswith(".ts") and (os.path.dirname(p) in auto_dirs or "/stores/" in p.replace(os.sep, "/")
+                                  or "/composables/" in p.replace(os.sep, "/") or "/utils/" in p.replace(os.sep, "/")):
+            for e in s.exports:
+                export_index.setdefault(e, set()).add(p)
+
+    # 各ファイルの API 呼び出し（展開・正規化・照合済み）
+    unresolved = 0
+    for p, s in files.items():
+        bases = literal_bases(s)
+        bound = set()
+        for vs in bases.values():
+            bound |= vs
+        for (st, en, v) in s.lits:
+            if "/api/v1" not in v:
+                continue
+            cands = expand(v, bases)
+            if cands is None:
+                unresolved += 1
+                continue
+            # 束縛そのもの（const BASE = '/api/v1/x'）は、それが呼び出しにも使われる場合だけ数える
+            is_binding = v in bound and re.search(r"(=|return|=>)\s*(computed\(\s*\(\)\s*=>\s*)?$",
+                                                    s.masked[max(0, st - 80):st]) is not None
+            if is_binding:
+                continue
+            win = s.masked[en:en + 300]
+            nxt = win.find("/api/v1")
+            mm = METHOD_RE.search(s.text[en:en + (nxt if nxt > 0 else 300)])
+            method = mm.group(1).upper() if mm else None
+            # 呼び出し直後に method 指定が無く、api(...) / $fetch の第 1 引数であれば GET
+            pre = s.masked[max(0, st - 120):st]
+            if method is None and re.search(r"(api|\$fetch|fetch|apiFetch|useFetch|useLazyFetch|request)\s*(<[^()]*>)?\(\s*$",
+                                            pre, re.S):
+                method = "GET"
+            owner = s.owner_of(st)
+            for c in cands:
+                segs = normalize(c)
+                hits = match_endpoints(segs, method, eps_by_len)
+                if not hits and method:
+                    hits = match_endpoints(segs, None, eps_by_len)
+                s.api_calls.append((owner, segs, method, hits))
+
+    # 画面
+    screens = []
+    for dp, _, fs in os.walk(FE_PAGES):
+        for f in fs:
+            if f.endswith(".vue"):
+                screens.append(os.path.join(dp, f))
+    shell = [os.path.join(FE, "app.vue")] + [os.path.join(FE, "layouts", f) for f in os.listdir(os.path.join(FE, "layouts"))
+                                              if f.endswith(".vue")]
+    shell += [os.path.join(FE, "plugins", f) for f in os.listdir(os.path.join(FE, "plugins"))
+              if f.endswith(".ts") and ".spec." not in f]
+    shell += [os.path.join(FE, "middleware", f) for f in os.listdir(os.path.join(FE, "middleware"))
+              if f.endswith(".global.ts")]
+
+    def reach(entry, skip_widgets=False):
+        """entry から到達する API 呼び出し。skip_widgets ならダッシュボードのウィジェット（components/widgets/ と
+        Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。"""
+        vue_seen, ts_seen = set(), set()
+        names = set()
+        stack = [entry]
+        while stack:
+            p = stack.pop()
+            if p in vue_seen or p not in files:
+                continue
+            vue_seen.add(p)
+            s = files[p]
+            names |= s.idents
+            for t in s.tags:
+                pas = t if "-" not in t else "".join(x[:1].upper() + x[1:] for x in t.split("-"))
+                if pas in comp_by_name:
+                    if skip_widgets and is_widget(comp_by_name[pas]):
+                        continue
+                    stack.append(comp_by_name[pas])
+                    names.add(pas)
+            for spec in s.imports:
+                r = resolve_import(spec, p)
+                if r and r.endswith(".vue"):
+                    if skip_widgets and is_widget(r):
+                        continue
+                    stack.append(r)
+                elif r:
+                    ts_seen.add(r)
+        # ts の到達（名前の集合が増えなくなるまで）
+        included = {}  # ts path -> set(owner names included)
+        changed = True
+        while changed:
+            changed = False
+            for name in list(names):
+                for p in export_index.get(name, ()):
+                    if p not in ts_seen:
+                        ts_seen.add(p)
+                        changed = True
+            for p in list(ts_seen):
+                s = files.get(p)
+                if s is None:
+                    continue
+                for spec in s.imports:
+                    r = resolve_import(spec, p)
+                    if r and r.endswith(".ts") and r not in ts_seen and (set(files[r].exports) & names if r in files else False):
+                        ts_seen.add(r)
+                        changed = True
+                inc = included.setdefault(p, set())
+                fn_names = {n for n, _, _ in s.fns}
+                want = (fn_names & names) - inc
+                # 同じファイル内の呼び出しを辿る
+                while want:
+                    n = want.pop()
+                    if n in inc:
+                        continue
+                    inc.add(n)
+                    ids = s.fn_idents(n)
+                    new = ids - names
+                    if new:
+                        names |= new
+                        changed = True
+                    want |= (ids & fn_names) - inc
+        calls = []
+        for p in vue_seen:
+            calls += [(p, c) for c in files[p].api_calls]
+        for p in ts_seen:
+            s = files.get(p)
+            if s is None:
+                continue
+            inc = included.get(p, set())
+            for c in s.api_calls:
+                if c[0] is None or c[0] in inc:
+                    calls.append((p, c))
+        return calls
+
+    def page_dir(rel_page):
+        parts = rel_page.split("/")
+        return parts[0] if len(parts) > 1 else None
+
+    results = []  # (screen_rel, scope_class, calls)
+    for sp in sorted(screens):
+        rel = os.path.relpath(sp, FE_PAGES).replace(os.sep, "/")
+        d = page_dir(rel)
+        if d == "e2e":
+            continue
+        calls = reach(sp)
+        direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
+        hit_eps = [ep for _, c in calls for ep in c[3]]
+        has_in = any(ep["in_scope"] for ep in hit_eps)
+        has_out = any(not ep["in_scope"] for ep in hit_eps)
+        mapped = inv.FE_MAP.get(d, (None, None))[1] if d else None
+        static = [x[:-4] if x.endswith(".vue") else x for x in rel.split("/")[1 if d else 0:]]
+        static = [norm_word(x) for x in static if x and not x.startswith("[") and x != "index.vue" and x != "index"]
+        if d and mapped not in SCOPE_IN and mapped is not None:
+            cls = "out-dir"  # ディレクトリ単位で範囲外（(e) 節）
+        elif any(w in route_words for w in static):
+            cls = "out-route"  # ルートの語が範囲外の機能（例: teams/[slug]/shift/）
+        elif has_out and not has_in:
+            cls = "out-api"  # 範囲外 API だけを叩く＝範囲外画面候補
+        else:
+            cls = "in"
+        results.append(("pages/" + rel, cls, calls, direct))
+    for sp in shell:
+        calls = reach(sp)
+        direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
+        results.append((os.path.relpath(sp, FE).replace(os.sep, "/"), "in", calls, direct))
+
+    # 範囲内画面 → API の集計
+    api = {}  # (method, path) -> dict
+    for screen, cls, calls, direct in results:
+        if cls != "in":
+            continue
+        for src_path, (owner, segs, method, hits) in calls:
+            for ep in hits:
+                key = (ep["method"] if ep["method"] != "*" else (method or "*"), ep["path"])
+                a = api.setdefault(key, dict(ep=ep, screens=set(), sources=set(), direct_screens=set()))
+                a["screens"].add(screen)
+                a["sources"].add(files[src_path].rel)
+                if (ep["method"], ep["path"]) in direct:
+                    a["direct_screens"].add(screen)
+    return dict(results=results, api=api, unresolved=unresolved, n_eps=len(eps), n_files=len(files))
+
+
+def annex_of(ep):
+    if ep["in_scope"]:
+        return ""
+    if ep["pkg"] in ANNEX_PACKAGES or (ep["pkg"] == "family" and ANNEX_FAMILY_PATH.search(ep["path"])):
+        return "編入予定（A3-6）"
+    return ""
+
+
+def camp_of(ep, a):
+    if ep["in_scope"]:
+        return ""
+    if annex_of(ep):
+        return "A3-6"
+    for pkgs, path_rx, screen_rx, camp, _ in CAMP_RULES:
+        if pkgs is not None and ep["pkg"] not in pkgs:
+            continue
+        if path_rx is not None and not re.search(path_rx, ep["path"]):
+            continue
+        if screen_rx == "WIDGET_ONLY" and a["direct_screens"]:
+            continue
+        return camp
+    return DEFAULT_CAMP[0]
+
+
+def out_rows(d):
+    rows = []
+    for (method, path), a in sorted(d["api"].items(), key=lambda kv: (kv[1]["ep"]["pkg"], kv[0][1], kv[0][0])):
+        ep = a["ep"]
+        if ep["in_scope"]:
+            continue
+        rows.append(dict(method=method, path=path, pkg=ep["pkg"], cls=ep["cls"], screens=sorted(a["screens"]),
+                         sources=sorted(a["sources"]), annex=annex_of(ep), camp=camp_of(ep, a)))
+    return rows
+
+
+def in_rows(d):
+    rows = []
+    for (method, path), a in sorted(d["api"].items(), key=lambda kv: (kv[1]["ep"]["pkg"], kv[0][1], kv[0][0])):
+        ep = a["ep"]
+        if not ep["in_scope"]:
+            continue
+        rows.append(dict(method=method, path=path, pkg=ep["pkg"], cls=ep["cls"], screens=sorted(a["screens"])))
+    return rows
+
+
+def emit_section(d):
+    """inventory.md の (f) 節（extract_inventory.py から呼ぶ）。"""
+    rows = out_rows(d)
+    results = d["results"]
+    n_in = sum(1 for _, c, _, _ in results if c == "in")
+    n_out_dir = sum(1 for _, c, _, _ in results if c == "out-dir")
+    n_out_api = sum(1 for _, c, _, _ in results if c == "out-api")
+    n_out_route = sum(1 for _, c, _, _ in results if c == "out-route")
+    camps = {}
+    for r in rows:
+        camps[r["camp"]] = camps.get(r["camp"], 0) + 1
+    o = []
+    o.append("## (f) 範囲内画面が叩く範囲外 API（陣 A3-0）\n")
+    o.append("抽出: [`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)（本節は `extract_inventory.py` が呼んで出す）。"
+             "画面（`pages/**/*.vue` と共通シェル＝`app.vue`・`layouts/`・`plugins/`・グローバル `middleware/`）→ コンポーネント（タグ名。`pathPrefix: false` の自動 import）→ "
+             "composable / utils / stores（識別子の自動 import と明示 import。関数単位で、画面側が使う名前の関数とその関数が同じファイル内で呼ぶ関数だけ）→ "
+             "API パス（`/api/v1/` の文字列・テンプレート文字列。先頭の `${base}` はファイル内の束縛で展開）→ BE の Controller（クラスとメソッドの `*Mapping` の連結、HTTP メソッド込み）→ パッケージ（[`scope-in.txt`](scope-in.txt)）。\n")
+    o.append("- 範囲内画面: pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面と、共通シェル。"
+             f"範囲内画面 {n_in}。本節の対象外（A4 で閉じる側）: (e) の範囲外ディレクトリの画面 {n_out_dir}、"
+             f"ルートの語が範囲外の機能を指す画面 {n_out_route}（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、"
+             f"範囲外 API だけを叩く画面 {n_out_api}。精密な画面棚卸しは A4-0。")
+    o.append(f"- 照合: FE {d['n_files']} ファイル、BE エンドポイント {d['n_eps']}。先頭の変数が解けず数えなかった API 文字列 {d['unresolved']}。"
+             "名前の衝突で過大に拾うことはある（取りこぼしより安全側）。")
+    o.append("- 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、"
+             "ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、"
+             "マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（**編入予定**）、"
+             "それ以外 → A4（画面側の導線・要素の非表示）。")
+    o.append("- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。"
+             "再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。")
+    o.append("- 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。"
+             "閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、"
+             "届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストの"
+             "どちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは"
+             "見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。\n")
+    o.append(f"範囲内画面→範囲外 API: **{len(rows)} 件**（HTTP メソッドとパスの組）。陣別: "
+             + "、".join(f"{k} {v}" for k, v in sorted(camps.items())) + "\n")
+    pk = {}
+    for r in rows:
+        pk[r["pkg"]] = pk.get(r["pkg"], 0) + 1
+    o.append("パッケージ別: " + "、".join(f"`{k}` {v}" for k, v in sorted(pk.items(), key=lambda kv: (-kv[1], kv[0]))) + "\n")
+    o.append("| 陣 | 印 | メソッド | API | パッケージ（Controller） | 範囲内画面数 | 呼び出し元の画面（先頭 3） | 呼び出し元のファイル（先頭 2） |")
+    o.append("|---|---|---|---|---|---:|---|---|")
+    for r in sorted(rows, key=lambda r: (r["camp"], r["pkg"], r["path"], r["method"])):
+        sc = ", ".join(f"`{x}`" for x in r["screens"][:3]) + (" ほか" if len(r["screens"]) > 3 else "")
+        so = ", ".join(f"`{x}`" for x in r["sources"][:2]) + (" ほか" if len(r["sources"]) > 2 else "")
+        o.append(f"| {r['camp']} | {r['annex']} | {r['method']} | `{r['path']}` | `{r['pkg']}`（{r['cls']}） | {len(r['screens'])} | {sc} | {so} |")
+    o.append("")
+    return "\n".join(o)
+
+
+def emit_tsv(d):
+    """巡回 IT の入力。範囲内画面が叩く API（範囲内・範囲外の両方）。"""
+    o = ["# 範囲内画面が叩く API（戦役 CMP-261201-2347、陣 A3-0）。機械生成: "
+         "python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv > docs/features/early_release/scope-in-screen-apis.tsv",
+         "# 手で書き換えない。閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT）が GET の行を読む。",
+         "# method\tpath\tscope\tpackage\tcontroller\tcamp\tscreens"]
+    for r in in_rows(d):
+        o.append("\t".join([r["method"], r["path"], "in", r["pkg"], r["cls"], "", str(len(r["screens"]))]))
+    for r in out_rows(d):
+        o.append("\t".join([r["method"], r["path"], "out", r["pkg"], r["cls"], r["camp"], str(len(r["screens"]))]))
+    return "\n".join(o) + "\n"
+
+
+if __name__ == "__main__":
+    data = analyze()
+    if "--tsv" in sys.argv:
+        sys.stdout.write(emit_tsv(data))
+    else:
+        print(emit_section(data))
