@@ -42,6 +42,15 @@
         "placeholder": "输入评论",
         "submit": "发表评论",
         "failed": "评论发表失败"
+      },
+      "skip": {
+        "button": "跳过",
+        "confirm_self": "跳过您自己的传阅吗？",
+        "confirm_admin": "跳过 {name} 的传阅吗？",
+        "reason": "原因（1–255 个字符）",
+        "confirm": "确认跳过",
+        "success": "已跳过",
+        "failed": "跳过失败"
       }
     },
     "create": {

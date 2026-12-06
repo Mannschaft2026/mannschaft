@@ -3,6 +3,7 @@ package com.mannschaft.app.recruitment.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.RecruitmentPenaltySettingResponse;
@@ -30,6 +31,7 @@ import java.util.List;
 /**
  * F03.11 Phase 5b: ペナルティ設定・管理 Controller (§9.5)。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "F03.11 募集型予約 / ペナルティ管理", description = "ペナルティ設定・適用・解除")

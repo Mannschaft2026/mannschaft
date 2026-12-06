@@ -5,7 +5,10 @@
       "unlock": "Pay to view",
       "requiredItem": "Required payment: {name}",
       "hiddenContent": "This content is not available",
-      "loading": "Checking access..."
+      "loading": "Checking access...",
+      "notPayable": "This content is covered by a membership fee for members. Once you become a member, you can pay and view it. For details, please contact an administrator.",
+      "goToTeam": "View the team page",
+      "goToOrganization": "View the organization page"
     },
     "membership": {
       "subscribe": {

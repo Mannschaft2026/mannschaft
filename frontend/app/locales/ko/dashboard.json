@@ -330,7 +330,8 @@
         "status": {
           "draft": "임시 저장",
           "published": "공개",
-          "scheduled": "예약"
+          "scheduled": "예약",
+          "unpublished": "비공개"
         }
       },
       "myCalendar": {

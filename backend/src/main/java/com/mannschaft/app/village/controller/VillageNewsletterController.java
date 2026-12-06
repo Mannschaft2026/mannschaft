@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.NewsletterCommentUpdateRequest;
 import com.mannschaft.app.village.dto.NewsletterIssueDetailResponse;
@@ -52,6 +53,7 @@ import java.util.UUID;
  *   <li>{@code GET    /api/v1/villages/{villageId}/newsletter/send-logs?frequency=} — 履歴取得</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/newsletter")
 @Tag(name = "村ニュースレター (F17.1 Phase 3-β-E)",

@@ -39,6 +39,17 @@
       "overlapConflictName": "{name}",
       "overlapConflictNameSeparator": "、"
     },
+    "breakWarning": {
+      "title": "有休息时间不足的班次（{count}条）",
+      "note": "根据《劳动基准法》，劳动时间超过6小时须休息45分钟以上，超过8小时须休息60分钟以上。同一天班次之间的空档计为休息。这只是警告，仍可保存和发布。",
+      "item": "{name}，{date}：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "chip": "休息不足：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "loadError": "无法获取休息检查结果",
+      "retry": "重试",
+      "durationHours": "{hours}小时",
+      "durationMinutes": "{minutes}分钟",
+      "durationHoursMinutes": "{hours}小时{minutes}分钟"
+    },
     "autoAssign": {
       "button": "自动分配",
       "strategy": "分配策略",
@@ -194,6 +205,12 @@
       "startAdjusting": "开始调整",
       "publish": "发布",
       "archive": "归档",
+      "unpublish": "取消发布",
+      "unpublishConfirmHeader": "要取消发布此排班表吗？",
+      "unpublishConfirmMessage": "排班表将退回到“调整中”。成员将无法再看到分配情况，排班预算的预计支出也会被取消。调整后再次发布时，会重新通知成员。",
+      "backToCollecting": "退回到收集申请",
+      "backToCollectingConfirmHeader": "要退回到收集申请吗？",
+      "backToCollectingConfirmMessage": "排班表将退回到“收集申请中”。正在调整的分配和已提交的申请都会保留。成员可以再次提交或修改申请。提交截止时间不会改变，如果已过截止时间，请先延长截止时间。",
       "transitionSuccess": "状态已变更",
       "saveSuccess": "已保存",
       "deleteTitle": "删除排班表",
@@ -424,7 +441,8 @@
       "errorLoad": "数据加载失败",
       "errorSubmit": "提交失败",
       "errorDelete": "删除失败",
-      "errorUpdate": "更新失败"
+      "errorUpdate": "更新失败",
+      "errorSubmitPartial": "{total}条中有{failed}条提交失败。输入内容已保留。再次提交时只会发送未完成的部分。"
     },
     "view": {
       "monthly": "月视图",
@@ -554,6 +572,12 @@
       "slotId": "班次时段ID",
       "userId": "用户ID",
       "score": "得分"
+    },
+    "requestWizard": {
+      "unsavedNotice": "有尚未发送的更改。在提交之前，偏好不会被保存。",
+      "unsavedBadge": "未发送",
+      "loadFailed": "加载失败。请检查网络后重试。",
+      "noSlots": "此排班没有可提交偏好的时段"
     }
   },
   "my_shift_guide": {

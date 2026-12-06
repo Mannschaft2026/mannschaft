@@ -6,6 +6,7 @@ import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeMinutesService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  * F04.10 議事録確定コントローラー。
  * 委員会の議事録（活動記録）を CONFIRMED ステータスに遷移させるエンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/committees/{committeeId}/activity-records")
 @Tag(name = "組織委員会 — 議事録", description = "F04.10 委員会議事録の確定操作")

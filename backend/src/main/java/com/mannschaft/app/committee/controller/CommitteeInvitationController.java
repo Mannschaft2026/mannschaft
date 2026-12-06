@@ -13,6 +13,7 @@ import com.mannschaft.app.committee.service.CommitteeInvitationService.SendInvit
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -35,6 +36,7 @@ import java.util.stream.Collectors;
  * F04.10 組織委員会招集コントローラー。
  * 招集状の送付・一覧・取り下げ・受諾・辞退のエンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "組織委員会招集")

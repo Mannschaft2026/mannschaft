@@ -342,6 +342,18 @@ WebSocket は以下の二層で認証を行う:
    - いずれの場合も Principal 名と session 属性 `userId` を同一ソースから同時に設定する。資格情報が何も無ければ匿名接続（購読ごとに各 Interceptor が認可する）
    - SUBSCRIBE 拒否は `x-error-code`（`UNAUTHENTICATED`／`FORBIDDEN`／`INVALID_DESTINATION`）で理由を返す
 
+#### WebSocket の宛先ポリシー（SEND・SUBSCRIBE の宛先の形）
+
+認証の直後・各購読認可の前に `StompDestinationPolicyInterceptor` が既定拒否で縛る（CMP-261205-1531。正本: [`websocket_external_broker_valkey.md`](../architecture/websocket_external_broker_valkey.md) §2.7）。
+
+- クライアントが送るサーバ専用コマンド（`MESSAGE`・`CONNECTED`・`RECEIPT`・`ERROR`）は宛先を問わず `FORBIDDEN` で拒否する。`StompDecoder` はこれらを拒まず、とくに `MESSAGE` はそのままブローカーが購読者へ配るため、SEND だけの検査を迂回した偽メッセージ注入になる。判定はコマンド名でなくメッセージ型（`SimpMessageType`）で行い、配信型は「コマンドが SEND かつ宛先が `/app/`」だけを通す
+- クライアント SEND は `/app/` 宛てだけを許す。`/topic`・`/queue`・`/user` へのブローカー直送は、購読者への偽メッセージ注入（なりすまし）になるため `FORBIDDEN` で拒否する
+- SUBSCRIBE はワイルドカード（`*` `?` `{` `}`）・非正規形・`/queue/...` の直接購読・許可リスト外を `INVALID_DESTINATION` で拒否する。パターン購読は各購読認可（厳密一致）を迂回して他者宛ての配信を盗聴できるため
+- 新しい配信先を足すときは許可リストと番人 `StompDestinationPolicyGuardTest` の配信元表を同時に更新し、購読認可が要るかを必ず判断する
+- チャットは本文 `/topic/channels/{id}` とイベント `/topic/channels/{id}/events` の両方を、**REST の閲覧認可と同一の述語**（`ChatChannelAccessGuard#canViewChannel`。REST の `checkChannelViewAccess` と述語本体を共有する真偽値版）で購読認可する（イベントは非公開チャネル・DM の存在や kick された userId を運ぶ）。メンバーシップ制の種別はメンバー行、大会・ディビジョンチャットは大会連絡スペースの閲覧権、イベントチャットはイベントスコープのメンバー、村ロビーは村の現役メンバーを要求し、未知種別は拒否する。WS 層で独自の述語を持たない（経路ごとに認可がずれるのを防ぐ）。入力中通知 `/app/chat.typing` も同じ判定（`ChatChannelStompAccess`）で送信者を確かめ、閲覧できない利用者の通知は配信しない
+- **既知課題**: チャネルの認可は SUBSCRIBE 時だけで、kick・退出の時点でサーバは成立済みの購読を外さない。kick・退出された利用者は、それ以前に成立した本文購読 `/topic/channels/{id}` で新しい本文を受け続けられる（修正前からの既存挙動）。kick・退出時にサーバ側で該当セッションの購読を外す対応を台帳で追跡している
+- `/topic/corkboard/{id}`・`/topic/villages/{uuid}/lobby/presence` は購読認可を持たない（範囲外機能。安全性は拡張スコープの閉鎖キー OFF に依存）。閉鎖キーを ON に戻す前に購読認可を実装すること
+
 **注意**: `mannschaft.allowed-origins`（`MANNSCHAFT_ALLOWED_ORIGINS`）は本番環境では本番ドメインに限定すること。ワイルドカードを持ち込まないこと。
 
 ---
@@ -394,6 +406,9 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-05 | §5 WebSocket のチャット購読認可・入力中通知を、全種別で REST の閲覧認可と同一の述語へ委譲する旨に改め、kick・退出後も既存の本文購読が残る既知課題を追記（CMP-261205-1531・再検分の対応） |
+| 2026-12-05 | §5 WebSocket の宛先ポリシーに、クライアントが送るサーバ専用コマンド（`MESSAGE` 等）の拒否とメッセージ型での判定、チャットイベントの購読認可、入力中通知の所属検査、範囲外の無認可宛先の扱いを追記（CMP-261205-1531・独立検分の対応） |
+| 2026-12-05 | §5 WebSocket に宛先ポリシー（クライアント SEND の `/app/` 限定・SUBSCRIBE のワイルドカード／非正規形／`/queue` 直接／許可リスト外の拒否）を追記（CMP-261205-1531） |
 | 2026-12-02 | §3.3.2 に committee 軸（`CommitteeAccessGuard`）の行と、委員会（F04.10）の EP 別許可主体表を確定（CMP-261125-2349）。不可視（他テナント・組織非所属の SYSTEM_ADMIN・残存所属・HIDDEN の非関係者）と不在を同一の 404 にし、委員会の非メンバーの書込を 404、役職不足を 403 とする。委員会では SYSTEM_ADMIN の短絡を置かない（戦役Z） |
 | 2026-06-12 | **ステータス追従**: §1 の「移行する（予定）」記述を「移行した（実施済み）」に更新。解決済み課題に取り消し線と根治済み注記を追記。§7 チェックリストを `[x]` 済みに更新。裏取り根拠（`SecurityConfig.java` への `anyRequest().authenticated()` 確認）を記載 |
 | 2026-11-04 | §5 WebSocket: 実装と乖離していた記述（`setAllowedOriginPatterns("*")`・ERROR ネイティブヘッダ）を実態へ是正し、CONNECT の認証ソース優先順位（有効 Bearer ＞ Cookie 認証ハンドシェイク ＞ 匿名、無効 Bearer は拒否）と ERROR フレームの `x-error-code` 約束事を追記（CMP-261104-0337） |

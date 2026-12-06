@@ -330,7 +330,8 @@
         "status": {
           "draft": "Entwurf",
           "published": "Veröffentlicht",
-          "scheduled": "Geplant"
+          "scheduled": "Geplant",
+          "unpublished": "Nicht veröffentlicht"
         }
       },
       "myCalendar": {

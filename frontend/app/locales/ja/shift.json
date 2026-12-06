@@ -81,6 +81,12 @@
       "startAdjusting": "調整を開始",
       "publish": "確定公開",
       "archive": "アーカイブ",
+      "unpublish": "公開を取り消す",
+      "unpublishConfirmHeader": "公開を取り消しますか？",
+      "unpublishConfirmMessage": "シフト表を「調整中」に戻します。メンバーからは割当が見えなくなり、シフト予算の見込み計上も取り消されます。調整後にもう一度公開すると、メンバーに改めて通知されます。",
+      "backToCollecting": "希望収集に戻す",
+      "backToCollectingConfirmHeader": "希望収集に戻しますか？",
+      "backToCollectingConfirmMessage": "シフト表を「希望収集中」に戻します。組みかけの割当と提出済みの希望はそのまま残ります。メンバーは希望を提出・修正できるようになります。提出期限は変わらないため、期限を過ぎている場合は先に期限を延ばしてください。",
       "transitionSuccess": "ステータスを変更しました",
       "saveSuccess": "保存しました",
       "deleteTitle": "シフト表を削除",
@@ -311,7 +317,8 @@
       "errorLoad": "データの取得に失敗しました",
       "errorSubmit": "提出に失敗しました",
       "errorDelete": "削除に失敗しました",
-      "errorUpdate": "更新に失敗しました"
+      "errorUpdate": "更新に失敗しました",
+      "errorSubmitPartial": "{total}件中{failed}件の提出に失敗しました。入力は残っています。もう一度提出すると、未完了の分だけ送信します。"
     },
     "view": {
       "monthly": "月ビュー",
@@ -372,6 +379,17 @@
       "overlapConflictSwapNoDetail": "同じメンバーが時間の重なる別の枠に既に割り当てられています。却下するか、重なる枠の割当を先に外してください",
       "overlapConflictName": "{name}さん",
       "overlapConflictNameSeparator": "、"
+    },
+    "breakWarning": {
+      "title": "休憩が足りない勤務があります（{count}件）",
+      "note": "労働基準法では、労働時間が6時間を超えると45分以上、8時間を超えると60分以上の休憩が必要です。同じ日の枠と枠の間を休憩として数えています。警告のみで、保存・公開はできます。",
+      "item": "{name}・{date}：実労働 {work}・休憩 {rest}（{required}以上必要）",
+      "chip": "休憩不足：実労働 {work}・休憩 {rest}（{required}以上必要）",
+      "loadError": "休憩の確認結果を取得できませんでした",
+      "retry": "再試行",
+      "durationHours": "{hours}時間",
+      "durationMinutes": "{minutes}分",
+      "durationHoursMinutes": "{hours}時間{minutes}分"
     },
     "autoAssign": {
       "button": "自動割当",
@@ -554,6 +572,12 @@
       "slotId": "スロットID",
       "userId": "ユーザーID",
       "score": "スコア"
+    },
+    "requestWizard": {
+      "unsavedNotice": "未送信の変更があります。「提出」するまで希望は保存されません。",
+      "unsavedBadge": "未送信",
+      "loadFailed": "読み込みに失敗しました。通信状況を確認して再試行してください。",
+      "noSlots": "このシフト表には希望を出せる枠がありません"
     }
   },
   "my_shift_guide": {
