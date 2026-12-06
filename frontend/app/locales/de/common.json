@@ -917,7 +917,6 @@
       "createNew": "Neuer Beitrag",
       "editPost": "Bearbeiten",
       "deletePost": "Löschen",
-      "togglePublish": "Veröffentlichen/Zurückziehen",
       "myPosts": "Meine Beiträge",
       "allPosts": "Alle Beiträge",
       "latestCount": "Neueste {count} / {total} insgesamt",
@@ -953,7 +952,20 @@
       "deleteFailed": "Löschen fehlgeschlagen",
       "publishButton": "Veröffentlichen",
       "unpublishButton": "Zurückziehen",
-      "updatedAt": "Aktualisiert am"
+      "updatedAt": "Aktualisiert am",
+      "unpublished": "Nicht veröffentlicht",
+      "republishButton": "Erneut veröffentlichen",
+      "republishSuccess": "Beitrag erneut veröffentlicht",
+      "status": {
+        "draft": "Entwurf",
+        "published": "Veröffentlicht",
+        "scheduled": "Geplant",
+        "pendingSelfReview": "Wartet auf Selbstprüfung",
+        "pendingReview": "Wartet auf Prüfung",
+        "rejected": "Abgelehnt",
+        "archived": "Archiviert",
+        "unpublished": "Nicht veröffentlicht"
+      }
     },
     "autoSave": {
       "label": "Automatisch speichern",
@@ -1838,7 +1850,9 @@
         "title": "Ebenen",
         "count": "{count} Ebenen",
         "color": "Farbe ändern",
-        "colorAuto": "Auf automatisch zurücksetzen"
+        "colorAuto": "Auf automatisch zurücksetzen",
+        "hiddenCount": "{count} Ebene(n) ausgeblendet. Termine ausgeblendeter Ebenen werden in dieser Liste nicht angezeigt",
+        "showAll": "Alle anzeigen"
       },
       "more": "+{count} weitere",
       "today": "Heute",
@@ -2967,7 +2981,8 @@
       "loadMore": "Mehr laden",
       "loadMoreError": "Weitere Einträge konnten nicht geladen werden",
       "approveSuccess": "Beitrittsanfrage genehmigt",
-      "rejectSuccess": "Beitrittsanfrage abgelehnt"
+      "rejectSuccess": "Beitrittsanfrage abgelehnt",
+      "staleConflict": "Diese Anfrage wurde bereits zurückgezogen oder bearbeitet. Die Liste wurde aktualisiert."
     }
   },
   "myPage": {

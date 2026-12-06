@@ -386,4 +386,97 @@ class ReflectionSpacedReminderServiceTest {
                 any(), any(), any(), any(), any());
         assertThat(second.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
     }
+
+    // ─── 陣 A2b（再開時の下限）AC7: 下限より古い PENDING は送らず CANCELLED ─────────────
+
+    /** 判定基準時刻（JST の壁時計。保存列 remind_at と同じ軸）。 */
+    private static final LocalDateTime A2B_NOW = LocalDateTime.of(2026, 6, 10, 9, 0);
+
+    private ReflectionSpacedReminderEntity spacedDueAt(ReflectionEntryEntity e, LocalDateTime remindAt) {
+        ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
+                .entryId(e.getId()).userId(USER_ID).remindAt(remindAt)
+                .intervalDays(1).kind(ReflectionReminderKind.SPACED)
+                .status(ReflectionReminderStatus.PENDING).build();
+        setId(r, UUID.randomUUID());
+        return r;
+    }
+
+    private ReflectionSpacedReminderEntity preExamDue(ReflectionThemeEntity t) {
+        ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
+                .themeId(t.getId()).userId(USER_ID).remindAt(A2B_NOW.minusMinutes(1))
+                .intervalDays(1).kind(ReflectionReminderKind.PRE_EXAM)
+                .status(ReflectionReminderStatus.PENDING).build();
+        setId(r, UUID.randomUUID());
+        return r;
+    }
+
+    @Test
+    @DisplayName("AC7: remind_at が now−25h の SPACED は送らず CANCELLED にする")
+    void 間隔反復_25時間前_送らずCANCELLED() {
+        ReflectionEntryEntity e = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity stale = spacedDueAt(e, A2B_NOW.minusHours(25));
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(stale));
+        given(entryRepository.findById(e.getId())).willReturn(Optional.of(e));
+        given(themeRepository.findById(e.getThemeId())).willReturn(Optional.of(theme("1,3,7,14", null)));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(stale.getStatus()).isEqualTo(ReflectionReminderStatus.CANCELLED);
+        verify(reminderRepository).save(stale);
+        verify(notificationHelper, never()).notify(anyLong(), any(), any(), any(), any(), any(),
+                any(), anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AC7: remind_at が now−1h の SPACED は従来どおり送って SENT")
+    void 間隔反復_1時間前_送ってSENT() {
+        ReflectionEntryEntity e = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity fresh = spacedDueAt(e, A2B_NOW.minusHours(1));
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(fresh));
+        given(entryRepository.findById(e.getId())).willReturn(Optional.of(e));
+        given(themeRepository.findById(e.getThemeId())).willReturn(Optional.of(theme("1,3,7,14", null)));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(fresh.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
+        verify(notificationHelper).notify(eq(USER_ID), eq("REFLECTION_RECALL_REMINDER"),
+                any(), any(), eq("REFLECTION"), eq(null),
+                eq(NotificationScopeType.PERSONAL), eq(USER_ID), any(), eq(null));
+    }
+
+    @Test
+    @DisplayName("AC7: exam_date が利用者 TZ の昨日の PRE_EXAM は送らず CANCELLED にする")
+    void 考査前_考査日が昨日_送らずCANCELLED() {
+        given(userTimezoneCache.getTimezone(USER_ID)).willReturn("Asia/Tokyo");
+        ReflectionThemeEntity t = theme("1,3,7,14", A2B_NOW.toLocalDate().minusDays(1));
+        ReflectionSpacedReminderEntity stale = preExamDue(t);
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(stale));
+        given(themeRepository.findById(t.getId())).willReturn(Optional.of(t));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(stale.getStatus()).isEqualTo(ReflectionReminderStatus.CANCELLED);
+        verify(reminderRepository).save(stale);
+        verify(notificationHelper, never()).notify(anyLong(), any(), any(), any(), any(), any(),
+                any(), anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AC7: exam_date の「今日」は利用者 TZ で判定する（JST では昨日でも New York では今日なら送る）")
+    void 考査前_利用者TZで今日なら送る() {
+        // A2B_NOW = 2026-06-10 09:00 JST = 2026-06-09 20:00 New York。
+        given(userTimezoneCache.getTimezone(USER_ID)).willReturn("America/New_York");
+        ReflectionThemeEntity t = theme("1,3,7,14", LocalDate.of(2026, 6, 9));
+        ReflectionSpacedReminderEntity r = preExamDue(t);
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(r));
+        given(themeRepository.findById(t.getId())).willReturn(Optional.of(t));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(r.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
+    }
 }

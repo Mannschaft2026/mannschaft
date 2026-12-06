@@ -237,6 +237,25 @@ async function publish() {
   }
 }
 
+// 再公開（CMP-261202-1047）: 非公開（UNPUBLISHED）の記事を、保存してから即時に公開へ戻す。
+// 公開日時は BE が元の値を保つ（予約再公開は不可なので publishedAt は送らない）。お知らせは再登録しない
+// （元の登録が公開状態に連動して再び出る）。
+async function republish() {
+  if (blockedByConflict()) return
+  if (!(await save())) return
+  publishing.value = true
+  try {
+    await editVersion.patch(() => publishMyPost(postId, { status: 'PUBLISHED' }))
+    status.value = 'PUBLISHED'
+    success($t('blog.post.republishSuccess'))
+    await navigateTo(publishRedirectPath())
+  } catch {
+    showError($t('blog.post.publishStatusFailed'))
+  } finally {
+    publishing.value = false
+  }
+}
+
 // セルフレビュー: 公開申請
 async function selfReviewPublish() {
   if (blockedByConflict()) return
@@ -337,13 +356,14 @@ function onKeydown(e: KeyboardEvent) {
 // ステータス表示用
 const statusLabel = computed(() => {
   switch (status.value) {
-    case 'PUBLISHED': return '公開中'
-    case 'SCHEDULED': return '予約'
-    case 'PENDING_SELF_REVIEW': return 'セルフレビュー待ち'
-    case 'PENDING_REVIEW': return 'レビュー待ち'
-    case 'REJECTED': return '却下'
-    case 'ARCHIVED': return 'アーカイブ'
-    default: return '下書き'
+    case 'PUBLISHED': return $t('blog.post.status.published')
+    case 'SCHEDULED': return $t('blog.post.status.scheduled')
+    case 'PENDING_SELF_REVIEW': return $t('blog.post.status.pendingSelfReview')
+    case 'PENDING_REVIEW': return $t('blog.post.status.pendingReview')
+    case 'REJECTED': return $t('blog.post.status.rejected')
+    case 'ARCHIVED': return $t('blog.post.status.archived')
+    case 'UNPUBLISHED': return $t('blog.post.status.unpublished')
+    default: return $t('blog.post.status.draft')
   }
 })
 
@@ -355,6 +375,7 @@ const statusSeverity = computed(() => {
     case 'PENDING_REVIEW': return 'warn'
     case 'REJECTED': return 'danger'
     case 'ARCHIVED': return 'secondary'
+    case 'UNPUBLISHED': return 'warn'
     default: return 'secondary'
   }
 })
@@ -408,7 +429,18 @@ onUnmounted(() => {
           icon="pi pi-send"
           size="small"
           :loading="publishing"
+          data-testid="blog-publish-now-button"
           @click="publish"
+        />
+        <!-- 再公開ボタン: 非公開（UNPUBLISHED）時に表示（CMP-261202-1047） -->
+        <Button
+          v-if="status === 'UNPUBLISHED'"
+          :label="$t('blog.post.republishButton')"
+          icon="pi pi-replay"
+          size="small"
+          :loading="publishing"
+          data-testid="blog-republish-button"
+          @click="republish"
         />
       </div>
     </div>

@@ -55,6 +55,10 @@ class VillageFestivalStateTransitionBatchServiceTest {
     @Mock
     private com.mannschaft.app.village.service.VillageEventArchiveService eventArchiveService;
 
+    /** 1 件ごとの TransactionTemplate 用（モックでも execute は commit(null) まで素通りする）。 */
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     @InjectMocks
     private VillageFestivalStateTransitionBatchService batch;
 
@@ -167,6 +171,55 @@ class VillageFestivalStateTransitionBatchServiceTest {
         verify(auditLogService).record(
                 eq(AuditEventType.VILLAGE_FESTIVAL_ACTIVATED.name()),
                 any(), any(), any(), any(), any(), any(), any(), anyString());
+    }
+
+    // ========================================================================
+    // 陣 A2b（再開時の下限）AC11: 終わった祭の開幕を告げない
+    // ========================================================================
+
+    private static final LocalDateTime A2B_NOW = LocalDateTime.of(2026, 6, 10, 12, 0);
+
+    @Test
+    @DisplayName("AC11: starts/ends とも過去の SCHEDULED は1回の実行で ENDED・村史1件、FESTIVAL_STARTED の投稿・fanout は0")
+    void 開始終了とも過去のSCHEDULED_一度でENDEDになり開幕を告げない() {
+        VillageFestivalEntity missed = festival(VillageFestivalStatus.SCHEDULED,
+                A2B_NOW.minusDays(3), A2B_NOW.minusDays(2));
+        given(festivalRepository.findByStatusAndDeletedAtIsNull(VillageFestivalStatus.SCHEDULED))
+                .willReturn(List.of(missed));
+        given(festivalRepository.findByStatusAndDeletedAtIsNull(VillageFestivalStatus.ACTIVE))
+                .willReturn(List.of());
+
+        batch.runBatchAt(A2B_NOW);
+
+        assertThat(missed.getStatus()).isEqualTo(VillageFestivalStatus.ENDED);
+        verify(eventArchiveService, times(1)).archiveFestival(missed);
+        verify(refluxService, never()).publish(any(), any(), any(), any(), any());
+        // 監査の型は既存どおり（ACTIVATED → ENDED の2行）
+        verify(auditLogService, times(1)).record(
+                eq(AuditEventType.VILLAGE_FESTIVAL_ACTIVATED.name()),
+                any(), any(), any(), any(), any(), any(), any(), anyString());
+        verify(auditLogService, times(1)).record(
+                eq(AuditEventType.VILLAGE_FESTIVAL_ENDED.name()),
+                any(), any(), any(), any(), any(), any(), any(), anyString());
+    }
+
+    @Test
+    @DisplayName("AC11: 開催中（starts 過去・ends 未来）の SCHEDULED は ACTIVE 化して FESTIVAL_STARTED を1回出す")
+    void 開催中のSCHEDULED_開幕を1回告げる() {
+        VillageFestivalEntity ongoing = festival(VillageFestivalStatus.SCHEDULED,
+                A2B_NOW.minusHours(1), A2B_NOW.plusDays(1));
+        given(festivalRepository.findByStatusAndDeletedAtIsNull(VillageFestivalStatus.SCHEDULED))
+                .willReturn(List.of(ongoing));
+        given(festivalRepository.findByStatusAndDeletedAtIsNull(VillageFestivalStatus.ACTIVE))
+                .willReturn(List.of());
+
+        batch.runBatchAt(A2B_NOW);
+
+        assertThat(ongoing.getStatus()).isEqualTo(VillageFestivalStatus.ACTIVE);
+        verify(refluxService, times(1)).publish(eq(VILLAGE_ID),
+                eq(com.mannschaft.app.village.entity.enums.VillageEventNotificationType.FESTIVAL_STARTED),
+                eq(ongoing.getId()), any(), any());
+        verify(eventArchiveService, never()).archiveFestival(any());
     }
 
     // ========================================================================
