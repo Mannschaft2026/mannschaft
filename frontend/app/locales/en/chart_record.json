@@ -6,7 +6,7 @@
     },
     "forbidden": {
       "title": "You do not have permission",
-      "message": "Only this team's administrators can handle its charts. Charts shared with you are available in My Charts.",
+      "message": "Charts can be handled by the team's administrators and by deputy administrators who have the chart management permission. If you need access, ask a team administrator. Charts shared with you are available in My Charts.",
       "toMyCharts": "Open My Charts"
     },
     "list": {

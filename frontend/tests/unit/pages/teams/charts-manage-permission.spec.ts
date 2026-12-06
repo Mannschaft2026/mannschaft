@@ -90,6 +90,33 @@ describe('pages/teams/[slug]/charts.vue — 管理者だけが使う（CMP-26120
     expect(useScopeNotFound().notFound.value).toBe(false)
   })
 
+  it('「権限がありません」の本文は実態（管理者と、カルテ管理の権限を持つ副管理者）と次の行動を伝える（アリシゼーション指摘）', async () => {
+    setRole('DEPUTY_ADMIN', ['MANAGE_SHIFTS'])
+    const wrapper = await mountSuspended(Page)
+    await flush()
+    const forbidden = wrapper.get('[data-testid="chart-forbidden"]')
+    const i18n = useNuxtApp().$i18n
+    expect(forbidden.get('[data-testid="chart-forbidden-title"]').text()).toBe(i18n.t('chartRecord.forbidden.title'))
+    const message = forbidden.get('[data-testid="chart-forbidden-message"]').text()
+    expect(message).toBe(i18n.t('chartRecord.forbidden.message'))
+    // 権限の無い副管理者が読んでも「管理者だけ」と誤解しない本文。依頼先とマイカルテを案内する
+    expect(message).toContain('カルテ管理の権限を持つ副管理者')
+    expect(message).toContain('チームの管理者に依頼')
+    expect(message).toContain('マイカルテ')
+    expect(message).not.toContain('管理者だけ')
+  })
+
+  it('「マイカルテを開く」はボタンで、スマホで押せる高さ（44px 以上の min-h-11）を持つ（アリシゼーション指摘）', async () => {
+    setRole('MEMBER')
+    const wrapper = await mountSuspended(Page)
+    await flush()
+    const link = wrapper.get('[data-testid="chart-forbidden-my-charts"]')
+    expect(link.attributes('href')).toBe('/my/charts')
+    const button = link.get('button')
+    expect(button.text()).toContain(useNuxtApp().$i18n.t('chartRecord.forbidden.toMyCharts'))
+    expect(button.classes()).toContain('min-h-11')
+  })
+
   it('MANAGE_CHARTS を持たない DEPUTY_ADMIN にも一覧 API を呼ばず、作成の操作を出さない', async () => {
     setRole('DEPUTY_ADMIN', ['MANAGE_SHIFTS'])
     const wrapper = await mountSuspended(Page)

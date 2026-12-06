@@ -6,7 +6,7 @@
     },
     "forbidden": {
       "title": "No tienes permiso",
-      "message": "Solo los administradores del equipo pueden gestionar sus fichas. Las fichas compartidas contigo están en Mis fichas.",
+      "message": "Las fichas pueden gestionarlas los administradores del equipo y los administradores adjuntos con el permiso de gestión de fichas. Si lo necesitas, pídeselo a un administrador del equipo. Las fichas compartidas contigo están en Mis fichas.",
       "toMyCharts": "Abrir Mis fichas"
     },
     "list": {

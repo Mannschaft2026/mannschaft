@@ -239,14 +239,19 @@ onMounted(loadData)
       class="rounded-xl border border-surface-300 bg-surface-0 p-6 text-center"
     >
       <i class="pi pi-lock mb-3 text-3xl text-surface-400" aria-hidden="true" />
-      <p class="font-semibold">{{ t('chartRecord.forbidden.title') }}</p>
-      <p class="mt-2 text-sm text-surface-600">{{ t('chartRecord.forbidden.message') }}</p>
-      <NuxtLink
-        to="/my/charts"
-        data-testid="chart-forbidden-my-charts"
-        class="mt-4 inline-block text-sm font-medium text-primary hover:underline"
-      >
-        {{ t('chartRecord.forbidden.toMyCharts') }}
+      <p data-testid="chart-forbidden-title" class="font-semibold">{{ t('chartRecord.forbidden.title') }}</p>
+      <p data-testid="chart-forbidden-message" class="mt-2 text-sm text-surface-600">
+        {{ t('chartRecord.forbidden.message') }}
+      </p>
+      <!-- スマホでも押しやすいよう、ボタン（高さ 44px 以上）でマイカルテへ案内する -->
+      <NuxtLink to="/my/charts" data-testid="chart-forbidden-my-charts" class="mt-4 inline-block">
+        <Button
+          :label="t('chartRecord.forbidden.toMyCharts')"
+          icon="pi pi-arrow-right"
+          icon-pos="right"
+          outlined
+          class="min-h-11"
+        />
       </NuxtLink>
     </div>
 

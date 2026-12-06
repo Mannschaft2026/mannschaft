@@ -6,7 +6,7 @@
     },
     "forbidden": {
       "title": "Keine Berechtigung",
-      "message": "Nur die Administratoren dieses Teams können seine Karteikarten verwalten. Mit dir geteilte Karteikarten findest du unter Meine Karteikarten.",
+      "message": "Karteikarten können von den Administratoren des Teams und von stellvertretenden Administratoren mit der Berechtigung zur Karteiverwaltung bearbeitet werden. Wende dich bei Bedarf an einen Administrator des Teams. Mit dir geteilte Karteikarten findest du unter Meine Karteikarten.",
       "toMyCharts": "Meine Karteikarten öffnen"
     },
     "list": {
