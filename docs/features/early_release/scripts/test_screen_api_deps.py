@@ -32,6 +32,23 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
                       + "\n抽出にだけある行（先頭20）:\n" + "\n".join(added)
                       + "\nTSV にだけある行（先頭20）:\n" + "\n".join(removed))
 
+    def test_範囲外ウィジェットの部品表は範囲内画面から静的に到達しない(self):
+        """陣 A3-3: 部品表の部品は BE のウィジェット一覧に載ったときだけ遅延読み込みで描画する。範囲内画面から
+        タグ・静的 import で届くと、閉鎖中も読み込まれて範囲外 API を叩き得る（上の表から黙って消えるだけになる）。"""
+        gated = deps.analyze()["gated"]
+        self.assertGreater(len(gated), 0, "部品表が読めない: " + deps.GATED_WIDGET_REGISTRY)
+        reached = [g["comp"] for g in gated if g["static"]]
+        self.assertEqual(reached, [], "範囲内画面から静的に到達する部品表の部品")
+        # 部品表の部品は実際に範囲外 API を叩く（部品表が飾りでないこと）
+        self.assertTrue(any(g["out"] for g in gated))
+
+    def test_部品表の書式を読める(self):
+        sample = ("  'recruitment-feed': defineAsyncComponent(() => import('~/components/widgets/WidgetRecruitmentFeed.vue')),\n"
+                  "  favorites: defineAsyncComponent(() => import('~/components/widgets/WidgetFavorites.vue')),\n")
+        self.assertEqual([(m.group(1), m.group(2)) for m in deps.GATED_WIDGET_RE.finditer(sample)],
+                         [("recruitment-feed", "components/widgets/WidgetRecruitmentFeed.vue"),
+                          ("favorites", "components/widgets/WidgetFavorites.vue")])
+
 
 if __name__ == "__main__":
     unittest.main()

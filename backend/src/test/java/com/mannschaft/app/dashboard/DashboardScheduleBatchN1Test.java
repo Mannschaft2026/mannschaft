@@ -169,6 +169,7 @@ class DashboardScheduleBatchN1Test {
                 scheduleScopeQueryService,
                 bulletinUnreadQueryService,
                 reservationRepository,
+                extendedScopeGateOpen(),
                 scopeActionRequiredFacade,
                 organizationService,
                 teamService,
@@ -374,5 +375,13 @@ class DashboardScheduleBatchN1Test {
                 .willReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
         given(activityFeedService.getActivityFeed(eq(USER_ID), any(), any(Integer.class), any(), any()))
                 .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));
+    }
+
+    /** 先行リリース 陣 A3-3: 範囲外（シフト・予約）は開いている前提（本テストは従来の統合本数を測る）。 */
+    private static com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGateOpen() {
+        com.mannschaft.app.common.featuregate.ExtendedScopeGate gate =
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class);
+        org.mockito.Mockito.lenient().when(gate.isOpen()).thenReturn(true);
+        return gate;
     }
 }
