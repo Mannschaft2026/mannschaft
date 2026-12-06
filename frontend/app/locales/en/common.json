@@ -1864,7 +1864,9 @@
         "title": "Layers",
         "count": "{count} layers",
         "color": "Change color",
-        "colorAuto": "Reset to auto"
+        "colorAuto": "Reset to auto",
+        "hiddenCount": "{count} hidden layer(s). Events in hidden layers are not shown in this list",
+        "showAll": "Show all"
       },
       "more": "+{count} more",
       "today": "Today",
@@ -2993,7 +2995,8 @@
       "loadMore": "Load more",
       "loadMoreError": "Failed to load more",
       "approveSuccess": "Join request approved",
-      "rejectSuccess": "Join request rejected"
+      "rejectSuccess": "Join request rejected",
+      "staleConflict": "This request has already been withdrawn or processed. The list has been refreshed."
     }
   },
   "myPage": {
