@@ -134,8 +134,14 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
             Long pid = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = :n")
                     .setParameter("n", name).getSingleResult()).longValue();
             permissionId = pid;
+            // test スキーマ（ddl-auto: create）の role_permissions には本番 V2.005 の UNIQUE (role_id, permission_id) が
+            // 無いため ON DUPLICATE KEY UPDATE は効かず、先行 IT がコミットした天井行と重複行を作ってしまう
+            // （→ MemberDefaultPermissionService の toMap が Duplicate key で 500）。無いときだけ入れ、既定値は UPDATE で揃える。
             em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
-                            + "VALUES (:r, :p, 1, NOW(6)) ON DUPLICATE KEY UPDATE is_default = 1")
+                            + "SELECT :r, :p, 1, NOW(6) FROM DUAL WHERE NOT EXISTS "
+                            + "(SELECT 1 FROM role_permissions WHERE role_id = :r AND permission_id = :p)")
+                    .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
+            em.createNativeQuery("UPDATE role_permissions SET is_default = 1 WHERE role_id = :r AND permission_id = :p")
                     .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
         }
 

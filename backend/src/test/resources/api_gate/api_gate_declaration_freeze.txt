@@ -615,6 +615,7 @@ HTTP|com.mannschaft.app.service.controller.ServiceRecordTemplateController|0|9
 HTTP|com.mannschaft.app.shift.controller.MemberWorkConstraintController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftAutoAssignController|0|6
 HTTP|com.mannschaft.app.shift.controller.ShiftAvailabilityController|0|6
+HTTP|com.mannschaft.app.shift.controller.ShiftBreakWarningController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftChangeRequestController|0|5
 HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPdfController|0|1
@@ -625,7 +626,7 @@ HTTP|com.mannschaft.app.shift.controller.ShiftSlotController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftSwapController|0|5
 HTTP|com.mannschaft.app.shiftbudget.controller.BudgetThresholdAlertController|0|2
 HTTP|com.mannschaft.app.shiftbudget.controller.MonthlyShiftBudgetCloseController|0|1
-HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|6
+HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|8
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetCalcController|0|1
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetFailedEventController|0|3
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController|0|1
