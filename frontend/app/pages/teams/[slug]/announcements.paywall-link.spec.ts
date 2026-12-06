@@ -110,13 +110,18 @@ describe('CMP-261203-1523: チームお知らせのペイウォール案内リ�
 
   it('組織スコープのお知らせはチーム ID を引かずにリンクを出さない', async () => {
     wrapper = await mountPage()
+    await flushPromises()
+    // 取得はゲートの可否判定（チーム詳細）の 1 回だけ。お知らせを開いても数値 ID の解決で追加では引かない
+    const callsAfterGate = mocks.getTeam.mock.calls.length
     expect(await clickAndRead(3)).toEqual({ link: 'null', kind: 'null' })
-    expect(mocks.getTeam).not.toHaveBeenCalled()
+    expect(mocks.getTeam).toHaveBeenCalledTimes(callsAfterGate)
   })
 
   it('チーム ID の解決に失敗してもロック表示は保ち、リンクは出さずエラーを通知する', async () => {
-    mocks.getTeam.mockRejectedValue(new Error('network'))
+    // 1 回目（ゲートの可否判定）は成功させ、数値 ID の解決（2 回目以降）だけ失敗させる
+    mocks.getTeam.mockResolvedValueOnce({ data: { numericId: 10 } }).mockRejectedValue(new Error('network'))
     wrapper = await mountPage()
+    await flushPromises()
     expect(await clickAndRead(1)).toEqual({ link: 'null', kind: 'null' })
     expect(mocks.handleApiError).toHaveBeenCalled()
   })
