@@ -7,6 +7,8 @@ import com.mannschaft.app.social.announcement.AnnouncementFeedRepository;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
 import com.mannschaft.app.social.announcement.payment.AnnouncementContentGateResolver;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -18,6 +20,7 @@ import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -30,10 +33,12 @@ class ContentGateResolverLifecycleTest {
 
     @Mock private BlogPostRepository blogPostRepository;
     @Mock private AnnouncementFeedRepository announcementFeedRepository;
+    @Mock private TeamService teamService;
+    @Mock private OrganizationService organizationService;
 
     @Test
     void blogPostResolverReturnsActualScopeAndRejectsDeletedOrMissing() {
-        BlogPostContentGateResolver resolver = new BlogPostContentGateResolver(blogPostRepository);
+        BlogPostContentGateResolver resolver = new BlogPostContentGateResolver(blogPostRepository, teamService, organizationService);
         BlogPostEntity post = BlogPostEntity.builder().id(10L).teamId(3L).organizationId(null)
                 .authorId(8L).build();
         when(blogPostRepository.findById(10L)).thenReturn(Optional.of(post));
@@ -88,5 +93,87 @@ class ContentGateResolverLifecycleTest {
             assertThat(target.teamId()).isNull();
             assertThat(target.organizationId()).isEqualTo(9L);
         });
+    }
+
+    // ── CMP-261125-2120 範囲B: Resolver の存在オラクル封じ ──────────────────────────────
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("[P3] POST Resolver: PROVISIONED チームの記事は空（ACTIVE チームの記事は解決する）")
+    void p3BlogPostResolverExcludesProvisionedTeam() {
+        BlogPostContentGateResolver resolver =
+                new BlogPostContentGateResolver(blogPostRepository, teamService, organizationService);
+        BlogPostEntity provisioned = BlogPostEntity.builder().id(40L).teamId(5L).authorId(8L).build();
+        BlogPostEntity active = BlogPostEntity.builder().id(41L).teamId(6L).authorId(8L).build();
+        when(blogPostRepository.findById(40L)).thenReturn(Optional.of(provisioned));
+        when(blogPostRepository.findById(41L)).thenReturn(Optional.of(active));
+        lenient().when(teamService.isProvisioned(5L)).thenReturn(true);
+        lenient().when(teamService.isProvisioned(6L)).thenReturn(false);
+
+        assertThat(resolver.resolveForAccess(40L)).isEmpty();
+        assertThat(resolver.resolveForAccess(41L)).get()
+                .extracting(t -> t.teamId()).isEqualTo(6L);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("[P3] POST Resolver: PROVISIONED 組織の記事は空（ACTIVE 組織の記事は解決する）")
+    void p3BlogPostResolverExcludesProvisionedOrganization() {
+        BlogPostContentGateResolver resolver =
+                new BlogPostContentGateResolver(blogPostRepository, teamService, organizationService);
+        BlogPostEntity provisioned = BlogPostEntity.builder().id(42L).organizationId(9L).authorId(8L).build();
+        BlogPostEntity active = BlogPostEntity.builder().id(43L).organizationId(10L).authorId(8L).build();
+        when(blogPostRepository.findById(42L)).thenReturn(Optional.of(provisioned));
+        when(blogPostRepository.findById(43L)).thenReturn(Optional.of(active));
+        lenient().when(organizationService.isProvisioned(9L)).thenReturn(true);
+        lenient().when(organizationService.isProvisioned(10L)).thenReturn(false);
+
+        assertThat(resolver.resolveForAccess(42L)).isEmpty();
+        assertThat(resolver.resolveForAccess(43L)).get()
+                .extracting(t -> t.organizationId()).isEqualTo(10L);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("[P3] POST Resolver: PROVISIONED 判定の例外は空に倒す（fail-closed）")
+    void p3BlogPostResolverProvisionedCheckFailureIsEmpty() {
+        BlogPostContentGateResolver resolver =
+                new BlogPostContentGateResolver(blogPostRepository, teamService, organizationService);
+        when(blogPostRepository.findById(44L)).thenReturn(Optional.of(
+                BlogPostEntity.builder().id(44L).teamId(5L).authorId(8L).build()));
+        lenient().when(teamService.isProvisioned(5L)).thenThrow(new IllegalStateException("db down"));
+
+        // 例外を外へ出す（呼び出し側 check() が 404 に畳む）か空にするかは実装に委ねるが、「解決できた」にはしない
+        Optional<com.mannschaft.app.payment.spi.ContentGateTarget> resolved;
+        try {
+            resolved = resolver.resolveForAccess(44L);
+        } catch (IllegalStateException e) {
+            resolved = Optional.empty();
+        }
+        assertThat(resolved).isEmpty();
+        org.mockito.Mockito.verify(teamService).isProvisioned(5L);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("[N7] ANNOUNCEMENT Resolver: startsAt が未来なら空（現在・過去・未設定は解決する）")
+    void n7AnnouncementResolverHidesNotYetStarted() {
+        LocalDateTime now = LocalDateTime.of(2026, 8, 28, 12, 0);
+        AnnouncementContentGateResolver resolver =
+                new AnnouncementContentGateResolver(announcementFeedRepository, fixedClock());
+        AnnouncementFeedEntity base = AnnouncementFeedEntity.builder().id(50L)
+                .scopeType(AnnouncementScopeType.TEAM).scopeId(4L).build();
+        when(announcementFeedRepository.findById(50L)).thenReturn(Optional.of(base.toBuilder()
+                .startsAt(now.plusNanos(1)).build()));
+        when(announcementFeedRepository.findById(51L)).thenReturn(Optional.of(base.toBuilder()
+                .startsAt(now.plusDays(1)).build()));
+        when(announcementFeedRepository.findById(52L)).thenReturn(Optional.of(base.toBuilder()
+                .startsAt(now).build()));
+        when(announcementFeedRepository.findById(53L)).thenReturn(Optional.of(base.toBuilder()
+                .startsAt(now.minusDays(1)).build()));
+        when(announcementFeedRepository.findById(54L)).thenReturn(Optional.of(base.toBuilder()
+                .startsAt(null).build()));
+
+        assertThat(resolver.resolveForAccess(50L)).isEmpty();
+        assertThat(resolver.resolveForAccess(51L)).isEmpty();
+        assertThat(resolver.resolveForAccess(52L)).isPresent();
+        assertThat(resolver.resolveForAccess(53L)).isPresent();
+        assertThat(resolver.resolveForAccess(54L)).isPresent();
     }
 }

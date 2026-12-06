@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 class ContentGateAccessServiceTest {
 
     @Mock private ContentGateResolverRegistry resolverRegistry;
+    @Mock private ContentGateScopeGate scopeGate;
     @Mock private ContentVisibilityChecker visibilityChecker;
     @Mock private AccessControlService accessControlService;
     @Mock private PaymentGateService paymentGateService;
@@ -41,7 +42,7 @@ class ContentGateAccessServiceTest {
     @BeforeEach
     void setUp() {
         service = new ContentGateAccessService(
-                resolverRegistry, visibilityChecker, accessControlService, paymentGateService,
+                resolverRegistry, scopeGate, visibilityChecker, accessControlService, paymentGateService,
                 beneficiaryEligibilityGate);
     }
 
@@ -312,6 +313,116 @@ class ContentGateAccessServiceTest {
         assertThatThrownBy(() -> service.describeLock(7L, new ContentGateTarget(10L, 3L, null), List.of(hidden)))
                 .isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(beneficiaryEligibilityGate);
+    }
+
+    // ── CMP-261125-2120 範囲B: スコープの門・fail-closed・種別の明示表 ──────────────────────
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC②] スコープの門は Resolver の直後・F00 と isStrictAdmin より先に、解決した target で評価する")
+    void ac2ScopeGateRunsAfterResolverBeforeF00AndStrictAdmin() {
+        ContentGateTarget target = new ContentGateTarget(10L, 3L, null);
+        givenTarget("POST", 10L, target);
+        org.mockito.Mockito.lenient().when(visibilityChecker.canView(ReferenceType.BLOG_POST, 10L, 8L)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isSystemAdmin(8L)).thenReturn(true);
+
+        service.check("POST", 10L, 8L);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(
+                resolverRegistry, scopeGate, visibilityChecker, accessControlService);
+        order.verify(resolverRegistry).resolveForAccess("POST", 10L);
+        order.verify(scopeGate).assertVisible(target, 8L);
+        order.verify(visibilityChecker).canView(ReferenceType.BLOG_POST, 10L, 8L);
+        order.verify(accessControlService).isSystemAdmin(8L);
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC②/P3/P6/P7] 門が拒否したら SYSTEM_ADMIN でも 404 PAYMENT_015 で、F00・管理者判定・課金判定へ進まない")
+    void ac2ScopeGateDenyShortCircuitsEvenForSystemAdmin() {
+        givenTarget("ANNOUNCEMENT", 10L, new ContentGateTarget(10L, null, 9L));
+        org.mockito.Mockito.doThrow(new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND))
+                .when(scopeGate).assertVisible(any(), any());
+        org.mockito.Mockito.lenient().when(visibilityChecker.canView(ReferenceType.ANNOUNCEMENT_FEED, 10L, 8L))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isSystemAdmin(8L)).thenReturn(true);
+
+        assertNotFound(() -> service.check("ANNOUNCEMENT", 10L, 8L));
+
+        verify(visibilityChecker, never()).canView(any(), any(), any());
+        verify(accessControlService, never()).isSystemAdmin(any());
+        verify(accessControlService, never()).getRoleName(any(), any(), any());
+        verifyNoAccessCalls();
+        verifyNoInteractions(beneficiaryEligibilityGate);
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC①] 門の例外（実行時例外・別コードの BusinessException）は不在 ID と同じ CONTENT_NOT_FOUND")
+    void ac1ScopeGateExceptionsAreContentNotFound() {
+        givenTarget("POST", 10L, new ContentGateTarget(10L, 3L, null));
+        org.mockito.Mockito.lenient().when(visibilityChecker.canView(eq(ReferenceType.BLOG_POST), eq(10L), any()))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isSystemAdmin(any())).thenReturn(true);
+
+        org.mockito.Mockito.doThrow(new IllegalStateException("db down"))
+                .when(scopeGate).assertVisible(any(), eq(7L));
+        assertNotFound(() -> service.check("POST", 10L, 7L));
+
+        org.mockito.Mockito.doThrow(new BusinessException(com.mannschaft.app.team.TeamErrorCode.TEAM_001))
+                .when(scopeGate).assertVisible(any(), eq(8L));
+        assertNotFound(() -> service.check("POST", 10L, 8L));
+
+        verifyNoAccessCalls();
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC①] Resolver が別コードの BusinessException を投げても CONTENT_NOT_FOUND に畳む")
+    void ac1ResolverBusinessExceptionIsContentNotFound() {
+        when(resolverRegistry.resolveForAccess("POST", 10L))
+                .thenThrow(new BusinessException(com.mannschaft.app.team.TeamErrorCode.TEAM_001));
+        assertNotFound(() -> service.check("POST", 10L, 7L));
+
+        when(resolverRegistry.resolveForAccess("ANNOUNCEMENT", 11L))
+                .thenThrow(new IllegalStateException("db down"));
+        assertNotFound(() -> service.check("ANNOUNCEMENT", 11L, 7L));
+
+        verifyNoInteractions(scopeGate);
+        verifyNoAccessCalls();
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC①] F00 の例外は CONTENT_NOT_FOUND（管理者判定・課金判定へ進まない）")
+    void ac1F00ExceptionIsContentNotFound() {
+        givenTarget("POST", 10L, new ContentGateTarget(10L, 3L, null));
+        when(visibilityChecker.canView(ReferenceType.BLOG_POST, 10L, 7L))
+                .thenThrow(new IllegalStateException("resolver down"));
+
+        assertNotFound(() -> service.check("POST", 10L, 7L));
+        verify(accessControlService, never()).isSystemAdmin(any());
+        verifyNoAccessCalls();
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC③/F] 種別→ReferenceType の明示表の外（FILE/SCHEDULE/未知/小文字/空/null）は 404 で何も呼ばない")
+    void ac3TypesOutsideExplicitTableAre404() {
+        for (String type : java.util.Arrays.asList("FILE", "SCHEDULE", "UNKNOWN", "post", "announcement", "",
+                " POST", null)) {
+            assertNotFound(() -> service.check(type, 10L, 7L));
+        }
+        verifyNoInteractions(resolverRegistry, scopeGate, visibilityChecker, accessControlService,
+                paymentGateService, beneficiaryEligibilityGate);
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("[AC③] 明示表: POST→BLOG_POST、ANNOUNCEMENT→ANNOUNCEMENT_FEED で F00 を評価する")
+    void ac3ExplicitTableMapsPostAndAnnouncement() {
+        givenTarget("POST", 10L, new ContentGateTarget(10L, 3L, null));
+        givenTarget("ANNOUNCEMENT", 20L, new ContentGateTarget(20L, null, 9L));
+        when(visibilityChecker.canView(any(), any(), any())).thenReturn(false);
+
+        assertNotFound(() -> service.check("POST", 10L, 7L));
+        assertNotFound(() -> service.check("ANNOUNCEMENT", 20L, 7L));
+
+        verify(visibilityChecker).canView(ReferenceType.BLOG_POST, 10L, 7L);
+        verify(visibilityChecker).canView(ReferenceType.ANNOUNCEMENT_FEED, 20L, 7L);
     }
 
     private void givenTarget(String type, Long id, ContentGateTarget target) {

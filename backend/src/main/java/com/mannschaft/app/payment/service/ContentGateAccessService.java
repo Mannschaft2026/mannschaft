@@ -24,6 +24,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ContentGateAccessService {
     private final ContentGateResolverRegistry resolverRegistry;
+    /** CMP-261125-2120 範囲B: スコープの門（試練段では未配線。出陣段で check() に組み込む）。 */
+    private final ContentGateScopeGate scopeGate;
     private final ContentVisibilityChecker visibilityChecker;
     private final AccessControlService accessControlService;
     private final PaymentGateService paymentGateService;

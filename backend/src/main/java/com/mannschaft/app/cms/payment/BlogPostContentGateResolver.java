@@ -1,9 +1,11 @@
 package com.mannschaft.app.cms.payment;
 
 import com.mannschaft.app.cms.repository.BlogPostRepository;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.spi.ContentGateResolver;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
+import com.mannschaft.app.team.service.TeamService;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -20,6 +22,9 @@ import org.springframework.stereotype.Component;
 public class BlogPostContentGateResolver implements ContentGateResolver {
 
     private final BlogPostRepository blogPostRepository;
+    /** CMP-261125-2120 範囲B: PROVISIONED スコープの記事を除外するために使う（試練段では未使用）。 */
+    private final TeamService teamService;
+    private final OrganizationService organizationService;
 
     @Override
     public String contentType() {
