@@ -511,6 +511,38 @@ class SurveyProxyIdentityHttpContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"POST", "GET"})
+    void 同意範囲外で閲覧資格はあるが見えない他人の下書きは不在と同じ404で存在を秘匿する(String method) throws Exception {
+        // 他組合の一般メンバー（管理権限なし）から見た他人の下書きは、main の下書き秘匿（CMP-261126-2258）と同じく不在扱い。
+        inTx(() -> {
+            em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :uid AND organization_id = :oid")
+                    .setParameter("uid", actor).setParameter("oid", foreignOrg.getId()).executeUpdate();
+            em.createNativeQuery("UPDATE surveys SET scope_id = :oid, status = 'DRAFT' WHERE id = :sid")
+                    .setParameter("oid", foreignOrg.getId()).setParameter("sid", survey.getId()).executeUpdate();
+            return null;
+        });
+        var before = snapshot();
+        var observed = new java.util.ArrayList<org.springframework.mock.web.MockHttpServletResponse>();
+        for (Long id : List.of(survey.getId(), 999_999_999L)) {
+            String suffix = "GET".equals(method) ? "/me" : "";
+            var req = request(HttpMethod.valueOf(method), "/api/v1/surveys/" + id + "/responses" + suffix)
+                    .header("Authorization", "Bearer " + tokens.issueAccessToken(actor, List.of("USER")))
+                    .header("Accept-Language", "ja");
+            proxyHeaders(req, subject);
+            if ("POST".equals(method)) req.contentType(MediaType.APPLICATION_JSON).content(body());
+            observed.add(mvc.perform(req).andReturn().getResponse());
+        }
+        var draftError = mapper.readTree(observed.get(0).getContentAsString()).path("error");
+        var missingError = mapper.readTree(observed.get(1).getContentAsString()).path("error");
+        assertThat(snapshot()).isEqualTo(before);
+        assertAll(
+                () -> assertThat(observed.get(0).getStatus()).isEqualTo(observed.get(1).getStatus()).isEqualTo(404),
+                () -> assertThat(draftError.path("code").asText()).isEqualTo(missingError.path("code").asText())
+                        .isEqualTo(SurveyErrorCode.SURVEY_NOT_FOUND.getCode()),
+                () -> assertThat(draftError.path("message").asText()).isEqualTo(missingError.path("message").asText()));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN", "descendant"})
     void 実体組合を閲覧できる管理資格のみ又は配下所属は同意範囲不一致の403を保持する(String qualification) throws Exception {
         inTx(() -> {
