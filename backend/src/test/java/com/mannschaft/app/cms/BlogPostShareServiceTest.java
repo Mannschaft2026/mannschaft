@@ -200,6 +200,7 @@ class BlogPostShareServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("CMS_013"));
         }
+
         @Test
         @DisplayName("異常系(CMP-261202-1740): チーム記事は作者でも不存在と同一の404(CMS_001)。書込の門より前に落ち、save されない")
         void 共有_チーム記事は404() {
@@ -239,6 +240,7 @@ class BlogPostShareServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
             verify(shareRepository, org.mockito.Mockito.never()).save(any());
+            org.mockito.Mockito.verifyNoInteractions(accessControlService, contentVisibilityChecker);
         }
     }
 

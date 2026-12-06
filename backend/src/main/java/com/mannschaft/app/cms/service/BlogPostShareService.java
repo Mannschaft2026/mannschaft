@@ -56,7 +56,7 @@ public class BlogPostShareService {
      * → 予約中 → 非公開 → ソーシャルプロフィール名義 → 重複。</p>
      *
      * <p>認可根治戦役 Wave3-B7: {@link BlogPostViewAccessGuard#assertWritableOrHide} で
-     * 投稿者本人（または記事のスコープADMIN）のみに制限する。それ以外は記事を閲覧できるなら 403、
+     * 投稿者本人のみに制限する（個人記事にスコープ ADMIN は無い）。それ以外は記事を閲覧できるなら 403、
      * 閲覧できないなら不存在と同一の 404 CMS_001（CMP-261125-2033 存在オラクル対策）。</p>
      */
     @Transactional

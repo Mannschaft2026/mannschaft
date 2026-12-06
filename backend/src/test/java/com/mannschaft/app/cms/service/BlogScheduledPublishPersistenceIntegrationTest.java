@@ -12,6 +12,7 @@ import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
+import com.mannschaft.app.publicview.error.PublicViewErrorCode;
 import com.mannschaft.app.publicview.service.PublicPostCommentService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManagerFactory;
@@ -214,7 +215,17 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         assertThatThrownBy(() -> publicPostCommentService.postComment(
                 postId, authorId, new PublicPostCommentRequest("コメント")))
                 .as("予約中記事は status != PUBLISHED なので公開コメントを受け付けない")
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(PublicViewErrorCode.PUBLIC_008));
+        // PUBLIC_008 は投稿者不在でも返るため、拒否の原因が記事側（予約中＝公開コメント対象外）であることを
+        // 記事の判定で確かめる。同じ作者・同じ土台の公開済み記事は対象になる（対照）。
+        Long publishedControlId =
+                seedPersonalPost(authorId, PostStatus.PUBLISHED, LocalDateTime.now().minusHours(1)).getId();
+        assertThat(postRepository.isPubliclyCommentable(publishedControlId))
+                .as("対照: 同じ土台の公開済み記事は公開コメントの対象").isTrue();
+        assertThat(postRepository.isPubliclyCommentable(postId))
+                .as("予約中の記事は公開コメントの対象外").isFalse();
     }
 
     // ────────────────────────────────────────────────────────────
