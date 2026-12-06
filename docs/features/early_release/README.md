@@ -20,14 +20,14 @@
 | 区分 | パッケージ |
 |---|---|
 | 範囲内（当初 48 + 補正で 3） | `auth` `user` `profile` `organization` `team` `member` `memberinfo` `role` `membership` `joinrequest` `notification` `mention` `dashboard` `social` `bulletin` `timeline` `schedule` `todo` `quickmemo` `actionmemo` `chat` `gallery` `circulation` `cms` `survey` `proxyvote` `activity` `effortrecord` `search` `safetycheck` `contact` `weather` `common` `config` `files` `websocket` `gdpr` `moduleevent` `template` `admin` `navsettings` `appearance` `digest` `inbox` `errorreport` `cspreport` `visibility` `translation`、補正で追加 `publicview` `landing` `postal` |
-| 範囲内（Controller 単位） | `matching` のうち `controller/MasterDataController.java`（都道府県マスタ API `/api/v1/master/prefectures` のみ）。`matching` の他の Controller は範囲外。 |
+| 範囲内（Controller 単位） | `matching` のうち `controller/MasterDataController.java`（都道府県マスタ API `/api/v1/master/prefectures` のみ）。`matching` の他の Controller は範囲外。`supportaccess` のうち `controller/MySupportAccessController.java`（本人側サポート閲覧 `/api/v1/me/support-access`。画面 `/settings/support-access`。戦役 Z-B・マスター裁可 2026-12-06 で範囲へ含めた）。運営側 `SystemAdminSupportAccessController` は範囲外。 |
 | 範囲内（要確認） | `i18n`: 直下に存在しない（`common/i18n` が実体）。範囲内として扱い、扱いは A3 で確定する。 |
 
 ### 範囲外パッケージ
 
 上記以外の全パッケージ。境界上の `event`、`corkboard`、`moderation`、`committee`、`incident`、`webhook`、`payment`、`line` なども範囲外とする。
 
-件数: 72 パッケージ（戦役 Z-B の `supportaccess` を新パッケージの既定どおり範囲外に加えた）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
+件数: 72 パッケージ（戦役 Z-B の `supportaccess` を新パッケージの既定どおり範囲外に加えた。ただし本人側 `MySupportAccessController` だけは Controller 単位の例外として範囲内）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
 
 ## 決定事項
 

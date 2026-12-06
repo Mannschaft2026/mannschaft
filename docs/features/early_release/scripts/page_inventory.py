@@ -200,6 +200,14 @@ def reach_api(page_text, index, component_depth=1):
 
 # --- BE エンドポイント ------------------------------------------------------------------------
 
+def exception_label(rel):
+    """Controller 単位の範囲内例外の表示名（例: matching/controller/MasterDataController.java → matching/MasterData）。
+    同じパッケージの範囲外 Controller と混ざらないよう、パッケージ名ではなくこの名前で数える。"""
+    pkg = rel.split("/")[0]
+    stem = os.path.basename(rel)[:-len(".java")]
+    return pkg + "/" + (stem[:-len("Controller")] if stem.endswith("Controller") else stem)
+
+
 def collect_endpoints(app=ei.APP):
     """全 @RestController のエンドポイント [(パッケージ, 範囲内か, セグメント列)]。"""
     out = []
@@ -212,7 +220,7 @@ def collect_endpoints(app=ei.APP):
         pkg = rel.split("/")[0]
         in_scope = pkg in ei.SCOPE_IN or pkg in EXTRA_IN_PACKAGES or rel in ei.SCOPE_CONTROLLER_EXCEPTIONS
         if rel in ei.SCOPE_CONTROLLER_EXCEPTIONS:
-            pkg = MASTER_DATA  # 範囲外パッケージ内の範囲内例外（都道府県マスタ）。基盤として扱う
+            pkg = exception_label(rel)  # 範囲外パッケージ内の範囲内例外。パッケージ本体（範囲外）と区別する
         m = ei.CLASS_RE.search(text)
         head = "\n".join(lines[:text[:m.start()].count("\n")]) if m else text
         bases = []

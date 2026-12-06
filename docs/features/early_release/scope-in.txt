@@ -69,3 +69,7 @@ postal
 
 # --- Controller 単位の例外（都道府県マスタ API /api/v1/master/prefectures のみ）---
 matching/controller/MasterDataController.java
+# --- Controller 単位の例外（戦役 Z-B: 本人側サポート閲覧 /api/v1/me/support-access のみ。マスター裁可 2026-12-06 で先行リリースの範囲に含める）---
+# 画面 /settings/support-access が呼ぶ本人側（許可・拒否・取消・閲覧記録）だけを開く。
+# 運営側 SystemAdminSupportAccessController（依頼・閲覧開始）は範囲外のまま閉鎖キーで閉じる。
+supportaccess/controller/MySupportAccessController.java

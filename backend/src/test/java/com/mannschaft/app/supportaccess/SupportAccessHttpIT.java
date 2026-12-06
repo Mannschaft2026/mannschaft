@@ -174,7 +174,31 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
     }
 
     @Test
-    @DisplayName("S8 理由なし・短すぎる依頼は 400 SUPPORT_ACCESS_008")
+    @com.mannschaft.app.support.test.ExtendedScopeClosed
+    @DisplayName("S14 先行リリースの閉鎖中も本人側 /me/support-access は開き（範囲内の例外）、運営側は 403 FEATURE_GATE_001 のまま")
+    void S14_閉鎖中も本人側は開き運営側は閉じる() throws Exception {
+        UUID grantId = approvedStartedGrant(operatorId, targetId);
+
+        // 本人側: 一覧・閲覧記録・取消がそのまま使える（閉鎖キーより前で落ちない）
+        MvcResult list = mvc.perform(get("/api/v1/me/support-access/grants").with(target()))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(list.getResponse().getContentAsString()).contains(grantId.toString());
+        mvc.perform(get("/api/v1/me/support-access/logs").with(target())).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/me/support-access/grants/" + grantId + "/revoke").with(target()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVOKED"));
+
+        // 運営側: 閉鎖キーで閉じたまま（業務の認可より先に 403 FEATURE_GATE_001）
+        for (String path : new String[]{"/api/v1/system-admin/support-access/grants",
+                "/api/v1/system-admin/support-access/grants/" + grantId}) {
+            mvc.perform(get(path).with(operator()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+        }
+    }
+
+    @Test
+    @DisplayName("S8理由なし・短すぎる依頼は 400 SUPPORT_ACCESS_008")
     void S8_理由必須() throws Exception {
         MvcResult r = mvc.perform(post("/api/v1/system-admin/support-access/grants").with(operator())
                         .contentType(MediaType.APPLICATION_JSON)

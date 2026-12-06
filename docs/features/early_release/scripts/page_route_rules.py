@@ -114,6 +114,7 @@ ROUTE_RULES = [
     ("/my/ranch/**", OUT, "牧場（ranch）は範囲外"),
     ("/system-admin/ranch", OUT, "牧場（ranch）は範囲外"),
     ("/system-admin/recruitment-waivers", OUT, "募集（recruitment）の免除操作は範囲外"),
+    ("/system-admin/support-access", OUT, "運営側のサポート閲覧（依頼・閲覧開始）は範囲外。本人側 /settings/support-access だけ範囲内（戦役 Z-B・マスター裁可 2026-12-06）。共用 composable が本人側 API も含むため人手で確定"),
     ("/villages/**", OUT, "村（village）は範囲外"),
     ("/property-history/**", OUT, "物件履歴（property）は範囲外"),
     ("/reflections/**", OUT, "振り返り（reflection）は範囲外"),

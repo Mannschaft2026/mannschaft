@@ -263,7 +263,8 @@ def emit(d):
              "範囲の定義を変えたら [`scope-in.txt`](scope-in.txt) を直して再生成する。全体の位置づけは [README](README.md) を参照。\n")
     o.append("## 抽出規則\n")
     o.append(f"- 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の {d['scope_in_existing']} 実在）。"
-             "`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。")
+             "`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。"
+             "`supportaccess/controller/MySupportAccessController.java` は本人側のサポート閲覧 API（`/api/v1/me/support-access`）だけ範囲内とし（戦役 Z-B・マスター裁可 2026-12-06）、運営側の `supportaccess` は範囲外。")
     o.append(f"- 対象: 範囲外パッケージ {n_out} 件。")
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
     o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。"
@@ -320,6 +321,7 @@ def emit(d):
     o.append("- (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。")
     o.append(f"- (a') の {tot['cls_gated']} 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの {tot['closure']} 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。")
     o.append("- `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。")
+    o.append("- `supportaccess` は本人側 `MySupportAccessController`（画面 `/settings/support-access`）のみ範囲内。運営側 `SystemAdminSupportAccessController`（画面 `/system-admin/support-access`）は範囲外として数える。")
     o.append("- 照合不能の permitAll パスは手動確認が必要（`/swagger-ui/**` などは範囲の外か内かを A3 で確定する）。")
     print("\n".join(o))
 
