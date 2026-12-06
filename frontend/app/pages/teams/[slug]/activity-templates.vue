@@ -5,6 +5,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const { t } = useI18n()
 const { getTemplates, deleteTemplate, duplicateTemplate } = useActivityApi()
@@ -53,7 +54,7 @@ async function reloadEditing() {
   if (!editingTemplate.value) showForm.value = false
 }
 
-onMounted(() => {
+onGateOk(() => {
   loadTemplates()
   loadPermissions()
 })
@@ -98,6 +99,13 @@ async function handleDuplicate(id: number) {
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="p-4">
     <div class="mb-4 flex items-center justify-between">
       <h1 class="text-xl font-bold">{{ $t('activity.template.page_title') }}</h1>
@@ -190,5 +198,7 @@ async function handleDuplicate(id: number) {
       @saved="loadTemplates"
       @reload="reloadEditing"
     />
+  </div>
+    </template>
   </div>
 </template>

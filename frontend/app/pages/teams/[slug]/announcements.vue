@@ -29,6 +29,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { handleApiError } = useErrorHandler()
 
 const { isAdmin, loadPermissions } = useRoleAccess('team', teamSlug)
@@ -184,7 +185,7 @@ async function loadPage(): Promise<void> {
     loading.value = false
   }
 }
-onMounted(loadPage)
+onGateOk(loadPage)
 
 /** 次のページを読み込む */
 async function loadMore() {
@@ -248,6 +249,13 @@ function onDeleteConfirm(id: number) {
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div data-announcement-list class="mx-auto max-w-3xl p-4">
     <span tabindex="-1" data-announcement-heading class="sr-only">{{ t('announcement.widget_title') }}</span>
     <!-- ヘッダー -->
@@ -366,5 +374,7 @@ function onDeleteConfirm(id: number) {
       @retry="preview.retry"
       @displayed="preview.markDisplayed"
     />
+  </div>
+    </template>
   </div>
 </template>

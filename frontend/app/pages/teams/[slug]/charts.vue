@@ -14,6 +14,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const chartApi = useChartApi()
 const teamApi = useTeamApi()
 const authStore = useAuthStore()
@@ -206,10 +207,17 @@ async function handlePhotoUpload(file: File, type: ChartPhotoType) {
   }
 }
 
-onMounted(loadData)
+onGateOk(loadData)
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="mx-auto max-w-6xl min-w-0">
     <PageHeader :title="t('chartRecord.page.title')" class="mb-6" />
 
@@ -316,5 +324,7 @@ onMounted(loadData)
         </div>
       </template>
     </Dialog>
+  </div>
+    </template>
   </div>
 </template>

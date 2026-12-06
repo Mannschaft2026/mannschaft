@@ -14,6 +14,7 @@ import {
 definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { t, locale } = useI18n()
 const notification = useNotification()
 const { handleApiError, getFieldErrors } = useErrorHandler()
@@ -135,13 +136,20 @@ function changeFy(id: number) {
   const fy = fiscalYears.value.find((item) => item.id === id)
   if (fy) void selectFy(fy)
 }
-onMounted(load)
+onGateOk(load)
 onBeforeUnmount(() => {
   summaryRequest++
 })
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div>
     <PageHeader
       :title="t('budget_accounting.title')"
@@ -271,5 +279,7 @@ onBeforeUnmount(() => {
       </template>
     </Dialog>
     <BudgetGuideModal v-model:visible="showGuide" />
+  </div>
+    </template>
   </div>
 </template>

@@ -6,11 +6,12 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const waiverAuditAccess = useRoleAccess('team', teamSlug)
 const canViewWaiverAudit = computed(() => waiverAuditAccess.roleResolved.value && !waiverAuditAccess.roleLoadFailed.value &&
   (waiverAuditAccess.roleName.value === 'SYSTEM_ADMIN' || waiverAuditAccess.isScopeAdmin.value ||
     (waiverAuditAccess.roleName.value === 'DEPUTY_ADMIN' && waiverAuditAccess.can('MANAGE_RECRUITMENT_PENALTIES'))))
-onMounted(() => { void waiverAuditAccess.loadPermissions() })
+onGateOk(() => { void waiverAuditAccess.loadPermissions() })
 const auditLogApi = useAuditLogApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
@@ -59,10 +60,17 @@ function loadMore() {
   if (nextCursor.value) loadLogs(nextCursor.value)
 }
 
-onMounted(() => loadLogs())
+onGateOk(() => loadLogs())
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div>
     <PageHeader :title="t('auditLog.title')" class="mb-6" />
     <DataTable :value="logs" :loading="loading" data-key="id" striped-rows>
@@ -89,5 +97,7 @@ onMounted(() => loadLogs())
     <div v-if="hasNext" class="flex justify-center py-4">
       <Button :label="t('label.loadMore')" text :loading="loadingMore" @click="loadMore" />
     </div>
+  </div>
+    </template>
   </div>
 </template>
