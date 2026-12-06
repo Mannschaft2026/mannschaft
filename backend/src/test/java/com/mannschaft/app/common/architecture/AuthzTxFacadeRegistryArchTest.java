@@ -319,11 +319,11 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W4", 5L),
                 Map.entry("W5", 11L),
                 Map.entry("W5周辺", 1L),
-                Map.entry("W6a", 17L),
+                Map.entry("W6a", 19L), // CMP-261203-1211: アーカイブ解除・影響件数照会の 2 EP を追加
                 Map.entry("W7", 4L),
                 Map.entry("W8", 22L))); // 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(98); // 2155: CMP-260909-2155 休憩不足の警告で +1
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(98);
+        assertThat(ENTRIES).hasSize(100); // 2155: CMP-260909-2155 休憩不足の警告で +1 / CMP-261203-1211: アーカイブ解除・影響件数照会で +2
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(100);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }

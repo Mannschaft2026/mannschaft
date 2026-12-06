@@ -152,7 +152,7 @@ class ShiftScheduleSlotTxFacadeArchTest {
             total += entry.getValue().size();
         }
         // schedules 9 本・slots 6 本・PDF 1 本（ep_tables_w6.md §3.1）。
-        assertThat(total).as("W6a の対象 Controller メソッドの本数").isEqualTo(17); // CMP-261010-1432 枠間移動で +1
+        assertThat(total).as("W6a の対象 Controller メソッドの本数").isEqualTo(19); // CMP-261010-1432 枠間移動で +1 / CMP-261203-1211: アーカイブ解除・影響件数照会の 2 EP を追加
     }
 
     // ═════════════════════════════════════════════════════════════════════
