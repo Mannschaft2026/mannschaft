@@ -44,7 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3793);   // 3793 = 3792 + CMP-261021-1328 フレンド操作ID発行1本（CORE宣言済み。未宣言4件は維持）。
+                .isEqualTo(3794);   // 3794 = 3793 + CMP-261202-1736 ブログ下書きのプレビュー閲覧 GET /api/v1/public/blog-posts/preview/{token}
+                                    //   （BlogPreviewController。ログイン不要で @IntentionallyPublic。contact-invite の公開プレビューと同じく
+                                    //   feature gate 未宣言の流儀で 新規 1|1。旧 getBySlugWithPreviewToken は BlogPostController 内の分岐で別 mapping ではない）。
+                                    // 3793 = 3792 + CMP-261021-1328 フレンド操作ID発行1本（CORE宣言済み。未宣言4件は維持）。
                                     // 3792 = 3791 + CMP-260909-2155 休憩不足の警告 GET /api/v1/shifts/schedules/{scheduleId}/break-warnings
                                     //   （ShiftBreakWarningController。メソッドの @RequireFeature("FEATURE_SHIFT_ENABLED")＋クラス単位の閉鎖キーで宣言済み、未宣言増加0。新規 0|1）。
                                     // 3791 = 3789 + CMP-260910-1558 確定済み消化の一覧 GET・解除 POST の2本

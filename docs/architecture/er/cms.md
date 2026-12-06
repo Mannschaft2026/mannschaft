@@ -52,6 +52,7 @@ erDiagram
         bigint organization_id "ID参照"
         bigint user_id "ID参照"
         bigint timeline_post_id "ID参照"
+        varchar preview_token_hash UK
         bigint series_id FK
         bigint visibility_template_id "ID参照"
         bigint first_published_author_user_id "ID参照"
@@ -263,7 +264,7 @@ erDiagram
 | `view_count` | `int unsigned` | NO | `0` |  |
 | `reading_time_minutes` | `smallint unsigned` | NO | `0` |  |
 | `version` | `int unsigned` | NO | `1` |  |
-| `preview_token` | `varchar(64)` | YES | NULL |  |
+| `preview_token_hash` | `varchar(64)` | YES | NULL | プレビュートークンのSHA-256ハッシュ(hex)。平文は保存しない |
 | `preview_token_expires_at` | `datetime` | YES | NULL |  |
 | `series_id` | `bigint unsigned` | YES | NULL |  |
 | `series_order` | `smallint unsigned` | YES | NULL |  |

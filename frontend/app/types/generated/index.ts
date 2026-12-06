@@ -41349,6 +41349,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/blog-posts/preview/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ブログ記事プレビュー取得（ログイン不要）
+         * @description プレビュートークンを知る者だけが下書きを読める。無効・期限切れ・公開済み・削除済みはすべて 404 CMS_001。
+         */
+        get: operations["getBlogPostPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/billing/plans": {
         parameters: {
             query?: never;
@@ -72404,6 +72424,17 @@ export interface components {
             /** Format: int32 */
             mitayoCount?: number;
         };
+        ApiResponseBlogPreviewTokenResponse: {
+            data?: components["schemas"]["BlogPreviewTokenResponse"];
+        };
+        BlogPreviewTokenResponse: {
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            postId?: number;
+            previewToken?: string;
+            previewUrl?: string;
+        };
         BlogMediaUploadUrlRequest: {
             /** Format: int64 */
             blog_post_id?: number;
@@ -83256,6 +83287,15 @@ export interface components {
             totalElements?: number;
             /** Format: int32 */
             totalPages?: number;
+        };
+        ApiResponseBlogPreviewResponse: {
+            data?: components["schemas"]["BlogPreviewResponse"];
+        };
+        BlogPreviewResponse: {
+            body?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            title?: string;
         };
         ApiResponsePublicBillingCatalogResponse: {
             data?: components["schemas"]["PublicBillingCatalogResponse"];
@@ -142080,7 +142120,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseBlogPostResponse"];
+                    "*/*": components["schemas"]["ApiResponseBlogPreviewTokenResponse"];
                 };
             };
         };
@@ -169651,6 +169691,28 @@ export interface operations {
             };
         };
     };
+    getBlogPostPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogPreviewResponse"];
+                };
+            };
+        };
+    };
     getPublicBillingPlans: {
         parameters: {
             query: {
@@ -178613,7 +178675,6 @@ export interface operations {
                 teamId?: string;
                 organizationId?: string;
                 userId?: string;
-                previewToken?: string;
             };
             header?: never;
             path: {

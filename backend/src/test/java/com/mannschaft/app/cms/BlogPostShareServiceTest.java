@@ -52,6 +52,11 @@ class BlogPostShareServiceTest {
     @Spy
     private java.time.Clock clock = java.time.Clock.systemUTC();
 
+    /** 秘密トークンの金庫は本物（乱数とハッシュの実挙動で検証する）。 */
+    @Spy
+    private com.mannschaft.app.common.token.SecretTokenVault secretTokenVault =
+            new com.mannschaft.app.common.token.SecretTokenVault();
+
     @InjectMocks
     private BlogPostShareService service;
 
@@ -280,18 +285,35 @@ class BlogPostShareServiceTest {
                             .isEqualTo("CMS_010"));
         }
 
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.EnumSource(value = PostStatus.class,
+                names = {"ARCHIVED", "REJECTED", "PENDING_SELF_REVIEW"})
+        @DisplayName("異常系: 閲覧できない状態の記事はCMS_029例外")
+        void プレビュートークン_閲覧不可の状態_例外(PostStatus status) {
+            BlogPostEntity entity = createPostEntity(status);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> service.issuePreviewToken(POST_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_029"));
+        }
+
         @Test
         @DisplayName("正常系: ドラフト記事にプレビュートークンが発行される")
         void プレビュートークン_ドラフト_正常発行() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             given(postRepository.save(entity)).willReturn(entity);
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
-            BlogPostResponse result = service.issuePreviewToken(POST_ID, USER_ID);
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse result = service.issuePreviewToken(POST_ID, USER_ID);
 
-            assertThat(result).isNotNull();
-            assertThat(entity.getPreviewToken()).isNotNull();
+            assertThat(result.previewToken()).matches("^[A-Za-z0-9_-]{43}$");
+            // 保存されるのはハッシュだけ。平文は応答の1回だけ。
+            assertThat(entity.getPreviewTokenHash()).isEqualTo(secretTokenVault.hash(result.previewToken()));
+            assertThat(entity.getPreviewTokenHash()).isNotEqualTo(result.previewToken());
+            assertThat(entity.getPreviewTokenExpiresAt()).isNotNull();
+            assertThat(result.toString()).doesNotContain(result.previewToken());
         }
 
         @Test
@@ -322,9 +344,13 @@ class BlogPostShareServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
 
+            entity.issuePreviewToken("h".repeat(64), java.time.LocalDateTime.now().plusHours(1));
+
             service.revokePreviewToken(POST_ID, USER_ID);
 
             verify(postRepository).save(entity);
+            assertThat(entity.getPreviewTokenHash()).isNull();
+            assertThat(entity.getPreviewTokenExpiresAt()).isNull();
         }
     }
 }

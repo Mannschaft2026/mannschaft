@@ -41,8 +41,7 @@ public enum CmsErrorCode implements ErrorCode {
     /** 記事が既に公開済み（プレビュー不要） */
     ALREADY_PUBLISHED("CMS_010", "記事は既に公開されています", Severity.WARN),
 
-    /** プレビュートークン無効 */
-    PREVIEW_TOKEN_EXPIRED("CMS_011", "プレビュートークンが無効または期限切れです", Severity.WARN),
+    // CMS_011（プレビュートークン無効）は欠番。無効なトークンは存在秘匿のため POST_NOT_FOUND(CMS_001) に統一した（CMP-261202-1736）。
 
     /** ソーシャルプロフィール記事の共有不可 */
     SOCIAL_PROFILE_SHARE_NOT_ALLOWED("CMS_012", "ソーシャルプロフィール名義の記事は共有できません", Severity.WARN),
@@ -110,7 +109,15 @@ public enum CmsErrorCode implements ErrorCode {
      * <p>デッドロックの被害者は MySQL がトランザクション全体をロールバックするため、何も確定していない。
      * 一時的な混雑なので再送で解消する。HTTP 503 SERVICE_UNAVAILABLE。</p>
      */
-    POST_WRITE_DEADLOCK("CMS_028", "記事の保存が混み合っています。しばらくしてからもう一度お試しください", Severity.WARN);
+    POST_WRITE_DEADLOCK("CMS_028", "記事の保存が混み合っています。しばらくしてからもう一度お試しください", Severity.WARN),
+
+    /**
+     * 閲覧できない状態（DRAFT / PENDING_REVIEW 以外）の記事にプレビュー用リンクを発行しようとした（CMP-261202-1736）。
+     *
+     * <p>PUBLISHED は {@link #ALREADY_PUBLISHED}（CMS_010）。ARCHIVED・REJECTED・PENDING_SELF_REVIEW はプレビューの
+     * 閲覧側が必ず 404 にするため、発行しても使えないリンクになる。HTTP 409 CONFLICT。</p>
+     */
+    PREVIEW_STATUS_NOT_ALLOWED("CMS_029", "この状態の記事にはプレビュー用リンクを発行できません", Severity.WARN);
 
     private final String code;
     private final String message;

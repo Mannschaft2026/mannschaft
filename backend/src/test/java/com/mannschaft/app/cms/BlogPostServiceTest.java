@@ -1024,10 +1024,11 @@ class BlogPostServiceTest {
         @Test
         @DisplayName("issuePreviewToken: shareService に委譲される")
         void プレビュートークン発行_委譲() {
-            BlogPostResponse expected = createPostResponse();
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse expected = new com.mannschaft.app.cms.dto.BlogPreviewTokenResponse(
+                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now());
             given(shareService.issuePreviewToken(POST_ID, USER_ID)).willReturn(expected);
 
-            BlogPostResponse result = service.issuePreviewToken(POST_ID, USER_ID);
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse result = service.issuePreviewToken(POST_ID, USER_ID);
 
             assertThat(result).isSameAs(expected);
             verify(shareService).issuePreviewToken(POST_ID, USER_ID);
@@ -1432,25 +1433,6 @@ class BlogPostServiceTest {
             assertThat(result.getContent().get(0).getAccessState()).isEqualTo(ContentAccessState.LOCKED.name());
             // 一覧でも title / excerpt は残る
             assertThat(result.getContent().get(0).getContent().title()).isEqualTo("タイトル");
-        }
-
-        @Test
-        @DisplayName("AC-15: preview-token 経路 → ゲート適用（未課金で body=null）")
-        void AC15_プレビュートークン経路_ゲート適用() {
-            BlogPostEntity entity = postWithId();
-            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "slug")).willReturn(Optional.of(entity));
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(responseWithBody());
-            try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
-                su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
-                given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
-                        .willReturn(new GateCheckResponse(false, false, List.of()));
-
-                BlogPostResponse result = service.getBySlugWithPreviewToken(
-                        TEAM_ID, null, null, "slug", "tok-123");
-
-                assertThat(result.getContent().body()).isEqualTo((String) null);
-            }
         }
 
         @Test

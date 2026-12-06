@@ -650,7 +650,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-20: スコープ指定がすべて未指定・空白なら 404 CMS_001（不可視チームの公開記事も 見えるチームの公開記事も 読めない・previewToken 付きも同じ）")
+    @DisplayName("AC-20: スコープ指定がすべて未指定・空白なら 404 CMS_001（不可視チームの公開記事も 見えるチームの公開記事も 読めない）")
     void ac20_スコープ未指定と空白は404() throws Exception {
         String hiddenSlug = "ac20-hidden-" + key;
         invisibleScopeSlug(true, hiddenSlug);
@@ -669,10 +669,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
                     get(DETAIL, slug).param("teamId", " ").param("organizationId", " "),
                     get(DETAIL, slug).param("userId", " "),
                     get(DETAIL, slug).param("userId", ""),
-                    get(DETAIL, slug).param("teamId", " ").param("organizationId", " ").param("userId", " "),
-                    get(DETAIL, slug).param("userId", " ").param("previewToken", "any-token"),
-                    get(DETAIL, slug).param("previewToken", "any-token"),
-                    get(DETAIL, slug).param("teamId", " ").param("previewToken", "any-token"));
+                    get(DETAIL, slug).param("teamId", " ").param("organizationId", " ").param("userId", " "));
             for (MockHttpServletRequestBuilder request : requests) {
                 Outcome actual = outcome(mockMvc.perform(request.with(user(outsiderId.toString()))).andReturn());
                 assertThat(actual).as(slug + " " + actual.body()).isEqualTo(missing);
@@ -682,7 +679,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-21: userId 指定の個人経路にチーム記事の slug を渡しても 404 CMS_001（作者本人の userId でも・previewToken 付きでも）")
+    @DisplayName("AC-21: userId 指定の個人経路にチーム記事の slug を渡しても 404 CMS_001（作者本人の userId でも）")
     void ac21_個人経路でチーム記事は読めない() throws Exception {
         String hiddenSlug = "ac21-hidden-" + key;
         invisibleScopeSlug(true, hiddenSlug);
@@ -708,12 +705,10 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
             for (Long viewer : List.of(outsiderId, authorId)) {
                 Outcome byUserId = outcome(mockMvc.perform(get(DETAIL, slug).param("userId", authorId.toString())
                         .with(user(viewer.toString()))).andReturn());
-                Outcome withPreview = outcome(mockMvc.perform(get(DETAIL, slug).param("userId", authorId.toString())
-                        .param("previewToken", "any-token").with(user(viewer.toString()))).andReturn());
                 Outcome personalPath = outcome(mockMvc.perform(
                         get("/api/v1/users/{userId}/blog/posts/{slug}", authorId, slug)
                                 .with(user(viewer.toString()))).andReturn());
-                for (Outcome actual : List.of(byUserId, withPreview, personalPath)) {
+                for (Outcome actual : List.of(byUserId, personalPath)) {
                     assertThat(actual).as(slug + " viewer=" + viewer).isEqualTo(new Outcome(404, "CMS_001"));
                     assertThat(actual.body()).doesNotContain("本文").doesNotContain("AC-9 の記事");
                 }
@@ -722,7 +717,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-21 対照: 個人記事（team_id・organization_id とも null・user_id 一致）の正常な閲覧は 200（userId 指定・previewToken 付き・個人ブログの経路）")
+    @DisplayName("AC-21 対照: 個人記事（team_id・organization_id とも null・user_id 一致）の正常な閲覧は 200（userId 指定・個人ブログの経路）")
     void ac21_個人記事の正常閲覧は200() throws Exception {
         String slug = "ac21-personal-" + key;
         em.persist(BlogPostEntity.builder()
@@ -735,8 +730,6 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
 
         List<MvcResult> results = List.of(
                 mockMvc.perform(get(DETAIL, slug).param("userId", authorId.toString())
-                        .with(user(outsiderId.toString()))).andReturn(),
-                mockMvc.perform(get(DETAIL, slug).param("userId", authorId.toString()).param("previewToken", "any-token")
                         .with(user(outsiderId.toString()))).andReturn(),
                 mockMvc.perform(get("/api/v1/users/{userId}/blog/posts/{slug}", authorId, slug)
                         .with(user(outsiderId.toString()))).andReturn());

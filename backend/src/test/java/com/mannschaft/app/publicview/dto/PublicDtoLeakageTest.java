@@ -37,7 +37,7 @@ class PublicDtoLeakageTest {
             "realNameSnapshot", "authorRealNameSnapshot",
             // 内部状態
             "version", "archivedAt", "deletedAt",
-            "rejectionReason", "previewToken", "previewTokenExpiresAt",
+            "rejectionReason", "previewToken", "previewTokenHash", "previewTokenExpiresAt",
             "members", "memberList", "userList", "memberRoster", "userRoster",
             "supporterEnabled", "profileVisibility", "parentOrganizationId"
     );
