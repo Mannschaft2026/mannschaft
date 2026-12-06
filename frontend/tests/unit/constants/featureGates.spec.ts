@@ -98,11 +98,9 @@ describe('featureGates 定数と純関数', () => {
     const dynamic = all.filter((p) => p.includes('*'))
     const staticOnly = all.filter((p) => !p.includes('*'))
 
-    // 欠席免除は静的と動的の入口、受信応募管理は動的の入口を追加する。
-    // /admin/moderation は /admin/reports への転送ページになりゲート対象外とした（CMP-260924-0011）ため、
-    // 静的は 1 件減って全体 96・静的 47。
-    expect(all).toHaveLength(96)
-    expect(staticOnly).toHaveLength(47)
+    // 子ども別学校出欠の静的プレフィクスを追加（CMP-261001-0631）。
+    expect(all).toHaveLength(97)
+    expect(staticOnly).toHaveLength(48)
     expect(dynamic).toHaveLength(49)
 
     const rules = buildGateRouteRules()
@@ -204,6 +202,17 @@ describe('featureGates 定数と純関数', () => {
       .toEqual({ action: 'pass' })
     expect(decideGate({ path: '/market', isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => false }))
       .toEqual({ action: 'deny', gateKey: 'FEATURE_MARKET_ENABLED' })
+  })
+
+  it('子ども別学校出欠だけが家族ケアと対象範囲の両方のゲートを要求する', () => {
+    const path = '/my/school-attendance/101'
+    const input = { path, isServer: false, isAuthenticated: true, publicLoaded: true }
+    for (const gateKey of ['FEATURE_FAMILY_CARE_ENABLED', 'FEATURE_EXTENDED_SCOPE_ENABLED']) {
+      expect(decideGate({ ...input, enabled: (key) => key !== gateKey })).toEqual({ action: 'deny', gateKey })
+    }
+    expect(decideGate({ ...input, enabled: () => true })).toEqual({ action: 'pass' })
+    expect(decideGate({ ...input, path: '/me/care-links', enabled: (key) => key === 'FEATURE_FAMILY_CARE_ENABLED' })).toEqual({ action: 'pass' })
+    expect(buildGateRouteRules()['/my/school-attendance/**']).toEqual({ ssr: false })
   })
 
   it.each(['/admin/proxy/consents', '/admin/proxy/records'])('%s は既存の代理ゲートの三値判定とSSR抑止に従う', (path) => {

@@ -22267,7 +22267,7 @@ export interface paths {
         put?: never;
         /**
          * 保護者連絡送信
-         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。
+         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。
          */
         post: operations["submitNotice"];
         delete?: never;
@@ -45842,6 +45842,26 @@ export interface paths {
          * @description 生徒本人が自分の日次出欠履歴を取得する。期間指定で絞り込み可能。
          */
         get: operations["getMyDailyAttendanceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/attendance/children/{studentUserId}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ケア対象児童の学校出欠タイムライン
+         * @description 保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。
+         */
+        get: operations["getChildTimeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -86149,6 +86169,33 @@ export interface components {
             teamId?: number;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        ApiResponseGuardianSchoolAttendanceTimelineResponse: {
+            data?: components["schemas"]["GuardianSchoolAttendanceTimelineResponse"];
+        };
+        GuardianSchoolAttendanceClass: {
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+        };
+        GuardianSchoolAttendancePeriod: {
+            /** Format: int32 */
+            lateMinutes?: number;
+            /** Format: int32 */
+            periodNumber?: number;
+            /** @enum {string} */
+            status?: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
+            subjectName?: string;
+            /** Format: int64 */
+            teamId?: number;
+        };
+        GuardianSchoolAttendanceTimelineResponse: {
+            /** Format: date */
+            attendanceDate?: string;
+            classes?: components["schemas"]["GuardianSchoolAttendanceClass"][];
+            periods?: components["schemas"]["GuardianSchoolAttendancePeriod"][];
+            /** Format: int64 */
+            studentUserId?: number;
         };
         PagedResponseJobApplicationResponse: {
             data?: components["schemas"]["JobApplicationResponse"][];
@@ -175868,6 +175915,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListAttendanceHistoryItem"];
+                };
+            };
+        };
+    };
+    getChildTimeline: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                studentUserId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGuardianSchoolAttendanceTimelineResponse"];
                 };
             };
         };

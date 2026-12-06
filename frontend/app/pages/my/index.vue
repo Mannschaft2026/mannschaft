@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { matchGateKey } from '~/constants/featureGates'
+import { matchGateKey, requiredGateKeys } from '~/constants/featureGates'
+import GuardianSchoolAttendanceCards from '~/components/school/GuardianSchoolAttendanceCards.vue'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -185,6 +186,13 @@ const visibleCards = computed<MyPageCard[]>(() =>
   }),
 )
 
+const schoolAttendancePath = '/my/school-attendance'
+const schoolAttendanceGates = requiredGateKeys(schoolAttendancePath)
+const schoolAttendanceAvailable = computed(() =>
+  schoolAttendanceGates.length > 0
+  && schoolAttendanceGates.every((key) => featureFlagStore.isEnabled(key)),
+)
+
 onMounted(async () => {
   try {
     const progresses = await onboardingApi.listMyProgresses()
@@ -221,5 +229,9 @@ onMounted(async () => {
         </span>
       </NuxtLink>
     </div>
+    <GuardianSchoolAttendanceCards
+      v-if="schoolAttendanceAvailable"
+      :attendance-path="schoolAttendancePath"
+    />
   </div>
 </template>

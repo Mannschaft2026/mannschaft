@@ -3,15 +3,23 @@ package com.mannschaft.app.school.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.security.AccessGuard;
+import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
+import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.FamilyNoticeListResponse;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendancePeriod;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse.GuardianSchoolAttendanceClass;
 import com.mannschaft.app.school.entity.FamilyNoticeType;
 import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.service.FamilyAttendanceNoticeFacade;
 import com.mannschaft.app.school.service.FamilyAttendanceNoticeService;
+import com.mannschaft.app.school.service.GuardianSchoolAttendanceFacade;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -33,11 +42,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import com.mannschaft.app.common.security.AccessGuard;
 
 /**
  * F03.13: {@link FamilyAttendanceNoticeController} の MockMvc 結合テスト。
@@ -46,6 +56,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  */
 @WebMvcTest(FamilyAttendanceNoticeController.class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(PrivateSelfAccessGuard.class)
 @DisplayName("FamilyAttendanceNoticeController 結合テスト")
 class FamilyAttendanceNoticeControllerTest {
 
@@ -64,6 +75,9 @@ class FamilyAttendanceNoticeControllerTest {
 
     @MockitoBean
     private FamilyAttendanceNoticeFacade noticeFacade;
+
+    @MockitoBean
+    private GuardianSchoolAttendanceFacade guardianAttendanceFacade;
 
     @MockitoBean
     private AuthTokenService authTokenService;
@@ -107,6 +121,54 @@ class FamilyAttendanceNoticeControllerTest {
                 .build();
     }
 
+    @Nested
+    @DisplayName("保護者本人によるケア対象児童の学校出欠閲覧")
+    class ChildTimeline {
+        private static final String PATH = "/api/v1/me/attendance/children/10/timeline";
+        private static final LocalDate DATE = LocalDate.of(2026, 5, 1);
+
+        @Test
+        @DisplayName("認証者・指定児童・指定日の時限と学校候補をキャッシュせずに返す")
+        void returnsScopedTimeline() throws Exception {
+            given(guardianAttendanceFacade.getChildTimeline(USER_ID, 10L, DATE)).willReturn(
+                    new GuardianSchoolAttendanceTimelineResponse(10L, DATE,
+                            List.of(new GuardianSchoolAttendanceClass(TEAM_ID, "学級")),
+                            List.of(new GuardianSchoolAttendancePeriod(TEAM_ID, 1, AttendanceStatus.PARTIAL, "国語", 5))));
+
+            mockMvc.perform(get(PATH).param("date", DATE.toString()))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.data.studentUserId").value(10L))
+                    .andExpect(jsonPath("$.data.attendanceDate").value(DATE.toString()))
+                    .andExpect(jsonPath("$.data.classes[0].teamId").value(TEAM_ID))
+                    .andExpect(jsonPath("$.data.classes[0].teamName").value("学級"))
+                    .andExpect(jsonPath("$.data.periods[0].teamId").value(TEAM_ID))
+                    .andExpect(jsonPath("$.data.periods[0].periodNumber").value(1))
+                    .andExpect(jsonPath("$.data.periods[0].status").value("PARTIAL"))
+                    .andExpect(jsonPath("$.data.periods[0].lateMinutes").value(5))
+                    .andExpect(jsonPath("$.data.periods[0].comment").doesNotExist())
+                    .andExpect(jsonPath("$.data.periods[0].teacherUserId").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("現在のケア関係を確認できなければ 403")
+        void refusesUnlinkedChild() throws Exception {
+            given(guardianAttendanceFacade.getChildTimeline(USER_ID, 10L, DATE))
+                    .willThrow(new BusinessException(CommonErrorCode.COMMON_002));
+
+            mockMvc.perform(get(PATH).param("date", DATE.toString()))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("管理者変身では認可ファサードに進まない")
+        void refusesImpersonation() throws Exception {
+            mockMvc.perform(get(PATH).param("date", DATE.toString()).requestAttr("originalAdminId", 99L))
+                    .andExpect(status().isForbidden());
+            verifyNoInteractions(guardianAttendanceFacade);
+        }
+    }
+
     // ════════════════════════════════════════════════
     // POST /api/v1/me/attendance/notices
     // ════════════════════════════════════════════════
@@ -118,7 +180,7 @@ class FamilyAttendanceNoticeControllerTest {
         @Test
         @DisplayName("正常系: 連絡送信成功 → 201 Created + data")
         void 正常系_201() throws Exception {
-            given(noticeService.submitNotice(eq(USER_ID), any()))
+            given(guardianAttendanceFacade.submitNotice(eq(USER_ID), any()))
                     .willReturn(buildNoticeResponse("PENDING"));
 
             String body = """
@@ -136,6 +198,20 @@ class FamilyAttendanceNoticeControllerTest {
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.data.id").value(NOTICE_ID))
                     .andExpect(jsonPath("$.data.status").value("PENDING"));
+        }
+
+        @Test
+        @DisplayName("管理者変身からの連絡は保存に進まない")
+        void refusesImpersonation() throws Exception {
+            String body = """
+                    {"teamId":100,"studentUserId":10,"attendanceDate":"2026-05-01","noticeType":"ABSENCE"}
+                    """;
+            mockMvc.perform(post("/api/v1/me/attendance/notices")
+                            .requestAttr("originalAdminId", 99L)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isForbidden());
+            verifyNoInteractions(guardianAttendanceFacade);
         }
 
         @Test

@@ -1,5 +1,6 @@
 package com.mannschaft.app.common;
 
+import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
@@ -47,6 +48,15 @@ public class MembershipScopeQueryService {
     public List<Long> findCurrentMembershipTeamIds(Long userId) {
         return findCurrentMemberships(userId, ScopeType.TEAM).stream()
                 .map(CurrentMembershipScope::scopeId)
+                .toList();
+    }
+
+    /** ユーザー状態を問わず、離脱していない正式な TEAM 在籍 ID を重複なく返す。 */
+    public List<Long> findCurrentRegularTeamIds(Long userId) {
+        return membershipRepository.findActiveByUserAndScopeType(userId, ScopeType.TEAM).stream()
+                .filter(membership -> membership.getRoleKind() == RoleKind.MEMBER)
+                .map(MembershipEntity::getScopeId)
+                .distinct()
                 .toList();
     }
 

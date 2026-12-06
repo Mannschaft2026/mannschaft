@@ -152,6 +152,13 @@
       "exportCsv": "CSV 내보내기",
       "noData": "데이터가 없습니다"
     },
+    "guardianAttendance": {
+      "title": "자녀의 학교 출결",
+      "cardDescription": "교시별 출결을 확인하고 결석이나 지각을 알립니다",
+      "writeNotice": "결석 또는 지각 알리기",
+      "selectClass": "알림을 보낼 학급 선택",
+      "noClasses": "알림을 보낼 수 있는 재적 학급이 없습니다."
+    },
     "timeline": {
       "title": "하루 출결 타임라인",
       "date": "날짜",

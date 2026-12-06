@@ -152,6 +152,13 @@
       "exportCsv": "导出CSV",
       "noData": "暂无数据"
     },
+    "guardianAttendance": {
+      "title": "孩子的学校考勤",
+      "cardDescription": "查看各课时的考勤并报告缺勤或迟到",
+      "writeNotice": "报告缺勤或迟到",
+      "selectClass": "选择要通知的班级",
+      "noClasses": "没有可以发送通知的在读班级。"
+    },
     "timeline": {
       "title": "一日出勤时间线",
       "date": "日期",
