@@ -3,11 +3,13 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shift.ShiftAssignedUserIds;
+import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.ShiftAssignmentStatus;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.BulkCreateShiftSlotRequest;
 import com.mannschaft.app.shift.dto.CreateShiftSlotRequest;
 import com.mannschaft.app.shift.ShiftAssignmentOverlapException;
+import com.mannschaft.app.shift.event.ShiftAssignmentAddedEvent;
 import com.mannschaft.app.shift.event.ShiftAssignmentRemovedEvent;
 import com.mannschaft.app.shift.dto.ShiftSlotResponse;
 import com.mannschaft.app.shift.dto.SlotAssignmentMoveRequest;
@@ -275,6 +277,7 @@ public class ShiftSlotService {
         List<Long> afterUpdate = deserializeUserIds(entity.getAssignedUserIds());
         recordAssignmentHistory(entity, before, afterUpdate, userId);
         publishAssignmentRemoved(parent, slotId, before, afterUpdate, userId);
+        publishAssignmentAdded(parent, slotId, before, afterUpdate, userId);
         log.info("シフト枠更新: id={}", slotId);
         return toSlotResponse(entity);
     }
@@ -343,6 +346,7 @@ public class ShiftSlotService {
         slotRepository.flush();
         recordAssignmentHistory(entity, before, currentUserIds, userId);
         publishAssignmentRemoved(parent, slotId, before, currentUserIds, userId);
+        publishAssignmentAdded(parent, slotId, before, currentUserIds, userId);
 
         log.info("スロット差分割当更新: slotId={}, added={}, removed={}",
                 slotId,
@@ -384,8 +388,10 @@ public class ShiftSlotService {
         slot.updateAssignedUserIds(serializeUserIds(after));
         slotRepository.save(slot);
         slotRepository.flush();
-        scheduleRepository.findById(slot.getScheduleId()).ifPresent(schedule ->
-                publishAssignmentRemoved(schedule, slot.getId(), before, after, operatorId));
+        scheduleRepository.findById(slot.getScheduleId()).ifPresent(schedule -> {
+            publishAssignmentRemoved(schedule, slot.getId(), before, after, operatorId);
+            publishAssignmentAdded(schedule, slot.getId(), before, after, operatorId);
+        });
 
         // 交代承認だけはBの古い提案を成立済みとみなさず、新しい手動CONFIRMEDを残す。
         // snapshotからBのPROPOSEDだけを除き、元のmanaged提案行自体は変更しない。
@@ -477,6 +483,25 @@ public class ShiftSlotService {
     }
 
     /**
+     * 公開済み（PUBLISHED）のシフト表で割当が追加された人がいれば、{@link ShiftAssignmentAddedEvent} を発行する
+     * （CMP-261203-1214）。{@link #publishAssignmentRemoved} の対。下書き・調整中のシフト表では発行しない
+     * （割当は公開時の {@code ShiftPublishedEvent} が ToDo にする。追加の通知も出さない）。
+     * 個人 ToDo の作成（または取消の開き直し）と本人への通知は、TX のコミット後に走る。
+     */
+    private void publishAssignmentAdded(ShiftScheduleEntity schedule, Long slotId,
+                                        List<Long> before, List<Long> after, Long operatorId) {
+        if (schedule.getStatus() != ShiftScheduleStatus.PUBLISHED) {
+            return;
+        }
+        List<Long> added = after.stream().filter(id -> !before.contains(id)).distinct().toList();
+        if (added.isEmpty()) {
+            return;
+        }
+        eventPublisher.publishEvent(new ShiftAssignmentAddedEvent(
+                schedule.getId(), schedule.getTeamId(), slotId, added, operatorId));
+    }
+
+    /**
      * 割当メンバーを枠 X（移動元）から同じシフト表の枠 Y（移動先）へ <b>1 トランザクションで</b> 移す
      * （CMP-261010-1432 P。AC-P3〜P7）。
      *
@@ -550,8 +575,10 @@ public class ShiftSlotService {
         slotRepository.flush();
         recordAssignmentHistory(source, sourceBefore, sourceAfter, operatorId);
         recordAssignmentHistory(target, targetBefore, targetAfter, operatorId);
-        // 移動元から外れた人の後始末（移動先の予算消化・ToDo は公開時に作られた枠単位のものなので、移動元だけが対象）。
+        // 移動元から外れた人の後始末（移動元の予算消化・ToDo の取消。移動先の ToDo・通知は下の publishAssignmentAdded が担う）。
         publishAssignmentRemoved(parent, sourceSlotId, sourceBefore, sourceAfter, operatorId);
+        // 移動先で割当に加わった人（公開済みなら、その枠の個人 ToDo と通知。CMP-261203-1214）。
+        publishAssignmentAdded(parent, targetSlotId, targetBefore, targetAfter, operatorId);
 
         log.info("枠間移動: scheduleId={}, from={}, to={}, userId={}",
                 scheduleId, sourceSlotId, targetSlotId, movingUserId);
