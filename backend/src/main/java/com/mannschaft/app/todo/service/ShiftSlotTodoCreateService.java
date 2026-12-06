@@ -258,4 +258,84 @@ public class ShiftSlotTodoCreateService {
         }
         return new CreateResult(created, skipped, failed);
     }
+
+    /**
+     * 同じ枠に戻された人の、割当解除で取り消した個人 TODO を開き直す（CMP-261203-1214。マスター裁定: 作り直さない）。
+     *
+     * <p>取消済みの行も {@code uq_shift_slot_user (linked_shift_slot_id, scope_id)} の対象なので、戻された人に新しい行は
+     * 作れない（作ると一意制約に当たる）。取り消した行を OPEN に戻す（{@link TodoEntity#reopenAfterReassigned}）。</p>
+     *
+     * <ul>
+     *   <li>対象は、枠 × 人の個人 ToDo のうち CANCELLED・理由 {@code SHIFT_UNASSIGNED}・未削除のものだけ。本人が取り消したもの
+     *       （理由 NULL）とアーカイブで取り消したもの（{@code SHIFT_ARCHIVED}）は開き直さない</li>
+     *   <li>終わった枠は対象外（判定は {@link ShiftSlotWorkTime#hasEnded}。生 SQL で時刻を比べない）</li>
+     *   <li>開き直す直前に枠・シフト表を共有ロックし、その人がまだ割り当てられていて、シフト表が ARCHIVED でないことを確かめる
+     *       （作成側と対称。外されていたら開き直さない）</li>
+     *   <li>1 組ごとに {@code REQUIRES_NEW}。1 組の失敗で他の組を止めず、失敗は整合バッチが後で拾う</li>
+     * </ul>
+     *
+     * <p>ToDo が無い人は対象外（作成は {@link #createMissingPersonalTodos} の役目。呼び出し側は本メソッドの後に呼ぶ）。</p>
+     *
+     * @param assignees 枠 × 戻された人
+     * @return 開き直した件数
+     */
+    public int reopenCancelledForReassigned(List<SlotAssignee> assignees) {
+        if (assignees == null || assignees.isEmpty()) {
+            return 0;
+        }
+        Set<String> seen = new HashSet<>();
+        LocalDateTime now = nowJst();
+        int reopened = 0;
+        for (SlotAssignee a : assignees) {
+            if (!seen.add(key(a.slotId(), a.userId())) || hasEnded(a, now)) {
+                continue;
+            }
+            try {
+                Integer count = requiresNewTx.execute(tx -> reopenOne(a));
+                reopened += count == null ? 0 : count;
+            } catch (Exception e) {
+                log.warn("シフト ToDo の開き直しに失敗（整合バッチが後で開き直す）: slotId={}, userId={}",
+                        a.slotId(), a.userId(), e);
+            }
+        }
+        return reopened;
+    }
+
+    private int reopenOne(SlotAssignee a) {
+        if (todoRepository.lockAssignedLiveSlotOfNonArchivedSchedule(a.slotId(), a.userId()).isEmpty()) {
+            return 0;
+        }
+        List<TodoEntity> targets = todoRepository.findUnassignedCancelledPersonalShiftSlotTodos(
+                a.slotId(), List.of(a.userId()));
+        targets.forEach(TodoEntity::reopenAfterReassigned);
+        todoRepository.saveAll(targets);
+        if (!targets.isEmpty()) {
+            log.info("割当に戻された人の個人 TODO を開き直し: slotId={}, userId={}, 件数={}",
+                    a.slotId(), a.userId(), targets.size());
+        }
+        return targets.size();
+    }
+
+    /**
+     * 整合バッチ用: 公開済み・生存枠の担当者で、割当解除で取り消した個人 TODO が残っている組を開き直す
+     * （取りこぼしの受け皿。{@code ShiftAssignmentAddedListener} の失敗・イベントの脱落を状態だけで収束させる）。冪等。
+     *
+     * @param limit 1 回に扱う組の上限（残りは次回が拾う）
+     * @return 開き直した件数
+     */
+    public int reopenReassignedCancelledTodos(int limit) {
+        LocalDate fromDate = nowJst().toLocalDate().minusDays(1);
+        List<SlotAssignee> assignees = new ArrayList<>();
+        for (Object[] r : todoRepository.findReassignedUnassignedCancelledShiftSlotTodos(limit, fromDate)) {
+            assignees.add(new SlotAssignee(
+                    ((Number) r[0]).longValue(), ((Number) r[1]).longValue(),
+                    ShiftSlotWorkTime.toLocalDate(r[2]), ShiftSlotWorkTime.toLocalTime(r[3]),
+                    ShiftSlotWorkTime.toLocalTime(r[4]), ShiftSlotWorkTime.toBoolean(r[5])));
+        }
+        int reopened = reopenCancelledForReassigned(assignees);
+        if (reopened > 0) {
+            log.warn("シフト ToDo 整合: 割当に戻された人の取消済み ToDo を開き直し 件数={}", reopened);
+        }
+        return reopened;
+    }
 }
