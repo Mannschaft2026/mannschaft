@@ -247,6 +247,40 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         }
     }
 
+    @Test
+    @DisplayName("AC3: 同じ数値 ID のチームと組織は、種別ごとの件数だけを返す（scopeType で絞る）")
+    void AC3_同じIDの別種別スコープを数えない() throws Exception {
+        boolean team = "TEAM".equals(scopeType());
+        String otherType = team ? "ORGANIZATION" : "TEAM";
+        String otherSegment = team ? "organizations" : "teams";
+        // scopeAId と同じ数値 ID の、もう一方の種別のスコープを明示 ID で作る
+        insertOtherTypeScopeWithId(team, scopeAId);
+        Long otherAdminId = insertUser(emailPrefix() + "-admin-other");
+        MembershipTestHelper.insertMembership(em, otherAdminId, ScopeType.valueOf(otherType), scopeAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, otherAdminId, "ADMIN", team ? null : scopeAId, team ? scopeAId : null);
+        // 他種別側: 区画 3 件・PENDING 5 件（自種別 A の 区画 2 件・PENDING 2 件と異なる件数）
+        Long o1 = insertParkingSpace(otherType, scopeAId, "OT-01");
+        Long o2 = insertParkingSpace(otherType, scopeAId, "OT-02");
+        Long o3 = insertParkingSpace(otherType, scopeAId, "OT-03");
+        for (Long spaceId : List.of(o1, o1, o2, o3, o3)) {
+            insertApplication(spaceId, otherAdminId, "PENDING");
+        }
+        em.flush();
+        em.clear();
+
+        JsonNode own = getOk(adminAId, scopeAId);
+        assertCount(own, "totalSpaces", 2L);
+        assertCount(own, "pendingApplications", 2L);
+
+        MvcResult r = mockMvc.perform(get("/api/v1/" + otherSegment + "/" + scopeAId + "/parking/stats")
+                .with(authentication(new UsernamePasswordAuthenticationToken(otherAdminId.toString(), null, List.of()))))
+                .andReturn();
+        assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(200);
+        JsonNode other = objectMapper.readTree(r.getResponse().getContentAsString()).path("data");
+        assertCount(other, "totalSpaces", 3L);
+        assertCount(other, "pendingApplications", 5L);
+    }
+
     // ═════════════ ヘルパー ═════════════
 
     /** 項目が JSON の整数として存在し、値が期待どおりであること（欠落・null を 0 と見なさない）。 */
@@ -278,6 +312,24 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         MvcResult r = call(userId, scopeId);
         assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(200);
         return objectMapper.readTree(r.getResponse().getContentAsString()).path("data");
+    }
+
+    /** 自種別の反対側（TEAM なら組織）のスコープを、指定の数値 ID で作る（ID 衝突の検証用）。 */
+    private void insertOtherTypeScopeWithId(boolean ownIsTeam, Long id) {
+        String slug = "x-" + shortUuid();
+        if (ownIsTeam) {
+            em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
+                            + "supporter_enabled, version, slug, created_at, updated_at) "
+                            + "VALUES (:id, :name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
+                    .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
+                    .executeUpdate();
+        } else {
+            em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, "
+                            + "slug, created_at, updated_at) "
+                            + "VALUES (:id, :name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
+                    .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
+                    .executeUpdate();
+        }
     }
 
     protected final ScopeType membershipScopeType() {
@@ -334,35 +386,11 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
 
     /** 権限グループ（target_role=DEPUTY_ADMIN）経由で MANAGE_PARKING を個別付与する（F03.11 §13「手動付与」）。 */
     private void grantManageParkingToDeputy(Long userId, Long scopeId) {
-        boolean team = "TEAM".equals(scopeType());
-        if (team) {
+        if ("TEAM".equals(scopeType())) {
             MembershipTestHelper.grantTeamDeputyPermission(em, userId, scopeId, MANAGE_PARKING);
-            return;
+        } else {
+            MembershipTestHelper.grantOrganizationDeputyPermission(em, userId, scopeId, MANAGE_PARKING);
         }
-        // 組織スコープ用の共通ヘルパーは無いため、権限グループを直接作る。
-        String groupName = "駐車場管理-" + shortUuid();
-        em.createNativeQuery(
-                        "INSERT INTO permission_groups (team_id, organization_id, target_role, name, created_by, "
-                                + "deleted_at, created_at, updated_at) "
-                                + "VALUES (:teamId, :orgId, 'DEPUTY_ADMIN', :name, NULL, NULL, NOW(), NOW())")
-                .setParameter("teamId", team ? scopeId : null)
-                .setParameter("orgId", team ? null : scopeId)
-                .setParameter("name", groupName)
-                .executeUpdate();
-        long groupId = ((Number) em.createNativeQuery("SELECT id FROM permission_groups WHERE name = :name")
-                .setParameter("name", groupName).getSingleResult()).longValue();
-        em.createNativeQuery(
-                        "INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
-                                + "SELECT :groupId, p.id, NOW() FROM permissions p WHERE p.name = :perm")
-                .setParameter("groupId", groupId)
-                .setParameter("perm", MANAGE_PARKING)
-                .executeUpdate();
-        em.createNativeQuery(
-                        "INSERT INTO user_permission_groups (user_id, group_id, assigned_by, created_at) "
-                                + "VALUES (:userId, :groupId, NULL, NOW())")
-                .setParameter("userId", userId)
-                .setParameter("groupId", groupId)
-                .executeUpdate();
     }
 
     protected Long insertUser(String localPart) {
@@ -374,8 +402,12 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     }
 
     protected Long insertParkingSpace(Long scopeId, String spaceNumber) {
+        return insertParkingSpace(scopeType(), scopeId, spaceNumber);
+    }
+
+    protected Long insertParkingSpace(String spaceScopeType, Long scopeId, String spaceNumber) {
         return parkingSpaceRepository.saveAndFlush(ParkingSpaceEntity.builder()
-                .scopeType(scopeType()).scopeId(scopeId).spaceNumber(spaceNumber)
+                .scopeType(spaceScopeType).scopeId(scopeId).spaceNumber(spaceNumber)
                 .spaceType(SpaceType.INDOOR).status(SpaceStatus.VACANT)
                 .applicationStatus(ApplicationStatus.ACCEPTING)
                 .createdBy(adminAId != null ? adminAId : adminBId).build()).getId();
