@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.closeperiod;
 
+import com.mannschaft.app.budget.BudgetErrorCode;
 import com.mannschaft.app.budget.service.BudgetFiscalYearService;
 import com.mannschaft.app.common.BusinessException;
 import org.junit.jupiter.api.DisplayName;
@@ -183,7 +184,10 @@ class ClosePeriodR20IT extends ClosePeriodTestBase {
         posted.countDown();
 
         Throwable failure = deleting.get(30, TimeUnit.SECONDS);
-        assertThat(failure).as("取引のある年度は削除しない（BUDGET_020）").isInstanceOf(BusinessException.class);
+        // 認可・年度の取得など別の理由の拒否では合格させない。先行コミットされた仕訳をロック読みで検出した拒否（BUDGET_020）だけを認める
+        assertThat(failure).as("取引のある年度は削除しない（BUDGET_020）")
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(BudgetErrorCode.BUDGET_020));
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM budget_fiscal_years WHERE id = ?", Boolean.class, fy))
                 .as("年度は論理削除されない").isTrue();
         assertThat(closedEvents(allocationId)).hasSize(1);

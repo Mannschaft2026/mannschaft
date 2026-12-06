@@ -321,7 +321,8 @@ async function fetchClosePeriods(orgId: NonNullable<typeof organizationId.value>
 async function loadOlderClosePeriods() {
   const orgId = organizationId.value
   const shownFrom = closePeriodsFrom.value
-  if (!orgId || shownFrom === null || closePeriodsOrganizationId.value !== orgId) return
+  // 取得中の重ね押しはしない（一覧の範囲がずれる）。読み直しが取得を無効にしたときは fetchClosePeriods がローディングを外す
+  if (!orgId || shownFrom === null || closePeriodsOrganizationId.value !== orgId || loadingOlderClosePeriods.value) return
   const generation = ++closePeriodsGeneration
   const isCurrent = () => generation === closePeriodsGeneration && orgId === organizationId.value
   const olderFrom = shiftPeriodKey(shownFrom, -CLOSE_PERIOD_LOOKBACK_MONTHS)

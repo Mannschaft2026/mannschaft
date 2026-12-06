@@ -3,6 +3,7 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, reactive, ref } from 'vue'
 import Select from 'primevue/select'
+import Button from 'primevue/button'
 import Dashboard from './dashboard.vue'
 
 /**
@@ -636,21 +637,45 @@ describe('CMP-260909-2152 r21 P3 前の期間の取得と締めを同時に走�
     expect(wrapper.get('[data-testid="monthly-close-load-older"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('境界変更（040）の読み直しは、遡り取得のローディングを残さない（読み直し後も前の期間を取得できる）', async () => {
+  it('遡り取得が未完了のまま境界変更（040）の読み直しが走ると、読み直しが遡り取得を無効にしてローディングを外し、後着応答の後も再び遡れる', async () => {
     const wrapper = await openDialog()
-    executeMonthlyClose.mockRejectedValueOnce(
-      Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_040' } } }),
-    )
+    // 締めを送信（応答は保留）
+    let rejectClose!: (e: unknown) => void
+    executeMonthlyClose.mockReturnValueOnce(new Promise((_, reject) => { rejectClose = reject }))
     await executeButton(wrapper)!.trigger('click')
+    await flushPromises()
+    // 送信中は遡りボタンが無効だが、その防御をすり抜けて遡り取得が走った状態を作る（関数側の世代とローディングの扱いを検証する）
+    const older = deferred<{ items: unknown[] }>()
+    listClosePeriods.mockReturnValueOnce(older.promise)
+    const loadOlderButton = wrapper.findAllComponents(Button)
+      .find(c => c.attributes('data-testid') === 'monthly-close-load-older')
+    expect(loadOlderButton, 'monthly-close-load-older').toBeDefined()
+    loadOlderButton!.vm.$emit('click', new MouseEvent('click'))
     await flushPromises()
     expect(listClosePeriods).toHaveBeenCalledTimes(2)
 
+    // 締めが 040 で返り、期間一覧の読み直しが遡り取得を無効にする
+    listClosePeriods.mockResolvedValueOnce(periods())
+    rejectClose(Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'SHIFT_BUDGET_040' } } }))
+    await flushPromises()
+    expect(listClosePeriods).toHaveBeenCalledTimes(3)
+
+    // 無効になった遡り取得の応答が後着しても一覧へ反映せず、ローディングも残らない
+    older.resolve({
+      items: [{ period_key: '2025-08', period_start: '2025-07-18', period_end: '2025-08-17', closing_day: 17, ended: true }],
+    })
+    await flushPromises()
+    const options = periodSelect(wrapper).props('options') as { value: string }[]
+    expect(options.map(o => o.value)).not.toContain('2025-08')
+
+    // 再び遡れる（ボタンはローディング・無効のままにならず、押すと取得する）
+    expect(loadOlderButton!.props('loading')).toBe(false)
     const loadOlder = wrapper.get('[data-testid="monthly-close-load-older"]')
     expect(loadOlder.attributes('disabled')).toBeUndefined()
     listClosePeriods.mockResolvedValueOnce({ items: [] })
     await loadOlder.trigger('click')
     await flushPromises()
-    expect(listClosePeriods).toHaveBeenCalledTimes(3)
-    expect(executeButton(wrapper)!.attributes('disabled')).toBeUndefined()
+    expect(listClosePeriods).toHaveBeenCalledTimes(4)
+    expect(listClosePeriods).toHaveBeenLastCalledWith(10, '2024-11', '2025-10')
   })
 })
