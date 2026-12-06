@@ -374,7 +374,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(originalStorageRequest("  paper%2Fcopy+1.pdf  ", null), response, new MockFilterChain());
 
             assertThat(response.getStatus()).isEqualTo(200);
-            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", "paper%2Fcopy+1.pdf", java.util.Set.of());
+            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", "paper%2Fcopy+1.pdf", java.util.Set.of(), 200L);
         }
 
         @ParameterizedTest(name = "{0}")
@@ -385,7 +385,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(originalStorageRequest(encoded, "uri-component"), response, new MockFilterChain());
 
             assertThat(response.getStatus()).isEqualTo(200);
-            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", decoded, java.util.Set.of());
+            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", decoded, java.util.Set.of(), 200L);
         }
 
         static Stream<Arguments> validOriginalStorageCases() {
@@ -405,7 +405,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(originalStorageRequest(storage, encoding), response, chain);
 
             assertThat(response.getStatus()).isEqualTo(400);
-            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any());
+            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any(), any());
             assertThat(chain.getRequest()).isNull();
             verifyNoInteractions(proxyInputConsentRepository);
         }

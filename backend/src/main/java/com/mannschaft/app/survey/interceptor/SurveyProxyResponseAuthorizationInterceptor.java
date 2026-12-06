@@ -89,7 +89,7 @@ public class SurveyProxyResponseAuthorizationInterceptor implements HandlerInter
         if (!systemAdmin) {
             accessControl.checkPermission(actorUserId, organizationId, "ORGANIZATION", "PROXY_INPUT_EXECUTE");
         }
-        SurveyService.ResponseScope scope = surveyServiceProvider.getObject().getResponseScope(surveyId);
+        SurveyService.ResponseScope scope = surveyServiceProvider.getObject().getResponseScope(surveyId, actorUserId);
         boolean withinConsent = organizationId != null && scope.scopeId() != null
                 && ("ORGANIZATION".equals(scope.scopeType())
                     ? organizationId.equals(scope.scopeId())
@@ -98,9 +98,10 @@ public class SurveyProxyResponseAuthorizationInterceptor implements HandlerInter
         if (!withinConsent) {
             // 正本の判定順: SYS → 実体スコープの管理資格 → 配下を含む閲覧資格。
             // 非TXの入口で判定し、可知な範囲不一致403と私有IDの不在404を区別する。
-            boolean canKnowSurvey = systemAdmin
+            // 閲覧資格があっても代理者から見えない他人の下書きは、不在と同じ404にする（CMP-261126-2258 と同じ秘匿）。
+            boolean canKnowSurvey = !scope.hiddenDraftForViewer() && (systemAdmin
                     || accessControl.isAdminOrAbove(actorUserId, scope.scopeId(), scope.scopeType())
-                    || accessControl.isMemberOrDescendant(actorUserId, scope.scopeId(), scope.scopeType(), true);
+                    || accessControl.isMemberOrDescendant(actorUserId, scope.scopeId(), scope.scopeType(), true));
             if (!canKnowSurvey) {
                 throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
             }
