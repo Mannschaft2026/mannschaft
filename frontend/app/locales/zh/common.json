@@ -1847,7 +1847,9 @@
         "title": "图层",
         "count": "{count} 个图层",
         "color": "更改颜色",
-        "colorAuto": "恢复自动"
+        "colorAuto": "恢复自动",
+        "hiddenCount": "有 {count} 个图层已隐藏。隐藏图层中的日程不会显示在列表中",
+        "showAll": "全部显示"
       },
       "more": "还有{count}项",
       "today": "今天",

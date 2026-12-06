@@ -1847,7 +1847,9 @@
         "title": "Layers",
         "count": "{count} layers",
         "color": "Change color",
-        "colorAuto": "Reset to auto"
+        "colorAuto": "Reset to auto",
+        "hiddenCount": "{count} hidden layer(s). Events in hidden layers are not shown in this list",
+        "showAll": "Show all"
       },
       "more": "+{count} more",
       "today": "Today",
