@@ -711,6 +711,8 @@ public class GlobalExceptionHandler {
             Map.entry("SHIFT_BUDGET_031", HttpStatus.CONFLICT),             // FAILED_EVENT_NOT_RETRIABLE
             Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // MONTH_NOT_ENDED（当月・未来月の月次締め）
             Map.entry("SHIFT_BUDGET_033", HttpStatus.CONFLICT),             // ALERT_ALREADY_ACKNOWLEDGED (CMP-260910-1607)
+            Map.entry("SHIFT_BUDGET_034", HttpStatus.CONFLICT),             // CONFIRMED_CONSUMPTIONS_POSTED (CMP-260910-1558)
+            Map.entry("SHIFT_BUDGET_035", HttpStatus.CONFLICT),             // NO_CONFIRMED_CONSUMPTIONS (CMP-260910-1558)
             // F03.15 個人時間割（IDOR 対策で 404 統一、上限・遷移エラーは 409）
             Map.entry("PERSONAL_TIMETABLE_001", HttpStatus.NOT_FOUND),       // PERSONAL_TIMETABLE_NOT_FOUND
             Map.entry("PERSONAL_TIMETABLE_010", HttpStatus.CONFLICT),        // LIMIT_EXCEEDED
@@ -873,6 +875,7 @@ public class GlobalExceptionHandler {
             Map.entry("TODO_033", HttpStatus.CONFLICT),                      // TODO_ALREADY_LINKED（連携重複 → 409）
             Map.entry("TODO_052", HttpStatus.CONFLICT),                      // SHARED_MEMO_LIMIT_EXCEEDED（件数上限 → 409）
             Map.entry("TODO_053", HttpStatus.CONFLICT),                      // SHARED_MEMO_EDIT_EXPIRED（編集可能期間経過という状態競合 → 409）
+            Map.entry("TODO_090", HttpStatus.CONFLICT),                      // SHIFT_TODO_CANCELLED（取り消し済みシフトToDoの状態変更・復元という状態競合 → 409）
             // TODO_004/011/013/018/021/030/031/040/074/075/080/081 は入力値・組み合わせのバリデーション
             // 違反であり Severity.WARN 既定の 400 が妥当と判定、変更なし（ロットA調査で確認済み）。
             // F14.2 メンバー情報収集
@@ -1230,6 +1233,7 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_023", HttpStatus.PAYMENT_REQUIRED), // 保存済みカードが off-session 初回課金に使えない（R2-1・02_api §4.1 SUBSCRIPTION_OFF_SESSION_AUTHENTICATION_REQUIRED）
             Map.entry("MEMBERSHIP_BILLING_024", HttpStatus.CONFLICT),        // Idempotency-Key の別要求への再利用
             Map.entry("MEMBERSHIP_BILLING_025", HttpStatus.NOT_FOUND),       // checkout 状態なし/参照権限なし（IDOR 秘匿）
+            Map.entry("MEMBERSHIP_BILLING_026", HttpStatus.CONFLICT),        // 期末解約の予約中のため加入し直し・再開できない（CMP-261203-1520 SUBSCRIPTION_ENDING_AT_PERIOD_END）
             // セキュリティインシデント（GDPR Article 33）
             Map.entry("SEC_INCIDENT_001", HttpStatus.NOT_FOUND),             // SECURITY_INCIDENT_NOT_FOUND（IDOR 対策で 404）
             // F08.10 試合記録・分析（03 §C.4/C.6: 不在/越境/親子不一致は 404、権限不足は 403、検証系は 400）
@@ -1792,6 +1796,7 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_005", HttpStatus.CONFLICT),                   // DUPLICATE_SLUG（同一スコープの slug 重複）
             Map.entry("CMS_006", HttpStatus.CONFLICT),
             Map.entry("CMS_008", HttpStatus.CONFLICT),
+            Map.entry("CMS_009", HttpStatus.CONFLICT),                   // VERSION_CONFLICT（記事の楽観ロック。PUT・自動保存）
             Map.entry("CMS_010", HttpStatus.CONFLICT),
             Map.entry("CMS_012", HttpStatus.FORBIDDEN),
             Map.entry("CMS_013", HttpStatus.CONFLICT),

@@ -1,6 +1,6 @@
 package com.mannschaft.app.todo.service;
 
-import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.TodoCancelReason;
 import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import lombok.RequiredArgsConstructor;
@@ -16,12 +16,12 @@ import java.util.List;
  *
  * <p>シフト公開時に自動作成された個人 TODO（{@code linked_shift_slot_id} が枠、{@code scope_type=PERSONAL}、
  * {@code scope_id} が本人）のうち、未完了（OPEN / IN_PROGRESS）のものだけを CANCELLED にする。
- * 完了済み・取消済み・論理削除済みには触れない。ステータス遷移は {@link TodoEntity#changeStatus} に任せ、
- * SQL で直接書き換えない。</p>
+ * 完了済み・取消済み・論理削除済みには触れない。ステータス遷移は {@link TodoEntity#cancelBySystem} に任せ
+ * （理由 {@link TodoCancelReason#SHIFT_UNASSIGNED}・CMP-261203-1211）、SQL で直接書き換えない。</p>
  *
  * <p>呼び出し元はシフトドメインの割当解除の後始末（{@code ShiftAssignmentRemovalAftermathService}）。
  * ToDo はシフトとは別ドメインなので、シフト側は ToDo の Repository を直接参照せず本 Service を呼ぶ
- * （前例 {@code ShiftArchivedTodoCancelService} は Repository を直接参照していた）。</p>
+ * （アーカイブ時の取消も同じく ToDo ドメインの {@code ShiftScheduleTodoArchiveService}。CMP-261203-1211）。</p>
  */
 @Slf4j
 @Service
@@ -46,7 +46,7 @@ public class ShiftSlotTodoCancelService {
         if (targets.isEmpty()) {
             return 0;
         }
-        targets.forEach(todo -> todo.changeStatus(TodoStatus.CANCELLED, null));
+        targets.forEach(todo -> todo.cancelBySystem(TodoCancelReason.SHIFT_UNASSIGNED));
         todoRepository.saveAll(targets);
         log.info("割当解除に伴う個人 TODO の自動取消: slotId={}, 件数={}", slotId, targets.size());
         return targets.size();
@@ -69,7 +69,7 @@ public class ShiftSlotTodoCancelService {
         if (targets.isEmpty()) {
             return 0;
         }
-        targets.forEach(todo -> todo.changeStatus(TodoStatus.CANCELLED, null));
+        targets.forEach(todo -> todo.cancelBySystem(TodoCancelReason.SHIFT_UNASSIGNED));
         todoRepository.saveAll(targets);
         log.warn("割当を外された人の個人 TODO を整合で取消: 件数={}, ids={}", targets.size(),
                 targets.stream().map(TodoEntity::getId).toList());

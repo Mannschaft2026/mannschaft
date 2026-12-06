@@ -437,6 +437,7 @@
     "notFound": "見つかりません",
     "TEAM_001": "チームが見つかりません",
     "TEAM_006": "このチームは削除されていないため、復元できません",
+    "TODO_090": "シフト側で取り消されたToDoのため、状態の変更や復元はできません",
     "COMMON_001": "入力内容に不備があります",
     "COMMON_002": "この操作を行う権限がありません",
     "COMMON_003": "他のユーザーによって更新されました。画面を更新してください",
@@ -930,6 +931,9 @@
       "loadFailed": "記事を読み込めませんでした",
       "notFound": "投稿が見つからないか、表示できません",
       "scheduledPublishUnavailable": "予約公開は現在ご利用いただけません。公開すると記事はすぐに公開されます。",
+      "versionConflict": "他のところで記事が更新されたため、保存できませんでした。入力中の内容はこの画面に残っています。自動保存は停止しました。",
+      "versionConflictReload": "最新の内容を読み込み直す",
+      "versionConflictReloadConfirm": "入力中の内容は、最新の内容で置き換わります。読み込み直しますか？",
       "listHeading": "記事",
       "createButton": "新規作成",
       "createDialogTitle": "新規記事作成",
@@ -1065,6 +1069,7 @@
         "IN_PROGRESS": "着手中",
         "COMPLETED": "完了"
       },
+      "cancelled": "取り消し済み",
       "error": {
         "duplicate": "同じ名前のラベルが既に存在します",
         "limitExceeded": "ラベルは最大20件まで作成できます",
@@ -1082,7 +1087,8 @@
       "confirmBody": "ステータスを『{from}』から『{to}』に変更します。よろしいですか？",
       "confirmButton": "変更する",
       "cancelButton": "キャンセル",
-      "success": "ステータスを『{name}』に変更しました"
+      "success": "ステータスを『{name}』に変更しました",
+      "cancelledNote": "このToDoは取り消し済みのため、ステータスは変更できません"
     },
     "enhancement": {
       "gantt": {
@@ -2920,6 +2926,32 @@
     "rejected": "却下されました",
     "fetchError": "取得に失敗しました",
     "retry": "再試行",
+    "withdraw": "申請を取り消す",
+    "withdrawConfirm": "この参加申請を取り消しますか？",
+    "withdrawAccept": "取り消す",
+    "withdrawCancel": "やめる",
+    "withdrawn": "申請を取り消しました",
+    "withdrawSuccess": "参加申請を取り消しました",
+    "mine": {
+      "title": "自分の参加申請",
+      "description": "チーム・組織へ送った参加申請と審査状況を確認できます。",
+      "fetchError": "参加申請の一覧を取得できませんでした",
+      "empty": "チーム・組織へ送った参加申請はありません",
+      "submittedAt": "申請日時",
+      "reviewedAt": "審査日時",
+      "withdrawnAt": "取消日時",
+      "unknownScope": "削除されたため名前を表示できません",
+      "scopeType": {
+        "TEAM": "チーム",
+        "ORGANIZATION": "組織"
+      },
+      "status": {
+        "PENDING": "承認待ち",
+        "APPROVED": "承認済み",
+        "REJECTED": "却下",
+        "WITHDRAWN": "取消済み"
+      }
+    },
     "admin": {
       "pendingTitle": "承認待ちの参加申請",
       "empty": "承認待ちの参加申請はありません",
@@ -3053,6 +3085,7 @@
       "title": "メンバー一覧",
       "add": "メンバー追加",
       "edit": "メンバー編集",
+      "showInIntroduction": "メンバー紹介に表示する",
       "empty": "メンバーが登録されていません",
       "bulkRegister": "一括登録",
       "bulkRegisterHelp": "1行に1名、「表示名,番号」の形式で入力してください（番号は省略可）",

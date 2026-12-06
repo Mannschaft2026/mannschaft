@@ -116,7 +116,7 @@ public class EventEndReminderBatchService {
      * カウント値を確認してから段階を判定する。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_FAMILY_CARE_ENABLED",
+            gateKeys = {"FEATURE_FAMILY_CARE_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止まるのは解散リマインドの送信のみでイベント本体の状態は書き換えない。再開時に過去分を一斉送信しないことはクエリ側の鮮度下限（終了から 24 時間以内のみ対象）で保証している")
     // TODO: familyドメインがeventドメイン（EventRepository）とroleドメイン（UserRoleRepository）をまたいでいる。将来はEventQueryServiceとUserRoleQueryServiceのAPI呼び出し経由で分離予定。Phase1-E: 2026-05-09
     @BatchEndpoint(name = "family-event-end-reminder", description = "未解散イベントの解散リマインドを 5 分毎にエスカレーション送信する")

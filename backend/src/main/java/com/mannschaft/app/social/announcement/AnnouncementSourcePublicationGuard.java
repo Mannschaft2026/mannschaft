@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
+import com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService;
 import com.mannschaft.app.circulation.service.CirculationPublicationStatusService;
 import com.mannschaft.app.cms.service.BlogPostPublicationStatusService;
 import com.mannschaft.app.common.BusinessException;
@@ -11,9 +12,11 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * お知らせの元コンテンツ（ブログ記事・タイムライン投稿・アンケート・回覧板）が公開済みかを判定する<b>唯一の窓口</b>
@@ -27,6 +30,9 @@ import java.util.function.Function;
  * {@link AnnouncementSourceType#SURVEY} は PUBLISHED / CLOSED、{@link AnnouncementSourceType#CIRCULATION_DOCUMENT} は
  * ACTIVE / COMPLETED の未削除の元が存在するときだけ公開済みとする（CMP-261122-1300。下書き・アーカイブ・取消・論理削除・孤児・
  * ソース ID が {@code null} は非公開。許す状態は各ドメインの Service が持つ）。
+ * {@link AnnouncementSourceType#BULLETIN_THREAD} は、アンケートの専用スレッド（{@code source_type = 'SURVEY'}）に限り
+ * 親アンケートが {@code SURVEY} と同じ基準（PUBLISHED / CLOSED の未削除）で公開済みのときだけ公開済みとする
+ * （ALIC-1。下書きアンケートの題名をお知らせ経由で漏らさない）。それ以外のスレッドは従来どおり判定しない。
  * 他のソース種別は判定しない（常に公開済み扱い）。一覧の正準 WHERE 句
  * （{@code AnnouncementFeedQueryRepository#SOURCE_PUBLISHED_CONDITION}）と同じ定義である。</p>
  *
@@ -50,6 +56,7 @@ public class AnnouncementSourcePublicationGuard {
     private final TimelinePostPublicationStatusService timelineStatus;
     private final SurveyPublicationStatusService surveyStatus;
     private final CirculationPublicationStatusService circulationStatus;
+    private final BulletinThreadSurveySourceService bulletinThreadSurveySource;
 
     /**
      * 元コンテンツが公開済みでなければ {@code ANNOUNCE_006}（不在と同じ）を投げる。
@@ -72,8 +79,16 @@ public class AnnouncementSourcePublicationGuard {
             case TIMELINE_POST -> timelineStatus.isPublished(sourceId);
             case SURVEY -> surveyStatus.isPublished(sourceId);
             case CIRCULATION_DOCUMENT -> circulationStatus.isPublished(sourceId);
+            case BULLETIN_THREAD -> isBulletinThreadPublished(sourceId);
             default -> true;
         };
+    }
+
+    /** アンケートの専用スレッドなら親アンケートの公開状態に従う（他のスレッドは判定しない）。 */
+    private boolean isBulletinThreadPublished(Long threadId) {
+        return bulletinThreadSurveySource.findParentSurveyId(threadId)
+                .map(surveyStatus::isPublished)
+                .orElse(true);
     }
 
     /**
@@ -89,9 +104,16 @@ public class AnnouncementSourcePublicationGuard {
         List<Long> timelineIds = idsOf(items, AnnouncementSourceType.TIMELINE_POST, sourceType, sourceId);
         List<Long> surveyIds = idsOf(items, AnnouncementSourceType.SURVEY, sourceType, sourceId);
         List<Long> circulationIds = idsOf(items, AnnouncementSourceType.CIRCULATION_DOCUMENT, sourceType, sourceId);
+        List<Long> threadIds = idsOf(items, AnnouncementSourceType.BULLETIN_THREAD, sourceType, sourceId);
+        Map<Long, Long> threadParentSurveys =
+                threadIds.isEmpty() ? Map.of() : bulletinThreadSurveySource.findParentSurveyIds(threadIds);
+        // 専用スレッドの親アンケートは、SURVEY 種別と合わせて 1 回で照会する
+        List<Long> surveyQueryIds = threadParentSurveys.isEmpty() ? surveyIds
+                : Stream.concat(surveyIds.stream(), threadParentSurveys.values().stream())
+                        .distinct().toList();
         Set<Long> publishedBlogs = blogIds.isEmpty() ? Set.of() : blogStatus.findPublishedIds(blogIds);
         Set<Long> publishedTimelines = timelineIds.isEmpty() ? Set.of() : timelineStatus.findPublishedIds(timelineIds);
-        Set<Long> publishedSurveys = surveyIds.isEmpty() ? Set.of() : surveyStatus.findPublishedIds(surveyIds);
+        Set<Long> publishedSurveys = surveyQueryIds.isEmpty() ? Set.of() : surveyStatus.findPublishedIds(surveyQueryIds);
         Set<Long> publishedCirculations =
                 circulationIds.isEmpty() ? Set.of() : circulationStatus.findPublishedIds(circulationIds);
         List<T> result = new ArrayList<>(items.size());
@@ -105,6 +127,11 @@ public class AnnouncementSourcePublicationGuard {
                 case TIMELINE_POST -> containsId(publishedTimelines, sourceId.apply(item));
                 case SURVEY -> containsId(publishedSurveys, sourceId.apply(item));
                 case CIRCULATION_DOCUMENT -> containsId(publishedCirculations, sourceId.apply(item));
+                case BULLETIN_THREAD -> {
+                    Long threadId = sourceId.apply(item);
+                    Long parentSurveyId = threadId == null ? null : threadParentSurveys.get(threadId);
+                    yield parentSurveyId == null || publishedSurveys.contains(parentSurveyId);
+                }
                 default -> true;
             };
             if (published) {

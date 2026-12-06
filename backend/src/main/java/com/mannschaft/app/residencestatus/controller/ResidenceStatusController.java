@@ -2,6 +2,7 @@ package com.mannschaft.app.residencestatus.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.residencestatus.dto.ActivitySnapshotDto;
 import com.mannschaft.app.residencestatus.dto.ResidenceStatusDashboardDto;
 import com.mannschaft.app.residencestatus.service.ResidentActivityAggregatorService;
@@ -25,6 +26,7 @@ import java.util.List;
  *
  * <p>設計書: {@code docs/features/F09.16_residence_status_monitoring.md} §6
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/residence-status")
 @Tag(name = "居住実態管理（F09.16）", description = "F09.16 居住実態管理・見守り - アクティビティ集計・ダッシュボード API")

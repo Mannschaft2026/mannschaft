@@ -12,6 +12,7 @@ import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogReactionService;
+import com.mannschaft.app.cms.service.BlogShareTargetGuard;
 import com.mannschaft.app.cms.service.UserBlogSettingsService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -52,6 +53,8 @@ public class PersonalBlogController {
     private final BlogReactionService reactionService;
     /** 記事応答のスコープ slug の付与。BlogPostService の取引の外で他ドメインの slug を引く（D-3T）。 */
     private final BlogPostScopeSlugResolver scopeSlugResolver;
+    /** 共有先（チーム・組織）の存在と作者の所属の門。BlogPostShareService の取引の外で他ドメインを引く（D-3T）。 */
+    private final BlogShareTargetGuard shareTargetGuard;
 
 
     /**
@@ -179,11 +182,14 @@ public class PersonalBlogController {
     @PostMapping("/me/blog/posts/{id}/share")
     @Operation(summary = "個人ブログ記事共有")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "共有成功")
-    @AuthorizedInService // BlogPostShareService#sharePost の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    @AuthorizedInService // BlogShareTargetGuard が共有先の存在と作者の所属（MEMBER 以上）を、BlogPostShareService#sharePost の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
     public ResponseEntity<ApiResponse<SharePostResponse>> sharePost(
             @PathVariable Long id,
             @Valid @RequestBody SharePostRequest request) {
-        SharePostResponse response = postService.sharePost(id, SecurityUtils.getCurrentUserId(), request);
+        Long userId = SecurityUtils.getCurrentUserId();
+        // 共有先が実在し作者が正式メンバー以上で所属することを、記事の門より先に確かめる（CMP-261202-1737）。
+        shareTargetGuard.assertShareable(userId, request.getTeamId(), request.getOrganizationId());
+        SharePostResponse response = postService.sharePost(id, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 

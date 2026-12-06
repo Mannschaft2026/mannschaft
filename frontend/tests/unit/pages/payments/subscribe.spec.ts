@@ -33,12 +33,13 @@ import { defineComponent, nextTick } from 'vue'
 const mockCreateSetupIntent = vi.fn()
 const mockConfirmPaymentMethod = vi.fn()
 const mockSubscribe = vi.fn()
+const mockListMySubscriptions = vi.fn()
 vi.mock('~/composables/useMembershipSubscriptionApi', () => ({
   useMembershipSubscriptionApi: () => ({
     createSetupIntent: mockCreateSetupIntent,
     confirmPaymentMethod: mockConfirmPaymentMethod,
     subscribe: mockSubscribe,
-    listMySubscriptions: vi.fn(),
+    listMySubscriptions: mockListMySubscriptions,
     cancelSubscription: vi.fn(),
     skipSubscription: vi.fn(),
     resumeSubscription: vi.fn(),
@@ -137,6 +138,7 @@ beforeEach(() => {
   mockCreateSetupIntent.mockReset()
   mockConfirmPaymentMethod.mockReset()
   mockSubscribe.mockReset()
+  mockListMySubscriptions.mockReset().mockResolvedValue({ data: [] })
   mockListSwitchableChildren.mockReset()
   mockRetrieveSetupIntent.mockReset()
   mockRouterReplace.mockReset().mockResolvedValue(undefined)
@@ -556,6 +558,143 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(true)
     expect(mockListSwitchableChildren).toHaveBeenCalledTimes(1)
     warnSpy.mockRestore()
+  })
+
+  // ── CMP-261203-1520 AC8（FE）: 期末解約予約中の再加入 ──
+  it('SUB-022: （最後の砦）subscribe 409 MEMBERSHIP_BILLING_026 → 一覧の validUntil で期末日入り文言・カード入力に戻さない', async () => {
+    mockSubscribe.mockRejectedValue({
+      statusCode: 409,
+      data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
+    })
+    // 事前検知は通過（競合で直後に予約された想定）→ 409 の最後の砦で一覧から期末日を取る。
+    mockListMySubscriptions.mockResolvedValueOnce({ data: [] })
+    mockListMySubscriptions.mockResolvedValue({
+      data: [
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+      ],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_card_end')
+    await flush(10)
+
+    expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
+  })
+
+  it('SUB-023: 一覧から期末日を取れない（空・失敗）場合は日付なしの専用文言を出す', async () => {
+    mockSubscribe.mockRejectedValue({
+      statusCode: 409,
+      data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
+    })
+    mockListMySubscriptions.mockResolvedValueOnce({ data: [] })
+    mockListMySubscriptions.mockRejectedValue({ statusCode: 500 })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_card_end2')
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('end of the billing period')
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    warnSpy.mockRestore()
+  })
+
+  // ── アリシゼーション ALC-5/ALC-7: カード欄の前に期末解約予約を検知・導線 ──
+  it('SUB-024: 受益者を選んで次へ → 同じ項目・受益者の予約中契約があればカード欄の前に案内（SetupIntent を作らない）', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's2', paymentItemId: 7, beneficiaryUserId: 77, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-06-30' },
+        { id: 's3', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: false, validUntil: '2027-07-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+      ],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    await flush(5)
+
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+  })
+
+  it('SUB-028: 期末を過ぎて CANCELLED になった契約（cancelAtPeriodEnd=true が残る）は予約中と見なさず加入へ進める', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's9', paymentItemId: 7, beneficiaryUserId: 42, status: 'CANCELLED', cancelAtPeriodEnd: true, validUntil: '2026-10-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+  })
+
+  it.each(['PENDING', 'PAST_DUE'])('SUB-028b: status=%s の予約中契約も予約中と見なして止める', async (status) => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's8', paymentItemId: 7, beneficiaryUserId: 42, status, cancelAtPeriodEnd: true, validUntil: '2026-12-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(true)
+  })
+
+  it('SUB-029: 予約中で止められても受益者の選択に戻れる（別の受益者を選び直せる）', async () => {
+    mockListMySubscriptions.mockResolvedValueOnce({
+      data: [{ id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    const reselect = wrapper.find('[data-testid="subscribe-reselect"]')
+    expect(reselect.exists()).toBe(true)
+    await reselect.trigger('click')
+    await flush(5)
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(true)
+  })
+
+  it('SUB-025: 一覧に予約中契約が無ければ従来どおりカード欄へ進む', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's3', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: false, validUntil: '2027-07-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+  })
+
+  it('SUB-026: 一覧の取得に失敗してもカード欄へ進める（BE の 409 が最後の砦）', async () => {
+    mockListMySubscriptions.mockRejectedValue({ statusCode: 500 })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+    warnSpy.mockRestore()
+  })
+
+  it('SUB-027: itemUnavailable（404）でもダッシュボードに加えて契約一覧へのリンクを出す', async () => {
+    mockGetPaymentItemById.mockRejectedValue({ statusCode: 404, status: 404, data: { error: { code: 'PAYMENT_001' } } })
+    const wrapper = await mountWith()
+    await flush(10)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
   })
 
   it('SUB-021: 3DS 復帰時の GET 一時失敗（500）→ 再試行で復帰処理が続行し加入が完了する', async () => {

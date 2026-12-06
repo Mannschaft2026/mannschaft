@@ -437,6 +437,7 @@
     "notFound": "Not found",
     "TEAM_001": "Team not found.",
     "TEAM_006": "This team cannot be restored because it has not been deleted.",
+    "TODO_090": "This to-do was cancelled on the shift side, so its status cannot be changed and it cannot be restored.",
     "COMMON_001": "There are errors in the input",
     "COMMON_002": "You do not have permission to perform this action",
     "COMMON_003": "Updated by another user. Please refresh the page",
@@ -930,6 +931,9 @@
       "loadFailed": "Failed to load the post",
       "notFound": "This post was not found or cannot be displayed",
       "scheduledPublishUnavailable": "Scheduled publishing is currently unavailable. Publishing makes the post live immediately.",
+      "versionConflict": "This post was updated elsewhere, so your changes could not be saved. What you typed is still on this screen. Auto-save has been stopped.",
+      "versionConflictReload": "Reload the latest version",
+      "versionConflictReloadConfirm": "What you are typing will be replaced with the latest version. Reload?",
       "listHeading": "Posts",
       "createButton": "New post",
       "createDialogTitle": "New post",
@@ -1065,6 +1069,7 @@
         "IN_PROGRESS": "In Progress",
         "COMPLETED": "Completed"
       },
+      "cancelled": "Cancelled",
       "error": {
         "duplicate": "A label with the same name already exists",
         "limitExceeded": "You can create at most 20 labels",
@@ -1082,7 +1087,8 @@
       "confirmBody": "Change status from \"{from}\" to \"{to}\". Continue?",
       "confirmButton": "Apply",
       "cancelButton": "Cancel",
-      "success": "Status changed to \"{name}\""
+      "success": "Status changed to \"{name}\"",
+      "cancelledNote": "This to-do has been cancelled, so its status cannot be changed."
     },
     "enhancement": {
       "gantt": {
@@ -2920,6 +2926,32 @@
     "rejected": "Rejected",
     "fetchError": "Failed to load",
     "retry": "Retry",
+    "withdraw": "Withdraw request",
+    "withdrawConfirm": "Withdraw this join request?",
+    "withdrawAccept": "Withdraw",
+    "withdrawCancel": "Keep",
+    "withdrawn": "You withdrew your request",
+    "withdrawSuccess": "Join request withdrawn",
+    "mine": {
+      "title": "My join requests",
+      "description": "See the join requests you sent to teams and organizations and their review status.",
+      "fetchError": "Could not load your join requests",
+      "empty": "You have not sent any join requests to teams or organizations",
+      "submittedAt": "Requested at",
+      "reviewedAt": "Reviewed at",
+      "withdrawnAt": "Withdrawn at",
+      "unknownScope": "Name unavailable because it was deleted",
+      "scopeType": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organization"
+      },
+      "status": {
+        "PENDING": "Awaiting approval",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "WITHDRAWN": "Withdrawn"
+      }
+    },
     "admin": {
       "pendingTitle": "Join requests awaiting approval",
       "empty": "There are no join requests awaiting approval",
@@ -3053,6 +3085,7 @@
       "title": "Members",
       "add": "Add member",
       "edit": "Edit member",
+      "showInIntroduction": "Show in the member introduction",
       "empty": "No members registered",
       "bulkRegister": "Bulk register",
       "bulkRegisterHelp": "One member per line, formatted as \"Display name,Number\" (number is optional)",
