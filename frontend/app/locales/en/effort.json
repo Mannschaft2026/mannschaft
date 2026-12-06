@@ -171,6 +171,7 @@
       "loadError": "Could not prepare sharing. Please try again later.",
       "templatesLoadError": "Could not load the templates",
       "definitionChanged": "The template has changed. Please choose the fields to share again.",
+      "previewInvalidated": "You changed the record. Save it and review the shared content again.",
       "needFields": "Select at least one field to share",
       "done": "Sharing request accepted",
       "revoked": "Sharing withdrawn",
@@ -203,7 +204,6 @@
       "link": "Shared effort history",
       "fromTimeline": "View in activity history",
       "notFound": "This shared record was not found",
-      "forbidden": "You do not have permission to view this team's shared history",
       "sharedBy": "{name} shared an effort record",
       "continueHint": "No records found yet. Loading more may find some."
     },

@@ -171,6 +171,7 @@
       "loadError": "No se pudo preparar lo compartido. Inténtalo de nuevo más tarde.",
       "templatesLoadError": "No se pudieron cargar las plantillas",
       "definitionChanged": "La plantilla ha cambiado. Vuelve a elegir los campos que quieres compartir.",
+      "previewInvalidated": "Has cambiado el registro. Guárdalo y vuelve a revisar el contenido compartido.",
       "needFields": "Selecciona al menos un campo para compartir",
       "done": "Se aceptó la solicitud de compartir",
       "revoked": "Se retiró lo compartido",
@@ -203,7 +204,6 @@
       "link": "Historial de esfuerzos compartidos",
       "fromTimeline": "Ver en el historial de actividad",
       "notFound": "No se encontró este registro compartido",
-      "forbidden": "No tienes permiso para ver el historial compartido de este equipo",
       "sharedBy": "{name} compartió un registro de esfuerzo",
       "continueHint": "Aún no se han encontrado registros. Es posible que aparezcan al cargar más."
     },

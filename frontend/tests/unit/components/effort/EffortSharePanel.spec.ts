@@ -436,4 +436,64 @@ describe('EffortSharePanel', () => {
     expect(m.preview).not.toHaveBeenCalled()
     expect(w.find('[data-testid="effort-share-error"]').text()).toBe('The template has changed. Please choose the fields to share again.')
   })
+
+  it('原本を訂正して保存（共有が一時的に PENDING）しても、開始済みの共有変更はプレビュー・確定まで進める', async () => {
+    m.preview.mockResolvedValue({ data: { previewToken: 'ptok', recordVersion: 4, projection: { fields: [] } } })
+    const visible = baseRecord({ id: 's1', state: 'VISIBLE', version: 5, teamId: 5, selectedFieldKeys: ['tgt_min'] })
+    const savedPending = { ...(baseRecord({ id: 's1', state: 'PENDING', version: 6, teamId: 5, selectedFieldKeys: ['tgt_min'], updatedAt: new Date().toISOString() }) as object), version: 4 }
+    const w = await mountSuspended(EffortSharePanel, { props: { record: visible, dirty: true, saveBeforePreview: vi.fn() } })
+    await flushPromises()
+    await w.setProps({ saveBeforePreview: vi.fn(async () => { await w.setProps({ record: savedPending as never, dirty: false }); return savedPending as never }) })
+    await w.find('[data-testid="effort-share-change"]').trigger('click')
+    await flushPromises()
+    await pickTemplateAndField(w)
+    await w.find('[data-testid="effort-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="effort-share-preview"]').exists()).toBe(true)
+    expect(w.find('[data-testid="effort-share-confirm"]').exists()).toBe(true)
+  })
+
+  it('プレビュー表示後に原本フォームを編集したらプレビューを破棄し、確定させない', async () => {
+    m.preview.mockResolvedValue({ data: { previewToken: 'ptok', recordVersion: 3, projection: { fields: [] } } })
+    const { w } = await mountPanel()
+    await pickTemplateAndField(w)
+    await w.find('[data-testid="effort-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="effort-share-confirm"]').exists()).toBe(true)
+    await w.setProps({ dirty: true })
+    await flushPromises()
+    expect(w.find('[data-testid="effort-share-preview"]').exists()).toBe(false)
+    expect(w.find('[data-testid="effort-share-confirm"]').exists()).toBe(false)
+    expect(w.find('[data-testid="effort-share-error"]').text()).toBe('You changed the record. Save it and review the shared content again.')
+    expect(m.share).not.toHaveBeenCalled()
+  })
+
+  it('保存前に始まった状態確認の応答（古い版）は反映せず、ポーリングの終了判定にも使わない', async () => {
+    let resolveGet: (v: unknown) => void = () => {}
+    m.recordGet.mockImplementationOnce(() => new Promise((r) => { resolveGet = r }))
+    const { w } = await mountPanel(baseRecord({ id: 's1', state: 'PENDING', version: 5, updatedAt: new Date().toISOString() }))
+    await w.find('[data-testid="effort-share-check"]').trigger('click')
+    await flushPromises()
+    // 同じ原本を保存した（原本 version 3 → 4）
+    await w.setProps({ record: { ...(baseRecord({ id: 's1', state: 'PENDING', version: 6, updatedAt: new Date().toISOString() }) as object), version: 4 } as never })
+    await flushPromises()
+    resolveGet({ data: baseRecord({ id: 's1', state: 'VISIBLE', version: 5 }) })
+    await flushPromises()
+    expect(w.emitted('updated')).toBeUndefined()
+  })
+
+  it('状態確認は一度に1件だけ。応答を待つ間は次の確認を始めない', async () => {
+    m.recordGet.mockImplementation(() => new Promise(() => {}))
+    const { w } = await mountPanel(baseRecord({ id: 's1', state: 'VISIBLE', version: 5 }))
+    vi.useFakeTimers()
+    try {
+      await w.setProps({ record: baseRecord({ id: 's1', state: 'PENDING', version: 6, updatedAt: new Date().toISOString() }) })
+      await vi.advanceTimersByTimeAsync(5_100)
+      expect(m.recordGet).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(m.recordGet).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

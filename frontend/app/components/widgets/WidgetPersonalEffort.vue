@@ -6,8 +6,10 @@
  */
 import dayjs from 'dayjs'
 import type { EffortRecordResponse } from '~/composables/useEffortRecordApi'
+import { effortPresetNameKey } from '~/utils/effortFields'
+import { createLatestGuard } from '~/utils/latestRequest'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const api = useEffortRecordApi()
 const { captureQuiet } = useErrorReport()
 const { userTimezone } = useDatetime()
@@ -23,7 +25,18 @@ const recent = ref<EffortRecordResponse[]>([])
 const loading = ref(true)
 const failed = ref(false)
 
+/** 標準プリセットは presetCode から表示言語の名前を引く（templateName は日本語で保存される）。利用者のテンプレートは元の名前。 */
+function templateNameOf(r: EffortRecordResponse): string {
+  const key = effortPresetNameKey(r.definition?.presetCode)
+  if (key && te(key)) return t(key)
+  return r.definition?.templateName ?? ''
+}
+
+/** 再読み込みが重なっても最新の要求の応答だけを反映する。 */
+const loadGuard = createLatestGuard()
+
 async function load() {
+  const isLatest = loadGuard.next()
   loading.value = true
   failed.value = false
   try {
@@ -32,17 +45,19 @@ async function load() {
       api.list({ dateFrom: today, dateTo: today, limit: TODAY_LIMIT }),
       api.list({ limit: RECENT_LIMIT }),
     ])
+    if (!isLatest()) return
     todayCount.value = todayRes.data?.length ?? 0
     todayHasMore.value = todayRes.meta?.hasNext === true
     recent.value = recentRes.data ?? []
   } catch (error) {
+    if (!isLatest()) return
     captureQuiet(error, { context: 'WidgetPersonalEffort: 頑張り記録取得' })
     todayCount.value = 0
     todayHasMore.value = false
     recent.value = []
     failed.value = true
   } finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 
@@ -71,7 +86,7 @@ onMounted(load)
         <p class="mb-1 text-xs font-semibold text-surface-500">{{ t('dashboard.widgets.personalEffort.recent') }}</p>
         <ul class="divide-y divide-surface-300 dark:divide-surface-600">
           <li v-for="record in recent" :key="record.id" class="flex items-center justify-between gap-2 py-1.5 text-sm">
-            <span class="truncate">{{ record.definition?.templateName }}</span>
+            <span class="truncate">{{ templateNameOf(record) }}</span>
             <span class="shrink-0 text-xs text-surface-400">{{ record.recordedOn }}</span>
           </li>
         </ul>

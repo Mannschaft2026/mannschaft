@@ -171,6 +171,7 @@
       "loadError": "分享准备失败，请稍后再试。",
       "templatesLoadError": "无法加载模板",
       "definitionChanged": "模板已变更。请重新选择要共享的项目。",
+      "previewInvalidated": "记录内容已更改。请保存后重新确认共享内容。",
       "needFields": "请至少选择一个要分享的项目",
       "done": "已受理分享",
       "revoked": "已撤销分享",
@@ -203,7 +204,6 @@
       "link": "努力分享记录",
       "fromTimeline": "在活动记录中查看",
       "notFound": "找不到这条分享",
-      "forbidden": "您无权查看该团队的分享记录",
       "sharedBy": "{name}分享了努力记录",
       "continueHint": "尚未找到可显示的记录。继续加载可能会找到。"
     },

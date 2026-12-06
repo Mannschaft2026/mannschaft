@@ -171,6 +171,7 @@
       "loadError": "Das Teilen konnte nicht vorbereitet werden. Bitte später erneut versuchen.",
       "templatesLoadError": "Die Vorlagen konnten nicht geladen werden",
       "definitionChanged": "Die Vorlage wurde geändert. Bitte wähle die zu teilenden Felder erneut aus.",
+      "previewInvalidated": "Du hast den Eintrag geändert. Speichere ihn und prüfe die geteilten Inhalte erneut.",
       "needFields": "Wählen Sie mindestens ein Feld zum Teilen aus",
       "done": "Die Anfrage zum Teilen wurde angenommen",
       "revoked": "Das Teilen wurde zurückgezogen",
@@ -203,7 +204,6 @@
       "link": "Geteilter Einsatzverlauf",
       "fromTimeline": "Im Aktivitätsverlauf ansehen",
       "notFound": "Dieser geteilte Eintrag wurde nicht gefunden",
-      "forbidden": "Sie dürfen den geteilten Verlauf dieses Teams nicht ansehen",
       "sharedBy": "{name} hat einen Einsatzeintrag geteilt",
       "continueHint": "Noch keine Einträge gefunden. Beim Weiterladen können welche erscheinen."
     },

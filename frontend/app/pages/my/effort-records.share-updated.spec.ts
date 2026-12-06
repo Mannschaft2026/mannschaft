@@ -106,4 +106,21 @@ describe('/my/effort-records 共有状態の応答の反映', () => {
       w.unmount()
     }
   })
+
+  it('手元の原本より古い応答（保存前に始まった確認）では、一覧も編集中の原本も巻き戻さない', async () => {
+    const w = await mountSuspended(Page, { global: { stubs: { PageHeader: true, EffortSharePanel: true } } })
+    try {
+      await flushPromises()
+      const vm = w.vm as unknown as Vm
+      vm.startEdit(rec('B', '20', 'PENDING', 2))
+      await flushPromises()
+      vm.records.splice(1, 1, rec('B', '20', 'PENDING', 2) as never)
+      w.findComponent({ name: 'EffortSharePanel' }).vm.$emit('updated', rec('B', '20', 'VISIBLE', 1))
+      await flushPromises()
+      expect((vm.editing as unknown as { share: { state: string } }).share.state).toBe('PENDING')
+      expect(vm.records.find((r) => r.id === 'B')?.share?.state).toBe('PENDING')
+    } finally {
+      w.unmount()
+    }
+  })
 })

@@ -22,6 +22,7 @@ const m = await vi.hoisted(async () => {
   confirmRequire: vi.fn(),
   isAdminOrDeputy: ref(false),
   canManageScope: ref(false),
+  markIfDenied: vi.fn(),
   }
 })
 mockNuxtImport('useActivityScopeId', () => () => ({ resolveScopeId: (type: string, slug: string) => m.resolveTeamId(slug, type) }))
@@ -34,6 +35,7 @@ mockNuxtImport('useEffortShareApi', () => () => ({
 mockNuxtImport('showError', () => m.showError)
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'tigers' }, path: '/teams/tigers/effort-records', query: {} }))
 mockNuxtImport('useConfirm', () => () => ({ require: m.confirmRequire }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: m.markIfDenied }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: m.isAdminOrDeputy, canManageScope: m.canManageScope, loadPermissions: vi.fn() }))
 
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status, data: { error: {} } })
@@ -107,10 +109,12 @@ describe('/teams/{slug}/effort-records', () => {
     expect(w.find('[data-testid="effort-team-card-s1"]').exists()).toBe(true)
   })
 
-  it('権限なし（403: 脱退後など）は権限なし表示を出す', async () => {
-    m.listTeamRecords.mockRejectedValue(httpError(403))
+  it.each([403, 404])('履歴の主取得が %i なら共通の「見つかりません」に寄せ（markIfDenied）、エラー表示もトーストも出さない', async (status) => {
+    m.markIfDenied.mockImplementation((e: { status?: number }) => e.status === 403 || e.status === 404)
+    m.listTeamRecords.mockRejectedValue(httpError(status))
     const w = await mountPage()
-    expect(w.find('[data-testid="effort-team-forbidden"]').text()).toBe("You do not have permission to view this team's shared history")
+    expect(m.markIfDenied).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-testid="effort-team-load-error"]').exists()).toBe(false)
     expect(w.find('[data-testid="effort-team-list"]').exists()).toBe(false)
   })
 

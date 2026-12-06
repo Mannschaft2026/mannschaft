@@ -18,6 +18,7 @@ import {
   toEffortFormFields,
   toEffortUnitLabel,
   toInputFields,
+  effortPresetNameKey,
   type EffortSnapshotField,
 } from '~/utils/effortFields'
 import { createLatestGuard } from '~/utils/latestRequest'
@@ -28,7 +29,7 @@ import {
   type EffortChartTarget,
   type EffortPeriodKind,
 } from '~/utils/effortPeriod'
-import { effortShareStatus } from '~/utils/effortShare'
+import { effortShareStatus, isStaleOwnerRecord } from '~/utils/effortShare'
 import type {
   EffortDefinitionSnapshotResponse,
   EffortRecordResponse,
@@ -76,7 +77,7 @@ function unitName(code: string): string | null {
 }
 
 function presetName(d: EffortDefinitionSnapshotResponse): string {
-  const key = d.presetCode ? `effort.preset.${d.presetCode.replace(/_V\d+$/, '').toLowerCase()}` : ''
+  const key = effortPresetNameKey(d.presetCode)
   if (key && te(key)) return t(key)
   return d.templateName ?? ''
 }
@@ -258,10 +259,12 @@ async function saveBeforeSharePreview(): Promise<EffortOwnerRecord | null> {
  * 共有状態だけを取り込み、基準の version は維持する（保存は 409 → 照合で、別端末の変更を上書きさせない）。
  */
 function onShareUpdated(record: EffortOwnerRecord) {
+  // 保存前に始まった確認の応答など、手元の原本より古い応答では一覧もフォームも巻き戻さない。
   const idx = records.value.findIndex((r) => r.id === record.id)
-  if (idx >= 0) records.value.splice(idx, 1, record)
+  if (idx >= 0 && !isStaleOwnerRecord(record, records.value[idx])) records.value.splice(idx, 1, record)
   const base = editing.value
   if (!base || !record.id || base.id !== record.id) return
+  if (isStaleOwnerRecord(record, base)) return
   const baseBody = {
     recordedOn: base.recordedOn ?? '',
     values: (base.values ?? []).map((v) => ({ fieldKey: v.fieldKey, value: v.value ?? null })),
@@ -374,17 +377,22 @@ const recordsLoading = ref(true)
 const recordsError = ref<unknown>(null)
 const nextCursor = ref<string | null>(null)
 
+/** 一覧の要求の世代。保存後の取り直し・追加読み込みが重なっても、最新の要求の応答だけを反映する。 */
+const recordsGuard = createLatestGuard()
+
 async function loadRecords(reset: boolean) {
+  const isLatest = recordsGuard.next()
   recordsLoading.value = true
   recordsError.value = null
   try {
     const page = await api.list({ limit: 20, cursor: reset ? undefined : (nextCursor.value ?? undefined) })
+    if (!isLatest()) return
     records.value = reset ? mergeEffortRecords([], page.data ?? []) : mergeEffortRecords(records.value, page.data ?? [])
     nextCursor.value = page.meta?.hasNext ? (page.meta.nextCursor ?? null) : null
   } catch (e) {
-    recordsError.value = e
+    if (isLatest()) recordsError.value = e
   } finally {
-    recordsLoading.value = false
+    if (isLatest()) recordsLoading.value = false
   }
 }
 

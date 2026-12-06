@@ -19,6 +19,7 @@ const resolveTeamId = (slug: string) => resolveScopeId('TEAM', slug)
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
 const confirm = useConfirm()
+const { markIfDenied } = useScopeNotFound()
 // 管理者非表示の出し分けは対象チームの ADMIN/DEPUTY_ADMIN 割当で判定する（SYSTEM_ADMIN 兼任の一般メンバーには出さない。BE の scopeAdminOrDeputy と同じ）。
 const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 
@@ -29,7 +30,6 @@ const resolveError = ref<unknown>(null)
 const records = ref<EffortSharedRecordResponse[]>([])
 const loading = ref(false)
 const loadError = ref<unknown>(null)
-const forbidden = ref(false)
 const nextCursor = ref<string | null>(null)
 const definitions = ref<EffortTeamDefinitionCandidate[]>([])
 
@@ -107,7 +107,6 @@ async function loadRecords(reset: boolean) {
   }
   loading.value = true
   loadError.value = null
-  forbidden.value = false
   try {
     const page = await shareApi.listTeamRecords(teamId.value, {
       userId: personId.value ?? undefined,
@@ -133,8 +132,9 @@ async function loadRecords(reset: boolean) {
     nextCursor.value = page.meta?.hasNext ? (page.meta.nextCursor ?? null) : null
   } catch (e) {
     if (!isLatest()) return
-    if (classifyLoadError(e) === 'forbidden') forbidden.value = true
-    else loadError.value = e
+    // ページを成立させる主取得の 403/404 は、権限・存在を示唆しない共通の「見つかりません」にする（FE 規約 §12）。
+    if (markIfDenied(e)) return
+    loadError.value = e
   } finally {
     if (isLatest()) loading.value = false
   }
@@ -250,8 +250,7 @@ onMounted(async () => {
       </SectionCard>
 
       <SectionCard>
-        <p v-if="forbidden" class="text-sm text-surface-500" role="alert" data-testid="effort-team-forbidden">{{ t('effort.teamHistory.forbidden') }}</p>
-        <PageLoading v-else-if="loading && records.length === 0" size="32px" />
+        <PageLoading v-if="loading && records.length === 0" size="32px" />
         <DashboardErrorState v-else-if="loadError" :error="loadError" :message="t('effort.teamHistory.error')" testid="effort-team-load-error" @retry="loadRecords(true)" />
         <!-- 走査上限で空ページ＋続きのカーソルが返ることがある（API 契約 §6）。続きがあるうちは「該当なし」と言わない -->
         <p v-else-if="records.length === 0 && nextCursor" class="text-sm text-surface-500" data-testid="effort-team-continue">{{ t('effort.teamHistory.continueHint') }}</p>

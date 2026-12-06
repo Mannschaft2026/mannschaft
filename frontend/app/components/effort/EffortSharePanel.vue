@@ -14,6 +14,7 @@ import {
   EFFORT_PENDING_RETRY_AFTER_MS,
   effortShareErrorKey,
   effortShareStatus,
+  isStaleOwnerRecord,
   toMappingBody,
   type EffortMappingRow,
 } from '~/utils/effortShare'
@@ -119,10 +120,13 @@ const share = computed(() => props.record?.share ?? null)
 const status = computed(() => effortShareStatus(share.value))
 /** 公開中（または反映失敗）の共有は、取り消さずに項目・対応を変更できる。反映中・管理者非表示・取消済みは対象外。 */
 const canChange = computed(() => share.value?.state === 'VISIBLE' || share.value?.state === 'FAILED')
-/** 共有設定を編集できるのは、共有が無い・取消後に「共有し直す」を押した・公開中に「共有内容を変更」を押したとき。 */
+/**
+ * 共有設定を編集できるのは、共有が無い・取消後に「共有し直す」を押した・公開中に「共有内容を変更」を押したとき。
+ * 開始済みの共有変更は、原本の訂正（保存）に伴う一時的な PENDING でも続ける（保存後のプレビュー・確定へ進めるように）。
+ */
 const showConfig = computed(() => !share.value
   || (share.value.state === 'REVOKED' && configMode.value === 'reshare')
-  || (canChange.value && configMode.value === 'change'))
+  || (configMode.value === 'change' && (canChange.value || share.value.state === 'PENDING')))
 const canRetry = computed(() => canRetryEffortShare(share.value, now.value))
 const targetFields = computed<EffortSnapshotField[]>(() => snapshot.value?.definition?.fields ?? [])
 const sourceFields = computed<EffortSnapshotField[]>(() => props.record?.definition?.fields ?? props.formFields ?? [])
@@ -373,7 +377,8 @@ async function runPreview() {
   let signature = ''
   // 要求中に共有先・テンプレート・入力が変わった、またはより新しいプレビュー要求が始まったら、その応答は捨てる
   // （表示中のチームと実際の共有先の食い違いを防ぐ）。
-  const stillCurrent = () => isConfigLatest() && isPreviewLatest() && inputSignature() === signature
+  // 原本フォームに未保存の変更が入った後の応答も捨てる（プレビューは保存済みの原本に対するものだけ）。
+  const stillCurrent = () => isConfigLatest() && isPreviewLatest() && inputSignature() === signature && !props.dirty
   try {
     // 定義トークンの期限切れで送らない（入力を保ったまま取り直す）。
     const fresh = await ensureFreshToken()
@@ -425,6 +430,8 @@ async function confirmShare() {
   const a = accepted.value
   const rec = props.record
   if (!p?.previewToken || !a || !rec?.id) return
+  // 原本に未保存の変更があるなら確定しない（保存と再確認を求める）。
+  if (props.dirty) { invalidatePreviewForEdit(); return }
   // 確定先は受理済みプレビューに固定する（previewToken 内の共有先と、送る mappings・allowlist を一致させる）。
   const body = {
     version: p.recordVersion ?? rec.version ?? 0,
@@ -509,7 +516,7 @@ async function revokeShare() {
 
 // ---- 状態の確認（共有 202 後は最大 5 秒間隔・画面が見えている間だけ・30 秒で自動取得を止める。API 契約 §4.1）
 const polling = ref(false)
-let timer: ReturnType<typeof setInterval> | null = null
+let timer: ReturnType<typeof setTimeout> | null = null
 let pollStarted = 0
 
 /**
@@ -538,6 +545,8 @@ async function refreshStatus() {
   try {
     const res = await recordApi.get(rec.id)
     if (!isLatest()) return
+    // 確認中に原本を保存した等で、手元の原本より古い応答は表示にも終了判定にも使わない。
+    if (isStaleOwnerRecord(res.data, props.record)) return
     emit('updated', res.data)
     if (res.data.share?.state !== 'PENDING') stopPolling()
   } catch (e) {
@@ -547,21 +556,47 @@ async function refreshStatus() {
   }
 }
 
+/** ポーリングの実行の世代。止める・始め直すたびに進め、前の実行の予約・応答後の次回予約を無効にする。 */
+let pollRun = 0
+
 function stopPolling() {
-  if (timer) clearInterval(timer)
+  if (timer) clearTimeout(timer)
   timer = null
   polling.value = false
+  pollRun += 1
+}
+
+/**
+ * 状態確認は一度に1件だけ。応答（または失敗）を受けてから次の確認を 5 秒後に予約する
+ * （応答が 5 秒を超える環境で、次の要求が前の要求を失効させ続けないように）。
+ */
+function scheduleNextPoll(run: number) {
+  timer = setTimeout(async () => {
+    timer = null
+    if (run !== pollRun) return
+    if (Date.now() - pollStarted > 30_000) { stopPolling(); return }
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') await refreshStatus()
+    if (run === pollRun && polling.value) scheduleNextPoll(run)
+  }, 5000)
 }
 
 function startPolling() {
   stopPolling()
   pollStarted = Date.now()
   polling.value = true
-  timer = setInterval(() => {
-    if (Date.now() - pollStarted > 30_000) { stopPolling(); return }
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-    void refreshStatus()
-  }, 5000)
+  scheduleNextPoll(pollRun)
+}
+
+/**
+ * 原本の未保存の変更は、表示中のプレビューを無効にする（保存済みの版と値で作ったプレビューなので、
+ * そのまま確定すると訂正前の値を公開する。親設計 §2.1: preview 後の原本変更は再確認を求める）。
+ */
+function invalidatePreviewForEdit() {
+  if (!preview.value) return
+  previewGuard.next()
+  preview.value = null
+  accepted.value = null
+  errorMsg.value = t('effort.share.previewInvalidated')
 }
 
 function startReshare() {
@@ -592,6 +627,11 @@ function scheduleRetryTick() {
 }
 
 watch(() => [share.value?.state, share.value?.updatedAt], scheduleRetryTick, { immediate: true })
+watch(() => props.dirty, (d) => { if (d) invalidatePreviewForEdit() })
+// 原本の保存（訂正）で共有が PENDING へ移ったら、反映の確認を始める（操作ボタン経由でなくても結果を見られるように）。
+watch(() => share.value?.state, (state, prev) => {
+  if (state === 'PENDING' && prev !== undefined && prev !== 'PENDING') startPolling()
+})
 watch(() => props.record?.id, (_id, prev) => {
   if (prev == null && savingForPreview) return
   recordLatest = recordGuard.next()

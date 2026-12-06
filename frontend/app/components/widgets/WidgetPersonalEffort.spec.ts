@@ -70,4 +70,15 @@ describe('WidgetPersonalEffort', () => {
     const w = await mountWith(q => (q.date_from ? { data: [rec('1', '勉強', '2026-11-25')], meta: { hasNext: false } } : { data: [] }))
     expect(w.find('[data-testid="effort-widget-today"]').text()).toBe('Today: 1 record(s)')
   })
+
+  it('標準プリセットの名前は表示言語で出し、利用者のテンプレート名はそのまま出す', async () => {
+    const w = await mountWith(q => (q.date_from ? { data: [] } : { data: [
+      { id: '1', recordedOn: '2026-11-25', definition: { templateName: '勉強', presetCode: 'STUDY_V1' } },
+      { id: '2', recordedOn: '2026-11-24', definition: { templateName: '朝練メニュー' } },
+    ] }))
+    const recent = w.find('[data-testid="effort-widget-recent"]').text()
+    expect(recent).toContain('Study')
+    expect(recent).not.toContain('勉強')
+    expect(recent).toContain('朝練メニュー')
+  })
 })

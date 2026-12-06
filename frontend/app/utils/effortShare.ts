@@ -106,3 +106,21 @@ export function effortShareErrorKey(e: unknown): string | null {
   if (getLoadErrorHttpStatus(e) === 409) return 'effort.error.shareUnavailable'
   return null
 }
+
+interface OwnerVersioned {
+  version?: number
+  share?: { version?: number } | null
+}
+
+/**
+ * 応答の原本が、手元で既に知っている原本より古いか（保存前に始まった状態確認 GET が保存後に届いた等）。
+ * 原本の version が小さい、または同じ version で共有の version が小さいなら古い。古い応答は一覧・フォーム・
+ * ポーリングの終了判定のどれにも使わない（保存結果を巻き戻さない）。
+ */
+export function isStaleOwnerRecord(incoming: OwnerVersioned, current: OwnerVersioned | null | undefined): boolean {
+  if (!current) return false
+  const iv = incoming.version ?? 0
+  const cv = current.version ?? 0
+  if (iv !== cv) return iv < cv
+  return (incoming.share?.version ?? -1) < (current.share?.version ?? -1)
+}
