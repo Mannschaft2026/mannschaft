@@ -286,28 +286,44 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
     List<TodoEntity> findOverdueForReminder(@Param("today") LocalDate today);
 
     /**
-     * 指定シフト表の、シフト枠連動の Todo（linked_shift_slot_id IS NOT NULL）かつ未完了（OPEN または IN_PROGRESS）の
-     * ものを一括取得。Phase 4-γ: ARCHIVED 遷移時の自動キャンセル用。
+     * 指定シフト表がいまも ARCHIVED のときだけ、そのシフト表の枠に紐づく未完了（OPEN または IN_PROGRESS）・未削除の
+     * シフト ToDo を取得し、ロックする。Phase 4-γ: ARCHIVED 遷移時の自動キャンセル用
+     * （{@code ShiftScheduleTodoArchiveService}）。
      *
-     * <p>CMP-261202-1521: 旧実装は {@code linked_schedule_id = :scheduleId} で絞っていたが、その列は予定
-     * {@code schedules} との連携専用で、シフト表の ID は入れない（入れていたのが欠陥で、補正 migration で NULL に戻す）。
-     * 枠 {@code shift_slots.schedule_id} を JOIN して絞る。論理削除済みの枠の ToDo も取り消す対象なので、枠の
-     * {@code deleted_at} は見ない。</p>
+     * <p>CMP-261202-1521: ToDo はシフト表の ID を持たないため、枠 {@code shift_slots.schedule_id} を JOIN して絞る
+     * （{@code linked_schedule_id} は予定 {@code schedules} 連携専用）。論理削除済みの枠の ToDo も取り消す対象なので、
+     * 枠の {@code deleted_at} は見ない。</p>
+     *
+     * <p>CMP-261203-1211: シフト表 {@code shift_schedules} も JOIN し、{@code s.status = 'ARCHIVED'} で絞る。取消は
+     * AFTER_COMMIT の非同期リスナーで走るため、アーカイブの直後にアーカイブ解除（ARCHIVED → PUBLISHED）がコミットされると、
+     * 解除の後に取消が走りうる。ロックの付いた読み取りは最新のコミット済みの行を読むので、解除が先にコミットされていれば
+     * 0 件で何もしない。</p>
+     * <ul>
+     *   <li>{@code FOR SHARE OF s}: シフト表の行を共有ロックし、取消の TX がコミットするまでアーカイブ解除（行の更新）を
+     *       待たせる（解除が取消の途中に割り込まない）</li>
+     *   <li>{@code FOR UPDATE OF t}: 取り消す ToDo の行を排他ロックする。共有ロックのまま保存すると、同じシフト表の取消が
+     *       2 本重なったときに S → X の昇格で互いを待つデッドロックになりうるため</li>
+     * </ul>
      *
      * <p><b>ドメイン越境について</b>: ToDo はシフト表の ID を持たず枠 ID だけを持つため、shift ドメインの
-     * {@code shift_slots} を読み取りで JOIN する（書き込みは自ドメインの TODO だけ）。移設は別台帳課題（R4）。</p>
+     * {@code shift_slots}・{@code shift_schedules} を読み取りで JOIN する（書き込みは自ドメインの TODO だけ）。</p>
      *
      * @param scheduleId 対象シフトスケジュールID
-     * @return シフト連携かつ未完了の TODO 一覧
+     * @return 取り消す対象の TODO 一覧（シフト表が ARCHIVED でなければ空）
      */
     @Query(value = """
             SELECT t.* FROM todos t
             INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
             WHERE sl.schedule_id = :scheduleId
+              AND s.status = 'ARCHIVED'
               AND t.status IN ('OPEN', 'IN_PROGRESS')
               AND t.deleted_at IS NULL
+            ORDER BY t.id
+            FOR UPDATE OF t
+            FOR SHARE OF s
             """, nativeQuery = true)
-    List<TodoEntity> findOpenShiftLinkedTodosByScheduleId(@Param("scheduleId") Long scheduleId);
+    List<TodoEntity> lockOpenShiftLinkedTodosOfArchivedSchedule(@Param("scheduleId") Long scheduleId);
 
     /**
      * CMP-261202-1521: 指定の枠・担当者のうち、枠連動の個人 TODO が既に在る組（slot_id, user_id）を返す。
@@ -425,7 +441,7 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      *   <li>対象はシフト公開時に自動作成された個人 TODO（{@code linked_shift_slot_id}・{@code scope_type=PERSONAL}・
      *       {@code scope_id} が本人）で、本人が<b>いまの割当 JSON にいない</b>もの</li>
      *   <li>枠は生存しているもの、シフト表は生存していて ARCHIVED でないものだけ（ARCHIVED は
-     *       {@code ShiftArchivedTodoCancelService} が扱う）</li>
+     *       {@code ShiftScheduleTodoArchiveService} が扱う）</li>
      *   <li>割当 JSON の要素は数値・文字列のどちらでも「いる」と判定する（安全側）</li>
      *   <li>{@code FOR UPDATE OF t, sl}: ToDo と枠の行をロックする。実行時の割当操作は枠の行を更新するので、
      *       検出と取消の間に同じ人が戻されることはない（戻す操作はこの TX のコミットを待ち、待ったときはこちらが
@@ -495,12 +511,16 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      * {@code @PreUpdate} の代わりに呼び出し側の時刻で更新する（一括 UPDATE ではエンティティのコールバックが走らない）。
      * 時刻はパラメータで渡し、Entity 経由の保存と同じ格納基準（{@code hibernate.jdbc.time_zone}）で書く。</p>
      *
+     * <p>CMP-261203-1211: COMPLETED へ移すので、{@link TodoEntity#changeStatus} と同じくシステム取消の理由
+     * （{@code cancel_reason}）を NULL にする（対象は未完了なので通常は元から NULL。不変条件を一括 UPDATE でも崩さないため）。</p>
+     *
      * @return 更新した件数（0 または 1）
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE TodoEntity t
             SET t.status = com.mannschaft.app.todo.TodoStatus.COMPLETED,
+                t.cancelReason = NULL,
                 t.completedAt = :now,
                 t.completedBy = NULL,
                 t.updatedAt = :now
