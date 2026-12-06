@@ -16,6 +16,9 @@ const state = vi.hoisted(() => ({
   error: null as string | null,
 }))
 
+// CMP-261124-0159（F2a）: ページは useTeamAccessGate（getTeam）が ok になってから一覧を読む。
+// ここではゲートを通した後に一覧 API だけが 404 を返す場合を検証する。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'hidden-team' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: ref(false), loadPermissions: vi.fn().mockResolvedValue({ ok: true }) }))

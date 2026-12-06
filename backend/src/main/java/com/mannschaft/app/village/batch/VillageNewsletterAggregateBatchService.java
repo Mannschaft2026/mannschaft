@@ -61,8 +61,9 @@ public class VillageNewsletterAggregateBatchService {
      */
     @BatchEndpoint(name = "village-newsletter-aggregate-daily",
             description = "当日が集計日の村ニュースレターを集計・凍結する（毎日 03:00 UTC）")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村の便りの日次集計。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は村の便りの日次集計が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 集計期間は period_start = max(前号の period_end, period_end − 1 周期) で最長 1 周期に限り、止まっていた期間をまとめて集計しない")
     @Scheduled(cron = "0 0 3 * * *", zone = "UTC")
     @SchedulerLock(
             name = "villageNewsletterAggregateBatch",
