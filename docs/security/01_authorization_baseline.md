@@ -222,6 +222,12 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - GET は `requireOrConceal` の `permitted` に「本人が受益者適格、または承認済み保護者の子のいずれかが受益者適格」を渡し、`notFoundCode` と `forbiddenCode` の**両方**に `PAYMENT_ITEM_NOT_FOUND` を渡す（所属者の権限不足も 403 にしない）。
 - 判定は**トランザクションの外**（`PaymentItemAccessFacade`・tx なし）で行ってから、課金・起票を行う `@Transactional` サービスへ委譲する。契約は `PaymentItemPurchaseScopeContractIT` と `PaymentItemGetByIdScopeContractIT` が、実在 ID と不在 ID の応答を並べて固定する。詳細は F08.9 `03_security.md` §2.1。
 
+**課金ゲート判定 API（F08.9 gate-check）への適用（CMP-261125-2120）**: `GET /api/v1/content-gates/check` は、コンテンツ本体の F00 に加えて**所有スコープ（チーム／組織）の状態・可視性**も判定し、不在・論理削除・PROVISIONED・アーカイブ済み（SYSTEM_ADMIN 以外）・公開範囲外のスコープに属するコンテンツへの応答を、不在 ID と完全一致の 404 `PAYMENT_015`（`PaymentErrorCode.CONTENT_NOT_FOUND`）にする（従来はスコープを見ず、アーカイブ済み・非公開チーム（`MEMBERS_AND_ABOVE` 等）・PROVISIONED のスコープの記事／お知らせの実在が 200 と 404 の差で判別できた）。
+
+- 判定順: 種別の明示表（POST→`BLOG_POST`、ANNOUNCEMENT→`ANNOUNCEMENT_FEED`。表外は 404）→ Resolver（実在・所有スコープ。PROVISIONED スコープの記事、開始前（`startsAt` が未来）・期限切れのお知らせは不在扱い）→ **スコープの門** `ContentGateScopeGate`（`TeamService#assertActiveTeamExists`／`OrganizationService#assertActiveOrganizationExists` → `ContentVisibilityChecker#canView(TEAM|ORGANIZATION)`。`BlogScopeAccessGuard` の数値 ID 経路と同じ）→ F00（コンテンツ）→ SYSTEM_ADMIN／スコープ ADMIN の素通し → 課金判定。門は**管理者の素通しより前**に置く（管理者でも消えたスコープの存在は返さない。アーカイブは F00 どおり SYSTEM_ADMIN だけ可視）。
+- fail-closed: Resolver・門・F00 の例外は、別ドメインのエラーコード（例 `TEAM_001`）の `BusinessException` を含めすべて `PAYMENT_015` に畳む（コードの違いで実在を漏らさない）。門は `@Transactional` を持たない（取引の外で他ドメインの公開 Service に委ねる）。
+- 一括判定（`ContentGateAccessService#findUnsatisfiedGatedContentIds`・検索 F04.6）は対象外（スコープの可視は検索側の母集団で絞る）。契約は `ContentGateCheckScopeOracleIT` が、ロール横断（他テナント・SUPPORTER・MEMBER・ADMIN・SYSTEM_ADMIN・未ログイン）で実在 ID と不在 ID の応答を並べて固定する。詳細は F08.9 `03_security.md` §4。
+
 **操作対象ユーザーの所属検証（CMP-261123-1821）**: 管理者が「ユーザー ID を指定してリソースに紐づける」API は、操作者の権限（上表）とは別に、**紐づけ先ユーザーが当該スコープの現役メンバーであること**（`isRegularMemberOrAbove`、かつ ACTIVE・論理削除なし）を検証する。操作者が自チームの ADMIN であることは、他チームのユーザーを自チームの資源へ割り当ててよい根拠にならない。実例: シフト枠の割当に新たに入る人の検査（`ShiftSlotFacade`。違反は 400 `SHIFT_049`）。塞いだ経路は、`PATCH /shifts/slots/{id}/assignments` の `addUserIds`、`PATCH /shifts/slots/{id}` の `assignedUserIds` 置換（親・枠のロック取得後の現在の割当との差分のみを、同一トランザクション内で検査）、`POST /shifts/slots/{id}/assignments/move` の移動先。範囲外（意図的）: 自動割当の確定時の再検査、検査と書き込みが別トランザクションである窓（受諾者再検査と同じ割り切り）。存在しないユーザーと他スコープのユーザーは同一応答にし、ユーザー ID の存在オラクルにしない。画面側も、URL のスコープ識別子とリソースの所属スコープが食い違うときは 404 相当で描画せず、他スコープのメンバー一覧を取得しない。**新しい「ユーザー ID を受けて紐づける」経路を足すときは、この検査を通すこと。**
 
 **チャット（F04.2）への適用（CMP-261105-1507）**: チャットのスコープはチーム・組織ではなく**チャンネル**（`chat_channel_members`）であり、DM のようにスコープを持たないチャンネルもあるため、`ScopeConcealingAccessGate` をそのまま使わず、同じ判定順の流儀を `ChatChannelAccessGuard`（`concealOrForbid` / `isAwareOfChannel`）に実装している。
@@ -342,6 +348,18 @@ WebSocket は以下の二層で認証を行う:
    - いずれの場合も Principal 名と session 属性 `userId` を同一ソースから同時に設定する。資格情報が何も無ければ匿名接続（購読ごとに各 Interceptor が認可する）
    - SUBSCRIBE 拒否は `x-error-code`（`UNAUTHENTICATED`／`FORBIDDEN`／`INVALID_DESTINATION`）で理由を返す
 
+#### WebSocket の宛先ポリシー（SEND・SUBSCRIBE の宛先の形）
+
+認証の直後・各購読認可の前に `StompDestinationPolicyInterceptor` が既定拒否で縛る（CMP-261205-1531。正本: [`websocket_external_broker_valkey.md`](../architecture/websocket_external_broker_valkey.md) §2.7）。
+
+- クライアントが送るサーバ専用コマンド（`MESSAGE`・`CONNECTED`・`RECEIPT`・`ERROR`）は宛先を問わず `FORBIDDEN` で拒否する。`StompDecoder` はこれらを拒まず、とくに `MESSAGE` はそのままブローカーが購読者へ配るため、SEND だけの検査を迂回した偽メッセージ注入になる。判定はコマンド名でなくメッセージ型（`SimpMessageType`）で行い、配信型は「コマンドが SEND かつ宛先が `/app/`」だけを通す
+- クライアント SEND は `/app/` 宛てだけを許す。`/topic`・`/queue`・`/user` へのブローカー直送は、購読者への偽メッセージ注入（なりすまし）になるため `FORBIDDEN` で拒否する
+- SUBSCRIBE はワイルドカード（`*` `?` `{` `}`）・非正規形・`/queue/...` の直接購読・許可リスト外を `INVALID_DESTINATION` で拒否する。パターン購読は各購読認可（厳密一致）を迂回して他者宛ての配信を盗聴できるため
+- 新しい配信先を足すときは許可リストと番人 `StompDestinationPolicyGuardTest` の配信元表を同時に更新し、購読認可が要るかを必ず判断する
+- チャットは本文 `/topic/channels/{id}` とイベント `/topic/channels/{id}/events` の両方を、**REST の閲覧認可と同一の述語**（`ChatChannelAccessGuard#canViewChannel`。REST の `checkChannelViewAccess` と述語本体を共有する真偽値版）で購読認可する（イベントは非公開チャネル・DM の存在や kick された userId を運ぶ）。メンバーシップ制の種別はメンバー行、大会・ディビジョンチャットは大会連絡スペースの閲覧権、イベントチャットはイベントスコープのメンバー、村ロビーは村の現役メンバーを要求し、未知種別は拒否する。WS 層で独自の述語を持たない（経路ごとに認可がずれるのを防ぐ）。入力中通知 `/app/chat.typing` も同じ判定（`ChatChannelStompAccess`）で送信者を確かめ、閲覧できない利用者の通知は配信しない
+- **既知課題**: チャネルの認可は SUBSCRIBE 時だけで、kick・退出の時点でサーバは成立済みの購読を外さない。kick・退出された利用者は、それ以前に成立した本文購読 `/topic/channels/{id}` で新しい本文を受け続けられる（修正前からの既存挙動）。kick・退出時にサーバ側で該当セッションの購読を外す対応を台帳で追跡している
+- `/topic/corkboard/{id}`・`/topic/villages/{uuid}/lobby/presence` は購読認可を持たない（範囲外機能。安全性は拡張スコープの閉鎖キー OFF に依存）。閉鎖キーを ON に戻す前に購読認可を実装すること
+
 **注意**: `mannschaft.allowed-origins`（`MANNSCHAFT_ALLOWED_ORIGINS`）は本番環境では本番ドメインに限定すること。ワイルドカードを持ち込まないこと。
 
 ---
@@ -394,6 +412,10 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-06 | §3.3.2 に課金ゲート判定 API（gate-check）への適用を追記（CMP-261125-2120）。所有スコープの状態・可視性を門 `ContentGateScopeGate` で管理者の素通しより前に判定し、不在・PROVISIONED・論理削除・アーカイブ・公開範囲外のスコープと、開始前・期限切れのお知らせを不在 ID と同一の 404 `PAYMENT_015` にする。Resolver・門・F00 の例外は別コードを含めすべて `PAYMENT_015` に畳む |
+| 2026-12-05 | §5 WebSocket のチャット購読認可・入力中通知を、全種別で REST の閲覧認可と同一の述語へ委譲する旨に改め、kick・退出後も既存の本文購読が残る既知課題を追記（CMP-261205-1531・再検分の対応） |
+| 2026-12-05 | §5 WebSocket の宛先ポリシーに、クライアントが送るサーバ専用コマンド（`MESSAGE` 等）の拒否とメッセージ型での判定、チャットイベントの購読認可、入力中通知の所属検査、範囲外の無認可宛先の扱いを追記（CMP-261205-1531・独立検分の対応） |
+| 2026-12-05 | §5 WebSocket に宛先ポリシー（クライアント SEND の `/app/` 限定・SUBSCRIBE のワイルドカード／非正規形／`/queue` 直接／許可リスト外の拒否）を追記（CMP-261205-1531） |
 | 2026-12-02 | §3.3.2 に committee 軸（`CommitteeAccessGuard`）の行と、委員会（F04.10）の EP 別許可主体表を確定（CMP-261125-2349）。不可視（他テナント・組織非所属の SYSTEM_ADMIN・残存所属・HIDDEN の非関係者）と不在を同一の 404 にし、委員会の非メンバーの書込を 404、役職不足を 403 とする。委員会では SYSTEM_ADMIN の短絡を置かない（戦役Z） |
 | 2026-06-12 | **ステータス追従**: §1 の「移行する（予定）」記述を「移行した（実施済み）」に更新。解決済み課題に取り消し線と根治済み注記を追記。§7 チェックリストを `[x]` 済みに更新。裏取り根拠（`SecurityConfig.java` への `anyRequest().authenticated()` 確認）を記載 |
 | 2026-11-04 | §5 WebSocket: 実装と乖離していた記述（`setAllowedOriginPatterns("*")`・ERROR ネイティブヘッダ）を実態へ是正し、CONNECT の認証ソース優先順位（有効 Bearer ＞ Cookie 認証ハンドシェイク ＞ 匿名、無効 Bearer は拒否）と ERROR フレームの `x-error-code` 約束事を追記（CMP-261104-0337） |

@@ -249,6 +249,8 @@ def main():
                 per=per, tot=tot, sched_unpolicied=sched_unpolicied,
                 permit_total=len(permit), permit_out=permit_out, permit_in=len(permit_in),
                 permit_unmatched=permit_unmatched, fe_out=fe_out, fe_unknown=fe_unknown, fe_in=len(fe_in), g2f=g2f)
+    import page_inventory  # 循環 import を避けるため遅延（page_inventory は本モジュールの補助関数を使う）
+    data["pages_md"], data["pages_total_row"] = page_inventory.markdown_section()
     emit(data)
 
 
@@ -266,12 +268,13 @@ def emit(d):
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
     o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。"
              "(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、"
-             "`ALWAYS` のもの（閉鎖中も動かし続ける。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。")
+             "`ALWAYS` のもの（閉鎖中も動かし続ける。陣 A2b で F 区分 25 件を監査し、21 件を前者へ切り替え 4 件を K2 へ移したため、区分 F の行は 0。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。")
     o.append("- (c) 行頭の `@EventListener` / `@TransactionalEventListener` の数。")
     o.append("- (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの `*Mapping` の連結）とセグメント単位で照合した結果。"
              "照合先が範囲外のものだけを範囲外とした（1 本でも範囲内の Controller に照合すれば範囲内）。`/**`（全体共通の OPTIONS）は対象外。")
     o.append("- 既存 gate_key: 範囲外パッケージの Controller が使う `@RequireFeature(\"…\")` のキーと、`feature-inventory.yaml` 上の `feature_key`。")
-    o.append("- (e) `frontend/app/pages/` 直下のディレクトリを名前から対応パッケージへ写像した結果。確信が持てないものは「要確認」に分け、件数に含めない。`e2e/` はテスト用のため除外。\n")
+    o.append("- (e) `frontend/app/pages/` 直下のディレクトリを名前から対応パッケージへ写像した結果。確信が持てないものは「要確認」に分け、件数に含めない。`e2e/` はテスト用のため除外。")
+    o.append("- (g) `frontend/app/pages/` の全ページをルートパターン単位で判定した結果（陣 A4-0。`scripts/page_inventory.py`）。規則は (g) 節に書く。\n")
     o.append("## (a)〜(c)（範囲外パッケージ別）\n")
     o.append("| パッケージ | (a) @RestController | (a') クラス単位 @RequireFeature 済 | (a'') メソッド単位のみ | (b) @Scheduled | (b') @BackgroundFeaturePolicy 済 | (c) EventListener | (d) permitAll 範囲外パス | 既存 gate_key（台帳 feature_key） |")
     o.append("|---|---:|---:|---:|---:|---:|---:|---:|---|")
@@ -302,6 +305,8 @@ def emit(d):
         o.append(f"| `pages/{dname}/` | `{pk}` | {basis} |")
     o.append("")
     o.append("判定保留（件数に含めない）: " + ", ".join(f"`pages/{x}/`（{b}）" for x, b in d["fe_unknown"]) + "\n")
+    o.append("(e) は A0 のディレクトリ名からの写像で、保留を含む。ページ単位の判定の正本は (g)（陣 A4-0）。\n")
+    o += d["pages_md"]
     o.append("## 全体合計\n")
     o.append("| 項目 | 件数 | 内訳・備考 |\n|---|---:|---|")
     o.append(f"| 範囲外パッケージ数 | {n_out} | 補正後の範囲内（実在 {d['scope_in_existing']}）を除く全 top-level パッケージ |")
@@ -309,7 +314,8 @@ def emit(d):
     o.append(f"| (b) 範囲外 `@Scheduled` メソッド数 | {tot['sched']} | `@BackgroundFeaturePolicy` 済 {tot['sched_pol']}（未付与 {d['sched_unpolicied']}）。(b'') 閉鎖キー入り SKIP {tot['sched_closure_skip']}、keep-running {tot['sched_always']}（ALWAYS。[一覧](background-keep-running.txt)） |")
     o.append(f"| (c) 範囲外 EventListener 数 | {tot['listeners']} | |")
     o.append(f"| (d) permitAll の範囲外パス | {len(d['permit_out'])} | 重複を除いた数。範囲内と判定したパス {d["permit_in"]} は除く。照合不能 {len(d['permit_unmatched'])} |")
-    o.append(f"| (e) 範囲外ページディレクトリ | {len(d['fe_out'])} | 判定保留 {len(d['fe_unknown'])} は件数に含めない。範囲内ページ {d['fe_in']} |\n")
+    o.append(f"| (e) 範囲外ページディレクトリ | {len(d['fe_out'])} | 判定保留 {len(d['fe_unknown'])} は件数に含めない。範囲内ページ {d['fe_in']} |")
+    o.append(d["pages_total_row"] + "\n")
     o.append("### 注意事項\n")
     o.append("- (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。")
     o.append(f"- (a') の {tot['cls_gated']} 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの {tot['closure']} 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。")

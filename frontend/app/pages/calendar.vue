@@ -564,6 +564,21 @@ function onMultiSelectChange(vals: string[]) {
 }
 
 /**
+ * 非表示（選択されていない）レイヤーの件数（CMP-260901-1247）。
+ * 非表示はサーバー保存で端末間共有されるため、PC で隠したレイヤーはスマホでも隠れたまま
+ * 一覧から除かれる。モバイルの一覧は空でも「予定が無い」のか「隠している」のかを区別できるよう、
+ * この件数で注記を出す。
+ */
+const hiddenLayerCount = computed(() =>
+  allScopeOptions.value.filter(o => !selectedScopes.value.includes(o.value)).length,
+)
+
+/** 「すべて表示」: チップ操作と同じ入口を通し、表示に戻したことをサーバーの hidden へも保存する。 */
+function onShowAllLayers() {
+  setSelectedScopes(allScopeOptions.value.map(o => o.value))
+}
+
+/**
  * レイヤー色の変更（§4.4 の PATCH）。`color` のみ送るため `hidden` は保たれる（AC-08b）。
  * 失敗時は composable 側でユーザーへ通知済み（握りつぶしていない）。
  */
@@ -831,6 +846,42 @@ onMounted(async () => {
            週／アジェンダビュー本体（CalendarWeekGrid・CalendarAgendaList）は別戦役（W3-a/W3-b）の
            担当でまだ存在しないため、モバイルの表示はここでは常にこのリストで代替する。 -->
       <div class="md:hidden">
+        <!-- レイヤーの表示切替（F03.19 §6.4・§6.8／CMP-260901-1247）。非表示はサーバー保存で端末間共有
+             されるため、モバイルにも確認・切替の手段と「隠しているレイヤーがある」注記が要る。
+             タップ対象は 44px 以上（touch）。 -->
+        <div
+          v-if="allScopeOptions.length > 0"
+          class="mb-3 space-y-2"
+          data-testid="calendar-mobile-layers"
+        >
+          <div
+            v-if="hiddenLayerCount > 0"
+            class="flex items-center justify-between gap-2 rounded-lg border border-surface-300 bg-surface-50 px-3 py-1 text-sm text-surface-600 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-300"
+            role="status"
+            data-testid="mobile-hidden-layers-hint"
+          >
+            <span>
+              <i class="pi pi-eye-slash mr-1.5" aria-hidden="true" />{{ t('schedule.calendar.layer.hiddenCount', { count: hiddenLayerCount }) }}
+            </span>
+            <button
+              type="button"
+              class="min-h-11 shrink-0 rounded-md px-3 text-sm font-medium text-primary"
+              data-testid="mobile-show-all-layers"
+              @click="onShowAllLayers"
+            >
+              {{ t('schedule.calendar.layer.showAll') }}
+            </button>
+          </div>
+          <CalendarLayerChips
+            :options="allScopeOptions"
+            :selected="selectedScopes"
+            touch
+            @toggle="onToggleScope"
+            @update:selected="onMultiSelectChange"
+            @color="onChangeLayerColor"
+            @reset-color="onResetLayerColor"
+          />
+        </div>
         <ScheduleMobileListView
           :year="currentYear"
           :month="currentMonth"
@@ -969,7 +1020,7 @@ onMounted(async () => {
           </div>
 
           <!-- レイヤー凡例・フィルタ（F03.19 §6.4） -->
-          <div class="mt-4 text-xs text-surface-500">
+          <div class="mt-4 text-xs text-surface-500" data-testid="calendar-desktop-layers">
             <CalendarLayerChips
               v-if="allScopeOptions.length > 0"
               :options="allScopeOptions"
