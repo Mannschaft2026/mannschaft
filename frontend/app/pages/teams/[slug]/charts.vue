@@ -14,6 +14,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const chartApi = useChartApi()
 const teamApi = useTeamApi()
 const authStore = useAuthStore()
@@ -206,115 +207,124 @@ async function handlePhotoUpload(file: File, type: ChartPhotoType) {
   }
 }
 
-onMounted(loadData)
+onGateOk(loadData)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl min-w-0">
-    <PageHeader :title="t('chartRecord.page.title')" class="mb-6" />
-
-    <PageLoading v-if="loading" />
-
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <ChartList
-        :charts="charts"
-        :loading="loading"
-        :total-records="totalRecords"
-        @create="openCreate"
-        @select="handleSelect"
-        @pin="handlePin"
-        @page="(e) => loadData(e.page)"
-      />
-    </template>
+      <div class="mx-auto max-w-6xl min-w-0">
+        <PageHeader :title="t('chartRecord.page.title')" class="mb-6" />
 
-    <Dialog
-      v-model:visible="showFormDialog"
-      :header="editingChart ? t('chartRecord.form.editTitle') : t('chartRecord.form.createTitle')"
-      :modal="true"
-      class="w-full max-w-2xl"
-    >
-      <ChartForm
-        :key="formKey"
-        :chart="editingChart"
-        :members="members ?? []"
-        :default-staff-user-id="authStore.user?.id"
-        :submitting="saving"
-        @create="handleCreate"
-        @update="handleUpdate"
-        @cancel="showFormDialog = false"
-      />
-    </Dialog>
+        <PageLoading v-if="loading" />
 
-    <Dialog
-      v-model:visible="showDetailDialog"
-      :header="t('chartRecord.detail.title')"
-      :modal="true"
-      class="w-full max-w-3xl"
-    >
-      <template v-if="selectedChart">
-        <div data-testid="chart-detail" class="space-y-4">
-          <div v-if="canManage" class="flex justify-end">
-            <Button
-              data-testid="chart-detail-edit"
-              :label="t('chartRecord.detail.edit')"
-              icon="pi pi-pencil"
-              size="small"
-              severity="secondary"
-              outlined
-              @click="openEdit"
-            />
-          </div>
-          <div class="grid gap-4 md:grid-cols-2">
-            <div class="min-w-0">
-              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.customer') }}:</span>
-              <strong>{{ selectedChart.customerDisplayName || t('chartRecord.fallback.customer') }}</strong>
-            </div>
-            <div class="min-w-0">
-              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.visitDate') }}:</span>
-              {{ formatCalendarDay(selectedChart.visitDate) }}
-            </div>
-            <div class="min-w-0">
-              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.staff') }}:</span>
-              {{ selectedChart.staffDisplayName || t('chartRecord.fallback.staff') }}
-            </div>
-            <div class="min-w-0">
-              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.nextVisitRecommendedDate') }}:</span>
-              {{ formatCalendarDay(selectedChart.nextVisitRecommendedDate) || '-' }}
-            </div>
-            <div class="min-w-0">
-              <span class="text-sm text-surface-500">{{ t('chartRecord.detail.shared') }}:</span>
-              {{ selectedChart.isSharedToCustomer ? t('chartRecord.detail.sharedYes') : t('chartRecord.detail.sharedNo') }}
-            </div>
-          </div>
-          <div v-if="selectedChart.chiefComplaint">
-            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.chiefComplaint') }}</p>
-            <p class="whitespace-pre-wrap break-words">{{ selectedChart.chiefComplaint }}</p>
-          </div>
-          <div v-if="selectedChart.treatmentNote">
-            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.treatmentNote') }}</p>
-            <p class="whitespace-pre-wrap break-words">{{ selectedChart.treatmentNote }}</p>
-          </div>
-          <div v-if="selectedChart.nextRecommendation">
-            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.nextRecommendation') }}</p>
-            <p class="whitespace-pre-wrap break-words">{{ selectedChart.nextRecommendation }}</p>
-          </div>
-          <div
-            v-if="selectedChart.allergyInfo && isChartSectionEnabled(selectedChart.sectionsEnabled, 'ALLERGY')"
-            data-testid="chart-detail-allergy"
-          >
-            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.allergyInfo') }}</p>
-            <p class="whitespace-pre-wrap break-words">{{ selectedChart.allergyInfo }}</p>
-          </div>
-          <!-- M5（軍議検分の修正）: sectionsEnabled にキーが無ければ表示し、明示的に false のときだけ隠す -->
-          <BeforeAfterPhoto
-            v-if="isChartSectionEnabled(selectedChart.sectionsEnabled, 'PHOTOS')"
-            :photos="selectedChart.photos ?? []"
-            :can-upload="canManage"
-            :uploading="uploading"
-            @upload="handlePhotoUpload"
+        <template v-else>
+          <ChartList
+            :charts="charts"
+            :loading="loading"
+            :total-records="totalRecords"
+            @create="openCreate"
+            @select="handleSelect"
+            @pin="handlePin"
+            @page="(e) => loadData(e.page)"
           />
-        </div>
-      </template>
-    </Dialog>
+        </template>
+
+        <Dialog
+          v-model:visible="showFormDialog"
+          :header="editingChart ? t('chartRecord.form.editTitle') : t('chartRecord.form.createTitle')"
+          :modal="true"
+          class="w-full max-w-2xl"
+        >
+          <ChartForm
+            :key="formKey"
+            :chart="editingChart"
+            :members="members ?? []"
+            :default-staff-user-id="authStore.user?.id"
+            :submitting="saving"
+            @create="handleCreate"
+            @update="handleUpdate"
+            @cancel="showFormDialog = false"
+          />
+        </Dialog>
+
+        <Dialog
+          v-model:visible="showDetailDialog"
+          :header="t('chartRecord.detail.title')"
+          :modal="true"
+          class="w-full max-w-3xl"
+        >
+          <template v-if="selectedChart">
+            <div data-testid="chart-detail" class="space-y-4">
+              <div v-if="canManage" class="flex justify-end">
+                <Button
+                  data-testid="chart-detail-edit"
+                  :label="t('chartRecord.detail.edit')"
+                  icon="pi pi-pencil"
+                  size="small"
+                  severity="secondary"
+                  outlined
+                  @click="openEdit"
+                />
+              </div>
+              <div class="grid gap-4 md:grid-cols-2">
+                <div class="min-w-0">
+                  <span class="text-sm text-surface-500">{{ t('chartRecord.detail.customer') }}:</span>
+                  <strong>{{ selectedChart.customerDisplayName || t('chartRecord.fallback.customer') }}</strong>
+                </div>
+                <div class="min-w-0">
+                  <span class="text-sm text-surface-500">{{ t('chartRecord.detail.visitDate') }}:</span>
+                  {{ formatCalendarDay(selectedChart.visitDate) }}
+                </div>
+                <div class="min-w-0">
+                  <span class="text-sm text-surface-500">{{ t('chartRecord.detail.staff') }}:</span>
+                  {{ selectedChart.staffDisplayName || t('chartRecord.fallback.staff') }}
+                </div>
+                <div class="min-w-0">
+                  <span class="text-sm text-surface-500">{{ t('chartRecord.detail.nextVisitRecommendedDate') }}:</span>
+                  {{ formatCalendarDay(selectedChart.nextVisitRecommendedDate) || '-' }}
+                </div>
+                <div class="min-w-0">
+                  <span class="text-sm text-surface-500">{{ t('chartRecord.detail.shared') }}:</span>
+                  {{ selectedChart.isSharedToCustomer ? t('chartRecord.detail.sharedYes') : t('chartRecord.detail.sharedNo') }}
+                </div>
+              </div>
+              <div v-if="selectedChart.chiefComplaint">
+                <p class="text-sm text-surface-500">{{ t('chartRecord.detail.chiefComplaint') }}</p>
+                <p class="whitespace-pre-wrap break-words">{{ selectedChart.chiefComplaint }}</p>
+              </div>
+              <div v-if="selectedChart.treatmentNote">
+                <p class="text-sm text-surface-500">{{ t('chartRecord.detail.treatmentNote') }}</p>
+                <p class="whitespace-pre-wrap break-words">{{ selectedChart.treatmentNote }}</p>
+              </div>
+              <div v-if="selectedChart.nextRecommendation">
+                <p class="text-sm text-surface-500">{{ t('chartRecord.detail.nextRecommendation') }}</p>
+                <p class="whitespace-pre-wrap break-words">{{ selectedChart.nextRecommendation }}</p>
+              </div>
+              <div
+                v-if="selectedChart.allergyInfo && isChartSectionEnabled(selectedChart.sectionsEnabled, 'ALLERGY')"
+                data-testid="chart-detail-allergy"
+              >
+                <p class="text-sm text-surface-500">{{ t('chartRecord.detail.allergyInfo') }}</p>
+                <p class="whitespace-pre-wrap break-words">{{ selectedChart.allergyInfo }}</p>
+              </div>
+              <!-- M5（軍議検分の修正）: sectionsEnabled にキーが無ければ表示し、明示的に false のときだけ隠す -->
+              <BeforeAfterPhoto
+                v-if="isChartSectionEnabled(selectedChart.sectionsEnabled, 'PHOTOS')"
+                :photos="selectedChart.photos ?? []"
+                :can-upload="canManage"
+                :uploading="uploading"
+                @upload="handlePhotoUpload"
+              />
+            </div>
+          </template>
+        </Dialog>
+      </div>
+    </template>
   </div>
 </template>
