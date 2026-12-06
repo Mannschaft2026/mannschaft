@@ -202,7 +202,8 @@ class ShiftSlotAssignOverlapConcurrencyIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-18 交代の承認（a→c で X）と、Xと重なる枠Zへの c の追加を同時に行っても、ちょうど1本だけ成功し、重なりが残らない")
     void AC_18_交代承認と追加の同時実行でも重なりが残らない() throws Exception {
         // 交代の承認は公開済み（PUBLISHED）のシフト表だけが受け付ける（非公開表は SHIFT_012 で拒否）。
-        jdbcTemplate.update("UPDATE shift_schedules SET status = 'PUBLISHED' WHERE id = ?", scheduleId);
+        jdbcTemplate.update(
+                "UPDATE shift_schedules SET status = 'PUBLISHED', published_at = NOW() WHERE id = ?", scheduleId);
         Long x = insertSlot(9, 12, List.of(workerId));
         Long z = insertSlot(11, 14, List.of());
         Long swapId = swapRepository.save(ShiftSwapRequestEntity.builder()

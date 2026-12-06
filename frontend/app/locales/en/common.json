@@ -2926,6 +2926,32 @@
     "rejected": "Rejected",
     "fetchError": "Failed to load",
     "retry": "Retry",
+    "withdraw": "Withdraw request",
+    "withdrawConfirm": "Withdraw this join request?",
+    "withdrawAccept": "Withdraw",
+    "withdrawCancel": "Keep",
+    "withdrawn": "You withdrew your request",
+    "withdrawSuccess": "Join request withdrawn",
+    "mine": {
+      "title": "My join requests",
+      "description": "See the join requests you sent to teams and organizations and their review status.",
+      "fetchError": "Could not load your join requests",
+      "empty": "You have not sent any join requests to teams or organizations",
+      "submittedAt": "Requested at",
+      "reviewedAt": "Reviewed at",
+      "withdrawnAt": "Withdrawn at",
+      "unknownScope": "Name unavailable because it was deleted",
+      "scopeType": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organization"
+      },
+      "status": {
+        "PENDING": "Awaiting approval",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "WITHDRAWN": "Withdrawn"
+      }
+    },
     "admin": {
       "pendingTitle": "Join requests awaiting approval",
       "empty": "There are no join requests awaiting approval",
@@ -3059,6 +3085,7 @@
       "title": "Members",
       "add": "Add member",
       "edit": "Edit member",
+      "showInIntroduction": "Show in the member introduction",
       "empty": "No members registered",
       "bulkRegister": "Bulk register",
       "bulkRegisterHelp": "One member per line, formatted as \"Display name,Number\" (number is optional)",

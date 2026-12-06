@@ -11357,6 +11357,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/join-requests/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 自分のチーム参加申請を取り消す（申請者本人・PENDING のみ） */
+        post: operations["withdrawForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/join-requests/{id}/reject": {
         parameters: {
             query?: never;
@@ -15587,6 +15604,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 会計未計上の確定済み消化を解除（BUDGET_ADMIN・理由必須・監査ログ記録） */
+        post: operations["releaseConfirmedConsumptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
         parameters: {
             query?: never;
@@ -17418,6 +17452,23 @@ export interface paths {
         put?: never;
         /** 組織へ参加申請を行う（PUBLIC な ACTIVE 組織のみ） */
         post: operations["createForOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 自分の組織参加申請を取り消す（申請者本人・PENDING のみ） */
+        post: operations["withdrawForOrganization"];
         delete?: never;
         options?: never;
         head?: never;
@@ -39831,6 +39882,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/break-warnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 休憩不足の警告一覧（労働基準法34条。警告のみで保存・公開は止めない） */
+        get: operations["listBreakWarnings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
         parameters: {
             query?: never;
@@ -39983,6 +40051,23 @@ export interface paths {
         };
         /** シフト予算消化サマリを取得 (BUDGET_ADMIN なら by_user 込み) */
         get: operations["getConsumptionSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN） */
+        get: operations["listConfirmedConsumptions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -45053,6 +45138,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自分が出した参加申請の一覧（チーム・組織横断・新しい順・最大200件） */
+        get: operations["listAllMine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/invitable-scopes": {
         parameters: {
             query?: never;
@@ -47661,6 +47763,23 @@ export interface paths {
         };
         /** リビジョン一覧 */
         get: operations["listRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blog/posts/{id}/edit-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 記事の編集用ソース取得 */
+        get: operations["getEditSource"];
         put?: never;
         post?: never;
         delete?: never;
@@ -55997,6 +56116,8 @@ export interface components {
             /** Format: int64 */
             budget_category_id?: number;
             confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_consumption_count?: number;
             consumed_amount?: number;
             /** Format: date-time */
             created_at?: string;
@@ -67332,6 +67453,19 @@ export interface components {
             /** Format: int64 */
             team_id?: number;
         };
+        ConfirmedConsumptionReleaseRequest: {
+            reason?: string;
+        };
+        ApiResponseConfirmedConsumptionReleaseResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionReleaseResponse"];
+        };
+        ConfirmedConsumptionReleaseResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            released_amount?: number;
+            /** Format: int32 */
+            released_count?: number;
+        };
         AlertAcknowledgeRequest: {
             comment?: string;
             overwrite?: boolean;
@@ -68024,6 +68158,8 @@ export interface components {
             billingAnchorDay?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            /** @enum {string} */
+            cancelReason?: "USER" | "PAYER_WITHDRAWAL" | "ELIGIBILITY_LOST";
             /** Format: date-time */
             cancelledAt?: string;
             /** Format: date-time */
@@ -78077,6 +78213,8 @@ export interface components {
             beneficiaryUserId?: number;
             billingInterval?: string;
             cancelAtPeriodEnd?: boolean;
+            /** @enum {string} */
+            cancelReason?: "USER" | "PAYER_WITHDRAWAL" | "ELIGIBILITY_LOST";
             currency?: string;
             /** Format: int32 */
             faceAmount?: number;
@@ -81992,6 +82130,23 @@ export interface components {
             scheduleId?: number;
             summaryByDate?: components["schemas"]["DateSummary"][];
         };
+        ApiResponseListShiftBreakWarningResponse: {
+            data?: components["schemas"]["ShiftBreakWarningResponse"][];
+        };
+        ShiftBreakWarningResponse: {
+            /** Format: int64 */
+            breakMinutes?: number;
+            code?: string;
+            /** Format: int32 */
+            requiredBreakMinutes?: number;
+            slotIds?: number[];
+            /** Format: int64 */
+            userId?: number;
+            /** Format: date */
+            workDate?: string;
+            /** Format: int64 */
+            workMinutes?: number;
+        };
         ApiResponseListAssignmentRunResponse: {
             data?: components["schemas"]["AssignmentRunResponse"][];
         };
@@ -82071,6 +82226,37 @@ export interface components {
         MappingJacksonValue: {
             filters?: components["schemas"]["FilterProvider"];
             value?: Record<string, never>;
+        };
+        ApiResponseConfirmedConsumptionListResponse: {
+            data?: components["schemas"]["ConfirmedConsumptionListResponse"];
+        };
+        ConfirmedConsumptionItem: {
+            amount?: number;
+            /** Format: date-time */
+            confirmed_at?: string;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            recorded_at?: string;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+        };
+        ConfirmedConsumptionListResponse: {
+            /** Format: int64 */
+            allocation_id?: number;
+            confirmed_amount?: number;
+            /** Format: int64 */
+            confirmed_count?: number;
+            items?: components["schemas"]["ConfirmedConsumptionItem"][];
+            posted_amount?: number;
+            releasable?: boolean;
         };
         ApiResponseShiftBudgetAllocationOptionsResponse: {
             data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
@@ -85289,6 +85475,26 @@ export interface components {
             /** Format: int32 */
             waitlistPosition?: number;
         };
+        ApiResponseListMyJoinRequestSummaryResponse: {
+            data?: components["schemas"]["MyJoinRequestSummaryResponse"][];
+        };
+        MyJoinRequestSummaryResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            scopeSlug?: string;
+            scopeType?: string;
+            /** @enum {string} */
+            status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+            /** Format: date-time */
+            withdrawnAt?: string;
+        };
         ApiResponseInvitableScopesResponse: {
             data?: components["schemas"]["InvitableScopesResponse"];
         };
@@ -86956,6 +87162,7 @@ export interface components {
         RequiredItem: {
             faceAmount?: number;
             name?: string;
+            payable?: boolean;
             /** Format: int64 */
             paymentItemId?: number;
             satisfied?: boolean;
@@ -116178,7 +116385,7 @@ export interface operations {
     listForTeam_2: {
         parameters: {
             query?: {
-                status?: "PENDING" | "APPROVED" | "REJECTED";
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
                 page?: number;
                 size?: number;
             };
@@ -116215,6 +116422,29 @@ export interface operations {
                 "application/json": components["schemas"]["JoinRequestCreateRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseJoinRequestResponse"];
+                };
+            };
+        };
+    };
+    withdrawForTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -124332,6 +124562,34 @@ export interface operations {
             };
         };
     };
+    releaseConfirmedConsumptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmedConsumptionReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionReleaseResponse"];
+                };
+            };
+        };
+    };
     acknowledgeAlert: {
         parameters: {
             query?: never;
@@ -127855,7 +128113,7 @@ export interface operations {
     listForOrganization: {
         parameters: {
             query?: {
-                status?: "PENDING" | "APPROVED" | "REJECTED";
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
                 page?: number;
                 size?: number;
             };
@@ -127892,6 +128150,29 @@ export interface operations {
                 "application/json": components["schemas"]["JoinRequestCreateRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseJoinRequestResponse"];
+                };
+            };
+        };
+    };
+    withdrawForOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: number;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -167294,6 +167575,28 @@ export interface operations {
             };
         };
     };
+    listBreakWarnings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（不足が無ければ空配列） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListShiftBreakWarningResponse"];
+                };
+            };
+        };
+    };
     getAssignmentRuns: {
         parameters: {
             query?: never;
@@ -167520,6 +167823,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["MappingJacksonValue"];
+                };
+            };
+        };
+    };
+    listConfirmedConsumptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmedConsumptionListResponse"];
                 };
             };
         };
@@ -174582,6 +174909,26 @@ export interface operations {
             };
         };
     };
+    listAllMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMyJoinRequestSummaryResponse"];
+                };
+            };
+        };
+    };
     getInvitableScopes: {
         parameters: {
             query?: never;
@@ -178216,6 +178563,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListRevisionResponse"];
+                };
+            };
+        };
+    };
+    getEditSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogPostResponse"];
                 };
             };
         };

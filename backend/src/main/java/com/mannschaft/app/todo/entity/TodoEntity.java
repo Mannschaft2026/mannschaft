@@ -1,5 +1,6 @@
 package com.mannschaft.app.todo.entity;
 
+import com.mannschaft.app.todo.TodoCancelReason;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
@@ -23,6 +24,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Objects;
 
 /**
  * TODOタスクエンティティ。チェックボックス付きのタスクリストで、期限・優先度・担当者を管理する。
@@ -74,6 +76,14 @@ public class TodoEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private TodoStatus status;
+
+    /**
+     * システムによる取消の由来（{@code cancel_reason}・CMP-261203-1211）。{@link #cancelBySystem} で CANCELLED にしたときだけ
+     * 値が入り、本人の操作による取消・由来不明・未取消は NULL。CANCELLED 以外へ移ると NULL に戻る。
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_reason", length = 32)
+    private TodoCancelReason cancelReason;
 
     /**
      * カスタムステータスラベル ID（F02.3.1）。
@@ -154,6 +164,7 @@ public class TodoEntity {
      */
     public void complete(Long userId) {
         this.status = TodoStatus.COMPLETED;
+        this.cancelReason = null;
         this.completedAt = LocalDateTime.now();
         this.completedBy = userId;
     }
@@ -167,7 +178,11 @@ public class TodoEntity {
     }
 
     /**
-     * ステータスを変更する。
+     * ステータスを変更する（本人などの操作による変更）。
+     *
+     * <p>CMP-261203-1211: システムによる取消の理由（{@code cancelReason}）は、ここを通るとどの遷移でも NULL にする。
+     * CANCELLED へ移す場合も「本人の取消」なので理由は持たない。システムの都合で取り消すときは
+     * {@link #cancelBySystem} を使う。</p>
      *
      * @param newStatus 新しいステータス
      * @param userId    操作ユーザーID
@@ -180,7 +195,22 @@ public class TodoEntity {
                 uncomplete();
             }
             this.status = newStatus;
+            this.cancelReason = null;
         }
+    }
+
+    /**
+     * システムの都合で取り消す（CMP-261203-1211）。CANCELLED にし、取消の由来を記録する。
+     *
+     * <p>理由の無いシステム取消を作らないため、{@code reason} は必須（NULL は {@link NullPointerException}）。
+     * 完了済みから移る場合の完了情報の扱いは {@link #changeStatus} と同じ。</p>
+     *
+     * @param reason システムによる取消の由来
+     */
+    public void cancelBySystem(TodoCancelReason reason) {
+        Objects.requireNonNull(reason, "システムによる取消には理由が必要");
+        changeStatus(TodoStatus.CANCELLED, null);
+        this.cancelReason = reason;
     }
 
     /**

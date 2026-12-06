@@ -3,6 +3,7 @@ package com.mannschaft.app.skill.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.skill.SkillMapper;
@@ -39,6 +40,7 @@ import java.util.stream.Collectors;
  * 資格の登録・取得・更新・削除・承認・証明書アップロードを提供する。
  * 個別 ID の 4 操作の認可は {@link MemberSkillFacade}、それ以外はサービス層・本クラスで行う。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/skills")
 @RequiredArgsConstructor
