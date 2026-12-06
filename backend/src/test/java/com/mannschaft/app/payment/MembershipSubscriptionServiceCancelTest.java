@@ -105,15 +105,14 @@ class MembershipSubscriptionServiceCancelTest {
     }
 
     @Test
-    @DisplayName("正常系: 後見保護者が期末解約（権原評価が通れば許可）")
+    @DisplayName("正常系: 後見保護者が期末解約（受益者の保護者判定が通れば許可）")
     void 後見が期末解約() {
         MembershipSubscriptionEntity sub = activeSubscription();
         // 払い手は別人だが、操作者(OTHER)は受益者の保護者として権原評価が通る。
         sub = sub.toBuilder().payerUserId(PAYER).beneficiaryUserId(BENEFICIARY).build();
         sub.setId(SUB_ID);
         given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID)).willReturn(Optional.of(sub));
-        given(paymentAuthorizationService.authorizePayment(OTHER, BENEFICIARY, 1L, false))
-                .willReturn(PayerRelationship.GUARDIAN);
+        given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(true);
         given(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(eq("sub_abc"), anyString()))
                 .willReturn(new StripePaymentProvider.SubscriptionInfo("sub_abc", "active", PERIOD_END_EPOCH));
         given(membershipSubscriptionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
@@ -124,18 +123,35 @@ class MembershipSubscriptionServiceCancelTest {
     }
 
     @Test
-    @DisplayName("異常系: 所有者でも後見でもない操作者は 403・Stripe 呼ばない")
-    void 無権原は403() {
+    @DisplayName("異常系: 所有者でも後見でもない操作者は不在と同じ 404 SUBSCRIPTION_NOT_FOUND・Stripe 呼ばない（CMP-261203-2306）")
+    void 無権原は不在と同じ404() {
         MembershipSubscriptionEntity sub = activeSubscription();
         given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID)).willReturn(Optional.of(sub));
-        given(paymentAuthorizationService.authorizePayment(OTHER, BENEFICIARY, 1L, false))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
+        given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
 
         assertThatThrownBy(() -> service.cancel(SUB_ID, OTHER))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
-                .isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED);
+                .isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
 
+        verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("異常系: 保護者が払う契約の受益者本人は解約できない — 404 SUBSCRIPTION_NOT_FOUND・保護者判定も Stripe も呼ばない（CMP-261203-2305）")
+    void 払い手でない受益者本人は解約できない() {
+        Long parent = 200L;
+        MembershipSubscriptionEntity sub = activeSubscription().toBuilder().payerUserId(parent).build();
+        sub.setId(SUB_ID);
+        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID)).willReturn(Optional.of(sub));
+
+        assertThatThrownBy(() -> service.cancel(SUB_ID, BENEFICIARY))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
+
+        verify(paymentAuthorizationService, never()).isGuardian(any(), any());
+        verify(paymentAuthorizationService, never()).authorizePayment(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
         verify(stripePaymentProvider, never()).cancelSubscriptionAtPeriodEnd(anyString(), anyString());
     }
 
