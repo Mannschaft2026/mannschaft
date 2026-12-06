@@ -340,6 +340,31 @@ def expand(v, bases, depth=0):
     return out or None
 
 
+TERNARY_BINDING_RE = (r"\b(?:const|let|var)\s+%s\s*(?::[^=]{0,80})?=\s*(?:computed\(\s*\(\)\s*=>\s*)?"
+                      r"[^;\n?]*\?\s*'([^'\\]+)'\s*:\s*'([^'\\]+)'")
+FIRST_VAR_RE = re.compile(r"^(/api/v1/)\x00([^\x01]*)\x01(.*)$", re.S)
+
+
+def narrow_first_var(v, src):
+    """/api/v1/ 直後の先頭セグメントが ${ident}（ident は同じファイルの `const ident = 条件 ? 'a' : 'b'`）なら、
+    a・b の 2 通りに展開する（例: MemberTable.vue の `base`＝teams / organizations）。展開できなければそのまま 1 件。
+
+    展開しないと先頭セグメントが何にでも合う変数になり、同じ形のパス（`/{x}/{id}/members`）を持つ別パッケージの
+    Controller（committee の `/committees/{id}/members` 等）まで「範囲内画面が叩く」と過大に拾う（陣 A3-1）。"""
+    m = FIRST_VAR_RE.match(v)
+    if not m:
+        return [v]
+    mm = re.match(r"([A-Za-z_$][\w$]*)(?:\.value)?$", m.group(2).strip())
+    if not mm:
+        return [v]
+    # 関数ごとに同じ束縛を書き直すファイルがあるので、束縛が全部同じ 2 値なら採る（食い違えば解かない）
+    binds = set(re.findall(TERNARY_BINDING_RE % re.escape(mm.group(1)), src.text))
+    if len(binds) != 1:
+        return [v]
+    binds = list(binds)
+    return [m.group(1) + lit + m.group(3) for lit in binds[0]]
+
+
 def normalize(v):
     """'/api/v1/teams/\\x00id\\x01/x?y' → セグメントごとの正規表現片のタプル。"""
     v = v.split("?", 1)[0].split("#", 1)[0]
@@ -551,6 +576,7 @@ def analyze():
             if cands is None:
                 unresolved += 1
                 continue
+            cands = [x for c in cands for x in narrow_first_var(c, s)]
             # 束縛そのもの（const BASE = '/api/v1/x'）は、それが呼び出しにも使われる場合だけ数える
             is_binding = v in bound and re.search(r"(=|return|=>)\s*(computed\(\s*\(\)\s*=>\s*)?$",
                                                     s.masked[max(0, st - 80):st]) is not None

@@ -168,14 +168,12 @@
 - 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。
 - 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
 
-範囲内画面→範囲外 API: **201 件**（HTTP メソッドとパスの組）。陣別: A3-1 2、A3-2 9、A3-3 48、A3-6 5、A4 137
+範囲内画面→範囲外 API: **197 件**（HTTP メソッドとパスの組）。陣別: A3-2 9、A3-3 48、A3-6 5、A4 135
 
-パッケージ別: `recruitment` 38、`advertising` 36、`line` 14、`filesharing` 13、`event` 12、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`payment` 6、`shift` 5、`faq` 4、`match` 4、`school` 4、`tournament` 4、`village` 4、`billing` 3、`family` 3、`favorite` 3、`returnstayplan` 3、`committee` 2、`corkboard` 2、`matching` 2、`performance` 2、`proxy` 2、`jobmatching` 1、`loyalty` 1、`moderation` 1
+パッケージ別: `recruitment` 38、`advertising` 36、`line` 14、`filesharing` 13、`event` 10、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`payment` 6、`shift` 5、`faq` 4、`match` 4、`school` 4、`tournament` 4、`village` 4、`billing` 3、`family` 3、`favorite` 3、`returnstayplan` 3、`corkboard` 2、`matching` 2、`performance` 2、`proxy` 2、`jobmatching` 1、`loyalty` 1、`moderation` 1
 
 | 陣 | 印 | メソッド | API | パッケージ（Controller） | 範囲内画面数 | 呼び出し元の画面（先頭 3） | 呼び出し元のファイル（先頭 2） |
 |---|---|---|---|---|---:|---|---|
-| A3-1 |  | GET | `/api/v1/committees/{committeeId}/members` | `committee`（CommitteeController） | 7 | `pages/calendar.vue`, `pages/organizations/[slug]/index.vue`, `pages/organizations/[slug]/members.vue` ほか | `components/MemberTable.vue`, `components/schedule/ScheduleTargetPicker.vue` |
-| A3-1 |  | DELETE | `/api/v1/committees/{committeeId}/members/{userId}` | `committee`（CommitteeController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `components/MemberTable.vue` |
 | A3-2 |  | POST | `/api/v1/me/billing/contracts` | `billing`（BillingContractController） | 1 | `app.vue` | `composables/useBillingApi.ts` |
 | A3-2 |  | POST | `/api/v1/organizations/{orgId}/billing/contracts` | `billing`（BillingContractController） | 1 | `app.vue` | `composables/useBillingApi.ts` |
 | A3-2 |  | POST | `/api/v1/teams/{teamId}/billing/contracts` | `billing`（BillingContractController） | 1 | `app.vue` | `composables/useBillingApi.ts` |
@@ -279,8 +277,6 @@
 | A4 |  | GET | `/api/v1/events/{eventId}/checkins` | `event`（EventCheckinController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | GET | `/api/v1/events/{eventId}/delegations` | `event`（EventDelegationController） | 1 | `pages/calendar.vue` | `composables/useEventDelegationApi.ts` |
 | A4 |  | POST | `/api/v1/events/{eventId}/delegations/{delegationId}/checkin` | `event`（EventDelegationController） | 1 | `pages/calendar.vue` | `composables/useEventDelegationApi.ts` |
-| A4 |  | GET | `/api/v1/events/{eventId}/invite-tokens` | `event`（EventInviteTokenController） | 2 | `pages/organizations/[slug]/invites.vue`, `pages/teams/[slug]/invites.vue` | `components/InviteTokenList.vue` |
-| A4 |  | POST | `/api/v1/events/{eventId}/invite-tokens` | `event`（EventInviteTokenController） | 2 | `pages/organizations/[slug]/invites.vue`, `pages/teams/[slug]/invites.vue` | `components/InviteTokenList.vue` |
 | A4 |  | POST | `/api/v1/events/{eventId}/registrations` | `event`（EventRegistrationController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | POST | `/api/v1/events/{eventId}/registrations/{registrationId}/approve` | `event`（EventRegistrationController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | POST | `/api/v1/events/{eventId}/registrations/{registrationId}/reject` | `event`（EventRegistrationController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |

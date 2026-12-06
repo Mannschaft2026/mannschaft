@@ -89,6 +89,10 @@ class AnnouncementFeedServiceTest {
     @Mock
     private CommitteeDistributionLogRepository committeeDistributionLogRepository;
 
+    /** 陣 A3-1: 範囲外（委員会）の閉鎖判定。モックは既定 false＝開（従来動作）。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
     @InjectMocks
     private AnnouncementSourceResolver announcementSourceResolver;
 

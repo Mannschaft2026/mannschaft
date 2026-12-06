@@ -628,8 +628,6 @@ POST	/api/v1/teams/{teamId}/advertiser/report-schedules	out	advertising	TeamAdve
 POST	/api/v1/me/billing/contracts	out	billing	BillingContractController	A3-2	1
 POST	/api/v1/organizations/{orgId}/billing/contracts	out	billing	BillingContractController	A3-2	1
 POST	/api/v1/teams/{teamId}/billing/contracts	out	billing	BillingContractController	A3-2	1
-GET	/api/v1/committees/{committeeId}/members	out	committee	CommitteeController	A3-1	7
-DELETE	/api/v1/committees/{committeeId}/members/{userId}	out	committee	CommitteeController	A3-1	2
 PATCH	/api/v1/corkboards/{boardId}/cards/{cardId}/pin	out	corkboard	CorkboardCardController	A3-3	2
 GET	/api/v1/users/me/corkboards/pinned-cards	out	corkboard	MyPinnedCardsController	A3-3	2
 POST	/api/v1/events/checkin	out	event	EventCheckinController	A4	1
@@ -637,8 +635,6 @@ GET	/api/v1/events/{eventId}/channel	out	event	EventChatController	A4	1
 GET	/api/v1/events/{eventId}/checkins	out	event	EventCheckinController	A4	1
 GET	/api/v1/events/{eventId}/delegations	out	event	EventDelegationController	A4	1
 POST	/api/v1/events/{eventId}/delegations/{delegationId}/checkin	out	event	EventDelegationController	A4	1
-GET	/api/v1/events/{eventId}/invite-tokens	out	event	EventInviteTokenController	A4	2
-POST	/api/v1/events/{eventId}/invite-tokens	out	event	EventInviteTokenController	A4	2
 POST	/api/v1/events/{eventId}/registrations	out	event	EventRegistrationController	A4	1
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/approve	out	event	EventRegistrationController	A4	1
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/reject	out	event	EventRegistrationController	A4	1

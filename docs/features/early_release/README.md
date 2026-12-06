@@ -65,7 +65,7 @@
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
-| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0 は本 PR） |
+| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0: PR #5411、A3-1: 本 PR。A3-1 は A3-0 に依存） |
 | A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
@@ -106,6 +106,16 @@
   - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
   - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
 - 画面の範囲判定は近似（(f) 節の規則）。全ページの精密な棚卸しは A4-0 で行う。
+
+## A3-1（告知・通知設定の committee 切り離し）
+
+マスター裁可（2026-12-06）: 告知は範囲内、委員会（committee）は範囲外。告知から委員会への依存を、閉鎖中だけ `ExtendedScopeGate#isClosed()` で切る（ON では従来どおり）。
+
+- 告知作成: `AnnouncementSourceResolver#resolveSourceInfo` が、`scopeType = COMMITTEE` または出典 `COMMITTEE_DECISION` / `COMMITTEE_MINUTES` なら委員会の配信ログを引く前に 403 `FEATURE_GATE_001`。
+- 告知フィード: `AnnouncementFeedService` の COMMITTEE スコープの取得・削除・ピン留めを、委員会メンバー照会へ届く前に 403 `FEATURE_GATE_001`。個人横断フィード・ダッシュボード・inbox は元から TEAM / ORGANIZATION だけを引く。
+- 通知設定: `NotificationPreferenceService#authorizeScope` の COMMITTEE スコープを、委員会の資格検証へ届く前に 403 `FEATURE_GATE_001`。
+- 試験: `AnnouncementCommitteeClosureTest`（単体: 閉鎖で拒否・委員会側 `verify(never)`・ON 回帰）、`NotificationPreferenceCommitteeClosureTest`（同）、`CommitteeDecouplingClosureIT`（実コンテキスト・`@ExtendedScopeClosed`・存在しない委員会 ID で閉鎖が資格検証より先に効くこと）。
+- **巡回台帳の行 `GET /api/v1/committees/{committeeId}/members` の原因は告知ではなかった**: 抽出が `MemberTable.vue`・`ScheduleTargetPicker.vue` の `/api/v1/${base}/${scopeId}/members`（`base` は `'teams'` か `'organizations'`）の先頭の変数を何にでも合う語として扱い、同じ形のパス `/committees/{id}/members` まで「範囲内画面が叩く」と過大に拾っていた。`extract_screen_api_deps.py` の `narrow_first_var` で、同じファイルの `const x = 条件 ? 'a' : 'b'` の束縛を 2 通りに展開して照合するよう直し（根治）、(f) 節と入力 TSV を再生成した。同じ過大検出だった `GET/POST /api/v1/events/{eventId}/invite-tokens`（`InviteTokenList.vue`）も入力から消え、台帳の該当行も消した。
 
 ## 機械抽出について
 

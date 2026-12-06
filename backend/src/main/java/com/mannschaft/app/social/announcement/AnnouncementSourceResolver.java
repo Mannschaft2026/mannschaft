@@ -12,6 +12,8 @@ import com.mannschaft.app.committee.entity.CommitteeDistributionLogEntity;
 import com.mannschaft.app.committee.repository.CommitteeDistributionLogRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
 import com.mannschaft.app.survey.service.SurveyDraftVisibility;
@@ -57,6 +59,9 @@ public class AnnouncementSourceResolver {
     // ── 委員会関連リポジトリ（COMMITTEE スコープサポート用） ──
     private final CommitteeDistributionLogRepository committeeDistributionLogRepository;
 
+    /** 先行リリース（戦役 CMP-261201-2347）で範囲外（委員会）が閉じているかの判定（陣 A3-1）。 */
+    private final ExtendedScopeGate extendedScopeGate;
+
     /**
      * ソース種別に応じて元コンテンツを取得し、IDOR 検証・情報抽出を行う。
      *
@@ -74,6 +79,11 @@ public class AnnouncementSourceResolver {
             Long sourceId,
             Long requestUserId) {
 
+        // 委員会は範囲外。閉鎖中は委員会スコープ・委員会出典の告知を作らせず、委員会の配信ログへも触れない（陣 A3-1）。
+        if (isCommitteeRelated(scopeType, sourceType) && extendedScopeGate.isClosed()) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
+
         return switch (sourceType) {
             case BLOG_POST -> resolveBlogPost(scopeType, scopeId, sourceId);
             case BULLETIN_THREAD -> resolveBulletinThread(scopeType, scopeId, sourceId);
@@ -89,6 +99,12 @@ public class AnnouncementSourceResolver {
             // resolveSourceInfo を介さず直接 builder を組み立てるためここには到達しない。
             case ADVERTISER_CAMPAIGN -> throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_006);
         };
+    }
+
+    private static boolean isCommitteeRelated(AnnouncementScopeType scopeType, AnnouncementSourceType sourceType) {
+        return AnnouncementScopeType.COMMITTEE.equals(scopeType)
+                || sourceType == AnnouncementSourceType.COMMITTEE_DECISION
+                || sourceType == AnnouncementSourceType.COMMITTEE_MINUTES;
     }
 
     /**

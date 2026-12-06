@@ -32,6 +32,20 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
                       + "\n抽出にだけある行（先頭20）:\n" + "\n".join(added)
                       + "\nTSV にだけある行（先頭20）:\n" + "\n".join(removed))
 
+    def test_先頭の変数は同じファイルの三項束縛で展開し_別パッケージの同形パスを拾わない(self):
+        class _Src:  # narrow_first_var が使うのは text だけ
+            text = ("const base = props.scopeType === 'team' ? 'teams' : 'organizations'\n"
+                    "async function a() { const base = props.scopeType === 'team' ? 'teams' : 'organizations' }\n")
+
+        v = "/api/v1/\x00base\x01/\x00id\x01/members"
+        self.assertEqual(deps.narrow_first_var(v, _Src),
+                         ["/api/v1/teams/\x00id\x01/members", "/api/v1/organizations/\x00id\x01/members"])
+        # 束縛が見つからない・食い違う場合は展開しない（取りこぼしより過大検出の側に倒す）
+        _Src.text = "const base = x ? 'a' : 'b'\nconst base = y ? 'c' : 'd'\n"
+        self.assertEqual(deps.narrow_first_var(v, _Src), [v])
+        _Src.text = ""
+        self.assertEqual(deps.narrow_first_var(v, _Src), [v])
+
 
 if __name__ == "__main__":
     unittest.main()
