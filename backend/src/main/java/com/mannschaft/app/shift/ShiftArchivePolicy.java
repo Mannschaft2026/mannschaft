@@ -1,5 +1,7 @@
 package com.mannschaft.app.shift;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+
 import java.time.LocalDate;
 import java.time.ZoneId;
 
@@ -18,7 +20,7 @@ public final class ShiftArchivePolicy {
     public static final int ARCHIVE_AFTER_DAYS = 7;
 
     /** 基準日（今日）を数えるタイムゾーン。 */
-    public static final ZoneId ZONE = ZoneId.of("Asia/Tokyo");
+    public static final ZoneId ZONE = UserZoneLocalDateTimeParser.SERVER_ZONE;
 
     private ShiftArchivePolicy() {
     }

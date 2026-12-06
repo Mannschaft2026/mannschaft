@@ -26,7 +26,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,14 +59,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * （前例 {@code ShiftTodoCancelReasonContractIT} / {@code ShiftManualArchiveConsumptionCancelIT}）。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
+// 予算機能フラグは src/test/resources/application-test.yml で true。@TestPropertySource を足すと別の構成キーになる。
 @RecordApplicationEvents
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-// ShiftManualArchiveConsumptionCancelIT と同じ構成キー（予算機能のグローバルフラグ）。新しい構成キーは増やさない。
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("CMP-261203-1211 PR-2 シフト表のアーカイブ解除（実DB）")
 class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
 
-    private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
+    private static final ZoneId JST = com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE;
     private static final LocalDate TODAY = LocalDate.now(JST);
     private static final String UNARCHIVE = "/api/v1/shifts/schedules/{id}/unarchive";
     private static final String IMPACT = "/api/v1/shifts/schedules/{id}/status-impact";

@@ -85,7 +85,8 @@ class ShiftScheduleSlotTxFacadeArchTest {
         Map<String, Map<String, String>> map = new LinkedHashMap<>();
         Map<String, String> schedule = new LinkedHashMap<>();
         for (String m : List.of("listSchedules", "getSchedule", "createSchedule", "updateSchedule", "deleteSchedule",
-                "transitionStatus", "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule")) {
+                "transitionStatus", "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule",
+                "unarchiveSchedule", "getStatusImpact")) { // CMP-261203-1211 PR-2
             schedule.put(m, SCHEDULE_FACADE);
         }
         map.put(SCHEDULE_CONTROLLER, schedule);

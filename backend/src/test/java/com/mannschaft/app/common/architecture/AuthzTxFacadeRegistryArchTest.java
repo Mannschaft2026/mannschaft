@@ -181,7 +181,8 @@ class AuthzTxFacadeRegistryArchTest {
         // W6a: schedules・slots・remind・PDF
         add(list, "W6a", SHIFT + "controller.ShiftScheduleController", SHIFT + "service.ShiftScheduleFacade",
                 "listSchedules", "getSchedule", "createSchedule", "updateSchedule", "deleteSchedule", "transitionStatus",
-                "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule");
+                "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule",
+                "unarchiveSchedule", "getStatusImpact"); // CMP-261203-1211 PR-2
         add(list, "W6a", SHIFT + "controller.ShiftSlotController", SHIFT + "service.ShiftSlotFacade",
                 "listSlots", "createSlot", "bulkCreateSlots", "updateSlot", "deleteSlot", "patchSlotAssignments",
                 "moveSlotAssignment"); // moveSlotAssignment: CMP-261010-1432 枠間移動
