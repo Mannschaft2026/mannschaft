@@ -704,9 +704,15 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
         return post;
     }
 
+    /** 同じ記事に繰り返し呼ばれる（操作ごと）ので、(blog_post_id, revision_number) の一意制約に合わせて最大番号+1 で積む。 */
     private Long revisionOf(BlogPostEntity post) {
+        em.flush();
+        int next = ((Number) em.createNativeQuery(
+                        "SELECT COALESCE(MAX(revision_number), 0) + 1 FROM blog_post_revisions WHERE blog_post_id = :id")
+                .setParameter("id", post.getId())
+                .getSingleResult()).intValue();
         BlogPostRevisionEntity revision = BlogPostRevisionEntity.builder()
-                .blogPostId(post.getId()).revisionNumber(1)
+                .blogPostId(post.getId()).revisionNumber(next)
                 .title("旧題 " + post.getSlug()).body("旧本文").editorId(authorId)
                 .build();
         em.persist(revision);

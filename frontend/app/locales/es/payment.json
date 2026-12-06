@@ -5,7 +5,10 @@
       "unlock": "Pagar para ver",
       "requiredItem": "Pago requerido: {name}",
       "hiddenContent": "Este contenido no está disponible",
-      "loading": "Verificando acceso..."
+      "loading": "Verificando acceso...",
+      "notPayable": "Este contenido está incluido en una cuota para miembros. Cuando seas miembro, podrás pagar y verlo. Para más información, contacta con un administrador.",
+      "goToTeam": "Ver la página del equipo",
+      "goToOrganization": "Ver la página de la organización"
     },
     "membership": {
       "subscribe": {
