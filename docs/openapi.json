@@ -64100,7 +64100,7 @@
           "公開投稿コメント API (F19.1 Phase 6-B)"
         ],
         "summary": "公開投稿コメント一覧取得（未ログイン公開）",
-        "description": "未ログインでも実行可能。public_visible\u003dtrue かつ visibility\u003dPUBLIC かつ status\u003dPUBLISHED の BlogPost のコメント一覧を返す。 対象投稿が存在しないか非公開の場合は 404。",
+        "description": "未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible\u003dtrue・visibility\u003dPUBLIC・status\u003dPUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。",
         "operationId": "getComments",
         "parameters": [
           {
@@ -64139,7 +64139,7 @@
           "公開投稿コメント API (F19.1 Phase 6-B)"
         ],
         "summary": "公開投稿コメント投稿（ログイン必須）",
-        "description": "ログイン済みユーザーのみ実行可能。 対象投稿が存在しないか非公開の場合は 404（PUBLIC_008）。 未ログインの場合は 401。",
+        "description": "ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。",
         "operationId": "postComment",
         "parameters": [
           {
