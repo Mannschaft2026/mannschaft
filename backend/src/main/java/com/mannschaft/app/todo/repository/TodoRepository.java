@@ -625,4 +625,56 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
               AND t.deleted_at IS NULL
             """, nativeQuery = true)
     int countOpenShiftLinkedTodosOfSchedule(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * CMP-261203-1214: 指定の枠に紐づく、指定ユーザーの個人 TODO のうち、割当解除で取り消した（CANCELLED・理由
+     * {@code SHIFT_UNASSIGNED}）未削除のものを取得する。同じ枠に戻された人の ToDo を開き直すために使う。
+     * 本人が取り消したもの（理由 NULL）・アーカイブで取り消したもの（{@code SHIFT_ARCHIVED}）は含めない。
+     *
+     * @param slotId  シフト枠ID（{@code linked_shift_slot_id}）
+     * @param userIds 割当に戻されたユーザーID（個人 TODO の {@code scope_id}）
+     */
+    @Query("""
+            SELECT t FROM TodoEntity t
+            WHERE t.linkedShiftSlotId = :slotId
+              AND t.scopeType = com.mannschaft.app.todo.TodoScopeType.PERSONAL
+              AND t.scopeId IN :userIds
+              AND t.status = com.mannschaft.app.todo.TodoStatus.CANCELLED
+              AND t.cancelReason = com.mannschaft.app.todo.TodoCancelReason.SHIFT_UNASSIGNED
+              AND t.deletedAt IS NULL
+            """)
+    List<TodoEntity> findUnassignedCancelledPersonalShiftSlotTodos(
+            @Param("slotId") Long slotId, @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * CMP-261203-1214: 整合バッチ用。公開済み（PUBLISHED）・生存シフト表の生存枠で、<b>いま割当にいる</b>のに、
+     * 割当解除で取り消した（CANCELLED・理由 {@code SHIFT_UNASSIGNED}）未削除の個人 TODO がある組を返す
+     * （戻された人の ToDo の開き直しの取りこぼしの受け皿）。
+     *
+     * <p>列: slot_id, user_id, slot_date, start_time, end_time, ends_next_day。割当 JSON の要素は数値・文字列のどちらでも
+     * 「いる」と判定する。勤務日が {@code fromDate} 以降の枠だけを返す（日付だけの粗い絞り込み。終わった枠の精密な除外は
+     * 呼び出し側が {@code ShiftSlotWorkTime#hasEnded} で行う。生 SQL で {@code end_time} を比べてはならない）。</p>
+     *
+     * <p><b>ドメイン越境について</b>: 整合検出は ToDo と割当のズレそのものを見る処理なので、shift ドメインの表を
+     * 読み取りで JOIN する（書き込みは自ドメインの TODO だけ）。</p>
+     */
+    @Query(value = """
+            SELECT sl.id, t.scope_id, sl.slot_date, sl.start_time, sl.end_time, sl.ends_next_day
+            FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id AND sl.deleted_at IS NULL
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+              AND s.deleted_at IS NULL AND s.status = 'PUBLISHED'
+            WHERE t.linked_shift_slot_id IS NOT NULL
+              AND t.scope_type = 'PERSONAL'
+              AND t.status = 'CANCELLED'
+              AND t.cancel_reason = 'SHIFT_UNASSIGNED'
+              AND t.deleted_at IS NULL
+              AND sl.slot_date >= :fromDate
+              AND (COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(t.scope_id AS JSON)), 0) = 1
+                   OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(t.scope_id AS CHAR))), 0) = 1)
+            ORDER BY sl.slot_date DESC, t.id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Object[]> findReassignedUnassignedCancelledShiftSlotTodos(
+            @Param("limit") int limit, @Param("fromDate") LocalDate fromDate);
 }

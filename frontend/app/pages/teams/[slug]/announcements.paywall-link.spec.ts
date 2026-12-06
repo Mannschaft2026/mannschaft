@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 function feedItem(id: number, scopeType: 'TEAM' | 'ORGANIZATION', scopeId: number) {
   return {
-    id, scopeType, scopeId, sourceType: 'BLOG_POST', sourceId: id, sourceUrl: `/blog/posts/p${id}`,
+    id, scopeType, scopeId, sourceType: 'BLOG_POST', sourceId: id, sourceUrl: `/blog/posts/p${id}`, accessState: 'LOCKED',
     contentPreviewAvailable: false, title: `t${id}`, excerpt: null, priority: 'NORMAL', isPinned: false,
     pinnedAt: null, visibility: 'MEMBERS_ONLY', author: null, sourceMeta: null, isRead: true,
     startsAt: null, expiresAt: null, createdAt: '2026-12-01T00:00:00Z',
@@ -34,7 +34,7 @@ mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: mocks.checkAcces
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
 mockNuxtImport('useSpotlightApi', () => () => ({ fetchContent: vi.fn().mockResolvedValue([]) }))
 mockNuxtImport('useAnnouncementPreview', () => () => ({
-  state: ref('closed'), preview: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
+  state: ref('closed'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
 }))
 mockNuxtImport('useAnnouncementFeed', () => () => ({

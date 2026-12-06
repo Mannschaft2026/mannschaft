@@ -1,6 +1,7 @@
 package com.mannschaft.app.config;
 
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
+import com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor;
 import com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler;
 import com.mannschaft.app.config.websocket.ExtendedScopeStompClosureInterceptor;
 import com.mannschaft.app.match.live.MatchLiveSubscriptionInterceptor;
@@ -51,15 +52,20 @@ import java.util.Arrays;
  * チャットチャネルトピック（{@code /topic/channels/{channelId}}）の SUBSCRIBE 認可
  * （チャネルメンバーシップ検査・非メンバー拒否）を行い、既存 IDOR を閉塞する（§2.6・AC-11）。</p>
  *
+ * <p>{@link StompDestinationPolicyInterceptor} は認証の直後・各購読認可の前に置き、クライアント SEND を
+ * {@code /app/} 宛てに限り、SUBSCRIBE を正規形かつ許可リストの宛先に限る（§2.7）。これにより
+ * ブローカー宛て直送による偽メッセージ注入と、ワイルドカード購読による各購読認可の迂回を塞ぐ。</p>
+ *
  * <p>先行リリースの範囲外機能の STOMP 閉鎖 {@link ExtendedScopeStompClosureInterceptor}（陣 A2）は、
- * inbound では<b>認証の直後・各業務の購読認可より前</b>、outbound では<b>先頭</b>に登録する
- * （順序の根拠は同クラスの Javadoc）。</p>
+ * inbound では<b>宛先ポリシーの直後・各業務の購読認可より前</b>、outbound では<b>先頭</b>に登録する
+ * （順序の根拠は同クラスの Javadoc）。inbound の順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可」。</p>
  */
 @Configuration
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final WebSocketAuthChannelInterceptor authChannelInterceptor;
+    private final StompDestinationPolicyInterceptor destinationPolicyInterceptor;
     private final ExtendedScopeStompClosureInterceptor extendedScopeStompClosureInterceptor;
     private final MatchLiveSubscriptionInterceptor matchLiveSubscriptionInterceptor;
     private final EmergencyClosureSubscriptionInterceptor emergencyClosureSubscriptionInterceptor;
@@ -106,12 +112,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        // 認証（CONNECT で session userId を確定）→ 購読認可（SUBSCRIBE で各トピックの認可検証）の順で登録する。
+        // 認証（CONNECT で session userId を確定）→ 宛先ポリシー（SEND・SUBSCRIBE の宛先の形を許可リストで縛る）
+        // → 購読認可（SUBSCRIBE で各トピックの認可検証）の順で登録する。
         // 購読認可は CONNECT 時に確定した session userId を参照するため、必ず認証の後段に置く（07 §J.3）。
-        // 範囲外機能の閉鎖（陣 A2）は認証の直後・各購読認可より前に置く。閉じた機能は誰が購読しても
+        // 宛先ポリシーは各購読認可の前提（宛先が具体的な 1 つであること）を保証するため、それらより前に置く（§2.7）。
+        // 範囲外機能の閉鎖（陣 A2）は宛先ポリシーの直後・各購読認可より前に置く。閉じた機能は誰が購読しても
         // FEATURE_DISABLED に揃え、業務側の FORBIDDEN 等で権限の有無・対象の存在を漏らさないため。
+        // 順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可」とする。
         registration.interceptors(
                 authChannelInterceptor,
+                destinationPolicyInterceptor,
                 extendedScopeStompClosureInterceptor,
                 matchLiveSubscriptionInterceptor,
                 emergencyClosureSubscriptionInterceptor,
