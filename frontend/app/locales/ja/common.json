@@ -1847,7 +1847,9 @@
         "title": "レイヤー",
         "count": "{count}件のレイヤー",
         "color": "色を変更",
-        "colorAuto": "自動に戻す"
+        "colorAuto": "自動に戻す",
+        "hiddenCount": "非表示のレイヤーが{count}件あります。そのレイヤーの予定は一覧に表示されません",
+        "showAll": "すべて表示"
       },
       "more": "他{count}件",
       "today": "今日",
