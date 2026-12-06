@@ -310,7 +310,7 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-9: 公開記事で 自動保存(409) → 部外者の閲覧は元の内容 → PUT で版に元の公開版 → 部外者は新しい題名 → 復元で元に戻る")
+    @DisplayName("AC-9: 公開記事で 自動保存(409) → 部外者の閲覧は元の内容 → PUT で版に元の公開版 → 部外者は新しい題名 → 復元で元の内容に戻る（再公開で部外者にも元の題名）")
     void ac9_自動保存から復元までの流れ() throws Exception {
         BlogPostEntity post = newPost(Scope.TEAM, Visibility.PUBLIC, PostStatus.PUBLISHED);
         String originalTitle = post.getTitle();
@@ -320,11 +320,11 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         assertThat(outcome(autoSave(post.getId(), autoBody(post.getVersion()), authorId)))
                 .isEqualTo(new Outcome(409, "CMS_030"));
 
-        // 2. 部外者の詳細・チーム一覧（ログイン済みの他テナント・未ログイン）はどれも元の題名・本文
+        // 2. 部外者の詳細・チーム一覧（他テナント）・公開ページの一覧（未ログイン）はどれも元の題名・本文
         String detail = outsiderDetail(post.getSlug());
         assertThat(detail).contains(originalTitle).contains(originalBody).doesNotContain(NEW_TITLE);
         assertThat(teamList(foreignId)).contains(originalTitle).doesNotContain(NEW_TITLE);
-        assertThat(teamList(null)).contains(originalTitle).doesNotContain(NEW_TITLE);
+        assertThat(publicTeamList()).contains(originalTitle).doesNotContain(NEW_TITLE);
 
         // 3. 作者の PUT は 200。版が 1 件増え、その版は元の公開版
         Map<String, Object> putBody = new LinkedHashMap<>();
@@ -341,14 +341,20 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         assertThat(revision[1]).isEqualTo(originalTitle);
         assertThat(revision[2]).isEqualTo(originalBody);
 
-        // 4. 部外者の詳細は新しい題名
+        // 4. 部外者の詳細・公開ページの一覧は新しい題名
         assertThat(outsiderDetail(post.getSlug())).contains(NEW_TITLE).doesNotContain(originalTitle);
+        assertThat(publicTeamList()).contains(NEW_TITLE).doesNotContain(originalTitle);
 
-        // 5. 元の公開版から復元すると元の題名に戻る
+        // 5. 元の公開版から復元すると元の題名・本文に戻る（復元した内容は下書きに戻る仕様。再公開すると部外者に元の題名が出る）
         MvcResult restored = mockMvc.perform(post(POSTS + "/{id}/revisions/{revisionId}/restore",
                 post.getId(), ((Number) revision[0]).longValue()).with(user(authorId.toString()))).andReturn();
         assertThat(restored.getResponse().getStatus()).isEqualTo(200);
         assertThat(titleInDb(post.getId())).isEqualTo(originalTitle);
+        assertThat(String.valueOf(em.createNativeQuery("SELECT CONCAT(body, '|', status) FROM blog_posts WHERE id = :id")
+                .setParameter("id", post.getId()).getSingleResult())).isEqualTo(originalBody + "|DRAFT");
+        MvcResult republished = mockMvc.perform(json(patch(POSTS + "/{id}/publish", post.getId()),
+                Map.of("status", "PUBLISHED")).with(user(authorId.toString()))).andReturn();
+        assertThat(republished.getResponse().getStatus()).isEqualTo(200);
         assertThat(outsiderDetail(post.getSlug())).contains(originalTitle).doesNotContain(NEW_TITLE);
     }
 
@@ -420,9 +426,15 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
     }
 
     private String teamList(Long viewer) throws Exception {
-        MockHttpServletRequestBuilder request = get(POSTS).param("teamId", teamId.toString());
-        MvcResult result = mockMvc.perform(viewer == null ? request : request.with(user(viewer.toString())))
-                .andReturn();
+        MvcResult result = mockMvc.perform(get(POSTS).param("teamId", teamId.toString())
+                .with(user(viewer.toString()))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return result.getResponse().getContentAsString();
+    }
+
+    /** 公開ページ（F19.1）のチーム投稿一覧。未ログインで読む。 */
+    private String publicTeamList() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/public/teams/{teamId}/posts", teamId)).andReturn();
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         return result.getResponse().getContentAsString();
     }

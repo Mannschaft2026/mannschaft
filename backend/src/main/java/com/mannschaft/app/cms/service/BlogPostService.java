@@ -77,6 +77,13 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class BlogPostService {
+
+    /**
+     * 自動保存を拒否する状態（公開側に出る状態。CMP-261206-0729）。PUBLISHED は公開一覧・詳細に出て、ARCHIVED は URL を
+     * 直接開けば出る（F06.1）。FE の {@code frontend/app/utils/blogAutoSave.ts} の集合と同じに保つ（仕様 F06.1 に明記）。
+     */
+    static final Set<PostStatus> AUTO_SAVE_REJECTED_STATUSES = Set.of(PostStatus.PUBLISHED, PostStatus.ARCHIVED);
+
     private final BlogMediaAclService mediaAclService;
     private final BlogMediaCopyService mediaCopyService;
     private final BlogRanchPublicationCapture ranchPublicationCapture;
@@ -563,12 +570,21 @@ public class BlogPostService {
 
     /**
      * 下書きを自動保存する（エディタ30秒間隔）。
+     *
+     * <p>判定の順序は「書込の門（404/403）→ version 照合（409 CMS_009）→ 状態の確認（409 CMS_030）」。
+     * 公開側に出る状態（{@link #AUTO_SAVE_REJECTED_STATUSES}）の記事は、記事・version・リビジョン・本文メディアの紐付けを
+     * 一切変えずに {@link CmsErrorCode#AUTO_SAVE_NOT_ALLOWED} で拒否する（CMP-261206-0729）。version を先に見るのは、
+     * 編集中に他者が公開した場合（公開の PATCH で version が進む）を「他者の更新」（CMS_009）として正しく伝えるため。
+     * 読んでから flush までに状態が変わっても、状態の変更は version を進めるので楽観ロックの失敗（CMS_009）に写る。</p>
      */
     @Transactional
     public BlogPostResponse autoSave(Long id, Long userId, AutoSaveRequest request) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         assertVersionMatches(entity, request.getVersion());
+        if (AUTO_SAVE_REJECTED_STATUSES.contains(entity.getStatus())) {
+            throw new BusinessException(CmsErrorCode.AUTO_SAVE_NOT_ALLOWED);
+        }
 
         if (request.getTitle() != null) {
             entity.update(request.getTitle(), entity.getSlug(),

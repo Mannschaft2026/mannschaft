@@ -960,7 +960,9 @@
       "saved": "Automatisch gespeichert",
       "lastSaved": "Automatisch gespeichert um {time}",
       "enabled": "Automatisches Speichern aktiviert",
-      "disabled": "Automatisches Speichern deaktiviert"
+      "disabled": "Automatisches Speichern deaktiviert",
+      "suspendedWhilePublished": "Veröffentlichte Artikel werden nicht automatisch gespeichert. Mit „Speichern“ aktualisieren Sie den veröffentlichten Inhalt (die vorherige Fassung bleibt im Verlauf erhalten)",
+      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Aktualisieren Sie ihn mit „Speichern“"
     },
     "tag": {
       "heading": "Tags",

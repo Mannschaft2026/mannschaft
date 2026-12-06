@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import BlogEditPage from '~/pages/blog/posts/[id]/edit.vue'
-import jaCommon from '~/locales/ja/common.json'
 
 const POST_ID = 10
 const AUTO_SAVE_STORAGE_KEY = 'blog-autosave-enabled'
@@ -140,7 +139,10 @@ describe('公開中の記事の自動保存（CMP-261206-0729）', () => {
     expect((toggle.element as HTMLInputElement).disabled).toBe(true)
     const notice = wrapper.find('[data-testid="blog-autosave-suspended"]')
     expect(notice.exists()).toBe(true)
-    expect(notice.text()).toBe(jaCommon.blog.autoSave.suspendedWhilePublished)
+    const key = 'blog.autoSave.suspendedWhilePublished'
+    const expected = String(useNuxtApp().$i18n.t(key))
+    expect(expected).not.toBe(key) // 現在のロケールに訳がある
+    expect(notice.text()).toBe(expected)
     await tick()
 
     expect(setItem.mock.calls.filter(([k]) => k === AUTO_SAVE_STORAGE_KEY)).toHaveLength(0)
