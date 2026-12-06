@@ -89,7 +89,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  *
  * <p>スコープ別の存在秘匿ポリシー: PERSONAL は所有者以外に 404（{@code FILE_SHARING_001} /
- * {@code FILE_SHARING_002}）、TEAM / ORGANIZATION は非メンバー・権限不足に 403（{@code COMMON_002}）。</p>
+ * {@code FILE_SHARING_002}）、ファイル ID 起点の閲覧は TEAM / ORGANIZATION の非メンバーも不在と同一の 404（{@code FILE_SHARING_002}）、所属者の権限不足は 403（{@code COMMON_002}）。</p>
  *
  * <p>金型: {@code TodoPersonalScopeContractIT}（{@code @AutoConfigureMockMvc(addFilters=false)} ＋
  * 実 MySQL ＋ 手動 SecurityContext ＋ {@code @EnabledIf isDockerAvailable}）。
@@ -484,7 +484,10 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/shared-links/{token}/access", personalLinkToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.id").value(personalFileId.intValue()));
+                    .andExpect(jsonPath("$.data.name").exists())
+                    .andExpect(jsonPath("$.data.fileKey").doesNotExist())
+                    .andExpect(jsonPath("$.data.createdBy").doesNotExist())
+                    .andExpect(jsonPath("$.data.id").doesNotExist());
         }
     }
 
@@ -717,11 +720,20 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("SharedFileController#getFile: 非メンバーのチームファイルは403")
-        void 非メンバーのチームファイルは403() throws Exception {
+        @DisplayName("SharedFileController#getFile: 非メンバーのチームファイルは不在と同一の404 FILE_SHARING_002（CMP-261125-1108・存在秘匿。権限不足の403とは分ける）")
+        void 非メンバーのチームファイルは不在と同一の404() throws Exception {
             setAuth(outsiderId);
+            // 根拠: 越境の拒否が 403 だと「実在するが権限なし」が漏れる（docs/security/01_authorization_baseline.md §3.3.2）。
+            String absent = mockMvc.perform(get("/api/v1/files/{fileId}", 999999999L))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_002"))
+                    .andReturn().getResponse().getContentAsString();
+            // JsonPath.read の総称戻り値は value(Matcher) へ解決され ClassCastException になるため、String に受けてから比較する。
+            String absentMessage = com.jayway.jsonpath.JsonPath.read(absent, "$.error.message");
             mockMvc.perform(get("/api/v1/files/{fileId}", teamOpenFileId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_002"))
+                    .andExpect(jsonPath("$.error.message").value(absentMessage));
         }
 
         @Test

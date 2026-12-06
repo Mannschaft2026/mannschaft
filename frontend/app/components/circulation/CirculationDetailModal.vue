@@ -17,7 +17,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
  *
  * <p>BE 応答の実形に合わせて実装している:</p>
  * <ul>
- *   <li>本体: `GET /api/v1/teams/{teamId}/circulations/{documentId}`（フラットな DocumentResponse・受信者は含まない）</li>
+ *   <li>本体: `GET /api/v1/{teams|organizations}/{scopeId}/circulations/{documentId}`（フラットな DocumentResponse・受信者は含まない）</li>
  *   <li>あて先: `GET /api/v1/circulations/{documentId}/recipients`（表示名なし → メンバー一覧で補完）</li>
  *   <li>コメント: `GET/POST /api/v1/circulations/{documentId}/comments`</li>
  *   <li>添付: `GET /api/v1/circulations/{documentId}/attachments`</li>
@@ -27,12 +27,14 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 const props = defineProps<{
   /** 表示中の回覧文書 ID。 */
   documentId: number | null
-  /** スコープ（チーム）の数値 ID（詳細 EP のパス変数）。一覧 item.scopeId 由来。 */
-  teamId: string
-  /** チームの slug（メンバー一覧 EP・表示名解決に使用）。 */
-  teamSlug: string
+  /** スコープの数値 ID（詳細 EP のパス変数）。一覧 item.scopeId 由来。 */
+  scopeId: string
+  /** スコープの slug（メンバー一覧 EP・表示名解決に使用）。 */
+  scopeSlug: string
   /** v-model:visible。 */
   visible: boolean
+  scopeType: 'team' | 'organization'
+  canManage?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -52,21 +54,29 @@ const {
   createComment,
   getAttachments,
   stampDocument,
+  skipStamp,
+  adminSkipRecipient,
 } = useCirculationApi()
 const { getSeals } = useSealApi()
-const { getMembers } = useTeamMembers()
+const { getMembers: getTeamMembers } = useTeamMembers()
+const { getMembers: getOrganizationMembers } = useOrganizationApi()
 
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 
 const loading = ref(false)
 /** 非あて先（非作成者）が開いたときの 403 を友好的に表示するためのフラグ。 */
 const forbidden = ref(false)
+/**
+ * 他人の下書き・他テナントの回覧は、BE が不在と同一の 404 を返す（CMP-261126-2258）。
+ * 「読み込みに失敗しました」ではなく、見つからない／閲覧できない旨を友好的に表示するためのフラグ。
+ */
+const notFound = ref(false)
 
 const document = ref<CirculationDocumentDetail | null>(null)
 const recipients = ref<CirculationRecipient[]>([])
 const comments = ref<CirculationComment[]>([])
 const attachments = ref<CirculationAttachment[]>([])
-/** userId → displayName の解決マップ（メンバー一覧 EP で構築）。 */
+/** userId → displayName の解決マップ（スコープのメンバー一覧 EP で構築）。 */
 const displayNames = ref<Record<number, string>>({})
 
 // === 押印 UI 状態 ===
@@ -75,15 +85,58 @@ const selectedSealId = ref<number | null>(null)
 const stampComment = ref('')
 const stampPanelOpen = ref(false)
 const stamping = ref(false)
+const skipTarget = ref<number | null>(null)
+const skipReason = ref('')
+const skipping = ref(false)
+let displayGeneration = 0
+const validSkipReason = computed(() => skipReason.value.trim().length > 0 && skipReason.value.trim().length <= 255)
+
+function openSkip(userId: number) {
+  skipTarget.value = userId
+  skipReason.value = ''
+}
+
+async function submitSkip() {
+  const target = skipTarget.value
+  if (skipping.value || props.documentId === null || target === null || document.value?.status !== 'ACTIVE') return
+  const recipient = recipients.value.find(r => r.userId === target && r.status === 'PENDING')
+  if (!recipient || (target !== currentUserId.value && (!props.canManage || !validSkipReason.value))) return
+  const docId = props.documentId
+  const generation = displayGeneration
+  const scopeType = props.scopeType
+  const scopeId = props.scopeId
+  skipping.value = true
+  try {
+    if (target === currentUserId.value) await skipStamp(docId)
+    else await adminSkipRecipient(docId, target, skipReason.value.trim())
+  } catch {
+    showError(t('circulation.detail.skip.failed'))
+    skipping.value = false
+    return
+  }
+  showSuccess(t('circulation.detail.skip.success'))
+  emit('stamped')
+  if (generation === displayGeneration && props.visible) {
+    skipTarget.value = null
+    await reloadAfterStamp(() => generation === displayGeneration && props.visible, docId, scopeType, scopeId)
+  }
+  skipping.value = false
+}
 
 // === コメント投稿状態 ===
 const commentBody = ref('')
 const postingComment = ref(false)
 
-/** 403 でない FetchError かどうかを判定する型ガード。 */
+/** 403（非あて先）かどうかを判定する型ガード。 */
 function isForbiddenError(err: unknown): boolean {
   const status = (err as { response?: { status?: number }, statusCode?: number })
   return status?.response?.status === 403 || status?.statusCode === 403
+}
+
+/** 404（不在・他人の下書き・他テナントと同一応答）かどうかを判定する型ガード。 */
+function isNotFoundError(err: unknown): boolean {
+  const status = (err as { response?: { status?: number }, statusCode?: number })
+  return status?.response?.status === 404 || status?.statusCode === 404
 }
 
 /** 現在のユーザーが「PENDING のあて先」かどうか（押印ボタンの表示条件）。 */
@@ -133,7 +186,8 @@ function recipientStatusLabel(status: string): string {
 /** 表示名マップをメンバー一覧から構築する（ベストエフォート・失敗しても致命的でない）。 */
 async function loadDisplayNames() {
   try {
-    const res = await getMembers(props.teamSlug, { size: 200 })
+    const getMembers = props.scopeType === 'team' ? getTeamMembers : getOrganizationMembers
+    const res = await getMembers(props.scopeSlug, { size: 200 })
     const map: Record<number, string> = {}
     for (const m of res.data) {
       map[m.userId] = m.displayName
@@ -163,21 +217,29 @@ async function loadAll() {
   if (props.documentId === null) return
   loading.value = true
   forbidden.value = false
+  notFound.value = false
   document.value = null
   recipients.value = []
   comments.value = []
   attachments.value = []
   stampPanelOpen.value = false
   stampComment.value = ''
+  skipTarget.value = null
+  skipReason.value = ''
   selectedSealId.value = null
   const docId = props.documentId
   try {
     // 本体取得。非あて先（非作成者）は F00 可視性層で 403 になり得る。
-    const detail = await getScopedCirculation('team', props.teamId, docId)
+    const detail = await getScopedCirculation(props.scopeType, props.scopeId, docId)
     document.value = detail.data
   } catch (err) {
     if (isForbiddenError(err)) {
       forbidden.value = true
+      loading.value = false
+      return
+    }
+    if (isNotFoundError(err)) {
+      notFound.value = true
       loading.value = false
       return
     }
@@ -257,24 +319,28 @@ async function submitStamp() {
 }
 
 /** 押印後に本体・あて先・コメントを取り直して STAMPED/COMPLETED を反映する。 */
-async function reloadAfterStamp() {
-  if (props.documentId === null) return
-  const docId = props.documentId
+async function reloadAfterStamp(
+  isCurrent = () => true,
+  docId = props.documentId,
+  scopeType = props.scopeType,
+  scopeId = props.scopeId,
+) {
+  if (docId === null) return
   try {
-    const detail = await getScopedCirculation('team', props.teamId, docId)
-    document.value = detail.data
+    const detail = await getScopedCirculation(scopeType, scopeId, docId)
+    if (isCurrent()) document.value = detail.data
   } catch {
     // 本体再取得失敗は無視（直前まで見えていた本体を保持）。
   }
   try {
     const res = await getRecipients(docId)
-    recipients.value = res.data
+    if (isCurrent()) recipients.value = res.data
   } catch {
     // あて先再取得失敗は無視。
   }
   try {
     const res = await getComments(docId)
-    comments.value = res.data
+    if (isCurrent()) comments.value = res.data
   } catch {
     // コメント再取得失敗は無視。
   }
@@ -303,8 +369,9 @@ function close() {
 
 // visible が true になり documentId が確定したら取得を開始する。
 watch(
-  () => [props.visible, props.documentId] as const,
+  () => [props.visible, props.documentId, props.scopeType, props.scopeId, props.scopeSlug] as const,
   ([isVisible, docId]) => {
+    displayGeneration++
     if (isVisible && docId !== null) {
       loadAll()
     }
@@ -327,6 +394,18 @@ watch(
     <div v-if="forbidden" class="py-10 text-center">
       <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
       <p class="text-surface-500">{{ t('circulation.detail.forbidden') }}</p>
+      <Button
+        :label="t('circulation.detail.close')"
+        text
+        class="mt-4"
+        @click="close"
+      />
+    </div>
+
+    <!-- 404: 不在・他人の下書き（BE は同一応答）。 -->
+    <div v-else-if="notFound" class="py-10 text-center" data-testid="circulation-detail-not-found">
+      <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
+      <p class="text-surface-500">{{ t('circulation.detail.not_found') }}</p>
       <Button
         :label="t('circulation.detail.close')"
         text
@@ -379,6 +458,14 @@ watch(
         v-if="myPendingRecipient"
         class="rounded-lg border border-primary-200 bg-primary-50 p-3"
       >
+        <Button
+          v-if="document.status === 'ACTIVE'"
+          data-testid="skip-self"
+          :label="t('circulation.detail.skip.button')"
+          :disabled="skipping"
+          text
+          @click="openSkip(myPendingRecipient.userId)"
+        />
         <Button
           v-if="!stampPanelOpen"
           :label="t('circulation.detail.stamp.open')"
@@ -454,12 +541,29 @@ watch(
               >
                 {{ recipientStatusLabel(r.status) }}
               </span>
+              <Button
+                v-if="canManage && document.status === 'ACTIVE' && r.status === 'PENDING' && r.userId !== currentUserId"
+                :data-testid="`skip-recipient-${r.userId}`"
+                :label="t('circulation.detail.skip.button')"
+                :disabled="skipping"
+                text
+                @click="openSkip(r.userId)"
+              />
               <span v-if="r.stampedAt" class="text-xs text-surface-400">
                 {{ relativeTime(r.stampedAt) }}
               </span>
             </span>
           </li>
         </ul>
+      </div>
+
+      <div v-if="skipTarget !== null" class="rounded-lg border border-surface-300 p-3">
+        <p>{{ skipTarget === currentUserId ? t('circulation.detail.skip.confirm_self') : t('circulation.detail.skip.confirm_admin', { name: displayNameFor(skipTarget) }) }}</p>
+        <Textarea v-if="skipTarget !== currentUserId" v-model="skipReason" data-testid="skip-reason" :placeholder="t('circulation.detail.skip.reason')" rows="2" class="w-full" />
+        <div class="flex justify-end gap-2">
+          <Button :label="t('circulation.detail.cancel')" :disabled="skipping" text @click="skipTarget = null" />
+          <Button data-testid="skip-confirm" :label="t('circulation.detail.skip.confirm')" :loading="skipping" :disabled="skipping || (skipTarget !== currentUserId && !validSkipReason)" @click="submitSkip" />
+        </div>
       </div>
 
       <!-- 添付 -->

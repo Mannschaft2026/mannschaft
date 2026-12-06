@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1330",
+  "scope": "app",
+  "implementation": {
+    "pr": 4194,
+    "sha": "542c6fd28d7632830ebe7d1394266fa46c621a3c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC1",
+      "description": "両ページのタイトルと副題4文言をlocale経由で表示し、日本語の意味を維持する",
+      "tests": [
+        {
+          "name": "実ページと6言語のヘッダー試験",
+          "evidence": "frontend/tests/unit/pages/admin-integration-settings-i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC2",
+      "description": "ja/en/zh/ko/es/deの対象キーが存在し非空、非jaに未翻訳日本語を混入せず、未定義キーやfallbackに頼らない",
+      "tests": [
+        {
+          "name": "実ページと6言語のヘッダー試験",
+          "evidence": "frontend/tests/unit/pages/admin-integration-settings-i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC3",
+      "description": "同じページインスタンスでja→de→ja切替にタイトル・副題が追従する",
+      "tests": [
+        {
+          "name": "実ページと6言語のヘッダー試験",
+          "evidence": "frontend/tests/unit/pages/admin-integration-settings-i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC4",
+      "description": "loading・LINE設定null・SNS0件でもヘッダーを表示し、既存業務応答・状態・操作を変更しない",
+      "tests": [
+        {
+          "name": "実ページと6言語のヘッダー試験",
+          "evidence": "frontend/tests/unit/pages/admin-integration-settings-i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC5",
+      "description": "許可済みteam/organization管理者スコープの両URLをja/de実画面で確認し、de・390pxの長い文言が切れず横パンしない",
+      "tests": [
+        {
+          "name": "実機ヘッダー表示と管理画面の認可",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "AC6",
+      "description": "現行管理者ガードを維持し、非管理者・他tenant直打ち・未認証の拒否を維持する。locale切替で不要な再取得・保存を増やさない",
+      "tests": [
+        {
+          "name": "実機ヘッダー表示と管理画面の認可",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "AC7",
+      "description": "実機後、異なる3 personaがコード・試験手順を渡されず目的だけで独立探索し、結果をtriageして各contextを正常閉鎖する",
+      "tests": [
+        {
+          "name": "3ロールの独立探索と再確認",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46213666794
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "両設定画面の見出しと副題がロケールに追従する",
+      "test": "admin-integration-settings-i18n.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261021-1330-red.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46213666794"
+    }
+  ]
+}

@@ -35,6 +35,14 @@ import java.util.stream.Collectors;
  * <p>呼び出し側は、中身を返す読み取りに {@link #checkScopeContentAccess} 系、中身を返さない書き込みに
  * {@link #checkMembershipForWrite} を使い、{@code checkMembership} / {@code isMember} を直接呼ばない
  * （番人 {@code ScopeContentAccessGateCoverageTest}。F00 §20.5.1）。</p>
+ *
+ * <h2>下書きを見せる管理権限の照会（CMP-261126-2258）</h2>
+ * <p>アンケート・回覧板・掲示板の「他人の下書きを見られる管理権限者か」の判定は、読み取りの {@code @Transactional}
+ * 入口の内側で行われる。{@link AccessControlService} を直接呼ぶと、その入口が role ドメインの Repository へ推移的に
+ * 届く（番人 D-3T の新規違反）。そこで同じ読み取り専用の認可ポートである本部品に、{@link AccessControlService} の
+ * 既存の照会をそのまま委譲する {@link #isScopeAdminOrAbove} / {@link #hasScopeAdminOrPermission} /
+ * {@link #findScopeAdminOrAboveScopeIds} を置き、各ドメインはここを経由する。判定は委譲先と同一で
+ * （SYSTEM_ADMIN を特別扱いしない点も同じ）、新しい判定器は作らない。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -112,6 +120,32 @@ public class ScopeContentAccessGate {
      */
     public void checkMembershipForWrite(Long userId, Long scopeId, String scopeType) {
         accessControlService.checkMembership(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 当該スコープの ADMIN / DEPUTY_ADMIN か（{@link AccessControlService#isAdminOrAbove} への委譲。判定は同一）。
+     * 下書きを見せる管理権限の照会用（CMP-261126-2258）。
+     */
+    public boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType) {
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
+    }
+
+    /**
+     * ADMIN、または指定 permission を持つ DEPUTY_ADMIN か
+     * （{@link AccessControlService#hasAdminOrPermissionInScope} への委譲。判定は同一）。
+     * 下書きを見せる管理権限の照会用（CMP-261126-2258）。
+     */
+    public boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName) {
+        return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, permissionName);
+    }
+
+    /**
+     * 閲覧者が ADMIN / DEPUTY_ADMIN を持つスコープ ID の集合
+     * （{@link AccessControlService#findAdminOrAboveScopeIds} への委譲。判定は同一）。
+     * 複数スコープの横断で下書きを見せる管理権限を一括で絞り込む照会用（CMP-261126-2258）。
+     */
+    public Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType) {
+        return accessControlService.findAdminOrAboveScopeIds(userId, scopeType);
     }
 
     /**

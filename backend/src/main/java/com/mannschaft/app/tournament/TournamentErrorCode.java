@@ -228,7 +228,17 @@ public enum TournamentErrorCode implements ErrorCode {
     MATCHDAY_NOT_FOUND("TOUR_061", "節が見つかりません", Severity.WARN),
 
     /** 出場メンバー（fixture roster）が指定大会配下に見つからない（IDOR 対策で 404 に統一） */
-    FIXTURE_ROSTER_NOT_FOUND("TOUR_062", "出場メンバーが見つかりません", Severity.WARN);
+    FIXTURE_ROSTER_NOT_FOUND("TOUR_062", "出場メンバーが見つかりません", Severity.WARN),
+
+    // ========================================================================
+    // 試合メンバー表 選手・役員の検証（CMP-261201-2239）
+    // ========================================================================
+
+    /** 試合メンバー表の提出内で同じ選手（userId）が重複している（400） */
+    ROSTER_DUPLICATE_PLAYER("TOUR_063", "同じ選手が重複して登録されています", Severity.WARN),
+
+    /** 相手チームが同じ試合に提出済みの選手が含まれている（409。相手チーム名・内容は含めない） */
+    ROSTER_PLAYER_ALREADY_REGISTERED("TOUR_064", "この試合に既に登録されている選手が含まれています", Severity.WARN);
 
     private final String code;
     private final String message;

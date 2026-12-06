@@ -52,6 +52,7 @@ function createDefaultForm(): JobPostingFormState {
 
 const form = ref<JobPostingFormState>(createDefaultForm())
 const submitting = ref(false)
+const jobFormRef = ref<{ hasInvalidDateInput: () => boolean } | null>(null)
 
 function toIsoOrThrow(d: Date | null, field: string): string {
   if (!d) throw new Error(`${field} is required`)
@@ -59,6 +60,7 @@ function toIsoOrThrow(d: Date | null, field: string): string {
 }
 
 function validate(): string | null {
+  if (jobFormRef.value?.hasInvalidDateInput()) return t('common.dateTimeInputInvalid')
   const f = form.value
   if (!f.title.trim()) return t('jobmatching.validation.titleRequired')
   if (!f.description.trim()) return t('jobmatching.validation.descriptionRequired')
@@ -128,34 +130,35 @@ function cancel() {
     </div>
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <div class="container mx-auto max-w-3xl p-4">
-        <PageHeader :title="t('jobmatching.create.title')" :back-to="`/teams/${teamSlug}/jobs`" />
-        <p class="mb-4 text-sm text-surface-500">
-          {{ t('jobmatching.create.description') }}
-        </p>
+  <div class="container mx-auto max-w-3xl p-4">
+    <PageHeader :title="t('jobmatching.create.title')" :back-to="`/teams/${teamSlug}/jobs`" />
+    <p class="mb-4 text-sm text-surface-500">
+      {{ t('jobmatching.create.description') }}
+    </p>
 
-        <JobPostingForm
-          v-model="form"
-          :submitting="submitting"
-        >
-          <template #submit="{ submitting: busy }">
-            <Button
-              :label="t('jobmatching.create.cancel')"
-              severity="secondary"
-              outlined
-              :disabled="busy"
-              @click="cancel"
-            />
-            <Button
-              :label="t('jobmatching.create.saveDraft')"
-              icon="pi pi-save"
-              :loading="busy"
-              :disabled="busy"
-              @click="submitDraft"
-            />
-          </template>
-        </JobPostingForm>
-      </div>
+    <JobPostingForm
+      ref="jobFormRef"
+      v-model="form"
+      :submitting="submitting"
+    >
+      <template #submit="{ submitting: busy }">
+        <Button
+          :label="t('jobmatching.create.cancel')"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="cancel"
+        />
+        <Button
+          :label="t('jobmatching.create.saveDraft')"
+          icon="pi pi-save"
+          :loading="busy"
+          :disabled="busy"
+          @click="submitDraft"
+        />
+      </template>
+    </JobPostingForm>
+  </div>
     </template>
   </div>
 </template>

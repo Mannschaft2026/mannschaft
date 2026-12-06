@@ -125,12 +125,16 @@ describe('feature-gate.global ミドルウェア', () => {
     expect(toastHandle!.add).not.toHaveBeenCalled()
   })
 
-  it('(AC-3) 取得済みかつ enabled:false なら既定の戻り先へ navigateTo し、error トーストを1回出す', async () => {
+  it.each([
+    ['/shift/12', 'FEATURE_SHIFT_ENABLED'],
+    ['/teams/my-team/admin/matching', 'FEATURE_MATCHING_ENABLED'],
+  ])('(AC-3) %s は enabled:false なら既定の戻り先へ遷移し、error トーストを1回出す', async (path, key) => {
     toastHandle = installToast()
     storeStub = makeStore({ publicLoaded: true, isEnabled: vi.fn(() => false) })
 
-    await featureGateMiddleware(route('/shift/12'), from)
+    await featureGateMiddleware(route(path), from)
 
+    expect(storeStub.isEnabled).toHaveBeenCalledWith(key)
     expect(mockNavigateTo).toHaveBeenCalledTimes(1)
     expect(mockNavigateTo).toHaveBeenCalledWith(GATE_FALLBACK_PATH, { replace: true })
 

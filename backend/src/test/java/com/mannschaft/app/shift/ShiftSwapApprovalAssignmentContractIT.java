@@ -186,9 +186,9 @@ class ShiftSwapApprovalAssignmentContractIT extends ShiftSwapApprovalTestSupport
     @ParameterizedTest(name = "AC04_無効action [{index}] {arguments}")
     @NullSource
     @ValueSource(strings = {"INVALID", "", "approve"})
-    void AC04_無効actionは既存の400または409で全列不変(String action) throws Exception {
+    void AC04_無効actionは400_COMMON_001で全列不変(String action) throws Exception {
         Long swap = accepted(slot(List.of(a), ShiftScheduleStatus.PUBLISHED), a, b);
-        denied(admin, swap, action, action == null ? 400 : 409, action == null ? "COMMON_001" : "SHIFT_013");
+        denied(admin, swap, action, 400, "COMMON_001"); // CMP-260910-1607: 不正値・小文字も入力エラー（旧: 409 SHIFT_013）
     }
 
     @ParameterizedTest(name = "AC05_未割当と非配列 [{index}] {arguments}")
@@ -256,12 +256,27 @@ class ShiftSwapApprovalAssignmentContractIT extends ShiftSwapApprovalTestSupport
         denied(admin, accepted(slot, a, b), "APPROVE", 409, "SHIFT_042");
     }
 
+    /** CMP-261125-2115 AC-16: 旧「部分重なりは承認を許可する」を反転。部分重なりは 409 SHIFT_042＋conflicts で全列不変。 */
     @Test
-    void AC09_同表の部分重なりは承認を許可する() throws Exception {
+    void AC_16_同表の部分重なりは承認を409で拒否し全列不変() throws Exception {
         Long slot = slot(List.of(a), ShiftScheduleStatus.PUBLISHED);
-        extraSlot(scheduleOf(slot), List.of(b), LocalTime.of(12, 0), LocalTime.of(20, 0));
-        expect(resolve(admin, accepted(slot, a, b), "APPROVE"), 200, null);
-        assertThat(assigned(slot)).containsExactly(b);
+        Long other = extraSlot(scheduleOf(slot), List.of(b), LocalTime.of(12, 0), LocalTime.of(20, 0));
+        Long swap = accepted(slot, a, b);
+        var before = snapshot();
+
+        var response = resolve(admin, swap, "APPROVE");
+
+        expect(response, 409, "SHIFT_042");
+        var conflicts = json(response).at("/error/details/conflicts");
+        assertThat(conflicts.size()).as("conflicts は受諾者 b の重なる枠 1 件").isEqualTo(1);
+        assertThat(conflicts.get(0).path("userId").longValue()).isEqualTo(b);
+        assertThat(conflicts.get(0).path("slotId").longValue()).isEqualTo(other);
+        assertThat(conflicts.get(0).path("startTime").asText()).startsWith("12:00");
+        assertThat(conflicts.get(0).path("endTime").asText()).startsWith("20:00");
+        assertThat(conflicts.get(0).path("endsNextDay").asBoolean()).isFalse();
+        assertThat(conflicts.get(0).has("slotDate")).isTrue();
+        assertThat(snapshot()).as("交代依頼・枠・履歴は不変").isEqualTo(before);
+        assertThat(assigned(slot)).containsExactly(a);
     }
 
     @Test
@@ -328,23 +343,32 @@ class ShiftSwapApprovalAssignmentContractIT extends ShiftSwapApprovalTestSupport
     }
 
     @ParameterizedTest(name = "AC15_許可ロール [{index}] {arguments}")
-    @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN"})
-    void AC15_対象チーム管理者とSYSTEMは承認して差替できる(String role) throws Exception {
+    @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN"})
+    void AC15_対象チーム管理者は承認して差替できる(String role) throws Exception {
         Long slot = slot(List.of(a), ShiftScheduleStatus.PUBLISHED);
         expect(resolve(actors.get(role), accepted(slot, a, b), "APPROVE"), 200, null);
         assertThat(assigned(slot)).containsExactly(b);
     }
 
     @Test
-    void AC15_userRolesだけの管理者も既存の承認許可を維持する() throws Exception {
+    void AC15_チームロールを持たないSYSTEM_ADMINは承認できず部外者と同じ404で担当は変わらない() throws Exception {
+        // CMP-261125-2114: SYSTEM_ADMIN の短絡は廃止（docs/security/03 §3.6）。
+        Long slot = slot(List.of(a), ShiftScheduleStatus.PUBLISHED);
+        denied(actors.get("SYSTEM_ADMIN"), accepted(slot, a, b), "APPROVE", 404, "SHIFT_005");
+        assertThat(assigned(slot)).containsExactly(a);
+    }
+
+    @Test
+    void AC15_在籍の無いuserRolesだけの管理者は承認できず403で担当は変わらない() throws Exception {
+        // CMP-261125-2114: ADMIN でも在籍中でなければシフト管理の権限を持たない（同チーム所属扱いの 403）。
         Long slot = slot(List.of(a), ShiftScheduleStatus.PUBLISHED);
         Long swap = accepted(slot, a, b);
         inTx(() -> {
             em.createNativeQuery("DELETE FROM memberships WHERE user_id=:id").setParameter("id", admin).executeUpdate();
             return null;
         });
-        expect(resolve(admin, swap, "APPROVE"), 200, null);
-        assertThat(assigned(slot)).containsExactly(b);
+        denied(admin, swap, "APPROVE", 403, "COMMON_002");
+        assertThat(assigned(slot)).containsExactly(a);
     }
 
     @ParameterizedTest(name = "AC15_管理者本人交代 [{index}] {arguments}")
@@ -503,6 +527,10 @@ abstract class ShiftSwapApprovalTestSupport extends AbstractMySqlIntegrationTest
                     String name = role.startsWith("OTHER") ? "ADMIN" : role;
                     MembershipTestHelper.insertUserRole(em, id, name, role.equals("SYSTEM_ADMIN") ? null : scope, null);
                 }
+                if (role.equals("DEPUTY_ADMIN")) {
+                    // CMP-261125-2114: 承認・却下は ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
+                    MembershipTestHelper.grantTeamDeputyPermission(em, id, scope, "MANAGE_SHIFTS");
+                }
             }
             a = actors.get("A"); b = actors.get("B"); c = actors.get("C"); d = actors.get("D");
             admin = actors.get("ADMIN");
@@ -547,7 +575,8 @@ abstract class ShiftSwapApprovalTestSupport extends AbstractMySqlIntegrationTest
         return inTx(() -> {
             Long schedule = schedules.save(ShiftScheduleEntity.builder().teamId(teamId).title("承認試練")
                     .periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.now()).endDate(LocalDate.now().plusDays(7))
-                    .status(state).createdBy(admin).build()).getId();
+                    .status(state).publishedAt(state == ShiftScheduleStatus.PUBLISHED ? LocalDateTime.now().minusDays(1) : null)
+                    .createdBy(admin).build()).getId();
             scheduleIds.add(schedule);
             Long id = slots.save(ShiftSlotEntity.builder().scheduleId(schedule).slotDate(LocalDate.now().plusDays(1))
                     .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(18, 0)).requiredCount(5)

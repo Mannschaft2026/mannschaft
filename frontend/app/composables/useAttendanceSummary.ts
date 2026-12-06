@@ -7,6 +7,7 @@ import type {
 
 export function useAttendanceSummary() {
   const summaryApi = useAttendanceSummaryApi()
+  const { resolveTeamNumericId } = useScopeNumericId()
   const { success, error: notifyError } = useNotification()
   const { t } = useI18n()
 
@@ -23,7 +24,12 @@ export function useAttendanceSummary() {
   ): Promise<void> {
     loading.value = true
     try {
-      studentSummary.value = await summaryApi.getStudentSummary(studentId, teamId, academicYear, termId)
+      studentSummary.value = await summaryApi.getStudentSummary(
+        studentId,
+        await resolveTeamNumericId(teamId),
+        academicYear,
+        termId,
+      )
     } catch {
       notifyError(t('school.attendanceSummary.title'))
     } finally {

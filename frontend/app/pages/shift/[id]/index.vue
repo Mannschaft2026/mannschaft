@@ -9,16 +9,21 @@ import type {
 } from '~/types/shift'
 import dayjs from 'dayjs'
 import { statusToStep } from '~/utils/shiftStatus'
+import {
+  allowedShiftScheduleTransitions,
+  isBackwardShiftScheduleTransition,
+  shiftScheduleTransitionLabelKey,
+} from '~/utils/shiftStatusTransition'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
+import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const teamStore = useTeamStore()
 const { getSchedule, updateSchedule, transitionStatus, deleteSchedule } = useShiftApi()
-const { userTimezone, formatDate } = useDatetime()
 const { listSlots } = useShiftSlotApi()
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
@@ -35,14 +40,12 @@ const loading = ref(false)
 /** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
 const loadError = ref<unknown>(null)
 
-const canManage = computed(() => {
-  if (!schedule.value) return false
-  return teamStore.myTeams.some(
-    (t) =>
-      t.id === schedule.value!.teamId &&
-      (t.role === 'ADMIN' || t.role === 'SYSTEM_ADMIN' || t.role === 'DEPUTY_ADMIN'),
-  )
-})
+// CMP-261125-2114: 管理操作はチーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（BE: ShiftManageAccessGate）。
+// 判定は useShiftPermission に集約。権限はシフト表のチーム（myTeams から slug を引く）で取得する。SYSTEM_ADMIN は特別扱いしない。
+const permissionTeamSlug = computed(
+  () => teamStore.myTeams.find(tm => tm.id === schedule.value?.teamId)?.slug ?? null,
+)
+const { canManageShift: canManage, isDeputyWithoutManage, loadPermissions } = useShiftPermission(permissionTeamSlug, { autoLoad: false })
 
 async function load() {
   loading.value = true
@@ -51,6 +54,9 @@ async function load() {
     const [s, sl] = await Promise.all([getSchedule(scheduleId.value), listSlots(scheduleId.value)])
     schedule.value = s
     slots.value = sl
+    // 権限は取得失敗を「権限なし」に倒さず、エラー状態で見せる（再試行できる）
+    const perm = await loadPermissions()
+    if (!perm.ok) throw perm.error
   } catch (error) {
     schedule.value = null
     slots.value = []
@@ -81,34 +87,55 @@ const changeRequestPath = computed(() =>
     : null,
 )
 
-const nextStatusMap: Record<ShiftScheduleStatus, ShiftScheduleStatus | null> = {
-  DRAFT: 'COLLECTING',
-  COLLECTING: 'ADJUSTING',
-  ADJUSTING: 'PUBLISHED',
-  PUBLISHED: 'ARCHIVED',
-  ARCHIVED: null,
+/**
+ * いまの状態から出してよい遷移（CMP-260910-1812）。BE の遷移表と同じ表（utils/shiftStatusTransition）から作るので、
+ * 押せば 409 で弾かれる遷移はボタンに出ない。前進が先、後戻り（公開取消・希望収集への差し戻し）が後。
+ */
+const transitionOptions = computed(() => {
+  if (!schedule.value) return []
+  const from = schedule.value.status.status
+  return allowedShiftScheduleTransitions(from).map(to => ({
+    to,
+    labelKey: shiftScheduleTransitionLabelKey(from, to),
+    backward: isBackwardShiftScheduleTransition(from, to),
+  }))
+})
+
+/**
+ * 後戻りは影響が大きいので確認してから実行する。公開取消はメンバーから割当が見えなくなる。
+ * 希望収集への差し戻しは、組みかけの割当と提出済みの希望を残したままメンバーの希望提出・修正を再開する。
+ */
+const backwardConfirmKeys: Partial<Record<ShiftScheduleStatus, { header: string, message: string }>> = {
+  ADJUSTING: { header: 'shift.detail.unpublishConfirmHeader', message: 'shift.detail.unpublishConfirmMessage' },
+  COLLECTING: { header: 'shift.detail.backToCollectingConfirmHeader', message: 'shift.detail.backToCollectingConfirmMessage' },
 }
 
-const nextStatusLabelMap: Record<ShiftScheduleStatus, string> = {
-  DRAFT: 'shift.detail.startCollecting',
-  COLLECTING: 'shift.detail.startAdjusting',
-  ADJUSTING: 'shift.detail.publish',
-  PUBLISHED: 'shift.detail.archive',
-  ARCHIVED: '',
+function requestTransition(to: ShiftScheduleStatus) {
+  if (!schedule.value || transitioning.value) return
+  const from = schedule.value.status.status
+  const keys = isBackwardShiftScheduleTransition(from, to) ? backwardConfirmKeys[to] : undefined
+  if (!keys) {
+    void handleTransition(to)
+    return
+  }
+  confirm.require({
+    header: t(keys.header),
+    message: t(keys.message),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t(shiftScheduleTransitionLabelKey(from, to)),
+    rejectLabel: t('common.cancel'),
+    accept: () => handleTransition(to),
+  })
 }
 
-const nextStatus = computed(() =>
-  schedule.value ? nextStatusMap[schedule.value.status.status] : null,
-)
-
-async function handleTransition() {
-  if (!schedule.value || !nextStatus.value || transitioning.value) return
+async function handleTransition(to: ShiftScheduleStatus) {
+  if (!schedule.value || transitioning.value) return
   transitioning.value = true
   try {
-    schedule.value = await transitionStatus(scheduleId.value, nextStatus.value)
+    schedule.value = await transitionStatus(scheduleId.value, to)
     success(t('shift.detail.transitionSuccess'))
   } catch (error) {
-    const info = nextStatus.value === 'PUBLISHED' ? parseShiftPublishError(error) : null
+    const info = to === 'PUBLISHED' ? parseShiftPublishError(error) : null
     if (!info) {
       handleApiError(error)
       return
@@ -130,13 +157,15 @@ async function handleTransition() {
  */
 const dateList = computed<string[]>(() => {
   if (!schedule.value) return []
+  const cur = ymdToUtcDate(schedule.value.period.startDate)
+  const end = ymdToUtcDate(schedule.value.period.endDate)
+  if (!cur || !end) return []
+
   const dates: string[] = []
-  const start = new Date(schedule.value.period.startDate)
-  const end = new Date(schedule.value.period.endDate)
-  const cur = new Date(start)
   while (cur <= end && dates.length <= 60) {
-    dates.push(dayjs(cur).tz(userTimezone.value).format('YYYY-MM-DD'))
-    cur.setDate(cur.getDate() + 1)
+    // cur は列挙専用の UTC 暦日。端末で夏時間が始まる日も UTC 内で翌日へ進める。
+    dates.push(cur.toISOString().slice(0, 10))
+    cur.setUTCDate(cur.getUTCDate() + 1)
   }
   return dates
 })
@@ -263,10 +292,8 @@ const currentStep = computed(() =>
         <PageHeader :title="schedule.content.title" back-to="/shift">
           <ShiftStatusBadge :status="schedule.status.status" />
         </PageHeader>
-        <!-- 注: formatDate は instant を userTimezone で整形する。日付のみ（YYYY-MM-DD）を渡すと
-             ブラウザ TZ と userTimezone の差で 1 日ずれ得る既存パターンの限界がある（一覧カードと同じ扱い） -->
         <p class="mb-3 text-sm text-surface-500">
-          {{ formatDate(schedule.period.startDate) }} 〜 {{ formatDate(schedule.period.endDate) }}
+          {{ formatNumericLocalDate(schedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(schedule.period.endDate, locale) }}
         </p>
         <NuxtLink
           v-if="changeRequestPath"
@@ -286,13 +313,17 @@ const currentStep = computed(() =>
             @click="openEdit"
           />
           <Button
-            v-if="nextStatus"
-            icon="pi pi-arrow-right"
-            :label="t(nextStatusLabelMap[schedule.status.status])"
+            v-for="option in transitionOptions"
+            :key="option.to"
+            :data-testid="`shift-transition-${option.to}`"
+            :icon="option.backward ? 'pi pi-undo' : 'pi pi-arrow-right'"
+            :label="t(option.labelKey)"
+            :severity="option.backward ? 'secondary' : undefined"
+            :outlined="option.backward"
             size="small"
             class="whitespace-nowrap"
             :loading="transitioning"
-            @click="handleTransition"
+            @click="requestTransition(option.to)"
           />
           <ShiftReminderButton :schedule="schedule" :can-manage="canManage" />
           <Button
@@ -344,8 +375,11 @@ const currentStep = computed(() =>
         </div>
       </div>
 
+      <!-- MANAGE_SHIFTS を持たない副管理者には、操作できない理由を示す -->
+      <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy" />
+
       <!-- タブナビ -->
-      <ShiftDetailTabs :schedule-id="scheduleId" :team-id="schedule.teamId" current="overview" />
+      <ShiftDetailTabs :schedule-id="scheduleId" :team-id="schedule.teamId" current="overview" :status="schedule?.status ?? null" />
 
       <!-- カレンダービュー -->
       <section>
@@ -360,17 +394,19 @@ const currentStep = computed(() =>
         <div
           v-else
           class="overflow-x-auto rounded-xl border border-surface-200 dark:border-surface-700"
+          data-testid="shift-overview-calendar"
         >
-          <table class="w-full border-collapse text-sm">
+          <!-- table-fixed: 長いポジション名で表の最小幅が広がり、札（1/3 等）がコンテナ外へ切れるのを防ぐ -->
+          <table class="w-full table-fixed border-collapse text-sm">
             <thead>
               <tr>
                 <th
-                  class="sticky left-0 min-w-[100px] bg-surface-50 px-3 py-2 text-left text-xs font-medium text-surface-500 dark:bg-surface-800"
+                  class="sticky left-0 w-28 bg-surface-50 px-3 py-2 text-left text-xs font-medium text-surface-500 dark:bg-surface-800"
                 >
                   {{ t('shift.detail.colDate') }}
                 </th>
                 <th
-                  class="min-w-[140px] bg-surface-50 px-3 py-2 text-left text-xs font-medium text-surface-500 dark:bg-surface-800"
+                  class="bg-surface-50 px-3 py-2 text-left text-xs font-medium text-surface-500 dark:bg-surface-800"
                 >
                   {{ t('shift.detail.colSlots') }}
                 </th>
@@ -401,7 +437,7 @@ const currentStep = computed(() =>
                       v-for="slot in slotsByDate.get(date)"
                       :key="slot.id"
                       :to="`/shift/${scheduleId}/edit`"
-                      class="inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5 text-xs transition-colors hover:border-primary"
+                      class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border px-2 py-0.5 text-xs transition-colors hover:border-primary"
                       :class="
                         isSlotUnderStaffed(slot)
                           ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-300'
@@ -413,7 +449,7 @@ const currentStep = computed(() =>
                           slot.time.endTime.slice(0, 5)
                         }}</span
                       >
-                      <span v-if="slot.position.positionName" class="min-w-0 break-words text-surface-400"
+                      <span v-if="slot.position.positionName" class="min-w-0 text-surface-400 [overflow-wrap:anywhere]"
                         >/{{ slot.position.positionName }}</span
                       >
                       <!-- 割当バッジ。サーバーが割当を伏せている間は人数を出さず中立表示にする -->
@@ -422,7 +458,7 @@ const currentStep = computed(() =>
                         class="shrink-0 whitespace-nowrap rounded bg-surface-100 px-1 font-medium text-surface-600 dark:bg-surface-700 dark:text-surface-300"
                         :title="$t('shift.slot.assignmentMaskedHint')"
                       >
-                        {{ $t('shift.slot.assignmentMasked') }}
+                        {{ $t('shift.slot.assignmentHidden') }}
                       </span>
                       <span
                         v-else

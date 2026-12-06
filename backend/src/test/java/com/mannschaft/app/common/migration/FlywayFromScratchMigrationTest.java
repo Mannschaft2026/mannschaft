@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.migration;
 
 import com.mannschaft.app.common.UuidV7;
+import com.mannschaft.app.recruitment.RecruitmentNoShowWaiverFlywayAssertions;
 import com.mannschaft.app.common.entity.UuidV7Entity;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.circulation.RecipientStatus;
@@ -284,6 +285,72 @@ class FlywayFromScratchMigrationTest {
      * CI コスト増は「Entity 走査 + メタデータ構築 + JDBC メタデータ読み取り」のみで、
      * コンテナ起動も Spring コンテキスト起動も増えない。</p>
      */
+    @Test
+    @Order(2)
+    @DisplayName("C09 AC-16: Flywayスキーマで免除の制約と読み取り範囲を限定する実行計画を確認する")
+    void validatesRecruitmentWaiverSchemaAndPlans() throws SQLException {
+        migrateFromScratch();
+        try (Connection connection = DriverManager.getConnection(
+                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            RecruitmentNoShowWaiverFlywayAssertions.verify(connection);
+        }
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("CMP-261021-1328: フレンドのペア一意制約と操作の所有・期限条件")
+    void friendFollowOperationSchemaPreservesPairAndOperationConstraints() throws SQLException {
+        migrateFromScratch();
+        try (Connection conn = connect();
+             var pair = conn.prepareStatement("""
+                     INSERT INTO team_friend_pair_states
+                          (id, team_a_id, team_b_id, created_at, updated_at)
+                     VALUES (UUID_TO_BIN(?), ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     """);
+             var invalidOperation = conn.prepareStatement("""
+                     INSERT INTO team_friend_follow_operations
+                          (id, pair_state_id, actor_user_id, a_to_b, cancel_generation, created_follow,
+                           expires_at, created_at, updated_at)
+                     VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), 1, TRUE, 0, TRUE,
+                             UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     """)) {
+            conn.setAutoCommit(false);
+            try {
+                String pairId = UUID.randomUUID().toString();
+                pair.setString(1, pairId);
+                pair.setLong(2, 902801);
+                pair.setLong(3, 902802);
+                assertThat(pair.executeUpdate()).isEqualTo(1);
+                pair.setString(1, UUID.randomUUID().toString());
+                assertThatThrownBy(pair::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("uk_team_friend_pair_state");
+                pair.setLong(2, 902803);
+                assertThatThrownBy(pair::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("chk_team_friend_pair_state_order");
+                invalidOperation.setString(1, UUID.randomUUID().toString());
+                invalidOperation.setString(2, pairId);
+                assertThatThrownBy(invalidOperation::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("chk_team_friend_follow_operation_created");
+
+                try (var st = conn.createStatement();
+                     var indexes = st.executeQuery("""
+                             SELECT COLUMN_NAME FROM information_schema.STATISTICS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'team_friend_follow_operations'
+                                AND INDEX_NAME = 'idx_team_friend_follow_operation_expiry'
+                              ORDER BY SEQ_IN_INDEX
+                             """)) {
+                    assertThat(indexes.next()).isTrue();
+                    assertThat(indexes.getString("Column_name")).isEqualTo("expires_at");
+                    assertThat(indexes.next()).isTrue();
+                    assertThat(indexes.getString("Column_name")).isEqualTo("id");
+                    assertThat(indexes.next()).isFalse();
+                }
+            } finally {
+                conn.rollback();
+            }
+        }
+    }
+
     @Test
     @Order(2)
     @DisplayName("全Entityのマッピング列がFlyway実スキーマに存在する（Unknown column 事故の番人）")

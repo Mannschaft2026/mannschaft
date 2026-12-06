@@ -72,7 +72,7 @@ class MatchingAdminQueryServiceTest {
     }
 
     @Test
-    @DisplayName("preview_size>0 → 応募元チーム名バルク解決・detail_route は id を含む個別遷移先")
+    @DisplayName("preview_size>0 → 応募元チーム名バルク解決・detail_route は受信一覧の対象 proposal を開く")
     void countAndPreview() {
         given(matchProposalRepository.countPendingReceivedByTeam(TEAM_ID, MatchProposalStatus.PENDING))
                 .willReturn(1L);
@@ -91,8 +91,9 @@ class MatchingAdminQueryServiceTest {
         PendingAggregate.Item item = result.items().get(0);
         assertThat(item.requestedBy()).isEqualTo("鈴木FC");
         assertThat(item.title()).isEqualTo("練習試合お願いします");
-        // id は主キーの文字列（§3.3）・detail_route は id を含む個別遷移先（§3.1）
+        // id は proposal 主キーの文字列。既存の受信一覧で request/proposal を指定してプレビュー対象を開く。
         assertThat(item.id()).isEqualTo("7");
-        assertThat(item.detailRoute()).isEqualTo("/teams/dev-team/admin/matching/7");
+        assertThat(item.detailRoute()).isEqualTo(
+                "/teams/dev-team/admin/matching?tab=received&requestId=5&proposalId=7");
     }
 }

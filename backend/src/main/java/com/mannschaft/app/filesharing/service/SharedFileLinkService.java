@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.token.IssuedToken;
 import com.mannschaft.app.common.token.SecretTokenVault;
@@ -9,6 +10,7 @@ import com.mannschaft.app.filesharing.FileSharingMapper;
 import com.mannschaft.app.filesharing.dto.AccessLinkRequest;
 import com.mannschaft.app.filesharing.dto.CreateLinkRequest;
 import com.mannschaft.app.filesharing.dto.FileResponse;
+import com.mannschaft.app.filesharing.dto.PublicFileLinkResponse;
 import com.mannschaft.app.filesharing.dto.LinkIssuedResponse;
 import com.mannschaft.app.filesharing.dto.LinkResponse;
 import com.mannschaft.app.filesharing.dto.SharedFileDownloadUrlResponse;
@@ -48,6 +50,8 @@ public class SharedFileLinkService {
      * 公開リンク DL の C: download_disabled 貫通防御を担う。
      */
     private final SharedFolderQueryService folderQueryService;
+    /** CMP-261124-0159: ファイルの所属チームが非公開チーム（メンバー限定）かの判定（F00 §20.5.3 ファイル行）。 */
+    private final MembersOnlyTeamQuery membersOnlyTeamQuery;
 
     /**
      * ファイルの共有リンク一覧を取得する。
@@ -76,6 +80,11 @@ public class SharedFileLinkService {
         // PR-D 発行認可是正: 公開リンクを発行できるのはスコープの管理者（ADMIN/DEPUTY・PERSONAL は所有者）のみ。
         // 未認証・非会員にファイルを開く capability を配る強力な操作のため、一般 MEMBER は 403。
         folderQueryService.authorizeLinkManageByFileId(fileId, userId);
+
+        // CMP-261124-0159: 非公開チームのファイルには公開リンクを発行しない（判定順: 既存の認可 → 公開範囲。F00 §20.5.3 (1)）。
+        if (isMembersOnlyTeamFile(fileId)) {
+            throw new BusinessException(FileSharingErrorCode.LINK_MEMBERS_ONLY_TEAM);
+        }
 
         // PR-D マスター確定仕様: 有効期限は必須・最大30日先まで（無期限リンク不可）。
         LocalDateTime expiresAt = request.getExpiresAt();
@@ -131,22 +140,6 @@ public class SharedFileLinkService {
     }
 
     /**
-     * トークンで共有リンクにアクセスし、ファイル情報を取得する。
-     *
-     * @param token   共有リンクトークン
-     * @param request アクセスリクエスト（パスワード）
-     * @return ファイルレスポンス
-     * @deprecated PR-D で未認証公開経路 {@link #accessLinkPublic} に一本化した。本メソッドは互換のため
-     *     公開経路へ委譲するだけの薄いラッパーで、旧 {@code /api/v1/shared-links/{token}/access}
-     *     （permitAll 未設定で実質認証必須）からのみ参照される。新規呼び出しは {@link #accessLinkPublic} を使うこと。
-     */
-    @Deprecated
-    @Transactional
-    public FileResponse accessLink(String token, AccessLinkRequest request) {
-        return accessLinkPublic(token, request);
-    }
-
-    /**
      * PR-D: <b>未認証・非会員</b>がトークンで公開リンクにアクセスし、ファイルメタを取得する。
      *
      * <p>検証順（存在秘匿を保つ）: token 実在（404 LINK_NOT_FOUND）→ is_active（410 LINK_INACTIVE）
@@ -155,15 +148,23 @@ public class SharedFileLinkService {
      *
      * @param token   公開リンクトークン
      * @param request アクセスリクエスト（パスワード・任意）
-     * @return ファイルレスポンス（メタ）
+     * <p>応答の {@code downloadDisabled} は「このリンクで DL できないか」を表し、{@link #presignDownloadForLink}
+     * の判定と一致させる: リンクが閲覧専用（B': download_allowed=false）<b>または</b>ファイル/フォルダが DL 禁止
+     * （C: 実効 download_disabled）なら {@code true}。ファイル側のフラグだけを写すと、閲覧専用リンクで
+     * DL ボタンが出て押下時に 403（LINK_DOWNLOAD_NOT_ALLOWED）になる（CMP-261127-1816 ALIC-5）。</p>
+     *
+     * @return 公開用ファイルメタ（fileKey・createdBy 等の内部情報を含まない専用 DTO）
      */
     @Transactional
-    public FileResponse accessLinkPublic(String token, AccessLinkRequest request) {
+    public PublicFileLinkResponse accessLinkPublic(String token, AccessLinkRequest request) {
         SharedFileLinkEntity entity = validateLinkForAccess(token, request);
         entity.recordAccess();
         linkRepository.save(entity);
         // 共有リンクはトークン自体が capability。フォルダスコープ認可は通さない専用メソッドを使う。
-        return fileService.getFileForSharedLink(entity.getFileId());
+        FileResponse file = fileService.getFileForSharedLink(entity.getFileId());
+        boolean downloadDisabled = !entity.isDownloadAllowed()
+                || folderQueryService.isDownloadDisabledForSharedLink(entity.getFileId());
+        return PublicFileLinkResponse.from(file, downloadDisabled);
     }
 
     /**
@@ -202,12 +203,41 @@ public class SharedFileLinkService {
      * @param request アクセスリクエスト（パスワード・任意）
      * @return 検証を通過したリンクエンティティ
      */
+    /**
+     * チームのファイルの公開リンク（論理削除済みのファイル・フォルダを含む）を一括で失効させる
+     * （CMP-261124-0159・F00 §20.5.3 (2)。非公開化フロー PR-T の {@code TeamVisibilityTransitionFacade} が呼ぶ）。
+     *
+     * @param teamId チーム ID
+     * @return 失効させたリンクの件数（既に無効なものは数えない）
+     */
+    @Transactional
+    public int deactivateLinksForTeam(Long teamId) {
+        if (teamId == null) {
+            return 0;
+        }
+        int count = linkRepository.deactivateActiveLinksByTeam(teamId);
+        log.info("共有リンク一括失効（非公開化）: teamId={}, count={}", teamId, count);
+        return count;
+    }
+
+    private boolean isMembersOnlyTeamFile(Long fileId) {
+        return linkRepository.findTeamIdByFileId(fileId)
+                .map(teamId -> membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(teamId)).contains(teamId))
+                .orElse(false);
+    }
+
     private SharedFileLinkEntity validateLinkForAccess(String token, AccessLinkRequest request) {
         SharedFileLinkEntity entity = linkRepository.findByTokenHash(vault.hash(token))
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND));
 
         // 手動失効（is_active=false）→ 410 Gone。
         if (!entity.isActive()) {
+            throw new BusinessException(FileSharingErrorCode.LINK_INACTIVE);
+        }
+        // CMP-261124-0159: アクセス時にもファイルの所属チームの公開範囲を再確認する（多層防御・F00 §20.5.3 (3)）。
+        // 非公開化・是正 migration の取りこぼしで is_active=TRUE のまま残ったリンクでも、無効化済みリンクと同一応答
+        // （410 LINK_INACTIVE）にする。期限・パスワードより先に判定し、応答から状態を区別させない。
+        if (isMembersOnlyTeamFile(entity.getFileId())) {
             throw new BusinessException(FileSharingErrorCode.LINK_INACTIVE);
         }
         // 期限切れ → 410 Gone。

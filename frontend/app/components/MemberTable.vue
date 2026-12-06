@@ -6,7 +6,7 @@ const props = defineProps<{
   scopeId: string
   canChangeRole: boolean
   canRemove: boolean
-  /** チームの権限グループ割当（F01.2.1 8-D）の入口を操作列に出す。チーム ADMIN・管理レンズ ON のときだけ親が true にする。 */
+  /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
 }>()
 
@@ -14,7 +14,7 @@ const emit = defineEmits<{
   roleChanged: []
   memberRemoved: []
   /** 「権限グループ」ボタンが押された。ダイアログは親が開く。 */
-  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] }]
+  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }]
 }>()
 
 interface Member {
@@ -24,7 +24,7 @@ interface Member {
   roleName: string
   joinedAt: string
   calendarColor?: string | null
-  permissionGroups?: { id: number, name: string }[]
+  permissionGroups?: { id: number, name: string }[] | null
 }
 
 interface PagedMembers {

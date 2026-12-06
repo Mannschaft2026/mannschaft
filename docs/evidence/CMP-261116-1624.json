@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261116-1624",
+  "scope": "app",
+  "implementation": {
+    "pr": 4529,
+    "sha": "8693bb37a28d2a8fa5df8306e6e2ce427eae746a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "N1 複数consumerの開始・解除順序でも通知購読を1本維持。N2 匿名接続0・logoutで旧session停止・別user切替で新userへ配送し旧user配送0（同user token更新で不要再接続なし・旧CONNECT callback復活なし）。N3 受信後に現在filterの一覧へ自動反映し重複と既読・確認巻戻し0。N4 表示済みpageと追加読込を維持。N5 burst取得を集約し古filter・user・unmount後の応答更新0、取得失敗は既存error表示。先行red→green・実機・独立探索で確認",
+      "tests": [
+        {
+          "name": "SPEC-003: start() を複数回呼んでも SUBSCRIBE は1回のみ実行される（多重接続防止）",
+          "evidence": "frontend/app/composables/useUserNotificationSocket.spec.ts"
+        },
+        {
+          "name": "N1: 新consumer開始後の旧consumer停止でも購読を維持し、最後の所有者だけ解除する",
+          "evidence": "frontend/app/composables/useUserNotificationSocket.spec.ts"
+        },
+        {
+          "name": "N1: 旧consumer停止後の新consumer開始では購読を再確立する",
+          "evidence": "frontend/app/composables/useUserNotificationSocket.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "N1 複数consumerの開始・解除順序でも通知購読を1本維持。N2 匿名接続0・logoutで旧session停止・別user切替で新userへ配送し旧user配送0（同user token更新で不要再接続なし・旧CONNECT callback復活なし）。N3 受信後に現在filterの一覧へ自動反映し重複と既読・確認巻戻し0。N4 表示済みpageと追加読込を維持。N5 burst取得を集約し古filter・user・unmount後の応答更新0、取得失敗は既存error表示。先行red→green・実機・独立探索で確認",
+      "tests": [
+        {
+          "name": "N2: 匿名では購読しない",
+          "evidence": "frontend/app/composables/useUserNotificationSocket.spec.ts"
+        },
+        {
+          "name": "N2: user切替で旧世代・別user宛を遮断し、新user宛を反映する",
+          "evidence": "frontend/app/composables/useUserNotificationSocket.spec.ts"
+        },
+        {
+          "name": "N2: 同idで再loginしても旧世代フレームを反映しない",
+          "evidence": "frontend/app/composables/useUserNotificationSocket.spec.ts"
+        },
+        {
+          "name": "Aの遅着CONNECT・close・error・MESSAGEはBに作用せず、Bが受信できる",
+          "evidence": "frontend/app/composables/chat/useChatWebSocket.spec.ts"
+        },
+        {
+          "name": "Aのpending recovery/beforeConnectの遅着でBを復活・停止させない",
+          "evidence": "frontend/app/composables/chat/useChatWebSocket.spec.ts"
+        },
+        {
+          "name": "同user token更新では接続を作り直さず、次CONNECTで最新tokenを使う",
+          "evidence": "frontend/app/composables/chat/useChatWebSocket.spec.ts"
+        },
+        {
+          "name": "N2追加: Aの旧publishRaw handleをB切替後にinvokeしてもBへ送らない",
+          "evidence": "frontend/app/composables/chat/useChatWebSocket.spec.ts"
+        },
+        {
+          "name": "N2追加: Aの旧sendTyping handleをB切替後にinvokeしてもBへ送らない",
+          "evidence": "frontend/app/composables/chat/useChatWebSocket.spec.ts"
+        },
+        {
+          "name": "N2追加: 匿名sendは接続0、認証後の最初の正当sendは同handleで送れる",
+          "evidence": "frontend/app/composables/chat/useChatWebSocket.spec.ts"
+        },
+        {
+          "name": "Aの遅着auth_failedでBをlogoutしない",
+          "evidence": "frontend/app/composables/stomp/stompAuth.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "N1 複数consumerの開始・解除順序でも通知購読を1本維持。N2 匿名接続0・logoutで旧session停止・別user切替で新userへ配送し旧user配送0（同user token更新で不要再接続なし・旧CONNECT callback復活なし）。N3 受信後に現在filterの一覧へ自動反映し重複と既読・確認巻戻し0。N4 表示済みpageと追加読込を維持。N5 burst取得を集約し古filter・user・unmount後の応答更新0、取得失敗は既存error表示。先行red→green・実機・独立探索で確認",
+      "tests": [
+        {
+          "name": "N3: 空一覧でも受信後に正規APIを再取得し、新しい通知を表示する",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N3: 未読filterを保持して受信を取り込み、同idを重複表示しない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N4: 取得済みpage深さを維持し、refresh後のloadMoreでも重複しない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "N1 複数consumerの開始・解除順序でも通知購読を1本維持。N2 匿名接続0・logoutで旧session停止・別user切替で新userへ配送し旧user配送0（同user token更新で不要再接続なし・旧CONNECT callback復活なし）。N3 受信後に現在filterの一覧へ自動反映し重複と既読・確認巻戻し0。N4 表示済みpageと追加読込を維持。N5 burst取得を集約し古filter・user・unmount後の応答更新0、取得失敗は既存error表示。先行red→green・実機・独立探索で確認",
+      "tests": [
+        {
+          "name": "N5: 取得中の連続通知を次のrefresh一回へ集約する",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5: unmount後の応答からサマリ取得や追加APIを発行しない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5: refresh取得失敗を既存エラーで表示し、現在の通知を消さない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5: 古いfilterの遅着応答を現在の未読filterへ適用しない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5: Aの遅着応答をB一覧へ適用しない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "N1 複数consumerの開始・解除順序でも通知購読を1本維持。N2 匿名接続0・logoutで旧session停止・別user切替で新userへ配送し旧user配送0（同user token更新で不要再接続なし・旧CONNECT callback復活なし）。N3 受信後に現在filterの一覧へ自動反映し重複と既読・確認巻戻し0。N4 表示済みpageと追加読込を維持。N5 burst取得を集約し古filter・user・unmount後の応答更新0、取得失敗は既存error表示。先行red→green・実機・独立探索で確認",
+      "tests": [
+        {
+          "name": "N3: 確認成功前に開始したGETの遅着で確認状態を巻き戻さない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N2: A確認の遅着後にB資格で既読POSTを追送しない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5追加: 既読toggle成功前に取得した旧GETで未読へ戻らない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5追加: 全件既読成功前に取得した旧GETで全件を未読へ戻さない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5追加: snooze成功前に取得した旧GETで除去済みrowを再挿入しない",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "N5追加: snooze失敗とfilter変更が競合しても旧rowを挿入せず現filterを再取得する",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46544404775
+    },
+    {
+      "runId": 46544404673
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  },
+  "regressions": [
+    {
+      "description": "本人通知が受信後の一覧に反映されなかった旧検体",
+      "test": "SPEC-003: start() を複数回呼んでも SUBSCRIBE は1回のみ実行される（多重接続防止）",
+      "redEvidence": "docs/task-list/2026-11.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  ]
+}

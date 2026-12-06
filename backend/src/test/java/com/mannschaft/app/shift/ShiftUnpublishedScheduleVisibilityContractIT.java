@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -108,13 +110,12 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
         COLLECTING(ShiftScheduleStatus.COLLECTING, false, Visibility.MASKED),
         /** 調整中。同上 */
         ADJUSTING(ShiftScheduleStatus.ADJUSTING, false, Visibility.MASKED),
-        /** 公開済み（publishedAt あり） */
-        PUBLISHED(ShiftScheduleStatus.PUBLISHED, true, Visibility.FULL),
         /**
-         * 公開済みだが publishedAt が NULL。AC-17 の番人。
-         * DB に整合制約が無く（V3.070）、{@code ShiftMapperTest} 等が実際に作る形。
+         * 公開済み（publishedAt あり）。CMP-260903-0659 で {@code PUBLISHED ⇒ publishedAt 非 NULL} が
+         * DB の CHECK 制約とエンティティの永続化前検査で保証されたため、「PUBLISHED かつ publishedAt が NULL」の
+         * フィクスチャは作れない（AC-17 の扱いは {@link Ac7Ac17PublishedAtAsymmetry} を参照）。
          */
-        PUBLISHED_WITHOUT_TIMESTAMP(ShiftScheduleStatus.PUBLISHED, false, Visibility.FULL),
+        PUBLISHED(ShiftScheduleStatus.PUBLISHED, true, Visibility.FULL),
         /** 公開を経てアーカイブされたもの */
         ARCHIVED_PUBLISHED(ShiftScheduleStatus.ARCHIVED, true, Visibility.FULL),
         /**
@@ -201,6 +202,8 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
         MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamId, null);
         MembershipTestHelper.insertMembership(em, deputyAdminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, deputyAdminId, "DEPUTY_ADMIN", teamId, null);
+        // CMP-261125-2114: 未公開の全量は ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（切替 OFF の MANAGE_SHIFTS 無しは一般メンバーと同じ）。
+        MembershipTestHelper.grantTeamDeputyPermission(em, deputyAdminId, teamId, "MANAGE_SHIFTS");
         MembershipTestHelper.insertMembership(em, memberId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
         MembershipTestHelper.insertMembership(em, otherTeamAdminId, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
@@ -272,7 +275,7 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
 
         @ParameterizedTest(name = "{0} は一覧に含まれる")
         @EnumSource(value = Fixture.class,
-                names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "PUBLISHED_WITHOUT_TIMESTAMP", "ARCHIVED_PUBLISHED"})
+                names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "ARCHIVED_PUBLISHED"})
         @DisplayName("★正常系★ 秘匿対象でないシフト表は非管理者の一覧に残る（絞りすぎの回帰防止）")
         void 秘匿対象外は一覧に残る(Fixture fixture) throws Exception {
             setAuth(memberId);
@@ -354,7 +357,7 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
 
         @ParameterizedTest(name = "{0} は割当が見える")
         @EnumSource(value = Fixture.class,
-                names = {"PUBLISHED", "PUBLISHED_WITHOUT_TIMESTAMP", "ARCHIVED_PUBLISHED"})
+                names = {"PUBLISHED", "ARCHIVED_PUBLISHED"})
         @DisplayName("★正常系★ 公開済みシフト表の割当はマスクされない（R9 の回帰防止）")
         void 公開済みの割当はマスクされない(Fixture fixture) throws Exception {
             setAuth(memberId);
@@ -427,23 +430,27 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
         }
 
         @Test
-        @DisplayName("AC-17: PUBLISHED かつ publishedAt が NULL は公開済みとして扱われる")
-        void 公開済みでpublishedAtがNULLでも公開扱い() throws Exception {
-            Fixture fixture = Fixture.PUBLISHED_WITHOUT_TIMESTAMP;
-            Long id = scheduleIds.get(fixture);
+        @DisplayName("AC-17（CMP-260903-0659 で更新）: PUBLISHED かつ publishedAt が NULL の行はもう作れない")
+        void 公開済みでpublishedAtがNULLの行は保存できない() {
+            // 旧 AC-17 は「この形が実在しうるので PUBLISHED は status だけで公開扱いにする」ことの番人だった。
+            // CMP-260903-0659 で DB の CHECK 制約とエンティティの永続化前検査が入り、この形そのものが作れなくなった。
+            // 判定規則（PUBLISHED は publishedAt を見ない）は ShiftScheduleVisibilityPolicy に残している（防御の重ね）。
+            ShiftScheduleEntity invalid = ShiftScheduleEntity.builder()
+                    .teamId(teamId)
+                    .title("CMP0659 公開日時なし")
+                    .periodType(ShiftPeriodType.WEEKLY)
+                    .startDate(LocalDate.of(2026, 4, 1))
+                    .endDate(LocalDate.of(2026, 4, 7))
+                    .status(ShiftScheduleStatus.PUBLISHED)
+                    .createdBy(adminId)
+                    .build();
 
-            setAuth(memberId);
-            mockMvc.perform(get(SCHEDULES_PATH).param("teamId", teamId.toString()))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].content.title", hasItem(title(fixture))));
+            Throwable thrown = catchThrowable(() -> scheduleRepository.saveAndFlush(invalid));
 
-            setAuth(memberId);
-            mockMvc.perform(get(SCHEDULES_PATH + "/{id}", id)).andExpect(status().isOk());
-
-            setAuth(memberId);
-            mockMvc.perform(get(SCHEDULES_PATH + "/{id}/slots", id))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[0].assignedUserIds", hasLongId(memberId)));
+            assertThat(thrown).isNotNull();
+            assertThat(NestedExceptionUtils.getMostSpecificCause(thrown))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("publishedAt");
         }
     }
 
@@ -520,25 +527,24 @@ class ShiftUnpublishedScheduleVisibilityContractIT extends AbstractMySqlIntegrat
             assertFullAccess(deputyAdminId, fixture);
         }
 
-        @ParameterizedTest(name = "非メンバーの SYSTEM_ADMIN は {0} を全量取得できる")
+        @ParameterizedTest(name = "非メンバーの SYSTEM_ADMIN は {0} を全量取得できない")
         @EnumSource(Fixture.class)
-        @DisplayName("AC-11(a): 当該チームの非メンバーでも SYSTEM_ADMIN は全量取得できる")
-        void SYSTEM_ADMINは非メンバーでも全量取得できる(Fixture fixture) throws Exception {
-            assertFullAccess(systemAdminId, fixture);
+        @DisplayName("AC-11(a)（CMP-261125-2114 で改訂）: チームロールを持たない SYSTEM_ADMIN は短絡で全量取得できず、他の部外者と同じ（一覧403・単体404）")
+        void SYSTEM_ADMINは非メンバーなら全量取得できない(Fixture fixture) throws Exception {
+            assertCrossTeamAlwaysNotFound(systemAdminId, fixture);
         }
 
-        @ParameterizedTest(name = "非メンバーの SYSTEM_ADMIN は {0} のPDFを取得できる")
+        @ParameterizedTest(name = "非メンバーの SYSTEM_ADMIN は {0} のPDFを取得できない")
         @EnumSource(Fixture.class)
-        @DisplayName("AC-11(b): PDF も 403/404 で弾かれない（checkMemberAndNotSupporter の SYSTEM_ADMIN 短絡）")
-        void SYSTEM_ADMINは非メンバーでもPDFを取得できる(Fixture fixture) throws Exception {
+        @DisplayName("AC-11(b)（CMP-261125-2114 で改訂）: PDF も短絡せず、部外者と同じ 404")
+        void SYSTEM_ADMINは非メンバーならPDFを取得できない(Fixture fixture) throws Exception {
             setAuth(systemAdminId);
             int pdfStatus = mockMvc.perform(get(SCHEDULES_PATH + "/{id}/pdf", scheduleIds.get(fixture))
                             .param("layout", "team"))
                     .andReturn().getResponse().getStatus();
-            // PDF のレンダリング失敗（500）は本テストの関心外。認可・可視性で弾かれないことだけを固定する。
             assertThat(pdfStatus)
-                    .as("SYSTEM_ADMIN のPDFが認可・可視性で弾かれないこと（%s）", fixture)
-                    .isNotIn(403, 404);
+                    .as("SYSTEM_ADMIN のPDFは部外者と同じ 404 になること（%s）", fixture)
+                    .isEqualTo(404);
         }
     }
 

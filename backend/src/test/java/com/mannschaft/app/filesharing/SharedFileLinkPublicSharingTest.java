@@ -1,10 +1,12 @@
 package com.mannschaft.app.filesharing;
 
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.filesharing.dto.AccessLinkRequest;
 import com.mannschaft.app.filesharing.dto.CreateLinkRequest;
 import com.mannschaft.app.filesharing.dto.FileResponse;
+import com.mannschaft.app.filesharing.dto.PublicFileLinkResponse;
 import com.mannschaft.app.filesharing.dto.LinkResponse;
 import com.mannschaft.app.filesharing.dto.SharedFileDownloadUrlResponse;
 import com.mannschaft.app.filesharing.entity.SharedFileLinkEntity;
@@ -70,6 +72,10 @@ class SharedFileLinkPublicSharingTest {
     private com.mannschaft.app.common.token.SecretTokenVault vault =
             new com.mannschaft.app.common.token.SecretTokenVault();
 
+    /** CMP-261124-0159: 親チーム上限の判定（既定では上限に掛からない）。 */
+    @Mock
+    private MembersOnlyTeamQuery membersOnlyTeamQuery;
+
     @InjectMocks
     private SharedFileLinkService service;
 
@@ -102,7 +108,7 @@ class SharedFileLinkPublicSharingTest {
             given(linkRepository.findByTokenHash(HASHER.hash("tok"))).willReturn(Optional.of(link));
             given(fileService.getFileForSharedLink(FILE_ID)).willReturn(fileResponse());
 
-            FileResponse result = service.accessLinkPublic("tok", null);
+            PublicFileLinkResponse result = service.accessLinkPublic("tok", null);
 
             assertThat(result.getName()).isEqualTo("test.pdf");
         }
@@ -174,7 +180,7 @@ class SharedFileLinkPublicSharingTest {
 
             given(passwordEncoder.matches("right", "hash")).willReturn(true);
             given(fileService.getFileForSharedLink(FILE_ID)).willReturn(fileResponse());
-            FileResponse ok = service.accessLinkPublic("tok", new AccessLinkRequest("right"));
+            PublicFileLinkResponse ok = service.accessLinkPublic("tok", new AccessLinkRequest("right"));
             assertThat(ok.getName()).isEqualTo("test.pdf");
         }
 

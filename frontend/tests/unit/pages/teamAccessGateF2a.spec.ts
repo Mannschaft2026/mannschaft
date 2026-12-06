@@ -9,7 +9,7 @@ import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { TEAM_ACCESS_LEDGER } from './teamAccessLedger'
 
-// CMP-261124-0159 PR-F2a（試練）: 系統 2 のうち F2a 担当 16 セグメント・34 画面を表駆動で検証する。
+// CMP-261124-0159 PR-F2a（試練）: 系統 2 のうち F2a 担当 16 セグメント・35 画面（main で増えた admin/matching.vue を含む）を表駆動で検証する。
 // 2026-11-27 マスター裁定（CMP-261125-1108 に統一）: チーム詳細が 403 でも 404 でも同じ中立な「見つかりません」（ScopeNotFound）。
 // 理由表示（AC-0159-86・87）は取り下げ。各画面は useTeamAccessGate を先に通し、403/404/判定中/通信失敗の間は本文 API を一切呼ばない。
 // 本文 API の観測: useApi()（全 API 合成関数の共通入口）と $fetch / fetch をスパイに差し替え、呼び出し 0 回を確かめる。
@@ -44,6 +44,15 @@ mockNuxtImport('useAnnouncementFeed', () => () => ({
   fetchFeed: mocks.api, togglePin: mocks.api, deleteAnnouncement: mocks.api, markAsReadBeforeOpen: mocks.api,
   markAllAsRead: mocks.api, setReadLocally: vi.fn(), removeFromFeedLocally: vi.fn(), runKeepingPinFocus: mocks.api,
 }))
+mockNuxtImport('useAnnouncementPreview', () => () => ({
+  state: { value: 'CLOSED' }, preview: { value: null }, paywall: { value: null }, item: { value: null }, error: { value: null }, trigger: { value: null },
+  open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
+}))
+mockNuxtImport('useAnnouncementPaywallGate', () => () => ({
+  visible: { value: false }, loading: { value: false }, result: { value: null }, scopeLink: { value: { link: null, kind: null } },
+  open: vi.fn(), close: vi.fn(), check: vi.fn(),
+}))
+mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: vi.fn() }))
 mockNuxtImport('useHead', () => () => undefined)
 mockNuxtImport('useScopeNotFound', () => () => ({
   notFound: { value: false }, markIfDenied: () => false, markDenied: () => undefined, reset: () => undefined,
@@ -95,9 +104,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', mocks.rawFetch)
 })
 
-describe('F2a の対象画面が台帳どおり 34 件ある', () => {
-  it('台帳から 34 件を拾える', () => {
-    expect(F2A_FILES).toHaveLength(34)
+describe('F2a の対象画面が台帳どおり 35 件ある', () => {
+  it('台帳から 35 件を拾える', () => {
+    expect(F2A_FILES).toHaveLength(35)
   })
 })
 

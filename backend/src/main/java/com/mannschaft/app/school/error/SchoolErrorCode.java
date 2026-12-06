@@ -21,6 +21,9 @@ public enum SchoolErrorCode implements ErrorCode {
     /** 同日の日次出欠レコードが既に存在する */
     DAILY_RECORD_DUPLICATE("SCHOOL_DAILY_RECORD_DUPLICATE", "指定日の日次出欠レコードが既に存在します", Severity.WARN),
 
+    /** 初回の日次または時限点呼が同じ記録キーで並行して保存された（409）。 */
+    INITIAL_ATTENDANCE_SAVE_CONFLICT("SCHOOL_INITIAL_ATTENDANCE_SAVE_CONFLICT", "他の利用者が先に出欠を記録しました。最新の状態を確認して再度保存してください", Severity.WARN),
+
     /** 時限別出欠レコードが見つからない */
     PERIOD_RECORD_NOT_FOUND("SCHOOL_PERIOD_RECORD_NOT_FOUND", "時限別出欠レコードが見つかりません", Severity.WARN),
 

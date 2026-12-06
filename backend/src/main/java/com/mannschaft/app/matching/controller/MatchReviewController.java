@@ -1,6 +1,7 @@
 package com.mannschaft.app.matching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.matching.dto.CreateReviewRequest;
 import com.mannschaft.app.matching.dto.ReviewCreateResponse;
@@ -25,6 +26,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * レビューコントローラー。レビューの投稿・取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "マッチングレビュー", description = "F08.1 マッチングレビュー投稿・取得")
 @RequiredArgsConstructor

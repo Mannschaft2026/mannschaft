@@ -102,7 +102,83 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
         return tests.stream();
     }
 
+    /**
+     * 公開経路: 公開チームなら成功（目印が見える）、非公開チーム（MEMBERS_AND_ABOVE）では 8 区分の全員に対し、
+     * 目印を返さず、不在データと同一応答（absent があれば status・code・message 完全一致）であること。
+     * absent を持たない経路（一覧・集計）は、API 全体の拒否ではなく対象データの除外が契約なので（F00 §20.5.3）、
+     * 非公開化後も 200 で公開中と同じ形（最上位の項目と data の型）の応答を返すこと。total があれば、
+     * 総件数が totalDrop だけ減ること（F00 AC-0159-27: 件数クエリも上限で絞る）。
+     */
+    private void verifyPublicRoute(String pkg, Route route, Viewer viewer) throws Exception {
+        Actor actor = Actor.valueOf(viewer.name());
+        String hides = route.hides() == null ? null
+                : (route.hides().startsWith("@") ? resolveParam("hides", route.hides()) : route.hides());
+        setTeamVisibility("PUBLIC");
+        Response control;
+        try {
+            control = perform(route, actor);
+        } finally {
+            setTeamVisibility("MEMBERS_AND_ABOVE");
+        }
+        assertThat(control.status()).as("%s %s 公開中は 2xx（対照）: %s", route.id(), viewer, control).isBetween(200, 299);
+        if (hides != null) {
+            assertThat(control.body()).as("%s %s 公開中は目印が見える（対照）", route.id(), viewer).contains(hides);
+        }
+        Response capped = perform(route, actor);
+        snapshot.add(String.join("\t", pkg, route.id(), viewer.name(), String.valueOf(capped.status()),
+                String.valueOf(capped.code())));
+        if (hides != null) {
+            assertThat(capped.body()).as("%s %s 非公開チームでは目印を返さない", route.id(), viewer).doesNotContain(hides);
+        }
+        if (route.absentPath() != null) {
+            Route absentRoute = new Route(route.id(), route.method(), route.absentPath(), route.params(), route.expect());
+            Response absent = perform(absentRoute, actor);
+            assertThat(sameAsOutsider(capped, absent))
+                    .as("%s %s 非公開チームでは不在データと同一応答: capped=%s absent=%s", route.id(), viewer, capped, absent)
+                    .isTrue();
+        } else {
+            assertThat(capped.status()).as("%s %s 非公開化後も 200（対象データの除外であり API の拒否ではない）: %s",
+                    route.id(), viewer, capped).isEqualTo(200);
+            JsonNode controlJson = objectMapper.readTree(control.body());
+            JsonNode cappedJson = objectMapper.readTree(capped.body());
+            assertThat(fieldNames(cappedJson)).as("%s %s 非公開化後も公開中と同じ形（最上位の項目）", route.id(), viewer)
+                    .isEqualTo(fieldNames(controlJson));
+            assertThat(cappedJson.path("data").getNodeType())
+                    .as("%s %s 非公開化後も公開中と同じ形（data の型）", route.id(), viewer)
+                    .isEqualTo(controlJson.path("data").getNodeType());
+        }
+        if (route.checksKeeps()) {
+            String keeps = route.keepsId().startsWith("@") ? resolveParam("keeps", route.keepsId()) : route.keepsId();
+            JsonNode cappedData = objectMapper.readTree(capped.body()).path("data");
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            cappedData.forEach(item -> ids.add(item.path("id").asText()));
+            assertThat(cappedData.isArray()).as("%s %s 非公開化後の data は配列", route.id(), viewer).isTrue();
+            // 対照（別の公開チーム）が残ることで、非公開化後も頁が埋まり件数クエリが走る前提も保証する
+            assertThat(ids).as("%s %s 非公開化後も対照データ（他チーム）は残る", route.id(), viewer).contains(keeps);
+        }
+        if (route.checksTotal()) {
+            JsonNode controlTotal = objectMapper.readTree(control.body()).at(route.totalPointer());
+            JsonNode cappedTotal = objectMapper.readTree(capped.body()).at(route.totalPointer());
+            assertThat(controlTotal.isNumber()).as("%s %s 公開中の総件数 %s が数値", route.id(), viewer,
+                    route.totalPointer()).isTrue();
+            assertThat(cappedTotal.isNumber()).as("%s %s 非公開化後の総件数 %s が数値", route.id(), viewer,
+                    route.totalPointer()).isTrue();
+            assertThat(cappedTotal.asLong()).as("%s %s 総件数は非公開チームの分（%d 件）だけ減る", route.id(), viewer,
+                    route.totalDrop()).isEqualTo(controlTotal.asLong() - route.totalDrop());
+        }
+    }
+
+    private static java.util.Set<String> fieldNames(JsonNode node) {
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        node.fieldNames().forEachRemaining(names::add);
+        return names;
+    }
+
     private void verify(String pkg, Route route, Viewer viewer) throws Exception {
+        if (route.isPublicRoute()) {
+            verifyPublicRoute(pkg, route, viewer);
+            return;
+        }
         Response actual = perform(route, Actor.valueOf(viewer.name()));
         Response outsider = viewer == Viewer.OUTSIDER ? actual : perform(route, Actor.OUTSIDER);
         snapshot.add(String.join("\t", pkg, route.id(), viewer.name(), String.valueOf(actual.status()),
@@ -136,8 +212,40 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
                 && java.util.Objects.equals(actual.message(), outsider.message());
     }
 
-    /** 応答の要約。 */
-    public record Response(int status, String code, String message) { }
+    /** 応答の要約（body は HTTP 応答本文そのもの。本文に出てはならない値の検査に使う）。 */
+    public record Response(int status, String code, String message, String body) {
+        public Response(int status, String code, String message) {
+            this(status, code, message, "");
+        }
+    }
+
+    /** チームの公開範囲を（コミットして）切り替える。公開経路の対照（公開中は見える）に使う。 */
+    protected void setTeamVisibility(String visibility) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(
+                t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, visibility));
+    }
+
+    /**
+     * 公開チーム（{@code SUPPORTERS_AND_ABOVE}）では、在籍サポーターの結果が本戦役前と同一（= 在籍確認を通る）であることを
+     * 表の MEMBER が ALLOW の全経路で固定する（F00 §20 D. 共通: 公開チームでは本戦役前と同一）。
+     * 門は非公開チームだけを上限で絞るため、ここが 403 になれば公開チームのサポーターの回帰。
+     */
+    protected Stream<DynamicTest> publicTeamSupporterKeepsAccess() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(t ->
+                ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
+        ScopeContentMatrixTable table = ScopeContentMatrixTable.load(matrixFile());
+        List<DynamicTest> tests = new ArrayList<>();
+        for (Route route : table.routes()) {
+            if (!"ALLOW".equals(route.expectationOf(Viewer.MEMBER))) {
+                continue;
+            }
+            tests.add(DynamicTest.dynamicTest("公開チーム " + route.id() + " SUPPORTER は本戦役前どおり 2xx", () -> {
+                Response actual = perform(route, Actor.SUPPORTER);
+                assertThat(actual.status()).as("%s 公開チームのサポーター: %s", route.id(), actual).isBetween(200, 299);
+            }));
+        }
+        return tests.stream();
+    }
 
     protected Response perform(Route route, Actor actor) throws Exception {
         String path = route.path()
@@ -162,7 +270,7 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
             code = error.path("code").isMissingNode() ? null : error.path("code").asText();
             message = error.path("message").isMissingNode() ? null : error.path("message").asText();
         }
-        return new Response(result.getResponse().getStatus(), code, message);
+        return new Response(result.getResponse().getStatus(), code, message, body);
     }
 
     private void writeSnapshot() {

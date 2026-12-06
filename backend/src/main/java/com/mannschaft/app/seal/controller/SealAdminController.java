@@ -3,6 +3,7 @@ package com.mannschaft.app.seal.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.seal.dto.AdminRegenerateResponse;
 import com.mannschaft.app.seal.dto.SealResponse;
 import com.mannschaft.app.seal.service.SealAdminService;
@@ -20,6 +21,7 @@ import java.util.List;
 /**
  * 電子印鑑管理者コントローラー。SYSTEM_ADMIN向けの一括操作APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/seals")
 @Tag(name = "電子印鑑管理（管理者）", description = "F05.3 管理者用一括操作")

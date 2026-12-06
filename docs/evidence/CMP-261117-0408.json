@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261117-0408",
+  "scope": "app",
+  "implementation": {
+    "pr": 4529,
+    "sha": "8693bb37a28d2a8fa5df8306e6e2ce427eae746a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "documentUri/blockedUriのuserinfo・query・fragmentをhash・DB・log前に除去し同一canonical値を利用。",
+      "tests": [
+        {
+          "name": "URLの秘密部分を除いた同一値を保存とハッシュとログへ渡す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        },
+        {
+          "name": "queryとfragmentの違いだけでは集約ハッシュを変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        },
+        {
+          "name": "長さ判定より先にURLの秘密部分を除去する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "CSP分類・null・通常pathを維持しdata/blob内容を非保持。",
+      "tests": [
+        {
+          "name": "CSP分類と通常パスを保持し埋込み内容を残さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        },
+        {
+          "name": "nullのURLはnullのまま保存する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        },
+        {
+          "name": "保存上限超過のURLは固定値にしてハッシュとログも揃える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        },
+        {
+          "name": "上限ちょうどのencodedパスは保持し上限超過を途中で切断しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "raw JSON・例外本文をログへ残さず既存公開API/204/DDLを維持。",
+      "tests": [
+        {
+          "name": "パース失敗の本文と例外本文をログへ残さず204を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java"
+        },
+        {
+          "name": "未認証の実HTTP受信でURLの秘密部分を保存せず同じ違反に集約する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyHttpIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "先行red・green・実DB保存/集約・既存MIME契約・設計同期を確認。",
+      "tests": [
+        {
+          "name": "未認証の実HTTP受信でURLの秘密部分を保存せず同じ違反に集約する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyHttpIT.java"
+        },
+        {
+          "name": "未認証の有効レポートは204で実DBへ保存される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportContentTypeContractIT.java"
+        },
+        {
+          "name": "保存しない入力も204で空応答を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportContentTypeContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46544404775
+    },
+    {
+      "runId": 46544404673
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  },
+  "regressions": [
+    {
+      "description": "CSP違反URLの秘密部分が保存と集約に残った先行red",
+      "test": "URLの秘密部分を除いた同一値を保存とハッシュとログへ渡す",
+      "redEvidence": "docs/task-list/2026-11.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  ]
+}

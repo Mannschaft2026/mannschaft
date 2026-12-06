@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import ScopeWaiverLink from '~/components/recruitment/ScopeWaiverLink.vue'
 import { ref, computed, onMounted } from 'vue'
 import type { RecruitmentNoShowRecordResponse, ResolveDisputeRequest } from '~/types/recruitment'
 
 const route = useRoute()
+// 種類が変数のパス（/scopes/{scopeType}/{scopeId}）は BE が数値 ID のみ受けるため、URL の識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const { t } = useI18n()
 const api = useRecruitmentApi()
 const { success, error } = useNotification()
@@ -28,7 +31,7 @@ async function load() {
   try {
     const result = await api.getNoShowsByScope(
       scopeType.value,
-      scopeId.value,
+      await resolveScopeNumericId(scopeType.value, scopeId.value),
       page.value,
       pageSize.value,
     )
@@ -84,7 +87,7 @@ async function submitResolve() {
     }
     const result = await api.resolveDispute(
       scopeType.value,
-      scopeId.value,
+      await resolveScopeNumericId(scopeType.value, scopeId.value),
       resolvingNoShow.value.id,
       body,
     )
@@ -112,6 +115,7 @@ onMounted(() => load())
 <template>
   <div class="container mx-auto max-w-4xl p-4">
     <PageHeader :title="t('recruitment.noShow.adminPageTitle')" />
+    <ScopeWaiverLink :scope-type="scopeType" :scope-id="scopeId" />
 
     <div v-if="loading" class="flex justify-center p-8">
       <LoadingBounce />

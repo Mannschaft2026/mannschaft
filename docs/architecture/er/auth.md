@@ -384,6 +384,7 @@ erDiagram
 | [moduleevent](moduleevent.md) | `module_event_resume_actor_states` | `actor_user_id` | ID参照 | `users` |
 | [moduleevent](moduleevent.md) | `module_event_resume_audits` | `actor_user_id` | ID参照 | `users` |
 | [navsettings](navsettings.md) | `user_nav_settings` | `user_id` | ID参照 | `users` |
+| [notification](notification.md) | `confirmable_notification_drafts` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_recipients` | `excluded_by` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_recipients` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_templates` | `created_by` | ID参照 | `users` |
@@ -511,6 +512,8 @@ erDiagram
 | [recruitment](recruitment.md) | `recruitment_listings` | `payee_user_id` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_no_show_records` | `recorded_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_no_show_records` | `user_id` | ID参照 | `users` |
+| [recruitment](recruitment.md) | `recruitment_no_show_waivers` | `actor_user_id` | ID参照 | `users` |
+| [recruitment](recruitment.md) | `recruitment_no_show_waivers` | `target_user_id` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participant_history` | `changed_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participants` | `applied_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participants` | `cancelled_by` | ID参照 | `users` |
@@ -642,6 +645,7 @@ erDiagram
 | [shift](shift.md) | `shift_assignments` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_change_requests` | `requested_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_hourly_rates` | `user_id` | ID参照 | `users` |
+| [shift](shift.md) | `shift_overlap_assignment_purges` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_requests` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `created_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `published_by` | ID参照 | `users` |
@@ -665,6 +669,7 @@ erDiagram
 | [social](social.md) | `friend_content_forwards` | `forwarded_by` | ID参照 | `users` |
 | [social](social.md) | `friend_content_forwards` | `revoked_by` | ID参照 | `users` |
 | [social](social.md) | `team_friend_folder_members` | `added_by` | ID参照 | `users` |
+| [social](social.md) | `team_friend_follow_operations` | `actor_user_id` | ID参照 | `users` |
 | [social](social.md) | `user_social_profiles` | `user_id` | ID参照 | `users` |
 | [succession](succession.md) | `succession_covenants` | `signer_user_id` | ID参照 | `users` |
 | [succession](succession.md) | `succession_pre_registrations` | `owner_user_id` | ID参照 | `users` |

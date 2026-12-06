@@ -1,5 +1,6 @@
 package com.mannschaft.app.filesharing;
 
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -12,6 +13,7 @@ import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.filesharing.dto.AccessLinkRequest;
 import com.mannschaft.app.filesharing.dto.CreateLinkRequest;
 import com.mannschaft.app.filesharing.dto.FileResponse;
+import com.mannschaft.app.filesharing.dto.PublicFileLinkResponse;
 import com.mannschaft.app.filesharing.dto.LinkIssuedResponse;
 import com.mannschaft.app.filesharing.dto.LinkResponse;
 import com.mannschaft.app.filesharing.dto.SharedFileDownloadUrlResponse;
@@ -74,6 +76,10 @@ class SharedFileLinkTokenHashTest {
     private SharedFolderQueryService folderQueryService;
     @Spy
     private SecretTokenVault vault = new SecretTokenVault();
+
+    /** CMP-261124-0159: 親チーム上限の判定（既定では上限に掛からない）。 */
+    @Mock
+    private MembersOnlyTeamQuery membersOnlyTeamQuery;
 
     @InjectMocks
     private SharedFileLinkService service;
@@ -140,7 +146,7 @@ class SharedFileLinkTokenHashTest {
                 null, USER_ID, 1, null, null, null, null);
         given(fileService.getFileForSharedLink(FILE_ID)).willReturn(file);
 
-        FileResponse result = service.accessLinkPublic(issued.token(), null);
+        PublicFileLinkResponse result = service.accessLinkPublic(issued.token(), null);
 
         assertThat(result.getName()).isEqualTo("a.pdf");
         assertThat(stored.getAccessCount()).isEqualTo(1);

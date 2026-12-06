@@ -24,6 +24,7 @@ const router = useRouter()
 const { t } = useI18n()
 const api = useJobPostingApi()
 const { success, error } = useNotification()
+const { markIfDenied } = useScopeNotFound()
 
 const teamSlug = computed(() => String(route.params.slug))
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -32,6 +33,7 @@ const jobId = computed(() => Number(route.params.jobId))
 const job = ref<JobPostingResponse | null>(null)
 const loading = ref(true)
 const submitting = ref(false)
+const jobFormRef = ref<{ hasInvalidDateInput: () => boolean } | null>(null)
 
 function emptyForm(): JobPostingFormState {
   return {
@@ -83,8 +85,10 @@ async function load() {
     applyJobToForm(res.data)
   }
   catch (e) {
-    error(t('jobmatching.error.loadFailed'), String(e))
     job.value = null
+    // 見えない求人・不存在（403/404）は共通の「見つかりません」（ScopeNotFound）へ。トーストは出さない（CMP-261127-1118）
+    if (markIfDenied(e)) return
+    error(t('jobmatching.error.loadFailed'), String(e))
   }
   finally {
     loading.value = false
@@ -92,6 +96,7 @@ async function load() {
 }
 
 function validate(): string | null {
+  if (jobFormRef.value?.hasInvalidDateInput()) return t('common.dateTimeInputInvalid')
   const f = form.value
   if (!f.title.trim()) return t('jobmatching.validation.titleRequired')
   if (!f.description.trim()) return t('jobmatching.validation.descriptionRequired')
@@ -164,51 +169,52 @@ onGateOk(() => load())
     </div>
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <div class="container mx-auto max-w-3xl p-4">
-        <PageHeader :title="t('jobmatching.edit.title')" :back-to="`/teams/${teamSlug}/jobs/${jobId}`" />
-        <p class="mb-4 text-sm text-surface-500">
-          {{ t('jobmatching.edit.description') }}
-        </p>
+  <div class="container mx-auto max-w-3xl p-4">
+    <PageHeader :title="t('jobmatching.edit.title')" :back-to="`/teams/${teamSlug}/jobs/${jobId}`" />
+    <p class="mb-4 text-sm text-surface-500">
+      {{ t('jobmatching.edit.description') }}
+    </p>
 
-        <div
-          v-if="loading"
-          class="flex justify-center p-8"
-        >
-          <LoadingBounce />
-        </div>
+    <div
+      v-if="loading"
+      class="flex justify-center p-8"
+    >
+      <LoadingBounce />
+    </div>
 
-        <div
-          v-else-if="!job"
-          class="rounded border border-dashed border-surface-300 p-8 text-center text-surface-500 dark:border-surface-600"
-        >
-          {{ t('jobmatching.detail.notFound') }}
-        </div>
+    <div
+      v-else-if="!job"
+      class="rounded border border-dashed border-surface-300 p-8 text-center text-surface-500 dark:border-surface-600"
+    >
+      {{ t('jobmatching.detail.notFound') }}
+    </div>
 
-        <JobPostingForm
-          v-else
-          v-model="form"
-          :existing="job"
-          editing
-          :submitting="submitting"
-        >
-          <template #submit="{ submitting: busy }">
-            <Button
-              :label="t('jobmatching.edit.cancel')"
-              severity="secondary"
-              outlined
-              :disabled="busy"
-              @click="cancel"
-            />
-            <Button
-              :label="t('jobmatching.edit.save')"
-              icon="pi pi-check"
-              :loading="busy"
-              :disabled="busy"
-              @click="save"
-            />
-          </template>
-        </JobPostingForm>
-      </div>
+    <JobPostingForm
+      v-else
+      ref="jobFormRef"
+      v-model="form"
+      :existing="job"
+      editing
+      :submitting="submitting"
+    >
+      <template #submit="{ submitting: busy }">
+        <Button
+          :label="t('jobmatching.edit.cancel')"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="cancel"
+        />
+        <Button
+          :label="t('jobmatching.edit.save')"
+          icon="pi pi-check"
+          :loading="busy"
+          :disabled="busy"
+          @click="save"
+        />
+      </template>
+    </JobPostingForm>
+  </div>
     </template>
   </div>
 </template>

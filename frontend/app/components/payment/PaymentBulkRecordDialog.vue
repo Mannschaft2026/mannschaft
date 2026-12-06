@@ -46,7 +46,9 @@ const unpaidMembers = computed(() =>
 )
 
 const selectedUserIds = ref<number[]>([])
-const paidAt = ref<Date>(new Date())
+const paidAt = ref<Date | null>(new Date())
+const { invalid: paidAtInvalid, listeners: paidAtListeners, reset: resetPaidAtValidation }
+  = useDatePickerManualValidation('yy-mm-dd')
 const paymentMethod = ref<ManualPaymentMethod>('CASH')
 
 const methodOptions = computed<Array<{ label: string; value: ManualPaymentMethod }>>(() => [
@@ -61,12 +63,14 @@ watch(
     if (open) {
       selectedUserIds.value = []
       paidAt.value = new Date()
+      resetPaidAtValidation()
       paymentMethod.value = 'CASH'
     }
   },
 )
 
-const canSubmit = computed(() => selectedUserIds.value.length > 0)
+const canSubmit = computed(() => selectedUserIds.value.length > 0
+  && paidAt.value !== null && !paidAtInvalid.value)
 
 function toggle(userId: number) {
   const i = selectedUserIds.value.indexOf(userId)
@@ -136,7 +140,17 @@ defineExpose({ selectedUserIds, paymentMethod, methodOptions, canSubmit, unpaidM
 
       <div class="flex flex-col gap-1">
         <label class="text-sm font-medium">{{ t('payment.admin.record.paidAt') }}</label>
-        <DatePicker v-model="paidAt" date-format="yy-mm-dd" show-icon class="w-full" />
+        <DatePicker
+          v-model="paidAt"
+          date-format="yy-mm-dd"
+          show-icon
+          :invalid="paidAtInvalid || paidAt === null"
+          class="w-full"
+          v-on="paidAtListeners"
+        />
+        <small v-if="paidAtInvalid || paidAt === null" class="text-sm text-red-600" role="alert">
+          {{ t('common.dateInputInvalid') }}
+        </small>
       </div>
 
       <div class="flex flex-col gap-1">

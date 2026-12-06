@@ -18,6 +18,7 @@
 | `shift_assignments` | 自動割当の実行結果履歴（監査・差し戻し用）【v2 新規】 | 親削除時に連鎖 |
 | `member_work_constraints` | メンバー単位の任意勤務制約（月次時間上限・連勤上限等）【v2 新規】 | なし |
 | `shift_assignment_runs` | 自動割当バッチの実行ログ（実行ユーザー・戦略・実行時間・警告集計・**【v2.1】**目視確認承認記録） | なし |
+| `shift_overlap_assignment_purges` | **【CMP-261125-2115】** 同一シフト表内の重なり割当を一回きり削除した記録（1 行 = 外した（外すはずだった）（枠, 人）。主キー UUIDv7・`UNIQUE(slot_id, user_id)`・FK なし。件数・後始末の完了日時・復元日時を持つ。V277.20261202030245。運用は `docs/operations/shift_overlap_assignment_purge.md`） | なし |
 
 ### テーブル定義
 
@@ -37,7 +38,7 @@
 | `request_deadline` | DATETIME | YES | NULL | 希望提出の締切日時（NULL = 管理者が手動で締め切る） |
 | `note` | TEXT | YES | NULL | 管理者からのメモ（希望収集時にメンバーに表示） |
 | `created_by` | BIGINT UNSIGNED | YES | NULL | FK → users。ON DELETE SET NULL |
-| `published_at` | DATETIME | YES | NULL | 公開日時 |
+| `published_at` | DATETIME | YES | NULL | 最後に公開した日時。`status = PUBLISHED` のときは必須（CHECK 制約、下記）。公開後に ARCHIVED へ移っても保持する |
 | `published_by` | BIGINT UNSIGNED | YES | NULL | FK → users。ON DELETE SET NULL |
 | `is_reminder_sent` | BOOLEAN | NO | FALSE | 24h 前リマインド通知送信済みフラグ |
 | `is_reminder_sent_48h` | BOOLEAN | NO | FALSE | **【v2 新規】** 48h 前リマインド通知送信済みフラグ |
@@ -58,6 +59,7 @@ INDEX idx_shift_schedules_period (start_date, end_date)         -- 期間指定�
 **制約・備考**
 - `status` のライフサイクル: `DRAFT` → `COLLECTING`（希望収集開始）→ `ADJUSTING`（希望締切後、管理者調整中）→ `PUBLISHED`（確定・公開）→ `ARCHIVED`（期間終了後）
 - `COLLECTING` 状態の `shift_schedules` は同一チーム内で同時に複数存在可能（複数週分の希望を並行収集）
+- **公開日時の整合（CMP-260903-0659）**: `CONSTRAINT chk_shift_schedules_published_at CHECK (status <> 'PUBLISHED' OR published_at IS NOT NULL)`。片方向の不変条件であり、`published_at IS NOT NULL ⇒ PUBLISHED` は課さない（ARCHIVED は `published_at` を「公開を経たか」の手がかりとして残し、未公開シフトの可視性判定が参照する。`05_unpublished_visibility.md` §2.2(e)）。公開経路は `ShiftScheduleEntity#publish` だけで、status・`published_at`・`published_by` を同時に設定する。エンティティは `@PrePersist`/`@PreUpdate` で同じ条件を検査し、違反を DB 到達前に止める。導入時の既存違反行は status を変えずに `published_at = updated_at` で補った（`published_by` は NULL のまま）
 - 論理削除時: 親行を排他ロックし、壁時計から得た秒精度の同一削除日時を `shift_assignments` → `shift_requests` → `shift_slots` → 親 `shift_schedules` の固定4更新で設定する。全更新は同一トランザクションで、子更新の失敗時には親の更新SQLを実行せず全体をロールバックする。行・ID・業務値は保持し、通常読取では `@SQLRestriction` で非表示とする（CMP-260923-0953）。復元機能は設けない。
 - 子の作成・更新と親削除は親行の排他ロックで直列化する。削除コミット後の子追加を拒否し、削除途中の失敗は親子ともロールバックする。
 - 既存の削除済み親配下の子は移行時に親の `deleted_at` をコピーする。既に子へ削除日時が設定されている場合は保持する。件数を固定せず、ID・希望・割当状態・JSON・操作者を変更しない。
@@ -349,7 +351,7 @@ INDEX idx_hourly_rates_team (team_id, user_id)                                 -
 - 時給は履歴管理。改定時は新しい `effective_from` のレコードを追加し、過去の時給は保持（過去シフトの給与概算に使用）
 - 現在の時給 = `effective_from <= TODAY` の最新レコード
 - 時給の閲覧権限: **本人 + ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）のみ**。他メンバーの時給は非公開
-- 時給の登録・同日訂正: 当該チームの **ADMIN / DEPUTY_ADMIN** に限定し、対象メンバーの在籍を確認する。一般メンバーは本人の時給も変更できない。SYSTEM_ADMIN の既存例外は維持する（CMP-261021-0659。閲覧権限とは分離）
+- 時給の登録・同日訂正: 当該チームの **ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN** に限定し、対象メンバーの在籍を確認する。一般メンバーは本人の時給も変更できない。SYSTEM_ADMIN は特別扱いしない（CMP-261125-2114 で既存例外を廃止。CMP-261021-0659 で閲覧権限とは分離済み）
 - 時給未設定のメンバーには給与概算を表示しない（`null` として返却）
 - 給与概算の計算: スロットの勤務時間（hours）× 適用時給。深夜跨ぎスロットの勤務時間は実時間で計算
 

@@ -186,3 +186,38 @@ describe('useRoleAccess.loadPermissions（最後の要求が勝つ）', () => {
     expect(roleName.value).toBeNull()
   })
 })
+
+
+describe('ADMIN専用権限の確認済み判定', () => {
+  beforeEach(() => { auth.user = null; apiMock.mockReset() })
+  it.each([undefined, false, true])('API値 %s のとき明示trueのみ許可する', async (value) => {
+    apiMock.mockResolvedValue({ data: { roleName: 'ADMIN', permissions: [], canGrantAdminOnlyPermissions: value } })
+    const access = useRoleAccess('organization', 'org-a')
+    expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(false)
+    await access.loadPermissions()
+    expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(value === true)
+  })
+  it('再取得中と失敗時は以前のtrueを使わない', async () => {
+    const pending = deferred<ReturnType<typeof perms>>()
+    apiMock.mockResolvedValueOnce({ data: { roleName: 'ADMIN', permissions: [], canGrantAdminOnlyPermissions: true } }).mockReturnValueOnce(pending.promise)
+    const access = useRoleAccess('organization', 'org-a')
+    await access.loadPermissions()
+    expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(true)
+    const reload = access.loadPermissions()
+    expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(false)
+    pending.reject(new Error('failed'))
+    await reload
+    expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(false)
+  })
+  it('scope切替直後は旧trueを破棄し、新応答が確定するまで許可しない', async () => {
+    const pending = deferred<{ data: { roleName: string, permissions: string[], canGrantAdminOnlyPermissions: boolean } }>()
+    apiMock.mockResolvedValueOnce({ data: { roleName: 'ADMIN', permissions: [], canGrantAdminOnlyPermissions: true } }).mockReturnValueOnce(pending.promise)
+    const id = ref('org-a')
+    const access = useRoleAccess('organization', id)
+    await access.loadPermissions()
+    id.value = 'org-b'
+    expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(false)
+    pending.resolve({ data: { roleName: 'ADMIN', permissions: [], canGrantAdminOnlyPermissions: true } })
+    await vi.waitFor(() => expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(true))
+  })
+})

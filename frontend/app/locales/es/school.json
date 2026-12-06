@@ -9,6 +9,21 @@
         "title": "No se pudieron comprobar los permisos",
         "message": "Como no se pudieron verificar los permisos, se han desactivado las operaciones y la carga de listas. Compruebe la conexión e inténtelo de nuevo."
       },
+      "startCandidates": {
+        "loadErrorTitle": "No se pudo cargar la lista",
+        "loadErrorMessage": "Compruebe la conexión e inténtelo de nuevo.",
+        "conflict": "Otro usuario registró la asistencia primero. Se muestran los registros más recientes; revíselos y vuelva a enviar.",
+        "latestRecord": "Último registro guardado",
+        "unrecorded": "Sin registrar",
+        "previousPage": "Página anterior",
+        "nextPage": "Página siguiente",
+        "page": "Página {page}"
+      },
+      "navigation": {
+        "title": "Asistencia escolar",
+        "dailyRollCall": "Iniciar lista matutina",
+        "periodAttendance": "Iniciar asistencia por período"
+      },
       "status": {
         "ATTENDING": "Presente",
         "PARTIAL": "Parcial",
@@ -35,12 +50,14 @@
         "leaveTime": "Hora de salida",
         "loading": "Cargando...",
         "noStudents": "No se encontraron estudiantes",
-        "unknownStudent": "Estudiante desconocido"
+        "unknownStudent": "Estudiante desconocido",
+        "unknownStudentWithId": "Estudiante desconocido #{id}"
       },
       "period": {
         "title": "Asistencia por período",
         "periodNumber": "Período {n}",
         "selectPeriod": "Seleccionar período",
+        "lateMinutes": "{minutes} minutos de retraso",
         "submit": "Registrar asistencia",
         "submitSuccess": "Asistencia por período registrada",
         "previousStatus": "Período anterior",

@@ -287,7 +287,7 @@ class ShiftReminderNotificationTransactionIT extends AbstractMySqlIntegrationTes
     void claimAfterPublishedDoesNothingAndKeepsVersion() {
         Fx fx = fixture("v-pub", 1);
         transactionTemplate.executeWithoutResult(tx -> em.createNativeQuery(
-                "UPDATE shift_schedules SET status = 'PUBLISHED' WHERE id = :id")
+                "UPDATE shift_schedules SET status = 'PUBLISHED', published_at = NOW() WHERE id = :id")
                 .setParameter("id", fx.scheduleId).executeUpdate());
         Long versionPublished = transactionTemplate.execute(tx ->
                 scheduleRepository.findById(fx.scheduleId).orElseThrow().getVersion());
