@@ -45,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li><b>AC-13</b>: 論理削除済み（deleted_at 非 NULL）は遷移しない</li>
  *   <li><b>AC-15</b>: 対象抽出が件数比例のクエリ（N+1）を出さず、取得件数に上限がある</li>
  *   <li><b>AC-18</b>: 公開済み記事を DRAFT へ戻すと published_at が NULL になる（勝手な再公開の根治）</li>
- *   <li><b>AC-19</b>: リビジョン復元で DRAFT に戻った記事はバッチに拾われない</li>
+ *   <li><b>AC-19</b>: 公開中の記事をリビジョン復元しても PUBLISHED のまま公開日時を保つ（CMP-261206-2116 で改訂。旧: 復元で DRAFT に戻った記事はバッチに拾われない）</li>
  *   <li><b>AC-20</b>: 予約中（DRAFT ＋ 未来 published_at）の記事は再保存・更新しても予約が維持される</li>
  * </ul>
  *
