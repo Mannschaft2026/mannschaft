@@ -77,8 +77,9 @@ public class VillageNewsletterDispatchBatchService {
      */
     @BatchEndpoint(name = "village-newsletter-dispatch-daily",
             description = "配信予定が到来した凍結済み村ニュースレター号を配信・公開する（毎日 18:00 UTC）")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村の便りの配信。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は村の便りの配信が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 配信するのは scheduled_publish_at が 1 周期以内の FROZEN 号だけで、古い号は配信せず CANCELED にし、同一の村・頻度で複数あれば最新の 1 号だけを配信する")
     @Scheduled(cron = "0 0 18 * * *", zone = "UTC")
     @SchedulerLock(
             name = "villageNewsletterDispatch",
