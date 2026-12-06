@@ -37,7 +37,7 @@ public class SupportAccessAuditRecorder {
     static final String EVENT_PREFIX = "SUPPORT_ACCESS_";
 
     /** 再試行で一度に反映する上限。 */
-    public static final int RELAY_BATCH_LIMIT = 200;
+    public static final int RELAY_BATCH_LIMIT = SupportAccessAuditOutboxStore.MAX_LEASE_BATCH;
 
     /** この回数を超えて失敗し続ける行は運用の対処が要る（ERROR で知らせる）。 */
     static final int ALERT_ATTEMPTS = 5;

@@ -28,6 +28,8 @@ public class SupportAccessAuditOutboxStore {
 
     /** 取得した行を他の反映役から隠す時間（反映がこの時間内に終わらなければ再試行の対象に戻る）。 */
     static final Duration LEASE = Duration.ofMinutes(5);
+    /** 1回のリースで取る行数の上限（{@link SupportAccessAuditRecorder#RELAY_BATCH_LIMIT} の正本）。 */
+    public static final int MAX_LEASE_BATCH = 200;
     /** 失敗時の再試行間隔の上限。 */
     static final Duration MAX_BACKOFF = Duration.ofHours(1);
 
@@ -62,11 +64,11 @@ public class SupportAccessAuditOutboxStore {
         return lease(repository.findDueByIdForUpdate(outboxId, now), now);
     }
 
-    /** 未反映でリースの切れた行を最大 limit 件リースして返す（再試行バッチ）。 */
+    /** 未反映でリースの切れた行を最大 limit 件（上限 {@link #MAX_LEASE_BATCH}。超えたら丸める）リースして返す（再試行バッチ）。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<PendingAudit> leaseDue(int limit) {
         Instant now = Instant.now(clock);
-        return lease(repository.findDueForUpdate(now, PageRequests.of(0, limit, limit)), now);
+        return lease(repository.findDueForUpdate(now, PageRequests.of(0, limit, MAX_LEASE_BATCH)), now);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

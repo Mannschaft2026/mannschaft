@@ -9,6 +9,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
 import com.mannschaft.app.supportaccess.dto.CreateSupportAccessGrantRequest;
@@ -55,7 +56,9 @@ import java.util.UUID;
 public class SystemAdminSupportAccessController {
 
     private static final int DEFAULT_LIMIT = 20;
-    private static final int MAX_LIMIT = 100;
+    private static final int DEFAULT_LOG_LIMIT = 50;
+    /** 一覧の limit の上限。閲覧記録の取得上限（先読み1件を除く）と揃える。 */
+    private static final int MAX_LIMIT = SupportAccessPersonalDataService.MAX_LOG_PAGE_LIMIT;
 
     private final SupportAccessGrantService grantService;
     private final SupportAccessGrantQueryService queryService;
@@ -81,7 +84,7 @@ public class SystemAdminSupportAccessController {
             @RequestParam(required = false) Long targetUserId,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "" + DEFAULT_LIMIT) int limit) {
-        int size = clamp(limit);
+        int size = PageRequests.limit(limit, DEFAULT_LIMIT, MAX_LIMIT);
         List<SupportAccessGrantResponse> rows = queryService.listForOperator(
                 SecurityUtils.getCurrentUserId(), parseStatus(status), targetUserId, parseCursor(cursor), size + 1);
         boolean hasNext = rows.size() > size;
@@ -131,9 +134,9 @@ public class SystemAdminSupportAccessController {
     public ResponseEntity<CursorPagedResponse<SupportAccessLogView>> listLogs(
             @PathVariable UUID id,
             @RequestParam(required = false) String cursor,
-            @RequestParam(defaultValue = "50") int limit) {
+            @RequestParam(defaultValue = "" + DEFAULT_LOG_LIMIT) int limit) {
         queryService.requireOwnedByOperator(SecurityUtils.getCurrentUserId(), id);
-        int size = clamp(limit);
+        int size = PageRequests.limit(limit, DEFAULT_LOG_LIMIT, MAX_LIMIT);
         List<SupportAccessLogView> rows = logService.listLogsForGrant(id, parseCursor(cursor), size + 1);
         boolean hasNext = rows.size() > size;
         List<SupportAccessLogView> page = hasNext ? rows.subList(0, size) : rows;
@@ -143,10 +146,6 @@ public class SystemAdminSupportAccessController {
 
     private static SupportAccessStatus parseStatus(String status) {
         return status == null || status.isBlank() ? null : EnumInputParser.parse(SupportAccessStatus.class, status, "status");
-    }
-
-    private static int clamp(int limit) {
-        return Math.max(1, Math.min(limit, MAX_LIMIT));
     }
 
     private static Instant parseCursor(String cursor) {

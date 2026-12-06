@@ -57,11 +57,11 @@ public class SupportAccessNotificationOutboxStore {
         return lease(repository.findDueByGrantIdForUpdate(grantId, now), now);
     }
 
-    /** 未配送でリースの切れた行を最大 limit 件リースして返す（再試行）。 */
+    /** 未配送でリースの切れた行を最大 limit 件（上限 {@link #RELAY_BATCH_LIMIT}。超えたら丸める）リースして返す（再試行）。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<PendingNotification> leaseDue(int limit) {
         Instant now = Instant.now(clock);
-        return lease(repository.findDueForUpdate(now, PageRequests.of(0, limit, limit)), now);
+        return lease(repository.findDueForUpdate(now, PageRequests.of(0, limit, RELAY_BATCH_LIMIT)), now);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

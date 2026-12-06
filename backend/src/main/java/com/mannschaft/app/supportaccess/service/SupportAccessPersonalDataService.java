@@ -26,6 +26,14 @@ import java.util.UUID;
 @Service
 public class SupportAccessPersonalDataService {
 
+    /**
+     * 閲覧記録の1ページの上限件数（API の limit の上限）。運営側・本人側の Controller は limit をこの値で丸める。
+     */
+    public static final int MAX_LOG_PAGE_LIMIT = 100;
+
+    /** 1回の取得の上限。次ページの有無を見るため Controller は「ページ件数＋1」を渡す。 */
+    static final int MAX_LOG_FETCH = MAX_LOG_PAGE_LIMIT + 1;
+
     private final SupportAccessLogRepository logRepository;
     private final SupportAccessGrantRepository grantRepository;
     private final SupportAccessUserDirectory userDirectory;
@@ -78,11 +86,11 @@ public class SupportAccessPersonalDataService {
      *
      * @param grantId 絞り込む grant（null で全件）
      * @param before  この日時より前（null で先頭から）
-     * @param limit   取得件数
+     * @param limit   取得件数（1〜{@link #MAX_LOG_FETCH}。超えたら丸め、1 未満は 400）
      */
     public List<SupportAccessLogView> listLogsForTarget(Long targetUserId, UUID grantId, Instant before, int limit) {
         Instant cursor = before != null ? before : Instant.parse("9999-01-01T00:00:00Z");
-        PageRequest page = PageRequests.of(0, limit, limit);
+        PageRequest page = PageRequests.of(0, limit, MAX_LOG_FETCH);
         List<SupportAccessLogEntity> rows = grantId == null
                 ? logRepository.findByTargetUserIdAndOccurredAtBeforeOrderByOccurredAtDesc(targetUserId, cursor, page)
                 : logRepository.findByTargetUserIdAndGrantIdAndOccurredAtBeforeOrderByOccurredAtDesc(
@@ -90,11 +98,11 @@ public class SupportAccessPersonalDataService {
         return toViews(rows);
     }
 
-    /** 運営側の詳細用: grant 単位の閲覧記録（新しい順）。 */
+    /** 運営側の詳細用: grant 単位の閲覧記録（新しい順）。limit は 1〜{@link #MAX_LOG_FETCH}（超えたら丸め、1 未満は 400）。 */
     public List<SupportAccessLogView> listLogsForGrant(UUID grantId, Instant before, int limit) {
         Instant cursor = before != null ? before : Instant.parse("9999-01-01T00:00:00Z");
         return toViews(logRepository.findByGrantIdAndOccurredAtBeforeOrderByOccurredAtDesc(
-                grantId, cursor, PageRequests.of(0, limit, limit)));
+                grantId, cursor, PageRequests.of(0, limit, MAX_LOG_FETCH)));
     }
 
     private List<SupportAccessLogView> toViews(List<SupportAccessLogEntity> rows) {
