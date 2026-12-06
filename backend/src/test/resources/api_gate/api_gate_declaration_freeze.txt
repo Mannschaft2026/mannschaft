@@ -21,7 +21,7 @@ HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
-HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|3
+HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchLogController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBetaRestrictionController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminDashboardController|6|7

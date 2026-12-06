@@ -199,3 +199,13 @@ admin06-02は権限初期設定dialog後の操作期限切れで目的未達・�
 - 画像実体はコミットしない。private 原本（`/tmp/claude-0/-home-user-mannschaft/0bbfcd05-4a05-57a7-852b-847426a6a679/scratchpad/alic/{r1,r2,r3,tono,tono2}/`）への path 参照と SHA256 だけを残す。この場所は揮発する scratchpad で、後から再取得できるとは限らない。
 - 検証: overlay 限定検査（`validateRunOverlay` と `--self-test-overlay` ブロックの抜き出し実行）は 97/97/169 を受理し、不正10例を拒否してexit0。通常 validator（`node docs/prototypes/validate-beta-inventory-board.mjs`）は台帳の新配置（月別ファイル）で CMP 正本行数と参照抽出数が一致せず、今回の変更と無関係に失敗する。これは overlay 限定検査の合格とは別で、通常 validator の合格ではない。
 - ボード再生成（`generate-beta-inventory-board-data.py`）は実行したが、台帳の新配置に生成器が追従しておらず `beta-inventory-board-data.js` の差分が約9万行に膨らんだため採用せず戻した。よって `beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（未実施）。再生成用 copy `.b0-local/run-cmp1602-20261202.json` は作業後に削除した。
+
+## アリシゼーション2回分の未実証の気づきの登録（2026-12-06）
+
+アンケート・回覧板の下書き可視性（2026-12-05）と、回覧の一覧と詳細の閲覧範囲（2026-12-06）を探索した住民7体の観測を、累積正本 `docs/evidence/CMP-261015-1510/resident-overlay.json` へ追記した。旧 97 persona / 97 journey / 169 insight（runEnvironments 26）の全フィールドを保持し、**旧 97/97/169 → 新 104/104/191**（runEnvironments 28）とする。公開の観測 JSON は `docs/evidence/observations/alicization-20261205-06/resident-observations.json`。
+
+- runId は `alicization-cmp2258-post-20261205`（住民4・insight 15）と `alicization-cmp0222-20261206`（住民3・insight 7）。原本に ID が無いため persona/journey/insight の ID は登録時付与で、固定 P01〜P20 へは変換しない。sourceHead は登録時の main 先頭 `e2b8bda82` で、観測時の head とは限らない。
+- 全 insight は `registrationSource` アリシゼーションテスト・`trusted=false`・`status=observed-unverified`・`coveragePassed=false`。仕様か漏れかは未確定で、確定した欠陥は含まない。
+- 既存エントリとの照合（公開トップ、数字 ID リンク、ドロワーのポップオーバー、44px 未満のタップ領域など）では、同内容の既存 insight は見つからなかったため、再観測扱いにせず全て新規として登録した。
+- 証跡のスクリーンショットは scratchpad（非公開・揮発）にあり、コミットしない。`screenshotPath` は null。
+- 検証: overlay の JSON 構文・件数・ID 一意・persona/journey/insight の相互参照を限定検査した。通常 validator（`validate-beta-inventory-board.mjs`）は台帳の新配置のため今回の変更と無関係に失敗しうるが、これは通常 validator の合格ではない。`beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（ボード再生成は未実施）。

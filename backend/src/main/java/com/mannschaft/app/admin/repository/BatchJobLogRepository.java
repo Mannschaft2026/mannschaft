@@ -36,6 +36,14 @@ public interface BatchJobLogRepository extends JpaRepository<BatchJobLogEntity, 
     Optional<BatchJobLogEntity> findFirstByJobNameOrderByStartedAtDescIdDesc(String jobName);
 
     /**
+     * ジョブ名の実行履歴をページングで取得する（バッチ管理画面の履歴用。CMP-260910-1608）。
+     *
+     * <p>順序は {@code started_at DESC, id DESC} の全順序（理由は {@link #findFirstByJobNameOrderByStartedAtDescIdDesc}）。
+     * 索引 {@code idx_bjl_job_started_id (job_name, started_at DESC, id DESC)} が WHERE・ORDER BY・件数の COUNT を賄う。</p>
+     */
+    Page<BatchJobLogEntity> findByJobNameOrderByStartedAtDescIdDesc(String jobName, Pageable pageable);
+
+    /**
      * ステータス別にジョブログを取得する。
      */
     Page<BatchJobLogEntity> findByStatusOrderByStartedAtDesc(BatchJobStatus status, Pageable pageable);
