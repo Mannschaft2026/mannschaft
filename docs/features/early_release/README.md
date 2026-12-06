@@ -67,7 +67,7 @@
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
-| A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外／要判断を付け、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 本 PR で実装 |
+| A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 本 PR で実装 |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |

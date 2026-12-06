@@ -122,11 +122,11 @@ ROUTE_RULES = [
     ("/admin/affiliate-settings", OUT, "アフィリエイト（advertising）は範囲外"),
     ("/admin/moderation", OUT, "通報・モデレーション（moderation）は範囲外"),
     ("/admin/reports", OUT, "通報（moderation）は範囲外"),
-    ("/admin/campaigns", OUT, "割引キャンペーン・クーポン（課金）。照合する BE API が無い"),
-    ("/admin/packages", OUT, "販売パッケージ（課金）。照合する BE API が無い"),
-    ("/admin/module-pricing", OUT, "モジュール価格（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
-    ("/admin/storage-plans", OUT, "ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
-    ("/admin/tax-settings", OUT, "税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
+    ("/admin/campaigns", OUT, "マスター裁可 2026-12-06: 範囲外で確定。割引キャンペーン・クーポン（課金）。照合する BE API が無い"),
+    ("/admin/packages", OUT, "マスター裁可 2026-12-06: 範囲外で確定。販売パッケージ（課金）。照合する BE API が無い"),
+    ("/admin/module-pricing", OUT, "マスター裁可 2026-12-06: 範囲外で確定。モジュール価格（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
+    ("/admin/storage-plans", OUT, "マスター裁可 2026-12-06: 範囲外で確定。ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
+    ("/admin/tax-settings", OUT, "マスター裁可 2026-12-06: 範囲外で確定。税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
     ("/admin/feedbacks", IN, "フィードバック（admin）"),
     ("/admin/announcements", IN, "運営のお知らせ（admin）。useSystemAdminApi の巻き込みで範囲外 API が混ざる"),
     ("/admin/feature-flags", IN, "機能フラグ（admin）。閉鎖キーの操作画面"),
@@ -140,12 +140,12 @@ ROUTE_RULES = [
     ("/system-admin/beta-restriction", IN, "β 制限（admin）"),
     ("/system-admin/teams/deleted", IN, "削除済みチーム（admin）"),
     ("/system-admin/email-outbox/**", IN, "メール送信箱（admin。mail は keep-running）"),
-    # --- 要判断（マスターに伺う）---
-    ("/teams/*/nav", UNDECIDED, "チーム間フレンド（social の TeamFriends。相互フォローで成立）が裁可2 の follow に含まれるか未確定"),
-    ("/teams/*/friends", UNDECIDED, "チーム間フレンドの旧 URL（nav.vue への救済リダイレクト）。/teams/*/nav と同じ論点"),
-    ("/teams/*/friend-feed", UNDECIDED, "フレンドチームの投稿フィード。/teams/*/nav と同じ論点"),
-    ("/teams/*/friend-folders", UNDECIDED, "フレンドチームのフォルダ。/teams/*/nav と同じ論点"),
-    ("/teams/*/friend-forward-exports", UNDECIDED, "フレンドチーム投稿の転送履歴。/teams/*/nav と同じ論点"),
+    # --- マスター裁可 2026-12-06: チーム間フレンドは範囲内 ---
+    ("/teams/*/nav", IN, "チーム間フレンド（social の TeamFriends）。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま"),
+    ("/teams/*/friends", IN, "チーム間フレンドの旧 URL（nav.vue への救済リダイレクト）。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま"),
+    ("/teams/*/friend-feed", IN, "フレンドチームの投稿フィード。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま"),
+    ("/teams/*/friend-folders", IN, "フレンドチームのフォルダ。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま"),
+    ("/teams/*/friend-forward-exports", IN, "フレンドチーム投稿の転送履歴。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま"),
 ]
 
 # 動的ページのうち、特定の値だけ範囲外にするもの（A4-1 の閉鎖プレフィクス）。

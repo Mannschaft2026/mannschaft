@@ -187,6 +187,10 @@
 /teams/*/chat                                                    # api: chat, organization, team
 /teams/*/circulation                                             # rule: 回覧板（circulation）。電子印鑑の併記は範囲外側で閉じる
 /teams/*/extended-profile                                        # api: organization, team
+/teams/*/friend-feed                                             # rule: フレンドチームの投稿フィード。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま
+/teams/*/friend-folders                                          # rule: フレンドチームのフォルダ。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま
+/teams/*/friend-forward-exports                                  # rule: フレンドチーム投稿の転送履歴。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま
+/teams/*/friends                                                 # rule: チーム間フレンドの旧 URL（nav.vue への救済リダイレクト）。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま
 /teams/*/gallery                                                 # api: contact, gallery, organization, publicview, role, team
 /teams/*/guide                                                   # api: admin, common, organization, team, template
 /teams/*/info                                                    # rule: チーム情報（team）
@@ -198,6 +202,7 @@
 /teams/*/member-profiles                                         # api: member, organization, publicview, role, team
 /teams/*/members                                                 # rule: メンバー（member）。帰省・滞在予定の併記は範囲外側で閉じる
 /teams/*/modules                                                 # api: admin, organization, team, template
+/teams/*/nav                                                     # rule: チーム間フレンド（social の TeamFriends）。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま
 /teams/*/permission-groups                                       # api: contact, organization, publicview, role, team
 /teams/*/projects                                                # api: organization, team, todo
 /teams/*/projects/*                                              # api: organization, team, todo

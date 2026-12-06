@@ -229,13 +229,17 @@ class CommittedRoutesConsistencyTest(unittest.TestCase):
         self.assertEqual(sorted(und), sorted(self.undecided))
         for r in und:
             self.assertTrue(self.grouped[r][1].strip(), r)
-        # 増やすときは理由を添えてこの上限を見直す（件数を最小に保つための歯止め）
-        self.assertLessEqual(len(und), 5)
+        # マスター裁可 2026-12-06 で要判断は 0 件。増やすときは理由を添えてこの上限を見直す
+        self.assertLessEqual(len(und), 0)
 
     def test_裁可の反映(self):
         v = {r: g[0] for r, g in self.grouped.items()}
         self.assertEqual(v["/pricing"], OUT)
         self.assertEqual(v["/teams/*/supporters"], OUT)
+        for r in ("/teams/*/nav", "/teams/*/friends", "/teams/*/friend-feed", "/teams/*/friend-folders", "/teams/*/friend-forward-exports"):
+            self.assertEqual(v[r], IN, r)
+        for r in ("/admin/module-pricing", "/admin/storage-plans", "/admin/tax-settings", "/admin/campaigns", "/admin/packages"):
+            self.assertEqual(v[r], OUT, r)
         self.assertEqual(v["/profile/followers"], OUT)
         self.assertEqual(v["/teams/*/settings/faq-settings"], OUT)
         self.assertEqual(v["/me/guardianship/switch"], IN)

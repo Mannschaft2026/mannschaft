@@ -11,11 +11,11 @@
 /admin/advertiser-accounts                                       # api: advertising
 /admin/affiliate-settings                                        # rule: アフィリエイト（advertising）は範囲外
 /admin/appeals                                                   # api: moderation
-/admin/campaigns                                                 # rule: 割引キャンペーン・クーポン（課金）。照合する BE API が無い
+/admin/campaigns                                                 # rule: マスター裁可 2026-12-06: 範囲外で確定。割引キャンペーン・クーポン（課金）。照合する BE API が無い
 /admin/line-settings                                             # api: line
 /admin/moderation                                                # rule: 通報・モデレーション（moderation）は範囲外
-/admin/module-pricing                                            # rule: モジュール価格（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
-/admin/packages                                                  # rule: 販売パッケージ（課金）。照合する BE API が無い
+/admin/module-pricing                                            # rule: マスター裁可 2026-12-06: 範囲外で確定。モジュール価格（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
+/admin/packages                                                  # rule: マスター裁可 2026-12-06: 範囲外で確定。販売パッケージ（課金）。照合する BE API が無い
 /admin/point-card-synonyms                                       # api: pointcard
 /admin/promotions                                                # api: promotion
 /admin/receipt-settings                                          # api: receipt
@@ -26,8 +26,8 @@
 /admin/shift-budget/dashboard                                    # api: shiftbudget
 /admin/shift-budget/failed-events                                # api: shiftbudget
 /admin/sns-settings                                              # api: line
-/admin/storage-plans                                             # rule: ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
-/admin/tax-settings                                              # rule: 税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
+/admin/storage-plans                                             # rule: マスター裁可 2026-12-06: 範囲外で確定。ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
+/admin/tax-settings                                              # rule: マスター裁可 2026-12-06: 範囲外で確定。税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
 /admin/vendors                                                   # api: property
 /admin/villages/creation-requests                                # api: village
 /ads/unsubscribe                                                 # api: advertising
@@ -352,9 +352,4 @@
 /use-cases/restaurant                                            # 範囲外事例: 主機能（シフト・順番待ち・予約）が範囲外（親 /use-cases/*）
 /use-cases/mansion                                               # 範囲外事例: 主機能（住民台帳・駐車場・共用施設予約・電子印鑑）が範囲外（親 /use-cases/*）
 
-# --- 要判断（閉鎖対象に入れない。件数 5）---
-#? /teams/*/friend-feed                                          # rule: フレンドチームの投稿フィード。/teams/*/nav と同じ論点
-#? /teams/*/friend-folders                                       # rule: フレンドチームのフォルダ。/teams/*/nav と同じ論点
-#? /teams/*/friend-forward-exports                               # rule: フレンドチーム投稿の転送履歴。/teams/*/nav と同じ論点
-#? /teams/*/friends                                              # rule: チーム間フレンドの旧 URL（nav.vue への救済リダイレクト）。/teams/*/nav と同じ論点
-#? /teams/*/nav                                                  # rule: チーム間フレンド（social の TeamFriends。相互フォローで成立）が裁可2 の follow に含まれるか未確定
+# --- 要判断（閉鎖対象に入れない。件数 0）---
