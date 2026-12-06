@@ -781,7 +781,13 @@ def emit_section(d):
              "ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、"
              "マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（**編入予定**）、"
              "それ以外 → A4（画面側の導線・要素の非表示）。")
-    o.append(f"- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。\n")
+    o.append("- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。"
+             "再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。")
+    o.append("- 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。"
+             "閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、"
+             "届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストの"
+             "どちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは"
+             "見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。\n")
     o.append(f"範囲内画面→範囲外 API: **{len(rows)} 件**（HTTP メソッドとパスの組）。陣別: "
              + "、".join(f"{k} {v}" for k, v in sorted(camps.items())) + "\n")
     pk = {}

@@ -165,7 +165,8 @@
 - 範囲内画面: pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面と、共通シェル。範囲内画面 289。本節の対象外（A4 で閉じる側）: (e) の範囲外ディレクトリの画面 62、ルートの語が範囲外の機能を指す画面 200（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 38。精密な画面棚卸しは A4-0。
 - 照合: FE 2314 ファイル、BE エンドポイント 3815。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
 - 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（**編入予定**）、それ以外 → A4（画面側の導線・要素の非表示）。
-- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。
+- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。
+- 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
 
 範囲内画面→範囲外 API: **201 件**（HTTP メソッドとパスの組）。陣別: A3-1 2、A3-2 9、A3-3 48、A3-6 5、A4 137
 
