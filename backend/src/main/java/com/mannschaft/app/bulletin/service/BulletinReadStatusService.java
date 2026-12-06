@@ -50,7 +50,7 @@ public class BulletinReadStatusService {
      */
     @Transactional
     public void markAsRead(ScopeType scopeType, Long scopeId, Long threadId, Long userId) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
 
         if (readStatusRepository.existsByThreadIdAndUserId(threadId, userId)) {
@@ -91,7 +91,7 @@ public class BulletinReadStatusService {
      */
     public List<ReadStatusResponse> listReadUsers(ScopeType scopeType, Long scopeId, Long threadId,
                                                   Long userId, String filter) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
 
         // filter=unread は ADMIN のみ
@@ -142,7 +142,7 @@ public class BulletinReadStatusService {
         if (thread.getScopeType() == ScopeType.VILLAGE) {
             villageBulletinAccessService.checkVillageBulletinViewAccess(thread.getScopeVillageId(), userId);
         } else if (!isTournamentScope(thread.getScopeType())) {
-            accessGuard.checkMembership(userId, thread.getScopeType(), thread.getScopeId());
+            accessGuard.checkMembershipForWrite(userId, thread.getScopeType(), thread.getScopeId());
         }
         // F08.7.1: 大会/ディビジョン連絡の既読化は閲覧可能なら可。閲覧は Controller が tx 外で認可済み
         // （BulletinTournamentScopeAccessGuard#checkThreadView・存在秘匿つき・D-3T。CMP-261116-0726）。
@@ -188,7 +188,8 @@ public class BulletinReadStatusService {
             // （BulletinTournamentScopeAccessGuard#checkListView・存在秘匿つき・D-3T。CMP-261116-0726）。
             threadIds = visibleThreadIds(scopeType, scopeId, userId);
         } else {
-            accessGuard.checkMembership(userId, scopeType, scopeId);
+            // 件数（未読だった件数）を返す書き込みは中身の存在を漏らすため、閲覧の門を通す（F00 §20.3・CMP-261124-0159）。
+            accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
             threadIds = visibleThreadIds(scopeType, scopeId, userId);
         }
         if (threadIds.isEmpty()) {

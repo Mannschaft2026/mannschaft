@@ -5,6 +5,7 @@ import com.mannschaft.app.admin.BatchJobStatus;
 import com.mannschaft.app.admin.dto.BatchJobLogResponse;
 import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.admin.repository.BatchJobLogRepository;
+import com.mannschaft.app.common.paging.PageRequests;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -94,7 +95,7 @@ public class BatchJobLogService {
      * @param size    ページサイズ
      */
     public Page<BatchJobLogResponse> getHistoryByJobName(String jobName, int page, int size) {
-        return batchJobLogRepository.findByJobNameOrderByStartedAtDescIdDesc(jobName, PageRequest.of(page, size))
+        return batchJobLogRepository.findByJobNameOrderByStartedAtDescIdDesc(jobName, PageRequests.of(page, size))
                 .map(adminMapper::toBatchJobLogResponse);
     }
 
