@@ -32,6 +32,7 @@ mockNuxtImport('useConfirm', () => () => ({
 type Row = { id: number, status: string, authorId: number, teamId?: number | null, organizationId?: number | null, userId?: number | null }
 let rows: Row[] = []
 let duplicateFails = false
+const duplicateError = new TypeError('Failed to fetch')
 
 const stubs = {
   PageHeader: { template: '<div><slot name="actions" /></div>' },
@@ -69,7 +70,7 @@ beforeEach(() => {
   external.confirm.mockReturnValue(true)
   external.api.mockImplementation(async (path: string, opts?: { method?: string }) => {
     if (String(path).endsWith('/duplicate')) {
-      if (duplicateFails) throw Object.assign(new Error('Server Error'), { statusCode: 500 })
+      if (duplicateFails) throw duplicateError
       return { data: { id: NEW_ID, meta: { status: 'DRAFT' } } }
     }
     if ((opts?.method ?? 'GET') === 'GET') {
@@ -131,13 +132,15 @@ describe('マイブログのカードの「複製」（CMP-261206-2114）', () =
     expect(external.navigate).not.toHaveBeenCalled()
   })
 
-  it('失敗したら i18n キーで失敗を通知し、遷移しない', async () => {
+  it('失敗したら useErrorHandler で通知し（既定の文言は複製失敗の i18n キー）、遷移しない', async () => {
     duplicateFails = true
     rows = [{ id: 1, status: 'DRAFT', authorId: 100, userId: 100 }]
     const wrapper = await mountIndex()
     await wrapper.get('[data-testid="blog-my-post-duplicate-1"]').trigger('click')
     await flushPromises()
-    expect(external.error).toHaveBeenCalledWith('blog.duplicate.failed')
+    // 失敗は useErrorHandler に委ね、既定の文言に複製失敗の i18n キーを渡す
+    expect(external.handleError).toHaveBeenCalledWith(duplicateError, undefined, 'blog.duplicate.failed')
+    expect(external.success).not.toHaveBeenCalledWith('blog.duplicate.success')
     expect(external.navigate).not.toHaveBeenCalled()
   })
 })
@@ -189,13 +192,15 @@ describe('チーム/組織の一覧行の「複製」（CMP-261206-2114）', () 
     expect(external.navigate).toHaveBeenCalledWith(`/blog/posts/${NEW_ID}/edit`)
   })
 
-  it('失敗したら i18n キーで失敗を通知し、遷移しない', async () => {
+  it('失敗したら useErrorHandler で通知し（既定の文言は複製失敗の i18n キー）、遷移しない', async () => {
     duplicateFails = true
     rows = [{ id: 11, status: 'DRAFT', authorId: 100, teamId: 42 }]
     const wrapper = await mountList({ scopeType: 'TEAM', scopeId: 'team-slug', canCreate: true, canManage: false })
     await wrapper.get('[data-testid="blog-post-duplicate-11"]').trigger('click')
     await flushPromises()
-    expect(external.error).toHaveBeenCalledWith('blog.duplicate.failed')
+    // 失敗は useErrorHandler に委ね、既定の文言に複製失敗の i18n キーを渡す
+    expect(external.handleError).toHaveBeenCalledWith(duplicateError, undefined, 'blog.duplicate.failed')
+    expect(external.success).not.toHaveBeenCalledWith('blog.duplicate.success')
     expect(external.navigate).not.toHaveBeenCalled()
   })
 })

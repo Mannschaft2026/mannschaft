@@ -196,6 +196,7 @@ onMounted(() => loadMyPosts())
               text
               severity="secondary"
               size="small"
+              class="min-h-11 min-w-11"
               :title="publishToggle(post).label"
               :aria-label="publishToggle(post).label"
               :data-testid="`blog-my-post-toggle-${post.id}`"
@@ -207,6 +208,7 @@ onMounted(() => loadMyPosts())
                 text
                 severity="secondary"
                 size="small"
+              class="min-h-11 min-w-11"
                 :title="$t('blog.post.editPost')"
               />
             </NuxtLink>
@@ -215,6 +217,7 @@ onMounted(() => loadMyPosts())
               text
               severity="secondary"
               size="small"
+              class="min-h-11 min-w-11"
               :loading="duplicatingId === post.id"
               :title="t('blog.duplicate.button')"
               :aria-label="t('blog.duplicate.button')"
@@ -226,6 +229,7 @@ onMounted(() => loadMyPosts())
               text
               severity="danger"
               size="small"
+              class="min-h-11 min-w-11"
               :loading="deletingId === post.id"
               :title="$t('blog.post.deletePost')"
               @click="handleDelete(post.id)"

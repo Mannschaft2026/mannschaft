@@ -112,6 +112,9 @@ public class BlogPostService {
     /** 複製タイトルの訳キー。値は「{0}（コピー）」の形で、{0} に元のタイトルを差し込む。 */
     static final String DUPLICATE_TITLE_KEY = "blog.post.duplicate.title";
 
+    /** 記事タイトルの上限（{@code blog_posts.title VARCHAR(200)}・作成/更新リクエストの {@code @Size(max = 200)}）。 */
+    static final int MAX_TITLE_LENGTH = 200;
+
     /**
      * チーム別記事一覧をページング取得する。
      *
@@ -550,6 +553,9 @@ public class BlogPostService {
      * <p>名義（{@code social_profile_id}）は元の記事を保つ（CMP-261206-2114。匿名名義の記事の複製が実名名義に
      * ならないように）。タイトルの接尾辞は複製した利用者の言語（{@link LocaleContextHolder}。ログイン済みは
      * users.locale）で付ける。コピー対象は F06.1「記事の複製」の節に従う。</p>
+     *
+     * <p>名義の持ち主・有効性の検証は {@link BlogPostDuplicateService} が本メソッドの前に行う（social ドメインへの
+     * 問い合わせを本クラスのトランザクションの外に置くため）。Controller は必ずそちらを呼ぶこと。</p>
      */
     @Transactional
     @RetryOnAutoSlugConflict
@@ -592,10 +598,19 @@ public class BlogPostService {
 
     /**
      * 複製タイトル（元のタイトル＋利用者の言語の接尾辞）。未対応言語は messages.properties（ja）に倒れる。
+     *
+     * <p>タイトルの列（{@code blog_posts.title}）は {@value #MAX_TITLE_LENGTH} 文字まで。接尾辞を付けても収まるよう、
+     * 接尾辞の文字数を差し引いた長さへ元のタイトルを codePoint 単位で切り詰める（サロゲートペアを割らない）。</p>
      */
-    private String duplicateTitle(String originalTitle) {
-        return messageSource.getMessage(DUPLICATE_TITLE_KEY, new Object[] {originalTitle},
-                LocaleContextHolder.getLocale());
+    String duplicateTitle(String originalTitle) {
+        java.util.Locale locale = LocaleContextHolder.getLocale();
+        String suffixOnly = messageSource.getMessage(DUPLICATE_TITLE_KEY, new Object[] {""}, locale);
+        int room = Math.max(0, MAX_TITLE_LENGTH - suffixOnly.codePointCount(0, suffixOnly.length()));
+        String title = originalTitle;
+        if (title.codePointCount(0, title.length()) > room) {
+            title = title.substring(0, title.offsetByCodePoints(0, room));
+        }
+        return messageSource.getMessage(DUPLICATE_TITLE_KEY, new Object[] {title}, locale);
     }
 
     /**

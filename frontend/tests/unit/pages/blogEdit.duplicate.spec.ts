@@ -29,6 +29,8 @@ mockNuxtImport('useConfirm', () => () => ({
 
 let postStatus = 'DRAFT'
 let duplicateFails = false
+/** 複製 API が投げる失敗（既定は業務コードの無い通信断）。 */
+let duplicateError: unknown = new TypeError('Failed to fetch')
 
 const stubs = {
   PageLoading: true,
@@ -43,6 +45,7 @@ const wrappers: VueWrapper[] = []
 beforeEach(() => {
   postStatus = 'DRAFT'
   duplicateFails = false
+  duplicateError = new TypeError('Failed to fetch')
   external.api.mockReset()
   external.success.mockReset()
   external.error.mockReset()
@@ -51,7 +54,7 @@ beforeEach(() => {
   external.confirm.mockReturnValue(true)
   external.api.mockImplementation(async (path: string, opts?: { method?: string }) => {
     if (path.endsWith('/duplicate')) {
-      if (duplicateFails) throw Object.assign(new Error('Forbidden'), { statusCode: 403 })
+      if (duplicateFails) throw duplicateError
       return { data: { id: NEW_ID, content: { title: '記事（コピー）' }, meta: { status: 'DRAFT' } } }
     }
     void opts
@@ -113,14 +116,28 @@ describe('編集画面の「複製」（CMP-261206-2114）', () => {
     expect(external.navigate).not.toHaveBeenCalled()
   })
 
-  it('失敗したら i18n キーで失敗を通知し、遷移しない', async () => {
+  it('業務コードの無い失敗（通信断）は useErrorHandler 経由で複製失敗の i18n キーを通知し、遷移しない', async () => {
     duplicateFails = true
     const wrapper = await mountEdit()
     await wrapper.get('[data-testid="blog-duplicate-button"]').trigger('click')
     await flushPromises()
 
-    expect(external.error).toHaveBeenCalledWith('blog.duplicate.failed')
+    expect(external.error).toHaveBeenCalledWith('dialog.error', 'blog.duplicate.failed')
     expect(external.success).not.toHaveBeenCalledWith('blog.duplicate.success')
+    expect(external.navigate).not.toHaveBeenCalled()
+  })
+
+  it('業務コードのある失敗（403 COMMON_002・名義を引き継げない等）は BE の文言で通知し、遷移しない', async () => {
+    duplicateFails = true
+    duplicateError = Object.assign(new Error('Forbidden'), {
+      statusCode: 403,
+      data: { error: { code: 'COMMON_002', message: 'この操作を行う権限がありません' } },
+    })
+    const wrapper = await mountEdit()
+    await wrapper.get('[data-testid="blog-duplicate-button"]').trigger('click')
+    await flushPromises()
+
+    expect(external.error).toHaveBeenCalledWith('dialog.error', 'この操作を行う権限がありません')
     expect(external.navigate).not.toHaveBeenCalled()
   })
 })

@@ -136,6 +136,34 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
         assertThat(column(copyId, "status")).isEqualTo("DRAFT");
     }
 
+    @Test
+    @DisplayName("無効化したプロフィール名義の記事の複製は 403 COMMON_002（実名へ倒さない）。複製は作られない")
+    void 無効化したプロフィール名義の記事の複製は403() throws Exception {
+        Long profileId = saveSocialProfile(authorId, false);
+        BlogPostEntity original = save(Scope.PERSONAL, PostStatus.PUBLISHED, profileId);
+        long before = postCount();
+
+        MvcResult res = perform(original.getId(), authorId, null);
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(403);
+        assertThat(json(res).path("error").path("code").asText()).isEqualTo("COMMON_002");
+        assertThat(postCount()).as("複製が作られない").isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("他人のプロフィール名義になっている個人記事（DB 直作成）を作者が複製すると 403 COMMON_002。複製は作られない")
+    void 他人のプロフィール名義の記事の複製は403() throws Exception {
+        Long othersProfileId = saveSocialProfile(memberId);
+        BlogPostEntity original = save(Scope.PERSONAL, PostStatus.PUBLISHED, othersProfileId);
+        long before = postCount();
+
+        MvcResult res = perform(original.getId(), authorId, null);
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(403);
+        assertThat(json(res).path("error").path("code").asText()).isEqualTo("COMMON_002");
+        assertThat(postCount()).as("複製が作られない").isEqualTo(before);
+    }
+
     // ===================== 接尾辞の言語 =====================
 
     @ParameterizedTest(name = "users.locale={0} Accept-Language={1}")
@@ -159,6 +187,55 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
         assertThat(res.getResponse().getStatus()).isEqualTo(201);
         String title = json(res).path("data").path("content").path("title").asText();
         assertThat(title).isEqualTo(expected);
+        assertThat(column(json(res).path("data").path("id").asLong(), "title")).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("非対応言語（users.locale=fr）は ja の接尾辞に倒れる")
+    void 非対応言語はjaに倒れる() throws Exception {
+        Long viewer = saveUser("lang-fr", "fr");
+        MembershipTestHelper.insertMembership(em, viewer, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        em.flush();
+        BlogPostEntity original = saveBy(Scope.TEAM, PostStatus.DRAFT, null, viewer);
+
+        MvcResult res = perform(original.getId(), viewer, "fr");
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(201);
+        assertThat(json(res).path("data").path("content").path("title").asText()).isEqualTo(TITLE + "（コピー）");
+    }
+
+    @Test
+    @DisplayName("200 字のタイトル × de: 接尾辞の分だけ元のタイトルを切り詰め、200 字に収める")
+    void 上限長のタイトルは接尾辞の分だけ切り詰める() throws Exception {
+        Long viewer = saveUser("long-de", "de");
+        MembershipTestHelper.insertMembership(em, viewer, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        em.flush();
+        String longTitle = "a".repeat(200);
+        BlogPostEntity original = saveTitled(Scope.TEAM, PostStatus.DRAFT, null, viewer, longTitle);
+
+        MvcResult res = perform(original.getId(), viewer, null);
+
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(201);
+        String expected = "a".repeat(200 - " (Kopie)".length()) + " (Kopie)";
+        assertThat(json(res).path("data").path("content").path("title").asText()).isEqualTo(expected);
+        assertThat(column(json(res).path("data").path("id").asLong(), "title")).isEqualTo(expected);
+        assertThat(expected).hasSize(200);
+    }
+
+    @Test
+    @DisplayName("サロゲートペアを含むタイトル: codePoint 単位で切り詰め、ペアを割らずに 200 文字に収める")
+    void サロゲートペアを割らずに切り詰める() throws Exception {
+        String kichi = new String(Character.toChars(0x20BB7)); // 「𠮷」（サロゲートペア）
+        String title = kichi.repeat(199);
+        BlogPostEntity original = saveTitled(Scope.TEAM, PostStatus.DRAFT, null, authorId, title);
+
+        MvcResult res = perform(original.getId(), authorId, null);
+
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(201);
+        String expected = kichi.repeat(200 - "（コピー）".length()) + "（コピー）";
+        String actual = json(res).path("data").path("content").path("title").asText();
+        assertThat(actual).isEqualTo(expected);
+        assertThat(actual.codePointCount(0, actual.length())).isEqualTo(200);
         assertThat(column(json(res).path("data").path("id").asLong(), "title")).isEqualTo(expected);
     }
 
@@ -243,6 +320,11 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
         return mockMvc.perform(builder).andReturn();
     }
 
+    private long postCount() {
+        em.flush();
+        return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM blog_posts").getSingleResult()).longValue();
+    }
+
     private JsonNode json(MvcResult res) throws Exception {
         return objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
@@ -262,13 +344,17 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
     }
 
     private BlogPostEntity saveBy(Scope scope, PostStatus status, Long socialProfileId, Long author) {
+        return saveTitled(scope, status, socialProfileId, author, TITLE);
+    }
+
+    private BlogPostEntity saveTitled(Scope scope, PostStatus status, Long socialProfileId, Long author, String title) {
         BlogPostEntity post = BlogPostEntity.builder()
                 .teamId(scope == Scope.TEAM ? teamId : null)
                 .organizationId(scope == Scope.ORGANIZATION ? orgId : null)
                 .userId(scope == Scope.PERSONAL ? author : null)
                 .socialProfileId(socialProfileId)
                 .authorId(author)
-                .title(TITLE).slug("dup-" + UUID.randomUUID()).body("本文")
+                .title(title).slug("dup-" + UUID.randomUUID()).body("本文")
                 .postType(PostType.BLOG)
                 .visibility(scope == Scope.PERSONAL ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY)
                 .status(status)
@@ -280,8 +366,13 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long saveSocialProfile(Long userId) {
-        em.createNativeQuery("INSERT INTO user_social_profiles (user_id, handle, display_name, is_active, created_at, updated_at) VALUES (:u, :h, :d, TRUE, NOW(), NOW())")
+        return saveSocialProfile(userId, true);
+    }
+
+    private Long saveSocialProfile(Long userId, boolean active) {
+        em.createNativeQuery("INSERT INTO user_social_profiles (user_id, handle, display_name, is_active, created_at, updated_at) VALUES (:u, :h, :d, :a, NOW(), NOW())")
                 .setParameter("u", userId)
+                .setParameter("a", active)
                 .setParameter("h", "dup" + key + userId)
                 .setParameter("d", "匿名の書き手")
                 .executeUpdate();
